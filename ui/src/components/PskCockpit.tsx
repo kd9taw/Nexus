@@ -7,6 +7,7 @@
 // module, and the baud, AFC and cursor figures are invariant tokens that stay in the code.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AppSnapshot, BandChannel, KeyboardMacroProfile, PskState, Settings } from '../types'
+import { isOnAir } from '../types'
 import { CockpitDial, CockpitHeader, CockpitPower, type CockpitHeaderPower } from './CockpitHeader'
 import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
@@ -15,7 +16,7 @@ import { PSK_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } fr
 import { DigitalMeters, DigitalStrip } from './DigitalStrip'
 import { KeyboardTxLine } from './KeyboardTxLine'
 import { DockLog, KeyboardDock } from './KeyboardDock'
-import { DigitalBoardTools, DigitalLine } from './digitalScreen'
+import { DigitalBoardTools, DigitalLine, useDigitalBoardInUse } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
 import { SpotsPanel } from './SpotsPanel'
 import { NeededPanel } from './NeededPanel'
@@ -204,12 +205,25 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
   // md and up, the read-only TX meters in the strip's meters cell (SSTV's, JS8's and Phone's
   // arrangement, #489): the audio drive is set against the radio's ALC, and Po shows the carrier.
   const chrome = useCompactChrome()
+  // THE BOARD IN USE (features/widgets/boardHost): this screen's place shows a board of the operator's own once one is
+  // picked; until then the factory board, drawn from this window's record as before. The ⊞ Panels entries that are a
+  // widget of the board read and write the board in use (components/digitalScreen `useDigitalBoardInUse`).
+  const digitalBoard = useDigitalBoardInUse<PskPanelId>({
+    screen: 'psk',
+    framed,
+    onAir: snap != null && isOnAir(snap.radio),
+    contestRunning: snap?.fieldDay?.running === true,
+    widgetOf: PSK_WIDGET_OF,
+  })
   const host = panels
-    ? panelHost(panels, { menu: PSK_PANEL_IDS, side: [], main: 'stream', labels: pskPanelLabels(), shipsHidden: PSK_PANELS.defaultRemoved })
+    ? panelHost(digitalBoard.api(panels), { menu: PSK_PANEL_IDS, side: [], main: 'stream', labels: pskPanelLabels(), shipsHidden: PSK_PANELS.defaultRemoved })
     : null
   // No panel record (a render without a host): every pane at its vocabulary's default — shown,
   // except the RF scope pane, which ships hidden (`defaultRemoved`).
   const shown = (id: PskPanelId) => (host ? host.shown(id) : !PSK_PANELS.defaultRemoved?.includes(id))
+  // IN THE BOARD FRAME A PANE IS BUILT WHATEVER IS TICKED: which panes are on the board is the board's alone (the
+  // ticks are applied to the board, at `board`), so a pane a board places is never without its element.
+  const built = (id: PskPanelId) => framed || shown(id)
   // The pane's own ✕ — the SAME setPanelState the ⊞ tick makes (panelHost.closeProps).
   const closeProps = (id: PskPanelId) => (host ? host.closeProps(id) : {})
   // THE DIVIDER BETWEEN THE TRANSCRIPT AND THE LOG STRIP (layout L6) — RTTY's, for the same shell:
@@ -680,13 +694,27 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
   const [cardHost, setCardHost] = useState<HTMLElement | null>(null)
   const spotsFeed = useSpotsFeed()
   const neededBoard = useNeededBoard()
-  const [headFill, setHeadFill] = useHeadFill(PSK_HEAD_FILL_KEY)
+  const [headFill] = useHeadFill(PSK_HEAD_FILL_KEY)
   const shownKey = PSK_PANEL_IDS.filter((id) => shown(id)).join(',')
-  const board = useMemo(() => {
-    const on = new Set(shownKey.split(','))
-    const hidden = new Set(PSK_PANEL_IDS.filter((id) => !on.has(id)).map((id) => PSK_WIDGET_OF[id]))
+  // The factory board as this window shows it: less the widgets of the entries `ticked` says are off.
+  const factoryBoardOf = (ticked: (id: PskPanelId) => boolean) => {
+    const hidden = new Set(PSK_PANEL_IDS.filter((id) => !ticked(id)).map((id) => PSK_WIDGET_OF[id]))
     return withHeadFill(digitalBoardShown(PSK_BOARD, (w) => !hidden.has(w)), headFill)
-  }, [shownKey, headFill])
+  }
+  const ownBoard = digitalBoard.own
+  const board = useMemo(
+    // A board of the operator's own is drawn as it is stored: nothing in this window's record takes a pane off it.
+    () => (ownBoard ? withHeadFill(ownBoard, headFill) : factoryBoardOf(shown)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shownKey, headFill, ownBoard],
+  )
+  // The first change to the factory board: the board on screen with one entry flipped, or null where that changes
+  // nothing on it.
+  digitalBoard.drawn.current = board
+  digitalBoard.factoryWith.current = (tick, on) => {
+    const changed = factoryBoardOf((id) => (id === tick ? on : shown(id)))
+    return JSON.stringify([changed.layouts, changed.head]) === JSON.stringify([board.layouts, board.head]) ? null : changed
+  }
 
   // THE PARTS THE COCKPIT AND ITS BOARD FRAME BOTH DRAW: one element each, so the two forms share every handler.
   const armBtn = <>
@@ -1047,9 +1075,9 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={onSetFrequency ? commitDial : undefined} digitTune={onSetFrequency != null} wheelSensitivity={wheelSensitivity} />}
         />
       ) : null,
-      waterfall: shown('scope') ? waterfallEl : null,
-      rfScope: shown('rfScope') ? rfScopeEl : null,
-      pskStream: shown('stream') ? (
+      waterfall: built('scope') ? waterfallEl : null,
+      rfScope: built('rfScope') ? rfScopeEl : null,
+      pskStream: built('stream') ? (
         <CockpitPaneFrame title={t('psk.pane.stream.title')} paneId="stream" {...closeProps('stream')}>
           <div className="cw-decode psk-stream" title={t('psk.stream.title')}>
             <div className="cw-decode-head">
@@ -1083,8 +1111,8 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           </div>
         </CockpitPaneFrame>
       ) : null,
-      recent: snap && shown('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
-      stats: snap && shown('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={mode.name} logTick={snap.logTick} /> : null,
+      recent: snap && built('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
+      stats: snap && built('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={mode.name} logTick={snap.logTick} /> : null,
     }
     const strip = snap ? (
       <DigitalStrip
@@ -1132,11 +1160,11 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
         <BoardFrame
           frame="psk"
           board={board}
-          factory
+          factory={ownBoard == null}
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderDigitalWidget(ctx, 'psk')}
           tabLabel={digitalTabLabel}
-          onHeadFill={setHeadFill}
+          headDivider
           strip={strip}
           dock={
             <KeyboardDock
@@ -1171,14 +1199,15 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
         />
         <DigitalBoardTools
           active={active}
+          control={digitalBoard.control(board)}
           panels={
             host && panels ? (
               <PanelsMenu
                 items={host.menuItems}
-                onToggle={(id, show) => panels.setPanelState(id as PskPanelId, show ? 'docked' : 'removed')}
+                onToggle={(id, show) => digitalBoard.api(panels).setPanelState(id as PskPanelId, show ? 'docked' : 'removed')}
                 onUndo={panels.undo}
                 canUndo={panels.canUndo}
-                onReset={panels.reset}
+                onReset={() => digitalBoard.reset(panels.reset)}
                 stopRoot='main.board-frame[data-frame="psk"]'
               />
             ) : undefined

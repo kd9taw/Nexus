@@ -48,7 +48,7 @@ import {
   MessagesSquare,
   Captions,
 } from 'lucide-react'
-import { Fragment, useEffect, useId, useRef, useState, type ButtonHTMLAttributes } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { Tooltip, TooltipProvider } from '../components/ui/Tooltip'
 import { t, type MessageKey } from '../i18n'
 import { type FeatureId, type View } from '../features/registry'
@@ -504,8 +504,12 @@ export function AreaNav() {
 }
 
 /** THE SECTIONS of the area on screen, in the second row. An area of one screen lists nothing: its
- *  button in the bar is the screen. */
-export function SectionNav() {
+ *  button in the bar is the screen.
+ *
+ *  `over`: what stands over the sections' box while a board is edited (the edit bar). THE BOX IS THE SAME BOX: the
+ *  tabs stay in it, unseen and out of the tab order, so the row keeps its lines and its height and the transmit strip
+ *  under it does not move when edit mode begins or ends. */
+export function SectionNav({ over }: { over?: ReactNode }) {
   const c = useShellChrome()
   useSatellitesArea()
   const saved = useShellOrder()
@@ -517,9 +521,11 @@ export function SectionNav() {
   if (!c || !area) return null
   const isOn = (v: View) => c.enabled[v as FeatureId] !== false
   const clubBoardOn = c.fdActive && c.onClubBoard != null
+  // Under the edit bar a tab keeps its box and is otherwise not there: unseen, unfocusable, not announced.
+  const unseen = over ? { tabIndex: -1, 'aria-hidden': true, disabled: true, style: { visibility: 'hidden' as const } } : {}
   return (
     <TooltipProvider>
-      <nav className="shell-sections" data-fit-content="" aria-label={t('frame.sections.aria', { area: areaLabel(area) })}>
+      <nav className="shell-sections" data-fit-content="" aria-label={t('frame.sections.aria', { area: areaLabel(area) })} data-editing={over ? '' : undefined}>
         {sections.filter(isOn).map((view) => {
           const { label, title } = sectionWords(view, c.contest)
           const active = view === c.view
@@ -534,6 +540,7 @@ export function SectionNav() {
                   aria-current={active ? 'page' : undefined}
                   aria-label={title}
                   onClick={() => openSection(c, view)}
+                  {...unseen}
                 >
                   {label}
                 </button>
@@ -557,6 +564,7 @@ export function SectionNav() {
                     onClick={() => {
                       if (clubBoardOn) c.onClubBoard?.()
                     }}
+                    {...unseen}
                   >
                     <Users size={14} strokeWidth={1.75} aria-hidden="true" />
                     {t('nav.fdClub.label')}
@@ -567,11 +575,12 @@ export function SectionNav() {
           )
         })}
         {isCustomOrder(saved) && (
-          <button type="button" className="shell-order-reset" title={t('nav.order.reset.title')} onClick={() => writeOrder(null)}>
+          <button type="button" className="shell-order-reset" title={t('nav.order.reset.title')} onClick={() => writeOrder(null)} {...unseen}>
             <RotateCcw size={13} strokeWidth={1.75} aria-hidden="true" />
             <span>{t('nav.order.reset.label')}</span>
           </button>
         )}
+        {over}
       </nav>
     </TooltipProvider>
   )

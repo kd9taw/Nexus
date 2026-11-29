@@ -23,5 +23,10 @@ export const TX_SURFACES = '.cockpit-txstrip, .cockpit-txdock, .cockpit-txdock-k
  *  Stop TX wherever it is drawn, the docks' Esc/Stop, RTTY's sequencer Abort, SSTV's Stop), wherever it sits. A RULE, not a list of the rows
  *  stops happen to sit in: RTTY's Abort stands in a dock row outside the keep row, and folded that row
  *  scrolls with the panes under no other surface here, so a pop-up stood over Abort. A stop added anywhere
- *  later is kept clear the day it carries the marker it must carry anyway (stop-line.test.tsx). */
+ *  later is kept clear the day it carries the marker it must carry anyway (stop-line.test.tsx).
+ *
+ *  THE SATELLITE TRACK'S STOP IS ONE OF THEM since it took the marker (`sat-track-stop`, SatellitesView). It keys
+ *  nothing, but every reader of the marker now keeps off it as off any stop: the pop-up column (Toasts), the call card
+ *  (CallCard), the recall and best-times cards, and the prompt to log (LogConfirm), wherever they are drawn over
+ *  Satellites. */
 export const TX_AVOID = `${TX_SURFACES}, ${STOP_CONTROL}`

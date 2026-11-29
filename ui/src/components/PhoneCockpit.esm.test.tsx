@@ -12,6 +12,7 @@ import { PhoneCockpit } from './PhoneCockpit'
 import { pushToast } from '../toast'
 import type { AppSnapshot, FieldDayStatus } from '../types'
 import type { PanelLayoutApi, PhonePanelId } from '../features/panelState'
+import { saveKeyerFold } from '../features/keyerFold'
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -341,7 +342,9 @@ describe('Enter Sends Message in the Phone cockpit', () => {
   })
 
   it('steps aside while the keyer is hidden: nothing plays, Enter logs, and the plate says why', async () => {
-    await renderCockpit({ removed: ['voiceKeyer'] })
+    // Hidden is FOLDED now: the keyer's fold is the dock's own key (features/keyerFold), not a pane's state.
+    saveKeyerFold('folded')
+    await renderCockpit()
     fireEvent.change(stripCall(), { target: { value: 'K9AAA' } })
     fireEvent.change(qthBox(), { target: { value: 'COOK' } })
     await flush()

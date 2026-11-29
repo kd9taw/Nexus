@@ -24,15 +24,30 @@
 //     tabindex), arrows move and wrap, Home and End jump, and the shown tab follows the focus. A cell
 //     tabbed at one width class and stacked at another is the same tree with the tab list's place held
 //     empty, so the switch between the two remounts none of its widgets.
-import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+//   · EDIT MODE ADDS A CAP TO EACH WIDGET FRAME AND REMOUNTS NOTHING (`edit`, features/boards/BoardEditLayer): the
+//     cap is one more child after the widget, so the widget is the same element in the same place in both states.
+//   · THE HEAD'S HEIGHT CHANGES ONLY IN EDIT MODE, ON THE DROP, AND NEVER ON THE AIR. The divider under the head is
+//     a divider only while the board is being edited and nothing is paused; at every other time the same box
+//     stands there and does nothing, so the transmit strip is at the same place in both states. A drag moves
+//     the divider alone, as a preview: the height is asked for once, on release, and the owner of edit mode
+//     decides (boardEditMode).
+//     ONE NAMED EXCEPTION, TEMPO'S WATERFALL (`onHeadFill`, the operator's ruling of 2026-11-28 on #549): Tempo's
+//     factory board keeps the drag it had before boards could be edited, outside edit mode, off the air. It is the
+//     same divider in the same box, previewed the same way and applied once on release, so the strip still stands
+//     still through the drag; the height is the window's record (components/ftScreen `useHeadFill`), not the board's.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem } from './boardGrid'
-import { HEAD_FILL_MAX_EM, HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board, type BoardCatalog, type BoardSettings } from './boardSchema'
+import { HEAD_FILL_MAX_EM, HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board, type BoardCatalog, type BoardSettings, settingsOf } from './boardSchema'
 import { PaneSeam } from '../../components/PaneSeam'
 import type { FrameId } from './frames'
 import { useBoardWindow } from './useBoardWindow'
 import { useShownTab } from './boardTabs'
+import { BoardEditCap, BoardEditGuide, type RegionEdit } from './BoardEditLayer'
+import type { BoardEditApi } from './boardEditMode'
+import { BoardPalette } from './BoardPalette'
+import { BoardDividers } from './BoardDividers'
 
 /** What a widget is handed: itself in its stack, the cell it stands in, and its own settings. Never
  *  a size. */
@@ -78,15 +93,25 @@ function CellStack({
   boardId,
   cell,
   label,
+  reveal,
   children,
 }: {
   boardId: string
   cell: ResolvedCell
+  /** A widget edit mode asks to bring into view (boardEditMode `reveal`): where it is a tab of this cell that is not
+   *  shown, its tab is shown, so a panel just added or found is on screen. */
+  reveal?: { key: string; n: number } | null
   label: (item: ResolvedItem) => ReactNode
   children: (item: ResolvedItem, panel?: { id: string; tab: string; shown: boolean }) => ReactNode
 }) {
   const keys = useMemo(() => cell.items.map((i) => i.key), [cell.items])
   const [shown, show] = useShownTab(boardId, cell.key, keys)
+  const asked = reveal && cell.tabs && keys.includes(reveal.key) ? reveal : null
+  useEffect(() => {
+    if (asked) show(asked.key)
+    // Once for each request (its count), not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked?.key, asked?.n])
   const onKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     const i = keys.indexOf(shown)
     const n = keys.length
@@ -131,8 +156,24 @@ function CellStack({
   )
 }
 
+/** Where the screen's own table stands in the canvas's stacking order while the board is edited: above every layer the
+ *  editor draws there (cockpit-panes.css, THE EDIT LAYER: the guide, the dividers, the ghost, the palette). The canvas
+ *  is a stacking context of its own, so this lifts the table over the editor and over nothing outside the canvas. A
+ *  test holds it above the sheet's highest layer (boardSheet.test). */
+export const ABOVE_THE_EDITOR = 4
+
+/** THE PALETTE BESIDE THE BOARD, on a screen with a table of its own. The table stands above the palette's drawer
+ *  (above), so a drawer over the board would lie UNDER the table wherever the two met, out of reach. There the board
+ *  gives way instead: while the palette is open the canvas has one more column track at its right, this wide, that no
+ *  cell stands in, and the palette is told to be exactly as wide (`--board-palette-width`, cockpit-panes.css). Never
+ *  more than half the canvas, so the table keeps at least the other half.
+ *  KNOWN: a divider dragged meanwhile snaps by the 24 units of the WHOLE canvas, the palette's column included, so its
+ *  steps are coarser than the columns it moves until the palette is shut. The widths it leaves are still whole units
+ *  of the board, and nothing is clipped; adding and resizing are seldom done at once. */
+export const PALETTE_BESIDE = 'min(22em, 50%)'
+
 /** Every cell of a resolved region, each a stack of widget frames (a tabbed cell under its tab list). */
-function Cells({ resolved, safe, renderWidget, tabLabel }: { resolved: ReturnType<typeof resolveLayout>; safe: Board | null; renderWidget: (ctx: BoardItemContext) => ReactNode; tabLabel: (item: ResolvedItem) => ReactNode }) {
+function Cells({ resolved, safe, renderWidget, tabLabel, edit }: { resolved: ReturnType<typeof resolveLayout>; safe: Board | null; renderWidget: (ctx: BoardItemContext) => ReactNode; tabLabel: (item: ResolvedItem) => ReactNode; edit?: RegionEdit | null }) {
   return (
     <>
       {resolved.cells.map((cell) => {
@@ -146,15 +187,20 @@ function Cells({ resolved, safe, renderWidget, tabLabel }: { resolved: ReturnTyp
             // A tab not shown stays mounted, hidden from assistive technology and out of the layout. The
             // `display` is inline because the sheet's one `.board-widget` rule (a flex box) outranks the
             // browser's own `[hidden]`, and the sheet has no state variants (cockpit-panes.css, THE BOARD GRID).
-            style={panel && !panel.shown ? { ...itemStyle(item), display: 'none' } : itemStyle(item)}
+            // The screen's own table, while the board is edited, stands above everything the editor draws over the
+            // canvas (the guide's lines, the dividers, a drag's ghost and the palette's drawer, the highest of them): it
+            // has no cap, what is in it stays live, and nothing may lie over it (inline for the same reason as `display`).
+            style={panel && !panel.shown ? { ...itemStyle(item), display: 'none' } : edit?.fixed(item.widget) ? { ...itemStyle(item), zIndex: ABOVE_THE_EDITOR } : itemStyle(item)}
             {...(panel ? { id: panel.id, role: 'tabpanel', 'aria-labelledby': panel.tab, hidden: !panel.shown } : {})}
           >
-            {renderWidget({ item, cell, settings: safe?.settings?.[item.key] })}
+            {renderWidget({ item, cell, settings: settingsOf(safe, item.key) })}
+            {/* The screen's own table gets no cap: it does not move, and what is in it stays live (boardSchema `fixed`). */}
+            {edit && !edit.fixed(item.widget) ? <BoardEditCap item={item} cell={cell} edit={edit} /> : null}
           </div>
         )
         return (
           <div className="board-cell" key={cell.key} data-cell={cell.key} data-rigid={cell.rigid || undefined} data-tabs={cell.tabs || undefined} style={cellStyle(cell)}>
-            <CellStack boardId={safe?.id ?? ''} cell={cell} label={tabLabel}>
+            <CellStack boardId={safe?.id ?? ''} cell={cell} label={tabLabel} reveal={edit?.api.reveal}>
               {widget}
             </CellStack>
           </div>
@@ -174,6 +220,15 @@ function useSafeBoard(board: Board, catalog: BoardCatalog, frame: FrameId, facto
 
 const defaultTabLabel = (item: ResolvedItem) => item.key
 
+/** What a region hands its caps while its board is edited (BoardEditLayer `RegionEdit`), or null. */
+function useRegionEdit(edit: BoardEditApi | null | undefined, region: 'head' | 'canvas', resolved: ReturnType<typeof resolveLayout>, win: BoardWindow, catalog: BoardCatalog): RegionEdit | null {
+  return useMemo(() => {
+    if (!edit || !resolved.tier) return null
+    const canvas = region === 'canvas' && win.width != null ? { widthPx: win.width, fontPx: win.fontPx } : undefined
+    return { api: edit, at: { region, tier: resolved.tier, canvas }, resolved, permanent: (w: string) => catalog.get(w)?.permanent === true, fixed: (w: string) => catalog.get(w)?.fixed === true }
+  }, [edit, region, resolved, win.width, win.fontPx, catalog])
+}
+
 /** A region's window with its tier held to the window's class, where the frame asks (`BoardWindow.hold`). */
 function useHeldWindow(win: BoardWindow, hold: boolean): BoardWindow {
   return useMemo(() => (hold && win.tier ? { ...win, hold: win.tier } : win), [win, hold])
@@ -188,7 +243,10 @@ export function BoardCanvas({
   tabLabel = defaultTabLabel,
   onTier,
   windowTier = false,
+  edit = null,
 }: {
+  /** The board is being edited (features/boards/boardEditMode): each widget gets its cap, the canvas its guide. */
+  edit?: BoardEditApi | null
   /** The frame this canvas stands in. A board made for another frame is not drawn: the canvas is
    *  empty, so a sender's board can never be shown where its senders may not stand. */
   frame: FrameId
@@ -212,13 +270,26 @@ export function BoardCanvas({
   const { ref, win: own } = useBoardWindow<HTMLDivElement>()
   const win = useHeldWindow(own, windowTier)
   const safe = useSafeBoard(board, catalog, frame, factory)
-  const resolved = useMemo(() => resolveLayout(safe?.layouts ?? {}, win, sizingOf(catalog)), [safe, win, catalog])
+  const sizing = useMemo(() => sizingOf(catalog), [catalog])
+  const resolved = useMemo(() => resolveLayout(safe?.layouts ?? {}, win, sizing), [safe, win, sizing])
   useEffect(() => {
     onTier?.(resolved.tier)
   }, [onTier, resolved.tier])
+  const arranging = edit?.arranging
+  useEffect(() => {
+    arranging?.(resolved.tier)
+  }, [arranging, resolved.tier])
+  const region = useRegionEdit(edit, 'canvas', resolved, win, catalog)
+  // The open palette stands beside a board that holds its screen's own table, never over it (PALETTE_BESIDE).
+  const beside = edit?.palette.open === true && region != null && resolved.cells.some((c) => c.items.some((i) => region.fixed(i.widget)))
+  const style = beside ? ({ ...gridStyle(resolved), '--board-cols': `${resolved.colTemplate} ${PALETTE_BESIDE}`, '--board-palette-width': PALETTE_BESIDE } as CSSProperties) : gridStyle(resolved)
   return (
-    <div className="board-canvas" ref={ref} role="group" aria-label={safe?.name || undefined} data-board={safe?.id} data-board-cols={resolved.cols} style={gridStyle(resolved)}>
-      <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} />
+    <div className="board-canvas" ref={ref} role="group" aria-label={safe?.name || undefined} data-board={safe?.id} data-board-cols={resolved.cols} data-edit-tier={region?.at.tier} style={style}>
+      <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
+      {/* The guide's 24 units are the canvas's whole width, which the columns are not while the palette stands beside them. */}
+      {region && !beside ? <BoardEditGuide /> : null}
+      {region && edit && !edit.paused ? <BoardDividers canvas={ref} edit={edit} at={region.at} resolved={resolved} sizing={sizing} /> : null}
+      {edit?.palette.open ? <BoardPalette palette={edit.palette} unitEm={win.width != null && win.fontPx > 0 ? win.width / 24 / win.fontPx : null} /> : null}
     </div>
   )
 }
@@ -274,9 +345,8 @@ export function headFillRange({ em, fontPx, cap, vh, room }: { em: number; fontP
  * or a contact, because Stop TX stands right under it; a widget in the head keeps its height fixed
  * for a given width.
  *
- * Its divider (`onHeadFill`) is the frame's seam under the head: it drags the fill height, writes it
- * live as `--board-head-fill`, and hands the host the em to store for this tier (null: the factory
- * value back). Without `onHeadFill`, or with no sharing row, there is no divider.
+ * Its divider is the frame's seam under the head (see the header: live in edit mode only, applied on the drop; Tempo's, outside it too).
+ * With no sharing row there is none.
  */
 export function BoardHead({
   frame,
@@ -285,8 +355,10 @@ export function BoardHead({
   catalog,
   renderWidget,
   tabLabel = defaultTabLabel,
-  onHeadFill,
   windowTier = false,
+  edit = null,
+  divider = false,
+  onHeadFill,
 }: {
   frame: FrameId
   board: Board
@@ -294,8 +366,14 @@ export function BoardHead({
   catalog: BoardCatalog
   renderWidget: (ctx: BoardItemContext) => ReactNode
   tabLabel?: (item: ResolvedItem) => ReactNode
-  onHeadFill?: (tier: BoardTier, em: number | null) => void
   windowTier?: boolean
+  /** The board is being edited (see the header): the widgets get their caps and the divider is live. */
+  edit?: BoardEditApi | null
+  /** The head has its divider's box (see the header). */
+  divider?: boolean
+  /** Tempo's live drag outside edit mode (see the header's one exception): the divider's box is a divider while the
+   *  board is not being edited, and the height it asks for on release goes here. Absent: the box does nothing. */
+  onHeadFill?: (tier: BoardTier, em: number | null) => void
 }) {
   const { ref, win: own } = useBoardWindow<HTMLDivElement>()
   const win = useHeldWindow(own, windowTier)
@@ -305,6 +383,7 @@ export function BoardHead({
   const em = safe ? headFillEm(safe, tier) : 0
   const cap = headFillCap(tier, frame)
   const room = useHeadRoom(ref, headYields(frame), resolved.rowTemplate)
+  const region = useRegionEdit(edit, 'head', resolved, win, catalog)
   if (!safe?.head || resolved.cells.length === 0) return null
   // A head that yields is drawn at the room the frame leaves it where its stored height is more (the sheet's clamp
   // still holds it to its 5em floor and its cap); the stored height is the operator's and is never written back, so
@@ -314,10 +393,20 @@ export function BoardHead({
   const fills = resolved.rowTemplate.includes(HEAD_FILL_ROW)
   return (
     <>
-      <div className="board-head" ref={ref} role="group" aria-label={t('board.head.aria')} data-board-cols={resolved.cols} style={style}>
-        <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} />
+      <div className="board-head" ref={ref} role="group" aria-label={t('board.head.aria')} data-board-cols={resolved.cols} data-edit-tier={region?.at.tier} style={style}>
+        <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
       </div>
-      {onHeadFill && fills && tier ? <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} room={room} onCommit={(v) => onHeadFill(tier, v)} /> : null}
+      {divider && fills && tier ? (
+        edit && !edit.paused ? (
+          <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} room={room} onCommit={(v) => edit.headFill(tier, v)} />
+        ) : onHeadFill && !edit ? (
+          // Tempo's waterfall drag, live outside edit mode (see the header): the same divider, its height the window's.
+          <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} room={room} onCommit={(v) => onHeadFill(tier, v)} />
+        ) : (
+          // The divider's own box, doing nothing (see the header): the strip under it stands where it does in edit mode.
+          <div className="pane-splitter horizontal board-head-seam" aria-hidden="true" data-rest="" style={{ cursor: 'default', pointerEvents: 'none' }} />
+        )
+      ) : null}
     </>
   )
 }
@@ -365,10 +454,30 @@ function useHeadRoom(head: RefObject<HTMLDivElement>, yields: boolean, rows: str
   return room
 }
 
-/** The divider under the head: the head's fill height, in px on screen, stored in em. */
+/** The divider under the head, in edit mode: the head's fill height, in px on screen, asked for in em on release.
+ *  WHILE IT IS DRAGGED IT FOLLOWS THE POINTER AS A PREVIEW AND NOTHING ELSE MOVES: the divider itself is shifted by a
+ *  transform, which changes no layout, so the head and the transmit strip under it stand still until the drop and
+ *  move once. The divider is under the strip in the frame's stacking (cockpit-panes.css), so dragged down it passes
+ *  behind the strip and covers nothing of it. Esc cancels a drag in flight (and still halts): the preview goes back
+ *  and the release after it asks for nothing. */
 function HeadSeam({ head, em, cap, fontPx, room, onCommit }: { head: RefObject<HTMLDivElement>; em: number; cap: number; fontPx: number; room: number | null; onCommit: (em: number | null) => void }) {
   const { min, max, value } = headFillRange({ em, fontPx, cap, vh: vhEff(), room })
-  const paint = (px: number) => head.current?.style.setProperty('--board-head-fill', `${Math.round((px / fontPx) * 100) / 100}em`)
+  // The divider's own element: the head's next sibling in the frame.
+  const seam = () => head.current?.nextElementSibling as HTMLElement | null | undefined
+  // The timer that takes a preview off where a drop changed nothing: one at a time, and none left over a new drag.
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const preview = (px: number | null) => {
+    if (settle.current != null) clearTimeout(settle.current)
+    settle.current = null
+    const el = seam()
+    if (!el) return
+    if (px == null) el.style.removeProperty('transform')
+    else el.style.setProperty('transform', `translateY(${Math.round((px - value) * 100) / 100}px)`)
+  }
+  // A preview left by a drop is taken off as the new height lands (with it, before the paint, so the divider does not
+  // jump back and forth), never by a render in between: the screen draws again many times during a drag.
+  useLayoutEffect(() => preview(null), [value])
+  useEffect(() => () => void (settle.current != null && clearTimeout(settle.current)), [])
   return (
     <PaneSeam
       axis="y"
@@ -377,10 +486,15 @@ function HeadSeam({ head, em, cap, fontPx, room, onCommit }: { head: RefObject<H
       min={min}
       max={max}
       grows={1}
-      onPaint={paint}
-      onCommit={(px: number) => onCommit(Math.round((px / fontPx) * 100) / 100)}
+      onPaint={preview}
+      onCommit={(px: number) => {
+        onCommit(Math.round((px / fontPx) * 100) / 100)
+        // Where the height did not change (refused on the air, or already there) nothing lands: the preview goes back.
+        settle.current = setTimeout(() => preview(null), 80)
+      }}
       onReset={() => onCommit(null)}
-      onCancel={() => paint(value)}
+      onCancel={() => preview(null)}
+      escCancels
       label={t('board.head.seam.label')}
     />
   )

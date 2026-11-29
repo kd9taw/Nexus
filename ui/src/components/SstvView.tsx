@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { confirmDialog } from '../confirm'
 import type { AppSnapshot, BandChannel, SstvGalleryEntry, SstvHealth, SstvState } from '../types'
+import { isOnAir } from '../types'
 import { Waterfall } from './Waterfall'
 import { RfScopePane } from './RfScopePane'
 import { CockpitDial, CockpitHeader, CockpitPower, type CockpitHeaderPower } from './CockpitHeader'
@@ -17,7 +18,7 @@ import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
 import { SSTV_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
 import { DigitalStrip } from './DigitalStrip'
-import { DigitalBoardTools, DigitalLine } from './digitalScreen'
+import { DigitalBoardTools, DigitalLine, useDigitalBoardInUse } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
@@ -665,10 +666,23 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   // compact dock, `.cockpit-txstrip-meters`): SSTV carries the picture in the audio, so the ALC beside
   // the RF power and Tune is what keeps an overdriven picture off the air. Below md there is no room.
   const chrome = useCompactChrome()
-  const host = panels ? panelHost(panels, { menu: SSTV_PANEL_IDS, side: [], main: 'gallery', labels: sstvPanelLabels(), shipsHidden: SSTV_PANELS.defaultRemoved }) : null
+  // THE BOARD IN USE (features/widgets/boardHost): this screen's place shows a board of the operator's own once one is
+  // picked; until then the factory board, drawn from this window's record as before. The ⊞ Panels entries that are a
+  // widget of the board read and write the board in use (components/digitalScreen `useDigitalBoardInUse`).
+  const digitalBoard = useDigitalBoardInUse<SstvPanelId>({
+    screen: 'sstv',
+    framed,
+    onAir: snap != null && isOnAir(snap.radio),
+    contestRunning: snap?.fieldDay?.running === true,
+    widgetOf: SSTV_WIDGET_OF,
+  })
+  const host = panels ? panelHost(digitalBoard.api(panels), { menu: SSTV_PANEL_IDS, side: [], main: 'gallery', labels: sstvPanelLabels(), shipsHidden: SSTV_PANELS.defaultRemoved }) : null
   // No panel record (a render without a host): every pane at its vocabulary's default — shown,
   // except the RF scope pane, which ships hidden (`defaultRemoved`).
   const shown = (id: SstvPanelId) => (host ? host.shown(id) : !SSTV_PANELS.defaultRemoved?.includes(id))
+  // IN THE BOARD FRAME A PANE IS BUILT WHATEVER IS TICKED: which panes are on the board is the board's alone (the
+  // ticks are applied to the board, at `board`), so a pane a board places is never without its element.
+  const built = (id: SstvPanelId) => framed || shown(id)
   // The pane's own ✕ — the SAME setPanelState the ⊞ tick makes (panelHost.closeProps).
   const closeProps = (id: SstvPanelId) => (host ? host.closeProps(id) : {})
   // THE LARGE TX METERS PANE: ships hidden, so with no panel record it stays hidden (CW's and Phone's rule).
@@ -1877,13 +1891,27 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   const { ref: panesRef } = useRegionCols<HTMLDivElement>(1, true)
   // THE BOARD FRAME's own state (`framed`): the head's stored heights, and the factory board as this window's ⊞ Panels
   // list has it (the view's own panel record, by SSTV's pane ids).
-  const [headFill, setHeadFill] = useHeadFill(SSTV_HEAD_FILL_KEY)
+  const [headFill] = useHeadFill(SSTV_HEAD_FILL_KEY)
   const shownKey = SSTV_PANEL_IDS.filter((id) => shown(id)).join(',')
-  const board = useMemo(() => {
-    const on = new Set(shownKey.split(','))
-    const hidden = new Set(SSTV_PANEL_IDS.filter((id) => !on.has(id)).map((id) => SSTV_WIDGET_OF[id]))
+  // The factory board as this window shows it: less the widgets of the entries `ticked` says are off.
+  const factoryBoardOf = (ticked: (id: SstvPanelId) => boolean) => {
+    const hidden = new Set(SSTV_PANEL_IDS.filter((id) => !ticked(id)).map((id) => SSTV_WIDGET_OF[id]))
     return withHeadFill(digitalBoardShown(SSTV_BOARD, (w) => !hidden.has(w)), headFill)
-  }, [shownKey, headFill])
+  }
+  const ownBoard = digitalBoard.own
+  const board = useMemo(
+    // A board of the operator's own is drawn as it is stored: nothing in this window's record takes a pane off it.
+    () => (ownBoard ? withHeadFill(ownBoard, headFill) : factoryBoardOf(shown)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shownKey, headFill, ownBoard],
+  )
+  // The first change to the factory board: the board on screen with one entry flipped, or null where that changes
+  // nothing on it.
+  digitalBoard.drawn.current = board
+  digitalBoard.factoryWith.current = (tick, on) => {
+    const changed = factoryBoardOf((id) => (id === tick ? on : shown(id)))
+    return JSON.stringify([changed.layouts, changed.head]) === JSON.stringify([board.layouts, board.head]) ? null : changed
+  }
 
   // THE PARTS THE VIEW AND ITS BOARD FRAME BOTH DRAW: one element each, so the two forms share every handler.
   const rxControls = <>
@@ -2045,7 +2073,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
             </div>
           </div>
     </>
-  const galleryPane = shown('gallery') ? (
+  const galleryPane = built('gallery') ? (
         <CockpitPaneFrame
           title={t('sstv.panel.gallery')}
           paneId="gallery"
@@ -2147,7 +2175,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           </div>
         </CockpitPaneFrame>
   ) : null
-  const composePane = shown('txcompose') ? (
+  const composePane = built('txcompose') ? (
         <CockpitPaneFrame title={t('sstv.panel.txcompose')} paneId="txcompose" fit="content" {...closeProps('txcompose')}>
           {/* Unnamed section: the frame above is the landmark ("Transmit"); the wrapper
               stays for its column layout, with `.pane-body > .panel` stripping the
@@ -2581,7 +2609,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
         />
       ) : null,
       // The waterfall alone: the receiver's words stand in the Receive pane, so the head's row is all picture.
-      waterfall: shown('scope') ? <div className="sstv-band">{bandWaterfall}</div> : null,
+      waterfall: built('scope') ? <div className="sstv-band">{bandWaterfall}</div> : null,
       sstvReceive: (
         <CockpitPaneFrame title={t('sstv.stage.aria')} paneId="sstvReceive">
           {/* The receive controls as the pane's first row, which wraps (in a pane head they ran past its edge at
@@ -2601,11 +2629,11 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
       ),
       sstvGallery: galleryPane,
       sstvComposer: composePane,
-      rfScope: shown('rfScope') ? (
+      rfScope: built('rfScope') ? (
         <RfScopePane closeProps={closeProps('rfScope')} dialMhz={snap?.radio.dialMhz ?? 0} keyed={sending || (snap?.radio.tuning ?? false)} theme={theme} active={active} privilegeMode={snap?.radio.operatingMode} />
       ) : null,
       // In the board the pane fills its widget box; its share of the column is the board item's weight (SSTV_BOARD).
-      txMetersPane: hasMetersPane && snap ? <TxMetersPane radio={snap.radio} weight={1} close={closeProps('txMetersPane')} digital /> : null,
+      txMetersPane: host != null && snap ? <TxMetersPane radio={snap.radio} weight={1} close={closeProps('txMetersPane')} digital /> : null,
       spotsBoard: null,
       neededBoard: null,
     }
@@ -2645,24 +2673,25 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
         <BoardFrame
           frame="sstv"
           board={board}
-          factory
+          factory={ownBoard == null}
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderDigitalWidget(ctx, 'sstv')}
           tabLabel={digitalTabLabel}
-          onHeadFill={setHeadFill}
+          headDivider
           strip={strip}
           dock={txBar}
         />
         <DigitalBoardTools
           active={active}
+          control={digitalBoard.control(board)}
           panels={
             host && panels ? (
               <PanelsMenu
                 items={host.menuItems}
-                onToggle={(id, show) => panels.setPanelState(id as SstvPanelId, show ? 'docked' : 'removed')}
+                onToggle={(id, show) => digitalBoard.api(panels).setPanelState(id as SstvPanelId, show ? 'docked' : 'removed')}
                 onUndo={panels.undo}
                 canUndo={panels.canUndo}
-                onReset={panels.reset}
+                onReset={() => digitalBoard.reset(panels.reset)}
                 stopRoot='main.board-frame[data-frame="sstv"]'
               />
             ) : undefined

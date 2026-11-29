@@ -40,8 +40,15 @@
 //     and sets them through its pane context).
 //   · `defaults` — the per-instance settings a fresh placement starts with (features/widgets/settings).
 //
+// PLACEABLE MEANS LISTED. An entry of the two source lists becomes a widget only where the placeable
+// manifest (features/widgets/placeable.manifest) names it with the same transmit class and the same
+// frames; one that the manifest lacks, or that disagrees with its line, is LEFT OUT and reported, like
+// every other refusal below. The registry therefore equals the manifest (registry.test.tsx holds the two
+// equal, both ways), and nothing becomes placeable, or becomes a sender, without a line changing there.
+//
 // THE STOP LINE, BY CONSTRUCTION. A transmit or safety control (PTT, Stop TX, send, abort, the macros)
-// can never have a registry id, so no board, import or stored blob can name one. Held three ways:
+// can never have a registry id, so no board, import or stored blob can name one. Held three ways, under
+// the allow-list above:
 //   · by TYPE: an id written as a literal (`defineWidgetId`) that
 //     normalises to a word of the stop line's name guard (panelState STOP_CONTROL_WORDS) is a type error;
 //     Both source lists are typed `as const`, so their ids are literals, and `SharedIdsNameNoStopControl`
@@ -73,8 +80,10 @@ import { paneById } from '../../components/connect/panes'
 import { paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { boardCatalog, specRefusal, type BoardCatalog, type BoardWidgetSpec } from '../boards/boardSchema'
 import type { FrameId } from '../boards/frames'
+import { BOX_OPTIONS, NO_OPTIONS, OWN_OPTIONS, WIDGET_PALETTE, type WidgetGroup, type WidgetOption } from './palette'
 import { WIDGET_DEFAULT_SETTINGS, type WidgetSettings } from './settings'
 import { COCKPIT_WIDGETS, type CockpitWidgetDef, type CockpitWidgetProps, type WidgetLinks } from './cockpitWidgets'
+import { PLACEABLE, manifestIndex, matchesManifest, type PlaceableEntry } from './placeable.manifest'
 
 type StopWord = (typeof STOP_CONTROL_WORDS)[number]
 
@@ -154,6 +163,24 @@ interface WidgetBase {
   readonly minHeightEm?: number
   readonly minHeightKnob?: string
   readonly usefulWidthEm?: number
+  /** A strip that may stand above the transmit strip (boardSchema `BoardWidgetSpec.head`). */
+  readonly head?: true
+  /** The homes it is bound to (boardSchema `BoardWidgetSpec.homes`). */
+  readonly homes?: readonly string[]
+  /** First in its stack at every size (boardSchema `BoardWidgetSpec.leads`). */
+  readonly leads?: true
+  /** Never taken off a board (boardSchema `BoardWidgetSpec.permanent`). */
+  readonly permanent?: true
+  /** On every board of its screen: the gate puts it back (boardSchema `BoardWidgetSpec.required`). */
+  readonly required?: true
+  /** The screen's own table (boardSchema `BoardWidgetSpec.fixed`). */
+  readonly fixed?: true
+  /** The palette's group for it, and the one line that says what it is (features/widgets/palette). */
+  readonly group: WidgetGroup
+  readonly describe: string
+  /** Its per-placement options (features/widgets/palette): the text size for a widget drawn in the shared box
+   *  frame (with what a Conditions box stores), none for one that draws itself unless it says so. */
+  readonly options: readonly WidgetOption[]
 }
 
 /** A Conditions box, drawn through the box body. */
@@ -185,6 +212,15 @@ export type BoxWidgetEntry = Extract<WidgetEntry, { source: 'box' }>
 /** Every shared widget links to both selection values, through its pane context. */
 const BOTH_LINKS: WidgetLinks = Object.freeze({ reads: Object.freeze(['station', 'band'] as const), publishes: Object.freeze(['station', 'band'] as const) })
 
+/** A widget's palette row: its group, and its one line AS A READER, called each time the line is asked for. The entry
+ *  carries it as a getter written out (below), never spread in: spreading an object reads its getters once, and the
+ *  line then stayed in whatever language Nexus was in when the registry was built. An id with no row (a test's own
+ *  list) is filed last, with no line: the registry's test holds that no real entry is. */
+function paletteOf(id: string): { readonly group: WidgetGroup; readonly describe: () => string } {
+  const row = WIDGET_PALETTE[id]
+  return { group: row?.group ?? 'station', describe: () => row?.describe() ?? '' }
+}
+
 function fromSharedPane(e: SharedPane): WidgetEntry {
   const role = e.role === 'fill' ? ({ role: 'fill', weight: e.weight } as const) : ({ role: 'content' } as const)
   const floor = paneRoleStyle(role.role === 'fill' ? { weight: role.weight } : { fit: 'content' }).minHeight
@@ -202,6 +238,11 @@ function fromSharedPane(e: SharedPane): WidgetEntry {
     frames: 'any',
     links: BOTH_LINKS,
     defaults: WIDGET_DEFAULT_SETTINGS,
+    group: paletteOf(e.id).group,
+    get describe() {
+      return paletteOf(e.id).describe()
+    },
+    options: BOX_OPTIONS,
     ...role,
   } as const
   return entry
@@ -227,7 +268,20 @@ function fromCockpitDef(d: CockpitWidgetDef): WidgetEntry {
     links: d.links,
     defaults: d.defaults,
     component: d.component,
+    group: paletteOf(d.id).group,
+    get describe() {
+      return paletteOf(d.id).describe()
+    },
+    // A cockpit entry with no element of its own behind it (a self-fed widget) is drawn in the shared box frame too,
+    // but its words are its component's own: no option until it declares one.
+    options: OWN_OPTIONS[d.id] ?? NO_OPTIONS,
     ...(d.ownFrame ? { ownFrame: true as const } : {}),
+    ...(d.head ? { head: true as const } : {}),
+    ...(d.homes ? { homes: d.homes } : {}),
+    ...(d.leads ? { leads: true as const } : {}),
+    ...(d.permanent ? { permanent: true as const } : {}),
+    ...(d.required ? { required: true as const } : {}),
+    ...(d.fixed ? { fixed: true as const } : {}),
     ...sizes,
     ...role,
   }
@@ -244,17 +298,28 @@ export function boardSpecOf(w: WidgetEntry): BoardWidgetSpec {
     ...(w.minHeightEm !== undefined ? { minHeightEm: w.minHeightEm } : {}),
     ...(w.minHeightKnob !== undefined ? { minHeightKnob: w.minHeightKnob } : {}),
     ...(w.usefulWidthEm !== undefined ? { usefulWidthEm: w.usefulWidthEm } : {}),
+    ...(w.head ? { head: true } : {}),
+    ...(w.homes ? { homes: w.homes } : {}),
+    ...(w.leads ? { leads: true } : {}),
+    ...(w.permanent ? { permanent: true } : {}),
+    ...(w.required ? { required: true } : {}),
+    ...(w.fixed ? { fixed: true } : {}),
+    // What the engine clamps a placement's stored record by: the declaration without its name.
+    options: w.options.map(({ label: _label, ...spec }) => spec),
   }
 }
 
-/** The registry built from the two lists: its widgets, and the entries left out (see THE STOP LINE). */
+/** The registry built from the two lists and the placeable manifest: its widgets, and the entries left out
+ *  (see PLACEABLE MEANS LISTED and THE STOP LINE). */
 export function buildWidgets(
   list: readonly SharedPane[],
   cockpit: readonly CockpitWidgetDef[] = COCKPIT_WIDGETS,
+  manifest: readonly PlaceableEntry[] = PLACEABLE,
 ): { widgets: WidgetEntry[]; excluded: string[] } {
   const widgets: WidgetEntry[] = []
   const excluded: string[] = []
   const taken = new Set<string>()
+  const placeable = manifestIndex(manifest)
   const leaveOut = (id: string, why: string) => {
     excluded.push(id)
     console.error(`widget "${id}" left out of the widget registry: ${why}`)
@@ -264,8 +329,12 @@ export function buildWidgets(
     if (isStopControlId(w.id)) leaveOut(w.id, 'it names a stop control (a transmit or safety control can never be a widget)')
     else {
       const refused = specRefusal(boardSpecOf(w))
+      const line = placeable.get(w.id)
       if (refused) leaveOut(w.id, refused)
       else if (taken.has(w.id)) leaveOut(w.id, 'its id is already a widget’s')
+      // The allow-list: a panel is placeable only as its manifest line says it is.
+      else if (!line) leaveOut(w.id, 'it is not in the placeable manifest (a panel is placeable only once it is listed there)')
+      else if (!matchesManifest(line, w)) leaveOut(w.id, 'its transmit class or its frames differ from its line in the placeable manifest')
       else {
         taken.add(w.id)
         widgets.push(w)

@@ -44,7 +44,11 @@
 //  10. RTTY'S HEAD IS ONE LINE (2026-11-14): beside its tuning scope at every size, the waterfall's head (title, hint and
 //      controls) stands on one line. On the floor screen it wrapped to two beside the scope (a 552-563 px waterfall)
 //      and the second line came out of the picture.
-//  11. EVERY STRIP DIVIDER FOLLOWS THE POINTER (2026-11-21). With a REAL mouse (pressed on the divider, moved 10 px at a
+//  11. EVERY STRIP DIVIDER FOLLOWS THE POINTER (2026-11-21), IN EDIT MODE (2026-11-26: a board head's height changes
+//      only while its board is edited, and is applied on the drop; outside edit mode the divider's box is no control,
+//      which the table's rows assert). So each framed screen is put in edit mode first, as an operator does, and what
+//      follows the pointer is the divider itself, as a preview: the head and the transmit strip under it move once, on
+//      the release. With a REAL mouse (pressed on the divider, moved 10 px at a
 //      time to 40 px, each way, and let go), on every horizontal strip divider of FT in both layouts, Tempo, SSTV,
 //      RTTY, CW, PSK, JS8, JTTY and Phone, at 1366×768 and 1920×1080: at every step the divider is where the pointer
 //      is, or stopped at an end of the range it announces; it stays where it was let go; and the page reports no
@@ -120,7 +124,10 @@ const MEASURE = `(() => {
   // and the head's divider (under the head) sets the head's fill height, which is its.
   const frame = [...document.querySelectorAll('.board-frame')].find(vis)
   const headWf = frame && [...frame.querySelectorAll('.board-head [data-widget="waterfall"], .board-head [data-widget="radioScope"]')].find(vis)
-  const headSeam = headWf && [...frame.querySelectorAll('.board-head-seam[role="separator"]')].find(vis)
+  // The divider's BOX stands under the head at all times; it is a divider (a separator that announces a height) only
+  // while the board is being edited. Outside edit mode the height is read off the head itself.
+  const headSeam = headWf && [...frame.querySelectorAll('.board-head-seam')].find(vis)
+  const headLive = !!headSeam && headSeam.getAttribute('role') === 'separator'
   const sep = headSeam ?? [...document.querySelectorAll('.pane-splitter.horizontal[role="separator"]')].filter(vis).find((s) => {
     const p = s.previousElementSibling
     return p && (p.matches('.waterfall-wrap, .ph-scope-panel') || p.querySelector('.waterfall-canvas, .ph-scope-canvas-wrap'))
@@ -131,7 +138,8 @@ const MEASURE = `(() => {
   const canvas = strip.querySelector('.waterfall-canvas, .ph-scope-canvas-wrap')
   const shell = strip.closest('main')
   const r = strip.getBoundingClientRect(), c = canvas.getBoundingClientRect()
-  const num = (a) => (sep ? Number(sep.getAttribute(a)) : null)
+  // (A head whose divider is not live: the height it stands at, which is all of its range until the board is edited.)
+  const num = (a) => (headSeam && !headLive ? r.height / zoomOf(strip) : sep ? Number(sep.getAttribute(a)) : null)
   // Is this button the topmost thing at its own centre, inside the window?
   const reach = (b) => {
     const q = b.getBoundingClientRect()
@@ -153,6 +161,8 @@ const MEASURE = `(() => {
     // In a board frame the waterfall shares its head row with other widgets (RTTY's tuning scope, a ticked radio scope):
     // the strip's width is the head's, as the cockpit's strip was the row holding both.
     framed: !!headSeam,
+    // The head's divider is a live control (true only while the board is edited).
+    headLive,
     // The waterfall's own cell in a board frame's head (its widget box): what a waterfall alone in the row fills.
     cellW: headSeam ? (() => {
       // The box the waterfall stands in inside its cell (a frame's picture box, its border inside the cell): its
@@ -360,6 +370,21 @@ async function dragged(hash, size, extra = {}, plant = null) {
       m = await evaluate(MEASURE).catch(() => null)
     }
     if (!m) return null
+    // A framed screen's divider works only while its board is edited: begin edit mode as an operator does (Boards ▸
+    // Edit this board…), with the real mouse. Check 11 is then held on the divider the operator can actually drag.
+    let editing = null
+    if (m.framed && !m.headLive) {
+      const centre = (sel, text) => evaluate(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.getBoundingClientRect().width > 0 && (!${JSON.stringify(text)} || (e.textContent ?? '').includes(${JSON.stringify(text)}))); if (!el) return null; const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+      const click = async (at) => { await mouse('mouseMoved', at[0], at[1], 0); await mouse('mousePressed', at[0], at[1], 1); await mouse('mouseReleased', at[0], at[1], 0); await sleep(300) }
+      const menu = await centre('.board-menu-btn', '')
+      if (menu) await click(menu)
+      let item = null
+      for (let i = 0; i < 20 && !item; i++) { await sleep(100); item = await centre('[role="menuitem"]', 'Edit this board') }
+      if (item) await click(item)
+      editing = false
+      for (let i = 0; i < 30 && !editing; i++) { await sleep(100); editing = await evaluate(`!!document.querySelector('.board-frame[data-board-editing] > .board-head-seam[role="separator"]')`) }
+      if (!editing) return { dividers: [], loops: 0, planted: 0, editing }
+    }
     // Settled, as `measure` waits: two reads of the dividers in a row agree.
     let last = ''
     for (let i = 0; i < 40; i++) {
@@ -421,7 +446,7 @@ async function dragged(hash, size, extra = {}, plant = null) {
       if (Math.max(...room) >= 12 && moved < 8) reds.push(`it announces ${Math.round(Math.max(...room))} px of room and did not move under the pointer`)
       out.push({ label: d.label, reds, moved })
     }
-    return { dividers: out, loops: await evaluate('window.__roLoops'), planted: plant ? await evaluate('window.__planted') : 0 }
+    return { dividers: out, loops: await evaluate('window.__roLoops'), planted: plant ? await evaluate('window.__planted') : 0, editing }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -533,6 +558,8 @@ try {
       }
       rows.push([name, m])
       table.push(`${tag.padEnd(16)} ${name.padEnd(12)} ${String(m.px.w).padStart(5)} × ${String(m.px.h).padStart(3)} px  picture ${String(m.px.canvasW).padStart(4)} × ${String(m.px.canvasH).padStart(3)}  (25 % of ${m.shellCs.toFixed(0)} CSS px = ${(0.25 * m.shellCs).toFixed(0)}, divider ${m.now} of ${m.min}–${m.max}${m.now >= m.max - 1 ? ', AT ITS CEILING' : ''})`)
+      // The head's height changes only in edit mode: on the operating screen its divider is no control.
+      if (m.framed && m.headLive) red(`${name} at ${tag}: the head's divider is a live control outside edit mode`)
       if (m.now == null) red(`${name} at ${tag}: no height divider beside the waterfall`)
       else if (!NO_HEIGHT.has(name)) {
         const r = defaultRed(`${name} at ${tag}`, m)
@@ -688,7 +715,8 @@ try {
       for (const [name, hash, extra] of VIEWS) {
         const r = await dragged(hash, size, extra)
         if (!r) { red(`${name} at ${size.name}: never drew its dividers`); continue }
-        if (r.dividers.length === 0) red(`${name} at ${size.name}: no strip divider on screen`)
+        if (r.editing === false) red(`${name} at ${size.name}: edit mode did not begin from Boards ▸ Edit this board…, so its head's divider could not be dragged`)
+        else if (r.dividers.length === 0) red(`${name} at ${size.name}: no strip divider on screen`)
         for (const d of r.dividers) {
           dividers++
           if (d.moved >= 8) movedOnes++
@@ -700,9 +728,9 @@ try {
     }
     console.log(`waterfalls-probe: DRAG ${dividers} strip dividers dragged 40 px each way with a real mouse; ${movedOnes} had room and moved`)
     if (movedOnes < dividers / 2) red(`only ${movedOnes} of ${dividers} dividers had room to move: the drag check did not exercise the drag`)
-    // CONTROL: RTTY's strip height pinned from the sheet, which is what a re-fit on every frame of the drag did. RTTY
-    // stands in its board frame: the strip is the head's fill row (`--board-head-fill-h`).
-    const c = await dragged('rtty', FHD, {}, process.env.WATERFALLS_CHECK11_PLANT ?? 'main * { --board-head-fill-h: 120px !important }')
+    // CONTROL: RTTY's divider held where it stands for the length of each press (its preview pinned from the sheet), which
+    // is what a divider that did not follow the pointer looked like: still under the pointer, then a jump on release.
+    const c = await dragged('rtty', FHD, {}, process.env.WATERFALLS_CHECK11_PLANT ?? 'main .board-head-seam { transform: none !important }')
     const caught = c ? c.dividers.flatMap((d) => d.reds) : []
     if (!c || c.dividers.length === 0) red(`CONTROL — RTTY ${c ? 'showed no strip divider' : 'never drew'} for the drag control: it did not run`)
     else if (c.planted === 0) red('CONTROL — the pin was never in force under a press: the drag control did not run')

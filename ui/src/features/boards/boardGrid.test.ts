@@ -381,14 +381,14 @@ describe('the fit test lays the tracks out as the browser will: by weight, a tra
   })
 
   it('a track’s floor is the widest minimum among the one-track cells in it; a cell that spans tracks sets none', () => {
-    const layout = normalizeLayout({ cols: 2, cells: [cell(F1, 0, 0, 2), cell('decodes', 0, 1), cell(F2, 1, 1)], colWeights: [1, 4] }, sizing)
-    // 24em = 336 px for the decodes' track; by weight it would get 198.8 px of 994.
+    const layout = normalizeLayout({ cols: 2, cells: [cell(F1, 0, 0, 2), cell('bandActivity', 0, 1), cell(F2, 1, 1)], colWeights: [1, 4] }, sizing)
+    // 24em = 336 px for Band Activity's track; by weight it would get 198.8 px of 994.
     expect(trackWidthsPx(layout, 1000, FONT, sizing)).toEqual([336, 994 - 336])
     expect(layoutFits(layout, 1000, FONT, sizing)).toBe(true)
   })
 
   it('a stack is as wide as its widest widget needs', () => {
-    const layout = normalizeLayout({ cols: 2, cells: [cell([S1, 'decodes'], 0, 0), cell(F1, 1, 0)] }, sizing)
+    const layout = normalizeLayout({ cols: 2, cells: [cell([S1, 'bandActivity'], 0, 0), cell(F1, 1, 0)] }, sizing)
     expect(layoutFits(layout, 606, FONT, sizing), 'two 300 px tracks: enough for 16em, not for the stack’s 24em').toBe(false)
     expect(layoutFits(layout, 700, FONT, sizing)).toBe(true)
   })

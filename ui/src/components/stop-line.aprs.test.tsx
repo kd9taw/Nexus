@@ -13,6 +13,7 @@ import { AprsCockpit } from './AprsCockpit'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { snap } from './stop-line.testkit'
+import { requiredOn, resetBoards, showEmptyOwnBoard } from './ownBoard.testkit'
 import { APRS_BOARD } from '../features/widgets/digital/digitalBoards'
 
 vi.mock('./MapView', () => ({ MapView: () => <div data-testid="map" /> }))
@@ -96,9 +97,20 @@ describe('THE STOP LINE ON APRS', () => {
   it('the sweep reads a real board: it holds every widget of APRS’s board', () => {
     expect(WIDGETS.sort()).toEqual(['aprsMap', 'aprsMessages', 'aprsStationCard', 'aprsStations', 'radioLine'])
   })
+  it('on a board of the operator’s own with EVERY widget taken off it: the stops in the frame’s strip, the senders on the dock’s lines', async () => {
+    resetBoards()
+    showEmptyOwnBoard('aprs')
+    await framed([])
+    expect([...document.querySelectorAll<HTMLElement>('main.board-frame[data-frame="aprs"] .board-widget')].map((w) => w.dataset.widget), 'the board on screen is not the emptiest one').toEqual(requiredOn('aprs'))
+    holds(`APRS's frame on an empty board of the operator's own`)
+    resetBoards()
+  })
   it.each([[[]] as [string[]], ...WIDGETS.map((w) => [[w]] as [string[]]), [WIDGETS]])('in its board frame, with %j hidden: the stops in the frame’s strip, the senders on the dock’s lines', async (hide) => {
     await framed(hide)
-    const where = `APRS's frame, ${hide.join('+') || 'nothing'} hidden`
+    holds(`APRS's frame, ${hide.join('+') || 'nothing'} hidden`)
+  })
+  /** The frame's transmit controls, where they stand: what both cases above hold. */
+  function holds(where: string) {
     for (const [label, name] of [
       ['Stop TX', /^stop tx$/i],
       ['TX-enable latch', /^tx on$|^tx off$/i],
@@ -113,6 +125,5 @@ describe('THE STOP LINE ON APRS', () => {
     expect(keep?.querySelector('.aprs-beacon-send'), `${where}: Send beacon on the keep row`).not.toBeNull()
     expect(document.querySelector('.aprs-dock-message .aprs-beacon-send'), `${where}: Send message on the message line`).not.toBeNull()
     for (const b of document.querySelectorAll('.aprs-beacon-send')) expect(b.closest(PANES), `${where}: a sender stands inside a pane`).toBeNull()
-  })
+  }
 })
-

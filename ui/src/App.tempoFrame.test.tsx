@@ -6,7 +6,7 @@
 // head's seam, as on every framed screen. What App must hand the frame: the waterfall in the head, the stations, the
 // conversation and band activity as the board's widgets, one waterfall on the screen, and no rail divider left over.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, waitFor } from '@testing-library/react'
+import { render, cleanup, waitFor, fireEvent, act } from '@testing-library/react'
 import type { AppSnapshot } from './types'
 
 const snapshot = {
@@ -143,7 +143,7 @@ describe('Tempo stands in its board frame', () => {
     expect(f.querySelector('[data-widget="tempoBandActivity"] .right-rail')!.textContent, 'band activity is a board widget').toMatch(/Band Activity/)
   })
 
-  it('has no rail divider left over, as the operator ruled; the waterfall’s height is the head’s seam', async () => {
+  it('has no rail divider left over, as the operator ruled; the waterfall’s height is the head’s, its divider live outside edit mode (the head’s one exception)', async () => {
     await mountTempo()
     expect(document.querySelector('.layout[data-three-pane]'), 'the three-pane screen is gone').toBeNull()
     // Tempo's own: the keep-alive cockpits behind it keep dividers of their own.
@@ -151,6 +151,38 @@ describe('Tempo stands in its board frame', () => {
     expect(names).not.toContain('stations panel width')
     expect(names).not.toContain('band activity panel width')
     expect(names).not.toContain('waterfall height')
-    expect(frame()!.querySelector('[role="separator"][aria-label="Waterfall and scope height"]'), 'the head seam').not.toBeNull()
+    // Tempo's waterfall drag stays live off the air outside edit mode (the operator's ruling on the waterfall's
+    // height): the head's divider is a control on the operating screen, in its one box.
+    expect(frame()!.querySelectorAll(':scope > .board-head-seam'), 'the head’s divider, once').toHaveLength(1)
+    expect(names).toContain('Waterfall and scope height')
+  })
+
+  it('THE ON-AIR GATE OF THE WATERFALL DRAG: off the air a step of the divider changes the head’s height; on the air there is no divider, the box stands where it did, and the height does not move', async () => {
+    const fill = () => frame()!.querySelector<HTMLElement>('.board-head')!.style.getPropertyValue('--board-head-fill')
+    const seam = () => frame()!.querySelector<HTMLElement>('[role="separator"][aria-label="Waterfall and scope height"]')
+    // Off the air (the operator's ruling on the waterfall's height): a step lands.
+    await mountTempo()
+    const before = fill()
+    expect(seam(), 'off the air the divider is live').not.toBeNull()
+    await act(async () => void fireEvent.keyDown(seam()!, { key: 'ArrowDown' }))
+    expect(fill(), 'control: a step off the air changes the height').not.toBe(before)
+    cleanup()
+    // On the air: Stop TX stands right under the head, so nothing above the strip changes.
+    localStorage.clear()
+    const radio = snapshot.radio as unknown as { transmitting: boolean }
+    radio.transmitting = true
+    try {
+      await mountTempo()
+      const onAir = fill()
+      expect(seam(), 'on the air there is no divider to drag').toBeNull()
+      const box = frame()!.querySelector<HTMLElement>(':scope > .board-head-seam')!
+      expect(box, 'the box stands in its place').not.toBeNull()
+      await act(async () => void fireEvent.keyDown(box, { key: 'ArrowDown' }))
+      await act(async () => void fireEvent.pointerDown(box, { button: 0, clientY: 100 }))
+      await act(async () => void fireEvent.pointerUp(box, { button: 0, clientY: 300 }))
+      expect(fill()).toBe(onAir)
+    } finally {
+      radio.transmitting = false
+    }
   })
 })

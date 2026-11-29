@@ -34731,6 +34731,10 @@ async fn open_panel_window(
         "sstvviewer" => "Nexus — SSTV picture".to_string(),
         "bandmapPhone" => "Nexus — Band map (Phone)".to_string(),
         "bandmapCw" => "Nexus — Band map (CW)".to_string(),
+        // A free board in a window of its own: its panel name is `board` and the board's id written
+        // in letters and digits (ui/src/features/boards/boardWindowName.ts). The board's own name
+        // is in the window's head; the title bar says what kind of window it is.
+        board if window_state::is_board_window(board) => "Nexus — Board".to_string(),
         other => format!("Nexus — {other}"),
     };
     let is_bandmap = slug == "bandmapPhone" || slug == "bandmapCw";
@@ -58287,6 +58291,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         window_state::get_window_on_top,
         window_state::set_window_on_top,
         window_state::focus_window,
+        window_state::forget_board_windows,
         window_state::request_window_attention,
         remote_window::open_lan_stations_window,
         street_map::street_map_packs,

@@ -2651,6 +2651,44 @@ button.nb-chip:hover {
   font-size: var(--fs-label);
   line-height: 1.45;
 }
+/* AWARD PROGRESS (components/AwardProgressPane): five rows, each the award's name and its count on one line, its bar
+   under them, and what is worked under the bar. Its own height; the bar is the Awards page's (`.aw-bar`). */
+.award-progress {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+}
+.ap-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  align-items: baseline;
+  min-width: 0;
+}
+.ap-name {
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ap-count {
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+.ap-bar,
+.ap-worked {
+  grid-column: 1 / -1;
+}
+.ap-worked {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
 /* Flatten the verbatim inner panels so we don't get card-in-card (inner JSX/CSS unchanged). A box in a
    cockpit (`.box-body`, components/panes/CockpitBox) holds the same panels one level down. */
 .pane-body > .panel,
@@ -34420,6 +34458,74 @@ tr.sel .aprs-sym {
   justify-content: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-4);
+}
+/* THE IMPORT DIALOG (components/BoardImportDialog), in the portaled dialog: what a board file holds, as short
+   paragraphs and two lists (the panels on it in columns where there is room, the panels left out each on a line with
+   its reason). The dialog scrolls what does not fit (`.ui-dialog`). */
+.board-import-what,
+.board-import-where,
+.board-import-note,
+.board-import-tx,
+.board-import-refused {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-label);
+  line-height: 1.45;
+}
+.board-import-what {
+  font-weight: 700;
+}
+.board-import-note,
+.board-import-tx {
+  color: var(--text-dim);
+}
+.board-import-head {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.board-import-placed,
+.board-import-left {
+  margin: 0 0 var(--space-2);
+  padding-inline-start: 1.2em;
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+.board-import-placed {
+  columns: 14em 2;
+}
+.board-import-left li {
+  color: var(--state-warn);
+}
+/* A BOARD'S TAGS (components/BoardTagPicker): five tick boxes that wrap, under their legend. */
+.board-tags {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--fs-label);
+}
+.board-tags legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.board-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.board-tags .board-import-note {
+  flex-basis: 100%;
+  margin: var(--space-1) 0 0;
 }
 /* THE CONTEST-OVER CHECKLIST (ContestOverDialog.tsx), in the portaled dialog. Every put-back row
    and its header share one fixed track template, so "Now" and "Before" line up down the list

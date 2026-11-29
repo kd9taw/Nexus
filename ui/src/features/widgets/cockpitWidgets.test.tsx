@@ -8,14 +8,16 @@
 //     the catalogue refuses it loudly — by type first, where the entry is written in code;
 //   · a cockpit widget draws through its own component, handed its instance and nothing else, with
 //     nothing lent by App.
-// The real cockpit list is swapped for a planted one here, so each rule is read on an entry that exists.
+// The real cockpit list is swapped for a planted one here, so each rule is read on an entry that exists. The
+// planted entries carry ids the placeable manifest has (FT's roster, a sender; the callsign card), because a
+// panel the manifest does not list is not a widget at all (placeable.manifest.test.ts holds that rule).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 
 vi.mock('./cockpitWidgets', () => ({
   COCKPIT_WIDGETS: [
     {
-      id: 'plantedFeed',
+      id: 'callRoster',
       title: () => `Planted feed ${plantedTitleSuffix}`,
       role: 'fill',
       weight: 2,
@@ -34,7 +36,7 @@ vi.mock('./cockpitWidgets', () => ({
       ),
     },
     {
-      id: 'plantedCard',
+      id: 'recall',
       title: () => 'Planted card',
       role: 'content',
       frames: 'any',
@@ -76,14 +78,14 @@ const def = (over: Record<string, unknown>) => ({ ...BASE, frames: ['ft'], trans
 
 describe('the registry is the shared list, then the cockpit list', () => {
   it('holds both, in order, and leaves nothing out', () => {
-    expect(WIDGETS.map((w) => w.id)).toEqual([...SHARED_PANES.map((p) => p.id), 'plantedFeed', 'plantedCard'])
+    expect(WIDGETS.map((w) => w.id)).toEqual([...SHARED_PANES.map((p) => p.id), 'callRoster', 'recall'])
     expect(excludedWidgetIds()).toEqual([])
     expect(WIDGETS.slice(0, SHARED_PANES.length).every((w) => w.source === 'box')).toBe(true)
     expect(WIDGETS.slice(SHARED_PANES.length).every((w) => w.source === 'cockpit')).toBe(true)
   })
 
   it('carries a cockpit entry’s own title (live), role, sizes, frames, transmit class and links', () => {
-    const w = widgetById('plantedFeed')!
+    const w = widgetById('callRoster')!
     expect(w).toMatchObject({
       source: 'cockpit',
       role: 'fill',
@@ -100,7 +102,7 @@ describe('the registry is the shared list, then the cockpit list', () => {
     plantedTitleSuffix = 'B'
     expect(w.title, 'the title is read at every access (it follows the language)').toBe('Planted feed B')
     // A strip with no sizes of its own names none: the engine's stock applies.
-    const card = widgetById('plantedCard')!
+    const card = widgetById('recall')!
     expect([card.minWidthEm, card.minHeightEm, card.usefulWidthEm]).toEqual([undefined, undefined, undefined])
   })
 })
@@ -108,22 +110,24 @@ describe('the registry is the shared list, then the cockpit list', () => {
 describe('the board catalogue is the registry’s', () => {
   it('has every widget, each as the board engine reads it', () => {
     expect(WIDGET_CATALOG.ids).toEqual(WIDGETS.map((w) => w.id))
-    expect(WIDGET_CATALOG.get('plantedFeed')).toEqual({ id: 'plantedFeed', role: 'fill', frames: ['ft'], transmits: 'starts', minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 52 })
-    expect(WIDGET_CATALOG.get('clock')).toEqual({ id: 'clock', role: 'content', frames: 'any', transmits: 'never' })
+    expect(WIDGET_CATALOG.get('callRoster')).toEqual({ id: 'callRoster', role: 'fill', frames: ['ft'], transmits: 'starts', minWidthEm: 24, minHeightEm: 8, usefulWidthEm: 52, options: [] })
+    // A shared box declares the text size and what a Conditions board stores for it (features/widgets/palette); a
+    // cockpit's own pane declares no option.
+    expect(WIDGET_CATALOG.get('clock')).toEqual({ id: 'clock', role: 'content', frames: 'any', transmits: 'never', options: [{ key: 'textScale', kind: 'scale', default: 1, min: 0.8, max: 1.6, step: 0.1, portable: true }, { key: 'tabs', kind: 'ids', default: null, max: 16, portable: true }, { key: 'shown', kind: 'id', default: null, portable: true }] })
   })
 
   it('stands a sender only in the operating frames it lists; a never-widget anywhere, a free board included', () => {
-    const feed = WIDGET_CATALOG.get('plantedFeed')!
+    const feed = WIDGET_CATALOG.get('callRoster')!
     expect(widgetAllowed(feed, 'ft')).toBe(true)
     expect(widgetAllowed(feed, 'phone')).toBe(false)
     expect(widgetAllowed(feed, 'free')).toBe(false)
-    const card = WIDGET_CATALOG.get('plantedCard')!
+    const card = WIDGET_CATALOG.get('recall')!
     expect(['ft', 'phone', 'free'].map((f) => widgetAllowed(card, f as 'ft'))).toEqual([true, true, true])
   })
 
   it('FIRES: a planted sender with frames "any" makes the catalogue throw', () => {
-    const anyFrame = { ...boardSpecOf(widgetById('plantedFeed')!), frames: 'any' as const }
-    expect(() => boardCatalog([...WIDGETS.map(boardSpecOf).filter((s) => s.id !== 'plantedFeed'), anyFrame])).toThrow(/operating frames/)
+    const anyFrame = { ...boardSpecOf(widgetById('callRoster')!), frames: 'any' as const }
+    expect(() => boardCatalog([...WIDGETS.map(boardSpecOf).filter((s) => s.id !== 'callRoster'), anyFrame])).toThrow(/operating frames/)
   })
 })
 
@@ -137,21 +141,24 @@ describe('what the catalogue would refuse is left out of the registry, never thr
     ['a part of the frame’s transmit chrome', def({ id: 'txDock', transmits: 'never', frames: 'any' })],
     ['an id the shared list has', def({ id: 'clock', transmits: 'never', frames: 'any' })],
     ['not a widget id', def({ id: '9lives', transmits: 'never', frames: 'any' })],
-    ['a size that is not a size', def({ id: 'zeroWide', minWidthEm: 0 })],
+    ['a size that is not a size', def({ id: 'stations', minWidthEm: 0 })],
+    ['a sender its frame does not list', def({ id: 'madeUpFeed' })],
+    ['a panel the placeable manifest does not list', def({ id: 'unlistedCard', transmits: 'never', frames: 'any' })],
   ]
 
   it('leaves out each plant, reports each once, throws nothing, and keeps every good entry', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const good = def({ id: 'goodFeed' })
+    const good = def({ id: 'rxfreq' })
     let built!: ReturnType<typeof buildWidgets>
     expect(() => (built = buildWidgets(SHARED_PANES, [good, ...PLANTS.map(([, d]) => d)]))).not.toThrow()
     expect(built.excluded).toEqual(PLANTS.map(([, d]) => d.id))
-    expect(built.widgets.map((w) => w.id)).toEqual([...SHARED_PANES.map((p) => p.id), 'goodFeed'])
+    expect(built.widgets.map((w) => w.id)).toEqual([...SHARED_PANES.map((p) => p.id), 'rxfreq'])
     expect(errors).toHaveBeenCalledTimes(PLANTS.length)
     // So a catalogue built from what was kept cannot throw.
     expect(() => boardCatalog(built.widgets.map(boardSpecOf))).not.toThrow()
     // CONTROL: each plant, handed to the catalogue directly, is refused there.
-    for (const [why, d] of PLANTS.filter(([, d]) => d.id !== 'clock')) {
+    // (All but the duplicate, which is a fault of the list, and the unlisted panel, which the manifest refuses.)
+    for (const [why, d] of PLANTS.filter(([, d]) => d.id !== 'clock' && d.id !== 'unlistedCard')) {
       expect(() => boardCatalog([{ id: d.id, role: 'fill', frames: d.frames, transmits: d.transmits, ...(d.minWidthEm !== undefined ? { minWidthEm: d.minWidthEm } : {}) }]), why).toThrow()
     }
     expect(() => boardCatalog(buildWidgets(SHARED_PANES, []).widgets.map(boardSpecOf).concat({ id: 'clock', role: 'fill', frames: 'any', transmits: 'never' }))).toThrow(/twice/)
@@ -177,8 +184,8 @@ describe('what the catalogue would refuse is left out of the registry, never thr
 describe('a cockpit widget draws through its own component', () => {
   it('handed its instance and nothing else, in the widget frame, with nothing lent by App', () => {
     lendAppWidgetData(null)
-    const { container } = render(<WidgetView id="plantedFeed" instance="board.feed" />)
-    const frame = container.querySelector('.pane-frame[data-widget="plantedFeed"][data-slot="board.feed"] > .pane-body > p')
+    const { container } = render(<WidgetView id="callRoster" instance="board.feed" />)
+    const frame = container.querySelector('.pane-frame[data-widget="callRoster"][data-slot="board.feed"] > .pane-body > p')
     expect(frame, 'the cockpit widget drew nothing without lent data').not.toBeNull()
     expect(frame!.getAttribute('data-planted')).toBe('board.feed')
     expect(frame!.getAttribute('data-extra'), 'the component was handed more than its instance').toBe('')

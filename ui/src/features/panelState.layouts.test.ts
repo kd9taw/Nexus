@@ -50,14 +50,16 @@ describe('FT is arranged per layout, over every FT pane', () => {
         Object.entries(c).map(([k, ids]) => [k, ids.filter((id) => !(BOX_IDS as readonly string[]).includes(id) && id !== 'stats' && id !== 'recent' && id !== 'txMetersPane' && !extra.includes(id))]),
       )
     // What each layout draws until the operator adds a pane: today's columns.
-    expect(own(placedColumns(CLASSIC, undefined), CLASSIC.extra)).toEqual({ a: ['bandActivity'], b: ['rxfreq', 'txmsgs'], log: ['recall', 'stations'] })
+    expect(own(placedColumns(CLASSIC, undefined), CLASSIC.extra)).toEqual({ a: ['bandActivity'], b: ['rxfreq'], log: ['recall', 'stations'] })
     expect(own(placedColumns(ROSTER, undefined), ROSTER.extra)).toEqual({ a: ['callRoster'], b: [], log: ['recall', 'bandActivity', 'rxfreq'] })
-    // "Every FT pane in both": the Call Roster under Band Activity in Classic, the Tx messages and Stations in
-    // Roster's rail under Rx Frequency, and nothing else is another layout's.
-    expect(own(placedColumns(CLASSIC, undefined))).toEqual({ a: ['bandActivity', 'callRoster'], b: ['rxfreq', 'txmsgs'], log: ['recall', 'stations'] })
-    expect(own(placedColumns(ROSTER, undefined))).toEqual({ a: ['callRoster'], b: [], log: ['recall', 'bandActivity', 'rxfreq', 'txmsgs', 'stations'] })
+    // "Every FT pane in both": the Call Roster under Band Activity in Classic, Stations in
+    // Roster's rail under Rx Frequency, and nothing else is another layout's. The Tx1–Tx6 machine is no pane:
+    // it is in neither layout's columns and can be added to neither.
+    expect(own(placedColumns(CLASSIC, undefined))).toEqual({ a: ['bandActivity', 'callRoster'], b: ['rxfreq'], log: ['recall', 'stations'] })
+    expect(own(placedColumns(ROSTER, undefined))).toEqual({ a: ['callRoster'], b: [], log: ['recall', 'bandActivity', 'rxfreq', 'stations'] })
     expect(CLASSIC.extra).toEqual(['callRoster', 'txMetersPane'])
-    expect(ROSTER.extra).toEqual(['txmsgs', 'stations', 'txMetersPane'])
+    expect(ROSTER.extra).toEqual(['stations', 'txMetersPane'])
+    for (const spec of [CLASSIC, ROSTER]) expect(JSON.stringify(spec)).not.toContain('txmsgs')
     // The Stats pane, ticked, stands under the callsign card in both rails.
     expect(placedColumns(CLASSIC, undefined).log.slice(0, 2)).toEqual(['recall', 'stats'])
     expect(placedColumns(ROSTER, undefined).log.slice(0, 2)).toEqual(['recall', 'stats'])
@@ -158,7 +160,7 @@ describe('the hook moves and adds in the layout it is told, and nowhere else', (
   it('Reset empties both layouts’ placements and hides every box', () => {
     const { result } = renderHook(() => usePanelLayout(OPERATE_PANELS))
     act(() => result.current.movePane!('rxfreq', 'left', all, false, { layout: 'roster' }))
-    act(() => result.current.movePane!('txmsgs', 'right', all, false, { layout: 'classic' }))
+    act(() => result.current.movePane!('rxfreq', 'right', all, false, { layout: 'classic' }))
     act(() => result.current.addBox!('log', 'classic'))
     act(() => result.current.reset())
     expect(result.current.layout.places).toBeUndefined()
@@ -168,7 +170,7 @@ describe('the hook moves and adds in the layout it is told, and nowhere else', (
 
 describe('every FT pane in both layouts: the other layout’s panes are added to a layout, and to it only', () => {
   // The operator's "Every FT pane in both" (2026-10-07). A layout's `extra` panes (the Call Roster in Classic,
-  // the Tx messages and Stations in Roster) are on screen there once added (the record's `extras`) and not
+  // Stations in Roster) are on screen there once added (the record's `extras`) and not
   // hidden; visibility stays one record for both layouts, so a hide anywhere hides them.
   const inLayout = (layout: Parameters<typeof extrasIn>[1], name: string, id: OperatePanelId) => extrasIn(OPERATE_PANELS, layout, name, id)
 
@@ -177,8 +179,8 @@ describe('every FT pane in both layouts: the other layout’s panes are added to
     const rec = result.current.layout
     expect(inLayout(rec, 'classic', 'callRoster')).toBe('removed')
     expect(inLayout(rec, 'roster', 'callRoster')).toBe('docked')
-    expect(['txmsgs', 'stations'].map((id) => inLayout(rec, 'roster', id as OperatePanelId))).toEqual(['removed', 'removed'])
-    expect(['txmsgs', 'stations'].map((id) => inLayout(rec, 'classic', id as OperatePanelId))).toEqual(['docked', 'docked'])
+    expect(inLayout(rec, 'roster', 'stations')).toBe('removed')
+    expect(inLayout(rec, 'classic', 'stations')).toBe('docked')
   })
 
   it('adding the Call Roster to Classic shows it there, writes Classic’s stock placement, and leaves Roster alone', () => {
@@ -236,13 +238,16 @@ describe('every FT pane in both layouts: the other layout’s panes are added to
       share: {},
       extras: { classic: ['callRoster', 'callRoster', 'stations', 'ptt', 7], roster: ['txmsgs', 'waterfall'], wide: ['callRoster'] },
     })
-    expect(rec.extras).toEqual({ classic: ['callRoster'], roster: ['txmsgs'] })
+    // `txmsgs` was Roster's own extra until the Tx1–Tx6 machine stopped being a pane: a record that still
+    // names it loads without it.
+    expect(rec.extras).toEqual({ classic: ['callRoster'] })
     expect(coercePanelLayout(OPERATE_PANELS, { v: 2, state: {}, share: {}, extras: 'junk' }).extras).toBeUndefined()
     const { result } = renderHook(() => usePanelLayout(OPERATE_PANELS))
-    act(() => result.current.setExtra!('roster', 'txmsgs', true))
+    act(() => result.current.setExtra!('roster', 'stations', true))
+    expect(result.current.layout.extras).toEqual({ roster: ['stations'] })
     act(() => result.current.reset())
     expect(result.current.layout.extras).toBeUndefined()
-    expect(inLayout(result.current.layout, 'roster', 'txmsgs')).toBe('removed')
+    expect(inLayout(result.current.layout, 'roster', 'stations')).toBe('removed')
   })
 
   it('an older build reads the record without them: each layout draws what it always drew', () => {
@@ -277,8 +282,8 @@ describe('the placement rules, for fewer columns or another order on screen', ()
   })
 
   it('a cockpit with all three columns moves as it always did', () => {
-    const next = movePane(CLASSIC, undefined, undefined, 'txmsgs', 'right', all)
-    expect(last(placedColumns(CLASSIC, next!).log)).toBe('txmsgs')
-    expect(placedColumns(CLASSIC, next!).b).toEqual(['rxfreq'])
+    const next = movePane(CLASSIC, undefined, undefined, 'rxfreq', 'right', all)
+    expect(last(placedColumns(CLASSIC, next!).log)).toBe('rxfreq')
+    expect(placedColumns(CLASSIC, next!).b).toEqual([])
   })
 })

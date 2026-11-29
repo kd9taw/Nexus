@@ -89,6 +89,8 @@ const MIGRATED = [
   'lan/ConnectEntry.tsx',
   'components/SettingsStation.tsx',
   'components/StationProfiles.tsx',
+  // A profile's display name, apart from the editor so a panel that names a profile does not import the editor.
+  'components/stationProfileName.ts',
   // Settings ▸ Appearance ▸ Colours (2026-09-26) — born migrated: the section's rows, and the role
   // table whose `labelKey`/`hintKey` entries name every role and preset word.
   'components/SettingsColours.tsx',
@@ -258,6 +260,10 @@ const MIGRATED = [
   'components/AwardsView.tsx',
   'components/AwardsMore.tsx',
   'components/AwardStatus.tsx',
+  'components/AwardProgressPane.tsx',
+  'components/BoardImportDialog.tsx',
+  'components/BoardTagPicker.tsx',
+  'components/BoardOffer.tsx',
   'components/CallStatsPane.tsx',
   'components/RecentQsosPane.tsx',
   'components/AwardsJourney.tsx',
@@ -469,6 +475,21 @@ const MIGRATED = [
   // The contest setup (2026-10-26): born migrated — every string is a catalog key; contest names,
   // Cabrillo tokens and UTC times are invariant tokens.
   'components/ContestSetupWizard.tsx',
+  // The contest setup's quiet line, split from it so a panel draws the line without the setup.
+  'components/ContestSoon.tsx',
+  // The board control (which board a screen shows, Boards ▾): born migrated. A board's name is the operator's own.
+  'components/BoardControl.tsx',
+  'components/boardActions.ts',
+  // Edit mode (the session, the bar over the section tabs, the layer over a board): born migrated. The grip, the
+  // arrows and the ✕ are glyphs, each with its name in the catalogue.
+  'components/boardEditSession.ts',
+  'components/BoardEditBar.tsx',
+  'components/BoardWindow.tsx',
+  'features/boards/BoardEditLayer.tsx',
+  'features/boards/BoardPalette.tsx',
+  'features/boards/BoardDividers.tsx',
+  'features/boards/BoardDrag.ts',
+  'features/widgets/palette.ts',
   // Build your own contest (2026-11-14): born migrated — every string is a catalog key; the operator's
   // contest names and captions are data, mode names and WSJT-X's message names invariant tokens.
   'components/CustomContestBuilder.tsx',
@@ -1059,8 +1080,8 @@ const MIGRATED = [
  * PTT handler raises included (the batch-19 ruling: a toast is not a control and no sweep can
  * see one), and the whole voice keyer besides its two buttons — a pane that STARTS a
  * transmission is not a transmit control (batch 18). Both files graduate the moment the
- * transmit-path batch lands. Deliberately NOT migrated and flagged in PhoneCockpit: the two ⊞
- * menu notes for the voice keyer (VOICE_KEYER_STOPS_ON_HIDE / VOICE_KEYER_UNDO_ENDS), because
+ * transmit-path batch lands. Deliberately NOT migrated and flagged in PhoneCockpit: the ⊞
+ * menu note for the voice keyer (VOICE_KEYER_STOPS_ON_HIDE; its Undo twin went with the pane id), because
  * the other four notes on that same menu live in `features/panelHost.ts`, `waterfall.ts` and
  * `TxMeters.tsx`, which this batch does not own — moving two of five would leave one menu
  * speaking two languages. They are named constants, so the guard cannot see them either way.

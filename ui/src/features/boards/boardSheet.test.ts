@@ -1,3 +1,4 @@
+import { ABOVE_THE_EDITOR } from './BoardCanvas'
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -80,6 +81,8 @@ function winner(block: Array<[string, string]>, prop: string): string | null {
 }
 
 const BOARD = ['board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget', 'board-pane'] as const
+/** The edit layer's three (cockpit-panes.css, THE EDIT LAYER): one rule each too. */
+const EDIT = ['board-edit-cap', 'board-edit-tag', 'board-edit-guide', 'board-palette', 'board-edit-bar', 'board-edit-ghost'] as const
 const of = (cls: string, prop: string, css = SHEET) => winner(block(css, cls), prop)
 
 /** A sheet with one declaration of one board rule changed: what a control runs a guard against. */
@@ -98,11 +101,85 @@ describe('six classes, one rule each', () => {
 
   it('no other selector in the sheet names a board class: there is no variant to outrank the one rule', () => {
     const naming = rules(SHEET).map((r) => r.selector).filter((s) => /\.board-/.test(s))
-    expect(naming.sort()).toEqual(BOARD.map((c) => `.${c}`).sort())
+    expect(naming.sort()).toEqual([...BOARD, ...EDIT].map((c) => `.${c}`).sort())
   })
 
   it('no board rule uses !important, the one spelling that would beat the engine’s inline placement', () => {
-    for (const cls of BOARD) for (const [p, v] of block(SHEET, cls)) expect(v, `.${cls} ${p}`).not.toContain('!important')
+    for (const cls of [...BOARD, ...EDIT]) for (const [p, v] of block(SHEET, cls)) expect(v, `.${cls} ${p}`).not.toContain('!important')
+  })
+})
+
+describe('the edit layer: six classes, one rule each, none of them in flow', () => {
+  it.each(EDIT)('.%s is declared exactly once, as a bare class', (cls) => {
+    expect(() => block(SHEET, cls)).not.toThrow()
+  })
+
+  /** Out of flow and inside its containing block's box on all four sides: it can add no size to what holds it and
+   *  reach nothing outside it. */
+  const overItsBox = (cls: string, css = SHEET) => of(cls, 'position', css) === 'absolute' && ['top', 'right', 'bottom', 'left'].every((side) => of(cls, side, css) === '0')
+
+  it('the cap and the guide are out of flow, over their own box and nothing else: entering edit mode moves no box, and neither can reach the strip or the dock', () => {
+    expect(overItsBox('board-edit-cap')).toBe(true)
+    expect(overItsBox('board-edit-guide')).toBe(true)
+    // What holds each is a containing block and a stacking context of its own: the widget frame the cap, the canvas
+    // the guide. So "its own box" is the widget's and the canvas's, both under the strip and the dock.
+    expect([of('board-widget', 'position'), of('board-widget', 'isolation')]).toEqual(['relative', 'isolate'])
+    expect([of('board-canvas', 'position'), of('board-canvas', 'isolation'), of('board-canvas', 'z-index')]).toEqual(['relative', 'isolate', '0'])
+    // The cap clips what it holds: a long name cannot spill out of a narrow widget.
+    expect(of('board-edit-cap', 'overflow')).toBe('hidden')
+    // The guard bites: a cap in flow, or one let out of its box, is caught.
+    expect(overItsBox('board-edit-cap', broken('board-edit-cap', 'position: absolute', 'position: static'))).toBe(false)
+    expect(overItsBox('board-edit-cap', broken('board-edit-cap', 'inset: 0', 'inset: -40px 0 0 0'))).toBe(false)
+    expect(overItsBox('board-edit-guide', broken('board-edit-guide', 'position: absolute', 'position: fixed'))).toBe(false)
+  })
+
+  it('no layer of the editor stands as high in the canvas as the screen’s own table does while its board is edited', () => {
+    // The table holds live controls (on Satellites the stop of a running track) and has no cap: nothing the editor
+    // draws may lie over it. Each layer's order is the sheet's; the table's is the canvas's own constant.
+    const orders = EDIT.map((cls) => Number(of(cls, 'z-index') ?? 0))
+    expect(Math.max(...orders)).toBeLessThan(ABOVE_THE_EDITOR)
+    expect(Number(of('board-palette', 'z-index')), 'control: the palette is ordered at all').toBeGreaterThan(0)
+    // The guard bites: a palette raised to the table's order is caught.
+    expect(Number(of('board-palette', 'z-index', broken('board-palette', 'z-index: 3', `z-index: ${ABOVE_THE_EDITOR}`)))).not.toBeLessThan(ABOVE_THE_EDITOR)
+  })
+
+  it('the palette is a drawer inside the canvas: out of flow against its right edge, top to bottom, never wider than the canvas, and it scrolls what it cannot show', () => {
+    const drawer = (css = SHEET) => of('board-palette', 'position', css) === 'absolute' && ['top', 'right', 'bottom'].every((side) => of('board-palette', side, css) === '0') && /^var\(--board-palette-width, min\(.+, 100%\)\)$/.test(of('board-palette', 'width', css) ?? '')
+    expect(drawer()).toBe(true)
+    expect(of('board-palette', 'overflow-y')).toBe('auto')
+    expect(of('board-palette', 'min-height')).toBe('0')
+    // Its level is a number inside the canvas's own stacking context (the canvas is at 0 under the strip and the dock).
+    expect(Number(of('board-palette', 'z-index'))).toBeLessThan(4)
+    // The guard bites: a drawer fixed to the window, or one wider than the canvas, is caught.
+    expect(drawer(broken('board-palette', 'position: absolute', 'position: fixed'))).toBe(false)
+    expect(drawer(broken('board-palette', 'width: var(--board-palette-width, min(22em, 100%))', 'width: 22em'))).toBe(false)
+  })
+
+  it('a divider is out of flow in the canvas, placed by data alone, and takes the touch itself', () => {
+    expect(of('board-edit-bar', 'position')).toBe('absolute')
+    // Its place is inline (measured): the rule gives it none, so no rule can put it anywhere.
+    for (const side of ['top', 'right', 'bottom', 'left', 'width', 'height']) expect(of('board-edit-bar', side), side).toBeNull()
+    expect(of('board-edit-bar', 'touch-action')).toBe('none')
+    expect(Number(of('board-edit-bar', 'z-index'))).toBeLessThan(4)
+  })
+
+  it('the ghost of a drag is out of flow, placed by data alone, and takes no pointer', () => {
+    expect(of('board-edit-ghost', 'position')).toBe('absolute')
+    for (const side of ['top', 'right', 'bottom', 'left', 'width', 'height']) expect(of('board-edit-ghost', side), side).toBeNull()
+    expect(of('board-edit-ghost', 'pointer-events')).toBe('none')
+    expect(Number(of('board-edit-ghost', 'z-index'))).toBeLessThan(4)
+  })
+
+  it('the guide takes no pointer; a cap’s levels stay inside the widget frame’s own stacking context', () => {
+    expect(of('board-edit-guide', 'pointer-events')).toBe('none')
+    // Small numbers, and they mean nothing outside the widget frame and the canvas (both isolate): the strip and the
+    // dock, at 4 in the frame, are over the whole canvas whatever stands in it.
+    for (const cls of ['board-edit-cap', 'board-edit-guide']) expect(Number(of(cls, 'z-index')), cls).toBeLessThan(4)
+  })
+
+  it('the cap’s one line is its content’s height, no share of the cap’s, and never wraps', () => {
+    expect([of('board-edit-tag', 'flex-grow'), of('board-edit-tag', 'flex-shrink')]).toEqual(['0', '0'])
+    expect(of('board-edit-tag', 'white-space')).toBe('nowrap')
   })
 })
 

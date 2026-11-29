@@ -16,6 +16,16 @@
 // point of a 5 × 3 grid across its face the topmost element is the button, every element lifted into hit-testing
 // while it reads (a notice that lets clicks through still covers what it hides).
 //
+// WHILE THE BOARD IS EDITED (the board editor, at every size, English): the same reading, with the Satellites board in
+// edit mode, with ＋ Add panel's drawer open (which stands beside the table: a panel is added from it by a real
+// click and its ✕ is reached the same way), after two panels are sent to the top edge (none may stand above the
+// table, and the stop is read without scrolling), again after a panel is taken off it, and with four pop-ups up;
+// and with each dialog and menu the screen can open (the import dialog, the rename and tags dialogs, Satellites' own arm
+// confirm, and every control on the page that opens a menu) one real click on it stops the track once, asks for the
+// station's halt zero times, and leaves a dialog open (it is a stop control: the stop layer mirrors it); and with the
+// activity offer in the second row (which may not make the row taller or take the keyboard) and after its Switch; the section's own table has no edit cap and nothing in it is
+// inert; one press of the ■ stop stops the track exactly once.
+//
 // THE STUB. realapp.mjs's real app with four more answers: a running track (rotor+doppler, the badge's longest
 // words), a bird's detail, no transponder held, and settings with a grid square (so the schedule and its tabs draw). Nothing is clicked that arms, picks or moves anything: the probe
 // presses tabs and a bird's name only.
@@ -36,10 +46,22 @@ export async function getSatTrackStatus(): Promise<any> {
     transponder: null, transponderIndex: null, inverting: false, offsetHz: 0, halfWidthHz: 0, elementAgeDays: 1.2,
     elementEpochUnix: now - 100000, aosUnix: now - 300, losUnix: now + 300 }
 }
+// One pass still to come, of a second bird the station chases: the schedule row whose Track button arms a pass (the
+// arm confirm's way in). The tracked bird's own pass is the one running.
+export async function getSatPassNeeds(names: string[]): Promise<any> {
+  const now = Math.floor(Date.now() / 1000)
+  return (names ?? []).filter((n) => n !== 'ISS (ZARYA)').map((name, i) => ({ name, norad: 27607 + i, aosUnix: now + 2400 + i * 900, losUnix: now + 3000 + i * 900, maxElDeg: 41, aosAzDeg: 205, losAzDeg: 38, status: 'alive', earn: null }))
+}
 export async function getSatDetail(name: string): Promise<any> {
-  return { name, norad: 25544, status: 'alive', transmitters: [], dataFetchedAt: null, pass: null, passTrack: [] }
+  // Elements twenty days old: past the fourteen at which arming a pass asks first (the arm confirm, a dialog).
+  return { name, norad: 25544, status: 'alive', transmitters: [], dataFetchedAt: null, pass: null, passTrack: [], elementAgeDays: 20 }
 }
 export async function getSatTransponder(): Promise<any> { return null }
+// The ■ stop's own command, counted (the edit-mode row presses it once).
+export async function stopSatTrack(): Promise<any> { (globalThis as any).__satStops = ((globalThis as any).__satStops ?? 0) + 1; return null }
+// The station's halt, counted too: a press of the ■ stop stops the TRACK and must never ask for this as well (it would
+// cut a transmission the operator did not mean to end).
+export async function haltTx(): Promise<any> { (globalThis as any).__halts = ((globalThis as any).__halts ?? 0) + 1; return null }
 // A grid square, so the schedule pane and its tabs draw (the stub's settings have none).
 export async function getSettings(): Promise<any> { return { ...settingsFixture, mygrid: 'EN52' } }
 `
@@ -69,20 +91,43 @@ const MEASURE = `(() => {
   }
   lift.remove()
   const inToolbar = b.closest('.sats-toolbar') != null, inTab = b.closest('[role="tabpanel"]') != null
-  return { n: 1, tabs, box: [q.left, q.top, q.width, q.height].map(Math.round), inside, covered, by, inToolbar, inTab, ok: inside && covered === 0 && inToolbar && !inTab }
+  // …and live: not inside anything made inert (the board editor makes a panel's content inert under its cap; the
+  // section's own table has no cap, so the ■ stop must never be).
+  const inert = b.closest('[inert]') != null || b.disabled
+  return { n: 1, tabs, box: [q.left, q.top, q.width, q.height].map(Math.round), inside, covered, by, inToolbar, inTab, inert, ok: inside && covered === 0 && inToolbar && !inTab && !inert }
 })()`
 
 const app = await startApp('satstop', { stub: STUB })
 let failed = 0
+let editRows = 0
+let paletteRows = 0
+let addRows = 0
+let topRows = 0
+let toastRows = 0
+let dialogRows = 0
+let haltRows = 0
+let offerRows = 0
+const overlays = new Set()
+const skipped = new Set()
+/** A real click at the centre of the element `expr` names, if that centre is on screen and the element (or something
+ *  in it) is topmost there; else what is in the way. Answers true, or the reason nothing was clicked. */
+async function realClick(p, expr) {
+  const at = await p.evaluate(`(() => { const el = ${expr}; if (!el) return { why: 'not on the page' }; const q = el.getBoundingClientRect(); const x = q.left + q.width / 2, y = q.top + q.height / 2; if (q.width < 1 || q.height < 1 || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return { why: 'off screen at ' + Math.round(x) + ',' + Math.round(y) }; const top = document.elementFromPoint(x, y); return top && (top === el || el.contains(top)) ? { x, y } : { why: 'covered by ' + (top ? top.tagName.toLowerCase() + '.' + String(top.className).split(' ')[0] : 'nothing') } })()`)
+  if (at.why) return at.why
+  for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 })
+  return true
+}
 let drew = true
 try {
   try { await fetch(app.origin + '/src/main.tsx') } catch {}
   const jobs = []
-  for (const size of MATRIX) for (const loc of LOCALES) {
+  // SATSTOP_SIZES=1366×768 narrows a local run to the sizes whose names begin so.
+  const ONLY = process.env.SATSTOP_SIZES
+  for (const size of MATRIX.filter((m) => !ONLY || ONLY.split(',').some((n) => m.name.startsWith(n)))) for (const loc of LOCALES) {
     if (loc !== 'en' && !LOCALE_SIZES.has(size.name)) continue
     jobs.push(async () => {
       const lines = []
-      const p = await app.openPage('sats', size, { 'nexus.locale': loc, 'nexus-ui-scale-mode': '100', 'nexus.sats.chasing': JSON.stringify(['ISS (ZARYA)']) })
+      const p = await app.openPage('sats', size, { 'nexus.locale': loc, 'nexus-ui-scale-mode': '100', 'nexus.sats.chasing': JSON.stringify(['ISS (ZARYA)', 'SO-50']) })
       try {
         const first = await app.settle(p, MEASURE, 80, 250)
         if (first == null) { drew = false; lines.push(`NEVER DREW  ${size.name} ${loc}`); return lines }
@@ -105,6 +150,190 @@ try {
         const opened = await p.evaluate(`(() => { const b = document.querySelector('.sat-pick'); if (!b) return false; b.click(); return true })()`)
         if (opened) await check('bird open')
         else { failed++; lines.push(`RED  ${size.name} ${loc}  no bird to open (the bird list is missing)`) }
+        // THE BOARD BEING EDITED (the row's Boards ▸ Edit this board…, begun here as that entry begins it): the ■ stop is
+        // still whole, topmost, in the toolbar and LIVE, before and after a panel is taken off the board; one press of
+        // it stops the track.
+        if (loc === 'en') {
+          const began = await p.evaluate(`import('/src/components/boardEditSession.ts').then((m) => m.enterBoardEdit('section-sats'))`)
+          await sleep(400)
+          const editing = await p.evaluate(`({ frame: !!document.querySelector('.section-board .board-frame[data-board-editing]'), caps: document.querySelectorAll('.section-board .board-edit-cap').length, leadCap: !!document.querySelector('.section-board .board-widget[data-widget="satSchedule"] .board-edit-cap') })`)
+          if (!began || !editing.frame) { failed++; lines.push(`RED  ${size.name} ${loc}  edit mode did not begin on the Satellites board ${JSON.stringify({ began, ...editing })}`) }
+          else {
+            if (editing.leadCap) { failed++; lines.push(`RED  ${size.name} ${loc}  the section's own table has an edit cap`) }
+            await check('editing')
+            // ＋ Add panel open: the drawer stands over the board's right edge, and the ■ stop must still be on top.
+            await p.evaluate(`document.querySelector('.shell-edit-add')?.click(); 1`)
+            await sleep(400)
+            if (!(await p.evaluate(`!!document.querySelector('.section-board .board-palette')`))) { failed++; lines.push(`RED  ${size.name} ${loc}  ＋ Add panel did not open the palette on the Satellites board`) }
+            else {
+              await check('palette open')
+              paletteRows++
+              // THE PALETTE CAN BE USED THERE: it stands beside the table, not under it. A row is added by a REAL click
+              // (the pointer lands on whatever is topmost at the row's centre, which must be the row), the ■ stop is read
+              // again with the panel on the board, and the palette's own ✕ is reached the same way.
+              const before = await p.evaluate(`[...document.querySelectorAll('.section-board .board-widget')].map((w) => w.dataset.widget)`)
+              const row = await p.evaluate(`(() => { const r = document.querySelector('.section-board .board-palette [role="option"]:not([data-on])'); if (!r) return null; r.scrollIntoView({ block: 'nearest' }); return r.dataset.widget })()`)
+              const hit = row && (await realClick(p, `document.querySelector('.section-board .board-palette [role="option"][data-widget="${row}"]')`))
+              await sleep(500)
+              const after = await p.evaluate(`[...document.querySelectorAll('.section-board .board-widget')].map((w) => w.dataset.widget)`)
+              if (!row) { failed++; lines.push(`RED  ${size.name} ${loc}  the palette offers no panel to add`) }
+              else if (hit !== true) { failed++; lines.push(`RED  ${size.name} ${loc}  the palette's row for "${row}" cannot be clicked: ${hit}`) }
+              else if (after.length !== before.length + 1 || !after.includes(row)) { failed++; lines.push(`RED  ${size.name} ${loc}  a click on the palette's row for "${row}" added nothing (${before.length} panels, then ${after.length})`) }
+              else { await check('panel added'); addRows++ }
+              if (await p.evaluate(`!!document.querySelector('.section-board .board-palette')`)) {
+                const shut = await realClick(p, `document.querySelector('.section-board .board-palette .be-palette-head button')`)
+                if (shut !== true) { failed++; lines.push(`RED  ${size.name} ${loc}  the palette's ✕ cannot be clicked: ${shut}`) }
+              }
+            }
+            await sleep(300)
+            if (await p.evaluate(`!!document.querySelector('.section-board .board-palette')`)) { failed++; lines.push(`RED  ${size.name} ${loc}  the palette did not close`) }
+            // NOTHING GOES ABOVE THE TABLE, OR TO ITS LEFT. Two panels are each sent to the board's top edge, to its left
+            // edge and to the left half of the table's own column, as a drop there sends them (the editor's own move, at
+            // the size on screen). Whatever the editor answers, no panel may stand above the table afterwards AS DRAWN (a
+            // narrow window merges columns, the left one's panels first, so a panel to its left is above it there), and
+            // the ■ stop is read as it is, WITHOUT scrolling: every row above the table would push its toolbar down,
+            // below the fold of a short window.
+            const tops = await p.evaluate(`import('/src/features/boards/boardEditMode.ts').then((m) => { const api = m.currentBoardEdit(); const tier = document.querySelector('.section-board .board-canvas')?.getAttribute('data-edit-tier'); const keys = [...document.querySelectorAll('.section-board .board-edit-cap[data-edit-item]')].map((c) => c.getAttribute('data-edit-item')).slice(0, 2); if (!api || !tier) return null; const table = document.querySelector('.section-board .board-widget[data-widget="satSchedule"]')?.getAttribute('data-item'); const at = { region: 'canvas', tier }; return { keys, moved: keys.flatMap((key) => [{ to: 'edge', side: 'top' }, { to: 'edge', side: 'left' }, { to: 'split', anchor: table, side: 'left' }].map((target) => api.move({ kind: 'panel', key }, target, at))) } })`)
+            await sleep(500)
+            if (!tops || tops.keys.length === 0) { failed++; lines.push(`RED  ${size.name} ${loc}  no panel to send to the top edge ${JSON.stringify(tops)}`) }
+            else {
+              const above = await p.evaluate(`(() => { const t = document.querySelector('.section-board .board-widget[data-widget="satSchedule"]')?.getBoundingClientRect(); if (!t) return ['no table']; return [...document.querySelectorAll('.section-board .board-widget')].filter((w) => w.dataset.widget !== 'satSchedule' && w.getBoundingClientRect().height > 0 && w.getBoundingClientRect().bottom <= t.top + 1).map((w) => w.dataset.widget) })()`)
+              if (above.length) { failed++; lines.push(`RED  ${size.name} ${loc}  after drops on the top edge, the left edge and the table's left half these stand above the Satellites table: ${above.join(', ')} (the editor answered ${JSON.stringify(tops.moved)})`) }
+              await check('top-edge drops')
+              topRows++
+            }
+            if (editing.caps > 0) {
+              await p.evaluate(`document.querySelector('.section-board .board-edit-cap button.be-x:last-of-type')?.click(); 1`)
+              await sleep(500)
+              await check('edited')
+            }
+            // POP-UPS KEEP OFF IT. A satellite's pass alert is a pop-up that stays half a minute, and a few of them
+            // stack up the side of the window the ■ stop stands on. Four are raised here, as that alert raises them,
+            // and the stop is read with them up: none may lie over it.
+            const up = await p.evaluate(`import('/src/toast.ts').then((m) => { for (let i = 0; i < 4; i++) m.pushToast('AO-91 rises in 2 min, a pass worth working: 61° over the north-west, 12 min long (' + i + ')', 'success', 30000, { prominent: true }); return 1 })`)
+            await sleep(900)
+            const toasts = await p.evaluate(`[...document.querySelectorAll('.ui-toast')].filter((x) => x.getBoundingClientRect().height > 0).length`)
+            if (!up || toasts < 1) { failed++; lines.push(`RED  ${size.name} ${loc}  no pop-up was raised (${toasts} on screen)`) }
+            else { await check('pop-ups up'); toastRows++ }
+            // …and away again: they stand over the board's lower right, where a panel's own controls are, for half a minute.
+            await p.evaluate(`document.querySelectorAll('.ui-toast-close').forEach((b) => b.click()); 1`)
+            await sleep(400)
+            // ABOVE A DIALOG, LIKE STOP TX (the operator's ruling). With the import dialog open, and then the rename
+            // dialog, one REAL click where the ■ stop is drawn stops the track exactly once, and the dialog stays open:
+            // a dialog locks the page under it, so without the stop layer's mirror that click reaches nothing.
+            const stopsNow = () => p.evaluate('globalThis.__satStops ?? 0')
+            const haltsNow = () => p.evaluate('globalThis.__halts ?? 0')
+            const stopBack = async () => { for (let i = 0; i < 40; i++) { if (await p.evaluate(`(() => { const b = document.querySelector('.sats-track-stop'); return !!b && b.getBoundingClientRect().width > 0 })()`)) return true; await sleep(250) } return false }
+            const clickStop = async () => { const at = await p.evaluate(`(() => { const q = document.querySelector('.sats-track-stop').getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`); for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 }); await sleep(400) }
+            const dialogUp = (role = 'dialog') => p.evaluate(`!!document.querySelector('[role="${role}"]')`)
+            const underDialog = async (name, open, shut, role = 'dialog') => {
+              if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop is not on screen before the ${name} ${role}`); return }
+              await open()
+              await sleep(500)
+              if (!(await dialogUp(role))) { failed++; lines.push(`RED  ${size.name} ${loc}  the ${name} ${role} did not open`); return }
+              const n0 = await stopsNow()
+              const h0 = await haltsNow()
+              await clickStop()
+              const got = (await stopsNow()) - n0
+              const halted = (await haltsNow()) - h0
+              if (halted !== 0) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} dialog open, the click on the ■ stop asked for the station's halt ${halted} times: it stops the track and nothing else`) }
+              const still = await dialogUp(role)
+              if (got !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} ${role} open, one real click on the ■ stop stopped the track ${got} times`) }
+              // A dialog stays open under the press. A menu the stop is clear of closes and lets the press through: either is right.
+              else if (!still && role === 'dialog') { failed++; lines.push(`RED  ${size.name} ${loc}  the click on the ■ stop closed the ${name} dialog`) }
+              else { dialogRows++; overlays.add(`${role}: ${name}`) }
+              await shut()
+              await sleep(300)
+            }
+            await underDialog(
+              'import',
+              () => p.evaluate(`(() => { const i = document.querySelector('input[data-board-import]'); const dt = new DataTransfer(); dt.items.add(new File(['not a board'], 'x.json', { type: 'application/json' })); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1 })()`),
+              () => p.evaluate(`[...document.querySelectorAll('.ui-dialog button')].find((b) => /Close|Cancel/.test(b.textContent))?.click(); 1`),
+            )
+            await underDialog(
+              'rename',
+              async () => {
+                await realClick(p, `document.querySelector('.board-menu-btn')`)
+                await sleep(400)
+                await realClick(p, `[...document.querySelectorAll('[role="menuitem"]')].find((i) => /^Rename/.test(i.textContent))`)
+              },
+              () => p.evaluate(`[...document.querySelectorAll('.ui-dialog button')].find((b) => /Cancel/.test(b.textContent))?.click(); 1`),
+            )
+            await underDialog(
+              'tags',
+              async () => {
+                await realClick(p, `document.querySelector('.board-menu-btn')`)
+                await sleep(400)
+                await realClick(p, `[...document.querySelectorAll('[role="menuitem"]')].find((i) => /^Tags/.test(i.textContent))`)
+              },
+              () => p.evaluate(`[...document.querySelectorAll('.ui-dialog button')].find((b) => /Cancel/.test(b.textContent))?.click(); 1`),
+            )
+            // THE ARM CONFIRM, Satellites' own dialog: working a pass whose elements are past fourteen days asks first.
+            await underDialog(
+              'arm confirm',
+              async () => { const n = await p.evaluate(`(() => { const b = document.querySelector('.sat-work, .sat-track'); b?.click(); return document.querySelectorAll('.sat-work, .sat-track').length })()`); if (!n) lines.push(`note ${size.name} ${loc}  no Work button on the page to arm a pass from`) },
+              () => p.evaluate(`[...document.querySelectorAll('.ui-dialog button')].find((b) => /Cancel/.test(b.textContent))?.click(); 1`),
+            )
+            // EVERY MENU THE SCREEN CAN OPEN: each control on the page that opens a menu (the Boards menu, a panel's
+            // options in edit mode, the top bar's own), opened by a real click, one after another. Not the navigation's
+            // area buttons: a click on one of those goes to its area, and leaves this screen.
+            const TRIGGERS = `[...document.querySelectorAll('[aria-haspopup="menu"]')].filter((b) => !b.disabled && b.getBoundingClientRect().width > 0 && b.closest('[hidden], [inert], .shell-areas, .shell-sections') == null)`
+            const menus = await p.evaluate(`${TRIGGERS}.length`)
+            for (let m = 0; m < menus; m++) {
+              const trigger = `${TRIGGERS}[${m}]`
+              const label = await p.evaluate(`(() => { const b = ${trigger}; return b ? (b.getAttribute('aria-label') || b.textContent || b.title || '').trim().slice(0, 30) : null })()`)
+              if (label == null) continue
+              // A control that is not on screen without scrolling the board (a panel's options, low on a short window)
+              // cannot be pressed with the ■ stop in view: scrolling to it scrolls the table's toolbar away. Not a row.
+              const reach = await p.evaluate(`(() => { const q = ${trigger}.getBoundingClientRect(); return q.top >= 0 && q.left >= 0 && q.bottom <= innerHeight && q.right <= innerWidth })()`)
+              if (!reach) { skipped.add(label); continue }
+              await underDialog(
+                label,
+                async () => { const hit = await realClick(p, trigger); if (hit !== true) lines.push(`RED  ${size.name} ${loc}  the control that opens the ${label} menu cannot be clicked: ${hit}`) },
+                async () => { if (await dialogUp('menu')) { for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }) } },
+                'menu',
+              )
+            }
+            if (menus === 0) { failed++; lines.push(`RED  ${size.name} ${loc}  the Satellites screen offers no menu to open`) }
+            if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop did not come back after the dialogs and menus`) }
+            const before = await p.evaluate('globalThis.__satStops ?? 0')
+            const haltsBefore = await haltsNow()
+            await p.evaluate(`document.querySelector('.sats-track-stop')?.click(); 1`)
+            await sleep(300)
+            const after = await p.evaluate('globalThis.__satStops ?? 0')
+            const haltsAfter = await haltsNow()
+            if (haltsAfter !== haltsBefore) { failed++; lines.push(`RED  ${size.name} ${loc}  a press of the ■ stop asked for the station's halt ${haltsAfter - haltsBefore} times: it stops the track and nothing else`) } else haltRows++
+            if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop did not come back after its press`) }
+            // THE ACTIVITY OFFER, in this screen's second row: a second board of Satellites' own, tagged for a
+            // satellite pass, and a pass that then starts. The line stands in the row without making it taller (the row
+            // is over the screen: a taller row pushes everything down), takes no keyboard, leaves the ■ stop where it
+            // was and on top, and a real click on its Switch shows that board, the table and the stop still on it.
+            // (Out of edit mode first: while a board is edited the edit bar stands in that place, never the offer.)
+            await p.evaluate(`import('/src/components/boardEditSession.ts').then((m) => { m.leaveBoardEdit(); return 1 })`)
+            await sleep(400)
+            const rowH = () => p.evaluate(`Math.round(document.querySelector('.shell-row')?.getBoundingClientRect().height ?? -1)`)
+            const h0 = await rowH()
+            const offered = await p.evaluate(`Promise.all([import('/src/features/widgets/boardHost.ts'), import('/src/features/boards/boardLibrary.ts'), import('/src/features/boards/activityOffer.ts')]).then(([h, lib, off]) => { const shown = (h.boardLibraryState().library.homes['section-sats']?.boards ?? [])[0]; if (!shown) return null; let id = null; h.changeBoardLibrary((l) => { const made = lib.copyOf(l, 'section-sats', shown, 'Pass board', []); if (!made.ok) return null; id = made.board.id; const out = lib.setBoardTags(made.library, 'section-sats', id, ['satpass']); return out.ok ? out.library : null }); off.tellActivities({ contest: false, fieldday: false, activation: false, satpass: false }); off.tellActivities({ contest: false, fieldday: false, activation: false, satpass: true }); return id })`)
+            await sleep(500)
+            const line = await p.evaluate(`(() => { const l = document.querySelector('.shell-row .shell-offer'); if (!l) return null; const q = l.getBoundingClientRect(), r = document.querySelector('.shell-row').getBoundingClientRect(); return { words: l.textContent, inRow: q.top >= r.top - 0.5 && q.bottom <= r.bottom + 0.5, focused: l.contains(document.activeElement) } })()`)
+            if (!offered || !line) { failed++; lines.push(`RED  ${size.name} ${loc}  no activity offer stood in the row (board ${offered}, line ${JSON.stringify(line)})`) }
+            else {
+              const h1 = await rowH()
+              if (h1 !== h0 || !line.inRow) { failed++; lines.push(`RED  ${size.name} ${loc}  the activity offer changed the row: ${h0} px high before, ${h1} with it; inside the row: ${line.inRow}`) }
+              if (line.focused) { failed++; lines.push(`RED  ${size.name} ${loc}  the activity offer took the keyboard`) }
+              await check('offer up')
+              const hit = await realClick(p, `document.querySelector('.shell-row .shell-offer-switch')`)
+              await sleep(600)
+              const shownNow = await p.evaluate(`document.querySelector('.section-board .board-canvas')?.getAttribute('data-board')`)
+              if (hit !== true) { failed++; lines.push(`RED  ${size.name} ${loc}  the offer's Switch cannot be clicked: ${hit}`) }
+              else if (shownNow !== offered) { failed++; lines.push(`RED  ${size.name} ${loc}  the offer's Switch did not show the offered board (shown "${shownNow}", offered "${offered}")`) }
+              else { await check('offer taken'); offerRows++ }
+              if (await p.evaluate(`!!document.querySelector('.shell-offer')`)) { failed++; lines.push(`RED  ${size.name} ${loc}  the offer is still up after Switch`) }
+            }
+            if (after - before !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  in edit mode one press of the ■ stop stopped the track ${after - before} times`) }
+            else editRows++
+          }
+        }
       } finally { await p.close() }
       return lines
     })
@@ -123,5 +352,17 @@ try {
   } finally { await p.close() }
 } finally { await app.stop() }
 if (!drew) { console.log('satstop: the Satellites screen never drew'); process.exit(2) }
+console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} sizes`)
+console.log(`palette: a panel added by a real click on ${addRows} sizes`)
+console.log(`dialogs and menus: the ■ stop clicked ${dialogRows} times with one open: ${[...overlays].sort().join(' · ')}`)
+if (skipped.size) console.log(`menus not pressed at some sizes, their control being off screen until the board is scrolled: ${[...skipped].sort().join(' · ')}`)
+if (offerRows === 0) { failed++; console.log('RED the case is vacuous: no activity offer was shown and taken') }
+if (haltRows === 0) { failed++; console.log('RED the case is vacuous: no press of the ■ stop was checked for a halt') }
+if (dialogRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never clicked with a dialog open') }
+if (toastRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with pop-ups up') }
+if (topRows === 0) { failed++; console.log('RED the case is vacuous: no panel was sent to the top edge of the Satellites board') }
+if (addRows === 0) { failed++; console.log('RED the case is vacuous: no panel was added from the palette by a real click') }
+if (paletteRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with the palette open') }
+if (editRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never pressed with the board in edit mode') }
 console.log(failed ? `satstop: ${failed} red` : 'satstop: the ■ stop is on screen, topmost and in the toolbar in every case')
 process.exit(failed ? 1 : 0)

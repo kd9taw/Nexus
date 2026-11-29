@@ -398,11 +398,71 @@ impl crate::remote_service::stream::ShapeWindow for MainShape {
 /// it was left, the launch open included (that open is `open_panel_window` too). The band map
 /// remembers through its own dock-aware path (`load_bandmap_window` in `lib.rs`); every other
 /// pop-out opens at its fixed default, as it always has.
+///
+/// A free board's own window remembers as well ([`is_board_window`]): it is a board the operator
+/// built to leave up, and each board's window has its own record.
 pub(crate) fn remembers(slug: &str) -> bool {
     slug == "connect"
         || slug == "needed"
         || slug == crate::CONTEST_LOGGER_SLUG
         || slug == crate::CONTEST_SCREEN_SLUG
+        || is_board_window(slug)
+}
+
+/// A free board's own window, by its panel name: `board` and the board's id as the UI writes it
+/// (`ui/src/features/boards/boardWindowName.ts`: lower-case letters and digits, with `H` and `U`
+/// standing for the id's `-` and `_`). The name is the record's file name, so it is matched
+/// whole, never by its first letters alone.
+pub(crate) fn is_board_window(slug: &str) -> bool {
+    slug.strip_prefix("board").is_some_and(|id| {
+        !id.is_empty()
+            && id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == 'H' || c == 'U')
+    })
+}
+
+/// Whether a file beside `settings.json` is the window record of a board that is gone: a board
+/// window's record (`window-board<id>.json`, or `window-board<id>-<instance>.json`) whose name is
+/// not one of `keep`, the names of the boards the library holds now. Every other file, the other
+/// pop-outs' records among them, is left alone.
+fn is_stale_board_record(file_name: &str, keep: &[String]) -> bool {
+    let Some(stem) = file_name
+        .strip_prefix("window-")
+        .and_then(|rest| rest.strip_suffix(".json"))
+    else {
+        return false;
+    };
+    // A slug holds no `-` (it is letters and digits); what follows one is the instance.
+    let slug = stem.split('-').next().unwrap_or(stem);
+    is_board_window(slug) && !keep.iter().any(|k| k == slug)
+}
+
+/// Remove the window records of boards that no longer exist, and say how many went. `keep` is
+/// the window name of every board the library holds (the UI sends it once it has read the
+/// library). A board deleted for good would otherwise leave its record behind for ever: nothing
+/// else ever names it again. A record removed for a window still open is written again when that
+/// window closes, and goes at the next start.
+#[tauri::command]
+pub fn forget_board_windows(keep: Vec<String>) -> usize {
+    let Some(dir) = crate::settings_path()
+        .parent()
+        .map(std::path::Path::to_path_buf)
+    else {
+        return 0;
+    };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|name| is_stale_board_record(name, &keep))
+        })
+        .filter(|e| std::fs::remove_file(e.path()).is_ok())
+        .count()
 }
 
 /// A remembered pop-out's record: its box — the main window's own shape, restored and
@@ -830,6 +890,111 @@ mod tests {
         ] {
             assert!(!remembers(other), "{other:?} must keep its fixed default");
         }
+    }
+
+    /// A free board's own window is left on a second monitor like the dashboard, so it remembers
+    /// too: one record a board, under the window's name (`board` and the board's id as the UI
+    /// writes it, `ui/src/features/boards/boardWindowName.ts`).
+    #[test]
+    fn a_boards_own_window_remembers_its_place_one_record_a_board() {
+        assert!(remembers("boardmydxH1"));
+        assert!(remembers("boardaUb2"));
+        // No board is named, or the name is not one the UI writes: the fixed default.
+        for other in ["board", "boardMyDx", "boardX", "bandmapCw"] {
+            assert!(!remembers(other), "{other:?} is no board's window");
+        }
+        let one = panel_path("boardmydxH1", Instance::Main).unwrap();
+        assert_eq!(one.file_name().unwrap(), "window-boardmydxH1.json");
+        assert_eq!(one.parent(), crate::settings_path().parent());
+        assert_ne!(one, panel_path("boardaUb2", Instance::Main).unwrap());
+    }
+
+    /// A deleted board's record is the only thing swept: the board windows' own files, by their
+    /// whole name, and never a board the library still holds or another pop-out's record.
+    #[test]
+    fn only_the_records_of_boards_that_are_gone_are_stale() {
+        let keep = vec!["boardmydxH1".to_string()];
+        for gone in [
+            "window-boardold.json",
+            "window-boardaUb2.json",
+            "window-boardold-r2.json",
+        ] {
+            assert!(is_stale_board_record(gone, &keep), "{gone} is left behind");
+        }
+        for kept in [
+            "window-boardmydxH1.json",
+            "window-boardmydxH1-r2.json",
+            "window-main.json",
+            "window-connect.json",
+            "window-contestlog.json",
+            "window-bandmapCw.json",
+            "window-board.json",
+            "window-boardOld.json",
+            "window-boardold.json.bak",
+            "boardold.json",
+            "settings.json",
+        ] {
+            assert!(!is_stale_board_record(kept, &keep), "{kept} must stay");
+        }
+        // With no board at all in the library, every board window's record is stale.
+        assert!(is_stale_board_record("window-boardmydxH1.json", &[]));
+    }
+
+    /// The sweep reaches the app only if its command is registered.
+    #[test]
+    fn the_board_window_sweep_is_registered() {
+        let src = include_str!("lib.rs");
+        let list = src
+            .split_once("tauri::generate_handler![")
+            .expect("the handler list")
+            .1
+            .split_once("])")
+            .expect("the end of the handler list")
+            .0;
+        assert!(list
+            .lines()
+            .any(|l| l.trim() == "window_state::forget_board_windows,"));
+    }
+
+    /// The board window's saved box goes through the same open decision as every remembered
+    /// pop-out, with the window's own minimum: a box left on a monitor that is gone is never
+    /// replayed there, an oversize one is fitted, a tiny one is floored.
+    #[test]
+    fn a_board_windows_saved_box_is_clamped_against_the_monitors_present_when_it_opens() {
+        let min = crate::panel_min_inner("boardmydxH1");
+        // Saved on a second monitor to the right, which is unplugged now.
+        let gone = restore_from(
+            Some(rec(2400.0, 1300.0, 2000.0, 40.0, false)),
+            &[primary()],
+            Some(primary()),
+            min,
+        )
+        .rect
+        .expect("a believable box restores");
+        assert_eq!(gone.position, None, "centred, never replayed off-screen");
+        assert_eq!((gone.w, gone.h), (1920.0, 1040.0));
+        // Still there: the same place, on its own monitor.
+        let second = area(1920.0, 0.0, 2560.0, 1400.0, 1.0);
+        let kept = restore_from(
+            Some(rec(900.0, 700.0, 2000.0, 40.0, false)),
+            &[primary(), second],
+            Some(primary()),
+            min,
+        )
+        .rect
+        .unwrap();
+        assert_eq!(kept.position, Some((2000.0, 40.0)));
+        assert_eq!((kept.w, kept.h), (900.0, 700.0));
+        // Hand-edited small: never below what the window can be dragged to.
+        let tiny = restore_from(
+            Some(rec(300.0, 250.0, 40.0, 40.0, false)),
+            &[primary()],
+            Some(primary()),
+            min,
+        )
+        .rect
+        .unwrap();
+        assert_eq!((tiny.w, tiny.h), min);
     }
 
     /// Beside `settings.json`, so per profile like `window-main.json`, and never for a

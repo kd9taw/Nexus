@@ -189,6 +189,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("fetch_tles_now",                 RunsAtShack, "Updates the shack's satellite elements."),
     ("find_log_duplicates",            RunsAtShack, "Finds contacts logged more than once in the shack's logbook; changes nothing."),
     ("focus_window",                   RunsHere,    "A window on this computer."),
+    ("forget_board_windows",           RunsHere,    "Removes this computer's remembered window places of boards that are gone."),
     ("freq_marker_qsy",                RunsAtShack, "Tunes the shack's rig back to a marked frequency; refused while transmitting, keys nothing."),
     ("geocode_city",                   RunsAtShack, "A city search from the shack, for its location."),
     ("get_activation",                 RunsAtShack, "The shack's activation."),

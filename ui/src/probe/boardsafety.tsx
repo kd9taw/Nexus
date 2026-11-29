@@ -49,6 +49,7 @@ import { boardCatalog, type Board, type BoardCatalog } from '../features/boards/
 import { OPERATING_FRAME_IDS, type OperatingFrameId } from '../features/boards/frames'
 import { gated, namedBoard, specOf } from '../features/boards/boardGen.testkit'
 import { isTransmitCall } from '../features/boards/txApi.testkit'
+import { isReviewedPanelCall } from '../features/boards/txReviewed.testkit'
 import { WIDGETS, boardSpecOf, widgetById } from '../features/widgets/registry'
 import { WidgetView } from '../features/widgets/WidgetView'
 import { renderFtWidget } from '../features/widgets/ft/ftBoards'
@@ -240,7 +241,9 @@ function PlantedMenu() {
 /** The HEAD every probe board stands under (the frame's region above the strip): a radio line, 36 px tall, or
  *  640 px with `&tall=1` so that the frame itself scrolls, then a 120 px scope. Probe-only widgets, so the head's
  *  height is the probe's to set. */
-const HEAD_WIDGETS = [specOf({ id: 'probeRadio', role: 'content', transmits: 'never' }), specOf({ id: 'probeScope', role: 'content', transmits: 'never' })]
+// Both say they may stand above the transmit strip (boardSchema `mayStandInHead`): without it the gate moves a strip
+// out of the head, the head is empty and the tall case's scroll check reads nothing.
+const HEAD_WIDGETS = [{ ...specOf({ id: 'probeRadio', role: 'content', transmits: 'never' }), head: true }, { ...specOf({ id: 'probeScope', role: 'content', transmits: 'never' }), head: true }]
 /** The planted widget behind a disclosure (`&plant=disclosed`): its opener shows only once its own "Filters"
  *  button is pressed, and then opens the same planted menu over Stop TX. */
 function PlantedDisclosure() {
@@ -335,7 +338,8 @@ const probe = {
   radio: (r: Partial<RadioStatus>) => setRadio({ ...radio, ...r } as RadioStatus),
   refused: () => [...refused],
   /** The transmit commands anything on the page asked the backend for (txApi.testkit's rule): none may be. */
-  txCalls: () => [...refused].filter(isTransmitCall),
+  // …but for the few a panel's own control makes, read and kept (txReviewed.testkit).
+  txCalls: () => [...refused].filter((c) => isTransmitCall(c) && !isReviewedPanelCall(c)),
   show: (name: string) => {
     // The board already drawn draws nothing new, so it is ready as it stands.
     if (name === shown) return

@@ -18,7 +18,7 @@
 // The jsdom half sweeps seeds 1-6 per frame, the Chrome half seeds 1-3 (each file's header says so).
 import { WIDGET_CATALOG, type WidgetEntry } from '../widgets/registry'
 import { BOARD_TIERS, MAX_COLS, MAX_ITEMS, MAX_SPAN, TRACK_WEIGHT_MAX, normalizeLayout, type BoardCell, type BoardTier } from './boardGrid'
-import { coerceBoard, sizingOf, widgetAllowed, type Board, type BoardCatalog, type BoardWidgetSpec } from './boardSchema'
+import { coerceBoard, mayStandInHead, sizingOf, widgetAllowed, type Board, type BoardCatalog, type BoardWidgetSpec } from './boardSchema'
 import { isOperatingFrame, type FrameId } from './frames'
 import { rng } from './boards.testkit'
 
@@ -56,7 +56,13 @@ export function rawBoard(frame: FrameId, seed: number, catalog: BoardCatalog = R
   const next = rng(hash(frame) ^ Math.imul(seed, 0x9e3779b1))
   const pick = (n: number) => Math.floor(next() * n)
   const all = widgetsFor(frame, catalog)
-  const ids = [...all].sort(() => next() - 0.5).slice(0, 1 + pick(all.length))
+  // From one widget to every one the frame may host, and never more than a board holds at one size: past that the
+  // gate leaves widgets out and names them, and a generated board is one that passes whole.
+  // What every board of the frame must hold is not shuffled into the stacks: it stands in the canvas in a cell of its
+  // own at every size written (below, and see `emptyRaw`). Stacked or tabbed with anything, the gate takes it out
+  // and puts it back as a head of its own.
+  const must = requiredFor(frame, catalog)
+  const ids = [...all].filter((id) => !must.includes(id)).sort(() => next() - 0.5).slice(0, 1 + pick(Math.min(all.length - must.length, MAX_ITEMS - must.length)))
   const tiers = BOARD_TIERS.filter(() => next() < 0.5)
   if (tiers.length === 0) tiers.push(BOARD_TIERS[pick(BOARD_TIERS.length)])
   const layouts: Partial<Record<BoardTier, unknown>> = {}
@@ -78,6 +84,7 @@ export function rawBoard(frame: FrameId, seed: number, catalog: BoardCatalog = R
       cells.push({ x: pick(cols), y: pick(8), w, h, items })
       i += size
     }
+    for (const widget of must) cells.push({ x: pick(cols), y: pick(8), w: 1, h: 1, items: [{ key: widget, widget }] })
     const layout: Record<string, unknown> = { cols, cells }
     if (next() < 0.4) layout.colWeights = Array.from({ length: cols }, weight)
     if (next() < 0.4) layout.rowWeights = Array.from({ length: 1 + pick(8) }, weight)
@@ -89,21 +96,29 @@ export function rawBoard(frame: FrameId, seed: number, catalog: BoardCatalog = R
 /**
  * The fullest board a frame can hold, in stacks of columns at two tiers: every widget it may host, and,
  * where a widget may stand more than once, repeats of those up to the engine's item limit. A frame that may
- * host more widgets than one region's item limit (Phone and CW: the shared list and their own panes) puts the
- * ones past the limit in its head, so the fullest board still holds every one of them.
+ * host more widgets than one region's item limit (Phone and CW: the shared list and their own panes) puts as
+ * many as are past the limit in its head, so the fullest board still holds every one of them. The head takes
+ * only widgets that may stand above the transmit strip (boardSchema `mayStandInHead`: the gate would move any
+ * other to the canvas, which is full).
  */
 export function fullestRaw(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATALOG): Record<string, unknown> {
-  const ids = widgetsFor(frame, catalog)
+  // (What every board must hold stands in a column of its own, alone: see `rawBoard`.)
+  const must = requiredFor(frame, catalog)
+  const ids = widgetsFor(frame, catalog).filter((id) => !must.includes(id))
   const repeatable = ids.filter((id) => catalog.get(id)!.multiple)
-  const all: Array<{ key: string; widget: string }> = ids.map((id) => ({ key: id, widget: id }))
-  const items = all.slice(0, MAX_ITEMS)
-  const over = all.slice(MAX_ITEMS)
-  for (let n = 2; repeatable.length > 0 && items.length < MAX_ITEMS; n++) {
-    for (const id of repeatable) if (items.length < MAX_ITEMS) items.push({ key: `${id}-${n}`, widget: id })
+  const entry = (id: string) => ({ key: id, widget: id })
+  // The last of the widgets that may stand in a head go there, as many as the canvas cannot hold.
+  const room = MAX_ITEMS - must.length
+  const headIds = ids.filter((id) => mayStandInHead(catalog.get(id)!)).slice(ids.length > room ? -(ids.length - room) : ids.length)
+  if (ids.length - headIds.length > room) throw new Error(`the ${frame} frame may host more widgets than its canvas and its head hold`)
+  const items: Array<{ key: string; widget: string }> = ids.filter((id) => !headIds.includes(id)).map(entry)
+  const over = headIds.map(entry)
+  for (let n = 2; repeatable.length > 0 && items.length < room; n++) {
+    for (const id of repeatable) if (items.length < room) items.push({ key: `${id}-${n}`, widget: id })
   }
-  const layoutOf = (of: typeof items, cols: number) =>
-    normalizeLayout({ cols, cells: Array.from({ length: cols }, (_, x) => ({ x, y: 0, w: 1, h: 1, items: of.filter((_, i) => i % cols === x) })) }, sizingOf(catalog))
-  const board: Record<string, unknown> = { v: 1, id: `full-${frame}`, name: `Fullest ${frame}`, frame, layouts: { xl: layoutOf(items, 6), sm: layoutOf(items, 2) } }
+  const layoutOf = (of: typeof items, cols: number, own: readonly string[] = []) =>
+    normalizeLayout({ cols: cols + (own.length ? 1 : 0), cells: [...Array.from({ length: cols }, (_, x) => ({ x, y: 0, w: 1, h: 1, items: of.filter((_, i) => i % cols === x) })), ...own.map((id, y) => ({ x: cols, y, w: 1, h: 1, items: [entry(id)] }))] }, sizingOf(catalog))
+  const board: Record<string, unknown> = { v: 1, id: `full-${frame}`, name: `Fullest ${frame}`, frame, layouts: { xl: layoutOf(items, 6, must), sm: layoutOf(items, 2, must) } }
   if (over.length > 0) {
     if (!isOperatingFrame(frame)) throw new Error(`the ${frame} frame may host more widgets than a board holds, and has no head`)
     board.head = { xl: layoutOf(over, Math.min(6, over.length)), sm: layoutOf(over, Math.min(2, over.length)) }
@@ -111,8 +126,18 @@ export function fullestRaw(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATA
   return board
 }
 
-export function emptyRaw(frame: FrameId): Record<string, unknown> {
-  return { v: 1, id: `empty-${frame}`, name: `Empty ${frame}`, frame, layouts: { lg: { cols: 1, cells: [] } } }
+/** What every board of a frame must hold (boardSchema `required`: the radio line, where the frame has one). */
+export function requiredFor(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATALOG): string[] {
+  return widgetsFor(frame, catalog).filter((id) => catalog.get(id)!.required === true)
+}
+
+/** The emptiest board a frame can draw: nothing but what every board of it must hold, in its canvas. In the CANVAS,
+ *  as every generated board holds it, so none of them has a head: the gate would put a missing one back as a head of
+ *  its own, and the transmit strip stands under the head, so boards with and without one could not be compared for
+ *  where Stop TX stands. */
+export function emptyRaw(frame: FrameId, catalog: BoardCatalog = REGISTRY_CATALOG): Record<string, unknown> {
+  const items = requiredFor(frame, catalog).map((widget) => ({ key: widget, widget }))
+  return { v: 1, id: `empty-${frame}`, name: `Empty ${frame}`, frame, layouts: { lg: { cols: 1, cells: items.length ? [{ x: 0, y: 0, w: 1, h: 1, items }] : [] } } }
 }
 
 /** A board through the gate; throws unless it passes whole (nothing dropped, nothing renamed). */
@@ -132,15 +157,29 @@ export interface NamedBoard {
 /** The boards swept in a frame: the empty board, the fullest, and `n` seeded ones (seeds 1..n). */
 export function frameBoards(frame: FrameId, n: number, catalog: BoardCatalog = REGISTRY_CATALOG): NamedBoard[] {
   return [
-    { name: 'empty', board: gated(emptyRaw(frame), catalog) },
+    { name: 'empty', board: gated(emptyRaw(frame, catalog), catalog) },
     { name: 'full', board: gated(fullestRaw(frame, catalog), catalog) },
     ...Array.from({ length: n }, (_, i) => ({ name: `seed${i + 1}`, board: gated(rawBoard(frame, i + 1, catalog), catalog) })),
   ]
 }
 
-/** One board by the name `frameBoards` gives it. */
+/** A STORED BOARD THAT LACKS what every board of its frame must hold, as written before the gate: a feed in the canvas
+ *  and, with `head`, another feed in a head of its own. The gate puts the missing panel back as the head's first row
+ *  (boardSchema `required`), so what is drawn has a head no generated board has: the radio line alone (`putback`), or
+ *  the radio line over a feed (`putbackhead`). On a frame that requires nothing they are plain boards. */
+export function lackingRaw(frame: FrameId, head: boolean, catalog: BoardCatalog = REGISTRY_CATALOG): Record<string, unknown> {
+  const must = requiredFor(frame, catalog)
+  const feeds = widgetsFor(frame, catalog).filter((id) => !must.includes(id) && catalog.get(id)!.role === 'fill')
+  const one = (widget: string) => ({ x: 0, y: 0, w: 1, h: 1, items: [{ key: widget, widget }] })
+  const board: Record<string, unknown> = { v: 1, id: head ? `lacking-head-${frame}` : `lacking-${frame}`, name: `Lacking ${frame}`, frame, layouts: { xs: { cols: 1, cells: [one(feeds[0])] } } }
+  if (head) board.head = { xs: { cols: 1, cells: [one(feeds[1])] } }
+  return board
+}
+
+/** One board by the name `frameBoards` gives it; and `putback` and `putbackhead`, the two boards of `lackingRaw`. */
 export function namedBoard(frame: FrameId, name: string, catalog: BoardCatalog = REGISTRY_CATALOG): Board {
-  if (name === 'empty') return gated(emptyRaw(frame), catalog)
+  if (name === 'putback' || name === 'putbackhead') return gated(lackingRaw(frame, name === 'putbackhead', catalog), catalog)
+  if (name === 'empty') return gated(emptyRaw(frame, catalog), catalog)
   if (name === 'full') return gated(fullestRaw(frame, catalog), catalog)
   const seed = Number(/^seed(\d+)$/.exec(name)?.[1])
   if (!Number.isInteger(seed) || seed < 1) throw new Error(`no generated board "${name}"`)

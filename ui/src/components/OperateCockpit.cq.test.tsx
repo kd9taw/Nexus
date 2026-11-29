@@ -24,6 +24,7 @@ const startCq = vi.fn(async () => null)
 const startRunning = vi.fn(async (_dir?: string | null, _text?: string): Promise<null> => null)
 const pushToast = vi.fn()
 const rewriteCq = vi.fn(async (_text: string): Promise<null> => null)
+const setCqType = vi.fn(async (_dir: string | null): Promise<null> => null)
 
 vi.mock('../api', () => ({
   setDxBox: vi.fn(async () => undefined),
@@ -37,6 +38,7 @@ vi.mock('../api', () => ({
   redecode: vi.fn(async () => null),
   clearDxCall: vi.fn(async () => null),
   rewriteCq: (...a: unknown[]) => rewriteCq(...(a as [string])),
+  setCqType: (...a: unknown[]) => setCqType(...(a as [string | null])),
   startCq: (...a: unknown[]) => startCq(...(a as [])),
   startRunning: (...a: unknown[]) => startRunning(...(a as [string | null, string | undefined])),
   startQsoRecording: vi.fn(async () => null),
@@ -189,6 +191,7 @@ beforeEach(() => {
   startRunning.mockImplementation(async () => null)
   pushToast.mockClear()
   rewriteCq.mockClear()
+  setCqType.mockClear()
 })
 afterEach(cleanup)
 
@@ -329,6 +332,27 @@ describe("Tx6 is written again at WSJT-X's points, its CQ word kept", () => {
     fireEvent.change(cqField(), { target: { value: `CQ ${MYCALL} FN42` } })
     fireEvent.click(screen.getByText('Generate Std Msgs'))
     expect(cqField().value).toBe(`CQ ${MYCALL} EN61`)
+  })
+})
+
+// The classic cockpit's Tx6 box is the Tx panel the frame's dock replaced; a finished edit there (Enter, or the
+// box left) must tell the engine the CQ word as the dock's does (WSJT-X `on_tx6_editingFinished`, 10075-10087),
+// or the return to CQ after a contact goes out with the old word.
+describe("a finished Tx6 edit in the classic cockpit reaches the engine", () => {
+  it('Enter tells the engine the word typed', () => {
+    renderCockpit()
+    fireEvent.change(cqField(), { target: { value: `CQ POTA ${MYCALL} EN61` } })
+    expect(setCqType, 'control: typing alone tells it nothing').not.toHaveBeenCalled()
+    fireEvent.keyDown(cqField(), { key: 'Enter' })
+    expect(setCqType).toHaveBeenCalledTimes(1)
+    expect(setCqType).toHaveBeenCalledWith('POTA')
+  })
+
+  it('leaving the box tells it too', () => {
+    renderCockpit()
+    fireEvent.change(cqField(), { target: { value: `CQ DX ${MYCALL} EN61` } })
+    fireEvent.blur(cqField())
+    expect(setCqType).toHaveBeenCalledWith('DX')
   })
 })
 

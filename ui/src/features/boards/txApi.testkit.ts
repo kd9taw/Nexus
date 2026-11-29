@@ -12,6 +12,11 @@
 // part named here, by a rule over the WHOLE api module (a new `fooTx` or `sendBar` joins it with no edit),
 // plus a reviewed list of the transmit calls whose names the rule cannot see.
 //
+// AND EVERY EXPORT IS CLASSIFIED, ONE WAY OR THE OTHER (features/boards/txApi.classified.test.ts): a function of
+// the api module is either transmit-capable by this file, or on the checked-in list of the ones read and found
+// not to be (`API_NOT_TRANSMIT`, features/boards/txApi.safe.testkit). A new api function is on neither, so a
+// test is red until someone reads it and says which; nothing joins the safe side by default.
+//
 // The rule: a call is transmit-capable when one of its words (camelCase or snake_case, split, lower-cased)
 // is in TX_WORDS, unless it only READS (its first word is in READ_WORDS). Nothing here imports the app, so
 // the probe page bundles it.
@@ -44,6 +49,52 @@ export const TX_CALLS_REVIEWED: ReadonlyArray<[name: string, why: string]> = [
   ['rttyAutoAnswer', 'answers a caller automatically on the air'],
   ['rttyNet', 'moves the RTTY transmit frequency to the caller'],
   ['pskNet', 'moves the PSK transmit frequency to the caller'],
+  // Found by reading every export of the api module against what it does on the air (the rule above reads
+  // names, and these names carry none of its words).
+  ['setRfPower', 'sets the transmit power'],
+  ['setRigFunc', 'switches a rig function, VOX and the speech processor among them'],
+  ['setCompLevel', 'sets the speech processor on the transmit audio'],
+  ['setBothOffsets', 'moves the transmit audio offset with the receive one'],
+  ['setSplit', 'sets the transmit dial (split)'],
+  ['setXit', 'sets the transmit incremental tuning'],
+  ['setSkipTx1', 'changes which message the FT sequencer sends first'],
+  ['clearDxCall', 'ends the contact in progress: nothing more is sent to that station'],
+  ['rttySetAuto', 'turns the RTTY sequencer on; off aborts a session and stops its transmission'],
+  ['rttySetLatched', 'continuous RTTY transmit on or off'],
+  ['pskSetLatched', 'continuous PSK transmit on or off'],
+  ['js8AnswerReply', 'a Yes sends the waiting JS8 auto-reply'],
+  ['js8DropQueue', 'drops the JS8 messages waiting to be sent'],
+  ['qsySetEnabled', 'turns coordinated QSY on, which announces moves on the air'],
+  ['qsyMoveNow', 'announces a frequency move on the next over'],
+  ['setContestEsm', 'turns Enter Sends Message on or off in a cockpit'],
+  ['setCwMacros', 'writes the messages of the CW keys'],
+  ['setPskMacros', 'writes the messages of the PSK keys'],
+  ['setRttyMacros', 'writes the messages of the RTTY keys'],
+  ['confirmSatUplink', 'confirms the satellite uplink the rig will transmit on'],
+  ['ampCommand', 'puts the amplifier in operate or standby, or moves its band'],
+  ['clientTakeControl', 'takes the station from another device, ending its over'],
+  ['leaveClientMode', 'hands the station back, ending this device\'s over as its Stop would'],
+  ['setLicenseClass', 'sets the licence class the transmit gate reads'],
+  ['remoteStationAction', 'a press on the Remote settings: which devices may take the station, and which may transmit'],
+  ['updateRadioProfile', "writes a radio's own configuration, its PTT method among it"],
+  ['saveStationProfile', 'saving the profile the station is on applies its call, grid and power, as a switch does'],
+  ['setActiveRadio', 'puts the station on another radio, dropping the carrier of the one it leaves'],
+  ['tciServerDisconnect', 'ends what a connected program keyed, then closes its connection'],
+  ['setMsk144Period', 'sets the MSK144 transmit/receive period: when the station transmits'],
+  ['js8SetSpeed', 'sets the JS8 transmit speed, and the slot clock with it'],
+  ['js8StoreMessage', 'leaves a message this station sends when its addressee asks'],
+  ['setCwWpm', 'sets the speed the CW keyer sends at'],
+  ['setCwSpeedMatch', 'changes the speed an answer to a station keys at'],
+  ['qsyConfigure', 'sets the channels and the cadence coordinated QSY announces on the air'],
+  ['qsyPause', 'holds coordinated QSY, or resumes its announced moves'],
+  ['qsyStop', 'ends coordinated QSY and returns to the home channel'],
+  // The whole settings record, which holds the transmit gate's own keys (the licence class, the watchdog, the
+  // PTT method, the power limits, the beacon, the JS8 auto-reply). A panel writes settings only through the
+  // panel-side writer and its allow-list of keys (settings/panelSettings).
+  ['setSettings', 'writes the whole settings record, the keys of the transmit gate included'],
+  ['resetSettings', 'puts every setting back to its default, those of the transmit gate included'],
+  ['importSettingsBundle', 'replaces the settings from a file, those of the transmit gate included'],
+  ['switchStationProfile', 'puts the station on another profile: its call, grid and power'],
 ]
 
 const words = (name: string) =>

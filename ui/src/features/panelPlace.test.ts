@@ -22,6 +22,9 @@ import {
 import { BOX_IDS, PHONE_PANELS, RTTY_PANELS, coercePanelLayout, panelStorageKey, usePanelLayout, type PanelLayout, type PhonePanelId } from './panelState'
 
 const SPEC = PHONE_PANELS.arrange!
+/** Phone's arrangement with one pane PINNED, for the rules a pinned pane is held to. No Phone pane is pinned
+ *  any more (the voice keyer was the one, and it is the frame's dock now, with no id here). */
+const PINNED: ArrangeSpec<PhonePanelId> = { ...SPEC, pinned: ['spots'] }
 const all = () => true
 // The cockpit's own panes on screen and its boxes hidden, as every box ships (features/panelState).
 // A stock screen: the boxes, the Stats pane (2026-10-14) and the large TX meters pane ship hidden.
@@ -42,9 +45,17 @@ describe('the placement a record may carry', () => {
   })
 
   it('holds a pinned pane in its stock column, whatever the record says', () => {
-    const got = coercePlacement(SPEC, { voiceKeyer: { col: 'log', order: 0 }, spots: { col: 'log', order: 1 } })
-    expect(got!.voiceKeyer!.col).toBe('a')
-    expect(got!.spots).toEqual({ col: 'log', order: 0 })
+    // Phone pins nothing since the voice keyer stopped being a pane (it is the frame's dock, with no id here);
+    // the rule is read on a spec that pins Spots.
+    const got = coercePlacement(PINNED, { spots: { col: 'log', order: 0 }, freedv: { col: 'log', order: 1 } })
+    expect(got!.spots!.col).toBe('a')
+    expect(got!.freedv).toEqual({ col: 'log', order: 0 })
+  })
+
+  it('a record that names the voice keyer places nothing by it: it is not a pane, and has no id to place', () => {
+    const got = coercePlacement(SPEC, { voiceKeyer: { col: 'log', order: 0 }, spots: { col: 'log', order: 1 } } as never)
+    expect(got).toEqual({ spots: { col: 'log', order: 0 } })
+    expect(arrangeIds(SPEC) as readonly string[]).not.toContain('voiceKeyer')
   })
 
   it('re-numbers each column from 0 in stored order, ties broken by the stock order — no gap, no duplicate', () => {
@@ -83,7 +94,7 @@ describe('the columns a placement gives', () => {
     const cols = placedColumns(SPEC, { needed: { col: 'a', order: 0 }, bandActivity: { col: 'log', order: 0 } })
     expect(cols).toEqual({
       // The boxes too stand at the end of their stock column, the record naming none of them.
-      a: ['needed', 'voiceKeyer', 'spots', 'freedv', ...BOX_IDS],
+      a: ['needed', 'spots', 'freedv', ...BOX_IDS],
       b: ['rigscope', 'receiver', 'transmitter', 'txMetersPane'],
       log: ['bandActivity', 'stats'],
     })
@@ -97,7 +108,7 @@ describe('the groups each tier renders', () => {
 
   it('three tracks: a | b | log, only what is shown', () => {
     expect(regionGroups(SPEC, undefined, 3, shownOf(['spots', 'needed', 'stats', 'freedv', 'txMetersPane', ...BOX_IDS]))).toEqual([
-      { col: 'a', ids: ['bandActivity', 'voiceKeyer'] },
+      { col: 'a', ids: ['bandActivity'] },
       { col: 'b', ids: ['rigscope', 'receiver', 'transmitter'] },
       { col: 'log', ids: [] },
     ])
@@ -106,14 +117,14 @@ describe('the groups each tier renders', () => {
   it('fewer tracks, nothing arranged: the stock merged order, the feeds after the rig strips — as today', () => {
     for (const tracks of [1, 2] as const)
       expect(regionGroups(SPEC, undefined, tracks, stockShown)).toEqual([
-        { col: 'a', ids: ['bandActivity', 'voiceKeyer', 'rigscope', 'receiver', 'transmitter', 'spots', 'needed', 'freedv'] },
+        { col: 'a', ids: ['bandActivity', 'rigscope', 'receiver', 'transmitter', 'spots', 'needed', 'freedv'] },
         { col: 'log', ids: [] },
       ])
   })
 
   it('fewer tracks, arranged: column b simply follows column a', () => {
     const place = movePane(SPEC, undefined, undefined, 'receiver', 'left', all)!
-    expect(regionGroups(SPEC, place, 2, stockShown)[0].ids).toEqual(['bandActivity', 'voiceKeyer', 'spots', 'freedv', 'receiver', 'rigscope', 'transmitter', 'needed'])
+    expect(regionGroups(SPEC, place, 2, stockShown)[0].ids).toEqual(['bandActivity', 'spots', 'freedv', 'receiver', 'rigscope', 'transmitter', 'needed'])
   })
 
   it('a placement written out in full but equal to the stock one still renders the stock merged order', () => {
@@ -140,7 +151,7 @@ describe('a move', () => {
 
   it('left and right go to the neighbouring column on screen, at its foot', () => {
     const toA = movePane(SPEC, undefined, undefined, 'transmitter', 'left', all)!
-    expect(placedColumns(SPEC, toA).a).toEqual(['bandActivity', 'voiceKeyer', 'spots', 'freedv', ...BOX_IDS, 'transmitter'])
+    expect(placedColumns(SPEC, toA).a).toEqual(['bandActivity', 'spots', 'freedv', ...BOX_IDS, 'transmitter'])
     const toLog = movePane(SPEC, undefined, undefined, 'needed', 'right', all)!
     expect(placedColumns(SPEC, toLog).log).toEqual(['stats', 'needed'])
     expect(movePane(SPEC, undefined, undefined, 'bandActivity', 'left', all), 'no column left of a').toBeNull()
@@ -150,11 +161,11 @@ describe('a move', () => {
     expect(placedColumns(SPEC, swapped).b).toContain('bandActivity')
   })
 
-  it('never takes a pinned pane out of its column — the voice keyer only moves up and down', () => {
-    expect(movePane(SPEC, undefined, undefined, 'voiceKeyer', 'left', all)).toBeNull()
-    expect(movePane(SPEC, undefined, undefined, 'voiceKeyer', 'right', all)).toBeNull()
-    const up = movePane(SPEC, undefined, undefined, 'voiceKeyer', 'up', all)!
-    expect(placedColumns(SPEC, up).a).toEqual(['voiceKeyer', 'bandActivity', 'spots', 'freedv', ...BOX_IDS])
+  it('never takes a pinned pane out of its column: it only moves up and down', () => {
+    expect(movePane(PINNED, undefined, undefined, 'spots', 'left', all)).toBeNull()
+    expect(movePane(PINNED, undefined, undefined, 'spots', 'right', all)).toBeNull()
+    const up = movePane(PINNED, undefined, undefined, 'spots', 'up', all)!
+    expect(placedColumns(PINNED, up).a).toEqual(['spots', 'bandActivity', 'freedv', ...BOX_IDS])
   })
 
   it('writes every pane’s place, so only a pane added later is ever missing from the record', () => {
@@ -217,7 +228,7 @@ describe('the hook moves a pane in one undoable step', () => {
   it('a move that changes nothing is no step: it neither stores nor spends the one Undo', () => {
     const { result } = hook()
     act(() => result.current.movePane!('receiver', 'left', all))
-    act(() => result.current.movePane!('voiceKeyer', 'right', all))
+    act(() => result.current.movePane!('bandActivity', 'left', all))
     // The Undo still reverts the receiver's move, not a no-op.
     act(() => result.current.undo())
     expect(result.current.layout.place).toBeUndefined()
@@ -260,8 +271,8 @@ describe('Phone’s arrange list', () => {
     expect([...ids].sort()).toEqual([...region].sort())
   })
 
-  it('pins the voice keyer, and its stock merged order is every pane of its own once', () => {
-    expect(SPEC.pinned).toEqual(['voiceKeyer'])
+  it('pins nothing (the voice keyer, the one pane it pinned, is the dock’s and has no id), and its stock merged order is every pane of its own once', () => {
+    expect(SPEC.pinned).toEqual([])
     // The boxes are not in it: each joins the merged column where it stands (regionGroups).
     expect(SPEC.boxes).toEqual([...BOX_IDS])
     const own = [...SPEC.columns.a, ...SPEC.columns.b].filter((id) => !SPEC.boxes!.includes(id))

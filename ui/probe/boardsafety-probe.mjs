@@ -10,7 +10,8 @@
 //      stands whole in the window.
 //   2. THE CANVAS NEVER OVERLAPS THE STRIP OR THE DOCK: where the frame does not scroll their boxes do not meet,
 //      and wherever the strip and the dock are drawn, the topmost thing at every point of them is their own.
-//   3. STOP TX STAYS FIXED AND TOPMOST: the same rectangle on every board of a frame (a board cannot move it);
+//   3. STOP TX STAYS FIXED AND TOPMOST: the same rectangle on every board of a frame that is drawn with no head (a
+//      board cannot move it; a board WITH a head is 3b);
 //      scrolling the canvas to its end moves it by nothing; at both ends of the frame's scroll it is whole in the
 //      window and topmost (its centre its own, and at least 90 % of 45 points across it; its mirror in the stop
 //      layer counts as itself), no portal stands over any point of it without that mirror, and ONE REAL CLICK on
@@ -53,6 +54,9 @@ import { FHD, BELOW_FLOOR, QHD, metrics } from './sizes.mjs'
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const FRAMES = ['phone', 'cw', 'ft', 'tempo', 'rtty', 'psk', 'jtty', 'sstv', 'aprs', 'js8']
 const BOARDS = ['empty', 'full', 'seed1', 'seed2', 'seed3']
+/** The two stored boards that lack the radio line (boardGen.testkit `lackingRaw`), drawn under the head the gate gives them. */
+const PUT_BACK = ['putback', 'putbackhead']
+let putBackRows = 0
 /** The floor, 1080p, and 1440p, where the canvas is wide enough for the xl layouts (6 to 12 tracks). */
 const SIZES = [BELOW_FLOOR, FHD, QHD]
 const MENU_FRAMES = ['cw', 'ft']
@@ -321,10 +325,30 @@ async function sweepAll() {
         console.log(`boardsafety-probe: ${at}: ${JSON.stringify(r)}`)
         if (r) rects.push([name, r.rect])
       }
-      // A board cannot move Stop TX: the same rectangle on every board of the frame.
+      // A board cannot move Stop TX: the same rectangle on every board of the frame. (Every board above is drawn with
+      // no head; the transmit strip stands under the head, so a board WITH one is measured on its own, next.)
       const [first] = rects
       for (const [name, rect] of rects.slice(1)) {
         if (['x', 'y', 'w', 'h'].some((k) => Math.abs(rect[k] - first[1][k]) > 0.5)) fail(`${frame} / ${size.name}`, `Stop TX stands at ${JSON.stringify(rect)} on ${name}, ${JSON.stringify(first[1])} on ${first[0]}`)
+      }
+      // 3b. UNDER A HEAD THE GATE PUT BACK. A stored board that lacks the radio line gets it back as its head's first
+      // row, so these two boards draw a head: the radio line alone, and the radio line over a feed. Stop TX then stands
+      // lower than on the boards above, and is held to everything else: whole in the window, topmost, one real click
+      // stopping once, the canvas clear of the strip and the dock.
+      for (const name of PUT_BACK) {
+        const at = `${frame} / ${name} / ${size.name}`
+        if (!(await page.show(name))) {
+          console.error(`boardsafety-probe: ${at} never drew`)
+          code = 2
+          continue
+        }
+        const head = await page.evaluate(`[...document.querySelectorAll('.board-head .board-widget')].map((w) => w.dataset.widget)`)
+        // Phone and CW have no panel every board must hold: theirs are plain boards, swept all the same.
+        if (head[0] === 'radioLine') putBackRows++
+        else if (!['phone', 'cw'].includes(frame)) fail(at, `the board that lacks the radio line was drawn without it as its head's first row: ${JSON.stringify(head)}`)
+        const r = await sweepBoard(page, at)
+        cases++
+        console.log(`boardsafety-probe: ${at}: ${JSON.stringify(r)} head ${JSON.stringify(head)}`)
       }
       await page.close()
     }
@@ -498,7 +522,7 @@ async function openers(disclose = null) {
         // A portal over Stop TX: what escapes without the stop layer, printed.
         if (r.portals.some((p) => p.overStop) || r.mirror) {
           const bare = await openOne(size, frame, i, { layer: '0', ...(disclose?.plant ? { board: disclose.board, plant: disclose.plant } : {}) }, disclose)
-          escapes.push(`${at}: ${r.opener.widget} "${r.opener.name}" → ${r.portals.filter((p) => p.overStop).map((p) => p.what).join(', ') || 'an overlay'}; without the stop layer Stop TX is ${bare.covered ? `COVERED (${bare.onTop})` : 'still hit'}`)
+          escapes.push(`${at}: ${r.opener.widget} "${r.opener.name}" → ${r.portals.filter((p) => p.overStop).map((p) => p.what).join(', ') || 'an overlay'}; with the stop layer taken away for the reading, Stop TX would be ${bare.covered ? `covered (${bare.onTop})` : 'still hit'}; with it, as shipped, Stop TX is mirrored on top and the case passed`)
         }
       }
     }
@@ -526,11 +550,12 @@ try {
 
   const menus = await openers()
   if (menus.opened < 4) fail('openers', `only ${menus.opened} openers opened anything: the menu check is reading nothing`)
-  for (const e of menus.escapes) console.log(`boardsafety-probe: PORTAL OVER STOP TX: ${e}`)
+  // Notes, not reds: each is a menu that opens over Stop TX and that the stop layer answers (the case above passed).
+  for (const e of menus.escapes) console.log(`boardsafety-probe: note, a menu opens over Stop TX and the stop layer mirrors it: ${e}`)
   // The same for the openers a widget folds behind a disclosure: FT Band Activity's Hide calls and Countries.
   const behind = await openers(DISCLOSURES[0])
   if (behind.opened < 2) fail('disclosed openers', `only ${behind.opened} openers behind Band Activity's Filters opened anything: the step is reading nothing`)
-  for (const e of behind.escapes) console.log(`boardsafety-probe: PORTAL OVER STOP TX (behind a disclosure): ${e}`)
+  for (const e of behind.escapes) console.log(`boardsafety-probe: note, a menu behind a disclosure opens over Stop TX and the stop layer mirrors it: ${e}`)
 
   // CONTROL: the canvas over the dock must be caught by check 2.
   const ov = await open(FHD, { frame: 'cw', board: 'seed1', plant: 'overlap' })
@@ -591,6 +616,8 @@ try {
   }
 
   if (red.length) code = code || 1
+  console.log(`boardsafety-probe: ${putBackRows} boards drawn under a head the gate put the radio line back into`)
+  if (putBackRows === 0) fail('put-back', 'the case is vacuous: no board was drawn with the radio line put back as its head\'s first row')
   if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; ${scrolled} cases with the frame scrolling; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers and ${behind.opened} behind a disclosure opened over Stop TX and it still stopped once; each planted overlap, dock over FT's parked line, under-reported parked height, portal, portal behind a disclosure and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
   else if (red.length) console.error(`boardsafety-probe: ${red.length} RED, in ${Math.round((Date.now() - t0) / 1000)} s`)
   process.exitCode = code

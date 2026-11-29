@@ -53,8 +53,9 @@ export const COCKPITS: ReadonlySet<View> = new Set<View>(['operate', 'chat', 'ph
  * Taking the row's buttons from it would take the only stop on the screen from an operator parked
  * on the scoreboard while the rig is keyed from somewhere else.
  */
-/** The keyboard and image screens drawn in a board frame (step six of the redesign), one at a time as each lands. */
-const DIGITAL_FRAMED: ReadonlySet<View> = new Set<View>(['rtty', 'psk', 'jtty', 'sstv', 'js8'])
+/** The keyboard and image screens drawn in a board frame (step six of the redesign), one at a time as each lands.
+ *  APRS is among them for its board control (it has no ⊞ Panels list). */
+const DIGITAL_FRAMED: ReadonlySet<View> = new Set<View>(['rtty', 'psk', 'jtty', 'sstv', 'js8', 'aprs'])
 
 export function chromeFor(view: View): ScreenChrome {
   const cockpit = COCKPITS.has(view)
@@ -73,6 +74,7 @@ export function chromeFor(view: View): ScreenChrome {
     dialControl: !cockpit && view !== 'sats' && view !== 'connect',
     txCluster,
     alarmCell: ALARM_CELL_VIEWS.has(view),
-    boardTools: ft || view === 'phone' || view === 'cw' || DIGITAL_FRAMED.has(view),
+    // (Satellites too: its board is edited from the row, features/sections/SectionBoard.)
+    boardTools: ft || view === 'phone' || view === 'cw' || DIGITAL_FRAMED.has(view) || view === 'sats',
   }
 }

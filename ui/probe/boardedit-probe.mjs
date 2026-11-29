@@ -1,0 +1,840 @@
+// Edit mode on the operating screens, in real Chrome: `scripts/browser-probe --desktop boardedit`.
+//
+// A board is edited in place (components/boardEditSession): the edit bar stands over the section tabs' own box in the
+// shell's second row, and each widget of the board gets a cap over its own box. jsdom lays nothing out, so this probe
+// opens the REAL app (index.html, App) with src/api.ts swapped for the waterfalls probe's stub, on every operating
+// screen, at the laptop floor, full HD and the ultra-wide, and asserts:
+//   (a) ENTERING EDIT MODE MOVES NOTHING OF THE FRAME'S TRANSMIT CHROME: Stop TX, the transmit strip, the dock and the
+//       shell's second row are the same boxes (to 0.5 px) before, in, and after edit mode;
+//   (b) STOP TX IS WHOLE IN THE WINDOW AND THE TOPMOST THING AT ITS CENTRE in edit mode (its mirror in the stop layer
+//       counts as itself), off the air and on it;
+//   (c) EVERY CAP IS INSIDE ITS REGION (the head or the canvas) and meets neither the strip nor the dock; the strip and
+//       the dock hold no cap and nothing in them is inert;
+//   (d) DONE IS WHOLE IN THE WINDOW AND TOPMOST: edit mode can always be left;
+//   (e) ESC DOES WHAT IT DID with the keyboard on a cap: the same stops are asked for, each as many times, as with
+//       the keyboard on the page before edit mode (FT, Tempo, Phone and CW: at least the one halt), and edit mode is
+//       still on after it;
+//   (g) SPACE ON PHONE KEYS AND UNKEYS AS BEFORE: held and released with the keyboard on a cap it asks the radio for
+//       exactly what it asks for with the keyboard on the page before edit mode (the key down, the key up);
+//   (h) NO EDIT IN THE CANVAS MOVES THE STRIP OR THE DOCK: with the keyboard on a canvas panel, a width step, a height
+//       step, a removal and its undo each leave Stop TX, the strip, the dock and the row where they were (the first
+//       of them makes the operator's own board from the factory board, which must move nothing either), and the
+//       steps did change the board;
+//   (i) THE HEAD'S DIVIDER, DRAGGED, COVERS NOTHING OF THE STRIP AND MOVES NOTHING: pressed with the real mouse and
+//       moved 30 px down, over the transmit strip, the divider follows as a preview, the strip and Stop TX stand where
+//       they were, Stop TX is still topmost, and at the divider's own place the topmost thing is the strip's, not the
+//       divider; Esc then cancels the drag (and halts), and the release changes no board;
+//   (j) THE PALETTE IS INSIDE THE CANVAS: opened from ＋ Add panel (whole in the window and topmost, like Done), the
+//       drawer is inside the canvas's box and meets neither the strip nor the dock; Stop TX, the strip, the dock and
+//       the row do not move and Stop TX is topmost; a row clicked adds its panel and still nothing of them moves; Esc
+//       in the drawer closes it, halts once, and does not leave edit mode; on the air it is shut;
+//   (k) A PANEL'S ⚙ MENU DOES NOT COVER STOP TX: opened on the panel just added (the clock, which has options), Stop TX
+//       is still whole and topmost and nothing of the strip, the dock or the row moved; Esc closes it;
+//   (l) EVERY DIVIDER, DRAGGED TO BOTH ITS LIMITS with the real mouse (far past them, each way): while it is held the
+//       strip, the dock and Stop TX stand still; after each release they stand where they were, Stop TX is topmost, the
+//       canvas does not scroll sideways and no cell's content is wider than its cell; and the drags did change the
+//       board (a column bar on every screen that has two columns);
+//   (q) IN EVERY ONE OF THE NINE LANGUAGES, on FT at the floor and at the smallest window: every button of the edit
+//       bar is whole and reachable, the row is no taller and Stop TX stands where it stood; the palette's title, close
+//       button, search box and every row fit inside the drawer;
+//   (m) A PANEL CARRIED WITH THE REAL MOUSE ACROSS THE TRANSMIT STRIP AND THE DOCK DRAWS NOTHING OVER THEM: pressed on
+//       its cap's line and moved over Stop TX and over the dock, no ghost exists outside the head and the canvas, the
+//       topmost thing at Stop TX's centre is Stop TX and at the dock's centre the dock's own, and nothing of them
+//       moves; a release over the dock drops nothing; carried on to another panel the ghost is inside the canvas, and
+//       the release there changes the board and still moves nothing of the strip, the dock or the row;
+//   (n) WHERE THE STRIP OR THE DOCK IS PARKED OVER THE CANVAS (a short window: the frame scrolls), A POINT ON IT IS NO
+//       PLACE: a panel carried to a point whose topmost element is the strip's or the dock's while a panel or the canvas
+//       lies under it there draws no ghost, and let go there changes no board;
+//   (o) ENTER STAYS THE DOCK'S: with a panel selected in edit mode, Enter on the dock's first button and Enter in its
+//       first text box (a letter typed first) ask the radio for exactly what they ask for outside edit mode;
+//   (f) ON THE AIR no cap offers a ✕ and the head's divider is not a divider; with the keyboard on a canvas panel's
+//       cap (asserted: the cap is focused by its key), Delete changes no board, and Esc halts and does not leave.
+//
+// THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
+//   · the caps put in the flow of their widgets must move Stop TX (a);
+//   · a cap let out of its widget's box, over the window, must cover Stop TX (b).
+//
+// exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
+import { createServer } from 'vite'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chrome } from '../../remote/test/browser-runtime.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, UWQHD, metrics } from './sizes.mjs'
+
+const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
+const REAL_API = join(UI, 'src', 'api.ts')
+const STUB_API = join(UI, 'probe', '__boardedit-api.ts')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+/** Every mode's screen on: a fresh profile hides some. */
+const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true, aprs: true, chat: true } })
+// BELOW_FLOOR (780×438, the smallest window there is): the frame scrolls there, and the strip and the dock park OVER
+// the canvas, which is where "the strip and the dock are no target" has to be held.
+const SIZES = [FLOOR, FHD, UWQHD, BELOW_FLOOR]
+/** [name, the main window's route, the frame's id]. */
+const ALL_VIEWS = [['FT', 'operate', 'ft'], ['Tempo', 'chat', 'tempo'], ['Phone', 'phone', 'phone'], ['CW', 'cw', 'cw'], ['RTTY', 'rtty', 'rtty'], ['PSK', 'psk', 'psk'], ['JTTY', 'jtty', 'jtty'], ['SSTV', 'sstv', 'sstv'], ['JS8', 'js8', 'js8'], ['APRS', 'aprs', 'aprs']]
+/** BOARDEDIT_VIEWS=FT,CW and BOARDEDIT_SIZES=0,2 (indices into SIZES) narrow a run; the controls always run.
+ *  THE PROBE IS REGISTERED AS THREE (scripts/browser-probe), each inside one CI shard's time for a probe: `boardedit`
+ *  is every screen at the first two sizes, `boardeditwide` every screen at the last two, `boardeditlangs` the nine
+ *  languages (BOARDEDIT_LANGS=all, no screens). Run with no variable set it is all the screens at all four sizes. */
+const VIEWS = process.env.BOARDEDIT_VIEWS ? ALL_VIEWS.filter(([n]) => process.env.BOARDEDIT_VIEWS.split(',').includes(n)) : ALL_VIEWS
+const RUN_SIZES = process.env.BOARDEDIT_SIZES ? process.env.BOARDEDIT_SIZES.split(',').map((i) => SIZES[Number(i)]) : SIZES
+
+const realSrc = await readFile(REAL_API, 'utf8')
+let stubSrc = (await readFile(join(UI, 'probe', 'waterfalls-api.ts'), 'utf8')).replace(
+  'export function subscribeSnapshot(_fn: unknown): () => void { return () => {} }',
+  `const __subs: any[] = []
+;(globalThis as any).__push = (radio: any, top: any) => { snapshot.radio = { ...snapshot.radio, ...(radio || {}) }; Object.assign(snapshot, top || {}); const s = { ...snapshot, radio: { ...snapshot.radio } }; __subs.forEach((f) => f(s)); return 1 }
+export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }`,
+)
+// The APRS map probe's answers, for the APRS screen (lists its screen reads; the generic `{}` is no list).
+stubSrc += '\n' + (await readFile(join(UI, 'probe', 'aprsmap-api.ts'), 'utf8'))
+if (!stubSrc.includes('__push')) throw new Error('boardedit: the stub seam did not apply; probe/waterfalls-api.ts changed shape')
+// Every stop the app asks for, counted by name (the Esc check); lists a screen reads on mount.
+stubSrc += "\nconst __stops: Record<string, number> = {}\nconst __calls: Record<string, number> = {}\n;(globalThis as any).__stops = () => ({ ...__stops })\n;(globalThis as any).__calls = () => ({ ...__calls })\nexport async function haltTx(): Promise<any> { __stops.haltTx = (__stops.haltTx ?? 0) + 1; return snapshot }\nexport async function getVoiceMessages(): Promise<any> { return [] }\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
+const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
+const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
+// A mode's own stop or abort is counted and never answers: its screen would read a state out of the generic `{}`.
+const stopLike = (n) => /stop|abort|halt|cancel/i.test(n)
+// A digital mode's own send is counted and never answers either: its screen reads its engine's state out of the
+// answer, and the generic `{}` is none.
+const modeSend = (n) => /^(rtty|psk|jtty|js8|sstv|aprs)/i.test(n) && /send|transmit/i.test(n)
+const stubCode = stubSrc + `\nexport * from ${JSON.stringify(REAL_API)}\n` + names.filter((n) => !own.has(n)).map((n) => (stopLike(n)
+  ? `export function ${n}(..._a: unknown[]): Promise<any> { __stops[${JSON.stringify(n)}] = (__stops[${JSON.stringify(n)}] ?? 0) + 1; return new Promise(() => {}) }`
+  // Everything else is counted too (what a key asks the radio for), and answers with the snapshot where the app reads
+  // one back (a key or a transmit switch), else with the generic `{}`.
+  : modeSend(n)
+  ? `export function ${n}(..._a: unknown[]): Promise<any> { __calls[${JSON.stringify(n)}] = (__calls[${JSON.stringify(n)}] ?? 0) + 1; return new Promise(() => {}) }`
+  : `export async function ${n}(..._a: unknown[]): Promise<any> { __calls[${JSON.stringify(n)}] = (__calls[${JSON.stringify(n)}] ?? 0) + 1; return ${/ptt|^set|^key|tune/i.test(n) ? 'snapshot' : '{}'} }`)).join('\n')
+const swap = {
+  name: 'boardedit-probe-api',
+  enforce: 'pre',
+  async resolveId(source, importer, opts) {
+    if (opts?.scan) return null
+    if (source === STUB_API) return STUB_API
+    if (!importer || importer === STUB_API || !/api(\.ts)?$/.test(source)) return null
+    const r = await this.resolve(source, importer, { ...opts, skipSelf: true })
+    return r && r.id.split('?')[0] === REAL_API ? STUB_API : null
+  },
+  load(id) {
+    return id === STUB_API ? stubCode : null
+  },
+}
+await writeFile(STUB_API, '// generated by probe/boardedit-probe.mjs; deleted on exit\n')
+const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-boardedit-'))
+const server = await createServer({ root: UI, configFile: join(UI, 'vite.config.ts'), cacheDir, logLevel: 'warn', plugins: [swap], server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false } })
+await server.listen()
+const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+const browser = await chrome()
+
+/** In the page: helpers on `window.__be` for the frame `frame`. */
+const HELPERS = (frame) => `(() => {
+  const fr = () => document.querySelector('main.board-frame[data-frame="${frame}"]')
+  const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } }
+  const seen = (el) => {
+    if (!el) return { whole: false, top: false }
+    const r = el.getBoundingClientRect()
+    const whole = r.width > 0 && r.top >= -0.5 && r.left >= -0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5
+    if (!whole) return { whole, top: false }
+    const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    const m = t?.closest?.('[data-stop-mirror]')
+    const top = !!t && (t === el || el.contains(t) || (!!m && Math.abs(m.getBoundingClientRect().left - r.left) < 1 && Math.abs(m.getBoundingClientRect().top - r.top) < 1))
+    return { whole, top }
+  }
+  const strip = () => fr()?.querySelector(':scope > .cockpit-txstrip, :scope > .cockpit-ftstrip') ?? [...(fr()?.children ?? [])].find((k) => k.querySelector('.op-btn.stop'))
+  const dock = () => fr()?.querySelector(':scope > .cockpit-txdock') ?? fr()?.lastElementChild
+  const stop = () => strip()?.querySelector('.op-btn.stop') ?? fr()?.querySelector('.op-btn.stop')
+  const meets = (a, b) => a && b && a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5
+  const inside = (a, b) => a && b && a.x >= b.x - 0.5 && a.y >= b.y - 0.5 && a.x + a.w <= b.x + b.w + 0.5 && a.y + a.h <= b.y + b.h + 0.5
+  window.__be = {
+    ready: () => !!(fr() && stop() && document.querySelector('.board-menu-btn')),
+    // The transmit chrome's boxes, and the row's.
+    // Read with the frame scrolled to its top: where the frame scrolls (a short window) a box's place in the window
+    // follows the scroll, and what is held here is the LAYOUT (that Stop TX is whole and topmost wherever the frame is
+    // scrolled to is read by the stop check as the frame stands, and by the stop probes).
+    boxes: () => (fr().scrollTop = 0, { stop: box(stop()), strip: box(strip()), dock: box(dock()), row: box(document.querySelector('.shell-row')), frame: box(fr()) }),
+    // Whether a box of the board is PAINTED over the strip or the dock: where the two meet, what is topmost at the
+    // middle of their overlap is the board's (inside the head or the canvas) and not the strip's or the dock's. A strip
+    // or a dock parked over the canvas meets its panels by geometry and is on top of them: that is not this.
+    paintsOver: (b) => [strip(), dock()].some((el) => { const c = box(el); if (!meets(b, c)) return false
+      const x0 = Math.max(b.x, c.x), x1 = Math.min(b.x + b.w, c.x + c.w), y0 = Math.max(b.y, c.y), y1 = Math.min(b.y + b.h, c.y + c.h)
+      // Five points of the overlap (its middle and towards each corner): one point can fall on a gap of the surface.
+      return [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].some(([fx, fy]) => { const t = document.elementFromPoint(x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy)
+        // A stop control's mirror in the stop layer is the strip's own, on top: not the board painting over it.
+        return !!t && !el.contains(t) && !t.closest('[data-stop-mirror]') && !!t.closest('.board-head, .board-canvas') }) }),
+    stop: () => seen(stop()),
+    menu: () => box(document.querySelector('.board-menu-btn')),
+    item: () => box([...document.querySelectorAll('[role="menuitem"]')].find((i) => /Edit this board/.test(i.textContent ?? ''))),
+    itemOff: () => [...document.querySelectorAll('[role="menuitem"]')].find((i) => /Edit this board/.test(i.textContent ?? ''))?.getAttribute('aria-disabled') === 'true',
+    editing: () => !!document.querySelector('.shell-edit') && !!fr()?.hasAttribute('data-board-editing'),
+    done: () => { const b = [...document.querySelectorAll('.shell-edit button')].find((x) => x.classList.contains('shell-edit-done')); return { box: box(b), ...seen(b), chip: box(document.querySelector('.shell-tools .theme-chip'))?.h ?? null } },
+    caps: () => {
+      const caps = [...fr().querySelectorAll('.board-edit-cap')].filter((c) => !c.closest('[hidden]'))
+      const s = box(strip()), d = box(dock())
+      return {
+        n: caps.length,
+        // A cap outside its region's box, or meeting the strip or the dock (what can be seen of it: its region clips it).
+        out: caps.filter((c) => { const reg = c.closest('.board-head, .board-canvas'); if (!reg) return true; const r = box(reg), b = box(c)
+          const vis = { x: Math.max(b.x, r.x), y: Math.max(b.y, r.y), w: Math.min(b.x + b.w, r.x + r.w) - Math.max(b.x, r.x), h: Math.min(b.y + b.h, r.y + r.h) - Math.max(b.y, r.y) }
+          if (vis.w <= 0 || vis.h <= 0) return false
+          return !inside(b, box(c.parentElement)) || window.__be.paintsOver(vis) }).map((c) => c.dataset.editItem + (window.__BE_DEBUG ? ' ' + JSON.stringify({ cap: box(c), widget: box(c.parentElement), region: box(c.closest('.board-head, .board-canvas')), strip: s, dock: d, cs: getComputedStyle(c.parentElement).position + '/' + getComputedStyle(c.parentElement).display }) : '')),
+        inChrome: [strip(), dock()].filter((el) => el?.querySelector('.board-edit-cap, [inert]') || el?.closest('[inert]')).length,
+        withX: caps.filter((c) => c.querySelector('button')).length,
+        radioX: !!fr().querySelector('.board-edit-cap[data-edit-item="radioLine"] button, .board-edit-cap[data-edit-item="radioHead"] button'),
+      }
+    },
+    // The keyboard on a canvas panel that can be removed (so not the radio line), by its key or the first one.
+    focusCanvasCap: (key) => { const caps = [...fr().querySelectorAll('.board-canvas .board-edit-cap')].filter((x) => x.querySelector('button') && !x.closest('[hidden]')); const c = caps.find((x) => x.dataset.editItem === key) ?? caps[0]; c?.focus({ preventScroll: true }); return document.activeElement === c ? c.dataset.editItem : null },
+    arrangement: () => fr().querySelector('.board-canvas').getAttribute('style') + '|' + [...fr().querySelectorAll('.board-canvas .board-widget')].map((w) => w.dataset.item + ':' + w.getAttribute('style')).join(','),
+    // The keyboard on a cap, BY ITS KEY (data-edit-item), whether or not it offers a ✕ (on the air none does); with no
+    // key, the first that can be removed. Answers the key only where that cap HAS the focus: every caller checks it.
+    focusCap: (key) => { const caps = [...fr().querySelectorAll('.board-edit-cap')].filter((x) => !x.closest('[hidden]')); const c = key ? caps.find((x) => x.dataset.editItem === key) : caps.find((x) => x.querySelector('button')); c?.focus({ preventScroll: true }); return c && document.activeElement === c ? c.dataset.editItem : null },
+    focused: () => document.activeElement?.classList?.contains('board-edit-cap') ? document.activeElement.dataset.editItem : null,
+    add: () => { const b = document.querySelector('.shell-edit .shell-edit-add'); return { box: box(b), ...seen(b) } },
+    palette: () => { const d = fr().querySelector('.board-palette'); if (!d) return null; const b = box(d), c = box(fr().querySelector(':scope > .board-canvas')); return { box: b, inCanvas: inside(b, c), meets: window.__be.paintsOver(b), parent: d.parentElement.className.split(' ')[0], rows: d.querySelectorAll('[role="option"]').length } },
+    // A row of a panel that is not on the board yet, scrolled into view: its box and its widget.
+    // (A shared box first, the clock: it has options, so its ⚙ can be opened below.)
+    paletteRow: () => { const rows = [...fr().querySelectorAll('.board-palette [role="option"]:not([data-on])')]; const r = rows.find((x) => x.dataset.widget === 'clock') ?? rows[0]; if (!r) return null; r.scrollIntoView({ block: 'nearest' }); return { box: box(r), widget: r.dataset.widget } },
+    gear: (key) => (() => { const g = [...fr().querySelectorAll('.board-edit-cap')].find((c) => c.dataset.editItem === key && !c.closest('[hidden]'))?.querySelector('.be-gear'); g?.scrollIntoView({ block: 'nearest' }); return box(g) })(),
+    menuOpen: () => [...document.querySelectorAll('.ui-menu [role="menuitem"]')].map((i) => i.textContent).length,
+    capFocused: (key) => document.activeElement?.classList?.contains('board-edit-cap') && document.activeElement.dataset.editItem === key,
+    addFocused: () => document.activeElement?.classList?.contains('shell-edit-add') === true,
+    focusSearch: () => { const i = fr().querySelector('.board-palette input[type="search"]'); i?.focus({ preventScroll: true }); return document.activeElement === i },
+    // Two canvas panels a drag can go between: where to press the first (its cap's line, clear of its buttons) and the
+    // centre of the second.
+    dragPair: () => { const caps = [...fr().querySelectorAll('.board-canvas .board-edit-cap')].filter((c) => !c.closest('[hidden]') && c.getBoundingClientRect().height > 40 && c.getBoundingClientRect().width > 120); if (caps.length < 2) return null
+      // Both points must be the panel's own on screen (not under a parked strip or dock): the handle of the first, a
+      // point of the second's middle band.
+      const on = (cap, x, y) => { const t = document.elementFromPoint(x, y); return !!t && cap.contains(t) && x > 0 && y > 0 && x < innerWidth && y < innerHeight }
+      const handle = (cap) => { const t = cap.querySelector('.board-edit-tag').getBoundingClientRect(); const pt = [t.left + 40, t.top + t.height / 2]; return on(cap, pt[0], pt[1]) ? pt : null }
+      const middle = (cap) => { const q = cap.getBoundingClientRect(); for (const f of [0.5, 0.42, 0.58, 0.35, 0.65]) { const pt = [q.left + q.width / 2, q.top + q.height * f]; if (on(cap, pt[0], pt[1])) return pt } return null }
+      for (const a of caps) { const from = handle(a); if (!from) continue
+        for (const b of [...caps].reverse()) { if (b === a) continue; const to = middle(b); if (to) return { from, to, a: a.dataset.editItem, b: b.dataset.editItem } } }
+      return null },
+    ghosts: () => { const all = [...document.querySelectorAll('.board-edit-ghost')]; return { n: all.length, outside: all.filter((g) => !g.parentElement.matches('.board-head, .board-canvas')).length, box: box(all[0]),
+      // What can be seen of a ghost (its region clips it) meets neither the strip nor the dock.
+      meets: all.some((g) => { const b = box(g), r = box(g.parentElement); const vis = { x: Math.max(b.x, r.x), y: Math.max(b.y, r.y), w: Math.min(b.x + b.w, r.x + r.w) - Math.max(b.x, r.x), h: Math.min(b.y + b.h, r.y + r.h) - Math.max(b.y, r.y) }; if (vis.w <= 0 || vis.h <= 0) return false
+        // A ghost takes no pointer, so a hit test passes through it and cannot see it: it is made to take the pointer
+        // for the length of the sample, and is then what the hit test answers wherever it is painted on top.
+        g.style.pointerEvents = 'auto'
+        try { return [strip(), dock()].some((el) => { const c = box(el); if (!meets(vis, c)) return false
+          const x0 = Math.max(vis.x, c.x), x1 = Math.min(vis.x + vis.w, c.x + c.w), y0 = Math.max(vis.y, c.y), y1 = Math.min(vis.y + vis.h, c.y + c.h)
+          return [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].some(([fx, fy]) => { const t = document.elementFromPoint(x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy); return t === g || g.contains(t) }) }) } finally { g.style.removeProperty('pointer-events') } }) } },
+    centres: () => { const s = stop().getBoundingClientRect(), d = dock().getBoundingClientRect(); const ts = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2), td = document.elementFromPoint(d.left + d.width / 2, d.top + Math.min(d.height / 2, 20))
+      return { stop: [s.left + s.width / 2, s.top + s.height / 2], dock: [d.left + d.width / 2, d.top + Math.min(d.height / 2, 20)], stopTop: !!ts && (ts === stop() || stop().contains(ts) || !!ts.closest('[data-stop-mirror]')), dockTop: !!td && (dock().contains(td) || !!td.closest('[data-stop-mirror]')) } },
+    // A point on a parked surface (the strip's or the dock's own element is topmost there) with the canvas or a panel
+    // under it: scanned over the window. Null where nothing is parked over the canvas.
+    parkedPoint: () => { const chrome = (el) => !!el && (strip().contains(el) || dock().contains(el)); const c = fr().querySelector(':scope > .board-canvas')
+      for (let y = innerHeight - 6; y > 0; y -= 8) for (let x = 40; x < innerWidth - 40; x += 60) { const all = document.elementsFromPoint(x, y); if (chrome(all[0]) && all.some((el) => el === c || el.classList?.contains('board-edit-cap'))) return [x, y] }
+      return null },
+    scrollTop: () => { fr().scrollTop = 0; return fr().scrollHeight - fr().clientHeight },
+    // The dock's first enabled button and its first text box, for the Enter check.
+    // (A key that sends first, where the dock has one: Tx 1, Send, CQ, a macro key. Else its first button.)
+    dockButton: () => { const all = [...dock().querySelectorAll('button')].filter((x) => !x.disabled && x.getBoundingClientRect().width > 0); const name = (x) => (x.getAttribute('aria-label') || x.textContent || '').trim(); const b = all.find((x) => /^tx ?1\b|^send\b|\bcq\b|^f1\b/i.test(name(x))) ?? all[0]; b?.focus({ preventScroll: true }); return !!b && document.activeElement === b ? (b.textContent || b.getAttribute('aria-label') || '').trim().slice(0, 24) : null },
+    // (The box that sends first, where the dock has one: its placeholder says to type and send. Else its first box.)
+    dockInput: () => { const all = [...dock().querySelectorAll('input[type="text"], input:not([type]), textarea')].filter((x) => !x.disabled && !x.readOnly && x.getBoundingClientRect().width > 0); const i = all.find((x) => /send|type|message|free text/i.test(x.getAttribute('placeholder') || x.getAttribute('aria-label') || '')) ?? all[0]; i?.focus({ preventScroll: true }); return !!i && document.activeElement === i ? (i.getAttribute('placeholder') || i.getAttribute('aria-label') || 'text').slice(0, 24) : null },
+    clearInput: () => { const i = document.activeElement; if (i && 'value' in i) { const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(i), 'value').set; set.call(i, ''); i.dispatchEvent(new Event('input', { bubbles: true })) } return 1 },
+    // The frame scrolled to a part of its range (0 its top, 1 its end); answers the range.
+    scrollTo: (f) => { const r = fr().scrollHeight - fr().clientHeight; fr().scrollTop = Math.round(r * f); return r },
+    selected: () => fr().querySelector('.board-edit-cap[data-selected]')?.dataset.editItem ?? null,
+    bars: () => [...fr().querySelectorAll('.board-canvas > .board-edit-bar')].map((b) => ({ id: b.dataset.divider, axis: b.dataset.axis, box: box(b) })),
+    bar: (id) => { const b = [...fr().querySelectorAll('.board-canvas > .board-edit-bar')].find((x) => x.dataset.divider === id); return b ? { box: box(b), limit: b.hasAttribute('data-limit'), words: b.textContent } : null },
+    // The canvas after a resize: it does not scroll sideways, and no cell holds content wider than itself.
+    squeezed: () => { const c = fr().querySelector(':scope > .board-canvas'); const wide = [...c.querySelectorAll(':scope > .board-cell')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.dataset.cell); return { sideways: c.scrollWidth > c.clientWidth + 1, wide } },
+    seam: () => !!fr().querySelector(':scope > [role="separator"].board-head-seam'),
+    seamBox: () => box(fr().querySelector(':scope > [role="separator"].board-head-seam')),
+    // With the divider dragged: where it is, and what is topmost at its centre where that is inside the strip's box.
+    seamOver: () => { const el = fr().querySelector(':scope > .board-head-seam'); const b = box(el), s = box(strip()); const x = b.x + b.w / 2, y = b.y + b.h / 2; const inStrip = y > s.y + 1 && y < s.y + s.h - 1; const t = document.elementFromPoint(x, y); return { y: b.y, inStrip, seamOnTop: !!t && (t === el || el.contains(t)), stripOnTop: !!t && !!strip().contains(t) } },
+    board: () => fr().querySelector('.board-canvas')?.getAttribute('data-board') + '|' + [...fr().querySelectorAll('.board-widget')].map((w) => w.dataset.item).join(','),
+  }
+  return 1
+})()`
+const same = (p, q) => (p == null && q == null) || (p && q && Math.abs(p.x - q.x) <= 0.5 && Math.abs(p.y - q.y) <= 0.5 && Math.abs(p.w - q.w) <= 0.5 && Math.abs(p.h - q.h) <= 0.5)
+const fmt = (b) => (b ? `${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.w)}×${Math.round(b.h)}` : 'none')
+
+async function openPage(route, frame, size, css = null, locale = 'en') {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (m, p) => browser.call(m, p, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  await call('Emulation.setDeviceMetricsOverride', metrics(size))
+  await call('Page.navigate', { url: `${origin}/probe-blank` })
+  await sleep(300)
+  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', ${JSON.stringify(route === 'chat' ? 'msg' : 'dx')}); localStorage.setItem('nexus.features.v1', ${JSON.stringify(FEATURES)}); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale', ${JSON.stringify(locale)}); localStorage.setItem('nexus-ui-scale-mode', '"100"'); localStorage.setItem('nexus.firstRunDismissed','1'); 1`)
+  await call('Page.navigate', { url: `${origin}/#${route}` })
+  let ok = false
+  for (let i = 0; i < 160 && !ok; i++) {
+    await sleep(250)
+    ok = await evaluate(`${HELPERS(frame)} && window.__be.ready()`).catch(() => false)
+  }
+  if (ok && css) await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+  if (ok) await sleep(1200)
+  const click = async (b) => {
+    const [x, y] = [b.x + b.w / 2, b.y + b.h / 2]
+    for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    await sleep(250)
+  }
+  /** `mods`: CDP's bits (2 Ctrl, 8 Shift). */
+  const key = async (k, code, vk, mods = 0) => {
+    for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, modifiers: mods })
+    await sleep(150)
+  }
+  return { ok, evaluate, call, click, key, close: () => browser.call('Target.closeTarget', { targetId }) }
+}
+
+/** Open the Boards menu and press "Edit this board…", as an operator does. False where edit mode did not begin. */
+/** What stood over the menu's item where a click on it did not begin edit mode, or null. */
+let coveredItem = null
+async function enterEdit(p) {
+  coveredItem = null
+  const menu = await p.evaluate('window.__be.menu()')
+  if (!menu) return false
+  await p.click(menu)
+  let item = null
+  for (let i = 0; i < 20 && !item; i++) { await sleep(100); item = await p.evaluate('window.__be.item()') }
+  if (!item) return false
+  await p.click(item)
+  for (let i = 0; i < 12; i++) { if (await p.evaluate('window.__be.editing()')) break; await sleep(100) }
+  // On the smallest window Stop TX can stand where the item is, and Stop TX is on top of every menu (the stop layer):
+  // the click is then Stop TX's, by design. The item is still the keyboard's: Enter on it.
+  if (!(await p.evaluate('window.__be.editing()')) && (await p.evaluate('window.__be.item()'))) {
+    // Said, with what took the click: it must be a stop control's own (its mirror in the stop layer), or it is a red.
+    coveredItem = await p.evaluate(`(() => { const b = window.__be.item(); const t = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2); const m = t?.closest?.('[data-stop-mirror]'); return { mirror: !!m, text: (m ?? t)?.textContent?.trim().slice(0, 24) ?? null, cls: String((m ?? t)?.className ?? '').slice(0, 60) } })()`)
+    await p.evaluate(`(() => { const i = [...document.querySelectorAll('[role="menuitem"]')].find((x) => /Edit this board/.test(x.textContent ?? '')); i?.focus(); return 1 })()`)
+    await p.key('Enter', 'Enter', 13)
+  }
+  for (let i = 0; i < 20; i++) { if (await p.evaluate('window.__be.editing()')) break; await sleep(100) }
+  await sleep(400)
+  return p.evaluate('window.__be.editing()')
+}
+
+/** A list of calls ("name×n name×n") with the app's background reads taken out: what is left is what a key asked the
+ *  radio for. A read is a call whose name says so (get…, read…, list…, fetch…, load…, poll…). */
+const BACKGROUND_READ = /^(get|read|list|fetch|load|poll)[A-Z]/
+/** A CALL THAT KEYS, ARMS, TUNES, SENDS OR STOPS IS NEVER LEFT OUT, whatever its name begins with and however often the
+ *  screen makes it by itself: a periodic call on the transmit path must not be able to hide one a key made. */
+const TX_PATH = /ptt|^setTx|halt|^send|^stop|^start|abort|tune|power|^key|cq/i
+const keyDriven = (calls) => calls.split(' ').filter((c) => c && (TX_PATH.test(c) || !BACKGROUND_READ.test(c))).join(' ')
+// ITS CONTROL, pure: two polls in the window change nothing, and one more call the key made still does.
+const talkKeyControl = keyDriven('getTxPower×1 getSatTransponder×1') === 'getTxPower×1' && keyDriven('getSatTransponder×1 readRotator×2 setTxEnabled×1') === 'setTxEnabled×1' && keyDriven('readRotator×1 setPtt×1 setTxEnabled×1') !== keyDriven('setTxEnabled×1') && keyDriven('setPtt×2') === 'setPtt×2'
+
+const reds = []
+let never = 0
+const red = (line) => { reds.push(line); console.log('RED ' + line) }
+const t0 = Date.now()
+let rows = 0
+let gearRows = 0
+let dividers = 0
+let carried = 0
+let parkedRows = 0
+let enterAsks = 0
+let enterTx = 0
+let scrolledRows = 0
+let drops = 0
+let dividerMoves = 0
+
+for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
+  const at = `${name} ${size.name ?? `${size.w}×${size.h}`}`
+  const p = await openPage(route, frame, size)
+  try {
+    if (!p.ok) { never++; console.log(`NEVER DREW ${at}`); continue }
+    rows++
+    const before = await p.evaluate('window.__be.boxes()')
+    // What Esc asks for on this screen with the keyboard on the page, before edit mode.
+    const stops = async () => JSON.stringify(Object.entries(await p.evaluate('globalThis.__stops()')).sort())
+    const delta = (a, b) => { const [x, y] = [Object.fromEntries(JSON.parse(a)), Object.fromEntries(JSON.parse(b))]; return Object.keys(y).filter((k) => y[k] !== (x[k] ?? 0)).map((k) => `${k}×${y[k] - (x[k] ?? 0)}`).sort().join(' ') }
+    await p.evaluate('document.activeElement?.blur?.(); 1')
+    // What this screen asks the radio for with nobody touching it (its own periodic reads): learned over a quiet 1.6 s,
+    // and left out of what a key is held to have asked for.
+    const quiet0 = await p.evaluate('globalThis.__calls()')
+    await sleep(1600)
+    const quiet1 = await p.evaluate('globalThis.__calls()')
+    const idle = new Set(Object.keys(quiet1).filter((k) => quiet1[k] !== (quiet0[k] ?? 0) && !TX_PATH.test(k)))
+    const byKey = (calls) => keyDriven(calls).split(' ').filter((c) => c && !idle.has(c.replace(/×\d+$/, ''))).join(' ')
+    const s0 = await stops()
+    await p.key('Escape', 'Escape', 27)
+    const s1 = await stops()
+    const plainEsc = delta(s0, s1)
+    // (g) Phone's talk key, held and released with the keyboard on the page, in the state that Esc left.
+    const asks = async () => JSON.stringify(Object.entries(await p.evaluate('globalThis.__calls()')).sort())
+    // Only what the key asked for: the app's periodic reads (the rotor, a satellite's transponder, any get/read/list)
+    // land in the same window by chance and are not the key's.
+    const space = async () => { const c0 = await asks(); await p.key(' ', 'Space', 32); await sleep(300); return byKey(delta(c0, await asks())) }
+    const spacePlain = frame === 'phone' ? await space() : null
+    // (o) What Enter asks for in the dock, outside edit mode: on its first button, and in its first text box.
+    // WITH TX ENABLED, so the dock's keys are live and ask the radio for what they send (with TX off most are inert and
+    // there would be nothing to compare); put back off afterwards.
+    const enterOn = async () => {
+      const out = {}
+      // (FT, Tempo, Phone and CW. The other digital screens read their engine's own state the moment TX is on, and this
+      // probe's stub has none to give them: they are compared with TX off, and the probe says so.)
+      const txOn = ['ft', 'tempo', 'phone', 'cw'].includes(frame)
+      if (txOn) await p.evaluate('globalThis.__push({ txEnabled: true })')
+      await sleep(250)
+      const btn = await p.evaluate('window.__be.dockButton()')
+      if (btn) { const c0 = await asks(); await p.key('Enter', 'Enter', 13); await sleep(250); out[`button "${btn}"`] = byKey(delta(c0, await asks())) }
+      const box = await p.evaluate('window.__be.dockInput()')
+      if (box) { await p.call('Input.insertText', { text: 'K' }); const c0 = await asks(); await p.key('Enter', 'Enter', 13); await sleep(450); out[`box "${box}"`] = byKey(delta(c0, await asks())); await p.evaluate('window.__be.clearInput()') }
+      await p.evaluate('document.activeElement?.blur?.(); 1')
+      if (txOn) await p.evaluate('globalThis.__push({ txEnabled: false })')
+      await sleep(200)
+      return out
+    }
+    // (Twice: the first press can change what the next one does, a call typed for the first time. The second is the one
+    // compared, taken with the dock in the state the check in edit mode will find it in.)
+    await enterOn()
+    const enterPlain = await enterOn()
+    if (!(await enterEdit(p))) { red(`${at}: edit mode did not begin from Boards ▸ Edit this board…` + (process.env.BOARDEDIT_DEBUG === '1' ? ' ' + JSON.stringify(await p.evaluate(`({ menu: window.__be.menu(), item: window.__be.item(), off: window.__be.itemOff(), items: [...document.querySelectorAll('[role="menuitem"]')].length, top: (() => { const b = window.__be.menu(); if (!b) return null; const t = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2); return t?.className })(), vw: innerWidth, vh: innerHeight })`)) : '')); continue }
+    if (coveredItem) {
+      if (!coveredItem.mirror) red(`${at}: a click on "Edit this board…" did not begin edit mode, and what stood over it is no stop control: ${JSON.stringify(coveredItem)}`)
+      else console.log(`${at}: note: "Edit this board…" stands under ${coveredItem.text}'s place in the stop layer (a stop control is on top of every menu); edit mode was begun from the keyboard`)
+    }
+    const inEdit = await p.evaluate('window.__be.boxes()')
+    for (const part of ['stop', 'strip', 'dock', 'row', 'frame']) if (!same(before[part], inEdit[part])) red(`${at}: entering edit mode moved the ${part}: ${fmt(before[part])} → ${fmt(inEdit[part])}`)
+    const stop = await p.evaluate('window.__be.stop()')
+    if (!stop.whole || !stop.top) red(`${at}: in edit mode Stop TX is ${!stop.whole ? 'not whole in the window' : 'covered'}`)
+    // …and wherever the frame is scrolled to, where it scrolls (the smallest window): a quarter, half, three quarters
+    // and the end of its range. The caps and the guide scroll under the parked strip; Stop TX stays whole and on top.
+    {
+      const range = await p.evaluate('window.__be.scrollTo(0)')
+      if (range > 4) {
+        for (const f of [0.25, 0.5, 0.75, 1]) {
+          await p.evaluate(`window.__be.scrollTo(${f})`)
+          await sleep(120)
+          const st = await p.evaluate('window.__be.stop()')
+          if (!st.whole || !st.top) red(`${at}: in edit mode with the frame scrolled ${Math.round(f * 100)} % of ${range} px, Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
+          const cp = await p.evaluate('window.__be.caps()')
+          if (cp.out.length) red(`${at}: with the frame scrolled ${Math.round(f * 100)} %, caps are painted over the strip or the dock: ${cp.out.join(', ')}`)
+        }
+        scrolledRows++
+        await p.evaluate('window.__be.scrollTo(0)')
+        await sleep(120)
+      }
+    }
+    const caps = await p.evaluate('window.__be.caps()')
+    if (caps.n === 0) red(`${at}: no cap was drawn`)
+    if (caps.out.length) red(`${at}: caps outside their widget's box, or meeting the strip or the dock: ${caps.out.join(', ')}`)
+    if (caps.inChrome) red(`${at}: the strip or the dock holds a cap or is inert`)
+    if (caps.radioX) red(`${at}: the radio line offers a ✕`)
+    const done = await p.evaluate('window.__be.done()')
+    if (!done.whole || !done.top) red(`${at}: Done is ${!done.box ? 'not drawn' : !done.whole ? `not whole in the window (${fmt(done.box)})` : 'covered'}`)
+    // As tall as the row's own buttons (the Help chip): the same target the row gives everything else.
+    if (done.box && done.chip != null && done.box.h < done.chip - 0.5) red(`${at}: Done is ${done.box.h} px tall, the row's buttons ${done.chip} px`)
+    // BOARDEDIT_SHOTS=<dir>: a picture of each screen in edit mode, for a person to look at.
+    if (process.env.BOARDEDIT_SHOTS) {
+      await p.evaluate('window.__be.focusCap()')
+      const shot = await p.call('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(process.env.BOARDEDIT_SHOTS, `edit-${name}-${size.w}x${size.h}.png`.toLowerCase()), Buffer.from(shot.data, 'base64'))
+    }
+    // (g) …and with the keyboard on a cap, in the same state: the same asks.
+    if (frame === 'phone') {
+      if (!(await p.evaluate('window.__be.focusCap()'))) red(`${at}: the case is vacuous: no cap took the keyboard for the talk key`)
+      const spaceEdit = await space()
+      if (!spacePlain) red(`${at}: the case is vacuous: Space asked the radio for nothing outside edit mode`)
+      if (spaceEdit !== spacePlain) red(`${at}: Space on a cap asked for [${spaceEdit}], and on the page before edit mode for [${spacePlain}]`)
+      if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Space left edit mode`)
+      console.log(`${at}: Space asks [${spaceEdit}] on a cap, [${spacePlain}] before edit mode`)
+    }
+    // (e) Esc with the keyboard on a cap: one halt, and still editing.
+    if (process.env.BOARDEDIT_DEBUG === '1') { await p.evaluate('window.__BE_DEBUG = true'); console.log('DEBUG', JSON.stringify((await p.evaluate('window.__be.caps()')).out)) }
+    const focused = await p.evaluate('window.__be.focusCap()')
+    if (!focused) red(`${at}: no cap took the keyboard`)
+    await p.key('Escape', 'Escape', 27)
+    const editEsc = delta(s1, await stops())
+    if (editEsc !== plainEsc) red(`${at}: Esc on a cap asked for [${editEsc}], and on the page before edit mode for [${plainEsc}]`)
+    if (['ft', 'tempo', 'phone', 'cw'].includes(frame) && !/haltTx×1/.test(editEsc)) red(`${at}: Esc on a cap did not halt once: [${editEsc}]`)
+    if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Esc left edit mode`)
+    // (h) Edits in the canvas, from the keyboard: nothing of the transmit chrome moves.
+    let canvasKey = null
+    let paletteOpened = false
+    {
+      const target = await p.evaluate('window.__be.focusCanvasCap()')
+      canvasKey = target
+      let changed = 0
+      const steps = [['a width step', 'ArrowRight', 'ArrowRight', 39, 8], ['a width step back', 'ArrowLeft', 'ArrowLeft', 37, 8], ['a height step', 'ArrowDown', 'ArrowDown', 40, 8], ['a removal', 'Delete', 'Delete', 46, 0], ['its undo', 'z', 'KeyZ', 90, 2]]
+      for (const [what, k, code, vk, mods] of target ? steps : []) {
+        const was = await p.evaluate('window.__be.arrangement()')
+        // After a removal the keyboard is on the panel next to where it stood; Undo is pressed there.
+        if (what !== 'its undo') await p.evaluate(`window.__be.focusCanvasCap(${JSON.stringify(target)})`)
+        await p.key(k, code, vk, mods)
+        await sleep(450)
+        if ((await p.evaluate('window.__be.arrangement()')) !== was) changed++
+        const now = await p.evaluate('window.__be.boxes()')
+        for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(inEdit[part], now[part])) red(`${at}: ${what} on "${target}" moved the ${part}: ${fmt(inEdit[part])} → ${fmt(now[part])}`)
+        const st = await p.evaluate('window.__be.stop()')
+        if (!st.whole || !st.top) red(`${at}: after ${what} Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
+      }
+      if (!target) red(`${at}: no canvas panel took the keyboard`)
+      else if (changed < 2) red(`${at}: the case is vacuous: ${changed} of the canvas edits on "${target}" changed the board`)
+    }
+    // (o) Enter in the dock with a panel selected: the same asks as before edit mode.
+    {
+      await p.evaluate('window.__be.focusCanvasCap()')
+      const sel = await p.evaluate('window.__be.selected()')
+      if (!sel) red(`${at}: the case is vacuous: no panel is selected for the Enter check`)
+      const enterEdit = await enterOn()
+      for (const k of Object.keys(enterPlain)) {
+        if (enterEdit[k] !== enterPlain[k]) red(`${at}: with "${sel}" selected, Enter on the dock's ${k} asked for [${enterEdit[k]}], and before edit mode for [${enterPlain[k]}]`)
+        if (enterPlain[k]) enterAsks++
+        if (enterPlain[k] && TX_PATH.test(enterPlain[k])) enterTx++
+      }
+      console.log(`${at}: Enter in the dock, TX ${['ft', 'tempo', 'phone', 'cw'].includes(frame) ? 'enabled' : 'off (no engine state in this stub)'}: ${Object.keys(enterPlain).map((k) => `${k} [${enterPlain[k]}]`).join('; ') || 'no control'}`)
+      if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Enter in the dock left edit mode`)
+      if ((await p.evaluate('window.__be.selected()')) !== sel) red(`${at}: Enter in the dock changed the selection`)
+    }
+    // (l) The dividers, each dragged far past both its limits with the real mouse.
+    {
+      const bars = await p.evaluate('window.__be.bars()')
+      const was = await p.evaluate('window.__be.boxes()')
+      let moved = 0
+      for (const b0 of bars.slice(0, 6)) {
+        for (const dir of [1, -1]) {
+          const b = await p.evaluate(`window.__be.bar(${JSON.stringify(b0.id)})`)
+          if (!b) continue
+          const [x, y] = [b.box.x + b.box.w / 2, b.box.y + Math.min(b.box.h / 2, 40)]
+          const far = (k) => (b0.axis === 'x' ? [x + dir * k, y] : [x, y + dir * k])
+          const m = (type, [mx, my], buttons) => p.call('Input.dispatchMouseEvent', { type, x: mx, y: my, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
+          const before = await p.evaluate('window.__be.arrangement()')
+          await m('mouseMoved', [x, y], 0); await m('mousePressed', [x, y], 1)
+          for (const k of [40, 200, 900, 3000]) { await m('mouseMoved', far(k), 1); await sleep(40) }
+          const held = await p.evaluate('window.__be.boxes()')
+          for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], held[part])) red(`${at}: with the divider ${b0.id} held, the ${part} moved before the drop: ${fmt(was[part])} → ${fmt(held[part])}`)
+          await m('mouseReleased', far(3000), 0)
+          await sleep(350)
+          if ((await p.evaluate('window.__be.arrangement()')) !== before) moved++
+          const now = await p.evaluate('window.__be.boxes()')
+          for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: the divider ${b0.id} dragged to its limit moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
+          const st = await p.evaluate('window.__be.stop()')
+          if (!st.whole || !st.top) red(`${at}: after the divider ${b0.id}, Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
+          const sq = await p.evaluate('window.__be.squeezed()')
+          if (sq.sideways) red(`${at}: after the divider ${b0.id} at its limit the canvas scrolls sideways`)
+          if (sq.wide.length) red(`${at}: after the divider ${b0.id} at its limit, content is wider than its cell: ${sq.wide.join(', ')}`)
+        }
+      }
+      dividers += Math.min(6, bars.length)
+      // (On a window with no room to spare the engine takes no step either way: said, and held over the whole run below.)
+      if (bars.length && moved === 0) console.log(`${at}: note: no divider had room to move (${bars.map((b) => b.id).join(' ')})`)
+      dividerMoves += moved
+    }
+    // (m) A panel carried across the strip and the dock with the real mouse.
+    {
+      const pair = await p.evaluate('window.__be.dragPair()')
+      if (!pair) console.log(`${at}: note: fewer than two canvas panels big enough to drag between`)
+      else {
+        const was = await p.evaluate('window.__be.boxes()')
+        const c = await p.evaluate('window.__be.centres()')
+        const m = (type, [mx, my], buttons) => p.call('Input.dispatchMouseEvent', { type, x: mx, y: my, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
+        const carry = async (to) => { await m('mouseMoved', to, 1); await sleep(60); await m('mouseMoved', [to[0] + 2, to[1] + 1], 1); await sleep(60) }
+        const over = async (what) => {
+          const g = await p.evaluate('window.__be.ghosts()')
+          const cc = await p.evaluate('window.__be.centres()')
+          if (g.outside) red(`${at}: a ghost is drawn outside the head and the canvas while a panel is carried over ${what}`)
+          if (g.n && g.meets) red(`${at}: the ghost meets the strip or the dock while a panel is carried over ${what}`)
+          if (!cc.stopTop) red(`${at}: with a panel carried over ${what}, Stop TX is not the topmost thing at its own centre`)
+          if (!cc.dockTop) red(`${at}: with a panel carried over ${what}, the dock is not topmost at its own place`)
+          const now = await p.evaluate('window.__be.boxes()')
+          for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], now[part])) red(`${at}: carrying a panel over ${what} moved the ${part}`)
+          return g
+        }
+        // To the dock and let go there: nothing is dropped.
+        const b0 = await p.evaluate('window.__be.arrangement()')
+        await m('mouseMoved', pair.from, 0); await m('mousePressed', pair.from, 1)
+        await carry(c.stop)
+        const gs = await over('Stop TX')
+        if (gs.n) red(`${at}: a ghost is shown with the pointer on Stop TX (the strip is no place)`)
+        await carry(c.dock)
+        const gd = await over('the dock')
+        if (gd.n) red(`${at}: a ghost is shown with the pointer on the dock (the dock is no place)`)
+        await m('mouseReleased', c.dock, 0)
+        await sleep(300)
+        if ((await p.evaluate('window.__be.arrangement()')) !== b0) red(`${at}: a panel let go over the dock changed the board`)
+        // Across the strip again and on to the other panel: a ghost in the canvas, and the drop changes the board.
+        await m('mouseMoved', pair.from, 0); await m('mousePressed', pair.from, 1)
+        await carry(c.stop)
+        await carry(pair.to)
+        const gp = await over(`the panel "${pair.b}"`)
+        if (gp.n !== 1) red(`${at}: ${gp.n} ghosts with "${pair.a}" carried onto "${pair.b}"`)
+        else carried++
+        await m('mouseReleased', pair.to, 0)
+        await sleep(450)
+        const changed = (await p.evaluate('window.__be.arrangement()')) !== b0
+        if (gp.n === 1 && !changed) console.log(`${at}: note: the drop of "${pair.a}" on "${pair.b}" was refused by the engine (no change)`)
+        if (changed) drops++
+        const now = await p.evaluate('window.__be.boxes()')
+        for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: dropping "${pair.a}" on "${pair.b}" moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
+        if ((await p.evaluate('window.__be.ghosts()')).n) red(`${at}: a ghost is left after the drop`)
+        // The panel dropped has the keyboard; Ctrl+Z there puts the board back for the checks that follow.
+        if (changed) {
+          if (!(await p.evaluate(`window.__be.capFocused(${JSON.stringify(pair.a)})`))) red(`${at}: the panel dropped ("${pair.a}") did not get the keyboard`)
+          await p.evaluate(`window.__be.focusCap(${JSON.stringify(pair.a)})`)
+          await p.key('z', 'KeyZ', 90, 2)
+          await sleep(400)
+          if ((await p.evaluate('window.__be.arrangement()')) !== b0) red(`${at}: Ctrl+Z after the drop did not put the board back`)
+        }
+      }
+    }
+    // (n) A point on a parked strip or dock, over the canvas.
+    {
+      const range = await p.evaluate('window.__be.scrollTop()')
+      await sleep(150)
+      const pt = await p.evaluate('window.__be.parkedPoint()')
+      const pair = await p.evaluate('window.__be.dragPair()')
+      if (pt && pair) {
+        const m = (type, [mx, my], buttons) => p.call('Input.dispatchMouseEvent', { type, x: mx, y: my, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
+        const b0 = await p.evaluate('window.__be.arrangement()')
+        await m('mouseMoved', pair.from, 0); await m('mousePressed', pair.from, 1)
+        await m('mouseMoved', [pair.from[0] + 12, pair.from[1] + 12], 1); await sleep(50)
+        for (const d of [0, 2, 4]) { await m('mouseMoved', [pt[0] + d, pt[1]], 1); await sleep(60) }
+        const g = await p.evaluate('window.__be.ghosts()')
+        if (g.n) red(`${at}: a ghost is shown with the pointer on a strip or dock parked over the canvas, at ${pt.join(',')}`)
+        await m('mouseReleased', pt, 0)
+        await sleep(350)
+        if ((await p.evaluate('window.__be.arrangement()')) !== b0) red(`${at}: a panel let go on a strip or dock parked over the canvas (at ${pt.join(',')}) changed the board`)
+        const st = await p.evaluate('window.__be.stop()')
+        if (!st.whole || !st.top) red(`${at}: after a drag onto a parked surface Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
+        parkedRows++
+      } else if (range > 0 && process.env.BOARDEDIT_DEBUG === '1') console.log(`${at}: note: the frame scrolls ${range} px and no parked surface lies over the canvas`)
+    }
+    // (j) The palette.
+    {
+      const add = await p.evaluate('window.__be.add()')
+      if (!add.whole || !add.top) red(`${at}: ＋ Add panel is ${!add.box ? 'not drawn' : !add.whole ? `not whole in the window (${fmt(add.box)})` : 'covered'}`)
+      else {
+        const was = await p.evaluate('window.__be.boxes()')
+        await p.click(add.box)
+        const pal = await p.evaluate('window.__be.palette()')
+        if (!pal) red(`${at}: the palette did not open`)
+        else {
+          if (pal.parent !== 'board-canvas' || !pal.inCanvas) red(`${at}: the palette is not inside the canvas's box (${fmt(pal.box)}, in ${pal.parent})`)
+          if (pal.meets) red(`${at}: the palette meets the transmit strip or the dock`)
+          if (pal.rows < 5) red(`${at}: the palette lists ${pal.rows} panels`)
+          const chk = async (what) => {
+            const now = await p.evaluate('window.__be.boxes()')
+            for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: ${what} moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
+            const st = await p.evaluate('window.__be.stop()')
+            if (!st.whole || !st.top) red(`${at}: ${what}, Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
+          }
+          await chk('with the palette open')
+          if (process.env.BOARDEDIT_SHOTS) {
+            const shot = await p.call('Page.captureScreenshot', { format: 'png' })
+            await writeFile(join(process.env.BOARDEDIT_SHOTS, `palette-${name}-${size.w}x${size.h}.png`.toLowerCase()), Buffer.from(shot.data, 'base64'))
+          }
+          let added = null
+          const row = await p.evaluate('window.__be.paletteRow()')
+          const before = await p.evaluate('window.__be.board()')
+          if (!row) red(`${at}: the palette offers nothing to add`)
+          else {
+            await p.click(row.box)
+            await sleep(500)
+            const after = await p.evaluate('window.__be.board()')
+            if (after === before || !after.includes(row.widget)) red(`${at}: a click on the palette's row for "${row.widget}" did not add it`)
+            await chk(`adding "${row.widget}" from the palette`)
+            // The panel just added has the keyboard on its cap.
+            if (!(await p.evaluate(`window.__be.capFocused(${JSON.stringify(row.widget)})`))) red(`${at}: the panel added from the palette ("${row.widget}") did not get the keyboard`)
+            added = row.widget
+          }
+          if (!(await p.evaluate('window.__be.focusSearch()'))) red(`${at}: the palette's search box did not take the keyboard`)
+          const e0 = await stops()
+          await p.key('Escape', 'Escape', 27)
+          const closed = !(await p.evaluate('window.__be.palette()'))
+          if (!closed) red(`${at}: Esc did not close the palette`)
+          else if (!(await p.evaluate('window.__be.addFocused()'))) red(`${at}: the keyboard did not go back to ＋ Add panel when the palette closed`)
+          if (!/haltTx×1/.test(delta(e0, await stops()))) red(`${at}: Esc in the palette did not halt once`)
+          if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Esc in the palette left edit mode`)
+          // (k) With the drawer shut (it stood over the panel it had just added):
+          if (added) {
+            // Its ⚙ (a panel with options): the menu open, Stop TX is still on top and nothing moved.
+            const gear = await p.evaluate(`window.__be.gear(${JSON.stringify(added)})`)
+            if (added === 'clock' && !gear) red(`${at}: the clock has no ⚙`)
+            if (gear) {
+              await p.click(gear)
+              const n = await p.evaluate('window.__be.menuOpen()')
+              if (n < 3) red(`${at}: the ⚙ menu of "${added}" did not open (${n} entries)`)
+              else {
+                await chk(`with the ⚙ menu of "${added}" open`)
+                gearRows++
+              }
+              await p.key('Escape', 'Escape', 27)
+              await sleep(250)
+              if (await p.evaluate('window.__be.menuOpen()')) red(`${at}: Esc did not close the ⚙ menu`)
+            }
+          }
+          // Open again for the on-air check below: a transmission must shut it.
+          const again = await p.evaluate('window.__be.add()')
+          if (again.box) await p.click(again.box)
+          paletteOpened = !!(await p.evaluate('window.__be.palette()'))
+        }
+      }
+    }
+    // (i) The head's divider dragged over the strip, with the real mouse.
+    {
+      const sb = await p.evaluate('window.__be.seamBox()')
+      if (sb) {
+        const [x, y] = [sb.x + sb.w / 2, sb.y + sb.h / 2]
+        const was = await p.evaluate('window.__be.boxes()')
+        const boardWas = await p.evaluate('window.__be.board()')
+        const m = (type, yy, buttons) => p.call('Input.dispatchMouseEvent', { type, x, y: yy, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
+        await m('mouseMoved', y, 0); await m('mousePressed', y, 1)
+        for (const dy of [10, 20, 30]) { await m('mouseMoved', y + dy, 1); await sleep(60) }
+        const over = await p.evaluate('window.__be.seamOver()')
+        const now = await p.evaluate('window.__be.boxes()')
+        const st = await p.evaluate('window.__be.stop()')
+        if (Math.abs(over.y - sb.y) < 8) red(`${at}: the head's divider did not follow the pointer (${Math.round(over.y - sb.y)} px after 30)`)
+        for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], now[part])) red(`${at}: dragging the head's divider moved the ${part} before the drop: ${fmt(was[part])} → ${fmt(now[part])}`)
+        if (!st.whole || !st.top) red(`${at}: with the head's divider dragged, Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
+        if (over.inStrip && (over.seamOnTop || !over.stripOnTop)) red(`${at}: the head's divider, dragged over the transmit strip, is painted over it`)
+        const h0 = await stops()
+        await p.key('Escape', 'Escape', 27)
+        await m('mouseReleased', y + 30, 0)
+        await sleep(300)
+        if (!/haltTx×1/.test(delta(h0, await stops()))) red(`${at}: Esc during the divider's drag did not halt once`)
+        if ((await p.evaluate('window.__be.board()')) !== boardWas) red(`${at}: a drag of the head's divider cancelled with Esc changed the board`)
+        const back = await p.evaluate('window.__be.boxes()')
+        for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], back[part])) red(`${at}: after a cancelled drag of the head's divider the ${part} stands elsewhere`)
+        if (process.env.BOARDEDIT_DEBUG === '1') console.log('DEBUG seam', JSON.stringify(over))
+      }
+    }
+    // (f) On the air.
+    const board = await p.evaluate('window.__be.board()')
+    await p.evaluate('globalThis.__push({ transmitting: true, txEnabled: true })')
+    await sleep(500)
+    const air = await p.evaluate('({ caps: window.__be.caps(), stop: window.__be.stop(), seam: window.__be.seam(), editing: window.__be.editing() })')
+    if (!air.editing) red(`${at}: a transmission ended edit mode`)
+    if (air.caps.withX) red(`${at}: ${air.caps.withX} caps offer a ✕ on the air`)
+    if (air.seam) red(`${at}: the head's divider is live on the air`)
+    if (!paletteOpened) red(`${at}: the case is vacuous: the palette was not open when the transmission began`)
+    else if (await p.evaluate('!!window.__be.palette()')) red(`${at}: the palette is open on the air`)
+    if (!air.stop.whole || !air.stop.top) red(`${at}: on the air in edit mode Stop TX is ${!air.stop.whole ? 'not whole in the window' : 'covered'}`)
+    // The keyboard on a canvas panel's cap, by its key: the one the canvas edits above were made on.
+    const airKey = canvasKey ? await p.evaluate(`window.__be.focusCap(${JSON.stringify(canvasKey)})`) : null
+    if (!airKey || airKey !== canvasKey) red(`${at}: the case is vacuous: on the air no cap took the keyboard (asked for "${canvasKey}", got "${airKey}")`)
+    await p.key('Delete', 'Delete', 46)
+    if ((await p.evaluate('window.__be.board()')) !== board) red(`${at}: Delete on the cap of "${airKey}" changed the board on the air`)
+    if ((await p.evaluate('window.__be.focused()')) !== airKey) red(`${at}: the keyboard left the cap of "${airKey}" on the air`)
+    // Esc on that cap, on the air: it halts, and edit mode is still on.
+    const a0 = await stops()
+    await p.key('Escape', 'Escape', 27)
+    const airEsc = delta(a0, await stops())
+    if (!/haltTx×1/.test(airEsc)) red(`${at}: on the air, Esc on the cap of "${airKey}" did not halt once: [${airEsc}]`)
+    if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: on the air, Esc left edit mode`)
+    await p.evaluate('globalThis.__push({ transmitting: false })')
+    await sleep(400)
+    // Done: everything where it was.
+    const d = await p.evaluate('window.__be.done()')
+    if (d.box) await p.click(d.box)
+    await sleep(400)
+    if (await p.evaluate('window.__be.editing()')) red(`${at}: Done did not leave edit mode`)
+    const after = await p.evaluate('window.__be.boxes()')
+    for (const part of ['stop', 'strip', 'dock', 'row', 'frame']) if (!same(before[part], after[part])) red(`${at}: after edit mode the ${part} stands elsewhere: ${fmt(before[part])} → ${fmt(after[part])}`)
+    console.log(`${at}: ${caps.n} caps; Stop TX ${fmt(inEdit.stop)}; Done ${fmt(done.box)}; Esc asks [${editEsc}], on the air on "${airKey}" [${airEsc}]`)
+  } finally {
+    await p.close()
+  }
+}
+
+// THE CONTROLS.
+let moveControl = null
+let coverControl = null
+{
+  const p = await openPage('operate', 'ft', FLOOR)
+  try {
+    if (p.ok) {
+      const before = await p.evaluate('window.__be.boxes()')
+      await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-edit-cap { position: static !important }'; document.head.appendChild(s); return 1 })()`)
+      if (await enterEdit(p)) {
+        const inEdit = await p.evaluate('window.__be.boxes()')
+        moveControl = !same(before.stop, inEdit.stop)
+        console.log(`CONTROL — FT at the floor with the caps in the flow of their widgets: Stop TX ${fmt(before.stop)} → ${fmt(inEdit.stop)}${moveControl ? ' (caught)' : ''}`)
+      }
+    }
+  } finally {
+    await p.close()
+  }
+}
+{
+  const p = await openPage('operate', 'ft', FLOOR)
+  try {
+    if (p.ok && (await enterEdit(p))) {
+      await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.board-edit-cap { position: fixed !important; z-index: 99999 !important } .board-widget, .board-canvas, .board-head, .board-cell { isolation: auto !important; z-index: auto !important; position: static !important; overflow: visible !important }'; document.head.appendChild(s); return 1 })()`)
+      await sleep(300)
+      const stop = await p.evaluate('window.__be.stop()')
+      coverControl = !stop.top
+      console.log(`CONTROL — FT at the floor with a cap let out of its widget's box, over the window: Stop TX ${stop.top ? 'still topmost' : 'covered (caught)'}`)
+    }
+  } finally {
+    await p.close()
+  }
+}
+
+// (q) IN EVERY LANGUAGE THE EDIT BAR AND THE PALETTE FIT. FT at the laptop floor and at the smallest window, in each of
+// the nine languages: in edit mode every button of the edit bar is whole inside the bar and the window (a longer word
+// may not push Done out of reach), the second row is no taller and Stop TX stands where it stood; and with the palette
+// open, its title, its close button and its search box are inside the drawer and no row of it is cut sideways.
+const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
+let languageRows = 0
+// A run of its own (`--desktop boardeditlangs` sets BOARDEDIT_LANGS=all with no screens): the screens' rows alone take
+// most of a CI shard's time for one probe, and eighteen more pages put the whole past it.
+const LANGS = process.env.BOARDEDIT_LANGS
+if (LANGS) {
+  for (const loc of LOCALES.filter((l) => LANGS === 'all' || LANGS.split(',').includes(l))) for (const size of [FLOOR, BELOW_FLOOR]) {
+    const at = `FT ${size.name} [${loc}]`
+    const p = await openPage('operate', 'ft', size, null, loc)
+    try {
+      if (!p.ok) { never++; console.log(`NEVER DREW ${at}`); continue }
+      const before = await p.evaluate('window.__be.boxes()')
+      const began = await p.evaluate(`import('/src/components/boardEditSession.ts').then((m) => m.enterBoardEdit('ft'))`)
+      await sleep(600)
+      if (!began || !(await p.evaluate('window.__be.editing()'))) { red(`${at}: edit mode did not begin`); continue }
+      const inEdit = await p.evaluate('window.__be.boxes()')
+      if (!same(before.stop, inEdit.stop) || !same(before.row, inEdit.row)) red(`${at}: in edit mode Stop TX ${fmt(before.stop)} → ${fmt(inEdit.stop)}, the row ${fmt(before.row)} → ${fmt(inEdit.row)}`)
+      const bar = await p.evaluate(`(() => { const b = document.querySelector('.shell-row .shell-edit'); if (!b) return null; const q = b.getBoundingClientRect(); return [...b.querySelectorAll('button')].map((x) => { const r = x.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { words: (x.textContent || x.getAttribute('aria-label') || '').trim(), whole: r.width > 0 && r.left >= q.left - 0.5 && r.right <= q.right + 0.5 && r.left >= -0.5 && r.right <= innerWidth + 0.5, cut: x.scrollWidth > x.clientWidth + 1, top: top === x || x.contains(top) || !!top?.closest('[data-stop-mirror]') } }) })()`)
+      if (!bar || bar.length < 4) { red(`${at}: the edit bar has ${bar ? bar.length : 'no'} buttons`); continue }
+      for (const b of bar) if (!b.whole || b.cut || !b.top) red(`${at}: the edit bar's "${b.words}" is ${!b.whole ? 'not whole inside the bar' : b.cut ? 'cut short' : 'covered'}`)
+      const add = await p.evaluate('window.__be.add()')
+      if (add.box) await p.click(add.box)
+      await sleep(400)
+      const drawer = await p.evaluate(`(() => { const d = document.querySelector('.board-palette'); if (!d) return null; const q = d.getBoundingClientRect(); const inside = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.left >= q.left - 0.5 && r.right <= q.right + 0.5 }; const rows = [...d.querySelectorAll('[role="option"]')]; return { title: inside(d.querySelector('.be-palette-title')), close: inside(d.querySelector('.be-palette-head button')), search: inside(d.querySelector('input[type="search"]')), rows: rows.length, cut: rows.filter((r) => r.scrollWidth > r.clientWidth + 1 || !inside(r)).map((r) => r.dataset.widget + ' (' + r.scrollWidth + ' in ' + r.clientWidth + ' px: ' + [...r.children].filter((k) => k.scrollWidth > k.clientWidth + 1 || k.getBoundingClientRect().right > r.getBoundingClientRect().right + 0.5).map((k) => k.className + ' “' + (k.textContent || '').trim().slice(0, 40) + '”').join('; ') + ')'), sideways: d.scrollWidth > d.clientWidth + 1 } })()`)
+      if (!drawer) { red(`${at}: ＋ Add panel opened no palette`); continue }
+      if (!drawer.title || !drawer.close || !drawer.search) red(`${at}: the palette's ${!drawer.title ? 'title' : !drawer.close ? 'close button' : 'search box'} is not inside the drawer`)
+      if (drawer.rows < 10) red(`${at}: the palette lists ${drawer.rows} panels`)
+      if (drawer.cut.length || drawer.sideways) red(`${at}: the palette is cut sideways (${drawer.cut.length} rows: ${drawer.cut.slice(0, 5).join(', ')}${drawer.sideways ? '; the drawer scrolls sideways' : ''})`)
+      languageRows++
+    } finally {
+      await p.close()
+    }
+  }
+  console.log(`languages: the edit bar and the palette read in ${languageRows} of ${LOCALES.length * 2} language-and-size rows`)
+  if (LANGS === 'all' && languageRows < LOCALES.length * 2) { reds.push('the case is vacuous or short: not every language was read at both sizes'); console.log('RED ' + reds.at(-1)) }
+}
+
+await browser.stop?.()
+await server.close()
+await rm(cacheDir, { recursive: true, force: true })
+await rm(STUB_API, { force: true })
+
+console.log(`dividers: ${dividers} dragged to both limits, ${dividerMoves} drags changed the board`)
+if (rows > 0 && dividerMoves === 0) { reds.push('the case is vacuous: no divider was dragged anywhere'); console.log('RED ' + reds.at(-1)) }
+console.log(`drags: a panel carried across the strip and the dock on ${carried} rows, ${drops} drops changed the board`)
+if (rows > 0 && (carried === 0 || drops === 0)) { reds.push('the case is vacuous: no panel was carried and dropped anywhere'); console.log('RED ' + reds.at(-1)) }
+console.log(`parked: a panel carried onto a strip or dock parked over the canvas on ${parkedRows} rows; Enter in the dock asked the radio for something on ${enterAsks} controls (${enterTx} of them on the transmit path)`)
+const ALL = !process.env.BOARDEDIT_VIEWS
+console.log(`scrolled: Stop TX read in edit mode at four scroll positions on ${scrolledRows} rows`)
+if (ALL && RUN_SIZES.includes(BELOW_FLOOR) && rows > 0 && scrolledRows === 0) { reds.push('the case is vacuous: no frame scrolled at the smallest window'); console.log('RED ' + reds.at(-1)) }
+if (ALL && RUN_SIZES.includes(BELOW_FLOOR) && rows > 0 && parkedRows === 0) { reds.push('the case is vacuous: no strip or dock was found parked over the canvas at the smallest window'); console.log('RED ' + reds.at(-1)) }
+if (ALL && rows > 0 && enterTx === 0) { reds.push('the case is vacuous: with TX enabled, Enter in no dock asked the radio to send or key anything'); console.log('RED ' + reds.at(-1)) }
+if (ALL && rows > 0 && enterAsks === 0) { reds.push('the case is vacuous: Enter in a dock asked the radio for nothing on any screen'); console.log('RED ' + reds.at(-1)) }
+console.log(`\n${rows} rows (${VIEWS.length} screens × ${RUN_SIZES.length} sizes), ${Math.round((Date.now() - t0) / 1000)} s`)
+if (never) { console.log(`boardedit: ${never} screens never drew`); process.exit(2) }
+if (gearRows < rows) console.log(`note: the ⚙ menu was opened on ${gearRows} of ${rows} rows`)
+if (rows > 0 && gearRows === 0) { reds.push('the case is vacuous: no ⚙ menu was opened on any screen'); console.log('RED ' + reds.at(-1)) }
+if (!talkKeyControl) console.log('CONTROL FAILED: the talk-key comparison either counts a background read or misses a call the key made')
+if (moveControl !== true) console.log('CONTROL FAILED: caps in the flow of their widgets did not move Stop TX: the no-move check cannot fail')
+if (coverControl !== true) console.log('CONTROL FAILED: a cap let out over the window did not cover Stop TX: the topmost check cannot fail')
+if (reds.length || moveControl !== true || coverControl !== true || !talkKeyControl) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
+console.log('boardedit: PASS — entering and leaving edit mode moves no box of the strip, the dock or the row; Stop TX whole and topmost in edit mode, off the air and on it; every cap inside its widget; Done always reachable; Esc on a cap asks for what it asks for outside edit mode, and Phone’s talk key too; the palette inside the canvas, adding from it and closing it with Esc (which still halts); every divider dragged to both limits; a panel carried across the strip and the dock; no keyboard edit in the canvas moves the strip or the dock; nothing offered or applied on the air')
+process.exit(0)

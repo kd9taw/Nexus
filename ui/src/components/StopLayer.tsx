@@ -15,11 +15,15 @@
 //
 // A STOP CONTROL is an element carrying `data-stop-control`: Stop TX wherever it is drawn (the top bar, the TX strip,
 // FT's strip), and the docks' stop keys (RTTY's, PSK's and JTTY's Esc Stop, RTTY's sequencer Abort, SSTV's Stop).
-// Its value names the stop: `stop-tx`, `esc-stop`, `sequencer-abort`, `sstv-stop`. StopLayer.test.tsx pins the eight
+// Its value names the stop: `stop-tx`, `esc-stop`, `sequencer-abort`, `sstv-stop`, `sat-track-stop`. StopLayer.test.tsx pins the
 // places the app writes it, exactly, and stop-line.test.tsx holds every Stop TX and dock stop of every cockpit to
 // carrying it. Tune, PTT and the TX latch are
 // not on it: the ruling is Stop TX and the docks' stops, and the latch's other click turns transmit ON. Roam's Stop
 // stops roaming, not a transmission, and is not on it either.
+// ONE MORE, BY ITS OWN RULING (the operator, 2026-11-28: "mirror it like Stop TX"): the Satellites toolbar's ■
+// (`sat-track-stop`), which stops a running satellite track (the rotor and the Doppler steering). It keys nothing, but
+// it is the only stop that track has, and a dialog over Satellites covered it. Like every control here, its press only
+// stops.
 //
 // WHAT A PRESS ON A MIRROR DOES, AND DOES NOT:
 //   · It stops: the original's click handler runs once.
@@ -42,7 +46,7 @@
 //   · the button is disabled: nothing;
 //   · the button has GONE (React replaced its node, a re-render between the press and the click): the click goes to
 //     the stop that took its place — a connected, drawn, MARKED control with the SAME marker value (the stop's
-//     identity: `stop-tx`, `esc-stop`, `sequencer-abort`, `sstv-stop`) standing under the press point — and to
+//     identity: `stop-tx`, `esc-stop`, `sequencer-abort`, `sstv-stop`, `sat-track-stop`) standing under the press point — and to
 //     nothing else. Never an unmarked control, never another kind of stop, never one somewhere else.
 //
 // Screen readers see only the button: the layer and every mirror are aria-hidden, and the mirror has no id. The

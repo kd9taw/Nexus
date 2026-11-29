@@ -63,6 +63,10 @@ import { FIT, ROW_FIT, ROW_FIT_PLAIN, useBarFit } from './useBarFit'
 import { useViewportClass, viewportAtLeast } from '../useViewport'
 import { TIER_PILLS, pillSmall, tierTitle } from '../features/tierPills'
 import { ShellSlotHost } from './shellSlots'
+import { isOperatingFrame } from '../features/boards/frames'
+import { BoardEditBar } from '../components/BoardEditBar'
+import { useBoardOffer } from '../components/BoardOffer'
+import { mountBoardEditBar, useBoardEditSession } from '../components/boardEditSession'
 
 /** The bar's own plates: the product name, the two directions of the TX/RX indicator, the
  *  operator prefix, the recording badge and the CAT sign. Tokens, named so the catalog guard reads them as the
@@ -905,8 +909,31 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   const txLevels = !!screen?.txCluster && viewportAtLeast(vc, 'md')
   const hasGear = !!c?.onOpenSettings && c.view !== 'settings'
   const gearLevel = txLevels ? ROW_FIT.gearInHelp : ROW_FIT_PLAIN.gearInHelp
-  const fitMax = hasGear ? gearLevel : txLevels ? ROW_FIT.tight : 0
+  // THE ROW'S LAST FOLD, where a screen has a board control: its factory segments leave the line for the control's
+  // menu (which lists every board, ticked), after everything else has folded. The row stands over the transmit strip,
+  // so it must never take a second line: FT's did at 1366 px in Italian and Russian with the gear already in Help.
+  const rowFolds = hasGear ? gearLevel : txLevels ? ROW_FIT.tight : 0
+  // FROM md ONLY. Below it the row takes the lines it needs, as it always has, and the frames under it are sized
+  // for that: folding there made the row a line shorter, and at 1536×864 at 175 % CW's frame then stood exactly on
+  // its dock's fold threshold, so Stop TX stood in one place as the screen opened and in another after any change
+  // (radioframe probe).
+  const boardsLevel = screen?.boardTools && viewportAtLeast(vc, 'md') ? rowFolds + 1 : null
+  // (The sheet keys the row's other folds on the level's number, so the row's `data-fit` stops at `rowFolds` and
+  // this fold has an attribute of its own.)
+  const fitMax = boardsLevel ?? rowFolds
   const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}|${useSatellitesArea()}`, fitMax)
+  // The edit bar's row is here: a board can be edited in this window, and the bar stands over the sections' box.
+  // Only where the row is drawn: a screen with no row has nowhere for Done to stand.
+  const hasRow = !!c && !!screen?.row
+  useEffect(() => (hasRow ? mountBoardEditBar() : undefined), [hasRow])
+  // (An operating screen's board: a free board's edit bar stands in its own place's bar, the side stage's or
+  // Conditions', and this row is then the cockpit's as always.)
+  const editSession = useBoardEditSession()
+  // …or the board of the section this row belongs to (Satellites), which has no bar of its own.
+  const editing = editSession != null && (isOperatingFrame(editSession.frame) || (c != null && editSession.place === `section-${c.view}`))
+  // THE ACTIVITY OFFER stands in the same place (components/BoardOffer): one line, once, when an activity starts and a
+  // board of this screen carries its tag. Never while a board is edited, and never where there is no row.
+  const offer = useBoardOffer(hasRow && c ? c.view : '')
   if (!c || !screen) return null
   if (!screen.row) return null
   const { radio, link } = c
@@ -919,13 +946,15 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   // where a long word is. Same landing, same name, either way.
   const gearHome = hasGear ? settingsHomeFor(c.view, c.tier) : undefined
   const gearInMenu = gearHome !== undefined && fit >= gearLevel
+  /** The row's level among its own folds (the label, the timing, the gear): the board control's fold is beyond them. */
+  const rowFit = Math.min(fit, rowFolds)
   const openGear = () => c.onOpenSettings?.(gearHome ?? '')
   return (
-    <div className={`shell-row${screen.ft ? ' shell-row--ft' : ''}`} ref={row} data-fit={fit}>
+    <div className={`shell-row${screen.ft ? ' shell-row--ft' : ''}`} ref={row} data-fit={rowFit} data-boards-folded={boardsLevel != null && fit >= boardsLevel ? '' : undefined}>
       <span className="shell-row-label" aria-hidden="true">
         {areaLabel(area)}
       </span>
-      <SectionNav />
+      <SectionNav over={editing ? <BoardEditBar /> : (offer ?? undefined)} />
 
       <div className="shell-tools" data-fit-content="" role="group" aria-label={t('frame.tools.aria')}>
         {/* THE GEAR: Settings at this screen's own settings (settings/gear.ts), first in the tools and
@@ -972,7 +1001,8 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
             on the screens with no cockpit from md up, where the top bar drew it too. There it gives
             way before the transmit buttons would be pushed off the line: it folds behind its button. */}
         {screen.slotTiming &&
-          (fit >= ROW_FIT.fold ? (
+          // The row's own level (`rowFit`): the board control's fold, one past it, is not a fold of the timing.
+          (rowFit >= ROW_FIT.fold ? (
             <FoldedTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} />
           ) : (
             <SlotTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} />

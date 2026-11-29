@@ -7,8 +7,10 @@
 //   · NOTHING IS DRAWN UNTIL A WIDGET ASKS. The shell mounts the host (`ShellSlotHost`), which only says the
 //     slot exists; the element it draws into appears while at least one widget holds the slot, and goes
 //     when the last lets it go. So the row is exactly what it was for every screen that does not use it.
-//   · A WINDOW WITH NO SHELL HAS NO SLOT. A pop-out or a hosted page mounts no host: `useShellSlot` answers
-//     that the slot is unavailable, and the widget keeps its tools in its own More menu.
+//   · A WINDOW WITH NO SHELL HAS NO SLOT, UNLESS IT HOSTS ONE ITSELF. A hosted page mounts no host:
+//     `useShellSlot` answers that the slot is unavailable, and the widget keeps its tools in its own More
+//     menu. The FT pop-out, which draws the FT frame, hosts the board tools' slot in a row of its own
+//     (DetachedPanel), and no other.
 //   · NOTHING THAT TRANSMITS IS EVER PUT IN A SLOT: the radio line's station tools key nothing (Rec, Hound,
 //     the signal source, Spot), nor do FT's board tools (the layout picker, the map, the pop-out). The slot is
 //     a place, and what stands in it is the widget's own code.

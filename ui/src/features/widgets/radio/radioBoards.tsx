@@ -21,7 +21,8 @@
 //     registry's guard): PTT, Lock, the voice keyer, the CW keys and send line, the log line, VOX, Split, Tune and
 //     Stop TX are the frame's own strip and dock, never a board's.
 //   · ONE FRAME PER WIDGET (`renderRadioWidget`): a frame pane and a widget that draws its own frame are drawn bare;
-//     every other one is given the one box it stands in, `.board-pane`.
+//     a shared panel (a Conditions box) in the box frame it has on every board (features/widgets/WidgetView); every
+//     other one is given the one box it stands in, `.board-pane`.
 //   · The boards are DATA in code: their ids are `factory:` ids, which nothing stored or imported can take.
 import type { ComponentType, ReactNode } from 'react'
 import type { BoardItemContext } from '../../boards/BoardCanvas'
@@ -30,6 +31,7 @@ import type { Board } from '../../boards/boardSchema'
 import { widgetById } from '../registry'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { isFramePane, useRadioFramePanes } from './radioFrame'
+import { WidgetView } from '../WidgetView'
 
 const item = (widget: string | BoardItem): BoardItem => (typeof widget === 'string' ? { key: widget, widget } : widget)
 const cell = (x: number, y: number, widgets: Array<string | BoardItem>, w = 1, h = 1, tabs = false): BoardCell => ({ x, y, w, h, items: widgets.map(item), ...(tabs ? { tabs: true as const } : {}) })
@@ -294,9 +296,12 @@ function RadioFrameItem({ widget, instance, Widget, ownFrame }: { widget: string
 }
 
 /** One widget as the Phone and CW frames draw it. `scope` is the screen, for the widget's instance key. */
-export function renderRadioWidget({ item }: BoardItemContext, scope: 'phone' | 'cw'): ReactNode {
+export function renderRadioWidget({ item, settings }: BoardItemContext, scope: 'phone' | 'cw'): ReactNode {
   const entry = widgetById(item.widget)
-  if (!entry || entry.source !== 'cockpit') return null
+  if (!entry) return null
+  // A shared panel (a Conditions box) on a Phone or CW board: the box, over what the window lends, in the frame it
+  // has on every board (features/widgets/WidgetView).
+  if (entry.source === 'box') return <WidgetView id={item.widget} instance={`${scope}.${item.key}`} settings={settings ?? {}} />
   return <RadioFrameItem widget={item.widget} instance={`${scope}.${item.key}`} Widget={entry.component} ownFrame={entry.ownFrame === true} />
 }
 

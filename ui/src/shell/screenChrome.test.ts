@@ -59,8 +59,8 @@ describe('the chrome, screen by screen', () => {
 
   it('the FT screens, whose row carries the mode tier, the Tx cycle and the slot timing whole, are Operate and Tempo alone', () => {
     expect(where((v) => chromeFor(v).ft)).toEqual(['chat', 'operate'])
-    // The board tools' place: the FT screens and the screens drawn in a board frame beside them.
-    expect(where((v) => chromeFor(v).boardTools)).toEqual(['chat', 'cw', 'js8', 'jtty', 'operate', 'phone', 'psk', 'rtty', 'sstv'])
+    // The board tools' place: the FT screens, the screens drawn in a board frame beside them, and Satellites' own board.
+    expect(where((v) => chromeFor(v).boardTools)).toEqual(['aprs', 'chat', 'cw', 'js8', 'jtty', 'operate', 'phone', 'psk', 'rtty', 'sats', 'sstv'])
   })
 
   it('the mode tier and the Tx cycle are in the row wherever the top bar drew them, except on FT, whose radio line and strip carry them', () => {

@@ -35,6 +35,7 @@ export const PANE_HELP: Partial<Record<PaneId, PaneHelp>> = {
   openingsLog: GRID,
   spacewx: GRID,
   kpOutlook: GRID,
+  awards: GRID,
   getout: GRID,
   bestband: GRID,
   activity: GRID,

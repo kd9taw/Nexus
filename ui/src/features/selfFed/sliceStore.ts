@@ -26,8 +26,8 @@
 //     cockpit would have rendered for that prop, no more: moving a slice off the props does not undo
 //     what keepAliveProps saves. A reader that renders for any other reason reads the latest value.
 //   · NOTHING SHIMMED. Before App stages a slice, and after App goes, a slice is `undefined`, and its
-//     panes do what they did with the prop absent (the hosted Remote page and the pop-out windows, which
-//     stage nothing, keep exactly what they had).
+//     panes do what they did with the prop absent (the hosted Remote page and the pop-out windows that
+//     stage nothing keep exactly what they had; the FT pop-out stages its own, rule 5 below).
 //
 // PATTERN — moving one family of panes off App's props (repeat per family):
 //   1. One module per family beside this one (features/selfFed/feeds is the first): a `sliceStore<T>()`

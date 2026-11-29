@@ -394,8 +394,6 @@ interface CloseCase {
   panes: Array<[id: string, label: string]>
   /** A pane on screen that has NO ⊞ entry, and therefore must have no ✕. */
   unremovable: string[]
-  /** id → the sentence the ⊞ entry prints AND the ✕ must carry. */
-  endsOnHide?: Record<string, RegExp>
   Host: (p: { panels: PanelLayoutApi<string> }) => React.ReactElement
 }
 
@@ -409,12 +407,11 @@ const CASES: CloseCase[] = [
     panes: [
       ['scope', 'Scope'],
       ['bandActivity', 'Band activity'],
-      ['voiceKeyer', 'Voice keyer'],
     ],
-    unremovable: ['Log'],
-    // The ONE pane in the app whose hide ends something: unmounting the keyer stops a voice
-    // message that is playing and throws away a recording in progress.
-    endsOnHide: { voiceKeyer: /stops a voice message that is playing/i },
+    // THE VOICE KEYER HAS NO ✕: it transmits, so it is the Phone frame's dock and no pane (it has no
+    // id in the vocabulary); in the cockpit as it stood before the frame it is a fixed frame beside
+    // the log form. Its fold, and the sentence the fold says first, are in PhoneCockpit.keyerFold.test.tsx.
+    unremovable: ['Log', 'Voice keyer'],
     Host: ({ panels }) => (
       <PhoneCockpit snap={snap} theme="dark" onWorkSpot={() => {}} spots={[]} panels={as(panels)} fieldDay={fdStatus} />
     ),
@@ -528,34 +525,22 @@ describe("every removable pane carries its own ✕, and it is the ⊞ tick's own
     })
   }
 
-  it('Phone: the keyer ✕ carries the SAME sentence the ⊞ entry prints — one wording, two doors', async () => {
+  it('Phone: no pane’s ✕ carries a consequence note, and the keyer’s ⊞ entry is the one entry that does', async () => {
+    // While the keyer was a pane its ✕ carried the sentence its ⊞ entry prints (one wording, two doors).
+    // The keyer is the dock's now: the doors to folding it are the dock's fold button and the ⊞ entry kept
+    // for it (PhoneCockpit.keyerFold.test.tsx reads both, and the wire). What stays here: no ✕ on any pane
+    // warns of an end it does not cause, and the menu still prints the keyer's note.
     const phone = CASES[0]
     live = null
     render(<Mount Host={phone.Host} />)
     await settle()
-    const close = screen.getByRole('button', { name: 'Hide Voice keyer' })
-    const warning = phone.endsOnHide!.voiceKeyer
-    // On the tooltip, for a pointer operator…
-    expect(close.getAttribute('title')).toMatch(warning)
-    // …and as the accessible DESCRIPTION, which is what is read on focus — before the press.
-    const describedBy = close.getAttribute('aria-describedby')
-    expect(describedBy, 'the ✕ carries no accessible description').toBeTruthy()
-    expect(document.getElementById(describedBy!)?.textContent).toMatch(warning)
-    // The ⊞ entry says the same thing, because both read the cockpit's one `endsOnHide`.
+    const warning = /stops a voice message that is playing/i
+    for (const close of screen.getAllByRole('button', { name: /^Hide / })) {
+      expect(close.getAttribute('aria-describedby'), close.getAttribute('aria-label') ?? '').toBeNull()
+      expect(close.getAttribute('title') ?? '').not.toMatch(warning)
+    }
     fireEvent.click(screen.getByRole('button', { name: /panels/i }))
-    // The menu's own note line — matched by its class so the ✕'s hidden description (which
-    // holds the identical string, which is the point) cannot stand in for it.
     const menuNote = [...document.querySelectorAll('.panels-menu-why')].map((e) => e.textContent ?? '')
-    expect(menuNote.some((txt) => warning.test(txt)), 'the ⊞ entry lost its note').toBe(true)
-    // SAME STRING, not merely both matching the pattern: two doors onto one act must not be
-    // able to describe it two ways.
-    expect(menuNote.find((txt) => warning.test(txt))).toBe(
-      document.getElementById(describedBy!)?.textContent,
-    )
-    // POSITIVE CONTROL: a pane whose hide ends NOTHING carries no description at all — a
-    // note the operator cannot act on teaches him to ignore the next one.
-    const plain = screen.getByRole('button', { name: 'Hide Band activity' })
-    expect(plain.getAttribute('aria-describedby')).toBeNull()
-    expect(plain.getAttribute('title')).not.toMatch(warning)
+    expect(menuNote.filter((txt) => warning.test(txt)).length, 'the keyer’s ⊞ entry lost its note, or a second entry gained one').toBe(1)
   })
 })

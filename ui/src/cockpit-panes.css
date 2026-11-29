@@ -1873,6 +1873,81 @@
   overflow-y: auto;
   padding: 6px 10px;
 }
+/* ══ THE EDIT LAYER (features/boards/BoardEditLayer) ═════════════════════════════════════════════════
+   What edit mode draws over a board. SIX CLASSES, ONE RULE EACH, no state variants, and styles.css names none.
+   THE CAP (`.board-edit-cap`) covers its widget's own box and nothing else: absolutely placed in the widget frame,
+   which is its containing block and its stacking context (`.board-widget` above), so a cap is as much inside the
+   canvas or the head as its widget is and cannot reach the transmit strip or the dock. It is a column: its tag,
+   then nothing. THE TAG (`.board-edit-tag`) is the cap's one line: the grip, the name, the role and the ✕ (a 28 px
+   target by its own rule, boardEdit.css), never wrapping (a narrow widget cuts the name short). THE GUIDE
+   (`.board-edit-guide`) lies over the canvas's box, takes no pointer and holds nothing. None of the three is in
+   flow, so entering edit mode moves no box of the board, and so none of the frame. */
+.board-edit-cap {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.board-edit-tag {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 0 0 6px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.board-edit-guide {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}/* THE PALETTE (`.board-palette`, features/boards/BoardPalette) is the drawer a panel is added from: a child of the
+   canvas, out of flow against its right edge and never wider than the canvas, a column that scrolls its own list. It
+   is inside the canvas's box and its stacking context, so it cannot reach the transmit strip or the dock. Its width
+   is the canvas's to narrow (`--board-palette-width`): on a screen with a table of its own the canvas gives the
+   palette a column of exactly that width, so the drawer stands beside the board and never under the table. */
+.board-palette {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: var(--board-palette-width, min(22em, 100%));
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  box-sizing: border-box;
+}/* A DIVIDER (`.board-edit-bar`, features/boards/BoardDividers) is a bar a pointer drags in edit mode: a child of the
+   canvas, out of flow, placed inline from the cells' measured boxes (its left, top, width and height are data). It
+   takes the touch itself, so a drag on it never scrolls the canvas. */
+.board-edit-bar {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+  box-sizing: border-box;
+}/* THE GHOST (`.board-edit-ghost`, features/boards/BoardDrag) is the one box a drag draws: where the panel carried
+   would go. A child of the head or of the canvas, out of flow, placed inline, taking no pointer (the pointer must
+   reach what is under it, which is how the place is found). */
+.board-edit-ghost {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+
+
+
 
 /* THE SECTION BOARD (features/sections/SectionBoard): a re-laid-out section's screen (Needed, Spots, POTA/SOTA), one
    FREE board frame and nothing else, its table's toolbar being the table's own head. Structure only, flat selectors.

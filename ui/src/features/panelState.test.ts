@@ -490,7 +490,7 @@ describe('cockpit vocabularies (TX-safety: the STOP line)', () => {
   it('lists the expected content panels per cockpit', () => {
     expect([...SSTV_PANELS.panelIds]).toEqual(['scope', 'rfScope', 'txMetersPane', 'txcompose', 'gallery'])
     expect([...PHONE_PANELS.panelIds]).toEqual([
-      'scope', 'rigscope', 'txmeters', 'txMetersPane', 'receiver', 'transmitter', 'bandActivity', 'voiceKeyer',
+      'scope', 'rigscope', 'txmeters', 'txMetersPane', 'receiver', 'transmitter', 'bandActivity',
       'spots', 'needed', 'recent', 'stats', 'freedv', 'box1', 'box2', 'box3', 'box4', 'box5', 'box6',
     ])
     expect([...RTTY_PANELS.panelIds]).toEqual(['scope', 'rfScope', 'tuning', 'stream', 'recent', 'stats'])
@@ -528,12 +528,14 @@ describe('cockpit vocabularies (TX-safety: the STOP line)', () => {
     }
   })
 
-  it('Phone can hide the voice keyer — it starts overs, it is not the way you end one', () => {
-    // The pane TRANSMITS (its F-keys play a canned message with PTT keyed), which is why the
-    // blunt rule kept it out. It is admissible under the narrowed one because hiding it
-    // IS a stop: the unmount cleanup calls stopVoice, so the hide cannot strand you keyed.
-    // The abort itself is proven at the real site in PhoneCockpit.keyerHide.test.tsx.
-    expect((PHONE_PANELS.panelIds as readonly string[]).includes('voiceKeyer')).toBe(true)
+  it('the voice keyer is in NO vocabulary: it transmits, so it is the Phone frame’s dock and has no pane id', () => {
+    // It was a pane with an id from 2026-08-03 until the board frames: hideable, because Stop TX and PTT
+    // are outside every pane. Since then the transmit chrome is frame, and a transmit part with a pane id is
+    // one a tick, an arrangement or a board could name. Its fold is the dock's own key (features/keyerFold);
+    // that folding still stops an over is proven at the real site in PhoneCockpit.keyerFold.test.tsx.
+    for (const v of ALL_PANEL_VOCABULARIES) expect((v.panelIds as readonly string[]).includes('voiceKeyer'), v.view).toBe(false)
+    // …and neither is FT's Tx1 to Tx6 machine, the other transmit part that once had one.
+    for (const v of ALL_PANEL_VOCABULARIES) expect((v.panelIds as readonly string[]).includes('txmsgs'), v.view).toBe(false)
   })
 })
 
@@ -566,14 +568,13 @@ describe('panes a vocabulary ships HIDDEN (#345: Phone Spots and Needed)', () =>
   it("a record stored by today's build (no entry for either) shows both hidden too", () => {
     savePanelLayout(PHONE_KEY, {
       v: 1,
-      state: { receiver: 'removed', voiceKeyer: 'docked' },
+      state: { receiver: 'removed', bandActivity: 'docked' },
       share: { receiver: 1.3 },
     } as PanelLayout<string>)
     const { result } = renderHook(() => usePanelLayout(PHONE_PANELS))
     for (const id of HIDDEN) expect(result.current.stateOf(id), `${id} appeared on an upgrade`).toBe('removed')
     // …and the operator's own choices in that record are exactly what they were.
     expect(result.current.stateOf('receiver')).toBe('removed')
-    expect(result.current.stateOf('voiceKeyer')).toBe('docked')
     expect(result.current.stateOf('bandActivity')).toBe('docked')
     expect(result.current.shareOf('receiver')).toBe(1.3)
   })

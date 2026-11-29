@@ -10,7 +10,7 @@ import { useEscStop } from '../useEscStop'
 // Nothing that stops or keys a transmission is in this file: Operate's stop line is Stop TX
 // and Tune in `OperateQsoStrip.tsx` (both deferred, see that file's header) plus the Esc
 // binding below, which is a keyboard handler with no string of its own.
-import { Fragment, createRef, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { Fragment, createRef, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode, type Ref, type RefObject } from 'react'
 import { t } from '../i18n'
 import { contestName, contestShortName } from '../fdEvent'
 import { engagedInQso } from '../alerts'
@@ -25,7 +25,7 @@ import type {
   SourceKind,
   Tier,
 } from '../types'
-import { isRxOnly, isBeacon } from '../types'
+import { isRxOnly, isBeacon, isOnAir } from '../types'
 import type { NeedBandScopes } from '../features/needs'
 import { lookupCall } from '../callsign'
 import { bandLabelForMhz } from '../band'
@@ -105,6 +105,14 @@ import { tx4AfterKey } from './tx4Final'
 import { SignalOrderProvider, useHighlightOrder } from '../features/signalOrder'
 import { useSignalHighlights } from '../features/signalHighlights'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { showBoard, useBoardInUse } from '../features/widgets/boardHost'
+import { placeLock, usePlaceLock } from '../features/widgets/boardLocks'
+import { factoryBoards } from '../features/widgets/factoryBoards'
+import { boardEditContext, editOwnBoard, makeOwnBoard, refuseLocked, sameHead } from './boardActions'
+import { addWidget, boardHas, removeWidget, replaceWidget, type EditContext, type EditResult } from '../features/boards/boardEdit'
+import { restoreTarget } from '../features/boards/boardLibrary'
+import { isFactoryBoardId, type Board } from '../features/boards/boardSchema'
+import type { BoardLock } from './BoardControl'
 import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
 import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
@@ -244,10 +252,11 @@ interface Props {
    *  Remote page and the pop-out lend none. */
   boxes?: BoxSource
   /** Draw the FT screen in its board frame: the radio line and the waterfall in the head, the strip, the
-   *  board's feeds, and the dock with Tx1–Tx6 and the log box (the main window's FT screen). Absent: the
-   *  cockpit as it stood before the frame (the pop-out window), whose Classic layout draws the Tx messages
-   *  pane. The two forms never draw together: the frame draws the dock and no Tx messages pane, the
-   *  cockpit the pane and no dock. */
+   *  board's feeds, and the dock with Tx1–Tx6 and the log box. EVERY WINDOW DRAWS THIS FORM: the main
+   *  window's FT screen and the pop-out (DetachedPanel). Absent: the cockpit as it stood before the frame,
+   *  which no window draws any more and which the tests of its own parts still mount; its Classic layout
+   *  holds the Tx1–Tx6 machine as a fixed part of its middle column. In neither form is the machine a pane:
+   *  it has no id, so nothing can tick it, close it, arrange it or name it. */
   framed?: boolean
 }
 
@@ -331,7 +340,6 @@ const panelLabels = (): Record<Exclude<OperatePanelId, BoxId>, string> => ({
   callRoster: t('operate.panel.callRoster'),
   rxfreq: t('operate.panel.rxfreq'),
   neededBand: t('neededBand.title'),
-  txmsgs: t('operate.panel.txmsgs'),
   stations: t('operate.panel.stations'),
   txmeters: t('operate.panel.txmeters'),
   txMetersPane: t('meters.tx.pane.title'),
@@ -343,10 +351,12 @@ const panelLabels = (): Record<Exclude<OperatePanelId, BoxId>, string> => ({
 /** What each layout can render — the menu lists only these, so a panel the current layout has no
  *  place for can't be ticked into nowhere. Since every FT pane can stand in both layouts (the operator's
  *  pick, 2026-10-07), each also lists the panes only the other draws in stock (OPERATE_ARRANGE `extra`):
- *  the Call Roster in Classic, the Tx messages and Stations in Roster, unticked until added. */
+ *  the Call Roster in Classic, Stations in Roster, unticked until added.
+ *  THE Tx1–Tx6 MACHINE IS IN NEITHER LIST AND HAS NO ID: it is the frame's dock (FtDock), and a fixed part of
+ *  Classic in the cockpit as it stood before the frame. No tick, no ✕ and no grip can reach it. */
 const LAYOUT_PANELS: Record<'classic' | 'roster', readonly OperatePanelId[]> = {
-  classic: ['waterfall', 'rfScope', 'bandActivity', 'txmsgs', 'rxfreq', 'stations', 'callRoster', 'recall', 'stats', 'recent', 'txmeters', 'txMetersPane'],
-  roster: ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'txmsgs', 'stations', 'recall', 'stats', 'recent', 'txmeters', 'txMetersPane'],
+  classic: ['waterfall', 'rfScope', 'bandActivity', 'rxfreq', 'stations', 'callRoster', 'recall', 'stats', 'recent', 'txmeters', 'txMetersPane'],
+  roster: ['waterfall', 'rfScope', 'callRoster', 'bandActivity', 'rxfreq', 'stations', 'recall', 'stats', 'recent', 'txmeters', 'txMetersPane'],
 }
 
 /** Where the rail side is stored (per surface): 'left', or anything else for the stock right. */
@@ -376,12 +386,16 @@ const SIDE_PANELS: Record<'classic' | 'roster', readonly OperatePanelId[]> = {
 
 /** Classic three-column geometry: Band Activity | the promoted Rx-Frequency column
  *  (decode pane + Tx1–Tx6 machine) | the Stations roster. Drives the populated-column
- *  count (`data-cols`) so removing panels collapses the grid track-for-track. */
+ *  count (`data-cols`) so removing panels collapses the grid track-for-track. The middle
+ *  column ALWAYS stands (`CLASSIC_TX_COLUMN`): the Tx1–Tx6 machine is a fixed part of it. */
 const CLASSIC_COLUMNS: readonly (readonly OperatePanelId[])[] = [
   ['bandActivity'],
-  ['rxfreq', 'txmsgs'],
+  ['rxfreq'],
   ['stations'],
 ]
+/** The index of Classic's column that holds the Tx1–Tx6 machine, and its place among the arranged columns. */
+const CLASSIC_TX_COLUMN = 1
+const CLASSIC_TX_PLACE = 'b'
 
 /** ⊞ ARRANGE'S FILL PANES (2026-10-07): the four feeds, which share their column's height by weight in the
  *  arranged columns. The Tx1–Tx6 machine and the callsign card are content-sized there, as everywhere. */
@@ -747,10 +761,59 @@ export function OperateCockpit({
   const neededOff = stateOf('neededBand') === 'removed'
   const neededTicked = !neededOff && panels.layout.state?.neededBand != null
   const neededHere = !neededOff && (neededTicked || ftFactoryHas(ftFactoryBoard(layoutMode), canvasTier, 'neededBand'))
+  // THE BOARD IN USE (features/widgets/boardHost): FT's place shows one of the operator's own boards once one is
+  // picked, and until then the factory board of the layout pick, drawn from this window's panel record as before.
+  // ON AN OWN BOARD WHAT IS ON SCREEN IS THE BOARD'S ALONE: a pane's tick in ⊞ Panels and its ✕ read and write the
+  // board (features/boards/boardEdit: on at its default place, off at every size), for the panes that are board
+  // widgets (`FT_TOGGLED`). Everything else in the list (the meters in the dock, the boxes) is this window's record,
+  // as ever. Tx1–Tx6, the strip and the dock are the frame's, on no board and in no list.
+  const boardInUse = useBoardInUse('ft')
+  // BOARDS ARE NOT SWITCHED ON THE AIR, AND A RUNNING CONTEST LOCKS THEM until the operator unlocks them on purpose
+  // (for that contest: the lock is back when the next one starts). The board control greys with the reason.
+  const contestRunning = snap.fieldDay?.running === true
+  const [boardsUnlocked, setBoardsUnlocked] = useState(false)
+  useEffect(() => {
+    if (!contestRunning) setBoardsUnlocked(false)
+  }, [contestRunning])
+  const boardLock: BoardLock = isOnAir(snap.radio) ? 'air' : contestRunning && !boardsUnlocked ? 'contest' : null
+  const ownBoard = framed && boardInUse && !isFactoryBoardId(boardInUse.id) ? boardInUse : null
+  const ownBoardLive = useRef(ownBoard)
+  ownBoardLive.current = ownBoard
+  const boardHolds = (id: OperatePanelId) => ownBoard != null && FT_TOGGLED.includes(id)
+  /** An edit of the own board on screen (components/boardActions): the board as the library holds it now, saved. */
+  const editOwn = (edit: (board: Board, ctx: EditContext) => EditResult) => {
+    const id0 = ownBoardLive.current?.id
+    if (id0) editOwnBoard('ft', id0, edit)
+  }
+  const tickOwnBoard = (id: OperatePanelId, on: boolean) => editOwn((b, ctx) => (on ? addWidget(b, id, ctx) : removeWidget(b, id, ctx)))
   const layoutStateOf = (id: OperatePanelId): PanelState =>
-    id === 'neededBand' ? (neededHere ? 'docked' : 'removed') : extrasIn(OPERATE_PANELS, panels.layout, layoutMode, id, stateOf)
-  const layoutSetPanelState = (id: OperatePanelId, s: PanelState) =>
-    extra.includes(id) && panels.setExtra ? panels.setExtra(layoutMode, id, s !== 'removed') : setPanelState(id, s)
+    boardHolds(id)
+      ? boardHas(ownBoard!, id)
+        ? 'docked'
+        : 'removed'
+      : id === 'neededBand'
+        ? neededHere
+          ? 'docked'
+          : 'removed'
+        : extrasIn(OPERATE_PANELS, panels.layout, layoutMode, id, stateOf)
+  // A TICK ON A FACTORY BOARD MAKES THE COPY (the frame's panes only): a factory board is never changed, so the first
+  // change makes a board of the operator's own from the board on screen with that change in it, shows it, and says
+  // so in one line with Undo (`tickFactoryBoard`, below where the board is made).
+  // NOTHING ABOVE THE TRANSMIT STRIP CHANGES ON THE AIR: a tick that would alter the head on screen (the waterfall's,
+  // the RF scope's) is refused with the
+  // reason while a transmission is on the air, because the strip stands right under the head. A pane of the canvas
+  // comes and goes as before (the canvas is the one part between the strip and the dock that grows, and moves
+  // neither), and the copy its first change makes has the same head as the factory board it is made from.
+  const tickFactoryBoard = useRef<(id: OperatePanelId, on: boolean) => void>(() => {})
+  /** Whether one pane ticked on or off would change THE HEAD ON SCREEN (set where the board is made, below). */
+  const headWouldChange = useRef<(id: OperatePanelId, on: boolean) => boolean>(() => false)
+  const layoutSetPanelState = (id: OperatePanelId, s: PanelState) => {
+    if (framed && FT_TOGGLED.includes(id)) {
+      if (boardLock === 'air' && headWouldChange.current(id, s !== 'removed')) return refuseLocked('air')
+      return ownBoard ? tickOwnBoard(id, s !== 'removed') : tickFactoryBoard.current(id, s !== 'removed')
+    }
+    return extra.includes(id) && panels.setExtra ? panels.setExtra(layoutMode, id, s !== 'removed') : setPanelState(id, s)
+  }
   // THE BOXES (2026-10-07): what each box on screen shows — none where the window lends them nothing
   // (Phone's rule), and none while this keep-alive cockpit is not the one on screen: a box's body polls
   // the Conditions feeds while it is mounted, and a hidden FT must not keep them asking (JS8's rule).
@@ -776,7 +839,13 @@ export function OperateCockpit({
     shipsHidden: [...(OPERATE_PANELS.defaultRemoved ?? []), ...extra, ...(framed && !neededOff ? ['neededBand' as const] : [])],
     ...(layoutMode === 'classic' ? { columns: classicColumns } : {}),
   }
-  const { shown, sideShown, dataCols, menuItems, closeProps } = panelHost({ stateOf: layoutStateOf, setPanelState: layoutSetPanelState }, panelSpec)
+  const { shown, sideShown, dataCols: paneCols, menuItems, closeProps } = panelHost({ stateOf: layoutStateOf, setPanelState: layoutSetPanelState }, panelSpec)
+  // Classic's middle column counts whether or not Rx Frequency is shown: the Tx1–Tx6 machine stands in it
+  // always, and has no id for the count (or anything else) to read.
+  const dataCols =
+    layoutMode === 'classic'
+      ? (['one', 'one', 'two', 'three'] as const)[classicColumns.filter((col, i) => i === CLASSIC_TX_COLUMN || col.some(shown)).length]
+      : paneCols
   const wfState = stateOf('waterfall')
 
   // ⊞ PANELS ▸ ARRANGE (2026-10-07: the operator's "Arrange on FT's grid" and "Two saved arrangements"):
@@ -823,7 +892,9 @@ export function OperateCockpit({
   const arrangeListed = (id: OperatePanelId): boolean =>
     isBoxId(id) ? entries[id] != null : shown(id)
   const arrangedCols = placedColumns(arrangeSpec, place)
-  const arrangedShown = columnsOf(arrangeSpec).filter((c) => arrangedCols[c].some(arrangedOn) || (c === foldCol && folded.length > 0))
+  // Classic's `b` always stands, arranged or not: the Tx1–Tx6 machine is at its foot.
+  const txInColumn = (c: string) => layoutMode === 'classic' && c === CLASSIC_TX_PLACE
+  const arrangedShown = columnsOf(arrangeSpec).filter((c) => arrangedCols[c].some(arrangedOn) || (c === foldCol && folded.length > 0) || txInColumn(c))
   // The populated-column count and whether the rail stands, from whichever branch draws the region: the
   // column collapse, the rail side and the dividers between the columns read them, positional as ever.
   const lowerCols = arranged ? (['one', 'one', 'two', 'three'] as const)[Math.max(1, arrangedShown.length)] : dataCols
@@ -1265,6 +1336,31 @@ export function OperateCockpit({
   // (`.cockpit-recall`). Two fill panes adjacent in a column share a divider, which writes their shares as
   // the Roster rail's always has.
   const boxOnScreen = new Set<string>([...Object.values(entries), ...(boxes?.rail?.shows ?? [])])
+  // THE Tx1–Tx6 MACHINE of the cockpit as it stood before the frame (Classic only; the frame draws the dock instead):
+  // a fixed part, handed no ✕, no title and no grip, because it has no id for any of them to act on.
+  const txPanel = (stripRef?: Ref<HTMLElement>): ReactNode => (
+    <TxPanel
+      stripRef={stripRef}
+      compact
+      dxCall={dxCall}
+      dxGrid={dxGrid}
+      onDxCall={editDxCall}
+      onDxGrid={setDxGrid}
+      messages={msgs}
+      tx5={tx5}
+      onTx5={handleTx5}
+      tx6={tx6}
+      onTx6={handleTx6}
+      onTx6Done={finishTx6Edit}
+      tx6Contest={contestCq}
+      nextIndex={nextIndex}
+      onTx={doTx}
+      worksNobody={txWorksNobody}
+      onGenerate={handleGenerate}
+      onClear={clearDxAndContact}
+      qsoMacros={qsoMacros}
+    />
+  )
   const arrangedPane = (id: OperatePanelId, split: number | undefined): ReactNode => {
     const share = panels.layout.share[id]
     const fill = (cls: string, body: ReactNode) => (
@@ -1366,34 +1462,6 @@ export function OperateCockpit({
         )
       case 'stations':
         return fill('cockpit-roster', roster)
-      case 'txmsgs':
-        return (
-          <div data-pane="txmsgs" style={paneRoleStyle({ fit: 'content' })}>
-            <TxPanel
-              {...closeProps('txmsgs')}
-              paneTitle={labels.txmsgs}
-              grip="txmsgs"
-              compact
-              dxCall={dxCall}
-              dxGrid={dxGrid}
-              onDxCall={editDxCall}
-              onDxGrid={setDxGrid}
-              messages={msgs}
-              tx5={tx5}
-              onTx5={handleTx5}
-              tx6={tx6}
-              onTx6={handleTx6}
-              onTx6Done={finishTx6Edit}
-              tx6Contest={contestCq}
-              nextIndex={nextIndex}
-              onTx={doTx}
-              worksNobody={txWorksNobody}
-              onGenerate={handleGenerate}
-              onClear={clearDxAndContact}
-              qsoMacros={qsoMacros}
-            />
-          </div>
-        )
       case 'txMetersPane':
         return (
           <TxMetersPane
@@ -1464,6 +1532,15 @@ export function OperateCockpit({
       )),
       // The rail's boxes, below lg, at the foot of the column the boxes stand in.
       ...(c === foldCol ? foldedRailBoxes(boxes, boxSel, (e) => boxOnScreen.has(e), false) : []),
+      // THE Tx1–Tx6 MACHINE, at the foot of Classic's `b` whatever is arranged above it: its own height, no id,
+      // no ✕, no grip. Not a pane of the arrangement, so no placement can move it or leave it out.
+      ...(txInColumn(c)
+        ? [
+            <div key="tx-machine" style={paneRoleStyle({ fit: 'content' })}>
+              {txPanel()}
+            </div>,
+          ]
+        : []),
     ]
     if (c === 'log')
       return (
@@ -1592,11 +1669,29 @@ export function OperateCockpit({
         stacked={false}
       />
     ) : null
-  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox })
-  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox }
+  // …AND ON AN OWN BOARD a box is the board's: the same frame (its title, picker and ✕), over what the board holds
+  // under that box's key. Its picker puts another shared panel in its place on the board and its ✕ takes it off the
+  // board; this window's record of boxes is not read or written. Keys nothing, as every box.
+  const renderOwnBox = (box: string, entry: string): ReactNode =>
+    active && boxes && isBoxId(box) && ownBoard ? (
+      <CockpitBox
+        box={box}
+        cockpit="operate"
+        entry={entry}
+        source={boxes}
+        selection={boxSel}
+        onScreen={(e) => boardHas(ownBoard, e)}
+        onPick={(e) => editOwn((b, ctx) => replaceWidget(b, box, e, ctx))}
+        onRemove={() => editOwn((b, ctx) => removeWidget(b, box, ctx))}
+        stacked={false}
+      />
+    ) : null
+  const frameLive = useRef({ onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox })
+  frameLive.current = { onCall, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox }
   const hasLogbook = onOpenLogbook != null
   const hasNeeded = onOpenNeeded != null
   const hasSnap = onSnap != null
+  const ownsBoard = ownBoard != null
   const frameActions = useMemo<FtFrameActions>(
     () => ({
       onCall: (call, grid, message, snr, freq) => frameLive.current.onCall(call, grid, message, snr, freq),
@@ -1609,7 +1704,8 @@ export function OperateCockpit({
       onSpot: (call) => frameLive.current.openSpot(call),
       onOpenLogbook: hasLogbook ? (call, id) => frameLive.current.onOpenLogbook?.(call, id) : undefined,
       onOpenNeeded: hasNeeded ? () => frameLive.current.onOpenNeeded?.() : undefined,
-      renderBox: (box, entry) => frameLive.current.renderKeptBox(box, entry),
+      // The frame's own box (its title, picker and ✕): the panel record's on a factory board, the board's on an own one.
+      renderBox: (box, entry) => (ownsBoard ? frameLive.current.renderOwnBox(box, entry) : frameLive.current.renderKeptBox(box, entry)),
       active,
       onTierChange: (next) => frameLive.current.onTierChange(next),
       onSetFrequency: (mhz, band, mode) => frameLive.current.onSetFrequency(mhz, band, mode),
@@ -1618,16 +1714,17 @@ export function OperateCockpit({
       // A pane's ✕: the ⊞ Panels list's untick for that pane, as each cockpit pane's ✕ always was.
       paneClose: (widget) => frameLive.current.closeProps(widget as OperatePanelId),
       // The waterfall's window: the cockpit's record and listeners above, as the cockpit's own waterfall has them.
-      waterfall: { state: wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall() },
+      // On an own board the waterfall's presence is the board's; the record still says whether it is out in a window.
+      waterfall: { state: ownsBoard && wfState !== 'popped' ? 'docked' : wfState, onPopOut: () => frameLive.current.popOutWaterfall(), onRedock: () => frameLive.current.redockWaterfall() },
       // Hound: the cockpit's one state and its one handler, so the strip's HOUND badge follows a toggle made anywhere.
       specialOp,
       onSpecialOp: (op) => frameLive.current.handleSpecialOp(op),
     }),
-    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, specialOp],
+    [dxCall, ignored, active, hasLogbook, hasNeeded, hasSnap, wfState, specialOp, ownsBoard],
   )
   // The board: the layout pick's factory board, named in the language on screen, as this window's ⊞ Panels list has it
   // (its record: what the operator unticked or closed, what it ticked on), with the window's own head height.
-  const [headFill, setHeadFill] = useFtHeadFill()
+  const [headFill] = useFtHeadFill()
   const boardName = layoutMode === 'classic' ? t('operate.header.layout.classic.label') : t('operate.header.layout.roster.label')
   // THE FEEDS' COLOURS (features/signalOrder): in the frame they mark each row with the meaning that colours it,
   // in the highlight list's order, calm or Classic as the list says; the old cockpit's feeds keep their look.
@@ -1642,8 +1739,46 @@ export function OperateCockpit({
     const on = new Set(shownKey.split(','))
     const [storedPlace, storedBoxes, storedRailLeft] = JSON.parse(storedKey) as [FtStored['place'] | null, FtStored['boxes'], boolean]
     const stored: FtStored = { place: storedPlace ?? undefined, boxes: storedBoxes, railLeft: storedRailLeft }
+    // An own board is drawn as it is stored: nothing in this window's record takes a pane off it.
+    if (ownBoard) return withHeadFill(ownBoard, headFill)
     return withHeadFill(ftBoardOf(ftFactoryBoard(layoutMode), layoutMode, (id) => on.has(id), (id) => id === 'neededBand' && neededTicked, stored), headFill)
-  }, [layoutMode, boardName, headFill, shownKey, neededTicked, storedKey])
+  }, [layoutMode, boardName, headFill, shownKey, neededTicked, storedKey, ownBoard])
+  // THE FIRST CHANGE TO A FACTORY BOARD (see `layoutSetPanelState`): the board on screen with one pane ticked on or
+  // off, placed exactly where the factory board's own rules put it (features/widgets/ft/ftBoards), saved as a board
+  // of the operator's own named after the factory board, and shown. The factory board and this window's record are
+  // left as they are; Undo takes the copy away and shows the factory board again.
+  const factoryWithTick = (id: OperatePanelId, tickOn: boolean): Board => {
+    const on = new Set(shownKey.split(','))
+    const [storedPlace, storedBoxes, storedRailLeft] = JSON.parse(storedKey) as [FtStored['place'] | null, FtStored['boxes'], boolean]
+    const stored: FtStored = { place: storedPlace ?? undefined, boxes: storedBoxes, railLeft: storedRailLeft }
+    const changed = withHeadFill(
+      ftBoardOf(
+        ftFactoryBoard(layoutMode),
+        layoutMode,
+        (w) => (w === id ? tickOn : on.has(w)),
+        (w) => w === 'neededBand' && (id === 'neededBand' ? tickOn : neededTicked),
+        stored,
+      ),
+      headFill,
+    )
+    return changed
+  }
+  // The place's lock, for whatever is pressed later than it was offered (features/widgets/boardLocks).
+  usePlaceLock('ft', boardLock)
+  // THE FIRST CHANGE OF A CANVAS PANE ON THE AIR, OR UNDER A CONTEST, STILL MAKES THE COPY AND SHOWS IT (the operator's
+  // ruling): the head is the same across that switch, which is all the lock protects. Its Undo reads the lock when
+  // it is pressed.
+  tickFactoryBoard.current = (id, tickOn) => void makeOwnBoard({ place: 'ft', home: 'ft', changed: factoryWithTick(id, tickOn), from: boardName, lock: () => placeLock('ft') })
+  // The head on screen is read from the board in use, own or factory: the waterfall and the RF scope today, and
+  // whatever a board of the operator's own holds above the strip.
+  headWouldChange.current = (id, tickOn) => {
+    if (ownBoard) {
+      const ctx = boardEditContext('ft')
+      const next = tickOn ? addWidget(ownBoard, id, ctx) : removeWidget(ownBoard, id, ctx)
+      return next.ok && !sameHead(next.board, ownBoard)
+    }
+    return !sameHead(factoryWithTick(id, tickOn), board)
+  }
 
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
   // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
@@ -1752,13 +1887,13 @@ export function OperateCockpit({
         <BoardFrame
           frame="ft"
           board={board}
-          factory
+          factory={ownBoard == null}
           catalog={WIDGET_CATALOG}
           highlight={classicHighlight ? 'classic' : undefined}
           renderWidget={renderFtWidget}
           tabLabel={ftTabLabel}
           onCanvasTier={setCanvasTier}
-          onHeadFill={setHeadFill}
+          headDivider
           strip={
             <FtFrameStrip
               render={(metersInDock) =>
@@ -1784,15 +1919,29 @@ export function OperateCockpit({
           active={active}
           layout={layoutMode}
           onLayout={onLayoutMode}
+          board={board}
+          locked={boardLock}
+          onUnlock={() => setBoardsUnlocked(true)}
           onPopOut={onPopOut}
           panels={
             <PanelsMenu
-              // Tx1–Tx6 are always in the dock: no tick for them.
-              items={menuItems.filter((i) => i.id !== 'txmsgs')}
+              // Tx1–Tx6 are always in the dock, and have no id for a tick to carry.
+              items={menuItems}
               onToggle={(id, show) => layoutSetPanelState(id as OperatePanelId, show ? 'docked' : 'removed')}
               onUndo={panels.undo}
               canUndo={panels.canUndo}
-              onReset={panels.reset}
+              // Reset is the stock layout: this window's record back to stock, and from a board of the operator's own
+              // back to the factory board it came from (the board itself is kept). Not on the air, as any switch.
+              onReset={() => {
+                // Reset may bring the waterfall back: never on the air. From an own board it is a switch too.
+                if (boardLock === 'air' || (ownBoard && boardLock)) return refuseLocked(boardLock)
+                panels.reset()
+                const target = ownBoard ? restoreTarget(ownBoard, factoryBoards('ft')) : null
+                if (!target) return
+                showBoard('ft', target.id)
+                const mode = target.id === 'factory:ft-classic' ? 'classic' : 'roster'
+                if (mode !== layoutMode) onLayoutMode(mode)
+              }}
               stopRoot='main.board-frame[data-frame="ft"]'
             />
           }
@@ -2436,7 +2585,8 @@ export function OperateCockpit({
                   />
                 </div>
               )}
-              {(shown('rxfreq') || shown('txmsgs')) && (
+              {/* The column always stands: the Tx1–Tx6 machine is a fixed part of it. */}
+              {
                 <div className="cockpit-qsocol" ref={qsocolRef}>
                   {shown('rxfreq') && (
                     <div className="cockpit-rxfreq panel">
@@ -2482,7 +2632,7 @@ export function OperateCockpit({
                       Rx Frequency takes the rest (`.tx-panel[data-sized]`, styles.css). Moved, it
                       gives Rx Frequency more room (the machine scrolls) or takes it back, never
                       making the machine taller than its rows. It sends and stops nothing. */}
-                  {shown('rxfreq') && shown('txmsgs') && (
+                  {shown('rxfreq') && (
                     <PaneSeam
                       axis="y"
                       varName="--op-tx-h"
@@ -2495,34 +2645,9 @@ export function OperateCockpit({
                       label={t('operate.txmsgs.splitter.label')}
                     />
                   )}
-                  {shown('txmsgs') && (
-                    <TxPanel
-                      stripRef={txRef}
-                      {...closeProps('txmsgs')}
-                      paneTitle={labels.txmsgs}
-                      grip="txmsgs"
-                      compact
-                      dxCall={dxCall}
-                      dxGrid={dxGrid}
-                      onDxCall={editDxCall}
-                      onDxGrid={setDxGrid}
-                      messages={msgs}
-                      tx5={tx5}
-                      onTx5={handleTx5}
-                      tx6={tx6}
-                      onTx6={handleTx6}
-                      onTx6Done={finishTx6Edit}
-                      tx6Contest={contestCq}
-                      nextIndex={nextIndex}
-                      onTx={doTx}
-                      worksNobody={txWorksNobody}
-                      onGenerate={handleGenerate}
-                      onClear={clearDxAndContact}
-                      qsoMacros={qsoMacros}
-                    />
-                  )}
+                  {txPanel(txRef)}
                 </div>
-              )}
+              }
               {sideShown && (
                 <aside className={railFloor ? 'cockpit-side op-rail-floor' : 'cockpit-side'} ref={classicSideRef}>
                   {recallCard}

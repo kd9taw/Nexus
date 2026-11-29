@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|freeboard|freestage
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -341,6 +341,49 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         leaves the dock one height, there and at every other screen-matrix entry. The keyer below the PTT row, the strip
                         not parked and a box over the dock must each be caught (controls)
                         (ui/probe/radioframe-probe.mjs; it builds nothing)
+  --desktop boardeditwide   the same probe as boardedit at its last two sizes, 3440×1440 and the smallest window
+  --desktop boardeditlangs  the same probe's nine-language block alone: on FT at 1366×768 and the smallest window the
+                        edit bar's buttons and the Add panel list fit in every language
+  --desktop boardedit   (run as three: this one is the first two sizes, 1366×768 and 1920×1080; see boardeditwide
+                        and boardeditlangs) edit mode on every operating screen in the real app, at 1366×768, 1920×1080, 3440×1440 and
+                        the smallest window (1366×768 at 175 %, where the strip and the dock park over the canvas:
+                        a panel carried onto them there draws no ghost and drops nothing; Enter in the dock asks
+                        for what it asks for outside edit mode):
+                        entering and leaving it moves no box of Stop TX, the transmit strip, the dock or the
+                        shell's second row; in it Stop TX is whole and topmost, off the air and on it; every cap
+                        is inside its widget's box and meets neither the strip nor the dock; Done is always
+                        reachable; Esc with the keyboard on a cap asks for the same stops as outside edit mode
+                        and does not leave, and Phone's talk key asks for the same; a width step, a height step,
+                        a removal and its undo in the canvas move none of them; the palette opens inside the
+                        canvas, adds a panel and closes on Esc (which still halts) without moving them, and is
+                        shut on the air; the head's divider dragged over the strip covers nothing of it; every
+                        divider dragged far past both limits leaves no cell squeezed and moves nothing of them;
+                        a panel carried across the strip and the dock draws no ghost over them and drops
+                        nothing there; a panel's gear menu leaves Stop TX on top; on the
+                        air no cap offers a ✕,
+                        the head's divider is not one, and Delete changes no board. Caps
+                        put in the flow, and a cap let out over the window, must each be caught (controls)
+                        (ui/probe/boardedit-probe.mjs; it builds nothing)
+  --desktop freeboard   the operator's own free boards on Conditions in the real app, at 1366×768 and 1920×1080:
+                        a new blank board is shown in a bare free frame (no transmit strip, no dock, no head, no
+                        transmit control); it is edited in Conditions' own bar; its palette offers no sender and
+                        no cockpit's own panel (read against the registry); a panel added stays after Done; Esc
+                        in the palette halts once; the screen's stock board is one click away again. A sender
+                        planted in the palette must be caught (control)
+                        (ui/probe/freeboard-probe.mjs; it builds nothing)
+  --desktop freestage   the side stage's free board beside FT and RTTY at 3440×1440, and Conditions at 780×438
+                        and 1366×768: on the air the stage's Boards menu and its editor change nothing and cover
+                        no stop control; a board is made and edited in the stage alone, the cockpit's section
+                        tabs staying; Esc in the stage's bar and palette stops what it stops outside; the
+                        cockpit's own Edit takes the session; on Conditions a delete is undone exactly, and its
+                        Undo pressed on the air puts nothing back
+                        (ui/probe/freestage-probe.mjs; it builds nothing)
+  --desktop headheight  FT8, Phone, CW and RTTY in the real app at 1366×768, 780×438 and 1920×1080, on the stock
+                        board and on a board whose head holds every strip declared for the head and the stock
+                        head's own panels: idle, in a
+                        contact and on the air the head, every panel in it and Stop TX keep their height and
+                        place to the pixel; a head panel planted a line taller on the air must be caught
+                        (ui/probe/headheight-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -496,12 +539,14 @@ USAGE
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
 # `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `overlaystop`, `satstop`,
-# `satblur`, `settings`, `seamdrag`, `rosterdbl` and `tempotall` are APPENDED, so no probe before them changed shard; fold them into the next re-cut.
+# `satblur`, `settings`, `seamdrag`, `rosterdbl`, `tempotall`, `boardedit`, `freeboard`, `freestage`, `headheight`, `boardeditwide`
+# and `boardeditlangs` are APPENDED, so no probe before them changed shard; fold them into the next re-cut.
 DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
   waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
   radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
   ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings seamdrag rosterdbl tempotall)
+  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings seamdrag rosterdbl tempotall boardedit freeboard freestage
+  headheight boardeditwide boardeditlangs)
 
 SCENARIO='stream'
 SHARD=''
@@ -621,6 +666,14 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = seamdrag ] && exec node "$ROOT/ui/probe/seamdrag-probe.mjs"
   [ "$DESKTOP" = rosterdbl ] && exec node "$ROOT/ui/probe/rosterdbl-probe.mjs"
   [ "$DESKTOP" = tempotall ] && exec node "$ROOT/ui/probe/tempotall-probe.mjs"
+  # ONE PROBE FILE, THREE RUNS: all of it at once is past the shard's cap for one probe (PROBE_CAP_S), so the screens
+  # are halved by size and the nine languages run on their own.
+  [ "$DESKTOP" = boardedit ] && BOARDEDIT_SIZES=0,1 exec node "$ROOT/ui/probe/boardedit-probe.mjs"
+  [ "$DESKTOP" = boardeditwide ] && BOARDEDIT_SIZES=2,3 exec node "$ROOT/ui/probe/boardedit-probe.mjs"
+  [ "$DESKTOP" = boardeditlangs ] && BOARDEDIT_VIEWS=NONE BOARDEDIT_LANGS=all exec node "$ROOT/ui/probe/boardedit-probe.mjs"
+  [ "$DESKTOP" = freeboard ] && exec node "$ROOT/ui/probe/freeboard-probe.mjs"
+  [ "$DESKTOP" = freestage ] && exec node "$ROOT/ui/probe/freestage-probe.mjs"
+  [ "$DESKTOP" = headheight ] && exec node "$ROOT/ui/probe/headheight-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"

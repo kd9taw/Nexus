@@ -8,6 +8,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useEscStop } from '../useEscStop'
 import type { AppSnapshot, BandChannel, Js8InboxEntry, Js8InboxState, Js8Origin, Js8Speed, Js8State, Js8Switch, Js8Unarmed, Settings } from '../types'
+import { isOnAir } from '../types'
 import { CockpitDial, CockpitHeader, CockpitPower } from './CockpitHeader'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
@@ -143,7 +144,7 @@ import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widget
 import { JS8_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
 import { DigitalMeters, DigitalStrip } from './DigitalStrip'
 import { DockLog, KeyboardDock } from './KeyboardDock'
-import { DigitalBoardTools, DigitalLine } from './digitalScreen'
+import { DigitalBoardTools, DigitalLine, useDigitalBoardInUse } from './digitalScreen'
 import { useHeadFill, withHeadFill } from './ftScreen'
 import { JS8_COMPOSE_DEFAULTS, js8InsertText, js8MacroSelected, type Js8ComposeConfig } from '../js8Compose'
 import { JS8_DEFAULT_SAVED, JS8_DEFAULT_STATUS, js8FormatSnr, js8MacroValues, replaceJs8Macros } from '../js8Macros'
@@ -327,8 +328,18 @@ export function Js8Cockpit({
   // The Stats pane where the record says nothing: on where there is room (CallStatsPane `withStatsRoom`).
   const statsRoom = useStatsRoom()
   const chrome = useCompactChrome()
+  // THE BOARD IN USE (features/widgets/boardHost): this screen's place shows a board of the operator's own once one is
+  // picked; until then the factory board, drawn from this window's record as before. The ⊞ Panels entries that are a
+  // widget of the board read and write the board in use (components/digitalScreen `useDigitalBoardInUse`).
+  const digitalBoard = useDigitalBoardInUse<Js8PanelId>({
+    screen: 'js8',
+    framed,
+    onAir: snap != null && isOnAir(snap.radio),
+    contestRunning: snap?.fieldDay?.running === true,
+    widgetOf: JS8_WIDGET_OF,
+  })
   const host = panels
-    ? panelHost(withStatsRoom(panels, statsRoom), {
+    ? panelHost(digitalBoard.api(withStatsRoom(panels, statsRoom)), {
         menu: JS8_MENU,
         side: ['stations', 'inbox'],
         main: 'activity',
@@ -339,6 +350,9 @@ export function Js8Cockpit({
   // No panel record (a render without a host): every pane at its vocabulary's default — shown,
   // except the RF scope pane, which ships hidden (`defaultRemoved`).
   const shown = (id: Js8PanelId) => (host ? host.shown(id) : !JS8_PANELS.defaultRemoved?.includes(id))
+  // IN THE BOARD FRAME A PANE IS BUILT WHATEVER IS TICKED: which panes are on the board is the board's alone (the
+  // ticks are applied to the board, at `board`), so a pane a board places is never without its element.
+  const built = (id: Js8PanelId) => framed || shown(id)
   // The pane's own ✕ — now routed through panelHost like every other cockpit's, so the five
   // hand-rolled `setPanelState(..., 'removed')` calls this cockpit shipped with cannot drift
   // from the ⊞ tick. Same act, same record; `{}` with no panel host.
@@ -1204,7 +1218,7 @@ export function Js8Cockpit({
   // THE RF SCOPE PANE — the radio's own panadapter, hidden until ticked (RF_SCOPE_PANEL_ID). Placed
   // like any region pane (it heads the leading column in the stock grouping); display only, it hosts
   // no stop control and no sender (THE STOP LINE).
-  const rfScopePane = shown('rfScope') && (
+  const rfScopePane = built('rfScope') && (
     <RfScopePane
       closeProps={closeProps('rfScope')}
       dialMhz={snap?.radio.dialMhz ?? 0}
@@ -1522,7 +1536,8 @@ export function Js8Cockpit({
   )
 
   // THE STATS PANE over the log pane: what the log holds for the call the strip reports, settled.
-  const statsPane = snap && paneShown('stats') && (
+  // In the frame it follows the call in the dock's log box, so it is built while that box stands, its own tick aside.
+  const statsPane = snap && (framed ? shown('log') : paneShown('stats')) && (
     <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={JS8} logTick={snap.logTick} />
   )
 
@@ -1650,13 +1665,27 @@ export function Js8Cockpit({
   // board, and the factory board as this window's ⊞ Panels list has it (the cockpit's own panel record, by JS8's ids).
   const [cardHost, setCardHost] = useState<HTMLElement | null>(null)
   const neededBoard = useNeededBoard()
-  const [headFill, setHeadFill] = useHeadFill(JS8_HEAD_FILL_KEY)
+  const [headFill] = useHeadFill(JS8_HEAD_FILL_KEY)
   const frameShownKey = JS8_PANEL_IDS.filter((id) => !isBoxId(id) && shown(id)).join(',')
-  const frameBoard = useMemo(() => {
-    const on = new Set(frameShownKey.split(','))
-    const hidden = new Set(Object.entries(JS8_WIDGET_OF).filter(([id]) => !on.has(id)).map(([, w]) => w))
+  // The factory board as this window shows it: less the widgets of the entries `ticked` says are off.
+  const factoryBoardOf = (ticked: (id: Js8PanelId) => boolean) => {
+    const hidden = new Set((Object.entries(JS8_WIDGET_OF) as [Js8PanelId, string][]).filter(([id]) => !ticked(id)).map(([, w]) => w))
     return withHeadFill(digitalBoardShown(JS8_BOARD, (w) => !hidden.has(w)), headFill)
-  }, [frameShownKey, headFill])
+  }
+  const ownBoard = digitalBoard.own
+  const frameBoard = useMemo(
+    // A board of the operator's own is drawn as it is stored: nothing in this window's record takes a pane off it.
+    () => (ownBoard ? withHeadFill(ownBoard, headFill) : factoryBoardOf(shown)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [frameShownKey, headFill, ownBoard],
+  )
+  // The first change to the factory board: the board on screen with one entry flipped, or null where that changes
+  // nothing on it.
+  digitalBoard.drawn.current = frameBoard
+  digitalBoard.factoryWith.current = (tick, on) => {
+    const changed = factoryBoardOf((id) => (id === tick ? on : shown(id)))
+    return JSON.stringify([changed.layouts, changed.head]) === JSON.stringify([frameBoard.layouts, frameBoard.head]) ? null : changed
+  }
   // F5 LOGS (decided for JS8, the frame's dock): the log box's own Log button, pressed; it logs and sends nothing. Only
   // while this is the screen on show, and only in the frame.
   useEffect(() => {
@@ -2025,7 +2054,7 @@ export function Js8Cockpit({
           fields={offsetsEl}
         />
       ) : null,
-      waterfall: shown('scope') ? waterfallEl : null,
+      waterfall: built('scope') ? waterfallEl : null,
       rfScope: rfScopePane || null,
       js8Rx: (
         <CockpitPaneFrame title={t('js8.panel.activity')} paneId="activity" actions={rxMenu} {...closeProps('activity')}>
@@ -2059,7 +2088,7 @@ export function Js8Cockpit({
           </div>
         </CockpitPaneFrame>
       ) : null,
-      recent: snap && shown('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
+      recent: snap && built('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
       stats: statsPane || null,
     }
     const queueEmpty = !js8 || js8.queue.length === 0
@@ -2169,11 +2198,11 @@ export function Js8Cockpit({
         <BoardFrame
           frame="js8"
           board={frameBoard}
-          factory
+          factory={ownBoard == null}
           catalog={WIDGET_CATALOG}
           renderWidget={(ctx) => renderDigitalWidget(ctx, 'js8')}
           tabLabel={digitalTabLabel}
-          onHeadFill={setHeadFill}
+          headDivider
           strip={strip}
           dock={
             <KeyboardDock
@@ -2213,14 +2242,15 @@ export function Js8Cockpit({
         />
         <DigitalBoardTools
           active={active}
+          control={digitalBoard.control(frameBoard)}
           panels={
             host && panels ? (
               <PanelsMenu
                 items={host.menuItems}
-                onToggle={(id, show) => panels.setPanelState(id as Js8PanelId, show ? 'docked' : 'removed')}
+                onToggle={(id, show) => digitalBoard.api(panels).setPanelState(id as Js8PanelId, show ? 'docked' : 'removed')}
                 onUndo={panels.undo}
                 canUndo={panels.canUndo}
-                onReset={panels.reset}
+                onReset={() => digitalBoard.reset(panels.reset)}
                 stopRoot='main.board-frame[data-frame="js8"]'
               />
             ) : undefined

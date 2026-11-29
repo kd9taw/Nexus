@@ -69,9 +69,10 @@ export interface PanelHostSpec<P extends string> {
    *  there is still ONE wording per pane. THE PRACTICE half of THE STOP LINE
    *  (features/panelState.ts) is courtesy, not safety, and it says the consequence goes
    *  BEFORE the act: the menu prints it under the checkbox, the ✕ carries it as its tooltip
-   *  and its accessible description. Exactly one pane in the app populates this today
-   *  (Phone's voiceKeyer). RTTY's `stream` hosts a stop control but its hide ends nothing —
-   *  unmounting it calls no wire — so it correctly carries neither. */
+   *  and its accessible description. NO pane in the app populates this today: the one that did
+   *  (Phone's voice keyer) is the Phone frame's dock now, with no pane id, and its fold says the
+   *  same thing in the dock's own words. RTTY's `stream` hosts a stop control but its hide ends
+   *  nothing — unmounting it calls no wire — so it correctly carries neither. */
   readonly endsOnHide?: Partial<Record<P, string | undefined>>
   /** The panes this layout SHIPS HIDDEN — pass the vocabulary's own `defaultRemoved`, never a
    *  copy of it. Their unticked entries are the stock layout, not something the operator hid, so

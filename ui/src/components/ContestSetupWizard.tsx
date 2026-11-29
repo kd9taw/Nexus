@@ -54,6 +54,7 @@ import {
 import { CustomContestActions, CustomContestBuilder, UnusableContestRow } from './CustomContestBuilder'
 import { enteredSlotLabel, enteredTyped, reloadCustomContests, useCustomContests } from '../features/customContests'
 import { patchSettings } from '../settings/patch'
+import { ContestSoonLine, SOON_SECS, contestSoon, useContestSetupAsk, utcStamp } from './ContestSoon'
 import { CONTESTS, contestName, contestRoleWords, isFieldDay } from '../fdEvent'
 import { blockerText, startBlocker } from '../features/contestStart'
 import { locationWarningText } from '../features/contestLocation'
@@ -65,27 +66,8 @@ import { upperTyped } from '../typedInput'
  *  Contests pane hosts the setup and has no line to App of its own). */
 export const CONTEST_SETUP_SAVED_EVENT = 'nexus:contest-setup-saved'
 
-const DAY = 86_400
-/** How far ahead a contest counts as "this week": first in the pick list, and the quiet line. */
-export const SOON_SECS = 7 * DAY
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-/** A UTC time as a contest calendar writes it: "Oct 25 1400Z". Tokens, never translated. */
-export function utcStamp(unix: number): string {
-  const d = new Date(unix * 1000)
-  const hhmm = `${String(d.getUTCHours()).padStart(2, '0')}${String(d.getUTCMinutes()).padStart(2, '0')}Z`
-  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} ${hhmm}`
-}
-
-/** The contest this week, for the quiet line: the soonest one on the picker that STARTS within seven
- *  days of `now` — not one already running, nor one further off. Null when there is none. */
-export function contestSoon(windows: readonly ContestWindow[], now: number): ContestWindow | null {
-  const offered = new Set(CONTESTS.map((c) => c.id))
-  const soon = windows
-    .filter((w) => offered.has(w.id) && w.startUnix > now && w.startUnix - now <= SOON_SECS)
-    .sort((a, b) => a.startUnix - b.startUnix)
-  return soon[0] ?? null
-}
+// The quiet line's own helpers live with the line (components/ContestSoon), which a panel draws without this module.
+export { SOON_SECS, contestSoon, utcStamp }
 
 /** ARRL Field Day's power, asked once: the Cabrillo power category and the score's multiplier both
  *  follow from it. ×5 needs QRP AND battery or other natural power; QRP on mains is ×2. */
@@ -1129,37 +1111,22 @@ export function ContestSetupWizard({
   )
 }
 
-/** ⭐ THE QUIET LINE: "<contest> this weekend — Set up…", when a contest on the picker starts within
- *  seven days and none is running. No pop-up: it is a line where contests are shown, and its button
- *  opens the setup. */
-export function ContestSoonLine({ onWorkIn }: { onWorkIn?: (view: WorkInView) => void }) {
-  const [soon, setSoon] = useState<ContestWindow | null>(null)
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    let live = true
-    // A passive line: whatever the station cannot answer (an older one, a host that lends no bridge),
-    // the screen it sits on goes on without it.
-    try {
-      Promise.all([contestWindows(), getSnapshot().catch(() => null)])
-        .then(([w, s]) => live && setSoon(s?.fieldDay || !Array.isArray(w) ? null : contestSoon(w, Date.now() / 1000)))
-        .catch(() => {})
-    } catch {
-      // no line
-    }
-    return () => {
-      live = false
-    }
-  }, [])
-  if (!soon) return null
+/** THE CONTEST SCREEN'S QUIET LINE: the line (components/ContestSoon), opening this setup itself. The Contest screen
+ *  is the window's own, so it may hold the setup; a panel draws the bare line and asks the window's host instead. */
+export function ContestSoonSetup({ onWorkIn }: { onWorkIn?: (view: WorkInView) => void }) {
+  const [event, setEvent] = useState<string | null>(null)
   return (
     <>
-      <p className="contest-soon" role="status">
-        {t('contestSetup.soon', { contest: contestName(soon.id), when: utcStamp(soon.startUnix) })}{' '}
-        <button type="button" className="settings-linkbtn" onClick={() => setOpen(true)}>
-          {t('contestSetup.soon.action')}
-        </button>
-      </p>
-      {open && <ContestSetupWizard initial={{ fdEvent: soon.id }} onClose={() => setOpen(false)} onWorkIn={onWorkIn} />}
+      <ContestSoonLine onSetUp={setEvent} />
+      {event != null && <ContestSetupWizard initial={{ fdEvent: event }} onClose={() => setEvent(null)} onWorkIn={onWorkIn} />}
     </>
   )
+}
+
+/** THE WINDOW'S HOST FOR A PANEL'S ASK (components/ContestSoon `askContestSetup`): mounted once by the window's own
+ *  frame (App, a pop-out's shell), it opens the setup on the contest a panel's quiet line asked for. A panel cannot
+ *  hold the setup, which writes the station's settings and enters a contest. */
+export function ContestSetupHost() {
+  const [event, done] = useContestSetupAsk()
+  return event != null ? <ContestSetupWizard initial={{ fdEvent: event }} onClose={done} /> : null
 }

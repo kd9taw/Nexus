@@ -496,13 +496,12 @@ function operateOrder(): string[] {
           ? 'callRoster'
           : el.matches('.cockpit-roster')
             ? 'stations'
-            : el.matches('.tx-panel')
-              ? 'txmsgs'
-              : el.matches('.recall-card')
-                ? 'recall'
-                : null)
+            : el.matches('.recall-card')
+              ? 'recall'
+              : null)
   const out: string[] = []
-  for (const el of lower.querySelectorAll('[data-pane], .cockpit-decodes, .cockpit-decodes-side, .cockpit-rxfreq, .cockpit-roster-main, .cockpit-roster, .tx-panel, .recall-card')) {
+  // The Tx1–Tx6 machine (`.tx-panel`) is not read: it is a fixed part of Classic, no pane, and has no id to list.
+  for (const el of lower.querySelectorAll('[data-pane], .cockpit-decodes, .cockpit-decodes-side, .cockpit-rxfreq, .cockpit-roster-main, .cockpit-roster, .recall-card')) {
     const id = of(el)
     if (id && out[out.length - 1] !== id) out.push(id)
   }

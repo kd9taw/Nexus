@@ -49,6 +49,8 @@ export const PANE_IDS = [
   'satDoppler',
   // Heard near you: the stations a receiver close to the grid is copying.
   'heardNear',
+  // Award progress (the Awards page's headline standings, read-only), appended for the same reason.
+  'awards',
 ] as const
 export type PaneId = (typeof PANE_IDS)[number]
 

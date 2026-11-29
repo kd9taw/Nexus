@@ -551,6 +551,119 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+/* THE EDIT BAR (components/BoardEditBar) stands over the sections' own box while a board is edited: out of flow, so
+   the row is the same row in both states. Its words give way first (they shrink and are cut); its buttons do not. */
+.shell-sections[data-editing] {
+  position: relative;
+}
+.shell-edit {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  /* Cut sideways only: its buttons are the row's 28 px, taller than a short tab's box, and stand centred on it. */
+  overflow-x: clip;
+  overflow-y: visible;
+  background: var(--bg);
+}
+/* A free board's own window (components/BoardWindow): its head, then the board. */
+.board-window {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.board-window-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.board-window-name {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-window-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font-size: calc(12px * var(--text-scale));
+}
+.board-window-gone {
+  margin: auto;
+  color: var(--text-dim);
+}
+.shell-edit-inline {
+  position: static;
+  flex: 1 1 auto;
+  min-height: 28px;
+}
+.shell-edit-words {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: clip;
+  overflow-y: visible;
+  white-space: nowrap;
+  font-size: calc(12px * var(--text-scale));
+}
+.shell-edit-badge {
+  /* Gives way after the size's words and before a button does: the caps on every panel say the board is being
+     edited too, and a button cut off the row cannot be pressed. */
+  flex: 0 50 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.shell-edit-name {
+  flex: 0 10 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.shell-edit-size,
+.shell-edit-paused {
+  /* The first to give way. */
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-faint);
+}
+.shell-edit-paused {
+  color: var(--state-warn);
+}
+.shell-edit .theme-chip {
+  flex: none;
+}
+.shell-edit-btn {
+  min-width: 28px;
+  justify-content: center;
+}
+.shell-edit .theme-chip[aria-disabled='true'] {
+  opacity: 0.5;
+}
 .shell-section {
   min-height: 28px;
   padding: 0 8px;
@@ -865,4 +978,33 @@
   min-height: 28px;
   padding: 0 8px;
   font-size: calc(12px * var(--text-scale));
+}
+/* THE BOARD CONTROL NEVER WRAPS THE ROW (components/BoardControl). The row stands over the transmit strip: a second
+   line moves Stop TX. Up to md the control is at its least: no segment for the operator's own board (it is in the
+   menu, ticked), and the menu's button is its arrow, the word kept for the accessible name only. FT's second row in
+   German, Spanish, French, Italian, Japanese and Russian at 1366 px, and Phone's and CW's at 1152 px once a board of
+   the operator's own exists, wrapped with the word and the segment drawn (shell and radioframe probes). */
+[data-viewport='xs'] .shell-row .board-tools :is(.board-own-seg, .board-own-only),
+[data-viewport='sm'] .shell-row .board-tools :is(.board-own-seg, .board-own-only),
+[data-viewport='md'] .shell-row .board-tools :is(.board-own-seg, .board-own-only) {
+  display: none;
+}
+[data-viewport='xs'] .shell-row .board-tools .board-menu-word,
+[data-viewport='sm'] .shell-row .board-tools .board-menu-word,
+[data-viewport='md'] .shell-row .board-tools .board-menu-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+.shell-row .board-tools .board-menu-btn {
+  position: relative;
+}
+/* …and the row's last fold (ShellBars `data-boards-folded`): the factory boards' segments leave the line for the
+   control's menu, which lists every board with its tick. */
+.shell-row[data-boards-folded] .board-tools .cockpit-layout-toggle {
+  display: none;
 }

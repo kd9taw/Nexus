@@ -660,9 +660,11 @@ describe('3. only stop controls carry the marker', () => {
   // not a stop (Tune, PTT, the TX latch, ATU, RTTY's Auto CQ, a macro) would let it key from above a dialog. Every
   // place in the app's source that writes the marker is pinned here EXACTLY: by file, by the component it is in, by
   // the element and its class, and by the marker's value (the stop's identity, which the mirror's press uses to find
-  // the same stop again). Any extra, missing, moved or renamed marker goes red. ONLY A CONTROL THAT STOPS A
-  // TRANSMISSION MAY EVER BE ADDED.
-  it('the marker is on exactly the eight stop controls, and nowhere else', () => {
+  // the same stop again). Any extra, missing, moved or renamed marker goes red. ONLY A CONTROL THAT STOPS, AND DOES
+  // NOTHING ELSE, MAY EVER BE ADDED: the eight that stop a transmission, and (the operator's ruling, 2026-11-28:
+  // "mirror it like Stop TX") the Satellites toolbar's ■, which stops a running satellite track (the rotor and the
+  // Doppler steering) and is the only stop that track has. Its press keys nothing and starts nothing.
+  it('the marker is on exactly the eight transmit stops and the satellite track’s stop, and nowhere else', () => {
     expect(markerSites()).toEqual([
       'components/CockpitTxStrip.tsx CockpitTxStrip <button class="op-btn stop"> = stop-tx',
       'components/FtStopControl.tsx FtStopControl <button class="op-btn stop"> = stop-tx',
@@ -670,6 +672,7 @@ describe('3. only stop controls carry the marker', () => {
       'components/PskCockpit.tsx PskCockpit <button class="cw-macro rtty-stop psk-stop send-row-stop"> = esc-stop',
       'components/RttyCockpit.tsx RttyCockpit <button class="cw-macro rtty-auto-stop"> = sequencer-abort',
       'components/RttyCockpit.tsx RttyCockpit <button class="cw-macro rtty-stop send-row-stop"> = esc-stop',
+      'components/SatellitesView.tsx SatellitesView <button class="sats-track-stop"> = sat-track-stop',
       'components/SstvView.tsx SstvView <button class="sstv-tx-stop"> = sstv-stop',
       'shell/ShellBars.tsx TxCluster <button class="op-btn stop"> = stop-tx',
     ])

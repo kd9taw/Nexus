@@ -7,24 +7,30 @@
 //     the cockpit's strip render (whether the dock draws the meters at this width), so the strip in the frame
 //     has the same props and handlers as the strip in the cockpit; it adds no wrapper, so the strip is still
 //     a direct child of the frame and parks at its edges.
-//   · THE BOARD TOOLS NEITHER KEY NOR STOP ANYTHING: the layout picker (Roster | Classic), ⊞ Panels (which panes the
-//     board shows, and Reset back to the factory board), the map and the pop-out. They stand in the shell's second row (shell/shellSlots `boardTools`) only while the FT screen is
-//     the one on screen, so a hidden FT never draws into another screen's row. The layout picker stays live on the
-//     air: both factory boards stand under the same head, so a pick moves no part of the frame above the strip and
-//     Stop TX stays where it is (features/widgets/ft/ftBoards; its test holds the two heads equal).
-//   · THE HEAD'S HEIGHT IS STORED PER WINDOW, PER WIDTH CLASS, IN EM, and read back through the board gate's
-//     own clamp (boardSchema `headFillValue`); the sheet clamps it again against the window on every resize.
+//   · THE BOARD TOOLS NEITHER KEY NOR STOP ANYTHING: the board control (Classic | Roster, the operator's own board
+//     last shown, and Boards ▾: components/BoardControl), ⊞ Panels (which panes the board shows, and Reset back
+//     to the factory board), the map and the pop-out. They stand in the shell's second row (shell/shellSlots
+//     `boardTools`) only while the FT screen is the one on screen, so a hidden FT never draws into another
+//     screen's row. The pick between Classic and Roster stays live on the air: both factory boards stand under
+//     the same head, so it moves no part of the frame above the strip and Stop TX stays where it is
+//     (features/widgets/ft/ftBoards; its test holds the two heads equal). A switch to or from a board of the
+//     operator's own is not made on the air: its head may be another height.
+//   · A FACTORY BOARD'S HEAD KEEPS THE HEIGHT THIS WINDOW STORED FOR IT, PER WIDTH CLASS, IN EM (the record a divider
+//     wrote before boards could be edited), read back through the board gate's own clamp (boardSchema
+//     `headFillValue`); the sheet clamps it again against the window on every resize. The height is CHANGED in edit
+//     mode only (features/boards/BoardCanvas), and then on a board of the operator's own, which holds its own.
 import { useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../i18n'
 import { openPanelWindow } from '../api'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import { BOARD_TIERS, type BoardTier } from '../features/boards/boardGrid'
-import { headFillValue, type Board } from '../features/boards/boardSchema'
+import { headFillValue, isFactoryBoardId, type Board } from '../features/boards/boardSchema'
 import type { FtLayoutMode } from '../features/widgets/ft/ftBoards'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { useShellSlot } from '../shell/shellSlots'
 import { dockHasMeters } from './FtDock'
+import { BoardControl, type BoardLock } from './BoardControl'
 import { AmpStrip } from './AmpStrip'
 import { CockpitPower } from './CockpitHeader'
 import { isOnAir, type RadioStatus } from '../types'
@@ -74,8 +80,9 @@ function readHeadFill(key: string): Partial<Record<BoardTier, number>> {
   }
 }
 
-/** A screen's stored head heights under `key` (its own record, per window), and the divider's setter (null: the
- *  factory height back). */
+/** A screen's stored head heights under `key` (its own record, per window), and a setter for a height carried over
+ *  from an older record (null: the factory height back). Nothing on screen calls the setter: the head's height is
+ *  changed in edit mode, on the board. */
 export function useHeadFill(key: string): [Partial<Record<BoardTier, number>>, (tier: BoardTier, em: number | null) => void] {
   const [fill, setFill] = useState(() => readHeadFill(key))
   const set = (tier: BoardTier, em: number | null) => {
@@ -94,8 +101,11 @@ export function useFtHeadFill(): [Partial<Record<BoardTier, number>>, (tier: Boa
   return useHeadFill(HEAD_FILL_KEY)
 }
 
-/** A board with the window's stored head heights over its own. */
+/** A FACTORY board with the window's stored head heights over its own: the heights an operator dragged before
+ *  boards could be edited. A board of the operator's own has its own heights, set in edit mode, and is drawn as it is
+ *  (its first copy is made from the board on screen, so it starts with these). */
 export function withHeadFill(board: Board, fill: Partial<Record<BoardTier, number>>): Board {
+  if (!isFactoryBoardId(board.id)) return board
   return Object.keys(fill).length === 0 ? board : { ...board, headFill: { ...board.headFill, ...fill } }
 }
 
@@ -104,6 +114,9 @@ export function FtBoardTools({
   active,
   layout,
   onLayout,
+  board,
+  locked,
+  onUnlock,
   onPopOut,
   panels,
 }: {
@@ -111,6 +124,12 @@ export function FtBoardTools({
   active: boolean
   layout: FtLayoutMode
   onLayout: (mode: FtLayoutMode) => void
+  /** The board the frame draws now (the factory board of the layout pick as this window shows it, or the
+   *  operator's own): what the board control marks as on screen and what Duplicate copies. */
+  board: Board
+  /** Why boards cannot be switched now (on the air, a running contest), or null. */
+  locked: BoardLock
+  onUnlock?: () => void
   /** Open the FT screen in its own window. Absent: no button. */
   onPopOut?: () => void
   /** The ⊞ Panels menu: which panes this window's board shows, and the way back to the factory board. */
@@ -118,23 +137,28 @@ export function FtBoardTools({
 }) {
   const slot = useShellSlot('boardTools', active)
   if (!slot.el) return null
-  const pick = (mode: FtLayoutMode, label: string, title: string) => (
-    <button
-      type="button"
-      className={`clt-opt${layout === mode ? ' active' : ''}`}
-      aria-pressed={layout === mode}
-      onClick={() => onLayout(mode)}
-      title={title}
-    >
-      {label}
-    </button>
-  )
+  // A factory board picked in the control is the layout pick too (the host's record of it), so the two never differ.
+  const modeOf: Readonly<Record<string, FtLayoutMode>> = { 'factory:ft-classic': 'classic', 'factory:ft-roster': 'roster' }
   return createPortal(
     <>
-      <div className="cockpit-layout-toggle" role="group" aria-label={t('operate.header.layout.aria')}>
-        {pick('classic', t('operate.header.layout.classic.label'), t('operate.header.layout.classic.title'))}
-        {pick('roster', t('operate.header.layout.roster.label'), t('operate.header.layout.roster.title'))}
-      </div>
+      <BoardControl
+        place="ft"
+        home="ft"
+        factory={[
+          { id: 'factory:ft-classic', label: t('operate.header.layout.classic.label'), title: t('operate.header.layout.classic.title') },
+          { id: 'factory:ft-roster', label: t('operate.header.layout.roster.label'), title: t('operate.header.layout.roster.title') },
+        ]}
+        // Classic and Roster stand under one head (features/widgets/ft/ftBoards; its test holds the two heads equal), so
+        // a pick between them moves nothing above the strip and stays live, on the air too, as it always was.
+        factorySwitchLive
+        current={board}
+        locked={locked}
+        onUnlock={onUnlock}
+        onShow={(id) => {
+          const mode = modeOf[id]
+          if (mode && mode !== layout) onLayout(mode)
+        }}
+      />
       {panels}
       <button type="button" className="cockpit-map-btn" onClick={() => void openPanelWindow('operatemap')} title={t('operate.header.map.title')}>
         {t('operate.header.map.label')}

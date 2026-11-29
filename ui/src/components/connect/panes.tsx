@@ -63,8 +63,9 @@ import { ClockPane } from '../prop/ClockPane'
 import { RotorPane, type RotorStation } from '../prop/RotorPane'
 import { AmpPane } from '../prop/AmpPane'
 import { MiniSpectrum } from '../MiniSpectrum'
+import { AwardProgressPane } from '../AwardProgressPane'
 import { ContestCalendarPane } from '../ContestCalendarPane'
-import { getContests } from '../../api'
+import { getAwards, getContests } from '../../api'
 import { GetoutCompass } from '../prop/GetoutCompass'
 import { GetoutList } from './GetoutList'
 import { fmtSinceUtc, getoutSummary } from '../../features/getout'
@@ -829,6 +830,18 @@ export const PANES: PaneDef[] = [
     // lives in the component, not PaneContext, which draws it (same pattern as Satellite Passes).
     basic: () => t('connect.pane.contests.basic'),
     expert: () => <ContestCalendarPane load={getContests} />,
+  },
+  {
+    // AWARD PROGRESS — the Awards page's headline standings (DXCC, the Challenge, 5-Band DXCC, WAZ, WAS) as a
+    // read-only box (AwardProgressPane). Self-fetching like Contests; it reads again when the log changes, in a
+    // window that lends the log's tick.
+    id: 'awards',
+    get title() {
+      return t('connect.pane.awards.title')
+    },
+    category: 'station',
+    basic: () => t('connect.pane.awards.basic'),
+    expert: (c) => <AwardProgressPane load={getAwards} tick={c.activation?.logTick} />,
   },
   {
     id: 'clock',

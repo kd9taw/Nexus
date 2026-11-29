@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useEscStop } from './useEscStop'
 import { publishBandConditions } from './bandConditions'
 import type { AppSnapshot, ArrivalOutlook, BandChannel, ExperienceLevel, KpForecast, LoggedQso, ModeRequest, Settings, SourceKind, Tier } from './types'
+import { useRadioOnAir } from './features/widgets/boardLocks'
 import { isOnAir } from './types'
 import { rigModeTransition, RIG_MODE_BY_VIEW, type RigMode } from './rigModeForView'
 import {
@@ -111,6 +112,7 @@ import type { BoxSource, RailLink } from './components/panes/CockpitBox'
 import { publishDashRailSwitch, type DashRailSwitch } from './components/dashRailSwitch'
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { stageFeedBoards } from './features/selfFed/feeds'
+import { stageAppWidgetData } from './features/widgets/appLent'
 import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
 import { usePaneWidths } from './usePaneWidths'
@@ -126,7 +128,8 @@ import { markerWidthHz } from './waterfall'
 import { LinkPill } from './components/LinkPill'
 import type { View } from './features/registry'
 import { stageShellChrome, type DigitalMode } from './features/selfFed/shell'
-import { contestName } from './fdEvent'
+import { contestName, isFieldDay } from './fdEvent'
+import { readActivities, tellActivities } from './features/boards/activityOffer'
 import { OperateCockpit as OperateCockpitView } from './components/OperateCockpit'
 import { AwardsJourney } from './components/AwardsJourney'
 import { CwCockpit } from './components/CwCockpit'
@@ -195,6 +198,8 @@ import {
   type RadioLaunchInfo,
   type IotaOfferData,
   focusWindow,
+  forgetBoardWindows,
+  isTauri,
 } from './api'
 import {
   hotkeyRecallTarget,
@@ -236,6 +241,7 @@ import { atuFailedLane } from './features/atuFailed'
 import { clockRepairHoldLane } from './features/clockRepairHold'
 import { heldLine, txOnHeldLane } from './features/txOnHeld'
 import { drivesAnotherStation } from './features/durableStore'
+import { boardWindowNamesNow } from './features/widgets/boardHost'
 import { audioErrorLane } from './features/audioError'
 import { askAgainWhileSaving } from './features/notAnswered'
 import { useTciSpots } from './features/tciSpots'
@@ -284,6 +290,7 @@ import { RadioPicker } from './components/RadioPicker'
 import { PROFILES, type ProfileId } from './features/profiles'
 import { CallCardHost } from './components/CallCard'
 import { BestTimesCardHost } from './components/BestTimesCard'
+import { ContestSetupHost } from './components/ContestSetupWizard'
 import { noteRadioMode } from './features/bestTimesAsk'
 import { radioModeOf } from './features/bestTimes'
 import { useRadioSwitchNotice } from './useRadioSwitchNotice'
@@ -1298,6 +1305,8 @@ function App() {
       clearInterval(id)
     }
   }, [])
+  // Null until the track's poll has answered once: "not known yet" is not "no track" (features/boards/activityOffer).
+  const [satTrackOn, setSatTrackOn] = useState<boolean | null>(null)
   // AOS/LOS alerts for the ARMED pass track ("Work this pass") — the operator
   // armed it from Satellites but may be anywhere in the app when the bird
   // rises, so the watch lives HERE, not in a view (every view-scoped poll dies
@@ -1321,6 +1330,8 @@ function App() {
           // The same answer says whether a pass holds the dial now: the Contest screen's QSY wipe
           // stands down while one is up.
           setDopplerTracking(passHoldsDial(t))
+          // A track armed or running: what the activity offer reads as a satellite pass under way (below).
+          setSatTrackOn(t != null)
           tickSatPassAlert(t, Math.floor(Date.now() / 1000), {
             soundOff: settingsRef.current?.satPassAlertSoundOff === true,
             rotPostPass: settingsRef.current?.rotPostPass ?? 'stop',
@@ -3371,6 +3382,33 @@ function App() {
   // for an operator who hears the TX state rather than sees it (operator, 2026-09-27).
   const prevTxRef = useRef<boolean | null>(null)
   const txNow = snap ? isOnAir(snap.radio) : false
+  // No board of any place changes under a transmission, whichever screen this window draws (features/widgets/boardLocks).
+  useRadioOnAir(txNow)
+  // A BOARD THAT IS GONE LEAVES NO WINDOW PLACE BEHIND: once, when the main window opens, the shell is told which
+  // boards' windows to keep and forgets the rest. The board library and the window records are both this computer's
+  // (the library is not one of the keys a driven station holds), so this is the same whether or not this computer
+  // drives another station. Not in a browser, which has no window records, and not where the library was not read
+  // whole (no names are answered then).
+  useEffect(() => {
+    const keep = boardWindowNamesNow()
+    if (keep == null || !isTauri()) return
+    void forgetBoardWindows(keep).catch(() => {})
+  }, [])
+  // WHAT IS UNDER WAY, for the activity offer (features/boards/activityOffer): a board tagged for an activity is
+  // offered, once, in the screen's second row when that activity STARTS. Read here because only the window's root sees
+  // all four: a contest running (not a Field Day event, which is the next), Field Day mode switched on for a Field Day
+  // event, a POTA/SOTA activation under way, a satellite track armed. Told only once the station has answered, so a
+  // contest already running when Nexus opens is not a start; and the satellite track is "not known yet" until its own
+  // poll (above) has answered once, so a track already armed when Nexus opens is not a start either, however late
+  // that first answer comes.
+  const contestRunningNow = snap?.fieldDay?.running === true
+  const fieldDayEventNow = isFieldDay(settings?.fdEvent)
+  const activationNow = snap?.activation != null
+  const stationAnswered = snap != null && settings != null
+  useEffect(() => {
+    const now = readActivities({ stationAnswered, contestRunning: contestRunningNow, fieldDayEvent: fieldDayEventNow, fieldDayMode: fdActive, activation: activationNow, satTrack: satTrackOn })
+    if (now) tellActivities(now)
+  }, [stationAnswered, contestRunningNow, fieldDayEventNow, fdActive, activationNow, satTrackOn])
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {
@@ -3623,6 +3661,10 @@ function App() {
     onWorkSpot: handleWorkMapSpot,
     onPoint: (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim() ? handlePointAntenna : undefined,
   }
+  // …AND THE SHARED PANELS ON A BOARD ARE LENT THE SAME (features/widgets/appLent): a Conditions box placed on any
+  // board in this window draws over this object. It is kept while nothing in it changed, so a poll that changed
+  // nothing wakes no panel.
+  stageAppWidgetData(boxSource)
   // THE FEEDS, SELF-FED (features/selfFed/feeds): the Spots, POTA/SOTA and Needed boards that the boxes,
   // the rail and the Phone and CW cockpits' Spots and Needed panes draw, read from their store.
   stageFeedBoards({
@@ -4200,6 +4242,7 @@ function App() {
         <SectionBoard
           spec={SATS_BOARD}
           name={t('sat.head.title')}
+          editable
           source={boxSource}
           selected={sectionSelection}
           renderLead={() => (
@@ -4506,6 +4549,8 @@ function App() {
           <CallCardHost snap={snap} spots={allSpots} needAlertsByCall={needAlertsByCall} />
           {/* And its Best times card, from a call menu's Best times item (BestTimesCard.tsx). */}
           <BestTimesCardHost spots={allSpots} />
+          {/* The contest setup a panel's quiet line asked for (components/ContestSoon): the window opens it, never the panel. */}
+          <ContestSetupHost />
         </>
       }
       notices={
@@ -4718,7 +4763,7 @@ function App() {
             onPopOut={popOutOperate}
             active={effectiveView === 'operate'}
             boxes={boxesFor('operate')}
-            // The main window's FT screen stands in its board frame; the pop-out keeps the cockpit (DetachedPanel).
+            // The FT screen stands in its board frame, here and in the pop-out (DetachedPanel).
             framed
           />
         </div>
@@ -4853,6 +4898,7 @@ function App() {
                 onAtuBypass: handleAtuBypass,
                 onStopTx: handleHaltTx,
                 alarm: <TxAlarmBanner alarms={snap.txAlarms} onSnap={setSnap} />,
+                contestRunning: snap.fieldDay?.running === true,
               }}
             />
           </div>

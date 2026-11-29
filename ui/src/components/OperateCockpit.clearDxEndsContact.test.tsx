@@ -4,8 +4,9 @@
 // WSJT-X's `clearDX` (mainwindow.cpp:10075), which ends the contact with the station in the box and
 // resets the QSO start time; an edit of the DX Call box resets it too (`on_dxCallEntry_textChanged`,
 // :10563). Both reach the engine's `clear_dx_call`, which drops the contact so nothing more goes to
-// that station. The Tx panel is drawn at two sites, Classic's and the arranged columns' (where Roster
-// shows it), so both are swept, and F4 in Roster, which draws no Tx panel unarranged. CONTROLS: the after-log clear (the stock option) only tidies the screen,
+// that station. The Tx panel is drawn at two sites in the cockpit as it stood before the frame, Classic's
+// stock column and Classic's arranged columns (a fixed part of the middle column in both, never a pane),
+// so both are swept, and F4 in Roster, which draws no Tx panel. CONTROLS: the after-log clear (the stock option) only tidies the screen,
 // and an edit with no contact running sends nothing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, fireEvent, screen } from '@testing-library/react'
@@ -124,21 +125,22 @@ function Live({ layoutMode, qso, dxClearTick }: { layoutMode: OperateLayout; qso
   )
 }
 
-type Site = 'classic' | 'roster' | 'roster-tx'
+type Site = 'classic' | 'roster' | 'classic-arranged'
 
 /** The cockpit at `site` with the Tx panel on screen, and a way to send the next props. */
 function mount(site: Site, qso: typeof QSO | null) {
-  const layoutMode: OperateLayout = site === 'classic' ? 'classic' : 'roster'
+  const layoutMode: OperateLayout = site === 'roster' ? 'roster' : 'classic'
   let props = { qso, dxClearTick: 0 }
   const view = render(<Live layoutMode={layoutMode} {...props} />)
-  if (site === 'roster-tx') {
-    // Roster draws the Tx panel once ⊞ Panels ticks it on: in the rail, as an arranged column.
+  if (site === 'classic-arranged') {
+    // Adding the Call Roster to Classic puts the region in its arranged columns, where the Tx panel stands at
+    // the foot of the middle column: the same machine, drawn by the other branch.
     fireEvent.click(screen.getByRole('button', { name: /panels/i }))
-    fireEvent.click(screen.getByLabelText('Tx Messages'))
+    fireEvent.click(screen.getByLabelText('Call Roster'))
     fireEvent.click(screen.getByRole('button', { name: /panels/i }))
-    expect(document.querySelector('.cockpit-lower [data-pane="txmsgs"]'), 'the Tx panel stands in the rail').toBeTruthy()
+    expect(document.querySelector('.cockpit-lower[data-arranged] .op-stack .tx-panel'), 'the Tx panel stands in the arranged columns').toBeTruthy()
   }
-  // Roster unarranged draws no Tx panel; F4 is its clear.
+  // Roster draws no Tx panel; F4 is its clear.
   expect(!!document.querySelector('.tx-panel'), 'premise: the Tx panel is on screen where the layout draws it').toBe(site !== 'roster')
   return (next: Partial<typeof props>) => {
     props = { ...props, ...next }
@@ -149,7 +151,7 @@ function mount(site: Site, qso: typeof QSO | null) {
 const dxBox = () => document.querySelector('.tx-panel .txp-field input') as HTMLInputElement
 
 describe('Clear DX ends the contact, as WSJT-X’s does', () => {
-  for (const site of ['classic', 'roster', 'roster-tx'] as const) {
+  for (const site of ['classic', 'roster', 'classic-arranged'] as const) {
     it(`${site}: F4 ends the contact`, () => {
       mount(site, QSO)
       if (site !== 'roster') expect(dxBox().value, 'premise: the box shows the station worked').toBe('7P8RU')
@@ -158,7 +160,7 @@ describe('Clear DX ends the contact, as WSJT-X’s does', () => {
       if (site !== 'roster') expect(dxBox().value).toBe('')
     })
   }
-  for (const site of ['classic', 'roster-tx'] as const) {
+  for (const site of ['classic', 'classic-arranged'] as const) {
 
     it(`${site}: the Clear button ends the contact`, () => {
       mount(site, QSO)
