@@ -590,7 +590,7 @@ button.rw-band {
 }
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-tools.open, .vk-slot.rec .vk-tools) .vk-tools-pop {
   position: absolute;
-  right: 0;
+  right: var(--vk-pop-shift, 0px);
   bottom: 100%;
   z-index: 3;
   display: flex;
@@ -602,6 +602,20 @@ button.rw-band {
   background: var(--bg-elev-2);
   box-shadow: 0 -4px 16px color-mix(in srgb, var(--bg) 60%, transparent);
   white-space: nowrap;
+}
+/* Where the box would stand over the open log form it opens left of the form (VoiceKeyer measures the shift), and this
+   bridge, part of the box for the pointer, joins it to ⋯ along the slot's top: to the tools' right edge, no taller
+   than the gap under the form's foot (`--vk-pop-bridge`). It reaches 12 px into the box, under its rounded corner
+   (which left a gap the pointer fell through), and stands behind the tools there (z-index -1 in the box's own
+   stacking context), so it takes no click from ✕. Not shifted, it has no height. */
+.radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock :is(.vk-tools.open, .vk-slot.rec .vk-tools) .vk-tools-pop::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  right: calc(-1px - var(--vk-pop-shift, 0px));
+  bottom: -1px;
+  width: calc(var(--vk-pop-shift, 0px) + 12px);
+  height: var(--vk-pop-bridge, 0px);
 }
 .radio-dock:not([data-fold='on'], .radio-dock-stack) .ph-keyer-dock .vk-tools.open .vk-tools-handle {
   color: var(--text);
