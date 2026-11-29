@@ -63,9 +63,11 @@ const PLANT = '.cockpit-ftstrip .ftstrip-note { order: -1 !important; flex: 1 1 
 const CONTROL = ['100', true, [QHD.w, QHD.h]]
 // The ruler marks every fixed width at nothing: the strip believes its widest form fits. At a window whose honest form
 // is one line (`shared`), so the lie moves it to `wide` — where the honest form is two lines, the cells the ruler
-// does not mark (meters, rotor) already rule out every one-line form and the lie changes nothing.
+// does not mark (meters, rotor) already rule out every one-line form and the lie changes nothing. With the rail off,
+// 2560×1440 is `wide` already in FT's board frame (its strip spans the frame, wider than the old cockpit's), so the lie
+// moved nothing there; with the dashboard rail on it is `shared`.
 const LIAR = '.cockpit-ftstrip .ftstrip-ruler > span { width: 0 !important }'
-const LIAR_AT = ['100', false, [QHD.w, QHD.h]]
+const LIAR_AT = ['100', true, [QHD.w, QHD.h]]
 // Every line under the first moved off the window's left edge, where no scroll reaches (pushed down, it only grew the
 // scroll range): their controls must read as out of reach (f).
 const SUNK = '.cockpit-ftstrip > .ftstrip-line + .ftstrip-line { transform: translateX(-4000px) }'
@@ -123,7 +125,9 @@ const MEASURE = `(() => {
   const s = strip.getBoundingClientRect(), cs = getComputedStyle(strip), sz = s.width / strip.offsetWidth
   const edge = s.left + ((parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0)) * sz
   const end = s.right - ((parseFloat(cs.borderRightWidth) || 0) + (parseFloat(cs.paddingRight) || 0)) * sz
-  const lines = [...strip.querySelectorAll(':scope > .ftstrip-line')]
+  // The lines DRAWN: the rotor's own line is not drawn while the rotator strip draws nothing (no rotator in the station;
+  // ftStrip.css, .ftstrip-line:has(> .ftstrip-rotor:only-child:empty)), and a line not drawn starts nowhere.
+  const lines = [...strip.querySelectorAll(':scope > .ftstrip-line')].filter(vis)
   // Where each line starts: its leftmost drawn cell.
   const starts = lines.map((l) => r1(Math.min(...[...l.children].filter(vis).map((c) => c.getBoundingClientRect().left))))
   const sr = stop.getBoundingClientRect()
