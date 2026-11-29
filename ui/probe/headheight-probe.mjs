@@ -9,8 +9,11 @@
 //
 // The probe serves the REAL app (probe/realapp.mjs) and, on each screen below, draws
 //   · its stock board, and
-//   · a board of the operator's own whose head holds EVERY panel declared for the head that the screen may host
-//     (read from the registry in the page, so a panel declared tomorrow is measured tomorrow),
+//   · a board of the operator's own whose head holds, one under another, EVERY STRIP declared for the head that the
+//     screen may host (read from the registry in the page, so a strip declared tomorrow is measured tomorrow) and
+//     every panel the stock board's head holds, its feeds (a waterfall, a scope) included. A feed needs no
+//     declaration to stand in a head (its row there is one fixed height), so the feeds measured are the ones a
+//     stock head holds, not every feed there is,
 // at the comfort floor, under it and at full HD, in three states pushed as the station's own snapshot: idle; in a
 // contact (a station being worked, transmit enabled); on the air (transmitting). In each state it reads the head's
 // height, every head panel's height, and where Stop TX stands. All three states must agree to the pixel, panel by
@@ -55,8 +58,12 @@ const READ = (frame) => `(() => {
 /** A board of the operator's own for the frame: its stock board with the head replaced by every head panel the frame
  *  may host, one under another, shown on the frame's screen. Answers the ids put in the head. */
 const OWN_HEAD = (frame) => `Promise.all([import('/src/features/widgets/boardHost.ts'), import('/src/features/boards/boardLibrary.ts'), import('/src/features/widgets/factoryBoards.ts'), import('/src/features/widgets/registry.ts'), import('/src/features/boards/boardSchema.ts')]).then(([h, lib, fb, reg, schema]) => {
-  const ids = reg.WIDGET_CATALOG.ids.filter((id) => { const s = reg.WIDGET_CATALOG.get(id); return s.head === true && schema.widgetAllowed(s, '${frame}') })
   const stock = fb.factoryBoards('${frame}')[0]
+  // Every strip declared for the head that the frame may host, AND every panel the stock board's own head holds (its
+  // feeds among them: a waterfall, a scope), so each stands in this head too, one under another.
+  const strips = reg.WIDGET_CATALOG.ids.filter((id) => { const s = reg.WIDGET_CATALOG.get(id); return s.head === true && schema.widgetAllowed(s, '${frame}') })
+  const stockHead = Object.values(stock.head ?? {}).flatMap((l) => l.cells.flatMap((c) => c.items.map((i) => i.widget)))
+  const ids = [...new Set([...strips, ...stockHead])]
   let made = null
   h.changeBoardLibrary((l) => {
     const copy = lib.copyOf(l, '${frame}', stock, 'Every head panel', fb.factoryBoards('${frame}'))
@@ -137,7 +144,8 @@ try {
   for (const lines of await pool(jobs, 3)) for (const l of lines) console.log(l)
 } finally { await app.stop() }
 console.log(`\nheadheight: ${rows} boards read in three states; panels seen in a head: ${[...panelsSeen].sort().join(', ')}`)
-// Every panel declared for the head was drawn in one and measured: a declaration nothing measured holds nothing.
+// Every panel put in the own board's head (the declared strips, the stock head's own panels) was drawn and measured:
+// a declaration nothing measured holds nothing.
 const unmeasured = [...declared].filter((id) => !panelsSeen.has(id)).sort()
 if (unmeasured.length) reds.push(`declared for the head and never drawn in one: ${unmeasured.join(', ')}`)
 console.log(`CONTROL — a head panel planted a line taller on the air: ${control ? 'caught' : 'NOT caught'}`)
