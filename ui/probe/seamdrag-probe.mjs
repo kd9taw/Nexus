@@ -17,12 +17,15 @@
 //      announces its maximum (aria-valuenow = aria-valuemax). FT, Tempo, SSTV, RTTY, CW, Phone, PSK, JTTY and JS8.
 //   2. NO "ResizeObserver loop" error during the drag.
 //   3. A HEADER CHANGE UNDER A HELD PRESS IS NOT LOST (the review of the fix): FT's waterfall held at its ceiling by a
-//      stored 85 %, the cockpit header 28 px taller; the press held without a move while the header goes back, then
+//      stored head height at the schema's ceiling, the board head's radio line (the cockpit header before the board
+//      frame) 28 px taller; the press held without a move while the header goes back, then
 //      released. Stop TX must stand where it stands when the header goes back with no press at all (±1 px). A re-fit
 //      skipped during the press and never made up left it 4-9 px off.
 // THE CONTROLS, run every time: (a) the regression planted on FT at 1366×768 (every style the drag paints put back
-// after each move, as the stale re-fit did) must make check 1 fail; (b) check 3 with every ResizeObserver callback
-// DROPPED while the press is held (a re-fit skipped and never made up, the review's finding) must make check 3 fail.
+// after each move, as the stale re-fit did) must make check 1 fail; (b) check 3 with the head's height FROZEN as the press
+// begins (a fit skipped during the press and never made up, the review's finding) must make check 3 fail. The board
+// head's divider is a value seam (the head's fill height is the sheet's, from a stored em), so no ResizeObserver
+// re-fit stands between a header change and Stop TX any more; the plant freezes the box such a re-fit would size.
 // If either holds, the check cannot fail and the probe says so instead of passing.
 //
 // exit: 0 held everywhere · 1 a red, or a control that could not fail · 2 a screen never drew its divider
@@ -39,18 +42,21 @@ const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_API = join(UI, 'probe', '__seamdrag-api.ts')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const SIZES = [LAPTOP, FHD]
-/** [label, route, the divider's accessible name]. Tempo is the MSG workspace's `chat` view. */
+/** [label, route, the divider's accessible name]. Tempo is the MSG workspace's `chat` view. Every operating section
+ *  stands in its board frame since the redesign, and its one strip divider is the frame's seam under the board's head
+ *  (features/boards/BoardCanvas `HeadSeam`, a PaneSeam): one name on every screen, where each cockpit once named its own. */
+const HEAD_SEAM = 'Waterfall and scope height'
 const SCREENS = [
-  ['FT', 'operate', 'waterfall height'],
-  ['Tempo', 'chat', 'waterfall height'],
-  ['SSTV', 'sstv', 'waterfall and picture height'],
-  ['RTTY', 'rtty', 'waterfall height'],
-  ['CW', 'cw', 'scope height'],
+  ['FT', 'operate', HEAD_SEAM],
+  ['Tempo', 'chat', HEAD_SEAM],
+  ['SSTV', 'sstv', HEAD_SEAM],
+  ['RTTY', 'rtty', HEAD_SEAM],
+  ['CW', 'cw', HEAD_SEAM],
   // Every other cockpit with a strip divider (PaneSeam): the same drag, since a change to the primitive reaches them all.
-  ['Phone', 'phone', 'scope height'],
-  ['PSK', 'psk', 'waterfall height'],
-  ['JTTY', 'jtty', 'waterfall height'],
-  ['JS8', 'js8', 'waterfall height'],
+  ['Phone', 'phone', HEAD_SEAM],
+  ['PSK', 'psk', HEAD_SEAM],
+  ['JTTY', 'jtty', HEAD_SEAM],
+  ['JS8', 'js8', HEAD_SEAM],
 ]
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true, aprs: true, chat: true } })
 const MOVES = 12
@@ -90,11 +96,12 @@ const PLANT_FROZEN = `(() => {
   addEventListener('pointerup', () => { snap = null }, true)
 })()`
 
-/** The plant for control (b), before the app loads: while `__dropRO` is set, every ResizeObserver callback is
- *  dropped, as a re-fit skipped during a press and never made up is. */
-const PLANT_DROP_RO = `(() => {
-  const RO = window.ResizeObserver
-  window.ResizeObserver = class extends RO { constructor(cb) { super((e, o) => { if (!window.__dropRO) cb(e, o) }) } }
+/** The plant for control (b), run as the press begins: the board head's height painted inline at what it is then and
+ *  never painted back, as a fit skipped during a press and never made up leaves it. */
+const PLANT_STALE_HEAD = `(() => {
+  const h = [...document.querySelectorAll('.board-frame .board-head')].find((e) => e.closest('[hidden]') == null && e.offsetHeight > 0)
+  h.style.height = h.offsetHeight + 'px'
+  return 1
 })()`
 
 async function openPage(size, route, extra = {}, before = null) {
@@ -172,12 +179,16 @@ async function drag(size, [name, route, label], plant = null) {
 
 /** Check 3 on FT: where Stop TX stands after the header goes back under a held press, against no press at all. */
 async function heldHeader(size, plant = false) {
-  const p = await openPage(size, 'operate', { 'nexus.split.operate.waterfall': '85' }, plant ? PLANT_DROP_RO : null)
+  // The head's fill height is stored per width class, in em (components/ftScreen `useHeadFill`); the schema's ceiling
+  // in every class holds the waterfall at the top of its range, as the stored 85 % did before the board frame.
+  const ceiling = JSON.stringify(Object.fromEntries(['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'].map((t) => [t, 160])))
+  const p = await openPage(size, 'operate', { 'nexus.ft.headFill': ceiling })
   try {
-    const label = 'waterfall height'
+    const label = HEAD_SEAM
     if (!(await drawn(p, label))) return { error: 'the waterfall divider never drew' }
     await sleep(800)
-    const HEAD = `[...document.querySelectorAll('.cockpit-header')].find((h) => h.closest('[hidden]') == null && h.getBoundingClientRect().height > 0)`
+    // The cockpit header of old is the board head's radio line now: the first thing above the divider.
+    const HEAD = `[...document.querySelectorAll('.board-frame .board-head .radio-line')].find((h) => h.closest('[hidden]') == null && h.getBoundingClientRect().height > 0)`
     const settle = async () => { await p.frame(); await sleep(150); await p.frame() }
     const tall = async (px) => { await p.ev(`(() => { const h = ${HEAD}; h.style.minHeight = ''; if (${px}) h.style.minHeight = (h.getBoundingClientRect().height + ${px}) + 'px'; return 1 })()`); await settle() }
     const stop = () => p.ev(`(() => { const b = [...document.querySelectorAll('.op-btn.stop:not([data-stop-mirror])')].find((b) => b.closest('[hidden]') == null && b.getBoundingClientRect().width > 0); return b ? Math.round(b.getBoundingClientRect().top) : null })()`)
@@ -189,9 +200,8 @@ async function heldHeader(size, plant = false) {
     await p.mouse('mouseMoved', s.x, s.y, 0)
     await p.mouse('mousePressed', s.x, s.y, 1)
     await p.frame()
-    if (plant) await p.ev('window.__dropRO = true; 1')
+    if (plant) await p.ev(PLANT_STALE_HEAD)
     await tall(0)
-    if (plant) await p.ev('window.__dropRO = false; 1')
     await p.mouse('mouseReleased', s.x, s.y, 0)
     await settle()
     await sleep(300)
@@ -233,9 +243,9 @@ try {
   } else console.log(`seamdrag-probe: control caught — the frozen divider on FT at 1366×768: ${a.trace}`)
   const b = await heldHeader(LAPTOP, true)
   if (b.error || b.holds) {
-    console.error(`seamdrag-probe: CONTROL FAILED — the re-fits dropped during the press and check 3 held (${JSON.stringify(b)})`)
+    console.error(`seamdrag-probe: CONTROL FAILED — the head frozen during the press and check 3 held (${JSON.stringify(b)})`)
     code = Math.max(code, 1)
-  } else console.log(`seamdrag-probe: control caught — re-fits dropped during the press left Stop TX at ${b.after}, ${b.control} with no press`)
+  } else console.log(`seamdrag-probe: control caught — the head frozen during the press left Stop TX at ${b.after}, ${b.control} with no press`)
   if (code === 0) console.log('seamdrag-probe: PASS — FT, Tempo, SSTV, RTTY, CW, Phone, PSK, JTTY and JS8 dividers follow the pointer with no ResizeObserver loop, and a header change under a held press is not lost')
   process.exitCode = code
 } finally {
