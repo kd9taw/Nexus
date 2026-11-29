@@ -39,7 +39,8 @@
 //       showing (raised the real way: a running contest in the snapshot; a Flex over SmartSDR CAT and a message taken),
 //       at the floor screen and Full HD (and first with no note), every slot's Play is whole in its cell and the window
 //       and the topmost thing at its centre, and a real click there sends that slot and never records, imports or
-//       deletes; Tab from a Play opens the next slot's tools and Esc folds them onto its Play; the keyer's ■ Stop is
+//       deletes; two real clicks at a slot's ⋯ handle neither record, import nor delete (the tools open beside it, never
+//       under it); Tab from a Play opens the next slot's tools and Esc folds them onto its Play; the keyer's ■ Stop is
 //       36 px, whole and topmost; Got it is
 //       reachable; ■ Stop ends the notes' line; a note cut to an ellipsis carries its text as a title; and PTT, Lock, Stop TX and the dock measure
 //       the same with the notes taken out. Stacked over the keys, a note pushed every slot above the cell's top edge,
@@ -568,6 +569,23 @@ try {
       if (!g.fd || !g.dax) local.push(`${at}: the notes did not show (contest hint ${g.fd}, DAX note ${g.dax}): check (g) proves nothing here`)
       const { out, sent } = await clickSlots(p, g, at)
       local.push(...out)
+      // The handle: a real click at its centre (which opens the tools), then a second at the same point, on every slot.
+      // Neither may record, import or delete: the tools open beside the handle, never under it.
+      const handles = await p.evaluate(`[...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})].map((s) => { const r = s.querySelector('.vk-tools').getBoundingClientRect(); return [s.querySelector('.vk-label')?.textContent.trim(), r.right - 7, r.top + r.height / 2] })`)
+      await p.evaluate('(globalThis.__recorded = [], globalThis.__chooser = 0, 1)')
+      for (const [label, x, y] of handles) {
+        await click(p, x, y)
+        await sleep(150)
+        await click(p, x, y)
+        await sleep(150)
+        await click(p, 2, 2)
+        await sleep(100)
+      }
+      const hr = await p.evaluate(`({ recorded: [...(globalThis.__recorded ?? [])], chooser: globalThis.__chooser, has: document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length })`)
+      if (hr.recorded.length) local.push(`${at}: two clicks on a slot's handle started a recording (slots ${hr.recorded.join(', ')})`)
+      if (hr.chooser) local.push(`${at}: two clicks on a slot's handle opened the import's file chooser (${hr.chooser}×)`)
+      if (hr.has !== SLOT_MESSAGES.length) local.push(`${at}: two clicks on a slot's handle deleted ${SLOT_MESSAGES.length - hr.has} recordings`)
+      const handleLine = `handles: ${handles.length} slots clicked twice at ⋯, ${hr.recorded.length} recorded, ${hr.chooser} choosers, ${SLOT_MESSAGES.length - hr.has} deleted`
       // The keyboard: Tab from a slot's Play reaches the next slot's tools and opens them; Esc folds them, the focus on
       // that slot's Play.
       const kb = await (async () => {
@@ -600,6 +618,7 @@ try {
         const a = g0[k], b = g[k]
         if (!a || !b || Math.abs(a.x - b.x) > 0.5 || Math.abs(a.y - b.y) > 0.5 || Math.abs(a.w - b.w) > 0.5 || Math.abs(a.h - b.h) > 0.5) local.push(`${at}: ${k} moved when the notes showed (${JSON.stringify(a)} → ${JSON.stringify(b)})`)
       }
+      console.log(`radioframe: ${at}: ${handleLine}`)
       console.log(`radioframe: ${at}: no note: sent ${plain.sent.join(',')}; keyboard: tools ${kb.before.w.toFixed(1)} → Tab ${kb.tabbed.w.toFixed(1)} px (focus in them ${kb.tabbed.inTools}) → Esc ${kb.escaped.w.toFixed(1)} px (focus on Play ${kb.escaped.onPlay})`)
       console.log(`radioframe: ${at}: cell y ${g.cell.y.toFixed(1)} h ${g.cell.h.toFixed(1)}, Play ${g.slots.map((s) => `${s.label} ${s.play.ok ? 'ok' : s.play.why}`).join(' · ')}; sent ${sent.join(',')}; Stop ${g.stop.h.toFixed(1)} px ${g.stop.ok ? 'ok' : g.stop.why}; Got it ${g.gotIt.ok ? 'ok' : g.gotIt.why}; notes ${g.notes.map((n) => `${n.cls}${n.cut ? ' cut' : ''}${n.title ? ' +title' : ''}`).join(', ')}; dock h ${g0.dock?.h.toFixed(1)}→${g.dock?.h.toFixed(1)}`)
     }
