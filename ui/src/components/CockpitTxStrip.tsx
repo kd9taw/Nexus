@@ -64,6 +64,10 @@ export interface CockpitTxStripProps {
    *  settings. It takes only the room the line has left and is cut at its end (`.cockpit-txstrip-readout`, a zero
    *  basis), so no state of the radio can wrap the strip or move a control. */
   readout?: ReactNode
+  /** THE READOUT HOLDS THE ALARM CELL (the digital frames' strip, components/DigitalStrip): the readout then keeps the
+   *  alarm cell's floor (`.cockpit-txstrip-readout-alarm`), so the strip's line breaker sees it at that width and
+   *  puts it on a line where it fits, never squeezes it under the alarm's words. */
+  readoutHoldsAlarm?: boolean
   /** A SCREEN'S LAST GROUP, at the line's end (Phone's and CW's rotator readout and its Point in a board frame): after
    *  the meters, its own width. It neither keys nor stops a transmission. */
   tail?: ReactNode
@@ -99,7 +103,7 @@ export interface CockpitTxStripProps {
  * the header's did: in RTTY and SSTV the latch is a STOP (set_tx_enabled(false) arms the mode's
  * abort) and must stay a button through their overs, which `radio.transmitting` never marks.
  */
-export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, metersPane, tuneNote, tuneHint, alarm, extras, readout, tail, lead, atuAlways = false, tuneAlways = false }: CockpitTxStripProps) {
+export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, metersPane, tuneNote, tuneHint, alarm, extras, readout, readoutHoldsAlarm = false, tail, lead, atuAlways = false, tuneAlways = false }: CockpitTxStripProps) {
   const onAir = isOnAir(radio)
   const needle = useTxMeterStyle() === 'needle'
   // THE SIGN WAITS WITH AN ARMED OVER (the operator's pick "Header ON AIR waits too",
@@ -275,7 +279,7 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
       {/* The screen's own transmit-path settings, in a board frame (`extras`): after the state, before the meters. */}
       {extras != null && <div className="cockpit-txstrip-extras">{extras}</div>}
       {/* The screen's readout of what goes out (`readout`): a zero-basis cell, cut at its end. */}
-      {readout != null && <div className="cockpit-txstrip-readout">{readout}</div>}
+      {readout != null && <div className={`cockpit-txstrip-readout${readoutHoldsAlarm ? ' cockpit-txstrip-readout-alarm' : ''}`}>{readout}</div>}
       {/* Why transmit is off after a CAT outage: a zero-basis cell after the state, so it can never
           wrap the strip or move a control (`.cockpit-txstrip-catnote`). On a strip with a meters
           cell the words stand IN that cell, in place of the meters (#489): transmit is off, so

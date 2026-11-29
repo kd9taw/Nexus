@@ -2245,6 +2245,20 @@
   overflow: hidden;
   white-space: nowrap;
 }
+/* …HOLDING THE ALARM CELL (the digital frames: DigitalStrip's note, CockpitTxStrip `readoutHoldsAlarm`): the readout keeps
+   the note's floor (`.dstrip-note`, 4.5em: the alarm's ⚠, its ✕ and the start of its words) and the gap before it, so
+   the strip's line breaker sees the readout at that width. Where its line has less room left it stands on a line of its
+   own, before and after an alarm alike; at a zero floor it stayed on a full line, squeezed to 8 px, and the alarm's words
+   were clipped out of sight (JTTY, PSK and SSTV at 514×342, RTTY and JS8 at 600×400: alarmcell-probe).
+   ON ITS OWN LINE IT IS THAT LINE, so it has ONE HEIGHT, 1.5em (the taller of what it holds: the going-out words at their
+   own line height, the alarm cell's `calc(1em + 4px)` at the label size, the advice): with an alarm or without one,
+   the line is the same height and nothing under it moves. Beside the controls it is shorter than their buttons. */
+.cockpit-txstrip-readout-alarm {
+  min-width: calc(4.5em + var(--space-2));
+  height: 1.5em;
+  display: flex;
+  align-items: center;
+}
 /* THE BOXES' STACK (`.radio-frame-boxes`, the `cockpitBoxes` frame pane): the boxes the operator placed in Phone or CW,
    and the dashboard rail's boxes on a window too small for the rail, one column in their widget frame; it scrolls
    rather than clips. */
