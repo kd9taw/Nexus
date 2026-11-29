@@ -809,7 +809,14 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
       // …and the frame's own bottom padding, which they park inside, as the shells' `edge.bottom` counts it: without it a
       // focus the browser revealed could stand that much (6 px at the frame's zoom) under the strip parked at the foot.
       const padB = foot + own > 0 ? (parseFloat(getComputedStyle(shell).paddingBottom) || 0) * edge.z : 0
-      shell.style.setProperty('--cockpit-txstrip-foot-h', `${Math.ceil(padB + foot + own)}px`)
+      // The strip stands at ONE edge at a time: at the foot for what is before it (the head), at the top for what is after
+      // it (the canvas, the dock), and the top padding counts it already. Counted at both, the two paddings can leave the
+      // browser's reveal no room on a short frame: 5 px of a 188 px frame at 514×342, so a keyer slot brought into view
+      // stood under the strip parked at the top, and a click at its ● landed on the strip's Split toggle (measured). Where
+      // the room both leave is shorter than the strip itself, the foot clears the dock or its keep row alone; a focus in
+      // the head is still centred clear of the strip resting at the foot (centreInFrame).
+      const room = shell.getBoundingClientRect().height - edge.top - (padB + foot + own)
+      shell.style.setProperty('--cockpit-txstrip-foot-h', `${Math.ceil(padB + foot + (room < own ? 0 : own))}px`)
     }
   }
   useLayoutEffect(apply)

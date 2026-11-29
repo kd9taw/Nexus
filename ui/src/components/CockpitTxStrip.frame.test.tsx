@@ -43,6 +43,35 @@ describe('the strip’s foot, for a board frame’s scroll padding', () => {
     expect(getByTestId('host').style.getPropertyValue('--cockpit-txstrip-h'), 'the shell still gets its own top padding').not.toBe('')
   })
 
+  // The strip stands at one edge at a time, and the top padding counts it already. On a short frame (Phone at 514×342:
+  // 188 px) counting it at the foot too left the browser's reveal 5 px, and a keyer slot brought into view stood under
+  // the strip parked at the top, its ● under the strip's Split toggle.
+  it('counts the strip at the foot only where the frame still has a strip’s height of room left (CONTROL: a tall frame)', () => {
+    const style = document.createElement('style')
+    style.textContent = '.cockpit-txstrip { position: sticky } main { padding: 6px 8px }'
+    document.head.appendChild(style)
+    let frameH = 768
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const h = this.tagName === 'MAIN' ? frameH : this.classList.contains('cockpit-txstrip') ? 65 : 0
+      return { x: 0, y: 0, left: 0, top: 0, right: 500, bottom: h, width: 500, height: h, toJSON: () => ({}) } as DOMRect
+    })
+    try {
+      const foot = (main: HTMLElement) => parseFloat(main.style.getPropertyValue('--cockpit-txstrip-foot-h'))
+      const tall = host('board-frame')
+      const tallFoot = foot(tall.getByTestId('host'))
+      tall.unmount()
+      frameH = 188
+      const short = host('board-frame')
+      const main = short.getByTestId('host')
+      const top = parseFloat(main.style.getPropertyValue('--cockpit-txstrip-h'))
+      expect(tallFoot - foot(main), 'the control: a tall frame counts the strip at the foot, a short one does not').toBe(65)
+      expect(frameH - top - foot(main), 'the room the two paddings leave on the short frame').toBeGreaterThanOrEqual(65)
+    } finally {
+      rect.mockRestore()
+      style.remove()
+    }
+  })
+
   it('goes with the strip', () => {
     const { getByTestId, unmount } = host('board-frame')
     const main = getByTestId('host')

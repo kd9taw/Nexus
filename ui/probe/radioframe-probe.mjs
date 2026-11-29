@@ -56,8 +56,12 @@
 //
 //   (k) A SLOT'S OPEN TOOLS COVER NO PLAY: each slot's tools, opened by a real click on its ⋯ (a box above the slot) or
 //       standing beside Play (stacked or folded), cover no slot's Play, no PTT, Lock, Stop TX, ■ Stop or ESM switch and
-//       not the keyer's line, and each tool is topmost; a recording slot's ■ Stop & save covers no Play and no ⋯. At the
-//       floor screen and Full HD in five row states, and at 514×342, 400×457, 731×411 and 910×512.
+//       not the keyer's line, and no control of the parked strip or keep row (Split, its steps, every one), and each tool
+//       is topmost; a recording slot's ■ Stop & save covers no Play and no ⋯. At the floor screen and Full HD in five row
+//       states, and at 514×342, 400×457, 731×411 and 910×512. Stacked or folded with a contest running, a real click at
+//       CQ's ● records CQ and writes no Split and no PTT: the frame's scroll padding counted the strip at both edges, a
+//       188 px frame at 514×342 left its reveal 5 px, CQ brought into view stood under the strip parked at the top, and the
+//       click at ● toggled Split (a CAT write).
 //
 //   (h) A CONTEST NEVER TAKES PTT OR LOCK: during a contest (running, the keyer's DAX note up, paused), at the floor
 //       screen, Full HD and the small windows, the frame's keys cell holds no exchange; PTT and Lock are whole and
@@ -88,7 +92,9 @@
 //   · Phone at the floor screen with an exchange-sized box first in the keys cell must lose Lock (h);
 //   · Phone at the floor screen with the ESM plate given no room must red (i);
 //   · Phone at the floor screen with the slot's tools opened on hover again must miss a slide's Play (j);
-//   · Phone at the floor screen with the open tools in the slot's row again must cover a Play (k).
+//   · Phone at the floor screen with the open tools in the slot's row again must cover a Play (k); and at 514×342 with
+//     the frame's foot padding counting the strip again, CQ's tools must cover a strip control, be buried, and a click at
+//     ● must not record (k).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -138,7 +144,7 @@ if (!stubSrc.includes('probe.settingsPatch')) throw new Error('radioframe: the s
 stubSrc += "\nexport async function playVoiceMessage(slot: number): Promise<any> { ((globalThis as any).__played ??= []).push(slot); return {} }\nexport async function startVoiceRecording(slot: number): Promise<any> { ((globalThis as any).__recorded ??= []).push(slot); return {} }\n"
 // Esc stops: the keyer's stop and App's halt answer the snapshot they change (the generated `{}` is no snapshot, and the
 // screen it was put on fell over).
-stubSrc += '\nexport async function stopVoice(): Promise<any> { return snapshot }\nexport async function haltTx(): Promise<any> { return snapshot }\nexport async function stopVoiceRecording(): Promise<any> { return JSON.parse(localStorage.getItem(\"probe.voiceMessages\") || \"[]\") }\nexport async function setContestEsm(cockpit: string, on: boolean): Promise<any> { ((globalThis as any).__esm ??= []).push([cockpit, on]) }\nexport async function setPtt(on: boolean): Promise<any> { ((globalThis as any).__ptt ??= []).push(on); return snapshot }\n'
+stubSrc += '\nexport async function stopVoice(): Promise<any> { return snapshot }\nexport async function haltTx(): Promise<any> { return snapshot }\nexport async function stopVoiceRecording(): Promise<any> { return JSON.parse(localStorage.getItem(\"probe.voiceMessages\") || \"[]\") }\nexport async function setContestEsm(cockpit: string, on: boolean): Promise<any> { ((globalThis as any).__esm ??= []).push([cockpit, on]) }\nexport async function setPtt(on: boolean): Promise<any> { ((globalThis as any).__ptt ??= []).push(on); return snapshot }\nexport async function setSplit(txMhz: number | null): Promise<any> { ((globalThis as any).__split ??= []).push(txMhz); return snapshot }\n'
 stubSrc += "\nexport async function getVoiceMessages(): Promise<any> { try { return JSON.parse(localStorage.getItem('probe.voiceMessages') || '[]') } catch { return [] } }\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
 const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
 const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
@@ -796,7 +802,9 @@ try {
       ...slots.filter((x) => x !== s).map((x, j) => ['⋯ of ' + (x.querySelector('.vk-label')?.textContent.trim() ?? j), x.querySelector('.vk-tools-handle')]),
       ['PTT', fr.querySelector('.ph-ptt')], ['Lock', fr.querySelector('.ph-lock')], ['Stop TX', fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop')],
       ["the keyer's ■ Stop", s.closest('.vk')?.querySelector('.vk-stop')], ['the ESM switch', [...fr.querySelectorAll('.esm-switch')].find((e) => e.getClientRects().length > 0)],
-      ...[...(s.closest('.vk')?.querySelectorAll('.vk-hint, .vk-fd-hint, .vk-flex-dax-note') ?? [])].map((e) => [e.className.split(' ')[0], e])]
+      ...[...(s.closest('.vk')?.querySelectorAll('.vk-hint, .vk-fd-hint, .vk-flex-dax-note') ?? [])].map((e) => [e.className.split(' ')[0], e]),
+      ...[...fr.querySelectorAll(':scope > .cockpit-txstrip, :scope > .cockpit-txdock .cockpit-txdock-keep')].flatMap((q) => [...q.querySelectorAll('button, input, select, textarea, [role="button"]')])
+        .filter((e) => !e.closest('.vk-slot')).map((e) => ["the strip's " + (e.getAttribute('aria-label') || e.textContent || e.className).trim().replace(/\s+/g, ' ').slice(0, 24) + ' (' + e.className.split(' ')[0] + ')', e])]
       .filter(([, e]) => e && e.getClientRects().length > 0)
     const hits = guard.filter(([, e]) => shapes.some((sh) => meet(sh, r(e)))).map(([n]) => n)
     const buried = tools.filter((e) => { const b = e.getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !(t && (t === e || e.contains(t))) }).map((e) => e.textContent.trim())
@@ -804,7 +812,7 @@ try {
     const hb = h && h.getClientRects().length ? r(h) : null
     return { label: s.querySelector('.vk-label')?.textContent.trim(), n: slots.length, open: !!box, tools: tools.length, hits, buried, handle: hb && [hb.l + hb.w / 2, hb.t + hb.h / 2] }
   })()`
-  const toolsGeo = async (p, at, withRec) => {
+  const toolsGeo = async (p, at, withRec, clickRec) => {
     const out = []
     const n = (await p.evaluate(OPEN_GEO(0)))?.n ?? 0
     if (!n) return [`${at}: no slots in the dock's keyer: check (k) proves nothing here`]
@@ -834,13 +842,36 @@ try {
       const stop = await p.evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})][2].querySelector('.vk-tool.stop')?.getBoundingClientRect(); return b ? [b.left + b.width / 2, b.top + b.height / 2] : null })()`)
       if (stop) { await click(p, stop[0], stop[1]); await sleep(300) }
     }
+    // Stacked or folded, a real click at CQ's ● (CQ brought into view as above) records CQ and writes nothing else: it
+    // landed on the parked strip's Split toggle when the frame's scroll padding left CQ under the strip (a CAT write).
+    if (clickRec) {
+      await p.evaluate(OPEN_GEO(0))
+      await sleep(150)
+      const before = await p.evaluate(`({ rec: (globalThis.__recorded ?? []).length, split: (globalThis.__split ?? []).length, ptt: (globalThis.__ptt ?? []).length })`)
+      const dot = await p.evaluate(`(() => { const s = [...document.querySelectorAll('main.board-frame[data-frame="phone"] > .cockpit-txdock .vk-slot')].filter((x) => x.getClientRects().length > 0)[0]; const b = s?.querySelector('.vk-tool')?.getBoundingClientRect(); return b ? { x: b.left + b.width / 2, y: b.top + b.height / 2, t: s.querySelector('.vk-tool').textContent.trim() } : null })()`)
+      if (!dot) out.push(`${at}: CQ has no ● to click: the click check proves nothing here`)
+      else {
+        await click(p, dot.x, dot.y); await sleep(300)
+        // The record call carries no slot (the keyer saves the take to the slot on Stop & save): CQ's own row says it records.
+        const after = await p.evaluate(`({ rec: (globalThis.__recorded ?? []).length - ${before.rec}, split: (globalThis.__split ?? []).slice(${before.split}), ptt: (globalThis.__ptt ?? []).slice(${before.ptt}), recording: [...document.querySelectorAll('main.board-frame[data-frame="phone"] > .cockpit-txdock .vk-slot.rec .vk-label')].map((e) => e.textContent.trim()) })`)
+        rec = `a click at CQ's ${dot.t} (${Math.round(dot.x)},${Math.round(dot.y)}): ${after.rec} record calls, recording [${after.recording}], Split writes [${after.split}], PTT [${after.ptt}]`
+        if (after.rec !== 1 || after.recording.join() !== 'CQ') out.push(`${at}: a real click at CQ's ${dot.t} did not record CQ (${after.rec} record calls, recording [${after.recording}])`)
+        if (after.split.length) out.push(`${at}: a real click at CQ's ${dot.t} wrote Split (${after.split.join(', ')}): it landed on the strip`)
+        if (after.ptt.length) out.push(`${at}: a real click at CQ's ${dot.t} keyed PTT`)
+        const stop = await p.evaluate(`(() => { const b = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock .vk-slot .vk-tool.stop')?.getBoundingClientRect(); return b ? [b.left + b.width / 2, b.top + b.height / 2] : null })()`)
+        if (stop) { await click(p, stop[0], stop[1]); await sleep(300) }
+      }
+    }
     console.log(`radioframe: ${at}: ${n} slots' tools ${opened ? `opened by ⋯ (${opened})` : 'beside Play'}; ${out.length ? out.length + ' problems: ' + out.slice(0, 2).map((o) => o.slice(at.length + 2)).join(' · ') : 'none covers a Play, a transmit control or the keyer line'}${rec ? '; ' + rec : ''}`)
     return out
   }
-  let geoControl = false
+  let geoControl = false, stripControl = false
   const GEO_CONTROL_CSS = `${KEYER} .vk-tools.open .vk-tools-pop { right: 14px !important; top: 0 !important; bottom: 0 !important }`
-  for (const [sz, css] of [[FLOOR, null], [FHD, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS]]) {
-    const base = `Phone ${sz.name} 100${css ? ' (CONTROL: the tools open in the slot row)' : ''}`
+  // The second control: the frame's foot padding counting the strip as well as its top padding does (the strip stands at
+  // one edge at a time), which left a slot brought into view under the strip parked at the top at 514×342.
+  const STRIP_CONTROL_CSS = `main.board-frame[data-frame="phone"] { scroll-padding-bottom: calc(var(--cockpit-txdock-keep-h, 0px) + var(--cockpit-txstrip-h, 0px)) !important }`
+  for (const [sz, css] of [[FLOOR, null], [FHD, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS], [SIZES[0][0], STRIP_CONTROL_CSS]]) {
+    const base = `Phone ${sz.name} 100${css === GEO_CONTROL_CSS ? ' (CONTROL: the tools open in the slot row)' : css ? ' (CONTROL: the foot padding counts the strip too)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false, contestEsmPhone: true }) })
     if (!p.ok) { drew = false; console.log(`radioframe: ${base}: the screen never drew its frame`); await p.close(); continue }
     const local = []
@@ -854,17 +885,20 @@ try {
       ['the keyer folded and opened again', () => p.evaluate(`(() => { const b = () => document.querySelector('main.board-frame[data-frame="phone"] .ph-keyer-fold'); if (!b()) return 0; b().click(); return new Promise((r) => setTimeout(() => { b()?.click(); r(1) }, 400)) })()`)],
       ['the contest paused', () => p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify({ ...FD_STATUS, running: false, state: 'paused' })} }), 1)`)],
     ]
-    for (const [state, enter] of css ? STATES.slice(0, 1) : row ? STATES : [STATES[0], STATES[2]]) {
+    for (const [state, enter] of css === GEO_CONTROL_CSS ? STATES.slice(0, 1) : row ? STATES : [STATES[0], STATES[2]]) {
       if (enter) await enter()
       await sleep(800)
-      local.push(...(await toolsGeo(p, `${base}${row ? '' : ' (stacked or folded)'}, ${state}`, row && !css && state === 'a contest running')))
+      local.push(...(await toolsGeo(p, `${base}${row ? '' : ' (stacked or folded)'}, ${state}`, row && !css && state === 'a contest running', !row && state === 'a contest running')))
     }
-    if (css) geoControl = local.some((r) => /cover/.test(r))
+    if (css === GEO_CONTROL_CSS) geoControl = local.some((r) => /cover/.test(r))
+    else if (css) stripControl = ['cover the strip', 'not the topmost', 'did not record'].every((w) => local.some((r) => r.includes(w)))
     else reds.push(...local)
     await p.close()
   }
   console.log(`radioframe: CONTROL — the tools opened in the slot's row: ${geoControl ? 'a Play covered (caught)' : 'NOT caught'}`)
   if (!geoControl) reds.push("the tools opened in the slot's row covered no Play: check (k) cannot fail")
+  console.log(`radioframe: CONTROL — the foot padding counting the strip too: ${stripControl ? 'CQ under the strip, its tools buried and ● not recording (caught)' : 'NOT caught'}`)
+  if (!stripControl) reds.push("the foot padding counting the strip too left CQ's tools clear: check (k)'s strip and click rows cannot fail")
   // (h) A CONTEST NEVER TAKES PTT OR LOCK (the contest running, the keyer's DAX note up, then the contest paused), at
   // the floor screen, Full HD and the small windows: no exchange in the frame's keys cell; PTT and Lock whole in their
   // cell and the window and the topmost thing at their centre at the frame's top and end; a real press on PTT keys and
