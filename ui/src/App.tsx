@@ -127,7 +127,8 @@ import { markerWidthHz } from './waterfall'
 import { LinkPill } from './components/LinkPill'
 import type { View } from './features/registry'
 import { stageShellChrome, type DigitalMode } from './features/selfFed/shell'
-import { contestName } from './fdEvent'
+import { contestName, isFieldDay } from './fdEvent'
+import { tellActivities } from './features/boards/activityOffer'
 import { OperateCockpit as OperateCockpitView } from './components/OperateCockpit'
 import { AwardsJourney } from './components/AwardsJourney'
 import { CwCockpit } from './components/CwCockpit'
@@ -1295,6 +1296,7 @@ function App() {
       clearInterval(id)
     }
   }, [])
+  const [satTrackOn, setSatTrackOn] = useState(false)
   // AOS/LOS alerts for the ARMED pass track ("Work this pass") — the operator
   // armed it from Satellites but may be anywhere in the app when the bird
   // rises, so the watch lives HERE, not in a view (every view-scoped poll dies
@@ -1315,6 +1317,8 @@ function App() {
         .then((t) => {
           if (!live || seq < applied) return
           applied = seq
+          // A track armed or running: what the activity offer reads as a satellite pass under way (below).
+          setSatTrackOn(t != null)
           tickSatPassAlert(t, Math.floor(Date.now() / 1000), {
             soundOff: settingsRef.current?.satPassAlertSoundOff === true,
             rotPostPass: settingsRef.current?.rotPostPass ?? 'stop',
@@ -3371,6 +3375,18 @@ function App() {
     if (keep == null || !isTauri()) return
     void forgetBoardWindows(keep).catch(() => {})
   }, [])
+  // WHAT IS UNDER WAY, for the activity offer (features/boards/activityOffer): a board tagged for an activity is
+  // offered, once, in the screen's second row when that activity STARTS. Read here because only the window's root sees
+  // all four: a contest running (not a Field Day event, which is the next), Field Day mode switched on for a Field Day
+  // event, a POTA/SOTA activation under way, a satellite track armed. Told only once the station has answered, so a
+  // contest already running when Nexus opens is not a start.
+  const contestRunsNow = snap?.fieldDay?.running === true && !isFieldDay(settings?.fdEvent)
+  const fieldDayOnNow = fdActive && isFieldDay(settings?.fdEvent)
+  const activationNow = snap?.activation != null
+  const stationAnswered = snap != null && settings != null
+  useEffect(() => {
+    if (stationAnswered) tellActivities({ contest: contestRunsNow, fieldday: fieldDayOnNow, activation: activationNow, satpass: satTrackOn })
+  }, [stationAnswered, contestRunsNow, fieldDayOnNow, activationNow, satTrackOn])
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {
