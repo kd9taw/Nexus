@@ -287,10 +287,21 @@ try {
             }
             if (menus === 0) { failed++; lines.push(`RED  ${size.name} ${loc}  the Satellites screen offers no menu to open`) }
             if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop did not come back after the dialogs and menus`) }
+            const before = await p.evaluate('globalThis.__satStops ?? 0')
+            const haltsBefore = await haltsNow()
+            await p.evaluate(`document.querySelector('.sats-track-stop')?.click(); 1`)
+            await sleep(300)
+            const after = await p.evaluate('globalThis.__satStops ?? 0')
+            const haltsAfter = await haltsNow()
+            if (haltsAfter !== haltsBefore) { failed++; lines.push(`RED  ${size.name} ${loc}  a press of the ■ stop asked for the station's halt ${haltsAfter - haltsBefore} times: it stops the track and nothing else`) } else haltRows++
+            if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop did not come back after its press`) }
             // THE ACTIVITY OFFER, in this screen's second row: a second board of Satellites' own, tagged for a
             // satellite pass, and a pass that then starts. The line stands in the row without making it taller (the row
             // is over the screen: a taller row pushes everything down), takes no keyboard, leaves the ■ stop where it
             // was and on top, and a real click on its Switch shows that board, the table and the stop still on it.
+            // (Out of edit mode first: while a board is edited the edit bar stands in that place, never the offer.)
+            await p.evaluate(`import('/src/components/boardEditSession.ts').then((m) => { m.leaveBoardEdit(); return 1 })`)
+            await sleep(400)
             const rowH = () => p.evaluate(`Math.round(document.querySelector('.shell-row')?.getBoundingClientRect().height ?? -1)`)
             const h0 = await rowH()
             const offered = await p.evaluate(`Promise.all([import('/src/features/widgets/boardHost.ts'), import('/src/features/boards/boardLibrary.ts'), import('/src/features/boards/activityOffer.ts')]).then(([h, lib, off]) => { const shown = (h.boardLibraryState().library.homes['section-sats']?.boards ?? [])[0]; if (!shown) return null; let id = null; h.changeBoardLibrary((l) => { const made = lib.copyOf(l, 'section-sats', shown, 'Pass board', []); if (!made.ok) return null; id = made.board.id; const out = lib.setBoardTags(made.library, 'section-sats', id, ['satpass']); return out.ok ? out.library : null }); off.tellActivities({ contest: false, fieldday: false, activation: false, satpass: false }); off.tellActivities({ contest: false, fieldday: false, activation: false, satpass: true }); return id })`)
@@ -310,13 +321,6 @@ try {
               else { await check('offer taken'); offerRows++ }
               if (await p.evaluate(`!!document.querySelector('.shell-offer')`)) { failed++; lines.push(`RED  ${size.name} ${loc}  the offer is still up after Switch`) }
             }
-            const before = await p.evaluate('globalThis.__satStops ?? 0')
-            const haltsBefore = await haltsNow()
-            await p.evaluate(`document.querySelector('.sats-track-stop')?.click(); 1`)
-            await sleep(300)
-            const after = await p.evaluate('globalThis.__satStops ?? 0')
-            const haltsAfter = await haltsNow()
-            if (haltsAfter !== haltsBefore) { failed++; lines.push(`RED  ${size.name} ${loc}  a press of the ■ stop asked for the station's halt ${haltsAfter - haltsBefore} times: it stops the track and nothing else`) } else haltRows++
             if (after - before !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  in edit mode one press of the ■ stop stopped the track ${after - before} times`) }
             else editRows++
           }
