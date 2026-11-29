@@ -159,7 +159,8 @@ describe('a factory board is never changed', () => {
 function editingOwn(): { victim: string; before: string } {
   render(<Screen />)
   enter()
-  const victim = widgetsOf({ layouts: ROSTER.layouts }).find((w) => w !== 'radioLine')!
+  // Rx Frequency shares the decode windows' column, so its removal leaves the roster a column beside it to widen into.
+  const victim = 'rxfreq'
   act(() => removeInBoardEdit(victim))
   act(() => api!.widen(widgetsOf({ layouts: own()[0].layouts })[0], 1, AT))
   act(() => api!.widen(widgetsOf({ layouts: own()[0].layouts })[0], 1, AT))
@@ -281,7 +282,8 @@ describe('Undo, Redo and Revert', () => {
   it('put back exactly what the board held; Revert is the board as edit mode found it, and can be undone', () => {
     render(<Screen />)
     enter()
-    const victim = widgetsOf({ layouts: ROSTER.layouts }).find((w) => w !== 'radioLine')!
+    // As `editingOwn`: the roster keeps a column beside it to widen into.
+    const victim = 'rxfreq'
     act(() => removeInBoardEdit(victim))
     const one = JSON.stringify(own()[0])
     const mover = widgetsOf({ layouts: own()[0].layouts })[0]

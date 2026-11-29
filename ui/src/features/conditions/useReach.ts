@@ -9,7 +9,7 @@
 //     never throws into the view.
 import { useEffect, useMemo, useState } from 'react'
 import type { MufStation } from '../../types'
-import * as api from '../../api'
+import { getKc2gMuf } from '../../api'
 import { gridToLatLon, haversineKm, bearingDeg } from '../../grid'
 import { bandLabelForMhz } from '../../band'
 import { closedByModel, reachFrom, reachVerdict, type ReachBand, type ReachVerdict } from './reach'
@@ -24,7 +24,7 @@ export function useReach(grid: string | null | undefined): { rings: ReachBand[];
     let live = true
     const load = () => {
       try {
-        void Promise.resolve(api.getKc2gMuf())
+        void Promise.resolve(getKc2gMuf())
           .then((v) => live && Array.isArray(v) && setStations(v))
           .catch(() => {})
       } catch {

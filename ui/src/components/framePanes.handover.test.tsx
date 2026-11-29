@@ -75,9 +75,10 @@ const NOT_A_PANE: Readonly<Record<string, readonly string[]>> = { JS8: ['log'] }
 const tickedOff = (name: string, ids: readonly string[]) => ids.filter((id) => !isBoxId(id) && !(NOT_A_PANE[name] ?? []).includes(id))
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+// Band activity is no Phone or CW pane any more: its stations stand on the VFOs' band displays.
 const CASES: Array<[name: string, c: Case<any>, atLeast: readonly string[]]> = [
-  ['Phone', phoneFramed, ['radioScope', 'bandSpots', 'spots', 'needed', 'contact', 'lastContacts', 'stats', 'txMetersPane']],
-  ['CW', cwFramed, ['radioScope', 'decode', 'bandSpots', 'copilot', 'spots', 'needed', 'contact', 'lastContacts', 'stats', 'txMetersPane']],
+  ['Phone', phoneFramed, ['radioScope', 'spots', 'needed', 'contact', 'lastContacts', 'stats', 'txMetersPane']],
+  ['CW', cwFramed, ['radioScope', 'decode', 'copilot', 'spots', 'needed', 'contact', 'lastContacts', 'stats', 'txMetersPane']],
   ['RTTY', rttyFramed, ['rttyStream', 'rttyTuning', 'waterfall', 'recent', 'stats']],
   ['PSK', pskFramed, ['pskStream', 'waterfall', 'recent', 'stats']],
   ['JTTY', jttyFramed, ['jttyAll', 'jttyQso', 'waterfall']],

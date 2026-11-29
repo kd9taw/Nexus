@@ -335,7 +335,7 @@ describe('Phone and CW draw the operator’s own board once one is picked, and n
   })
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  for (const [view, c, pane, widget] of [['phone', phoneFramed, 'bandActivity', 'bandSpots'], ['cw', cwFramed, 'decode', 'decode']] as Array<['phone' | 'cw', Case<any>, string, string]>) {
+  for (const [view, c, pane, widget] of [['phone', phoneFramed, 'stats', 'stats'], ['cw', cwFramed, 'decode', 'decode']] as Array<['phone' | 'cw', Case<any>, string, string]>) {
     it(`${view}: with EVERY widget taken off its own board, every stop control is where it was and as operable, in the strip and the dock`, async () => {
       c.render(panelsWith<string>([]))
       await settle()
@@ -424,8 +424,8 @@ describe('Phone and CW draw the operator’s own board once one is picked, and n
     expect(set).not.toHaveBeenCalled()
     expect(vi.mocked(pushToast).mock.calls.map((x) => x[0])).toEqual([t('boards.lock.air'), t('boards.lock.air')])
     // A pane of the canvas: its close button applies on the air, as it always did; the head and every stop control stay.
-    await act(async () => void fireEvent.click(document.querySelector<HTMLElement>('[data-pane="bandActivity"] button[aria-label^="Hide"]')!))
-    expect(widgets('phone')).toEqual(before.filter((w) => w !== 'bandSpots'))
+    await act(async () => void fireEvent.click(document.querySelector<HTMLElement>('[data-pane="stats"] button[aria-label^="Hide"]')!))
+    expect(widgets('phone')).toEqual(before.filter((w) => w !== 'stats'))
     expect(head()).toEqual(headBefore)
     expect(stops(phoneFramed)).toEqual(where)
   })

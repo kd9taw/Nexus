@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { BOARD_TIERS, MAX_COLS, cellRole, layoutFits, resolveLayout, rowCount, type BoardLayout, type BoardTier } from './boardGrid'
-import { boardCatalog, coerceBoard, sizingOf, widgetsOf, type Board } from './boardSchema'
+import { HEAD_FILL_MAX_EM, boardCatalog, coerceBoard, sizingOf, widgetsOf, type Board } from './boardSchema'
 import {
   GUIDE_UNITS,
   HISTORY_MAX,
@@ -258,7 +258,7 @@ describe('the head’s height, and one arrangement for every size', () => {
   it('the height as the gate keeps it (hundredths of an em, inside its range), per size; null puts the factory height back; a free frame has no head', () => {
     const b = ok(setHeadFill(board(), 'lg', 12.504, ctx))
     expect(b.headFill).toEqual({ lg: 12.5 })
-    expect(ok(setHeadFill(b, 'md', 999, ctx)).headFill).toEqual({ md: 60, lg: 12.5 })
+    expect(ok(setHeadFill(b, 'md', 999, ctx)).headFill).toEqual({ md: HEAD_FILL_MAX_EM, lg: 12.5 })
     expect(ok(setHeadFill(b, 'md', 1, ctx)).headFill).toEqual({ md: 5, lg: 12.5 })
     expect(ok(setHeadFill(b, 'lg', null, ctx)).headFill).toBeUndefined()
     expect(setHeadFill(b, 'lg', 12.5, ctx)).toEqual({ ok: false, reason: 'unchanged' })
