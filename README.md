@@ -520,11 +520,6 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
   **[PMTiles](https://github.com/protomaps/PMTiles)** (BSD-3-Clause), with Noto Sans labels (SIL
   OFL 1.1). The map data is downloaded only when you ask for it and is never part of Nexus itself
   (see **[NOTICE](NOTICE)**).
-- **[Inter](https://github.com/rsms/inter)** (SIL OFL 1.1) — **Rasmus Andersson** and the Inter
-  Project Authors, and **[JetBrains Mono](https://github.com/JetBrains/JetBrainsMono)** (SIL OFL
-  1.1) — **JetBrains** (Philipp Nurullin, Konstantin Bulenkov). The interface's text and readout
-  fonts, bundled in a subset so the app looks the same on Windows, macOS and Linux; the fonts stay
-  under their own licence (see **[NOTICE](NOTICE)**).
 - **[Opus](https://opus-codec.org/)** (BSD-3-Clause) — the **Xiph.Org Foundation** and
   contributors. Nexus Remote compresses station receive audio with **libopus**, linked
   statically through the [`opus`](https://github.com/SpaceManiac/opus-rs) (MIT/Apache-2.0) and
