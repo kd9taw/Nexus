@@ -496,3 +496,106 @@ describe('Phone on the air: no route changes the head', () => {
     expect(head()).toEqual(before)
   })
 })
+
+describe('on the air, Band activity’s ⊞ entry is refused, and no entry but the operator’s allowed ones changes the head', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    __resetDurableForTest()
+    __resetBoardHostForTests()
+    vi.mocked(pushToast).mockClear()
+  })
+  const onAir = { ...snap, radio: { ...snap.radio, transmitting: true } } as typeof snap
+  /** THE ENTRIES THE OPERATOR ALLOWED TO CHANGE THE HEAD ON THE AIR (ruling of 2026-11-29: "Allow those, refuse only
+   *  Band activity"): each changes a group inside a pane of the head (the Levels, the rig's DSP). Any other entry that
+   *  changes the head on the air, a new one included, fails the sweep. */
+  const ALLOWED_ON_AIR: Record<'phone' | 'cw', string[]> = {
+    phone: [t('phone.panel.receiver'), t('phone.panel.transmitter')],
+    cw: [t('cw.panel.dsp'), t('cw.panel.rxdsp')],
+  }
+  /** The head as drawn: every element and attribute in it, so a widget's own content counts as well as which widgets. */
+  const headHtml = (view: string) => frame(view)!.querySelector('.board-head')!.outerHTML
+  const mkPanels = () => {
+    const set = vi.fn()
+    let removed: string[] = []
+    const mk = () => ({ ...panelsWith<string>(removed), setPanelState: (id: string, s: string) => { set(id, s); removed = s === 'removed' ? [...removed, id] : removed.filter((x) => x !== id) } })
+    return { set, mk }
+  }
+  const viewOf = (v: 'phone' | 'cw', s: typeof snap, panels: unknown) => (
+    <>
+      <ShellSlotHost name="boardTools" className="shell-group board-tools" />
+      {v === 'phone' ? <PhoneCockpit snap={s} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels as never} framed /> : <CwCockpit snap={s} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels as never} framed />}
+    </>
+  )
+
+  for (const v of ['phone', 'cw'] as const) {
+    it(`${v}: the Band activity tick (the markers on the VFOs' band displays, in the head) is refused with the reason, and nothing is written`, async () => {
+      const { set, mk } = mkPanels()
+      const r = render(viewOf(v, snap, mk()))
+      await settle()
+      r.rerender(viewOf(v, onAir, mk()))
+      await settle()
+      const before = headHtml(v)
+      fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+      await act(async () => void fireEvent.click(screen.getByRole('checkbox', { name: t(`${v}.panel.bandActivity`) })))
+      r.rerender(viewOf(v, onAir, mk()))
+      await settle()
+      expect(set).not.toHaveBeenCalled()
+      expect(vi.mocked(pushToast).mock.calls.map((c) => c[0])).toEqual([t('boards.lock.air')])
+      expect(headHtml(v)).toBe(before)
+    })
+
+    it(`${v}: ⊞ Undo on the air is refused with the reason where it flips Band activity, and is the record's Undo where it flips another entry`, async () => {
+      const undo = vi.fn()
+      const mk = (flips: string[]) => ({ ...panelsWith<string>(['bandActivity']), undo, canUndo: true, undoFlips: flips })
+      const r = render(viewOf(v, snap, mk(['bandActivity'])))
+      await settle()
+      r.rerender(viewOf(v, onAir, mk(['bandActivity'])))
+      await settle()
+      fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+      await act(async () => void fireEvent.click(screen.getByRole('button', { name: /undo/i })))
+      expect(undo).not.toHaveBeenCalled()
+      expect(vi.mocked(pushToast).mock.calls.map((c) => c[0])).toEqual([t('boards.lock.air')])
+      // Another entry's change: Undo applies on the air, as it always did.
+      r.rerender(viewOf(v, onAir, mk([v === 'phone' ? 'transmitter' : 'dsp'])))
+      await settle()
+      await act(async () => void fireEvent.click(screen.getByRole('button', { name: /undo/i })))
+      expect(undo).toHaveBeenCalledTimes(1)
+      // Off the air Band activity's Undo is the record's, as ever.
+      r.rerender(viewOf(v, snap, mk(['bandActivity'])))
+      await settle()
+      await act(async () => void fireEvent.click(screen.getByRole('button', { name: /undo/i })))
+      expect(undo).toHaveBeenCalledTimes(2)
+    })
+
+    for (const arrangement of ['auto', 'console', 'strip'] as const) {
+      it(`${v}, ${arrangement}: EVERY entry of ⊞ Panels, ticked on the air, is refused with the reason or leaves the head exactly as drawn`, async () => {
+        const { mk } = mkPanels()
+        const r = render(viewOf(v, snap, mk()))
+        await settle()
+        await act(async () => void fireEvent.click(within(screen.getByRole('group', { name: t('radio.arrangement.aria') })).getByRole('button', { name: t(`radio.arrangement.${arrangement}.label`) })))
+        await settle()
+        r.rerender(viewOf(v, onAir, mk()))
+        await settle()
+        fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+        const names = screen.getAllByRole('checkbox').map((b) => b.getAttribute('aria-label') ?? b.closest('label')?.textContent ?? '')
+        expect(names.length, 'no ⊞ entries: the sweep is vacuous').toBeGreaterThan(4)
+        const offenders: string[] = []
+        const allowed = new Set(ALLOWED_ON_AIR[v])
+        for (const [i] of names.entries()) {
+          for (const pass of [0, 1]) {
+            r.rerender(viewOf(v, onAir, mk()))
+            await settle()
+            const before = headHtml(v)
+            vi.mocked(pushToast).mockClear()
+            await act(async () => void fireEvent.click(screen.getAllByRole('checkbox')[i]))
+            r.rerender(viewOf(v, onAir, mk()))
+            await settle()
+            const refused = vi.mocked(pushToast).mock.calls.some((c) => c[0] === t('boards.lock.air'))
+            if (!refused && headHtml(v) !== before && !allowed.has(names[i])) offenders.push(`${names[i]} (${pass === 0 ? 'first' : 'second'} press)`)
+          }
+        }
+        expect(offenders).toEqual([])
+      })
+    }
+  }
+})

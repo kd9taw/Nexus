@@ -335,7 +335,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         (ui/probe/ftdock-probe.mjs; it builds nothing)
   --desktop radioframematrix   the same probe's voice-keyer fold check at every other screen-matrix entry (Phone)
   --desktop radioframestage    the same probe's check that neither the Dashboard opening nor the large TX meters pane
-                        moves Stop TX or PTT, at every matrix entry, the ultra-wides and three windows between (Phone)
+                        moves Stop TX or PTT, at every matrix entry, the ultra-wides and three windows between, and
+                        that the Band Activity tick on the air moves no Stop TX at 1366 and 1920 (Phone)
   --desktop radioframestagecw  the same, on CW (Stop TX and Send)
   --desktop radioframe  (run as four: this one is the windows below; see radioframematrix, radioframestage and
                         radioframestagecw) Phone and CW in their board frames in the real app, at digishell's small windows, the
