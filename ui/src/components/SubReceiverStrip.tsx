@@ -12,26 +12,31 @@
 //
 // ⚠️ A NEW COMPONENT, NOT A WIDENED SHARED ONE. The dual-receiver ruling D9 puts the Sub's
 // meters and scope PER HOST, so no meter host changes: this is not `SMeter` (one host) or
-// `TxMeters` (three) grown a Sub mode. It draws no meter at all: nothing reads the Sub's S-meter
-// in this build, and a second meter that never moves is the one thing this programme set out not
-// to ship. The scope's hosts were named later (operator ruling 2026-10-05, "Phone and CW
+// `TxMeters` (three) grown a Sub mode. It draws no meter face: the Sub's S reading is a word
+// beside its dial, and a second needle is not this row's to add. The scope's hosts were named later (operator ruling 2026-10-05, "Phone and CW
 // scopes"): both hand `PhoneScope` the Sub's marker (`subScopeMarker`, below), drawn exactly
 // while this row is.
 //
 // What it draws, all of it from the snapshot and the controls table:
-//   · the Sub's dial where the engine knows it (the uplink an acknowledged satellite split
-//     rides), else "—" — the frequency is not read back;
+//   · the Sub's dial, band and mode — the uplink an acknowledged satellite split rides, else what
+//     the radio REPORTS (`receivers.subReadRoute`: read every second on an IC-7610; on an
+//     IC-9700 on Read or slowly while the dial is still), else "—";
+//   · the Sub's S reading as the radio's own words (S7, S9+10) — text, not a second meter (D9
+//     keeps meters per host);
+//   · a Read button where each read moves the radio's selection (`onRequest`), so the operator
+//     decides when it does;
 //   · the Sub's rows the table offers (`subChainControls`): RF, AF and squelch where the vendor
 //     table credits the Sub with the stage (D7) and the CAT path can name the Sub — each one
-//     showing the value the RADIO ACCEPTED, never a reading;
+//     showing what the radio last REPORTED or ACCEPTED, whichever is newer;
 //   · one line for each honest "no": a level NOT CONFIRMED for the Sub (never "not on this
-//     radio"), and that these levels are set, not read back.
+//     radio"), and how the values are known: set and not read back, or read on request.
 import { useEffect, useRef, useState } from 'react'
 import type { AppSnapshot, RadioStatus, ReceiverStatus } from '../types'
-import { setSubLevel } from '../api'
+import { readSubReceiver, setSubLevel } from '../api'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
 import { formatDialMhz } from './FrequencyReadout'
+import { sLabel } from './SMeter'
 import { WheelRange } from './WheelRange'
 import {
   deadControlProps,
@@ -87,15 +92,44 @@ export function SubReceiverStrip({
   const rows = subChainControls(state)
   const unconfirmed = subUnconfirmedPlates(state)
   const dial = sub.dialMhz
+  const route = receivers.subReadRoute ?? null
+  // The commanded sideband while a split rides the Sub; otherwise the mode the radio reports.
+  const modeTag = sub.sideband ?? sub.rigMode ?? null
+  const read = () => {
+    void readSubReceiver()
+      .then((s) => onSnap?.(s))
+      .catch(() => pushToast(t('phone.sub.read.failed'), 'error'))
+  }
   return (
     <div className="ph-chain ph-subrx" role="group" aria-label={t('phone.sub.aria')} data-receiver="sub">
       <span className="ph-chain-item ph-subrx-head">
         <span className="ph-dsplev-lbl">{SUB}</span>
-        <span className="ph-subrx-dial mono" data-sub-dial title={dial == null ? t('phone.sub.dial.unread') : undefined}>
+        <span
+          className="ph-subrx-dial mono"
+          data-sub-dial
+          title={dial == null ? t(route ? 'phone.sub.dial.notYet' : 'phone.sub.dial.unread') : undefined}
+        >
           {dial == null ? DASH : formatDialMhz(dial)}
         </span>
         {dial != null && sub.band ? <span className="ph-subrx-tag mono">{sub.band}</span> : null}
-        {dial != null && sub.sideband ? <span className="ph-subrx-tag mono">{sub.sideband}</span> : null}
+        {dial != null && modeTag ? <span className="ph-subrx-tag mono">{modeTag}</span> : null}
+        {sub.smeterDb != null ? (
+          <span className="ph-subrx-tag mono" data-sub-smeter aria-label={t('phone.sub.smeter.aria')}>
+            {sLabel(sub.smeterDb)}
+          </span>
+        ) : null}
+        {route === 'onRequest' ? (
+          <button
+            type="button"
+            className="settings-linkbtn"
+            data-sub-read
+            title={t('phone.sub.read.title')}
+            disabled={!catOk || receivers.subReadPending === true}
+            onClick={read}
+          >
+            {t('phone.sub.read')}
+          </button>
+        ) : null}
       </span>
       {rows.map((c) => (
         <SubLevelRow
@@ -113,11 +147,15 @@ export function SubReceiverStrip({
           {t('phone.sub.unconfirmed', { plates: unconfirmed.join(' · ') })}
         </p>
       )}
-      {rows.length > 0 && (
+      {route === 'onRequest' ? (
+        <p className="ph-chain-absent" role="note">
+          {t('phone.sub.readOnRequest')}
+        </p>
+      ) : route == null && rows.length > 0 ? (
         <p className="ph-chain-absent" role="note">
           {t('phone.sub.setNotRead')}
         </p>
-      )}
+      ) : null}
     </div>
   )
 }
@@ -150,9 +188,9 @@ export function MainReceiverPlate({ radio, catOk }: { radio: RadioStatus; catOk:
   )
 }
 
-/** One Sub level. The thumb follows the operator's hand; the READOUT is what the radio accepted
- *  — so a value the radio refused shows as the thumb and the readout disagreeing, which is the
- *  truth, rather than as a number nobody confirmed. */
+/** One Sub level. The thumb follows the operator's hand; the READOUT is what the radio last
+ *  reported or accepted — so a value the radio refused shows as the thumb and the readout
+ *  disagreeing, which is the truth, rather than as a number nobody confirmed. */
 function SubLevelRow({
   control,
   sub,

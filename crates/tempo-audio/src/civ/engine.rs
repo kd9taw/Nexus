@@ -836,6 +836,13 @@ pub(crate) mod tests_support {
         /// width stays as it was; a read of it is answered as ever. A radio that answers reads but
         /// not that write, which is not a refusal.
         pub drop_filter_width_writes: u32,
+        /// Fault injection — the next N READS that act on the Sub band (`03`, `04`, `14 …`,
+        /// `15 02` with no value, plain with the Sub selected or named by `29 01`) get no
+        /// answer: a radio gone quiet inside a Sub read. Selection commands answer as ever.
+        pub drop_sub_reads: u32,
+        /// Fault injection — the next N Sub selects (`07 D1`) TAKE (the band is selected) but
+        /// get no answer: the one fault in which a select reads as failed and has landed.
+        pub drop_sub_select: u32,
         /// THE `1A 05` MENU, item → its one data byte. A read of an item held here is answered
         /// `1A 05 <item> <value>`; a read of any other item is refused (`FA`), the way a radio
         /// answers an item its menu does not have. A write is stored, so a test that must see
@@ -962,6 +969,17 @@ pub(crate) mod tests_support {
             r.nak_mode_writes -= 1;
             return Some((0xFA, Vec::new()));
         }
+        // See `Regs::drop_sub_reads`.
+        let plain_read = match cmd {
+            0x03 | 0x04 => data.is_empty(),
+            0x14 => data.len() == 1,
+            0x15 => data == [0x02],
+            _ => false,
+        };
+        if plain_read && on_sub && r.drop_sub_reads > 0 {
+            r.drop_sub_reads -= 1;
+            return Some((SILENT, Vec::new()));
+        }
         // See `Regs::nak_band_mode_reads`.
         if cmd == 0x26 && data.len() == 1 && r.nak_band_mode_reads > 0 {
             r.nak_band_mode_reads -= 1;
@@ -1016,6 +1034,10 @@ pub(crate) mod tests_support {
             }
             (0x07, Some(0xD1)) => {
                 r.sel_sub = true;
+                if r.drop_sub_select > 0 {
+                    r.drop_sub_select -= 1;
+                    return Some((SILENT, Vec::new()));
+                }
                 None
             }
             (0x07, Some(0x00 | 0x01)) => None,
@@ -1441,6 +1463,8 @@ pub(crate) mod tests_support {
                         sub_filter_raw: 0x15, // code 15: 1.1 kHz — another number, on purpose
                         nak_filter_width: 0,
                         drop_filter_width_writes: 0,
+                        drop_sub_reads: 0,
+                        drop_sub_select: 0,
                         menus: std::collections::BTreeMap::new(),
                         acted: Vec::new(),
                         wire: Vec::new(),

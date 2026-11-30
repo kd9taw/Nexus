@@ -451,6 +451,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("read_custom_awards_file",        RunsAtShack, "Checks a custom awards file's text; keeps nothing."),
     ("read_rotator",                   RunsAtShack, "The shack's rotator."),
     ("read_rotator_state",             RunsAtShack, "The shack's rotator."),
+    ("read_sub_receiver",              RunsAtShack, "The shack's rig control; reads the sub receiver, keys nothing."),
     ("recently_deleted_qsos",          RunsAtShack, "The contacts deleted from the shack's logbook and not put back."),
     ("recordings_location",            RunsAtShack, "The path of the shack's recordings, for display."),
     ("redecode",                       RunsAtShack, "Runs the shack's decoder again."),

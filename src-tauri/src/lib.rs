@@ -33585,6 +33585,22 @@ fn set_sub_level(
     Ok(eng.snapshot())
 }
 
+/// Read the SUB receiver of a dual-receiver radio back now — the operator's Read. The radio loop
+/// makes the read at receive time (never while anything is keyed) and the next snapshot carries
+/// the Sub's dial, mode, S-meter and levels in `radio.receivers.sub`. On an IC-9700 this is the
+/// one way besides the slow read while the dial is still, because each read selects the Sub band
+/// and hands the selection back.
+///
+/// REFUSED with the reason where no read could reach the Sub: no Sub offered for this radio, or a
+/// connection that cannot read it.
+#[tauri::command(async)]
+fn read_sub_receiver(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.request_sub_read()
+        .map_err(|refusal| refusal.to_string())?;
+    Ok(eng.snapshot())
+}
+
 /// Ask for a change to one of a FlexRadio's slices — a slice of ours that is not the transmit
 /// slice — through Nexus's own Flex client. `index` is the radio's slice number (0 is slice A);
 /// `intent` is a typed request (`{"kind":"tune","mhz":7.0355}`, `{"kind":"mute","muted":true}`,
@@ -58156,6 +58172,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_rf_gain,
         set_squelch,
         set_sub_level,
+        read_sub_receiver,
         set_slice,
         set_agc,
         set_split,

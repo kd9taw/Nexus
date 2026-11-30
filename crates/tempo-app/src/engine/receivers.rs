@@ -40,7 +40,7 @@
 //! or PRESENT without an offer (a shared front end, category 2, which v1 does not offer, D2).
 //!
 //! ## What the Sub holds, in this build
-//! Only what the engine knows, which is two facts. On a satellite cross-band pair the native
+//! What the engine knows, which is two facts, and what the radio reports. On a satellite cross-band pair the native
 //! CI-V daemon writes the uplink into the Sub band and reads it back, and the radio loop says so
 //! ([`Engine::rig_split_applied_on`]): while that acknowledged split stands, the Sub's dial is
 //! the uplink and its sideband the one Nexus commands for it. And the RF, AF and squelch levels
@@ -49,10 +49,11 @@
 //! present and silent (the configured-but-silent state of `amp: Option<AmpStatusDto>`), never a
 //! zero and never a guess.
 //!
-//! Nothing polls the Sub over CAT yet. The broker's per-receiver verbs (`CivBackend::*_on`)
-//! address it, and the Sub's level WRITES reach them through `L Sub …`; but on an IC-9700, which
-//! has no band-directed command, every Sub read is a select-Sub / read / select-Main round trip,
-//! so a poll at the loop's meter rate would flip the operator's selection several times a second.
+//! And what the RADIO REPORTS about its Sub, where a CAT path can read it (`engine::sub_readback`):
+//! its dial, mode, S-meter and receive levels — every second on an IC-7610, which names the Sub
+//! on the wire; on an IC-9700, where every read is a select-Sub / read / select-Main round trip,
+//! only on the operator's Read or slowly while the dial is still. The uplink keeps the dial while
+//! a split rides the Sub band, so the Sub row shows the frequency the licence gate judges.
 //!
 //! ## ⚠️ "Main" is what the broker addresses as Main
 //! On an IC-9700 an operator who selects Sub at the front panel is followed by every receive
@@ -562,6 +563,24 @@ impl Engine {
         sub.rf_gain = self.sub_level_accepted(SubLevel::Rf);
         sub.af_gain = self.sub_level_accepted(SubLevel::Af);
         sub.squelch = self.sub_level_accepted(SubLevel::Sql);
+        // What the radio REPORTED about its Sub (`engine::sub_readback`). The uplink above keeps
+        // the dial while a split rides the Sub band: that is the frequency the licence gate
+        // judges, and the Sub row must show the same one. A level the radio accepted after the
+        // read is already folded into the reading.
+        if let Some(r) = self.sub_reading() {
+            if sub.dial_mhz.is_none() {
+                if let Some(hz) = r.dial_hz {
+                    let mhz = hz as f64 / 1e6;
+                    sub.dial_mhz = Some(mhz);
+                    sub.band = Some(band_for_dial(mhz).unwrap_or("").to_string());
+                }
+            }
+            sub.rig_mode = r.mode.clone();
+            sub.smeter_db = r.smeter_db;
+            sub.rf_gain = r.rf_gain.or(sub.rf_gain);
+            sub.af_gain = r.af_gain.or(sub.af_gain);
+            sub.squelch = r.squelch.or(sub.squelch);
+        }
         sub
     }
 

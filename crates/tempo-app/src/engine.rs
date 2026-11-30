@@ -257,6 +257,7 @@ mod stop_hold_tests;
 #[cfg(test)]
 mod streamed_decode_tests;
 pub mod sub_controls;
+pub mod sub_readback;
 mod tci;
 /// A radio on the TCI connection: what Nexus may transmit through an SDR program, and a spot
 /// clicked in its panadapter.
@@ -5309,6 +5310,9 @@ pub struct Engine {
     /// The SUB receiver's levels — what the operator asked of it and what the radio accepted,
     /// keyed to the radio in play. See [`sub_controls`].
     sub_controls: sub_controls::SubControls,
+    /// What the radio reports about its SUB receiver, keyed to the radio in play. See
+    /// [`sub_readback`].
+    sub_readback: sub_readback::SubReadback,
     /// A FlexRadio's slices as Nexus's own Flex client reports them, and the intents waiting for
     /// them, keyed to the radio in play. See [`slices`].
     flex_slices: slices::FlexSlices,
@@ -8335,6 +8339,7 @@ impl Engine {
             squelch: None,
             rig_squelch: None,
             sub_controls: Default::default(),
+            sub_readback: Default::default(),
             flex_slices: Default::default(),
             nr_level: None,
             rig_nr_level: None,

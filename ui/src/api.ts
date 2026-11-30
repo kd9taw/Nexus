@@ -3712,6 +3712,13 @@ export async function setSubLevel(level: 'rf' | 'af' | 'sql', value: number): Pr
   return invoke<AppSnapshot>('set_sub_level', { level, value })
 }
 
+/** Read the SUB receiver back now (the SUB row's Read). The radio loop reads it at receive time;
+ *  a later snapshot carries the reading in `radio.receivers.sub`. REJECTS, with the reason, where
+ *  no read can reach the Sub. */
+export async function readSubReceiver(): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('read_sub_receiver')
+}
+
 /** Ask for a change to one of a FlexRadio's slices through Nexus's own Flex client — a slice of
  * ours that is not the transmit slice (the transmit slice follows the radio's dial). `index` is
  * the radio's slice number (0 is slice A). The radio's own report shows the result in a later

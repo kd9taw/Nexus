@@ -1994,6 +1994,12 @@ export interface ReceiversStatus {
   /** Can Nexus command the Sub's controls on the CAT path serving this radio. null = not
    *  known, which offers nothing. */
   subCommandable?: boolean | null
+  /** How the Sub is READ BACK on this CAT path: `live` (named on the wire, read every second —
+   *  the IC-7610) or `onRequest` (each read selects the Sub band and hands it back — the IC-9700:
+   *  read on Read, or slowly while the dial is still). Absent where nothing reads the Sub. */
+  subReadRoute?: 'live' | 'onRequest' | null
+  /** The operator pressed Read and the station has not answered yet. */
+  subReadPending?: boolean | null
   /** The receivers the radio numbers itself — a Flex's slices, ours and other clients', in
    *  the radio's order. Absent on every radio whose receivers are Main and the Sub. */
   set?: ReceiverStatus[]

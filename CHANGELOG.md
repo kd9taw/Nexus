@@ -5,7 +5,11 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.26.0] — 2026-11-29
+## [Unreleased]
+
+### Added
+- **The SUB row shows what the radio's second receiver is doing.** On an IC-7610 or IC-9700 on Nexus's own CI-V, the SUB row on Phone and CW now shows the sub receiver's frequency, band, mode and S reading (S7, S9+10), and its RF gain (and AF gain and squelch on the IC-7610) as the radio reports them. The IC-7610 names its sub receiver in each command, so it is read about once a second and nothing on the radio moves. The IC-9700 has no such command: each read briefly selects the sub band and hands it straight back to Main, so it is read only when you press **Read** on the SUB row, or every few seconds while the main dial is still, never while you tune and never while anything is transmitting. Needs checking on a real IC-7610 and IC-9700.
+
 
 ### Added
 - **A new look for every screen (Beta).** The left rail and the old top bar are gone, so every screen has the whole width of the window. One bar across the top holds the callsign, eight areas (Operate, Conditions, Hunt, Log, Events, Station, Networks, Settings), the TX lamp, the dial and mode, CAT, the NOW chips and UTC. Under it, a second row lists the sections of the area you are in, with that screen's own tools at its right end. Rest the pointer on an area for a moment, or press the down arrow on it, and a list of its sections opens, so any screen is one move away; a click on the area opens the section you last used there. Areas and sections can be dragged to reorder them, and the order you gave the old rail carries over. A gear in the second row opens Settings at that screen's own settings. Once you star a satellite, Satellites gets a place of its own in the bar, after Hunt. When the bar is full it wraps onto another line rather than hiding anything behind a scroll.

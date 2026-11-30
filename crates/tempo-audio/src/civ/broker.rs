@@ -78,6 +78,7 @@ use super::frame::Frame;
 use super::scope::ScopeSweep;
 use crate::dualrx::ReceiverId;
 use crate::rigctld_server::{serve_connection, RigBackend, SetFault};
+use tempo_app::engine::sub_readback::{SubItem, SubReadRoute, SubReading};
 
 /// How THIS radio lets a command name the receiver it is for — decided once, from the model,
 /// never from the bus. See the module note.
@@ -121,6 +122,19 @@ impl RxAddressing {
             }
             _ => RxAddressing::Single,
         }
+    }
+}
+
+/// The Sub's mode as the rest of Nexus names it, from a by-name `26 01` read: the plain mode,
+/// `PKT…` where the DATA byte says D1–D3 (A7380-7EX-4 p. 13). Unlike Main's `m` read
+/// ([`commands::parse_band_mode`] says why that one reads past the byte), nothing compares
+/// the Sub's name against a commanded mode, so the radio's whole answer is shown.
+fn sub_mode_name(mode: Mode, data: Option<u8>) -> String {
+    match (mode, data.is_some_and(|d| d != 0)) {
+        (Mode::Usb, true) => "PKTUSB".to_string(),
+        (Mode::Lsb, true) => "PKTLSB".to_string(),
+        (Mode::Fm, true) => "PKTFM".to_string(),
+        (m, _) => m.name().to_string(),
     }
 }
 
@@ -931,6 +945,163 @@ impl CivBackend {
         } else {
             (rx == ReceiverId::Main).then_some(None)
         }
+    }
+
+    // ---- reading the Sub back (`tempo_app::engine::sub_readback`) ----
+
+    /// How a read reaches the Sub on this radio, or `None` where there is no Sub to read — the
+    /// radio loop's cadence follows it (`sub_readback::sub_read_due`). Fixed by the model, like
+    /// [`RxAddressing`].
+    pub(crate) fn sub_read_route(&self) -> Option<SubReadRoute> {
+        match self.rx_addressing {
+            RxAddressing::Single => None,
+            // `25 01`, `26 01` and `29 01 …` name the Sub; nothing on the radio moves.
+            RxAddressing::BandDirected(_) => Some(SubReadRoute::Live),
+            // Every read selects the Sub band and hands it back.
+            RxAddressing::HeldSelection => Some(SubReadRoute::OnRequest),
+        }
+    }
+
+    /// ⭐ READ THE SUB BACK: the `items` asked for — its dial, mode, S-meter and the receive
+    /// levels its own stages carry ([`SubItem::for_model`]; an item outside that is not asked).
+    /// `None` = no Sub on this radio, or a read that could not be made without leaving the
+    /// selection somewhere it should not be. A value the radio did not answer is `None` in the
+    /// reading, never a zero.
+    ///
+    /// - **IC-7610** ([`RxAddressing::BandDirected`]): the dial and mode by name (`25 01`,
+    ///   `26 01`, A7380-7EX-4 p. 13), the S-meter and levels band-directed (`29 01 15 02`,
+    ///   `29 01 14 …`, p. 9). Nothing is selected; the panel never moves. The radio loop asks one
+    ///   item per tick.
+    /// - **IC-9700** ([`RxAddressing::HeldSelection`]): ONE window for every item asked — select
+    ///   Sub (`07 D1`), the dial (`03`), the mode (`04`), the S-meter (`15 02`), the RF gain
+    ///   (`14 02`), then select Main (`07 D0`) — under the band lock, through
+    ///   [`Self::on_receiver`], which hands the selection back whatever the reads answered. A
+    ///   refused hand-back is tried again at once ([`Self::ensure_main`]), and while it stands no
+    ///   new Sub window opens.
+    ///
+    /// ⛔ NEVER FROM THE KEYING PATH, and the radio loop never calls it while anything is keyed:
+    /// on an IC-9700 it moves the selection, and no selection may move on the air.
+    pub(crate) fn read_sub(&self, items: &[SubItem]) -> Option<SubReading> {
+        let model = self.model?;
+        let credited = SubItem::for_model(model.hamlib_model());
+        let items: Vec<SubItem> = items
+            .iter()
+            .copied()
+            .filter(|i| credited.contains(i))
+            .collect();
+        // The plain read for an item, and the reply it expects.
+        let plain = |item: SubItem| -> (Frame, Expect) {
+            let level = |sub: u8| {
+                (
+                    commands::read_dsp_level(self.addr, sub),
+                    Expect::Reply {
+                        cmd: 0x14,
+                        sub: Some(sub),
+                    },
+                )
+            };
+            match item {
+                SubItem::Dial => (
+                    commands::read_freq(self.addr),
+                    Expect::Reply {
+                        cmd: 0x03,
+                        sub: None,
+                    },
+                ),
+                SubItem::Mode => (
+                    commands::read_mode(self.addr),
+                    Expect::Reply {
+                        cmd: 0x04,
+                        sub: None,
+                    },
+                ),
+                SubItem::Smeter => (
+                    commands::read_smeter(self.addr),
+                    Expect::Reply {
+                        cmd: 0x15,
+                        sub: Some(0x02),
+                    },
+                ),
+                SubItem::RfGain => level(commands::LVL_RF),
+                SubItem::AfGain => level(commands::LVL_AF),
+                SubItem::Squelch => level(commands::LVL_SQL),
+            }
+        };
+        let mut reading = SubReading::default();
+        let fold = |reading: &mut SubReading, item: SubItem, reply: Option<Frame>| {
+            let Some(f) = reply else { return };
+            let level =
+                |sub: u8| commands::parse_dsp_level_raw(&f, sub).map(|raw| f32::from(raw) / 255.0);
+            match item {
+                SubItem::Dial => reading.dial_hz = commands::parse_freq(&f, Some(model)),
+                SubItem::Mode => {
+                    reading.mode = commands::parse_mode(&f).map(|(m, _)| m.name().to_string())
+                }
+                SubItem::Smeter => {
+                    reading.smeter_db = commands::parse_smeter_raw(&f)
+                        .map(|raw| commands::smeter_db_rel_s9(raw).round() as i32)
+                }
+                SubItem::RfGain => reading.rf_gain = level(commands::LVL_RF),
+                SubItem::AfGain => reading.af_gain = level(commands::LVL_AF),
+                SubItem::Squelch => reading.squelch = level(commands::LVL_SQL),
+            }
+        };
+        match self.rx_addressing {
+            RxAddressing::Single => return None,
+            RxAddressing::BandDirected(_) => {
+                let band = commands::BAND_SUB;
+                for item in items {
+                    match item {
+                        // The dial and mode name their band in their own first byte.
+                        SubItem::Dial => {
+                            reading.dial_hz = self
+                                .read(commands::read_band_freq(self.addr, band), 0x25, Some(band))
+                                .ok()
+                                .and_then(|f| commands::parse_band_freq(&f, band));
+                        }
+                        SubItem::Mode => {
+                            reading.mode = self
+                                .read(commands::read_band_mode(self.addr, band), 0x26, Some(band))
+                                .ok()
+                                .and_then(|f| {
+                                    let (m, _) = commands::parse_band_mode(&f, band)?;
+                                    Some(sub_mode_name(m, commands::parse_band_data_mode(&f, band)))
+                                });
+                        }
+                        // Every other item carries the band-directed mark: no select, no lock.
+                        _ => {
+                            let reply = self
+                                .on_receiver(ReceiverId::Sub, vec![plain(item)])?
+                                .pop()
+                                .and_then(Result::ok);
+                            fold(&mut reading, item, reply);
+                        }
+                    }
+                }
+            }
+            RxAddressing::HeldSelection => {
+                if items.is_empty() {
+                    return Some(reading);
+                }
+                let frames = items.iter().map(|i| plain(*i)).collect();
+                let Some(out) = self.on_receiver(ReceiverId::Sub, frames) else {
+                    // The hand-back was refused (or the selection was already stranded): try
+                    // it once more NOW rather than leave Main's commands — and a key the
+                    // operator presses — to the next verb that happens to repair it.
+                    let mut g = self.band();
+                    if !self.ensure_main(&mut g) {
+                        super::diag::note(
+                            "Sub read-back: the radio would not hand the selection back to Main",
+                        );
+                    }
+                    return None;
+                };
+                for (item, reply) in items.into_iter().zip(out) {
+                    fold(&mut reading, item, reply.ok());
+                }
+            }
+        }
+        Some(reading)
     }
 
     // ---- the per-receiver verbs, for a named receiver. `RigBackend` passes Main. ----
@@ -2138,6 +2309,18 @@ impl CivDaemon {
     /// daemon's life — it is the model's addressing, not a reading.
     pub fn names_receivers(&self) -> bool {
         self.names_receivers
+    }
+
+    /// How a read reaches this radio's Sub — `None` where it has none this daemon addresses.
+    /// See `CivBackend::sub_read_route`.
+    pub fn sub_read_route(&self) -> Option<SubReadRoute> {
+        self.civ.sub_read_route()
+    }
+
+    /// Read the Sub's `items` back — see `CivBackend::read_sub`. The radio loop calls it at
+    /// receive time only, when `sub_readback::sub_read_due` says so.
+    pub fn read_sub(&self, items: &[SubItem]) -> Option<SubReading> {
+        self.civ.read_sub(items)
     }
 
     /// Main's IF filter width in `mode` — the name the `m` read just reported. See
@@ -5898,6 +6081,195 @@ mod tests {
         let n = regs.lock().unwrap().log.len();
         assert_eq!(send(&b, "L Sub AF 0.500"), "RPRT -1\n");
         assert_eq!(regs.lock().unwrap().log.len(), n, "IC-7300: nothing sent");
+    }
+
+    /// ⭐ IC-7610 SUB READ-BACK — BY NAME, NOTHING SELECTED. The dial and mode by `25 01` /
+    /// `26 01`, the S-meter and the levels by `29 01 …` (A7380-7EX-4 pp. 9, 13), with Main
+    /// selected at the panel and with Sub selected there: the selection never moves, and every
+    /// value is the Sub's register, none Main's.
+    #[test]
+    fn an_ic7610_sub_is_read_by_name_and_nothing_is_selected() {
+        for panel_on_sub in [false, true] {
+            let (_e, b, regs) = backend_on(0x98, Some(IcomModel::Ic7610));
+            plant_two_receivers(&regs);
+            {
+                let mut r = regs.lock().unwrap();
+                r.sub_hz = 7_100_000;
+                r.sub_mode = 0x00; // LSB
+                r.sel_sub = panel_on_sub;
+            }
+            assert_eq!(b.sub_read_route(), Some(SubReadRoute::Live));
+            let n = regs.lock().unwrap().log.len();
+            let got = b.read_sub(&SubItem::ALL).expect("the IC-7610 has a Sub");
+            assert_eq!(
+                got,
+                SubReading {
+                    dial_hz: Some(7_100_000),
+                    mode: Some("LSB".into()),
+                    smeter_db: Some(commands::smeter_db_rel_s9(60).round() as i32),
+                    rf_gain: Some(30.0 / 255.0),
+                    af_gain: Some(50.0 / 255.0),
+                    squelch: Some(240.0 / 255.0),
+                },
+                "panel on Sub: {panel_on_sub}"
+            );
+            let r = regs.lock().unwrap();
+            assert_eq!(
+                r.log[n..].to_vec(),
+                vec![
+                    (0x25, vec![0x01]),
+                    (0x26, vec![0x01]),
+                    (0x29, vec![0x01, 0x15, 0x02]),
+                    (0x29, vec![0x01, 0x14, 0x02]),
+                    (0x29, vec![0x01, 0x14, 0x01]),
+                    (0x29, vec![0x01, 0x14, 0x03]),
+                ],
+                "every frame names the Sub; no select"
+            );
+            assert_eq!(
+                r.sel_sub, panel_on_sub,
+                "the panel's selection is where it was"
+            );
+        }
+    }
+
+    /// The Sub's DATA byte is shown: `26 01` names D1 → PKTUSB.
+    #[test]
+    fn an_ic7610_sub_in_a_data_mode_reads_as_pkt() {
+        let (_e, b, regs) = backend_on(0x98, Some(IcomModel::Ic7610));
+        {
+            let mut r = regs.lock().unwrap();
+            r.sub_mode = 0x01; // USB
+            r.data_mode = true;
+        }
+        assert_eq!(
+            b.read_sub(&SubItem::ALL).unwrap().mode.as_deref(),
+            Some("PKTUSB")
+        );
+    }
+
+    /// ⭐ IC-9700 SUB READ-BACK — ONE WINDOW, AND MAIN IS ALWAYS HANDED BACK.
+    ///
+    /// No band-directed form (A7508-3EX-4 stops at `28`), so the Sub is SELECTED for one window:
+    /// select Sub, dial, mode, S-meter, RF gain, select Main, and the dial re-read that puts
+    /// Main's frequency back in the cache. The AF and squelch are not read: no vendor statement
+    /// gives the 9700's Sub its own audio stage (D7).
+    ///
+    /// ⛔ THEN EVERY FAULT THE WINDOW CAN MEET — the reads unanswered, the Sub select lost after
+    /// it landed, the hand-back refused once — and after each one the selection is MAIN, so the
+    /// transmitter keys on the receiver the licence gate judged. Main's own dial and mode then
+    /// read as Main's, not the Sub's.
+    #[test]
+    fn an_ic9700_sub_is_read_in_one_window_and_main_is_always_handed_back() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        plant_two_receivers(&regs);
+        assert_eq!(b.sub_read_route(), Some(SubReadRoute::OnRequest));
+        let n = regs.lock().unwrap().log.len();
+        let got = b.read_sub(&SubItem::ALL).expect("the IC-9700 has a Sub");
+        assert_eq!(
+            got,
+            SubReading {
+                dial_hz: Some(435_000_000),
+                mode: Some("FM".into()),
+                smeter_db: Some(commands::smeter_db_rel_s9(60).round() as i32),
+                rf_gain: Some(30.0 / 255.0),
+                af_gain: None,
+                squelch: None,
+            }
+        );
+        {
+            let r = regs.lock().unwrap();
+            assert_eq!(
+                r.log[n..].to_vec(),
+                vec![
+                    (0x07, vec![0xD1]),
+                    (0x03, vec![]),
+                    (0x04, vec![]),
+                    (0x15, vec![0x02]),
+                    (0x14, vec![0x02]),
+                    (0x07, vec![0xD0]),
+                    (0x03, vec![]),
+                ],
+                "select Sub, the reads, select Main, Main's dial again"
+            );
+            assert!(!r.sel_sub, "Main selected");
+        }
+        assert_eq!(b.freq_hz(), 145_000_000, "Main's dial is Main's");
+        assert_eq!(b.mode().0, "USB", "Main's mode is Main's");
+
+        type Fault = fn(&mut Regs);
+        let faults: [(&str, Fault, bool); 4] = [
+            ("every read unanswered", |r| r.drop_sub_reads = 4, true),
+            (
+                "the Sub select lost after it landed",
+                |r| r.drop_sub_select = 1,
+                false,
+            ),
+            (
+                "the hand-back refused once",
+                |r| r.nak_main_select = 1,
+                false,
+            ),
+            ("the Sub's dial read lost", |r| r.drop_sub_reads = 1, true),
+        ];
+        for (what, fault, answers) in faults {
+            let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+            fault(&mut regs.lock().unwrap());
+            let got = b.read_sub(&SubItem::ALL);
+            assert_eq!(got.is_some(), answers, "{what}: {got:?}");
+            if let Some(r) = got {
+                assert_eq!(r.dial_hz, None, "{what}: no reading invented");
+            }
+            assert!(!regs.lock().unwrap().sel_sub, "{what}: left on SUB");
+            regs.lock().unwrap().drop_sub_reads = 0;
+            assert_eq!(b.freq_hz(), 145_000_000, "{what}: Main's dial");
+        }
+    }
+
+    /// ⛔ A HAND-BACK THE RADIO KEEPS REFUSING: the read reports nothing, and while the selection
+    /// stands on Sub no new Sub window opens — the next read's first act is to put Main back.
+    #[test]
+    fn a_stranded_selection_opens_no_new_sub_window() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        regs.lock().unwrap().nak_main_select = 3;
+        assert_eq!(
+            b.read_sub(&SubItem::ALL),
+            None,
+            "the hand-back and its retry were refused"
+        );
+        assert!(regs.lock().unwrap().sel_sub, "scene: stranded on Sub");
+        let n = regs.lock().unwrap().log.len();
+        assert_eq!(
+            b.read_sub(&SubItem::ALL),
+            None,
+            "Main had to be put back first"
+        );
+        let r = regs.lock().unwrap();
+        assert!(
+            !r.log[n..].contains(&(0x07, vec![0xD1])),
+            "no Sub select while stranded: {:02x?}",
+            &r.log[n..]
+        );
+        assert!(!r.sel_sub, "…and Main is back");
+    }
+
+    /// One receiver: no route, no read, nothing on the wire. And the daemon says the route.
+    #[test]
+    fn the_daemon_reads_the_sub_only_where_there_is_one() {
+        let (_e, b, regs) = backend_on(0x94, Some(IcomModel::Ic7300));
+        let n = regs.lock().unwrap().log.len();
+        assert_eq!(b.sub_read_route(), None);
+        assert_eq!(b.read_sub(&SubItem::ALL), None);
+        assert_eq!(regs.lock().unwrap().log.len(), n, "IC-7300: nothing sent");
+        for (addr, model, route) in [
+            (0x98u8, IcomModel::Ic7610, Some(SubReadRoute::Live)),
+            (0xA2, IcomModel::Ic9700, Some(SubReadRoute::OnRequest)),
+            (0x94, IcomModel::Ic7300, None),
+        ] {
+            let (radio, _push) = FakeRadio::new(addr);
+            let d = CivDaemon::start_with_io(Box::new(radio), addr, 0, 1, Some(model)).unwrap();
+            assert_eq!(d.sub_read_route(), route, "{model:?}");
+        }
     }
 
     /// The daemon says whether it can name the Sub, from the model's addressing — true exactly

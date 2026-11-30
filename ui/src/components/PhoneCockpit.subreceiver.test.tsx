@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { PhoneCockpit } from './PhoneCockpit'
 import type { AppSnapshot, ReceiversStatus, ReceiverStatus } from '../types'
-import { setAfGain, setSubLevel } from '../api'
+import { readSubReceiver, setAfGain, setSubLevel } from '../api'
 
 vi.mock('../api', async original => {
   const actual = await original<Record<string, unknown>>()
@@ -263,5 +263,58 @@ describe('a confirmed dual receiver gets a Sub strip — and only one', () => {
     cleanup()
     mountDual(dual(SUB_7610, false))
     expect(document.querySelector('[data-receiver-plate="main"]')).toBeNull()
+  })
+})
+
+// ── THE SUB READ BACK — what the radio reports about its Sub ────────────────────────────────
+describe('the Sub as the radio reports it', () => {
+  const mockRead = readSubReceiver as unknown as ReturnType<typeof vi.fn>
+  beforeEach(() => mockRead.mockClear())
+
+  it('an IC-7610 read live: its dial, band, mode and S reading, no Read button, no "not read back" note', () => {
+    mountDual({
+      ...dual({ ...SUB_7610, dialMhz: 7.1, band: '40m', rigMode: 'LSB', smeterDb: -18, afGain: 0.2 }, true),
+      subReadRoute: 'live',
+      subReadPending: false,
+    })
+    const strip = subStrip()!
+    expect(strip.querySelector('[data-sub-dial]')?.textContent).toBe('7.1000')
+    expect(strip.textContent).toContain('40m')
+    expect(strip.textContent).toContain('LSB')
+    expect(strip.querySelector('[data-sub-smeter]')?.textContent).toBe('S6')
+    expect(strip.querySelector('[data-sub-read]'), 'a live Sub needs no Read').toBeNull()
+    expect(strip.textContent).not.toContain('does not report')
+    expect(strip.querySelector('[data-chain="AF"]')!.textContent).toContain('20%')
+  })
+
+  it('⭐ an IC-9700 read on request: a Read button that asks the station, and says how it is read', () => {
+    mountDual({ ...dual(SUB_9700, true), subReadRoute: 'onRequest', subReadPending: false })
+    const strip = subStrip()!
+    expect(strip.querySelector('[data-sub-dial]')?.getAttribute('title')).toBe('Not read from the radio yet.')
+    expect(strip.textContent).toContain('every few seconds while the dial is still')
+    const read = strip.querySelector('[data-sub-read]') as HTMLButtonElement
+    expect(read.textContent).toBe('Read')
+    expect(read.disabled).toBe(false)
+    fireEvent.click(read)
+    expect(mockRead).toHaveBeenCalledTimes(1)
+    expect(mockSetSubLevel, 'Read sets nothing').not.toHaveBeenCalled()
+  })
+
+  it('Read waits while a read is pending, and with no CAT', () => {
+    mountDual({ ...dual(SUB_9700, true), subReadRoute: 'onRequest', subReadPending: true })
+    expect((subStrip()!.querySelector('[data-sub-read]') as HTMLButtonElement).disabled).toBe(true)
+    cleanup()
+    mountDual({ ...dual(SUB_9700, true), subReadRoute: 'onRequest', subReadPending: false }, { catOk: false })
+    expect((subStrip()!.querySelector('[data-sub-read]') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('a refused Read says so', async () => {
+    const { pushToast } = await import('../toast')
+    vi.mocked(pushToast).mockClear()
+    mockRead.mockRejectedValueOnce('this connection cannot read the sub receiver')
+    mountDual({ ...dual(SUB_9700, true), subReadRoute: 'onRequest', subReadPending: false })
+    fireEvent.click(subStrip()!.querySelector('[data-sub-read]')!)
+    await vi.waitFor(() => expect(pushToast).toHaveBeenCalled())
+    expect(vi.mocked(pushToast).mock.calls).toEqual([['Nexus could not read the sub receiver.', 'error']])
   })
 })
