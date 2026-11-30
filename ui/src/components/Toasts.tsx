@@ -28,6 +28,11 @@ const SWIPE: Record<PopupCorner, 'left' | 'right'> = {
  *  track's stop is among the first: it is a stop control (components/StopLayer), and every stop control
  *  is kept clear by its marker. A stack of half-minute pass alerts once stood over it on a short window. */
 const TOAST_AVOID = `${TX_AVOID}, .update-banner`
+/** ⊞ Panels, the one control that brings a pane back, kept off where it stands (it is no transmit surface, so not
+ *  everywhere a scroll could bring it). A board frame's stands in the shell's second row, and on a small window the only
+ *  stretch clear of the frame's transmit surfaces is at the top, over that row: a sticky notice stood on the button for as
+ *  long as it was up (JTTY, PSK and JS8 at 900×600 and 700×800 at 175 %, measured). */
+const PANELS_BUTTON = '.panels-menu-btn'
 /** What the operator is using right now, which the column keeps off too where there is room and steps aside for where
  *  there is not (features/toastRoom.ts `toastPlace`): an open ⊞ Panels menu or any open menu, and the notice parked on
  *  a folded dock's keep row (JTTY's refusal, which stands above the row's own box). The focused control is the third,
@@ -109,6 +114,7 @@ function useToastRoom(viewport: RefObject<HTMLOListElement | null>, corner: Popu
         boxOf(el, at)
         if (at.length) avoid.push(scrollReach(at[0], scrollersOf(el)))
       }
+      for (const el of document.querySelectorAll(PANELS_BUTTON)) if (!vp.contains(el)) boxOf(el, avoid)
       const inUse: Box[] = []
       for (const el of document.querySelectorAll(IN_USE)) if (!vp.contains(el)) boxOf(el, inUse)
       const focused = document.activeElement

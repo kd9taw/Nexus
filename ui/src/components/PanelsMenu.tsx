@@ -74,6 +74,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { t } from '../i18n'
 import type { PanelState } from '../features/panelState'
 import { useDashRailSwitch } from './dashRailSwitch'
+import { STOP_CONTROL } from './StopLayer'
 
 export interface PanelsMenuItem {
   id: string
@@ -318,6 +319,11 @@ export function PanelsMenu({ items, onToggle, onUndo, canUndo, undoNote, onReset
 const PARKED_DOCK = '.cockpit-txdock, .cockpit-txdock-keep, .sstv-tx-bar'
 /** THE stop button of every cockpit: the TX strip's Stop TX, and Operate's in its QSO strip. */
 const STOP_BUTTON = '.op-btn.stop'
+/** The stops a FOLDED dock's rows hold outside its parked keep row (every marked stop, and Phone's voice keyer's ■ Stop,
+ *  which unkeys the voice over): those rows scroll with the panes, so a stop in one passes under an open menu as the
+ *  shell scrolls, and only its column keeps it clear (Phone at 900×600 at 175 %, the keyer's Stop under the menu at 45
+ *  of 45 points, measured). One that is parked is bounded by its parked surface's top, below. */
+const DOCK_STOP = `.cockpit-txdock :is(${STOP_CONTROL}, .vk-stop)`
 /** The least room worth opening into, in the menu's em. A menu of 26 px showed less than one entry (measured). Under
  *  this on both sides it takes the whole span between the scrollport's top and the dock's, over its own button. */
 const MENU_FLOOR_EM = 6
@@ -341,8 +347,24 @@ type MenuSide = 'up' | 'down'
  *    the shell scrolls. It changes only when its side has less than MENU_FLOOR_EM left and the other has that.
  *  · WITH LESS THAN THAT ON BOTH SIDES it takes the whole span, over its own button: a click outside closes it.
  *  Rendered px over layout px is the UI zoom: the lengths are applied inside the zoomed tree, so they are divided by
- *  it. Reset and re-measured each time, keeping the operator's place in the menu's scroll. */
+ *  it. Reset and re-measured each time, keeping the operator's place in the menu's scroll.
+ *  · MEASURED AS THE PAGE STANDS ONCE IT FITS: the page's own scrollbars are held off while it measures. Reset to its
+ *    stylesheet box, a menu in the shell's row (a board frame's ⊞, whose ancestors clip nothing) hangs past the window,
+ *    and the page grew a 10 px scrollbar for that moment: the button, the stop and the parked dock were measured 10 px
+ *    from where they stand once the menu fits and the scrollbar goes, and the menu stood over the stop's column and past
+ *    the window's edge (Phone and CW at 900×600 at 175 %, JS8 and RTTY there and at 700×800, measured). */
 function fitMenu(pop: HTMLElement, btn: HTMLElement, side: { current: MenuSide | null }): void {
+  const page = document.documentElement
+  const pageOverflow = page.style.overflow
+  page.style.overflow = 'hidden'
+  try {
+    fitMenuNow(pop, btn, side)
+  } finally {
+    page.style.overflow = pageOverflow
+  }
+}
+
+function fitMenuNow(pop: HTMLElement, btn: HTMLElement, side: { current: MenuSide | null }): void {
   const kept = pop.scrollTop
   pop.style.translate = ''
   pop.style.maxHeight = ''
@@ -374,8 +396,10 @@ function fitMenu(pop: HTMLElement, btn: HTMLElement, side: { current: MenuSide |
   }
   const cockpit: Element | null = pop.closest('main') ?? (pop.dataset.stopRoot ? document.querySelector(pop.dataset.stopRoot) : null) ?? clip
 
-  // ACROSS. Every stop button's column, as one.
-  const stops = cockpit ? Array.from(cockpit.querySelectorAll<HTMLElement>(STOP_BUTTON)).map((el) => el.getBoundingClientRect()).filter((q) => q.width > 0) : []
+  // ACROSS. Every stop button's column, and every dock stop's that scrolls, as one.
+  const parked = (el: HTMLElement) => Array.from(cockpit?.querySelectorAll<HTMLElement>(PARKED_DOCK) ?? []).some((p) => p.contains(el) && p.getBoundingClientRect().height > 0 && getComputedStyle(p).position === 'sticky')
+  const stopEls = cockpit ? [...Array.from(cockpit.querySelectorAll<HTMLElement>(STOP_BUTTON)), ...Array.from(cockpit.querySelectorAll<HTMLElement>(DOCK_STOP)).filter((el) => !parked(el))] : []
+  const stops = stopEls.map((el) => el.getBoundingClientRect()).filter((q) => q.width > 0)
   let dx = r.left < left + edge ? left + edge - r.left : r.right > right - edge ? Math.max(left + edge - r.left, right - edge - r.right) : 0
   if (stops.length > 0) {
     const stopL = Math.min(...stops.map((q) => q.left))

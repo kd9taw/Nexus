@@ -135,6 +135,27 @@ describe('across: inside the window, and the stop button’s column is never the
     expect(shift(pop)[0], 'the menu stands over Stop TX').toBeCloseTo((497 + EDGE - 300) / ZOOM, 6)
   })
 
+  it('measured as the page stands once it fits: the page scrollbar its stylesheet box raises skews nothing', () => {
+    // A board frame's ⊞ stands in the shell's row, whose ancestors clip nothing: reset to its stylesheet box, the menu
+    // hung past the window and the page grew a 10 px scrollbar for that moment, so everything but the menu was measured
+    // 10 px left of where it stands once the menu fits and the scrollbar goes. The menu stood 6 px over the stop's
+    // column (JS8 and RTTY at 900×600 at 175 %, measured).
+    layout(100, { left: 300, width: 180, height: 200 }, { 'op-btn': STOP })
+    const page = document.documentElement
+    const real = boxOf
+    const skewed = (el: HTMLElement): Box | undefined => {
+      const b = real(el)
+      const bar = page.style.overflow !== 'hidden' && !el.classList.contains('panels-menu-pop')
+      return b && bar ? { ...b, left: b.left - 10 } : b
+    }
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return rect(skewed(this) ?? { top: 0, left: 0, width: 0, height: 0 })
+    })
+    const pop = open()
+    expect(shift(pop)[0], 'measured against a scrollbar that is gone once the menu fits').toBeCloseTo((497 + EDGE - 300) / ZOOM, 6)
+    expect(page.style.overflow, 'the page’s own overflow is left as it was').toBe('')
+  })
+
   it('over the stop button with room only to its left: shifted past it that way', () => {
     layout(100, { left: 50, width: 300, height: 200 }, { 'op-btn': STOP })
     const pop = open()
@@ -164,6 +185,33 @@ describe('across: inside the window, and the stop button’s column is never the
     )
     fireEvent.click(document.querySelector('.panels-menu-btn')!)
     expect(shift(document.querySelector<HTMLElement>('.panels-menu-pop')!)[0]).toBeCloseTo((497 + EDGE - 300) / ZOOM, 6)
+  })
+
+  it('a stop in a FOLDED dock’s row scrolls with the panes: its column is kept clear too, a parked one’s is not needed', () => {
+    // Folded, Phone's voice keyer stands in a dock row that scrolls with the panes, and its ■ Stop (it unkeys the
+    // voice over) passed under an open menu as the shell was walked: 45 of 45 points, Phone at 900×600 at 175 %,
+    // measured. A stop parked in the keep row is bounded by the row's top (up and down, below), not by its column.
+    layout(100, { left: 300, width: 180, height: 200 }, {
+      'cockpit-txdock': { top: 0, left: 0, width: 0, height: 0 },
+      'cockpit-txdock-keep': { top: 600, left: 0, width: 700, height: 100 },
+      'vk-stop': { top: 400, left: 320, width: 60, height: 30 },
+      'esc-stop': { top: 620, left: 600, width: 90, height: 30 },
+    })
+    render(
+      <main className="shell" style={{ overflowY: 'auto' }}>
+        <div className="head">
+          <PanelsMenu items={[{ id: 'a', label: 'A', state: 'docked' }]} onToggle={() => {}} onUndo={() => {}} canUndo={false} onReset={() => {}} />
+        </div>
+        <div className="cockpit-txdock" style={{ position: 'sticky' }}>
+          <div className="vk"><button type="button" className="vk-stop">■ Stop</button></div>
+          <div className="cockpit-txdock-keep" style={{ position: 'sticky' }}>
+            <button type="button" className="esc-stop" data-stop-control="esc">Esc Stop</button>
+          </div>
+        </div>
+      </main>,
+    )
+    fireEvent.click(document.querySelector('.panels-menu-btn')!)
+    expect(shift(document.querySelector<HTMLElement>('.panels-menu-pop')!)[0], 'the menu stands over the keyer’s Stop').toBeCloseTo((380 + EDGE - 300) / ZOOM, 6)
   })
 })
 

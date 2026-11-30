@@ -363,7 +363,7 @@ const menuCheck = (sel, where, at = 0) => `(async () => {
     return t && t.closest('.cockpit-txstrip') ? 'strip' : t && t.closest('.cockpit-txdock, .sstv-tx-bar') ? 'dock' : 'other:' + (t ? String(t.className).split(' ')[0] || t.tagName : 'none')
   })
   // 4d. EVERY item can be reached by the menu's own scroll: brought to the middle of the menu, it is on screen,
-  // inside the shell's scrollport, and the topmost thing where it stands.
+  // inside the shell's scrollport (a frame's portaled menu: the window alone, as 4b), and the topmost thing where it stands.
   const unreached = []
   for (const b of items) {
     const q0 = b.getBoundingClientRect()
@@ -372,7 +372,7 @@ const menuCheck = (sel, where, at = 0) => `(async () => {
     const q = b.getBoundingClientRect()
     const sb = shell.getBoundingClientRect()
     const cx = q.left + q.width / 2, cy = q.top + q.height / 2
-    const inside = cy >= Math.max(0, sb.top) && cy <= Math.min(innerHeight, sb.bottom) && cx >= 0 && cx <= innerWidth
+    const inside = cy >= (portaled ? 0 : Math.max(0, sb.top)) && cy <= (portaled ? innerHeight : Math.min(innerHeight, sb.bottom)) && cx >= 0 && cx <= innerWidth
     const t = inside ? document.elementFromPoint(cx, cy) : null
     if (!(t && (t === b || b.contains(t) || pop.contains(t)))) unreached.push((b.textContent || b.tagName).replace(/\s+/g, ' ').trim().slice(0, 18))
   }

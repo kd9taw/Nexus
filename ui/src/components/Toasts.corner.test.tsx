@@ -213,6 +213,42 @@ describe('the column takes its measured room, clear of the TX surfaces (#445)', 
     }
   })
 
+  // A board frame's ⊞ Panels stands in the shell's second row, and on a small window the only stretch clear of the frame's
+  // transmit surfaces is at the top, over that row: a sticky notice stood on the button for as long as it was up, and the
+  // one control that brings a pane back could not be seen (JTTY, PSK and JS8 at 900×600 and 700×800 at 175 %, measured).
+  it('keeps off ⊞ Panels where it stands: the column takes the stretch above it', () => {
+    const rects = new Map<string, Box>([
+      ['cockpit-txdock-keep', { left: 0, top: 120, right: 731, bottom: 411 }],
+      ['panels-menu-btn', { left: 545, top: 92, right: 620, bottom: 114 }],
+      ['ui-toast-viewport', { left: 375, top: 16, right: 715, bottom: 100 }],
+    ])
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const k = [...rects.keys()].find((c) => this.classList.contains(c))
+      const r = k ? rects.get(k)! : { left: 0, top: 0, right: 0, bottom: 0 }
+      return { ...r, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top, toJSON: () => r } as DOMRect
+    })
+    const was = [window.innerWidth, window.innerHeight]
+    Object.defineProperty(window, 'innerWidth', { value: 731, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 411, configurable: true })
+    const keep = document.createElement('div')
+    keep.className = 'cockpit-txdock-keep'
+    const btn = document.createElement('button')
+    btn.className = 'panels-menu-btn'
+    document.body.append(keep, btn)
+    try {
+      const { viewport } = mount('bottom-right')
+      // A bottom corner's inset is from the window's foot: the column's foot 16 px above the button.
+      expect(viewport.style.getPropertyValue('--toast-inset'), 'the column stands over ⊞ Panels').toBe(`${411 - (92 - 16)}px`)
+      expect(viewport.style.getPropertyValue('--toast-max-h'), 'the column stands over ⊞ Panels').toBe(`${92 - 16 - 16}px`)
+    } finally {
+      keep.remove()
+      btn.remove()
+      spy.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { value: was[0], configurable: true })
+      Object.defineProperty(window, 'innerHeight', { value: was[1], configurable: true })
+    }
+  })
+
   // A dock that does not fit FOLDS (cockpit-panes.css `.cockpit-txdock[data-fold='on']`): it has no box at all,
   // and only its keep row — Send, PTT, Esc/Stop and the TX latch — stays parked at the foot. The column must keep
   // off that row: measuring the folded dock alone found nothing, and a large notice stood over Esc/Stop (RTTY at
