@@ -40,11 +40,14 @@ export function useFt8StepDownNotice(snap: Pick<AppSnapshot, 'ft8StepDown'> | nu
     }
     if (seq === null || seq === seen.current || !sd) return
     seen.current = seq
-    const key = sd.chosen === 'custom' ? 'ft8StepDown.stepped' : 'ft8StepDown.steppedUntil'
+    const [ms, budget] = [sd.decodeMs, sd.budgetMs]
+    const [from, to] = [presetName(sd.from), sd.to ? presetName(sd.to) : '']
     pushToast(
-      sd.to
-        ? t(key, { ms: sd.decodeMs, budget: sd.budgetMs, from: presetName(sd.from), to: presetName(sd.to) })
-        : t('ft8StepDown.floor', { ms: sd.decodeMs, budget: sd.budgetMs }),
+      !sd.to
+        ? t('ft8StepDown.floor', { ms, budget })
+        : sd.chosen === 'custom'
+          ? t('ft8StepDown.stepped', { ms, budget, from, to })
+          : t('ft8StepDown.steppedUntil', { ms, budget, from, to }),
       'info',
       FT8_STEP_DOWN_NOTICE_MS,
     )
