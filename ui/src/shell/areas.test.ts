@@ -51,6 +51,7 @@ describe('the areas cover every section, once', () => {
     expect(areaById('log').sections).toEqual(['logbook', 'awards', 'stats'])
     expect(areaById('events').sections).toEqual(['fieldDay', 'pota'])
     expect(areaById('station').sections).toEqual(['memories', 'program'])
+    expect(areaById('networks').sections).toEqual(['mail'])
     expect(areaOf('sats')).toBe('hunt')
     expect(areaOf('connect')).toBe('conditions')
   })
@@ -217,8 +218,15 @@ describe('an area reopens on its last section', () => {
     expect(sectionToOpen(areaById('log'), NO_ORDER, { log: 'nope' }, all)).toBe('logbook')
   })
 
-  it('an area with every section switched off, and the reserved Networks area, have nowhere to go', () => {
+  it('an area with every section switched off, Networks with Mail off among them, has nowhere to go', () => {
     expect(sectionToOpen(areaById('station'), NO_ORDER, {}, () => false)).toBeNull()
-    expect(sectionToOpen(areaById('networks'), NO_ORDER, {}, all)).toBeNull()
+    expect(sectionToOpen(areaById('networks'), NO_ORDER, {}, (v) => v !== 'mail')).toBeNull()
+    // CONTROL: Mail on, Networks opens it.
+    expect(sectionToOpen(areaById('networks'), NO_ORDER, {}, all)).toBe('mail')
+  })
+
+  it('only Networks holds its place in the bar while none of its sections is on', () => {
+    expect(AREAS.filter((a) => a.holdsPlace).map((a) => a.id)).toEqual(['networks'])
+    expect(areasFor(true).filter((a) => a.holdsPlace).map((a) => a.id)).toEqual(['networks'])
   })
 })

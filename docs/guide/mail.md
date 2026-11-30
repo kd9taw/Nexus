@@ -13,7 +13,7 @@ Nexus works with the Winlink system but is not affiliated with or endorsed by Wi
 or the Amateur Radio Safety Foundation (ARSFI).
 
 Mail ships off. Turn it on in [Settings ▸ App ▸ Features](settings-reference.md#features),
-and it joins the rail.
+and **Networks** in the bar across the top opens it. Until then Networks stays greyed.
 
 ## Set up your account
 

@@ -5,6 +5,11 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Mail: Winlink email over the internet, not yet tested against a live Winlink server.** Turn it on in Settings ▸ App ▸ Features and **Networks** in the bar opens it; until then Networks stays greyed, as before. Save your Winlink password (it goes into this computer's keychain, never into your settings), and **Get and send mail** fetches your mail and sends what is in your Outbox, in one session, only when you press it. Read what arrives in the Inbox and reply to it, write messages to callsigns or email addresses, and take back a message that has not gone. Sent mail is kept. A message that was going out when the connection dropped waits in Unconfirmed and is offered again under the same identity, so you never need to write it twice; one the server refuses goes in Declined rather than being called sent. Nothing on this screen uses your radio. So far this has only run against a stand-in server, so expect rough edges. The first connection with a callsign Winlink does not know may create an account for it. Nexus is not affiliated with Winlink or ARSFI. Attachments can be seen by name and size in a message you receive, but not opened or sent yet; forms, position reports and radio (ARDOP) come later.
+
 ## [1.26.0] — 2026-11-29
 
 ### Added

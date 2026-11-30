@@ -4124,13 +4124,6 @@ export interface CallHistoryFile {
   entries: Record<string, Record<string, string>>
 }
 
-/** Per-connector status: whether a credential is stored, and — the part the dot is painted
- *  from — what happened the last time Nexus actually talked to the service. The displayed
- *  state is derived in `settings/connHealth.ts`, not sent as a string, so the derivation is
- *  unit-testable and cannot drift from a Rust enum.
- *
- *  These Options carry no `skip_serializing_if` on the Rust side, so serde emits explicit
- *  `null` — declared `| null`, not `?:`. */
 /** One row of a mail folder (`WinlinkRow` in dto.rs). */
 export interface WinlinkRow {
   mid: string
@@ -4177,6 +4170,13 @@ export interface WinlinkSession {
   failed: string | null
 }
 
+/** Per-connector status: whether a credential is stored, and — the part the dot is painted
+ *  from — what happened the last time Nexus actually talked to the service. The displayed
+ *  state is derived in `settings/connHealth.ts`, not sent as a string, so the derivation is
+ *  unit-testable and cannot drift from a Rust enum.
+ *
+ *  These Options carry no `skip_serializing_if` on the Rust side, so serde emits explicit
+ *  `null` — declared `| null`, not `?:`. */
 export interface CredStatus {
   /** Stable slug: 'lotw' | 'qrz-xml' | 'qrz-logbook' | 'eqsl' | 'clublog' | 'hrdlog' | 'wrl' |
    *  'cloudlog' | 'repeaterbook' | 'winlink'. Branch on THIS, never on `connector` (a display label). */

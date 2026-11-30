@@ -20,9 +20,9 @@
 //      Russian, a cockpit and the Logbook): the fit level never falls as the window narrows, what is drawn matches
 //      the level (the version, then the feed chips, then every chip, then the dial's Hz, then the spacing, then
 //      the brand word), and the bar takes a second line only once the last level is reached.
-//   4. STOP TX IN THE SECOND ROW, on the eleven screens with no cockpit: wholly on screen and the topmost thing over
+//   4. STOP TX IN THE SECOND ROW, on the twelve screens with no cockpit: wholly on screen and the topmost thing over
 //      its whole face, at least 32 px tall, one of the row's four in their order, the row's last item and at its
-//      right end, enabled; and at one size it stands at the same place on all eleven wherever the row is one line.
+//      right end, enabled; and at one size it stands at the same place on all twelve wherever the row is one line.
 //      TX On/Off, the first of the four, is one box with either word, so the latch never moves its left edge.
 //      (That it does not move with the radio's state or a status message is topbarnow's and topbar's.)
 //   5. THE SLOT TIMING IS ON THE ELEVEN SCREENS, AND NEVER MOVES THEIR TRANSMIT BUTTONS. From md up the countdown, the
@@ -58,8 +58,8 @@ const LOCALES = process.env.SHELL_LOCALES?.split(',') ?? ['en', 'de', 'es', 'fr'
 const PIN = { 'nexus-ui-scale-mode': '100' }
 /** Every screen of MATRIX and SPEC, once. */
 const EVERY_SIZE = [...new Map([...MATRIX, ...SPEC.map((e) => e.size)].map((s) => [`${s.w}×${s.h}@${s.scale}`, s])).values()]
-/** The eleven screens with no cockpit whose Stop TX is the second row's (shell/screenChrome.ts holds the list). */
-const ROW_STOP = ['logbook', 'awards', 'stats', 'needed', 'spots', 'dxped', 'fieldDay', 'pota', 'memories', 'program', 'settings']
+/** The twelve screens with no cockpit whose Stop TX is the second row's (shell/screenChrome.ts holds the list). */
+const ROW_STOP = ['logbook', 'awards', 'stats', 'needed', 'spots', 'dxped', 'fieldDay', 'pota', 'memories', 'program', 'mail', 'settings']
 
 let code = 0
 let reds = 0
@@ -300,7 +300,7 @@ try {
     if (!caught) { console.error('shell-probe: CONTROL FAILED — with the row clipped Stop TX still read as on screen; promise 4 cannot fail'); code = code || 1 }
   }
 
-  // ── 5. the slot timing on the eleven screens ───────────────────────────────────────────────────────────────────
+  // ── 5. the slot timing on the twelve screens ───────────────────────────────────────────────────────────────────
   if (want('timing')) {
     /** The row's timing and its Stop TX, as drawn. Null before the app has published this window's size. */
     const TIMING = `(() => {
@@ -368,7 +368,7 @@ try {
       return out
     }
     // In every language with Repair clock offered (the widest timing): the Logbook, a Hunt screen (the longest
-    // sections) and Settings (no sections at all). All eleven in English without it.
+    // sections) and Settings (no sections at all). All twelve in English without it.
     const CASES = [...LOCALES.flatMap((loc) => ['logbook', 'needed', 'settings'].map((v) => [loc, v, true])), ...ROW_STOP.map((v) => ['en', v, false])]
     const SIZES = [...widths, LAPTOP, FHD, UWQHD]
     const jobs = CASES.map(([loc, view, repair]) => async () => {
@@ -452,7 +452,7 @@ try {
     if (!missed.some((f) => f.includes('not in the line: dt'))) { console.error('shell-probe: CONTROL FAILED — a row without DT read as whole; promise 5 cannot fail'); code = code || 1 }
   }
 
-  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the eleven screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; the seven controls are caught`)
+  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the twelve screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; the seven controls are caught`)
   else console.error(`shell-probe: ${reds} red`)
   await sleep(50)
   process.exitCode = code

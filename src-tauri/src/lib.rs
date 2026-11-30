@@ -59576,7 +59576,7 @@ mod tests {
 
     /// `folder` comes from the front end and becomes a path, so only the four names are a folder.
     #[test]
-    fn a_winlink_folder_is_one_of_three_names_and_never_a_path() {
+    fn a_winlink_folder_is_one_of_four_names_and_never_a_path() {
         for name in ["outbox", "unconfirmed", "sent", "declined"] {
             assert!(super::winlink_folder_root(name).is_ok(), "{name}");
         }

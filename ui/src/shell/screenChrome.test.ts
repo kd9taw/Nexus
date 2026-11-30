@@ -30,9 +30,9 @@ describe('the chrome, screen by screen', () => {
     expect(SCREENS).toEqual(expect.arrayContaining(['operate', 'connect', 'logbook', 'sats', 'settings', 'fieldDay']))
   })
 
-  it('the four transmit buttons: the eleven screens without a cockpit, Conditions and Satellites aside', () => {
+  it('the four transmit buttons: the twelve screens without a cockpit, Conditions and Satellites aside', () => {
     expect(where((v) => chromeFor(v).txCluster)).toEqual([
-      'awards', 'dxped', 'fieldDay', 'logbook', 'memories', 'needed', 'pota', 'program', 'settings', 'spots', 'stats',
+      'awards', 'dxped', 'fieldDay', 'logbook', 'mail', 'memories', 'needed', 'pota', 'program', 'settings', 'spots', 'stats',
     ])
   })
 

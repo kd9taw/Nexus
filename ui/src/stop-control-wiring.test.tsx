@@ -1261,11 +1261,11 @@ describe('every command this file sends exists in the Rust command surface', () 
 
 // ── the second row's Stop TX, where it is the only one ─────────────────────────────────────────
 //
-// Twelve screens have no cockpit and so no TX strip: Connect, Needed, Spots, DXped, Logbook,
-// Awards, Stats, Field Day, POTA/SOTA, Memories, Program and Settings. On the eleven that are not
+// Thirteen screens have no cockpit and so no TX strip: Connect, Needed, Spots, DXped, Logbook,
+// Awards, Stats, Field Day, POTA/SOTA, Memories, Program, Mail and Settings. On the twelve that are not
 // Conditions the Stop TX is the shell's: the four transmit buttons at the right end of the bar's
 // second row (shell/ShellBars `chromeFor`), the same four the top bar carried, with the same
-// handlers. Here, with the real App: each of the eleven draws the row's Stop TX, enabled, and the
+// handlers. Here, with the real App: each of the twelve draws the row's Stop TX, enabled, and the
 // press sends halt_tx, and its row is not marked an FT screen; Operate and Tempo, the two that are,
 // carry the mark and no transmit button in the chrome. The CSS half (no rule in any sheet hides the
 // four at any size) is shell/ShellBars.small.test.tsx; the geometry is the real-browser sweep's.
@@ -1330,8 +1330,8 @@ describe("the second row's Stop TX on every screen without a cockpit", () => {
     const box = main.querySelector('textarea')!
     box.focus()
     fireEvent.change(box, { target: { value: 'half a message' } })
-    const bar = document.querySelector<HTMLElement>('header.topbar')!
-    const stop = within(bar).getByRole('button', { name: STOP_TX }) as HTMLButtonElement
+    const row = document.querySelector<HTMLElement>('.shell-row')!
+    const stop = within(row).getByRole('button', { name: STOP_TX }) as HTMLButtonElement
     expect(stop.disabled).toBe(false)
     expect(await fire(() => fireEvent.click(stop))).toEqual(['halt_tx'])
     expect(box.value, 'the stop costs the operator nothing they typed').toBe('half a message')
