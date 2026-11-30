@@ -563,17 +563,37 @@ const REASON_NARROW_PX = 160
  *  A board frame only, and only where the room is that short: everywhere else the strip carries exactly the class,
  *  attributes and style it had. Decided on the strip's whole height, which parking does not change, so it cannot flap. */
 const PARK_LINE = 'cockpit-ftstrip'
+/** A keep row's height unsqueezed, in layout px. */
+function keepNatural(keep: HTMLElement): number {
+  const ks = getComputedStyle(keep)
+  return keep.scrollHeight + (parseFloat(ks.borderTopWidth) || 0) + (parseFloat(ks.borderBottomWidth) || 0)
+}
 function decideParkLine(shell: HTMLElement, strip: HTMLElement, keep: HTMLElement | undefined): void {
   const stop = strip.querySelector<HTMLElement>('.op-btn.stop')
   const line = stop?.closest<HTMLElement>('.cq-txctl') ?? stop
   let on = false
-  let kz = 1
   if (keep && line && shell.classList.contains('board-frame') && shell.clientHeight > 0 && strip.offsetHeight > 0 && keep.offsetWidth > 0) {
     const cs = getComputedStyle(shell)
     const em = parseFloat(cs.fontSize) || 16
-    kz = keep.getBoundingClientRect().width / keep.offsetWidth
-    const room = shell.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) - strip.offsetHeight - parkedTop(keep).height / kz
-    on = room < FOLD_ROOM_EM * em
+    // The room the frame has for the strip once the keep row parks, less the scroll room the dock folds to keep (layout
+    // px). The keep row's NATURAL height, as decideSqueeze reads it (its scroll height, which a squeeze's cap does not
+    // change), without a notice standing on it (out of its flow): read off its current box, the squeeze this decision ends
+    // or begins fed back into it, and an alarm arriving tipped RTTY at 514×342 from one state to the other (measured).
+    const free = shell.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) - keepNatural(keep) - FOLD_ROOM_EM * em
+    // Only while the end of the scroll, where the strip stands at the frame's top over the keep row, shows its transmitter
+    // alarm cell (TxAlarmBanner, `.ch-txalarm`, drawn at one size with or without an alarm) clear of the row. Where it
+    // would not (the first-run nudge shortening RTTY's frame at 514×342 to 173 px, measured), the strip parks whole as
+    // before, the keep row squeezed under it (decideSqueeze), and the cell stays in view: parked by its line there, the
+    // cell stood under the keep row at every scroll position.
+    // Measured by the strip's own child that holds it, which keeps one height alarm or none: the readout where it holds the
+    // alarm (`readoutHoldsAlarm`, RTTY's: its words show there only while an alarm is up), else the cell.
+    const sq = strip.getBoundingClientRect()
+    const holder =
+      strip.querySelector<HTMLElement>(':scope > .cockpit-txstrip-readout-alarm') ??
+      Array.from(strip.children).find((c): c is HTMLElement => c instanceof HTMLElement && (c.matches('.ch-txalarm') || c.querySelector('.ch-txalarm') != null))
+    const cell = holder?.getBoundingClientRect()
+    const cellFoot = cell && cell.height > 0 && sq.height > 0 ? ((cell.bottom - sq.top) * strip.offsetHeight) / sq.height : strip.offsetHeight
+    on = strip.offsetHeight > free && cellFoot <= free + FOLD_ROOM_EM * em
   }
   if (on && keep && line) {
     // As OperateQsoStrip measures it: to the foot of the line, and the strip's own bottom padding and border under it.
@@ -588,7 +608,7 @@ function decideParkLine(shell: HTMLElement, strip: HTMLElement, keep: HTMLElemen
     if (!strip.classList.contains(PARK_LINE)) strip.classList.add(PARK_LINE)
     if (strip.getAttribute('data-fold') !== 'on') strip.setAttribute('data-fold', 'on')
     write('--cockpit-ftstrip-rest', `${Math.max(0, Math.round((q.height / z - reach) * 100) / 100)}px`)
-    write('--board-dock-h', `${Math.round((parkedTop(keep).height / kz) * 100) / 100}px`)
+    write('--board-dock-h', `${keepNatural(keep)}px`)
   } else {
     if (strip.classList.contains(PARK_LINE)) strip.classList.remove(PARK_LINE)
     if (strip.hasAttribute('data-fold')) strip.removeAttribute('data-fold')
@@ -715,8 +735,15 @@ function centreIfBehind(shell: HTMLElement, strip: HTMLElement, dock: HTMLElemen
  *  · a control after it, behind a folded dock's keep row: from the strip's bottom to the keep row.
  *  Each is centred in its room, after the browser's own reveal. The parked surfaces hold their own focus. */
 function centreInFrame(frame: HTMLElement, strip: HTMLElement, dock: HTMLElement | undefined, el: HTMLElement): void {
-  if (strip.contains(el) || el.closest('.panels-menu-pop') || frame.offsetHeight === 0) return
+  if (el.closest('.panels-menu-pop') || frame.offsetHeight === 0) return
   const keep = dock?.getAttribute('data-fold') === 'on' ? keepRow(dock) : undefined
+  // A strip parked by its line (decideParkLine) holds its other lines under the keep row until the end of the frame's
+  // scroll, where it stands whole: a Tab onto one of them (RTTY's Auto at 514×342, measured) goes to that end. The parked
+  // line, like the rest of a parked strip, holds its own focus.
+  if (strip.contains(el)) {
+    if (keep && parksLine(strip) && el.getBoundingClientRect().bottom > parkedTop(keep).top + 0.5) frame.scrollTop = frame.scrollHeight
+    return
+  }
   const parked = keep ?? (dock && getComputedStyle(dock).position === 'sticky' ? dock : undefined)
   if (parked?.contains(el)) return
   const q = el.getBoundingClientRect()
