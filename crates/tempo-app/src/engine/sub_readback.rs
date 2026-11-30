@@ -215,6 +215,9 @@ pub struct SubReadback {
     requested: bool,
     /// The last reading the radio answered.
     reading: Option<SubReading>,
+    /// The radio itself says it has a second receiver: an SDR program on TCI reporting two
+    /// transceivers (`TciDaemon::second_receiver`). See [`Engine::observe_second_receiver`].
+    reported: bool,
 }
 
 impl SubReadback {
@@ -238,11 +241,39 @@ impl Engine {
         (self.settings.active_radio, self.settings.rig_model)
     }
 
+    /// Is a Sub offered for the radio in play: the capability table's offer (independent
+    /// receivers with a vendor citation, D2), or the radio's own report of a second receiver
+    /// ([`Self::observe_second_receiver`]).
+    pub(super) fn sub_offered(&self) -> bool {
+        dualrx::sub_receiver_offered(self.settings.rig_model) || self.sub_reported_by_radio()
+    }
+
+    /// The radio itself reports a second receiver: an SDR program on TCI with two transceivers.
+    pub(super) fn sub_reported_by_radio(&self) -> bool {
+        self.sub_readback
+            .of(self.sub_read_owner())
+            .is_some_and(|rb| rb.reported)
+    }
+
+    /// The radio loop's word, every poll: does the radio ITSELF report a second receiver (an SDR
+    /// program on TCI saying `trx_count` is two or more)? That is a statement from the radio, the
+    /// one kind of source besides a vendor manual this model takes for a Sub (D3): the Sub is
+    /// then offered for display, with every stage UNKNOWN (no statement says what it owns), so no
+    /// control is offered on it. A radio that stops saying so loses its Sub and its reading.
+    pub fn observe_second_receiver(&mut self, reported: bool) {
+        let owner = self.sub_read_owner();
+        let rb = self.sub_readback.for_owner(owner);
+        if rb.reported && !reported {
+            rb.reading = None;
+        }
+        rb.reported = reported;
+    }
+
     /// The operator's Read: read the Sub on the next tick the loop may. Refused where no read
     /// could reach it.
     pub fn request_sub_read(&mut self) -> Result<(), SubReadRefusal> {
         let owner = self.sub_read_owner();
-        if !dualrx::sub_receiver_offered(owner.1) {
+        if !self.sub_offered() {
             return Err(SubReadRefusal::NoSub);
         }
         let rb = self.sub_readback.for_owner(owner);
@@ -259,7 +290,7 @@ impl Engine {
     /// value nothing can refresh is never shown as the radio's.
     pub fn sub_read_ask(&mut self, route: Option<SubReadRoute>) -> Option<SubReadAsk> {
         let owner = self.sub_read_owner();
-        let offered = dualrx::sub_receiver_offered(owner.1);
+        let offered = self.sub_offered();
         let rb = self.sub_readback.for_owner(owner);
         let route = route.filter(|_| offered);
         rb.route = route;
@@ -515,6 +546,43 @@ mod tests {
             "IC-9700"
         );
         assert_eq!(SubItem::for_model(1040), SubItem::ALL.to_vec(), "FTDX101D");
+    }
+
+    /// C5: an SDR program on TCI that reports two transceivers gets a Sub — display only, every
+    /// stage unknown, no control offered — and loses it the moment it stops saying so.
+    #[test]
+    fn a_tci_program_with_two_transceivers_shows_its_second_as_the_sub() {
+        // A radio the capability table offers no Sub for (an IC-7300's number, as a TCI radio
+        // may carry any model).
+        let mut e = station(3073, "general", "phone", 14.250, "20m", "USB");
+        assert!(e.receivers().sub.is_none());
+        e.observe_second_receiver(true);
+        let rs = e.receivers();
+        let sub = rs
+            .sub
+            .expect("the program says it has a second transceiver");
+        assert_eq!(rs.sub_capability, dualrx::CapState::Present);
+        assert_eq!(
+            sub.stages,
+            super::super::receivers::RxStages {
+                front_end: dualrx::StageOwner::Unknown,
+                dsp: dualrx::StageOwner::Unknown,
+                audio: dualrx::StageOwner::Unknown,
+            },
+            "nothing says what the second transceiver owns"
+        );
+        let ask = e.sub_read_ask(Some(SubReadRoute::Live)).expect("offered");
+        e.observe_sub_reading(ask, Some(reading(7_074_000)));
+        assert_eq!(e.receivers().sub.unwrap().dial_mhz, Some(7.074));
+        // No control: the Sub's levels are refused, whatever the route.
+        assert!(e
+            .request_sub_level(super::super::sub_controls::SubLevel::Af, 0.5)
+            .is_err());
+        // The program now says one transceiver: no Sub, no reading.
+        e.observe_second_receiver(false);
+        assert!(e.receivers().sub.is_none());
+        assert!(e.sub_reading().is_none());
+        assert!(e.sub_read_ask(Some(SubReadRoute::Live)).is_none());
     }
 
     /// ⛔ THE LICENCE GATE DOES NOT READ THE SUB'S READ-BACK. A Sub read on a frequency the

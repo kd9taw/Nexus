@@ -114,6 +114,14 @@ impl RxStages {
         }
     }
 
+    /// Nothing says what this receiver owns: a second transceiver an SDR program reports over TCI,
+    /// which says it exists and nothing about its stages. Never a "no" (D3).
+    pub(super) const UNKNOWN: RxStages = RxStages {
+        front_end: StageOwner::Unknown,
+        dsp: StageOwner::Unknown,
+        audio: StageOwner::Unknown,
+    };
+
     /// A FlexRadio slice. FlexRadio's API documentation (`TCPIP-slice`) gives every slice its own
     /// noise blanker, noise reduction, notches and filter, and its own audio level, pan and mute,
     /// so the DSP and the audio are the slice's. The front end is not one thing on a Flex: the
@@ -372,14 +380,23 @@ impl Engine {
     pub fn receivers(&self) -> Receivers {
         let model = self.settings.rig_model;
         let main = self.main_receiver(model);
-        let sub = dualrx::sub_receiver_offered(model).then(|| self.sub_receiver(model));
+        // The radio's own report of a second receiver (an SDR program on TCI) offers one too,
+        // display only (`engine::sub_readback`).
+        let reported = self.sub_reported_by_radio() && !dualrx::sub_receiver_offered(model);
+        let sub = self
+            .sub_offered()
+            .then(|| self.sub_receiver(model, reported));
         let pairing = sub
             .as_ref()
             .map(|sub| pair(model, main.dial_mhz, sub.dial_mhz));
         Receivers {
             main,
             sub,
-            sub_capability: dualrx::sub_receiver(model),
+            sub_capability: if reported {
+                CapState::Present
+            } else {
+                dualrx::sub_receiver(model)
+            },
             pairing,
             set: self.slice_receivers(),
         }
@@ -549,9 +566,15 @@ impl Engine {
     }
 
     /// The Sub, from the one Sub fact the engine has: the uplink an acknowledged split wrote
-    /// into its band. Everything else stays unknown.
-    fn sub_receiver(&self, model: u32) -> Receiver {
-        let mut sub = Receiver::unread(RxId::Sub, RxStages::of(model, ReceiverId::Sub));
+    /// into its band, and what the radio reports. Everything else stays unknown. `reported`: the
+    /// Sub is the radio's own report (TCI), not the table's, so no stage is credited to it.
+    fn sub_receiver(&self, model: u32, reported: bool) -> Receiver {
+        let stages = if reported {
+            RxStages::UNKNOWN
+        } else {
+            RxStages::of(model, ReceiverId::Sub)
+        };
+        let mut sub = Receiver::unread(RxId::Sub, stages);
         if let Some(up) = self.sub_uplink() {
             sub.dial_mhz = Some(up.mhz);
             sub.band = Some(band_for_dial(up.mhz).unwrap_or("").to_string());

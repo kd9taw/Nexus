@@ -14220,11 +14220,22 @@ impl RadioLoop {
             }
             let native = self.rigctld_proc.as_ref().and_then(CatDaemon::native);
             let hamlib = self.hamlib_sub().filter(|_| native.is_none());
+            // An SDR program on TCI that reports a second transceiver: read from the session's
+            // model, which the server pushes; nothing is sent for it.
+            let tci_second = self
+                .rigctld_proc
+                .as_ref()
+                .and_then(CatDaemon::tci)
+                .and_then(crate::tci::TciDaemon::second_receiver);
             let route = native
                 .and_then(|d| d.sub_read_route())
-                .or(hamlib.map(crate::hamlib_sub::HamlibSub::route));
+                .or(hamlib.map(crate::hamlib_sub::HamlibSub::route))
+                .or(tci_second
+                    .as_ref()
+                    .map(|_| tempo_app::engine::sub_readback::SubReadRoute::Live));
             let (sub_ask, slot_keys, model) = {
                 let mut eng = engine_lock(engine);
+                eng.observe_second_receiver(tci_second.is_some());
                 let ask = eng.sub_read_ask(route);
                 // An armed over keys on a slot boundary the loop cannot see coming from here.
                 let slot_keys = eng.tx_enabled()
@@ -14262,6 +14273,12 @@ impl RadioLoop {
                         ));
                 if read {
                     let asked: Vec<SubItem> = match ask.route {
+                        // Nothing on the wire: the whole reading, on the Live cadence.
+                        _ if tci_second.is_some() => {
+                            self.sub_last_read = Some(now);
+                            self.sub_next_item = 0;
+                            Vec::new()
+                        }
                         // ONE item per tick: one blocking read, like the dial and the S-meter.
                         SubReadRoute::Live => {
                             if next == 0 {
@@ -14279,6 +14296,7 @@ impl RadioLoop {
                     };
                     // The engine lock is RELEASED for the read; the answer carries its owner.
                     let reading = match (native, hamlib) {
+                        _ if tci_second.is_some() => tci_second,
                         (Some(d), _) => d.read_sub(&asked),
                         // Hamlib's own Sub-named read, raw (`w`): the radio answers a read.
                         (None, Some(f)) => Some(asked.iter().fold(
