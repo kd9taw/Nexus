@@ -5,7 +5,7 @@
 // anywhere a rotation direction is useful.
 //
 // The two drawn faces' floors (meterNeedle 25 em, compass 23 em) are what keep their printed labels at
-// 12 px or more: the labels scale with the face (radioWidgets.test checks every label at the floor).
+// 12 px or more: the labels scale with the face (radioWidgetEntries.test checks every label at the floor).
 //
 // THE FRAME PANES (radioFrame): the panes the Phone and CW cockpits build from their own state and hand their board,
 // each drawn exactly as the cockpit built it, and nothing outside a Phone or CW frame: the band grid (on the band

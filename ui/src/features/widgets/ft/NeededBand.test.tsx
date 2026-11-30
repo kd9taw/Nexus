@@ -17,7 +17,7 @@ import type { NeedAlert, NeedTag, Station } from '../../../types'
 import { WidgetView } from '../WidgetView'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../widgets.testkit'
 import { FtFrameProvider, type FtFrameActions } from './ftFrame'
-import { ACTIVE_CYCLES, neededOnBand, type NeededInput } from './neededBand'
+import { ACTIVE_CYCLES, neededOnBand, type NeededInput } from './neededOnBand'
 import { clearWidgetSelection, widgetSelection } from '../selectionBus'
 import { t } from '../../../i18n'
 

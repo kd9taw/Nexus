@@ -1,9 +1,9 @@
-// The "what moved" guide: a dialog listing where the previous layout's things went (whatMoved.ts has
+// The "what moved" guide: a dialog listing where the previous layout's things went (whatMovedRows.ts has
 // its rows and the rule for offering it). Opened by itself once for an operator who used Nexus
 // before, and from Help at any time.
 import { Dialog } from '../components/ui/Dialog'
 import { t } from '../i18n'
-import { MOVED_ROWS } from './whatMoved'
+import { MOVED_ROWS } from './whatMovedRows'
 
 export function WhatMoved({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
@@ -28,7 +28,7 @@ export function WhatMoved({ open, onClose }: { open: boolean; onClose: () => voi
           {MOVED_ROWS.map((r) => (
             <tr key={r.whatKey}>
               {[r.whatKey, r.fromKey, r.toKey].map((key, i) => {
-                // The row's three cells, each a catalog entry named in the rows table (whatMoved.ts).
+                // The row's three cells, each a catalog entry named in the rows table (whatMovedRows.ts).
                 const words = t(key)
                 return i === 0 ? <th key={key} scope="row">{words}</th> : <td key={key}>{words}</td>
               })}

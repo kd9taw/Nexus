@@ -21,7 +21,7 @@ import { useShellChrome } from '../features/selfFed/shell'
 import { GlobalBar, SectionRow, type ShellTx } from './ShellBars'
 import { SideStage } from './SideStage'
 import { WhatMoved } from './WhatMoved'
-import { markMovedSeen, readMovedState, shouldOfferWhatMoved } from './whatMoved'
+import { markMovedSeen, readMovedState, shouldOfferWhatMoved } from './whatMovedRows'
 
 interface Props {
   /** The transmit handlers of the chrome, straight from App. */

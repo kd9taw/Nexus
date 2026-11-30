@@ -1,4 +1,4 @@
-# Nexus 1.26.0 beta 1
+# Nexus 1.26.0 beta 2
 
 This beta is the redesign. Every screen of Nexus has been redrawn, and you can now build boards of your own. It is
 a beta because the change is large: please run it alongside your usual setup, not in place of it, for anything
@@ -75,6 +75,6 @@ The full list is in the CHANGELOG under 1.26.0.
 
 ## Reporting a problem
 
-Open an issue at https://github.com/kd9taw/Nexus/issues. Say that you are on 1.26.0-beta.1, which computer and
+Open an issue at https://github.com/kd9taw/Nexus/issues. Say that you are on 1.26.0-beta.2, which computer and
 screen size you use (and the Windows display scaling), which radio, and what you did just before the problem. A
 screenshot helps a lot with anything about layout.

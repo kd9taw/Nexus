@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// THE PHONE/CW RADIO WIDGETS IN THE REGISTRY (features/widgets/radio/radioWidgets, RadioWidgets):
+// THE PHONE/CW RADIO WIDGETS IN THE REGISTRY (features/widgets/radio/radioWidgetEntries, RadioWidgets):
 //   · each is registered, never transmits, stands where its data is (the radio readouts in the Phone and
 //     CW frames, the compass anywhere) and is its content's height;
 //   · each draws alone, handed its instance and nothing else, from the stores: the live station's radio,
@@ -19,7 +19,7 @@ import { isFramePane } from './radioFrame'
 import { widgetAllowed } from '../../boards/boardSchema'
 import { selectStation } from '../selectionBus'
 import { EMPTY_LENT, FULL_LENT, FULL_RADIO, renderWidgetAlone, resetWidgetStores } from '../widgets.testkit'
-import { RADIO_WIDGETS } from './radioWidgets'
+import { RADIO_WIDGETS } from './radioWidgetEntries'
 import { PLAN_RETRY_MS } from './RadioWidgets'
 import { NeedleMeter } from './NeedleMeter'
 import { CompassDial } from './CompassDial'

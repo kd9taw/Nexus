@@ -9,7 +9,7 @@
 //   · from 2400 px: the ground-track globe in a fill column of its own, out of the Pass box.
 // The parts are the view's own, drawn into the places the board stands (features/sections/satSlots); the columns are
 // the board's, so there is no draggable column seam until the board editor.
-import type { SectionBoardSpec } from './sectionBoard'
+import type { SectionBoardSpec } from './sectionBoardLayout'
 
 export const SAT_SCHEDULE = 'satSchedule'
 
