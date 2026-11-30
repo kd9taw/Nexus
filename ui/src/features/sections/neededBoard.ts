@@ -2,7 +2,7 @@
 // (features/sections/sectionBoard): from 1800 px the detail column (Selected, the rotor, Best times filling the
 // rest), from 2400 px the Conditions map as well, taking what the table leaves. The table's useful width is its
 // columns' (one line per need: need, call, entity and bearing, band, frequency, mode, zone, the headline).
-import type { SectionBoardSpec } from './sectionBoard'
+import type { SectionBoardSpec } from './sectionBoardLayout'
 
 export const NEEDED_TABLE = 'neededTable'
 

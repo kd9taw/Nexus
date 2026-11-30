@@ -2,7 +2,7 @@
 // alone in its cell at every width, the table at its useful width while the map takes the surplus, and a board the
 // engine accepts as it is written.
 import { describe, expect, it } from 'vitest'
-import { columnPx, FILL_MIN_PX, sectionBoard, standingColumns, type SectionBoardSpec } from './sectionBoard'
+import { columnPx, FILL_MIN_PX, sectionBoard, standingColumns, type SectionBoardSpec } from './sectionBoardLayout'
 import { normalizeLayout, TRACK_WEIGHT_MAX, type BoardLayout } from '../boards/boardGrid'
 
 const SPEC: SectionBoardSpec = {
