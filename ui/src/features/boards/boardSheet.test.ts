@@ -397,9 +397,9 @@ describe('THE HEAD is its own height, above the strip, and its fill rows are cla
     }
   })
 
-  it('its fill row is the stored height clamped on every resize: at least 5em, at most the cap’s share of the effective height', () => {
-    const m = /^clamp\((\d+)em, var\(--board-head-fill, [\d.]+em\), calc\(var\(--board-head-fill-cap, (0?\.\d+)\) \* var\(--vh-eff\)\)\)$/.exec(of('board-head', '--board-head-fill-h') ?? '')
-    expect(m, 'a clamp of the stored em between 5em and a share of --vh-eff').not.toBeNull()
+  it('its fill row is the stored height clamped on every resize: at least 5em, at most the cap’s share of the effective height, and never under its measured picture floor', () => {
+    const m = /^max\(clamp\((\d+)em, var\(--board-head-fill, [\d.]+em\), calc\(var\(--board-head-fill-cap, (0?\.\d+)\) \* var\(--vh-eff\)\)\), var\(--board-head-floor, 0px\)\)$/.exec(of('board-head', '--board-head-fill-h') ?? '')
+    expect(m, 'a clamp of the stored em between 5em and a share of --vh-eff, under a max() with the measured floor').not.toBeNull()
     expect(Number(m![1])).toBe(HEAD_FILL_MIN_EM)
     expect(Number(m![2])).toBeLessThanOrEqual(0.3)
     // The engine writes the fill rows as this variable, so the clamp is what every fill row is.

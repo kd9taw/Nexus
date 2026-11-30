@@ -33,6 +33,8 @@
    row is a size container and the header's lines never sized it. cockpit-shells.test.ts pins that term to
    `.rtty-wf-row` / min-height alone, rttyfit bounds it (the row's floor is that max within 1 px) and holds its observer
    to two writes, and its divider re-reads its range when the row moves (PaneSeam `watchStrip`).
+   A board frame's head carries the same floor in its own engine: its fill row is never under the measured height that
+   leaves its waterfall 40 px of picture (`--board-head-floor`, THE HEAD below).
 
    THE REGION'S STATE IS TWO ATTRIBUTES, AND THAT SPLIT IS A BUG FIX (useRegionCols.ts):
      [data-cols='1|2|3'] is a TRACK COUNT — min(measured tier, how many column groups the
@@ -1763,7 +1765,11 @@
    width class (`--board-head-fill`, em, inline) CLAMPED HERE on every resize to at least 5em and at
    most a share of the window's effective height (`--board-head-fill-cap`, 0.30, or 0.22 on a narrow
    frame, inline), so a stored size can never push the strip off a smaller window; the 5em floor wins
-   on a window too short for both. It does not scroll: what it does not fit goes to the frame's valve.
+   on a window too short for both. And never under its MEASURED PICTURE FLOOR (`--board-head-floor`, inline, layout
+   px: BoardCanvas `useHeadFloor`), the height that leaves a picture in it (the waterfall's, marked
+   `data-board-picture`) 40 px under its header, as the old RTTY cockpit's waterfall row had: at sm, where the app
+   hides the divider, the waterfall's header wraps to two lines and the stored 6em left an 11.5 px picture. That floor
+   wins over the cap, as the row's did. It does not scroll: what it does not fit goes to the frame's valve.
    A TALL HEAD (Tempo's, BoardCanvas `headYields`) has a cap of 0.65 at every width class, and YIELDS
    to the canvas's floor: its host writes `--board-head-fill` no taller than the room the frame leaves
    its fill row (BoardCanvas `headRoom`: the row as drawn, plus the canvas above its floor, less any
@@ -1842,7 +1848,7 @@
   z-index: 0;
   isolation: isolate;
   --cockpit-pane-flex: initial;
-  --board-head-fill-h: clamp(5em, var(--board-head-fill, 11em), calc(var(--board-head-fill-cap, 0.3) * var(--vh-eff)));
+  --board-head-fill-h: max(clamp(5em, var(--board-head-fill, 11em), calc(var(--board-head-fill-cap, 0.3) * var(--vh-eff))), var(--board-head-floor, 0px));
 }
 .board-cell {
   grid-column: var(--board-cell-col, auto);

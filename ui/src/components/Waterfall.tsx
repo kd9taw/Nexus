@@ -1505,7 +1505,8 @@ export function Waterfall({
       {/* A display well (styles.css DISPLAY WELLS): the floor is the palette's and dark already;
           the well is what the axis strip, the markers, the legend and the held badge are
           painted in, so they read the same on it in either theme. */}
-      <div className="wf-stage well">
+      {/* The picture a board head keeps 40 px of under the header (BoardCanvas `useHeadFloor`). */}
+      <div className="wf-stage well" data-board-picture="">
         <canvas
           ref={canvasRef}
           className="waterfall-canvas"

@@ -323,13 +323,14 @@ export function headRoom({ drawn, spare, overflow, fills }: { drawn: number; spa
   return drawn + (Math.max(0, spare) - Math.max(0, overflow)) / fills
 }
 
-/** The head divider's range and where it stands, in CSS px: at least the 5em floor; at most the cap's share of the
+/** The head divider's range and where it stands, in CSS px: at least the 5em floor, or the row's measured picture floor
+ *  where that is more (`floor`, `useHeadFloor`; null where nothing is measured); at most the cap's share of the
  *  window (and the gate's own em bound, so a drag never paints what its release cannot store) and, for a head that
  *  yields, the ROOM the layout honours (`room`, `headRoom`; null where nothing is
  *  measured), so the divider stops where the canvas's floor does and a
  *  stored height past that is announced where it is drawn. The floor wins a disagreement, as the sheet's clamp does. */
-export function headFillRange({ em, fontPx, cap, vh, room }: { em: number; fontPx: number; cap: number; vh: number; room: number | null }): { min: number; max: number; value: number } {
-  const min = HEAD_FILL_MIN_EM * fontPx
+export function headFillRange({ em, fontPx, cap, vh, room, floor = null }: { em: number; fontPx: number; cap: number; vh: number; room: number | null; floor?: number | null }): { min: number; max: number; value: number } {
+  const min = Math.max(HEAD_FILL_MIN_EM * fontPx, floor ?? 0)
   const max = Math.max(min, Math.min(cap * vh, room ?? Infinity, HEAD_FILL_MAX_EM * fontPx))
   return { min, max, value: Math.min(max, Math.max(min, em * fontPx)) }
 }
@@ -383,13 +384,14 @@ export function BoardHead({
   const em = safe ? headFillEm(safe, tier) : 0
   const cap = headFillCap(tier, frame)
   const room = useHeadRoom(ref, headYields(frame), resolved.rowTemplate)
+  const floor = useHeadFloor(ref, resolved.cells, resolved.rowTemplate)
   const region = useRegionEdit(edit, 'head', resolved, win, catalog)
   if (!safe?.head || resolved.cells.length === 0) return null
   // A head that yields is drawn at the room the frame leaves it where its stored height is more (the sheet's clamp
   // still holds it to its 5em floor and its cap); the stored height is the operator's and is never written back, so
   // a taller window gives it back.
   const drawnEm = room == null ? em : Math.min(em, Math.round((room / win.fontPx) * 100) / 100)
-  const style = { ...gridStyle(resolved), '--board-head-fill': `${drawnEm}em`, '--board-head-fill-cap': String(cap) } as CSSProperties
+  const style = { ...gridStyle(resolved), '--board-head-fill': `${drawnEm}em`, '--board-head-fill-cap': String(cap), ...(floor != null ? { '--board-head-floor': `${floor}px` } : {}) } as CSSProperties
   const fills = resolved.rowTemplate.includes(HEAD_FILL_ROW)
   return (
     <>
@@ -398,10 +400,10 @@ export function BoardHead({
       </div>
       {divider && fills && tier ? (
         edit && !edit.paused ? (
-          <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} room={room} onCommit={(v) => edit.headFill(tier, v)} />
+          <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} room={room} floor={floor} onCommit={(v) => edit.headFill(tier, v)} />
         ) : onHeadFill && !edit ? (
           // Tempo's waterfall drag, live outside edit mode (see the header): the same divider, its height the window's.
-          <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} room={room} onCommit={(v) => onHeadFill(tier, v)} />
+          <HeadSeam head={ref} em={em} cap={cap} fontPx={win.fontPx} room={room} floor={floor} onCommit={(v) => onHeadFill(tier, v)} />
         ) : (
           // The divider's own box, doing nothing (see the header): the strip under it stands where it does in edit mode.
           <div className="pane-splitter horizontal board-head-seam" aria-hidden="true" data-rest="" style={{ cursor: 'default', pointerEvents: 'none' }} />
@@ -454,14 +456,81 @@ function useHeadRoom(head: RefObject<HTMLDivElement>, yields: boolean, rows: str
   return room
 }
 
+/** THE PICTURE'S FLOOR: a head widget's picture (the waterfall's, under its header) is never under this many layout px. */
+export const HEAD_PICTURE_MIN_PX = 40
+
+/** THE HEAD ROW'S MEASURED FLOOR, in layout px (cockpit-panes.css `.board-head`, `--board-head-floor`): the least fill
+ *  row height that leaves every picture in it `HEAD_PICTURE_MIN_PX`. The old RTTY cockpit's waterfall row had this
+ *  floor (styles.css `.rtty-wf-row`: its header's measured height and 40 px); the fill row is a stored em clamped to
+ *  the window, and at sm, where the app hides the divider and the waterfall's header wraps to two lines, the factory
+ *  6em left an 11.5 px picture (the operator's ruling: never a waterfall with no picture). A widget marks its picture
+ *  `data-board-picture`; what of its cell is not picture (the header, the box's border) is the row's height less the
+ *  room from the picture's top to its parent's content foot, so the floor is that and 40 px. Linear in the row's
+ *  height, so the same at whatever height the row is drawn: written, it reads back the same, and the observer settles
+ *  (a change under half a pixel is not taken). A cell spanning a row that is not a fill row, or none, is not read;
+ *  one spanning k fill rows asks each for a k-th. Null where there is no picture or nothing lays out. */
+function useHeadFloor(head: RefObject<HTMLDivElement>, cells: ResolvedCell[], rows: string): number | null {
+  const [floor, setFloor] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const h = head.current
+    if (!h) return
+    const tracks = rows.split(' ')
+    // Only a cell whose every row is a fill row: its height is k rows and the gaps between them.
+    const spans = new Map(cells.map((c) => [c.key, tracks.slice(c.y, c.y + c.h).every((r) => r === HEAD_FILL_ROW) ? c.h : 0]))
+    const pictures = () => [...h.querySelectorAll<HTMLElement>(':scope > .board-cell [data-board-picture]')].filter((p) => p.closest<HTMLElement>('.board-widget')?.style.display !== 'none')
+    const read = () => {
+      let need: number | null = null
+      for (const pic of pictures()) {
+        const cell = pic.closest<HTMLElement>('.board-cell')
+        const wrap = pic.parentElement
+        const k = (cell && spans.get(cell.dataset.cell ?? '')) || 0
+        if (!cell || !wrap || k === 0 || cell.offsetHeight === 0) continue
+        const r = cell.getBoundingClientRect()
+        const zoom = (cell as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom
+        const z = typeof zoom === 'number' && zoom > 0 ? zoom : r.height / cell.offsetHeight
+        const w = getComputedStyle(wrap)
+        const room = (wrap.getBoundingClientRect().bottom - pic.getBoundingClientRect().top) / z - (parseFloat(w.borderBottomWidth) || 0) - (parseFloat(w.paddingBottom) || 0)
+        const gap = parseFloat(getComputedStyle(h).rowGap) || 0
+        const row = (r.height / z - (k - 1) * gap) / k
+        need = Math.max(need ?? 0, row + (HEAD_PICTURE_MIN_PX - room) / k)
+      }
+      const next = need == null ? null : Math.ceil(need * 100) / 100
+      setFloor((f) => (f != null && next != null && Math.abs(f - next) < 0.5 ? f : next))
+    }
+    read()
+    // A picture can land after the head mounted (a digital cockpit hands its panes in on a later render, into the same
+    // cells): the head's subtree changing is read again, and a new picture observed.
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(read)
+    const seen = new Set<HTMLElement>()
+    const watch = () => {
+      let added = false
+      for (const pic of pictures()) if (!seen.has(pic)) (seen.add(pic), ro?.observe(pic), (added = true))
+      return added
+    }
+    ro?.observe(h)
+    watch()
+    // Only a NEW picture is read (a ResizeObserver reads what it starts observing): the waterfall's own tags and
+    // markers change its subtree all the time, and a layout read on each would cost every frame.
+    const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+      if (watch() && !ro) read()
+    })
+    mo?.observe(h, { childList: true, subtree: true })
+    return () => {
+      ro?.disconnect()
+      mo?.disconnect()
+    }
+  }, [head, cells, rows])
+  return floor
+}
+
 /** The divider under the head, in edit mode: the head's fill height, in px on screen, asked for in em on release.
  *  WHILE IT IS DRAGGED IT FOLLOWS THE POINTER AS A PREVIEW AND NOTHING ELSE MOVES: the divider itself is shifted by a
  *  transform, which changes no layout, so the head and the transmit strip under it stand still until the drop and
  *  move once. The divider is under the strip in the frame's stacking (cockpit-panes.css), so dragged down it passes
  *  behind the strip and covers nothing of it. Esc cancels a drag in flight (and still halts): the preview goes back
  *  and the release after it asks for nothing. */
-function HeadSeam({ head, em, cap, fontPx, room, onCommit }: { head: RefObject<HTMLDivElement>; em: number; cap: number; fontPx: number; room: number | null; onCommit: (em: number | null) => void }) {
-  const { min, max, value } = headFillRange({ em, fontPx, cap, vh: vhEff(), room })
+function HeadSeam({ head, em, cap, fontPx, room, floor, onCommit }: { head: RefObject<HTMLDivElement>; em: number; cap: number; fontPx: number; room: number | null; floor: number | null; onCommit: (em: number | null) => void }) {
+  const { min, max, value } = headFillRange({ em, fontPx, cap, vh: vhEff(), room, floor })
   // The divider's own element: the head's next sibling in the frame.
   const seam = () => head.current?.nextElementSibling as HTMLElement | null | undefined
   // The timer that takes a preview off where a drop changed nothing: one at a time, and none left over a new drag.
