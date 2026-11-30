@@ -7223,6 +7223,7 @@ export const IT: PartialCatalog = {
   "sstv.tx.id.inPicture": "{{call}} — hai indicato che è già nell'immagine",
   "sstv.tx.id.inText": "{{call}} nel tuo testo · nessuna targhetta impressa",
   "sstv.tx.id.plate": "{{call}} impresso · in alto a sinistra",
+  "sstv.tx.id.plateInset": "{{call}} impresso · in alto a sinistra, perché il riquadro potrebbe coprire il nominativo nella tua immagine",
   "sstv.tx.id.missing": "Nessun nominativo impostato — SSTV si identifica imprimendo il tuo nominativo nell'immagine, quindi senza non trasmetterà.",
   "sstv.tx.id.missing.action": "Imposta il tuo nominativo",
   "sstv.tx.id.missing.where": "Impostane uno in Impostazioni ▸ Stazione.",

@@ -57,7 +57,12 @@ const MODE_STATES: Record<string, unknown> = {
   PskState: pskState,
   Js8State: js8State,
   JttyState: jttyState,
-  SstvState: sstvState,
+  // One received picture in the gallery, so the census walks the controls each picture carries (open,
+  // select, delete, edit and resend, inset in the reply); the stop-line suites keep their empty gallery.
+  SstvState: {
+    ...sstvState,
+    gallery: [{ path: '/sstv/F4CYH.bmp', mode: 'Scottie 1', finishedUtc: '2027-06-26T19:30:00Z', freqMhz: 14.23, lines: 256, fskId: 'F4CYH' }],
+  },
 }
 
 /** Each `export interface`'s required fields and their types, from api.ts and types.ts: one field per

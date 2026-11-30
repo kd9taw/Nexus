@@ -9014,6 +9014,7 @@ export const JA: PartialCatalog = {
   "sstv.tx.id.inPicture": "{{call}} — 画像内に表示済みと設定されています",
   "sstv.tx.id.inText": "{{call}}はテキスト内・プレートの焼き込みなし",
   "sstv.tx.id.plate": "{{call}}を焼き込み・左上",
+  "sstv.tx.id.plateInset": "{{call}}を焼き込み・左上（挿入画像が画像内のコールサインを隠す可能性があるため）",
   "sstv.tx.id.missing": "コールサインが未設定です — SSTVは画像にコールサインを焼き込んで局を識別するため、設定するまで送信できません。",
   "sstv.tx.id.missing.action": "コールサインを設定",
   "sstv.tx.id.missing.where": "設定 ▸ 局情報で設定してください。",

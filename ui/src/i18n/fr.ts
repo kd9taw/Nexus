@@ -9975,6 +9975,7 @@ export const FR: PartialCatalog = {
   "sstv.tx.id.missing.action": "Renseigner votre indicatif",
   "sstv.tx.id.missing.where": "Renseignez-le dans Réglages ▸ Station.",
   "sstv.tx.id.plate": "{{call}} incrusté · en haut à gauche",
+  "sstv.tx.id.plateInset": "{{call}} incrusté · en haut à gauche, car l’incrustation pourrait masquer l’indicatif de votre image",
   "sstv.tx.idopt.label": "Mon image montre déjà mon indicatif",
   "sstv.tx.idopt.title": "Ne pas incruster l'indicatif pour cette image uniquement — à utiliser quand l'image montre déjà votre indicatif, par exemple une carte QSO préparée",
   "sstv.tx.iss.confirm": "{{freq}} MHz est la descente SSTV de l'ISS. N'émettez que pendant un événement de montée ARISS autorisé. Émettre quand même ?",

@@ -14088,6 +14088,7 @@ export const EN = {
   'sstv.tx.id.inPicture': "{{call}} — you've said it's already in the picture",
   'sstv.tx.id.inText': '{{call}} in your text · no plate burned in',
   'sstv.tx.id.plate': '{{call}} burned in · top left',
+  'sstv.tx.id.plateInset': '{{call}} burned in · top left, because the inset could cover the call in your picture',
   'sstv.tx.id.missing':
     'No callsign set — SSTV identifies by burning your call into the picture, so it will not transmit without one.',
   'sstv.tx.id.missing.action': 'Set your callsign',

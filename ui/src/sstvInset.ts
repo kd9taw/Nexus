@@ -6,7 +6,9 @@
 // against any background after the demod's chroma smear.
 //
 // ORDER IN THE COMPOSER: background picture → INSET → text overlays → ID plate. The inset sits
-// under the operator's text and under the ident, so it can never cover the identification.
+// under the operator's text and under the ident, so it can never cover the identification. An
+// ident the operator says is in their own artwork is not one it can see, so while an inset is
+// present the composer draws the plate anyway (SstvView's idCarriedWithoutPlate).
 // Placement is in DESTINATION-raster pixels (like the plate), so the crop drag moves the
 // background behind it and never the inset.
 //

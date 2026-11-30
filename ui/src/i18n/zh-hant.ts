@@ -6979,6 +6979,7 @@ export const ZH_HANT: PartialCatalog = {
   "sstv.tx.id.inPicture": "{{call}} — 你已說明呼號已在影像中",
   "sstv.tx.id.inText": "{{call}} 已含在你的文字中 · 不燒入底板",
   "sstv.tx.id.plate": "{{call}} 已燒入 · 左上角",
+  "sstv.tx.id.plateInset": "{{call}} 已燒入 · 左上角，因為嵌入的影像可能遮住你圖片中的呼號",
   "sstv.tx.id.missing": "未設定呼號 — SSTV 透過把呼號燒入影像來標識，因此沒有呼號將無法發射。",
   "sstv.tx.id.missing.action": "設定你的呼號",
   "sstv.tx.id.missing.where": "請在 設定 ▸ 電台 中填寫。",

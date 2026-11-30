@@ -11,9 +11,10 @@
 //      when it shows), and the Send/Stop bar is below the composer.
 //   2. NO STOP CONTROL MOVES. Stop TX (the strip) and Stop (the bar) stand where they stood, to the pixel, after the
 //      large meters pane is ticked (from the strip at md and up, from ⊞ Panels below), after a picture is loaded
-//      into the composer, and after a warning appears in the composer.
+//      into the composer, after a warning appears in the composer, and after a received picture is inset in the
+//      reply (the gallery's ⧉, which adds the inset row to the composer).
 //   3. NO CONTROL IS UNREACHABLE. Every button, select and input of the header, the strip, the panes and the bar,
-//      with a picture loaded and the meters pane showing, is the topmost thing at its centre once scrolled to
+//      with a picture loaded, a received picture inset in it and the meters pane showing, is the topmost thing at its centre once scrolled to
 //      (scrollIntoView, every scroller between), or at some position of the shell's own scroll.
 //   4. NO HIDDEN ALARM. The composer's warning (an upscaled picture) and the bar's alert (a picture the engine
 //      dropped) are on screen and topmost once scrolled to, and the bar's alert stays on screen and topmost at the
@@ -240,6 +241,20 @@ const DROP = `(async () => {
   return false
 })()`
 
+/** Inset the gallery's received picture in the reply, the operator's way (its ⧉). The browser has no Tauri asset
+ *  protocol, so the picture's file is answered with a drawn one through the convertFileSrc the app asks. */
+const INSET = `(async () => {
+  const c = document.createElement('canvas'); c.width = 320; c.height = 256
+  const g = c.getContext('2d'); g.fillStyle = '#a36'; g.fillRect(0, 0, 320, 256)
+  const url = URL.createObjectURL(await new Promise((r) => c.toBlob(r, 'image/png')))
+  window.__TAURI__ = { core: { convertFileSrc: () => url } }
+  const b = document.querySelector(${JSON.stringify(SEL)} + ' .sstv-thumb-inset')
+  if (!b) return false
+  b.click()
+  for (let i = 0; i < 60; i++) { await new Promise((r) => setTimeout(r, 100)); if (document.querySelector(${JSON.stringify(SEL)} + ' .sstv-inset-row select')) return true }
+  return false
+})()`
+
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-sstvlayout-probe-'))
 const server = await createServer({
   root: UI, configFile: join(UI, 'vite.config.ts'), cacheDir, logLevel: 'warn', plugins: [swap],
@@ -313,6 +328,8 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
     m.metersWhole = await evaluate(METERS_WHOLE)
     m.dropped = await evaluate(DROP)
     after.push(['a picture loaded, with its warning', await settle()])
+    m.inset = await evaluate(INSET)
+    after.push(['a received picture inset in the reply', await settle()])
     for (const [what, now] of after) for (const k of ['stopTx', 'stop']) if (now?.[k] !== base?.[k]) m.moved.push(`${k === 'stop' ? 'Stop' : 'Stop TX'} moved after ${what} (${base?.[k]} → ${now?.[k]})`)
     m.order = await evaluate(ORDER)
     const n = await evaluate(REACH_SETUP)
@@ -357,12 +374,14 @@ function reds(name, m, best = false) {
   // layout itself (the composer's place, the meters pane whole, the divider, nothing sideways) is best effort.
   if (best) {
     const r = [...m.moved, ...m.reach.alarms]
+    if (!m.inset) r.push('the received picture never went into the reply (no inset row)')
     if (m.reach.page > 0) r.push(`the page scrolls ${m.reach.page} px`)
     if (m.reach.unreached.length) r.push(`never on screen and topmost: ${m.reach.unreached.join(', ')}`)
     return r.map((x) => `${name}: ${x}`)
   }
   if (m.metersVia === 'none' || !m.meters) out.push(`${name}: the large meters pane could not be ticked (${m.metersVia})`)
   if (!m.dropped) out.push(`${name}: the picture never loaded into the composer`)
+  if (!m.inset) out.push(`${name}: the received picture never went into the reply (no inset row)`)
   for (const r of m.moved) out.push(`${name}: ${r}`)
   for (const r of m.order.out) out.push(`${name}: ${r}`)
   if (m.reach.page > 0) out.push(`${name}: the page scrolls ${m.reach.page} px`)

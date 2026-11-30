@@ -9975,6 +9975,7 @@ export const ES: PartialCatalog = {
   "sstv.tx.id.missing.action": "Poner tu indicativo",
   "sstv.tx.id.missing.where": "Ponlo en Ajustes ▸ Estación.",
   "sstv.tx.id.plate": "{{call}} incrustado · arriba a la izquierda",
+  "sstv.tx.id.plateInset": "{{call}} incrustado · arriba a la izquierda, porque la imagen insertada podría tapar el indicativo de tu imagen",
   "sstv.tx.idopt.label": "Mi imagen ya muestra mi indicativo",
   "sstv.tx.idopt.title": "Salta el indicativo incrustado solo en esta imagen — úsalo cuando la imagen ya muestre tu indicativo, p. ej. una tarjeta de QSO ya hecha",
   "sstv.tx.iss.confirm": "{{freq}} MHz es el downlink de SSTV de la ISS. Transmite solo durante un evento de uplink autorizado por ARISS. ¿Enviar igualmente?",

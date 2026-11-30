@@ -185,6 +185,12 @@ function rgbToBase64(data: Uint8ClampedArray, pixels: number): string {
   return btoa(bin)
 }
 
+/** Give back a decoded picture let go of: an ImageBitmap holds its pixels until closed. The `<img>`
+ *  fallback decode has nothing to close. */
+function closeImage(img: CanvasImageSource): void {
+  if (typeof (img as { close?: unknown }).close === 'function') (img as ImageBitmap).close()
+}
+
 /** "1:52" from a seconds count (m:ss). */
 function fmtClock(secs: number): string {
   const s = Math.max(0, Math.round(secs))
@@ -1146,6 +1152,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   // survives a change of background picture on purpose, like the text overlays: replying is
   // "their picture, in mine", and the order the two are picked in is the operator's business.
   const insetRef = useRef<{ img: CanvasImageSource; w: number; h: number } | null>(null)
+  /** The newest ⧉ or Remove; an older inset decode that finishes later commits nothing (insetFrom). */
+  const insetGenRef = useRef(0)
   const [inset, setInset] = useState<{ call: string | null; mode: string; when: string } | null>(null)
   const [insetCorner, setInsetCorner] = useState<InsetCorner>(DEFAULT_INSET_CORNER)
   const insetCornerRef = useRef<InsetCorner>(DEFAULT_INSET_CORNER)
@@ -1206,6 +1214,17 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
     overlaysRef.current.some((it) => normalizeOverlayText(it.text).includes(callsignRef.current))
 
   /**
+   * Whether the picture carries the ident without our plate: the operator's text spelling out the
+   * call, or their word that the artwork shows it (#50). That word does NOT stand while a reply
+   * inset is in the picture: the call lives somewhere in the artwork, where only the operator knows,
+   * and the inset is drawn over the artwork, so it could be the thing covering it. Then the plate is
+   * drawn anyway, after the inset. renderTx and sendImage both ask this, from the refs at call time,
+   * so the backend (which re-burns the plate unless told the picture carries the ident) burns the same
+   * plate the preview shows.
+   */
+  const idCarriedWithoutPlate = () => (idInImageRef.current && !insetRef.current) || overlayCarriesId()
+
+  /**
    * Draw the picture the operator will transmit, and optionally pack it.
    *
    * THE ORDER IS THE WHOLE DESIGN: orient (done at load) → crop → resample → burn in
@@ -1262,7 +1281,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
     // picture already carries it: the operator's word that their artwork shows it (#50),
     // or their own overlay text spelling it out. Either way drawing ours would cover the
     // artwork that identifies them, to repeat what the image already says.
-    if (!idInImageRef.current && !overlayCarriesId()) {
+    // An inset in the picture overrides the word, as idCarriedWithoutPlate says.
+    if (!idCarriedWithoutPlate()) {
       drawIdPlate(ctx, m.width, m.height, callsignRef.current)
     }
 
@@ -1526,14 +1546,24 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
     const driving = drivesAnotherStation()
     const src = assetUrl(g.path)
     if (!src && !driving) return
+    // THIS CLICK'S GENERATION, as loadImage keeps one: a Remove or another ⧉ while this picture is
+    // fetched and decoded supersedes it, and a superseded decode commits nothing (and is closed).
+    const gen = ++insetGenRef.current
     await withErrorToast(async () => {
       const buf = driving ? await stationPictureBytes(g.path) : await (await fetch(src!)).arrayBuffer()
+      if (gen !== insetGenRef.current) return
       const name = g.path.split(/[\\/]/).pop() ?? 'received-image'
       const decoded = await decodeImage(new File([buf], name))
+      if (gen !== insetGenRef.current) {
+        if (decoded) closeImage(decoded.img)
+        return
+      }
       if (!decoded || decoded.w <= 0 || decoded.h <= 0) {
+        if (decoded) closeImage(decoded.img)
         pushToast(t('sstv.tx.inset.failed'), 'error')
         return
       }
+      if (insetRef.current) closeImage(insetRef.current.img)
       insetRef.current = decoded
       setInset({ call: g.fskId ?? null, mode: g.mode, when: fmtUtc(g.finishedUtc) })
       renderTx(modeSlugRef.current, true)
@@ -1542,6 +1572,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
     }, t('sstv.tx.inset.failed'))
   }
   const removeInset = () => {
+    insetGenRef.current++
+    if (insetRef.current) closeImage(insetRef.current.img)
     insetRef.current = null
     setInset(null)
     renderTx(modeSlugRef.current, true)
@@ -1714,7 +1746,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
     // that travels with it (below) and the preset calls it carries must be the same click's, not
     // whatever a picture loaded during the awaits below has set since — a remembered card landing
     // while the mode switch is pending would otherwise send THESE pixels with ITS tick.
-    const idCarried = idInImageRef.current || overlayCarriesId()
+    const idCarried = idCarriedWithoutPlate()
     const overlayCalls = overlaysRef.current.flatMap((o) => (o.call ? [o.call] : []))
     // ⚠️ NO CALLSIGN, NO TRANSMISSION. The picture IS the identification here, so an
     // empty call is not a cosmetic gap. The backend refuses the same way and is the
@@ -2495,7 +2527,10 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
             {packed && (
               <span className={`sstv-tx-id${callsign ? '' : ' missing'}`}>
                 {callsign ? (
-                  idInImage ? (
+                  idInImage && inset ? (
+                    // The word stands aside while an inset could cover the call it vouches for.
+                    t('sstv.tx.id.plateInset', { call: callsign })
+                  ) : idInImage ? (
                     t('sstv.tx.id.inPicture', { call: callsign })
                   ) : overlayCarriesId() ? (
                     t('sstv.tx.id.inText', { call: callsign })

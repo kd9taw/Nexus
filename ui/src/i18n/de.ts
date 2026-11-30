@@ -9527,6 +9527,7 @@ export const DE: PartialCatalog = {
   "sstv.tx.id.inPicture": "{{call}} — nach eigener Angabe bereits im Bild",
   "sstv.tx.id.inText": "{{call}} in Ihrem Text · keine Platte eingebrannt",
   "sstv.tx.id.plate": "{{call}} eingebrannt · oben links",
+  "sstv.tx.id.plateInset": "{{call}} eingebrannt · oben links, weil das eingesetzte Bild das Rufzeichen im eigenen Bild verdecken könnte",
   "sstv.tx.id.missing": "Kein Rufzeichen gesetzt — SSTV identifiziert sich, indem das Rufzeichen ins Bild eingebrannt wird; ohne eines wird nicht gesendet.",
   "sstv.tx.id.missing.action": "Rufzeichen festlegen",
   "sstv.tx.id.missing.where": "Unter Einstellungen ▸ Station festlegen.",

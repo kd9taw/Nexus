@@ -25,8 +25,11 @@ const psk: any = { armed: true, afcHz: 0, signal: false, centerHz: 1000, text: '
 const jtty: any = { armed: true, rxHz: 1500, ftolHz: 20, lowHz: 200, highHz: 3000, lines: [], heard: [], notice: null }
 const NO_HEALTH = { armed: false, audioPeak: 0, lastAudioUnix: null, drains: 0, visSeen: 0, lastVisUnix: null, unknownVis: 0,
   lastUnknownVisCode: null, lastUnknownVisUnix: null, images: 0, lastImageUnix: null }
+// One received picture in the gallery, so the controls each picture carries (open, select, delete, edit and resend,
+// inset in the reply) stand where the probes look. Its file is nowhere: a probe that wants the picture answers
+// `window.__TAURI__.core.convertFileSrc` with one (the SSTV layout probe's inset step).
 const sstv: any = { armed: true, mode: null, linesDone: 0, linesTotal: 0, previewRgbBase64: null, previewWidth: 0, previewHeight: 0, hedrShiftHz: 0,
-  gallery: [], health: NO_HEALTH, sending: false, txMode: null, txProgress: 0, txElapsedSecs: 0, txTotalSecs: 0 }
+  gallery: [{ path: '/probe/sstv/F4CYH.png', mode: 'Scottie 1', finishedUtc: '2026-11-08T12:00:00Z', freqMhz: 14.23, lines: 256, fskId: 'F4CYH' }], health: NO_HEALTH, sending: false, txMode: null, txProgress: 0, txElapsedSecs: 0, txTotalSecs: 0 }
 const js8: any = { speed: 'normal', rxSpeeds: 15, txEnabled: false, sending: false, hbOn: false, hbNextAtMs: null, hbIntervalMin: 0, autoreply: true,
   relay: true, hbAck: false, armed: { autoreply: false, relay: false, hbAck: false, hb: false }, idleMinutes: 0, idleLimitMin: 60, idleTripped: false,
   activity: [], stations: [], inbox: [], queue: [], pendingReply: null, lastError: null }

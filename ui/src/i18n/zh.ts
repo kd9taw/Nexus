@@ -6977,6 +6977,7 @@ export const ZH: PartialCatalog = {
   "sstv.tx.id.inPicture": "{{call}} — 你已说明呼号已在图像中",
   "sstv.tx.id.inText": "{{call}} 已含在你的文字中 · 不烧入底板",
   "sstv.tx.id.plate": "{{call}} 已烧入 · 左上角",
+  "sstv.tx.id.plateInset": "{{call}} 已烧入 · 左上角，因为嵌入的图像可能遮住你图片中的呼号",
   "sstv.tx.id.missing": "未设置呼号 — SSTV 通过把呼号烧入图像来标识，因此没有呼号将无法发射。",
   "sstv.tx.id.missing.action": "设置你的呼号",
   "sstv.tx.id.missing.where": "请在 设置 ▸ 电台 中填写。",

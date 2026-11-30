@@ -150,7 +150,9 @@ back, so the other station sees their own picture came through. The Transmit pan
 then shows which picture is inset, a corner picker (it starts bottom right, away
 from your callsign) and **Remove inset**. The inset draws over your picture and
 under your text and the ID plate. Load your own picture as usual; the inset stays
-put when you change it.
+put when you change it. If you have ticked **My picture already shows my callsign**,
+the ID plate is drawn anyway while a picture is inset, because the inset could
+cover the call in your artwork; remove the inset and the plate goes again.
 
 **Your callsign is burned into the top-left corner**, and that is not decoration —
 see [Your callsign goes out in the picture](#your-callsign-goes-out-in-the-picture)
