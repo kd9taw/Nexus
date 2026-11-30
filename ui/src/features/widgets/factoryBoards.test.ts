@@ -17,7 +17,7 @@ import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD } from './ft/ftBoards'
 import { CW_BOARD, CW_BOARD_RIG_SCOPE, PHONE_BOARD, RADIO_ARRANGEMENTS, radioBoardArranged } from './radio/radioBoards'
 import { APRS_BOARD, APRS_BOARD_MAP_RIGHT, JS8_BOARD, JTTY_BOARD, PSK_BOARD, RTTY_BOARD, SSTV_BOARD, TEMPO_BOARD } from './digital/digitalBoards'
 import { SATS_BOARD } from '../sections/satsBoard'
-import { sectionBoard } from '../sections/sectionBoard'
+import { sectionBoard } from '../sections/sectionBoardLayout'
 
 const OPERATING: Board[] = [
   FT_ROSTER_BOARD,

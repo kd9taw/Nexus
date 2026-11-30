@@ -4,7 +4,7 @@
 // from 1800 px Selected over the strip and Activation in a column of their own and the map alone in the last. The map leads its cell at
 // every width, under one key, so it is never remounted; the table is capped at its useful width while the map
 // takes the rest.
-import type { SectionBoardSpec } from './sectionBoard'
+import type { SectionBoardSpec } from './sectionBoardLayout'
 
 export const OTA_HUNT = 'otaHunt'
 

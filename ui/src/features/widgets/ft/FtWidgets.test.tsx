@@ -15,7 +15,7 @@ vi.mock('../../../api', async (importOriginal) => (await import('../widgets.api.
 
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../registry'
 import { COCKPIT_WIDGETS } from '../cockpitWidgets'
-import { RADIO_WIDGETS } from '../radio/radioWidgets'
+import { RADIO_WIDGETS } from '../radio/radioWidgetEntries'
 import { DIGITAL_WIDGETS } from '../digital/digitalWidgets'
 import { widgetAllowed } from '../../boards/boardSchema'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, renderWidgetAlone, resetWidgetStores } from '../widgets.testkit'
