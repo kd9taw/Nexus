@@ -5197,6 +5197,95 @@ struct DataFolderInfo {
     sync_suspected: bool,
 }
 
+/// The Client lane running in this process, when one is: what stops it, and its thread.
+static SHARED_LOG_LANE: std::sync::Mutex<Option<SharedLogLane>> = std::sync::Mutex::new(None);
+
+struct SharedLogLane {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
+    status: Arc<std::sync::Mutex<tempo_app::sharelog::client::Status>>,
+}
+
+/// ★ The shared station log's Client lane, when this computer logs to another computer's log: one
+/// per data folder (the lock file decides which window runs it; another window takes the feed in
+/// through the store), over Remote's road to the station it logs to, with this computer's own key for
+/// that station. None in Remote's client mode, which drives the shack and keeps no log of its own.
+/// Nothing for its own log or for Home, whose sessions Remote's listener serves.
+fn start_shared_log_lane(engine: &SharedEngine) {
+    if client_mode::requested().is_some() {
+        return;
+    }
+    let station = match tempo_app::sharelog::overview(engine) {
+        Ok(o) if o.role == "client" => o.station,
+        _ => None,
+    };
+    let Some(station) = station else {
+        return;
+    };
+    let lock = match tempo_app::sharelog::client::LaneLock::take(&shared_data_dir()) {
+        Ok(Some(lock)) => lock,
+        // Another window on this data folder runs it.
+        Ok(None) => return,
+        Err(why) => {
+            tempo_core::applog::warn("logbook", &format!("the shared log's lane: {why}"));
+            return;
+        }
+    };
+    let stations = lan_client::Stations::new(Arc::new(remote_service::vault::SystemVault));
+    let road = match stations.get(&station) {
+        Ok(Some(record)) => lan_client::log_road::LogRoad::new(record),
+        _ => {
+            tempo_core::applog::warn(
+                "logbook",
+                "the shared log's lane: this computer is not paired with the station it logs to; \
+                 pair it again for logging",
+            );
+            return;
+        }
+    };
+    let Some(road) = road else {
+        return;
+    };
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let status = Arc::new(std::sync::Mutex::new(Default::default()));
+    let (e, s, st) = (engine.clone(), stop.clone(), status.clone());
+    let spawned = std::thread::Builder::new()
+        .name("nexus-shared-log-lane".into())
+        .spawn(move || {
+            tempo_app::sharelog::client::run(
+                e,
+                Box::new(road),
+                lock,
+                s,
+                st,
+                tempo_app::sharelog::client::RETRY,
+            )
+        });
+    match spawned {
+        Ok(thread) => {
+            if let Ok(mut held) = SHARED_LOG_LANE.lock() {
+                *held = Some(SharedLogLane {
+                    stop,
+                    thread,
+                    status,
+                });
+            }
+        }
+        Err(e) => tempo_core::applog::warn("logbook", &format!("the shared log's lane: {e}")),
+    }
+}
+
+/// Stop this process's Client lane, if it runs one, and wait for its thread: before leaving the
+/// shared log, which must not race a lane still sending.
+fn stop_shared_log_lane() {
+    let lane = SHARED_LOG_LANE.lock().ok().and_then(|mut held| held.take());
+    if let Some(lane) = lane {
+        lane.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = lane.thread.join();
+        drop(lane.status);
+    }
+}
+
 /// The shared station log as Settings, the top bar and the Logbook show it.
 #[tauri::command(async)]
 fn shared_log_overview(
@@ -5242,6 +5331,7 @@ async fn stop_logging_to_home(
 ) -> Result<u64, String> {
     let engine = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        stop_shared_log_lane();
         match tempo_app::sharelog::join::leave(&engine, keep_unsent)? {
             tempo_app::sharelog::join::Left::Done => Ok(0),
             tempo_app::sharelog::join::Left::Waiting(n) => Ok(n),
@@ -56497,6 +56587,7 @@ fn start_on_the_logbook(
             &format!("could not read whether this log is shared: {why}"),
         );
     }
+    start_shared_log_lane(&engine);
 
     // Parsec presence mode — reads Parsec's log off the engine lock and passes only a verdict in.
     // A no-op off Windows, and idle until the operator switches the mode on.

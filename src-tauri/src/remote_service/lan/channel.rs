@@ -115,6 +115,9 @@ pub(super) struct Shared {
     /// [`HANDSHAKE`] and [`SILENCE`]; a test's own, shorter, so it need not wait them out.
     pub handshake: Duration,
     pub silence: Duration,
+    /// The log lane's ping and the silence that drops it (`super::log_lane::PING`, `DROP_AFTER`);
+    /// a test's own, shorter.
+    pub log_liveness: (Duration, Duration),
     /// The command lane's dispatcher: one for the station, so a computer that reconnects finds the
     /// journal of its calls.
     pub dispatcher: Dispatcher<ShackStores>,
@@ -331,6 +334,14 @@ enum FromComputer {
         #[serde(default)]
         role: Option<String>,
     },
+    /// A computer opening the shared station log's lane (`super::log_lane`): the first message
+    /// only. Taken only from a computer that may LOG here, and it never reaches the lane, the
+    /// authority, a Stop road or an audio road: the connection carries the log and nothing else.
+    Log {
+        protocol: u8,
+        stream: u8,
+        operation: u8,
+    },
     /// A computer enrolling by its own sign-in to the station's account (`super::enrol`): the
     /// first message only, and it never reaches the lane.
     Enrol {
@@ -513,6 +524,21 @@ pub(super) async fn connection<S>(
     match handshake {
         // Refused for its version, and told which side to update: not counted.
         Some(Ok(Opened::Told)) => {}
+        // A log session: one of the log's own places, never one of Remote's, and from here on the
+        // connection holds the log lane and nothing else (`super::log_lane`).
+        Some(Ok(Opened::Log(socket, pin, device))) => {
+            if ticket.opened_log().is_err() {
+                return;
+            }
+            let (book, engine) = match shared.desk.as_ref() {
+                Some(desk) => (desk.book.clone(), shared.engine.clone()),
+                None => return,
+            };
+            let (ping, drop_after) = shared.log_liveness;
+            drop(shared);
+            super::log_lane::serve_with(socket, pin, device, book, engine, stop, ping, drop_after)
+                .await;
+        }
         // Done, and only now holding one of the sessions' places: with every one taken, it is closed
         // before its welcome, not counted.
         Some(Ok(_)) if ticket.opened().is_err() => {}
@@ -570,6 +596,8 @@ enum Opened<S> {
     Pairing(Socket<S>, Asked),
     /// A computer asking to enrol, for an enrol-only connection.
     Enrol(Socket<S>, enrol::Asked),
+    /// A computer that may log, for a log-only connection: its key's pin and its device.
+    Log(Socket<S>, [u8; 32], String),
     /// Refused for its version, and already told which side to update.
     Told,
 }
@@ -632,6 +660,25 @@ where
             match refusal((protocol, stream, operation)) {
                 Some(reason) => told(socket, reason).await,
                 None => Ok(Opened::Session(socket, pin, device)),
+            }
+        }
+        // Nothing logs through the room's pipe in this build.
+        Ok(FromComputer::Log { .. }) if shared.desk.is_none() => Err(()),
+        Ok(FromComputer::Log {
+            protocol,
+            stream,
+            operation,
+        }) => {
+            // ⛔ Only a computer that may LOG, asked after the verifier as the hello asks: the TLS
+            // verifier admits both lists, and this is where the log list alone is read.
+            let book = &shared.desk.as_ref().ok_or(())?.book;
+            let Some(device) = book.logs(&pin).filter(|d| identifier(d)) else {
+                refused(peer, "its key may not log here, or no longer");
+                return Err(());
+            };
+            match refusal((protocol, stream, operation)) {
+                Some(reason) => told(socket, reason).await,
+                None => Ok(Opened::Log(socket, pin, device)),
             }
         }
         // Nothing pairs through the room's pipe.
@@ -895,7 +942,7 @@ async fn session<S>(
                     break StreamReason::StreamClosed;
                 }
                 match message {
-                    FromComputer::Hello { .. } | FromComputer::Pair { .. } | FromComputer::Enrol { .. } => break StreamReason::StreamClosed,
+                    FromComputer::Hello { .. } | FromComputer::Pair { .. } | FromComputer::Enrol { .. } | FromComputer::Log { .. } => break StreamReason::StreamClosed,
                     FromComputer::Open { profile, app, contract, run, roads } => {
                         if lane.is_some() || run == 0 { break StreamReason::StreamClosed }
                         let profile = Profile::named(&profile);

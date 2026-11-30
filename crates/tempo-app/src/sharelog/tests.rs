@@ -1010,3 +1010,36 @@ fn the_screens_read_the_shared_log_as_it_stands() {
     stop_home(&h.engine).unwrap();
     assert_eq!(overview(&h.engine).unwrap().role, "own");
 }
+
+/// ★ A log-lane message rides Remote's 8 KiB frames in pieces and comes back whole; a piece that is
+/// not one, or a message past the lane's bound, is refused.
+#[test]
+fn a_message_goes_in_pieces_and_comes_back_whole() {
+    use super::session::{pieces, BadPiece, Joiner, PIECE_BYTES};
+    for len in [0usize, 1, PIECE_BYTES, PIECE_BYTES + 1, 300_000] {
+        let message: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+        let cut = pieces(&message);
+        assert!(cut.iter().all(|p| p.len() <= 8192), "{len}");
+        let mut joiner = Joiner::default();
+        let mut whole = None;
+        for (i, p) in cut.iter().enumerate() {
+            let got = joiner.take(p).unwrap();
+            assert_eq!(got.is_some(), i + 1 == cut.len());
+            whole = got.or(whole);
+        }
+        assert_eq!(whole.unwrap(), message, "{len}");
+    }
+    let mut joiner = Joiner::default();
+    assert_eq!(joiner.take(&[]), Err(BadPiece));
+    assert_eq!(joiner.take(&[2, 0]), Err(BadPiece));
+    let big = vec![1u8; PIECE_BYTES + 1];
+    let mut joiner = Joiner::default();
+    let mut refused = false;
+    for _ in 0..(tempo_core::logbook::share_wire::MESSAGE_BYTES / PIECE_BYTES + 2) {
+        if joiner.take(&big).is_err() {
+            refused = true;
+            break;
+        }
+    }
+    assert!(refused, "a message past the bound is refused");
+}

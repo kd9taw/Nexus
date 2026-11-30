@@ -132,6 +132,7 @@ pub(crate) mod enrol;
 /// The datagram layer of the roads beside the link (the client core's, which both ends read).
 pub(crate) use tempo_client::datagram;
 mod gate;
+mod log_lane;
 /// One connection's writer, at either end of the link (the client core's).
 pub(crate) use tempo_client::outbox;
 pub(crate) mod pairing;
@@ -256,6 +257,10 @@ impl Switch {
 #[serde(rename_all = "camelCase")]
 pub struct LanStatus {
     pub on: bool,
+    /// The listener runs for the shared station log (its Home wants it), with Remote's switch on or
+    /// off.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub log: bool,
     /// Where it listens now, `address:port`, the stream's UDP port the same number.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub listening: Option<String>,
@@ -357,6 +362,11 @@ struct State {
     /// The switch's `on`, for the operations authority, which reads it under its own lock and so
     /// must never wait on this one's file write.
     on: AtomicBool,
+    /// The shared station log's Home wants this listener (the operator's ruling of 2026-11-30:
+    /// the shared log alone runs it). In memory: the store says at each launch whether this
+    /// computer is Home. ⛔ It runs the listener for the LOG only: while Remote's switch is off, no
+    /// computer is admitted to operate, and the grant reads Remote's switch alone.
+    log: AtomicBool,
     status: Mutex<LanStatus>,
     path: PathBuf,
     /// Held while the switch is written to `path`, so presses in a row are written in turn and the
@@ -446,6 +456,7 @@ impl Lan {
         let switch = Switch::load(&path);
         let state = Arc::new(State {
             on: AtomicBool::new(switch.on),
+            log: AtomicBool::new(false),
             switch: Mutex::new(switch),
             status: Mutex::new(LanStatus::default()),
             path,
@@ -582,6 +593,15 @@ impl Lan {
         self.state.book.keep()
     }
 
+    /// The shared station log's Home starts (`true`) or stops wanting this listener: it listens
+    /// while Remote's switch OR the shared log wants it, and for the log alone while Remote's is
+    /// off.
+    #[cfg(test)]
+    pub fn serve_log(&self, on: bool) {
+        self.state.log.store(on, Ordering::SeqCst);
+        self.state.wake.notify_one();
+    }
+
     /// Close the pairing window before its ten minutes are up.
     pub fn cancel_pairing(&self) {
         self.state.book.close();
@@ -672,6 +692,14 @@ fn release(authority: &Authority, devices: &[String]) {
     }
 }
 
+/// Who TLS admits on this network's listener: a computer that may operate (`operates`, the paired
+/// list as the station holds it) or one that may log (`book`'s roles entry). Which one a connection
+/// is, its first message decides, each against its own list (`channel`).
+pub(super) fn tls_admits(operates: tls::Paired, book: &Arc<Book>) -> tls::Paired {
+    let book = book.clone();
+    Arc::new(move |pin: &[u8; 32]| operates(pin).or_else(|| book.logs(pin)))
+}
+
 /// [`Lan::expire`]. A computer the book does not hold now (not read yet, or never in it) stays in the
 /// cache, as does every one when the store will not keep the book: the LAN still refuses each at
 /// every admission. A computer removed at the shack whose removal the book's store did not keep
@@ -731,7 +759,10 @@ async fn supervise(state: Arc<State>, deps: Deps) {
     let mut looks: u32 = 0;
     while !state.closed.load(Ordering::SeqCst) {
         let want = state.switch();
-        if !want.on {
+        // The shared log's Home wants the listener: said by a press here, or read off the engine
+        // (the store says at each launch whether this computer is Home).
+        let log = state.log.load(Ordering::SeqCst) || tempo_app::sharelog::is_home(&deps.engine);
+        if !want.on && !log {
             if let Some(listener) = running.take() {
                 listener.stop().await;
             }
@@ -740,7 +771,12 @@ async fn supervise(state: Arc<State>, deps: Deps) {
                 reason: want.off.map(Off::code),
                 ..LanStatus::default()
             });
-            state.wake.notified().await;
+            // Looked at again each second as well: becoming the shared log's Home is not a press
+            // of this switch.
+            tokio::select! {
+                _ = state.wake.notified() => {}
+                _ = tokio::time::sleep(LOOK_AGAIN) => {}
+            }
             continue;
         }
         let look = (deps.resolve)(want.address);
@@ -758,10 +794,13 @@ async fn supervise(state: Arc<State>, deps: Deps) {
                 })
             }
             // On the same network and port, with the same key: as it was.
+            // ⛔ Not when Remote's switch moved: a listener started for the log alone admits nobody
+            // to operate, and one started with Remote on is stopped when it goes off, so every
+            // operating session ends with it.
             Ok(network)
-                if running
-                    .as_ref()
-                    .is_some_and(|l| l.is(network, want.port, deps.book.generation())) =>
+                if running.as_ref().is_some_and(|l| {
+                    l.is(network, want.port, deps.book.generation()) && l.operating == want.on
+                }) =>
             {
                 None
             }
@@ -773,7 +812,9 @@ async fn supervise(state: Arc<State>, deps: Deps) {
                     off_by_itself(&state, Off::NoKey);
                     continue;
                 };
-                match Listener::start(network, want.port, &deps, identity, generation).await {
+                match Listener::start(network, want.port, &deps, identity, generation, want.on)
+                    .await
+                {
                     Ok(mut listener) => {
                         tempo_core::applog::info(
                             "remote",
@@ -806,7 +847,8 @@ async fn supervise(state: Arc<State>, deps: Deps) {
         }
         looks = looks.wrapping_add(1);
         state.report(LanStatus {
-            on: true,
+            on: want.on,
+            log,
             listening: running.as_ref().map(Listener::at),
             reason,
             networks: look
@@ -943,6 +985,7 @@ impl Tunnel {
                 gate: Arc::new(gate::Gate::default()),
                 handshake: channel::HANDSHAKE,
                 silence: channel::SILENCE,
+                log_liveness: (log_lane::PING, log_lane::DROP_AFTER),
                 dispatcher: deps.dispatcher.clone(),
                 commands: deps.commands.clone(),
                 build: (wire::APP, wire::contract()),
@@ -999,6 +1042,9 @@ struct Listener {
     audio: Option<audio_road::Running>,
     /// The generation of the LAN key it presents: a reset moves it, and the listener restarts.
     generation: u64,
+    /// Started with Remote's switch on: it admits computers that may operate. Started for the
+    /// shared log alone, it admits none.
+    operating: bool,
     stop: watch::Sender<bool>,
     task: tokio::task::JoinHandle<()>,
     /// Its advert by name, withdrawn when it stops.
@@ -1021,6 +1067,7 @@ impl Listener {
         deps: &Deps,
         identity: tls::Identity,
         generation: u64,
+        operating: bool,
     ) -> Result<Self, &'static str> {
         if !tempo_stream::lan::listenable(network.address()) {
             return Err("noNetwork");
@@ -1031,10 +1078,20 @@ impl Listener {
         // and until it has been, nobody is admitted.
         deps.enrolment.load();
         let paired = deps.enrolment.bounded(paired);
+        // ⛔ For the shared log alone (Remote's switch off): nobody may operate here.
+        let paired: tls::Paired = match operating {
+            true => paired,
+            false => Arc::new(|_: &[u8; 32]| None),
+        };
         // An unknown key is taken for a pairing-only or an enrol-only connection: while the pairing
         // window is open, or while the station can check an enrolment.
         let unknown = deps.enrolment.or_pairing(pairing);
-        let tls = tls::server(&identity, paired.clone(), unknown).map_err(|_| "unavailable")?;
+        // ⛔ TLS admits the computers that may operate OR log; which one a connection is, the first
+        // message decides, each against its own list (`channel`): Remote's hello the operate list
+        // alone, the log's open the log list alone. The log list is not held to a sign-in's age: it
+        // is paired by code at the shack, and stopping a computer's operating keeps its logging.
+        let tls = tls::server(&identity, tls_admits(paired.clone(), &deps.book), unknown)
+            .map_err(|_| "unavailable")?;
         let desk = pairing::Desk::new(deps.book.clone(), &identity, deps.enrolment.clone())
             .ok_or("unavailable")?;
         let socket = tokio::net::TcpListener::bind(SocketAddr::new(network.address().into(), port))
@@ -1091,6 +1148,7 @@ impl Listener {
             gate: Arc::new(gate::Gate::default()),
             handshake: channel::HANDSHAKE,
             silence: channel::SILENCE,
+            log_liveness: (log_lane::PING, log_lane::DROP_AFTER),
             dispatcher: deps.dispatcher.clone(),
             commands: deps.commands.clone(),
             build: (wire::APP, wire::contract()),
@@ -1112,6 +1170,7 @@ impl Listener {
             #[cfg(feature = "radio")]
             audio,
             generation,
+            operating,
             stop,
             task,
             advert: None,

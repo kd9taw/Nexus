@@ -291,6 +291,12 @@ pub fn stop_home(engine: &Mutex<Engine>) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether this computer is the shared station log's Home now: what Remote's listener reads to run
+/// for the log. A lock held for a read of one field, no I/O.
+pub fn is_home(engine: &Mutex<Engine>) -> bool {
+    engine_lock(engine).station().share == Role::Home
+}
+
 /// Why a Home press was refused: this computer does not hold a shared log.
 pub const NOT_SHARING: &str = "this computer does not hold a shared log";
 

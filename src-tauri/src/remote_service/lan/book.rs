@@ -435,8 +435,7 @@ impl Book {
 
     /// The computer that holds the key with this pin and may LOG: its device id. ⛔ Never what
     /// admits a computer to operate: that is [`Self::paired`] alone. The shared log's lane admits
-    /// by it once that lane rides this listener; until then only the tests ask.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// by it (`super::log_lane`).
     pub fn logs(&self, pin: &[u8; 32]) -> Option<String> {
         let kept = self.kept.lock().ok()?;
         kept.loggers

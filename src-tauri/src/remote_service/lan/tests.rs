@@ -24,6 +24,7 @@ mod hostile;
 /// The station's key for the internet road, said by the station on this network's road.
 mod identity;
 mod link;
+mod logs;
 mod roles;
 /// A computer signing in with the station's account (`crate::lan_client::account`).
 mod signing;
@@ -265,7 +266,7 @@ fn shack_with(network: Network, station_key: String, computer: Computer, store: 
             audio: None,
             stream: super::super::stream::Host::default(),
         },
-        tls: tls::server(&identity, paired, pairing).unwrap(),
+        tls: tls::server(&identity, super::tls_admits(paired.clone(), &book), pairing).unwrap(),
         roster: channel::Roster::lan(&book),
         desk: Some(super::pairing::Desk::new(book, &identity, Arc::default()).unwrap()),
         identity: Arc::new(identity),
@@ -274,6 +275,7 @@ fn shack_with(network: Network, station_key: String, computer: Computer, store: 
         gate: Arc::new(Gate::default()),
         handshake: channel::HANDSHAKE,
         silence: channel::SILENCE,
+        log_liveness: (super::log_lane::PING, super::log_lane::DROP_AFTER),
         dispatcher,
         commands: super::commands::Commands::default(),
         build: (super::wire::APP, super::wire::contract()),

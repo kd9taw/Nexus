@@ -173,6 +173,53 @@ fn refuse(frames: &mut dyn Frames, reason: LaneRefusal) -> Ended {
     Ended::Refused(reason)
 }
 
+/// The largest piece one transport message carries: Remote's command-link frame
+/// (`tempo_client::wire::MESSAGE_BYTES`, 8 KiB), less its one byte of header.
+pub const PIECE_BYTES: usize = 8192 - 1;
+
+/// One log-lane message cut into the pieces Remote's 8 KiB frames carry, each a binary frame:
+/// a header byte, `1` while more pieces follow and `0` on the last, then up to [`PIECE_BYTES`] of the
+/// message. An empty message is one piece of header alone.
+pub fn pieces(message: &[u8]) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = message
+        .chunks(PIECE_BYTES)
+        .map(|chunk| {
+            let mut piece = Vec::with_capacity(chunk.len() + 1);
+            piece.push(1);
+            piece.extend_from_slice(chunk);
+            piece
+        })
+        .collect();
+    match out.last_mut() {
+        Some(last) => last[0] = 0,
+        None => out.push(vec![0]),
+    }
+    out
+}
+
+/// Puts a log-lane message back together from its pieces ([`pieces`]), refusing any that would make
+/// it longer than the log lane takes (`share_wire::MESSAGE_BYTES`) or that is not one.
+#[derive(Default)]
+pub struct Joiner {
+    held: Vec<u8>,
+}
+
+/// A piece that is not one: empty, a header byte other than `0` or `1`, or a message past the bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BadPiece;
+
+impl Joiner {
+    /// Take one piece: the whole message once its last piece is in, `None` while more are to come.
+    pub fn take(&mut self, piece: &[u8]) -> Result<Option<Vec<u8>>, BadPiece> {
+        let (&head, body) = piece.split_first().ok_or(BadPiece)?;
+        if head > 1 || self.held.len() + body.len() > tempo_core::logbook::share_wire::MESSAGE_BYTES {
+            return Err(BadPiece);
+        }
+        self.held.extend_from_slice(body);
+        Ok((head == 0).then(|| std::mem::take(&mut self.held)))
+    }
+}
+
 /// Frames over an in-process channel pair: what the tests here, and the loopback suite's
 /// in-memory runs, carry a session on.
 pub mod memory {
