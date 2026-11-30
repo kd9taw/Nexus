@@ -8,6 +8,7 @@
 // contact in it is not written: the Logbook says so instead.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { render, waitFor, fireEvent, cleanup, screen } from '@testing-library/react'
+import { openLogGroup } from './Logbook.testkit'
 import { Logbook } from './Logbook'
 import { Toasts } from './Toasts'
 import { t } from '../i18n'
@@ -65,6 +66,7 @@ async function openLogbook() {
     </>,
   )
   await waitFor(() => expect(rowOf('W1AAA')).toBeTruthy())
+  await openLogGroup('Export')
 }
 
 const rowOf = (call: string) =>
@@ -138,6 +140,7 @@ describe('exporting the rows selected in the Logbook', () => {
       expect(r).toBeTruthy()
       return r!
     })
+    await openLogGroup('Export')
     fireEvent.click(first, { ctrlKey: true })
     fireEvent.keyDown(first, { key: 'End' })
     const last = await waitFor(() => {

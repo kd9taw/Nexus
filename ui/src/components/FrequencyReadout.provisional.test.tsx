@@ -17,6 +17,7 @@ import { render, cleanup } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { FrequencyReadout } from './FrequencyReadout'
+import { PENDING_DE_BY_ELLIPSIS } from '../tokens/readoutPending'
 import { atToken, css, loadSheets } from '../cssCascade.testkit'
 import { MODES, expandWith, parseHex, parseRules, rootTokensFrom, type Mode } from '../cssCascade'
 
@@ -98,6 +99,35 @@ describe('the provisional value decides the digits and nothing else', () => {
 
 describe('the pending ink', () => {
   beforeAll(() => loadSheets())
+
+  // A THEME'S DIGITS MAY STAND CLOSE TO THE PENDING INK ONLY BECAUSE OF THIS (tokens/readoutPending.ts):
+  // the unconfirmed dial is told apart by its trailing ellipsis, not by colour alone. So on every
+  // unconfirmed dial the ellipsis is a real element with the glyph in it, in the layout and visible,
+  // by the cascade's own winners over the real sheet; and the moment the dial is confirmed it is hidden.
+  it('an unconfirmed dial always carries its ellipsis, visible and in the layout', () => {
+    expect(Object.keys(PENDING_DE_BY_ELLIPSIS).length, 'a theme leans on the ellipsis').toBeGreaterThan(0)
+    const cases = [
+      <FrequencyReadout dialMhz={14.074} provisionalMhz={14.0752} />,
+      <FrequencyReadout dialMhz={14.074} provisionalMhz={14.07401} />,
+      <FrequencyReadout dialMhz={14.074} provisionalMhz={14.0752} size="compact" />,
+      <FrequencyReadout dialMhz={14.074} provisionalMhz={14.0752} txBlocked />,
+      <FrequencyReadout dialMhz={14.074} provisionalMhz={14.0752} band="20m" digitTune editable onCommit={vi.fn()} onTuneHz={vi.fn()} />,
+    ]
+    for (const el of cases) {
+      const { container, unmount } = render(el)
+      expect(readout(container).className).toContain('awaiting')
+      const glyph = container.querySelector('.readout.awaiting .readout-awaiting')
+      expect(glyph, 'the ellipsis is mounted').not.toBeNull()
+      expect(glyph!.textContent).toBe('…')
+      expect(css(glyph!, 'visibility')).not.toBe('hidden')
+      expect(css(glyph!, 'display')).not.toBe('none')
+      expect(css(glyph!, 'opacity')).not.toBe('0')
+      unmount()
+    }
+    const settled = render(<FrequencyReadout dialMhz={14.0752} provisionalMhz={14.0752} />)
+    expect(readout(settled.container).className).not.toContain('awaiting')
+    expect(css(settled.container.querySelector('.readout-awaiting')!, 'visibility')).toBe('hidden')
+  })
 
   it('paints the digits with --state-pending while awaiting, and leaves them alone otherwise', () => {
     // The cascade WINNER, resolved over the real sheet — never a presence check. The token is

@@ -14,7 +14,7 @@
 import type { ReactNode } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
-import { TopBar } from './TopBar'
+import { ChromeBars as TopBar } from '../shell/chrome.testkit'
 import { HeaderOverflow } from './HeaderOverflow'
 import { installCatalog, setLocale, t } from '../i18n'
 import { RU } from '../i18n/ru'
@@ -55,7 +55,7 @@ afterEach(() => {
   delete document.documentElement.dataset.viewport
 })
 
-const at = (vp: 'sm' | 'md' | 'lg' | 'xl') => {
+const at = (vp: 'sm' | 'md' | 'lg' | 'xl' | 'xxl' | 'xxxl') => {
   document.documentElement.dataset.viewport = vp
 }
 const SIZES = ['sm', 'md', 'lg', 'xl'] as const
@@ -393,7 +393,7 @@ describe('HeaderOverflow: the keyboard reaches everything it holds, and Esc stil
   })
 })
 
-describe('the top bar at md and lg: one menu button for the eleven tiers, the TX cluster untouched', () => {
+describe('the second row at md and lg: one menu button for the eleven tiers on the FT screens, the transmit buttons untouched', () => {
   const radio = {
     dialMhz: 14.074,
     band: '20m',
@@ -415,8 +415,7 @@ describe('the top bar at md and lg: one menu button for the eleven tiers, the TX
   const noop = () => {}
   const TIERS = ['Fast', 'Deep', 'FT4', 'FT8', 'FT2', 'WSPR', 'Q65', 'MSK144', 'JT65', 'FST4', 'FST4W']
 
-  function bar(screenName: 'fieldDay' | 'operate', over: Record<string, unknown> = {}) {
-    const ft = screenName === 'operate'
+  function bar(screenName: 'fieldDay' | 'operate' | 'chat', over: Record<string, unknown> = {}) {
     return render(
       <div className="app">
         <TopBar
@@ -438,10 +437,7 @@ describe('the top bar at md and lg: one menu button for the eleven tiers, the TX
           field={false}
           onFieldChange={noop}
           fdActive={screenName === 'fieldDay'}
-          hideTxControls={ft}
-          hideFrequencyControl={ft}
-          hideDigitalChrome={false}
-          ftScreen={ft}
+          view={screenName}
           {...over}
         />
       </div>,
@@ -449,11 +445,23 @@ describe('the top bar at md and lg: one menu button for the eleven tiers, the TX
   }
   const pills = (c: HTMLElement) => [...c.querySelectorAll('.tier-toggle:not(.tx-period) > .tier-btn[aria-pressed]')]
 
-  it.each(['fieldDay', 'operate'] as const)('%s: at md and lg the pills are one button named by the mode in use; at xl the pills', (name) => {
-    for (const vp of ['md', 'lg', 'xl'] as const) {
+  it.each(['fieldDay', 'chat'] as const)('%s: at md and lg the pills are one button named by the mode in use; at xl and wider the pills', (name) => {
+    for (const vp of ['md', 'lg', 'xl', 'xxl', 'xxxl'] as const) {
       at(vp)
       const { container } = bar(name)
       const folded = container.querySelector('.tier-menu-folded')
+      if (name === 'fieldDay') {
+        // Off the FT screens the mode tier is the one button at every size, never the pills, and
+        // the Tx cycle is its three buttons; the row's four transmit buttons are there at every size.
+        expect(pills(container), `${name} ${vp}: no pills`).toEqual([])
+        expect(folded, `${name} ${vp}: the one mode button`).not.toBeNull()
+        expect(folded!.getAttribute('aria-haspopup')).toBe('menu')
+        expect(container.querySelectorAll('.tx-period > .tier-btn'), `${name} ${vp}`).toHaveLength(3)
+        const cluster = container.querySelector('.shell-row > .op-controls')!
+        expect([...cluster.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['TX Off', 'Tune', 'Stop TX', 'Hold Tx'])
+        cleanup()
+        continue
+      }
       if (FOLDS.has(vp)) {
         expect(pills(container), `${name} ${vp}: no pills`).toEqual([])
         expect(folded, `${name} ${vp}: the folded button`).not.toBeNull()
@@ -463,12 +471,8 @@ describe('the top bar at md and lg: one menu button for the eleven tiers, the TX
         expect(pills(container).map((p) => p.textContent?.replace(/^(Tempo|BCN|RX)/, '')), `${name} ${vp}`).toEqual(TIERS)
         expect(folded, `${name} ${vp}: no folded button`).toBeNull()
       }
-      // The Tx cycle stays three buttons at every size, and the bar's TX cluster stays on Field Day.
+      // The Tx cycle stays three buttons at every size.
       expect(container.querySelectorAll('.tx-period > .tier-btn')).toHaveLength(3)
-      if (name === 'fieldDay') {
-        const cluster = container.querySelector('.op-controls')!
-        expect([...cluster.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['TX Off', 'Tune', 'Stop TX', 'Hold Tx'])
-      }
       cleanup()
     }
   })
@@ -476,7 +480,7 @@ describe('the top bar at md and lg: one menu button for the eleven tiers, the TX
   it('the keyboard opens it, reaches all eleven in the pills’ order, picks one and comes back to the button', async () => {
     at('lg')
     const picked: Tier[] = []
-    const { container } = bar('fieldDay', { onTierChange: (tier: Tier) => picked.push(tier) })
+    const { container } = bar('chat', { onTierChange: (tier: Tier) => picked.push(tier) })
     const button = container.querySelector('.tier-menu-folded') as HTMLButtonElement
     button.focus()
     fireEvent.keyDown(button, { key: 'Enter' })
@@ -496,7 +500,7 @@ describe('the top bar at md and lg: one menu button for the eleven tiers, the TX
   it('Escape closes it without picking anything', async () => {
     at('md')
     const picked: Tier[] = []
-    const { container } = bar('operate', { onTierChange: (tier: Tier) => picked.push(tier) })
+    const { container } = bar('chat', { onTierChange: (tier: Tier) => picked.push(tier) })
     const button = container.querySelector('.tier-menu-folded') as HTMLButtonElement
     fireEvent.keyDown(button, { key: 'ArrowDown' })
     await screen.findByRole('menu')
@@ -506,17 +510,18 @@ describe('the top bar at md and lg: one menu button for the eleven tiers, the TX
     expect(document.activeElement).toBe(button)
   })
 
-  it('the now-bar rides as the bar’s last group, on the operating screens and the others alike', () => {
+  it('the NOW chips are in the global bar on every screen, between CAT and the mode badge, at every size', () => {
     for (const name of ['operate', 'fieldDay'] as const) {
-      at('lg')
-      const { container } = bar(name, { nowBar: <div className="now-bar now-bar-inbar" /> })
-      const header = container.querySelector('header.topbar')!
-      expect(header.lastElementChild!.classList.contains('topbar-now'), name).toBe(true)
-      expect(header.querySelectorAll('.topbar-now'), name).toHaveLength(1)
-      cleanup()
+      for (const vp of ['sm', 'md', 'lg', 'xl', 'xxl'] as const) {
+        at(vp)
+        const { container } = bar(name)
+        const now = container.querySelectorAll('header.shell-bar > .shell-now')
+        expect(now, `${name} ${vp}`).toHaveLength(1)
+        expect(now[0].previousElementSibling!.classList.contains('shell-cat'), `${name} ${vp}`).toBe(true)
+        expect(now[0].nextElementSibling!.classList.contains('mode-current'), `${name} ${vp}`).toBe(true)
+        expect(now[0].querySelector('.now-bar'), `${name} ${vp}: the chips themselves`).not.toBeNull()
+        cleanup()
+      }
     }
-    at('lg')
-    const none = bar('fieldDay')
-    expect(none.container.querySelector('.topbar-now'), 'no slot without a now-bar').toBeNull()
   })
 })

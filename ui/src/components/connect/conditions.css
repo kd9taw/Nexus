@@ -1,0 +1,892 @@
+/* THE CONDITIONS SCREEN'S LOOK (components/ConditionsScreen): the board bar over the board. Its structure (the
+   screen's column, a cell's one grid track) is cockpit-panes.css's, THE CONDITIONS SCREEN; this sheet is look
+   only — the second row's own values (shell/shell.css `.shell-row`, `.shell-section`), so the bar reads as the
+   row Conditions does not otherwise have. Colour only where it means something: the board on screen carries
+   the selection treatment (the accent mark), nothing else is coloured. */
+
+/* THE ANSWER FIRST (components/connect/PaneFrame `PaneAnswer`): the one plain sentence a Conditions box says above
+   its instrument, wherever the box stands (this sheet loads with the frame). It is the box's own text size, in
+   the full ink and a step heavier than the instrument's labels, so it is what the eye lands on; it wraps, never
+   clips. The measured / modelled word after it is a quiet label, not a state: neutral ink, no colour. */
+.pane-answer {
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.pane-basis {
+  margin-left: 0.6em;
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* REACH BY BAND (components/prop/ReachPane): one row per band, its bar on a common scale. The bar is the band's own
+   colour (the colour its ring has on the map); a band with no first hop has no bar and dim words. */
+.reach-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reach-row {
+  display: grid;
+  grid-template-columns: 3.2em minmax(4em, 1fr) minmax(0, max-content);
+  align-items: center;
+  column-gap: var(--space-2);
+  min-height: 22px;
+}
+.reach-band {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.reach-row.focused > .reach-band {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.reach-track {
+  position: relative;
+  height: 8px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  overflow: hidden;
+}
+.reach-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  border-radius: 2px;
+}
+.reach-words {
+  font-size: var(--fs-micro);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reach-row.off > .reach-words {
+  color: var(--text-dim);
+}
+.reach-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
+/* THE RATE BOX (components/prop/RatePane): the contest strip's score line, the scoreboard's figures as plain tiles,
+   and twelve bars for the last two hours. Plain figures and bars: no dial and no needle on a board. */
+.rate-reading {
+  margin: 0 0 var(--space-1);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rate-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+.rate-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.rate-val {
+  font-family: var(--font-mono, monospace);
+  font-size: calc(20px * var(--text-scale));
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text);
+}
+.rate-label {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.rate-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 40px;
+  margin-top: var(--space-2);
+  border-bottom: var(--hairline, 1px) solid var(--border);
+}
+.rate-col {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+.rate-bar {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: var(--text-dim);
+}
+.rate-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
+/* AVAILABLE NOW (components/prop/AvailablePane): a column per band, multipliers over stations, then the stations
+   that would add a multiplier. The richest band is marked by weight and a rule, not by a colour: on this box a
+   colour would read as a need. */
+.avail-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.avail-table th,
+.avail-table td {
+  padding: 2px 4px;
+  text-align: center;
+  font-weight: 400;
+  color: var(--text-dim);
+}
+.avail-table tbody th {
+  width: 5.5em;
+  text-align: left;
+  font-family: var(--font-sans);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.avail-corner {
+  width: 5.5em;
+}
+.avail-table [data-richest] {
+  color: var(--text);
+  font-weight: 700;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.avail-band {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.avail-band[aria-pressed='true'] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.avail-predicted {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+.avail-list {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.avail-list > li {
+  display: grid;
+  grid-template-columns: 6.5em 3.4em 4.6em minmax(0, 1fr) max-content;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  min-height: 22px;
+  border-top: var(--hairline, 1px) solid var(--border-soft);
+}
+.avail-call {
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.avail-chip,
+.avail-freq {
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+.avail-what {
+  font-size: var(--fs-micro);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.avail-tag {
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
+/* THE PASS TIME LINE (components/prop/SatTimelinePane): a name, a track of the next eight hours with the pass's bar
+   on it, and what the pass is. One hue for every bar (the pass colour of the Satellites section's sky plot, the
+   accent there too is "this pass"); how high the bird gets is the bar's strength, not a second colour. */
+.satline-next {
+  margin: 0 0 var(--space-1);
+  font-weight: 700;
+  color: var(--text);
+}
+.satline-axis,
+.satline-row {
+  display: grid;
+  grid-template-columns: 7.5em minmax(4em, 1fr) minmax(0, max-content);
+  align-items: center;
+  column-gap: var(--space-2);
+}
+.satline-ticks {
+  position: relative;
+  height: 1.3em;
+}
+.satline-tick {
+  position: absolute;
+  top: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.satline-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.satline-row {
+  min-height: 22px;
+}
+.satline-name {
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.satline-track {
+  position: relative;
+  height: 12px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  overflow: hidden;
+}
+.satline-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: 2px;
+  background: var(--text);
+}
+.satline-what {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.satline-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
+/* THE NEXT PASS (components/prop/SatNextPane): the sentence, then the sky plot beside its figures. The plot is a
+   square of a fixed size (a chart, not a meter); its lines are neutral and the pass is the text colour. */
+.satnext-line {
+  margin: 0 0 var(--space-1);
+  font-weight: 700;
+  color: var(--text);
+}
+.satnext-body {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.satnext-sky {
+  flex: none;
+  width: 7.5em;
+  height: 7.5em;
+}
+.satnext-ring {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 22%, transparent);
+  stroke-width: 0.6;
+}
+.satnext-compass {
+  fill: var(--text-dim);
+  font-size: 6px;
+  font-family: var(--font-mono, monospace);
+}
+.satnext-track {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.satnext-aos {
+  fill: var(--text);
+}
+.satnext-los {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1;
+}
+.satnext-bird {
+  fill: var(--text);
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+.satnext-figs {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 2px;
+}
+.satnext-fig {
+  display: grid;
+  grid-template-columns: 6.5em minmax(0, 1fr);
+  column-gap: var(--space-2);
+  align-items: baseline;
+}
+.satnext-label {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.satnext-val {
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* COMING UP (components/prop/ComingPane): one row per band's next change. Words, not colours: opening and
+   closing are said, and the row is neutral ink (a forecast is not a state heard on the air). */
+.coming-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.coming-row {
+  display: grid;
+  grid-template-columns: 3em 3.4em minmax(0, 1fr) max-content;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  min-height: 22px;
+}
+.coming-time {
+  font-family: var(--font-mono, monospace);
+  color: var(--text);
+}
+.coming-band {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.coming-band[aria-pressed='true'] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.coming-what {
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.coming-in {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.coming-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
+/* THE BAND LADDER (components/prop/BandLadderPane): a row per band, a column per way. A cell that was HEARD is the
+   text colour and bold; every other cell is dim words. No state colour: most of the table is not a state heard. */
+.ladder-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.ladder-table th,
+.ladder-table td {
+  padding: 3px 4px;
+  text-align: left;
+  font-weight: 400;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+  vertical-align: baseline;
+}
+.ladder-table tbody tr {
+  border-top: var(--hairline, 1px) solid var(--border-soft);
+}
+.ladder-table th[scope='row'],
+.ladder-table thead th:first-child {
+  width: 3.4em;
+}
+.ladder-table td[data-rung='open'] {
+  color: var(--text);
+  font-weight: 700;
+}
+.ladder-band {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 700;
+  cursor: pointer;
+}
+.ladder-band[aria-pressed='true'] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.ladder-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
+/* FREQUENCIES WITH DOPPLER (components/prop/SatDopplerPane): the sentence, then a table of dial readings. Plain
+   mono figures; nothing here is a state. */
+.satdop-line {
+  margin: 0 0 var(--space-1);
+  font-weight: 700;
+  color: var(--text);
+}
+.satdop-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.satdop-table th,
+.satdop-table td {
+  padding: 2px 6px 2px 0;
+  text-align: left;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.satdop-head th,
+.satdop-table th[scope='row'] {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+.satdop-table td {
+  font-family: var(--font-mono, monospace);
+  color: var(--text);
+}
+.satdop-table .satdop-name {
+  padding-top: var(--space-1);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  color: var(--text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-top: var(--hairline, 1px) solid var(--border-soft);
+}
+.satdop-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
+/* HEARD NEAR YOU (components/prop/HeardNearPane): one row per station. Neutral ink: a row is a report, and what
+   it is worth to the operator (a need) is the map's and the boards' to colour, not this list's. */
+.near-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.near-row {
+  display: grid;
+  grid-template-columns: 6.5em 3em minmax(5.5em, max-content) minmax(0, 1fr) max-content max-content;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  min-height: 22px;
+  border-top: var(--hairline, 1px) solid var(--border-soft);
+}
+.near-call {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.near-call[aria-pressed='true'] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.near-band,
+.near-freq,
+.near-snr,
+.near-age {
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.near-by {
+  font-size: var(--fs-micro);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.near-note {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
+.conditions-boardbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  column-gap: 10px;
+  box-sizing: border-box;
+  min-height: 34px;
+  padding: 0 10px;
+  background: var(--bg);
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.conditions-boardbar-lead,
+.conditions-mapbar > .map-bar-lead {
+  flex: none;
+  font-size: var(--label-size, calc(12px * var(--text-scale)));
+  font-weight: var(--label-weight, 600);
+  letter-spacing: var(--label-tracking, 0.08em);
+  text-transform: var(--label-transform, uppercase);
+  color: var(--label-color, var(--text-faint));
+  white-space: nowrap;
+}
+.conditions-boards {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  min-width: 0;
+}
+.conditions-board {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-pill, 6px);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-sans);
+  font-size: calc(12.5px * var(--text-scale));
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--transition);
+}
+.conditions-board:hover {
+  background: var(--pill-bg, var(--bg-elev-2));
+  color: var(--text);
+}
+.conditions-board.active {
+  background: var(--pill-sel-bg, var(--bg-elev-2));
+  color: var(--pill-sel-ink, var(--text));
+  box-shadow: var(--pill-sel-mark, inset 0 -2px 0 var(--accent));
+}
+.conditions-boardbar-end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+}
+
+/* THE MAP'S PART OF THE BAR (connect/ConditionsMap draws its controls into this slot): a hairline, then "Map",
+   the views, the map style, and the layers. One line, each thing at its own width; what gives way when the
+   line is full is ConditionsScreen's BAR_FIT, by level, below. The segmented groups are the map toolbar's own
+   (`.map-proj`), a line shorter here so the bar keeps the second row's height. */
+.conditions-mapbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-width: 0;
+  padding-left: 10px;
+  border-left: var(--hairline, 1px) solid var(--border);
+}
+.conditions-mapbar:empty {
+  display: none;
+}
+.conditions-mapbar .map-proj {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.conditions-mapbar .map-proj button {
+  min-height: 24px;
+  padding: 0 9px;
+  font-size: calc(12px * var(--text-scale));
+  white-space: nowrap;
+}
+/* The Layers menu opens under the bar's right part, inside the bar's own width: anchored to the bar, not to
+   its button, so on a narrow host (the side stage) it never leaves the window. */
+.conditions-mapbar > .map-bar-layers {
+  position: static;
+  flex: none;
+}
+.conditions-mapbar .map-bar-layers-pop {
+  top: calc(100% + 2px);
+  left: auto;
+  right: 6px;
+  max-width: calc(100% - 12px);
+}
+.conditions-boardbar:not([data-fit='0']) .conditions-boardbar-lead,
+.conditions-boardbar:not([data-fit='0']) .map-bar-lead {
+  display: none;
+}
+.conditions-boardbar:not([data-fit='0']):not([data-fit='1']) .map-bar-pin {
+  display: none;
+}
+.conditions-boardbar[data-fit='3'] .map-style-segments,
+.conditions-boardbar[data-fit='4'] .map-style-segments {
+  display: none;
+}
+.conditions-boardbar[data-fit='4'] {
+  flex-wrap: wrap;
+  column-gap: 6px;
+  padding: 0 6px;
+}
+.conditions-boardbar[data-fit='4'] .conditions-board {
+  padding: 0 6px;
+}
+/* THE BOARD'S QUESTION AND ANSWER (connect/BoardAnswerLine): one line under the bar. The question is a label and
+   keeps its width; the answer is text and is what clips. Neutral ink: the line is words, not a state. */
+.conditions-answerline {
+  display: flex;
+  align-items: baseline;
+  column-gap: 10px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 3px 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  background: var(--bg);
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+  font-size: calc(12.5px * var(--text-scale));
+  line-height: 1.3;
+}
+.conditions-question {
+  flex: none;
+  font-size: var(--label-size, calc(12px * var(--text-scale)));
+  font-weight: var(--label-weight, 600);
+  letter-spacing: var(--label-tracking, 0.08em);
+  text-transform: var(--label-transform, uppercase);
+  color: var(--label-color, var(--text-faint));
+}
+.conditions-answer {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+/* What the map has to say stays over the map (a stand-in's reason, the scrubbed hour): one quiet line. */
+.connect-map-bar.connect-map-notes {
+  padding: var(--space-1) var(--space-3);
+}
+
+/* THE MAP BAR'S LAYERS (components/connect/MapLayersMenu): pinned layer chips, then Layers ▾ and its menu over the
+   map. A layer the map on screen cannot draw is DASHED (its outline), its switch disabled and its reason said. */
+.map-bar-layers {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.map-bar-pin,
+.map-bar-layers-btn {
+  min-height: 24px;
+  padding: 0 8px;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-pill, 6px);
+  background: var(--pill-bg, transparent);
+  color: var(--text-dim);
+  font-size: calc(12px * var(--text-scale));
+  white-space: nowrap;
+  cursor: pointer;
+}
+.map-bar-pin.active,
+.map-bar-layers-btn.active {
+  background: var(--pill-sel-bg, var(--bg-elev-2));
+  color: var(--pill-sel-ink, var(--text));
+  box-shadow: var(--pill-sel-mark, inset 0 -2px 0 var(--accent));
+}
+.map-bar-pin[data-unavailable] {
+  border-style: dashed;
+  cursor: default;
+  opacity: 0.6;
+}
+.map-bar-layers-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(14em, 1fr));
+  gap: 8px 16px;
+  max-height: calc(0.7 * var(--vh-eff));
+  overflow-y: auto;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, 8px);
+}
+.map-bar-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.map-bar-group > legend {
+  font-size: var(--label-size, calc(12px * var(--text-scale)));
+  text-transform: var(--label-transform, uppercase);
+  letter-spacing: var(--label-tracking, 0.08em);
+  color: var(--label-color, var(--text-faint));
+}
+.map-bar-layer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: calc(12.5px * var(--text-scale));
+}
+.map-bar-layer[data-unavailable] > label {
+  border-bottom: var(--hairline, 1px) dashed var(--border);
+  color: var(--text-faint);
+}
+.map-bar-layer-why {
+  font-size: calc(11px * var(--text-scale));
+  color: var(--text-faint);
+}
+.map-bar-layer > input[type='range'] {
+  width: 6em;
+}
+
+/* THE MUF AT YOUR QTH (components/connect/ConditionsMap): a card over the map's top right while the MUF rings are
+   drawn. The figure is a reading, so it is in the readout ink; nothing else is coloured. */
+.connect-map:has(> .map-muf-card) {
+  position: relative;
+}
+.map-muf-card {
+  position: absolute;
+  top: 44px;
+  /* Clear of the map's folded Conditions rail, which keeps the right edge. */
+  right: 3rem;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 18em;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, 8px);
+  pointer-events: none;
+}
+.map-muf-card-head {
+  font-size: var(--label-size, calc(11px * var(--text-scale)));
+  text-transform: var(--label-transform, uppercase);
+  letter-spacing: var(--label-tracking, 0.08em);
+  color: var(--label-color, var(--text-faint));
+}
+.map-muf-card-value {
+  font-family: var(--font-readout, var(--font-mono));
+  font-size: calc(24px * var(--text-scale));
+  color: var(--readout, var(--text));
+}
+.map-muf-card-line {
+  font-size: calc(12px * var(--text-scale));
+  color: var(--text-dim);
+}
+
+/* A BOX ON A BOARD READS AS IT DOES IN CONNECT'S LAYOUTS. styles.css fits the Space Wx gauges and the Band
+   Advisor's rows to a box under `.connect .pane-body`; a board's cell is not inside `.connect`, so without
+   these the gauges stood one per row (the strip is also a `.panel`, whose flex display wins) and a Space Wx
+   box took a whole column. Here a cell is wider than Connect's rail, so the gauges stand three to a row; the
+   rest is Connect's, value for value. */
+.conditions-cell .pane-body .swx-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+.conditions-cell .pane-body .swx-vu {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.conditions-cell .pane-body .swx-head {
+  flex-wrap: wrap;
+}
+.conditions-cell .pane-body .ba-row {
+  grid-template-columns: 40px 1fr 78px;
+}
+.conditions-cell .pane-body .ba-dir,
+.conditions-cell .pane-body .ba-people {
+  display: none;
+}
+.conditions-cell .pane-body .ba-reason {
+  grid-column: 1 / -1;
+  font-size: var(--fs-micro);
+  color: var(--text-faint);
+}
+.conditions-cell .pane-body .ba-rows {
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+/* THE MAP'S CELL IS A BOX LIKE ITS NEIGHBOURS: the boxes' own line and corner round the map and its toolbar. */
+.conditions-cell > .connect-map {
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, var(--radius));
+  overflow: hidden;
+}
+/* With no grid set the map is one message: it stands in the middle of its cell, not at the top of a tall one. */
+.conditions-cell > .connect-map > .map-view:not([data-projection]) {
+  justify-content: center;
+}
+/* Over the board, the Layers menu is lifted like every other menu. */
+.conditions-mapbar .map-bar-layers-pop {
+  box-shadow: var(--elev-2);
+}

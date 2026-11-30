@@ -32,7 +32,8 @@ import { SpectrumRing } from '../spectrum/ring'
 // THE BUDGET (2026-10-09). The slowest case here, "an Auto scope repaints in the theme’s palette when the…", takes
 // 0.61 s and 0.61 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than
 // one core, past vitest's 5 s default. 15 s is the house budget; a test that hangs still fails, after 15 s.
-vi.setConfig({ testTimeout: 15_000 })
+// 30 s here: a case waits for its rows twice (`runFrames`), up to 10 s each on a starved loop.
+vi.setConfig({ testTimeout: 30_000 })
 
 /** A 512-bin row with one carrier, shaped like what the engine publishes. */
 const ROW = Array.from({ length: 512 }, (_, i) => (i === 200 ? 0.9 : 0.1))
@@ -182,8 +183,17 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** Let the real rAF loop run long enough to draw several rows (ROW_MS = 33). */
-const runFrames = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Let the real rAF loop run for at least `ms` and until it has served and drawn three more rows
+ *  (ROW_MS = 33), for up to 10 s more. A loaded suite starves the loop, and a fixed wait then served
+ *  two rows and measured nothing; a loop that never runs still fails its control, 10 s later. */
+const runFrames = async (ms: number) => {
+  const rows = rowsServed
+  const fills = calls.fill ?? 0
+  await sleep(ms)
+  const until = Date.now() + 10_000
+  while ((rowsServed - rows < 3 || (calls.fill ?? 0) - fills < 3) && Date.now() < until) await sleep(16)
+}
 
 describe('rig scope per-row work', () => {
   it('builds the trace gradient on change, not on every row', async () => {

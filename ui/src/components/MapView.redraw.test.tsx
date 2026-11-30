@@ -45,6 +45,7 @@ vi.mock('../basemap', async (importOriginal) => {
 import { MapView } from './MapView'
 import { PALETTE_EVENT } from '../usePaletteRoles'
 import { MAP_TOKENS, SKINS, STANDARD_MAP } from '../features/skins'
+import { DUSK_MAP } from '../features/mapStyle'
 
 // THE BUDGET (2026-10-09). The slowest case here, "a new but identical stations array (the 300 ms…", takes 0.27 s and
 // 0.28 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than one core,
@@ -273,13 +274,22 @@ describe('the base map is the theme’s (Settings ▸ Appearance ▸ Theme)', ()
     root.removeAttribute('data-skin')
   })
 
-  it('with no sheet it paints the standard basemap', async () => {
+  it('with no sheet and no pick it paints the standard basemap on the light theme', async () => {
     await act(async () => {
-      render(<MapView {...props(ROSTER)} />)
+      render(<MapView {...props(ROSTER)} theme="light" />)
     })
     // The map opens on the globe: its sea is a gradient of three of them, its land the globe's.
     for (const t of ['--map-ocean', '--map-ocean-lit', '--map-ocean-deep', '--map-land-globe', '--map-rim'] as const) {
       expect(inks, t).toContain(STANDARD_MAP[t])
+    }
+  })
+
+  it('…and Dusk on the dark theme: Auto, the default (the operator, 2026-11-25)', async () => {
+    await act(async () => {
+      render(<MapView {...props(ROSTER)} />)
+    })
+    for (const t of ['--map-ocean', '--map-ocean-lit', '--map-ocean-deep', '--map-land-globe', '--map-rim'] as const) {
+      expect(inks, t).toContain(DUSK_MAP[t])
     }
   })
 

@@ -15,7 +15,7 @@ import { FlareChip } from './FlareChip'
 import { flareFootprint, flareNoaaOf, type FlareNoaa } from '../../flareNow'
 import { flareHafAt, flareRecoveryMin } from '../../mapGeo'
 import { t } from '../../i18n'
-import { chainOf, parseRules, winnerAt } from '../../cssCascade'
+import { chainOf, expandWith, parseRules, tokensAt, winnerAt } from '../../cssCascade'
 import type { DrapGrid, FlareEvent } from '../../types'
 
 beforeEach(() => localStorage.clear())
@@ -239,8 +239,10 @@ describe('the chip stack in the cascade', () => {
   it('draws the proton chip with its own violet edge, not the flare orange', () => {
     const { container } = chip(noaa())
     const pca = container.querySelector('.pca-chip')!
-    const win = winnerAt(RULES, 'dark', chainOf(pca), 'border-left', 'border-left-color')
-    expect(win?.value).toContain('#a855f7')
+    const chain = chainOf(pca)
+    const win = winnerAt(RULES, 'dark', chain, 'border-left', 'border-left-color')
+    // Read through the cascade: the sheet paints it from a token, never a literal in the rule.
+    expect(expandWith(tokensAt(RULES, 'dark', chain), win?.value ?? '')).toContain('#a855f7')
   })
 })
 

@@ -474,3 +474,26 @@ describe('turning the mode off offers the contest-over checklist first', () => {
     expect(onSettingsSaved).toHaveBeenCalledTimes(1)
   })
 })
+
+// THE RESTYLE KEEPS RUNNING AND S&P WHERE THEY STOOD (the Contest page restyled with the other sections): Running
+// turns TX on and calls CQ on an FT mode, so its place and its handler are held here, not only its look.
+describe('Running and S&P stand where they stood, with the handlers they had', () => {
+  it('the contest bar’s second line: the station, then Running and S&P, then the work-in buttons; each asks for its own mode once', async () => {
+    const { onSetMode } = await openOn({ ...ILQP_STATION, fdActive: true }, { fieldDay: session(), fdActive: true })
+    const running = screen.getByRole('button', { name: 'Running' })
+    const sp = screen.getByRole('button', { name: 'S&P' })
+    const group = running.closest('.fd-role-toggle')!
+    expect(group).toBe(sp.closest('.fd-role-toggle'))
+    expect([...group.querySelectorAll('button')]).toEqual([running, sp])
+    const line = group.parentElement!
+    expect(line.classList.contains('fd-header')).toBe(true)
+    const kids = [...line.children].map((c) => c.className.split(' ')[0])
+    expect(kids.indexOf('fd-role-toggle')).toBe(kids.indexOf('fd-ident') + 1)
+    fireEvent.click(running)
+    expect(onSetMode).toHaveBeenCalledTimes(1)
+    expect(onSetMode).toHaveBeenLastCalledWith('fieldday-run')
+    fireEvent.click(sp)
+    expect(onSetMode).toHaveBeenCalledTimes(2)
+    expect(onSetMode).toHaveBeenLastCalledWith('fieldday-sp')
+  })
+})

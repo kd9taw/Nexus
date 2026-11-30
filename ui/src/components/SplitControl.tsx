@@ -31,7 +31,7 @@ const SPLIT_STEP_KHZ = 1
 const SPLIT_LIMIT_KHZ = 90
 
 interface Props {
-  snap: AppSnapshot
+  snap: Pick<AppSnapshot, 'radio'>
   /** Apply the snapshot the IPC returns, so the readout does not wait for the next poll. */
   onSnap?: (snap: AppSnapshot) => void
   /** Surface a failure to the operator — silence here reads as "the button is broken". */

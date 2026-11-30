@@ -1,0 +1,51 @@
+/* THE ROTOR PANE'S FACE (RotorPane): the shared compass dial (features/widgets/radio/CompassDial, styled by
+   radio.css) inside the `.rotor-rose` box the pane clicks on. This sheet sizes that box and adapts the dial
+   to it; the dial's own look (colours, dashes, dimming while stale) is radio.css's and is not restated here.
+   The rose's grid placement in the dashboard rail and its stamped size are styles.css's `.rotor-*` rules.
+
+   · Its own size: the 148 px the pane's rose always drew, the dial's caption above it and its readings under.
+   · IN THE DASHBOARD RAIL the box is a square of the rose alone, as rotorFit.ts measures and stamps it: the
+     caption and the readings are not drawn there. Nothing is lost: the pane prints the bearing beside the rose,
+     and line 2 the station's bearing and how far off it the antenna is.
+   · The rail's rose is small (36 to 56 px), so its lines keep the dial's own widths in px rather than its
+     scale; a grown rose (`data-fit`) thickens them in the dial's own proportion (its width over its
+     300-unit face) once it is drawn bigger than that face, and spaces the station line's dots in step, or
+     they would run together. */
+.rotor-rose {
+  width: 148px;
+}
+/* A click on the face turns the antenna; one beside it (the caption, the readings) does nothing, so only the
+   face shows the aiming cursor. */
+.rotor-rose .rw-compass {
+  cursor: auto;
+}
+.rotor-rose .rw-compass svg {
+  cursor: crosshair;
+}
+.dash-boxes .pane-body .rotor-rose .rw-compass-caption,
+.dash-boxes .pane-body .rotor-rose .rw-compass-reads {
+  display: none;
+}
+.dash-boxes .pane-body .rotor-rose .rw-compass-face,
+.dash-boxes .pane-body .rotor-rose .rw-compass-hub,
+.dash-boxes .pane-body .rotor-rose .rw-compass-tick,
+.dash-boxes .pane-body .rotor-rose .rw-compass-needle,
+.dash-boxes .pane-body .rotor-rose .rw-compass-commanded,
+.dash-boxes .pane-body .rotor-rose .rw-compass-station {
+  vector-effect: non-scaling-stroke;
+}
+.dash-boxes .pane-body .rotor-pane[data-fit] .rotor-rose .rw-compass-face,
+.dash-boxes .pane-body .rotor-pane[data-fit] .rotor-rose .rw-compass-hub,
+.dash-boxes .pane-body .rotor-pane[data-fit] .rotor-rose .rw-compass-tick {
+  stroke-width: max(1px, calc(var(--rotor-rose, 0px) * 0.0033));
+}
+.dash-boxes .pane-body .rotor-pane[data-fit] .rotor-rose .rw-compass-needle {
+  stroke-width: max(3px, calc(var(--rotor-rose, 0px) * 0.01));
+}
+.dash-boxes .pane-body .rotor-pane[data-fit] .rotor-rose .rw-compass-commanded {
+  stroke-width: max(2px, calc(var(--rotor-rose, 0px) * 0.0067));
+}
+.dash-boxes .pane-body .rotor-pane[data-fit] .rotor-rose .rw-compass-station {
+  stroke-width: max(1.5px, calc(var(--rotor-rose, 0px) * 0.005));
+  stroke-dasharray: max(1px, calc(var(--rotor-rose, 0px) * 0.0033)) max(4px, calc(var(--rotor-rose, 0px) * 0.0133));
+}

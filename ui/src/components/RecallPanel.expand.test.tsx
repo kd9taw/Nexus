@@ -177,3 +177,29 @@ describe('RecallPanel — the ⤢ opens the whole card', () => {
     expect(document.querySelector('.recall-name')!.getAttribute('title')).toBe('Barry N Evans')
   })
 })
+
+describe('the one-line card (FT\'s board at the 1366-class width)', () => {
+  it('is one line, the call, the name, the country and its badges, beside its ✕ and its ⤢; the ⤢ opens the whole card', async () => {
+    const onRemove = vi.fn()
+    render(
+      <main className="operate-cockpit">
+        <RecallPanel call="N9BNE" name="Barry N Evans" country="United States" grid="EM69vu" hist={HIST} hasLookup={false} bounded kept board line onRemove={onRemove} />
+      </main>,
+    )
+    const card = document.querySelector('.recall-card')!
+    expect(card.classList.contains('recall-line')).toBe(true)
+    expect(card.classList.contains('cockpit-recall-board')).toBe(true)
+    expect(card.textContent).toContain('Barry N Evans')
+    expect(card.textContent).toContain('N9BNE')
+    expect(card.textContent).toContain('United States')
+    expect(card.querySelector('.recall-badge.ok')).not.toBeNull()
+    // The rest of the card is behind the ⤢, not on the line.
+    expect(card.querySelector('.recall-log')).toBeNull()
+    expect(card.querySelector('.recall-avatar')).toBeNull()
+    act(() => void fireEvent.click(expand(), { detail: 0 }))
+    const box = full()!
+    expect(box).not.toBeNull()
+    expect(box.querySelector('.recall-avatar')).not.toBeNull()
+    expect(box.querySelector('.recall-log')).not.toBeNull()
+  })
+})

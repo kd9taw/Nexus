@@ -104,6 +104,46 @@ describe('MapView layer persistence round-trip', () => {
     expect(stored('pota').ota.visible).toBe(false)
   })
 
+  // A board opened for the first time used to take its preset SOFTLY over the board before it: only the layers
+  // its preset named changed, so the Reach rings, the parks and the HF paths of DX chase or POTA/SOTA stayed on
+  // Satellites, Propagation and 6m/VHF. A board's first table is now its own whatever was open before it.
+  it('every board opened for the first time shows its own table, whatever board was open before it', async () => {
+    const all: MapIntent[] = ['dx', 'pota', 'contest', 'sats', 'casual', 'prop', 'vhf']
+    const fresh: Partial<Record<MapIntent, unknown>> = {}
+    for (const i of all) {
+      localStorage.clear()
+      let v: ReturnType<typeof render>
+      await act(async () => {
+        v = render(<MapView {...props(i)} />)
+      })
+      fresh[i] = stored(i)
+      await act(async () => v.unmount())
+    }
+    for (const order of [all, [...all].reverse(), ['pota', 'sats', 'dx', 'prop', 'contest', 'vhf', 'casual'] as MapIntent[]]) {
+      localStorage.clear()
+      let v: ReturnType<typeof render>
+      await act(async () => {
+        v = render(<MapView {...props(order[0])} />)
+      })
+      for (const i of order.slice(1)) {
+        await act(async () => {
+          v.rerender(<MapView {...props(i)} />)
+        })
+      }
+      for (const i of order) expect({ intent: i, after: order, layers: stored(i) }).toEqual({ intent: i, after: order, layers: fresh[i] })
+      await act(async () => v.unmount())
+    }
+  })
+
+  it('Satellites opens with none of the HF layers: no Reach rings, parks, HF paths, openings or MUF', async () => {
+    await act(async () => {
+      render(<MapView {...props('sats')} />)
+    })
+    const L = stored('sats')
+    for (const k of ['reach', 'ota', 'txPaths', 'openings', 'muf', 'mufBands', 'liveSpots']) expect([k, L[k].visible]).toEqual([k, false])
+    expect(L.sats.visible).toBe(true)
+  })
+
   it('POSITIVE CONTROL — switching to an intent never used before DOES apply its preset', async () => {
     localStorage.setItem(LEGACY_LAYERS_KEY, RESTORED)
     let v: ReturnType<typeof render>

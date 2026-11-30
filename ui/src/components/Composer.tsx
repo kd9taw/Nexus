@@ -28,7 +28,8 @@ interface Props {
 // Field Day chrome in Tempo is WINTER-Field-Day-only (operator: TempoFast chat is
 // relevant to WFD, not Summer FD). Under SFD (event 'arrlfd') or no active FD,
 // the exchange chip is suppressed and we fall back to the plain chat chips.
-function quickRepliesFor(
+/** The quick replies for the conversation on screen (exported for Tempo's dock, which draws them as its keys). */
+export function quickRepliesFor(
   mode: OpMode,
   fieldDay: FieldDayStatus | null,
   macros: Settings['macros'],

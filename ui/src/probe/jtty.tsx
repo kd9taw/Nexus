@@ -1,16 +1,18 @@
 // THE JTTY SCREEN IN A REAL BROWSER, for `scripts/browser-probe --desktop jtty` (ui/probe/jtty-probe.mjs
 // drives it). jsdom never lays out, so nothing else can see whether the dock's Messages box and Edit keys
 // button (and, while editing, the eight key boxes and Defaults) are on screen beside the transmit
-// controls, or whether the Log QSO prompt above the log strip is reachable. This is the real JttyCockpit,
-// header, waterfall and log strip included, in the keep-alive host App gives it, on the app's
-// stylesheets, with the engine's answers given at the IPC bridge (a command not answered here is
-// refused). The engine's state carries a Log QSO prompt for W1AW.
+// controls, whether Live stands beside Esc Stop, or whether the Log QSO prompt over the dock's log box is reachable.
+// This is the real JttyCockpit IN ITS BOARD FRAME, as the window draws it (`framed`: radio line, waterfall, panes,
+// transmit strip and keyboard dock), in the keep-alive host App gives it, on the app's stylesheets, with the engine's
+// answers given at the IPC bridge (a command not answered here is refused). The engine's state carries a Log QSO prompt
+// for W1AW. Where the dock is stacked, the fixed controls (Call, serial, Messages, Edit keys) stand behind Set ▾: the
+// page opens it, as the operator would, before anything is judged.
 //
 // `?edit=1` presses Edit keys once the dock is drawn. `&control=1` is the CONTROL: a box laid over the
 // Messages box and the prompt's Log QSO, which the probe must see as covered. `&zoom=<n>` sets the UI scale
-// (`--ui-zoom`): the app's own fit on the floor screen is 0.65. `&reach=1` judges the prompt's parts as the operator
-// reaches them on a cockpit taller than its window: on screen and topmost at SOME position of the shell's own scroll
-// (the dock's parts are still judged where they stand, unscrolled). `&hide=1` is the REACH CONTROL: the prompt's words
+// (`--ui-zoom`): the app's own fit on the floor screen is 0.65. `&reach=1` judges the parts as the operator reaches
+// them on a frame taller than its window: on screen and topmost at SOME position of the frame's own scroll (a folded
+// dock's rows are the frame's flow items); the send line's Live and Esc Stop are still judged where they stand. `&hide=1` is the REACH CONTROL: the prompt's words
 // left unpainted, which no scroll can bring on screen.
 import '../styles.css'
 import '../cockpit-panes.css'
@@ -118,6 +120,8 @@ function measure() {
     [...(root?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === text) ?? null
   const parts: Record<string, Element | Element[] | null> = {
     messages: dock?.querySelector(`select[aria-label="${t('jtty.style.aria')}"]`) ?? null,
+    live: dock?.querySelector('.jtty-live') ?? null,
+    escStop: dock?.querySelector('.jtty-stop') ?? null,
     editKeys: dock?.querySelector('.jtty-fkeys-edit') ?? null,
     keys: [...(dock?.querySelectorAll(edit ? '.jtty-fkey-edit input' : '.jtty-macros .cw-macro') ?? [])],
     promptText: prompt?.querySelector('[role="status"]') ?? null,
@@ -128,29 +132,42 @@ function measure() {
   }
   const seen: Record<string, boolean> = {}
   for (const [k, v] of Object.entries(parts)) seen[k] = Array.isArray(v) ? v.length === 8 && v.every(onScreen) : onScreen(v)
-  // REACH: a prompt part off screen is looked for at every position of the scrollers over it — the shell (the layout
-  // contract's deficit valve) and the log column inside it, as the operator scrolls them — and the scrolls put back.
-  if (reach && prompt) {
-    const scrollers: HTMLElement[] = []
-    for (let a = prompt.parentElement; a; a = a.parentElement)
-      if (a.scrollHeight > a.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(a).overflowY)) scrollers.push(a)
-    const [inner, outer] = [scrollers[0], scrollers[scrollers.length - 1]]
-    if (inner && outer) {
+  // REACH: a part off screen is looked for at every position of the scrollers over it — the frame (the layout
+  // contract's deficit valve, which a folded dock's rows join) and any scroller inside it, as the operator scrolls them —
+  // and the scrolls put back. The send line's Live and Esc Stop are not: the keep row must stand where it is.
+  if (reach) {
+    const reached = (el: Element | null) => {
+      if (!el) return false
+      if (onScreen(el)) return true
+      const scrollers: HTMLElement[] = []
+      for (let a = el.parentElement; a; a = a.parentElement)
+        if (a.scrollHeight > a.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(a).overflowY)) scrollers.push(a)
+      const [inner, outer] = [scrollers[0], scrollers[scrollers.length - 1]]
+      if (!inner || !outer) return false
       const saved = scrollers.map((e) => e.scrollTop)
       const steps = (e: HTMLElement) => { const max = e.scrollHeight - e.clientHeight; const out: number[] = []; for (let y = 0; y <= max + 5; y += 6) out.push(Math.min(y, max)); return out }
-      for (const k of ['promptText', 'promptNote', 'logQso', 'notNow']) {
-        for (const o of steps(outer)) {
-          if (seen[k]) break
-          outer.scrollTop = o
-          for (const i of inner === outer ? [o] : steps(inner)) {
-            inner.scrollTop = i
-            if ((seen[k] = onScreen(parts[k] as Element | null))) break
-          }
+      let ok = false
+      for (const o of steps(outer)) {
+        outer.scrollTop = o
+        for (const i of inner === outer ? [o] : steps(inner)) {
+          inner.scrollTop = i
+          if ((ok = onScreen(el))) break
         }
+        if (ok) break
       }
       scrollers.forEach((e, n) => { e.scrollTop = saved[n] })
+      return ok
+    }
+    for (const [k, v] of Object.entries(parts)) {
+      if (seen[k] || k === 'live' || k === 'escStop') continue
+      seen[k] = Array.isArray(v) ? v.length === 8 && v.every(reached) : reached(v)
     }
   }
+  // WHERE THEY STAND in the frame: the prompt over the dock's log box, and Live beside Esc Stop on the send line.
+  const live = parts.live as Element | null
+  const esc = parts.escStop as Element | null
+  seen.promptInLogBox = prompt?.closest('.kbd-dock .kbd-log') != null
+  seen.liveBesideEscStop = live != null && esc != null && live.nextElementSibling === esc && live.closest('.cockpit-txdock-keep') != null
   return { viewport: document.documentElement.dataset.viewport, keys: (parts.keys as Element[]).length, seen, refused: [...refused] }
 }
 ;(window as unknown as { __jttyProbe: () => unknown }).__jttyProbe = () => (document.querySelector('.jtty-log-prompt') ? measure() : null)
@@ -163,6 +180,9 @@ function Probe() {
     const id = window.setInterval(() => {
       const button = document.querySelector<HTMLButtonElement>('.jtty-fkeys-edit')
       const prompt = document.querySelector('.jtty-log-prompt')
+      // Stacked, the fixed controls are behind Set ▾: open it first.
+      const set = document.querySelector<HTMLButtonElement>('.kbd-set-btn')
+      if (set && set.getAttribute('aria-expanded') !== 'true') set.click()
       if (!button || !prompt) return
       if (edit && !pressed && button.getAttribute('aria-pressed') !== 'true') button.click()
       pressed = true
@@ -183,7 +203,7 @@ function Probe() {
   return (
     <div className="app" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       <div className="jtty-host">
-        <JttyCockpit snap={SNAP} active onSetTxEnabled={() => {}} onSetFrequency={() => {}} theme="dark" wheelSensitivity={1} />
+        <JttyCockpit snap={SNAP} active onSetTxEnabled={() => {}} onSetFrequency={() => {}} theme="dark" wheelSensitivity={1} framed />
       </div>
     </div>
   )

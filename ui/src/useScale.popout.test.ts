@@ -22,12 +22,14 @@ afterEach(() => {
 })
 
 describe('useScale pinned-scale surface policy', () => {
-  it('main window: an explicit pin applies verbatim even when it does not fit', () => {
+  it('main window: an explicit pin applies up to the comfort-floor ceiling, and is kept', () => {
+    // A pin is never refitted to the content (no 1200×900 test here), only held to the
+    // ceiling that keeps the working area at 1366×768 or more — 100 % under it.
     window.history.replaceState(null, '', '/')
     localStorage.setItem('nexus-ui-scale-mode', '175')
     setWin(900, 600)
     const { result } = renderHook(() => useScale())
-    expect(result.current.scale).toBe(175)
+    expect(result.current.scale).toBe(100)
     expect(result.current.mode).toBe(175)
   })
 
@@ -104,7 +106,7 @@ describe('useScale auto-fit picks the natural from the surface', () => {
     window.history.replaceState(null, '', '/')
     setWin(1366, 768)
     const { result } = renderHook(() => useScale())
-    expect(result.current.scale).toBe(85)
+    expect(result.current.scale).toBe(100) // the main window's Auto never goes below 100
   })
 
   it('pop-out: an inherited pin still WINS over auto, now up to the panel’s own ceiling', () => {

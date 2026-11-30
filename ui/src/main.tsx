@@ -6,6 +6,7 @@ import { ClientInput } from './components/ClientBanner'
 import { DetachedPanel } from './DetachedPanel'
 import { StopLayer } from './components/StopLayer'
 import { redockAllStalePopouts } from './features/panelState'
+import { migrateKeyerFold } from './features/keyerFold'
 import { loadDurable, setRemoteStation } from './features/durableStore'
 import { installStreamInput } from './remote-native/stream-input'
 import { initLocale, installCatalog } from './i18n'
@@ -27,6 +28,8 @@ import './styles.css'
 // resolve in the structural sheet's favour (source order breaks the tie). See the header
 // of cockpit-panes.css; cockpit-panes.test.ts guards both the order and the isolation.
 import './cockpit-panes.css'
+// The shell's sheet (the global bar and its second row), last: on a tie it wins (shell/shell.css).
+import './shell/shell.css'
 
 // A torn-off window (created by open_panel_window) loads the app at `?panel=<name>`
 // and renders just that panel for multi-monitor use.
@@ -47,6 +50,9 @@ if (panel) document.documentElement.dataset.panel = panel
 // EVERY vocabulary, not just Operate's — this ran on OPERATE_PANELS alone, which left a stored
 // 'popped' in any other cockpit's record to persist across launches. See redockAllStalePopouts.
 if (!panel) {
+  // The voice keyer's fold, carried once from the old Phone panel record to the dock's own key
+  // (features/keyerFold), BEFORE anything below rewrites a record and drops the id it no longer knows.
+  migrateKeyerFold()
   redockAllStalePopouts()
   try {
     localStorage.removeItem('nexus.waterfall.detached')

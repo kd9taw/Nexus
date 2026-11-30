@@ -15,9 +15,10 @@
 // is the router's because it is about a panel that ISN'T mounted: it names the Settings route
 // that would fill the board, and the board component never renders in that state.
 import { BestTimesCardHost } from './components/BestTimesCard'
+import { ContestSetupHost } from './components/ContestSetupWizard'
 import { listenForHandoff, noteRadioMode } from './features/bestTimesAsk'
 import { radioModeOf } from './features/bestTimes'
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { t } from './i18n'
 import { useEscStop } from './useEscStop'
 import { publishBandConditions } from './bandConditions'
@@ -27,6 +28,7 @@ import { setPopupCorner } from './features/popupCorner'
 import { announceMarkersChanged, entryCall, markHere, markerRefusal, MARKERS_CHANGED_KEY } from './features/freqMarkers'
 import { pollSingleFlight } from './singleFlight'
 import { WSPR_WATERFALL_WINDOW, markerWidthHz } from './waterfall'
+import { useRadioOnAir } from './features/widgets/boardLocks'
 import { isOnAir } from './types'
 import type {
   AppSnapshot,
@@ -114,6 +116,13 @@ import { FT_PALETTE_SCOPE } from './waterfallPalette'
 import { StationList } from './components/StationList'
 import { visibleNeeds, boardNeeds, modeClassOf, workTarget, alertsByCall, activityTypeByCall, topNeedByCall, ownScreen, workTier, pskSubmode, WORK_SECTION, spotNeed, type OwnScreen } from './features/needs'
 import { OPERATE_PANELS, usePanelLayout } from './features/panelState'
+import { useCommitSlices } from './features/selfFed/sliceStore'
+import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
+import { stageRadio } from './features/selfFed/radio'
+import { boardOfWindowPanel } from './features/boards/boardWindowName'
+import { BoardWindow } from './components/BoardWindow'
+import { stageAppWidgetData } from './features/widgets/appLent'
+import { ShellSlotHost } from './shell/shellSlots'
 import { surfaceGet, surfaceSet } from './features/windowScope'
 import { readEnabledModes, readFeatureOn } from './useFeatures'
 import { useTheme } from './useTheme'
@@ -126,6 +135,7 @@ import { useViewport } from './useViewport'
 import { useDensity } from './useDensity'
 import { textPx, useTextSize } from './useTextSize'
 import { useMotion } from './useMotion'
+import { useDateFormat } from './features/dateFormat'
 
 // `program`/`reference` carry a park identity (POTA/SOTA) when the spot is one — see
 // `onWorkSpot` below, which is the PRIMARY surface for tagging the hunt target from a
@@ -213,6 +223,9 @@ function loadOperateLayout(): OperateLayout {
  *  promised does not exist, because `pushToast` resolves through a module-level bus and that
  *  document rendered nothing to receive it. */
 export function DetachedPanel({ panel }: { panel: string }) {
+  // The date format (features/dateFormat.ts): a change re-renders this window's whole tree, so
+  // every date on it reads the new choice.
+  useDateFormat()
   return (
     <>
       <DetachedPanelBody panel={panel} />
@@ -236,12 +249,15 @@ function DetachedShell({ className, children }: { className?: string; children?:
       {/* A call menu's Best times card shows in a torn-off window too, never over its transmit
           controls (BestTimesCard.tsx). */}
       <BestTimesCardHost />
+      {/* The contest setup a panel's quiet line asked for (components/ContestSoon), opened by the window. */}
+      <ContestSetupHost />
       <Toasts />
     </div>
   )
 }
 
-/** The pop-outs a contest is worked from, where Esc is the station's stop (DetachedPanelBody). */
+/** The pop-outs a contest is worked from, where Esc is the station's stop (DetachedPanelBody). A board's own window
+ *  is one more, by its name (features/boards/boardWindowName), not by this list. */
 const CONTEST_ESC_STOP_PANELS = new Set(['contestlog', 'contestscreen', 'fieldday', 'fdclub', 'bandmapCw', 'bandmapPhone'])
 
 function DetachedPanelBody({ panel }: { panel: string }) {
@@ -265,6 +281,12 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   useTextSize()
   useMotion()
   const [snap, setSnap] = useState<AppSnapshot | null>(null)
+  // No board of any place changes under a transmission, whatever this window draws (features/widgets/boardLocks).
+  useRadioOnAir(snap ? isOnAir(snap.radio) : false)
+  // The self-fed panes' slices of this window: the FT screen stages its own below, where it has the
+  // values, as App does in the main window (features/selfFed/sliceStore, the pattern's rule for a
+  // host other than App). Committed after each render; a window that stages nothing commits nothing.
+  useCommitSlices()
   // A call menu's Best times card starts on the mode the radio is in (features/bestTimesAsk).
   const radioModeForBestTimes = radioModeOf(snap)
   useEffect(() => noteRadioMode(radioModeForBestTimes), [radioModeForBestTimes])
@@ -450,7 +472,10 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   // screen sends (`halt_tx`, which cuts the CW keyer, a voice message and every other over), on the
   // shared capture listener, so no box, pick list or dialog here can swallow it, and Esc's own meaning
   // in the window (the Logger window's clear, a dialog's close) still happens on the same press.
-  useEscStop(CONTEST_ESC_STOP_PANELS.has(panel), () => {
+  // A FREE BOARD'S OWN WINDOW IS ONE OF THEM (operator, 2026-11-28): the same board on Conditions halts on Esc, and a
+  // board left up on a second monitor is where the keyboard often is. In edit mode too: the editor's own Esc (cancel
+  // a move, close the palette) happens on the same press and never takes the stop's place.
+  useEscStop(CONTEST_ESC_STOP_PANELS.has(panel) || boardOfWindowPanel(panel) != null, () => {
     void withErrorToast(() => haltTx(), t('shell.halt.failed')).then((s) => s && setSnap(s))
   })
 
@@ -502,6 +527,17 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     if (spot.freqMhz != null) apply(workSpot(mode, spot.freqMhz, spot.band, spot.call))
     else qsyBand(spot.band)
   }
+  // WHAT THIS WINDOW LENDS A BOARD'S SHARED PANELS (features/widgets/appLent) needs handlers that stay the same
+  // function from render to render: a lend with a new handler is a new lend, and wakes every panel. Each calls
+  // the handler of the render on screen. Work moves the rig and Point the rotator; neither keys anything.
+  const workSpotLive = useRef(onWorkSpot)
+  workSpotLive.current = onWorkSpot
+  const lentWorkSpot = useCallback((spot: SpotTarget) => void workSpotLive.current(spot), [])
+  // A Point that fails says so, in the station's own words where it gave any, as the main window's does.
+  const lentPoint = useCallback(
+    (call: string) => void pointRotatorAtCall(call).catch((e) => pushToast(typeof e === 'string' ? e : t('shell.rotator.failed', { call }), 'error', 4000)),
+    [],
+  )
   // THIS WINDOW'S BOARD PATHS, named so the boards and the Connect boxes share them. The Needed
   // board's work (below, its arm) and the POTA/SOTA board's hunt: the atomic workSpot, whose
   // snapshot nav-hint (workTick) makes the MAIN window follow to the matching cockpit — this
@@ -839,6 +875,54 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     )
   }
 
+  // WHAT THIS WINDOW STAGES FOR A BOARD'S WIDGETS, as App stages it for its own boards: the radio and the FT slices
+  // (the self-fed widgets read them: features/selfFed), from this window's own snapshot, needs and band plan; and what
+  // a shared panel (a Conditions box) draws over: this window's station, its propagation, its needs and its handlers,
+  // kept while nothing in it changed. Every window that draws a board calls it during its render, or the board's
+  // panels draw empty: the FT screen's window and a free board's own window, below.
+  const stageBoardData = (snap: AppSnapshot) => {
+    stageAppWidgetData({
+      myGrid: snap.mygrid ?? '',
+      stationPowerW: settings?.stationPowerW ?? null,
+      antGainDbi: (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0),
+      theme,
+      stations: snap.stations ?? [],
+      prop,
+      needByCall,
+      needAlerts: gatedAlerts,
+      amp: snap.radio.amp ?? null,
+      radioOnAir: isOnAir(snap.radio),
+      rigBand: snap.radio.band ?? null,
+      fieldDay: snap.fieldDay ?? null,
+      activation: { act: snap.activation ?? null, logTick: snap.logTick },
+      onWorkSpot: lentWorkSpot,
+      onPoint: (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim() ? lentPoint : undefined,
+    })
+    stageRadio(snap.radio)
+    stageFtSlices(
+      ftSlicesFrom(
+        snap,
+        snap.link.tier,
+        { needByCall, needAlertsByCall, needScopes },
+        { markerWidthHz: markerWidthHz(snap.link.tier, { periodS: snap.link.periodSecs, q65Submode: settings?.q65Submode, jt65Submode: settings?.jt65Submode }), theme },
+        settings?.fdActive ?? false,
+        { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 },
+      ),
+    )
+  }
+
+  // A FREE BOARD'S OWN WINDOW (components/BoardWindow): the board named by the window, from the library's free home,
+  // over what this window stages for its panels (stageBoardData). No transmit strip, no dock. Before the first
+  // snapshot the panels draw nothing, as in the main window.
+  const windowBoard = boardOfWindowPanel(panel)
+  if (windowBoard != null) {
+    if (snap) stageBoardData(snap)
+    return (
+      <DetachedShell className="board-window-app">
+        <BoardWindow boardId={windowBoard} />
+      </DetachedShell>
+    )
+  }
   if (panel === 'connect') {
     // THE DASHBOARD WINDOW: the clock and space-weather bar across the top, the
     // station from the shared snapshot and the indices from this window's own propagation poll
@@ -1171,9 +1255,22 @@ function DetachedPanelBody({ panel }: { panel: string }) {
         onSelectBand={() => onSelect('*')}
       />
     )
+    // THE FT SCREEN IN ITS BOARD FRAME, as the main window draws it: the head, the transmit strip, the
+    // board's feeds, and the dock with Tx1–Tx6, Generate, Clear and the log box. No window draws the
+    // cockpit as it stood before the frame, in which the Tx1–Tx6 machine was a pane that could be
+    // ticked away and closed. The frame's widgets are self-fed, so this window stages what App stages
+    // for them (stageBoardData, above).
+    stageBoardData(snap)
     return (
       <DetachedShell className="operate-detached">
+        {/* The board tools' row (the layout picker, ⊞ Panels, the map): the frame draws them into the
+            shell's slot (shell/shellSlots), and this window has no shell, so it hosts the slot itself,
+            above the frame. Nothing in it keys or stops; the row is not part of the frame. */}
+        <div className="shell-row" role="group" aria-label={t('frame.tools.aria')}>
+          <ShellSlotHost name="boardTools" className="shell-group board-tools" />
+        </div>
         <OperateCockpit
+          framed
           snap={snap}
           theme={theme}
           tier={snap.link.tier}

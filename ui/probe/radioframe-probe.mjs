@@ -1,0 +1,1270 @@
+// Phone and CW in their board frames, in real Chrome: `scripts/browser-probe --desktop radioframe`.
+//
+// The two screens stand in a board frame (features/boards/BoardFrame): the head, the transmit strip (Stop TX), the
+// canvas, the dock (Phone: the PTT row, the voice keyer, the log line; CW: the keys, the send row, the log line). Where
+// the frame is short it scrolls; the strip parks at its top or above the dock, and the dock folds into the flow with its
+// keep row (PTT, or the send row) parked at the foot. jsdom lays nothing out, so this probe opens the REAL app
+// (index.html, App) with src/api.ts swapped for the waterfalls probe's stub, at the small windows the digishell probe held
+// these two screens at, the safety screens (probe/sizes.mjs SAFETY_CORE) and the ultra-wide, and asserts:
+//   (a) AT SEVEN SCROLL POSITIONS (the top, every sixth of the way, the end): Stop TX is whole in the window and the
+//       topmost thing at its centre (its mirror in the stop layer counts as itself), and so is the keep row's key (Phone's
+//       PTT, CW's Send);
+//   (b) REACH: every control of the strip and the dock (button, input, select, role=button) can be brought whole into
+//       the window and be the topmost thing at its centre: scrolled through the frame's whole range 6 px at a time, or,
+//       for a control inside a scroller of its own (the log form in the dock's body), scrolled to as a focus scrolls to
+//       it (`scrollIntoView` nearest, every scroller it stands in);
+//   (d) THE TAB WALK: real Tab from the frame's first control, 120 stops: no focused control in the frame has the centre of
+//       what can be seen of it (its box cut by the scrollers it stands in) under the parked strip or the dock's parked keep
+//       row, nor nothing of it to be seen (the frame's scroll padding keeps a focus clear of them);
+//   (c) PHONE'S VOICE KEYER FOLDS WITHOUT MOVING ANYTHING, at the windows above and at every other entry of the screen
+//       matrix (probe/sizes.mjs MATRIX, where Stop TX and PTT are also held whole and topmost as the screen opens): folding it and opening it again leaves PTT, Lock and Stop TX
+//       where they were (to 0.5 px) and the dock one height, and the fold did something (the keyer's state flipped and
+//       its box changed: in the dock's row its width, the log line taking the room; stacked or folded, its height). The
+//       spec's "PTT, Lock and Stop TX measured identical folded and unfolded".
+//
+//   (e) NEITHER THE DASHBOARD OPENING BESIDE THE FRAME NOR THE LARGE TX METERS PANE MOVES STOP TX (the operator's
+//       ruling: the side column only narrows the cockpit): at every entry of the screen matrix, the ultra-wides and
+//       three windows between, both screens, through five states (as opened, the column open, the pane ticked on too,
+//       the column closed, the pane off) Stop TX and the keep row's key stay where they were, whole and topmost; the
+//       head is the same widgets in the same order and no head control is cut by its cell.
+//
+//   (f) PHONE'S VOICE KEYER KEEPS ITS LABELS IN THE DOCK'S ROW: with the seven messages a new station has (CQ, My Call,
+//       Report, QRZ?, 73, Again, AGN: settings.rs `default_voice_messages`), at Full HD every slot's label is whole, none
+//       cut to an ellipsis; at the floor screen, where seven slots share the keyer, CQ and 73 are whole and no slot's
+//       Play is narrower than it was before the keyer's ■ Stop met the 36 px floor (60 px; the longer labels were cut
+//       there before too, and the operator kept that: 2026-11-28). Giving ■ Stop a column of its own beside the slots
+//       cut every label at 1366×768 (CQ and 73 to "C." and "7."); the dock's row grew instead (operator, 2026-11-28).
+//       The same during a contest: the exchange in the dock's keys narrowed the keyer and cut them all at 1366×768.
+//
+//   (g) PHONE'S VOICE KEYER'S NOTES LEAVE EVERY SLOT IN REACH: with the contest exchange hint and the Flex DAX note both
+//       showing (raised the real way: a running contest in the snapshot; a Flex over SmartSDR CAT and a message taken),
+//       at the floor screen and Full HD (and first with no note), every slot's Play is whole in its cell and the window
+//       and the topmost thing at its centre, and a real click there sends that slot and never records, imports or
+//       deletes; two real clicks at a slot's ⋯ handle (a toggle) neither record, import nor delete (the tools open
+//       beside it, never under it); Tab from a Play reaches the next slot's ⋯ closed, Enter opens its tools and Tab
+//       goes into them, Esc closes them onto Play, and Enter then Tab on to Play or Shift+Tab back closes them, a click
+//       at that Play then playing it; the
+//       keyer's ■ Stop is 36 px, whole and topmost; Got it is reachable; ■ Stop ends the notes' line; a note cut to an
+//       ellipsis carries its text as a title, and the contest hint's exchange (first in it) is never what is cut; and PTT, Lock, Stop TX and the dock measure
+//       the same with the notes taken out. Stacked over the keys, a note pushed every slot above the cell's top edge,
+//       out of reach; and a slot's tools, opened whenever the slot was pointed at, covered its whole Play.
+//
+//   (j) A SLIDE ACROSS THE KEYER OPENS NOTHING: from each slot's ⋯ handle the pointer slides left to every slot's Play to
+//       its left and clicks there, at the floor screen and Full HD, in five states of the dock's row; every click plays
+//       the slot aimed at and none records, imports or deletes. Opened on hover, a slot's tools reached over the next
+//       Play, so a slide and click cleared My Call or imported.
+//
+//   (k) A SLOT'S OPEN TOOLS COVER NO PLAY: each slot's tools, opened by a real click on its ⋯ (a box above the slot) or
+//       standing beside Play (stacked or folded), cover no slot's Play, no PTT, Lock, Stop TX, ■ Stop or ESM switch and
+//       not the keyer's line, and no control of the parked strip or keep row (Split, its steps, every one), and each tool
+//       is topmost; a recording slot's ■ Stop & save covers no Play and no ⋯. At the floor screen and Full HD in five row
+//       states, and at 514×342, 400×457, 731×411 and 910×512. Stacked or folded with a contest running, a real click at
+//       CQ's ● records CQ and writes no Split and no PTT: the frame's scroll padding counts the strip at both edges, a
+//       188 px frame at 514×342 left a slot's reveal 5 px, CQ brought into view stood under the strip parked at the top, and the
+//       click at ● toggled Split (a CAT write).
+//
+//   (l) A HEAD CONTROL REVEALED WITHOUT TAB STANDS CLEAR OF THE STRIP: every head control, brought into view by a native
+//       focus() and by the contract's reveal from the frame's top and end, has its centre under neither the strip nor the
+//       keep row (Phone and CW, plain and in a contest, at 514×342, 400×457, 731×411, 910×512 and 780×438 at 175 %).
+//       What already failed on 8052f0b22 is printed as KNOWN and not counted.
+//
+//   (l) ON THE AIR, THE BAND ACTIVITY TICK MOVES NOTHING (part `stage`, the screen it runs): at the floor screen and
+//       Full HD, a transmission pushed in the snapshot, the ⊞ Panels Band Activity entry unticked with a real click
+//       leaves Stop TX where it was (to 0.5 px), whole and topmost. The tick is the window's record's, and what it
+//       changes (the markers lane and line on the VFOs' band displays) stands in the head, right above the strip:
+//       it is refused on the air (components/radioScreen `headOfTick`). Unrefused it moved Stop TX 16 px at
+//       1366 and 34 px at 1920.
+//
+//   (h) A CONTEST NEVER TAKES PTT OR LOCK: during a contest (running, the keyer's DAX note up, paused), at the floor
+//       screen, Full HD and the small windows, the frame's keys cell holds no exchange; PTT and Lock are whole and
+//       topmost at the frame's top and end, a real press on PTT keys and its release unkeys, a real click on Lock ticks
+//       it, and where the dock is one row PTT, Lock and Stop TX measure as before the contest (stacked or folded, the
+//       row is the frame's width and shared: PTT keeps its height and its floor width). The exchange stood first in the
+//       keys cell and pushed Lock out of it (PTT cut at its right end); the keyer's contest hint says it now.
+//
+//   (i) ENTER SENDS MESSAGE'S PLATE IS THERE TO SEE AND TO SWITCH OFF: with ESM on and a contest running, at the floor
+//       screen, Full HD and the small windows, the plate's switch reads on, is whole and topmost at some scroll
+//       position of the frame, and a real click on it saves Phone's ESM off. In the keys cell it got no room at all,
+//       so the operator could neither see that Enter plays a message (which keys the rig) nor switch it off there.
+//
+// THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
+//   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
+//   · the window's width class taken a step down (what the frame's own width did before) must move Stop TX (e);
+//   · the on-air refusal of Band activity's tick taken away (`__rfNoAirRefusal`, read by a seam this probe plants in
+//     components/radioScreen) must let the Band Activity tick move Stop TX at both windows (l);
+//   · CW at 514×342 with the strip not parked (`position: static`) must lose Stop TX somewhere in the scroll (a);
+//   · CW at 514×342 with a box planted over the whole dock must leave Send covered and dock controls unreachable (a, b);
+//   · CW at 514×342 with the frame's scroll padding taken away AND the strip's Tab reveal cut off (a focusin stopped
+//     before it reaches the frame) must leave a Tab stop under a parked surface (d). The padding alone no longer does:
+//     the strip's reveal (CockpitTxStrip `centreIfBehind`) centres a Tab stop behind the strip or the keep row by itself,
+//     so the padding is a second guard, and taking one of the two away hides nothing (measured: no Tab stop's centre
+//     under a parked surface, 76 stops). That case is still run and printed, and fails nothing;
+//   · Phone at the floor screen with the slots squeezed into half the keyer's width must cut CQ or 73 and narrow a Play (f);
+//   · Phone at the floor screen with the keyer's notes and slots stacked in one column again must leave a slot, ■ Stop or
+//     Got it out of reach (g); and with a slot's tools opened over Play whenever the slot is pointed at, a click at
+//     Play's centre must miss it (g);
+//   · Phone at the floor screen with an exchange-sized box first in the keys cell must lose Lock (h);
+//   · Phone at the floor screen with the ESM plate given no room must red (i);
+//   · Phone at the floor screen with the slot's tools opened on hover again must miss a slide's Play (j);
+//   · Phone at the floor screen with the open tools in the slot's row again must cover a Play (k); and at 514×342 with
+//     a folded slot's reveal counting the strip at the foot again (no scroll margin), CQ's tools must cover a strip
+//     control, be buried, and a click at ● must not record (k);
+//   · Phone at 400×457 with the frame's foot padding not counting the strip must leave head controls under it (l).
+//
+// exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
+import { createServer } from 'vite'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chrome } from '../../remote/test/browser-runtime.mjs'
+import { FHD, FLOOR, FLOOR_150, MATRIX, SAFETY_CORE, UWQHD, UW1600, UW5K, metrics, offMatrix } from './sizes.mjs'
+
+const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
+const REAL_API = join(UI, 'src', 'api.ts')
+const STUB_API = join(UI, 'probe', '__radioframe-api.ts')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+/** [window, the app's own scale (null: its fit)]: digishell's small windows for these two screens, the safety screens, the ultra-wide. */
+const SIZES = [
+  [offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100'], [offMatrix(1200, 750), null],
+  ...[...SAFETY_CORE, UWQHD].map((s) => [s, '100']),
+]
+const ALL_VIEWS = [['Phone', 'phone', '.ph-ptt'], ['CW', 'cw', '.cw-send-btn']]
+/** RADIOFRAME_VIEWS=Phone and RADIOFRAME_SIZES=0,5 (indices into SIZES) narrow a run; the controls always run.
+ *  THE PROBE IS REGISTERED AS FOUR (scripts/browser-probe), each inside one CI shard's time for a probe (whole, it took
+ *  1061-1409 s): RADIOFRAME_PART=scroll (`radioframe`) is checks (a), (b), (d) and (c) at SIZES, then (f), (l) and the
+ *  scroll and Tab controls; =matrix (`radioframematrix`) is (c) at the rest of the screen matrix; =stage with
+ *  RADIOFRAME_VIEWS=Phone or CW (`radioframestage`, `radioframestagecw`) is (e) on that screen, and the Phone stage part
+ *  also runs the voice keyer's checks (g), (h), (i), (j) and (k), which are Phone's alone. Each part runs the controls of
+ *  the checks it runs, and says "skipped in this part" for the controls of the checks it does not. Run with no variable
+ *  set it is all of it, as before. */
+const PART = process.env.RADIOFRAME_PART ?? null
+const runs = (part) => PART == null || PART === part
+const VIEWS = process.env.RADIOFRAME_VIEWS ? ALL_VIEWS.filter(([n]) => process.env.RADIOFRAME_VIEWS.split(',').includes(n)) : ALL_VIEWS
+/** The voice keyer's checks (g) to (k) and their controls: the whole probe, or the Phone stage part. (Not `KEYER`: the
+ *  keyer's checks have a selector of that name.) */
+const KEYER_CHECKS = PART == null || (PART === 'stage' && VIEWS.some(([n]) => n === 'Phone'))
+const RUN_SIZES = process.env.RADIOFRAME_SIZES ? process.env.RADIOFRAME_SIZES.split(',').map((i) => SIZES[Number(i)]) : SIZES
+
+const realSrc = await readFile(REAL_API, 'utf8')
+let stubSrc = (await readFile(join(UI, 'probe', 'waterfalls-api.ts'), 'utf8')).replace(
+  'export function subscribeSnapshot(_fn: unknown): () => void { return () => {} }',
+  `const __subs: any[] = []
+;(globalThis as any).__push = (radio: any, top: any) => { snapshot.radio = { ...snapshot.radio, ...(radio || {}) }; Object.assign(snapshot, top || {}); const s = { ...snapshot, radio: { ...snapshot.radio } }; __subs.forEach((f) => f(s)); return __subs.length }
+export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }`,
+)
+if (!stubSrc.includes('__push')) throw new Error('radioframe: the stub seam did not apply; probe/waterfalls-api.ts changed shape')
+// The voice keyer reads its recordings on mount (a list); the generated `{}` answer would crash it.
+// Check (f) plants its messages in localStorage (`probe.voiceMessages`); every other page has none.
+// Check (g) makes the active radio a Flex over SmartSDR CAT (`probe.settingsPatch` over the fixture), which raises the
+// keyer's DAX note once a message is taken, and logs every message the keyer sends (`__played`).
+stubSrc = stubSrc.replace('export async function getSettings(): Promise<any> { return settingsFixture }',
+  "export async function getSettings(): Promise<any> { return { ...settingsFixture, ...JSON.parse(localStorage.getItem('probe.settingsPatch') || '{}') } }")
+if (!stubSrc.includes('probe.settingsPatch')) throw new Error('radioframe: the settings seam did not apply; probe/waterfalls-api.ts changed shape')
+stubSrc += "\nexport async function playVoiceMessage(slot: number): Promise<any> { ((globalThis as any).__played ??= []).push(slot); return {} }\nexport async function startVoiceRecording(slot: number): Promise<any> { ((globalThis as any).__recorded ??= []).push(slot); return {} }\n"
+// Esc stops: the keyer's stop and App's halt answer the snapshot they change (the generated `{}` is no snapshot, and the
+// screen it was put on fell over).
+stubSrc += '\nexport async function stopVoice(): Promise<any> { return snapshot }\nexport async function haltTx(): Promise<any> { return snapshot }\nexport async function stopVoiceRecording(): Promise<any> { return JSON.parse(localStorage.getItem(\"probe.voiceMessages\") || \"[]\") }\nexport async function setContestEsm(cockpit: string, on: boolean): Promise<any> { ((globalThis as any).__esm ??= []).push([cockpit, on]) }\nexport async function setPtt(on: boolean): Promise<any> { ((globalThis as any).__ptt ??= []).push(on); return snapshot }\nexport async function setSplit(txMhz: number | null): Promise<any> { ((globalThis as any).__split ??= []).push(txMhz); return snapshot }\n'
+stubSrc += "\nexport async function getVoiceMessages(): Promise<any> { try { return JSON.parse(localStorage.getItem('probe.voiceMessages') || '[]') } catch { return [] } }\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
+const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
+const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
+const stubCode = stubSrc + `\nexport * from ${JSON.stringify(REAL_API)}\n` + names.filter((n) => !own.has(n)).map((n) => `export async function ${n}(..._a: unknown[]): Promise<any> { return {} }`).join('\n')
+const swap = {
+  name: 'radioframe-probe-api',
+  enforce: 'pre',
+  async resolveId(source, importer, opts) {
+    if (opts?.scan) return null
+    if (source === STUB_API) return STUB_API
+    if (!importer || importer === STUB_API || !/api(\.ts)?$/.test(source)) return null
+    const r = await this.resolve(source, importer, { ...opts, skipSelf: true })
+    return r && r.id.split('?')[0] === REAL_API ? STUB_API : null
+  },
+  load(id) {
+    return id === STUB_API ? stubCode : null
+  },
+  // Check (l)'s control: the on-air refusal of Band activity's tick, switched off where the page sets `__rfNoAirRefusal`.
+  // The line not found leaves the refusal in place, and the control then catches nothing and says so.
+  transform(code, id) {
+    if (!id.split('?')[0].endsWith('/src/components/radioScreen.tsx')) return null
+    return code.replace("if ('tick' in flip && drawsInHead(flip.tick)) return true", "if (!(globalThis as any).__rfNoAirRefusal && 'tick' in flip && drawsInHead(flip.tick)) return true")
+  },
+}
+await writeFile(STUB_API, '// generated by probe/radioframe-probe.mjs; deleted on exit\n')
+const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-radioframe-'))
+const server = await createServer({ root: UI, configFile: join(UI, 'vite.config.ts'), cacheDir, logLevel: 'warn', plugins: [swap], server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false } })
+await server.listen()
+const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+const browser = await chrome()
+
+/** In the page: helpers on `window.__rf` for the frame of `route`. */
+const HELPERS = (route, keySel) => `(() => {
+  const fr = () => document.querySelector('main.board-frame[data-frame="${route}"]')
+  // Whole in the window and the topmost thing at its centre; Stop TX's mirror in the stop layer counts as itself.
+  const seen = (el) => {
+    if (!el) return { whole: false, top: false }
+    const r = el.getBoundingClientRect()
+    const whole = r.width > 0 && r.top >= -0.5 && r.left >= -0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5
+    if (!whole) return { whole, top: false }
+    const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    const m = t?.closest?.('[data-stop-mirror]')
+    const top = !!t && (t === el || el.contains(t) || (!!m && Math.abs(m.getBoundingClientRect().left - r.left) < 1 && Math.abs(m.getBoundingClientRect().top - r.top) < 1))
+    return { whole, top }
+  }
+  const stop = () => fr()?.querySelector(':scope > .cockpit-txstrip .op-btn.stop')
+  const key = () => fr()?.querySelector(${JSON.stringify(keySel)})
+  const controls = () => [...fr().querySelectorAll(':scope > .cockpit-txstrip, :scope > .cockpit-txdock')].flatMap((p) => [...p.querySelectorAll('button, input, select, textarea, [role="button"]')])
+    .filter((el) => el.getBoundingClientRect().width > 0 && !el.closest('[hidden]'))
+  const label = (el) => (el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || el.getAttribute('placeholder') || el.className || el.tagName).trim().replace(/\\s+/g, ' ').slice(0, 40)
+  window.__rf = {
+    ready: () => !!(fr() && stop() && key()),
+    range: () => fr().scrollHeight - fr().clientHeight,
+    to: (y) => { fr().scrollTop = y; return fr().scrollTop },
+    at: () => ({ stop: seen(stop()), key: seen(key()) }),
+    reach: () => controls().map((el) => ({ label: label(el), ok: (() => { const s = seen(el); return s.whole && s.top })() })),
+    // A control in a scroller of its own, brought into view as a focus would bring it, then the frame put back.
+    reachInner: (i) => { const el = controls()[i]; const y = fr().scrollTop; el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const s = seen(el); fr().scrollTop = y; return s.whole && s.top },
+    count: () => controls().length,
+    // The focused control, when it is in the frame and not in a parked surface: whether its centre is under one.
+    focusHidden: () => {
+      const el = document.activeElement
+      if (!el || !fr().contains(el) || el === fr()) return null
+      const parked = [fr().querySelector(':scope > .cockpit-txstrip'), fr().querySelector(':scope > .cockpit-txdock .cockpit-txdock-keep')].filter(Boolean)
+      if (parked.some((p) => p.contains(el))) return null
+      // What can be seen of it: its box clipped by every scroller it stands in, up to the frame (a field in the log
+      // form's own scroller is cut at that scroller's edge, and only the part left can be under anything).
+      const r0 = el.getBoundingClientRect()
+      if (r0.width === 0 || r0.height === 0) return null
+      const r = { left: r0.left, top: r0.top, right: r0.right, bottom: r0.bottom }
+      for (let a = el.parentElement; a && a !== fr(); a = a.parentElement) {
+        const cs = getComputedStyle(a)
+        // A box-less ancestor (display: contents, the log line's own pane frame) clips nothing.
+        if (cs.display === 'contents' || (cs.overflowY === 'visible' && cs.overflowX === 'visible')) continue
+        const q = a.getBoundingClientRect()
+        r.left = Math.max(r.left, q.left); r.top = Math.max(r.top, q.top); r.right = Math.min(r.right, q.right); r.bottom = Math.min(r.bottom, q.bottom)
+      }
+      if (r.right - r.left < 1 || r.bottom - r.top < 1) return label(el)
+      const x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2
+      const t = document.elementFromPoint(Math.min(Math.max(x, 0), innerWidth - 1), Math.min(Math.max(y, 0), innerHeight - 1))
+      return parked.some((p) => p.contains(t)) ? label(el) + (window.__RF_DEBUG ? ' ' + JSON.stringify({ el: [r.top, r.bottom], parked: parked.map((p) => { const q = p.getBoundingClientRect(); return [q.top, q.bottom] }), win: innerHeight, scroll: fr().scrollTop }) : '') : ''
+    },
+  }
+  return 1
+})()`
+
+/** Phone's fold: the three controls' boxes, the dock's height, the log cell's and the keyer's boxes, the keyer's state. */
+const FOLD = `(() => {
+  const fr = document.querySelector('main.board-frame[data-frame="phone"]')
+  const box = (sel) => { const el = fr.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } }
+  return { ptt: box('.ph-ptt'), lock: box('.ph-lock'), stop: box(':scope > .cockpit-txstrip .op-btn.stop'), dockH: box(':scope > .cockpit-txdock')?.h, log: box('.cockpit-txdock .radio-dock-log'), keyer: box('.cockpit-txdock .ph-keyer-dock'), open: fr.querySelector('.ph-keyer-fold')?.getAttribute('aria-expanded') === 'true' }
+})()`
+const same = (p, q) => p && q && Math.abs(p.x - q.x) <= 0.5 && Math.abs(p.y - q.y) <= 0.5 && Math.abs(p.w - q.w) <= 0.5 && Math.abs(p.h - q.h) <= 0.5
+
+async function openPage(route, keySel, [size, scale], css = null, voiceMessages = null, store = null) {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (m, p) => browser.call(m, p, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  await call('Emulation.setDeviceMetricsOverride', metrics(size))
+  await call('Page.navigate', { url: `${origin}/probe-blank` })
+  await sleep(300)
+  await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace','dx'); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale','en'); ${scale ? `localStorage.setItem('nexus-ui-scale-mode', ${JSON.stringify(scale)});` : ''} ${voiceMessages ? `localStorage.setItem('probe.voiceMessages', ${JSON.stringify(JSON.stringify(voiceMessages))});` : ''} ${Object.entries(store ?? {}).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join(' ')} 1`)
+  await call('Page.navigate', { url: `${origin}/#${route}` })
+  let ok = false
+  for (let i = 0; i < 120 && !ok; i++) {
+    await sleep(250)
+    ok = await evaluate(`${HELPERS(route, keySel)} && window.__rf.ready()`).catch(() => false)
+  }
+  if (ok && css) await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+  if (ok) await sleep(1200)
+  return { ok, evaluate, call, close: () => browser.call('Target.closeTarget', { targetId }) }
+}
+
+/** Checks (a) and (b) on an open page: the problems found. */
+async function scrollChecks(p, at, keyName) {
+  const reds = []
+  const range = await p.evaluate('window.__rf.range()')
+  for (let k = 0; k <= 6; k++) {
+    const y = Math.round((range * k) / 6)
+    await p.evaluate(`window.__rf.to(${y})`)
+    await sleep(60)
+    const m = await p.evaluate('window.__rf.at()')
+    if (!m.stop.whole || !m.stop.top) reds.push(`${at}: Stop TX ${!m.stop.whole ? 'not whole in the window' : 'covered'} at scroll ${y} of ${range}`)
+    if (!m.key.whole || !m.key.top) reds.push(`${at}: ${keyName} ${!m.key.whole ? 'not whole in the window' : 'covered'} at scroll ${y} of ${range}`)
+  }
+  const reached = new Map()
+  for (let y = 0; y <= range + 5; y += 6) {
+    await p.evaluate(`window.__rf.to(${Math.min(y, range)})`)
+    await sleep(15)
+    for (const [i, c] of (await p.evaluate('window.__rf.reach()')).entries()) reached.set(i, { label: c.label, ok: (reached.get(i)?.ok ?? false) || c.ok })
+  }
+  for (const [i, c] of reached) if (!c.ok && (await p.evaluate(`window.__rf.reachInner(${i})`))) reached.set(i, { ...c, ok: true })
+  const lost = [...reached.values()].filter((c) => !c.ok).map((c) => c.label)
+  if (lost.length) reds.push(`${at}: ${lost.length} of ${reached.size} strip and dock controls never whole and topmost at any scroll position: ${lost.join(' · ')}`)
+  await p.evaluate('window.__rf.to(0)')
+  return { reds, range, controls: reached.size }
+}
+
+/** Check (d) on an open page: the Tab stops left under a parked surface. */
+async function tabWalk(p) {
+  await p.evaluate(`(() => { window.__RF_DEBUG = ${process.env.RADIOFRAME_DEBUG === '1'}; const f = document.querySelector('main.board-frame[data-frame] :is(button, input, select)'); f?.focus({ preventScroll: true }); return 1 })()`)
+  const hidden = new Set()
+  for (let i = 0; i < 120; i++) {
+    await p.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+    await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+    await sleep(20)
+    const h = await p.evaluate('window.__rf.focusHidden()')
+    if (h) hidden.add(h)
+  }
+  await p.evaluate('window.__rf.to(0)')
+  return [...hidden]
+}
+
+const reds = []
+let drew = true
+let foldControl = false
+/** Check (c) on an open Phone page, and its control once: the line printed for it. */
+async function foldCheck(p, at) {
+  let foldLine = ''
+  const fold = async () => {
+    await p.evaluate(`document.querySelector('main.board-frame[data-frame="phone"] .ph-keyer-fold').click(); 1`)
+    await sleep(500)
+    return p.evaluate(FOLD)
+  }
+  const a = await p.evaluate(FOLD)
+  const b = await fold()
+  const c = await fold()
+  for (const k of ['ptt', 'lock', 'stop']) {
+    if (!same(a[k], b[k])) reds.push(`${at}: folding the voice keyer moved ${k} (${JSON.stringify(a[k])} → ${JSON.stringify(b[k])})`)
+    if (!same(a[k], c[k])) reds.push(`${at}: opening the voice keyer again moved ${k}`)
+  }
+  if (Math.abs((a.dockH ?? 0) - (b.dockH ?? 0)) > 0.5) reds.push(`${at}: folding the voice keyer changed the dock's height (${a.dockH} → ${b.dockH})`)
+  // The fold did something: the keyer's state flipped and its box changed (in the row its width, the log line
+  // taking the room; stacked or folded its height).
+  const moved = (p, q) => !p || !q || Math.abs(p.w - q.w) >= 1 || Math.abs(p.h - q.h) >= 1
+  if (a.open === b.open || !moved(a.keyer, b.keyer)) reds.push(`${at}: the fold changed nothing (open ${a.open}→${b.open}, the keyer ${JSON.stringify(a.keyer)}→${JSON.stringify(b.keyer)}): check (c) proves nothing`)
+  foldLine = `; fold: PTT y ${a.ptt?.y.toFixed(1)}/${b.ptt?.y.toFixed(1)}, Stop TX y ${a.stop?.y.toFixed(1)}/${b.stop?.y.toFixed(1)}, keyer ${a.keyer?.w.toFixed(0)}×${a.keyer?.h.toFixed(0)}/${b.keyer?.w.toFixed(0)}×${b.keyer?.h.toFixed(0)}, log ${a.log?.w.toFixed(0)}/${b.log?.w.toFixed(0)}`
+  if (!foldControl) {
+    // The planted fault: the dock a column of its parts' own heights, the keyer under the PTT row.
+    await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ".cockpit-txdock.radio-dock { display: flex !important; flex-direction: column !important; height: auto !important; --radio-dock-row: auto !important; --radio-dock-keys: auto !important } .cockpit-txdock.radio-dock > * { flex: 0 0 auto !important; height: auto !important } .cockpit-txdock.radio-dock > .ph-keyer-dock { order: 9 !important }"; document.head.appendChild(s); return 1 })()`)
+    await sleep(300)
+    const q0 = await p.evaluate(FOLD)
+    const q1 = await fold()
+    foldControl = !same(q0.ptt, q1.ptt)
+    console.log(`radioframe: CONTROL at ${at}: the keyer below PTT, a fold ${foldControl ? 'moved PTT (caught)' : 'did NOT move PTT'}`)
+  }
+  return foldLine
+}
+
+let reachControl = false
+let stageControl = false
+/** Check (e): Stop TX's place and whether it is topmost, the frame's width, the head's widgets in order, and the head's
+ *  controls a cell cuts (a control wider than what its cell shows of it). */
+const STAGE = `(() => {
+  const fr = [...document.querySelectorAll('main.board-frame[data-frame]')].find((f) => f.offsetParent !== null)
+  const b = fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop').getBoundingClientRect()
+  const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+  const cut = []
+  for (const el of fr.querySelectorAll('.board-head :is(button, input, select)')) {
+    const r = el.getBoundingClientRect()
+    if (r.width < 1) continue
+    const cell = el.closest('.board-cell').getBoundingClientRect()
+    if (r.right > cell.right + 1 || r.left < cell.left - 1) cut.push((el.getAttribute('aria-label') || el.textContent || el.title || el.className).trim().slice(0, 30))
+  }
+  return { y: b.top, top: !!(t && t.closest('.op-btn.stop')), w: fr.getBoundingClientRect().width, head: [...fr.querySelectorAll('.board-head [data-widget]')].map((e) => e.dataset.widget).join(','), cut }
+})()`
+/** A control's place, and whether it is whole in the window and topmost, for check (e); and the ⊞ Panels tick of the
+ *  large TX meters pane. From the transmit review's probe. */
+const POS = `(() => {
+  const fr = [...document.querySelectorAll('main.board-frame[data-frame]')].find((f) => f.offsetParent !== null)
+  const one = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); const m = t?.closest?.('[data-stop-mirror]'); return { x: +b.left.toFixed(1), y: +b.top.toFixed(1), whole: b.top >= -0.5 && b.bottom <= innerHeight + 0.5 && b.left >= -0.5 && b.right <= innerWidth + 0.5, top: !!t && (t === el || el.contains(t) || !!m) } }
+  return { w: fr.getBoundingClientRect().width, stop: one(fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop')), key: one(fr.querySelector('.ph-ptt, .cw-send-btn')), lock: one(fr.querySelector('.ph-lock')), meters: !!fr.querySelector('[data-pane="txMetersPane"]'), scrollRange: fr.scrollHeight - fr.clientHeight, dbg: { vp: document.documentElement.getAttribute('data-viewport'), tier: fr.getAttribute('data-tier'), headH: Math.round(fr.querySelector('.board-head')?.getBoundingClientRect().height ?? -1), arr: [...new Set([...fr.querySelectorAll('[data-arranged]')].map((e) => e.dataset.arranged))].join(','), cells: [...fr.querySelectorAll('.board-head .board-cell')].map((c) => [...c.querySelectorAll('[data-widget]')].map((w) => w.dataset.widget).join('+') + ':' + Math.round(c.getBoundingClientRect().width) + 'x' + Math.round(c.getBoundingClientRect().height)).join(' '), headCols: getComputedStyle(fr.querySelector('.board-head') ?? fr).gridTemplateColumns, canvasH: Math.round(fr.querySelector('.board-canvas')?.getBoundingClientRect().height ?? -1), attrs: [...fr.attributes].map((a) => a.name + '=' + a.value).join(' ').slice(0, 300) } }
+})()`
+const TOGGLE_METERS = `(async () => {
+  const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0
+  const btn = [...document.querySelectorAll('main .panels-menu-btn, .board-tools .panels-menu-btn')].find(vis)
+  if (!btn) return null
+  btn.click()
+  await new Promise((r) => setTimeout(r, 300))
+  const box = [...document.querySelectorAll('.panels-menu-pop label')].find((l) => l.textContent.trim() === 'TX Meters, large')?.querySelector('input')
+  if (box) box.click()
+  await new Promise((r) => setTimeout(r, 100))
+  if (btn.getAttribute('aria-expanded') === 'true') btn.click()
+  btn.blur()
+  return box ? 'ticked' : null
+})()`
+/** Check (l): untick one ⊞ Panels entry by its label with a real click; whether the entry was there. */
+const UNTICK = (label) => `(async () => {
+  const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0
+  const btn = [...document.querySelectorAll('main .panels-menu-btn, .board-tools .panels-menu-btn')].find(vis)
+  if (!btn) return null
+  btn.click()
+  await new Promise((r) => setTimeout(r, 300))
+  const box = [...document.querySelectorAll('.panels-menu-pop label')].find((l) => l.textContent.trim() === ${JSON.stringify(label)})?.querySelector('input')
+  const was = box ? box.checked : null
+  if (box) box.click()
+  await new Promise((r) => setTimeout(r, 100))
+  if (btn.getAttribute('aria-expanded') === 'true') btn.click()
+  btn.blur()
+  return was
+})()`
+let airControl = false
+/** Press the global bar's Dashboard button. */
+const STAGE_OPEN = `(() => { const d = [...document.querySelectorAll('button')].find((x) => /dashboard/i.test((x.getAttribute('aria-label') || '') + ' ' + (x.title || '') + ' ' + (x.textContent || '')) && !x.closest('main')); if (d) d.click(); return !!d })()`
+try {
+  for (const [name, route, keySel] of runs('scroll') ? VIEWS : []) {
+    const keyName = route === 'phone' ? 'PTT' : 'Send'
+    for (const entry of RUN_SIZES) {
+      const at = `${name} ${entry[0].name ?? `${entry[0].w}×${entry[0].h}`} ${entry[1] ?? 'fit'}`
+      const p = await openPage(route, keySel, entry)
+      if (!p.ok) {
+        drew = false
+        console.log(`radioframe: ${at}: the screen never drew its frame`)
+        await p.close()
+        continue
+      }
+      const s = await scrollChecks(p, at, keyName)
+      reds.push(...s.reds)
+      const hidden = await tabWalk(p)
+      if (hidden.length) reds.push(`${at}: Tab leaves the focus under a parked surface on ${hidden.length}: ${hidden.join(' · ')}`)
+      let foldLine = ''
+      if (route === 'phone') foldLine = await foldCheck(p, at)
+      console.log(`radioframe: ${at}: scrolls ${s.range} px, ${s.controls} strip and dock controls${foldLine}`)
+      await p.close()
+    }
+  }
+  // (c) AT EVERY MATRIX ENTRY (probe/sizes.mjs MATRIX, the spec's "PTT, Lock and Stop TX measured identical folded and
+  // unfolded at every matrix entry"), the screens the scroll checks above did not already open: Phone as it opens, Stop TX
+  // and PTT whole and topmost, and the fold.
+  const done = new Set(RUN_SIZES.map(([sz]) => sz.name))
+  for (const sz of process.env.RADIOFRAME_SIZES || !runs('matrix') ? [] : MATRIX.filter((m) => !done.has(m.name))) {
+    const at = `Phone ${sz.name} 100`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'])
+    if (!p.ok) {
+      drew = false
+      console.log(`radioframe: ${at}: the screen never drew its frame`)
+      await p.close()
+      continue
+    }
+    const m = await p.evaluate('window.__rf.at()')
+    if (!m.stop.whole || !m.stop.top) reds.push(`${at}: Stop TX ${!m.stop.whole ? 'not whole in the window' : 'covered'} as the screen opens`)
+    if (!m.key.whole || !m.key.top) reds.push(`${at}: PTT ${!m.key.whole ? 'not whole in the window' : 'covered'} as the screen opens`)
+    console.log(`radioframe: ${at} (matrix)${await foldCheck(p, at)}`)
+    await p.close()
+  }
+  // (e) NEITHER THE DASHBOARD NOR THE LARGE TX METERS PANE MOVES STOP TX: at every entry of the screen matrix, the
+  // ultra-wides and three windows between, both screens, through five states (as opened; the side column open; the
+  // large TX meters pane ticked on too; the side column closed; the pane off again) Stop TX and the keep row's key
+  // are at the same place (to 0.5 px), whole and topmost; with the column open the frame is narrower where the window
+  // has room for it, the head is the same widgets in the same order and no head control is cut by its cell.
+  if (!process.env.RADIOFRAME_SIZES && runs('stage')) {
+    const STAGE_SIZES = [...MATRIX, UWQHD, UW1600, UW5K, offMatrix(1280, 720), offMatrix(1600, 900), offMatrix(1024, 768)]
+    let narrowed = 0
+    for (const [name, route, keySel] of VIEWS) {
+      for (const sz of STAGE_SIZES) {
+        const at = `${name} ${sz.name ?? `${sz.w}×${sz.h}`} 100 (Dashboard, meters pane)`
+        const p = await openPage(route, keySel, [sz, '100'])
+        if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+        const h0 = await p.evaluate(STAGE)
+        const s0 = await p.evaluate(POS)
+        const opened = await p.evaluate(STAGE_OPEN); await sleep(1500)
+        const s1 = await p.evaluate(POS)
+        const h1 = await p.evaluate(STAGE)
+        const tog = await p.evaluate(TOGGLE_METERS); await sleep(1200)
+        const s2 = await p.evaluate(POS)
+        await p.evaluate(STAGE_OPEN); await sleep(1500)
+        const s3 = await p.evaluate(POS)
+        await p.evaluate(TOGGLE_METERS); await sleep(1200)
+        const s4 = await p.evaluate(POS)
+        const states = [s0, s1, s2, s3, s4]
+        const ys = (k) => states.map((s) => (s[k] ? `${s[k].x},${s[k].y}${s[k].whole && s[k].top ? '' : !s[k].whole ? '!W' : '!T'}` : 'none')).join('/')
+        // Held to its place wherever it is whole as the screen opens; a window too small for that is checks (a) and (b)'s.
+        for (const k of ['stop', 'key']) {
+          if (states.some((s) => s[k] && s0[k] && Math.abs(s[k].y - s0[k].y) > 0.5)) reds.push(`${at}: ${k === 'stop' ? 'Stop TX' : 'the keep row\'s key'} moved across the states ${ys(k)}`)
+          if (s0[k]?.whole && s0[k]?.top && states.some((s) => !s[k] || !s[k].whole || !s[k].top)) reds.push(`${at}: ${k === 'stop' ? 'Stop TX' : 'the keep row\'s key'} not whole and topmost in some state ${ys(k)}`)
+        }
+        if (!opened) reds.push(`${at}: no Dashboard button: check (e) proves nothing here`)
+        if (!tog || !s2.meters || s4.meters) reds.push(`${at}: the large TX meters pane was not ticked on and off (${states.map((s) => (s.meters ? 1 : 0)).join('')}): check (e) proves nothing here`)
+        if (s1.w < s0.w - 40) narrowed++
+        if (h0.head !== h1.head) reds.push(`${at}: the head re-arranged (${h0.head} → ${h1.head})`)
+        if (h1.cut.length) reds.push(`${at}: ${h1.cut.length} head controls cut by their cell: ${h1.cut.join(' · ')}`)
+        if (!stageControl && s1.w < s0.w - 40) {
+          // The planted fault: the window's class taken down a step, which is what the frame's own width did.
+          const q0 = await p.evaluate(POS)
+          await p.evaluate(`(() => { document.documentElement.setAttribute('data-viewport', 'md'); return 1 })()`)
+          await sleep(1200)
+          const q1 = await p.evaluate(POS)
+          stageControl = Math.abs(q1.stop.y - q0.stop.y) > 0.5
+          console.log(`radioframe: CONTROL at ${at}: the width class a step down, Stop TX ${stageControl ? 'moved (caught)' : 'did NOT move'}`)
+        }
+        console.log(`radioframe: ${at}: frame ${states.map((s) => s.w.toFixed(0)).join('/')} px, Stop TX ${ys('stop')}, key ${ys('key')}`)
+        await p.close()
+      }
+    }
+    if (narrowed < VIEWS.length * 8) reds.push(`the side column narrowed the frame on only ${narrowed} pages: check (e) did not exercise it`)
+    // (l) ON THE AIR, THE BAND ACTIVITY TICK MOVES NOTHING; its control, the refusal taken away, must move Stop TX.
+    const controlMoved = []
+    for (const [name, route, keySel] of VIEWS) {
+      for (const sz of [FLOOR, FHD]) {
+        for (const control of [false, true]) {
+          const at = `${name} ${sz.name} 100 (on the air, Band Activity unticked${control ? '; CONTROL: the refusal taken away' : ''})`
+          const p = await openPage(route, keySel, [sz, '100'])
+          if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+          if (control) await p.evaluate('(globalThis.__rfNoAirRefusal = true, 1)')
+          await p.evaluate('(window.__push({ transmitting: true }), 1)'); await sleep(1200)
+          const onAir = await p.evaluate(`!!document.querySelector('main.board-frame[data-frame="${route}"] .radio-vfo-state.tx')`)
+          const s0 = await p.evaluate(POS)
+          const was = await p.evaluate(UNTICK('Band Activity')); await sleep(1200)
+          const s1 = await p.evaluate(POS)
+          const dy = s1.stop && s0.stop ? s1.stop.y - s0.stop.y : NaN
+          if (!onAir || was !== true) reds.push(`${at}: ${!onAir ? 'the screen is not on the air' : 'no ticked Band Activity entry'}: check (l) proves nothing here`)
+          else if (control) controlMoved.push(Math.abs(dy) > 0.5)
+          else {
+            if (!(Math.abs(dy) <= 0.5)) reds.push(`${at}: Stop TX moved ${dy.toFixed(1)} px (y ${s0.stop?.y} → ${s1.stop?.y})`)
+            if (!s1.stop?.whole || !s1.stop?.top) reds.push(`${at}: Stop TX not whole and topmost after the tick`)
+          }
+          console.log(`radioframe: ${at}: Stop TX y ${s0.stop?.y} → ${s1.stop?.y} (${Number.isNaN(dy) ? '?' : dy.toFixed(1)} px), head ${s0.dbg.headH} → ${s1.dbg.headH} px`)
+          await p.close()
+        }
+      }
+    }
+    airControl = controlMoved.length === VIEWS.length * 2 && controlMoved.every(Boolean)
+    console.log(`radioframe: CONTROL — the on-air refusal taken away: ${airControl ? 'the Band Activity tick moved Stop TX at every window (caught)' : `NOT caught (${controlMoved.map((m) => (m ? 'moved' : 'held')).join('/')})`}`)
+  } else { stageControl = true; airControl = true }
+  // (f) THE KEYER'S LABELS in the dock's row: every one whole at Full HD; CQ and 73 whole and every Play at least its
+  // width before the 36 px Stop at the floor screen. The control: the slots squeezed into half the keyer's width.
+  const DEFAULT_MESSAGES = [[1, 'CQ'], [2, 'My Call'], [3, 'Report'], [4, 'QRZ?'], [5, '73'], [6, 'Again'], [8, 'AGN']].map(([slot, label]) => ({ slot, label, file: '' }))
+  const LABELS = `(() => {
+    const d = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock:not([data-fold="on"]) .ph-keyer-dock')
+    return d ? [...d.querySelectorAll('.vk-label')].map((l) => ({ text: l.textContent.trim(), w: Math.round(l.getBoundingClientRect().width * 10) / 10, cut: l.scrollWidth > l.clientWidth,
+      play: Math.round(l.closest('.vk-play').getBoundingClientRect().width * 10) / 10 })) : null
+  })()`
+  let labelControl = !runs('scroll')
+  // [screen, the labels that must be whole (null: all), the narrowest Play allowed (px), a planted fault]
+  // …and the same during a contest (the last field: a running contest pushed in the snapshot), when those keys are used
+  // most: the exchange the dock's keys showed narrowed the keyer until every label was cut at 1366×768.
+  const LABEL_CASES = [[FLOOR, ['CQ', '73'], 60, null, false], [FHD, null, 97, null, false], [FLOOR, ['CQ', '73'], 60, null, true], [FHD, null, 97, null, true],
+    [FLOOR, ['CQ', '73'], 60, '.ph-keyer-dock .vk-grid { max-width: 50% !important }', false]]
+  for (const [sz, whole, minPlay, css, contest] of runs('scroll') ? LABEL_CASES : []) {
+    const at = `Phone ${sz.name} 100${contest ? ' during a contest' : ''}${css ? ' (CONTROL: the slots squeezed)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, DEFAULT_MESSAGES)
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    if (contest) {
+      await p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify({ running: true, state: 'running', qsoCount: 0, sections: 0, points: 0, log: [], composingTextPhone: '1D WI', composingText: '1D WI' })} }), 1)`)
+      await sleep(1000)
+    }
+    const ls = await p.evaluate(LABELS)
+    const cut = (ls ?? []).filter((l) => l.cut && (!whole || whole.includes(l.text)))
+    const narrow = (ls ?? []).filter((l) => l.play < minPlay)
+    const line = (ls ?? []).map((l) => `${l.text} ${l.w}${l.cut ? ' cut' : ''} (Play ${l.play})`).join(' · ')
+    if (css) labelControl = cut.length > 0 && narrow.length > 0
+    else if (!ls || ls.length !== DEFAULT_MESSAGES.length) reds.push(`${at}: the dock's keyer shows ${ls?.length ?? 'no'} labels, not ${DEFAULT_MESSAGES.length}: check (f) proves nothing here`)
+    else {
+      if (cut.length) reds.push(`${at}: ${cut.length} voice keyer labels cut in the dock that must be whole: ${cut.map((l) => l.text).join(', ')}`)
+      if (narrow.length) reds.push(`${at}: ${narrow.length} voice keyer Play buttons under ${minPlay} px: ${narrow.map((l) => `${l.text} ${l.play}`).join(', ')}`)
+    }
+    console.log(`radioframe: ${at}: keyer labels ${line}`)
+    await p.close()
+  }
+  if (runs('scroll')) console.log(`radioframe: CONTROL — Phone at ${FLOOR.name} with the slots squeezed: ${labelControl ? 'CQ or 73 cut and Play narrowed (caught)' : 'NOT caught'}`)
+  if (!labelControl) reds.push('the keyer slots squeezed cut neither CQ nor 73, or narrowed no Play: check (f) cannot fail')
+  // (g) THE KEYER'S NOTES LEAVE EVERY SLOT IN REACH: with the contest exchange hint and the Flex DAX note both showing, at
+  // the floor screen and Full HD, every slot's Play is whole inside the keyer's cell and the window, the topmost thing at
+  // its centre, and a real click on it sends that slot; ■ Stop stays the transmit-control floor tall, whole and topmost;
+  // the note's Got it is reachable; a note cut to an ellipsis carries its whole text as a title; and the notes moved
+  // nothing else: PTT, Lock, Stop TX and the dock measured identical before and after. The DAX note is raised the real
+  // way (a Flex over SmartSDR CAT, a message taken: F1), the contest hint by a running contest pushed in the snapshot.
+  // The control: the keyer's notes and slots stacked in one column again (the layout before), which must red.
+  const SLOT_MESSAGES = DEFAULT_MESSAGES.map((m) => ({ ...m, file: `/tmp/probe-f${m.slot}.wav` }))
+  const FD_STATUS = { running: true, state: 'running', qsoCount: 0, sections: 0, points: 0, log: [], composingTextPhone: '1D WI', composingText: '1D WI' }
+  const KEYER = `main.board-frame[data-frame="phone"] > .cockpit-txdock:not([data-fold="on"]) .ph-keyer-dock`
+  const NOTE_GEO = `(() => {
+    const k = document.querySelector(${JSON.stringify(KEYER)})
+    if (!k) return null
+    const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
+    const reach = (e, at = e) => {
+      if (!e) return { ok: false, why: 'absent' }
+      const r = e.getBoundingClientRect()
+      if (!(r.width > 0 && r.height > 0)) return { ok: false, why: 'no box' }
+      for (let a = e.parentElement; a; a = a.parentElement) {
+        const cs = getComputedStyle(a)
+        if (cs.display === 'contents' || !/(hidden|auto|scroll|clip)/.test(cs.overflowX + cs.overflowY)) continue
+        const q = a.getBoundingClientRect()
+        if (r.top < q.top - 0.5 || r.bottom > q.bottom + 0.5 || r.left < q.left - 0.5 || r.right > q.right + 0.5) return { ok: false, why: 'cut by ' + (a.className || a.tagName).toString().split(' ')[0] + ' (y ' + r.top.toFixed(1) + ' in ' + q.top.toFixed(1) + '..' + q.bottom.toFixed(1) + ')' }
+      }
+      if (r.top < -0.5 || r.left < -0.5 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5) return { ok: false, why: 'outside the window' }
+      const a = (at ?? e).getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2
+      const t = document.elementFromPoint(x, y)
+      return t && (t === e || e.contains(t)) ? { ok: true, x, y } : { ok: false, why: 'covered by ' + (t ? (t.className || t.tagName).toString().split(' ')[0] : 'nothing') }
+    }
+    const notes = [...k.querySelectorAll('.vk-fd-hint, .vk-flex-dax-note')].map((n) => {
+      const txt = n.querySelector('.vk-note-text') ?? n
+      // The exchange in the contest hint: inside the note's box, not past its ellipsis.
+      const ex = n.querySelector('strong')?.getBoundingClientRect(), nb = n.getBoundingClientRect()
+      const exchange = ex ? (ex.left >= nb.left - 0.5 && ex.right <= nb.right + 0.5 && ex.width > 0) : null
+      return { cls: n.className, exchange, right: n.getBoundingClientRect().right, shown: reach(n).ok || (n.getBoundingClientRect().height > 0 && reach(n).why === 'covered'), cut: txt.scrollWidth > txt.clientWidth + 1, title: n.getAttribute('title') || txt.getAttribute('title') || '' }
+    })
+    const stop = k.querySelector('.vk-stop')
+    return {
+      notes, fd: !!k.querySelector('.vk-fd-hint'), dax: !!k.querySelector('.vk-flex-dax-note'),
+      slots: [...k.querySelectorAll('.vk-slot')].map((s) => ({ label: s.querySelector('.vk-label')?.textContent.trim(), play: reach(s.querySelector('.vk-play')) })),
+      stop: { h: stop ? stop.getBoundingClientRect().height : 0, left: stop ? stop.getBoundingClientRect().left : 0, ...reach(stop) }, gotIt: reach(k.querySelector('.vk-flex-dax-note button')),
+      ptt: box(document.querySelector('main.board-frame[data-frame="phone"] .ph-ptt')), lock: box(document.querySelector('main.board-frame[data-frame="phone"] .ph-lock')),
+      stopTx: box(document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txstrip .op-btn.stop')), dock: box(document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock')),
+      cell: box(k),
+    }
+  })()`
+  // Every slot's Play clicked at its centre: each sends its slot, and no click records, opens the import's file chooser or
+  // deletes (a delete shows the slot empty inside its Undo window).
+  const clickSlots = async (p, geo, at) => {
+    const out = []
+    await p.evaluate(`(() => { globalThis.__played = []; globalThis.__recorded = []; globalThis.__chooser = 0
+      if (!HTMLInputElement.prototype.__rfClick) { HTMLInputElement.prototype.__rfClick = HTMLInputElement.prototype.click
+        HTMLInputElement.prototype.click = function () { if (this.type === 'file') { globalThis.__chooser++; return } return this.__rfClick() } }
+      return 1 })()`)
+    const want = []
+    for (const s of geo.slots) {
+      if (!s.play.ok) { out.push(`${at}: slot ${s.label}'s Play not in reach (${s.play.why})`); continue }
+      want.push(s.label)
+      await click(p, s.play.x, s.play.y)
+      await sleep(120)
+    }
+    await click(p, 2, 2) // the pointer off the keyer, so no slot's tools stay open on hover
+    const r = await p.evaluate(`({ played: [...(globalThis.__played ?? [])], recorded: [...(globalThis.__recorded ?? [])], chooser: globalThis.__chooser,
+      has: document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length })`)
+    const sent = r.played.map((n) => SLOT_MESSAGES.find((m) => m.slot === n)?.label)
+    if (sent.join('|') !== want.join('|')) out.push(`${at}: clicking ${want.join(', ') || 'no slot'} at Play's centre sent ${sent.join(', ') || 'nothing'}`)
+    if (r.recorded.length) out.push(`${at}: a click on Play started a recording (slots ${r.recorded.join(', ')})`)
+    if (r.chooser) out.push(`${at}: a click on Play opened the import's file chooser (${r.chooser}×)`)
+    if (r.has !== SLOT_MESSAGES.length) out.push(`${at}: ${SLOT_MESSAGES.length - r.has} recordings deleted by clicks on Play`)
+    return { out, sent }
+  }
+  const click = async (p, x, y) => {
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
+  }
+  let notesControl = !KEYER_CHECKS, toolsControl = !KEYER_CHECKS
+  // The tools as they were: opened over Play whenever the slot is pointed at, taking the pointer while unseen.
+  // The tools as they were: in the slot's row over Play (right-anchored, beside ⋯), always taking the pointer.
+  const TOOLS_CONTROL_CSS = `${KEYER} .vk-tools-pop { display: flex !important; position: absolute !important; right: 14px !important; top: 0 !important; bottom: 0 !important; opacity: 0.01 }`
+  const NOTE_CONTROL_CSS = `${KEYER} .vk { display: flex !important; flex-direction: column-reverse !important; flex-wrap: nowrap !important; justify-content: space-between !important }
+    ${KEYER} .vk-head { display: flex !important } ${KEYER} .vk-grid { order: 0 !important; flex: none !important }
+    ${KEYER} :is(.vk-fd-hint, .vk-flex-dax-note) { flex: none !important; white-space: normal !important }`
+  for (const [sz, css, ctl] of !KEYER_CHECKS ? [] : [[FLOOR, null, null], [FHD, null, null], [FLOOR, NOTE_CONTROL_CSS, 'notes'], [FHD, TOOLS_CONTROL_CSS, 'tools']]) {
+    const at = `Phone ${sz.name} 100 with the keyer's notes${ctl === 'notes' ? ' (CONTROL: the notes and slots in one column)' : ctl === 'tools' ? ' (CONTROL: the tools over Play)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    const local = []
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }), 1)`)
+    await sleep(600)
+    // First without a note: every slot clicked at Play's centre.
+    const bare = await p.evaluate(NOTE_GEO)
+    const plain = bare ? await clickSlots(p, bare, `${at.replace(' with the keyer\'s notes', '')} (no note)`) : { out: [`${at}: no keyer in the dock's row: check (g) proves nothing here`], sent: [] }
+    local.push(...plain.out)
+    // F1 (a message taken) raises the DAX note; then the contest starts.
+    await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 })
+    await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 })
+    await sleep(400)
+    await p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`)
+    await sleep(1000)
+    const g = await p.evaluate(NOTE_GEO)
+    // What the notes moved: the same page measured with the two notes taken out of the layout (a running contest moves
+    // the dock's own parts, which is not the keyer's to answer for).
+    await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'rf-no-notes'; s.textContent = '.vk-fd-hint, .vk-flex-dax-note { display: none !important }'; document.head.appendChild(s); return 1 })()`)
+    await sleep(400)
+    const g0 = await p.evaluate(NOTE_GEO)
+    await p.evaluate(`(document.getElementById('rf-no-notes').remove(), 1)`)
+    await sleep(400)
+    if (!g0 || !g) local.push(`${at}: no keyer in the dock's row: check (g) proves nothing here`)
+    else {
+      if (!g.fd || !g.dax) local.push(`${at}: the notes did not show (contest hint ${g.fd}, DAX note ${g.dax}): check (g) proves nothing here`)
+      const { out, sent } = await clickSlots(p, g, at)
+      local.push(...out)
+      // The handle: a real click at its centre (which opens the tools), then a second at the same point, on every slot.
+      // Neither may record, import or delete: the tools open beside the handle, never under it.
+      const handles = await p.evaluate(`[...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})].map((s) => { const r = s.querySelector('.vk-tools').getBoundingClientRect(); return [s.querySelector('.vk-label')?.textContent.trim(), r.right - 7, r.top + r.height / 2] })`)
+      await p.evaluate('(globalThis.__recorded = [], globalThis.__chooser = 0, 1)')
+      for (const [label, x, y] of handles) {
+        await click(p, x, y)
+        await sleep(150)
+        await click(p, x, y)
+        await sleep(150)
+        await click(p, 2, 2)
+        await sleep(100)
+      }
+      const hr = await p.evaluate(`({ recorded: [...(globalThis.__recorded ?? [])], chooser: globalThis.__chooser, has: document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length })`)
+      if (hr.recorded.length) local.push(`${at}: two clicks on a slot's handle started a recording (slots ${hr.recorded.join(', ')})`)
+      if (hr.chooser) local.push(`${at}: two clicks on a slot's handle opened the import's file chooser (${hr.chooser}×)`)
+      if (hr.has !== SLOT_MESSAGES.length) local.push(`${at}: two clicks on a slot's handle deleted ${SLOT_MESSAGES.length - hr.has} recordings`)
+      const handleLine = `handles: ${handles.length} slots clicked twice at ⋯, ${hr.recorded.length} recorded, ${hr.chooser} choosers, ${SLOT_MESSAGES.length - hr.has} deleted`
+      // The keyboard: Tab from a slot's Play reaches the next slot's tools and opens them; Esc folds them, the focus on
+      // that slot's Play.
+      // The keyboard: Tab from a slot's Play reaches the next slot's ⋯, which a focus does not open; Enter opens it and
+      // Tab goes on into its tools; Esc puts the focus on Play and closes them. Then the paths that left them open: Enter
+      // on ⋯ and Tab on to Play, or Shift+Tab back to the slot before; each closes them, and a real click at that Play's
+      // centre plays it.
+      const key = async (k, shift = false) => {
+        const code = { Tab: 9, Enter: 13, Escape: 27 }[k]
+        await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: code, modifiers: shift ? 8 : 0, ...(k === 'Enter' ? { text: '\r' } : {}) })
+        if (k === 'Enter') await p.call('Input.dispatchKeyEvent', { type: 'char', key: k, code: k, windowsVirtualKeyCode: code, text: '\r' })
+        await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: code, modifiers: shift ? 8 : 0 })
+        await sleep(150)
+      }
+      const TOOLS = (i) => `(() => { const s = document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})[${i}]; const a = document.activeElement
+        if (!s) return { open: false, onHandle: false, inPop: false, onPlay: false, gone: true }
+        const pop = s.querySelector('.vk-tools-pop')
+        return { open: !!pop && pop.getClientRects().length > 0 && getComputedStyle(pop).position === 'absolute', onHandle: a === s.querySelector('.vk-tools-handle'),
+          inPop: !!a && !!pop && pop.contains(a), onPlay: a === s.querySelector('.vk-play'), play: (() => { const r = s.querySelector('.vk-play').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })() } })()`
+      const kb = {}
+      await p.evaluate(`(document.querySelector(${JSON.stringify(KEYER + ' .vk-slot .vk-play')}).focus({ preventScroll: true }), 1)`)
+      await key('Tab')
+      kb.tabbed = await p.evaluate(TOOLS(1))
+      await key('Enter')
+      kb.entered = await p.evaluate(TOOLS(1))
+      await key('Tab')
+      kb.intoTools = await p.evaluate(TOOLS(1))
+      await key('Escape')
+      kb.escaped = await p.evaluate(TOOLS(1))
+      if (!kb.tabbed.onHandle || kb.tabbed.open) local.push(`${at}: Tab from a slot's Play did not reach the next slot's ⋯ closed (on ⋯ ${kb.tabbed.onHandle}, open ${kb.tabbed.open})`)
+      if (!kb.entered.open) local.push(`${at}: Enter on ⋯ did not open the tools`)
+      if (!kb.intoTools.inPop || !kb.intoTools.open) local.push(`${at}: Tab after Enter on ⋯ did not go into the open tools (in them ${kb.intoTools.inPop}, open ${kb.intoTools.open})`)
+      if (!kb.escaped.onPlay || kb.escaped.open) local.push(`${at}: Esc did not close the tools onto Play (on Play ${kb.escaped.onPlay}, open ${kb.escaped.open})`)
+      // Enter on ⋯, then the focus out of the tools: forward through them to Play, or back to the slot before.
+      const away = []
+      for (const [how, moves, target] of [['Tab on to Play', [['Tab'], ['Tab'], ['Tab'], ['Tab']], 2], ['Shift+Tab back', [['Tab', true]], 1]]) {
+        await p.evaluate(`(document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})[2].querySelector('.vk-tools-handle').focus({ preventScroll: true }), 1)`)
+        await key('Enter')
+        const opened = (await p.evaluate(TOOLS(2))).open
+        for (const [k, sh] of moves) await key(k, sh)
+        const t2 = await p.evaluate(TOOLS(2)), tt = await p.evaluate(TOOLS(target))
+        await p.evaluate('(globalThis.__played = [], globalThis.__recorded = [], globalThis.__chooser = 0, 1)')
+        const has0 = await p.evaluate(`document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length`)
+        await click(p, tt.play[0], tt.play[1])
+        await sleep(150)
+        const r = await p.evaluate(`({ played: [...globalThis.__played], recorded: globalThis.__recorded.length, chooser: globalThis.__chooser, has: document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length })`)
+        const want = SLOT_MESSAGES[target].slot
+        if (!opened) local.push(`${at}: ${how}: Enter on ⋯ did not open the tools`)
+        if (t2.open) local.push(`${at}: ${how}: the tools stayed open with the focus out of them`)
+        if (r.played.join() !== String(want) || r.recorded || r.chooser || r.has !== has0) local.push(`${at}: ${how}, then a click at ${SLOT_MESSAGES[target].label}'s Play: played ${JSON.stringify(r.played)}, ${r.recorded} recorded, ${r.chooser} choosers, ${has0 - r.has} deleted`)
+        away.push(`${how}: open ${opened} → ${t2.open ? 'still open' : 'closed'}, Play click sent ${r.played.join(',') || 'nothing'}`)
+      }
+      kb.away = away.join('; ')
+      if (g.slots.length !== SLOT_MESSAGES.length) local.push(`${at}: ${g.slots.length} slots in the dock's keyer, not ${SLOT_MESSAGES.length}`)
+      if (!g.stop.ok || g.stop.h < 35.5) local.push(`${at}: the keyer's ■ Stop ${g.stop.ok ? `${g.stop.h.toFixed(1)} px tall` : `not in reach (${g.stop.why})`}`)
+      if (g.dax && !g.gotIt.ok) local.push(`${at}: the DAX note's Got it not in reach (${g.gotIt.why})`)
+      for (const n of g.notes) {
+        if (!n.shown) local.push(`${at}: ${n.cls} not shown in the cell`)
+        if (n.cut && !n.title) local.push(`${at}: ${n.cls} cut with no title carrying its text`)
+        if (n.exchange === false) local.push(`${at}: the contest hint's exchange is cut (past the line's end)`)
+        if (n.right > g.stop.left + 0.5) local.push(`${at}: ${n.cls} stands right of the keyer's ■ Stop, which ends the line`)
+      }
+      for (const k of ['ptt', 'lock', 'stopTx', 'dock']) {
+        const a = g0[k], b = g[k]
+        if (!a || !b || Math.abs(a.x - b.x) > 0.5 || Math.abs(a.y - b.y) > 0.5 || Math.abs(a.w - b.w) > 0.5 || Math.abs(a.h - b.h) > 0.5) local.push(`${at}: ${k} moved when the notes showed (${JSON.stringify(a)} → ${JSON.stringify(b)})`)
+      }
+      console.log(`radioframe: ${at}: ${handleLine}`)
+      console.log(`radioframe: ${at}: no note: sent ${plain.sent.join(',')}; keyboard: Tab → ⋯ ${kb.tabbed.onHandle} (open ${kb.tabbed.open}), Enter → open ${kb.entered.open}, Tab → in the tools ${kb.intoTools.inPop}, Esc → on Play ${kb.escaped.onPlay} (open ${kb.escaped.open}); ${kb.away}`)
+      console.log(`radioframe: ${at}: cell y ${g.cell.y.toFixed(1)} h ${g.cell.h.toFixed(1)}, Play ${g.slots.map((s) => `${s.label} ${s.play.ok ? 'ok' : s.play.why}`).join(' · ')}; sent ${sent.join(',')}; Stop ${g.stop.h.toFixed(1)} px ${g.stop.ok ? 'ok' : g.stop.why}; Got it ${g.gotIt.ok ? 'ok' : g.gotIt.why}; notes ${g.notes.map((n) => `${n.cls}${n.cut ? ' cut' : ''}${n.title ? ' +title' : ''}`).join(', ')}; dock h ${g0.dock?.h.toFixed(1)}→${g.dock?.h.toFixed(1)}`)
+    }
+    if (ctl === 'notes') notesControl = local.some((r) => /not in reach|sent /.test(r))
+    else if (ctl === 'tools') toolsControl = local.some((r) => /Play not in reach|sent |recording|chooser|deleted/.test(r))
+    else reds.push(...local)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — the keyer's notes and slots in one column: ${!KEYER_CHECKS ? 'skipped in this part' : notesControl ? 'a slot out of reach (caught)' : 'NOT caught'}`)
+  if (!notesControl) reds.push("the keyer's notes stacked over the slots left every slot in reach: check (g) cannot fail")
+  console.log(`radioframe: CONTROL — the slot's tools opened over Play on pointing: ${!KEYER_CHECKS ? 'skipped in this part' : toolsControl ? 'a click missed Play (caught)' : 'NOT caught'}`)
+  if (!toolsControl) reds.push("the slot's tools over Play left every Play clickable: check (g) cannot fail")
+  // (j) A SLIDE ACROSS THE KEYER OPENS NOTHING: from each slot's ⋯ handle the pointer slides left, 6 px a step, to the
+  // centre of every slot's Play to its left, and clicks there, at the floor screen and Full HD, in five states of the
+  // dock's row (no note; the DAX note up; a contest running; the keyer folded and opened again; the contest paused).
+  // Every click plays the slot aimed at, and none records, opens the import's chooser or deletes. Opened on hover, the
+  // tools reached 114 px left over the next slot's Play, and the click cleared My Call or imported. The control: the
+  // tools opened on hover again.
+  const slideCheck = async (p, at) => {
+    const out = []
+    const geo = await p.evaluate(`[...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})].map((s) => { const t = s.querySelector('.vk-tools').getBoundingClientRect(), b = s.querySelector('.vk-play').getBoundingClientRect(); return { label: s.querySelector('.vk-label')?.textContent.trim(), hx: t.right - 7, hy: t.top + t.height / 2, px: b.left + b.width / 2, py: b.top + b.height / 2 } })`)
+    if (geo.length !== SLOT_MESSAGES.length) return [`${at}: ${geo.length} slots in the dock's keyer: check (j) proves nothing here`]
+    await p.evaluate('(globalThis.__played = [], globalThis.__recorded = [], globalThis.__chooser = 0, 1)')
+    let pairs = 0, wrong = []
+    for (let k = 1; k < geo.length; k++) {
+      for (let j = 0; j < k; j++) {
+        const from = geo[k], to = geo[j]
+        const steps = Math.max(1, Math.ceil((from.hx - to.px) / 6))
+        for (let i = 0; i <= steps; i++) {
+          const x = from.hx + ((to.px - from.hx) * i) / steps, y = from.hy + ((to.py - from.hy) * i) / steps
+          await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+        }
+        await sleep(60)
+        const before = (await p.evaluate('globalThis.__played.length'))
+        await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: to.px, y: to.py, button: 'left', clickCount: 1 })
+        await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.px, y: to.py, button: 'left', clickCount: 1 })
+        await sleep(100)
+        const got = await p.evaluate(`globalThis.__played.slice(${before})`)
+        const want = SLOT_MESSAGES[j].slot
+        if (got.length !== 1 || got[0] !== want) wrong.push(`${from.label}→${to.label} sent ${got.map((n) => SLOT_MESSAGES.find((m) => m.slot === n)?.label).join(',') || 'nothing'}`)
+        pairs++
+      }
+    }
+    await click(p, 2, 2)
+    const r = await p.evaluate(`({ recorded: [...(globalThis.__recorded ?? [])], chooser: globalThis.__chooser, has: document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot.has')}).length })`)
+    if (wrong.length) out.push(`${at}: ${wrong.length} of ${pairs} slides missed the Play aimed at: ${wrong.slice(0, 6).join(' · ')}`)
+    if (r.recorded.length) out.push(`${at}: a slide and click started a recording (slots ${r.recorded.join(', ')})`)
+    if (r.chooser) out.push(`${at}: a slide and click opened the import's file chooser (${r.chooser}×)`)
+    if (r.has !== SLOT_MESSAGES.length) out.push(`${at}: slides and clicks deleted ${SLOT_MESSAGES.length - r.has} recordings`)
+    console.log(`radioframe: ${at}: ${pairs} slides, ${pairs - wrong.length} played the slot aimed at, ${r.recorded.length} recorded, ${r.chooser} choosers, ${SLOT_MESSAGES.length - r.has} deleted`)
+    return out
+  }
+  let slideControl = !KEYER_CHECKS
+  const SLIDE_CONTROL_CSS = `${KEYER} .vk-tools:hover .vk-tools-pop { display: flex !important; position: absolute !important; right: 14px !important; top: 0 !important; bottom: 0 !important }`
+  for (const [sz, css] of !KEYER_CHECKS ? [] : [[FLOOR, null], [FHD, null], [FLOOR, SLIDE_CONTROL_CSS]]) {
+    const base = `Phone ${sz.name} 100${css ? ' (CONTROL: the tools open on hover)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${base}: the screen never drew its frame`); await p.close(); continue }
+    const local = []
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }), 1)`)
+    await sleep(600)
+    const STATES = [
+      ['no note', null],
+      ['the DAX note up', async () => { await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 }); await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 }) }],
+      ['a contest running', () => p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`)],
+      ['the keyer folded and opened again', async () => {
+        const ok = await p.evaluate(`(() => { const b = () => document.querySelector('main.board-frame[data-frame="phone"] .ph-keyer-fold'); if (!b()) return 0; b().click(); return new Promise((r) => setTimeout(() => { b()?.click(); r(b() ? 1 : 0) }, 400)) })()`)
+        if (!ok) local.push(`${base}: no keyer fold button to fold the keyer with: that state of check (j) proves nothing`)
+      }],
+      ['the contest paused', () => p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify({ ...FD_STATUS, running: false, state: 'paused' })} }), 1)`)],
+    ]
+    for (const [state, enter] of css ? STATES.slice(0, 1) : STATES) {
+      if (enter) await enter()
+      await sleep(800)
+      local.push(...(await slideCheck(p, `${base}, ${state}`)))
+    }
+    if (css) slideControl = local.some((r) => /missed|recording|chooser|deleted/.test(r))
+    else reds.push(...local)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — the slot's tools opened on hover: ${!KEYER_CHECKS ? 'skipped in this part' : slideControl ? 'a slide and click missed Play (caught)' : 'NOT caught'}`)
+  if (!slideControl) reds.push("the tools opened on hover left every slide's click on its Play: check (j) cannot fail")
+  // (k) A SLOT'S OPEN TOOLS COVER NO PLAY: every slot's tools opened by a real click on its ⋯ (in the dock's row; stacked
+  // or folded they stand beside Play, always open) stand clear of every slot's Play, of PTT, Lock, Stop TX, the keyer's
+  // ■ Stop, the ESM switch and the keyer's line (its hint and notes), and each tool is the topmost thing at its centre;
+  // and while a slot records, its open ■ Stop & save covers no Play and no other slot's ⋯. At the floor screen and
+  // Full HD in the five row states, and stacked or folded at 514×342, 400×457, 731×411 and 910×512. Open beside the
+  // slot, the tools reached over two Plays, and each path that left them open ate a click. The control: the tools
+  // opened in the slot's row again.
+  const OPEN_GEO = (i) => `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="phone"]')
+    const slots = [...fr.querySelectorAll(':scope > .cockpit-txdock .vk-slot')].filter((s) => s.getClientRects().length > 0)
+    const s = slots[${i}]
+    if (!s) return null
+    s.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height } }
+    const meet = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5
+    const tools = [...s.querySelectorAll('.vk-tool')].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden')
+    const pop = s.querySelector('.vk-tools-pop')
+    const box = pop && getComputedStyle(pop).position === 'absolute' && pop.getClientRects().length ? r(pop) : null
+    const shapes = box ? [box] : tools.map(r)
+    const guard = [...slots.map((x, j) => ['Play ' + (x.querySelector('.vk-label')?.textContent.trim() ?? j), x.querySelector('.vk-play')]),
+      ...slots.filter((x) => x !== s).map((x, j) => ['⋯ of ' + (x.querySelector('.vk-label')?.textContent.trim() ?? j), x.querySelector('.vk-tools-handle')]),
+      ['PTT', fr.querySelector('.ph-ptt')], ['Lock', fr.querySelector('.ph-lock')], ['Stop TX', fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop')],
+      ["the keyer's ■ Stop", s.closest('.vk')?.querySelector('.vk-stop')], ['the ESM switch', [...fr.querySelectorAll('.esm-switch')].find((e) => e.getClientRects().length > 0)],
+      ...[...(s.closest('.vk')?.querySelectorAll('.vk-hint, .vk-fd-hint, .vk-flex-dax-note') ?? [])].map((e) => [e.className.split(' ')[0], e]),
+      ...[...fr.querySelectorAll(':scope > .cockpit-txstrip, :scope > .cockpit-txdock .cockpit-txdock-keep')].flatMap((q) => [...q.querySelectorAll('button, input, select, textarea, [role="button"]')])
+        .filter((e) => !e.closest('.vk-slot')).map((e) => ["the strip's " + (e.getAttribute('aria-label') || e.textContent || e.className).trim().replace(/\s+/g, ' ').slice(0, 24) + ' (' + e.className.split(' ')[0] + ')', e])]
+      .filter(([, e]) => e && e.getClientRects().length > 0)
+    const hits = guard.filter(([, e]) => shapes.some((sh) => meet(sh, r(e)))).map(([n]) => n)
+    const buried = tools.filter((e) => { const b = e.getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !(t && (t === e || e.contains(t))) }).map((e) => e.textContent.trim())
+    const h = s.querySelector('.vk-tools-handle')
+    const hb = h && h.getClientRects().length ? r(h) : null
+    return { label: s.querySelector('.vk-label')?.textContent.trim(), n: slots.length, open: !!box, tools: tools.length, hits, buried, handle: hb && [hb.l + hb.w / 2, hb.t + hb.h / 2] }
+  })()`
+  const toolsGeo = async (p, at, withRec, clickRec) => {
+    const out = []
+    const n = (await p.evaluate(OPEN_GEO(0)))?.n ?? 0
+    if (!n) return [`${at}: no slots in the dock's keyer: check (k) proves nothing here`]
+    let opened = 0
+    for (let i = 0; i < n; i++) {
+      const g0 = await p.evaluate(OPEN_GEO(i))
+      if (g0.handle) { await click(p, g0.handle[0], g0.handle[1]); await sleep(150) }
+      const g = await p.evaluate(OPEN_GEO(i))
+      if (g0.handle && !g.open) out.push(`${at}: ${g.label}'s ⋯ did not open its tools`)
+      if (g.open) opened++
+      if (!g.tools) out.push(`${at}: ${g.label}: no tool shown: check (k) proves nothing here`)
+      if (g.hits.length) out.push(`${at}: ${g.label}'s open tools cover ${g.hits.join(', ')}`)
+      if (g.buried.length) out.push(`${at}: ${g.label}'s open tools ${g.buried.join(' ')} are not the topmost thing at their centre`)
+      if (g0.handle && g.open) { await click(p, g0.handle[0], g0.handle[1]); await sleep(120) }
+    }
+    let rec = ''
+    if (withRec) {
+      const g0 = await p.evaluate(OPEN_GEO(2))
+      await click(p, g0.handle[0], g0.handle[1]); await sleep(150)
+      const recBtn = await p.evaluate(`(() => { const s = [...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})][2]; const b = s.querySelector('.vk-tool').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
+      await click(p, recBtn[0], recBtn[1]); await sleep(300)
+      await click(p, 2, 2); await sleep(150)
+      const g = await p.evaluate(OPEN_GEO(2))
+      rec = `recording ${g.label}: ${g.open ? 'Stop & save open' : 'NOT open'}, covers ${g.hits.join(', ') || 'nothing'}`
+      if (!g.open) out.push(`${at}: while ${g.label} records its ■ Stop & save is not shown`)
+      if (g.hits.length) out.push(`${at}: while ${g.label} records its ■ Stop & save covers ${g.hits.join(', ')}`)
+      const stop = await p.evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})][2].querySelector('.vk-tool.stop')?.getBoundingClientRect(); return b ? [b.left + b.width / 2, b.top + b.height / 2] : null })()`)
+      if (stop) { await click(p, stop[0], stop[1]); await sleep(300) }
+    }
+    // Stacked or folded, a real click at CQ's ● (CQ brought into view as above) records CQ and writes nothing else: it
+    // landed on the parked strip's Split toggle when the frame's scroll padding left CQ under the strip (a CAT write).
+    if (clickRec) {
+      await p.evaluate(OPEN_GEO(0))
+      await sleep(150)
+      const before = await p.evaluate(`({ rec: (globalThis.__recorded ?? []).length, split: (globalThis.__split ?? []).length, ptt: (globalThis.__ptt ?? []).length })`)
+      const dot = await p.evaluate(`(() => { const s = [...document.querySelectorAll('main.board-frame[data-frame="phone"] > .cockpit-txdock .vk-slot')].filter((x) => x.getClientRects().length > 0)[0]; const b = s?.querySelector('.vk-tool')?.getBoundingClientRect(); return b ? { x: b.left + b.width / 2, y: b.top + b.height / 2, t: s.querySelector('.vk-tool').textContent.trim() } : null })()`)
+      if (!dot) out.push(`${at}: CQ has no ● to click: the click check proves nothing here`)
+      else {
+        await click(p, dot.x, dot.y); await sleep(300)
+        // The record call carries no slot (the keyer saves the take to the slot on Stop & save): CQ's own row says it records.
+        const after = await p.evaluate(`({ rec: (globalThis.__recorded ?? []).length - ${before.rec}, split: (globalThis.__split ?? []).slice(${before.split}), ptt: (globalThis.__ptt ?? []).slice(${before.ptt}), recording: [...document.querySelectorAll('main.board-frame[data-frame="phone"] > .cockpit-txdock .vk-slot.rec .vk-label')].map((e) => e.textContent.trim()) })`)
+        rec = `a click at CQ's ${dot.t} (${Math.round(dot.x)},${Math.round(dot.y)}): ${after.rec} record calls, recording [${after.recording}], Split writes [${after.split}], PTT [${after.ptt}]`
+        if (after.rec !== 1 || after.recording.join() !== 'CQ') out.push(`${at}: a real click at CQ's ${dot.t} did not record CQ (${after.rec} record calls, recording [${after.recording}])`)
+        if (after.split.length) out.push(`${at}: a real click at CQ's ${dot.t} wrote Split (${after.split.join(', ')}): it landed on the strip`)
+        if (after.ptt.length) out.push(`${at}: a real click at CQ's ${dot.t} keyed PTT`)
+        const stop = await p.evaluate(`(() => { const b = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock .vk-slot .vk-tool.stop')?.getBoundingClientRect(); return b ? [b.left + b.width / 2, b.top + b.height / 2] : null })()`)
+        if (stop) { await click(p, stop[0], stop[1]); await sleep(300) }
+      }
+    }
+    console.log(`radioframe: ${at}: ${n} slots' tools ${opened ? `opened by ⋯ (${opened})` : 'beside Play'}; ${out.length ? out.length + ' problems: ' + out.slice(0, 2).map((o) => o.slice(at.length + 2)).join(' · ') : 'none covers a Play, a transmit control or the keyer line'}${rec ? '; ' + rec : ''}`)
+    return out
+  }
+  let geoControl = !KEYER_CHECKS, stripControl = !KEYER_CHECKS
+  const GEO_CONTROL_CSS = `${KEYER} .vk-tools.open .vk-tools-pop { right: 14px !important; top: 0 !important; bottom: 0 !important }`
+  // The second control: a folded slot's reveal counting the strip at the frame's foot again, as the frame's padding does
+  // for the head (the strip stands at one edge at a time), which left a slot brought into view under the strip parked at
+  // the top at 514×342 (radioScreen.css, the folded slots' scroll margin).
+  const STRIP_CONTROL_CSS = `main.board-frame[data-frame="phone"] .ph-keyer-dock :is(.vk-slot, .vk-slot button) { scroll-margin-bottom: 0 !important }`
+  for (const [sz, css] of !KEYER_CHECKS ? [] : [[FLOOR, null], [FHD, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS], [SIZES[0][0], STRIP_CONTROL_CSS]]) {
+    const base = `Phone ${sz.name} 100${css === GEO_CONTROL_CSS ? ' (CONTROL: the tools open in the slot row)' : css ? ' (CONTROL: a slot reveal counts the strip at the foot)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false, contestEsmPhone: true }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${base}: the screen never drew its frame`); await p.close(); continue }
+    const local = []
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }), 1)`)
+    await sleep(600)
+    const row = await p.evaluate(`(() => { const d = document.querySelector('main.board-frame[data-frame="phone"] > .cockpit-txdock'); return !!d && d.getAttribute('data-fold') !== 'on' && !d.classList.contains('radio-dock-stack') })()`)
+    const STATES = [
+      ['no note', null],
+      ['the DAX note up', async () => { await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 }); await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 }) }],
+      ['a contest running', () => p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`)],
+      ['the keyer folded and opened again', () => p.evaluate(`(() => { const b = () => document.querySelector('main.board-frame[data-frame="phone"] .ph-keyer-fold'); if (!b()) return 0; b().click(); return new Promise((r) => setTimeout(() => { b()?.click(); r(1) }, 400)) })()`)],
+      ['the contest paused', () => p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify({ ...FD_STATUS, running: false, state: 'paused' })} }), 1)`)],
+    ]
+    for (const [state, enter] of css === GEO_CONTROL_CSS ? STATES.slice(0, 1) : row ? STATES : [STATES[0], STATES[2]]) {
+      if (enter) await enter()
+      await sleep(800)
+      local.push(...(await toolsGeo(p, `${base}${row ? '' : ' (stacked or folded)'}, ${state}`, row && !css && state === 'a contest running', !row && state === 'a contest running')))
+    }
+    if (css === GEO_CONTROL_CSS) geoControl = local.some((r) => /cover/.test(r))
+    else if (css) stripControl = ['cover the strip', 'not the topmost', 'did not record'].every((w) => local.some((r) => r.includes(w)))
+    else reds.push(...local)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — the tools opened in the slot's row: ${!KEYER_CHECKS ? 'skipped in this part' : geoControl ? 'a Play covered (caught)' : 'NOT caught'}`)
+  if (!geoControl) reds.push("the tools opened in the slot's row covered no Play: check (k) cannot fail")
+  console.log(`radioframe: CONTROL — the slot's reveal counting the strip at the foot: ${!KEYER_CHECKS ? 'skipped in this part' : stripControl ? 'CQ under the strip, its tools buried and ● not recording (caught)' : 'NOT caught'}`)
+  if (!stripControl) reds.push("the slot's reveal counting the strip at the foot left CQ's tools clear: check (k)'s strip and click rows cannot fail")
+  // (l) A HEAD CONTROL REVEALED WITHOUT TAB STANDS CLEAR OF THE STRIP: every focusable control of the head (before the
+  // strip: the radio line's mode, VFO, RIT, tune, the scope), from the frame's top and from its end, brought into view by a
+  // native focus() and by the layout contract's reveal (focus with preventScroll, then scrollIntoView nearest): the centre
+  // of what can be seen of it is never under the strip or the keep row. Phone and CW, plain and with a contest running, at
+  // 514×342, 400×457, 731×411, 910×512 and 780×438 at 175 %. Each is a CAT write on Enter or Space. Real Tab is (d)'s
+  // and centreInFrame's; this is every other path, which dropping the strip from the frame's foot padding (to clear the
+  // keyer's slots) left under the strip resting at the foot (76 of Phone's at 514×342). KNOWN, as on 8052f0b22 before any
+  // keyer fix: where the frame is too short for its paddings the contract reveal (and on CW at 514×342 with a contest,
+  // native focus too) leaves head controls under the strip; exactly those are printed and not counted, any other is a red. The control: the foot padding
+  // without the strip (`--cockpit-txdock-keep-h` alone) must leave Phone's head controls covered at 400×457.
+  // Exactly what each KNOWN page left covered on 8052f0b22 (measured; the same with this fix): a control not listed, or a
+  // page not listed, is a red.
+  const HEAD_KNOWN = {
+    "contract CW 514×342 (off-matrix)": ["from the top: A", "from the top: B", "from the top: Di play  etting ", "from the top: Filter", "from the top: Full", "from the top: HiDef", "from the top: Hide Scope", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scroll  down", "from the top: Std", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
+    "contract CW 514×342 (off-matrix) contest": ["from the end: 14.0740MHz", "from the end: A", "from the end: B", "from the end: Di play  etting ", "from the end: Filter", "from the end: Full", "from the end: HiDef", "from the end: Hide Scope", "from the end: Legend", "from the end: RIT", "from the end: RIT down", "from the end: RIT up", "from the end: Record QSO audio", "from the end: Scope vi ual gain", "from the end: Scope vi ual zero (floor)", "from the end: Scroll  down", "from the end: Std", "from the end: Swap VFO A and B", "from the end: Tune down 100 Hz", "from the end: Tune down 1000 Hz", "from the end: Tune up 100 Hz", "from the end: Tune up 1000 Hz", "from the end: Tuning  tep", "from the end: Waterfall color palette (Phone", "from the end: XIT", "from the end: XIT down", "from the end: XIT up", "from the end: ≡", "from the end: ⏸", "from the end: ◭", "from the end: ⧉ Band map", "from the end: ＋", "from the top: 14.0740MHz", "from the top: A", "from the top: B", "from the top: Di play  etting ", "from the top: Filter", "from the top: Full", "from the top: HiDef", "from the top: Hide Scope", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Std", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
+    "contract Phone 1366×768 @175 %": ["from the top: 1.5k", "from the top: 14.0740MHz", "from the top: 800", "from the top: A", "from the top: AM", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Voice", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ＋"],
+    "contract Phone 1366×768 @175 % contest": ["from the top: 1.5k", "from the top: 14.0740MHz", "from the top: 800", "from the top: A", "from the top: AM", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Voice", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ＋"],
+    "contract Phone 400×457 (off-matrix) contest": ["from the top: AUTO·USB", "from the top: LSB", "from the top: USB"],
+    "contract Phone 514×342 (off-matrix)": ["from the top: 1.5k", "from the top: 800", "from the top: A", "from the top: AM", "from the top: AUTO·USB", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: LSB", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: USB", "from the top: Voice", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
+    "contract Phone 514×342 (off-matrix) contest": ["from the top: 1.5k", "from the top: 800", "from the top: A", "from the top: AM", "from the top: AUTO·USB", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: LSB", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: USB", "from the top: Voice", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
+    "native CW 514×342 (off-matrix) contest": ["from the end: 14.0740MHz", "from the end: A", "from the end: B", "from the end: Di play  etting ", "from the end: Filter", "from the end: Full", "from the end: HiDef", "from the end: Hide Scope", "from the end: Legend", "from the end: RIT", "from the end: RIT down", "from the end: RIT up", "from the end: Record QSO audio", "from the end: Scope vi ual gain", "from the end: Scope vi ual zero (floor)", "from the end: Scroll  down", "from the end: Std", "from the end: Swap VFO A and B", "from the end: Tune down 100 Hz", "from the end: Tune down 1000 Hz", "from the end: Tune up 100 Hz", "from the end: Tune up 1000 Hz", "from the end: Tuning  tep", "from the end: Waterfall color palette (Phone", "from the end: XIT", "from the end: XIT down", "from the end: XIT up", "from the end: ≡", "from the end: ⏸", "from the end: ◭", "from the end: ⧉ Band map", "from the end: ＋", "from the top: 14.0740MHz", "from the top: A", "from the top: B", "from the top: Di play  etting ", "from the top: Filter", "from the top: Full", "from the top: HiDef", "from the top: Hide Scope", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Std", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
+  }
+  const known = (how, at) => HEAD_KNOWN[`${how} ${at}`] != null
+  const HEAD_FOCUSABLES = (route) => `(() => { const fr = document.querySelector('main.board-frame[data-frame="${route}"]'); const strip = fr.querySelector(':scope > .cockpit-txstrip'); window.__rfHead = [...fr.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')].filter((e) => e.getClientRects().length > 0 && !e.disabled && (strip.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING) !== 0); return window.__rfHead.length })()`
+  const HEAD_COVERED = (route) => `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="${route}"]')
+    const el = document.activeElement
+    if (!el || !fr.contains(el)) return null
+    const parked = [fr.querySelector(':scope > .cockpit-txstrip'), fr.querySelector(':scope > .cockpit-txdock .cockpit-txdock-keep')].filter(Boolean)
+    const r0 = el.getBoundingClientRect()
+    if (r0.width === 0 || r0.height === 0) return null
+    const r = { left: r0.left, top: r0.top, right: r0.right, bottom: r0.bottom }
+    for (let a = el.parentElement; a && a !== fr; a = a.parentElement) {
+      const cs = getComputedStyle(a)
+      if (cs.display === 'contents' || (cs.overflowY === 'visible' && cs.overflowX === 'visible')) continue
+      const q = a.getBoundingClientRect()
+      r.left = Math.max(r.left, q.left); r.top = Math.max(r.top, q.top); r.right = Math.min(r.right, q.right); r.bottom = Math.min(r.bottom, q.bottom)
+    }
+    if (r.right - r.left < 1 || r.bottom - r.top < 1) return null
+    const t = document.elementFromPoint(Math.min(Math.max((r.left + r.right) / 2, 0), innerWidth - 1), Math.min(Math.max((r.top + r.bottom) / 2, 0), innerHeight - 1))
+    return t && parked.some((p) => p.contains(t)) ? (el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || el.className || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 30) : ''
+  })()`
+  const headReveals = async (p, route) => {
+    const n = await p.evaluate(HEAD_FOCUSABLES(route))
+    const hit = { native: new Set(), contract: new Set() }
+    for (let i = 0; i < n; i++) {
+      for (const end of [0, 1]) {
+        for (const [how, js] of [['native', 'el.focus()'], ['contract', "el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' })"]]) {
+          await p.evaluate(`(() => { document.activeElement?.blur?.(); const fr = document.querySelector('main.board-frame[data-frame="${route}"]'); fr.scrollTop = ${end} ? fr.scrollHeight : 0; return 1 })()`)
+          await sleep(20)
+          await p.evaluate(`(() => { const el = window.__rfHead[${i}]; if (!el?.isConnected) return 0; ${js}; return 1 })()`)
+          await sleep(40)
+          const h = await p.evaluate(HEAD_COVERED(route))
+          if (h) hit[how].add((end ? 'from the end: ' : 'from the top: ') + h)
+        }
+      }
+    }
+    return { n, hit }
+  }
+  const HEAD_SIZES = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100'], [SAFETY_CORE[0], '100']]
+  const HEAD_CONTROL_CSS = `main.board-frame[data-frame] { scroll-padding-bottom: var(--cockpit-txdock-keep-h, 0px) !important }`
+  let headControl = false
+  for (const [name, route, keySel, entry, state, css] of !runs('scroll') ? [] : [
+    ...VIEWS.flatMap(([name, route, keySel]) => HEAD_SIZES.flatMap((e) => ['plain', 'a contest running'].map((st) => [name, route, keySel, e, st, null]))),
+    ['Phone', 'phone', '.ph-ptt', HEAD_SIZES[1], 'plain', HEAD_CONTROL_CSS],
+  ]) {
+    const at = `${name} ${entry[0].name}${state === 'plain' ? '' : ' contest'}`
+    const p = await openPage(route, keySel, entry, css, null, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    if (state !== 'plain') { await p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`); await sleep(900) }
+    const { n, hit } = await headReveals(p, route)
+    await p.close()
+    const line = (how) => `${how} ${hit[how].size}${known(how, at) ? ' (KNOWN, not counted)' : ''}`
+    console.log(`radioframe: (l) ${at}${css ? ' (CONTROL: the foot padding without the strip)' : ''}: ${n} head controls; centre under the strip or keep row: ${line('native')}, ${line('contract')}${[...hit.native, ...hit.contract].length ? ' · e.g. ' + [...hit.native, ...hit.contract].slice(0, 3).join(' · ') : ''}`)
+    for (const how of ['native', 'contract']) for (const h of [...hit[how]].sort()) console.log(`radioframe: (l)   ${how} ${at}: ${h}`)
+    if (!n) { reds.push(`${at}: no head control found: check (l) proves nothing here`); continue }
+    if (css) { headControl = hit.native.size > 0; continue }
+    for (const how of ['native', 'contract']) for (const h of known(how, at) ? [...hit[how]].filter((x) => !HEAD_KNOWN[`${how} ${at}`].includes(x)) : []) reds.push(`${at}: ${h} revealed by ${how === 'native' ? 'a native focus()' : "the contract's reveal"} stands with its centre under the strip or the keep row, which it did not on 8052f0b22`)
+    for (const how of ['native', 'contract']) if (hit[how].size && !known(how, at)) reds.push(`${at}: ${hit[how].size} head controls revealed by ${how === 'native' ? 'a native focus()' : "the contract's reveal"} stand with their centre under the strip or the keep row: ${[...hit[how]].slice(0, 4).join(' · ')}`)
+  }
+  if (runs('scroll')) {
+    console.log(`radioframe: CONTROL — the foot padding without the strip: ${headControl ? "Phone's head controls left under the strip at the foot (caught)" : 'NOT caught'}`)
+    if (!headControl) reds.push("the foot padding without the strip left every head control clear: check (l) cannot fail")
+  }
+  // (h) A CONTEST NEVER TAKES PTT OR LOCK (the contest running, the keyer's DAX note up, then the contest paused), at
+  // the floor screen, Full HD and the small windows: no exchange in the frame's keys cell; PTT and Lock whole in their
+  // cell and the window and the topmost thing at their centre at the frame's top and end; a real press on PTT keys and
+  // its release unkeys; a real click on Lock ticks it. Where the dock is one row, PTT, Lock and Stop TX measure as they
+  // did before the contest; stacked or folded, PTT keeps its height and at least its floor width, and Lock its size.
+  const KEYS = `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="phone"]')
+    const dock = fr?.querySelector(':scope > .cockpit-txdock')
+    const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
+    const reach = (e) => {
+      if (!e) return { ok: false, why: 'absent' }
+      const r = e.getBoundingClientRect()
+      if (!(r.width > 0 && r.height > 0)) return { ok: false, why: 'no box' }
+      for (let a = e.parentElement; a; a = a.parentElement) {
+        const cs = getComputedStyle(a)
+        if (cs.display === 'contents' || !/(hidden|auto|scroll|clip)/.test(cs.overflowX + cs.overflowY)) continue
+        const q = a.getBoundingClientRect()
+        if (r.top < q.top - 0.5 || r.bottom > q.bottom + 0.5 || r.left < q.left - 0.5 || r.right > q.right + 0.5) return { ok: false, why: 'cut by ' + (a.className || a.tagName).toString().split(' ')[0] }
+      }
+      if (r.top < -0.5 || r.left < -0.5 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5) return { ok: false, why: 'outside the window' }
+      const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return t && (t === e || e.contains(t)) ? { ok: true, x: r.left + r.width / 2, y: r.top + r.height / 2 } : { ok: false, why: 'covered by ' + (t ? (t.className || t.tagName).toString().split(' ')[0] : 'nothing') }
+    }
+    const ptt = fr?.querySelector('.ph-ptt'), lock = fr?.querySelector('.ph-lock'), give = fr?.querySelector('.ph-fd-give')
+    return { row: !!dock && dock.getAttribute('data-fold') !== 'on' && !dock.classList.contains('radio-dock-stack'),
+      ptt: { ...box(ptt), ...reach(ptt) }, pttFloor: ptt ? parseFloat(getComputedStyle(ptt).minWidth) || 0 : 0, lock: { ...box(lock), ...reach(lock), checked: !!lock?.querySelector('input')?.checked },
+      stopTx: box(fr?.querySelector(':scope > .cockpit-txstrip .op-btn.stop')), give: give ? { ...box(give), text: give.textContent } : null }
+  })()`
+  const KEY_STATES = [
+    ['the contest running', `window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} })`],
+    ["the keyer's DAX note up too", null],
+    ['the contest paused', `window.__push({}, { fieldDay: ${JSON.stringify({ ...FD_STATUS, running: false, state: 'paused' })} })`],
+  ]
+  const keysCheck = async (p, at) => {
+    const out = []
+    const lines = []
+    // Before the contest, once the screen has settled (two readings 300 ms apart agree).
+    let base = await p.evaluate(KEYS)
+    for (let i = 0; i < 20; i++) {
+      await sleep(300)
+      const again = await p.evaluate(KEYS)
+      const same = ['ptt', 'lock', 'stopTx'].every((n) => base[n] && again[n] && Math.abs(base[n].x - again[n].x) < 0.1 && Math.abs(base[n].y - again[n].y) < 0.1)
+      base = again
+      if (same) break
+    }
+    for (const [state, push] of KEY_STATES) {
+      if (push) await p.evaluate(`(${push}, 1)`)
+      else {
+        await p.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 })
+        await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'F1', code: 'F1', windowsVirtualKeyCode: 112 })
+      }
+      await sleep(900)
+      const where = `${at}, ${state}`
+      const range = await p.evaluate('window.__rf.range()')
+      for (const y of [0, range]) {
+        await p.evaluate(`window.__rf.to(${y})`)
+        await sleep(150)
+        const k = await p.evaluate(KEYS)
+        if (k.give) out.push(`${where}: the exchange stands in the frame's keys cell, which is PTT's and Lock's`)
+        for (const n of ['ptt', 'lock']) if (!k[n].ok) out.push(`${where}, scroll ${y}: ${n === 'ptt' ? 'PTT' : 'Lock'} not whole and topmost (${k[n].why})`)
+        if (y === 0) {
+          for (const n of k.row ? ['ptt', 'lock', 'stopTx'] : ['ptt', 'lock']) {
+            const a = base[n], b = k[n]
+            // Stacked or folded, the keys' row is the frame's width and shares it (PTT grows into what is left): there
+            // PTT keeps its height and at least its own floor (its min-width), and Lock its size.
+            const same = k.row ? Math.abs(a?.x - b?.x) <= 0.5 && Math.abs(a?.y - b?.y) <= 0.5 && Math.abs(a?.w - b?.w) <= 0.5 && Math.abs(a?.h - b?.h) <= 0.5
+              : n === 'ptt' ? Math.abs(a?.h - b?.h) <= 0.5 && b?.w >= k.pttFloor - 0.5 : Math.abs(a?.w - b?.w) <= 0.5 && Math.abs(a?.h - b?.h) <= 0.5
+            if (!a || !b || !same) out.push(`${where}: ${n} not where it was before the contest (${JSON.stringify(a && { x: a.x, y: a.y, w: a.w, h: a.h })} → ${JSON.stringify(b && { x: b.x, y: b.y, w: b.w, h: b.h })})`)
+          }
+          if (k.ptt.ok) {
+            await p.evaluate('(globalThis.__ptt = [], 1)')
+            await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: k.ptt.x, y: k.ptt.y })
+            await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: k.ptt.x, y: k.ptt.y, button: 'left', clickCount: 1 })
+            await sleep(150)
+            const down = await p.evaluate('[...(globalThis.__ptt ?? [])]')
+            await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: k.ptt.x, y: k.ptt.y, button: 'left', clickCount: 1 })
+            await sleep(150)
+            const all = await p.evaluate('[...(globalThis.__ptt ?? [])]')
+            if (down[0] !== true || all[all.length - 1] !== false) out.push(`${where}: a real press and release on PTT sent ${JSON.stringify(all)}, not a key then an unkey`)
+          }
+          if (k.lock.ok) {
+            await click(p, k.lock.x, k.lock.y)
+            await sleep(150)
+            const ticked = (await p.evaluate(KEYS)).lock.checked
+            await click(p, k.lock.x, k.lock.y)
+            await sleep(150)
+            if (ticked === k.lock.checked) out.push(`${where}: a real click on Lock did not tick it`)
+          }
+          lines.push(`${state}: PTT ${k.ptt.ok ? `${k.ptt.x.toFixed(1)},${k.ptt.y.toFixed(1)} ${k.ptt.w.toFixed(1)}×${k.ptt.h.toFixed(1)}` : k.ptt.why} · Lock ${k.lock.ok ? `${k.lock.x.toFixed(1)} ${k.lock.w.toFixed(1)}×${k.lock.h.toFixed(1)}` : k.lock.why} · exchange ${k.give ? `${k.give.w.toFixed(1)} px` : 'none'}`)
+        }
+      }
+      await p.evaluate('window.__rf.to(0)')
+    }
+    console.log(`radioframe: ${at}: ${base.row ? 'one row' : 'stacked or folded'}; before the contest PTT ${base.ptt.ok ? `${base.ptt.x.toFixed(1)} ${base.ptt.w.toFixed(1)}×${base.ptt.h.toFixed(1)}` : base.ptt.why}, Lock ${base.lock.ok ? `${base.lock.x.toFixed(1)}` : base.lock.why}; ${lines.join('; ')}`)
+    return out
+  }
+  let keysControl = !KEYER_CHECKS
+  // The control: an exchange-sized box first in the keys cell, as the exchange stood there.
+  const KEYS_CONTROL_CSS = ".radio-dock-keys::before { content: 'GIVE 1D WI'; flex: 0 0 120px; white-space: nowrap }"
+  for (const [sz, css] of !KEYER_CHECKS ? [] : [...[FLOOR, FHD, ...SIZES.slice(0, 4).map(([s]) => s)].map((s) => [s, null]), [FLOOR, KEYS_CONTROL_CSS]]) {
+    const at = `Phone ${sz.name} 100 with a contest's exchange${css ? ' (CONTROL: an exchange first in the keys cell)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }), 1)`)
+    await sleep(600)
+    const out = await keysCheck(p, at)
+    if (css) keysControl = out.some((r) => /Lock not whole|PTT not whole|not where it was/.test(r))
+    else reds.push(...out)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — an exchange first in the keys' cell: ${!KEYER_CHECKS ? 'skipped in this part' : keysControl ? 'PTT or Lock lost (caught)' : 'NOT caught'}`)
+  if (!keysControl) reds.push("an exchange first in the keys' cell left PTT and Lock whole and in place: check (h) cannot fail")
+  // (i) ENTER SENDS MESSAGE'S PLATE IS THERE TO SEE AND TO SWITCH OFF: with ESM on and a contest running, at the floor
+  // screen, Full HD and the small windows (the dock's row, stacked and folded), the plate's switch reads on, and at
+  // some scroll position of the frame it is whole and the topmost thing at its centre; a real click there saves ESM
+  // off for Phone and the switch reads off. In the keys cell it had no room at all. The control: the plate given no
+  // room (`display: none`), which must red.
+  const ESM_AT = `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="phone"]')
+    // Phone draws the plate in two places and shows one by the dock's form: the shown one, else the first.
+    const all = fr ? [...fr.querySelectorAll(':scope > .cockpit-txdock .esm-plate .esm-switch')] : []
+    const sw = all.find((e) => e.getClientRects().length > 0) ?? all[0]
+    if (!sw) return null
+    const r = sw.getBoundingClientRect()
+    let cut = null
+    for (let a = sw.parentElement; a; a = a.parentElement) {
+      const cs = getComputedStyle(a)
+      if (cs.display === 'contents' || !/(hidden|auto|scroll|clip)/.test(cs.overflowX + cs.overflowY)) continue
+      const q = a.getBoundingClientRect()
+      if (r.top < q.top - 0.5 || r.bottom > q.bottom + 0.5 || r.left < q.left - 0.5 || r.right > q.right + 0.5) { cut = (a.className || a.tagName).toString().split(' ')[0]; break }
+    }
+    const inWin = r.width > 0 && r.height > 0 && r.top >= -0.5 && r.left >= -0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5
+    const t = inWin && !cut ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null
+    return { ok: !!t && (t === sw || sw.contains(t)), why: cut ? 'cut by ' + cut : !inWin ? 'outside the window' : 'covered', x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, on: sw.getAttribute('aria-checked') === 'true' }
+  })()`
+  let esmControl = !KEYER_CHECKS
+  for (const [sz, css] of !KEYER_CHECKS ? [] : [...[FLOOR, FHD, ...SIZES.slice(0, 4).map(([s]) => s)].map((s) => [s, null]), [FLOOR, '.cockpit-txdock .esm-plate { display: none !important }']]) {
+    const at = `Phone ${sz.name} 100 with ESM on${css ? ' (CONTROL: the plate given no room)' : ''}`
+    const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ contestEsmPhone: true }) })
+    if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
+    const local = []
+    await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`)
+    await sleep(1000)
+    const range = await p.evaluate('window.__rf.range()')
+    let found = null
+    let first = null
+    for (let k = 0; k <= 6 && !found; k++) {
+      await p.evaluate(`window.__rf.to(${Math.round((range * k) / 6)})`)
+      await sleep(120)
+      const e = await p.evaluate(ESM_AT)
+      first ??= e
+      if (e?.ok) found = e
+    }
+    if (!first) local.push(`${at}: no ESM plate in the dock`)
+    else if (!found) local.push(`${at}: the ESM switch is never whole and topmost at any scroll position (${first.why}, ${first.w.toFixed(1)} px wide)`)
+    else {
+      if (!found.on) local.push(`${at}: the ESM switch does not read on`)
+      await p.evaluate('(globalThis.__esm = [], 1)')
+      await click(p, found.x, found.y)
+      await sleep(400)
+      const saved = await p.evaluate('[...(globalThis.__esm ?? [])]')
+      const after = await p.evaluate(ESM_AT)
+      if (JSON.stringify(saved) !== JSON.stringify([['phone', false]])) local.push(`${at}: a real click on the ESM switch saved ${JSON.stringify(saved)}, not Phone's ESM off`)
+      if (!after || after.on) local.push(`${at}: the ESM switch still reads on after the click`)
+    }
+    console.log(`radioframe: ${at}: ESM switch ${found ? `whole and topmost (${found.w.toFixed(1)} px), on ${found.on}` : first ? `never reached (${first.why})` : 'absent'}; ${local.length ? local.length + ' problems' : 'switched off by a real click'}`)
+    if (css) esmControl = local.length > 0
+    else reds.push(...local)
+    await p.evaluate('window.__rf.to(0)').catch(() => 0)
+    await p.close()
+  }
+  console.log(`radioframe: CONTROL — the ESM plate given no room: ${!KEYER_CHECKS ? 'skipped in this part' : esmControl ? 'caught' : 'NOT caught'}`)
+  if (!esmControl) reds.push('the ESM plate given no room was found fine: check (i) cannot fail')
+  // THE SCROLL CONTROLS, CW at 514×342: the strip not parked, and a box over the whole dock.
+  const caught = []
+  for (const [what, css, wants] of !runs('scroll') ? [] : [
+    ['the strip not parked', '.cockpit-txstrip { position: static !important }', /Stop TX/],
+    ['a box over the whole dock', ".cockpit-txdock { position: relative } .cockpit-txdock::after { content: ''; position: absolute; inset: 0; z-index: 99 }", /never whole and topmost/],
+  ]) {
+    const p = await openPage('cw', '.cw-send-btn', SIZES[0], css)
+    const s = p.ok ? await scrollChecks(p, 'CONTROL', 'Send') : { reds: [] }
+    const hit = s.reds.some((r) => wants.test(r))
+    caught.push(hit)
+    console.log(`radioframe: CONTROL — CW at 514×342 with ${what}: ${hit ? 'caught' : 'NOT caught'} (${s.reds.length} problems)`)
+    await p.close()
+  }
+  // …and the frame's two guards of a Tab stop taken away, the scroll padding and the strip's reveal: a Tab stop must end
+  // under a parked surface. The reveal listens for focusin on the frame, so a focusin stopped at the window never
+  // reaches it. The padding alone is the documented case (see the header): printed, not counted.
+  for (const [what, cutReveal] of !runs('scroll') ? [] : [["the frame's scroll padding and the strip's Tab reveal taken away", true], ["the frame's scroll padding alone taken away (the reveal stands in; not counted)", false]]) {
+    const p = await openPage('cw', '.cw-send-btn', SIZES[0], '.board-frame { scroll-padding: 0 !important }')
+    if (p.ok && cutReveal) await p.evaluate(`(() => { window.addEventListener('focusin', (e) => e.stopPropagation(), true); return 1 })()`)
+    const hidden = p.ok ? await tabWalk(p) : []
+    if (cutReveal) caught.push(hidden.length > 0)
+    console.log(`radioframe: CONTROL — CW at 514×342 with ${what}: ${hidden.length ? `${hidden.length} Tab stops under a parked surface${cutReveal ? ' (caught)' : ''}` : cutReveal ? 'NOT caught' : 'none (the reveal holds them)'}`)
+    await p.close()
+  }
+  reachControl = caught.every(Boolean)
+  // A part that runs no Phone fold has no fold control to run (the scroll part and the matrix part each run it).
+  if (!runs('scroll') && !runs('matrix')) foldControl = true
+} finally {
+  await browser.close?.()
+  await server.close()
+  await rm(STUB_API, { force: true })
+  await rm(cacheDir, { recursive: true, force: true })
+}
+for (const r of reds) console.log(`radioframe: RED ${r}`)
+if (!foldControl) console.log('radioframe: CONTROL NOT CAUGHT: the keyer below PTT moved nothing on a fold, so check (c) cannot fail')
+if (!reachControl) console.log('radioframe: CONTROL NOT CAUGHT: a planted fault in the strip or the dock was found fine, so checks (a) and (b) cannot fail')
+if (!stageControl) console.log('radioframe: CONTROL NOT CAUGHT: the width class a step down moved nothing, so check (e) cannot fail')
+if (!airControl) console.log('radioframe: CONTROL NOT CAUGHT: the on-air refusal taken away, the Band Activity tick moved nothing, so check (l) cannot fail')
+const exit = !drew ? 2 : reds.length > 0 || !foldControl || !reachControl || !stageControl || !airControl ? 1 : 0
+console.log(`radioframe: ${exit === 0 ? "PASS" : "FAIL"}${PART ? ` (part ${PART})` : ""} (${VIEWS.length} screens × ${SIZES.length} windows, ${reds.length} red)`)
+process.exit(exit)

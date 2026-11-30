@@ -114,6 +114,13 @@ mod data_mode_licence_tests;
 /// The receive decoders a screen started, stopped when the operator leaves for another section.
 pub mod decoder_screens;
 mod field_day_display;
+/// The CQ word picked for Tx6 (the dock's CQ chip) reaches the engine whatever it is doing, and a
+/// POTA or SOTA activation calls its own.
+#[cfg(test)]
+mod ft_cq_type_tests;
+/// A directed CQ goes on the air with the four-character grid, as WSJT-X's Tx6 does.
+#[cfg(test)]
+mod ft_directed_cq_grid_tests;
 /// WSJT-X's mid-over message switch for FT8 and FT4 (`m_restart`).
 /// The FT modes' TX drive, remembered per band and mode and brought back between overs.
 mod ft_drive;
@@ -136,6 +143,9 @@ mod ft_own_call_tests;
 /// FT8/FT4 never key an over the encoder refuses, on every path that queues an operator's text.
 #[cfg(test)]
 mod ft_refused_text_tests;
+/// An edited Tx6 goes on the air as typed, as WSJT-X's does.
+#[cfg(test)]
+mod ft_tx6_as_typed_tests;
 /// A contact logged with no grid: the grid the station sent on the air, else a callbook's, which
 /// counts toward nothing and is sent nowhere.
 #[cfg(test)]
@@ -224,6 +234,9 @@ mod experience_level_tests;
 mod ft4_jtdx_tests;
 #[cfg(test)]
 mod jtdx_calls_tests;
+/// Each radio's own keying lines, keyers, devices, ports and power caps.
+#[cfg(test)]
+mod per_radio_station_tests;
 /// The radio switch notice's record and the switch policy's one writer.
 #[cfg(test)]
 mod radio_switch_notice_tests;
@@ -2070,6 +2083,13 @@ pub const MAIN_SUB_HAMLIB_REFUSAL: &str =
 /// the measurement and fails if this moves.
 const ZERO_RF_POWER: f32 = 0.005;
 
+/// #529: the most contacts the TCP ADIF output holds for a logger that is not there, as HRD's
+/// queue: past it the oldest goes.
+pub const ADIF_TCP_QUEUE_MAX: usize = 256;
+
+/// #529: how long the TCP ADIF output waits after its logger was not there before it tries again.
+pub const ADIF_TCP_RETRY_SECS: u64 = 30;
+
 /// How long a rig's own report of its split may be trusted before the gate stops granting on it.
 ///
 /// The heavy poll refreshes well inside this, and while a key Nexus applies (its own or another
@@ -2326,7 +2346,12 @@ struct StandingSplit {
 /// rig had acknowledged it.
 struct ProposedSplit<'a> {
     engine: &'a mut Engine,
-    held: (Option<u64>, crate::dualrx::ReceiverId, Option<u64>),
+    held: (
+        Option<u64>,
+        crate::dualrx::ReceiverId,
+        Option<u64>,
+        Option<u64>,
+    ),
 }
 
 impl<'a> ProposedSplit<'a> {
@@ -2335,6 +2360,10 @@ impl<'a> ProposedSplit<'a> {
             engine.tx_split_confirmed_hz,
             engine.tx_split_confirmed_rx,
             engine.sat_uplink_acked_hz,
+            // ⛔ AND THE REVERSED SPLIT'S VFO A, TAKEN OUT: a proposal is judged at the proposal.
+            // Left in, every split proposed while VFO B was selected under split was judged at
+            // VFO A, so a TX dial past the band edge was admitted.
+            engine.split_tx_on_vfo_a_hz.take(),
         );
         engine.tx_split_confirmed_hz = Some(tx_hz);
         engine.tx_split_confirmed_rx = rx;
@@ -2357,6 +2386,7 @@ impl Drop for ProposedSplit<'_> {
             e.tx_split_confirmed_hz,
             e.tx_split_confirmed_rx,
             e.sat_uplink_acked_hz,
+            e.split_tx_on_vfo_a_hz,
         ) = self.held;
     }
 }
@@ -3895,9 +3925,6 @@ struct RecentPartner {
     call: String,
     /// Which single over this partner may still earn.
     answer: LateAnswer,
-    /// The operator's RRR-vs-RR73 preference AS IT WAS during the contact, so a re-sent
-    /// roger is the same over they missed rather than whatever the setting says now.
-    confirm_with_rrr: bool,
     /// Last slot this may act on. Past it the record is dropped, unexamined.
     until_slot: u64,
     /// The over their late message earned — built when it arrived, transmitted ONCE.
@@ -3985,10 +4012,27 @@ pub struct LogQsoPress {
 fn ft_contact_complete(station: &QsoStation, report_sent: Option<i32>) -> bool {
     let report_exchanged = station.rx_report.is_some() || report_sent.is_some();
     match station.state {
-        QsoState::Done => report_exchanged || station.report_impossible_exchange(),
+        // A dual frame's roger (#530) is the partner's on the air, never a seed: WSJT-X logs on
+        // it at any point of the QSO (`widgets/mainwindow.cpp:9295-9306`); Nexus takes it from
+        // the partner only.
+        QsoState::Done => {
+            report_exchanged || station.report_impossible_exchange() || station.closed_by_dual_frame
+        }
         QsoState::Confirming => station.tx_count >= 1,
         _ => false,
     }
+}
+
+/// This slot's DUAL frames (`K1ABC RR73; W9XYZ <K5MGY> -08`, [`tempo_core::message::dual_frame_rr73`]),
+/// whole, before `hound_split` takes them apart: the sequencer reads their first half's roger
+/// from the frame as WSJT-X does (`QsoStation::observe_dual_frames`). Never an error-unchecked
+/// decode, which moves no QSO ([`Engine::error_checked`]).
+fn dual_frames(decodes: &[modes::Decode]) -> Vec<modes::Decode> {
+    decodes
+        .iter()
+        .filter(|d| !d.unchecked && tempo_core::message::dual_frame_rr73(&d.message).is_some())
+        .cloned()
+        .collect()
 }
 
 /// Has our 73 gone on the air in a contact the operator opened by clicking the station's RR73
@@ -4048,6 +4092,53 @@ const LOG_SFI_MAX_AGE_SECS: u64 = 48 * 3600;
 /// are now (grid, state, operator, rig, power): the space-weather span. One that started earlier
 /// was typed in afterwards, and today's values may not be what it was made with.
 const STATION_FIELDS_MAX_AGE_SECS: u64 = SPACE_WEATHER_MAX_AGE_SECS;
+
+/// ⛔ STOP TX, COUNTED OUTSIDE THE ENGINE'S LOCK. The radio loop holds the engine through an over's
+/// key: Split Operation's writes go out under it, one radio round trip each, seconds in all on a
+/// slow radio, and only then the key. A Stop TX that waits for the lock lands after the key, the
+/// over already on the air. So every stop is counted here too: [`Engine::halt_tx`] counts it, and
+/// the station's own Stop TX button counts it before it even asks for the lock
+/// ([`press_station_stop_tx`]); the loop reads the count between the writes and just before the
+/// key, and keys nothing once it has moved.
+#[derive(Clone, Default)]
+pub struct StopTx(std::sync::Arc<std::sync::atomic::AtomicU64>);
+
+impl StopTx {
+    /// Count a press.
+    pub fn press(&self) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// How many presses so far: compare two reads to see whether one came between them.
+    pub fn presses(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// The station's own engine's [`StopTx`], set once the app has built it
+/// ([`register_station_stop_tx`]). A lock of its own, never the engine's, held only to clone.
+static STATION_STOP_TX: std::sync::Mutex<Option<StopTx>> = std::sync::Mutex::new(None);
+
+/// Make `stop` the one [`press_station_stop_tx`] presses: the app's own engine's, at start.
+pub fn register_station_stop_tx(stop: StopTx) {
+    *STATION_STOP_TX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(stop);
+}
+
+/// Count a Stop TX press on the station's own engine without its lock, ahead of the
+/// [`Engine::halt_tx`] that waits for the lock. Every stop the operator presses from another
+/// thread calls it first: the desktop's Stop TX, a Remote Stop, a TCI program's halt. Nothing
+/// before the app has registered its engine.
+pub fn press_station_stop_tx() {
+    let stop = STATION_STOP_TX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(stop) = stop {
+        stop.press();
+    }
+}
 
 pub struct Engine {
     pub app: AppState,
@@ -4282,6 +4373,9 @@ pub struct Engine {
     /// The last such over, for its status lane: until an over keys in its period or TX is turned on
     /// again, and shown only while TX is on.
     slot_over_dropped: Option<crate::dto::SlotOverDropped>,
+    /// Stop TX presses, counted where the radio loop can read them without this engine's lock
+    /// ([`Self::stop_tx_handle`]).
+    stop_tx: StopTx,
     /// The operator's PTT press Nexus's own Flex client kept off the air because the radio still
     /// took its transmit audio from the DAX Nexus set, not its mic ([`Engine::set_ptt_refused`]).
     /// Kept until a press keys, or fails for another reason.
@@ -4750,6 +4844,20 @@ pub struct Engine {
     /// Last HRD datagram outcome: `Some(true)` delivered, `Some(false)` HRD not reachable
     /// (queued), `None` nothing sent yet. Drives the cockpit's HRD link indicator.
     hrd_link_up: Option<bool>,
+    /// #529: contacts awaiting the TCP ADIF output (JTDX's feed to a logger). Queued as HRD's
+    /// are, for the same reason: the logger may be closed when the contact is logged. The shell's
+    /// upload worker drains it ([`Self::take_adif_tcp_pending`]) off the lock and reports back;
+    /// a logger that is not there leaves the contacts queued (bounded) for a later try.
+    adif_tcp_pending: std::collections::VecDeque<QsoRecord>,
+    /// A purge since the TCP ADIF drain last took its queue ([`Self::adif_tcp_cancelled`]).
+    adif_tcp_purged_since_take: bool,
+    /// Last TCP ADIF outcome: `Some(true)` the logger took the connection, `Some(false)` no
+    /// logger there (queued), `None` nothing sent yet. Settings ▸ Services shows it.
+    adif_tcp_link_up: Option<bool>,
+    /// No TCP ADIF send before this (unix seconds): after the logger was not there, the drain
+    /// waits [`ADIF_TCP_RETRY_SECS`] so a host that never answers costs the upload worker one
+    /// connect timeout per wait, not one per tick.
+    adif_tcp_retry_at: u64,
     /// The last ingest's decodes as they were ON AIR (pre hound-split/rewrite)
     /// — what UDP consumers receive. Identical to `last_decodes` outside Hound.
     last_wire_decodes: Vec<modes::Decode>,
@@ -4758,6 +4866,16 @@ pub struct Engine {
     /// contact. None = plain CQ. Sticky until the operator starts a plain run
     /// (stock: the edited Tx6 text persists the same way).
     cq_dir: Option<String>,
+    /// The CQ word a POTA or SOTA activation set when it became active ([`Self::activation_cq_edge`]),
+    /// and the word it replaced: its Stop puts that one back while [`Self::cq_dir`] is still the
+    /// activation's, and leaves a word the operator picked during it alone. `None` with no
+    /// activation, or one restored and not yet confirmed. Session only, as `cq_dir` is.
+    activation_cq: Option<(String, Option<String>)>,
+    /// The Tx6 row's text as the packer sends it ([`Self::start_cq_as_typed`]), for the run's
+    /// FIRST CQ only: [`Self::set_mode`] takes it, and the return to CQ after a contact or Clear DX
+    /// builds the CQ again from [`Self::cq_dir`] and Settings, as WSJT-X's `genCQMsg` rewrites its
+    /// Tx6 box then. `None` everywhere else.
+    cq_typed: Option<Msg>,
     /// TX dial shift (Hz) for the over poll_tx just generated under WSJT-X
     /// Split Operation — the audio was reduced into 1500–2000 Hz and the loop
     /// must move the TX dial by this much before keying. 0 = no shift.
@@ -4904,6 +5022,26 @@ pub struct Engine {
     /// The rig is transmitting, INFERRED from the frequency it reported rather
     /// than from its PTT line — see [`Engine::sat_inferred_keyed`].
     sat_inferred_keyed: bool,
+    /// The rig is transmitting, inferred from a dial reading of a standing TERRESTRIAL split's
+    /// transmit frequency — see [`Engine::split_inferred_keyed`].
+    split_inferred_keyed: bool,
+    /// A fresh PTT read said the rig is NOT transmitting while `split_inferred_keyed` stood: the
+    /// next reading of the split's TX frequency is a knob turned onto it, not a keyed rig. Spent
+    /// by the next dial reading, whatever it says ([`Engine::rig_freq_read`]).
+    split_tx_read_unkeyed: bool,
+    /// The TX frequency, read again after that "not transmitting", waiting for ONE more PTT read
+    /// before it is taken as the knob: off makes it the knob, on makes it the over it was
+    /// ([`Engine::observe_rig_ptt_read`]). Ended by any other reading.
+    split_knob_pending: Option<u64>,
+    /// What the last PTT read off the rig said: true for "transmitting". The only evidence that
+    /// can keep the keyed belief on the old pair once the split is gone from the engine (see
+    /// [`Engine::split_tx_read`]).
+    last_ptt_read_on: bool,
+    /// `(receive dial, transmit frequency)` as they stood when `split_inferred_keyed` was set.
+    /// While the belief stands, a reading of either is judged against these, not against the
+    /// dial and split of the moment: an app retune or a split change made mid-over moves those,
+    /// while the keyed rig is still on the old pair.
+    split_keyed_legs: (u64, u64),
     /// The operator took the MODE back during a pass (they picked a sideband by
     /// hand). While set, [`Engine::sat_tx_mode`] says nothing at all: we never
     /// re-assert a sideband over the top of a choice the operator just made.
@@ -4960,6 +5098,13 @@ pub struct Engine {
     /// confirmation beside it ([`Engine::tx_source`] does not). The gate reads it only through
     /// [`Engine::tx_source`] (D1).
     tx_split_confirmed_rx: crate::dualrx::ReceiverId,
+    /// VFO A's frequency while the acknowledged split is REVERSED: VFO B was selected under split
+    /// on an Icom behind Hamlib, which then receives on B and transmits on A
+    /// ([`Self::observe_rig_freq_after_vfo_select`]). The gate judges this, not the split TX dial
+    /// (operator ruling: treat VFO A as TX in that state). Meaningful only beside
+    /// `tx_split_confirmed_hz`; cleared by the next split write (which puts the radio on A),
+    /// an A select, a knob QSY and a split command's reselect of A.
+    split_tx_on_vfo_a_hz: Option<u64>,
     /// The acknowledged split, when it was the SATELLITE's own uplink: the "this split IS my
     /// uplink" identity [`Engine::sat_tx_mode_for_split`] asks, answered at the moment the rig
     /// acknowledged it ([`Engine::rig_split_applied`]) and kept, because the next Doppler tick
@@ -5280,6 +5425,12 @@ pub struct Engine {
     /// The turn the app takes to change a saved key a notice can ask about — see
     /// [`Self::key_changes`].
     key_changes: Arc<Mutex<()>>,
+    /// How many times each QRZ book's place was forgotten ([`Self::forget_qrz_book`]), by
+    /// keychain user: a sync takes its book's turn when it starts ([`Self::qrz_book_turn`]), and
+    /// the cursors it moves land only while the turn is the same. A key replaced, or a profile
+    /// removed, while a sync runs in its book then leaves nothing of the old book behind. Not
+    /// saved: no sync outlives the run.
+    qrz_book_turns: std::collections::BTreeMap<String, u64>,
     rig_tx_swr: Option<f32>,
     /// Consecutive keyed SWR readings above [`Settings::swr_stop_ratio`]. The cutoff fires at
     /// TWO, never one — see [`Self::observe_rig_tx_meters`]. Zeroed by a reading at or below
@@ -5491,6 +5642,11 @@ pub struct Engine {
     /// `None` for VOX (no CAT), `Some(true/false)` for a CAT/serial rig. Written
     /// by the radio loop when it (re)opens or probes the rig.
     cat_status: (Option<bool>, String),
+    /// What the launch's look at the port settings has to tell the CAT status, once
+    /// (`Settings::follow_moved_ports`): the ports it followed, and the words for the CAT port
+    /// when it is not on this computer. Taken by the radio loop's launch open
+    /// ([`Self::take_launch_port_notes`]).
+    launch_port_notes: crate::settings::port_follow::PortFollow,
     /// A silent CAT link turned transmit off and nothing has answered that yet
     /// ([`Self::say_tx_off_for_silent_cat`]).
     cat_silence_tx_off: bool,
@@ -5787,6 +5943,12 @@ pub struct Engine {
     /// ceiling's why-did-it-unkey note, or why refused overs were dropped,
     /// `poll_psk_one`). Mirrors `rtty_keyer_error`.
     psk_keyer_error: Option<String>,
+    /// THE PSK TX LINE: the over going out now — or the last one that did — exactly as
+    /// `rtty_tx_over` is for RTTY, minus the transcript echo (PSK's transcript carries no sent
+    /// marks). Written by the radio loop's reports ([`Engine::psk_over_keyed`] /
+    /// [`Engine::psk_over_advance`] / [`Engine::psk_over_cut`]) and by the latched stream's
+    /// feed; read only by [`Engine::psk_state`]. Display bookkeeping: no gate reads it.
+    psk_tx_over: Option<RttyTxOver>,
     /// APRS (AFSK-1200 / AX.25) RX decoder arm state + HOW it was armed (session-only, never
     /// persisted). See [`AprsArm`] — the distinction gates the auto-ack, so it is TX-safety state.
     aprs_arm: AprsArm,
@@ -6912,6 +7074,43 @@ struct RttyTxOver {
     stream: Option<u64>,
 }
 
+/// The TX line every keyboard mode shows — `(text, keyed, cut)`, see [`RttyRxState::tx_text`] —
+/// assembled from that mode's current over, its latch session and what still waits behind it.
+/// RTTY and PSK share it, so the two lines cannot disagree about what "current" means.
+fn keyboard_tx_line(
+    over: Option<&RttyTxOver>,
+    streaming: bool,
+    session: Option<u64>,
+    type_buf: &VecDeque<char>,
+    queue: &VecDeque<String>,
+) -> (String, usize, bool) {
+    let mut text = String::new();
+    let (mut keyed, mut cut) = (0, false);
+    if let Some(over) = over {
+        let one_shot_going = over.stream.is_none() && !over.cut && over.keyed < over.chars.len();
+        // While a latch streams, only ITS over (or a one-shot still finishing ahead of
+        // it) is current; an earlier session's line is history.
+        if !streaming || one_shot_going || over.stream == session {
+            text.extend(over.chars.iter());
+            keyed = over.keyed;
+            cut = over.cut;
+        }
+    }
+    // Still to go: the latch's un-keyed type-ahead, then any overs queued behind.
+    let mut pending: String = type_buf.iter().collect();
+    for queued in queue {
+        // One space between overs, unless one is already there (a framed macro opens
+        // with its own line break).
+        let before = pending.chars().last().or_else(|| text.chars().last());
+        if before.is_some_and(|c| !c.is_whitespace()) && !queued.starts_with(char::is_whitespace) {
+            pending.push(' ');
+        }
+        pending.push_str(queued);
+    }
+    text.extend(pending.chars().take(RTTY_TX_LINE_PENDING));
+    (text, keyed, cut)
+}
+
 /// The longest keyed tail a STREAM over keeps for the TX line. A latched over has no end,
 /// so the line shows its recent past; the transcript keeps the whole of it.
 const RTTY_TX_LINE_TAIL: usize = 240;
@@ -6951,6 +7150,15 @@ pub struct PskRxState {
     /// live from the instant the latch goes up, before the first chunk keys.
     pub latched: bool,
     pub keyer_error: Option<String>,
+    // --- THE TX LINE: what this station is sending, for the dock's field ---
+    /// The over going out now — or, when nothing is, the last one that did — followed by
+    /// anything still waiting behind it (the latched type-ahead, queued overs). Empty before
+    /// the first over of the session. [`RttyRxState::tx_text`]'s contract, PSK's text.
+    pub tx_text: String,
+    /// How many characters at the START of `tx_text` have gone to the air.
+    pub tx_keyed: usize,
+    /// The over was stopped before its end: `tx_text[tx_keyed..]` was never keyed.
+    pub tx_cut: bool,
 }
 
 /// One operation applied to the RTTY auto-sequencer via [`Engine::rtty_drive`].
@@ -7618,6 +7826,12 @@ struct SatTune {
 /// never swallow the channel next door.
 const SAT_CHANNEL_HOLD_TOLERANCE_HZ: u64 = 3_500;
 
+/// How far a dial reading may sit from a standing split's TX frequency, or from the receive dial,
+/// and still be that VFO reported back rather than a knob move (Hz). A rig hands back what it was
+/// written, at most rounded to its own tuning resolution, which is 10 Hz on the coarsest CAT
+/// rigs; a knob turn that lands inside this of either frequency is not one worth telling apart.
+const SPLIT_VFO_READ_TOLERANCE_HZ: u64 = 10;
+
 /// What a rig-reported dial frequency MEANS while a satellite pass is held —
 /// the answer [`Engine::sat_observe_operator_tune`] gives its one caller.
 ///
@@ -7963,6 +8177,7 @@ impl Engine {
             slot_audio_lost: None,
             overs_dropped_in_a_row: 0,
             slot_over_dropped: None,
+            stop_tx: StopTx::default(),
             ptt_refused: None,
             tx_watchdog_start: None,
             cq_pause_until: None,
@@ -8072,7 +8287,13 @@ impl Engine {
             hrd_pending: std::collections::VecDeque::new(),
             hrd_purged_since_take: false,
             hrd_link_up: None,
+            adif_tcp_pending: std::collections::VecDeque::new(),
+            adif_tcp_purged_since_take: false,
+            adif_tcp_link_up: None,
+            adif_tcp_retry_at: 0,
             cq_dir: None,
+            activation_cq: None,
+            cq_typed: None,
             last_wire_decodes: Vec::new(),
             tx_dial_shift_hz: 0,
             prebuilt_over: None,
@@ -8115,9 +8336,15 @@ impl Engine {
             sat_row_pin: None,
             sat_alt_uplinks: Vec::new(),
             sat_inferred_keyed: false,
+            split_inferred_keyed: false,
+            split_tx_read_unkeyed: false,
+            split_knob_pending: None,
+            last_ptt_read_on: false,
+            split_keyed_legs: (0, 0),
             sat_mode_released: false,
             split_tx_mhz: None,
             tx_split_confirmed_hz: None,
+            split_tx_on_vfo_a_hz: None,
             tx_split_confirmed_rx: crate::dualrx::ReceiverId::Main,
             sat_uplink_acked_hz: None,
             split_standing: None,
@@ -8206,6 +8433,7 @@ impl Engine {
             loop_tx_hold_until: None,
             ft_drive_at: None,
             key_changes: Arc::default(),
+            qrz_book_turns: std::collections::BTreeMap::new(),
             rig_tx_swr: None,
             swr_over_count: 0,
             rig_tx_alc: None,
@@ -8261,6 +8489,7 @@ impl Engine {
             cw_stream: tempo_core::cw_decode::CwStreamDecoder::new(tempo_fast::SAMPLE_RATE, 600.0),
             qso_audio: Vec::new(),
             cat_status: (None, String::new()),
+            launch_port_notes: Default::default(),
             cat_silence_tx_off: false,
             tx_alarms: Vec::new(),
             tx_alarm_seq: 0,
@@ -8335,6 +8564,7 @@ impl Engine {
             psk_latch_start_ms: None,
             psk_sending: false,
             psk_keyer_error: None,
+            psk_tx_over: None,
             aprs_arm: AprsArm::Off,
             aprs_stations: std::collections::HashMap::new(),
             aprs_uplink_queue: VecDeque::new(),
@@ -8485,7 +8715,8 @@ impl Engine {
             return Err(format!(
                 "{} is a beacon — it transmits your callsign, grid and power on a \
                  schedule, and has no QSO sequence. Set the transmit percentage in \
-                 Settings ▸ Modes, or switch to FT8, FT4, Q65 or FST4 to work stations.",
+                 Settings ▸ Weak-signal ▸ Beacons (WSPR & FST4W), or switch to FT8, FT4, Q65 \
+                 or FST4 to work stations.",
                 tier.label()
             ));
         }
@@ -9183,6 +9414,7 @@ impl Engine {
             self.fd_left_log = None;
         }
         self.note_call_saved(&call_was);
+        self.refresh_live_roger();
     }
 
     /// After a save that changed the station's call from `was`: `was` becomes one of the calls the
@@ -9465,16 +9697,65 @@ impl Engine {
     /// whose heavyweight reset (mode back to Chat, TX + broadcast queues cleared)
     /// landed mid-QSO once an hour with nothing on screen saying why (#54 — the
     /// 1.0.5 "intermittent mode drift" field report).
-    pub fn set_qrz_sync_cursor(&mut self, unix: u64) {
-        self.settings.qrz_last_sync_unix = unix;
+    ///
+    /// `book` is the keychain user of the key the sync used: each key's book has its own place
+    /// ([`Settings::qrz_sync_place`]). `turn` is the book's turn when the sync started
+    /// ([`Self::qrz_book_turn`]): when the place was forgotten since, nothing is written.
+    pub fn set_qrz_sync_cursor(&mut self, book: &str, turn: u64, unix: u64) {
+        if self.qrz_book_turn(book) != turn {
+            return;
+        }
+        let mut place = self.settings.qrz_sync_place(book);
+        place.last_sync_unix = unix;
+        self.settings.set_qrz_sync_place(book, place);
     }
 
-    /// Move the whole-book QRZ fetch's resume point (persisted by the caller), the same narrow
-    /// mutation as [`Self::set_qrz_sync_cursor`]: the next page's `AFTERLOGID` and when the fetch
-    /// began, or `(0, 0)` once its last page is merged.
-    pub fn set_qrz_fetch_cursor(&mut self, after_logid: u64, started_unix: u64) {
-        self.settings.qrz_fetch_after_logid = after_logid;
-        self.settings.qrz_fetch_started_unix = started_unix;
+    /// Move the whole-book QRZ fetch's resume point in `book` (persisted by the caller), the same
+    /// narrow mutation as [`Self::set_qrz_sync_cursor`]: the next page's `AFTERLOGID` and when the
+    /// fetch began, or `(0, 0)` once its last page is merged. Written only on `turn`, as
+    /// [`Self::set_qrz_sync_cursor`] is.
+    pub fn set_qrz_fetch_cursor(
+        &mut self,
+        book: &str,
+        turn: u64,
+        after_logid: u64,
+        started_unix: u64,
+    ) {
+        if self.qrz_book_turn(book) != turn {
+            return;
+        }
+        let mut place = self.settings.qrz_sync_place(book);
+        place.fetch_after_logid = after_logid;
+        place.fetch_started_unix = started_unix;
+        self.settings.set_qrz_sync_place(book, place);
+    }
+
+    /// Make `book` the QRZ logbook whose place Settings show, at the start of a sync that uses its
+    /// key ([`Settings::select_qrz_book`]). The same narrow mutation as the cursors.
+    pub fn select_qrz_book(&mut self, book: &str) {
+        self.settings.select_qrz_book(book);
+    }
+
+    /// Forget where the sync stands in `book`'s QRZ logbook (persisted by the caller): its key
+    /// changed, or its profile is gone, so the next sync with that keychain user fetches its book
+    /// whole. The same narrow mutation as the cursors. A sync running in that book moves no
+    /// cursor of it from here on ([`Self::qrz_book_turn`]).
+    pub fn forget_qrz_book(&mut self, book: &str) {
+        self.settings
+            .set_qrz_sync_place(book, crate::settings::QrzSyncPlace::default());
+        *self.qrz_book_turns.entry(book.to_string()).or_default() += 1;
+    }
+
+    /// `book`'s turn: how many times its place was forgotten this run. A sync takes it as it
+    /// starts and hands it to the cursor setters.
+    pub fn qrz_book_turn(&self, book: &str) -> u64 {
+        self.qrz_book_turns.get(book).copied().unwrap_or(0)
+    }
+
+    /// Every book's turn ([`Self::qrz_book_turn`]), for a sync that does not yet know which book
+    /// its key opens: it takes them all before it reads the key.
+    pub fn qrz_book_turns(&self) -> std::collections::BTreeMap<String, u64> {
+        self.qrz_book_turns.clone()
     }
 
     /// Record the sound card each TX audio device is on ([`Settings::tx_card_models`], persisted by
@@ -10015,6 +10296,7 @@ impl Engine {
         // let the loop apply that TX frequency to whichever rig came next.
         // Marking dirty commands the NEW radio back to simplex instead.
         self.tx_split_confirmed_hz = None; // the radio moved — the confirmation is void
+        self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
         self.split_standing = None; // …and the split the OLD radio had is not the new one's
                                     // The new radio gets `S 0` (below) when either was in doubt.
@@ -10664,6 +10946,7 @@ impl Engine {
         // A plain QSY always returns the rig to SIMPLEX — leftover split from a
         // pile-up must never silently shift TX on the next frequency.
         self.tx_split_confirmed_hz = None; // the radio moved — the confirmation is void
+        self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.split_qsy_gen = self.split_qsy_gen.wrapping_add(1);
         self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
         if self.split_tx_mhz.take().is_some() || self.split_unknown {
@@ -10733,6 +11016,29 @@ impl Engine {
     /// mirrors the knob. Updates the band from the frequency; leaves the operating mode +
     /// sideband to the rig-mode policy (the radio loop still owns what it commands).
     pub fn observe_rig_freq(&mut self, hz: u64) {
+        self.observe_rig_freq_as(hz, false, true);
+    }
+
+    /// [`Self::observe_rig_freq`] for the first dial read after the radio loop selected VFO A or
+    /// B: the radio now receives on the other VFO, whose frequency this is. The dial follows it,
+    /// but it is no knob QSY, so the split stands. Treated as one, it turned split off (`S 0 VFOA`),
+    /// which on an Icom behind Hamlib also selects VFO A: pressing B with split on snapped the
+    /// radio back to A.
+    ///
+    /// ⛔ `tx_stays_on_vfo_a`: the radio loop's word that VFO B was selected on an Icom behind
+    /// Hamlib, which under split then receives on B and TRANSMITS ON A. With a split acknowledged,
+    /// the dial this read replaces is VFO A's frequency, and the licence gate judges it from here
+    /// ([`Self::split_tx_on_vfo_a_hz`]); any other select puts the split back the right way round.
+    pub fn observe_rig_freq_after_vfo_select(&mut self, hz: u64, tx_stays_on_vfo_a: bool) {
+        let vfo_a_hz = (self.settings.dial_mhz * 1e6).round() as u64;
+        self.split_tx_on_vfo_a_hz =
+            (tx_stays_on_vfo_a && self.tx_split_confirmed_hz.is_some()).then_some(vfo_a_hz);
+        self.observe_rig_freq_as(hz, true, true);
+    }
+
+    /// `split_may_hold`: false only for the reading a PTT read has just confirmed as a knob
+    /// turned onto the split's TX frequency ([`Self::observe_rig_ptt_read`]).
+    fn observe_rig_freq_as(&mut self, hz: u64, vfo_select: bool, split_may_hold: bool) {
         let mhz = hz as f64 / 1_000_000.0;
         // Is this the first thing the CAT link has ever said? Then it is not a knob move at
         // all: it is the link reporting where the rig ALREADY was, which is the boot seed's
@@ -10743,6 +11049,11 @@ impl Engine {
         // `rig_dial_seen`.
         let link_opened = !self.rig_dial_seen;
         self.rig_dial_seen = true;
+        // Every reading replaces the split's keyed belief (the arm below the satellite one).
+        let split_tx_now = self.split_tx_read(hz);
+        let split_was_keyed = std::mem::take(&mut self.split_inferred_keyed);
+        let split_tx_unkeyed = std::mem::take(&mut self.split_tx_read_unkeyed);
+        let split_knob_pending = self.split_knob_pending.take().is_some();
         // Where the dial was, for a contact a band change below ends (`on_band_change`).
         let made_on = self.made_on_now();
         // A knob move DURING A PASS, inside the transponder, is not a QSY — it
@@ -10777,14 +11088,57 @@ impl Engine {
             SatObservation::Held => return,
             SatObservation::NotOurs => {}
         }
+        // ⭐ A STANDING TERRESTRIAL SPLIT, READ BACK OFF THE RIG, IS NOT A KNOB QSY — the
+        // satellite arm above answers the same question for a pass. Keyed in split, an Icom
+        // reports its TRANSMIT VFO, and the radio loop's guards on that (`rig_keyed`) answer from
+        // a PTT poll up to a second old: key the radio's own mic or paddle and a dial read in that
+        // window comes back with the TX frequency. Falling through cleared the split mid-over.
+        //
+        // So the split's TX frequency coming back is the rig transmitting: nothing is adopted,
+        // the split stands, and the loop stands its dial reader and dial pushes down on it
+        // ([`Self::split_inferred_keyed`]). The receive dial coming back while that belief stands
+        // (the unkey) is no QSY either.
+        //
+        // Both are judged against the pair as it stood when the belief was set
+        // (`split_keyed_legs`), so an app retune made mid-over is not undone by the old receive
+        // VFO coming back.
+        //
+        // Two readings stay knob moves: any other frequency, a nudge of a few hertz included, and
+        // a knob turned onto the TX frequency. That one is told from a keyed rig by the PTT
+        // reads around it, "not transmitting" before it and again after it
+        // ([`Self::observe_rig_ptt_read`]); one read before it is not enough, as the rig can key
+        // again between that read and the dial read. Until the second read it is held like any
+        // TX reading. A VFO select is its own arm and is left exactly as it was.
+        if !vfo_select && split_may_hold {
+            if split_tx_now {
+                if !split_was_keyed {
+                    let dial_hz = (self.settings.dial_mhz * 1e6).round() as u64;
+                    self.split_keyed_legs = (dial_hz, hz);
+                }
+                if split_tx_unkeyed || split_knob_pending {
+                    self.split_knob_pending = Some(hz);
+                }
+                self.split_inferred_keyed = true;
+                return;
+            }
+            if split_was_keyed
+                && self.split_keyed_legs.0.abs_diff(hz) <= SPLIT_VFO_READ_TOLERANCE_HZ
+            {
+                return;
+            }
+        }
         // A knob QSY returns the rig to simplex, exactly like an app-commanded retune
         // (set_frequency): otherwise a manual split's TX VFO would be left on the OLD dial —
         // transmitting off-frequency — and the SPLIT badge would lie about the offset.
-        self.tx_split_confirmed_hz = None; // the radio moved — the confirmation is void
-        self.split_qsy_gen = self.split_qsy_gen.wrapping_add(1);
-        self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
-        if self.split_tx_mhz.take().is_some() || self.split_unknown {
-            self.split_dirty = true;
+        // A VFO select is not one: the radio's split is as it was.
+        if !vfo_select {
+            self.split_tx_on_vfo_a_hz = None;
+            self.tx_split_confirmed_hz = None; // the radio moved — the confirmation is void
+            self.split_qsy_gen = self.split_qsy_gen.wrapping_add(1);
+            self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
+            if self.split_tx_mhz.take().is_some() || self.split_unknown {
+                self.split_dirty = true;
+            }
         }
         // A cross-band knob QSY is a leave-event for the per-(band, mode) dial memory
         // too — bank the residency being left before adopting the knob's dial. An
@@ -11197,8 +11551,8 @@ impl Engine {
             Tier::Ft4 => "FT4",
             _ => "",
         };
-        // JS8 reads the operator's own frequency list when there is one (Settings ▸ Digital ▸
-        // JS8), JS8Call's table otherwise.
+        // JS8 reads the operator's own frequency list when there is one (Settings ▸ JS8),
+        // JS8Call's table otherwise.
         let mut plan = if tier == Tier::Js8 {
             crate::bandplan::js8_plan_from(self.settings.js8_frequencies.as_deref())
         } else {
@@ -11217,8 +11571,8 @@ impl Engine {
         // can actually check. Operator-confirmed 2026-09-14. See `bandplan::is_us_callsign`.
         //
         // Applied BEFORE the operator's overrides, so
-        // Settings ▸ Frequencies still wins, and a band pick lands on exactly this row (the
-        // Digital arm of `band_pick_default` reads `band_plan`).
+        // Settings ▸ FT8 / FT4 ▸ Working Frequencies still wins, and a band pick lands on exactly
+        // this row (the Digital arm of `band_pick_default` reads `band_plan`).
         if tier == Tier::Ft8 && !crate::bandplan::is_us_callsign(&self.settings.mycall) {
             if let Some(c) = plan.iter_mut().find(|c| c.band == "60m") {
                 c.dial_mhz = crate::bandplan::SIXTY_M_FT8_WORLDWIDE_MHZ;
@@ -11968,6 +12322,8 @@ impl Engine {
                 | OperatingMode::Rtty
                 | OperatingMode::Keyboard
         );
+        // Whether this entry LEAVES another section: a re-assert of Digital is not one.
+        let was_digital = self.settings.operating_mode == OperatingMode::Digital;
         self.settings.operating_mode = om;
         // The Keyboard section's modem is named by the entry ("keyboard" is PSK, "jtty" JTTY);
         // every other section leaves it as it was.
@@ -12015,6 +12371,25 @@ impl Engine {
             let band = self.settings.band.clone();
             self.tune_dial_with_reset(dial, &band, &sideband, DialOrigin::Operator, &mut reset);
             re_homed = true;
+        }
+        // ⛔ THE FT SCREENS RUN THEIR OWN SPLIT (Split Operation), so a split the operator set on
+        // another screen ends on the way in, as a QSY ends it, whether or not the dial moves. An
+        // entry that kept the dial carried the CW or Phone split into FT, and the radio stayed in
+        // it (an FTDX10 report). WSJT-X turns a split it finds off whenever it sets its state
+        // without one (`HamlibTransceiver::do_tx_frequency`). A held pass keeps its uplink split.
+        // A spot worked into FT sets its own split after this entry (`work_spot_split`), and a
+        // re-assert of the FT section (the screen opening for that spot, an FT8/FT4 click) is no
+        // entry, so it keeps that cluster SPLIT-on-Work.
+        if entry.mode == OperatingMode::Digital
+            && !was_digital
+            && (self.split_tx_mhz.is_some() || self.split_unknown)
+            && self.sat_tune.is_none()
+            && self.sat_dial_owner.is_none()
+        {
+            self.split_tx_mhz = None;
+            self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
+            self.split_dirty = true;
+            self.tx_split_confirmed_hz = None;
         }
         if let Some(sideband) = carried {
             self.dial_residency = Some(DialResidency {
@@ -12324,7 +12699,7 @@ impl Engine {
         self.sstv_tune_with_arming(dial_mhz, band, mode, true);
     }
 
-    /// The SSTV screen's own tune on opening (#451, Settings ▸ Digital ▸ SSTV ▸ tune to the band's
+    /// The SSTV screen's own tune on opening (#451, Settings ▸ SSTV ▸ tune to the band's
     /// SSTV frequency when SSTV opens): [`Self::sstv_tune`] — Phone claimed, the FM hold — but the
     /// APP's tune, not the operator's, and one that never arms Phone's Enable-TX latch. It declares machinery
     /// provenance ([`Self::machinery_tune`]'s), so the channel never enters the per-(band, mode)
@@ -12535,6 +12910,19 @@ impl Engine {
         self.observed_vfo = Some((vfo_b, now_unix_secs()));
     }
 
+    /// The radio loop's report that a split command put the radio back on VFO A by itself: on an
+    /// Icom behind Hamlib every `S` selects the receive VFO first (`07 00`). The belief and the
+    /// reading both become A, as the radio now is: an IC-7300, IC-705 or IC-905 cannot be asked
+    /// which VFO it is on, so nothing else would correct the indicator. An A/B press not yet
+    /// written is newer than the split and keeps its own answer ([`Self::active_vfo_b_effective`]).
+    pub fn rig_reselected_vfo_a(&mut self) {
+        if !self.vfo_dirty {
+            self.active_vfo_b = false;
+        }
+        self.observe_rig_vfo(false);
+        self.split_tx_on_vfo_a_hz = None;
+    }
+
     /// WHICH VFO TO REPORT — the rig's answer when we have a fresh one, the commanded value
     /// otherwise.
     ///
@@ -12669,6 +13057,7 @@ impl Engine {
         }
         // The rig refused: whatever we thought it acknowledged is no longer true.
         self.tx_split_confirmed_hz = None;
+        self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.split_standing = None;
     }
 
@@ -12758,6 +13147,9 @@ impl Engine {
             }
         }
         self.tx_split_confirmed_hz = standing.map(|s| s.hz);
+        if standing.is_none() {
+            self.split_tx_on_vfo_a_hz = None;
+        }
         if let Some(s) = standing {
             self.tx_split_confirmed_rx = s.rx;
             self.sat_uplink_acked_hz = s.sat_uplink_acked_hz;
@@ -12784,6 +13176,7 @@ impl Engine {
         self.split_standing = None;
         self.split_unknown = false;
         self.tx_split_confirmed_hz = None;
+        self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.sat_uplink_acked_hz = None;
     }
 
@@ -12793,6 +13186,7 @@ impl Engine {
     pub fn rig_split_unknown(&mut self) {
         self.split_standing = None;
         self.tx_split_confirmed_hz = None;
+        self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.split_unknown = true;
     }
 
@@ -12801,12 +13195,22 @@ impl Engine {
     /// returns to simplex. Marks the request dirty so `take_split_request` picks it up.
     pub fn request_split(&mut self, tx_mhz: Option<f64>) {
         self.remote_actuation.revoke();
+        if tx_mhz.is_none() {
+            // No split, so no split TX frequency for a keyed rig to report.
+            self.split_inferred_keyed = false;
+            self.split_tx_read_unkeyed = false;
+            self.split_knob_pending = None;
+        }
         self.split_tx_mhz = tx_mhz;
         self.split_dirty = true;
         // A NEW request retires the old acknowledgement immediately — the rig has not answered
         // this one yet, so between here and the ack there is nothing confirmed to judge. TX
         // locks for that gap, which is the correct direction.
         self.tx_split_confirmed_hz = None;
+        // ⛔ NOT the reversed split's VFO A: a request is not a write, and a request refused
+        // under a held PTT puts the standing split back (`split_refused_while_keyed`), still
+        // reversed on the radio. Inert while nothing is acknowledged; an acknowledged write
+        // clears it (`rig_split_applied_on`).
     }
 
     /// Set (`Some("USB"|"LSB"|"FM")`) or clear (`None` = AUTO) the transient Phone mode override
@@ -14039,9 +14443,21 @@ impl Engine {
             "serial" => CwKeyerBackend::Serial,
             _ => CwKeyerBackend::Cat,
         };
+        // The keyer is the radio's own: the radio in use's profile takes it too, or the next
+        // settings read (which re-mirrors the profile) would hand the form the old keyer to save.
+        let (active, keyer) = (self.settings.active_radio, self.settings.cw_keyer);
+        if let Some(p) = self.settings.radios.iter_mut().find(|p| p.id == active) {
+            p.cw_keyer = keyer;
+        }
         if pitch_hz > 0.0 {
             self.settings.cw_pitch_hz = pitch_hz.clamp(300.0, 1200.0);
         }
+    }
+
+    /// Whether a CW abort ([`Self::stop_cw`]) waits for the radio loop to take it: a word the loop
+    /// was about to key after its split writes keys nothing.
+    pub fn cw_abort_pending(&self) -> bool {
+        self.cw_abort
     }
 
     /// Abort CW in progress: the radio loop stops the rig and the queue is cleared.
@@ -14414,7 +14830,7 @@ impl Engine {
     ///
     /// ⚠️ NEEDS-BENCH: verified by unit test only. There is no rig on the dev box, so the
     /// commanded level has not been read back off real hardware.
-    fn active_power_ceiling(&self) -> f32 {
+    pub fn active_power_ceiling(&self) -> f32 {
         if self.sstv_sending || self.sstv_tx.is_some() {
             self.settings.rf_power_ceiling_high_duty()
         } else if self.am_in_force() {
@@ -14456,9 +14872,18 @@ impl Engine {
     /// the loop to command it down now. This is why the earlier version "only worked once": it
     /// clamped the commanded value but never re-asserted against the rig's actual level. Enforcement
     /// only ever LOWERS power, so it is safe-direction. Called each radio-loop tick.
+    ///
+    /// A commanded level above the ceiling is brought down to it too, whatever the rig reads:
+    /// the ceiling is the radio in use's own caps, so a switch onto a radio capped lower, or a
+    /// cap lowered in Settings, would otherwise leave the last radio's level to be commanded
+    /// until something was read back from this one.
     pub fn rf_power_to_command(&mut self) -> Option<(f32, bool)> {
         let ceiling = self.active_power_ceiling();
         let mut force = false;
+        if self.rf_power.is_some_and(|p| p > ceiling) {
+            self.rf_power = Some(ceiling);
+            force = true;
+        }
         if ceiling < 1.0 {
             // 0.02 epsilon absorbs rig readback rounding so a settled cap doesn't re-command.
             if self
@@ -14969,7 +15394,7 @@ impl Engine {
     /// with its hard end). What [`TxOwner::Cw`] means, asked on its own by the keying paths that
     /// take no owner: a tune carrier, manual PTT and the FT slot planner each refuse a NEW key
     /// while it holds, so nothing keys on top of a CW word.
-    fn cw_sending(&self) -> bool {
+    pub fn cw_sending(&self) -> bool {
         !self.cw_queue.is_empty() || self.cw_keying()
     }
 
@@ -15164,7 +15589,10 @@ impl Engine {
         {
             return;
         }
-        let keyed = self.rig_keyed || self.sat_inferred_keyed || owner.is_some();
+        let keyed = self.rig_keyed
+            || self.sat_inferred_keyed
+            || self.split_inferred_keyed
+            || owner.is_some();
         let now = now_unix_secs();
         let extends_open_over = self
             .measured_over
@@ -19477,6 +19905,7 @@ impl Engine {
             || self.tx_owner().is_some()
             || self.rig_keyed
             || self.sat_inferred_keyed
+            || self.split_inferred_keyed
         {
             return None;
         }
@@ -20040,6 +20469,7 @@ impl Engine {
         // In the log: JTTY's Log QSO prompt for this station is answered.
         self.jtty_contact_logged(&rec.call);
         self.push_to_hrd(&rec);
+        self.push_to_adif_tcp(&rec);
         self.push_to_n1mm(&rec);
         // ...and to the WSJT-X UDP sink, which is the one a logger actually logs from. The
         // N1MM push above is a `<contactinfo>` broadcast that N1MM itself never reads inbound
@@ -20230,12 +20660,14 @@ impl Engine {
     pub fn settle_gone_rows(&mut self) {
         let (ids, all) = self.station.take_rows_gone();
         self.hrd_purged_since_take |= all;
+        self.adif_tcp_purged_since_take |= all;
         if !all && ids.is_empty() {
             return;
         }
         let ids: std::collections::HashSet<_> = ids.into_iter().collect();
         let gone = |rec: &QsoRecord| all || rec.id.is_some_and(|id| ids.contains(&id));
         self.hrd_pending.retain(|rec| !gone(rec));
+        self.adif_tcp_pending.retain(|rec| !gone(rec));
         self.held_forget(gone);
     }
 
@@ -20502,6 +20934,72 @@ impl Engine {
         }
     }
 
+    /// #529: queue a logged contact for the TCP ADIF output, when it is on (a host is set). Bounded
+    /// as HRD's queue is: past [`ADIF_TCP_QUEUE_MAX`] the oldest goes.
+    fn push_to_adif_tcp(&mut self, rec: &QsoRecord) {
+        if self.adif_tcp_target().is_none() {
+            return;
+        }
+        self.adif_tcp_pending.push_back(rec.clone());
+        while self.adif_tcp_pending.len() > ADIF_TCP_QUEUE_MAX {
+            self.adif_tcp_pending.pop_front();
+        }
+    }
+
+    /// The TCP ADIF output's logger (host, port), `None` when the output is off.
+    pub fn adif_tcp_target(&self) -> Option<(String, u16)> {
+        let host = self.settings.adif_tcp_host.trim();
+        (!host.is_empty() && self.settings.adif_tcp_port != 0)
+            .then(|| (host.to_string(), self.settings.adif_tcp_port))
+    }
+
+    /// The record the TCP ADIF output sends: the one HRD Logbook gets ([`Self::hrd_datagram`]),
+    /// as it goes to the operator's own logger on their own network: their own record, with the
+    /// station's call and grid where the record has none.
+    pub fn adif_tcp_record(&self, rec: &QsoRecord) -> String {
+        self.hrd_datagram(rec)
+    }
+
+    /// Take the queued contacts for the TCP ADIF output to send, when a send is due at
+    /// `now_unix` (none while waiting after the logger was not there, [`ADIF_TCP_RETRY_SECS`]).
+    /// The shell sends each off the lock and reports back ([`Self::note_adif_tcp_sent`],
+    /// [`Self::adif_tcp_unreachable`]).
+    pub fn take_adif_tcp_pending(&mut self, now_unix: u64) -> Vec<QsoRecord> {
+        if now_unix < self.adif_tcp_retry_at {
+            return Vec::new();
+        }
+        self.adif_tcp_purged_since_take = false;
+        self.adif_tcp_pending.drain(..).collect()
+    }
+
+    /// Whether `rec`, taken by the TCP ADIF drain, has since left the log: it is not sent, or put
+    /// back. As [`Self::hrd_cancelled`].
+    pub fn adif_tcp_cancelled(&self, rec: &QsoRecord) -> bool {
+        self.adif_tcp_purged_since_take || self.station.deleted(rec)
+    }
+
+    /// The logger took a connection: the link is up.
+    pub fn note_adif_tcp_sent(&mut self) {
+        self.adif_tcp_link_up = Some(true);
+    }
+
+    /// No logger was there and the drain stopped: `unsent` is the contact that failed and every one
+    /// after it the drain took, in the order they were logged. They go back ahead of anything
+    /// logged since (a contact deleted meanwhile is left out), bounded, and the next try waits
+    /// [`ADIF_TCP_RETRY_SECS`] from `now_unix`.
+    pub fn adif_tcp_unreachable(&mut self, unsent: Vec<QsoRecord>, now_unix: u64) {
+        self.adif_tcp_link_up = Some(false);
+        self.adif_tcp_retry_at = now_unix + ADIF_TCP_RETRY_SECS;
+        for rec in unsent.into_iter().rev() {
+            if !self.adif_tcp_cancelled(&rec) {
+                self.adif_tcp_pending.push_front(rec);
+            }
+        }
+        while self.adif_tcp_pending.len() > ADIF_TCP_QUEUE_MAX {
+            self.adif_tcp_pending.pop_front();
+        }
+    }
+
     /// Broadcast a logged QSO as an N1MM `<contactinfo>` datagram — the STANDING
     /// output, on for every logged contact rather than only during a Field Day
     /// event. Live map/dashboard consumers (GridTracker and similar) plot each
@@ -20753,13 +21251,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
                 station: Box::new({
                     let mut s = QsoStation::calling_cq(&mycall, &mygrid);
                     s.cq_call_cap = self.cq_call_budget();
-                    if let Some(d) = &self.cq_dir {
+                    if let Some(typed) = self.cq_typed.take() {
+                        // The Tx6 row's text, as the packer sends it.
+                        s.override_next(typed);
+                    } else if let Some(d) = &self.cq_dir {
                         // Directed run: "CQ DX <me> <grid>" instead of plain.
-                        s.override_next(Msg::Cq {
-                            de: mycall.clone(),
-                            grid: mygrid.clone(),
-                            dir: d.clone(),
-                        });
+                        s.set_cq_dir(d);
                     }
                     s
                 }),
@@ -20824,8 +21321,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
             _ => {}
         }
         // Carry the operator's RR73/RRR preference into a fresh QSO sequencer.
+        let rrr = self.confirm_with_rrr();
         if let Mode::Qso { station, .. } = &mut self.mode {
-            station.confirm_with_rrr = self.settings.prefer_rrr;
+            station.confirm_with_rrr = rrr;
         }
         // ⭐ THE CONTEST'S OWN FT8/FT4 MESSAGES — chosen here and in `set_tier`, the two places
         // the contest and the tier meet. A new station speaks Field Day's, so for Field Day,
@@ -21177,7 +21675,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             &mygrid,
             dxcall,
             context.as_ref().map(|(m, s)| (m, *s)),
-            self.settings.prefer_rrr,
+            self.confirm_with_rrr(),
             self.skip_tx1,
         );
         // Hound (DXpedition) QSOs end on the Fox's RR73 with NO parting 73 —
@@ -21394,6 +21892,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         let mycall = self.settings.mycall.clone();
         let mygrid = self.settings.mygrid.clone();
+        let rrr = self.confirm_with_rrr();
         match &mut self.mode {
             Mode::FieldDay { station, running } => station.rearm(*running),
             _ if self.cq_running => {
@@ -21405,14 +21904,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
                     self.cleared_dx_calls.push(cleared);
                 }
                 let mut s = QsoStation::calling_cq(&mycall, &mygrid);
-                s.confirm_with_rrr = self.settings.prefer_rrr;
+                s.confirm_with_rrr = rrr;
                 s.cq_call_cap = self.cq_call_budget();
                 if let Some(d) = &self.cq_dir {
-                    s.override_next(Msg::Cq {
-                        de: mycall.clone(),
-                        grid: mygrid.clone(),
-                        dir: d.clone(),
-                    });
+                    s.set_cq_dir(d);
                 }
                 self.mode = Mode::Qso {
                     station: Box::new(s),
@@ -22445,8 +22940,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
             Some(dx) => addressed_free_text(&mycall, dx, text),
             None => tempo_core::message::Msg::Other(text.to_string()),
         };
-        // Free text goes on the air as it is (`QsoStation::hashed_form` passes `Msg::Other`).
-        if let Some(why) = self.ft_refusal(&msg.to_text()) {
+        // Free text goes on the air as it is (`QsoStation::hashed_form` passes `Msg::Other`), and
+        // never as another station ([`Self::sender_refusal`]).
+        if let Some(why) = self
+            .ft_refusal(&msg.to_text())
+            .or_else(|| self.sender_refusal(text, &msg.to_text()))
+        {
             return Err(why);
         }
         if let Mode::Qso { station, .. } = &mut self.mode {
@@ -22498,9 +22997,24 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// free text as typed. WSJT-X keys a Tx box's text as it stands (`ui->tx5->currentText()`,
     /// `widgets/mainwindow.cpp:7903`), refused or not.
     pub fn override_next_tx_refusal(&self, dxcall: &str, text: &str) -> Option<String> {
+        let text = &self.tx_row_air_grid(text);
         let mycall = &self.settings.mycall;
         let row = QsoStation::answering(mycall, "", dxcall).tx_row(text);
-        self.ft_refusal(&QsoStation::on_air_form(mycall, dxcall, row).to_text())
+        let on_air = QsoStation::on_air_form(mycall, dxcall, row).to_text();
+        // ⛔ …and never an over sent as another station ([`Self::sender_refusal`]). A row under one
+        // of this station's own calls (a row a screen drew before the call was saved, another
+        // profile's call) is not another station's: the key-time call check refuses it, and says
+        // why in its own words ([`ft_over_call_refusal`]).
+        let own_call = Msg::parse(&on_air)
+            .sender()
+            .is_some_and(|de| self.is_own_call(de));
+        self.ft_refusal(&on_air)
+            .or_else(|| self.row_reading_refusal(text, &on_air))
+            .or_else(|| {
+                (!own_call)
+                    .then(|| self.sender_refusal(text, &on_air))
+                    .flatten()
+            })
     }
 
     // ----- command delegates ----------------------------------------------
@@ -22735,7 +23249,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if self.tier_is_rx_only(self.app.tier()) {
             return Err("transmit unavailable for this tier".into());
         }
-        if let Some(why) = self.ft_refusal(&on_air.to_text()) {
+        // A logger's text is held to the operator's own: never an over sent as another station
+        // ([`Self::sender_refusal`]).
+        if let Some(why) = self
+            .ft_refusal(&on_air.to_text())
+            .or_else(|| self.sender_refusal(text, &on_air.to_text()))
+        {
             return Err(why);
         }
         if let Mode::Qso { station, .. } = &mut self.mode {
@@ -22822,6 +23341,17 @@ Pick the one you operate from on the Contesting tab in Settings.",
     }
 
     fn set_tier_with_installer_and_reset(
+        &mut self,
+        tier: Tier,
+        install: impl FnOnce(&mut Self, Box<dyn SignalSource>),
+        reset: impl FnMut(),
+    ) {
+        self.set_tier_with_installer_and_reset_inner(tier, install, reset);
+        // FT4 is always RR73: the live station's next Tx4 follows the tier it now runs.
+        self.refresh_live_roger();
+    }
+
+    fn set_tier_with_installer_and_reset_inner(
         &mut self,
         tier: Tier,
         install: impl FnOnce(&mut Self, Box<dyn SignalSource>),
@@ -23024,10 +23554,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         // WSJT-X-style: switching the mode moves the rig to the NEW mode's dial for the
         // CURRENT band (FT8 14.074 → FT4 14.080; FT1 → the native plan), honoring any
-        // Settings ▸ Frequencies overrides — so you land where the new mode actually calls
-        // instead of being left on the old tier's frequency. In-band QSY (band unchanged),
-        // so the decode context is preserved. Companion mode tracks the upstream rig, so
-        // skip it there. (`band_plan()` is tier-aware off the just-set tier.)
+        // Settings ▸ FT8 / FT4 ▸ Working Frequencies overrides — so you land where the new mode
+        // actually calls instead of being left on the old tier's frequency. In-band QSY (band
+        // unchanged), so the decode context is preserved. Companion mode tracks the upstream rig,
+        // so skip it there. (`band_plan()` is tier-aware off the just-set tier.)
         //
         // A HELD PASS OWNS THE DIAL (sat-FT plan, 2026-08-10): a tier flip mid-pass is a
         // TIMING/codec change — the bird's downlink is the only correct dial, and the
@@ -23255,6 +23785,27 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.app.tier()
     }
 
+    /// Tx4's RRR (true) or RR73 for a station starting now: Settings' choice under WSJT-X's rule
+    /// (`tempo_core::tx4`), so a compound call off its short list sends RRR and FT4 sends RR73.
+    fn confirm_with_rrr(&self) -> bool {
+        tempo_core::tx4::tx4_rrr(
+            self.settings.prefer_rrr,
+            &self.settings.mycall,
+            self.tier() == Tier::Ft4,
+        )
+    }
+
+    /// The roger choice, re-read for the station live now ([`QsoStation::set_confirm_with_rrr`]): after a
+    /// settings change (Settings, Alt+R / Ctrl+R, a new call) and a tier change, so the next Tx4 is the
+    /// one the screen shows. A QSO or CQ-run station only; Field Day's contest exchange has no RR73/RRR
+    /// choice and is left alone.
+    fn refresh_live_roger(&mut self) {
+        let rrr = self.confirm_with_rrr();
+        if let Mode::Qso { station, .. } = &mut self.mode {
+            station.set_confirm_with_rrr(rrr);
+        }
+    }
+
     /// Whether the operator's identity is sufficient to transmit a STANDARD
     /// structured message — a real callsign AND a valid Maidenhead grid, exactly
     /// what WSJT-X requires to build a CQ/Tx1. The command layer calls this before
@@ -23292,6 +23843,13 @@ Pick the one you operate from on the Contesting tab in Settings.",
         Ok(())
     }
 
+    /// The count of Stop TX presses for this engine, readable without its lock: the radio loop
+    /// holds the lock through an over's key-time CAT (Split Operation's writes), and a stop
+    /// pressed then must land before the key, not after every write ([`StopTx`]).
+    pub fn stop_tx_handle(&self) -> StopTx {
+        self.stop_tx.clone()
+    }
+
     /// Update the next-slot-boundary countdown (ms) shown in the UI TopBar.
     pub fn set_slot_timing(&mut self, next_slot_ms: u64) {
         self.app.set_slot_timing(next_slot_ms);
@@ -23301,6 +23859,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// clear the TX indicator. Wired to the WSJT-X UDP "HaltTx" control so a
     /// logger / JTAlert can stop Tempo keying.
     pub fn halt_tx(&mut self) {
+        self.stop_tx.press();
         self.remote_transmit = None;
         // Kill any over planned before this instant — even one whose gate values
         // all match again by commit time (commit_tx checks the generation).
@@ -25483,6 +26042,13 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// channel's Doppler correction confirms its writes by it ([`aprs_iss`]).
     pub fn rig_freq_read(&mut self, hz: u64) {
         self.aprs_iss_rig_read(hz);
+        // A fresh "not transmitting" speaks only for the reading right after it: a reading of
+        // anything but the split's TX frequency spends it here, whether or not the loop goes on
+        // to hand it to `observe_rig_freq` (an unchanged dial never reaches it).
+        if !self.split_tx_read(hz) {
+            self.split_tx_read_unkeyed = false;
+            self.split_knob_pending = None;
+        }
     }
 
     /// The radio loop pushed a dial and the rig ACKNOWLEDGED it — confirm a
@@ -25524,6 +26090,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if !on {
             // The rig is not split. Anything we believed it had acknowledged is void.
             self.tx_split_confirmed_hz = None;
+            self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
             self.split_standing = None;
             self.split_unknown = false;
         }
@@ -25596,6 +26163,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // gate judges from here until something contradicts it.
         self.tx_split_confirmed_hz = Some(tx_hz);
         self.tx_split_confirmed_rx = rx;
+        // A split write the rig took leaves it receiving on A and transmitting on B.
+        self.split_tx_on_vfo_a_hz = None;
         // Whether it is the satellite's own uplink, recorded now: the next Doppler tick moves the
         // identity `sat_tx_mode_for_split` checks on to an uplink the loop has not written yet,
         // while the rig still transmits on this one ([`Self::sat_uplink_word`]).
@@ -26134,6 +26703,66 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.sat_inferred_keyed
     }
 
+    /// The rig is transmitting, inferred from the frequency it reported: the last dial reading
+    /// was a standing terrestrial split's TX frequency, which a keyed rig in split reports
+    /// ([`Self::observe_rig_freq`]). The terrestrial twin of [`Self::sat_inferred_keyed`],
+    /// read by the radio loop beside it. Released by any other reading, by a fresh PTT read
+    /// that says off ([`Self::observe_rig_ptt_read`]), by a CAT trip
+    /// ([`Self::clear_inferred_keyed`]) and by the split ending ([`Self::request_split`]).
+    pub fn split_inferred_keyed(&self) -> bool {
+        self.split_inferred_keyed
+    }
+
+    /// The CAT link went down: both keys inferred from the frequency go with it, the satellite
+    /// one and the split one. A dead link says nothing about whether the rig is transmitting, and
+    /// a belief left standing would hold the radio loop's CAT rebuild off, which waits for an
+    /// unkeyed rig. The radio loop calls this where it drops its polled `rig_keyed` on a trip.
+    pub fn clear_inferred_keyed(&mut self) {
+        self.sat_inferred_keyed = false;
+        self.split_inferred_keyed = false;
+        self.split_tx_read_unkeyed = false;
+        self.split_knob_pending = None;
+        self.last_ptt_read_on = false;
+    }
+
+    /// [`Self::split_tx_reading`], or, while the keyed belief stands, the TX frequency it was
+    /// set on (`split_keyed_legs`): the rig is still keyed on that pair.
+    ///
+    /// ⛔ Once the split is gone from the engine (an app retune turned it off), the old pair is
+    /// believed only while the radio's PTT read says it is transmitting. With no PTT read to say
+    /// so (a radio that never answers it, or one whose answer died), a reading of the old TX
+    /// frequency could renew the belief for ever: a knob parked there would hold the retune
+    /// back for good, the display on the new frequency and the radio on the old one, and a
+    /// Nexus key would then transmit where the licence gate never looked.
+    fn split_tx_read(&self, hz: u64) -> bool {
+        let near = |f: u64| f.abs_diff(hz) <= SPLIT_VFO_READ_TOLERANCE_HZ;
+        let (rx, tx) = self.split_keyed_legs;
+        let pair_holds = self.split_tx_mhz.is_some() || self.last_ptt_read_on;
+        self.split_tx_reading(hz)
+            || (self.split_inferred_keyed && pair_holds && near(tx) && !near(rx))
+    }
+
+    /// Is `hz` the TX frequency of the split standing now, as a keyed rig reports it, and not
+    /// also the receive dial? See [`Self::split_tx_on_rig_hz`].
+    fn split_tx_reading(&self, hz: u64) -> bool {
+        let near = |f: u64| f.abs_diff(hz) <= SPLIT_VFO_READ_TOLERANCE_HZ;
+        let dial_hz = (self.settings.dial_mhz * 1e6).round() as u64;
+        self.split_tx_on_rig_hz().is_some_and(near) && !near(dial_hz)
+    }
+
+    /// The frequency the radio transmits on under the split standing now, as a dial read would
+    /// return it from a keyed rig: VFO A's while the acknowledged split is reversed, else the
+    /// acknowledged split TX dial, else the one asked for (a pending request that has not been
+    /// answered yet). `None` with no split.
+    fn split_tx_on_rig_hz(&self) -> Option<u64> {
+        let asked = self.split_tx_mhz.map(|m| (m * 1e6).round() as u64)?;
+        Some(
+            self.tx_split_confirmed_hz
+                .map(|c| self.split_tx_on_vfo_a_hz.unwrap_or(c))
+                .unwrap_or(asked),
+        )
+    }
+
     /// A PTT read just came back off the rig. `on` is what it said.
     ///
     /// Separate from [`Self::observe_rig_ptt`] because the two answer different
@@ -26143,10 +26772,45 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// honestly retire an inferred key. A poll that says off while the frequency
     /// still says uplink is a rig that has stopped transmitting and not yet been
     /// re-read; the next read settles it either way.
-    pub fn observe_rig_ptt_read(&mut self, on: bool) {
+    ///
+    /// For a terrestrial split it returns the dial it just adopted as a knob, if any: the TX
+    /// frequency read between two "not transmitting" reads ([`Self::observe_rig_freq`]). The
+    /// radio loop then knows the rig's dial is there.
+    pub fn observe_rig_ptt_read(&mut self, on: bool) -> Option<u64> {
+        self.last_ptt_read_on = on;
         if !on {
             self.sat_inferred_keyed = false;
+            if let Some(hz) = self.split_knob_pending.take() {
+                // Not transmitting before the TX reading and not after it: the knob.
+                self.split_inferred_keyed = false;
+                self.split_tx_read_unkeyed = false;
+                self.observe_rig_freq_as(hz, false, false);
+                return Some(hz);
+            }
+            // A split TX reading this read says was not a keyed rig: the next one may be a knob.
+            self.split_tx_read_unkeyed = std::mem::take(&mut self.split_inferred_keyed);
+        } else {
+            self.split_tx_read_unkeyed = false;
+            self.split_knob_pending = None;
         }
+        None
+    }
+
+    /// The radio stopped answering its PTT read: its last answer no longer stands for it, so
+    /// the old frequency pair is not kept on its strength ([`Self::split_tx_read`]).
+    pub fn forget_ptt_read(&mut self) {
+        self.last_ptt_read_on = false;
+    }
+
+    /// A TX reading is waiting for the PTT read that decides it ([`Self::observe_rig_ptt_read`]).
+    /// The radio loop asks for that read at once.
+    pub fn split_knob_pending(&self) -> bool {
+        self.split_knob_pending.is_some()
+    }
+
+    /// A split write is waiting for the radio loop (`take_split_request` has not taken it).
+    pub fn split_request_pending(&self) -> bool {
+        self.split_dirty
     }
 
     /// Is the tracked pass UP? The radio loop mirrors this per tick — see
@@ -28382,7 +29046,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     ///
     /// Only ever an upgrade from disarmed; refuses once the operator has
     /// explicitly stopped the decoder this session, and refuses for good when
-    /// Settings ▸ Digital ▸ PSK ▸ "Start receiving when PSK opens" is off. The
+    /// Settings ▸ Keyboard modes ▸ PSK ▸ "Start receiving when PSK opens" is off. The
     /// policy lives here rather than in the view so it survives a remount and is
     /// testable without a webview. RX ONLY — arming the decoder cannot key
     /// anything (TX starts only from an explicit send behind `psk_tx_gate`).
@@ -28429,6 +29093,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
 
     /// The compact PSK state the UI polls (`get_psk_state`).
     pub fn psk_state(&self) -> PskRxState {
+        let (tx_text, tx_keyed, tx_cut) = self.psk_tx_line();
         PskRxState {
             armed: self.psk_armed,
             afc_hz: self.psk_afc_hz,
@@ -28447,6 +29112,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
             sending: self.psk_sending || !self.psk_queue.is_empty() || self.psk_streaming(),
             latched: self.psk_latched,
             keyer_error: self.psk_keyer_error.clone(),
+            tx_text,
+            tx_keyed,
+            tx_cut,
         }
     }
 
@@ -28809,6 +29477,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if let Some(start) = res.watchdog_start {
             self.tx_watchdog_start = Some(start);
         }
+        // The TX line: what the latch hands the loop this tick is what this session's line
+        // shows as keyed — only when it will actually radiate (`poll_rtty_stream`'s rule: a
+        // gate that went down or a stop in flight means the loop keys none of it).
+        if res.drop.is_none() && !self.psk_abort {
+            if let PskStreamTick::Text(sent) = &res.tick {
+                self.psk_stream_keyed(sent);
+            }
+        }
         match res.drop {
             None => res.tick,
             Some(why) => {
@@ -28840,6 +29516,107 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// Surface (or clear) a PSK TX failure in the cockpit.
     pub fn set_psk_keyer_error(&mut self, e: Option<String>) {
         self.psk_keyer_error = e;
+    }
+
+    // ----- THE PSK TX LINE — display bookkeeping only. -----
+    //
+    // RTTY's TX line, PSK's air time. A one-shot over is handed to the radio loop whole by
+    // `poll_psk_one`, so the loop reports that it STARTED keying ([`Self::psk_over_keyed`],
+    // only once the audio ring has it), how far the air has got ([`Self::psk_over_advance`],
+    // every tick) and that it was CUT ([`Self::psk_over_cut`], when the loop consumes an
+    // abort), all on the loop's own clock.
+    //
+    // ⛔ A PURE SIDE EFFECT. These write `psk_tx_over` and nothing else: no TX gate, queue or
+    // abort flag is read or written, and none returns anything the loop could act on.
+
+    /// A one-shot PSK over started keying at loop time `now_ms`: record it for the TX line.
+    ///
+    /// Each character's end comes from the SAME framing the loop keys — the idle preamble
+    /// (`psk_over_bits_for` / `qpsk_over_bits`: the same air time at either symbol rate), then
+    /// each character's varicode and its `00` separator — at the sub-mode's own symbol rate.
+    /// QPSK carries one varicode bit per symbol, so its count is BPSK31's. A character the
+    /// varicode table cannot send (above ASCII) takes no air time and is not shown.
+    pub fn psk_over_keyed(&mut self, text: &str, mode: tempo_core::psk::PskModeKind, now_ms: f64) {
+        // Whatever the last over was, the air has moved on to this one: settle it first.
+        self.psk_over_advance(now_ms);
+        let baud = mode.baud();
+        let bit_ms = 1000.0 / baud as f64;
+        let scale = (baud / tempo_core::psk::BAUD).round().max(1.0) as usize;
+        let mut bits = tempo_core::psk::modulator::PREAMBLE_IDLE_BITS * scale;
+        let (mut chars, mut ends_ms) = (Vec::new(), Vec::new());
+        for c in text.chars() {
+            let n = tempo_core::psk::encode_bits(c.encode_utf8(&mut [0; 4])).len();
+            if n > 0 {
+                bits += n;
+                chars.push(c);
+                ends_ms.push(now_ms + bits as f64 * bit_ms);
+            }
+        }
+        self.psk_tx_over = Some(RttyTxOver {
+            chars,
+            ends_ms,
+            keyed: 0,
+            cut: false,
+            stream: None,
+        });
+    }
+
+    /// The air has reached loop time `now_ms`: every character of the one-shot over whose
+    /// separator has gone out counts as keyed. Idle when no one-shot over is going out.
+    pub fn psk_over_advance(&mut self, now_ms: f64) {
+        if let Some(over) = self.psk_tx_over.as_mut() {
+            if over.stream.is_none() && !over.cut {
+                over.keyed = over
+                    .keyed
+                    .max(over.ends_ms.partition_point(|&end| end <= now_ms));
+            }
+        }
+    }
+
+    /// The loop consumed an abort at loop time `now_ms` and flushed the transmitter: what had
+    /// keyed by then stays keyed on the line, and the rest of the over never went out.
+    pub fn psk_over_cut(&mut self, now_ms: f64) {
+        self.psk_over_advance(now_ms);
+        if let Some(over) = self.psk_tx_over.as_mut() {
+            if over.stream.is_none() && over.keyed < over.chars.len() {
+                over.cut = true;
+            }
+        }
+    }
+
+    /// The latched stream handed these characters to the loop to key: they go onto this latch
+    /// session's TX line as keyed (a new session starts a new line).
+    fn psk_stream_keyed(&mut self, sent: &str) {
+        let chars: Vec<char> = sent.chars().collect();
+        let session = Some(self.psk_latch_start_ms.unwrap_or_default());
+        match self.psk_tx_over.as_mut() {
+            Some(over) if over.stream == session => {
+                over.chars.extend(&chars);
+                let excess = over.chars.len().saturating_sub(RTTY_TX_LINE_TAIL);
+                over.chars.drain(..excess);
+                over.keyed = over.chars.len();
+            }
+            _ => {
+                self.psk_tx_over = Some(RttyTxOver {
+                    keyed: chars.len(),
+                    chars,
+                    ends_ms: Vec::new(),
+                    cut: false,
+                    stream: session,
+                });
+            }
+        }
+    }
+
+    /// What the cockpit's TX line shows: `(text, keyed, cut)` — see [`PskRxState::tx_text`].
+    fn psk_tx_line(&self) -> (String, usize, bool) {
+        keyboard_tx_line(
+            self.psk_tx_over.as_ref(),
+            self.psk_streaming(),
+            Some(self.psk_latch_start_ms.unwrap_or_default()),
+            &self.psk_type_buf,
+            &self.psk_queue,
+        )
     }
 
     /// May the operator's class key the Keyboard section's EMISSION at `dial`? USB always (the
@@ -29331,36 +30108,13 @@ Pick the one you operate from on the Contesting tab in Settings.",
 
     /// What the cockpit's TX line shows: `(text, keyed, cut)` — see [`RttyRxState::tx_text`].
     fn rtty_tx_line(&self) -> (String, usize, bool) {
-        let streaming = self.rtty_streaming();
-        let session = Some(self.rtty_latch_start_ms.unwrap_or_default());
-        let mut text = String::new();
-        let (mut keyed, mut cut) = (0, false);
-        if let Some(over) = &self.rtty_tx_over {
-            let one_shot_going =
-                over.stream.is_none() && !over.cut && over.keyed < over.chars.len();
-            // While a latch streams, only ITS over (or a one-shot still finishing ahead of
-            // it) is current; an earlier session's line is history.
-            if !streaming || one_shot_going || over.stream == session {
-                text.extend(over.chars.iter());
-                keyed = over.keyed;
-                cut = over.cut;
-            }
-        }
-        // Still to go: the latch's un-keyed type-ahead, then any overs queued behind.
-        let mut pending: String = self.rtty_type_buf.iter().collect();
-        for queued in &self.rtty_queue {
-            // One space between overs, unless one is already there (a framed macro opens
-            // with its own line break).
-            let before = pending.chars().last().or_else(|| text.chars().last());
-            if before.is_some_and(|c| !c.is_whitespace())
-                && !queued.starts_with(char::is_whitespace)
-            {
-                pending.push(' ');
-            }
-            pending.push_str(queued);
-        }
-        text.extend(pending.chars().take(RTTY_TX_LINE_PENDING));
-        (text, keyed, cut)
+        keyboard_tx_line(
+            self.rtty_tx_over.as_ref(),
+            self.rtty_streaming(),
+            Some(self.rtty_latch_start_ms.unwrap_or_default()),
+            &self.rtty_type_buf,
+            &self.rtty_queue,
+        )
     }
 
     // ----- RTTY continuous TX (the "TX" latch) — stay keyed and type into
@@ -30270,7 +31024,7 @@ contact yourself."
     /// explicitly stopped the receiver this session. The policy lives here rather than
     /// in the view so it survives a remount and is testable without a webview.
     ///
-    /// Settings ▸ Digital ▸ SSTV ▸ "Start receiving when SSTV opens" turns it off for
+    /// Settings ▸ SSTV ▸ "Start receiving when SSTV opens" turns it off for
     /// good, for the operator monitoring on a shared rig. That switch reaches ONLY this
     /// entry path: the Arm button and the ISS pass arm both call
     /// [`Engine::set_sstv_armed`], an explicit operator act, and are unaffected.
@@ -30734,6 +31488,18 @@ contact yourself."
     /// ([`Self::refuse_cat_reprobe`]). Read under the same lock as the answer.
     pub fn cat_reprobe_refused(&self) -> bool {
         self.cat_reprobe_refused
+    }
+
+    /// Hand the launch's port findings to the radio loop's first CAT status (set once, at launch,
+    /// before the loop starts).
+    pub fn set_launch_port_notes(&mut self, notes: crate::settings::port_follow::PortFollow) {
+        self.launch_port_notes = notes;
+    }
+
+    /// The launch's port findings, once: the radio loop's launch open puts them in front of its
+    /// CAT status ([`crate::settings::port_follow::launch_cat_detail`]).
+    pub fn take_launch_port_notes(&mut self) -> crate::settings::port_follow::PortFollow {
+        std::mem::take(&mut self.launch_port_notes)
     }
 
     /// Consume a pending re-probe request (returns true once per request).
@@ -31772,6 +32538,8 @@ contact yourself."
     ///   4. Otherwise simplex, and the dial is the emission.
     pub(crate) fn tx_freq_verdict(&self) -> TxFreqVerdict {
         if let Some(hz) = self.tx_split_confirmed_hz {
+            // Reversed (VFO B selected on an Icom that transmits on A then): VFO A transmits.
+            let hz = self.split_tx_on_vfo_a_hz.unwrap_or(hz);
             return TxFreqVerdict::Split(hz as f64 / 1e6);
         }
         // A split OFF the radio did not confirm: it may still be split, and nothing says where.
@@ -32308,6 +33076,413 @@ contact yourself."
         self.set_mode("qso-run")
     }
 
+    /// Start a CQ run with the Tx6 row's text, sent AS TYPED, as WSJT-X does.
+    ///
+    /// ⭐ WSJT-X keys the text of its Tx6 box, whatever it is: `guiUpdate` reads `ui->tx6->text()`
+    /// for the over (`widgets/mainwindow.cpp` 7801, 7904) and packs it, a CQ or free text alike.
+    /// Nexus used to take only the direction word out of the row and build the rest from
+    /// Settings, so a grid typed there never went out, and it refused a row that was no CQ. Both
+    /// now go out as typed. The direction is WSJT-X's `m_CQtype` (`on_tx6_editingFinished`,
+    /// 10075-10086): the second word, when it is a word a CQ can carry. It is all of the row that
+    /// outlives the first CQ: the return to CQ after a contact and Clear DX build the CQ again
+    /// from it and Settings, as WSJT-X's `genCQMsg` (9466, from `genStdMsgs` 9566) rewrites Tx6
+    /// when a caller is answered (9444) and on Clear DX (9830).
+    ///
+    /// What is shown and logged is what the packer sends: a six-character grid goes out as the
+    /// four `pack77_1` reads, and free text as the 13 characters a free-text frame holds.
+    ///
+    /// ⚠️ Refused, with the reason, before anything changes: a row the encoder cannot send (WSJT-X
+    /// would key its all-zero frame; Nexus never keys one), an empty row (WSJT-X stops TX on one,
+    /// 7802-7803), and a CQ that names a call other than ours. That last is the one deliberate
+    /// difference from WSJT-X: a CQ goes out under this station's own call only. Every gate a CQ
+    /// run passes still applies: the run's own checks in [`Self::set_mode`], and the licence,
+    /// identity and Enable Tx gates at the key.
+    pub fn start_cq_as_typed(&mut self, text: &str) -> Result<(), String> {
+        let msg = self.tx6_message(text)?;
+        self.cq_typed = Some(msg);
+        let started = self.set_mode("qso-run");
+        // A refused start leaves no typed CQ behind for a later one.
+        self.cq_typed = None;
+        started
+    }
+
+    /// The Tx6 box as WSJT-X's `genCQMsg` (mainwindow.cpp 9466) has just written it AGAIN mid-run:
+    /// on Generate Std Msgs (10505), a frequency change (12520, 13858) or a mode switch
+    /// (`displayWidgets`, 10803). WSJT-X keys its box at the next period, so a station calling CQ
+    /// here keys `text` at its next over, and the box and the TX line never disagree. Refused as
+    /// [`Self::start_cq_as_typed`] refuses, with nothing changed; a station doing anything but
+    /// calling CQ in a run (in a contact, listening, in a contest WSJT-X has an activity for) is
+    /// left alone, as the next contact or start builds its CQ anyway.
+    pub fn rewrite_cq(&mut self, text: &str) -> Result<(), String> {
+        let calling = match &self.mode {
+            Mode::Qso {
+                station,
+                running: true,
+            } => self.cq_running && station.state == QsoState::CallingCq,
+            Mode::FieldDay {
+                station,
+                running: true,
+            } => {
+                self.contest_cq_typed() && station.state == tempo_core::fieldday::FdState::CallingCq
+            }
+            _ => false,
+        };
+        if !calling {
+            return Ok(());
+        }
+        let before = self.cq_dir.clone();
+        let msg = self
+            .tx6_message(text)
+            .inspect_err(|_| self.cq_dir = before.clone())?;
+        match &mut self.mode {
+            // ⚠️ The over changes and nothing else: the run's count of CQs stands, so a QSY, a
+            // Generate or a mode switch never restarts a run that `cq_call_cap` has stopped, and a
+            // run stopped there sends nothing new (Resend, or a new start, calls CQ again).
+            Mode::Qso { station, .. } if !station.stalled() => station.pending = Some(msg),
+            Mode::FieldDay { station, .. } => station.call_typed_cq(msg),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The CQ word picked for Tx6 (the dock's CQ chip, or a Tx6 edit finished): `dir` is WSJT-X's
+    /// `m_CQtype` (`on_tx6_editingFinished`, mainwindow.cpp 10075-10087), `None` for a plain CQ.
+    /// WSJT-X has no split between its box and what it keys; Nexus has, so the word is set here
+    /// whatever the station is doing: a station calling CQ keys the new word at its next over (its
+    /// count of CQs stands, as [`Self::rewrite_cq`]'s), and one in a contact returns to CQ with it
+    /// after the contact, as WSJT-X's `genCQMsg` writes Tx6 again from `m_CQtype` then.
+    ///
+    /// ⚠️ Refused, with nothing changed: a word the packer does not take as a CQ's
+    /// (`packjt77.f90` `pack28`, 759-777: 1-4 letters or exactly 3 digits), and any word for a
+    /// nonstandard call, which no standard frame carries a directed CQ for (`pack77_4`, 1421-1422).
+    pub fn set_cq_type(&mut self, dir: Option<&str>) -> Result<(), String> {
+        use tempo_core::message::{is_cq_dir, is_std_call};
+        let dir = dir
+            .map(|d| d.trim().to_uppercase())
+            .filter(|d| !d.is_empty());
+        if let Some(d) = &dir {
+            if !is_cq_dir(d) {
+                return Err(format!(
+                    "\"{d}\" cannot go after CQ: a CQ carries 1 to 4 letters, or exactly 3 digits."
+                ));
+            }
+            if !is_std_call(&self.settings.mycall) {
+                return Err(format!(
+                    "{} cannot call a directed CQ: FT8 and FT4 have no form for it with a nonstandard call.",
+                    self.settings.mycall.trim().to_uppercase()
+                ));
+            }
+        }
+        self.apply_cq_dir(dir);
+        Ok(())
+    }
+
+    /// [`Self::cq_dir`] set to `dir`, and the CQ a station calling CQ keys next rebuilt with it
+    /// as the return to CQ builds it ([`QsoStation::set_cq_dir`]); the over changes and nothing
+    /// else, as [`Self::rewrite_cq`]'s. A contest's station keeps the word for its Running, which
+    /// calls it where WSJT-X has no activity and passes it by where it has one.
+    fn apply_cq_dir(&mut self, dir: Option<String>) {
+        self.cq_dir = dir;
+        let word = self.cq_dir.clone().unwrap_or_default();
+        let calling = self.cq_running;
+        match &mut self.mode {
+            Mode::Qso {
+                station,
+                running: true,
+            } if calling && station.state == QsoState::CallingCq && !station.stalled() => {
+                station.pending = Some(Msg::Cq {
+                    de: station.mycall.clone(),
+                    grid: station.mygrid.clone(),
+                    dir: word,
+                });
+            }
+            Mode::FieldDay { station, .. } => station.set_cq_dir(&word),
+            _ => {}
+        }
+    }
+
+    /// ⭐ **An activation that has just become active calls CQ POTA or CQ SOTA** (the operator's
+    /// ruling; WSJT-X has no activations): started, or a restored one confirmed with "Still
+    /// activating". It switches whatever word was picked, and remembers that word for the Stop
+    /// ([`Self::activation_cq_return`]). A restored activation not yet confirmed changes nothing,
+    /// and nor does a nonstandard call, which cannot call a directed CQ.
+    fn activation_cq_edge(&mut self) {
+        let Some(a) = self.station.activation_record() else {
+            return;
+        };
+        if a.restored || !tempo_core::message::is_std_call(&self.settings.mycall) {
+            return;
+        }
+        let word = a.program.trim().to_uppercase();
+        if !tempo_core::message::is_cq_dir(&word) {
+            return;
+        }
+        // A second activation started over a running one keeps the word from before the first.
+        let before = match self.activation_cq.take() {
+            Some((_, before)) => before,
+            None => self.cq_dir.clone(),
+        };
+        self.activation_cq = Some((word.clone(), before));
+        self.apply_cq_dir(Some(word));
+    }
+
+    /// The activation's Stop: the word from before it is back while the CQ word is still the one
+    /// the activation set; a word the operator picked during it stays.
+    fn activation_cq_return(&mut self) {
+        if let Some((set, before)) = self.activation_cq.take() {
+            if self.cq_dir.as_deref() == Some(set.as_str()) {
+                self.apply_cq_dir(before);
+            }
+        }
+    }
+
+    /// The over the Tx6 row's `text` makes ([`Self::start_cq_as_typed`]), as the packer sends it,
+    /// or the refusal; on success the row's CQ word is [`Self::cq_dir`], WSJT-X's `m_CQtype`.
+    fn tx6_message(&mut self, text: &str) -> Result<Msg, String> {
+        use tempo_core::message::{is_cq_dir, is_valid_grid};
+        let mut words: Vec<String> = text.split_whitespace().map(str::to_uppercase).collect();
+        if words.is_empty() {
+            return Err("Tx 6 is empty, so nothing goes out.".into());
+        }
+        // A six-character grid ending a CQ is the four the packer reads of it (`packjt77.f90`
+        // `pack77_1`, `is_grid4(w(nwords)(1:4))`): cut here, so a tier whose text is not read
+        // back from the 77-bit packer shows the same four.
+        let n = words.len();
+        if words[0] == "CQ" && n > 2 && words[n - 1].len() == 6 && is_valid_grid(&words[n - 1]) {
+            words[n - 1].truncate(4);
+        }
+        let typed = words.join(" ");
+        if let Some(why) = self.ft_refusal(&typed) {
+            return Err(why);
+        }
+        // What the packer sends, read back, as WSJT-X's TX line shows `msgsent`.
+        let on_air = self.tx6_packed_text(&typed).ok_or_else(|| {
+            format!("\"{typed}\" cannot be encoded, so nothing goes out. Tx 6 takes plain letters, digits and punctuation.")
+        })?;
+        if let Some(why) = self.sender_refusal(&typed, &on_air) {
+            return Err(why);
+        }
+        let msg = match Msg::parse(&on_air) {
+            cq @ Msg::Cq { .. } => cq,
+            _ => Msg::Other(on_air),
+        };
+        // `m_CQtype`: a row of one word leaves it as it was (`t.indexOf(" ")>0`, 10078).
+        if words.len() > 1 {
+            self.cq_dir = Some(words[1].clone()).filter(|t| is_cq_dir(t));
+        }
+        Ok(msg)
+    }
+
+    /// ⛔ **THE IDENTITY GUARD on an operator's own text**: why `typed`, going on the air as
+    /// `on_air`, would be sent as a station other than this one, or `None`. It is the one
+    /// deliberate difference from WSJT-X, which keys a Tx box whatever call it names.
+    ///
+    /// Two halves, because neither text alone shows every case:
+    /// - A text opening with `CQ`, `QRZ` or `DE` names its sender in a later word, so any other
+    ///   callsign there is someone else's call, in what was typed (a free-text frame keeps only 13
+    ///   characters, so `CQ POTA DE W1XYZ` goes out as `CQ POTA DE W1` and only the typed text
+    ///   still names W1XYZ) and in what goes out.
+    /// - A STRUCTURED frame (anything but free text, `i3=0 n3=0`) is read by every receiver as
+    ///   sent by its sender word: the `de` of the standard message, else the second word, as
+    ///   WSJT-X's `deCallAndGrid` reads it (`Decoder/decodedtext.cpp` 212-224). `W1XYZ N0OTH FN42`
+    ///   is N0OTH calling W1XYZ, whatever box it was typed in.
+    ///
+    /// Our call is the Settings call whole, a hashed form's brackets dropped ([`names_whole_call`]):
+    /// a portable form goes out only once it is the Settings call. Free text naming nobody as its
+    /// sender passes.
+    fn sender_refusal(&self, typed: &str, on_air: &str) -> Option<String> {
+        use tempo_core::message::{is_callsign, is_valid_grid, unhash_call};
+        let mycall = self.settings.mycall.trim().to_uppercase();
+        let is_call = |w: &str| {
+            let u = unhash_call(w);
+            is_callsign(u) && !is_valid_grid(u) && u != "RR73"
+        };
+        let foreign =
+            |w: &str| (is_call(w) && !names_whole_call(w, &mycall)).then(|| w.to_string());
+        let named = |text: &str| {
+            let words: Vec<String> = text.split_whitespace().map(str::to_uppercase).collect();
+            if !matches!(words.first().map(String::as_str), Some("CQ" | "QRZ" | "DE")) {
+                return None;
+            }
+            words[1..].iter().find_map(|w| foreign(w))
+        };
+        let sender = named(typed).or_else(|| named(on_air)).or_else(|| {
+            let kind = self.frame_kind(on_air);
+            if kind == Some((0, 0))
+                || (kind.is_none() && matches!(Msg::parse(on_air), Msg::Other(_)))
+            {
+                return None;
+            }
+            // The DXpedition frame (`i3=0 n3=1`, `W9XYZ RR73; N0OTH <W1XYZ> -12`) is the Fox's:
+            // its sender is the hashed third call (`pack77_01`, `modes::wsjt77::pack`).
+            if kind == Some((0, 1)) {
+                return on_air.split_whitespace().nth(3).and_then(foreign);
+            }
+            let de = match Msg::parse(on_air) {
+                Msg::Cq { de, .. }
+                | Msg::Grid { de, .. }
+                | Msg::Report { de, .. }
+                | Msg::RReport { de, .. }
+                | Msg::Rr73 { de, .. }
+                | Msg::Rrr { de, .. }
+                | Msg::Bye73 { de, .. }
+                | Msg::FieldDay { de, .. } => de,
+                Msg::Other(text) => text.split_whitespace().nth(1)?.to_uppercase(),
+            };
+            foreign(&de)
+        })?;
+        Some(format!(
+            "\"{typed}\" would go out as {sender}, not as your call {mycall}, so nothing goes out."
+        ))
+    }
+
+    /// ⛔ **What a Tx row sends is what it says**: why the Tx-slot row `typed`, which goes on the
+    /// air as `on_air`, would go out as another message than its text, or `None`. Refused at the
+    /// press, as Tx 6 and Tx 5 refuse such a text, whoever its sender is:
+    /// - a row naming a station other than ours where `CQ`, `QRZ` or `DE` names the caller
+    ///   (`CQ W1XYZ K1ABC FN31`);
+    /// - a row the station reads as a standard message with other words than the row's
+    ///   (`CQ W1XYZ K1ABC FN31` reads as `CQ K1ABC FN31`);
+    /// - a row packed as a structured frame that a receiver decodes as other words than the row's
+    ///   (`CQ K1ABC POTA` goes out as `CQ K1ABC`). Free text is exempt: a free-text frame holds 13
+    ///   characters, as in WSJT-X, and so does the TX line.
+    ///
+    /// Words are compared with a hashed call's brackets dropped and a report in its standard form
+    /// (`-5` is `-05`), the forms the station itself writes a row in ([`QsoStation::on_air_form`]).
+    fn row_reading_refusal(&self, typed: &str, on_air: &str) -> Option<String> {
+        use tempo_core::message::unhash_call;
+        let words = |text: &str| -> Vec<String> {
+            text.split_whitespace()
+                .map(|w| {
+                    let w = unhash_call(w).to_uppercase();
+                    let (r, n) = w.strip_prefix('R').map_or(("", w.as_str()), |n| ("R", n));
+                    match n.parse::<i32>() {
+                        Ok(snr) if n.starts_with(['+', '-']) => format!("{r}{snr:+03}"),
+                        _ => w.clone(),
+                    }
+                })
+                .collect()
+        };
+        let row = words(typed);
+        let differs = |text: String| {
+            (words(&text) != row).then(|| {
+                format!(
+                    "\"{typed}\" would go out as \"{text}\", so nothing goes out. Send what the row \
+                     says, or type it as the message you mean."
+                )
+            })
+        };
+        let mycall = self.settings.mycall.trim().to_uppercase();
+        if let Some(why) = self.named_foreign(typed, &mycall) {
+            return Some(why);
+        }
+        let read = Msg::parse(&row.join(" "));
+        if !matches!(read, Msg::Other(_)) {
+            if let Some(why) = differs(read.to_text()) {
+                return Some(why);
+            }
+        }
+        if self.frame_kind(on_air).is_some_and(|kind| kind != (0, 0)) {
+            let sent = self.tx6_packed_text(on_air)?;
+            if !sent.contains("<...>") {
+                return differs(sent);
+            }
+        }
+        None
+    }
+
+    /// A Tx row with its last word, a six-character grid, cut to the four characters the packer
+    /// reads of it (`packjt77.f90` `pack77_1`, `is_grid4(w(nwords)(1:4))`), as WSJT-X sends such a
+    /// row and as Tx 6 sends one: the TX line then shows what goes out, and the row is not refused
+    /// for that difference ([`Self::row_reading_refusal`]). Only where the cut row packs to the
+    /// very frame the row does, so free text, whose every character goes out, is left whole, and
+    /// every other difference between a row and what it sends is still refused.
+    fn tx_row_air_grid(&self, text: &str) -> String {
+        let mut words: Vec<&str> = text.split_whitespace().collect();
+        let Some(&last) = words.last() else {
+            return text.to_string();
+        };
+        if words.len() < 2 || last.len() != 6 || !tempo_core::message::is_valid_grid(last) {
+            return text.to_string();
+        }
+        let grid4 = last[..4].to_uppercase();
+        *words.last_mut().expect("a last word") = &grid4;
+        let cut = words.join(" ");
+        let structured = self.frame_kind(text).is_some_and(|kind| kind != (0, 0));
+        let same_frame = modes::wsjt77::message_bits(text).is_some()
+            && modes::wsjt77::message_bits(text) == modes::wsjt77::message_bits(&cut);
+        if structured && same_frame {
+            cut
+        } else {
+            text.to_string()
+        }
+    }
+
+    /// The other station's call `text` names where `CQ`, `QRZ` or `DE` names the caller, as the
+    /// refusal [`Self::sender_refusal`] gives, or `None`.
+    fn named_foreign(&self, text: &str, mycall: &str) -> Option<String> {
+        use tempo_core::message::{is_callsign, is_valid_grid, unhash_call};
+        let words: Vec<String> = text.split_whitespace().map(str::to_uppercase).collect();
+        if !matches!(words.first().map(String::as_str), Some("CQ" | "QRZ" | "DE")) {
+            return None;
+        }
+        let call = words[1..].iter().find(|w| {
+            let u = unhash_call(w);
+            is_callsign(u) && !is_valid_grid(u) && u != "RR73" && !names_whole_call(w, mycall)
+        })?;
+        Some(format!(
+            "\"{text}\" would go out as {call}, not as your call {mycall}, so nothing goes out."
+        ))
+    }
+
+    /// `call` is one of this station's own calls, compared by base call as the key-time call
+    /// check compares them ([`ft_over_call_refusal`]): the call it transmits under, the call its
+    /// sequencer was made with, a stored profile's, or one it transmitted under before.
+    fn is_own_call(&self, call: &str) -> bool {
+        let own = |c: &str| !c.trim().is_empty() && same_call(call, c);
+        own(&self.settings.mycall)
+            || matches!(&self.mode, Mode::Qso { station, .. } if own(&station.mycall))
+            || self.settings.station_profiles.iter().any(|p| own(&p.call))
+            || self.former_calls.iter().any(|c| own(c))
+    }
+
+    /// The 77-bit frame type the packer writes for `text`, `(i3, n3)` (`n3` read whatever `i3`
+    /// is; it means something only where `i3` is 0), or `None` on a tier that is not a 77-bit one
+    /// and where the packer writes no frame.
+    fn frame_kind(&self, text: &str) -> Option<(u8, u8)> {
+        if !matches!(
+            self.app.tier(),
+            Tier::Ft8 | Tier::Ft4 | Tier::Ft2 | Tier::Q65 | Tier::Msk144 | Tier::Fst4
+        ) {
+            return None;
+        }
+        let b = modes::wsjt77::message_bits(text)?;
+        let n = |r: std::ops::Range<usize>| b[r].iter().fold(0u8, |a, &x| a * 2 + x);
+        Some((n(74..77), n(71..74)))
+    }
+
+    /// The text a receiving station decodes from the frame `text` packs to on the 77-bit tiers
+    /// (FT8, FT4, FT2, Q65, MSK144, FST4), or `None` where the packer writes no frame of it. On
+    /// any other tier, and where the frame carries a hashed call it cannot read back, `text`.
+    fn tx6_packed_text(&self, text: &str) -> Option<String> {
+        if !matches!(
+            self.app.tier(),
+            Tier::Ft8 | Tier::Ft4 | Tier::Ft2 | Tier::Q65 | Tier::Msk144 | Tier::Fst4
+        ) {
+            return Some(text.to_string());
+        }
+        let bits = modes::wsjt77::message_bits(text)?.map(|b| b as i8);
+        let on_air = tempo_fast::unpack77(&bits)?.trim().to_string();
+        if on_air.is_empty() {
+            return None;
+        }
+        Some(if on_air.contains("<...>") {
+            text.to_string()
+        } else {
+            on_air
+        })
+    }
+
     /// The Operate strip's Call CQ: a plain CQ run ([`Self::start_cq`]), but one:
     ///
     /// ⭐ **While a contest runs whose own FT8/FT4 messages apply
@@ -32328,6 +33503,41 @@ contact yourself."
         self.start_running_with_cq(None)
     }
 
+    /// The Operate strip's Call CQ and the Tx6 row with the row's `text`: calling CQ IS sending
+    /// Tx6 in WSJT-X (`on_txb6_clicked` and Call CQ both key `ui->tx6->text()`, mainwindow.cpp
+    /// 7801), so the CQ the row shows is the one called, as typed ([`Self::start_cq_as_typed`]).
+    ///
+    /// - **Outside a contest** the row's text is the run's first over.
+    /// - **In a contest WSJT-X has no activity for** ([`Self::contest_cq_typed`]) WSJT-X is in its
+    ///   normal mode, where Tx6 goes out as typed too: the contest's Running calls the row's text
+    ///   first, and after each contact the CQ rebuilt from its CQ word, as `genCQMsg` rewrites Tx6
+    ///   (9466).
+    /// - **In a contest WSJT-X has an activity for**, the row shows the activity's CQ (`CQ FD`,
+    ///   `CQ TEST`), read-only, and that is called ([`Self::start_running`]); `text` is not read.
+    pub fn start_running_as_typed(&mut self, text: &str) -> Result<(), String> {
+        if self.contest_ft_messages().is_none() {
+            return self.start_cq_as_typed(text);
+        }
+        if !self.contest_cq_typed() {
+            return self.start_running();
+        }
+        let before = self.cq_dir.clone();
+        let msg = match self.tx6_message(text) {
+            Ok(msg) => msg,
+            Err(why) => {
+                self.cq_dir = before;
+                return Err(why);
+            }
+        };
+        let dir = self.cq_dir.clone();
+        self.cq_dir = before;
+        self.start_running_with_cq(Some(dir.as_deref().unwrap_or("")))?;
+        if let Mode::FieldDay { station, .. } = &mut self.mode {
+            station.call_typed_cq(msg);
+        }
+        Ok(())
+    }
+
     /// [`Self::start_running`] with the direction of the CQ typed in the Tx6 row (`None` for a
     /// plain one), which the contest's Running calls where WSJT-X has no activity for the contest
     /// ([`Self::contest_cq_typed`]), on its first CQ and after every contact; the Contest screen's
@@ -32342,11 +33552,15 @@ contact yourself."
             if let Some(why) = self.contest_exchange_refusal(messages) {
                 return Err(why);
             }
-            let typed = dir
-                .map(|d| d.trim().to_uppercase())
-                .filter(|d| !d.is_empty() && self.contest_cq_typed());
-            // In place before the Running is built, which reads it; a refusal puts it back.
-            let before = std::mem::replace(&mut self.cq_dir, typed);
+            // In place before the Running is built, which reads it; a refusal puts it back. Where
+            // WSJT-X has an activity for the contest its word stands in for the operator's, which
+            // waits underneath for the contest's end (`genCQMsg` 9507-9526 leaves `m_CQtype` alone).
+            let before = self.cq_dir.clone();
+            if self.contest_cq_typed() {
+                self.cq_dir = dir
+                    .map(|d| d.trim().to_uppercase())
+                    .filter(|d| !d.is_empty());
+            }
             if let Err(why) = self.set_mode("fieldday-run") {
                 self.cq_dir = before;
                 return Err(why);
@@ -32414,6 +33628,8 @@ contact yourself."
         dxgrid: Option<&str>,
         text: &str,
     ) -> Result<(), String> {
+        // A six-character grid goes out, and shows, as its four ([`Self::tx_row_air_grid`]).
+        let text = &self.tx_row_air_grid(text);
         // ⛔ A press that works nobody arms nothing: our own call, or a tier that answers no
         // station. Answering is a TX commitment: it arms TX and asks for the current period. On
         // a receive-only tier there is no over to send; on a beacon tier (WSPR, FST4W) the armed
@@ -33211,6 +34427,9 @@ contact yourself."
             .then_some(self.hrd_link_up)
             .flatten();
         s.radio.hrd_queued = self.hrd_pending.len() as u32;
+        // TCP ADIF output (#529): only while it is on.
+        s.radio.adif_tcp_link_up = self.adif_tcp_target().and(self.adif_tcp_link_up);
+        s.radio.adif_tcp_queued = self.adif_tcp_pending.len() as u32;
         s.radio.tx_watchdog = self.tx_watchdog;
         s.radio.slot_key_refused = self.slot_key_refused.clone();
         s.radio.slot_unkey_failed = self.slot_unkey_failed.clone();
@@ -33731,6 +34950,7 @@ contact yourself."
         s.contest_entry = self.contest_entry_dto();
         s.contest_cq = self.contest_running_cq();
         s.contest_cq_typed = self.contest_cq_typed();
+        s.cq_type = self.cq_dir.clone();
         s.contest_tx_now = self.contest_tx_now();
         s.freedv = self.freedv.is_shown().then(|| self.freedv.clone());
         s.pending_log = self.pending_log().cloned().map(Into::into);
@@ -35953,6 +37173,7 @@ contact yourself."
         );
         let wire_copy: Option<Vec<modes::Decode>> =
             hound_active.then(|| self.error_checked(&decodes, slot).into_owned());
+        let dual_frames = dual_frames(&decodes);
         let decodes = self.hound_split(decodes);
         let n = decodes.len();
         // Tally IR-HARQ rescues (messages recovered by combining retransmissions).
@@ -36004,7 +37225,7 @@ contact yourself."
         if self.app.pending_count() != pend_before {
             self.persist_pending_msgs();
         }
-        self.observe_modes(&checked, slot);
+        self.observe_modes(&checked, slot, &dual_frames);
         // Coordinated QSY (any role): reassemble + act on directives from our
         // partner, and track that the partner is still being heard. The directive
         // also flows through the inbox above and shows in the band feed as plain
@@ -36097,7 +37318,9 @@ contact yourself."
         // sent and keying a premature 73 (a WSJT-X-cadence violation: no Tx5 without a real roger).
         // The DISPLAY split below still runs so a Fox stays readable; only the sequencer-feeding
         // fabrication is gated. A sender-LESS 2-token half cannot parse as a terminal (Rr73/Rrr/Bye73
-        // all need 3 tokens), so un-reattached it never advances the sequencer.
+        // all need 3 tokens), so un-reattached it never advances the sequencer. (The WHOLE frame's
+        // roger to us is read apart from this, from our partner only, with no 73 and no sender
+        // forged: `QsoStation::observe_dual_frames`, #530.)
         //
         // ⚠️ GATED ON THE CONTACT, NOT ON THE LIVE SETTING. `station.quiet_finish` is the marker
         // `call_station_ctx` stamps on TRUE Hound QSOs — the same one the QSY-to-the-Fox rule
@@ -36184,7 +37407,10 @@ contact yourself."
             self.recent_partner = None;
             return;
         }
-        let (call, answer, rrr) = (p.call.clone(), p.answer, p.confirm_with_rrr);
+        // A re-sent roger is what Tx4 says now, as WSJT-X re-sends Tx4 as it reads after a changed
+        // RR73/RRR choice (`genStdMsgs`), not the choice the contact started with.
+        let rrr = self.confirm_with_rrr();
+        let (call, answer) = (p.call.clone(), p.answer);
         let mycall = self.settings.mycall.clone();
         let same = |a: &str, b: &str| tempo_core::message::same_call(a, b);
         for d in decodes {
@@ -36293,7 +37519,15 @@ contact yourself."
         kept
     }
 
-    fn observe_modes(&mut self, decodes: &[modes::Decode], slot: u64) {
+    ///
+    /// `dual_frames`: this slot's whole dual frames ([`dual_frames`]), which `hound_split` has
+    /// taken apart in `decodes`.
+    fn observe_modes(
+        &mut self,
+        decodes: &[modes::Decode],
+        slot: u64,
+        dual_frames: &[modes::Decode],
+    ) {
         self.ft_seq_moved = false;
         let period_s = self.active_slot_secs();
         // The completed contact to auto-log, gathered while `self.mode` is
@@ -36370,6 +37604,9 @@ contact yourself."
                 let next_before = station.outgoing();
                 let ntx_before = wsjtx_tx_number(station.pending.as_ref());
                 station.observe(observed);
+                // #530: our partner's dual frame rogering us closes an ordinary QSO with no 73,
+                // as in WSJT-X; a bystander's is ignored (see `QsoStation::observe_dual_frames`).
+                station.observe_dual_frames(dual_frames);
                 sequence_advanced = station.state != state_before;
                 self.ft_seq_moved = sequence_advanced || station.outgoing() != next_before;
                 // Quiet-finish (hound) completion sends NOTHING after the Fox's
@@ -36380,6 +37617,18 @@ contact yourself."
                 if sequence_advanced
                     && station.quiet_finish
                     && station.state == QsoState::Done
+                    && self.settings.disable_tx_after_73
+                {
+                    self.pending_tx_disable = true;
+                }
+                // The same for a dual frame's roger (#530), which sends nothing after it either:
+                // WSJT-X turns Enable Tx off on it (`cease_auto_Tx_after_QSO`, directly or from
+                // the log, `widgets/mainwindow.cpp:9298-9303`, :10530-10537). S&P only, as after
+                // our own 73: a CQ run returns to CQ.
+                if sequence_advanced
+                    && station.closed_by_dual_frame
+                    && station.state == QsoState::Done
+                    && !self.cq_running
                     && self.settings.disable_tx_after_73
                 {
                     self.pending_tx_disable = true;
@@ -36720,7 +37969,6 @@ contact yourself."
                         } else {
                             LateAnswer::Roger
                         },
-                        confirm_with_rrr: station.confirm_with_rrr,
                         until_slot: slot.saturating_add(LATE_REPLY_SLOTS),
                         owed: None,
                     });
@@ -36729,16 +37977,12 @@ contact yourself."
             let mycall = self.settings.mycall.clone();
             let mygrid = self.settings.mygrid.clone();
             let mut s = QsoStation::calling_cq(&mycall, &mygrid);
-            s.confirm_with_rrr = self.settings.prefer_rrr;
+            s.confirm_with_rrr = self.confirm_with_rrr();
             s.cq_call_cap = self.cq_call_budget();
             if let Some(d) = &self.cq_dir {
                 // The directed run stays directed across the pileup (stock: the
                 // edited Tx6 text persists).
-                s.override_next(Msg::Cq {
-                    de: mycall.clone(),
-                    grid: mygrid.clone(),
-                    dir: d.clone(),
-                });
+                s.set_cq_dir(d);
             }
             self.mode = Mode::Qso {
                 station: Box::new(s),
@@ -37283,6 +38527,7 @@ contact yourself."
     #[cfg(any(test, feature = "test-util"))]
     pub(crate) fn ingest_decodes_for_test(&mut self, decodes: &[modes::Decode], slot: u64) {
         // Mirror the live path's Hound multi-payload split.
+        let dual_frames = dual_frames(decodes);
         let decodes: Vec<modes::Decode> = self.hound_split(decodes.to_vec());
         let decodes = &decodes[..];
         for d in decodes {
@@ -37299,7 +38544,7 @@ contact yourself."
         if self.app.pending_count() != pend_before {
             self.persist_pending_msgs();
         }
-        self.observe_modes(decodes, slot);
+        self.observe_modes(decodes, slot, &dual_frames);
         // Mirror the live `ingest` QSY hook so tests exercise the same path.
         if self.qsy_active() {
             let mycall = self.settings.mycall.clone();
@@ -37976,6 +39221,7 @@ contact yourself."
         if started.is_ok() {
             self.station.set_activation_station_profile_return(back);
             self.pick_station_profile_for_activation(from_afar);
+            self.activation_cq_edge();
         }
         started
     }
@@ -38013,6 +39259,7 @@ contact yourself."
         let back = self.station.activation_station_profile_return();
         self.station.clear_activation();
         self.sync_fd_activation();
+        self.activation_cq_return();
         self.return_from_activation_station_profile(back, from_afar)
     }
 
@@ -38020,6 +39267,7 @@ contact yourself."
     pub fn resume_activation(&mut self) -> Result<(), String> {
         self.station.resume_activation()?;
         self.sync_fd_activation();
+        self.activation_cq_edge();
         Ok(())
     }
 
@@ -38291,7 +39539,14 @@ contact yourself."
         self.settings.lotw_sweep_year = 0;
         self.settings.lotw_sweep_since.clear();
         self.settings.eqsl_last_sync.clear();
-        self.set_qrz_fetch_cursor(0, 0);
+        let book = self.settings.qrz_sync_book.clone();
+        let turn = self.qrz_book_turn(&book);
+        self.set_qrz_fetch_cursor(&book, turn, 0, 0);
+        self.settings.qrz_sync_books.retain(|_, place| {
+            place.fetch_after_logid = 0;
+            place.fetch_started_unix = 0;
+            *place != crate::settings::QrzSyncPlace::default()
+        });
         removed
     }
 
@@ -38485,6 +39740,12 @@ contact yourself."
     /// See [`StationCore::lotw_batch_over`].
     pub fn lotw_batch_over(&mut self) {
         self.station.lotw_batch_over()
+    }
+
+    /// Whether a LoTW batch of this window's is running ([`Self::lotw_batch_begun`] counted it
+    /// and [`Self::lotw_batch_over`] has not yet).
+    pub fn lotw_batch_running(&self) -> bool {
+        self.station.lotw_batches > 0
     }
 
     /// See [`StationCore::stamp_lotw_upload`]: how many were stamped.
@@ -41209,6 +42470,114 @@ mod tests {
         e.set_license_class("technician");
         e.set_frequency(14.070, "20m", "USB");
         assert!(e.psk_send_text("cq").unwrap_err().contains("license"));
+    }
+
+    /// Air time (ms) of the PSK one-shot framing up to and including the first `n` characters
+    /// of `text` at `mode`: the idle preamble, then each character's varicode and its `00`.
+    fn psk_air_ms(text: &str, n: usize, mode: tempo_core::psk::PskModeKind) -> f64 {
+        let baud = mode.baud() as f64;
+        let scale = (baud / tempo_core::psk::BAUD as f64).round() as usize;
+        let pre = tempo_core::psk::modulator::PREAMBLE_IDLE_BITS * scale;
+        let body: String = text.chars().take(n).collect();
+        (pre + tempo_core::psk::encode_bits(&body).len()) as f64 * 1000.0 / baud
+    }
+
+    /// ⭐ **THE PSK TX LINE: A ONE-SHOT OVER SHOWS WHAT HAS GONE, AND A STOP MARKS WHAT NEVER
+    /// DID.** PSK had no line saying what it was sending while RTTY did; the loop now reports
+    /// the over starting, the air advancing and the cut, exactly as it does for RTTY, and the
+    /// state carries the result. A character counts once its `00` separator has gone out —
+    /// not a bit early.
+    #[test]
+    fn a_psk_over_shows_on_the_tx_line_as_it_keys_and_a_stop_marks_the_rest_unsent() {
+        use tempo_core::psk::PskModeKind;
+        let mut e = Engine::new("W9XYZ", "EN61", 0);
+        e.set_operating_mode("keyboard", false);
+        let st = e.psk_state();
+        assert_eq!(
+            (st.tx_text.as_str(), st.tx_keyed, st.tx_cut),
+            ("", 0, false)
+        );
+        e.psk_send_text("cq test w9xyz").unwrap();
+        // Queued and not yet keyed: the whole over is still to go.
+        let st = e.psk_state();
+        assert_eq!((st.tx_text.as_str(), st.tx_keyed), ("cq test w9xyz", 0));
+        let over = e.poll_psk_one().expect("the loop takes the over");
+        let t0 = 5_000.0;
+        e.psk_over_keyed(&over, PskModeKind::Bpsk31, t0);
+        let st = e.psk_state();
+        assert_eq!(st.tx_text, over, "the TX line holds the over");
+        assert_eq!((st.tx_keyed, st.tx_cut), (0, false));
+        // The preamble is air time with no character in it.
+        e.psk_over_advance(t0 + psk_air_ms(&over, 0, PskModeKind::Bpsk31) + 1.0);
+        assert_eq!(e.psk_state().tx_keyed, 0);
+        e.psk_over_advance(t0 + psk_air_ms(&over, 3, PskModeKind::Bpsk31) + 0.5);
+        assert_eq!(e.psk_state().tx_keyed, 3);
+        e.psk_over_advance(t0 + psk_air_ms(&over, 4, PskModeKind::Bpsk31) - 0.5);
+        assert_eq!(e.psk_state().tx_keyed, 3, "not a bit early");
+        // Stop TX mid-over: the loop consumes the abort and reports the cut.
+        e.psk_stop();
+        assert!(e.take_psk_abort());
+        e.psk_over_cut(t0 + psk_air_ms(&over, 5, PskModeKind::Bpsk31) + 0.5);
+        e.psk_over_advance(t0 + 600_000.0);
+        let st = e.psk_state();
+        assert_eq!(st.tx_text, over, "the TX line keeps the stopped over");
+        assert_eq!(
+            (st.tx_keyed, st.tx_cut),
+            (5, true),
+            "marked where the air was cut"
+        );
+    }
+
+    /// The line keeps PSK63's clock, not PSK31's: twice the symbol rate, the same preamble
+    /// AIR TIME (twice the bits). An over that ran to its end reads all gone and not cut.
+    #[test]
+    fn the_psk_tx_line_keeps_the_sub_modes_own_air_time() {
+        use tempo_core::psk::PskModeKind;
+        let mut e = Engine::new("W9XYZ", "EN61", 0);
+        e.psk_over_keyed("CQ DE W9XYZ", PskModeKind::Bpsk63, 0.0);
+        let pre31 = psk_air_ms("", 0, PskModeKind::Bpsk31);
+        assert_eq!(
+            psk_air_ms("", 0, PskModeKind::Bpsk63),
+            pre31,
+            "same preamble air time"
+        );
+        e.psk_over_advance(psk_air_ms("CQ DE W9XYZ", 2, PskModeKind::Bpsk63) + 0.1);
+        assert_eq!(e.psk_state().tx_keyed, 2);
+        // At PSK31's rate those two characters would not have gone yet.
+        assert!(
+            psk_air_ms("CQ DE W9XYZ", 2, PskModeKind::Bpsk31)
+                > psk_air_ms("CQ DE W9XYZ", 2, PskModeKind::Bpsk63)
+        );
+        e.psk_over_advance(60_000.0);
+        let st = e.psk_state();
+        assert_eq!((st.tx_keyed, st.tx_cut), ("CQ DE W9XYZ".len(), false));
+        // A new over replaces the line.
+        e.psk_over_keyed("TU", PskModeKind::Qpsk31, 60_000.0);
+        let st = e.psk_state();
+        assert_eq!((st.tx_text.as_str(), st.tx_keyed), ("TU", 0));
+    }
+
+    /// Continuous TX: what the latch hands the loop is keyed on this session's line, and what
+    /// is still typed ahead follows it, not yet gone. A stop in flight hands nothing over, so
+    /// the line never claims text the loop will not key.
+    #[test]
+    fn the_psk_tx_line_follows_the_latched_stream() {
+        let mut e = psk_latched_engine();
+        e.psk_type("CQ").unwrap();
+        assert_eq!(e.poll_psk_stream(4), PskStreamTick::Text("CQ".to_string()));
+        e.psk_type(" DE").unwrap();
+        let st = e.psk_state();
+        assert_eq!(
+            (st.tx_text.as_str(), st.tx_keyed, st.tx_cut),
+            ("CQ DE", 2, false)
+        );
+        assert_eq!(e.poll_psk_stream(4), PskStreamTick::Text(" DE".to_string()));
+        assert_eq!(e.psk_state().tx_keyed, 5);
+        // A stop drops the latch and its type-ahead: the line keeps what went, nothing more.
+        e.psk_type("X").unwrap();
+        e.psk_stop();
+        let st = e.psk_state();
+        assert_eq!((st.tx_text.as_str(), st.tx_keyed), ("CQ DE", 5));
     }
 
     #[test]
@@ -45774,6 +47143,136 @@ mod tests {
             e.sstv_tx_notice(),
             None,
             "…and the picture that keys clears the reason"
+        );
+    }
+
+    /// A terrestrial split the rig acknowledged: RX 14.025, TX 14.027.
+    fn acked_split_engine() -> Engine {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.observe_rig_freq(14_025_000);
+        e.request_split(Some(14.027));
+        let _ = e.take_split_request();
+        e.rig_split_applied(14_027_000);
+        e
+    }
+
+    #[test]
+    fn a_ptt_off_read_with_no_split_tx_reading_before_it_arms_nothing() {
+        // "The next TX reading is a knob" is armed only by a PTT-off read that follows a TX
+        // reading. With none before it, the TX reading after it is still the rig keyed.
+        let mut e = acked_split_engine();
+        e.observe_rig_ptt_read(false);
+        e.observe_rig_freq(14_027_000);
+        assert_eq!(e.split_tx_mhz(), Some(14.027), "the split stands");
+        assert!(e.split_inferred_keyed(), "and the reading is the rig keyed");
+    }
+
+    #[test]
+    fn a_ptt_on_read_disarms_the_knob() {
+        // PTT off after a TX reading arms; the rig then reads keyed again: the next TX reading
+        // is the over, not a knob.
+        let mut e = acked_split_engine();
+        e.observe_rig_freq(14_027_000);
+        e.observe_rig_ptt_read(false);
+        e.observe_rig_ptt_read(true);
+        e.observe_rig_freq(14_027_000);
+        assert_eq!(e.split_tx_mhz(), Some(14.027), "the split stands");
+        assert!(e.split_inferred_keyed());
+    }
+
+    #[test]
+    fn a_receive_reading_spends_the_knob_arm() {
+        // The arm speaks for the reading right after it. A receive reading in between (the
+        // loop reads it but does not hand an unchanged dial on) spends it, so the TX reading
+        // after that is the rig keyed again.
+        let mut e = acked_split_engine();
+        e.observe_rig_freq(14_027_000);
+        e.observe_rig_ptt_read(false);
+        e.rig_freq_read(14_025_000);
+        e.rig_freq_read(14_027_000);
+        e.observe_rig_freq(14_027_000);
+        assert_eq!(e.split_tx_mhz(), Some(14.027), "the split stands");
+        assert!(e.split_inferred_keyed());
+    }
+
+    #[test]
+    fn the_armed_split_tx_reading_is_the_knob_once_a_second_ptt_read_says_off() {
+        // The control for the three above: armed and unspent, the TX reading is a knob turned
+        // onto the TX frequency, once one more PTT read says the rig is not transmitting.
+        let mut e = acked_split_engine();
+        e.observe_rig_freq(14_027_000);
+        e.observe_rig_ptt_read(false);
+        e.rig_freq_read(14_027_000);
+        e.observe_rig_freq(14_027_000);
+        assert_eq!(
+            e.split_tx_mhz(),
+            Some(14.027),
+            "one PTT read before the TX reading is not enough: the rig may have keyed again"
+        );
+        assert!(
+            e.split_knob_pending(),
+            "the reading waits for the next PTT read"
+        );
+        assert_eq!(e.observe_rig_ptt_read(false), Some(14_027_000));
+        assert_eq!(e.split_tx_mhz(), None, "a knob QSY clears the split");
+        assert_eq!(e.settings().dial_mhz, 14.027);
+    }
+
+    #[test]
+    fn a_ptt_on_read_after_the_second_tx_reading_makes_it_the_over() {
+        // Not transmitting, then the TX frequency, then transmitting: the rig keyed again
+        // between the first PTT read and the dial read. The reading was the over.
+        let mut e = acked_split_engine();
+        e.observe_rig_freq(14_027_000);
+        e.observe_rig_ptt_read(false);
+        e.rig_freq_read(14_027_000);
+        e.observe_rig_freq(14_027_000);
+        assert_eq!(e.observe_rig_ptt_read(true), None);
+        assert!(!e.split_knob_pending());
+        assert_eq!(e.split_tx_mhz(), Some(14.027), "the split stands");
+        assert!(e.split_inferred_keyed(), "and the rig is taken as keyed");
+        assert_eq!(e.settings().dial_mhz, 14.025);
+    }
+
+    #[test]
+    fn the_unkey_after_an_app_retune_mid_over_is_not_a_knob_back() {
+        // Keyed on the pair (14.025, 14.027), its PTT read saying so, the operator clicks 14.030.
+        // The rig, still keyed, reads 14.027, then unkeys onto its old receive VFO: neither undoes
+        // the retune.
+        let mut e = acked_split_engine();
+        e.observe_rig_freq(14_027_000);
+        e.observe_rig_ptt_read(true);
+        e.set_frequency(14.030, "20m", "USB");
+        e.observe_rig_freq(14_027_000);
+        assert_eq!(
+            e.settings().dial_mhz,
+            14.030,
+            "the keyed TX reading is still the over"
+        );
+        e.observe_rig_freq(14_025_000);
+        assert_eq!(
+            e.settings().dial_mhz,
+            14.030,
+            "and the unkey is not a knob back"
+        );
+        assert!(!e.split_inferred_keyed());
+    }
+
+    #[test]
+    fn with_the_split_gone_and_no_ptt_read_saying_keyed_the_old_pair_holds_nothing() {
+        // The same pick with nothing to say the radio is transmitting: the old TX frequency is
+        // read for what it is, and the dial follows the radio rather than holding the pick back
+        // from it for good.
+        let mut e = acked_split_engine();
+        e.observe_rig_freq(14_027_000);
+        assert!(e.split_inferred_keyed(), "scene: held as keyed");
+        e.set_frequency(14.030, "20m", "USB");
+        e.observe_rig_freq(14_027_000);
+        assert!(!e.split_inferred_keyed(), "the belief is not renewed");
+        assert_eq!(
+            e.settings().dial_mhz,
+            14.027,
+            "the display follows the radio"
         );
     }
 
@@ -53934,7 +55433,7 @@ mod tests {
         // Re-arm, then the narrow path: cursor moves, QSO and queue survive.
         e.tx_queue.push_back("PJ4DX W9XYZ -10".into());
         assert!(e.snapshot().qso.is_some(), "harness: the QSO is still up");
-        e.set_qrz_sync_cursor(1_754_700_000);
+        e.set_qrz_sync_cursor(crate::settings::QRZ_STATION_BOOK, 0, 1_754_700_000);
         assert_eq!(e.settings().qrz_last_sync_unix, 1_754_700_000);
         assert!(
             e.snapshot().qso.is_some(),
@@ -55014,6 +56513,78 @@ mod tests {
             !e.stored_log().is_empty(),
             "the Fox's multiplexed RR73 logs"
         );
+    }
+
+    /// #530: our partner's MSHV multi-answer (or Fox-style) frame — "W9XYZ RR73; K1ABC <K5MGY>
+    /// -12" — carries our roger in its first half. In an ORDINARY QSO, Hound off, WSJT-X 3.0.2
+    /// logs the contact on it and sends no 73 (`widgets/mainwindow.cpp:9295-9306`, reached
+    /// through `auto_sequence`'s `message_words.at(1) == m_baseCall`, :7550). Nexus ignored it,
+    /// so the contact never closed and we kept sending our R-report. FT4 carries the same frame.
+    /// (Only from the partner, by Nexus's deliberate check; a bystander's is the #236 guards'.)
+    #[test]
+    fn an_ordinary_qso_completes_on_a_dual_frame_roger_without_a_73() {
+        for tier in [Tier::Ft8, Tier::Ft4] {
+            let mut e = Engine::new("W9XYZ", "EN37", 0);
+            e.set_tier(tier);
+            assert_eq!(
+                e.settings.special_op,
+                crate::settings::SpecialOp::None,
+                "control: an ordinary QSO, Hound off"
+            );
+            e.ingest_decodes_for_test(&[dec_at("CQ K5MGY EM12", -10, 1200.0)], 1);
+            let _ = e.call_station_ctx(
+                "K5MGY",
+                None,
+                Some("CQ K5MGY EM12"),
+                Some(-10),
+                Some(1200.0),
+            );
+            e.ingest_decodes_for_test(&[dec_at("W9XYZ K5MGY -08", -10, 1200.0)], 3);
+            let premise = e.snapshot().qso.and_then(|q| q.tx_now).unwrap_or_default();
+            assert!(
+                premise.contains("R-"),
+                "{tier:?} premise: our R-report is queued, got {premise:?}"
+            );
+            e.ingest_decodes_for_test(&[dec_at("W9XYZ RR73; K1ABC <K5MGY> -12", -10, 1200.0)], 5);
+            assert_eq!(e.stored_log().len(), 1, "{tier:?}: the contact is logged");
+            assert_eq!(
+                e.stored_log()[0].call,
+                "K5MGY",
+                "{tier:?}: with our partner"
+            );
+            let after = e.snapshot().qso.and_then(|q| q.tx_now);
+            assert_eq!(after, None, "{tier:?}: no 73 after a dual-frame roger");
+            assert!(
+                e.take_pending_tx_disable(),
+                "{tier:?}: Tx goes off after the contact, as after our 73"
+            );
+        }
+    }
+
+    /// #530's other side: the dual frame closes a contact only while one is waiting on the
+    /// partner. WSJT-X reaches its dual arm only through `auto_sequence` with `!m_bCallingCQ` and
+    /// `!m_sentFirst73` (`widgets/mainwindow.cpp:7542-7550`): calling CQ, or once our own RR73 is
+    /// on the air, it does nothing.
+    #[test]
+    fn a_dual_frame_roger_is_ignored_when_no_contact_waits_on_it() {
+        // Calling CQ.
+        let mut e = Engine::new("W9XYZ", "EN37", 0);
+        e.set_tier(Tier::Ft8);
+        e.start_cq(None).expect("premise: Call CQ");
+        e.ingest_decodes_for_test(&[dec_at("W9XYZ RR73; K1ABC <K5MGY> -12", -10, 1200.0)], 1);
+        assert!(e.stored_log().is_empty(), "calling CQ: nothing logged");
+        let q = e.snapshot().qso.expect("the run");
+        assert!(
+            q.tx_now.as_deref().is_some_and(|t| t.starts_with("CQ ")),
+            "calling CQ: still calling, got {:?}",
+            q.tx_now
+        );
+        // Not working anybody.
+        let mut m = Engine::new("W9XYZ", "EN37", 0);
+        m.set_tier(Tier::Ft8);
+        m.ingest_decodes_for_test(&[dec_at("W9XYZ RR73; K1ABC <K5MGY> -12", -10, 1200.0)], 1);
+        assert!(m.stored_log().is_empty(), "monitoring: nothing logged");
+        assert!(!m.take_pending_tx_disable(), "monitoring: nothing armed");
     }
 
     /// #236 REGRESSION GUARD (on-air, WSJT-X cadence). On an ORDINARY (non-Hound) FT8 QSO, a
@@ -57276,6 +58847,87 @@ mod tests {
             e.snapshot().radio.hrd_link_up,
             None,
             "no HRD indicator when the operator isn't using HRD"
+        );
+    }
+
+    /// #529: the TCP ADIF output is off until a host is set, and an upgrade queues nothing.
+    #[test]
+    fn the_tcp_adif_output_is_off_by_default() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        assert_eq!(e.settings.adif_tcp_host, "");
+        assert_eq!(e.settings.adif_tcp_port, 52001, "JTDX's default port");
+        e.log_qso(e.qso_record("W9XYZ".into(), None, None));
+        assert!(
+            e.take_adif_tcp_pending(0).is_empty(),
+            "nothing queued while off"
+        );
+        assert_eq!(e.snapshot().radio.adif_tcp_link_up, None);
+        assert_eq!(e.snapshot().radio.adif_tcp_queued, 0);
+    }
+
+    /// #529: each logged contact is queued for the logger; one that is not there leaves them all
+    /// queued, in order, and the next try waits, so logging never waits on a dead host.
+    #[test]
+    fn the_tcp_adif_output_queues_and_holds_contacts_until_the_logger_is_there() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.settings.adif_tcp_host = " 127.0.0.1 ".into();
+        assert_eq!(e.adif_tcp_target(), Some(("127.0.0.1".to_string(), 52001)));
+        for call in ["W9XYZ", "K1ABC"] {
+            let rec = e.qso_record(call.into(), None, None);
+            e.log_qso(rec);
+        }
+        let taken = e.take_adif_tcp_pending(1_000);
+        assert_eq!(
+            taken.iter().map(|r| r.call.as_str()).collect::<Vec<_>>(),
+            ["W9XYZ", "K1ABC"]
+        );
+        assert!(
+            e.adif_tcp_record(&taken[0]).contains("STATION_CALLSIGN"),
+            "the record carries the station's call"
+        );
+        // A third is logged while the drain is out; the logger is not there.
+        e.log_qso(e.qso_record("N0CALL".into(), None, None));
+        e.adif_tcp_unreachable(taken, 1_000);
+        assert_eq!(e.snapshot().radio.adif_tcp_link_up, Some(false));
+        assert_eq!(e.snapshot().radio.adif_tcp_queued, 3);
+        assert!(
+            e.take_adif_tcp_pending(1_000 + ADIF_TCP_RETRY_SECS - 1)
+                .is_empty(),
+            "the next try waits"
+        );
+        let again = e.take_adif_tcp_pending(1_000 + ADIF_TCP_RETRY_SECS);
+        assert_eq!(
+            again.iter().map(|r| r.call.as_str()).collect::<Vec<_>>(),
+            ["W9XYZ", "K1ABC", "N0CALL"],
+            "in the order they were logged"
+        );
+        e.note_adif_tcp_sent();
+        assert_eq!(e.snapshot().radio.adif_tcp_link_up, Some(true));
+        assert_eq!(e.snapshot().radio.adif_tcp_queued, 0);
+        // Turned off: no status.
+        e.settings.adif_tcp_host = String::new();
+        assert_eq!(e.snapshot().radio.adif_tcp_link_up, None);
+    }
+
+    /// #529: a logger away for a long time holds the newest [`ADIF_TCP_QUEUE_MAX`] contacts.
+    #[test]
+    fn the_tcp_adif_queue_is_bounded() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.settings.adif_tcp_host = "127.0.0.1".into();
+        let rec = e.qso_record("W9XYZ".into(), None, None);
+        for _ in 0..ADIF_TCP_QUEUE_MAX + 5 {
+            e.push_to_adif_tcp(&rec);
+        }
+        assert_eq!(
+            e.snapshot().radio.adif_tcp_queued as usize,
+            ADIF_TCP_QUEUE_MAX
+        );
+        let taken = e.take_adif_tcp_pending(0);
+        e.push_to_adif_tcp(&rec);
+        e.adif_tcp_unreachable(taken, 0);
+        assert_eq!(
+            e.snapshot().radio.adif_tcp_queued as usize,
+            ADIF_TCP_QUEUE_MAX
         );
     }
 
@@ -68901,6 +70553,40 @@ mod tests {
         );
     }
 
+    /// Purging the log clears the resume point of a whole QRZ logbook fetch in EVERY key's book,
+    /// the one synced last and the others: their merged pages are gone with the log, so resuming
+    /// past them would never bring them back. The delta high-waters stay, as the one book's did.
+    #[test]
+    fn purging_the_log_clears_every_qrz_books_resume_point() {
+        use crate::settings::{qrz_profile_book, QrzSyncPlace, QRZ_STATION_BOOK};
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        let (p1, p2) = (qrz_profile_book("p1"), qrz_profile_book("p2"));
+        e.set_qrz_fetch_cursor(QRZ_STATION_BOOK, 0, 1_750, 1_790_000_000);
+        e.set_qrz_fetch_cursor(&p1, 0, 2_500, 1_790_100_000);
+        e.set_qrz_sync_cursor(&p1, 0, 1_789_000_000);
+        e.set_qrz_fetch_cursor(&p2, 0, 3_000, 1_790_200_000);
+        e.import_adif(
+            "<EOH>\n<CALL:4>W1AW<BAND:3>20m<MODE:3>FT8\
+             <QSO_DATE:8>20240101<TIME_ON:6>120000<EOR>\n",
+        );
+        assert_eq!(e.clear_logbook(), 1);
+        let s = e.settings();
+        assert_eq!(s.qrz_sync_place(QRZ_STATION_BOOK), QrzSyncPlace::default());
+        assert_eq!(
+            s.qrz_sync_place(&p1),
+            QrzSyncPlace {
+                last_sync_unix: 1_789_000_000,
+                ..Default::default()
+            },
+            "a book not synced last: its resume point goes, its high-water stays"
+        );
+        assert_eq!(s.qrz_sync_place(&p2), QrzSyncPlace::default());
+        assert!(
+            !s.qrz_sync_books.contains_key(&p2),
+            "an empty place is not kept"
+        );
+    }
+
     /// ★ The first LoTW download after the update asks for the whole history. A settings file
     /// from before it holds the cursor of a download that asked for the Settings call alone, and
     /// LoTW lets a cursor stand only for the identical query: asked of every call on the account,
@@ -73203,6 +74889,7 @@ mod tests {
             rigctld_port: p.rigctld_port,
             icom_native_cat: p.icom_native_cat,
             icom_data_mode: p.icom_data_mode,
+            civ_addr: p.civ_addr.clone(),
             tx_audio_source: p.tx_audio_source.clone(),
             data_modes_plain_ssb: p.data_modes_plain_ssb,
             sstv_hold_data_submode: p.sstv_hold_data_submode,

@@ -1098,8 +1098,14 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
+      # FULL HISTORY, for ui/src/space-budget.test.ts: the space budget's floors may only ratchet, and the test
+      # proves it by comparing the file with every version committed since the branch's merge-base with
+      # origin/main. The default depth-1 checkout has neither the base nor those versions, and under CI=true the
+      # test fails rather than skip the check. Depth 2 is not enough: one later commit would bury a lowering.
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -1184,7 +1190,8 @@ jobs:
   # was cancelled mid-run, so there were three. Those were 21, 23-25 and 30-33 minutes on 2026-11-16
   # (the order had gone stale), and the 79 probe-minutes cannot be dealt into three shards under ~27
   # however they are ordered, so there are now four, dealt from the probes' own CI times: ~20 minutes
-  # each. The count is stated twice, as the matrix
+  # each. By 2026-11-29 the redesign had taken the set to 63 probes, and all four shards hit the
+  # 40-minute cap and were cancelled with nothing red, so there are now eight. The count is stated twice, as the matrix
   # length and as --desktop-shard's <of>, and scripts/gates.test.mjs holds the two equal. In series within a shard: each probe starts its own
   # Vite server and Chrome, and two on four cores would race each other's frames. A red does not stop
   # the shard; the end of the step names every red one.
@@ -1195,7 +1202,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -1240,7 +1247,7 @@ jobs:
         run: |
           fc-match sans-serif
           fc-match monospace
-          scripts/browser-probe --desktop-shard ${{ matrix.shard }} 4
+          scripts/browser-probe --desktop-shard ${{ matrix.shard }} 8
       # Only on failure, as the browser sweep's: each red probe's log and the last picture of each of
       # its pages (a green probe's are removed as it passes).
       - name: The red probes' logs and pictures

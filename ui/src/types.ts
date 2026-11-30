@@ -616,6 +616,8 @@ export interface BestTimesView {
   call: string
   entity?: string
   basis?: BestBasis
+  /** The operator's own grid the answer was worked out from (present with an answer). */
+  myGrid?: string
   km?: number
   bearing?: number
   answer?: BestTimes
@@ -701,11 +703,21 @@ export interface CalendarEntry {
   /** The operation's own website when the calendar source published one (about a
    * third do). Absent → the UI falls back to the callsign's QRZ page. */
   website?: string | null
+  /** What the operation is for this operator: the strongest need over every band it announced
+   * (`Satisfied` = worked on all of them). Null = not judged (no announced band, or not a DXCC
+   * entity); absent from an older station. */
+  need?: NeedKind | null
+  /** Club Log's most-wanted rank of the entity (1 = rarest), when the source carried one. */
+  mostWantedRank?: number | null
 }
 export interface DxpedDashboard {
   workableNow: WorkableCard[]
   active: string[]
   upcoming: CalendarEntry[]
+  /** Every operation on the air now with what its announcement said (dates, bands, modes, page):
+   * the calls of `active`, in that order. Absent from an older station, where an operation on
+   * the air is known only by its call and its work-now cards. */
+  onAir?: CalendarEntry[]
 }
 
 /** One DXpedition's modelled contact windows from YOUR grid ("Your Window") —
@@ -805,7 +817,8 @@ export interface SatView {
     /** Ground track ±now ([unix, lat, lon] per minute): past = trail, future =
      * projection; the map interpolates along it for real-time motion. */
     track: [number, number, number][]
-    /** SatNOGS status ('alive' | 'dead' | 're-entered' | 'future') from the
+    /** SatNOGS status ('in orbit' | 're-entered' | 'launch failed' | 'future'; older
+     * catalogs say 'alive' | 'dead' — read it through isInOrbitStatus) from the
      * mirror's amateur catalog. Absent when the serving snapshot predates the
      * catalog or came from the Celestrak fallback leg — never guessed. */
     status?: string | null
@@ -984,7 +997,8 @@ export interface SatDetail {
   name: string
   /** NORAD catalog number parsed from the TLE; null if unparseable. */
   norad: number | null
-  /** SatNOGS operational status ("alive"/"dead"/"re-entered"/"future");
+  /** SatNOGS operational status ("in orbit"/"re-entered"/"launch failed"/"future";
+   * older data says "alive"/"dead" — read it through isInOrbitStatus);
    * null = no data yet (offline since install) — render nothing, never guess. */
   status: string | null
   transmitters: SatTransmitter[]
@@ -1002,6 +1016,11 @@ export interface SatDetail {
   pass: SatPass | null
   /** (unix, az°, el°) samples across `pass` for the polar plot; empty without a pass. */
   passTrack: [number, number, number][]
+  /** The range rate (km/s, positive while the bird recedes) at `pass`'s rise, its closest approach and its
+   *  set, each `[unix, km/s]`: what a planning table shifts the bird's frequencies by. Empty without a pass;
+   *  absent from a station that predates the field. For planning only: the tracker reads the range rate
+   *  itself on every tick. */
+  passRates?: [number, number][]
 }
 
 /** Live pass auto-track state (sat_track_status); null = not tracking. */
@@ -1305,6 +1324,42 @@ export interface PropagationSnapshot {
   bestToRegion?: RegionBest[]
   /** The operator-anchored (region, band) activity matrix. */
   regionBand?: RegionBandCell[]
+  /** The stations a receiver near the operator is copying right now (the last 15 minutes). Empty with no
+   *  grid set; absent from a station that predates the field. */
+  heardNear?: HeardNearList
+}
+
+/** Heard near you, as the station sends it (`propagation::heardnear`). Near is decided there, per band
+ *  group: 500 km on HF, 400 km on 6 m and up. `rows` is freshest first and holds at most 40 of each group,
+ *  so a busy HF window never pushes a 6 m station out; the totals count every station of each group. */
+export interface HeardNearList {
+  rows: HeardNear[]
+  hfTotal: number
+  vhfTotal: number
+}
+
+/** One station a receiver near the operator is copying (`propagation::heardnear`). A measurement: the
+ *  receiver has a known place (a PSK Reporter monitor's own grid, an RBN skimmer's from the published
+ *  table), and the operator's own decodes are not in it. */
+export interface HeardNear {
+  call: string
+  /** Band label ('20m'). */
+  band: string
+  /** The freshest report's mode, when its source named one. */
+  mode?: string | null
+  /** The freshest report's frequency (MHz), when its source carried one. */
+  freqMhz?: number | null
+  /** The station's own grid, when a report carried it. */
+  grid?: string | null
+  /** The NEAREST receiver copying it, and how far that receiver is from the operator (km). */
+  rxCall: string
+  rxKm: number
+  /** How many distinct receivers inside the band group's distance have it. */
+  receivers: number
+  /** The best signal report among them (dB), when any carried one. */
+  snr?: number | null
+  /** Seconds since the freshest report. */
+  ageSecs: number
 }
 
 /** One located spot for the map (placed by grid, or DXCC centroid if grid-less). */
@@ -1974,6 +2029,11 @@ export interface RadioStatus {
   hrdLinkUp?: boolean | null
   /** QSOs queued for HRD because it was unreachable; 0 when caught up. */
   hrdQueued?: number
+  /** #529 TCP ADIF output's link: true = the logger took the last contact, false = no logger
+   *  there (contacts queued), null/absent = the output is off or nothing was sent yet. */
+  adifTcpLinkUp?: boolean | null
+  /** Contacts queued for the TCP ADIF output; 0 when caught up. */
+  adifTcpQueued?: number
   /** The amplifier on the ACTIVE radio's amp port. THREE STATES, and the absence carries
    * the first: undefined/null = no amplifier configured (render nothing at all);
    * `{linked:false}` = configured and not answering (stay on screen, every reading '—');
@@ -2593,6 +2653,15 @@ export interface PskState {
   latched: boolean
   /** The last TX failure to surface (PTT refused, the ceiling note). */
   keyerError: string | null
+  /** THE TX LINE: the over going out now — or the last one — then anything still waiting
+   * behind it. RttyState's `txText` contract; optional for the same reason (an older station
+   * sends none, and the line stays empty). */
+  txText?: string
+  /** How many characters at the start of `txText` have gone to the air (code points — PSK
+   * sends ASCII only, so they are also UTF-16 units). */
+  txKeyed?: number
+  /** The over was stopped before its end: `txText` past `txKeyed` was never keyed. */
+  txCut?: boolean
 }
 
 // ---- JTTY (the `get_jtty_state` poll; mirrors tempo_app::dto::JttyState field for field) ----
@@ -5721,6 +5790,9 @@ export interface Settings {
   icomNativeCat: boolean
   /** Which Icom DATA mode to select for digital (1|2|3). 1 = today's behaviour. */
   icomDataMode: number
+  /** The radio's CI-V address where it was changed on the radio (#528), hex as typed (`94`,
+   * `0x94`); '' = the model's own address (`parse_civ_addr` / `parseCivAddr`). */
+  civAddr: string
   /** This radio's waterfall source where Nexus streams an Icom's own scope: 'auto' (the default,
    * the radio's scope) or 'audio' (the sound card's audio waterfall; the scope stream stops and
    * CI-V keeps serving CAT). Per radio (flat mirror of `RadioProfile.nativeScope`); absent = 'auto'. */
@@ -6228,6 +6300,10 @@ export interface Settings {
   /** DXLab BASE port as shown in DXKeeper's own config panel; it listens on base + 1. */
   dxkeeperBasePort?: number
   dxkeeperUploads?: boolean
+  /** #529 TCP ADIF output, as JTDX sends it to a logger. Empty host = off. */
+  adifTcpHost?: string
+  /** Its TCP port; JTDX's default is 52001. */
+  adifTcpPort?: number
   /** Field Day push uses the contest-correct ENTER sequence (N3FJP scores it) vs ADDDIRECT. Default on. */
   n3fjpUseEnter?: boolean
   /** Report this position's band to N3FJP (no CAT) for the club Network Status Display board. Default off. */
@@ -6403,6 +6479,10 @@ export interface Settings {
   /** A short falling two-tone when the log prompt comes up, or Auto-log writes a contact with no
    *  prompt to show it (`useLogPromptSound`). Off by default. */
   soundLogPrompt?: boolean
+  /** How a calendar date is DISPLAYED (`features/dateFormat.ts`): '' or 'auto' = every screen as
+   *  it always showed it, 'iso' = YYYY-MM-DD, 'dmy' = DD-MM-YYYY, 'mdy' = MM-DD-YYYY. Display
+   *  only; the log, ADIF and file names keep their own formats. */
+  dateFormat?: string
   // --- Auto-CQ caller selection (W1.4) ---
   /** When several stations answer your CQ, which to work first:
    *  'first' (stock), 'strongest', 'farthest', or 'cq_first'. */
@@ -6487,6 +6567,13 @@ export interface Settings {
   qrzFetchAfterLogid: number
   /** Unix seconds that download began. */
   qrzFetchStartedUnix: number
+  /** The keychain user of the QRZ Logbook key whose book the three places above are in. */
+  qrzSyncBook: string
+  /** The places in the other keys' QRZ books, by keychain user. */
+  qrzSyncBooks: Record<
+    string,
+    { lastSyncUnix: number; fetchAfterLogid: number; fetchStartedUnix: number }
+  >
   /** ClubLog account email (not a callsign); app-password is in the keychain. */
   clublogEmail: string
   /** ClubLog logbook callsign to upload into (empty → your callsign). */
@@ -6679,6 +6766,9 @@ export interface RadioProfile {
   icomNativeCat: boolean
   /** Which Icom DATA mode to select for digital (1|2|3). 1 = today's behaviour. */
   icomDataMode: number
+  /** The radio's CI-V address where it was changed on the radio (#528), hex as typed (`94`,
+   * `0x94`); '' = the model's own address (`parse_civ_addr` / `parseCivAddr`). */
+  civAddr: string
   /** "Transmit audio source (CAT PTT)" (#381): 'front' keys as every release has (`T 1`, the MIC
    * input on most radios), 'rear' keys the DATA input (`T 3`). Offered only for CAT PTT on a radio
    * whose Hamlib driver has mic/data PTT (`getPttMicDataRigModels`). Per radio; absent = 'front'. */
@@ -6969,6 +7059,10 @@ export interface AppSnapshot {
    *  its direction to that Running. Absent everywhere else, from the Remote, and from an older
    *  station. */
   contestCqTyped?: boolean
+  /** The CQ word Tx6 carries ("DX", "POTA", "040"), WSJT-X's `m_CQtype`, as the engine holds it
+   *  (`Engine::set_cq_type`, and a POTA or SOTA activation's): the dock's CQ chip follows it.
+   *  Absent for a plain CQ, and from an older station. */
+  cqType?: string | null
   /** The over the contest's sequencer sends next while a contest runs (`Engine::contest_tx_now`):
    *  the Operate strip's TX line there, as `qso.txNow` is outside one. Absent everywhere else, from
    *  the Remote, and from an older station. */

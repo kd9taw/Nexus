@@ -1,4 +1,4 @@
-// Settings ▸ Digital ▸ JS8 ▸ Frequencies — JS8Call 3.0.3's Settings ▸ Frequencies tab:
+// Settings ▸ JS8 ▸ Frequencies — JS8Call 3.0.3's Settings ▸ Frequencies tab:
 //   · "Return to the last used frequency" (JS8Call's "Monitor returns to last used frequency"),
 //     off by default as JS8Call ships it;
 //   · the operator's own frequency list, with the descriptions 3.0 added, Reset (back to JS8Call's

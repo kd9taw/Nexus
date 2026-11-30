@@ -5,9 +5,9 @@
 // taken a whole line, they did exactly that whenever the cluster wrapped: ⊞ Panels and CAT alone at the
 // right under a REC alone at the left, a band of empty header above the scope (operator photo, CW on a
 // 1080p screen above 100 %). The probe serves src/probe/header.tsx with the app's own Vite config, in a
-// CW shell with a CW header's controls, across window widths from the floor's 780 px (1366×768 at 175 %,
-// probe/sizes.mjs) to 2560 at 100 %, at the app's own 110-175 % on 1920×1080, and at the OS's scaling on the
-// floor, 1080p and 4K (its fractional CSS pixel moves a wrap by a sub-pixel), and asserts at each: if the actions sit on a line below the last mode control,
+// CW shell with a CW header's controls, across window widths from the comfort floor's 1366 px (probe/sizes.mjs; under
+// it the layout is best effort) to 2560 at 100 %, at the app's own 110-125 % on 1920×1080 (its ceiling there), and at
+// the OS's scaling on 1080p and 4K (its fractional CSS pixel moves a wrap by a sub-pixel), and asserts at each: if the actions sit on a line below the last mode control,
 // the room left on that control's line is less than the actions' width; and nothing runs past the window.
 //
 // THE CONTROL, run every time: the same controls in the header's previous shape (`&old=on`). There the
@@ -21,10 +21,13 @@
 // waterfalls probe's stub, the station in plain FT8 with the New York QSO Party picked) is drawn with the
 // switch off and on at every screen of probe/sizes.mjs MATRIX, in English, German, French and Russian, and at
 // each the header must be exactly as tall and Stop TX exactly as far below the header's top: the switch adds
-// no header line. (Measured from the header's top because the TOP BAR's "Set operator", which the switch also
+// no header line. (Stop TX's place is a transmit-safety promise, so this part keeps the whole MATRIX, under the comfort
+// floor too.) (Measured from the header's top because the TOP BAR's "Set operator", which the switch also
 // shows, grows the top bar in French and Russian at the floor: a separate matter, printed, not failed.)
-// THE CONTROL: the chip's zero-cost slot taken away (its old sizing planted over it) must move the header at one
-// screen at least, or the check cannot fail and the probe says so.
+// The chip is now one of the notes of FT's transmit strip (its note cell, one fixed cell after Stop TX), so the
+// header no longer holds it at all: the sweep holds both, the header's height and Stop TX's place (top AND left).
+// THE CONTROL: the note cell made content-width and put ahead of the ARM cell (what the strip's fixed cells and
+// ARM-first order prevent) must move Stop TX at one screen at least, or the check cannot fail and the probe says so.
 //
 // exit: 0 every case holds · 1 a red, or a control that could not fail · 2 the page never drew the header
 import { createServer } from 'vite'
@@ -33,13 +36,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD_125, FHD_150, FLOOR, MATRIX, UHD_150, UHD_200, metrics } from './sizes.mjs'
+import { FHD_125, FLOOR, MATRIX, UHD_150, UHD_200, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const CASES = []
 for (let w = FLOOR.w; w <= 2560; w += 64) CASES.push({ w, h: 900, scale: 1, name: `${w}×900`, z: 1 })
-for (const z of [1.1, 1.25, 1.5, 1.75]) CASES.push({ w: 1920, h: 1080, scale: 1, name: '1920×1080', z })
-for (const s of [FLOOR, FHD_125, FHD_150, UHD_150, UHD_200]) CASES.push({ ...s, z: 1 })
+// The app's own scale on 1920×1080 stops at 125 % (useScale.ts `scaleCeiling`: the comfort floor).
+for (const z of [1.1, 1.25]) CASES.push({ w: 1920, h: 1080, scale: 1, name: '1920×1080', z })
+for (const s of [FHD_125, UHD_150, UHD_200]) CASES.push({ ...s, z: 1 })
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const MEASURE = `(() => {
@@ -120,7 +124,7 @@ try {
     console.error('header-probe: CONTROL FAILED — the previous shape never wasted a line here; the check cannot fail')
     code = code || 1
   }
-  if (code === 0) console.log(`header-probe: PASS — the header's actions never take a line they do not need, ${FLOOR.w} to 2560 wide, 110-175 % on 1920×1080 and the OS's 125-200 %`)
+  if (code === 0) console.log(`header-probe: PASS — the header's actions never take a line they do not need, ${FLOOR.w} to 2560 wide, 110-125 % on 1920×1080 and the OS's 125-200 % on 1080p and 4K`)
   code = Math.max(code, await contestSwitch())
   if (code === 0) console.log('header-probe: PASS — the contest switch adds no line to FT\'s header at any screen of the matrix, in en, de, fr and ru')
   process.exitCode = code
@@ -162,11 +166,11 @@ async function contestSwitch() {
   await app.listen()
   const at = `http://127.0.0.1:${app.httpServer.address().port}`
   // The first build's sizing, planted over the slot: an ordinary item that counts toward the actions' width.
-  const NO_CHIP = '.cockpit-contest-slot, .cockpit-contest-chip { display: none !important } .ch-actions { flex-grow: 0 !important }'
-  const OLD = '.cockpit-contest-slot { container-type: normal !important; flex: 0 0 auto !important; margin-right: 0 !important } .ch-actions:has(> .cockpit-contest-slot) { flex-grow: 0 !important } .cockpit-contest-chip { display: inline-block !important }'
+  const NO_CHIP = '.cockpit-contest-chip { display: none !important }'
+  const OLD = '.cockpit-ftstrip [data-cell=note] { order: -1 !important; flex: 0 0 auto !important; min-width: 0 !important }'
   const READ = `(() => {
     const vis = (s) => [...document.querySelectorAll(s)].find((e) => e.closest('[hidden]') == null && e.getBoundingClientRect().height > 0)
-    const stop = vis('.op-btn.stop'), head = vis('main.operate-cockpit .cockpit-header')
+    const stop = vis('.op-btn.stop'), head = vis('main.board-frame[data-frame="ft"] > .board-head')
     if (!stop || !head || !document.documentElement.getAttribute('data-viewport')) return null
     const chip = vis('.cockpit-contest-chip'), q = stop.getBoundingClientRect(), h = head.getBoundingClientRect()
     // The chip's keyboard focus ring, whole inside the slot that clips it: focused, its ring's box (the
@@ -180,9 +184,9 @@ async function contestSwitch() {
         cut: Math.round(Math.max(sl.top - (c.top - grow), (c.bottom + grow) - sl.bottom, 0)) }
       chip.blur()
     }
-    return { ring, stopY: Math.round(q.top), below: Math.round(q.top - h.top), headH: Math.round(h.height), chipW: chip ? Math.round(chip.getBoundingClientRect().width) : 0, slotW: Math.round(document.querySelector('main.operate-cockpit .cockpit-contest-slot')?.getBoundingClientRect().width ?? -1) }
+    return { ring, stopX: Math.round(q.left), stopY: Math.round(q.top), below: Math.round(q.top - h.top), headH: Math.round(h.height), chipW: chip ? Math.round(chip.getBoundingClientRect().width) : 0, slotW: Math.round(document.querySelector('main.board-frame[data-frame="ft"] .ftstrip-note')?.getBoundingClientRect().width ?? -1) }
   })()`
-  const KEY = `[...document.querySelectorAll('.op-btn.stop, main.operate-cockpit > *, .cockpit-header, .ch-actions')].map((e) => { const q = e.getBoundingClientRect(); return Math.round(q.top) + ':' + Math.round(q.height) + ':' + Math.round(q.width) }).join(',')`
+  const KEY = `[...document.querySelectorAll('.op-btn.stop, main.board-frame[data-frame="ft"] > *, .cockpit-header, .ch-actions')].map((e) => { const q = e.getBoundingClientRect(); return Math.round(q.top) + ':' + Math.round(q.height) + ':' + Math.round(q.width) }).join(',')`
   /** `plant`: CSS laid over the page once it draws. */
   async function sweep(loc, on, plant) {
     const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
@@ -225,22 +229,22 @@ async function contestSwitch() {
         const a = off[i], b = on[i], n = bare[i], c = old?.[i]
         const where = `${size.name} ${loc}`
         if (!a || !b || !n) { console.error(`header-probe: contest switch: FT never drew at ${where}`); code = 2; return }
-        if (c && (c.headH !== n.headH || c.stopY !== n.stopY)) caught++
+        if (c && (c.headH !== n.headH || c.stopY !== n.stopY || c.stopX !== b.stopX)) caught++
         if (!b.chipW) hidden++
         const moved = b.stopY - a.stopY
-        console.log(`header-probe: contest switch ${where}: header ${n.headH}→${b.headH} px, Stop TX ${n.stopY}→${b.stopY} px with the chip; ${moved ? `${moved > 0 ? '+' : ''}${moved} px from off (the top bar)` : 'not moved from off'}; chip ${b.chipW ? b.chipW + ' px' : 'not drawn'} in a ${b.slotW} px slot`)
+        console.log(`header-probe: contest switch ${where}: header ${n.headH}→${b.headH} px, Stop TX ${n.stopY}→${b.stopY} px with the chip; ${moved ? `${moved > 0 ? '+' : ''}${moved} px from off (the top bar)` : 'not moved from off'}; chip ${b.chipW ? b.chipW + ' px' : 'not drawn'} in a ${b.slotW} px note cell`)
         if (b.ring && (!b.ring.fv || !b.ring.inside)) {
-          console.error(`header-probe: RED contest switch ${where} — the chip's focus ring ${b.ring.fv ? `is cut ${b.ring.cut} px by its slot` : 'never showed (no :focus-visible), so it was not checked'}`)
+          console.error(`header-probe: RED contest switch ${where} — the chip's focus ring ${b.ring.fv ? `is cut ${b.ring.cut} px by its cell` : 'never showed (no :focus-visible), so it was not checked'}`)
           code = code || 1
         }
-        if (b.headH !== n.headH || b.stopY !== n.stopY) {
-          console.error(`header-probe: RED contest switch ${where} — the chip took the header ${n.headH}→${b.headH} px and Stop TX ${n.stopY}→${b.stopY} px`)
+        if (b.headH !== n.headH || b.stopY !== n.stopY || b.stopX !== n.stopX) {
+          console.error(`header-probe: RED contest switch ${where} — the chip took the header ${n.headH}→${b.headH} px and Stop TX ${n.stopX},${n.stopY}→${b.stopX},${b.stopY} px`)
           code = code || 1
         }
       })
     }
-    console.log(`header-probe: contest switch: the chip is drawn at ${MATRIX.length * 4 - hidden} of ${MATRIX.length * 4} cases; CONTROL — the slot's old sizing moved the header at ${caught} of ${MATRIX.length} screens`)
-    if (caught === 0) { console.error('header-probe: CONTROL FAILED — the chip\'s old sizing never moved the header; the contest check cannot fail'); code = code || 1 }
+    console.log(`header-probe: contest switch: the chip is drawn at ${MATRIX.length * 4 - hidden} of ${MATRIX.length * 4} cases; CONTROL — the note cell loose ahead of the ARM cell moved Stop TX at ${caught} of ${MATRIX.length} screens`)
+    if (caught === 0) { console.error('header-probe: CONTROL FAILED — the loose note cell never moved Stop TX; the contest check cannot fail'); code = code || 1 }
   } finally {
     await app.close()
     await rm(dir, { recursive: true, force: true })

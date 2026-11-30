@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { render, waitFor, fireEvent, act, cleanup } from '@testing-library/react'
+import { openLogGroup } from './Logbook.testkit'
 import { Logbook } from './Logbook'
 import * as api from '../api'
 import * as toast from '../toast'
@@ -115,6 +116,7 @@ describe('purge confirmation dialog', () => {
     )
     await waitFor(() => expect(container.querySelector('.logbook-row:not(.head):not(.placeholder)')).not.toBeNull())
 
+    await openLogGroup('Tools')
     // The button is disabled on an empty log, so this also proves the log actually loaded. It reads
     // the log's SIZE — an answer of its own, which the rows say nothing about — so wait for it.
     const btn = await waitFor(() => {
@@ -168,6 +170,7 @@ describe('per-operator export', () => {
     // The operator list is asked for once the log's SIZE is in (an answer of its own). Wait for
     // that list to have been applied, so "not offered" below is its answer, not a not-yet.
     await waitFor(() => expect(api.logOperators).toHaveBeenCalled())
+    await openLogGroup('Export')
     await act(async () => {})
     // One operator, or none, means the split file would be identical to Export ADIF.
     expect(
@@ -184,6 +187,7 @@ describe('per-operator export', () => {
     const { container } = render(
       <Logbook defaultBand="20m" defaultFreqMhz={14.074} defaultMode="FT8" />,
     )
+    await openLogGroup('Export')
     const btn = await waitFor(() => {
       const b = [...container.querySelectorAll('button')].find((x) =>
         x.textContent?.includes('Export per operator'),
@@ -491,7 +495,7 @@ describe('per-activation export', () => {
     engineLog.mockResolvedValue(fakeLog(3))
     ;(api.logOperators as ReturnType<typeof vi.fn>).mockResolvedValue([])
     ;(api.logActivations as ReturnType<typeof vi.fn>).mockResolvedValue(activations)
-    return render(
+    const mounted = render(
       <Logbook
         focusCall={null}
         onConsumeFocusCall={() => {}}
@@ -500,6 +504,9 @@ describe('per-activation export', () => {
         defaultMode="SSB"
       />,
     )
+    // The activation's picker and buttons are in the toolbar's Export group.
+    void openLogGroup('Export')
+    return mounted
   }
 
   const picker = (c: HTMLElement) =>

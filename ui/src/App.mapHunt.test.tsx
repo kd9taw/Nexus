@@ -7,7 +7,7 @@
 // rejection was swallowed by `.catch(() => {})`, the tag was armed before the work path's own
 // bail-out, and it was never awaited.
 //
-// THIS MOUNTS THE REAL APP and stubs only ConnectView down to the seam under test — the
+// THIS MOUNTS THE REAL APP and stubs only the Conditions screen (ConditionsScreen) down to the seam under test — the
 // DetachedPanel.workspot.test.tsx pattern. `App.workspot.test.ts` covers this same handler by
 // READING App.tsx as text, which is why it passed all along with the swallow in place: a regex
 // over the source cannot see a rejected promise. This file runs the handler instead.
@@ -32,8 +32,8 @@ const snapshot = {
 // The seam: three spots the map can hand up. The stranded one carries no frequency of its own and
 // sits on a band the (empty) plan has no channel for — exactly the shape `workTarget` answers null
 // for, and the shape `handleQsy` then cannot move the rig to either.
-vi.mock('./components/ConnectView', () => ({
-  ConnectView: ({ onWorkSpot }: {
+vi.mock('./components/ConditionsScreen', () => ({
+  ConditionsScreen: ({ onWorkSpot }: {
     onWorkSpot?: (t: {
       call: string; band: string; mode: string | null; freqMhz: number | null
       program?: string; reference?: string

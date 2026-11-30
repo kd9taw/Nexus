@@ -74,6 +74,9 @@ interface SeamDrag {
   at: (ev: PointerEvent) => number
   paint: (v: number) => void
   restore: () => void
+  /** The drag is over, however it ended (a release, a cancel, the divider going away): called first,
+   *  before the release commits or the cancel restores. */
+  done?: () => void
 }
 
 /** What the one element needs from its kind. Values are in the kind's own unit: CSS px, or a
@@ -99,6 +102,9 @@ interface HandleProps {
   reset: () => void
   /** Begin a drag, or null when there is nothing to drag (a hidden, zero-size box). */
   drag: (e: ReactPointerEvent<HTMLDivElement>) => SeamDrag | null
+  /** Esc cancels a drag in flight (a divider that asks for it: the board head's). The key is only read: it is not
+   *  prevented or stopped, so it still halts a transmission as it does everywhere. */
+  escCancels?: boolean
 }
 
 function SeamHandle(h: HandleProps) {
@@ -132,8 +138,10 @@ function SeamHandle(h: HandleProps) {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('keydown', esc)
       document.body.classList.remove('resizing')
       inFlight.current = null
+      d.done?.()
     }
     const move = (ev: PointerEvent) => {
       moved = true
@@ -147,7 +155,11 @@ function SeamHandle(h: HandleProps) {
       end()
       d.restore()
     }
+    const esc = (ev: globalThis.KeyboardEvent) => {
+      if (ev.key === 'Escape') cancel()
+    }
     document.body.classList.add('resizing')
+    if (h.escCancels) window.addEventListener('keydown', esc)
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', cancel)
@@ -229,6 +241,11 @@ export interface StripSeamProps {
    *  changes with the station (CW's scope strip, 25 % or 40 % by whether the radio has a scope), so
    *  a reset under one default is not kept as a chosen height under the other. */
   resetClears?: boolean
+  /** Re-fit when the STRIP's own box changes, not only its container's: for a strip whose floor follows something
+   *  measured inside it (RTTY's row, whose floor is its waterfall header's height plus the picture's 40 px), so the
+   *  range the layout honours and the value announced are re-read when that floor moves the strip. Off by default: a
+   *  strip whose size only the divider and its container decide re-fits on the container's resizes, as before. */
+  watchStrip?: boolean
 }
 
 /** The container's CONTENT box along the axis, in CSS px: a flex item's % basis resolves against
@@ -315,7 +332,7 @@ function layoutBox(el: HTMLElement | null): HTMLElement | null {
   return b
 }
 
-function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, label, after = false, maxShare = 0.9, className, defaultOf, resetClears = false }: StripSeamProps) {
+function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, label, after = false, maxShare = 0.9, className, defaultOf, resetClears = false, watchStrip = false }: StripSeamProps) {
   // The variable lives on the strip's PARENT, so it inherits to the strip whatever box the strip is
   // laid out in; the box it is measured against is the flex container its % basis resolves in — the
   // same element, unless the parent generates no box (`layoutBox`).
@@ -369,6 +386,9 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
     if (honoured) {
       lo = Math.max(lo, honoured[0])
       hi = Math.min(hi, honoured[1])
+      // …and at its floor: where the layout's floor stands above the declared ceiling (RTTY's row, its picture floor
+      // over the 45 % ceiling on a window under the matrix), the strip IS that tall, and the range ends there.
+      if (honoured[0] > hi) hi = honoured[0]
     }
     // The layout wins a disagreement: past its ceiling the divider could not move at all.
     const of = defaultOfRef.current?.()
@@ -423,6 +443,18 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
   const current = (b: StripBox) => clampIn(b, painted.current != null ? (painted.current / 100) * b.span : stripSize(b.z))
   const fitRef = useRef(fit)
   fitRef.current = fit
+  // A DRAG IN FLIGHT IS NOT RE-FITTED. The drag paints the strip's size live, which resizes the strip's
+  // neighbours, and they are watched (below): a re-fit there paints the STORED preference, so every frame
+  // of the drag put the divider back where it started. It stood still under the pointer, jumped on
+  // release, and the browser reported a ResizeObserver loop for each frame. Set as a drag begins, cleared
+  // as it ends (release, cancel, or the divider going away); the release then commits into the box as it
+  // is, which is the re-fit.
+  // A RESIZE SKIPPED UNDER A PRESS IS NOT LOST. A press can end with no commit (a release that never
+  // moved, or a cancel): a neighbour that resized while it was held (a header gaining or losing a line)
+  // is re-fitted as the press ends, or the strip keeps the stale fit and Stop TX below it stands off
+  // until some later resize. A cancel restores by re-fitting too: a drag never changes the preference.
+  const dragging = useRef(false)
+  const missed = useRef(false)
 
   // Before first paint, and on every resize of the container: a window resize, a zoom change, and
   // a kept-alive host shown again (it mounted at 0×0, where nothing could be clamped).
@@ -447,7 +479,8 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
     const watched = new Set<Element>()
     const ro = new ResizeObserver(() => {
       watch(container())
-      fitRef.current()
+      if (dragging.current) missed.current = true
+      else fitRef.current()
     })
     function watch(e: Element | null) {
       if (e && !watched.has(e)) {
@@ -464,11 +497,15 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
     // header that lost a line left the waterfall at its old ceiling and Stop TX moved up by the difference (FT at
     // 1024×768, CAT lost: 28 px, measured). So each of them is watched: a re-fit is idempotent, so the ones that only
     // follow the strip cost one more measure and no loop.
+    // IN A PARENT WITH A BOX, ITS NEIGHBOURS THERE AS WELL. A parent of fixed height (a cockpit shell, as tall as the
+    // window lets it be) does not resize when one of them does either: RTTY's header wrapped onto a second line as the
+    // fonts arrived, the shell kept its height, and the waterfall's divider went on announcing the 141 px it could
+    // take under a one-line header while it stood at 109 (measured at 1366×768 at 175 %), until the window resized.
     const box = container()
-    if (box && box !== el) for (const sib of [...Array.from(box.children), ...Array.from(el.children)]) if (sib !== strip.current) watch(sib)
-    if (ownSize && strip.current) ro.observe(strip.current)
+    if (box) for (const sib of new Set([...(box !== el ? Array.from(box.children) : []), ...Array.from(el.children)])) if (sib !== strip.current) watch(sib)
+    if ((ownSize || watchStrip) && strip.current) ro.observe(strip.current)
     return () => ro.disconnect()
-  }, [strip, ownSize, after, findTries])
+  }, [strip, ownSize, after, findTries, watchStrip])
 
   const commit = (px: number) => {
     const b = box()
@@ -516,17 +553,19 @@ function StripSeam({ axis, varName, strip, storageKey, min, max, defaultPct, lab
         // size that is its rendered size, so the first paint lands exactly where it stood.
         const start = current(b)
         const p0 = axis === 'y' ? e.clientY : e.clientX
-        const was = painted.current
+        dragging.current = true
+        missed.current = false
         return {
           at: (ev) => clampIn(b, start + ((after ? -1 : 1) * ((axis === 'y' ? ev.clientY : ev.clientX) - p0)) / b.z),
           paint: (px) => write(b, px),
-          restore: () => {
-            if (was == null) {
-              b.host.style.removeProperty(varName)
-              mark(false)
-            } else b.host.style.setProperty(varName, `${was}%`)
-            painted.current = was
+          done: () => {
+            dragging.current = false
+            if (missed.current) {
+              missed.current = false
+              fitRef.current()
+            }
           },
+          restore: () => fitRef.current(),
         }
       }}
     />
@@ -737,11 +776,13 @@ export interface ValueSeamProps {
    *  started at, which is right for a host that always paints a size (the Tempo rails) and wrong
    *  for one whose default is NO value at all (a grid cockpit's log column). */
   onCancel?: () => void
+  /** Esc cancels a drag in flight, and is left to do everything else it does (see `HandleProps.escCancels`). */
+  escCancels?: boolean
   /** Accessible name. */
   label: string
 }
 
-function ValueSeam({ axis, className, value, min, max, grows, onPaint, onCommit, onReset, onCancel, label }: ValueSeamProps) {
+function ValueSeam({ axis, className, value, min, max, grows, onPaint, onCommit, onReset, onCancel, escCancels, label }: ValueSeamProps) {
   // The floor wins a disagreement: a pane the operator cannot grab back is worse than a ceiling
   // overrun on a window below the supported minimum.
   const hi = Math.max(min, max)
@@ -759,6 +800,7 @@ function ValueSeam({ axis, className, value, min, max, grows, onPaint, onCommit,
       grows={grows}
       commit={(v) => onCommit(clampV(v))}
       reset={onReset}
+      escCancels={escCancels}
       drag={(e) => {
         if (value == null) return null
         // Relative to where the drag started, in CSS px.

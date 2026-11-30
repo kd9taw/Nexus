@@ -5,6 +5,8 @@
  */
 import { useCallMenu } from './useCallMenu'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useActivateSlot } from '../features/sections/activateSlot'
 import { TreePine, Mountain, Leaf, RefreshCw, X } from 'lucide-react'
 import type { AppSnapshot, OtaSpot, Activation } from '../types'
 import {
@@ -41,10 +43,11 @@ import {
 } from '../selfSpot'
 import { bandFromKhz, spotModeClass, type ObservedOta } from '../otaHunt'
 import { bandLabelForMhz } from '../band'
+import { hearVerdict, useReach } from '../features/conditions/useReach'
 import { placeCode, placeLabel, placeName } from '../features/otaStates'
 import { activationParks, isLegacyUsRef, mixedCallsNote, parkProgress } from '../features/potaActivation'
 import { ActivationOverDialog } from './ActivationOverDialog'
-import { stationProfileName } from './StationProfiles'
+import { stationProfileName } from './stationProfileName'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { CONTINENT_CODES } from '../features/dxccGeo'
 import { continentName } from './CountryExclude'
@@ -66,7 +69,7 @@ type Program = 'POTA' | 'SOTA' | 'WWFF' | 'Both'
  * nothing). The sources are websites.
  * Only the every-programme tab ("All", or "Both" on an observed board) is prose, with catalog entries.
  */
-const OTA_TITLE = 'POTA / SOTA'
+export const OTA_TITLE = 'POTA / SOTA'
 const ACT_PROGRAMS = ['POTA', 'SOTA'] as const
 const SOURCES: Record<Program, string> = {
   POTA: 'pota.app',
@@ -218,6 +221,9 @@ interface Props {
    *  source line. Its band, mode and sort rows open on a Filter button, as the Spots pane's bar
    *  does: a box is a few inches tall. */
   pane?: boolean
+  /** The lead of the POTA/SOTA section's board (features/sections/SectionBoard): the same view, drawn in the
+   *  board's cell, its spots one line each. */
+  section?: boolean
 }
 
 export type OtaRemote = {
@@ -231,11 +237,14 @@ export type OtaRemote = {
   selfSpot?: () => void
 }
 
-export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observation, remote, pane = false }: Props) {
+export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observation, remote, pane = false, section = false }: Props) {
   const observed = observation !== undefined
   const keys = pane ? OTA_KEYS.box : OTA_KEYS.view
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
   const callMenu = useCallMenu()
+  // CAN I HEAR THEM: each activator's place against its band's first-hop ring round the operator's grid
+  // (features/conditions/reach). Modelled, and said so on the chip; nothing is shown where there is no ring.
+  const reach = useReach(snap.mygrid)
   // Program + band filter persist for the same reason the sort and mode do: the operator
   // filed "leaving and returning resets all filters" as a bug. A stale/hand-edited value
   // falls back to the default rather than throwing.
@@ -763,62 +772,8 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     return <TreePine size={13} aria-hidden="true" />
   }
 
-  const lastUpdatedLabel = lastUpdated
-    ? t('ota.lastUpdated', {
-        time: lastUpdated.toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        }),
-      })
-    : ''
-
-  return (
-    // The box is marked by an ATTRIBUTE, never a class on this list: layout-single-deficit.test
-    // reasons about this exact class list, and `[data-ota-box] x` keeps every box rule at (0,2,0),
-    // below Touch density's `:root[data-touch] .filter-chip`.
-    <section className="panel pota-view pota-hunter" data-ota-box={pane ? '' : undefined}>
-      {!pane && <div className="panel-header">
-        <h2>{OTA_TITLE}</h2>
-        <span className="awards-sub">{t('ota.subtitle')}</span>
-        {/* Multi-monitor tear-off — the pop-out the per-surface filter records were
-            built for: a POTA board beside a SOTA board, each keeping its own
-            program/filter/sort. Hidden in the already-torn-off window. */}
-        {!detached && !observed && (
-          <button
-            type="button"
-            className="pota-popout"
-            onClick={() => void openPanelWindow('pota')}
-            title={t('ota.popOut.title')}
-          >
-            {t('ota.popOut.label')}
-          </button>
-        )}
-      </div>}
-
-      {/* Hunting banner — shown when a hunt target is active */}
-      {hunt && (
-        <div className="pota-hunt-banner" role="status" aria-live="polite">
-          <span className="pota-hunt-icon" aria-hidden="true">{progIcon(hunt.program as Program)}</span>
-          <span className="pota-hunt-text">
-            <T
-              k="ota.hunt.banner"
-              tags={{ b: <strong />, note: <span className="pota-hunt-sub" /> }}
-              vals={{ reference: hunt.reference, call: hunt.call }}
-            />
-          </span>
-          {(!observed || remote?.clearHunt) && <button
-            type="button"
-            className="pota-hunt-clear"
-            onClick={() => (observed ? remote?.clearHunt?.() : void handleClearHunt())}
-            title={t('ota.hunt.clear')}
-            aria-label={t('ota.hunt.clear')}
-          >
-            <X size={13} aria-hidden="true" />
-          </button>}
-        </div>
-      )}
-
+  const activationStrip = (
+    <>
       {/* My activation — while active, every QSO I log is stamped with MY park (my_ref). */}
       {!pane && (!observed || activating || remote?.startActivation) && <div className={`pota-activation${activating ? ' active' : ''}`}>
         {activating ? (
@@ -980,6 +935,71 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
           </>
         )}
       </div>}
+    </>
+  )
+  const activateSlot = useActivateSlot()
+  const sectionRoot = section ? { className: 'panel pota-view pota-hunter section-lead pota-section' } : {}
+  const lastUpdatedLabel = lastUpdated
+    ? t('ota.lastUpdated', {
+        time: lastUpdated.toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      })
+    : ''
+
+  return (
+    // The box is marked by an ATTRIBUTE, never a class on this list: layout-single-deficit.test
+    // reasons about this exact class list, and `[data-ota-box] x` keeps every box rule at (0,2,0),
+    // below Touch density's `:root[data-touch] .filter-chip`.
+    // On the section's board the same root also carries the lead's classes (`sectionRoot`, after the view's own list,
+    // which the single-view shell's deficit test reads as written here).
+    <section className="panel pota-view pota-hunter" {...sectionRoot} data-ota-box={pane ? '' : undefined}>
+      {!pane && <div className="panel-header">
+        <h2>{OTA_TITLE}</h2>
+        <span className="awards-sub">{t('ota.subtitle')}</span>
+        {/* Multi-monitor tear-off — the pop-out the per-surface filter records were
+            built for: a POTA board beside a SOTA board, each keeping its own
+            program/filter/sort. Hidden in the already-torn-off window. */}
+        {!detached && !observed && (
+          <button
+            type="button"
+            className="pota-popout"
+            onClick={() => void openPanelWindow('pota')}
+            title={t('ota.popOut.title')}
+          >
+            {t('ota.popOut.label')}
+          </button>
+        )}
+      </div>}
+
+      {/* Hunting banner — shown when a hunt target is active */}
+      {hunt && (
+        <div className="pota-hunt-banner" role="status" aria-live="polite">
+          <span className="pota-hunt-icon" aria-hidden="true">{progIcon(hunt.program as Program)}</span>
+          <span className="pota-hunt-text">
+            <T
+              k="ota.hunt.banner"
+              tags={{ b: <strong />, note: <span className="pota-hunt-sub" /> }}
+              vals={{ reference: hunt.reference, call: hunt.call }}
+            />
+          </span>
+          {(!observed || remote?.clearHunt) && <button
+            type="button"
+            className="pota-hunt-clear"
+            onClick={() => (observed ? remote?.clearHunt?.() : void handleClearHunt())}
+            title={t('ota.hunt.clear')}
+            aria-label={t('ota.hunt.clear')}
+          >
+            <X size={13} aria-hidden="true" />
+          </button>}
+        </div>
+      )}
+
+      {/* On the section's board the strip stands at the head of the Activation column (features/sections/activateSlot);
+          anywhere else, or while the board names no place for it, here, as it always has. */}
+      {section && activateSlot ? createPortal(activationStrip, activateSlot) : activationStrip}
 
       {/* Local park directory — download/import once, then search offline in the log form. */}
       {!pane && <div className="pota-parklist">
@@ -1294,6 +1314,11 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
             if (s.comment) tooltipParts.push(s.comment)
             if (s.bandOpen) tooltipParts.push(t('ota.spot.bandOpen.tooltip'))
             const tooltip = tooltipParts.join('\n')
+            // CAN I HEAR THIS PARK is read off its band's ring at the park's own distance and bearing. BAND OPEN
+            // only says the operator is heard somewhere on the band, so it stands (chip and row mark) only where
+            // there is no ring to read: a park in the skip zone of an open band is still in the skip zone.
+            const hear = hearVerdict(reach.rings, reach.me, s, s.freqKhz / 1000, reach.closed)
+            const bandOpenShown = !!s.bandOpen && hear === 'unknown'
 
             // Identity, because `huntedSpot` was found in this very array — the pair match is
             // made once, not re-derived per row.
@@ -1307,7 +1332,7 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
                 // treeitem), so a reader would drop it. aria-current is global and reads as
                 // "current item" — the mark is never colour alone.
                 aria-current={hunted ? 'true' : undefined}
-                className={`pota-spot pota-spot-v2${hunted ? ' selected' : ''}${s.bandOpen ? ' pota-spot-open' : ''}${s.newPark ? ' pota-spot-new' : ''}`}
+                className={`pota-spot pota-spot-v2${hunted ? ' selected' : ''}${bandOpenShown ? ' pota-spot-open' : ''}${s.newPark ? ' pota-spot-new' : ''}`}
                 title={tooltip}
                 {...callMenu.on(spotKey(s), s.activator)}
               >
@@ -1336,7 +1361,7 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
                           {t('ota.badge.p2p')}
                         </span>
                       )}
-                      {s.bandOpen && (
+                      {bandOpenShown && (
                         <span
                           className="pota-badge pota-badge-open"
                           title={t('ota.badge.bandOpen.title')}
@@ -1344,6 +1369,33 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
                           {t('ota.badge.bandOpen')}
                         </span>
                       )}
+                      {(() => {
+                        if (hear === 'reach')
+                          return (
+                            <span className="pota-badge pota-badge-hear" data-hear="reach" title={t('ota.badge.reach.title')}>
+                              {t('ota.badge.reach')}
+                            </span>
+                          )
+                        if (hear === 'skip')
+                          return (
+                            <span className="pota-badge pota-badge-hear" data-hear="skip" title={t('ota.badge.skip.title')}>
+                              {t('ota.badge.skip')}
+                            </span>
+                          )
+                        if (hear === 'far')
+                          return (
+                            <span className="pota-badge pota-badge-hear" data-hear="far" title={t('ota.badge.far.title')}>
+                              {t('ota.badge.far')}
+                            </span>
+                          )
+                        if (hear === 'none')
+                          return (
+                            <span className="pota-badge pota-badge-hear" data-hear="none" title={t('ota.badge.noPath.title')}>
+                              {t('ota.badge.noPath')}
+                            </span>
+                          )
+                        return null
+                      })()}
                       {/* Only reachable with the chip OFF — it says what Hide worked would have
                           dropped, so bringing the rows back explains itself. */}
                       {s.huntedToday && (

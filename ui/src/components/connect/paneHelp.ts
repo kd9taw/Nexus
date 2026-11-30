@@ -35,6 +35,7 @@ export const PANE_HELP: Partial<Record<PaneId, PaneHelp>> = {
   openingsLog: GRID,
   spacewx: GRID,
   kpOutlook: GRID,
+  awards: GRID,
   getout: GRID,
   bestband: GRID,
   activity: GRID,
@@ -60,6 +61,15 @@ export const PANE_HELP: Partial<Record<PaneId, PaneHelp>> = {
   pathDay: GRID,
   pathRegions: GRID,
   bestTimes: GRID,
+  reach: GRID,
+  contestRate: GRID,
+  contestMults: GRID,
+  satTimeline: GRID,
+  satNext: GRID,
+  coming: GRID,
+  bandLadder: GRID,
+  satDoppler: GRID,
+  heardNear: GRID,
 }
 
 /** The manual page for a pane, or null when the manual does not describe it. */

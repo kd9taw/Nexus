@@ -4,14 +4,16 @@
 //
 //   THE OPERATOR MUST NEVER BE UNABLE TO STOP A TRANSMISSION.
 //
-// The rail is a sibling of the cockpit in App's shell, never inside a cockpit shell, and it renders no
+// The rail stands on the shell's side stage after the cockpit, never inside a cockpit shell, and it renders no
 // transmit control (DashRail.test.tsx sweeps every box in the registry for one). What is left to prove
 // is that putting it beside a cockpit costs that cockpit nothing: for every operating cockpit, each
 // control on its stop-line list (components/stop-line.test.tsx's lists; Operate's from its own sweep)
 // is on screen by accessible name with the rail OFF — the baseline, which must find every one or this
 // file reads nothing — and with the rail ON it is still on screen, no more disabled, and not inside the
 // rail. APRS renders no stop control at all (its census), so its case proves only that the cockpit and
-// the rail both render.
+// the rail both render. The same at each stage the rail stands as: the narrow column on a 1366-class window
+// (`md`, where it stands since the operator's "at EVERY size") and the full stage from xxl with a Conditions
+// board picked in the Dashboard's place.
 //
 // WHAT THIS DOES NOT PROVE: geometry. jsdom does not lay out, so "Stop TX is still the topmost element
 // at its own centre, fully in view, beside a rail" is measured in a real browser (the report's census),
@@ -32,6 +34,8 @@ vi.mock('../toast', async (importOriginal) => ({
   withErrorToast: vi.fn(async (action: () => Promise<unknown>) => action()),
 }))
 vi.mock('./Waterfall', () => ({ Waterfall: () => <div data-testid="waterfall" /> }))
+// The full stage's Conditions board draws the map; jsdom cannot, and the map holds no transmit control.
+vi.mock('./MapView', () => ({ MapView: () => <div data-testid="map" /> }))
 
 import App from '../App'
 import { COCKPIT_MAIN } from '../appCockpits.testkit'
@@ -146,23 +150,57 @@ describe('the stop line beside the dashboard rail, in every operating cockpit', 
   })
 })
 
+describe('the stop line beside the side stage at each of its sizes', () => {
+  const sizes = [
+    // 85 % → 1506 effective px: the narrow column at a 1366-class window.
+    ['md, the narrow column', 1280, 800, 'md', null],
+    // 100 %: the full stage, with the Conditions boards in the Dashboard's place.
+    ['xxl, the full stage with a Conditions board', 3440, 1440, 'xxl', 'conditions'],
+  ] as const
+  for (const [label, w, h, viewport, board] of sizes) {
+    it.each(DASH_RAIL_SECTIONS.map((s) => [s]))(`${label}: %s`, async (section) => {
+      Object.defineProperty(window, 'innerWidth', { value: w, configurable: true })
+      Object.defineProperty(window, 'innerHeight', { value: h, configurable: true })
+      const list = CASES[section]
+      await mountOn(section, viewport)
+      const base = await stops(list)
+      for (const [name, st] of base) expect(st.present, `${name} is not on screen with the stage shut — nothing to compare`).toBe(true)
+      cleanup()
+
+      localStorage.setItem('nexus.dashrail.sections', JSON.stringify({ [section]: true }))
+      if (board) localStorage.setItem('nexus.stage.board', board)
+      await mountOn(section, viewport)
+      expect(railEl(), 'the stage did not open beside the cockpit').not.toBeNull()
+      if (board) await waitFor(() => expect(railEl()!.querySelector('.conditions-screen'), 'the Conditions board is not on the stage').not.toBeNull())
+      const beside = await stops(list)
+      for (const [name, st] of beside) {
+        const was = base.get(name)!
+        expect(st.present, `${name} is gone beside the stage`).toBe(true)
+        if (was.enabled) expect(st.enabled, `${name} is disabled beside the stage`).toBe(true)
+        expect(st.inRail, `${name} was found on the stage`).toBe(false)
+      }
+    })
+  }
+})
+
 describe('the stop line with the rail’s boxes in the cockpit’s columns, on a window too small for the rail', () => {
-  // Beside FT, Phone, CW and JS8, below lg the rail's boxes stand at the foot of the cockpit's column (the
+  // Beside Phone and CW (FT's and JS8's screens are board frames, which take no rail boxes), below md (the UI scale pinned at 100 % on a 1024×768 screen) the rail's boxes stand at the foot of the cockpit's column (the
   // operator's "They move into the columns"); FT draws its arranged columns for them. Every control on the
   // cockpit's list is still on screen and no more disabled than with the rail off at the same size, and none is
   // in one of those boxes, which are Conditions boxes and hold no transmit control.
   it.each(DASH_RAIL_FOLDS.map((s) => [s]))('%s', async (section) => {
-    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true })
-    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true })
+    localStorage.setItem('nexus-ui-scale-mode', '100')
+    Object.defineProperty(window, 'innerWidth', { value: 1024, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true })
     const list = CASES[section]
-    await mountOn(section, 'md')
+    await mountOn(section, 'sm')
     const base = await stops(list)
     for (const [label, st] of base) expect(st.present, `${label} is not on screen with the rail OFF — nothing to compare`).toBe(true)
     cleanup()
 
     localStorage.setItem('nexus.dashrail.sections', JSON.stringify({ [section]: true }))
-    await mountOn(section, 'md')
-    expect(railEl(), 'the rail rendered below lg').toBeNull()
+    await mountOn(section, 'sm')
+    expect(railEl(), 'the rail rendered below md').toBeNull()
     await waitFor(() => expect(document.querySelectorAll('.pane-frame[data-pane^="rail"]').length, 'the rail’s boxes are not in the columns').toBe(4))
     const folded = await stops(list)
     for (const [label, st] of folded) {

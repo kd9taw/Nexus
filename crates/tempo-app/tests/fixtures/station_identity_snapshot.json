@@ -31,6 +31,7 @@
   "chatCq": "off",
   "clearTick": null,
   "conversations": [],
+  "cqType": "POTA",
   "fieldDay": null,
   "harqRescues": 0,
   "highlights": [],

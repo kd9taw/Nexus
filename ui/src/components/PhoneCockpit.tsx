@@ -11,13 +11,14 @@
 // name and the rig's own group plates (DSP, NR, AGC, BW, REC, SPLIT) are invariant tokens
 // and stay in the code.
 import { localizeRefusal } from '../radioRefusal'
-import { Fragment, useEffect, useMemo, useState, useRef } from 'react'
+import { Fragment, useEffect, useMemo, useState, useRef, type ReactNode } from 'react'
 import { dismissTuneNote, useTuneNote } from '../features/yaesuTuneNote'
 import { BOX_IDS, PHONE_PANEL_IDS, PHONE_PANELS, boxEntries, isBoxId, type BoxId, type PhonePanelId, type PanelLayoutApi } from '../features/panelState'
 import { isStockPlacement, regionGroups, type PaneDrop } from '../features/panelPlace'
 import { panelHost } from '../features/panelHost'
 import { composingText } from '../features/contestExchange'
 import type { AppSnapshot, FieldDayStatus, NeedTag, Settings, SpotRow } from '../types'
+import { isOnAir } from '../types'
 import { PhoneScope } from './PhoneScope'
 import { TxMeters, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from './TxMeters'
 import { BandStrip } from './BandStrip'
@@ -26,7 +27,8 @@ import { ArrangePanes } from './panes/ArrangePanes'
 import { PaneDropLayer, gridTargets, usePaneDrag, type DropArea } from './panes/PaneDrag'
 import { SpotDialog } from './SpotDialog'
 import { TuningStrip } from './TuningStrip'
-import { CockpitHeader } from './CockpitHeader'
+import { CockpitDial, CockpitHeader, CockpitPower, type CockpitHeaderPower } from './CockpitHeader'
+import { AmpStrip } from './AmpStrip'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
@@ -38,11 +40,11 @@ import { PaneCloseButton } from './panes/PaneCloseButton'
 import { PaneSeam } from './PaneSeam'
 import { SCOPE_SPLIT_MAX, SCOPE_SPLIT_MIN } from '../features/paneSeam'
 import { LEFT_SIDE_MIN_VW, regionColsStyle } from '../features/paneColumns'
-import { useEffectiveWidthAtLeast } from '../useViewport'
+import { useEffectiveHeightAtLeast, useEffectiveWidthAtLeast } from '../useViewport'
 import { useCompactChrome } from '../features/compactChrome'
 import { HeaderOverflow } from './HeaderOverflow'
-import { SpotsPanel, type SpotsPanelProps } from './SpotsPanel'
-import { NeededPanel, type NeededPanelProps } from './NeededPanel'
+import { SpotsPanel } from './SpotsPanel'
+import { NeededPanel } from './NeededPanel'
 import type { ModeClass } from '../neededFilters'
 import { PalettePicker } from './PalettePicker'
 import { BandPicker } from './BandPicker'
@@ -118,6 +120,17 @@ import { isStreamInput } from '../remote-native/stream-input'
 import { RotorStrip } from './RotorStrip'
 import { rotorPointAt } from './rotorPointAt'
 import { MemoryStrip } from './MemoryStrip'
+import { BoardFrame } from '../features/boards/BoardFrame'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { RadioFrameProvider, isFramePane, type RadioFramePaneId, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
+import { PHONE_BOARD, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget, type RadioArrangement } from '../features/widgets/radio/radioBoards'
+import { FrameNarrow, FrameWide, KEYER_FOLD_ITEM, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, VoiceKeyerFold, readoutOf, useKeyerFold, useRadioArrangement, useRadioBoardInUse, useRadioReadouts } from './radioScreen'
+import { BoardControl } from './BoardControl'
+import { refuseLocked } from './boardActions'
+import { showBoard } from '../features/widgets/boardHost'
+import { FilterShape } from '../features/widgets/radio/FilterShape'
+import { VfoBandActivity } from './VfoBandActivity'
+import { useHeadFill, withHeadFill } from './ftScreen'
 import type { Memory } from '../features/memories'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { setFrequency, openPanelWindow, getSettings } from '../api'
@@ -136,6 +149,7 @@ import {
   PHONE_SCOPE_VIEWS,
   saveRfSpan,
   saveScopeView,
+  scopeViewPicked,
   sweepFor,
   useSpanAsk,
   type ScopeView,
@@ -150,6 +164,7 @@ import { icomScopeCure } from '../rigFormChecks'
 import { catDetailText } from '../features/catDetail'
 import { SplitControl } from './SplitControl'
 import type { MessageKey } from '../i18n'
+import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
 
 /** This cockpit's INVARIANT vocabulary — the words that are technical tokens rather than
  *  prose, gathered here so the i18n guard reads them as the deliberate constants they are:
@@ -177,6 +192,11 @@ const REC = 'REC'
  *  `simplex` is the mode term the DTO itself uses — all four are technical vocabulary rather
  *  than prose, so they are printed from here in every locale. */
 const TX = 'TX'
+/** The receive state's plate and the two dials' names: the rig's own vocabulary, the same in every language. */
+const RX = 'RX'
+const VFO_A = 'VFO A'
+const VFO_B = 'VFO B'
+const MHZ = 'MHz'
 const SPLIT = 'SPLIT'
 const XIT = 'XIT'
 const SIMPLEX = 'simplex'
@@ -279,16 +299,13 @@ interface Props {
   onOpenSatellite?: (norad: number) => void
   /** The call in this cockpit's log strip, for the Rotor box beside it (LogEntry `onEntryCall`). */
   onEntryCall?: (call: string) => void
-  /** The Spots board exactly as App wires the Spots VIEW (#345) — its handlers, not a copy of
-   *  them — so working a row from the Spots pane is the view's own act. `spots` above is the
-   *  feed. Absent ⇒ there is no Spots pane to show, ticked or not. */
-  spotsBoard?: Omit<SpotsPanelProps, 'spots' | 'pane'>
-  /** The Needed board exactly as App wires the Needed VIEW. Absent ⇒ no Needed pane. */
-  neededBoard?: Omit<NeededPanelProps, 'pane' | 'onPopOut'>
   /** What the window lends this cockpit's BOXES (2026-10-07: any pane in any area) — exactly what it
    *  lends the dashboard rail. Absent ⇒ no box is drawn or offered, whatever the record says: the hosted
    *  Remote page keeps its own panes. */
   boxes?: BoxSource
+  /** Draw the screen in its board frame (features/boards): the main window's Phone. Absent: the cockpit as before
+   *  (a pop-out, the hosted page, every test that renders the cockpit on its own). */
+  framed?: boolean
   /** Enter Sends Message's switch for this cockpit and the voice keyer's step mapping (App, from
    *  Settings). Absent on the hosted page. */
   esmSetting?: EsmSetting
@@ -307,6 +324,34 @@ interface Props {
 /** The ⊞ menu's entries: the cockpit's own panes. A box comes and goes through ⊞ Arrange's "+ Add a
  *  box" and its own ✕, never a tick. */
 const PHONE_MENU = PHONE_PANEL_IDS.filter((id) => !isBoxId(id))
+
+/** Where the board frame's head heights are kept, per window (components/radioScreen). */
+const PHONE_HEAD_FILL_KEY = 'nexus.phone.headFill'
+/** The ⊞ Panels ticks that keep each of the frame's panes on the board: off the board once every one of them is
+ *  unticked (the panel record keeps the cockpit's own ids; Levels holds the Receiver's and the Transmitter's levels,
+ *  each group under its own tick). A frame pane not listed has no tick. Read where the board is made, and only there:
+ *  the cockpit hands the board every pane it can build, ticked or not. */
+/** The ⊞ Panels entries that are ONE pane of the board each, and that pane's widget: on a board of the operator's own
+ *  such an entry reads and writes the board (components/radioScreen `useRadioBoardInUse`). An entry that is a group
+ *  inside a pane, the meters in the dock and the boxes are not here: they stay this window's record. */
+const PHONE_PANE_OF_TICK: Readonly<Partial<Record<PhonePanelId, RadioFramePaneId>>> = { scope: 'radioScope', spots: 'spots', needed: 'needed', rigscope: 'rigscope', freedv: 'freedv', recent: 'lastContacts', stats: 'stats', txMetersPane: 'txMetersPane' }
+/** The ⊞ entries of the record that change what head widgets draw: Band activity's markers stand on the two VFOs'
+ *  band displays (components/radioScreen `useRadioBoardInUse`, refused on the air while a VFO stands in the head). */
+const BAND_ACTIVITY_IN_HEAD: Readonly<Partial<Record<PhonePanelId, readonly RadioFramePaneId[]>>> = { bandActivity: ['vfoA', 'vfoB'] }
+const PHONE_FRAME_TICKS: Readonly<Partial<Record<RadioFramePaneId, readonly PhonePanelId[]>>> = {
+  radioScope: ['scope'],
+  filterDsp: ['receiver'],
+  levels: ['receiver', 'transmitter'],
+  spots: ['spots'],
+  needed: ['needed'],
+  rigscope: ['rigscope'],
+  freedv: ['freedv'],
+  lastContacts: ['recent'],
+  stats: ['stats'],
+  txMetersPane: ['txMetersPane'],
+}
+/** The panes that ship shown in the frame though the cockpit ships them hidden (see `withFrameStock`). */
+const FRAME_STOCK_ON: readonly PhonePanelId[] = ['spots', 'recent']
 
 /**
  * Phone (voice) operating cockpit — casual/ragchew. The voice is the signal, so the
@@ -335,7 +380,6 @@ const phonePanelLabels = (): Record<Exclude<PhonePanelId, BoxId>, string> => ({
   receiver: t('phone.panel.receiver'),
   transmitter: t('phone.panel.transmitter'),
   bandActivity: t('phone.panel.bandActivity'),
-  voiceKeyer: t('phone.panel.voiceKeyer'),
   spots: t('phone.panel.spots'),
   needed: t('phone.panel.needed'),
   recent: t('recentQsos.pane.title'),
@@ -397,27 +441,13 @@ export const VOICE_KEYER_STOPS_ON_HIDE =
   'hiding this stops a voice message that is playing and throws away a recording in ' +
   'progress — the F-keys go with it'
 
-/** The same consequence for the OTHER button in the ⊞ menu that reaches the same teardown.
- *  ⊞ Undo restores the layout as it was before the last change, so when that layout had the
- *  keyer unticked, pressing Undo unmounts the keyer exactly as a tick does — reproduced:
- *  untick, tick back, start a recording, press Undo, and the take is binned. The tick warns
- *  first; so does this.
- *
- *  ⊞ RESET LAYOUT DOES NOT REACH IT, and three places used to say it did. `reset` applies
- *  `emptyPanelLayout()`, which puts every pane at its vocabulary's default, and the keyer's
- *  default is 'docked', so Reset can only ever MOUNT the keyer — it is Undo that is the second
- *  hide path, and it is the one that needed covering. (Reset DOES hide Spots and Needed, the
- *  two panes Phone ships hidden; their hides end nothing, which is what lets them ship that
- *  way — `defaultRemoved` in features/panelState.ts.)
- *
- *  Hand-paired with `voiceKeyer` here rather than generalised through panelHost: there is
- *  exactly one pane in the app whose hide ends anything. The PAIRING is what is computed —
- *  PhoneCockpit.keyerHide.test.tsx drives every id through the undo path and asks the wire —
- *  so a second such pane fails the day it is added, and that is the day this moves into the
- *  spec beside `notes`. */
-export const VOICE_KEYER_UNDO_ENDS =
-  'undo hides Voice Keyer again — that stops a voice message that is playing and throws ' +
-  'away a recording in progress'
+/** ⊞ UNDO AND ⊞ RESET DO NOT REACH THE KEYER'S TEARDOWN. Both act on the panel record, and the keyer's fold
+ *  is not in it (features/keyerFold: the dock's own key). Undo once was a second hide path, because the
+ *  record held the keyer: untick, tick back, start a recording, press Undo, and the take was binned. With
+ *  the fold out of the record that path is gone, so Undo carries no warning about it. Reset opens the
+ *  keyer (PhoneCockpit's `onReset`): the one direction it ever moved it. The two doors that DO fold it, the
+ *  dock's fold button and the ⊞ entry, both say what folding ends before the press
+ *  (PhoneCockpit.keyerHide.test.tsx drives both and asks the wire). */
 
 /** Expert DSP-function toggles. `key` matches the RadioStatus field + the set_rig_func name; the
  * cockpit only renders those the rig reports as supported (field non-null), so no dead buttons.
@@ -718,10 +748,24 @@ const YAESU_SPANS = [
  *  notch, the scope references and the scope's G and Z move one of their own steps. */
 const LEVEL_WHEEL_STEP = 2
 
-export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeContest, active = true, snap, theme, pendingWork, freedvPane, onConsumeWork, onSnap, fieldDay, phoneMode, wheelSensitivity, spots, tciSpots, onTciSpot, needByCall, typeByCall, onWorkSpot, onRecallMemory, onOpenMemories, onOpenSettings, onOpenLogbook, onOpenSatellite, onEntryCall, panels, spotsBoard, neededBoard, boxes }: Props) {
+export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeContest, active = true, snap, theme, pendingWork, freedvPane, onConsumeWork, onSnap, fieldDay, phoneMode, wheelSensitivity, spots, tciSpots, onTciSpot, needByCall, typeByCall, onWorkSpot, onRecallMemory, onOpenMemories, onOpenSettings, onOpenLogbook, onOpenSatellite, onEntryCall, panels, boxes, framed = false }: Props) {
+  // The Spots board exactly as App wires the Spots VIEW (#345) — its handlers, not a copy of them — so
+  // working a row from the Spots pane is the view's own act, and the Needed board as App wires the Needed
+  // VIEW: self-fed (features/selfFed/feeds). `spots` is the feed. Absent ⇒ no Spots (Needed) pane to
+  // show, ticked or not.
+  const spotsBoard = useSpotsFeed()?.board
+  const neededBoard = useNeededBoard()
   // The compact chrome (features/compactChrome): md and up, the meters stand in the TX strip and the
   // dock is one row.
   const chrome = useCompactChrome()
+  // The frame's Contact pane: where the log form draws its station card (LogEntry `recallHost`).
+  const [contactHost, setContactHost] = useState<HTMLDivElement | null>(null)
+  // The frame's scope: where its toolbar is drawn (the scope's title row).
+  const [scopeTools, setScopeTools] = useState<HTMLDivElement | null>(null)
+  const [pickedArrangement, setArrangement] = useRadioArrangement('phone')
+  // On Auto, the Console only where the window is tall enough for it (radioBoards `effectiveArrangement`).
+  const arrangement = effectiveArrangement(pickedArrangement, useEffectiveHeightAtLeast(CONSOLE_MIN_HEIGHT_PX))
+  const readouts = useRadioReadouts('phone')
   // A call picked in the FreeDV pane, for the log strip — the Needed board's hand-off shape, held
   // here because it never leaves this cockpit.
   const [freedvWork, setFreedvWork] = useState<{ call: string; ts: number } | null>(null)
@@ -940,16 +984,24 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const [rigScopeOf, setRigScopeOf] = useState<{ radio: number | undefined } | null>(null)
   const rigScope = rigScopeOf != null && rigScopeOf.radio === snap.activeRadioId
   const [scopeView, setScopeViewState] = useState<ScopeView>(() => loadScopeView('phone'))
+  // Whether the operator picked the view (here or in an earlier open of this window), not the default.
+  const [viewPicked, setViewPicked] = useState(() => scopeViewPicked('phone'))
   // How fast the radio's scope is sweeping, as measured where it is drawn (PhoneScope `onSweepRate`).
   const [sweepRate, setSweepRate] = useState<number | null>(null)
   const setScopeView = (v: ScopeView) => {
     setScopeViewState(v)
+    setViewPicked(true)
     saveScopeView('phone', v)
     setScopeFeed(null)
     setSweepRate(null)
   }
   // AUDIO: the sound-card view alone, which never gives way to the radio's scope (`feed='audio'`).
   const audioOnlyView = rigScope && scopeView === 'audio'
+  // RF the operator PICKED: the radio's scope only (`feed='rf'`), never the audio FFT in a gap
+  // between its sweeps (CW's twin `singleFeed` says why). RF by DEFAULT stays the rig scope read,
+  // which gives way to the audio view when the radio's scope stops, so an operator who never chose
+  // RF is not left on an empty scope. Before a radio scope is seen, the rig scope read finds it.
+  const singleFeed = audioOnlyView ? 'audio' : rigScope && scopeView === 'rf' && viewPicked ? 'rf' : 'scope'
   const noteFeed = (source: string, loHz: number, hiHz: number) => {
     setScopeFeed({ source, loHz, hiHz })
     if (isRadioScopeSource(source) && !rigScope) setRigScopeOf({ radio: snap.activeRadioId })
@@ -1539,9 +1591,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // Every operator-content block under the scope renders through a CockpitPaneFrame in
   // ONE .cockpit-panes grid; the ⊞ Panels 'removed' gating is unchanged (shown()).
   //
-  // "TX CHROME NEVER ENTERS THE REGION" USED TO BE WRITTEN HERE AND IS FALSE: the voiceKeyer
-  // pane transmits (F1–F6 key the rig) and hosts a ■ Stop of its own, and it renders inside
-  // .cockpit-panes with a ⊞ id. What is true is THE STOP LINE (features/panelState.ts): the
+  // "TX CHROME NEVER ENTERS THE REGION" USED TO BE WRITTEN HERE AND WAS FALSE while the voice keyer
+  // was a pane: it transmits (F1–F6 key the rig) and hosts a ■ Stop of its own, and it rendered inside
+  // .cockpit-panes with a ⊞ id. It has no id now: in the frame it is the dock's, and in the cockpit as it
+  // stood before the frame it is a fixed frame of the leading column. What is true is THE STOP LINE (features/panelState.ts): the
   // controls this cockpit's census rests on stay out of the region — the PTT row lives in the
   // pinned .cockpit-txdock, Stop TX and Tune in the TX strip — and none of them has an id in the
   // pane vocabulary, so moving or hiding one is unrepresentable. Whether a pane transmits has
@@ -1652,9 +1705,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // stop the operator did not ask for reads as a dropout, so it is said before the tick.
   // That note is required, not decorative:
   // PhoneCockpit.keyerHide.test.tsx hides every id here, asks the wire which hides stopped
-  // something, and requires exactly those entries to carry one. The menu's Undo button
-  // reaches the same hide and carries the same consequence (VOICE_KEYER_UNDO_ENDS); Reset
-  // cannot reach it at all.
+  // something, and requires exactly those entries to carry one. The keyer's entry is the dock's
+  // (its fold, features/keyerFold), not a pane's: the menu's Undo and Reset act on the panel
+  // record and cannot fold it.
   //
   // The notes explain; every box stays the operator's.
   //
@@ -1664,9 +1717,28 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const entries = panels && boxes ? boxEntries(PHONE_PANELS, panels.layout, panels.stateOf, boxes.rail?.shows) : {}
   const labels = { ...phonePanelLabels(), ...boxLabels(entries) }
   // The Stats pane where the record says nothing: on where there is room (CallStatsPane `withStatsRoom`).
+  // IN THE FRAME THE SPOTS FEED AND THE LAST CONTACTS SHIP SHOWN (the Console's row under the strip: who, what is
+  // on the band, what is logged), where the record says nothing: a tick or an untick the operator made is the
+  // record's and wins, and ⊞ Reset comes back to this. Nothing is written (CallStatsPane `withStatsRoom`'s way).
+  const withFrameStock = <A extends Pick<PanelLayoutApi<PhonePanelId>, 'stateOf' | 'setPanelState' | 'layout'>>(api: A): A =>
+    framed
+      ? { ...api, stateOf: (id: PhonePanelId) => (api.layout.state[id] == null && FRAME_STOCK_ON.includes(id) ? 'docked' : api.stateOf(id)) }
+      : api
   const statsRoom = useStatsRoom()
+  // THE BOARD IN USE (features/widgets/boardHost): this screen's place shows a board of the operator's own once one is
+  // picked; until then the factory board, drawn from this window's record as before. The entries of ⊞ Panels that are
+  // a pane of the board read and write the board in use (see `useRadioBoardInUse`).
+  const radioBoard = useRadioBoardInUse<PhonePanelId>({
+    screen: 'phone',
+    framed,
+    onAir: isOnAir(snap.radio),
+    contestRunning: fieldDay?.running === true,
+    paneOfTick: PHONE_PANE_OF_TICK,
+    headOfTick: BAND_ACTIVITY_IN_HEAD,
+    from: t('boards.factory.name'),
+  })
   const host = panels
-    ? panelHost(withStatsRoom(panels, statsRoom), {
+    ? panelHost(radioBoard.api(withFrameStock(withStatsRoom(panels, statsRoom))), {
         menu: PHONE_MENU,
         side: [],
         main: 'bandActivity',
@@ -1675,12 +1747,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           rigscope: civScope || flexScope ? undefined : NO_NATIVE_SCOPE_REASON,
           txmeters: TX_METERS_WHEN,
         },
-        // The ONE hide in the app that ends something in flight. In `endsOnHide` rather
-        // than `notes` so the pane's own ✕ carries the same sentence the ⊞ entry prints —
-        // one wording, two doors (panelHost).
-        endsOnHide: { voiceKeyer: VOICE_KEYER_STOPS_ON_HIDE },
         // Spots and Needed ship unticked: the stock ⊞ button must not read "2 hidden" (#345).
-        shipsHidden: PHONE_PANELS.defaultRemoved,
+        shipsHidden: framed ? (PHONE_PANELS.defaultRemoved ?? []).filter((id) => !FRAME_STOCK_ON.includes(id)) : PHONE_PANELS.defaultRemoved,
       })
     : null
   const shown = (id: PhonePanelId) => (host ? host.shown(id) : true)
@@ -1693,8 +1761,23 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   //
   // ⚠️ THE TWO CHAIN PANES HAVE NO CAPABILITY GATE, and that is the ruling rather than an
   // omission: `shown(id)` is the operator's tick and nothing else may take a pane away.
+  // IN THE BOARD FRAME A PANE IS BUILT WHENEVER THE COCKPIT CAN BUILD IT, whatever is ticked: which panes are on
+  // the board is the board's alone (the ticks are applied to the board, below at `board`), so a pane a board places
+  // is never without its element. `inFrame(tick, can)`: in the frame what the station allows, else the tick's own rule.
+  const inFrame = (ticked: boolean, can = true) => (framed ? can : ticked)
   const hasBandPane = onWorkSpot != null && shown('bandActivity')
-  const hasKeyerPane = shown('voiceKeyer')
+  // THE VOICE KEYER'S FOLD: the dock's own key (features/keyerFold), never the panel record. The keyer has
+  // no id in the pane vocabulary, so no tick of a pane, no ⊞ Undo, no ⊞ Reset and no arrangement reaches it.
+  // With no panel record at all (the hosted Remote observer) it is simply open, as it always was there.
+  const [keyerOpen, setKeyerOpen] = useKeyerFold()
+  const hasKeyerPane = panels ? keyerOpen : true
+  // The ⊞ Panels entry for it: a second door to the dock's fold button, with the same note. It stands where
+  // the keyer's entry always stood in the list, after Band Activity.
+  const keyerItem = { id: KEYER_FOLD_ITEM, label: t('phone.panel.voiceKeyer'), state: hasKeyerPane ? ('docked' as const) : ('removed' as const), note: VOICE_KEYER_STOPS_ON_HIDE }
+  const withKeyerItem = <T extends { id: string }>(items: T[]): Array<T | typeof keyerItem> => {
+    const at = items.findIndex((i) => i.id === 'bandActivity')
+    return [...items.slice(0, at + 1), keyerItem, ...items.slice(at + 1)]
+  }
   // ⭐ ENTER SENDS MESSAGE in this cockpit's contest strip (`features/esmHost.ts`). The voice keyer
   // is the only player of the recordings: it lends the strip its slots and a player that runs
   // its own checks, and while it is hidden ESM steps aside (rule 4). When running, "his call and
@@ -1763,7 +1846,6 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       ? entries[id] != null
       : (({
           bandActivity: hasBandPane,
-          voiceKeyer: hasKeyerPane,
           spots: hasSpotsPane,
           needed: hasNeededPane,
           freedv: hasFreedvPane,
@@ -1801,11 +1883,14 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const leadPresent = inRegion('txMetersPane') || inRegion('bandActivity') || hasKeyerPane || auxPresent || inRegion('spots') || inRegion('needed') || inRegion('freedv') || boxInA || boxInB
   // An arranged region offers a track per column that holds something; the stock one keeps its own
   // rule above (a keyer alone does not earn the leading track its own column).
+  // The voice keyer stands in the leading column whatever is arranged (it is no pane of the arrangement), so
+  // it counts there as one thing the column holds.
+  const leadFixed = folded.length + (hasKeyerPane ? 1 : 0)
   const { ref: panesRef, cols, flow } = useRegionCols<HTMLDivElement>(
     arranged
-      ? placed3[0].ids.length + folded.length > 0 && placed3[1].ids.length > 0
+      ? placed3[0].ids.length + leadFixed > 0 && placed3[1].ids.length > 0
         ? 3
-        : placed3[0].ids.length + folded.length + placed3[1].ids.length > 0
+        : placed3[0].ids.length + leadFixed + placed3[1].ids.length > 0
           ? 2
           : 1
       : (auxPresent || inRegion('txMetersPane') || inRegion('needed') || boxInB) && (inRegion('bandActivity') || inRegion('spots') || inRegion('freedv') || boxInA)
@@ -2114,7 +2199,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   }
 
   const bandPane =
-    hasBandPane && onWorkSpot ? (
+    inFrame(hasBandPane) && onWorkSpot ? (
       <CockpitPaneFrame title={t('phone.pane.bandActivity.title')} paneId="bandActivity" fit="content" {...closeProps('bandActivity')}>
         <BandStrip
           band={snap.radio.band}
@@ -2155,8 +2240,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // Separately, and as courtesy rather than safety: unmounting the keyer calls stopVoice, so
   // the tick really does end an over. That is why the ⊞ entry carries
   // VOICE_KEYER_STOPS_ON_HIDE — the stopped message AND the discarded recording — before the
-  // tick rather than after, and ⊞ Undo, which reaches the same unmount, carries
-  // VOICE_KEYER_UNDO_ENDS.
+  // tick rather than after, as the dock's fold button does in its own words.
   //
   // Because it transmits, this pane must NEVER remount for any reason but its OWN entry:
   // the same cleanup that makes hiding it safe is data loss when the region merely
@@ -2165,8 +2249,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // column assignment changes with the tier changes DOM parents, and React cannot carry a
   // fiber across that. Guarded by PhoneCockpit.structure.test.tsx (tier flips, ⊞ toggles
   // of other panels, and the restore back to stock).
+  // In the cockpit as it stood before the frame it is a FIXED part of the leading column: a frame with a title
+  // and no ✕ and no grip (it is handed no close handler), like the log form. Its `data-pane` is a mark on the
+  // box for the sheet, not an id of the pane vocabulary.
   const keyerPane = hasKeyerPane ? (
-    <CockpitPaneFrame title={t('phone.pane.voiceKeyer.title')} paneId="voiceKeyer" fit="content" {...closeProps('voiceKeyer')}>
+    <CockpitPaneFrame title={t('phone.pane.voiceKeyer.title')} paneId="voiceKeyer" fit="content">
       <VoiceKeyer
         txEnabled={snap.radio.txEnabled}
         keyed={keyed}
@@ -2244,7 +2331,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const metersSplit = (TX_METERS_PANE_WEIGHT.phone + 1) / 2
   const metersFrameRef = useRef<HTMLElement>(null)
   const spotsPane =
-    hasSpotsPane && spotsBoard ? (
+    inFrame(hasSpotsPane) && spotsBoard ? (
       <CockpitPaneFrame
         title={t('phone.pane.spots.title')}
         paneId="spots"
@@ -2264,7 +2351,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       </CockpitPaneFrame>
     ) : null
   const neededPane =
-    hasNeededPane && neededBoard ? (
+    inFrame(hasNeededPane) && neededBoard ? (
       <CockpitPaneFrame
         title={t('phone.pane.needed.title')}
         paneId="needed"
@@ -2300,7 +2387,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // strip's call field through the same hand-off the Needed board's click uses, and nothing else.
   // It renders only where the host offers it (`freedvPane`, the station's own window), which may
   // change the station's settings, so its one settings action is always offered there.
-  const freedvPaneEl = hasFreedvPane ? (
+  const freedvPaneEl = inFrame(hasFreedvPane, freedvPane === true) ? (
     <CockpitPaneFrame title={t('phone.pane.freedv.title')} paneId="freedv" {...closeProps('freedv')}>
       <div className={feedWrap('freedv')}>
         <FreedvPane freedv={snap.freedv} control onPickCall={(call) => setFreedvWork({ call, ts: Date.now() })} />
@@ -2318,7 +2405,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       {/* Rig scope controls (native Icom CI-V only) — drive the RADIO's real panadapter: ref sets
           weak-signal visibility. The radio's span is the scope's own span chips (RF_SPANS), the one
           control that sets it, so it is not offered a second time here. */}
-      {hasRigScopePane && civScope && (
+      {inFrame(hasRigScopePane) && civScope && (
         <CockpitPaneFrame title={t('phone.pane.rigscope.title')} paneId="rigscope" fit="content" {...closeProps('rigscope')}>
           <div className="ph-rigscope" role="group" aria-label={t('phone.rigScope.aria')}>
             <span className="ph-rigscope-lbl" title={t('phone.rigScope.title')}>
@@ -2343,7 +2430,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
 
       {/* FlexRadio SmartSDR panadapter controls — the Flex pan's reference level. Its bandwidth is
           the scope's own span chips, as for an Icom. */}
-      {hasRigScopePane && flexScope && (
+      {inFrame(hasRigScopePane) && flexScope && (
         <CockpitPaneFrame title={t('phone.pane.rigscope.title')} paneId="rigscope" fit="content" {...closeProps('rigscope')}>
           <div className="ph-rigscope" role="group" aria-label={t('phone.flexPan.aria')}>
             <span className="ph-rigscope-lbl" title={t('phone.flexPan.title')}>
@@ -2367,18 +2454,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       )}
     </>
   )
-  const receiverPane = hasReceiverPane ? (
-        <CockpitPaneFrame title={t('phone.pane.receiver.title')} paneId="receiver" fit="content" {...closeProps('receiver')}>
-          {/* ⭐ THE S-METER, AT THE HEAD OF THE RECEIVE CHAIN. It was an arc floating alone in
-              the scope region first, and it read as an ornament — a meter belongs WITH what it
-              measures, and everything below this line is the same receiver. Placing it here
-              also gives the waterfall back the ~150 px the face was spending. */}
-          <SMeter radio={snap.radio} />
-          <div className="ph-chain" role="group" aria-label={t('phone.chain.receiver.aria')}>
-            {/* MAIN — drawn exactly while the SUB row below is, so a radio with one receiver
-                (or a Sub Nexus cannot command) draws nothing here and is unchanged. */}
-            <MainReceiverPlate radio={snap.radio} catOk={catOk} />
-            {noCatBanner('rx')}
+  // THE TWO CHAINS' CONTROLS, IN GROUPS — each group is built once and drawn once: in the cockpit's Receiver and
+  // Transmitter panes in the chain's own order, and in the frame in the Filter and DSP pane and the Levels pane
+  // (below). The same elements and handlers either way; only where a group stands differs.
+  // The passband.
+  const rxBw = (
+    <>
             {/* ── IF: the passband ──────────────────────────────────────────────────
                 MOVED OUT OF THE HEADER (operator ruling, 2026-09-20). BW is an IF control
                 and it belongs with the rest of the receive chain; the header it came from
@@ -2426,7 +2507,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               )}
             </div>
             )}
-
+    </>
+  )
+  // The stepped front end: the attenuator and the preamp.
+  const rxSteps = (
+    <>
             {/* ── FRONT END ────────────────────────────────────────────────────────
                 The two STEPPED stages come first because they are first in the signal: the
                 pad and the preamp act on the antenna before anything else in this pane
@@ -2446,7 +2531,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               title: t('phone.chain.pre.title'),
               unit: false,
             })}
-
+    </>
+  )
+  // RF gain.
+  const rxRf = (
+    <>
             {/* RF GAIN — receive front-end gain. Not the header's RF power slider, which is
                 transmit power; they are `RF` and `RFPOWER` to Hamlib for that reason. */}
             {show('RF') && (
@@ -2472,7 +2561,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               </label>
             </div>
             )}
-
+    </>
+  )
+  // The DSP: the blanker, noise reduction and its level, the notches and the notch frequency, AGC.
+  const rxDsp = (
+    <>
             {/* ── DSP: the four that shape what you HEAR ───────────────────────────
                 The two that shape what goes OUT (COMP, VOX) are in the transmitter pane;
                 they were in this row only because Hamlib calls all six a "function". */}
@@ -2563,7 +2656,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               </div>
             </div>
             )}
-
+    </>
+  )
+  // The audio end: AF gain and squelch.
+  const rxAudio = (
+    <>
             {/* ── AUDIO: the end of the chain, and the two that go quietly wrong ───
                 Both carry the decode-audio warning. See the note where `afMutesDecode` and
                 `squelchMutesDecode` are computed: it NOTIFIES AND NEVER ACTS. */}
@@ -2623,21 +2720,43 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               </label>
             </div>
             )}
-            {absentLine('rx')}
-          </div>
+    </>
+  )
+  const subReceiver = (
+    <>
           {/* ⭐ THE SUB RECEIVER — a dual-receiver radio's second receiver, below Main's chain.
               Draws NOTHING unless the snapshot offers a Sub Nexus can command, so every other
               radio's pane is exactly what it was. On the Remote page too: its sliders go through
               the station's `radio.subLevel` intent. A component of its own, not a widened shared
               one — see its header. */}
           <SubReceiverStrip radio={snap.radio} catOk={catOk} describedBy={describedBy('rx')} onSnap={onSnap} wheelStep={LEVEL_WHEEL_STEP} />
+    </>
+  )
+  const receiverPane = hasReceiverPane && !framed ? (
+        <CockpitPaneFrame title={t('phone.pane.receiver.title')} paneId="receiver" fit="content" {...closeProps('receiver')}>
+          {/* ⭐ THE S-METER, AT THE HEAD OF THE RECEIVE CHAIN. It was an arc floating alone in
+              the scope region first, and it read as an ornament — a meter belongs WITH what it
+              measures, and everything below this line is the same receiver. Placing it here
+              also gives the waterfall back the ~150 px the face was spending. */}
+          <SMeter radio={snap.radio} />
+          <div className="ph-chain" role="group" aria-label={t('phone.chain.receiver.aria')}>
+            {/* MAIN — drawn exactly while the SUB row below is, so a radio with one receiver
+                (or a Sub Nexus cannot command) draws nothing here and is unchanged. */}
+            <MainReceiverPlate radio={snap.radio} catOk={catOk} />
+            {noCatBanner('rx')}
+            {rxBw}
+            {rxSteps}
+            {rxRf}
+            {rxDsp}
+            {rxAudio}
+            {absentLine('rx')}
+          </div>
+          {subReceiver}
         </CockpitPaneFrame>
   ) : null
-  const transmitterPane = hasTransmitterPane ? (
-
-        <CockpitPaneFrame title={t('phone.pane.transmitter.title')} paneId="transmitter" fit="content" {...closeProps('transmitter')}>
-          <div className="ph-chain" role="group" aria-label={t('phone.chain.transmitter.aria')}>
-            {noCatBanner('tx')}
+  // Mic gain.
+  const txMic = (
+    <>
             {/* MIC gain came out of the header for a sharper reason than BW did: it sat
                 DIRECTLY BESIDE the AF slider there — a transmit level and a receive level,
                 adjacent, with nothing on screen saying which was which. */}
@@ -2664,7 +2783,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               </label>
             </div>
             )}
-
+    </>
+  )
+  // The speech processor and its depth.
+  const txComp = (
+    <>
             {/* #95: the speech processor's toggle and its DEPTH, which are separately
                 reported and so are separately marked — the report was precisely that the
                 toggle arrived without the level. */}
@@ -2692,8 +2815,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               </label>
             </div>
             )}
-            {funcToggle(TX_FUNCS[1])}
-
+    </>
+  )
+  // The monitor level.
+  const txMon = (
+    <>
             {/* ── THE MONITOR — the last thing in the transmit chain, and the only one of
                 these you hear rather than send. It is the rig playing YOUR OWN audio back
                 while you talk, which is how an operator catches his own splatter, a stuck
@@ -2723,6 +2849,16 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               </label>
             </div>
             )}
+    </>
+  )
+  const transmitterPane = hasTransmitterPane && !framed ? (
+        <CockpitPaneFrame title={t('phone.pane.transmitter.title')} paneId="transmitter" fit="content" {...closeProps('transmitter')}>
+          <div className="ph-chain" role="group" aria-label={t('phone.chain.transmitter.aria')}>
+            {noCatBanner('tx')}
+            {txMic}
+            {txComp}
+            {funcToggle(TX_FUNCS[1])}
+            {txMon}
             {absentLine('tx')}
           </div>
         </CockpitPaneFrame>
@@ -2734,7 +2870,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   )
 
   // The last few contacts, a row a click into the Logbook's editor (App's handoff).
-  const recentPane = <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} />
+  const recentPane = <RecentQsosFrame close={closeProps('recent')} stretch={framed} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} />
 
   const logPane = (
     <CockpitPaneFrame
@@ -2779,9 +2915,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         // #438: a long contact whose call went in early restarts its start time here.
         startButton
         onResumeContest={onResumeContest}
+        recallHost={framed ? contactHost : undefined}
       />
       {/* Inside the log pane, under the form: it takes only the room the form leaves (RecentQsosPane). */}
-      {hasRecentPane && recentPane}
+      {/* In the frame the recent contacts are a board widget of their own, and the log form stands in the dock. */}
+      {hasRecentPane && !framed && recentPane}
     </CockpitPaneFrame>
   )
 
@@ -2802,18 +2940,18 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       />
     ) : null
   const paneEls: Partial<Record<PhonePanelId, React.ReactNode>> = {
-    txMetersPane: hasMetersPane ? (
+    txMetersPane: inFrame(hasMetersPane, host != null) ? (
       <TxMetersPane
         radio={snap.radio}
         paneRef={metersFrameRef}
-        weight={TX_METERS_PANE_WEIGHT.phone}
+        // In the frame the pane fills its own row of the board (radioBoards METER_ROWS); in the cockpit it takes its share of a column.
+        weight={framed ? 1 : TX_METERS_PANE_WEIGHT.phone}
         split={metersWith ? metersSplit : undefined}
         share={metersWith ? timesSplit(panels?.layout.share.txMetersPane, metersSplit) : undefined}
         close={closeProps('txMetersPane')}
       />
     ) : null,
     bandActivity: bandPane,
-    voiceKeyer: keyerPane,
     spots: spotsPane,
     needed: neededPane,
     freedv: freedvPaneEl,
@@ -2869,8 +3007,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // power (features/yaesuTuneNote.ts), or an ⓘ holds it where the radio reports no power. Text only.
   const tuneNote = useTuneNote(!!yaesuTuneNote, snap.radio)
   const [tuneNoteOpen, setTuneNoteOpen] = useState(false)
-  const txStrip = (
+  const renderTxStrip = (extras?: ReactNode, more?: { readout?: ReactNode; tail?: ReactNode }) => (
     <CockpitTxStrip
+      extras={extras}
+      readout={more?.readout}
+      tail={more?.tail}
       alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
       radio={snap.radio}
       onSetTxEnabled={
@@ -2903,7 +3044,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       // THE COMPACT DOCK (md and up): the read-only meters stand in the strip's empty right side, as
       // in Operate's QSO strip, and the dock loses their row. They keep their ⊞ id — a readout.
       meters={chrome.wide && shown('txmeters') ? <TxMeters radio={snap.radio} strip controls={txMeterControls} /> : undefined}
-      metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
+      // The same entry as its tick in ⊞ Panels: on the frame it goes to the board in use (`useRadioBoardInUse`).
+      metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => radioBoard.api(panels).setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
       // #441: Phone keys plain USB/LSB, so these Yaesus take their audio from the SSB MOD SOURCE menu;
       // on MIC, Tune's USB-audio tone keys the radio with no RF. Nexus changes no menu.
       tuneHint={
@@ -2932,6 +3074,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       }
     />
   )
+  const txStrip = renderTxStrip()
   // The header's occasional controls, each drawn once: inline, or behind its ⋯ (see the header).
   const splitEl = (
     <>
@@ -3119,12 +3262,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     </div>
   )
 
-  return (
-    <main className="layout single phone-cockpit" ref={cockpitRef} data-pane-drag={dropPane ? '' : undefined}>
-      <CockpitHeader
-        snap={snap}
-        onSnap={onSnap}
-        modeIndicator={
+  // THE MODE BUTTONS, one element: the header's mode group in the cockpit, the Mode pane in the frame.
+  const modePickEl = (
           <div className="ph-mode-pick" role="group" aria-label={t('phone.mode.aria')}>
             {(['AUTO', 'USB', 'LSB', 'FM', 'AM'] as const)
               // AM IS OFFERED ON EVERY BAND, like USB/LSB/FM — none of which is band-filtered
@@ -3166,23 +3305,97 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               )
             })}
           </div>
-        }
+  )
+
+  // THE HEADER'S SMALL PARTS, each one element: in the cockpit's header, and in the frame's VFO and tuning panes.
+  const spotBtn = (
+        <button
+          type="button"
+          className="cockpit-popout icon"
+          onClick={() => {
+            setSpotCall(workedCall)
+            setSpotOpen(true)
+          }}
+          aria-label={t('operate.header.spot.aria')}
+          title={t('operate.header.spot.title')}
+        >
+          📢
+        </button>
+  )
+  const rxMeterEl = (
+        <label className="ph-rxmeter" title={t('phone.rxMeter.label')}>
+          <LiveLevelMeter active={active} label={t('phone.rxMeter.label')} variant="compact" />
+        </label>
+  )
+  const stateCell = (
+        <span className="ch-statecell">
+          {micOffForDax && (
+            <span className="ph-mode-mismatch ch-stateword" title={t('phone.micDax.title')}>
+              {t('phone.micDax.label')}
+            </span>
+          )}
+          {modeMismatch && (
+            <span
+              className="ph-mode-mismatch ch-stateword"
+              title={t('phone.rigMismatch.title', {
+                rigMode: modeMismatch,
+                mode: commandedMode,
+              })}
+            >
+              {t('phone.rigMismatch.chip', { mode: modeMismatch })}
+            </span>
+          )}
+          {!catOk && (
+            <span
+              className="ph-nocat ch-stateword"
+              title={(snap.radio.catDetail && catDetailText(localizeRefusal(snap.radio.catDetail))) || t('phone.noCat.title')}
+            >
+              {t('phone.noCat.label')}
+            </span>
+          )}
+        </span>
+  )
+
+  // RF POWER's slider, one spec: the header's in the cockpit, the Levels pane's in the frame.
+  const powerSpec: CockpitHeaderPower = {
+    value: power,
+    unit: '%',
+    onChange: changePower,
+    wheelStep: 1,
+    label: t('phone.header.power.label'),
+    title: t('phone.header.power.title'),
+    onPointerDown: () => {
+      dragging.current = true
+    },
+    onPointerUp: () => {
+      dragging.current = false
+    },
+  }
+
+  // THE HEADER, the cockpit's own. The frame draws no header: its parts are panes of the board's head (below).
+  const headerEl = framed ? null : (
+      <CockpitHeader
+        snap={snap}
+        onSnap={onSnap}
+        modeIndicator={modePickEl}
         bandControl={<BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} />}
         onCommitDial={commitDial}
         actions={
           host && panels ? (
             <PanelsMenu
-              items={host.menuItems}
-              onToggle={(id, show) =>
-                panels.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
-              }
+              items={withKeyerItem(host.menuItems)}
+              onToggle={(id, show) => {
+                if (id === KEYER_FOLD_ITEM) setKeyerOpen(show)
+                else panels.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
+              }}
               onUndo={panels.undo}
               canUndo={panels.canUndo}
-              // Undo is the ⊞ menu's second hide path — see VOICE_KEYER_UNDO_ENDS.
-              undoNote={
-                panels.undoRemoves.includes('voiceKeyer') ? VOICE_KEYER_UNDO_ENDS : undefined
-              }
-              onReset={panels.reset}
+              // Undo acts on the panel record, which does not hold the keyer: it cannot fold it. Reset opens it
+              // (it can only ever MOUNT the keyer, as it always could), with the panes back at their stock.
+              onReset={() => {
+                panels.reset()
+                setKeyerOpen(true)
+              }}
               // ⊞ Arrange (layout L3): where each region pane stands. Undo and Reset above cover it.
               lead={
                 panels.movePane ? (
@@ -3217,20 +3430,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             showReadout={false}
           />
         }
-        power={{
-          value: power,
-          unit: '%',
-          onChange: changePower,
-          wheelStep: 1,
-          label: t('phone.header.power.label'),
-          title: t('phone.header.power.title'),
-          onPointerDown: () => {
-            dragging.current = true
-          },
-          onPointerUp: () => {
-            dragging.current = false
-          },
-        }}
+        power={powerSpec}
       >
         {!chrome.fold && splitEl}
         {!chrome.fold && memoryEl}
@@ -3241,18 +3441,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             The popup's Send posts publicly from the station's own cluster login, so the review
             step stays. Shares Operate's catalog keys: the text is mode-neutral ("Spot a callsign
             on the DX cluster"). The dialog itself is already mounted at the shell foot. */}
-        <button
-          type="button"
-          className="cockpit-popout icon"
-          onClick={() => {
-            setSpotCall(workedCall)
-            setSpotOpen(true)
-          }}
-          aria-label={t('operate.header.spot.aria')}
-          title={t('operate.header.spot.title')}
-        >
-          📢
-        </button>
+        {spotBtn}
         {!chrome.fold && recEl}
         {/* THE OCCASIONAL CONTROLS — split, memories, the rotator and REC: inline at xl and below md,
             behind the header's ⋯ at md and lg (components/HeaderOverflow, features/compactChrome),
@@ -3264,8 +3453,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             title={t('cockpit.header.more.title')}
             badges={
               <>
-                {snap.radio.splitTxMhz != null && <span className="ch-overflow-badge">{SPLIT}</span>}
-                {recording && <span className="ch-overflow-badge">● {REC}</span>}
+                {/* Both plates are always drawn, each hidden while it has nothing to say: the ⋯ button is
+                    one width in every state. A plate that came and went with a recording widened the
+                    button, and where the header's last group stood within that width of its line's end
+                    the group took a second line and moved the cockpit, Stop TX with it. */}
+                <span className={`ch-overflow-badge${snap.radio.splitTxMhz != null ? '' : ' ch-overflow-badge-off'}`}>{SPLIT}</span>
+                <span className={`ch-overflow-badge${recording ? '' : ' ch-overflow-badge-off'}`}>● {REC}</span>
               </>
             }
           >
@@ -3277,9 +3470,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         )}
         {/* No visible 'RX': the meter is a role="meter" already named "RX audio level", and
             the label element keeps the same string as its tooltip. */}
-        <label className="ph-rxmeter" title={t('phone.rxMeter.label')}>
-          <LiveLevelMeter active={active} label={t('phone.rxMeter.label')} variant="compact" />
-        </label>
+        {rxMeterEl}
         {/* THE STATE WORDS: the mic held off for DAX, the rig on a mode it was not told, and no rig
             control. They come and go with the radio, and this header stands above Stop TX: as
             items of the row with their own width, each one that appeared on a full line re-wrapped
@@ -3287,90 +3478,170 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             only the room left on the row's last line and shorten to an ellipsis, with the whole
             words on hover; the cell is always drawn and adds nothing to the row's line breaking
             (cockpit-panes.css). Last, before power and the CAT pill, which says CAT ✗ in full. */}
-        <span className="ch-statecell">
-          {micOffForDax && (
-            <span className="ph-mode-mismatch ch-stateword" title={t('phone.micDax.title')}>
-              {t('phone.micDax.label')}
-            </span>
-          )}
-          {modeMismatch && (
-            <span
-              className="ph-mode-mismatch ch-stateword"
-              title={t('phone.rigMismatch.title', {
-                rigMode: modeMismatch,
-                mode: commandedMode,
-              })}
-            >
-              {t('phone.rigMismatch.chip', { mode: modeMismatch })}
-            </span>
-          )}
-          {!catOk && (
-            <span
-              className="ph-nocat ch-stateword"
-              title={(snap.radio.catDetail && catDetailText(localizeRefusal(snap.radio.catDetail))) || t('phone.noCat.title')}
-            >
-              {t('phone.noCat.label')}
-            </span>
-          )}
-        </span>
+        {stateCell}
       </CockpitHeader>
+  )
 
-      {/* THE SCOPE STRIP, ⊞-hideable since 2026-08-16. The shell's four-child census is
-          unchanged — header, scope, ONE pane region, TX dock — one of the four is simply
-          conditional now, exactly as Operate's waterfall has been since 0.15.0. The gate is
-          HERE, at the shell child, and not inside the section: a scope that rendered an empty
-          `.ph-scope-panel` would keep its `flex: 0 1 25%` basis and its 8em floor and hand the
-          operator back a bordered empty box instead of the height he asked to reclaim.
-          `.cockpit-panes` is `flex: 1 1 0` (cockpit-panes.css) — the region IS the sink, so
-          the freed height goes to the panes with no rule change.
-
-          The Splitter goes with it. It drags `--ph-scope-h`, the strip's flex basis, so on its
-          own it is a grab handle for something that is not there — and it is a shell child of
-          its own, which would leave a stranded 8px seam between the header and the region.
-          The var it wrote is untouched and still stored, so re-ticking restores the height he
-          dragged to rather than the 25% default.
-
-          Nothing on this strip stops a transmission (THE STOP LINE, features/panelState.ts):
-          it is a display plus click-to-tune, and Stop TX / Tune are in the TX strip below it, PTT in
-          the dock below, none of them reachable from the ⊞ menu. */}
-      {shown('scope') && (
+  // ── THE FRAME'S HEAD PANES ──────────────────────────────────────────────────────────────────────────────────────
+  // In the frame the header's parts are panes of the board's head, so the board can stand them as the Console (two
+  // side columns round the meters, the dials and the scope) or as the Strip (one row across the top). Each is the
+  // header's own element or the chain panes' own groups, on the same handlers: nothing here is a second control.
+  // None keys or stops anything: PTT, Lock and the voice keyer are the dock's, Tune, Stop TX, VOX and Split the strip's.
+  const onAir = isOnAir(snap.radio)
+  // Built only for the frame: the cockpit draws none of them.
+  const bandGridPane = framed && (
+    <CockpitPaneFrame title={t('radioWidgets.bands.title')} paneId="bandGrid" fit="content">
+      <RadioBandGrid mode="phone" snap={snap} onSnap={onSnap} arrangement={arrangement} />
+    </CockpitPaneFrame>
+  )
+  const modeGridPane = framed && (
+    <CockpitPaneFrame title={t('radio.pane.mode.title')} paneId="modeGrid" fit="content">
+      <RadioArranged arrangement={arrangement}>{modePickEl}</RadioArranged>
+    </CockpitPaneFrame>
+  )
+  // VFO A: the dial the header draws, the band menu first (band, then mode, at the head's top left on a window
+  // with no band grid), and the band-plan bar under the digits, the band's spotted stations marked on it. The state words keep their zero-wide cell.
+  const vfoAPane = framed && (
+    <RadioVfo
+      name={VFO_A}
+      tags={
         <>
-      <section className="ph-scope-panel" ref={scopePanelRef}>
-        <div className="ph-scope-head">
-          {(() => {
-            // Honest per feed: soundcard FFT = the demodulated RX audio; a native
-            // panadapter = the real RF spectrum, so name it a panadapter and show its span.
-            const rf = nativeRf ? scopeFeed : null
-            // The fed span is a MEASUREMENT and is assembled here; only the audio view's
-            // word is a catalog entry.
-            const scopeSub = rf
-              ? `· ${(rf.loHz / 1e6).toFixed(4)}–${(rf.hiHz / 1e6).toFixed(4)} MHz`
-              : `· ${t('phone.scope.audio.sub')}`
-            return (
-              <span
-                className="ph-scope-title"
-                title={rf ? t('phone.scope.nativeRf.title') : t('phone.scope.audio.title')}
-              >
-                {rf ? t('phone.scope.nativeRf.label') : t('phone.scope.audio.label')}{' '}
-                <span className="ph-scope-sub">{scopeSub}</span>
-              </span>
-            )
-          })()}
-          {/* THE VIEW CHIP: the radio's scope or the audio view, on a radio whose own scope has been
-              seen here. A display choice; it sends the radio nothing. */}
-          {rigScope && <ScopeViewChips views={PHONE_SCOPE_VIEWS} value={scopeView} onChange={setScopeView} />}
-          {/* No 'Colors' label: PalettePicker is a <select> that already carries
-              aria-label="Waterfall color palette (applies to all modes)" and the matching
-              tooltip, so the word was the third statement of the same thing on one row. */}
-          <PalettePicker />
-          {/* THE STRIP'S OWN ✕ (⊞ `scope`), last in the head — the title carries
-              `margin-right: auto`, so this row's tail is its right edge, where every other
-              pane in the app keeps its close button. Nothing on this strip stops a
-              transmission (THE STOP LINE), so its hide ends nothing and it warns of nothing. */}
-          <PaneCloseButton title={phonePanelLabels().scope} {...closeProps('scope')} />
+          <span className={`radio-vfo-state${onAir ? ' tx' : ''}`}>{onAir ? TX : RX}</span>
+          <BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} />
+          <span className="radio-vfo-tag">{observedMode}</span>
+          {stateCell}
+        </>
+      }
+    >
+      <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />
+      <VfoBandActivity
+        radio={snap.radio}
+        markers={hasBandPane}
+        spots={spots ?? []}
+        tciSpots={tciSpots}
+        onTciSpot={onTciSpot}
+        fieldDay={fieldDay}
+        needByCall={needByCall}
+        typeByCall={typeByCall}
+        onWorkSpot={onWorkSpot}
+        onPopOut={() => void openPanelWindow('bandmapPhone')}
+        // Wheel tuning over the band display: the same step, sensitivity and gate as the scope.
+        tuneEnabled={snap.radio.catOk === true && !snap.radio.txBusyReason && !snap.radio.transmitting}
+        stepHz={tuneStep}
+        wheelSensitivity={wheelSensitivity}
+        onSnap={onSnap}
+      />
+    </RadioVfo>
+  )
+  // VFO B: where the rig transmits in split, the one thing Nexus knows of the other dial. A readout: Split itself
+  // is the strip's. With no split there is no second frequency to show, and it says so instead of a made-up one.
+  const vfoBPane = framed && (
+    <RadioVfo
+      name={VFO_B}
+      sub
+      tags={
+        <>
+          <span className="radio-vfo-tag">{observedMode}</span>
+          <span className="radio-vfo-note">{t('radio.vfo.txWhenSplit')}</span>
+        </>
+      }
+    >
+      <div className="radio-vfo-read mono" data-off={splitTxMhz == null ? '' : undefined} title={splitTxMhz == null ? t('radio.vfo.noSplit') : t('phone.txContract.split.title')}>
+        {splitTxMhz == null ? '—' : formatDialMhz(splitTxMhz)}
+        <span className="radio-vfo-unit">{MHZ}</span>
+      </div>
+      <VfoBandActivity radio={snap.radio} sub markers={hasBandPane} spots={spots ?? []} tciSpots={tciSpots} onTciSpot={onTciSpot} fieldDay={fieldDay} needByCall={needByCall} typeByCall={typeByCall} onWorkSpot={onWorkSpot} />
+    </RadioVfo>
+  )
+  // THE TUNING ROW: the header's tuning strip (the nudges, the step, A/B, RIT, XIT), then its occasional controls
+  // (the amplifier, the memories, Spot, Rec), one group that follows the strip. RF power stands with the levels;
+  // here only where the operator has hidden that pane, so it is never without a home. No receive meter of its own:
+  // the window's top bar shows the receive level, named, on this screen too, and an unnamed bar beside the
+  // amplifier's Operate chip read as the amplifier's state.
+  const tuningPane = framed && (
+    <div className="radio-tune panel">
+      <TuningStrip snap={snap} onSnap={onSnap} step={tuneStep} onStep={setTuneStep} sensitivity={wheelSensitivity} showReadout={false} />
+      <div className="radio-tune-end">
+        {!hasTransmitterPane && <CockpitPower power={powerSpec} />}
+        <AmpStrip amp={snap.radio.amp ?? null} radioTransmitting={onAir} caption />
+        {memoryEl}
+        <FrameNarrow>{rotorEl}</FrameNarrow>
+        {spotBtn}
+        {recEl}
+      </div>
+    </div>
+  )
+  // FILTER AND DSP: the receive chain's passband and DSP groups under the filter's shape. The Receiver tick's (its
+  // ✕ is the one here); the chain's front end and audio groups stand in Levels.
+  const filterDspPane = framed ? (
+    <CockpitPaneFrame
+      title={t('radio.pane.filterDsp.title')}
+      paneId="filterDsp"
+      actions={<PaneCloseButton title={t('phone.pane.receiver.title')} {...closeProps('receiver')} />}
+    >
+      <div className="radio-col">
+        <FilterShape
+          mode={snap.radio.rigMode ?? snap.radio.sideband}
+          widthHz={filterHz}
+          shiftHz={null}
+          notchHz={snap.radio.manualNotch ? (snap.radio.notchFreqHz ?? null) : null}
+        />
+        <div className="ph-chain" role="group" aria-label={t('phone.chain.receiver.aria')}>
+          <MainReceiverPlate radio={snap.radio} catOk={catOk} />
+          {noCatBanner('rx')}
+          {rxBw}
+          {rxDsp}
+          {absentLine('rx')}
         </div>
-        <div className="ph-scope-wrap" ref={scopeRef} title={t('phone.scope.tuneHint')}>
-          {yaesuScope ? (
+        {subReceiver}
+      </div>
+    </CockpitPaneFrame>
+  ) : null
+  // LEVELS: every continuous level in one column, the receiver's and the transmitter's each under its own word, so
+  // a transmit level is never beside a receive level with nothing saying which is which. Each group is its chain
+  // pane's (the Receiver tick, the Transmitter tick and its ✕).
+  const levelsPane =
+    framed ? (
+      <CockpitPaneFrame title={t('radio.pane.levels.title')} paneId="levels">
+        <div className="radio-col">
+          {hasReceiverPane && (
+            <div className="ph-chain" role="group" aria-label={t('radio.levels.receive.aria')}>
+              <span className="radio-col-cap">{t('radio.levels.receive')}</span>
+              {rxAudio}
+              {rxRf}
+              {rxSteps}
+            </div>
+          )}
+          {hasTransmitterPane && (
+            <div className="ph-chain" role="group" aria-label={t('phone.chain.transmitter.aria')}>
+              <span className="radio-col-cap">
+                {t('radio.levels.transmit')}
+                <PaneCloseButton title={t('phone.pane.transmitter.title')} {...closeProps('transmitter')} />
+              </span>
+              {noCatBanner('tx')}
+              <div className="ph-chain-item" data-chain="RFPOWER">
+                <CockpitPower power={powerSpec} />
+              </div>
+              {txMic}
+              {txComp}
+              {txMon}
+              {absentLine('tx')}
+            </div>
+          )}
+        </div>
+      </CockpitPaneFrame>
+    ) : null
+  // CONTACT: the log form's own station card, drawn here (LogEntry `recallHost`), with one line while no call is
+  // in the form.
+  const contactPane = framed && (
+    <CockpitPaneFrame title={t('radio.pane.contact.title')} paneId="contact">
+      <div className="radio-contact" ref={setContactHost} />
+      <p className="radio-contact-empty">{t('radio.contact.empty')}</p>
+    </CockpitPaneFrame>
+  )
+
+  // THE SCOPE'S SPAN CONTROLS, one element: over the picture in the cockpit, in the scope's title row in the frame.
+  const scopeSpanEl = yaesuScope ? (
             // The FT-710 sweeps its own span and owns where the sweep sits, so these command the RADIO
             // and the app draws what comes back. Two compact <select>s rather than thirteen chips: the
             // rig has ten span rungs and three positions, and a chip row that long crowds the scope it
@@ -3468,12 +3739,59 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                 </span>
               )}
             </div>
-          )}
+          )
+
+  // THE SCOPE, one element for both forms: the shell child below, or the head's scope widget in the frame (where its
+  // cell, not a splitter, gives it its height: `.radio-scope-cell`).
+  const scopeSectionEl = (inFrame: boolean) => (
+      <section className={`ph-scope-panel${inFrame ? ' radio-scope-cell' : ''}`} ref={scopePanelRef}>
+        <div className="ph-scope-head">
+          {(() => {
+            // Honest per feed: soundcard FFT = the demodulated RX audio; a native
+            // panadapter = the real RF spectrum, so name it a panadapter and show its span.
+            const rf = nativeRf ? scopeFeed : null
+            // The fed span is a MEASUREMENT and is assembled here; only the audio view's
+            // word is a catalog entry.
+            const scopeSub = rf
+              ? `· ${(rf.loHz / 1e6).toFixed(4)}–${(rf.hiHz / 1e6).toFixed(4)} MHz`
+              : `· ${t('phone.scope.audio.sub')}`
+            return (
+              <span
+                className="ph-scope-title"
+                title={rf ? t('phone.scope.nativeRf.title') : t('phone.scope.audio.title')}
+              >
+                {rf ? t('phone.scope.nativeRf.label') : t('phone.scope.audio.label')}{' '}
+                <span className="ph-scope-sub">{scopeSub}</span>
+              </span>
+            )
+          })()}
+          {/* THE VIEW CHIP: the radio's scope or the audio view, on a radio whose own scope has been
+              seen here. A display choice; it sends the radio nothing. */}
+          {/* In the frame, from 1100 px, the span controls and the scope's own toolbar stand in this row (one row of
+              chrome over the picture, not three): the toolbar is the scope's, drawn here through its own host. Below
+              it the row has no room for them, and they stand over the picture as in the cockpit. */}
+          {inFrame && chrome.wide && scopeSpanEl}
+          {inFrame && chrome.wide && <div className="radio-scope-tools" ref={setScopeTools} />}
+          {rigScope && <ScopeViewChips views={PHONE_SCOPE_VIEWS} value={scopeView} onChange={setScopeView} />}
+          {/* No 'Colors' label: PalettePicker is a <select> that already carries
+              aria-label="Waterfall color palette (applies to all modes)" and the matching
+              tooltip, so the word was the third statement of the same thing on one row. */}
+          <PalettePicker />
+          {/* THE STRIP'S OWN ✕ (⊞ `scope`), last in the head — the title carries
+              `margin-right: auto`, so this row's tail is its right edge, where every other
+              pane in the app keeps its close button. Nothing on this strip stops a
+              transmission (THE STOP LINE), so its hide ends nothing and it warns of nothing. */}
+          <PaneCloseButton title={phonePanelLabels().scope} {...closeProps('scope')} />
+        </div>
+        <div className="ph-scope-wrap" ref={scopeRef} title={t('phone.scope.tuneHint')}>
+          {!(inFrame && chrome.wide) && scopeSpanEl}
           <PhoneScope
-            // The Audio view reads the audio only, so the radio's scope never replaces it; the feed
-            // is fixed for a scope's life, so the key remounts it when the view changes.
-            key={audioOnlyView ? 'audio' : 'scope'}
-            feed={audioOnlyView ? 'audio' : 'scope'}
+            // The Audio view reads the audio only and the RF view the radio's scope only, so neither
+            // gives way to the other; the feed is fixed for a scope's life, so the key remounts it
+            // when the view changes.
+            key={singleFeed}
+            feed={singleFeed}
+            toolbarHost={inFrame && chrome.wide ? scopeTools : undefined}
             hideSmeter
             wheelSliders
             active={active}
@@ -3503,6 +3821,362 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           />
         </div>
       </section>
+  )
+
+  // ENTER SENDS MESSAGE's plate (the switch, Run or S&P, what the next Enter does), while a contest runs.
+  const esmPlate = esmSetting && fieldDay && (
+    <EsmPlate
+      on={esmSetting.on}
+      onSwitch={esmSetting.onSwitch}
+      mode={esm.host.state.mode}
+      onToggle={esm.toggle}
+      preview={esm.preview}
+    />
+  )
+
+  // THE PTT ROW, one element for both forms: the dock's keep row, in the cockpit and in the frame.
+  const pttRow = (
+      <div className={`ph-ptt-row cockpit-txdock-keep${framed ? ' radio-dock-keys' : ''}`}>
+        {/* Not in the board frame's dock: its keys cell is PTT's and Lock's, and the exchange there either pushed Lock
+            out of the cell or narrowed the voice keyer until CQ and 73 were cut. The keyer's contest hint says the
+            exchange in the frame (operator, 2026-11-28). */}
+        {fdExchange && !framed && (
+          <span
+            className="ph-fd-give"
+            title="Field Day exchange — read this to the station you're working (your class + section)."
+          >
+            <span className="ph-fd-give-lbl">Give</span>
+            <span className="ph-fd-give-exch mono">{fdExchange}</span>
+          </span>
+        )}
+        {/* THE BUTTON ANSWERS THREE STATES, NOT TWO (#81). The engine drops a key on either of
+            `tx_enabled` / `tx_allowed` and they are different facts with different remedies:
+            the lock is a licence question (change band or licence class), TX-off is a switch
+            the operator himself, the watchdog or a UDP HaltTx put down. One label covering both
+            is what made #81 unreportable — "PUSH TO TALK" over a rig that could not be keyed,
+            with the operator left to guess between his cable and his software. */}
+        <button
+          type="button"
+          className={`ph-ptt${keyed ? ' keyed' : ''}${
+            snap.radio.txAllowed && !snap.radio.txEnabled ? ' txoff' : ''
+          }`}
+          aria-pressed={lock ? keyed : undefined}
+          // Armed reads differently and is still named what the held button always was.
+          aria-label={pttArmed ? 'ON AIR — release to stop' : undefined}
+          onPointerDown={onPttDown}
+          onPointerUp={onPttUp}
+          onPointerLeave={onPttUp}
+          // Keyboard: in Lock (hands-free) mode a focused Enter/Space toggles TX.
+          // preventDefault suppresses the synthetic click so it can't double-fire
+          // against the pointer handlers on a real mouse click. In hold mode the
+          // window-level Space handler owns push-to-talk (a keypress can't hold).
+          onKeyDown={(e) => {
+            if (lock && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault()
+              key(!keyed)
+            }
+          }}
+          disabled={!snap.radio.txAllowed}
+          // The last clause was a `.ph-ptt-hint` span below this row until 2026-08-04.
+          // `flex-basis: 100%` made it a whole line of the PINNED dock, so it cost its ~19px
+          // at every window size and no scroller could take it back — and its first half
+          // ("Hold the button or the Space bar") repeated this very tooltip. The row went;
+          // the sentence did not, because "you talk on the rig's mic" is what stops an
+          // operator keying up believing Nexus carries his audio. Pinned in
+          // PhoneCockpit.structure.test.tsx.
+          title={
+            !snap.radio.txAllowed
+              ? snap.radio.txRefusal ??
+                (snap.radio.phoneModeRefused
+                  ? 'TX locked — 60 m allows only USB phone (pick USB or AUTO)'
+                  : 'TX locked — outside your license privileges (pick a band, or change your license in Settings)')
+              : !snap.radio.txEnabled
+                ? "Transmit is switched OFF, so keying is discarded — Stop TX, the TX watchdog or a logger's Halt Tx turns it off. Click to enable transmit, then hold to talk. You talk on the rig's mic."
+                : "Hold to talk (or Space). Toggle 'Lock' for hands-free (then Enter keys/unkeys). You talk on the rig's mic."
+          }
+        >
+          {!snap.radio.txAllowed
+            ? '🔒 TX LOCKED'
+            : !snap.radio.txEnabled
+              ? '■ TX OFF — CLICK TO ENABLE'
+              : keyed
+                ? pressEnded
+                  ? 'Over ended — release PTT'
+                  : pttArmed
+                    ? 'Armed — talk to transmit'
+                    : 'ON AIR — release to stop'
+                : 'PUSH TO TALK'}
+        </button>
+        <label className="ph-lock" title="Hands-free: click PTT once to key, again to unkey">
+          <input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} />
+          <span>Lock</span>
+        </label>
+        {/* THE ONE-ROW DOCK (md and up): the transmit contract rides here, AFTER PTT and Lock, with a
+            zero basis (`.dock-status-inrow`), so it takes only the room left and can never wrap the
+            row or move PTT under a held pointer when the busy cell arrives on key-down. */}
+        {chrome.wide && !framed && txContract}
+        {/* "STILL TALKING?" for a Lock from afar, after PTT and Lock so it never moves them under a
+            pointer. Unanswered, the Lock ends at its cap. */}
+        {driving && lock && keyed && !pressEnded && stillAsk !== null && (
+          <span className="ph-still-talking" role="alert">
+            <span>{t('phone.lock.stillTalking', { seconds: Math.ceil(stillAsk / 1000) })}</span>
+            <button type="button" onClick={keepTalking}>
+              {t('phone.lock.keepTalking')}
+            </button>
+          </span>
+        )}
+        {/* ENTER SENDS MESSAGE's switch and plate, while a contest runs: AFTER PTT and Lock, and
+            taking only the room left, so nothing it says can move PTT under a held pointer. In the
+            board frame's one-row dock this cell is PTT's and Lock's alone and the plate stands in the
+            log's cell instead (below; radioScreen.css shows one of the two by the dock's form). */}
+        {esmPlate}
+      </div>
+  )
+
+  // ── THE PHONE SCREEN IN ITS BOARD FRAME ─────────────────────────────────────────────────────────────────────────
+  // The head (the radio's controls, the readouts, the scope) and the panes are the board's widgets; the strip and the
+  // dock are this cockpit's own, on the same handlers as the cockpit below. Each frame pane is the element built above
+  // for the pane region (radioFrame): the same JSX and the same handlers, placed by the board instead of the region.
+  // In the frame VOX and Split stand in the strip, and the voice keyer and the log form in the dock, because each of
+  // them keys the rig or decides where it transmits (the log form's Enter sends a message while a contest runs).
+  const framePanes: RadioFramePanes = {
+    bandGrid: bandGridPane,
+    modeGrid: modeGridPane,
+    vfoA: vfoAPane,
+    vfoB: vfoBPane,
+    tuning: tuningPane,
+    filterDsp: filterDspPane,
+    levels: levelsPane,
+    contact: contactPane,
+    radioScope: scopeSectionEl(true),
+    // Band activity is no pane of the frame: its stations stand on the two VFOs' band displays (VfoBandActivity),
+    // under the same ⊞ Panels tick, which stays this window's record.
+    spots: spotsPane,
+    needed: neededPane,
+    rigscope: civScope || flexScope ? rigscopePane : null,
+    freedv: freedvPaneEl,
+    lastContacts: host != null ? recentPane : null,
+    stats: statsPane,
+    txMetersPane: paneEls.txMetersPane ?? null,
+    // The boxes on screen, then the dashboard rail's boxes on a window too small for the rail: the same elements the
+    // pane region draws (each box's picker, ✕ and body unchanged).
+    cockpitBoxes: (() => {
+      const els = [...BOX_IDS.filter((b) => paneEls[b] != null).map((b) => <Fragment key={b}>{paneEls[b]}</Fragment>), ...foldedRailBoxes(boxes, boxSel, (e) => onScreen.has(e), false)]
+      return els.length > 0 ? <div className="radio-frame-boxes">{els}</div> : null
+    })(),
+  }
+  const [headFill] = useHeadFill(PHONE_HEAD_FILL_KEY)
+  // WHAT IS ON THE BOARD: the factory board, less the panes the cockpit cannot build now and the ones the operator
+  // ticked off in ⊞ Panels (`PHONE_FRAME_TICKS`). The ticks are read HERE and nowhere in what the cockpit hands over.
+  const hiddenReadouts = readouts.hidden
+  // The factory board as this window shows it: its arrangement, less the panes the cockpit cannot build now, the ones
+  // `tick` says are off and the readouts hidden. (The head's factory height is taller once a radio scope is seen; a
+  // height the operator dragged is the window's record and wins either way.)
+  const factoryBoardOf = (tick: (id: PhonePanelId) => boolean, hidden: readonly string[]) => {
+    const on = new Set<string>((Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null && (PHONE_FRAME_TICKS[id]?.some(tick) ?? true)))
+    return withHeadFill(radioBoardShown(radioBoardArranged(PHONE_BOARD, arrangement), (w) => !hidden.includes(w) && (!isFramePane(w) || on.has(w))), headFill)
+  }
+  const shownKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null && (PHONE_FRAME_TICKS[id]?.some(shown) ?? true)).join(',')
+  const ownBoard = radioBoard.own
+  // The panes the cockpit can build now: one it cannot (a scope this radio has none of) is on the board and draws no
+  // empty box, on a board of the operator's own as on the factory board.
+  const builtKey = (Object.keys(framePanes) as (keyof RadioFramePanes)[]).filter((id) => framePanes[id] != null).join(',')
+  const board = useMemo(
+    // A board of the operator's own is drawn as it is stored: nothing in this window's record takes a pane off it.
+    () => {
+      if (!ownBoard) return factoryBoardOf(shown, hiddenReadouts)
+      const built = new Set(builtKey.split(','))
+      return withHeadFill(radioBoardShown(ownBoard, (w) => !isFramePane(w) || built.has(w)), headFill)
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shownKey, headFill, arrangement, hiddenReadouts, ownBoard, builtKey],
+  )
+  // The first change to the factory board (`useRadioBoardInUse`): the factory board on screen with one entry flipped,
+  // or null where that changes nothing on it (a pane this radio cannot build stays the record's tick).
+  radioBoard.drawn.current = board
+  radioBoard.factoryWith.current = (flip, on) => {
+    const changed = factoryBoardOf(
+      (id) => ('tick' in flip && id === flip.tick ? on : shown(id)),
+      'readout' in flip ? (on ? hiddenReadouts.filter((h) => h !== flip.readout) : [...hiddenReadouts.filter((h) => h !== flip.readout), flip.readout]) : hiddenReadouts,
+    )
+    return JSON.stringify([changed.layouts, changed.head]) === JSON.stringify([board.layouts, board.head]) ? null : changed
+  }
+  // ⊞ PANELS ON THE FRAME: an entry that is a pane of the board, or a readout, goes to the board in use (the copy of
+  // the factory board on its first change); any other entry is this window's record, as ever.
+  const tickEntry = (id: string, show: boolean) => {
+    const readout = readoutOf(id)
+    if (readout) {
+      if (!radioBoard.change({ readout }, show)) readouts.toggle(id, show)
+    } else if (!radioBoard.change({ tick: id as PhonePanelId }, show)) panels?.setPanelState(id as PhonePanelId, show ? 'docked' : 'removed')
+  }
+  // Reset is the stock layout: the window's record and readouts back to stock and, from a board of the operator's own,
+  // the factory board on screen again (the board itself is kept). Not on the air, as any switch of boards.
+  const resetBoard = (): boolean => {
+    // Reset may bring a head widget back (the scope, a readout): never on the air. From an own board it is a switch too.
+    if (radioBoard.lock === 'air' || (ownBoard && radioBoard.lock)) {
+      refuseLocked(radioBoard.lock)
+      return false
+    }
+    panels?.reset()
+    readouts.reset()
+    if (ownBoard) showBoard('phone', 'factory:phone')
+    return true
+  }
+  // An arrangement is the factory board's: picking one from a board of the operator's own shows the factory board.
+  const pickArrangement = (a: RadioArrangement) => {
+    // An arrangement is another head (the Console's side columns, the Strip's one row): never on the air.
+    if (radioBoard.lock === 'air') return refuseLocked('air')
+    if (ownBoard) {
+      if (radioBoard.lock) return refuseLocked(radioBoard.lock)
+      showBoard('phone', 'factory:phone')
+    }
+    setArrangement(a)
+  }
+  const boardControl = (
+    <BoardControl
+      place="phone"
+      home="phone"
+      factory={[{ id: 'factory:phone', label: t('boards.factory.name') }]}
+      factorySegments={false}
+      copyName={t('boards.name.blank')}
+      // What Duplicate copies: the board as it is stored (a pane this radio cannot build is still on it).
+      current={ownBoard ?? board}
+      locked={radioBoard.lock}
+      onUnlock={radioBoard.unlock}
+    />
+  )
+  if (framed) {
+    return (
+      <RadioFrameProvider panes={framePanes}>
+        <BoardFrame
+          frame="phone"
+          // The arrangement is the window's: the Dashboard opening beside the frame narrows it and moves nothing.
+          windowTier
+          board={board}
+          factory={ownBoard == null}
+          catalog={WIDGET_CATALOG}
+          renderWidget={(ctx) => renderRadioWidget(ctx, 'phone')}
+          tabLabel={radioTabLabel}
+          headDivider
+          strip={renderTxStrip(
+            <>
+              {splitEl}
+              {funcToggle(TX_FUNCS[1])}
+            </>,
+            // What goes out when the rig is keyed, and where the antenna points: readouts beside the controls
+            // that decide them. The rotator's own controls turn the antenna; none keys or stops a transmission.
+            // On a frame under 1100 px the contract heads the dock and the rotator stands in the tuning row.
+            { readout: <FrameWide>{txContract}</FrameWide>, tail: <FrameWide>{rotorEl}</FrameWide> },
+          )}
+          dock={
+            // THE DOCK, ONE ROW OF ONE HEIGHT (cockpit-panes.css `.radio-dock`): the keys on the left (PTT and Lock,
+            // the keep row), the voice keyer beside them, the log line on the right. Its height is a number of the
+            // sheet, never the radio's, the contact's or the keyer's fold, so the frame's fold is judged on it, the
+            // strip parks above it and nothing in it moves PTT under a held pointer. The log's whole form opens
+            // upward over the canvas (RadioDockLog), out of the dock's flow.
+            <RadioDock>
+              {/* Below md the meters are the dock's (the strip has no room): above the keep row, in a row of their own. */}
+              <div className="radio-dock-meters">
+                <FrameNarrow>{txContract}</FrameNarrow>
+                {!chrome.wide && shown('txmeters') && <TxMeters radio={snap.radio} pinned controls={txMeterControls} />}
+              </div>
+                {pttRow}
+              {/* The keyer and the log: the dock's cells in its row; on a narrow frame one box of one height that
+                  scrolls (cockpit-panes.css `.radio-dock-body`). */}
+              <div className="radio-dock-body">
+                <VoiceKeyerFold open={hasKeyerPane} onToggle={panels ? () => setKeyerOpen(!hasKeyerPane) : undefined}>
+                  <VoiceKeyer
+                    txEnabled={snap.radio.txEnabled}
+                    keyed={keyed}
+                    voicePlaying={snap.radio.voicePlaying}
+                    fdExchange={fdExchange}
+                    flexDaxNote={flexDaxNote}
+                    esm={{
+                      lit: esmLitKeys(esm.preview),
+                      report: setKeyerForEnter,
+                      onStop: esm.noteStop,
+                      onPlay: (slot) => esm.noteKey(`F${slot}`),
+                    }}
+                  />
+                </VoiceKeyerFold>
+                {/* ESM's plate in the log's cell, where the dock is one row: there the keys cell (PTT and Lock)
+                    left it no room at all, so a contest operator could neither see that Enter plays a message
+                    nor switch it off. Stacked or folded it stays in the keys row, which is parked in view. */}
+                <RadioDockLog pinned={!!fieldDay} aside={esmPlate || undefined}>
+                  {logPane}
+                </RadioDockLog>
+              </div>
+            </RadioDock>
+          }
+        />
+        <RadioBoardTools
+          active={active}
+          arrangement={pickedArrangement}
+          arranged={ownBoard == null}
+          onArrangement={pickArrangement}
+          control={boardControl}
+          panels={
+            host && panels ? (
+              <PanelsMenu
+                // The Voice Keyer tick stays: it folds and unfolds the keyer in the dock, as the dock's own fold
+                // button does (one state, the dock's own key, never the panel record), and carries the same note.
+                // After the panes, the board's readouts (the needle, the bars, VFO B, the Contact pane): display only,
+                // kept per window beside the arrangement; Reset brings them back with the panes.
+                items={[...withKeyerItem(host.menuItems), ...radioBoard.readoutItems(readouts.items)]}
+                onToggle={(id, show) => {
+                  if (id === KEYER_FOLD_ITEM) setKeyerOpen(show)
+                  else tickEntry(id, show)
+                }}
+                // Undo of Band activity's entry is refused on the air, as the entry is (`useRadioBoardInUse`).
+                onUndo={() => radioBoard.undo(panels.undoFlips, panels.undo)}
+                canUndo={panels.canUndo}
+                // Undo acts on the panel record, which does not hold the keyer's fold: it cannot fold it. Reset
+                // opens it (it can only ever MOUNT the keyer), with the panes and the readouts back.
+                onReset={() => {
+                  if (!resetBoard()) return
+                  setKeyerOpen(true)
+                }}
+                stopRoot='main.board-frame[data-frame="phone"]'
+              />
+            ) : undefined
+          }
+        />
+        <SpotDialog
+          open={spotOpen}
+          onClose={() => setSpotOpen(false)}
+          initialCall={spotCall}
+          freqMhz={snap.radio.dialMhz}
+          defaultComment={observedMode}
+        />
+      </RadioFrameProvider>
+    )
+  }
+
+  return (
+    <main className="layout single phone-cockpit" ref={cockpitRef} data-pane-drag={dropPane ? '' : undefined}>
+      {headerEl}
+
+      {/* THE SCOPE STRIP, ⊞-hideable since 2026-08-16. The shell's four-child census is
+          unchanged — header, scope, ONE pane region, TX dock — one of the four is simply
+          conditional now, exactly as Operate's waterfall has been since 0.15.0. The gate is
+          HERE, at the shell child, and not inside the section: a scope that rendered an empty
+          `.ph-scope-panel` would keep its `flex: 0 1 25%` basis and its 8em floor and hand the
+          operator back a bordered empty box instead of the height he asked to reclaim.
+          `.cockpit-panes` is `flex: 1 1 0` (cockpit-panes.css) — the region IS the sink, so
+          the freed height goes to the panes with no rule change.
+
+          The Splitter goes with it. It drags `--ph-scope-h`, the strip's flex basis, so on its
+          own it is a grab handle for something that is not there — and it is a shell child of
+          its own, which would leave a stranded 8px seam between the header and the region.
+          The var it wrote is untouched and still stored, so re-ticking restores the height he
+          dragged to rather than the 25% default.
+
+          Nothing on this strip stops a transmission (THE STOP LINE, features/panelState.ts):
+          it is a display plus click-to-tune, and Stop TX / Tune are in the TX strip below it, PTT in
+          the dock below, none of them reachable from the ⊞ menu. */}
+      {shown('scope') && (
+        <>
+      {scopeSectionEl(false)}
       <PaneSeam
         axis="y"
         varName="--ph-scope-h"
@@ -3594,13 +4268,22 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               {g.ids.map(placedPane)}
             </div>
           ) : // Below three tracks the leading column is not rendered when it holds nothing.
-          cols < 3 && g.ids.length === 0 && !(g.col === 'a' && folded.length > 0) ? null : (
+          cols < 3 && g.ids.length === 0 && !(g.col === 'a' && leadFixed > 0) ? null : (
             <div
               className="cockpit-col"
               key={g.col === 'a' ? 'main' : 'aux'}
               ref={g.col === 'a' ? mainColRef : auxColRef}
             >
-              {g.ids.map(placedPane)}
+              {/* THE VOICE KEYER, A FIXED PART OF THE LEADING COLUMN: under Band Activity where that stands here,
+                  else at the column's head. Always this column and always this key, so no tier flip, no tick and
+                  no arrangement moves it to another parent (which would remount it and stop its over). */}
+              {g.col === 'a'
+                ? [
+                    ...g.ids.slice(0, g.ids.indexOf('bandActivity') + 1).map(placedPane),
+                    <Fragment key="voice-keyer">{keyerPane}</Fragment>,
+                    ...g.ids.slice(g.ids.indexOf('bandActivity') + 1).map(placedPane),
+                  ]
+                : g.ids.map(placedPane)}
               {g.col === 'a' && foldedRailBoxes(boxes, boxSel, (e) => onScreen.has(e), flow === 'stack')}
             </div>
           ),
@@ -3671,104 +4354,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           the Field Day chip shares the row. All of it moves in the transmit-path batch, with
           the stop-line sweeps re-run. The TOASTS this row's handler raises did move (see
           `key` above): a toast is not a control, and no sweep can see one. */}
-      <div className="ph-ptt-row cockpit-txdock-keep">
-        {fdExchange && (
-          <span
-            className="ph-fd-give"
-            title="Field Day exchange — read this to the station you're working (your class + section)."
-          >
-            <span className="ph-fd-give-lbl">Give</span>
-            <span className="ph-fd-give-exch mono">{fdExchange}</span>
-          </span>
-        )}
-        {/* THE BUTTON ANSWERS THREE STATES, NOT TWO (#81). The engine drops a key on either of
-            `tx_enabled` / `tx_allowed` and they are different facts with different remedies:
-            the lock is a licence question (change band or licence class), TX-off is a switch
-            the operator himself, the watchdog or a UDP HaltTx put down. One label covering both
-            is what made #81 unreportable — "PUSH TO TALK" over a rig that could not be keyed,
-            with the operator left to guess between his cable and his software. */}
-        <button
-          type="button"
-          className={`ph-ptt${keyed ? ' keyed' : ''}${
-            snap.radio.txAllowed && !snap.radio.txEnabled ? ' txoff' : ''
-          }`}
-          aria-pressed={lock ? keyed : undefined}
-          // Armed reads differently and is still named what the held button always was.
-          aria-label={pttArmed ? 'ON AIR — release to stop' : undefined}
-          onPointerDown={onPttDown}
-          onPointerUp={onPttUp}
-          onPointerLeave={onPttUp}
-          // Keyboard: in Lock (hands-free) mode a focused Enter/Space toggles TX.
-          // preventDefault suppresses the synthetic click so it can't double-fire
-          // against the pointer handlers on a real mouse click. In hold mode the
-          // window-level Space handler owns push-to-talk (a keypress can't hold).
-          onKeyDown={(e) => {
-            if (lock && (e.key === 'Enter' || e.key === ' ')) {
-              e.preventDefault()
-              key(!keyed)
-            }
-          }}
-          disabled={!snap.radio.txAllowed}
-          // The last clause was a `.ph-ptt-hint` span below this row until 2026-08-04.
-          // `flex-basis: 100%` made it a whole line of the PINNED dock, so it cost its ~19px
-          // at every window size and no scroller could take it back — and its first half
-          // ("Hold the button or the Space bar") repeated this very tooltip. The row went;
-          // the sentence did not, because "you talk on the rig's mic" is what stops an
-          // operator keying up believing Nexus carries his audio. Pinned in
-          // PhoneCockpit.structure.test.tsx.
-          title={
-            !snap.radio.txAllowed
-              ? snap.radio.txRefusal ??
-                (snap.radio.phoneModeRefused
-                  ? 'TX locked — 60 m allows only USB phone (pick USB or AUTO)'
-                  : 'TX locked — outside your license privileges (pick a band, or change your license in Settings)')
-              : !snap.radio.txEnabled
-                ? "Transmit is switched OFF, so keying is discarded — Stop TX, the TX watchdog or a logger's Halt Tx turns it off. Click to enable transmit, then hold to talk. You talk on the rig's mic."
-                : "Hold to talk (or Space). Toggle 'Lock' for hands-free (then Enter keys/unkeys). You talk on the rig's mic."
-          }
-        >
-          {!snap.radio.txAllowed
-            ? '🔒 TX LOCKED'
-            : !snap.radio.txEnabled
-              ? '■ TX OFF — CLICK TO ENABLE'
-              : keyed
-                ? pressEnded
-                  ? 'Over ended — release PTT'
-                  : pttArmed
-                    ? 'Armed — talk to transmit'
-                    : 'ON AIR — release to stop'
-                : 'PUSH TO TALK'}
-        </button>
-        <label className="ph-lock" title="Hands-free: click PTT once to key, again to unkey">
-          <input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} />
-          <span>Lock</span>
-        </label>
-        {/* THE ONE-ROW DOCK (md and up): the transmit contract rides here, AFTER PTT and Lock, with a
-            zero basis (`.dock-status-inrow`), so it takes only the room left and can never wrap the
-            row or move PTT under a held pointer when the busy cell arrives on key-down. */}
-        {chrome.wide && txContract}
-        {/* "STILL TALKING?" for a Lock from afar, after PTT and Lock so it never moves them under a
-            pointer. Unanswered, the Lock ends at its cap. */}
-        {driving && lock && keyed && !pressEnded && stillAsk !== null && (
-          <span className="ph-still-talking" role="alert">
-            <span>{t('phone.lock.stillTalking', { seconds: Math.ceil(stillAsk / 1000) })}</span>
-            <button type="button" onClick={keepTalking}>
-              {t('phone.lock.keepTalking')}
-            </button>
-          </span>
-        )}
-        {/* ENTER SENDS MESSAGE's switch and plate, while a contest runs: AFTER PTT and Lock, and
-            taking only the room left, so nothing it says can move PTT under a held pointer. */}
-        {esmSetting && fieldDay && (
-          <EsmPlate
-            on={esmSetting.on}
-            onSwitch={esmSetting.onSwitch}
-            mode={esm.host.state.mode}
-            onToggle={esm.toggle}
-            preview={esm.preview}
-          />
-        )}
-      </div>
+      {pttRow}
       </div>
 
       <SpotDialog

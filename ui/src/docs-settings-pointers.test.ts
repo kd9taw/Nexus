@@ -195,9 +195,15 @@ function pathPointers(md: string, file: string): string[] {
         const hit = nameAt(line.slice(at))
         if (!hit) break
         if (hit.kind === 'legacy') {
+          // Where it lives now is read from the pointer as far as it names a place: "Digital ▸ RTTY"
+          // is on Keyboard modes, though "Digital" alone lands on FT8 / FT4.
+          const after = line.slice(at + line.slice(at).indexOf(hit.name) + hit.name.length)
+          const next = /^[\s]*(▸|›|»|→|->|>)[\s]*/.exec(after)
+          const deeper = next ? nameAt(after.slice(next[0].length)) : null
+          const named = deeper && deeper.kind !== 'legacy' ? `${hit.name} ▸ ${deeper.name.replace(/[.,;:!?]+$/, '')}` : hit.name
           out.push(
             `${file}:${i + 1} points at "Settings ▸ ${hit.name}", which the registry declares ` +
-              `DEAD (registry.ts TAB_ALIASES/SECTION_ALIASES). It now lives at ${landsAt(hit.name)}. ` +
+              `DEAD (registry.ts TAB_ALIASES/SECTION_ALIASES). It now lives at ${landsAt(named)}. ` +
               `Line: ${line.trim()}`,
           )
           break
@@ -253,7 +259,7 @@ describe('doc prose names only Settings tabs and sections that exist', () => {
   // about the machinery itself before anything is asserted about the docs.
   it('has a corpus, a live name set and a declared dead-name set', () => {
     expect(CORPUS.length, 'no .md files found under docs/ — this guard is checking nothing').toBeGreaterThan(20)
-    expect(LIVE.has('digital'), 'the live tab set did not come through').toBe(true)
+    expect(LIVE.has('keyboard modes'), 'the live tab set did not come through').toBe(true)
     expect([...LEGACY.keys()], 'no dead names — TAB_ALIASES/SECTION_ALIASES stopped parsing').toContain('modes')
   })
 
@@ -281,7 +287,11 @@ describe('doc prose names only Settings tabs and sections that exist', () => {
     expect(pathPointers('Open Settings ▸ Modes ▸ CW and set the speed.\n', dead)).toHaveLength(1)
     expect(tabPhrases('Everything lives on the Modes tab now.\n', dead)).toHaveLength(1)
     // ...and stays quiet on a live name and on another program's menu.
-    expect(pathPointers('Open Settings ▸ Digital ▸ RTTY.\n', dead)).toEqual([])
+    expect(pathPointers('Open Settings ▸ Keyboard modes ▸ RTTY.\n', dead)).toEqual([])
+    // The Digital tab split into six: a pointer through it fires, even when it names a live section.
+    expect(pathPointers('Open Settings ▸ Digital ▸ RTTY.\n', dead)).toHaveLength(1)
+    // …and its hint names where the pointer's own section lives now, not where the dead tab lands.
+    expect(pathPointers('Open Settings ▸ Digital ▸ RTTY.\n', dead)[0]).toContain('It now lives at Settings ▸ Keyboard modes ▸ RTTY.')
     expect(pathPointers('In Windows, open Settings ▸ Time & Language.\n', dead)).toEqual([])
     expect(tabPhrases('WSJT-X puts this on the Reporting tab.\n', dead)).toEqual([])
     // ...including on a CONTROL whose name starts with a dead tab name. This exact sentence is
@@ -289,7 +299,7 @@ describe('doc prose names only Settings tabs and sections that exist', () => {
     // called it stale because "CAT" is a legacy tab and "CAT Broker" begins with it.
     expect(pathPointers('The CAT broker (Settings → Radio ▸ Rig & CAT → CAT Broker) is off.\n', dead)).toEqual([])
     // A dead name still fires when it is UNDER a live tab — a live tab does not end the walk.
-    expect(pathPointers('Open Settings ▸ Digital ▸ Frequencies.\n', dead)).toHaveLength(1)
+    expect(pathPointers('Open Settings ▸ FT8 / FT4 ▸ Frequencies.\n', dead)).toHaveLength(1)
   })
 
   it('no doc points at a Settings tab or section that no longer exists', () => {

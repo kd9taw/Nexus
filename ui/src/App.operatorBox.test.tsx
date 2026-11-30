@@ -6,7 +6,8 @@
 // was, so the FT8/FT4 role the Contest tab's own button enters on the way in is not touched — the
 // control below shows that button does, in this same app.
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest'
-import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react'
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { pressNav } from './shell/nav.testkit'
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -87,7 +88,7 @@ async function mountOn(view: string): Promise<void> {
 const operatorBox = () => screen.findByLabelText(t('fieldDay.operator.aria'), undefined, WAIT)
 const cwStripCall = () =>
   waitFor(() => {
-    const c = document.querySelector('main.cw-cockpit .le-fd-input-call')
+    const c = document.querySelector('main.board-frame[data-frame="cw"] .le-fd-input-call')
     expect(c, 'the CW contest strip did not render').not.toBeNull()
     return c as HTMLInputElement
   }, WAIT)
@@ -106,7 +107,7 @@ describe('Ctrl+O in the app', () => {
     await waitFor(() => expect(document.activeElement).toBe(box), WAIT)
     // With a contest running the box is at the top: on the entry's title line, beside Sending.
     expect(box.closest('.contest-screen .contest-logger-entry .le-fd-header'), 'the caret is not in the top box').not.toBeNull()
-    expect(document.querySelector('main.cw-cockpit'), 'the Contest screen is the one on show').toBeNull()
+    expect(document.querySelector('main.board-frame[data-frame="cw"]'), 'the Contest screen is the one on show').toBeNull()
     expect(vi.mocked(api.setMode), 'the FT role is left as it was').not.toHaveBeenCalled()
   })
 
@@ -118,10 +119,9 @@ describe('Ctrl+O in the app', () => {
     })
     const box = await operatorBox()
     await waitFor(() => expect(document.activeElement).toBe(box), WAIT)
-    const nav = document.querySelector('nav.mode-nav') as HTMLElement
-    fireEvent.click(within(nav).getByRole('button', { name: t('nav.cw.title') }))
+    pressNav('CW')
     await cwStripCall()
-    fireEvent.click(within(nav).getByRole('button', { name: new RegExp(t('nav.fieldDay.label')) }))
+    pressNav(t('nav.fieldDay.label'))
     const again = await operatorBox()
     await act(async () => new Promise((r) => setTimeout(r, 50)))
     expect(document.activeElement).not.toBe(again)
@@ -130,8 +130,7 @@ describe('Ctrl+O in the app', () => {
   it('control: the Contest tab’s own button enters the contest’s S&P, which the mock sees', async () => {
     await mountOn('cw')
     await cwStripCall()
-    const nav = document.querySelector('nav.mode-nav') as HTMLElement
-    fireEvent.click(within(nav).getByRole('button', { name: new RegExp(t('nav.fieldDay.label')) }))
+    pressNav(t('nav.fieldDay.label'))
     await act(async () => {})
     await operatorBox()
     expect(vi.mocked(api.setMode).mock.calls.map((c) => c[0])).toEqual(['fieldday-sp'])

@@ -300,6 +300,8 @@ impl AppState {
                 rig_keyed: false,
                 hrd_link_up: None,
                 hrd_queued: 0,
+                adif_tcp_link_up: None,
+                adif_tcp_queued: 0,
                 amp: None,
                 // The engine builds these from its receiver model on every snapshot.
                 receivers: None,
@@ -1107,6 +1109,7 @@ impl AppState {
             // Filled by the engine while a contest runs whose FT8/FT4 messages apply; none here.
             contest_cq: None,
             contest_cq_typed: false,
+            cq_type: None,
             contest_tx_now: None,
             freedv: None,
         }

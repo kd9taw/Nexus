@@ -10,7 +10,7 @@
 // The panes are an assignable wrap-the-globe grid: every panel is a
 // reassignable pane with a Basic (one plain sentence) and Expert (full data) view; the
 // globe stays the untouched centerpiece. See components/connect/* + features/connectConfig.
-import { useState, useEffect, useId, useMemo, useRef, lazy, Suspense, type ReactNode } from 'react'
+import { useState, useEffect, useId, useMemo, useRef, type ReactNode } from 'react'
 import type { NeedAlert, NeedTag, PropagationSnapshot, Station } from '../types'
 import type { AmpStatus, FieldDayStatus } from '../types'
 import type { ActivationBoard } from './ActivationPane'
@@ -18,17 +18,10 @@ import type { Theme } from '../useTheme'
 import { devXrayOverride, effectiveXray } from '../flareAlert'
 import { flareNoaaOf } from '../flareNow'
 import { snapXray } from '../propViz'
-import { gpuCapableForGlobe, webgl2ForGlobe } from '../gpu'
-import { GlobeGuard } from './GlobeGuard'
-import { gridToLatLon, type LatLon } from '../grid'
-import { packFor, useStreetMaps } from '../features/streetMaps'
 import { heardMeSince } from '../features/getout'
-import { StreetDownloadSheet } from './StreetDownloadSheet'
-import { MapView, setIntentMapLayer, type MapIntent } from './MapView'
+import { setIntentMapLayer, type MapIntent } from './MapView'
+import { ConditionsMap } from './connect/ConditionsMap'
 import { setGlobeLayer } from '../features/globeLayers'
-// The 3-D WebGL globe is LAZY-loaded: three.js only downloads when an operator turns on
-// 3-D mode, so the 2-D default (which runs anywhere) never pays for it.
-const Globe3D = lazy(() => import('./Globe3D'))
 import { PaneFrame } from './connect/PaneFrame'
 import { UtcClock } from './UtcClock'
 import { DashboardBar } from './DashboardBar'
@@ -40,7 +33,6 @@ import { PaneSeam } from './PaneSeam'
 import { CONNECT_STRIP_MAX_SHARE, CONNECT_STRIP_SPLIT_MAX, CONNECT_STRIP_SPLIT_MIN } from '../features/paneSeam'
 import type { NeededBoard, OtaBoard, SpotsFeed } from './connect/paneContext'
 import type { DayScrub } from './prop/PathDayStrip'
-import { fmtZ } from '../propViz'
 import { claimAsk, subscribeAsk } from '../features/bestTimesAsk'
 import {
   SLOT_IDS,
@@ -76,9 +68,8 @@ import {
   usePanelLayout,
 } from '../features/panelState'
 import { surfaceGet, surfaceHasOwn, surfaceId, surfaceSet } from '../features/windowScope'
-import { keepIntentSetup, loadIntentSetup, saveIntentSetup, type MapChoice } from '../features/intentMapSettings'
+
 import { keepSatFavOnly } from '../features/satChase'
-import { MapPicker, ALL_MAP_CHOICES, STREET_MAP_CHOICES } from './MapPicker'
 import { t } from '../i18n'
 
 /** The two intents NAMED for a programme and a band. POTA and SOTA are the programmes' own
@@ -471,60 +462,14 @@ export function ConnectView({
   )
   const pickIntent = (id: MapIntent) => {
     // PER-INTENT MAP PICK (features/intentMapSettings): every pick is stored as it is made, so the
-    // intent being left already has its own; the next one comes back on its pick, or on Globe.
-    setMapPick(loadIntentSetup(id)?.map ?? 'globe')
+    // intent being left already has its own; the next one comes back on its pick, or on Globe
+    // (components/connect/ConditionsMap follows the intent).
     setIntent(id)
     surfaceSet('nexus.connect.intent', id)
   }
-  // THE MAP PICK — Globe (the 2-D orthographic globe, the default) · 3D (the WebGL globe) · Flat ·
-  // Beam: ONE picker for what used to be a 2D/3D header toggle plus the 2-D map's own projection
-  // buttons (operator decision 2026-09-13, late). PER-SURFACE and PER-INTENT: stored in the intent's
-  // record, where the old shared projection and 3-D flag migrate on first load.
-  //
-  // 3D needs a GPU that can carry the textured, bloomed globe (gpuCapableForGlobe), and the WebGL 2
-  // context three.js draws it with (webgl2ForGlobe: the first passes a WebGL 1 context, and three.js
-  // throws without a WebGL 2 one). Without both the choice stays in the row, unavailable and saying why,
-  // and a 3D pick stored on this surface shows Globe instead of a globe this machine cannot draw —
-  // without discarding the stored pick.
-  const [gpuOk] = useState(() => gpuCapableForGlobe() && webgl2ForGlobe())
-  const [mapPick, setMapPick] = useState<MapChoice>(() => loadIntentSetup(intent)?.map ?? 'globe')
-  const map3d = mapPick === '3d' && gpuOk
-  // THE STREET MAP (features/streetMaps.ts; operator rulings 2026-10-04, D5): a fifth choice, offered
-  // on the desktop now that its maps are hosted, and never on the Remote page. It
-  // draws the installed pack that holds the station, else the newest. A stored Street pick that cannot
-  // draw here (no pack, no WebGL2, not offered) shows Flat and says why, without discarding the pick,
-  // as 3D does; while the answer is still being read nothing is said.
-  const streetMaps = useStreetMaps()
-  const streetOffered = streetMaps.offered === true
-  const streetPack = streetOffered ? packFor(streetMaps.packs, gridToLatLon(myGrid)) : null
-  const streetCanDraw = streetOffered && streetMaps.webgl2 && streetPack != null
-  const streetKnown = streetMaps.offered === false || (streetMaps.offered === true && streetMaps.packs !== null)
-  const streetWhy =
-    mapPick !== 'street' || streetCanDraw || !streetKnown
-      ? null
-      : !streetOffered
-        ? t('map.street.standIn.hidden')
-        : !streetMaps.webgl2
-          ? t('map.street.standIn.noWebgl2')
-          : t('map.street.standIn.noPack')
-  const [sheetOpen, setSheetOpen] = useState(false)
-  // Where the 2-D map's centre was when it last drew (MapView `centreRef`), for the sheet.
-  const mapCentreRef = useRef<LatLon | null>(null)
-  const shownPick: MapChoice =
-    mapPick === '3d' && !gpuOk ? 'globe' : mapPick === 'street' && !streetCanDraw ? 'world' : mapPick
-  const chooseMap = (choice: MapChoice) => {
-    if (choice === '3d' && !gpuOk) return
-    if (choice === 'street') {
-      if (!streetOffered || !streetMaps.webgl2) return
-      // Without a pack, the press asks for one: the sheet, never a map that cannot draw.
-      if (!streetPack) {
-        setSheetOpen(true)
-        return
-      }
-    }
-    setMapPick(choice)
-    saveIntentSetup(intent, { map: choice })
-  }
+  // THE MAP PICK, the 3-D globe and the street map are the map's own (components/connect/ConditionsMap);
+  // this view only learns whether the 3-D globe is the map on screen.
+  const [map3d, setMap3d] = useState(false)
   // FULL-SCREEN MAP (operator request): the map fills the window and everything framing it
   // goes — this header, the four rail panes, the bottom strip, and the map's own Layers
   // panel. MapView owns the state (it owns the button, the Escape key and the per-surface
@@ -633,9 +578,8 @@ export function ConnectView({
   useEffect(() => {
     if (surface === 'main') return
     if (!surfaceHasOwn('nexus.connect.intent')) surfaceSet('nexus.connect.intent', intent)
-    keepIntentSetup(intent, mapPick)
     keepSatFavOnly()
-  }, [surface, intent, mapPick])
+  }, [surface, intent])
   // THE BAR (a layout's, features/connectPresets `bar`): this surface's record of whether the view draws
   // the dashboard bar over its header. Where the host draws the bar itself (`hostBar`) the record is
   // still kept, and read back, but the view draws no second bar.
@@ -897,72 +841,8 @@ export function ConnectView({
         <div className="connect" ref={gridRef} data-rails={railsState} style={gridStyle}>
           {present.left && rail('left', leftSlots)}
           <div className="connect-map">
-            {/* THE MAP PICKER, once, above whichever renderer is mounted: the same node in every
-                choice, so it can never vanish with the 2-D map when 3D mounts (MapPicker). */}
-            <div className="connect-map-bar">
-              <MapPicker
-                choices={streetOffered ? STREET_MAP_CHOICES : ALL_MAP_CHOICES}
-                value={shownPick}
-                onPick={chooseMap}
-                threeDUnavailable={!gpuOk}
-                street={
-                  streetOffered
-                    ? {
-                        installed: streetPack != null,
-                        percent: streetMaps.download.state === 'running' ? streetMaps.download.percent : null,
-                        unavailable: streetMaps.webgl2 ? null : t('map.street.noWebgl2'),
-                      }
-                    : undefined
-                }
-              />
-              {/* The 3-D globe draws now only, so the note (and the scrubbed map) is the 2-D map's. */}
-              {dayScrub && !map3d && (
-                <span className="connect-map-note pd-map-note" role="status">
-                  {t('pathDay.scrub.map', { time: fmtZ(dayScrub.hour) })}{' '}
-                  <button type="button" className="pd-map-now" onClick={() => setDayScrub(null)}>
-                    {t('pathDay.scrub.back')}
-                  </button>
-                </span>
-              )}
-              {streetWhy && (
-                <span className="connect-map-note" role="status">
-                  {streetWhy}
-                </span>
-              )}
-              {/* A 3D PICK THIS MACHINE CANNOT DRAW RIGHT NOW is shown as Globe, and said so here for as
-                  long as Globe stands in (2026-10-04). Whether 3D can draw is asked once, when this view
-                  opens, so a reload or a reopen that finds the GPU fallen back to software (or a remote
-                  desktop) opened on a different map with only the 3D button's tooltip to say why. */}
-              {mapPick === '3d' && !gpuOk && (
-                <span className="connect-map-note" role="status">
-                  {t('connect.globe3d.standIn')}
-                </span>
-              )}
-            </div>
-            {map3d ? (
-              // A globe that fails once drawn leaves the cell to a note; the picker above still works.
-              <GlobeGuard noWebgl2={t('globe.unsupported')} failed={t('globe.failed')}>
-                <Suspense
-                  fallback={<div className="globe3d-loading">{t('connect.globe3d.loading')}</div>}
-                >
-                  <Globe3D
-                    myGrid={myGrid}
-                    prop={mapProp}
-                    selectedCall={selectedCall}
-                    onSelectCall={onSelectCall}
-                    outlook={selectedCall ? pathPred : bandOutlook}
-                    onBandClick={toggleFocusBand}
-                    activeBand={focusBand}
-                    muf={muf}
-                    xrayLong={xrayLong}
-                    flareNoaa={flareNoaa}
-                    stations={stations}
-                    layersRev={mapLayersRev}
-                  />
-                </Suspense>
-              </GlobeGuard>
-            ) : (
-            <MapView
+            <ConditionsMap
+              intent={intent}
               myGrid={myGrid}
               theme={theme}
               stations={stations}
@@ -970,37 +850,20 @@ export function ConnectView({
               selectedCall={selectedCall}
               onSelectCall={onSelectCall}
               needByCall={needByCall}
-              intent={intent}
-              projection={shownPick === '3d' ? 'globe' : shownPick}
-              streetPack={shownPick === 'street' ? (streetPack ?? undefined) : undefined}
-              centreRef={mapCentreRef}
               onWorkSpot={onWorkSpot}
               onSelectSat={onSelectSat}
               focusBand={focusBand}
               onFocusBand={toggleFocusBand}
               outlook={selectedCall ? pathPred : bandOutlook}
-              scrubMs={dayScrub?.ms ?? null}
               muf={muf}
               xrayLong={xrayLong}
               flareNoaa={flareNoaa}
+              dayScrub={dayScrub}
+              onDayScrub={setDayScrub}
               onFullChange={setMapFull}
               layersRev={mapLayersRev}
+              onMap3d={setMap3d}
             />
-            )}
-            {streetOffered && (
-              <StreetDownloadSheet
-                open={sheetOpen}
-                onClose={() => setSheetOpen(false)}
-                myGrid={myGrid}
-                mapCentre={sheetOpen && !map3d ? mapCentreRef.current : null}
-                onInstalled={() => {
-                  // A download asked for from the picker shows the map it brought, as soon as it is in.
-                  setSheetOpen(false)
-                  setMapPick('street')
-                  saveIntentSetup(intent, { map: 'street' })
-                }}
-              />
-            )}
           </div>
           {present.right && rail('right', rightSlots)}
           {/* UNMOUNTED, not hidden — for full screen AND for a closed pane: the panes read

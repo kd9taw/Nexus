@@ -2,7 +2,7 @@
 //
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/journeys-api.ts: a fresh install, so the wizard opens by itself. At the
-// representative screens (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in the dark
+// representative screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %, under the comfort floor, and the floor up to 4K at 200 %), in the dark
 // and the light theme, it walks the two journeys this page adds and asserts, each where it stands:
 //   1. ABOUT YOU: the three experience answers, the two radio-count answers and Next each the topmost thing
 //      where they stand, the wizard inside the window, nothing sideways;
@@ -25,13 +25,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, metrics } from './sizes.mjs'
+import { SAFETY_CORE, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'journeys-api.ts')
 const STUB_API = join(UI, 'probe', '__journeys-api.ts')
-const SIZES = CORE
+const SIZES = SAFETY_CORE
 const THEMES = ['dark', 'light']
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 // Every api verb that sends a contact out, fetches from a logbook service, or stores a login.

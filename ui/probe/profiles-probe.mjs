@@ -1,18 +1,18 @@
-// The "My station" picker in the top bar, in real Chrome, for what jsdom cannot see:
+// The "My station" picker in the global bar, in real Chrome, for what jsdom cannot see:
 // `scripts/browser-probe --desktop profiles`.
 //
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/profiles-api.ts: the radio switch probe's three-radio station with three station
 // profiles, the third with a long name. On the FT screen (Operate, whose TX cluster is its own strip) and on
-// the Logbook (where the top bar carries the TX cluster: TX, Tune, Stop TX), at the representative
-// screens (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in the dark theme, it measures the bar WITHOUT profiles and then WITH them, and asserts:
+// the Logbook (where the bar's second row carries the transmit buttons: TX, Tune, Stop TX), at the representative
+// screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %, under the comfort floor, and the floor up to 4K at 200 %), in the dark theme, it measures the bar WITHOUT profiles and then WITH them, and asserts:
 //   1. THE PICKER is drawn inside the window, is the topmost thing where it stands, offers the three
 //      profiles, and a pick reaches the switch;
-//   2. THE BAR keeps its height, nothing in it or the page scrolls sideways, and no part of it runs past
-//      the window's right edge;
-//   3. THE TX CONTROLS in the bar (Stop TX and Tune, on the Logbook) are where they were without the
+//   2. THE CHROME (the bar and its second row) keeps its height, nothing in it or the page scrolls sideways,
+//      and no part of it runs past the window's right edge;
+//   3. THE TX CONTROLS in the row (Stop TX and Tune, on the Logbook) are where they were without the
 //      picker, to the pixel, and each is the topmost thing where it stands.
-// THE CONTROL, run at every size: the same page with a 2400 px unbreakable line planted beside the
+// THE CONTROL, run at every size: the same page with a 7000 px unbreakable line planted beside the
 // callsign. The probe must see the bar overflow; if it does not, the check cannot fail and the probe says
 // so instead of passing.
 //
@@ -23,25 +23,25 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, metrics } from './sizes.mjs'
+import { SAFETY_CORE, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'profiles-api.ts')
 const STUB_API = join(UI, 'probe', '__profiles-api.ts')
-const SIZES = CORE
+const SIZES = SAFETY_CORE
 const SCREENS = ['operate', 'logbook']
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const MEASURE = (control) => `(() => {
-  const bar = document.querySelector('header.topbar')
+  const bar = document.querySelector('header.shell-bar'), row = document.querySelector('.shell-row')
   if (!bar) return null
   if (${control}) {
     const id = bar.querySelector('.mycall')
     if (id && !id.querySelector('.probe-wide')) {
       const s = document.createElement('span')
       s.className = 'probe-wide'
-      s.textContent = 'W'.repeat(240)
+      s.textContent = 'W'.repeat(700)
       Object.assign(s.style, { whiteSpace: 'nowrap', display: 'inline-block', fontSize: '16px' })
       id.appendChild(s)
     }
@@ -54,13 +54,13 @@ const MEASURE = (control) => `(() => {
     return t != null && (t === el || el.contains(t))
   }
   const box = (el) => { if (!el) return null; const q = el.getBoundingClientRect(); return [Math.round(q.left), Math.round(q.top), Math.round(q.width), Math.round(q.height)] }
-  const named = (re) => [...bar.querySelectorAll('button')].find((b) => re.test(b.textContent.trim()))
+  const named = (re) => [...bar.querySelectorAll('button'), ...(row ? row.querySelectorAll('.op-controls button') : [])].find((b) => re.test(b.textContent.trim()))
   const picker = bar.querySelector('select.station-profile-picker')
   const r = bar.getBoundingClientRect()
-  const rightmost = Math.max(...[...bar.querySelectorAll('*')].map((e) => e.getBoundingClientRect().right))
+  const rightmost = Math.max(...[...bar.querySelectorAll('*'), ...(row ? row.querySelectorAll('*') : [])].map((e) => e.getBoundingClientRect().right))
   return {
-    height: Math.round(r.height),
-    barSideways: bar.scrollWidth - bar.clientWidth,
+    height: Math.round(r.height + (row ? row.getBoundingClientRect().height : 0)),
+    barSideways: Math.max(bar.scrollWidth - bar.clientWidth, row ? row.scrollWidth - row.clientWidth : 0),
     pageSideways: document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth,
     pastEdge: Math.round(rightmost - innerWidth),
     picker: picker ? { on: top(picker), box: box(picker), options: [...picker.options].map((o) => o.textContent) } : null,
@@ -126,7 +126,7 @@ async function run(size, screen, control) {
     await call('Emulation.setDeviceMetricsOverride', metrics(size))
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
-    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); 1`)
+    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); 1`)
     await call('Page.navigate', { url: `${origin}/#${screen}` })
     if (!(await until(`document.querySelector('select.station-profile-picker') != null`))) return { error: 'the picker never drew' }
     await sleep(600)

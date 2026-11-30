@@ -350,12 +350,17 @@ read the cascade, not the screen, so geometry, stacking and hit-testing are chec
   never for window-size layout; the first use is FT's contest chip (`.cockpit-contest-slot`).
 - Anything persisted that encodes a size/position/scale is **clamped on load** against the
   current window/monitors, not just at drag time.
-- **The supported floor is 1024×768** (operator, 2026-08-03). Design for 1024 and up; do not
-  contort a layout to fit smaller, and do not reject a better design because it is tight
-  below the floor. Smaller windows must still never TRAP the operator — nothing unreachable,
-  no dead scrollbar — but they are not a design target. Sweep sizes are in the `ui-layout`
-  skill.
+- **The comfort floor is 1366×768 effective** (operator, 2026-11-21). Density and no-clip
+  targets hold from there up; Nexus's own UI scale never takes the main window below it
+  (`useScale.ts` `scaleCeiling`). Do not contort a layout to fit smaller, and do not reject a
+  better design because it is tight below the floor. Smaller windows (heavy OS scaling) are best
+  effort for the layout only: Stop TX must stay visible and reachable, and no control may become
+  unreachable (no feature or button is ever lost). Probe sizes are `ui/probe/sizes.mjs` (`FLOOR`,
+  `COMFORT`; `BELOW_FLOOR`/`SAFETY_CORE` for reach and transmit-safety rows).
 - Auto-following feeds use `usePinnedScroll` (never a bare `scrollTop = scrollHeight`);
   programmatic `focus()` uses `preventScroll` + `scrollIntoView({block:'nearest'})`.
 - Flex/grid growers must point at content that can actually stretch; a container that clips
   (`overflow:hidden`) may never have hard-floored descendants without an interposed scroller.
+- A strip's floor is a length in the sheet's units, never a measurement — except RTTY's waterfall row, which floors
+  at max(shared floor, its header's measured `--rtty-wf-head-h` + 40px); that term is pinned to `.rtty-wf-row` /
+  min-height alone (cockpit-shells.test.ts) and bounded in rttyfit (header of `cockpit-panes.css`).

@@ -7,9 +7,11 @@
 //     keeps its width. (Painted as shares summing to 2, the first step of the Rx Frequency column /
 //     Stations divider narrowed Band Activity: L1's leftover.) Stored as each column's FRACTION of
 //     the grid, ×2 so it rides the record's share range: `cols.a` = Band Activity, `cols.b` =
-//     Stations, the Rx Frequency column the rest. A record from an earlier build (share.txmsgs /
-//     share.stations, those two columns as fr, Band Activity at the sheet's 1.15) opens exactly as
-//     that build painted it, until a divider is moved.
+//     Stations, the Rx Frequency column the rest. A record from an earlier build (share.stations,
+//     that column as fr, Band Activity at the sheet's 1.15) opens with Stations as that build
+//     painted it, until a divider is moved. That build stored the Rx Frequency column's width
+//     under the Tx1–Tx6 machine's old pane id; the machine has no id now, so no record carries a
+//     share for it and that column opens at the sheet's own width.
 //   · ROSTER: the Call Roster | the side rail — two tracks and one divider. The Call Roster's
 //     share of the pair is `share.callRoster` and the rail's is the rest, the way RTTY's text/log
 //     divider stores only its transcript's: the rail is no single pane.
@@ -37,8 +39,8 @@ const CLASSIC_UNIT = 100
 /** What a share of 1 of Roster's pair is painted as: the mean of the sheet's two, so a pair of
  *  shares paints the sheet's own total. */
 export const ROSTER_SCALE = (ROSTER_FR[0] + ROSTER_FR[1]) / 2
-/** An earlier build painted its Classic pair in small fr beside Band Activity's 1.15fr, which the
- *  sheet now writes 115fr: its pair is painted ×100, the same proportions. */
+/** An earlier build painted its Classic columns in small fr beside Band Activity's 1.15fr, which the
+ *  sheet now writes 115fr: its Stations width is painted ×100, the same proportion. */
 const LEGACY_UNIT = 100
 
 /** The sheet's own floors for Classic's columns, CSS px (the templates' `minmax(<floor>, …)`), in
@@ -65,7 +67,7 @@ const MIDDLE_MIN = 0.005
 export type ClassicTriple = [number, number, number]
 
 /** Classic's three widths as the grid paints them NOW, in that paint's own units, and where they
- *  come from: the dividers (`cols`), an earlier build's pair (`legacy`), or the sheet (`stock`). */
+ *  come from: the dividers (`cols`), an earlier build's Stations width (`legacy`), or the sheet (`stock`). */
 export interface ClassicWidths {
   fr: ClassicTriple
   source: 'cols' | 'legacy' | 'stock'
@@ -81,22 +83,19 @@ export function classicWidths(layout: PanelLayout<OperatePanelId>): ClassicWidth
     // layout; the earlier layers stand instead.
     if (1 - ba - st >= MIDDLE_MIN) return { fr: [ba * CLASSIC_UNIT, (1 - ba - st) * CLASSIC_UNIT, st * CLASSIC_UNIT], source: 'cols' }
   }
-  const t = layout.share.txmsgs
   const s = layout.share.stations
-  if (t != null || s != null)
-    return { fr: [CLASSIC_FR[0], t != null ? t * LEGACY_UNIT : CLASSIC_FR[1], s != null ? s * LEGACY_UNIT : CLASSIC_FR[2]], source: 'legacy' }
+  if (s != null) return { fr: [CLASSIC_FR[0], CLASSIC_FR[1], s * LEGACY_UNIT], source: 'legacy' }
   return { fr: [...CLASSIC_FR], source: 'stock' }
 }
 
-/** The grid's inline tokens: none for the sheet's own widths, an earlier build's pair in the same
- *  proportions as it painted them (Band Activity left to the sheet), or all three. */
+/** The grid's inline tokens: none for the sheet's own widths, an earlier build's Stations width as it
+ *  painted it (the other two left to the sheet), or all three. */
 export function classicStyle(layout: PanelLayout<OperatePanelId>): CSSProperties | undefined {
   const w = classicWidths(layout)
   if (w.source === 'stock') return undefined
   const out: Record<string, string> = {}
   if (w.source === 'legacy') {
-    if (layout.share.txmsgs != null) out[CLASSIC_VARS[1]] = `${w.fr[1]}fr`
-    if (layout.share.stations != null) out[CLASSIC_VARS[2]] = `${w.fr[2]}fr`
+    out[CLASSIC_VARS[2]] = `${w.fr[2]}fr`
   } else {
     CLASSIC_VARS.forEach((v, i) => (out[v] = `${w.fr[i]}fr`))
   }

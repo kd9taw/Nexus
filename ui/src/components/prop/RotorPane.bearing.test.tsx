@@ -4,11 +4,14 @@
 // how far the antenna's live heading is from it. Both are line 2's own answer (`rotatorBearingToCall`,
 // the point's resolver read only), so this file holds them to exactly the cases line 2 has a bearing in,
 // to the bearing's own angle in the needle's own reference (degrees true), and to leaving the antenna's
-// needle exactly as it was. The colour is measured in RotorPane.contrast.test.tsx; the geometry (inside the
-// rose at every size, under the needle, no clicks taken) in a real browser.
+// needle exactly as it was. The rose is the shared compass dial (features/widgets/radio/CompassDial): the
+// station's bearing is its dotted station line from the hub and its marker on the rim, drawn in the face's own
+// 300-unit drawing. The colour is measured in RotorPane.contrast.test.tsx; the geometry (inside the rose at
+// every size, under the needle, no clicks taken) in a real browser.
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { RotorPane } from './RotorPane'
+import { compassPoint } from '../../features/widgets/radio/CompassDial'
 import { t } from '../../i18n'
 import { css, loadSheets } from '../../cssCascade.testkit'
 import type { CallBearing, PointedAt, RotatorState } from '../../types'
@@ -43,7 +46,7 @@ vi.mock('../../toast', () => ({ pushToast: vi.fn() }))
 
 const answers: Record<string, CallBearing> = { EC1DD, AA1AA }
 
-beforeAll(() => loadSheets())
+beforeAll(() => loadSheets(['styles.css', 'cockpit-panes.css', 'features/widgets/radio/radio.css', 'components/prop/RotorPane.css']))
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.setItem('nexus.units', 'metric')
@@ -62,9 +65,13 @@ afterEach(() => {
   localStorage.removeItem('nexus.units')
 })
 
-const line = () => document.querySelector<SVGGElement>('.rotor-bearing')
+/** The station's line on the face, and its marker on the rim. */
+const line = () => document.querySelector<SVGLineElement>('.rw-compass-station')
+const bug = () => document.querySelector<SVGPathElement>('.rw-compass-target')
 const off = () => document.querySelector<HTMLElement>('.rotor-aim-off')
-const needle = () => document.querySelector<SVGLineElement>('.rotor-needle:not(.target)')
+const needle = () => document.querySelector<SVGLineElement>('.rw-compass-needle')
+/** The bearing the station's line is drawn at. */
+const lineDeg = () => line()?.getAttribute('data-deg')
 const line2To = () => document.querySelector<HTMLElement>('.rotor-aim-to')?.textContent
 const attrs = (el: Element) => Object.fromEntries([...el.attributes].map((a) => [a.name, a.value]))
 const shown = async () => {
@@ -77,16 +84,21 @@ const settled = async () => {
 }
 
 describe('the station on the rose: line 2’s bearing as a second line', () => {
-  it('is drawn at the bearing’s own angle, 227.4°, turned about the rose’s centre', async () => {
+  it('is drawn at the bearing’s own angle, 227.4°, from the rose’s centre', async () => {
     render(<RotorPane entryCall="EC1DD" />)
     await waitFor(() => expect(line()).not.toBeNull())
-    expect(line()!.getAttribute('transform')).toBe('rotate(227.4 74 74)')
-    // Drawn at north and turned: from the hub to the ring (r 64), and its bug on the rim inside the 148 box,
-    // so it scales with the rose the way the needles do and never leaves it.
-    expect(attrs(line()!.querySelector('.rotor-bearing-line')!)).toMatchObject({ x1: '74', y1: '74', x2: '74', y2: '10' })
-    // A triangle with its point on the ring and its corners at (70, 3) and (78, 3): outside the ring's ticks
-    // and letters, inside the box.
-    expect(line()!.querySelector('.rotor-bearing-bug')?.getAttribute('d'), 'no bug on the rim').toBe('M 74 10 l -4 -7 h 8 z')
+    expect(lineDeg()).toBe('227.4')
+    // From the hub's centre (150, 150) to just inside the face's rim (r 138 of its 140), so it scales with the
+    // rose the way the needles do and never leaves it.
+    const [x2, y2] = compassPoint(227.4, 138)
+    const l = attrs(line()!)
+    expect([Number(l.x1), Number(l.y1)]).toEqual([150, 150])
+    expect(Number(l.x2)).toBeCloseTo(x2, 9)
+    expect(Number(l.y2)).toBeCloseTo(y2, 9)
+    // Its marker on the rim at the same bearing: a triangle with its point on the face's edge, inside the box.
+    expect(bug()?.getAttribute('data-deg'), 'no marker on the rim').toBe('227.4')
+    const [bx, by] = compassPoint(227.4, 136)
+    expect(bug()!.getAttribute('d')).toMatch(new RegExp(`^M${bx.toFixed(2)} ${by.toFixed(2)} `))
   })
 
   it('is in the needle’s own reference, degrees TRUE: a declination moves the °M reading and not the line', async () => {
@@ -96,17 +108,18 @@ describe('the station on the rose: line 2’s bearing as a second line', () => {
     await waitFor(() => expect(document.querySelector('.rotor-mag')?.textContent?.trim()).toBe('113°M'))
     await waitFor(() => expect(line()).not.toBeNull())
     // …and the line stays at the true bearing Point sends the rotator, never 217.4 (227.4 − 10).
-    expect(line()!.getAttribute('transform')).toBe('rotate(227.4 74 74)')
+    expect(lineDeg()).toBe('227.4')
     // The needle beside it is the rotator's own reading, 123° true, drawn as it stands.
-    const rad = ((123 - 90) * Math.PI) / 180
-    expect(Number(needle()!.getAttribute('x2'))).toBeCloseTo(74 + 56 * Math.cos(rad), 9)
-    expect(Number(needle()!.getAttribute('y2'))).toBeCloseTo(74 + 56 * Math.sin(rad), 9)
+    expect(needle()!.getAttribute('data-deg')).toBe('123')
+    const [nx, ny] = compassPoint(123, 132)
+    expect(Number(needle()!.getAttribute('x2'))).toBeCloseTo(nx, 9)
+    expect(Number(needle()!.getAttribute('y2'))).toBeCloseTo(ny, 9)
   })
 
   it('follows the entry: a new call moves the line, and never shows the last call’s while it is asked', async () => {
     let answer: (b: CallBearing) => void = () => {}
     const { rerender } = render(<RotorPane entryCall="EC1DD" />)
-    await waitFor(() => expect(line()?.getAttribute('transform')).toBe('rotate(227.4 74 74)'))
+    await waitFor(() => expect(lineDeg()).toBe('227.4'))
     api.rotatorBearingToCall.mockImplementation((call: string) =>
       call === 'AA1AA' ? new Promise<CallBearing>((r) => (answer = r)) : Promise.resolve(answers[call]),
     )
@@ -116,7 +129,7 @@ describe('the station on the rose: line 2’s bearing as a second line', () => {
     expect(line(), 'EC1DD’s line stayed up for AA1AA').toBeNull()
     expect(off()).toBeNull()
     answer(AA1AA)
-    await waitFor(() => expect(line()?.getAttribute('transform')).toBe('rotate(290.6 74 74)'))
+    await waitFor(() => expect(lineDeg()).toBe('290.6'))
   })
 
   it('leaves the antenna’s needle exactly as it was, and under it: the needle stays on top', async () => {
@@ -124,12 +137,13 @@ describe('the station on the rose: line 2’s bearing as a second line', () => {
     await shown()
     const plain = attrs(needle()!)
     expect(plain.transform, 'the needle is drawn by its end point, never turned').toBeUndefined()
+    expect(plain['data-deg']).toBe('123')
     cleanup()
     render(<RotorPane entryCall="EC1DD" />)
     await waitFor(() => expect(line()).not.toBeNull())
     expect(attrs(needle()!)).toEqual(plain)
     // Painted in document order: the line first, so both needles are drawn over it.
-    for (const n of document.querySelectorAll('.rotor-needle'))
+    for (const n of document.querySelectorAll('.rw-compass-needle, .rw-compass-commanded'))
       expect(line()!.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING, 'a needle is drawn under the line').toBeTruthy()
   })
 
@@ -139,7 +153,7 @@ describe('the station on the rose: line 2’s bearing as a second line', () => {
     // A browser never makes it a click's target…
     expect(css(line()!, 'pointer-events')).toBe('none')
     // …and nothing on it stops a click on its way to the rose (jsdom ignores pointer-events).
-    fireEvent.click(line()!.querySelector('.rotor-bearing-line')!)
+    fireEvent.click(line()!)
     await waitFor(() => expect(api.pointRotator).toHaveBeenCalledTimes(1))
   })
 })
@@ -231,7 +245,7 @@ describe('"N° off" on line 2: the short way round from the live heading to the 
       api.readRotatorState.mockImplementation(() => Promise.resolve({ azDeg: null, reading, elDeg: null, elRange: null }))
       render(<RotorPane entryCall="EC1DD" />)
       // The control: the bearing arrived and is drawn.
-      await waitFor(() => expect(line()?.getAttribute('transform')).toBe('rotate(227.4 74 74)'))
+      await waitFor(() => expect(lineDeg()).toBe('227.4'))
       expect(screen.queryByText('—°T')).not.toBeNull()
       expect(off()).toBeNull()
       // Nor anywhere else on line 2: the call, the bearing and distance, Point, and LP (#338).

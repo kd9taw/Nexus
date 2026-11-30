@@ -10,7 +10,7 @@ import { render, screen, fireEvent, cleanup, within } from '@testing-library/rea
 import { ArrangePanes } from './ArrangePanes'
 import { boxLabels } from './CockpitBox'
 import { BOX_IDS, OPERATE_ARRANGE, OPERATE_PANELS, PHONE_PANELS, boxEntries, placeOf, usePanelLayout, type OperatePanelId, type PanelLayoutApi, type PhonePanelId } from '../../features/panelState'
-import { placedColumns } from '../../features/panelPlace'
+import { placedColumns, type ArrangeSpec } from '../../features/panelPlace'
 import { SHARED_PANES } from '../../features/sharedPanes'
 import { t } from '../../i18n'
 
@@ -27,7 +27,6 @@ const LABELS: Record<PhonePanelId, string> = {
   receiver: 'Receiver',
   transmitter: 'Transmitter',
   bandActivity: 'Band Activity',
-  voiceKeyer: 'Voice Keyer',
   spots: 'Spots',
   needed: 'Needed',
   recent: 'Recent contacts',
@@ -36,19 +35,20 @@ const LABELS: Record<PhonePanelId, string> = {
   ...boxLabels({}),
 }
 // Phone's region with Spots, Needed and the rig scope strip hidden, as on a stock screen with no
-// native scope.
-const SHOWN = new Set<PhonePanelId>(['bandActivity', 'voiceKeyer', 'receiver', 'transmitter'])
+// native scope. (The voice keyer is no pane of the region: it is the frame's dock, with no id for
+// ⊞ Arrange to list.)
+const SHOWN = new Set<PhonePanelId>(['bandActivity', 'receiver', 'transmitter'])
 const shown = (id: PhonePanelId) => SHOWN.has(id)
 
 let api: PanelLayoutApi<PhonePanelId> | null = null
-function Host({ sideRoom = false }: { sideRoom?: boolean }) {
+function Host({ sideRoom = false, spec = PHONE_PANELS.arrange! }: { sideRoom?: boolean; spec?: ArrangeSpec<PhonePanelId> }) {
   const panels = usePanelLayout(PHONE_PANELS, 'main')
   const ref = useRef(panels)
   ref.current = panels
   api = panels
   return (
     <>
-      <ArrangePanes spec={PHONE_PANELS.arrange!} layout={panels.layout} shown={shown} labels={LABELS} sideRoom={sideRoom} onMove={(id, m) => panels.movePane!(id, m, shown, sideRoom)} />
+      <ArrangePanes spec={spec} layout={panels.layout} shown={shown} labels={LABELS} sideRoom={sideRoom} onMove={(id, m) => panels.movePane!(id, m, shown, sideRoom)} />
       <button type="button" onClick={panels.undo}>Undo</button>
       <button type="button" onClick={panels.reset}>Reset</button>
     </>
@@ -73,7 +73,7 @@ describe('⊞ Arrange', () => {
     render(<Host />)
     expect(groups().map((g) => g.querySelector('.panels-arrange-colhead')!.textContent)).toEqual(['Left side', 'Column 1', 'Column 2', 'Log column'])
     expect(names(groups()[0]), 'nothing is on the left side yet').toEqual([])
-    expect(names(groups()[1])).toEqual(['Band Activity', 'Voice Keyer'])
+    expect(names(groups()[1]), 'the voice keyer has no entry: it is no pane').toEqual(['Band Activity'])
     expect(names(groups()[2])).toEqual(['Receiver', 'Transmitter'])
     expect(names(groups()[3]), 'the log form has no entry').toEqual([])
   })
@@ -82,7 +82,8 @@ describe('⊞ Arrange', () => {
     render(<Host />)
     expect((btn('Move Band Activity up') as HTMLButtonElement).disabled).toBe(true)
     expect((btn('Move Band Activity to the column on the left') as HTMLButtonElement).disabled).toBe(true)
-    expect((btn('Move Band Activity down') as HTMLButtonElement).disabled).toBe(false)
+    expect((btn('Move Band Activity down') as HTMLButtonElement).disabled, 'only hidden panes below it').toBe(true)
+    expect((btn('Move Receiver down') as HTMLButtonElement).disabled).toBe(false)
     expect((btn('Move Transmitter down') as HTMLButtonElement).disabled, 'only hidden panes below it').toBe(true)
     expect((btn('Move Receiver to the column on the right') as HTMLButtonElement).disabled).toBe(false)
   })
@@ -91,26 +92,39 @@ describe('⊞ Arrange', () => {
     render(<Host />)
     fireEvent.click(btn('Move Receiver to the column on the left'))
     // At the column's foot: after the boxes too, which stand hidden at the foot of column 1.
-    expect(cols().a).toEqual(['bandActivity', 'voiceKeyer', 'spots', 'freedv', ...BOX_IDS, 'receiver'])
+    expect(cols().a).toEqual(['bandActivity', 'spots', 'freedv', ...BOX_IDS, 'receiver'])
     expect(within(group('Column 1')).getByText('Receiver')).toBeTruthy()
     fireEvent.click(btn('Undo'))
     expect(api!.layout.place).toBeUndefined()
     fireEvent.click(btn('Move Transmitter up'))
-    fireEvent.click(btn('Move Band Activity down'))
-    expect(cols().a).toEqual(['voiceKeyer', 'bandActivity', 'spots', 'freedv', ...BOX_IDS])
+    expect(cols().b.indexOf('transmitter')).toBeLessThan(cols().b.indexOf('receiver'))
+    expect(cols().a).toEqual(['bandActivity', 'spots', 'freedv', ...BOX_IDS])
     fireEvent.click(btn('Reset'))
     expect(api!.layout.place).toBeUndefined()
   })
 
-  it('the voice keyer moves up and down only, and says why', () => {
-    render(<Host />)
-    expect(screen.queryByRole('button', { name: 'Move Voice Keyer to the column on the left' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Move Voice Keyer to the column on the right' })).toBeNull()
-    const up = btn('Move Voice Keyer up')
-    const note = document.getElementById(up.getAttribute('aria-describedby')!)
-    expect(note?.textContent).toMatch(/stays in its column/i)
-    fireEvent.click(up)
-    expect(cols().a[0]).toBe('voiceKeyer')
+  it('a pinned pane moves up and down only, and says why', () => {
+    // Phone pins nothing since the voice keyer stopped being a pane (it is the frame's dock: no id, no row here);
+    // the list's rule for a pinned pane is read on Phone's own arrangement with Spots pinned.
+    SHOWN.add('spots')
+    try {
+      render(<Host spec={{ ...PHONE_PANELS.arrange!, pinned: ['spots'] }} />)
+      expect(screen.queryByRole('button', { name: 'Move Spots to the column on the left' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Move Spots to the column on the right' })).toBeNull()
+      const up = btn('Move Spots up')
+      const note = document.getElementById(up.getAttribute('aria-describedby')!)
+      expect(note?.textContent).toMatch(/stays in its column/i)
+      fireEvent.click(up)
+      expect(cols().a[0]).toBe('spots')
+    } finally {
+      SHOWN.delete('spots')
+    }
+  })
+
+  it('the voice keyer has no row and no move: nothing in ⊞ Arrange names it', () => {
+    render(<Host sideRoom />)
+    expect(screen.queryByRole('button', { name: /Voice Keyer/i })).toBeNull()
+    expect(groups().flatMap(names).join(' ')).not.toMatch(/keyer/i)
   })
 
   // A press from the keyboard is a focused button's click. Chrome drops focus to <body> when the
@@ -154,14 +168,13 @@ describe('⊞ Arrange ▸ Left side (2026-10-03)', () => {
     expect(group('Left side').textContent, 'the side says what it takes').toMatch(/Band Activity, Spots, Needed,? or a box here/)
     const toSide = btn('Move Band Activity to the left side') as HTMLButtonElement
     expect(toSide.disabled).toBe(false)
-    // The voice keyer has no ◀ at all (pinned); a rig strip moved into Column 1 has one, disabled.
-    expect(screen.queryByRole('button', { name: /Move Voice Keyer to/ })).toBeNull()
+    // A rig strip moved into Column 1 has a ◀, disabled.
     fireEvent.click(btn('Move Receiver to the column on the left'))
     expect((btn('Move Receiver to the column on the left') as HTMLButtonElement).disabled, 'a rig strip cannot go on the left side').toBe(true)
     fireEvent.click(toSide)
     expect(api!.layout.leftSide).toEqual(['bandActivity'])
     expect(names(group('Left side'))).toEqual(['Band Activity'])
-    expect(names(group('Column 1')), 'it is listed where it is: on the side, not in its column').toEqual(['Voice Keyer', 'Receiver'])
+    expect(names(group('Column 1')), 'it is listed where it is: on the side, not in its column').toEqual(['Receiver'])
     // Its place in the columns is kept, for a narrower window and for ▶.
     expect(cols().a).toContain('bandActivity')
   })
@@ -202,7 +215,7 @@ describe('⊞ Arrange ▸ Left side (2026-10-03)', () => {
     render(<Host />)
     expect(group('Left side').textContent).toMatch(/Band Activity stands here on a window about 1280 px wide or wider/)
     expect(names(group('Left side')), 'no rows: the panes are listed where they are on screen').toEqual([])
-    expect(names(group('Column 1'))).toEqual(['Band Activity', 'Voice Keyer'])
+    expect(names(group('Column 1'))).toEqual(['Band Activity'])
     expect(screen.queryByRole('button', { name: /to the left side|from the left side/ })).toBeNull()
     // Every enabled button of every listed pane, pressed: the side is exactly as stored.
     for (let i = 0; i < 3; i++) {

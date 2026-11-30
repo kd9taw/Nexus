@@ -574,7 +574,7 @@ pub fn jtty_band_plan() -> Vec<BandChannel> {
 /// (14.078 vs 14.074): the same "don't share a passband" placement Decodium and Nexus's native
 /// plan use.
 ///
-/// An operator's own list (Settings ▸ Digital ▸ JS8, [`js8_plan_from`]) replaces this table
+/// An operator's own list (Settings ▸ JS8, [`js8_plan_from`]) replaces this table
 /// wherever it is read.
 pub fn js8_band_plan() -> Vec<BandChannel> {
     let n = "JS8Call default dial (from JS8Call 3.0.3's own table, JS8_Main/FrequencyList.cpp)";
@@ -658,9 +658,9 @@ pub fn js8_plan_from(own: Option<&[crate::settings::Js8Freq]>) -> Vec<BandChanne
                 format!("{head} · {description}")
             };
             let note = if description.is_empty() {
-                "Your own JS8 frequency (Settings ▸ Digital ▸ JS8)".to_string()
+                "Your own JS8 frequency (Settings ▸ JS8)".to_string()
             } else {
-                format!("{description} (your own JS8 frequency, Settings ▸ Digital ▸ JS8)")
+                format!("{description} (your own JS8 frequency, Settings ▸ JS8)")
             };
             ch(band, group, f.mhz, "USB", &label, &note)
         })

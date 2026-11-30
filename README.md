@@ -179,7 +179,8 @@ WSJT-X muscle memory works unchanged inside a UI built this decade.
 - **📻 Repeaters and Memories.** Search the repeaters around any location, see them on a map, and **save
   one straight from the results**: it goes into Memories as a proper FM channel with the machine's
   shift, offset, access tone, town and links; star it there and it lands on the quick-recall strip in
-  the Phone, Operate and CW cockpits, where one click or **Ctrl+1** through **Ctrl+9** tunes it. Saved
+  the Phone, Operate and CW cockpits, where one click or **Ctrl+Shift+1** through **Ctrl+Shift+9** (**Cmd+Shift**
+  on a Mac) tunes it; on the FT screen **Ctrl+1** through **Ctrl+6** send the Tx messages, as in WSJT-X. Saved
   repeaters remember where the machine
   physically is, so Memories shows distance and bearing measured from your current grid each time,
   which means the numbers follow you when you operate portable. A per-repeater **Tune** names FM
@@ -307,7 +308,7 @@ step at a time, and your first contact.
 > Run anyway*. Verify the download against the `SHA-256` published on the
 > [release page](https://github.com/kd9taw/Nexus/releases/latest).
 >
-> On a slower Raspberry Pi, **Settings ▸ Digital ▸ Decode depth ▸ Fast** keeps FT8/FT4 decoding in real time.
+> On a slower Raspberry Pi, **Settings ▸ FT8 / FT4 ▸ Decode depth ▸ Fast** keeps FT8/FT4 decoding in real time.
 
 ## Status — the honest version
 
@@ -439,7 +440,7 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
   JTDX callsign database `ALLCALL7.TXT` it uses to filter false decodes. JTDX's SWL mode, which
   the port left out, is carried over from JTDX 2.2.159 itself. Nexus's **JTDX-style FT4
   decoder** is JTDX 2.2.159's FT4 decoder, vendored at `libtempo/vendor/wsjtx/lib/ft4jtdx/`.
-  WSJT-X's standard decoders stay one setting away (Settings ▸ Digital ▸ Decoder). See
+  WSJT-X's standard decoders stay one setting away (Settings ▸ FT8 / FT4 ▸ Decoder). See
   **[NOTICE](NOTICE)**.
 - **[qracodes](https://github.com/IV3NWV/qracodes)** — **Nico Palermo IV3NWV** / Microtelecom Srl
   (© 2016, GPL-3.0-or-later). The Q-ary Repeat-Accumulate LDPC codec that **Q65** decodes with,
@@ -567,6 +568,8 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
   the US Counties award's county list from the US Census Bureau (public domain),
   repeater data courtesy of [hearham.com](https://hearham.com) and
   [RepeaterBook.com](https://repeaterbook.com), city search powered by OpenStreetMap.
+
+  "The algorithms, source code, look-and-feel of WSJT-X and related programs, and protocol specifications for the modes FSK441, FST4, FT8, JT4, JT6M, JT9, JT65, JTMS, QRA64, Q65, MSK144 are Copyright (C) 2001-2026 by one or more of the following authors: Joseph Taylor, K1JT; Bill Somerville, G4WJS; Steven Franke, K9AN; Nico Palermo, IV3NWV; Greg Beam, KI7MT; Michael Black, W9MDB; Edson Pereira, PY2SDR; Philip Karn, KA9Q; Uwe Risse, DG2YCB; Brian Moran, N9ADG; Roger Rehr, W3SZ; John Nelson, G4KLA; Charlie Suckling, DL3WDG; Terrell Deppe, KJ5HST; and other members of the WSJT Development Group."
 
 This is **experimental amateur-radio software**. You are responsible for operating within your
 license privileges and local regulations. Nexus never transmits on launch; ARRL Field Day

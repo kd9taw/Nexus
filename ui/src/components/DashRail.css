@@ -1,0 +1,91 @@
+/* THE DASHBOARD RAIL'S AND THE SIDE STAGE'S LOOK (components/DashRail), beside styles.css's own rules for the
+   rail's boxes. Look only: the rail's track, its head's wrap and its columns are cockpit-panes.css's. Colour
+   only where it means something: the board on screen carries the selection treatment, nothing else. */
+
+/* THE WIDTH HANDLE IS VISIBLE: a short grip on the rail's left edge, in the frame's own line colour, so the
+   edge reads as something to drag under every theme (on the light theme the hairline alone did not). The
+   divider's own hover and focus fills (styles.css `.pane-splitter`) are unchanged. */
+.dash-rail > .dash-rail-seam::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 3px;
+  height: 36px;
+  margin-top: -18px;
+  border-radius: 2px;
+  background: var(--text-faint);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* THE STAGE'S OWN SWITCH (Dashboard | Conditions, the full stage): one segmented control, the map bar's
+   shape, so it does not read as one more row of the board tabs under it. */
+.stage-switch {
+  display: inline-flex;
+  flex: none;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.stage-switch > button {
+  min-height: 26px;
+  padding: 0 12px;
+  border: 0;
+  background: var(--bg-elev);
+  color: var(--text-dim);
+  font-family: var(--font-sans);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.stage-switch > button:hover {
+  color: var(--text);
+}
+.stage-switch > button.active {
+  background: var(--sel-bg);
+  color: var(--sel-ink);
+  box-shadow: var(--sel-mark);
+}
+/* On the stage the Conditions bar is the stage's second line: flush with the stage's own padding. */
+.dash-rail > .conditions-screen > .conditions-boardbar {
+  padding: 0;
+  border-bottom: 0;
+}
+
+/* A COMPACT COLUMN (`data-compact`, the rail near its 200 px floor): every head is ONE line. The picker is its
+   arrow alone (its closed label repeats the title beside it; open, it lists every box as before), and the
+   title beside it wraps between its words while the controls keep the line, and the rail's own head is its ⊞ and ✕ alone
+   (its word, "Dashboard", is the pressed switch in the bar above and the rail's accessible name; it stays in
+   the tree, clipped). The Clock's digits stand a size down so UTC and local time
+   are both in a box a quarter of a 768 px window tall. */
+.dash-rail[data-compact] .dash-boxes .pane-frame > .pane-head {
+  flex-wrap: nowrap;
+}
+.dash-rail[data-compact] .dash-boxes .pane-frame[data-slot] .pane-acts > .pane-pick {
+  flex: none;
+  width: 22px;
+  max-width: 22px;
+  padding-left: 0;
+  padding-right: 0;
+}
+.dash-rail[data-compact] .dash-boxes .pane-frame > .pane-head > .pane-acts {
+  flex: none;
+}
+.dash-rail[data-compact] .dash-boxes .clock-digits {
+  max-height: calc(30px * var(--text-scale));
+}
+.dash-rail[data-compact] .dash-boxes .clock-local .clock-digits {
+  max-height: calc(22px * var(--text-scale));
+}
+.dash-rail[data-compact] .dash-rail-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

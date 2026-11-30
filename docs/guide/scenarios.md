@@ -133,7 +133,7 @@ says which. Work down the list:
    transmit auto-halted. Re-enable TX to clear it.
 6. **RTTY only, on the FSK backend:** the data line and a serial PTT line are
    configured onto the same physical line. Fix it in
-   [Settings ▸ Digital ▸ RTTY](settings-reference.md#rtty).
+   [Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty).
 
 **Nothing refused and still no RF?** Then the software thinks it transmitted and
 the problem is downstream. Use **Prove TX** on the
@@ -170,7 +170,7 @@ appears.
    decode without arming.
 5. **Check you are on the right frequency and mode.** The rig has to be in a data
    mode with a wide enough filter, on the dial the mode expects.
-   [Settings ▸ Digital ▸ Working Frequencies](settings-reference.md#working-frequencies)
+   [Settings ▸ FT8 / FT4 ▸ Working Frequencies](settings-reference.md#working-frequencies)
    holds the dial each mode starts on.
 6. **Check the clock.** FT8, FT4, JS8, Tempo and the other slotted modes decode
    against UTC slots. The Now-Bar shows the clock offset; a machine more than a
@@ -300,7 +300,7 @@ nothing and nobody decodes you.
 **What Nexus already does.**
 
 - **It corrects its own FT timing.** With **Clock check (NTP)** on (the default,
-  [Settings ▸ Digital (FT8/FT4)](settings-reference.md#digital-ft8ft4)), Nexus
+  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4)), Nexus
   measures the PC's clock against internet time servers. It then moves its own
   transmit and decode windows by the difference. The Windows clock is not
   changed. The top bar's clock chip shows the offset it is correcting for, such

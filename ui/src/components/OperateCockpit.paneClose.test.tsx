@@ -222,7 +222,6 @@ describe('Operate — every removable pane carries its own ✕', () => {
   const cases: Array<{ layout: 'classic' | 'roster'; id: OperatePanelId; label: string }> = [
     { layout: 'classic', id: 'bandActivity', label: 'Band Activity' },
     { layout: 'classic', id: 'rxfreq', label: 'Rx Frequency' },
-    { layout: 'classic', id: 'txmsgs', label: 'Tx Messages' },
     { layout: 'classic', id: 'recall', label: 'Callsign card' },
     { layout: 'roster', id: 'callRoster', label: 'Call Roster' },
     { layout: 'roster', id: 'bandActivity', label: 'Band Activity' },
@@ -262,6 +261,16 @@ describe('Operate — every removable pane carries its own ✕', () => {
     // Positive control: a pane nobody closed is still ticked, so an all-false menu (a broken
     // read) cannot pass this.
     expect((screen.getByLabelText('Rx Frequency') as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('the Tx1–Tx6 machine has NO ✕: it is no pane, and nothing carries an id for it', async () => {
+    renderCockpit('classic')
+    expect(await screen.findByRole('button', { name: 'Hide Band Activity' })).toBeTruthy()
+    const machine = document.querySelector('.tx-panel')!
+    expect(machine, 'premise: Classic draws the machine').not.toBeNull()
+    expect(machine.querySelector('button[aria-label^="Hide"], .pane-close')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Hide Tx Messages$/i })).toBeNull()
+    expect((OPERATE_PANEL_IDS as readonly string[]).includes('txmsgs')).toBe(false)
   })
 
   it('TX meters has NO ✕ — it renders into the QSO strip with no head of its own', async () => {

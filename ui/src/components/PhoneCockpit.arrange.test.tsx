@@ -15,7 +15,9 @@ import { render, cleanup, act } from '@testing-library/react'
 import { PhoneCockpit } from './PhoneCockpit'
 import type { AppSnapshot } from '../types'
 import { PHONE_PANELS, panelStorageKey, usePanelLayout, type PanelLayoutApi, type PhonePanelId } from '../features/panelState'
-import { arrangeIds, placedColumns, regionGroups, type PaneMove } from '../features/panelPlace'
+import { arrangeIds, regionGroups, type PaneMove } from '../features/panelPlace'
+import { stageFeedBoards } from '../features/selfFed/feeds'
+import { useCommitSlices } from '../features/selfFed/sliceStore'
 
 // THE BUDGET (2026-10-09). The slowest case here, "60 random moves, the side included, with window and…", takes
 // 0.58 s and 0.57 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than
@@ -151,14 +153,22 @@ async function tier(width: number) {
   await frame()
 }
 /** What this Phone renders (no spots/needed boards, no native scope): */
-const SHOWN = new Set<PhonePanelId>(['bandActivity', 'voiceKeyer', 'receiver', 'transmitter'])
+const SHOWN = new Set<PhonePanelId>(['bandActivity', 'receiver', 'transmitter'])
 const shown = (id: PhonePanelId) => SHOWN.has(id)
+/** THE VOICE KEYER IS NO PANE OF THE ARRANGEMENT (it has no id in the vocabulary): it stands fixed in the leading
+ *  column, under Band Activity where that stands there, else at the column's head. What a placement says of the
+ *  leading column, with the keyer where the cockpit draws it. */
+const withKeyer = (ids: readonly string[]): string[] => {
+  const at = ids.indexOf('bandActivity') + 1
+  return [...ids.slice(0, at), 'voiceKeyer', ...ids.slice(at)]
+}
 /** The columns the placement says, as the region must render them. */
 function expected(tracks: 1 | 2 | 3) {
   return regionGroups(PHONE_PANELS.arrange!, api!.layout.place, tracks, shown)
-    .filter((g) => g.col === 'log' || tracks === 3 || g.ids.length > 0)
+    // The leading column always stands: the keyer is in it.
+    .filter((g) => g.col === 'log' || g.col === 'a' || tracks === 3 || g.ids.length > 0)
     // The log form heads its column (2026-10-14): a pane placed there stands under it.
-    .map((g) => (g.col === 'log' ? ['log', ...g.ids] : g.ids))
+    .map((g) => (g.col === 'log' ? ['log', ...g.ids] : g.col === 'a' ? withKeyer(g.ids) : g.ids))
 }
 const rendered = () => cols().map(framesIn)
 
@@ -178,7 +188,9 @@ describe('Phone renders the placement', () => {
     expect(rendered()).toEqual([['receiver', 'bandActivity', 'voiceKeyer'], ['log', 'transmitter']])
   })
 
-  it('a placement that keeps something in each column is three tracks wide, each pane where it was put', async () => {
+  it('a placement that keeps something in each column is three tracks wide, each pane where it was put; one that names the keyer does not move it', async () => {
+    // An older build's record could put the voice keyer first in its column. It is no pane now: the record's
+    // gate drops the id, and the keyer stands where it is fixed, under Band Activity.
     localStorage.setItem(
       panelStorageKey('phone'),
       JSON.stringify({ v: 2, state: {}, share: {}, place: { receiver: { col: 'log', order: 0 }, voiceKeyer: { col: 'a', order: 0 } } }),
@@ -186,10 +198,11 @@ describe('Phone renders the placement', () => {
     render(<Live />)
     await tier(1800)
     expect(region().getAttribute('data-cols')).toBe('3')
-    expect(rendered()).toEqual([['voiceKeyer', 'bandActivity'], ['transmitter'], ['log', 'receiver']])
+    expect(rendered()).toEqual([['bandActivity', 'voiceKeyer'], ['transmitter'], ['log', 'receiver']])
     // Two tracks: column 2 follows column 1.
     await tier(1200)
-    expect(rendered()).toEqual([['voiceKeyer', 'bandActivity', 'transmitter'], ['log', 'receiver']])
+    expect(rendered()).toEqual([['bandActivity', 'voiceKeyer', 'transmitter'], ['log', 'receiver']])
+    expect(JSON.stringify(api!.layout)).not.toContain('voiceKeyer')
   })
 
   it('column 2 left empty by the operator gives its track back: two columns, not an empty third', async () => {
@@ -271,6 +284,9 @@ afterEach(() => document.documentElement.style.removeProperty('--vw-eff'))
 function LiveFeeds() {
   const panels = usePanelLayout(PHONE_PANELS)
   api = panels
+  // The feed boards as App wires them, self-fed (features/selfFed/feeds): staged in the render, as App does.
+  useCommitSlices()
+  stageFeedBoards({ spotsFeed: { rows: [], board: { bandPlan: [], selectedCall: null, onSelect: () => {}, onWork: () => {} } }, neededBoard: { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} } })
   return (
     <PhoneCockpit
       snap={makeSnap()}
@@ -278,8 +294,6 @@ function LiveFeeds() {
       onWorkSpot={() => {}}
       spots={[]}
       panels={panels}
-      spotsBoard={{ bandPlan: [], selectedCall: null, onSelect: () => {}, onWork: () => {} }}
-      neededBoard={{ alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} }}
     />
   )
 }
@@ -401,8 +415,8 @@ describe('THE FIBER-IDENTITY SWEEP, with the left side and the window crossing a
       expect(sideFrames() ?? [], `step ${step}: ${id} ${move}`).toEqual(onSide)
       const tracks = Number(region().getAttribute('data-cols')) as 1 | 2 | 3
       const want = regionGroups(PHONE_PANELS.arrange!, api!.layout.place, tracks, (x) => shownAll(x) && !onSide.includes(x))
-        .filter((g) => g.col === 'log' || tracks === 3 || g.ids.length > 0)
-        .map((g) => (g.col === 'log' ? ['log', ...g.ids] : g.ids))
+        .filter((g) => g.col === 'log' || g.col === 'a' || tracks === 3 || g.ids.length > 0)
+        .map((g) => (g.col === 'log' ? ['log', ...g.ids] : g.col === 'a' ? withKeyer(g.ids) : g.ids))
       expect(rendered(), `step ${step}: ${id} ${move} — the region is not the arrangement`).toEqual(want)
       expect(document.querySelector('[data-testid="log-stub"]')!.isSameNode(log0), `step ${step}: remounted the log form`).toBe(true)
       expect(document.querySelector('[data-testid="vk-stub"]')!.isSameNode(vk0), `step ${step}: remounted the voice keyer`).toBe(true)
@@ -416,6 +430,7 @@ describe('THE FIBER-IDENTITY SWEEP, with the left side and the window crossing a
     expect(records.size, 'too few of the random moves changed the arrangement').toBeGreaterThan(15)
     // And the stored side is still a list of the panes it may hold.
     for (const id of api!.layout.leftSide ?? []) expect(PHONE_PANELS.arrange!.leftSide).toContain(id)
-    expect(placedColumns(PHONE_PANELS.arrange!, api!.layout.place).a).toContain('voiceKeyer')
+    // No move wrote the keyer into the record: it has no id there to write.
+    expect(JSON.stringify(api!.layout)).not.toContain('voiceKeyer')
   })
 })

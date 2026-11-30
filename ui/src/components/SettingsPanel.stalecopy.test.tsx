@@ -312,7 +312,7 @@ describe('an edit made in any section of Settings is saved', () => {
 
   const EDITS: SectionEdit[] = [
     { section: 'operator-radio', ...field('mygrid', 'EN52', 'EN61', 'FN31'), edit: setIn('operator-radio', 'textbox', /^Grid/, 'FN31') },
-    { section: 'radios', ...field('simultaneousRadios', false, false, true), edit: clickIn('radios', 'checkbox', 'Run both radios at the same time') },
+    { section: 'radios', ...field('simultaneousRadios', false, false, true), edit: clickIn('radios', 'checkbox', 'Run all radios at the same time') },
     { section: 'rig-control', ...field('wheelTuneSensitivity', 1, 0.5, 1.5), edit: setIn('rig-control', 'slider', 'Mouse-wheel tuning sensitivity', '1.5') },
     { section: 'rig-advanced', ...field('dataModesPlainSsb', false, false, true), edit: opened('rig-advanced', clickIn('rig-advanced', 'switch', /^Data modes use plain SSB/)) },
     { section: 'audio', ...field('rxGain', 1, 2, 3), edit: setIn('audio', 'slider', 'RX capture gain', '3') },
@@ -362,6 +362,7 @@ describe('an edit made in any section of Settings is saved', () => {
     { section: 'integrations-feeds', ...field('wsjtxUdp', false, false, true), edit: clickIn('integrations-feeds', 'switch', /^WSJT-X UDP API/) },
     { section: 'antenna-gain', ...field('antTxGainDbi', 0, 3, 6), edit: opened('antenna-gain', setIn('antenna-gain', 'spinbutton', 'TX antenna gain (dBi)', '6')) },
     { section: 'dxkeeper', ...field('dxkeeperHost', '', '10.0.0.2', '10.0.0.9'), edit: setIn('dxkeeper', 'textbox', /^DXKeeper host/, '10.0.0.9') },
+    { section: 'adif-tcp', ...field('adifTcpHost', '', '10.0.0.2', '10.0.0.9'), edit: setIn('adif-tcp', 'textbox', /^Logger host/, '10.0.0.9') },
     { section: 'n3fjp', ...field('n3fjpHost', '', '10.0.0.2', '10.0.0.9'), edit: setIn('n3fjp', 'textbox', /^N3FJP host/, '10.0.0.9') },
     { section: 'n1mm', ...field('n1mmAddr', '', '10.0.0.2:12060', '10.0.0.9:12060'), edit: setIn('n1mm', 'textbox', /^N1MM contact broadcast address/, '10.0.0.9:12060') },
     { section: 'lotw-users', ...field('lotwMaxAgeDays', 365, 90, 180), edit: setIn('lotw-users', 'spinbutton', /^Count as a LoTW user/, '180') },
@@ -401,9 +402,11 @@ describe('an edit made in any section of Settings is saved', () => {
     workspace: 'display preferences kept on this computer',
     theme: 'display preferences kept on this computer',
     colours: 'display preferences kept on this computer',
+    highlighting: 'the decode highlighting list, a display preference kept on this computer',
     'waterfall-scopes': 'display preferences kept on this computer',
     'map-globe': 'display preferences kept on this computer',
     'logbook-display': 'the Logbook columns’ one writer, and the station card kept on this computer',
+    'log-line': 'the QSY wipe, kept on this computer',
     performance: 'display preferences kept on this computer',
     'app-updates': 'setBetaUpdates, the beta channel’s one writer',
     'start-at-sign-in': 'setLaunchAtLogin, the login entry’s one writer',

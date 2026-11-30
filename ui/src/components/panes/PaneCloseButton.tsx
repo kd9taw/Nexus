@@ -19,8 +19,8 @@
 // stop the operator did not ask for reads as a dropout. The menu prints the pane's note under
 // its checkbox; this carries the SAME string — the cockpit's own `endsOnHide` copy, never a
 // second wording — as the button's tooltip and, for a keyboard/screen-reader operator, as its
-// accessible DESCRIPTION. Exactly one pane populates it today (Phone's voiceKeyer, whose
-// unmount stops a message and discards a recording).
+// accessible DESCRIPTION. No pane populates it today: the one that did (Phone's voice keyer, whose
+// unmount stops a message and discards a recording) is the Phone frame's dock now, with no ✕.
 //
 // KEYBOARD. A real <button> in the header: one ordinary tab stop, before the pane's content,
 // so a pane whose body is a roving list (one Tab stop, arrows within) is unaffected — the ✕

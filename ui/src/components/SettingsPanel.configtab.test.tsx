@@ -195,7 +195,7 @@ describe('App tab (the old Config tab): a findable home for backup and restore',
     // block, both look right in isolation, and the operator gets two of everything.
     renderPanel()
     fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
-    await screen.findByText('Transmit limits & sharing')
+    await screen.findByText('Transmit limits & sharing', { selector: 'legend' })
     expect(screen.queryByRole('button', { name: 'Back up' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Restore…' })).toBeNull()
     expect(screen.queryByRole('button', { name: /reset all settings/i })).toBeNull()

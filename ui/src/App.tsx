@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useEscStop } from './useEscStop'
 import { publishBandConditions } from './bandConditions'
 import type { AppSnapshot, ArrivalOutlook, BandChannel, ExperienceLevel, KpForecast, LoggedQso, ModeRequest, Settings, SourceKind, Tier } from './types'
+import { useRadioOnAir } from './features/widgets/boardLocks'
 import { isOnAir } from './types'
 import { rigModeTransition, RIG_MODE_BY_VIEW, type RigMode } from './rigModeForView'
 import {
@@ -66,8 +67,8 @@ import { flexVoiceNeedsDax } from './features/flexDaxNote'
 import { phoneTuneNeedsRearSource } from './features/yaesuTuneNote'
 import { useActivationNotices } from './useActivationNotices'
 import { t } from './i18n'
-import { ALARM_CELL_VIEWS } from './features/alarmCellViews'
 import { resolveUnits, setUnitsMirror } from './units'
+import { setDateFormatMirror, useDateFormat } from './features/dateFormat'
 import { setSwrCutoffMirror } from './swrCutoff'
 import { doubleBeep, processDecodes, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
@@ -80,13 +81,14 @@ import { foldRetiredWantedList } from './features/watchlistFold'
 import { useTheme } from './useTheme'
 import { useContrastPrefs } from './useFieldMode'
 import { usePaletteRoles } from './usePaletteRoles'
+import { useSignalTokens } from './features/signalTokens'
 import { useSkin } from './useSkin'
 import { useNight } from './useNight'
 import { useScale } from './useScale'
 import { useDpiScaleSeed } from './useDpiSeed'
 import { useScaleFitNotice } from './useScaleFitNotice'
-import { useViewport, useViewportClass } from './useViewport'
-import { foldedChrome } from './features/compactChrome'
+import { useBelowFloorHint } from './useBelowFloorHint'
+import { useViewport, useViewportClass, viewportAtLeast } from './useViewport'
 import { useDensity } from './useDensity'
 import { useTextSize } from './useTextSize'
 import { useLocalClock } from './useLocalClock'
@@ -108,23 +110,27 @@ import type { PaneId } from './features/connectConfig'
 import { DashRail, dashRailRecords, useDashRail } from './components/DashRail'
 import type { BoxSource, RailLink } from './components/panes/CockpitBox'
 import { publishDashRailSwitch, type DashRailSwitch } from './components/dashRailSwitch'
-import { usePaneWidths, LEFT_MIN, RIGHT_MIN } from './usePaneWidths'
-import { PaneSeam } from './components/PaneSeam'
-import { WATERFALL_SPLIT_MAX, WATERFALL_SPLIT_MIN } from './features/paneSeam'
-import { TopBar } from './components/TopBar'
+import { useCommitSlices } from './features/selfFed/sliceStore'
+import { stageFeedBoards } from './features/selfFed/feeds'
+import { stageAppWidgetData } from './features/widgets/appLent'
+import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
+import { stageRadio } from './features/selfFed/radio'
+import { usePaneWidths } from './usePaneWidths'
+import { AppShell } from './shell/AppShell'
+import { markMovedSeen } from './shell/whatMoved'
 import { StationList, type StationFilter } from './components/StationList'
-import { Conversation } from './components/Conversation'
-import { TempoHeader } from './components/TempoHeader'
+import { TempoFrame } from './components/TempoFrame'
 import { CockpitTxStrip } from './components/CockpitTxStrip'
 import { TxAlarmBanner } from './components/TxAlarmBanner'
 import { Waterfall } from './components/Waterfall'
 import { FT_PALETTE_SCOPE } from './waterfallPalette'
 import { markerWidthHz } from './waterfall'
 import { LinkPill } from './components/LinkPill'
-import { ModeNav, type View, type DigitalMode } from './components/ModeNav'
-import { contestName } from './fdEvent'
+import type { View } from './features/registry'
+import { stageShellChrome, type DigitalMode } from './features/selfFed/shell'
+import { contestName, isFieldDay } from './fdEvent'
+import { readActivities, tellActivities } from './features/boards/activityOffer'
 import { OperateCockpit as OperateCockpitView } from './components/OperateCockpit'
-import { NowBar } from './components/NowBar'
 import { AwardsJourney } from './components/AwardsJourney'
 import { CwCockpit } from './components/CwCockpit'
 import { PhoneCockpit } from './components/PhoneCockpit'
@@ -137,13 +143,13 @@ import { js8ComposeConfig } from './js8Compose'
 import { SstvView as SstvViewScreen } from './components/SstvView'
 import { AprsCockpit as AprsCockpitView } from './components/AprsCockpit'
 import { keepAlivePropsEqual, operatePropsEqual } from './keepAliveProps'
-import { PotaSotaView, type OtaSpotClickArg } from './components/PotaSotaView'
+import { OTA_TITLE, PotaSotaView, type OtaSpotClickArg } from './components/PotaSotaView'
 import { StatsView } from './components/StatsView'
 import { DxpeditionsView } from './components/DxpeditionsView'
 import { SatellitesView } from './components/SatellitesView'
 import { RadioProgView } from './components/RadioProgView'
 import { MemoriesView } from './components/MemoriesView'
-import { ConnectView } from './components/ConnectView'
+import { ConditionsScreen } from './components/ConditionsScreen'
 import {
   getPropagation,
   getFeedHealth,
@@ -192,6 +198,8 @@ import {
   type RadioLaunchInfo,
   type IotaOfferData,
   focusWindow,
+  forgetBoardWindows,
+  isTauri,
 } from './api'
 import {
   hotkeyRecallTarget,
@@ -216,6 +224,7 @@ import { processDxpedAlerts } from './features/dxpedChase'
 import { checkDxpedAlarms } from './features/dxpedAlarm'
 import { checkSatAlarms, satAlarmMap } from './features/satAlarm'
 import { tickSatPassAlert } from './features/satPassAlert'
+import { passHoldsDial } from './features/qsyWipe'
 import type { EsmSetting } from './features/esmHost'
 import { tickIssAutoArm } from './features/issAutoArm'
 import { enterView, isDecoderScreen, type DecoderScreen } from './features/decoderScreens'
@@ -232,6 +241,7 @@ import { atuFailedLane } from './features/atuFailed'
 import { clockRepairHoldLane } from './features/clockRepairHold'
 import { heldLine, txOnHeldLane } from './features/txOnHeld'
 import { drivesAnotherStation } from './features/durableStore'
+import { boardWindowNamesNow } from './features/widgets/boardHost'
 import { audioErrorLane } from './features/audioError'
 import { askAgainWhileSaving } from './features/notAnswered'
 import { useTciSpots } from './features/tciSpots'
@@ -239,8 +249,13 @@ import { dxpedWorkMode } from './components/connect/paneFormat'
 import { setStatus } from './status'
 import type { PropagationSnapshot, FeedHealth, NeedAlert, SpotRow, DxpedWindow, WorkableCard, CatTestResult, PointedAt, XrayNow } from './types'
 import { pointedTo } from './components/rotorPointAt'
-import { NeededPanel } from './components/NeededPanel'
-import { SpotsPanel } from './components/SpotsPanel'
+import { SectionBoard } from './features/sections/SectionBoard'
+import { NEEDED_BOARD } from './features/sections/neededBoard'
+import { NeededTable } from './features/widgets/sections/NeededTableWidget'
+import { SPOTS_BOARD } from './features/sections/spotsBoard'
+import { SpotsTable } from './features/widgets/sections/SpotsTableWidget'
+import { POTA_BOARD } from './features/sections/potaBoard'
+import { SATS_BOARD } from './features/sections/satsBoard'
 import { LogConfirm } from './components/LogConfirm'
 import { ContestView } from './components/ContestView'
 import { CONTEST_SETUP_SAVED_EVENT } from './components/ContestSetupWizard'
@@ -275,6 +290,7 @@ import { RadioPicker } from './components/RadioPicker'
 import { PROFILES, type ProfileId } from './features/profiles'
 import { CallCardHost } from './components/CallCard'
 import { BestTimesCardHost } from './components/BestTimesCard'
+import { ContestSetupHost } from './components/ContestSetupWizard'
 import { noteRadioMode } from './features/bestTimesAsk'
 import { radioModeOf } from './features/bestTimes'
 import { useRadioSwitchNotice } from './useRadioSwitchNotice'
@@ -305,6 +321,8 @@ function markWizardSeen(): void {
   } catch {
     /* storage blocked — wizard simply won't persist as seen */
   }
+  // Set up in this layout: there is no earlier one for the "what moved" guide to explain.
+  markMovedSeen()
 }
 // Read-only storage (e.g. Safari private mode): writes throw while reads succeed,
 // so "seen" can't persist. Suppress the wizard there so it can't re-nag on every
@@ -388,6 +406,9 @@ const ENTRY_ARM: Record<DecoderScreen, () => Promise<unknown>> = {
   aprs: aprsAutoArm,
 }
 function App() {
+  // The date format (features/dateFormat.ts): a change re-renders this window's whole tree, so
+  // every date on it reads the new choice.
+  useDateFormat()
   const [theme, setTheme, themeChoice] = useTheme()
   // The built-in themes (Settings ▸ Appearance ▸ Theme): App is the one writer of `data-skin`,
   // and Settings is handed the theme and the setter, the same way it gets the theme.
@@ -399,12 +420,17 @@ function App() {
   // The colour roles (Settings ▸ Appearance ▸ Colours): App is their one writer, and Settings is
   // handed the picks and the setter, the same way it gets the theme.
   const { palette, setPreset: setPalettePreset } = usePaletteRoles()
+  // The decode highlighting list's colours, fitted to the theme on screen: App is the one writer of the
+  // `--sig-*` tokens on <html> (features/signalTokens), which FT's feeds read.
+  useSignalTokens()
   const {
     scale,
     mode: scaleMode,
     cap: scaleCap,
     setMode: setScaleMode,
     setCap: setScaleCap,
+    shrink: scaleShrink,
+    setShrink: setScaleShrink,
     fitOffer: scaleFitOffer,
     setFitRule: setScaleFitRule,
     fitRule: scaleFitRule,
@@ -416,18 +442,23 @@ function App() {
   // A fractionally scaled display (Windows 125/150%) opens smaller than the classic fit; ask once
   // whether to keep that. See useScaleFitNotice.ts.
   useScaleFitNotice(scaleFitOffer, setScaleFitRule)
+  // A window too small for the 1366×768 comfort floor even at the smallest scale (heavy OS display
+  // scaling) is best effort; say so once, with the lever that helps. See useBelowFloorHint.ts.
+  useBelowFloorHint(scale, scaleShrink)
   // Publishes the zoom-aware `data-viewport` size class on <html> (live on resize
   // AND on scale change) so the layout adapts to the EFFECTIVE width.
   useViewport(scale)
-  // THE DASHBOARD RAIL beside the operating cockpits (components/DashRail): the published class says
-  // whether this window can show it (`lg` and up — never a size query), and each section remembers
-  // whether it does. Off everywhere until the operator turns it on.
+  // THE DASHBOARD RAIL beside the operating cockpits (components/DashRail), on the side stage: the published
+  // class says whether this window can show it (`md` and up, the operator's "at EVERY size" down to the
+  // supported 1366×768 floor — never a size query) and which stage it is (the full stage from `xxl`), and each
+  // section remembers whether it does. Off everywhere until the operator turns it on.
   const viewportClass = useViewportClass()
   const dashRail = useDashRailSections()
   // Its contents, per cockpit (each starting from the rail every cockpit shared before), owned here with the
   // cockpits' own records, so the two can share one reading of what is on screen.
   const dashRailRec = useDashRail()
-  const railFits = viewportClass === 'lg' || viewportClass === 'xl'
+  const railFits = viewportAtLeast(viewportClass, 'md')
+  const stageFull = viewportAtLeast(viewportClass, 'xxl')
   // Density (row heights / padding) and text size (#215) — both chosen in Settings ▸ Workspace.
   const [density, setDensity] = useDensity()
   const [textSize, setTextSize] = useTextSize()
@@ -454,6 +485,8 @@ function App() {
   // walkthrough offer. Pure documentation: it writes nothing and is never
   // shown unasked, so there is no "seen" flag to persist.
   const [showGuide, setShowGuide] = useState(false)
+  // Does a satellite pass hold the dial (the pass poll below, `passHoldsDial`)?
+  const [dopplerTracking, setDopplerTracking] = useState(false)
   // The first-run question ("How much have you done?") is asked only when the wizard opens by
   // itself on a fresh install; re-opened from Settings it does not ask again.
   const [wizardAsks, setWizardAsks] = useState(showWizard)
@@ -461,8 +494,7 @@ function App() {
   // the guide it writes nothing; asked for together with the guide, it opens once the guide closes.
   const [showWalk, setShowWalk] = useState(false)
   // `scale` so the rail clamps re-run on zoom change (ceilings are zoom-relative).
-  const { leftW, rightW, leftMax, rightMax, commitLeft, commitRight, resetLeft, resetRight, resetWidths } =
-    usePaneWidths(scale)
+  const { resetWidths } = usePaneWidths()
   const [snap, setSnap] = useState<AppSnapshot | null>(null)
   // The card a call menu opens starts on the mode the radio is in (features/bestTimesAsk). Here, with
   // the snapshot and ahead of every early return, so the hook order never changes.
@@ -1274,6 +1306,8 @@ function App() {
       clearInterval(id)
     }
   }, [])
+  // Null until the track's poll has answered once: "not known yet" is not "no track" (features/boards/activityOffer).
+  const [satTrackOn, setSatTrackOn] = useState<boolean | null>(null)
   // AOS/LOS alerts for the ARMED pass track ("Work this pass") — the operator
   // armed it from Satellites but may be anywhere in the app when the bird
   // rises, so the watch lives HERE, not in a view (every view-scoped poll dies
@@ -1294,6 +1328,11 @@ function App() {
         .then((t) => {
           if (!live || seq < applied) return
           applied = seq
+          // The same answer says whether a pass holds the dial now: the Contest screen's QSY wipe
+          // stands down while one is up.
+          setDopplerTracking(passHoldsDial(t))
+          // A track armed or running: what the activity offer reads as a satellite pass under way (below).
+          setSatTrackOn(t != null)
           tickSatPassAlert(t, Math.floor(Date.now() / 1000), {
             soundOff: settingsRef.current?.satPassAlertSoundOff === true,
             rotPostPass: settingsRef.current?.rotPostPass ?? 'stop',
@@ -1668,6 +1707,12 @@ function App() {
   useEffect(() => {
     setUnitsMirror(settings?.units)
   }, [settings?.units])
+  // …and the date format the same way (features/dateFormat.ts). Not before the first load, so a
+  // window opening does not flash every date back to Automatic.
+  const settingsLoaded = settings != null
+  useEffect(() => {
+    if (settingsLoaded) setDateFormatMirror(settings?.dateFormat)
+  }, [settingsLoaded, settings?.dateFormat])
 
   // #476: the high-SWR cutoff, for the TX meters' tooltip (swrCutoff.ts). Not before the first
   // load, so a window opening does not blank the value every other window is showing.
@@ -2430,12 +2475,12 @@ function App() {
     [cwEnabled, phoneEnabled, isScreenOn],
   )
 
-  // Global quick-recall hotkeys: Ctrl+1..9 (or ⌘+1..9 — the native chord on macOS, where
-  // Ctrl+digit is Mission Control's) recall the 1st..9th ★ favorite from ANY
+  // Global quick-recall hotkeys: Ctrl+Shift+1..9 (or ⌘+Shift+1..9 on macOS, where Ctrl+digit is
+  // Mission Control's; features/memories `hotkeyRecallTarget`) recall the 1st..9th ★ favorite from ANY
   // section (the same action as clicking its MEM-strip chip — recallMemory tunes +
   // switches to the right cockpit). Rides a ref so the listener binds once and always
   // sees the latest recallMemory + enabled flag; favorites are read fresh at press time.
-  // Ctrl/⌘+Digit is clear of the cockpits' Alt+Digit (FT8 Tx) and F-key macros.
+  // Shift keeps it clear of FT's Ctrl+1..6 and Alt+1..6 (the Tx rows) and the F-key macros.
   const recallHotkeyRef = useRef({ recall: recallMemory, enabled: features.isOn('memories') })
   recallHotkeyRef.current = { recall: recallMemory, enabled: features.isOn('memories') }
   useEffect(() => {
@@ -3091,6 +3136,11 @@ function App() {
     if (!saved) throw new Error('not saved')
     setSettings(await getSettings())
   }, [])
+  // FT's Alt+R / Ctrl+R (WSJT-X: Tx4 to RR73 / RRR) save the one setting Tx4's RRR/RR73 follows, the field Settings sets.
+  const handleSetPreferRrr = useCallback(async (on: boolean) => {
+    const saved = await withErrorToast(() => patchSettings(() => ({ preferRrr: on })), t('settings.save.failed'))
+    if (saved) setSettings(await getSettings())
+  }, [])
 
   const handleSettingsSaved = useCallback(() => {
     getSnapshot().then(setSnap).catch(() => {})
@@ -3239,6 +3289,8 @@ function App() {
   // FT's "Contest: …" chip opens the Contest screen. A stable function: the hidden FT cockpit is
   // memoised on its props, and a fresh arrow each poll would re-render it on every one.
   const openContestScreen = useCallback(() => handleView('fieldDay'), [handleView])
+  // FT's Needed on this band: its Board button opens the Needed section.
+  const openNeededScreen = useCallback(() => handleView('needed'), [handleView])
 
   // Defense in depth: if the current view's feature got disabled (e.g. toggled
   // off in Settings while viewing it), fall back to the profile's landing view.
@@ -3270,6 +3322,9 @@ function App() {
   )
   useLayoutEffect(() => publishDashRailSwitch(railSwitch), [railSwitch])
   useLayoutEffect(() => () => publishDashRailSwitch(null), [])
+  // The self-fed panes' slices, staged below where App builds them, committed after each render
+  // (features/selfFed/sliceStore).
+  useCommitSlices()
   // THE CALL IN EACH COCKPIT'S LOG ENTRY, the call its Log action would write, for the Rotor box
   // beside it (the bearing to it, and Point). Phone, CW, RTTY, PSK and JS8 report their log strip's
   // (LogEntry `onEntryCall`, settled, so this renders once per call rather than per keystroke); FT's
@@ -3330,6 +3385,33 @@ function App() {
   // for an operator who hears the TX state rather than sees it (operator, 2026-09-27).
   const prevTxRef = useRef<boolean | null>(null)
   const txNow = snap ? isOnAir(snap.radio) : false
+  // No board of any place changes under a transmission, whichever screen this window draws (features/widgets/boardLocks).
+  useRadioOnAir(txNow)
+  // A BOARD THAT IS GONE LEAVES NO WINDOW PLACE BEHIND: once, when the main window opens, the shell is told which
+  // boards' windows to keep and forgets the rest. The board library and the window records are both this computer's
+  // (the library is not one of the keys a driven station holds), so this is the same whether or not this computer
+  // drives another station. Not in a browser, which has no window records, and not where the library was not read
+  // whole (no names are answered then).
+  useEffect(() => {
+    const keep = boardWindowNamesNow()
+    if (keep == null || !isTauri()) return
+    void forgetBoardWindows(keep).catch(() => {})
+  }, [])
+  // WHAT IS UNDER WAY, for the activity offer (features/boards/activityOffer): a board tagged for an activity is
+  // offered, once, in the screen's second row when that activity STARTS. Read here because only the window's root sees
+  // all four: a contest running (not a Field Day event, which is the next), Field Day mode switched on for a Field Day
+  // event, a POTA/SOTA activation under way, a satellite track armed. Told only once the station has answered, so a
+  // contest already running when Nexus opens is not a start; and the satellite track is "not known yet" until its own
+  // poll (above) has answered once, so a track already armed when Nexus opens is not a start either, however late
+  // that first answer comes.
+  const contestRunningNow = snap?.fieldDay?.running === true
+  const fieldDayEventNow = isFieldDay(settings?.fdEvent)
+  const activationNow = snap?.activation != null
+  const stationAnswered = snap != null && settings != null
+  useEffect(() => {
+    const now = readActivities({ stationAnswered, contestRunning: contestRunningNow, fieldDayEvent: fieldDayEventNow, fieldDayMode: fdActive, activation: activationNow, satTrack: satTrackOn })
+    if (now) tellActivities(now)
+  }, [stationAnswered, contestRunningNow, fieldDayEventNow, fdActive, activationNow, satTrackOn])
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {
@@ -3487,12 +3569,6 @@ function App() {
     />
   )
 
-  // The rail dividers (PaneSeam): a drag paints the rail-width CSS var on <html> directly each
-  // frame (no React re-render), then commits (clamp + persist) once, on release; the arrows,
-  // Home/End and Backspace do the same from the keyboard.
-  const paintRail = (name: '--left-rail-w' | '--right-rail-w') => (px: number) =>
-    document.documentElement.style.setProperty(name, `${px}px`)
-
   const waterfallRail = (
     <aside className="right-rail panel">
       <OperateDecodes
@@ -3514,72 +3590,6 @@ function App() {
       />
       <LinkPill link={snap.link} radio={snap.radio} />
     </aside>
-  )
-
-  // Three-pane workspace: a full-width waterfall strip under the header, then stations | center |
-  // the rail (Band Activity and the link pill), with drag splitters between each. THE WATERFALL
-  // STRIP (2026-10-26, "width and height to be consistent"): every mode's waterfall starts at the
-  // same full width and 25 % of the shell, so Tempo's left the right rail (where it was 299 px wide
-  // at 1366×768) for a strip across the top, sized by its own divider as FT's is. The strip is
-  // the workspace grid's own row (styles.css `.layout[data-three-pane]`, `--tempo-wf-h`) and stays
-  // in the same parent at every width, so it never remounts; on the sm/xs collapse it stacks first.
-  const threePane = (center: JSX.Element, header?: JSX.Element) => (
-    <main className={`layout${header ? ' has-tempo-header' : ''}`} data-three-pane>
-      {header && <div className="grid-header">{header}</div>}
-      <Waterfall
-        stripRef={tempoWfRef}
-        zoomKey="nexus.waterfall.tempo.zoom"
-        transmitting={snap.radio.transmitting}
-        passbandHz={snap.radio.filterWidthHz ?? null}
-        passbandMode={snap.radio.rigMode || snap.radio.sideband}
-        rxOffsetHz={snap.radio.rxOffsetHz}
-        txOffsetHz={snap.radio.txOffsetHz}
-        theme={theme}
-        onTune={handleTune}
-        paletteScope={FT_PALETTE_SCOPE}
-        markerWidthHz={ftMarkerWidthHz}
-        txBlanks // FT surface — a 13 s over may go dark; see the prop's doc.
-      />
-      <PaneSeam
-        axis="y"
-        varName="--tempo-wf-h"
-        strip={tempoWfRef}
-        className="tempo-wf-seam"
-        storageKey="nexus.split.tempo.waterfall"
-        min={WATERFALL_SPLIT_MIN}
-        max={WATERFALL_SPLIT_MAX}
-        defaultPct={25}
-        label={t('shell.waterfall.splitter.label')}
-      />
-      <div className="grid-stations">{stationsPanel}</div>
-      <PaneSeam
-        axis="x"
-        className="left"
-        label={t('shell.rail.stations.label')}
-        value={leftW}
-        min={LEFT_MIN}
-        max={leftMax}
-        grows={1}
-        onPaint={paintRail('--left-rail-w')}
-        onCommit={commitLeft}
-        onReset={resetLeft}
-      />
-      <div className="grid-center">{center}</div>
-      {/* This divider is the right rail's LEFT edge: moving it left widens the rail. */}
-      <PaneSeam
-        axis="x"
-        className="right"
-        label={t('shell.rail.waterfall.label')}
-        value={rightW}
-        min={RIGHT_MIN}
-        max={rightMax}
-        grows={-1}
-        onPaint={paintRail('--right-rail-w')}
-        onCommit={commitRight}
-        onReset={resetRight}
-      />
-      <div className="grid-waterfall">{waterfallRail}</div>
-    </main>
   )
 
   // THE SPOTS AND NEEDED BOARDS' WIRING, one object each, shared by the two views below, by the
@@ -3632,9 +3642,9 @@ function App() {
   // WHAT THE BOXES ARE LENT, once: the dashboard rail beside the cockpits, and the boxes inside FT,
   // Phone, CW and JS8 (any pane in any area, 2026-10-07), get this one object, so a box can never be wired
   // differently in one place from the other. The amplifier and the band ride the snapshot App already
-  // polls, as on Connect; the Spots, POTA/SOTA and Needed boxes are the boards themselves, lent as they
-  // are to Connect. Neither the rail nor a box stands on the hosted Remote page (the desktop first), so
-  // this wiring is always the native one.
+  // polls, as on Connect; the Spots, POTA/SOTA and Needed boxes are the boards themselves, staged below
+  // (`stageFeedBoards`) as they are lent to Connect. Neither the rail nor a box stands on the hosted Remote
+  // page (the desktop first), so this wiring is always the native one.
   // What the shack's modelled sweeps are computed from beside the grid: a change asks for them again.
   const antGainDbi = (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0)
   const boxSource: BoxSource = {
@@ -3653,10 +3663,26 @@ function App() {
     activation: { act: snap.activation ?? null, logTick: snap.logTick },
     onWorkSpot: handleWorkMapSpot,
     onPoint: (settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim() ? handlePointAntenna : undefined,
+  }
+  // …AND THE SHARED PANELS ON A BOARD ARE LENT THE SAME (features/widgets/appLent): a Conditions box placed on any
+  // board in this window draws over this object. It is kept while nothing in it changed, so a poll that changed
+  // nothing wakes no panel.
+  stageAppWidgetData(boxSource)
+  // THE FEEDS, SELF-FED (features/selfFed/feeds): the Spots, POTA/SOTA and Needed boards that the boxes,
+  // the rail and the Phone and CW cockpits' Spots and Needed panes draw, read from their store.
+  stageFeedBoards({
     spotsFeed: { rows: allSpots, board: spotsBoard },
     otaBoard: { snap, onHunt: handleHuntSpot, onSnap: setSnap },
     neededBoard,
-  }
+    satsBoard: { snap, onSnap: setSnap, onOpenLogbook: openLogbookFor, focusSat: satFocus, focusNorad: satFocusNorad },
+  })
+  // THE RADIO, SELF-FED (features/selfFed/radio): what the Phone and CW boards' readouts draw (the meters, the
+  // filter, the band plan) and the Spots section's band map reads (the band, the dial, the privileges), from the
+  // snapshot's radio as the cockpits read it.
+  stageRadio(snap.radio)
+  // THE FT FAMILY, SELF-FED (features/selfFed/ft): what FT's panes read, for the board widgets that draw
+  // them. The FT cockpit still reads its props; nothing reads these yet.
+  stageFtSlices(ftSlicesFrom(snap, tier, { needByCall, needAlertsByCall, needScopes }, { markerWidthHz: ftMarkerWidthHz, theme }, settings?.fdActive ?? false, { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 }))
   const cockpitBoxes = boxSource
   // ONCE PER SCREEN, ACROSS THE COCKPIT AND THE RAIL BESIDE IT (the operator's "Once per screen"): one reading
   // of what the two show, made here, where both records live. The cockpit's own Spots and Needed panes come
@@ -3796,9 +3822,9 @@ function App() {
       onOpenMemories={isViewEnabled('memories') ? () => setView('memories') : undefined}
       onOpenSettings={openSettingsAt}
       panels={cwPanels}
-      spotsBoard={spotsBoard}
-      neededBoard={neededBoard}
       boxes={boxesFor('cw')}
+      // The window's CW screen stands in its board frame (the hosted page and the tests keep the cockpit).
+      framed
     />
   )
   const phoneWorkspace = (
@@ -3830,12 +3856,16 @@ function App() {
       onRecallMemory={isViewEnabled('memories') ? recallMemory : undefined}
       onOpenMemories={isViewEnabled('memories') ? () => setView('memories') : undefined}
       onOpenSettings={openSettingsAt}
-      spotsBoard={spotsBoard}
-      neededBoard={neededBoard}
       boxes={boxesFor('phone')}
+      // The window's Phone screen stands in its board frame (the hosted page and the tests keep the cockpit).
+      framed
     />
   )
 
+  // What a section board's detail column reads (features/sections/SectionBoard): the station a row selected, the
+  // window's selection, which the row's own click sets. A null (the Selected box's ✕) clears it, as a cockpit's
+  // deselect does (select_peer with null).
+  const sectionSelection = { call: activePeer, onSelect: handleMapSelect }
   let workspace: JSX.Element | null
   switch (effectiveView) {
     case 'fieldDay':
@@ -3856,7 +3886,7 @@ function App() {
       // read-only monitor), and it took the operator away from the mode's own features to get the
       // exchange boxes those sections already draw.
       //
-      // It does NOT go through `threePane`, and that helper is the reason: it is not a layout,
+      // It never went through the old three-pane helper, and that helper was the reason: it is not a layout,
       // it is the digital OPERATING workspace, and it hardcodes its furniture. Until
       // 2026-08-30 this view was drawn inside it — stations/chat rail on the left, waterfall +
       // band activity + the mesh link pill on the right. It reads and writes none of that.
@@ -3889,7 +3919,9 @@ function App() {
       // while the window is open, one line stands where the screen was, with Bring it back, and the
       // entry, its operator box and Ctrl+O stay this window's. ContestScreenWindow.tsx has the rest.
       workspace = (
-        <div className="contest-screen">
+        // While a contest runs (the entry and Last contacts drawn), a wide window stands Last contacts beside the
+        // screen (components/sections.css). A class, not a different element, so the screen never re-parents.
+        <div className={snap.fieldDay ? 'contest-screen contest-screen-beside' : 'contest-screen'}>
           {snap.fieldDay && (
             <ContestLargeEntry
               snap={snap}
@@ -3899,6 +3931,7 @@ function App() {
               title={t('contestScreen.entry.title')}
               operator={settings ? (settings.fdOperator ?? '') : null}
               onSaveOperator={handleSetOperator}
+              dopplerTracking={dopplerTracking}
               operatorAsk={operatorAsk}
               onOperatorFocused={() => setOperatorAsk(0)}
               barEnd={
@@ -3991,13 +4024,29 @@ function App() {
       )
       break
     case 'needed':
+      // THE NEEDED SECTION'S BOARD (features/sections): its table first, the detail column and the map beside it as
+      // the frame's width allows. The table is the Needed board as before, drawn by its host.
       workspace = (
-        <NeededPanel {...neededBoard} onPopOut={() => void openPanelWindow('needed')} />
+        <SectionBoard
+          spec={NEEDED_BOARD}
+          name={t('needed.title')}
+          source={boxSource}
+          selected={sectionSelection}
+          renderLead={() => <NeededTable {...neededBoard} onPopOut={() => void openPanelWindow('needed')} />}
+        />
       )
       break
     case 'spots':
+      // THE SPOTS SECTION'S BOARD (features/sections): its table first, the band map, the detail column and the map
+      // beside it as the frame's width allows. The table is the Spots board as before, drawn by its host.
       workspace = (
-        <SpotsPanel spots={allSpots} {...spotsBoard} onPopOut={() => void openPanelWindow('spots')} />
+        <SectionBoard
+          spec={SPOTS_BOARD}
+          name={t('spots.title')}
+          source={boxSource}
+          selected={sectionSelection}
+          renderLead={() => <SpotsTable spots={allSpots} {...spotsBoard} onPopOut={() => void openPanelWindow('spots')} />}
+        />
       )
       break
     case 'awards':
@@ -4021,14 +4070,16 @@ function App() {
       workspace = phoneWorkspace
       break
     case 'pota':
+      // THE POTA/SOTA SECTION'S BOARD (features/sections): the hunt first, the parks map and Activation beside it (the
+      // Selected box too from 1800 px). The hunt is the view as before, drawn by its host.
       workspace = (
-        <main className="layout single">
-          <PotaSotaView
-            snap={snap}
-            onHunt={handleHuntSpot}
-            onSnap={setSnap}
-          />
-        </main>
+        <SectionBoard
+          spec={POTA_BOARD}
+          name={OTA_TITLE}
+          source={boxSource}
+          selected={sectionSelection}
+          renderLead={() => <PotaSotaView snap={snap} onHunt={handleHuntSpot} onSnap={setSnap} section />}
+        />
       )
       break
     case 'settings':
@@ -4056,6 +4107,8 @@ function App() {
             onScaleCapChange={setScaleCap}
             scaleFitRule={scaleFitRule}
             onScaleFitRuleChange={setScaleFitRule}
+            scaleShrink={scaleShrink}
+            onScaleShrinkChange={setScaleShrink}
             density={density}
             onDensityChange={setDensity}
             textSize={textSize}
@@ -4117,7 +4170,9 @@ function App() {
       break
     case 'connect':
       workspace = (
-        <ConnectView
+        // THE MAIN WINDOW'S CONDITIONS IS ON BOARDS (components/ConditionsScreen); the dashboard window and the
+        // TV page keep ConnectView's layouts.
+        <ConditionsScreen
           myGrid={settings?.mygrid ?? ''}
           stationPowerW={settings?.stationPowerW ?? null}
           antGainDbi={antGainDbi}
@@ -4164,11 +4219,6 @@ function App() {
               : undefined
           }
           onPopOut={() => void openPanelWindow('connect')}
-          // The top bar is not drawn on Connect, so its clock rides in Connect's header, with the local
-          // clock beside it when Settings ▸ Workspace asks for one, as the top bar's did.
-          showLocalClock={localClock}
-          // Frame + bar's bar shows the station as the dashboard window's bar does: the snapshot's.
-          station={{ call: snap?.mycall ?? '', grid: snap?.mygrid ?? '' }}
         />
       )
       break
@@ -4189,17 +4239,28 @@ function App() {
       )
       break
     case 'sats':
+      // THE SATELLITES SECTION'S BOARD (features/sections): the schedule first (its toolbar carries the tracking ■ stop),
+      // Pass and Log beside it, then Frequencies, the Rotor box and Birds, then the globe, as the frame's width allows.
+      // The schedule is the view as before, drawn by its host; it draws its other parts into the board's places.
       workspace = (
-        <main className="layout single">
-          <SatellitesView
-            onOpenLogbook={openLogbookFor}
-            focusSat={satFocus}
-            focusNorad={satFocusNorad}
-            snap={snap}
-            onPopOut={() => void openPanelWindow('sats')}
-            onSnap={setSnap}
-          />
-        </main>
+        <SectionBoard
+          spec={SATS_BOARD}
+          name={t('sat.head.title')}
+          editable
+          source={boxSource}
+          selected={sectionSelection}
+          renderLead={() => (
+            <SatellitesView
+              onOpenLogbook={openLogbookFor}
+              focusSat={satFocus}
+              focusNorad={satFocusNorad}
+              snap={snap}
+              onPopOut={() => void openPanelWindow('sats')}
+              onSnap={setSnap}
+              section
+            />
+          )}
+        />
       )
       break
     case 'memories':
@@ -4282,54 +4343,65 @@ function App() {
     default:
       workspace = (
         <>
-          {threePane(
-            <Conversation
-              key={activePeer ?? 'launchpad'} // remount per peer: open pinned to the newest message, never inherit the last peer's scroll offset
-              conversation={activeConversation}
-              peer={activePeer}
-              radio={snap.radio}
-              mode={snap.mode}
-              fieldDay={snap.fieldDay}
-              macros={macros}
-              onSend={handleSend}
-              onResend={handleResend}
-              onBroadcast={handleBroadcast}
-              onCallCq={handleCallCq}
-              beaconOn={snap.radio.beacon ?? false}
-              onToggleBeacon={handleToggleBeacon}
-              mycall={snap.mycall}
-              mygrid={snap.mygrid}
-              // Roam (coordinated QSY) lives INSIDE Tempo now: the chip toggles
-              // it, the gear opens the full panel (was its own rail section).
-              roamEnabled={snap.qsy?.enabled ?? false}
-              roamStatus={snap.qsy?.enabled ? (snap.qsy.paused ? 'paused' : (snap.qsy.current ?? 'on')) : undefined}
-              onToggleRoam={() =>
-                void withErrorToast(
-                  () => apiQsySetEnabled(!(snap.qsy?.enabled ?? false)),
-                  t('shell.roam.toggle.failed'),
-                ).then((s) => s && setSnap(s))
-              }
-              onRoamSettings={() => setRoamOpen(true)}
-            />,
-            <TempoHeader
-              snap={snap}
-              onSnap={setSnap}
-              tier={tier}
-              onTierChange={handleTier}
-              bandPlan={bandPlan}
-              onSetFrequency={handleSetFrequency}
-              onSetTxLevel={handleSetTxLevel}
-              wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
-              onToggleCqRun={handleToggleCqRun}
-              onResumeCqRun={handleResumeCqRun}
-              onSetTxEnabled={handleSetTxEnabled}
-              onSetTune={handleSetTune}
-              onAtuTune={handleAtuTune}
-              onAtuBypass={handleAtuBypass}
-              onHaltTx={handleHaltTx}
-              onSetHoldTxFreq={handleSetHoldTxFreq}
-            />,
-          )}
+          {/* TEMPO IN ITS BOARD FRAME (components/TempoFrame): the radio line and the waterfall in the head, the stations,
+              the conversation and band activity on the board, the digital strip and the keyboard dock. Every element
+              and handler is the one the three-pane screen had; the two rail dividers are gone with the rails, as the
+              operator ruled, until the board editor. */}
+          <TempoFrame
+            snap={snap}
+            onSnap={setSnap}
+            active={effectiveView === 'chat'}
+            tier={tier}
+            onTierChange={handleTier}
+            bandPlan={bandPlan}
+            onSetFrequency={handleSetFrequency}
+            onSetTxLevel={handleSetTxLevel}
+            wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
+            onToggleCqRun={handleToggleCqRun}
+            onResumeCqRun={handleResumeCqRun}
+            onSetTxEnabled={handleSetTxEnabled}
+            onSetTune={handleSetTune}
+            onAtuTune={handleAtuTune}
+            onAtuBypass={handleAtuBypass}
+            onHaltTx={handleHaltTx}
+            onSetHoldTxFreq={handleSetHoldTxFreq}
+            conversation={activeConversation}
+            peer={activePeer}
+            macros={macros}
+            onSend={handleSend}
+            onResend={handleResend}
+            onBroadcast={handleBroadcast}
+            onCallCq={handleCallCq}
+            beaconOn={snap.radio.beacon ?? false}
+            onToggleBeacon={handleToggleBeacon}
+            roamEnabled={snap.qsy?.enabled ?? false}
+            roamStatus={snap.qsy?.enabled ? (snap.qsy.paused ? 'paused' : (snap.qsy.current ?? 'on')) : undefined}
+            onToggleRoam={() =>
+              void withErrorToast(
+                () => apiQsySetEnabled(!(snap.qsy?.enabled ?? false)),
+                t('shell.roam.toggle.failed'),
+              ).then((s) => s && setSnap(s))
+            }
+            onRoamSettings={() => setRoamOpen(true)}
+            waterfall={
+              <Waterfall
+                stripRef={tempoWfRef}
+                zoomKey="nexus.waterfall.tempo.zoom"
+                transmitting={snap.radio.transmitting}
+                passbandHz={snap.radio.filterWidthHz ?? null}
+                passbandMode={snap.radio.rigMode || snap.radio.sideband}
+                rxOffsetHz={snap.radio.rxOffsetHz}
+                txOffsetHz={snap.radio.txOffsetHz}
+                theme={theme}
+                onTune={handleTune}
+                paletteScope={FT_PALETTE_SCOPE}
+                markerWidthHz={ftMarkerWidthHz}
+                txBlanks // FT surface — a 13 s over may go dark; see the prop's doc.
+              />
+            }
+            stations={stationsPanel}
+            bandActivity={waterfallRail}
+          />
           {roamOpen && (
             <div className="roam-modal" role="dialog" aria-label={t('shell.roam.aria')}>
               <div className="roam-modal-body">
@@ -4358,569 +4430,536 @@ function App() {
       break
   }
 
-  // The now-bar's one element, drawn by one call in one of two places: the top bar's last group at md
-  // and lg, its own line under the bar otherwise (and on Connect, which has no top bar).
-  const nowBarInTopBar = foldedChrome(viewportClass) && effectiveView !== 'connect'
-  const nowBar = (inBar: boolean) => (
-    <NowBar
-      snap={snap}
-      prop={prop}
-      feedHealth={feedHealth}
-      connectEnabled={features.isOn('connect')}
-      dxpedEnabled={features.isOn('dxped')}
-      needsAvailable
-      onNavigate={handleView}
-      // Profile-declared chip emphasis (dangling since the profiles landed).
-      // A hand-blended feature set is tagged 'custom' (no profile) → default order.
-      emphasis={features.profile === 'custom' ? undefined : PROFILES[features.profile].nowBarEmphasis}
-      // The dashboard rail's switch: beside an operating cockpit, and only where the window can
-      // show the rail, so the bar never offers a press that changes nothing.
-      rail={
-        // Where the switch changes what is on screen: the rail beside the cockpit, or its boxes in the columns.
+  // ── THE SHELL (shell/AppShell): App builds the values and the screen; the frame is drawn there. ──
+  // THE CHROME'S DATA, SELF-FED (features/selfFed/shell): everything the global bar and its second
+  // row read, staged here in one object. A value main adds for the chrome is one more line here.
+  // ⛔ No transmit handler is in it: those are the `tx` props of <AppShell> below.
+  stageShellChrome({
+    view: effectiveView,
+    enabled: navEnabled,
+    onSelect: handleView,
+    onDigitalMode: handleDigitalMode,
+    // The club band board is a WINDOW, not a section: its button opens the `fdclub` pop-out straight
+    // onto a second monitor. It rides the Field Day master switch and NOT club sync — the board used
+    // to be reachable only from inside ContestView once sync was already on, which is exactly why
+    // nobody found it.
+    onClubBoard: () => void openPanelWindow('fdclub'),
+    fdActive,
+    // The Contest section's tooltip names the picked contest; a blank pick is ARRL Field Day, as it
+    // is to the engine.
+    contest: settings ? contestName(settings.fdEvent?.trim() || 'arrlfd') : undefined,
+    mode: snap.mode,
+    // The mode badge names the contest the engine runs: the session's, never the pick, which the
+    // engine runs as ARRL Field Day when the loaded rules do not carry it.
+    runningContest: snap.fieldDay?.event,
+    // With the contest switch on and the station in plain QSO mode, the badge names the picked
+    // contest instead of QSO (the engine has no session to name yet).
+    contestOn: fdActive ? settings?.fdEvent?.trim() || 'arrlfd' : undefined,
+    mycall: snap.mycall,
+    mygrid: snap.mygrid,
+    radio: snap.radio,
+    link: snap.link,
+    tier,
+    bandPlan,
+    radios: snap.radios,
+    radioPegged: snap.radioPegged,
+    onSetActiveRadio: handleSetActiveRadio,
+    onSetPegLock: handleSetPegLock,
+    stationProfiles: snap.stationProfiles,
+    activeStationProfile: snap.activeStationProfile,
+    stationProfileLocked: snap.stationProfileLocked,
+    onSwitchStationProfile: handleSwitchStationProfile,
+    onSetFrequency: handleSetFrequency,
+    onTierChange: handleTier,
+    onStopRecording: handleStopRecording,
+    // Who is at the key (#25). Absent/empty renders nothing — the single-op case —
+    // UNLESS Field Day is on, where the seat swap has to be reachable from every mode
+    // before anyone has claimed the first seat (operator, 2026-08-30).
+    operator: settings?.fdOperator ?? '',
+    operatorRoster: opRoster,
+    onSetOperator: handleSetOperator,
+    field: fieldMode,
+    onFieldChange: setFieldMode,
+    showLocalClock: localClock,
+    listenLevel: settings?.monitorEnabled
+      ? { level: settings.monitorLevel ?? 0.5, onCommit: handleListenLevel }
+      : undefined,
+    onOpenGuide: () => setShowGuide(true),
+    onOpenWalk: () => setShowWalk(true),
+    onOpenSettings: openSettingsAt,
+    now: {
+      snap,
+      prop,
+      feedHealth,
+      connectEnabled: features.isOn('connect'),
+      dxpedEnabled: features.isOn('dxped'),
+      // Profile-declared chip emphasis. A hand-blended feature set is tagged 'custom' (no profile)
+      // → default order.
+      emphasis: features.profile === 'custom' ? undefined : PROFILES[features.profile].nowBarEmphasis,
+      // The dashboard rail's switch: beside an operating cockpit, and only where the window can show
+      // the rail or its boxes, so the bar never offers a press that changes nothing.
+      rail:
         railSection && (railFits || railFoldsHere)
           ? { on: railShown || railFolds, onToggle: () => setRailOn(railSection, !railIsOn(railSection)) }
-          : undefined
-      }
-      inBar={inBar}
-    />
-  )
+          : undefined,
+    },
+  })
+
+  // THE SIDE STAGE'S BOARD: the dashboard rail, in the shell's side stage after the cockpit (shell/SideStage) —
+  // never inside a cockpit shell (components/DashRail). Only where the window can show it and the operator turned
+  // it on for this section; its switches are in the cockpit's ⊞ Panels and on the global bar. The full stage from
+  // xxl, the narrow column below.
+  const stageBoard =
+    railShown && railSection ? (
+      <DashRail
+        section={railSection}
+        // Everything its boxes are lent, exactly as the cockpits' boxes are (`boxSource`, above).
+        {...boxSource}
+        entryCall={entryCallOf(railSection)}
+        rail={{
+          ...dashRailRecords(dashRailRec, railSection),
+          // What this screen shows in each slot (once per screen), and the pick that moves an entry here.
+          slots: { ...railRecords!.slots, ...Object.fromEntries(railBoxes.map((b) => [b.slot, b.pane])) },
+          stored: railRecords!.slots,
+          assignPane: railPick,
+          marked: new Set(
+            [...hostOwn, ...Object.values(hostEntries)].flatMap((e) => (e != null ? (sharedPaneById(e)?.pane ?? []) : [])),
+          ),
+        }}
+        onHide={() => setRailOn(railSection, false)}
+        scale={scale}
+        full={stageFull}
+      />
+    ) : null
 
   return (
-    <div className="app">
-      <ClientBanner />
-      <KeyConfirmBanner />
-      {/* The window's one station card: a call clicked anywhere on screen opens it (CallCard.tsx). */}
-      <CallCardHost snap={snap} spots={allSpots} needAlertsByCall={needAlertsByCall} />
-      {/* And its Best times card, from a call menu's Best times item (BestTimesCard.tsx). */}
-      <BestTimesCardHost spots={allSpots} />
-      {/* ⚠️ NOT ON CONNECT, by the operator's ruling (2026-10-01): "at very top, its the frequency, the
-          band dropdown, tx off, tune, stop tx.  That bar doenst need to live in connect/conditions",
-          then "remove all radio control from connect, reclaim that space". So the whole bar goes on
-          Connect, and Connect's content takes its height; every other screen keeps it exactly as
-          before. Its Stop TX goes with it — the stop line's one ruled exception, which the sweeps
-          name: transmit on Connect is stopped by Esc (the listener above) or by leaving the screen. */}
-      {effectiveView !== 'connect' && <TopBar
-        mycall={snap.mycall}
-        mygrid={snap.mygrid}
-        radio={snap.radio}
-        radios={snap.radios}
-        radioPegged={snap.radioPegged}
-        onSetActiveRadio={handleSetActiveRadio}
-        stationProfiles={snap.stationProfiles}
-        activeStationProfile={snap.activeStationProfile}
-        stationProfileLocked={snap.stationProfileLocked}
-        onSwitchStationProfile={handleSwitchStationProfile}
-        onSetPegLock={handleSetPegLock}
-        link={snap.link}
-        bandPlan={bandPlan}
-        onSetFrequency={handleSetFrequency}
-        onSetTxEnabled={handleSetTxEnabled}
-        onSetTune={handleSetTune}
-        onHaltTx={handleHaltTx}
-        onSetTxEven={handleSetTxEven}
-            onSetTxCycleAuto={handleSetTxCycleAuto}
-        onSetHoldTxFreq={handleSetHoldTxFreq}
-        onStopRecording={handleStopRecording}
-        // Tempo's cluster moved into its TX strip under the Tempo header (2026-10-01), so
-        // the top bar hides it there exactly as on Operate.
-        hideTxControls={effectiveView === 'operate' || effectiveView === 'chat'}
-        // The screens whose TX strip carries the transmitter alarm cell (TxAlarmBanner), where every
-        // critical lane item is also shown beside Stop TX, so the bar's lane may be cut. Elsewhere
-        // (Logbook, Field Day, Satellites, Settings…) the lane is the only place a critical item shows.
-        alarmCell={ALARM_CELL_VIEWS.has(effectiveView)}
-        hideFrequencyControl={
-          effectiveView === 'phone' ||
-          effectiveView === 'cw' ||
-          effectiveView === 'operate' ||
-          effectiveView === 'chat' ||
-          effectiveView === 'rtty' ||
-          effectiveView === 'psk' ||
-          effectiveView === 'jtty' ||
-          effectiveView === 'sstv' ||
-          effectiveView === 'aprs' ||
-          effectiveView === 'js8' ||
-          // Satellites: the bird's own surfaces ARE the frequency authority here
-          // (transponder cards, passband strip, the binding line). Operator
-          // report: "my dropdowns for frequencies are still showing FT8
-          // frequencies under satellite" — the top control offered 14.074 next
-          // to a bird on 435 MHz.
-          effectiveView === 'sats'
-        }
-        hideDigitalChrome={
-          // ⚠️ 'fieldDay' IS DELIBERATELY NOT ON THIS LIST. It is not a cockpit at all — it is
-          // the setup / score / log screen, and it draws no header of its own with a Stop TX on
-          // it. Field Day contacts are made in the cockpits below, which are on the list because
-          // each one's own header carries the stop line. Hiding the top bar's TX cluster here
-          // would take the only stop on the screen away from an operator who is parked on the
-          // scoreboard while the rig is keyed from somewhere else.
-          effectiveView === 'phone' ||
-          effectiveView === 'cw' ||
-          // RTTY/PSK/SSTV/APRS/JS8 are free-running modes with their OWN band selectors — the
-          // top control is fed the DIGITAL (FT8) plan, and the tier tiles / slot
-          // clock / DT readout are slot-sync furniture that means nothing here (JS8 is
-          // slot-synced, but its header carries its own band select, speed chips and Stop
-          // TX, so the TopBar's cluster is hidden here exactly as for the others).
-          effectiveView === 'rtty' ||
-          effectiveView === 'psk' ||
-          effectiveView === 'jtty' ||
-          effectiveView === 'sstv' ||
-          effectiveView === 'aprs' ||
-          effectiveView === 'js8' ||
-          effectiveView === 'sats'
-        }
-        // The FT screens. At the small size every other screen drops the FT-only items from the
-        // bar, which takes it from four lines to two, and these two fold their mode pills into one
-        // button (operator, 2026-10-01). Not a widening of the list above: that flag also hides the
-        // TX cluster, the only Stop TX on Field Day and the other screens without a cockpit.
-        ftScreen={effectiveView === 'operate' || effectiveView === 'chat'}
-        tier={tier}
-        onTierChange={handleTier}
-        onOpenGuide={() => setShowGuide(true)}
-        onOpenWalk={() => setShowWalk(true)}
-        field={fieldMode}
-        onFieldChange={setFieldMode}
-        // Who is at the key (#25). Absent/empty renders nothing — the single-op case —
-        // UNLESS Field Day is on, where the seat swap has to be reachable from every mode
-        // before anyone has claimed the first seat (operator, 2026-08-30).
-        operator={settings?.fdOperator ?? ''}
-        operatorRoster={opRoster}
-        onSetOperator={handleSetOperator}
-        fdActive={settings?.fdActive ?? false}
-        showLocalClock={localClock}
-        nowBar={nowBarInTopBar ? nowBar(true) : undefined}
-        listenLevel={
-          settings?.monitorEnabled
-            ? { level: settings.monitorLevel ?? 0.5, onCommit: handleListenLevel }
-            : undefined
-        }
-      />}
+    <AppShell
+      // ⛔ THE TRANSMIT HANDLERS, as props, each the one the top bar's button called.
+      tx={{
+        onSetTxEnabled: handleSetTxEnabled,
+        onSetTune: handleSetTune,
+        onHaltTx: handleHaltTx,
+        onSetHoldTxFreq: handleSetHoldTxFreq,
+        onSetTxEven: handleSetTxEven,
+        onSetTxCycleAuto: handleSetTxCycleAuto,
+      }}
+      dashRail={railShown}
+      stage={stageBoard}
+      top={
+        <>
+          <ClientBanner />
+          <KeyConfirmBanner />
+          {/* The window's one station card: a call clicked anywhere on screen opens it (CallCard.tsx). */}
+          <CallCardHost snap={snap} spots={allSpots} needAlertsByCall={needAlertsByCall} />
+          {/* And its Best times card, from a call menu's Best times item (BestTimesCard.tsx). */}
+          <BestTimesCardHost spots={allSpots} />
+          {/* The contest setup a panel's quiet line asked for (components/ContestSoon): the window opens it, never the panel. */}
+          <ContestSetupHost />
+        </>
+      }
+      notices={
+        <>
+          <UpdateBanner update={selfUpdate} />
 
-      <UpdateBanner update={selfUpdate} />
+          {/* ⚠️ NO blockReason — deliberate, operator ruling 2026-07-26.
+              This used to disable Work and show "In a QSO with <call>" or "Transmitting" in place of
+              the button. Both were wrong for what Pounce IS: a race against a pileup that has not
+              formed yet. Whether to abandon the current contact and chase a new one is the
+              operator's call to make in that moment, not something the app should refuse — and the
+              reason text replaced the very control they were reaching for, so the alert became a
+              notification you could not act on.
+              Safe to allow: `work_spot_split` sets the mode then the dial, and the radio loop already
+              defers a retune while a slot is actively transmitting (rigs reject VFO/mode changes
+              mid-TX), so a click during our own over is applied at the next safe moment rather than
+              keying across it. This removes a UI refusal, not a TX-path guard.
+              Still notify-never-act: Nexus does not move the
+              radio on its own here — this is a button the operator presses. */}
+          <PounceBanner alert={pounceAlert} onDismiss={dismissPounce} onWork={handlePounceWork} myGrid={snap.mygrid} />
 
-      {/* ⚠️ NO blockReason — deliberate, operator ruling 2026-07-26.
-          This used to disable Work and show "In a QSO with <call>" or "Transmitting" in place of
-          the button. Both were wrong for what Pounce IS: a race against a pileup that has not
-          formed yet. Whether to abandon the current contact and chase a new one is the
-          operator's call to make in that moment, not something the app should refuse — and the
-          reason text replaced the very control they were reaching for, so the alert became a
-          notification you could not act on.
-          Safe to allow: `work_spot_split` sets the mode then the dial, and the radio loop already
-          defers a retune while a slot is actively transmitting (rigs reject VFO/mode changes
-          mid-TX), so a click during our own over is applied at the next safe moment rather than
-          keying across it. This removes a UI refusal, not a TX-path guard.
-          Still notify-never-act: Nexus does not move the
-          radio on its own here — this is a button the operator presses. */}
-      <PounceBanner alert={pounceAlert} onDismiss={dismissPounce} onWork={handlePounceWork} myGrid={snap.mygrid} />
+          {needsOnboarding && (
+            <OnboardingBanner
+              onOpenSettings={() => handleView('settings')}
+              onDismiss={handleDismissOnboarding}
+            />
+          )}
 
-      {needsOnboarding && (
-        <OnboardingBanner
-          onOpenSettings={() => handleView('settings')}
-          onDismiss={handleDismissOnboarding}
-        />
-      )}
+          {reveal.pending && (
+            <RevealNudge
+              feature={reveal.pending.feature}
+              achievement={reveal.pending.achievement}
+              onEnable={reveal.enable}
+              onDismiss={reveal.dismiss}
+            />
+          )}
+        </>
+      }
+      overlays={
+        <>
+          <Toasts />
+          {/* Destructive actions confirm through this, not window.confirm — which is inert in the
+              macOS webview and silently answered "no" to every one of them. See src/confirm.tsx. */}
+          <ConfirmHost />
+          {/* Quitting while the logbook is still saving: the station holds this window and says so
+              here (src-tauri quit.rs). */}
+          <LogbookSaving />
+          {/* A browser asking to stream this station: Nexus asks here, with the browser's key, wherever
+              the operator is in the app (src/remote-native/RemoteApprovalPrompt.tsx). The shack's alone. */}
+          <RemoteApprovalPrompt />
+          <Announcer />
 
-      {reveal.pending && (
-        <RevealNudge
-          feature={reveal.pending.feature}
-          achievement={reveal.pending.achievement}
-          onEnable={reveal.enable}
-          onDismiss={reveal.dismiss}
-        />
-      )}
+          {radioPicker?.showPicker && (
+            // First screen for a two-radio setup — pick which radio this window drives. Choosing
+            // relaunches the window bound to that radio (no shortcuts/env for the operator).
+            <RadioPicker
+              info={radioPicker}
+              onChoose={(id) => void chooseRadio(id)}
+              onSingleRadio={() =>
+                void useSingleRadio().then(
+                  () => setRadioPicker(null),
+                  (e: unknown) => setRadioPickerError(String(e)),
+                )
+              }
+              // "Windows" relaunches and exits this window; "one radio" starts this window's radio.
+              onTimeout={() =>
+                void radioPickerTimedOut().then(
+                  () => setRadioPicker(null),
+                  (e: unknown) => setRadioPickerError(String(e)),
+                )
+              }
+              error={radioPickerError}
+            />
+          )}
 
-      {/* THE NOW-BAR: a line of its own under the top bar, except at md and lg, where it rides IN the
-          top bar instead (features/compactChrome) and gives its line back to the screen. On Connect,
-          which has no top bar, it is always its own line. */}
-      {!nowBarInTopBar && nowBar(false)}
+          {showWizard && settings && (!wizardAsks || settings.setupWizardSeen === false) && (
+            // Gated on settings: the prefills are one-shot useState initializers,
+            // and mounting against null would turn the whole real config into
+            // "fields the operator cleared" at draft time (review catch).
+            <SetupWizard
+              settings={settings}
+              radio={snap.radio}
+              onApply={handleWizardApply}
+              onTestCat={handleWizardTestCat}
+              onProveTx={handleProveTx}
+              onSkip={handleWizardSkip}
+              onOpenGuide={() => setShowGuide(true)}
+              onOpenWalk={() => setShowWalk(true)}
+              onOpenServices={() => openSettingsAt('confirmations')}
+              askExperience={wizardAsks}
+              rerun={!wizardAsks}
+            />
+          )}
 
-      {/* `data-dash-rail` while the dashboard rail takes width beside the cockpit: Operate's QSO strip
-          keeps its two-row arrangement then (styles.css `.cq-break`). */}
-      <div className="shell" data-dash-rail={railShown ? 'on' : undefined}>
-        <ModeNav
-          view={effectiveView}
-          mode={snap.mode}
-          enabled={navEnabled}
-          onSelect={handleView}
-          tier={tier}
-          onDigitalMode={handleDigitalMode}
-          // The club band board is a WINDOW, not a section: the rail button opens the
-          // `fdclub` pop-out straight onto a second monitor. It rides the Field Day
-          // master switch (`clubBoard`) and NOT club sync — the board used to be
-          // reachable only from inside ContestView once sync was already on, which is
-          // exactly why nobody found it.
-          onClubBoard={() => void openPanelWindow('fdclub')}
-          clubBoard={fdActive}
-          // The Contest item's tooltip names the picked contest; a blank pick is ARRL Field
-          // Day, as it is to the engine.
-          contest={settings ? contestName(settings.fdEvent?.trim() || 'arrlfd') : undefined}
-          // The mode badge names the contest the engine runs: the session's, never the pick, which
-          // the engine runs as ARRL Field Day when the loaded rules do not carry it.
-          runningContest={snap.fieldDay?.event}
-          // With the contest switch on and the station in plain QSO mode, the badge names the picked
-          // contest instead of QSO (the engine has no session to name yet).
-          contestOn={fdActive ? settings?.fdEvent?.trim() || 'arrlfd' : undefined}
-        />
-        {/* CRASH CONTAINMENT — inside `.shell` and AFTER the rail, deliberately.
-            A render throw in a view used to unmount the ENTIRE root (0.24.6 field
-            incident: a rules-of-hooks bug in a Connect pane → a black window, rail
-            included, re-armed on every launch because the persisted view was
-            restored straight back into it). Scoped here, a crash costs the view and
-            nothing else: the rail, top bar, Now Bar and toasts keep rendering, so
-            the operator can always navigate out. The keep-alive hosts are INSIDE it
-            too — an Operate/RTTY/SSTV/APRS crash is exactly as fatal, and there is
-            no useful "black screen but the decodes survived". `resetKey` (not a
-            React `key`) clears the fallback on navigation without remounting those
-            hosts every section change — see the ErrorBoundary header. */}
-        <ErrorBoundary
-          label={featureById(effectiveView)?.label ?? t('shell.crash.section')}
-          resetKey={effectiveView}
-          action={{
-            label:
-              crashEscape === effectiveView
-                ? t('shell.crash.retry')
-                : t('shell.crash.back', {
-                    section: featureById(crashEscape)?.label ?? t('features.operate.label'),
-                  }),
-            onClick: () => handleView(crashEscape),
-          }}
-        >
-          {/* Operate cockpit lives here PERMANENTLY (mounted once, hidden when you're
-              on another section) so the waterfall + Band Activity keep decoding and
-              accumulating in the background — navigate away and back and your decodes
-              are exactly where you left them, plus everything heard while away. The
-              host is display:contents when shown (so the inner <main> flexes exactly
-              as before) and display:none when hidden. */}
-          <div className="operate-host" hidden={effectiveView !== 'operate'}>
-            <OperateCockpit
-              onOpenLogbook={openLogbookFor}
-              companionAddr={settings?.companionAddr}
-              fdActive={settings?.fdActive ?? false}
-              fdRuleset={fdRuleset}
-              fdEvent={settings?.fdEvent}
-              onOpenContest={openContestScreen}
-              superFoxCalls={superFoxCalls}
-              blockedCalls={settings?.blockedCalls ?? NO_CALLS}
-              onToggleBlocked={handleToggleBlocked}
-              snap={snap}
-              theme={theme}
-              tier={tier}
-              markerWidthHz={ftMarkerWidthHz}
-              onTierChange={handleTier}
-              bandPlan={bandPlan}
-              onSetFrequency={handleSetFrequency}
-              onSourceChange={handleSourceChange}
-              onTune={handleTune}
-              onCall={handleCall}
-              onSetTxLevel={handleSetTxLevel}
-              onSetMode={handleSetMode}
-              onSetTxEven={handleSetTxEven}
-              onSetTxCycleAuto={handleSetTxCycleAuto}
-              onResend={handleQsoResend}
-              onFreetext={handleQsoFreetext}
-              onLog={handleLogCurrent}
-              onOverrideTx={handleOverrideTx}
-              onHaltTx={handleHaltTx}
-              onSetTxEnabled={handleSetTxEnabled}
-              onSetTune={handleSetTune}
-              onSetHoldTxFreq={handleSetHoldTxFreq}
-              dxClearTick={dxClearTick}
-              onSnap={setSnap}
+          {showGuide && (
+            <GettingStartedGuide
+              onClose={() => setShowGuide(false)}
               onOpenSettings={openSettingsAt}
+            />
+          )}
+
+          {showWalk && !showGuide && (
+            <FirstContactWalk
+              onClose={() => setShowWalk(false)}
+              doubleClickSetsTx={settings?.doubleClickSetsTx !== false}
+            />
+          )}
+
+          {snap.pendingLog && (
+            // KEYED ON THE HOLD, on every transport (operator ruling 2026-09-19: completed contacts
+            // queue behind the popup). The fields are the popup's own state, seeded from the record
+            // it mounted with, so without this a promoted contact wore the previous one's call —
+            // and Log filed that call onto the wrong station.
+            <LogConfirm
+              key={snap.pendingQsoLogKey ?? undefined}
+              record={snap.pendingLog}
+              waiting={snap.pendingLogsWaiting ?? 0}
+              autoLogged={snap.pendingLogsAutoLogged ?? 0}
+              onConfirm={handleConfirmLog}
+              onDiscard={handleDiscardLog}
+            />
+          )}
+        </>
+      }
+    >
+      {/* CRASH CONTAINMENT — inside `.shell` and AFTER the rail, deliberately.
+          A render throw in a view used to unmount the ENTIRE root (0.24.6 field
+          incident: a rules-of-hooks bug in a Connect pane → a black window, rail
+          included, re-armed on every launch because the persisted view was
+          restored straight back into it). Scoped here, a crash costs the view and
+          nothing else: the rail, top bar, Now Bar and toasts keep rendering, so
+          the operator can always navigate out. The keep-alive hosts are INSIDE it
+          too — an Operate/RTTY/SSTV/APRS crash is exactly as fatal, and there is
+          no useful "black screen but the decodes survived". `resetKey` (not a
+          React `key`) clears the fallback on navigation without remounting those
+          hosts every section change — see the ErrorBoundary header. */}
+      <ErrorBoundary
+        label={featureById(effectiveView)?.label ?? t('shell.crash.section')}
+        resetKey={effectiveView}
+        action={{
+          label:
+            crashEscape === effectiveView
+              ? t('shell.crash.retry')
+              : t('shell.crash.back', {
+                  section: featureById(crashEscape)?.label ?? t('features.operate.label'),
+                }),
+          onClick: () => handleView(crashEscape),
+        }}
+      >
+        {/* Operate cockpit lives here PERMANENTLY (mounted once, hidden when you're
+            on another section) so the waterfall + Band Activity keep decoding and
+            accumulating in the background — navigate away and back and your decodes
+            are exactly where you left them, plus everything heard while away. The
+            host is display:contents when shown (so the inner <main> flexes exactly
+            as before) and display:none when hidden. */}
+        <div className="operate-host" hidden={effectiveView !== 'operate'}>
+          <OperateCockpit
+            onOpenLogbook={openLogbookFor}
+            companionAddr={settings?.companionAddr}
+            fdActive={settings?.fdActive ?? false}
+            fdRuleset={fdRuleset}
+            fdEvent={settings?.fdEvent}
+            onOpenContest={openContestScreen}
+            onOpenNeeded={openNeededScreen}
+            superFoxCalls={superFoxCalls}
+            blockedCalls={settings?.blockedCalls ?? NO_CALLS}
+            onToggleBlocked={handleToggleBlocked}
+            snap={snap}
+            theme={theme}
+            tier={tier}
+            markerWidthHz={ftMarkerWidthHz}
+            onTierChange={handleTier}
+            bandPlan={bandPlan}
+            onSetFrequency={handleSetFrequency}
+            onSourceChange={handleSourceChange}
+            onTune={handleTune}
+            onCall={handleCall}
+            onSetTxLevel={handleSetTxLevel}
+            onSetMode={handleSetMode}
+            onSetTxEven={handleSetTxEven}
+            onSetTxCycleAuto={handleSetTxCycleAuto}
+            onResend={handleQsoResend}
+            onFreetext={handleQsoFreetext}
+            onLog={handleLogCurrent}
+            onOverrideTx={handleOverrideTx}
+            onHaltTx={handleHaltTx}
+            onSetTxEnabled={handleSetTxEnabled}
+            onSetTune={handleSetTune}
+            onSetHoldTxFreq={handleSetHoldTxFreq}
+            dxClearTick={dxClearTick}
+            onSnap={setSnap}
+            onOpenSettings={openSettingsAt}
+            wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
+            preferRrr={settings?.preferRrr ?? false}
+            onSetPreferRrr={handleSetPreferRrr}
+            qsoMacros={macros.qso}
+            roster={operateStationsPanel}
+            needByCall={needByCall}
+            needAlertsByCall={needAlertsByCall}
+            needScopes={needScopes}
+            selectedCall={activePeer}
+            onSelect={handleSelect}
+            // #204: F4 / Clear has to reach the callsign card, and half of what the card
+            // reads is BACKEND state. `handleMapSelect` already round-trips a null through
+            // `select_peer` — reuse it rather than adding a second deselect path.
+            onClearSelection={clearOperateSelection}
+            layoutMode={operateLayout}
+            onLayoutMode={handleOperateLayout}
+            panels={operatePanels}
+            onPopOut={popOutOperate}
+            active={effectiveView === 'operate'}
+            boxes={boxesFor('operate')}
+            // The FT screen stands in its board frame, here and in the pop-out (DetachedPanel).
+            framed
+          />
+        </div>
+        {/* RTTY + SSTV keep-alive hosts (same pattern as .operate-host): the decoded
+            RTTY stream and the always-armed SSTV VIS receiver keep accumulating in
+            the backend while the operator is on another section; `active` gates only
+            each view's display poll (the OperateCockpit pattern). Gated on the
+            feature toggle so a disabled section mounts nothing. */}
+        {isViewEnabled('rtty') && (
+          <div className="rtty-host" hidden={effectiveView !== 'rtty'}>
+            <RttyCockpit
+              esmSetting={esmSettingFor('rtty')}
+              onOpenLogbook={openLogbookFor}
+              onEntryCall={reportEntry.rtty}
+              snap={snap}
+              onSnap={setSnap}
+              active={effectiveView === 'rtty'}
+              onSetFrequency={handleSetFrequency}
+              onSetTxEnabled={handleSetTxEnabled}
+              theme={theme}
               wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
-              preferRrr={settings?.preferRrr ?? false}
-              qsoMacros={macros.qso}
-              roster={operateStationsPanel}
-              needByCall={needByCall}
-              needAlertsByCall={needAlertsByCall}
-              needScopes={needScopes}
-              selectedCall={activePeer}
-              onSelect={handleSelect}
-              // #204: F4 / Clear has to reach the callsign card, and half of what the card
-              // reads is BACKEND state. `handleMapSelect` already round-trips a null through
-              // `select_peer` — reuse it rather than adding a second deselect path.
-              onClearSelection={clearOperateSelection}
-              layoutMode={operateLayout}
-              onLayoutMode={handleOperateLayout}
-              panels={operatePanels}
-              onPopOut={popOutOperate}
-              active={effectiveView === 'operate'}
-              boxes={boxesFor('operate')}
+              panels={rttyPanels}
+              macros={settings?.macros}
+              opName={settings?.opName}
+              onMacrosSaved={saveMacrosMirror}
+              onOpenSettings={openSettingsAt}
+              // The window's RTTY screen stands in its board frame (the hosted page and the tests keep the cockpit).
+              framed
             />
           </div>
-          {/* RTTY + SSTV keep-alive hosts (same pattern as .operate-host): the decoded
-              RTTY stream and the always-armed SSTV VIS receiver keep accumulating in
-              the backend while the operator is on another section; `active` gates only
-              each view's display poll (the OperateCockpit pattern). Gated on the
-              feature toggle so a disabled section mounts nothing. */}
-          {isViewEnabled('rtty') && (
-            <div className="rtty-host" hidden={effectiveView !== 'rtty'}>
-              <RttyCockpit
-                esmSetting={esmSettingFor('rtty')}
-                onOpenLogbook={openLogbookFor}
-                onEntryCall={reportEntry.rtty}
-                snap={snap}
-                onSnap={setSnap}
-                active={effectiveView === 'rtty'}
-                onSetFrequency={handleSetFrequency}
-                onSetTxEnabled={handleSetTxEnabled}
-                theme={theme}
-                wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
-                panels={rttyPanels}
-                macros={settings?.macros}
-                opName={settings?.opName}
-                onMacrosSaved={saveMacrosMirror}
-                onOpenSettings={openSettingsAt}
-              />
-            </div>
-          )}
-          {isViewEnabled('psk') && (
-            <div className="psk-host" hidden={effectiveView !== 'psk'}>
-              <PskCockpit
-                onOpenLogbook={openLogbookFor}
-                onEntryCall={reportEntry.psk}
-                snap={snap}
-                onSnap={setSnap}
-                active={effectiveView === 'psk'}
-                onSetFrequency={handleSetFrequency}
-                onSetTxEnabled={handleSetTxEnabled}
-                theme={theme}
-                wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
-                panels={pskPanels}
-                macros={settings?.macros}
-                opName={settings?.opName}
-                onMacrosSaved={saveMacrosMirror}
-                onOpenSettings={openSettingsAt}
-              />
-            </div>
-          )}
-          {/* JTTY keep-alive host — the .psk-host contract: the engine keeps decoding while the
-              operator is elsewhere, `active` gates the display poll and fires the auto-arm on the
-              rising edge. */}
-          {isViewEnabled('jtty') && (
-            <div className="jtty-host" hidden={effectiveView !== 'jtty'}>
-              <JttyCockpit
-                onOpenLogbook={openLogbookFor}
-                snap={snap}
-                onSnap={setSnap}
-                active={effectiveView === 'jtty'}
-                onSetFrequency={handleSetFrequency}
-                onSetTxEnabled={handleSetTxEnabled}
-                theme={theme}
-                wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
-                panels={jttyPanels}
-              />
-            </div>
-          )}
-          {isViewEnabled('sstv') && (
-            <div className="sstv-host" hidden={effectiveView !== 'sstv'}>
-              <SstvView
-                snap={snap}
-                theme={theme}
-                onSnap={setSnap}
-                active={effectiveView === 'sstv'}
-                onSetFrequency={handleSstvTune}
-                // #451. Undefined until the settings have loaded, so an entry at startup waits for
-                // the answer instead of being spent as "off".
-                tuneOnOpen={settings ? settings.sstvTuneOnOpen === true : undefined}
-                onTuneOnOpen={handleSstvTuneOnOpen}
-                onSetTxEnabled={handleSetTxEnabled}
-                wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
-                txModeDefault={settings?.sstvDefaultTxMode}
-                txFskId={settings?.sstvTxFskId}
-                txPowerPct={settings?.sstvTxPowerPct}
-                panels={sstvPanels}
-                onOpenSettings={openSettingsAt}
-                // #191: the flat mirror, so this is the ACTIVE radio's answer. The switch is
-                // per radio (it is a property of how one rig is cabled), and the view is about
-                // the radio being operated.
-                holdDataSubmode={settings?.sstvHoldDataSubmode ?? false}
-              />
-            </div>
-          )}
-          {isViewEnabled('aprs') && (
-            <div className="aprs-host" hidden={effectiveView !== 'aprs'}>
-              <AprsCockpit
-                theme={theme}
-                myGrid={snap.mygrid}
-                active={effectiveView === 'aprs'}
-                onTune={handleAprsTune}
-                radio={snap.radio}
-                // FT's TX cluster (2026-10-01): APRS's TX On/Off moved into it, and it gained
-                // Stop TX (halt_tx, the stop its Esc sends). Tune and ATU only when the rig reports a
-                // tuner — there is nothing to tune a 2 m FM antenna against otherwise.
-                txStrip={
-                  <CockpitTxStrip
-                    radio={snap.radio}
-                    onSetTxEnabled={handleSetTxEnabled}
-                    onTune={snap.radio.atu != null ? handleSetTune : undefined}
-                    onAtuTune={handleAtuTune}
-                    onAtuBypass={handleAtuBypass}
-                    onStopTx={handleHaltTx}
-                    alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={setSnap} />}
-                  />
-                }
-                onOpenSettings={openSettingsAt}
-              />
-            </div>
-          )}
-          {/* JS8 keep-alive host — same contract as .rtty-host/.psk-host: the engine keeps
-              decoding all four speeds while the operator is on another section; `active`
-              gates the display poll and fires js8_enter on the rising edge. Gated on the
-              feature toggle (JS8 ships ON, so this mounts unless the operator turned it off).
-              `onSetTxEnabled` is the header pill — the only TX latch in this view. */}
-          {isViewEnabled('js8') && (
-            <div className="js8-host" hidden={effectiveView !== 'js8'}>
-              <Js8Cockpit
-                onOpenLogbook={openLogbookFor}
-                onEntryCall={reportEntry.js8}
-                snap={snap}
-                onSnap={setSnap}
-                active={effectiveView === 'js8'}
-                onSetFrequency={handleSetFrequency}
-                onSetTxEnabled={handleSetTxEnabled}
-                theme={theme}
-                wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
-                callsignAgingMin={settings?.js8CallsignAgingMin ?? 0}
-                activityAgingMin={settings?.js8ActivityAgingMin ?? 0}
-                txOffsetWhileSending={settings?.js8TxOffsetWhileSending === true}
-                panels={js8Panels}
-                onOpenSettings={openSettingsAt}
-                boxes={boxesFor('js8')}
-                compose={js8ComposeConfig(settings)}
-                onSavedMessages={saveJs8MessagesMirror}
-                lists={js8Lists}
-                paneStyle={settings?.js8PaneStyle}
-                inboxRequest={js8InboxAsk}
-              />
-            </div>
-          )}
-          {/* JS8Call's sounds from whichever screen is showing (Js8SoundPlayer): beside the JS8 host,
-              not inside it, and handed nothing about the view, so the screen shown never decides
-              whether a sound plays. */}
-          {isViewEnabled('js8') && (
-            <Js8SoundPlayer
-              tier={snap?.link.tier}
-              sounds={settings?.js8Sounds ?? []}
-              files={settings?.js8SoundFiles ?? {}}
-              myCall={snap?.mycall ?? ''}
-              groups={settings?.js8Groups ?? []}
-              logTick={snap?.logTick}
-              onShowMessage={(call) => {
-                handleView('js8')
-                setJs8InboxAsk((was) => ({ call, seq: (was?.seq ?? 0) + 1 }))
+        )}
+        {isViewEnabled('psk') && (
+          <div className="psk-host" hidden={effectiveView !== 'psk'}>
+            <PskCockpit
+              onOpenLogbook={openLogbookFor}
+              onEntryCall={reportEntry.psk}
+              snap={snap}
+              onSnap={setSnap}
+              active={effectiveView === 'psk'}
+              onSetFrequency={handleSetFrequency}
+              onSetTxEnabled={handleSetTxEnabled}
+              theme={theme}
+              wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
+              panels={pskPanels}
+              macros={settings?.macros}
+              opName={settings?.opName}
+              onMacrosSaved={saveMacrosMirror}
+              onOpenSettings={openSettingsAt}
+              // The window's PSK screen stands in its board frame (the hosted page and the tests keep the cockpit).
+              framed
+            />
+          </div>
+        )}
+        {/* JTTY keep-alive host — the .psk-host contract: the engine keeps decoding while the
+            operator is elsewhere, `active` gates the display poll and fires the auto-arm on the
+            rising edge. */}
+        {isViewEnabled('jtty') && (
+          <div className="jtty-host" hidden={effectiveView !== 'jtty'}>
+            <JttyCockpit
+              onOpenLogbook={openLogbookFor}
+              snap={snap}
+              onSnap={setSnap}
+              active={effectiveView === 'jtty'}
+              onSetFrequency={handleSetFrequency}
+              onSetTxEnabled={handleSetTxEnabled}
+              theme={theme}
+              wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
+              panels={jttyPanels}
+              // The window's JTTY screen stands in its board frame (the hosted page and the tests keep the cockpit).
+              framed
+            />
+          </div>
+        )}
+        {isViewEnabled('sstv') && (
+          <div className="sstv-host" hidden={effectiveView !== 'sstv'}>
+            <SstvView
+              snap={snap}
+              theme={theme}
+              onSnap={setSnap}
+              active={effectiveView === 'sstv'}
+              onSetFrequency={handleSstvTune}
+              // #451. Undefined until the settings have loaded, so an entry at startup waits for
+              // the answer instead of being spent as "off".
+              tuneOnOpen={settings ? settings.sstvTuneOnOpen === true : undefined}
+              onTuneOnOpen={handleSstvTuneOnOpen}
+              onSetTxEnabled={handleSetTxEnabled}
+              wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
+              txModeDefault={settings?.sstvDefaultTxMode}
+              txFskId={settings?.sstvTxFskId}
+              txPowerPct={settings?.sstvTxPowerPct}
+              panels={sstvPanels}
+              onOpenSettings={openSettingsAt}
+              // #191: the flat mirror, so this is the ACTIVE radio's answer. The switch is
+              // per radio (it is a property of how one rig is cabled), and the view is about
+              // the radio being operated.
+              holdDataSubmode={settings?.sstvHoldDataSubmode ?? false}
+              // The window's SSTV screen stands in its board frame (the tests that mount the view keep it).
+              framed
+            />
+          </div>
+        )}
+        {isViewEnabled('aprs') && (
+          <div className="aprs-host" hidden={effectiveView !== 'aprs'}>
+            <AprsCockpit
+              theme={theme}
+              myGrid={snap.mygrid}
+              active={effectiveView === 'aprs'}
+              onTune={handleAprsTune}
+              radio={snap.radio}
+              // FT's TX cluster (2026-10-01): APRS's TX On/Off moved into it, and it gained
+              // Stop TX (halt_tx, the stop its Esc sends). Tune and ATU only when the rig reports a
+              // tuner — there is nothing to tune a 2 m FM antenna against otherwise.
+              txStrip={
+                <CockpitTxStrip
+                  radio={snap.radio}
+                  onSetTxEnabled={handleSetTxEnabled}
+                  onTune={snap.radio.atu != null ? handleSetTune : undefined}
+                  onAtuTune={handleAtuTune}
+                  onAtuBypass={handleAtuBypass}
+                  onStopTx={handleHaltTx}
+                  alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={setSnap} />}
+                />
+              }
+              onOpenSettings={openSettingsAt}
+              // The window's APRS screen stands in its board frame (the tests keep the cockpit): the frame's strip on
+              // the same handlers as the strip above.
+              frame={{
+                radio: snap.radio,
+                onSetTxEnabled: handleSetTxEnabled,
+                onTune: snap.radio.atu != null ? handleSetTune : undefined,
+                onAtuTune: handleAtuTune,
+                onAtuBypass: handleAtuBypass,
+                onStopTx: handleHaltTx,
+                alarm: <TxAlarmBanner alarms={snap.txAlarms} onSnap={setSnap} />,
+                contestRunning: snap.fieldDay?.running === true,
               }}
             />
-          )}
-          {workspace}
-        </ErrorBoundary>
-        {/* THE DASHBOARD RAIL: the third child of the shell, after the cockpit — never inside a cockpit
-            shell (components/DashRail). Only where the window can show it and the operator turned it
-            on for this section; its switches are in the cockpit's ⊞ Panels and on the NOW bar. */}
-        {railShown && railSection && (
-          <DashRail
-            section={railSection}
-            // Everything its boxes are lent, exactly as the cockpits' boxes are (`boxSource`, above).
-            {...boxSource}
-            entryCall={entryCallOf(railSection)}
-            rail={{
-              ...dashRailRecords(dashRailRec, railSection),
-              // What this screen shows in each slot (once per screen), and the pick that moves an entry here.
-              slots: { ...railRecords!.slots, ...Object.fromEntries(railBoxes.map((b) => [b.slot, b.pane])) },
-              stored: railRecords!.slots,
-              assignPane: railPick,
-              marked: new Set(
-                [...hostOwn, ...Object.values(hostEntries)].flatMap((e) => (e != null ? (sharedPaneById(e)?.pane ?? []) : [])),
-              ),
+          </div>
+        )}
+        {/* JS8 keep-alive host — same contract as .rtty-host/.psk-host: the engine keeps
+            decoding all four speeds while the operator is on another section; `active`
+            gates the display poll and fires js8_enter on the rising edge. Gated on the
+            feature toggle (JS8 ships ON, so this mounts unless the operator turned it off).
+            `onSetTxEnabled` is the header pill — the only TX latch in this view. */}
+        {isViewEnabled('js8') && (
+          <div className="js8-host" hidden={effectiveView !== 'js8'}>
+            <Js8Cockpit
+              onOpenLogbook={openLogbookFor}
+              onEntryCall={reportEntry.js8}
+              snap={snap}
+              onSnap={setSnap}
+              active={effectiveView === 'js8'}
+              onSetFrequency={handleSetFrequency}
+              onSetTxEnabled={handleSetTxEnabled}
+              theme={theme}
+              wheelSensitivity={settings?.wheelTuneSensitivity ?? 1}
+              callsignAgingMin={settings?.js8CallsignAgingMin ?? 0}
+              activityAgingMin={settings?.js8ActivityAgingMin ?? 0}
+              txOffsetWhileSending={settings?.js8TxOffsetWhileSending === true}
+              panels={js8Panels}
+              onOpenSettings={openSettingsAt}
+              boxes={boxesFor('js8')}
+              compose={js8ComposeConfig(settings)}
+              onSavedMessages={saveJs8MessagesMirror}
+              lists={js8Lists}
+              paneStyle={settings?.js8PaneStyle}
+              inboxRequest={js8InboxAsk}
+              // The window's JS8 screen stands in its board frame (the hosted page and the tests keep the cockpit).
+              framed
+            />
+          </div>
+        )}
+        {/* JS8Call's sounds from whichever screen is showing (Js8SoundPlayer): beside the JS8 host,
+            not inside it, and handed nothing about the view, so the screen shown never decides
+            whether a sound plays. */}
+        {isViewEnabled('js8') && (
+          <Js8SoundPlayer
+            tier={snap?.link.tier}
+            sounds={settings?.js8Sounds ?? []}
+            files={settings?.js8SoundFiles ?? {}}
+            myCall={snap?.mycall ?? ''}
+            groups={settings?.js8Groups ?? []}
+            logTick={snap?.logTick}
+            onShowMessage={(call) => {
+              handleView('js8')
+              setJs8InboxAsk((was) => ({ call, seq: (was?.seq ?? 0) + 1 }))
             }}
-            onHide={() => setRailOn(railSection, false)}
-            scale={scale}
           />
         )}
-      </div>
-
-      <Toasts />
-      {/* Destructive actions confirm through this, not window.confirm — which is inert in the
-          macOS webview and silently answered "no" to every one of them. See src/confirm.tsx. */}
-      <ConfirmHost />
-      {/* Quitting while the logbook is still saving: the station holds this window and says so
-          here (src-tauri quit.rs). */}
-      <LogbookSaving />
-      {/* A browser asking to stream this station: Nexus asks here, with the browser's key, wherever
-          the operator is in the app (src/remote-native/RemoteApprovalPrompt.tsx). The shack's alone. */}
-      <RemoteApprovalPrompt />
-      <Announcer />
-
-      {radioPicker?.showPicker && (
-        // First screen for a two-radio setup — pick which radio this window drives. Choosing
-        // relaunches the window bound to that radio (no shortcuts/env for the operator).
-        <RadioPicker
-          info={radioPicker}
-          onChoose={(id) => void chooseRadio(id)}
-          onSingleRadio={() =>
-            void useSingleRadio().then(
-              () => setRadioPicker(null),
-              (e: unknown) => setRadioPickerError(String(e)),
-            )
-          }
-          // "Windows" relaunches and exits this window; "one radio" starts this window's radio.
-          onTimeout={() =>
-            void radioPickerTimedOut().then(
-              () => setRadioPicker(null),
-              (e: unknown) => setRadioPickerError(String(e)),
-            )
-          }
-          error={radioPickerError}
-        />
-      )}
-
-      {showWizard && settings && (!wizardAsks || settings.setupWizardSeen === false) && (
-        // Gated on settings: the prefills are one-shot useState initializers,
-        // and mounting against null would turn the whole real config into
-        // "fields the operator cleared" at draft time (review catch).
-        <SetupWizard
-          settings={settings}
-          radio={snap.radio}
-          onApply={handleWizardApply}
-          onTestCat={handleWizardTestCat}
-          onProveTx={handleProveTx}
-          onSkip={handleWizardSkip}
-          onOpenGuide={() => setShowGuide(true)}
-          onOpenWalk={() => setShowWalk(true)}
-          onOpenServices={() => openSettingsAt('confirmations')}
-          askExperience={wizardAsks}
-          rerun={!wizardAsks}
-        />
-      )}
-
-      {showGuide && (
-        <GettingStartedGuide
-          onClose={() => setShowGuide(false)}
-          onOpenSettings={openSettingsAt}
-        />
-      )}
-
-      {showWalk && !showGuide && (
-        <FirstContactWalk
-          onClose={() => setShowWalk(false)}
-          doubleClickSetsTx={settings?.doubleClickSetsTx !== false}
-        />
-      )}
-
-      {snap.pendingLog && (
-        // KEYED ON THE HOLD, on every transport (operator ruling 2026-09-19: completed contacts
-        // queue behind the popup). The fields are the popup's own state, seeded from the record
-        // it mounted with, so without this a promoted contact wore the previous one's call —
-        // and Log filed that call onto the wrong station.
-        <LogConfirm
-          key={snap.pendingQsoLogKey ?? undefined}
-          record={snap.pendingLog}
-          waiting={snap.pendingLogsWaiting ?? 0}
-          autoLogged={snap.pendingLogsAutoLogged ?? 0}
-          onConfirm={handleConfirmLog}
-          onDiscard={handleDiscardLog}
-        />
-      )}
-    </div>
+        {workspace}
+      </ErrorBoundary>
+    </AppShell>
   )
 }
 

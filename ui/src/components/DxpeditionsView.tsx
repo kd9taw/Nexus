@@ -1,22 +1,27 @@
-// DXpeditions — the expedition board: who's ON THE AIR now (work-now cards with
-// live-spot confirmation + one-click Work), the forward calendar (countdowns +
-// band×hour likelihood heatmaps for planning), and a hand-off to the Connect map
-// ("show on map" → select the call there). The old standalone Propagation section
-// merged into Connect; the expedition pieces graduated to this dedicated section.
-// "Your Window": the get_dxped_windows sweep (configured engine — P.533 when
-// selected) feeds each card's Best-shot line + expandable 24h×band grid, and the
-// ★ chase toggle arms the window-open alert (features/dxpedChase).
+// DXpeditions — the expedition screen, read at a glance: who is ON THE AIR now (one row each, in the
+// order of the operator's next window, with one-click Work), what is COMING UP (a time line of the
+// weeks ahead, one bar per operation), and the selected operation's detail beside them (the answer in
+// a sentence, its dates and bearings, the week's best days, today's band-by-hour chart, the chase star
+// and the wake-me alarm). "Show on map" hands off to the Conditions map with the call selected.
+// "Your Window": the get_dxped_windows sweep (configured engine — P.533 when selected) feeds every
+// row's next window, its 24 h strip and the detail's chart, and the ★ chase toggle arms the
+// window-open alert (features/dxpedChase).
 import { useCallMenu } from './useCallMenu'
-import { useEffect, useMemo, useState } from 'react'
-import type { CalendarEntry, DxpedWindow, PropagationSnapshot, WorkableCard } from '../types'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CalendarEntry, DxpedWindow, PropagationSnapshot } from '../types'
 import { StateBlock } from './StateBlock'
-import { WorkNowCard } from './prop/WorkNowCard'
-import { DxpedCalendar } from './prop/DxpedCalendar'
+import { DxpedOnAir } from './dxped/DxpedOnAir'
+import { DxpedTimeline } from './dxped/DxpedTimeline'
+import { DxpedDetail, type DxpedPick } from './dxped/DxpedDetail'
+import { onAirRows, type WorkTarget } from '../features/dxpedBoard'
 import { modeClassOf } from '../features/needs'
-import { getDxpedWindows } from '../api'
+import { getDxpedWindows, openDxpedPage } from '../api'
+import { withErrorToast } from '../toast'
+import { useViewportClass, viewportAtLeast } from '../useViewport'
 import { chasingSet, toggleChasing } from '../features/dxpedChase'
 import { alarmMap, setAlarmLead, toggleAlarm } from '../features/dxpedAlarm'
 import { t } from '../i18n'
+import { SectionToolbar } from './SectionToolbar'
 
 interface Props {
   snap: Pick<PropagationSnapshot, 'dxpeditions' | 'source' | 'asOf'> | null
@@ -102,7 +107,22 @@ export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, on
     setAlarms(alarmMap())
   }
 
-  if (!snap) {
+  // The clock the rows count from: a minute is fine for "opens in 3 h 29 m".
+  const [nowUnix, setNowUnix] = useState(() => Math.floor(Date.now() / 1000))
+  useEffect(() => {
+    const id = window.setInterval(() => setNowUnix(Math.floor(Date.now() / 1000)), 60_000)
+    return () => window.clearInterval(id)
+  }, [])
+  const vc = useViewportClass()
+  // The operation the detail panel shows: the operator's pick while it is still listed, else the
+  // first row on the air, else the first one coming, so the panel is never empty at rest.
+  const [picked, setPicked] = useState<string | null>(null)
+  const detailRef = useRef<HTMLDivElement>(null)
+  const dxpeditions = snap?.dxpeditions
+  const rows = useMemo(() => (dxpeditions ? onAirRows(dxpeditions, windows, nowUnix) : []), [dxpeditions, windows, nowUnix])
+  const listed = useMemo(() => [...rows.flatMap((r) => (r.entry ? [r.entry] : [])), ...(dxpeditions?.upcoming ?? [])], [rows, dxpeditions])
+
+  if (!snap || !dxpeditions) {
     return (
       <div className="prop">
         <StateBlock
@@ -113,17 +133,47 @@ export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, on
       </div>
     )
   }
-  const { dxpeditions, source, asOf } = snap
+  const { source, asOf } = snap
   const prov = provenance(source, asOf)
   const activeCount = dxpeditions.active.length
-  // "Work now" means workable NOW — NotOpen slots (no modelled path at this hour)
-  // stay off the marquee list so the section never advertises a dead band.
-  const workable = dxpeditions.workableNow.filter((c) => c.status !== 'NotOpen')
+
+  const pickOf = (call: string): DxpedPick | null => {
+    const key = call.toUpperCase()
+    const row = rows.find((r) => r.call.toUpperCase() === key)
+    if (row) return { call: row.call, entry: row.entry, row, window: row.window }
+    const entry = dxpeditions.upcoming.find((e) => e.call.toUpperCase() === key)
+    return entry ? { call: entry.call, entry, row: null, window: windows.get(key) } : null
+  }
+  const first = rows[0]?.call ?? [...dxpeditions.upcoming].sort((a, b) => a.startUnix - b.startUnix)[0]?.call ?? null
+  const pick = (picked && pickOf(picked)) || (first ? pickOf(first) : null)
+  const selected = pick ? pick.call.toUpperCase() : null
+  const onSelect = (call: string) => {
+    setPicked(call)
+    // Where the panel stands under the lists (a narrow window), the pick brings it into view.
+    if (!viewportAtLeast(vc, 'md')) requestAnimationFrame(() => detailRef.current?.scrollIntoView({ block: 'nearest' }))
+  }
+  const onWork = onWorkSpot
+    ? (w: WorkTarget) => onWorkSpot({ call: w.call, band: w.band, mode: dxpedWorkMode(w.modes), freqMhz: null })
+    : undefined
+  // The hosted page opens a page through its own adapter, which is handed the announcement itself.
+  const openPage = (e: Pick<CalendarEntry, 'call'> & { website?: string | null }) => {
+    if (!observation) return void withErrorToast(() => openDxpedPage(e.call, e.website), t('dxped.calendar.openFailed', { call: e.call }))
+    const entry = listed.find((x) => x.call.toUpperCase() === e.call.toUpperCase())
+    if (entry) observation.openPage(entry)
+  }
 
   return (
-    <div className="prop dxped-view">
-      <div className="prop-hero-row">
-        <div className="prop-hero">
+    // THE PAGE (the sections' restyle, components/sections.css): the headline is the toolbar; On the air now and
+    // Coming up are panes in one column, the selected operation's detail a pane beside them (under them on a
+    // narrow window).
+    <div className="prop dxped-view section-page dxped-page">
+      <section className="panel section-bar">
+      <SectionToolbar
+        className="section-toolbar"
+        title={
+        <>
+        <h2 className="section-name">{t('features.dxped.label')}</h2>
+        <span className="section-hint">
           {activeCount > 0
             ? t('dxped.hero.onAir', {
                 count: activeCount,
@@ -132,11 +182,14 @@ export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, on
             : dxpeditions.upcoming.length > 0
               ? t('dxped.hero.noneOnAir', { announced: dxpeditions.upcoming.length })
               : t('dxped.hero.none')}
-        </div>
+        </span>
         <span className={`prop-prov prov-${prov.cls}`} title={t('dxped.prov.title')}>
           {prov.label}
         </span>
-        {!observation && onPopOut && (
+        </>
+        }
+        find={null}
+        work={!observation && onPopOut && (
           <button
             type="button"
             className="dxped-popout"
@@ -146,61 +199,45 @@ export function DxpeditionsView({ snap, observation, onWorkSpot, onShowOnMap, on
             {t('dxped.popOut.label')}
           </button>
         )}
-      </div>
-
-      <section className="dx-section" aria-label={t('dxped.workNow.aria')}>
-        <h2>{t('dxped.workNow.head')}</h2>
-        {workable.length === 0 ? (
-          <p className="dx-none">{t('dxped.workNow.none')}</p>
-        ) : (
-          <div className="dx-cards">
-            {workable.map((c: WorkableCard, i) => (
-              <div className="dx-card-wrap" key={`${c.call}-${c.band}-${i}`} {...callMenu.on(`${c.call}-${c.band}-${i}`, c.call, { band: c.band })}>
-                {callMenu.at(`${c.call}-${c.band}-${i}`)}
-                <WorkNowCard
-                  card={c}
-                  window={windows.get(c.call.toUpperCase())}
-                  chasing={!observation && chased.has(c.call.toUpperCase())}
-                  onToggleChase={observation ? undefined : onToggleChase}
-                  onWork={
-                    onWorkSpot
-                      ? (card) =>
-                          onWorkSpot({
-                            call: card.call,
-                            band: card.band,
-                            mode: dxpedWorkMode(card.modes),
-                            freqMhz: null,
-                          })
-                      : undefined
-                  }
-                />
-                {!observation && onShowOnMap && <button
-                  type="button"
-                  className="dx-map-link"
-                  onClick={() => onShowOnMap(c.call)}
-                  title={t('dxped.showOnMap.title')}
-                >
-                  {t('dxped.showOnMap.label')}
-                </button>}
-              </div>
-            ))}
-          </div>
-        )}
+      />
       </section>
 
-      <DxpedCalendar
-        entries={dxpeditions.upcoming}
-        windows={windows}
+      <DxpedOnAir
+        rows={rows}
+        nowUnix={nowUnix}
+        selected={selected}
+        onSelect={onSelect}
         chasing={observation ? undefined : chased}
         onToggleChase={observation ? undefined : onToggleChase}
         alarms={observation ? undefined : alarms}
         onToggleAlarm={observation ? undefined : onToggleAlarm}
-        onAlarmLead={observation ? undefined : onAlarmLead}
-        openPage={observation?.openPage}
+        onWork={onWork}
+        menu={callMenu}
       />
-      {dxpeditions.upcoming.length === 0 && (
-        <p className="dx-none">{t('dxped.calendar.empty')}</p>
-      )}
+      <DxpedTimeline
+        entries={listed}
+        nowUnix={nowUnix}
+        weeks={viewportAtLeast(vc, 'lg') ? 8 : 6}
+        selected={selected}
+        onSelect={onSelect}
+        chasing={observation ? undefined : chased}
+      />
+      <div className="dxped-detail-slot" ref={detailRef}>
+        {/* A panel of its own per operation: a new pick starts at the top, with nothing kept from the last one. */}
+        <DxpedDetail
+          key={selected ?? ''}
+          pick={pick}
+          nowUnix={nowUnix}
+          chasing={!observation && !!selected && chased.has(selected)}
+          onToggleChase={observation ? undefined : onToggleChase}
+          alarm={observation || !selected ? undefined : alarms[selected]}
+          onToggleAlarm={observation ? undefined : onToggleAlarm}
+          onAlarmLead={observation ? undefined : onAlarmLead}
+          onWork={onWork}
+          onShowOnMap={observation ? undefined : onShowOnMap}
+          onOpenPage={openPage}
+        />
+      </div>
     </div>
   )
 }

@@ -241,7 +241,7 @@ function lowerChain(viewport: string | null, dataCols: string): El[] {
 }
 
 describe('the Classic lower region is the three-column decode-first grid', () => {
-  for (const vp of ['lg', 'xl']) {
+  for (const vp of ['lg', 'xl', 'xxl', 'xxxl']) {
     it(`[data-viewport='${vp}'] data-cols='three': 3 minmax tracks, seam vars live, no bare fr`, () => {
       const win = winner(lowerChain(vp, 'three'), 'grid-template-columns')
       expect(win, 'no grid-template-columns rule matches the classic grid').not.toBeNull()
@@ -335,162 +335,8 @@ describe('inside the promoted column, the decode feed is the grower', () => {
   })
 })
 
-/** The strip's ancestor chain (no data-viewport: unconditional geometry). */
-const STRIP_CHAIN: El[] = [
-  { classes: new Set(['app']) },
-  { classes: new Set(['shell']) },
-  { classes: new Set(['layout', 'single', 'operate-cockpit']) },
-  { classes: new Set(['cockpit-body']) },
-  { classes: new Set(['cockpit-qso', 'panel']) },
-]
-
-describe('the merged operating strip is a wrapping ROW', () => {
-  // The strip carries BOTH .cockpit-qso and .panel, and `.panel` declares
-  // flex-direction: column. If .cockpit-qso stops declaring row explicitly,
-  // .panel wins the cascade and the one-row strip renders as a clipped
-  // column-wrap jumble — computed against the whole sheet, exactly the
-  // "recompute a changed rule against the sheet" failure mode.
-  it('.cockpit-qso resolves flex-direction: row against the whole sheet', () => {
-    const win = winner(STRIP_CHAIN, 'flex-direction')
-    expect(win, 'no flex-direction rule reaches the strip at all').not.toBeNull()
-    expect(
-      win!.value,
-      `\`${win!.selector}\` wins flex-direction for the strip — .panel's column turns ` +
-        'the one-row strip into a clipped column jumble',
-    ).toBe('row')
-  })
-
-  it('.cockpit-qso resolves flex-wrap: wrap (the deliberate-break discipline needs it)', () => {
-    const win = winner(STRIP_CHAIN, 'flex-wrap')
-    expect(win, 'no flex-wrap rule reaches the strip').not.toBeNull()
-    expect(win!.value, `\`${win!.selector}\` wins flex-wrap`).toBe('wrap')
-  })
-})
-
-describe('TX-cluster position stability: row neighbours resolve state-independent widths', () => {
-  // The other half of OperateQsoStrip.geometry.test.tsx (which pins DOM order:
-  // nothing state-variable precedes the clusters). Here: nothing sharing the
-  // clusters' row may resolve a width that varies with QSO/TX state — measured
-  // before the fix, Stop TX drifted 376 → 648 → 688 across idle/QSO/TX.
-  it('.cq-now is a fixed-basis cell, never a grower (its message ellipsizes inside)', () => {
-    const chain = [...STRIP_CHAIN, { classes: new Set(['cq-now']) }]
-    const grow = winnerGrow(chain)
-    expect(grow, '.cq-now: no flex rule at all').not.toBeNull()
-    expect(
-      grow!.value,
-      `\`${grow!.selector}\` lets .cq-now grow — a growing now-cell splits surplus with ` +
-        '.cq-spacer and every readout-width change shifts the free-text/Log group',
-    ).toBe(0)
-  })
-
-  it('.cq-spacer is the single mid-row absorber (flex-grow ≥ 1)', () => {
-    const chain = [...STRIP_CHAIN, { classes: new Set(['cq-spacer']) }]
-    const grow = winnerGrow(chain)
-    expect(grow, '.cq-spacer: no flex rule at all').not.toBeNull()
-    expect(grow!.value, `\`${grow!.selector}\``).toBeGreaterThanOrEqual(1)
-  })
-
-  // THE CONTACT'S WORDS (2026-11-12). The AUTO-CQ pill, the sequencer state, the DX call and the report change with
-  // the contact. Loose on Stop TX's line, a narrow strip (1366×768 at 150–175 %) wrapped the state onto a line of its
-  // own when Auto-CQ came on and again when the call and report filled in; the strip, parked at the shell's foot, grew
-  // upward and Stop TX moved 29–35 px (Chrome). A zero-basis box kept Stop TX still but cut the words (the state was
-  // 0 px wide at 1366×768 at 175 %). So wherever the strip breaks, the box IS a line: the strip's whole width, at one
-  // fixed height, empty or full; on the one-row xl strip it is sized by its words, uncut.
-  const statusChain = (vp: string, dashRail = false): El[] => [
-    { classes: new Set(['app']), attrs: { 'data-viewport': vp } },
-    { classes: new Set(['shell']), attrs: dashRail ? { 'data-dash-rail': 'on' } : {} },
-    { classes: new Set(['layout', 'single', 'operate-cockpit']) },
-    { classes: new Set(['cockpit-body']) },
-    { classes: new Set(['cockpit-qso', 'panel']) },
-    { classes: new Set(['cq-status']) },
-  ]
-  for (const [vp, rail] of [['lg', false], ['md', false], ['sm', false], ['xs', false], ['xl', true], ['lg', true]] as const) {
-    it(`${vp}${rail ? ' beside the dashboard rail' : ''}: .cq-status is a whole line of one fixed height, where the strip breaks`, () => {
-      const chain = statusChain(vp, rail)
-      expect(winner(chain, 'flex')?.value, 'the box is not a whole line of the strip').toBe('0 0 100%')
-      // A length, or one that follows Text size (`calc(<n>px * var(--text-scale))`, 2026-11-13: the TX state's pill
-      // stands in the line, and at Larger text it is taller than 22 px). Either is one height whatever the words are.
-      expect(winner(chain, 'height')?.value ?? '', 'the line has no fixed height: the words would change the strip’s').toMatch(/^(\d+(\.\d+)?(px|em)|calc\(\d+(\.\d+)?px \* var\(--text-scale\)\))$/)
-      expect(winner(chain, 'overflow')?.value ?? null, 'the words are clipped').not.toBe('hidden')
-      expect(winner(chain, 'max-width')?.value ?? null, 'the words are capped').toBeNull()
-    })
-  }
-  it('xl: .cq-status is sized by its words on the one-row strip, uncut', () => {
-    const chain = statusChain('xl')
-    expect(winner(chain, 'flex')?.value).toBe('none')
-    expect(winner(chain, 'height')?.value).toBe('auto')
-    expect(winner(chain, 'overflow')?.value ?? null).not.toBe('hidden')
-    expect(winner(chain, 'max-width')?.value ?? null).toBeNull()
-  })
-
-  it('the TX On/Off toggle carries a fixed em min-width (label flips with txEnabled)', () => {
-    // The toggle sits in the TX cluster's group, as rendered: the sizing rule is scoped to that
-    // group since every screen's TX strip draws the same cluster (2026-10-01).
-    const chain = [...STRIP_CHAIN, { classes: new Set(['op-controls', 'cq-txctl']) }, { classes: new Set(['op-btn', 'monitor']) }]
-    const win = winner(chain, 'min-width')
-    expect(win, '.op-btn.monitor: no min-width — Tune/Stop TX shift when TX On becomes TX Off').not.toBeNull()
-    expect(/^\d+(\.\d+)?em$/.test(win!.value), `min-width is \`${win!.value}\` — must be a fixed em`).toBe(true)
-  })
-
-  it('the next-slot countdown carries a fixed em min-width (digit count ticks every second)', () => {
-    const chain = [...STRIP_CHAIN, { classes: new Set(['cq-next']) }]
-    const win = winner(chain, 'min-width')
-    expect(win, '.cq-next: no min-width — the period/Skip Tx1 pills shift as the countdown crosses 10 s').not.toBeNull()
-    expect(/^\d+(\.\d+)?em$/.test(win!.value), `min-width is \`${win!.value}\` — must be a fixed em`).toBe(true)
-  })
-})
-
-describe('the deliberate wrap point engages on the EFFECTIVE-width vocabulary', () => {
-  // Tier decision (2026-08): one row is guaranteed to fit only at xl (≥2400
-  // effective). lg spans 1600–2400 and INCLUDES the 1366x768 laptop (85 %
-  // auto-fit → effective 1607), where the one-row minimum plus the HOUND badge
-  // or rotor strip overflowed and wrapped at an arbitrary member — measured
-  // 38→70 px mid-QSO. So the break is hidden at xl only.
-  const breakChain = (vp: string, dashRail = false): El[] => [
-    { classes: new Set(['app']), attrs: { 'data-viewport': vp } },
-    { classes: new Set(['shell']), attrs: dashRail ? { 'data-dash-rail': 'on' } : {} },
-    { classes: new Set(['layout', 'single', 'operate-cockpit']) },
-    { classes: new Set(['cockpit-body']) },
-    { classes: new Set(['cockpit-qso', 'panel']) },
-    { classes: new Set(['cq-break']) },
-  ]
-
-  it('xl: .cq-break resolves display:none (the one row always fits)', () => {
-    const win = winner(breakChain('xl'), 'display')
-    expect(win, 'no display rule hides the break at xl').not.toBeNull()
-    expect(win!.value, `\`${win!.selector}\``).toBe('none')
-  })
-
-  // BESIDE THE DASHBOARD RAIL the strip is narrower than the xl window its one-row decision was
-  // measured for (the rail takes up to 720 px: 2560×1440 leaves ~2172), so it keeps the lg arrangement
-  // at every width while the shell says the rail is taking width.
-  for (const vp of ['xl', 'lg']) {
-    it(`${vp} beside the dashboard rail: .cq-break engages (the stable two-row wrap)`, () => {
-      const win = winner(breakChain(vp, true), 'display')
-      expect(
-        win?.value ?? null,
-        win ? `\`${win.selector}\` hides the break beside the rail — the strip is no longer xl-wide` : '',
-      ).not.toBe('none')
-    })
-  }
-
-  for (const vp of ['lg', 'md', 'sm', 'xs']) {
-    it(`${vp}: .cq-break engages (stable two-row wrap, never a mid-QSO content wrap)`, () => {
-      const win = winner(breakChain(vp), 'display')
-      expect(
-        win?.value ?? null,
-        win
-          ? `\`${win.selector}\` hides the break at ${vp} — a 1366x768 laptop is lg and needs it`
-          : '',
-      ).not.toBe('none')
-    })
-    it(`${vp}: .cq-break spans the full row (flex-basis 100%)`, () => {
-      const win = winner(breakChain(vp), 'flex-basis')
-      expect(win, 'no flex-basis rule reaches the break').not.toBeNull()
-      expect(win!.value, `\`${win!.selector}\``).toBe('100%')
-    })
-  }
-})
+// FT'S TRANSMIT STRIP'S OWN STRUCTURE (its lines, its fixed cells, the faces that hold a control's width) is
+// computed over the rendered strip in components/OperateQsoStrip.sheet.test.tsx, against its own sheet too.
 
 describe('the merged operating strip replaced the status row and the meters row', () => {
   // Negative census (the cockpit-shells '.ph-lower is gone' discipline): the old
@@ -529,32 +375,6 @@ describe('the merged operating strip replaced the status row and the meters row'
     const w = winner(chain, 'width')
     expect(w, '.cq-telemetry: no width declared — the cell breathes with the TX cycle').not.toBeNull()
     expect(/^\d+(\.\d+)?em$/.test(w!.value), `.cq-telemetry width is \`${w!.value}\` — must be a fixed em width`).toBe(true)
-  })
-
-  it('.cq-free input caps at a 16ch basis (maxLength is 13 — a full row was pure surplus)', () => {
-    const chain = [
-      { classes: new Set(['app']) },
-      { classes: new Set(['shell']) },
-      { classes: new Set(['layout', 'single', 'operate-cockpit']) },
-      { classes: new Set(['cockpit-body']) },
-      { classes: new Set(['cockpit-qso', 'panel']) },
-      { classes: new Set(['cq-free']) },
-      { classes: new Set([]) },
-    ]
-    // The input is a bare <input> (no class): compute over rules whose subject is
-    // exactly `.cq-free input` instead.
-    void chain
-    let win: { value: string; selector: string; order: number } | null = null
-    for (const r of RULES) {
-      if (r.media !== null || r.selector !== '.cq-free input') continue
-      const v = blockDecl(r.body, 'flex')
-      if (v !== null && (!win || r.order >= win.order)) win = { value: v, selector: r.selector, order: r.order }
-    }
-    expect(win, '.cq-free input: no flex declared').not.toBeNull()
-    expect(
-      win!.value,
-      `.cq-free input flex is \`${win!.value}\` — must be a shrinkable 16ch basis, never a grower`,
-    ).toBe('0 1 16ch')
   })
 })
 
@@ -703,7 +523,7 @@ describe("Operate's lower region floors itself, and its narrow stack scrolls ins
   }
 
   it('the region floors at 18em at every tier and in both layouts, yielding to a short window', () => {
-    for (const { name, chain } of chains(['xs', 'sm', 'md', 'lg', 'xl'])) {
+    for (const { name, chain } of chains(['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'])) {
       const w = winner(chain, 'min-height')
       const f = floorOf(w?.value)
       expect(
@@ -732,7 +552,7 @@ describe("Operate's lower region floors itself, and its narrow stack scrolls ins
   })
 
   it('at md and wider the columns are bounded rows again, and the narrow scroller reaches none of them', () => {
-    for (const { name, chain } of chains(['md', 'lg', 'xl'])) {
+    for (const { name, chain } of chains(['md', 'lg', 'xl', 'xxl', 'xxxl'])) {
       expect(winner(chain, 'grid-template-rows')?.value, name).toBe('minmax(0, 1fr)')
       expect(winner(chain, 'grid-auto-rows'), `${name}: a row floor meant for the narrow stack`).toBeNull()
       expect(winnerOverflowY(chain), `${name}: a scroller meant for the narrow stack`).toBeNull()

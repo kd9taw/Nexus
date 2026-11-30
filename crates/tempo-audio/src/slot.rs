@@ -174,6 +174,33 @@ impl KeyDecision {
         let into_slot_ms = self.into_slot_ms + self.at.elapsed().as_secs_f64() * 1000.0;
         (into_slot_ms >= period_ms).then_some(into_slot_ms - period_ms)
     }
+
+    /// How long (ms) is left of the period this decision was for, now, on the same monotonic clock
+    /// as [`Self::past_its_period`]; `0` once it has ended.
+    pub(crate) fn left_of_its_period(&self, period_ms: f64) -> f64 {
+        let into_slot_ms = self.into_slot_ms + self.at.elapsed().as_secs_f64() * 1000.0;
+        (period_ms - into_slot_ms).max(0.0)
+    }
+}
+
+/// The decision to key a slot over of `eng`'s tier whose tick read `now_ms`, kept so the key's own
+/// lateness is measured from it ([`KeyDecision::past_its_period`]): every slot tier but JS8, whose
+/// frames keep their own late rule (`js8_slot::late_key`).
+///
+/// ⛔ NO SLOT OVER PLAYS PAST ITS OWN PERIOD'S END, IN ANY MODE. The CAT before the key (Split
+/// Operation's writes, which wait for every answer however slow) can take the carrier into the
+/// other station's period. FT8 and FT4 had WSJT-X's window and were dropped there; FT2, MSK144,
+/// Q65, JT65, FST4 and the rest played the whole over from the key, an FT2 one with four slow split
+/// writes to 7.3 s of a 3.75 s period. Now a key past its period is unkeyed with nothing played
+/// ([`unkey_a_key_past_its_period`]), and one in time plays only what fits before the period ends
+/// ([`play_keyed_over`]). WSJT-X's 75 % latest key stays FT8's and FT4's
+/// ([`wsjtx_may_key_at`]).
+pub(crate) fn key_decision(eng: &Engine, now_ms: f64) -> Option<KeyDecision> {
+    (eng.tier() != tempo_app::dto::Tier::Js8).then(|| {
+        let period_ms = eng.active_slot_secs() * 1000.0;
+        let reread_ms = now_unix_ms() - eng.clock_offset_ms().unwrap_or(0) as f64;
+        KeyDecision::now(reread_ms, now_ms, period_ms)
+    })
 }
 
 /// When an FT8/FT4 over stops its audio and drops PTT ([`wsjtx_over_end`]).
@@ -364,16 +391,28 @@ pub(crate) fn play_keyed_over(
     keyed_ms: f64,
     now_ms: f64,
     amp_delay_ms: f64,
+    decided: Option<KeyDecision>,
 ) -> KeyedOver {
     let period_ms = eng.active_slot_secs() * 1000.0;
     let Some(window_ms) = wsjtx_tx_window_ms(eng.tier()) else {
+        // Played from the key, but never past the period's end ([`key_decision`]): what is left
+        // of it, measured from the decision, caps the samples.
+        let mut room = decided.map_or(usize::MAX, |d| {
+            (d.left_of_its_period(period_ms) / 1000.0 * tempo_fast::SAMPLE_RATE as f64) as usize
+        });
         let mut secs = 0.0f32;
-        let shortfall = amp_shortfall_samples(waves, amp_delay_ms);
+        let shortfall = amp_shortfall_samples(waves, amp_delay_ms).min(room);
         if shortfall > 0 {
             secs += shortfall as f32 / tempo_fast::SAMPLE_RATE;
             backend.play(&vec![0.0; shortfall]);
+            room -= shortfall;
         }
         for w in waves {
+            let w = &w[..w.len().min(room)];
+            if w.is_empty() {
+                break;
+            }
+            room -= w.len();
             secs += w.len() as f32 / tempo_fast::SAMPLE_RATE;
             backend.play(w);
         }
@@ -461,12 +500,30 @@ pub(crate) struct SplitApply {
     /// confirm the radio's SPLIT is off, so the operator is told how to clear it, not to change
     /// Split Operation, which keys nothing either until it is cleared.
     pub split_off_unconfirmed: bool,
+    /// The refusal is a Stop TX pressed during the writes ([`tempo_app::engine::StopTx`]): nothing
+    /// keys, and it is the stop's own halt, not a split the radio refused.
+    pub stopped: bool,
 }
 
 /// Apply the WSJT-X Split-Operation dial shift for the over about to key (must
 /// run BEFORE PTT): `Rig` = shifted TX dial on VFO B (rig split); `FakeIt` =
 /// retune the single VFO. Reports what engaged so the loop restores/tears down
-/// at over end. No-op when the engine left shift = 0 and no Rig split is held.
+/// at over end. Fake It is a no-op when the engine left shift = 0; Rig never is.
+///
+/// ⛔ WITH SPLIT OPERATION = RIG, NO OVER KEYS UNLESS NEXUS WROTE THE SPLIT AND THE RADIO CONFIRMED
+/// IT FOR THIS DIAL ON THIS CONNECTION, whatever the TX offset. An over in 1500-1999 Hz needs no
+/// shift, and with no split held it used to write nothing at all and key: a radio still in a split
+/// it was left in (an earlier session, another program, its own SPLIT key) transmitted out of that
+/// VFO B, on 10 m while Nexus was on 12 m. Nexus cannot tell such a split from its own without a
+/// read before every key, two more lines on every over, so it writes instead,
+/// as WSJT-X 3.0.2 does: the TX frequency goes out before every key with split on
+/// (`Transceiver/TransceiverBase.cpp:165-171`), XIT 0's being the RX dial
+/// (`widgets/mainwindow.cpp:12378-12387`). Such an over writes split on, VFO B on the RX dial, its
+/// mode and split on last, and from then on holds the split like any other. So does an over in a
+/// mode Split Operation has no shift for (MSK144, Q65, JT65, FST4 and the rest), whose TX dial is
+/// always the RX dial, as WSJT-X writes XIT 0 for every mode with split on. Only a cluster
+/// SPLIT-on-Work, which owns VFO B, and an over off the digital screens with no split held write
+/// nothing here.
 ///
 /// ⭐ RIG SPLIT IS TURNED ON ONCE AND HELD, AS WSJT-X HOLDS IT. WSJT-X sets split on the first
 /// time (`Transceiver/HamlibTransceiver.cpp:965-987`) and after that writes the TX frequency at
@@ -491,13 +548,17 @@ pub(crate) struct SplitApply {
 /// such a write; the writes after it are not sent. One exception, the TX VFO's mode (`X`) on a link
 /// that has no way to set it (`RPRT -11`): the TX dial was taken, so the over keys as it always did.
 ///
-/// ⛔ THE WRITES SHARE ONE BUDGET, [`SPLIT_WRITES_BUDGET_MS`], measured from the first of them. Each
-/// keeps its own CAT deadline, but three slow ones in a row could hold the key for seconds and put
-/// the over's start late; a radio that has not confirmed them all inside the budget keys nothing,
-/// as a write it refused. On a held split a TX dial or mode the radio already confirmed for this
+/// ⭐ A SLOW RADIO KEYS LATE, NEVER BEFORE ITS WRITES ARE CONFIRMED, AS IN WSJT-X. WSJT-X 3.0.2 has
+/// no time limit on these writes: it keys when the last one is done (`TransceiverBase.cpp:165-184`),
+/// and its Modulator lays the tones on the slot clock, skipping the symbols already past
+/// (`Modulator/Modulator.cpp:75-102`). So does Nexus: each write waits for its answer up to the
+/// CAT link's own deadline, and the key follows the last, its audio laid on the slot clock
+/// ([`play_keyed_over`]); a key the radio answers only after its period has ended is unkeyed and
+/// that over alone dropped ([`unkey_a_key_past_its_period`]). Only a write refused or never
+/// answered keys nothing. On a held split a TX dial or mode the radio already confirmed for this
 /// dial ([`Rig::split_confirmed`]) is not written again, so a held over with nothing changed sends
-/// no split write at all; anything that may have moved VFO B forgets it, and so does every write
-/// that fails here.
+/// only split on last; anything that may have moved VFO B forgets it, and so does every write that
+/// fails here.
 pub(crate) fn apply_tx_dial_shift(eng: &mut Engine, rig: &mut Rig) -> SplitApply {
     use tempo_app::settings::SplitMode;
     let none = SplitApply {
@@ -506,6 +567,7 @@ pub(crate) fn apply_tx_dial_shift(eng: &mut Engine, rig: &mut Rig) -> SplitApply
         rig_split_engaged: false,
         refused: None,
         split_off_unconfirmed: false,
+        stopped: false,
     };
     let shift = eng.take_tx_dial_shift();
     // ⛔ THE RADIO MAY STILL BE IN NEXUS'S SPLIT: its release was refused or not answered, so any
@@ -535,10 +597,33 @@ pub(crate) fn apply_tx_dial_shift(eng: &mut Engine, rig: &mut Rig) -> SplitApply
             ..none
         };
     }
-    let held = rig.tx_split_held
-        && eng.settings().split_mode == SplitMode::Rig
-        && !eng.cluster_split_active();
-    if shift == 0 && !held {
+    // ⛔ FAKE IT AND NONE TRANSMIT FROM THE ONE VFO, SO THE RADIO'S SPLIT GOES OFF FIRST. A radio
+    // still in a split it was left in (an earlier session, another program, its own SPLIT key)
+    // transmits from VFO B, on whatever band that is: on 10 m from a 12 m session. On the digital
+    // screens, unless the radio already confirmed split off on this connection
+    // ([`Rig::split_off_confirmed`]), `S 0 VFOA` goes before the key, and a radio that never
+    // answers it keys nothing; one that refuses it cannot control split and keys as before
+    // ([`Rig::turn_split_off`]). A cluster SPLIT-on-Work owns VFO B and is left alone; the CW and
+    // Phone screens' split is the operator's.
+    if eng.settings().split_mode != SplitMode::Rig
+        && eng.settings().operating_mode == tempo_app::settings::OperatingMode::Digital
+        && !eng.cluster_split_active()
+        && !rig.split_off_confirmed
+    {
+        if let Err(e) = rig.turn_split_off() {
+            return SplitApply {
+                refused: Some(format!("the radio did not answer split off ({e})")),
+                ..none
+            };
+        }
+    }
+    // Rig split writes for every over on the digital screens, whatever the mode and the shift, and
+    // for every over while Nexus holds the split (above).
+    let rig_split_writes = eng.settings().split_mode == SplitMode::Rig
+        && !eng.cluster_split_active()
+        && (rig.tx_split_held
+            || eng.settings().operating_mode == tempo_app::settings::OperatingMode::Digital);
+    if shift == 0 && !rig_split_writes {
         return none;
     }
     let dial = eng.settings().dial_hz();
@@ -565,8 +650,10 @@ pub(crate) fn apply_tx_dial_shift(eng: &mut Engine, rig: &mut Rig) -> SplitApply
             // that exists only in split refuses `I` and `X` until `S 1` (Nexus's own Flex client
             // makes its split slice there), so after a release the next over would never key.
             let md = eng.rig_mode_effective();
-            let (sent, vfo_b_written) =
-                write_rig_split(rig, dial, tx_dial, &md, split_writes_budget_ms(rig));
+            let stop = eng.stop_tx_handle();
+            let stop_at = (&stop, stop.presses());
+            let (sent, vfo_b_written) = write_rig_split(rig, dial, tx_dial, &md, Some(stop_at));
+            let stopped = sent.as_ref().err().is_some_and(stopped_by_stop_tx);
             // A refused over is let go of at the loop's next quiet point
             // (`Rig::split_refused_at_key`), as it was when its halt alone let go.
             rig.split_refused_at_key |= sent.is_err();
@@ -578,15 +665,13 @@ pub(crate) fn apply_tx_dial_shift(eng: &mut Engine, rig: &mut Rig) -> SplitApply
                 // otherwise owe it for ever.
                 rig_split_engaged: rig.tx_split_held || vfo_b_written,
                 refused: sent.err().map(|e| e.to_string()),
+                stopped,
                 ..none
             }
         }
         SplitMode::FakeIt => {
-            let budget = split_writes_budget_ms(rig);
-            let started = std::time::Instant::now();
-            let sent = rig
-                .set_freq(tx_dial)
-                .and_then(|()| within_split_budget(started, budget));
+            // As Rig split's writes: the key waits for the radio's answer, however slow.
+            let sent = rig.set_freq(tx_dial);
             SplitApply {
                 fake_it_restore: Some(dial),
                 fake_it_tx_dial: Some(tx_dial),
@@ -601,19 +686,31 @@ pub(crate) fn apply_tx_dial_shift(eng: &mut Engine, rig: &mut Rig) -> SplitApply
 /// Split Operation = Rig's writes for an over on the RX dial `dial`: split on first when this
 /// connection does not hold it, then the TX dial `tx_dial` and the TX VFO's mode `md` where the
 /// radio has not already confirmed them for this dial ([`Rig::split_confirmed`]), then split on
-/// last, every write inside `budget_ms` from the first. `Ok` stores what the radio confirmed;
-/// any `Err` leaves nothing confirmed. The `bool` says whether VFO B was written.
+/// last, each one waiting for the radio's answer up to the CAT link's own deadline, and no time
+/// limit over them all, as WSJT-X sets none. `Ok` stores what the radio confirmed; any `Err` (a
+/// write refused or never answered) leaves nothing confirmed. The `bool` says whether VFO B was
+/// written.
 ///
-/// One sequence for the key ([`apply_tx_dial_shift`], [`SPLIT_WRITES_BUDGET_MS`]) and for the
-/// receive-time pre-set after the dial changes ([`preset_rig_split`]), as WSJT-X 3.0.2 has one
-/// `HamlibTransceiver::do_tx_frequency` for both.
+/// ⛔ `stop`, for a key: a Stop TX pressed since its count was taken ends the writes after the one
+/// in flight ([`stopped_by_stop_tx`]), so the stop lands within one write's time, not after them
+/// all.
+///
+/// One sequence for the key ([`apply_tx_dial_shift`]), for a key that is not a slot over
+/// ([`rig_split_on_the_dial`]) and for the receive-time pre-set ([`preset_rig_split`]), as WSJT-X
+/// 3.0.2 has one `HamlibTransceiver::do_tx_frequency` for all of them.
 fn write_rig_split(
     rig: &mut Rig,
     dial: u64,
     tx_dial: u64,
     md: &str,
-    budget: u64,
+    stop: Option<(&tempo_app::engine::StopTx, u64)>,
 ) -> (std::io::Result<()>, bool) {
+    let not_stopped = || -> std::io::Result<()> {
+        match stop {
+            Some((stop, at)) if stop.presses() != at => Err(std::io::Error::other(StopTxPressed)),
+            _ => Ok(()),
+        }
+    };
     // What the radio confirmed for this dial, only while this connection holds the split.
     let mut confirmed = rig
         .take_split_confirmed()
@@ -627,7 +724,6 @@ fn write_rig_split(
     // pass between the take and the first write, which then gives it up and goes out on a
     // new connection with the TX dial and mode skipped as confirmed on the old one.
     let drops_at_take = rig.connection_drops();
-    let started = std::time::Instant::now();
     let mut vfo_b_written = false;
     let sent = (|| -> std::io::Result<()> {
         // A refusal the radio gave this first `S 1` (not a missing answer, which may have
@@ -635,19 +731,20 @@ fn write_rig_split(
         // the last `S 1` decides. A K3 refuses split while VFO B is in a mode it will not
         // pair with VFO A's, which WSJT-X 3.0.2 notes for this first call
         // (`HamlibTransceiver.cpp:963-970`), and the `X` below is what fixes VFO B.
+        not_stopped()?;
         if !rig.tx_split_held {
             if let Err(e) = rig.hold_split_on("VFOB") {
                 if rig.tx_split_held {
                     return Err(e);
                 }
             }
-            within_split_budget(started, budget)?;
+            not_stopped()?;
         }
         if confirmed.tx_hz != Some(tx_dial) {
             rig.set_split_freq(tx_dial)?;
             vfo_b_written = true;
             confirmed.tx_hz = Some(tx_dial);
-            within_split_budget(started, budget)?;
+            not_stopped()?;
         }
         if confirmed.tx_mode.as_deref() != Some(md) {
             // A link that cannot set the TX VFO's mode at all (`RPRT -11`: Nexus's own TCI
@@ -656,12 +753,11 @@ fn write_rig_split(
             if rig.set_split_mode_where_available(md, -1)? && !md.trim().is_empty() {
                 confirmed.tx_mode = Some(md.to_string());
             }
-            within_split_budget(started, budget)?;
+            not_stopped()?;
         }
-        // Split on, last, before every over: never skipped as unchanged, and inside the
-        // budget like the rest.
+        // Split on, last, before every over: never skipped as unchanged.
         rig.hold_split_on("VFOB")?;
-        within_split_budget(started, budget)?;
+        not_stopped()?;
         // Every write that succeeded went out on one connection (a write's own failure
         // is an `Err` above), so a drop since the take came before the first of them.
         if rig.connection_drops() != drops_at_take {
@@ -688,30 +784,19 @@ pub(crate) fn rig_split_confirmed_for(rig: &Rig, dial: u64, tx_dial: u64, md: &s
         })
 }
 
-/// How long the receive-time pre-set ([`preset_rig_split`]) may go on starting split writes, from
-/// the first. The radio loop runs it only with [`SPLIT_PRESET_LEAD_MS`] to the next slot boundary,
-/// and one write still running when this has gone takes at most its CAT deadline (700 ms on a
-/// local link, 2.5 s on a network or slow serial one) and one 500 ms socket read, so one started
-/// clear of a boundary is done before it. The tick of a boundary itself has the whole slot ahead:
-/// see `RadioLoop::preset_rig_split_due` for what that means for a key on that tick.
-#[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
-pub(crate) const SPLIT_PRESET_BUDGET_MS: u64 = 1_000;
-
 /// How long (ms) the engine's dial must stay put after a change of band before the radio loop
 /// pre-sets for it: a band button pressed twice, or a read that lags the write, writes once.
 #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
 pub(crate) const SPLIT_PRESET_SETTLE_MS: f64 = 300.0;
 
-/// The least time (ms) to the next slot boundary at which the radio loop starts a pre-set: its
-/// budget, plus the longest CAT deadline for a write still running when the budget is gone, plus
-/// the one socket read that write may be in. Counted from the moment of the decision, not the
-/// tick's start, and never on a tick that had to open the CAT link. Longer than FT2's 3.75 s slot,
-/// so FT2 never pre-sets.
+/// The least time (ms) to the next slot boundary at which the radio loop starts a pre-set, counted
+/// from the moment of the decision, not the tick's start, and never on a tick that had to open the
+/// CAT link: room for the four writes of a cold split on a slow serial radio (about 770 ms on an
+/// FTDX10) several times over, so they are done before the boundary. A pre-set that still runs into
+/// one only makes that over key late, its audio trimmed on the slot clock, as any slow key does.
+/// Longer than FT2's 3.75 s slot, so FT2 never pre-sets.
 #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
-pub(crate) const SPLIT_PRESET_LEAD_MS: f64 = (SPLIT_PRESET_BUDGET_MS
-    + crate::rig::SLOW_LINK_DEADLINE_MS
-    + crate::rig::SOCKET_READ_TIMEOUT_MS) as f64;
-const _: () = assert!(SPLIT_PRESET_LEAD_MS == 4_000.0);
+pub(crate) const SPLIT_PRESET_LEAD_MS: f64 = 4_000.0;
 
 /// Put Split Operation = Rig's TX dial `tx_dial` and TX mode `md` on the radio for the RX dial
 /// `dial` while the station receives, after a change of band, so the next over finds them
@@ -723,8 +808,8 @@ const _: () = assert!(SPLIT_PRESET_LEAD_MS == 4_000.0);
 ///
 /// ⛔ ONLY AT A QUIET POINT, which the radio loop decides (`RadioLoop::preset_rig_split_due`):
 /// nothing keyed, no over, tune or PTT of its own, the next boundary far enough off. `Err` leaves nothing
-/// confirmed, so the over's key writes everything again under [`SPLIT_WRITES_BUDGET_MS`], which
-/// stays the guard at the key. The `bool` is whether the radio took split on or VFO B was written,
+/// confirmed, so the over's key writes everything again, and the key still waits for them all.
+/// The `bool` is whether the radio took split on or VFO B was written,
 /// so the loop holds the split (and lets go of it) as after an over that engaged it.
 #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
 pub(crate) fn preset_rig_split(
@@ -733,7 +818,43 @@ pub(crate) fn preset_rig_split(
     tx_dial: u64,
     md: &str,
 ) -> (std::io::Result<()>, bool) {
-    let (sent, vfo_b_written) = write_rig_split(rig, dial, tx_dial, md, SPLIT_PRESET_BUDGET_MS);
+    let (sent, vfo_b_written) = write_rig_split(rig, dial, tx_dial, md, None);
+    (sent, rig.tx_split_held || vfo_b_written)
+}
+
+/// The error [`write_rig_split`] ends with when a Stop TX was pressed during the writes.
+#[derive(Debug)]
+struct StopTxPressed;
+
+impl std::fmt::Display for StopTxPressed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Stop TX was pressed during the split writes")
+    }
+}
+
+impl std::error::Error for StopTxPressed {}
+
+/// Whether `e` is [`StopTxPressed`]: the writes ended for a Stop TX, not for the radio.
+pub(crate) fn stopped_by_stop_tx(e: &std::io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<StopTxPressed>())
+}
+
+/// Split Operation = Rig's split for a key that is not a slot over (a tune, the operator's PTT, a
+/// CW word) on the digital screens while Nexus holds no split: split on, VFO B on the RX dial
+/// `dial` (WSJT-X's XIT 0), its mode `md` and split on last. The radio may be in a split it was
+/// left in, VFO B anywhere, and such a key used to go out of it with nothing written. The key
+/// waits for every answer, as a slot over's does; `Err` (a write refused or never answered) keys
+/// nothing. The `bool` is whether
+/// the radio took split on or VFO B was written, so the loop holds the split (and lets go of it)
+/// as after an over that engaged it.
+#[cfg_attr(not(feature = "device"), allow(dead_code))] // caller lives in service.rs (device)
+pub(crate) fn rig_split_on_the_dial(
+    rig: &mut Rig,
+    dial: u64,
+    md: &str,
+    stop: (&tempo_app::engine::StopTx, u64),
+) -> (std::io::Result<()>, bool) {
+    let (sent, vfo_b_written) = write_rig_split(rig, dial, dial, md, Some(stop));
     (sent, rig.tx_split_held || vfo_b_written)
 }
 
@@ -743,10 +864,9 @@ pub(crate) fn preset_rig_split(
 /// frequency ahead of every key with split on (`TransceiverBase.cpp`, "or about to tx split").
 /// Nothing is written when the radio already confirmed VFO B on this dial ([`Rig::split_confirmed`]).
 ///
-/// ⛔ `Err` keys nothing, as for a slot over's split writes: the radio refused the write, did not
-/// answer it, or answered after [`SPLIT_WRITES_BUDGET_MS`], so the key is never late by more than
-/// one split write's budget. The TX mode the radio confirmed stays confirmed (this writes only the
-/// frequency); the next slot over writes its own TX dial again.
+/// ⛔ `Err` keys nothing, as for a slot over's split writes: the radio refused the write or never
+/// answered it. The TX mode the radio confirmed stays confirmed (this writes only the frequency);
+/// the next slot over writes its own TX dial again.
 #[cfg_attr(not(feature = "device"), allow(dead_code))] // caller lives in service.rs (device)
 pub(crate) fn vfo_b_to_the_rx_dial(rig: &mut Rig, dial: u64) -> std::io::Result<()> {
     let mut confirmed = rig
@@ -762,42 +882,12 @@ pub(crate) fn vfo_b_to_the_rx_dial(rig: &mut Rig, dial: u64) -> std::io::Result<
         return Ok(());
     }
     let drops = rig.connection_drops();
-    let started = std::time::Instant::now();
     rig.set_split_freq(dial)?;
-    within_split_budget(started, split_writes_budget_ms(rig))?;
     // A write on a connection renewed since the take: the mode confirmed on the old one is not
     // kept as confirmed.
     if rig.connection_drops() == drops {
         confirmed.tx_hz = Some(dial);
         rig.split_confirmed = Some(confirmed);
-    }
-    Ok(())
-}
-
-/// The total time (ms) Split Operation's writes before one over may take, from the first sent to
-/// the last confirmed, before the over is refused rather than keyed late ([`apply_tx_dial_shift`]).
-pub(crate) const SPLIT_WRITES_BUDGET_MS: u64 = 500;
-
-fn split_writes_budget_ms(_rig: &Rig) -> u64 {
-    #[cfg(test)]
-    if let Some(ms) = _rig.test_split_budget_ms {
-        return ms;
-    }
-    SPLIT_WRITES_BUDGET_MS
-}
-
-/// `Err` once the split writes begun at `started` have taken longer than `budget_ms`, in words for
-/// the refused over's line.
-fn within_split_budget(started: std::time::Instant, budget_ms: u64) -> std::io::Result<()> {
-    let took = started.elapsed().as_millis();
-    if took > u128::from(budget_ms) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            format!(
-                "the radio took {took} ms to confirm the split writes, more than the \
-                 {budget_ms} ms Nexus allows before the key"
-            ),
-        ));
     }
     Ok(())
 }
@@ -884,7 +974,7 @@ pub(crate) fn unkey_a_key_past_its_period(
     past_ms: f64,
 ) {
     backend.flush_output();
-    let unkey = (!held).then(|| rig.ptt(false));
+    let unkey = (!held).then(|| rig.unkey_deciding_halt());
     eng.drop_over_keyed_past_its_period(decided.into_slot_ms, past_ms);
     if let Some(why) = unkey.and_then(|unkey| slot_unkey_failure(&unkey, true)) {
         eng.halt_tx_for_failed_unkey(&why);
@@ -1076,13 +1166,11 @@ pub fn slot_tx_phase(
     // (`prebuilt`, the busy decoder's) is dropped with its dial shift, as `commit_tx` drops one whose
     // slot has gone. Such a boundary used to key as long as one of its tones was still ahead. The
     // decision is kept: the key's own lateness is measured from it (below).
-    let decided = wsjtx_tx_window_ms(eng.tier()).map(|_| {
-        let period_ms = eng.active_slot_secs() * 1000.0;
-        let reread_ms = now_unix_ms() - eng.clock_offset_ms().unwrap_or(0) as f64;
-        KeyDecision::now(reread_ms, now_ms, period_ms)
-    });
-    let past_latest_key =
-        decided.is_some_and(|d| !wsjtx_may_key_at(d.into_slot_ms, eng.active_slot_secs() * 1000.0));
+    let decided = key_decision(eng, now_ms);
+    // The 75 % latest key is FT8's and FT4's alone.
+    let past_latest_key = decided
+        .filter(|_| wsjtx_tx_window_ms(eng.tier()).is_some())
+        .is_some_and(|d| !wsjtx_may_key_at(d.into_slot_ms, eng.active_slot_secs() * 1000.0));
     let waves = if eng.poll_remote_transmit(std::time::Instant::now()) {
         Vec::new()
     } else if past_latest_key {
@@ -1133,13 +1221,18 @@ pub fn slot_tx_phase(
         }
         // Split Operation: move the TX dial (if the engine reduced the audio)
         // BEFORE the carrier keys.
+        let stop = eng.stop_tx_handle();
+        let stops = stop.presses();
         let split = apply_tx_dial_shift(eng, rig);
-        if let Some(why) = &split.refused {
+        if let Some(why) = split.refused.as_ref().filter(|_| !split.stopped) {
             // The radio did not take the TX dial: no key, TX halted, and the split put back as
             // after any over (the native loop does it on its next idle tick).
             eng.halt_tx_for_refused_split(why, split.split_off_unconfirmed);
         }
-        if split.refused.is_some() || !key_slot_transmitter(eng, rig, backend, held) {
+        // ⛔ A STOP TX PRESSED DURING THE WRITES KEYS NOTHING, checked once more just before the
+        // key ([`tempo_app::engine::StopTx`]); its own halt follows when the stop gets the engine.
+        let stopped = split.stopped || stop.presses() != stops;
+        if split.refused.is_some() || stopped || !key_slot_transmitter(eng, rig, backend, held) {
             // Preserve split cleanup even when permission disappears during
             // CAT preparation, or the radio refuses the key. The native loop restores it on its
             // next idle tick.
@@ -1228,7 +1321,15 @@ pub fn slot_tx_phase(
         let over = if eng.tier() == tempo_app::dto::Tier::Js8 {
             crate::js8_slot::play_frame(eng, backend, &waves, keyed_ms, slot, amp_delay_ms)
         } else {
-            play_keyed_over(eng, backend, &waves, keyed_ms, now_ms, amp_delay_ms)
+            play_keyed_over(
+                eng,
+                backend,
+                &waves,
+                keyed_ms,
+                now_ms,
+                amp_delay_ms,
+                decided,
+            )
         };
         rx.clear(); // our just-started carrier must not be decoded next boundary
                     // The bound the re-read above deliberately does NOT provide. Measuring the
@@ -1268,6 +1369,55 @@ mod tests {
     use super::*;
     use crate::backend::MockBackend;
     use tempo_app::engine::{run_decode_job, DecodeApplied, DecodePass};
+
+    /// A CAT link like Nexus's CI-V daemon on wfview's virtual port with a radio that never
+    /// answers PTT off: `T 0` answered `RPRT -5` after the daemon's two 1 s tries, the client set
+    /// up for it (`Rig::set_unkey_retried`).
+    fn silent_unkey_on_wfviews_port() -> (crate::rig::remote_tests::Peer, Rig) {
+        let peer = crate::rig::remote_tests::retuning_peer(14_074_000, "PKTUSB", |line, _| {
+            (line == "T 0").then(|| {
+                std::thread::sleep(std::time::Duration::from_millis(2_000));
+                "RPRT -5\n".to_string()
+            })
+        });
+        let mut rig = Rig::rigctld(&peer.address);
+        rig.set_unkey_retried(true);
+        (peer, rig)
+    }
+
+    fn unkey_failed(e: &Engine) -> Option<String> {
+        e.snapshot().radio.slot_unkey_failed.map(|f| f.why)
+    }
+
+    /// ⛔ THE PAST-PERIOD CUT AND A JS8 LATE KEY DECIDE A HALT TOO, so on wfview's port each waits
+    /// for the daemon's two tries, hears the silent radio's `RPRT -5` and halts TX, as an over's
+    /// end does ([`unkey_a_key_past_its_period`], [`crate::js8_slot::unkey_a_late_key`]).
+    #[test]
+    fn on_wfviews_port_the_past_period_cut_and_a_js8_late_key_halt_on_a_silent_radio() {
+        for cut in ["past its period", "JS8 late key"] {
+            let (_peer, mut rig) = silent_unkey_on_wfviews_port();
+            let mut e = Engine::new("KD9TAW", "EN52", 0);
+            let mut backend = MockBackend::new();
+            if cut == "JS8 late key" {
+                crate::js8_slot::unkey_a_late_key(
+                    &mut e,
+                    &mut rig,
+                    &mut backend,
+                    false,
+                    9_000.0,
+                    8_000.0,
+                );
+            } else {
+                let decided = KeyDecision {
+                    into_slot_ms: 1_000.0,
+                    at: std::time::Instant::now(),
+                };
+                unkey_a_key_past_its_period(&mut e, &mut rig, &mut backend, false, decided, 500.0);
+            }
+            let why = unkey_failed(&e).unwrap_or_else(|| panic!("{cut}: nothing halted"));
+            assert!(why.contains("RPRT -5"), "{cut}: {why}");
+        }
+    }
 
     #[test]
     fn remote_presence_keying_rechecks_authority_before_and_after_ptt_io() {
@@ -1313,7 +1463,7 @@ mod tests {
                     .unwrap(),
                 now,
             ));
-            let mut rig = Rig::rigctld(&peer.address);
+            let mut rig = Rig::rigctld_split_off(&peer.address);
             let mut backend = MockBackend::new();
             let mut rx = RxRing::with_capacity(120);
             if scene == "beforeKey" {
@@ -1383,7 +1533,7 @@ mod tests {
                     .unwrap(),
                 now,
             ));
-            let mut rig = Rig::rigctld(&peer.address);
+            let mut rig = Rig::rigctld_split_off(&peer.address);
             let mut backend = MockBackend::new();
             if scene == "beforeKey" {
                 // The radio is already keyed (an over's hold) when the revoke is seen.
@@ -1831,7 +1981,7 @@ mod tests {
         let offset = eng.clock_offset_ms().unwrap_or(0) - stale_ms as i64;
         eng.set_clock_offset_ms(Some(offset));
         assert_eq!(eng.clock_offset_ms(), Some(offset), "premise: steered");
-        let mut rig = Rig::rigctld(&slow_rigctld(key_ms));
+        let mut rig = Rig::rigctld_split_off(&slow_rigctld(key_ms));
         let mut backend = MockBackend::new();
         let mut rx = RxRing::new();
         let steered = steered_now_ms(&eng);
@@ -1909,7 +2059,7 @@ mod tests {
         let mut eng = armed_engine();
         let late = steered_now_ms(&eng) + 13_200.0;
         let (addr, log, _) = keying_rigctld("RPRT 0", 0);
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let mut backend = MockBackend::new();
         let mut rx = RxRing::new();
         let act = slot_tx_phase(
@@ -1984,7 +2134,7 @@ mod tests {
     ) -> (SlotAction, MockBackend, Vec<String>) {
         let slot_start = steered_slot_start(eng);
         let (addr, log, _) = keying_rigctld("RPRT 0", 0);
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let mut backend = MockBackend::new();
         let mut rx = RxRing::new();
         let act = slot_tx_phase(
@@ -2062,7 +2212,7 @@ mod tests {
             eng.set_clock_offset_ms(Some(offset));
             assert_eq!(eng.clock_offset_ms(), Some(offset), "premise: steered");
             let (addr, log, _) = keying_rigctld("RPRT 0", 0);
-            let mut rig = Rig::rigctld(&addr);
+            let mut rig = Rig::rigctld_split_off(&addr);
             let mut backend = MockBackend::new();
             let mut rx = RxRing::new();
             let tick_read = steered_now_ms(&eng) - 2_000.0;
@@ -2193,8 +2343,9 @@ mod tests {
     #[test]
     fn ft2_keeps_its_own_late_key_past_75_percent() {
         // Control: WSJT-X's latest key is FT8's and FT4's. FT2 keeps its own: a boundary whose key
-        // comes 80 % into the slot still keys, and plays its whole over from the key. (JS8 keeps
-        // JS8Call's late start instead: `js8_slot`'s tests.)
+        // comes 80 % into the slot still keys, and plays from the key, but only what fits before
+        // its period ends (`key_decision`): here the last 20 % of it, not the whole stand-in over.
+        // (JS8 keeps JS8Call's late start instead: `js8_slot`'s tests.)
         let tier = tempo_app::dto::Tier::Ft2;
         {
             let mut eng = armed_engine_on(tier);
@@ -2202,9 +2353,11 @@ mod tests {
             let (act, backend, sent) =
                 tx_phase_at(&mut eng, 0.8 * period_ms, Some(vec![stand_in_over()]));
             assert_eq!(sent, ["T 1"], "{tier:?}: not keyed");
+            let fits = (0.2 * period_ms / 1000.0 * tempo_fast::SAMPLE_RATE as f64) as usize;
             assert!(
-                act.tx_this_slot && backend.played.len() == FT8_WAVE,
-                "{tier:?}: not the whole over"
+                act.tx_this_slot && !backend.played.is_empty() && backend.played.len() <= fits,
+                "{tier:?}: played {} samples, {fits} fit before the period's end",
+                backend.played.len()
             );
         }
     }
@@ -2237,7 +2390,7 @@ mod tests {
             for ms in (0..period_ms as i64).filter(|&ms| wsjtx_may_key_at(ms as f64, period_ms)) {
                 let keyed = slot_start + ms as f64;
                 backend.played.clear();
-                let over = play_keyed_over(&eng, &mut backend, &waves, keyed, keyed, 0.0);
+                let over = play_keyed_over(&eng, &mut backend, &waves, keyed, keyed, 0.0, None);
                 assert_eq!(
                     (over.audio_until_ms, over.tx_until_ms),
                     (Some(slot_start + window_ms), slot_start + window_ms + 200.0),
@@ -2281,7 +2434,7 @@ mod tests {
             for late_ms in [20.0, 1_000.0] {
                 let keyed = slot_start + late_ms;
                 let mut backend = MockBackend::new();
-                play_keyed_over(&eng, &mut backend, &waves, keyed, keyed, 0.0);
+                play_keyed_over(&eng, &mut backend, &waves, keyed, keyed, 0.0, None);
                 assert!(!backend.played.is_empty(), "{tier:?}: premise: played");
                 assert_eq!(
                     backend.unit_ends,
@@ -2312,7 +2465,7 @@ mod tests {
             "premise: decided in time"
         );
         let mut backend = MockBackend::new();
-        let over = play_keyed_over(&eng, &mut backend, &waves, keyed, decided, 0.0);
+        let over = play_keyed_over(&eng, &mut backend, &waves, keyed, decided, 0.0, None);
         assert!(backend.played.is_empty(), "FT8 carrier 13.2 s in: played");
         assert_eq!(
             (over.audio_until_ms, over.tx_until_ms),
@@ -2353,7 +2506,7 @@ mod tests {
         // The stand-in rigctld first, so nothing between the steer and the decision's clock read
         // spends the 300 ms between 10.95 s and the latest key.
         let (addr, log, _) = keying_rigctld("RPRT 0", 0);
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let mut backend = SlowOpen {
             open: std::time::Duration::from_millis(2_400),
             played: Vec::new(),
@@ -2405,7 +2558,7 @@ mod tests {
         let offset = eng.clock_offset_ms().unwrap_or(0) - 5_000;
         eng.set_clock_offset_ms(Some(offset));
         assert_eq!(eng.clock_offset_ms(), Some(offset), "premise: steered");
-        let mut rig = Rig::rigctld(&slow_rigctld(600));
+        let mut rig = Rig::rigctld_split_off(&slow_rigctld(600));
         let mut backend = MockBackend::new();
         let mut rx = RxRing::new();
         let tick = steered_now_ms(&eng);
@@ -2488,7 +2641,7 @@ mod tests {
         // spends the 175 ms between 5.45 s and the latest key, and a thread started on a loaded
         // box can take that. Steered last, as the slow-split scenes are.
         let (addr, log, _) = keying_rigctld("RPRT 0", 0);
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let mut backend = MockBackend::new();
         let mut rx = RxRing::new();
         // The wall clock 5.45 s into the slot; the tick read 5.60 s, ahead of it, so the decision is
@@ -2549,7 +2702,7 @@ mod tests {
             let mut eng = armed_engine_on(tempo_app::dto::Tier::Ft4);
             let tick = steered_slot_start(&eng) - 2.0 * FT4_PERIOD_MS + into_ms;
             let (addr, log, _) = keying_rigctld("RPRT 0", 0);
-            let mut rig = Rig::rigctld(&addr);
+            let mut rig = Rig::rigctld_split_off(&addr);
             let mut backend = MockBackend::new();
             let mut rx = RxRing::new();
             let act = slot_tx_phase(
@@ -2720,12 +2873,9 @@ mod tests {
     ) -> SlowSplit {
         let period_ms = eng.active_slot_secs() * 1000.0;
         let (addr, log) = slow_split_rigctld(split_ms, key_ms);
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         rig.set_slow_transport(true);
         rig.test_reply_deadline_ms = Some(SLOW_SPLIT_DEADLINE_MS);
-        // These scenes delay the key through the split writes on purpose, to reach the guard after
-        // the key; the writes' own total budget would refuse them first.
-        rig.test_split_budget_ms = Some(SLOW_SPLIT_DEADLINE_MS * 3);
         let mut backend = MockBackend::new();
         let mut rx = RxRing::new();
         // Steered last, so a scene decided near WSJT-X's latest key is decided there to within the
@@ -3019,6 +3169,118 @@ mod tests {
         scenes[2].dropped_at_once(500, 1, "FT4, 9.5 s");
     }
 
+    /// ⛔ NO SLOT TIER PLAYS PAST ITS OWN PERIOD, NOT ONLY FT8 AND FT4. FT2 (a 3.75 s period, no WSJT-X
+    /// window of its own) with the cold split's four writes at 600 ms and 1.1 s each and the key at
+    /// 100 ms: at 600 ms the carrier comes about 2.5 s in, and only what fits before 3.75 s plays;
+    /// at 1.1 s it comes about 4.5 s in, past the period, and is unkeyed at once with nothing
+    /// played, TX left on, as an FT8 key past its period is. It used to play the whole 2.52 s
+    /// over from the key, to about 7.3 s, in the other station's period.
+    #[test]
+    fn an_ft2_key_a_slow_split_takes_late_never_plays_past_its_period() {
+        for split_ms in [600u64, 1_100] {
+            let s = slow_split_boundary(tempo_app::dto::Tier::Ft2, 0.0, split_ms, 100);
+            let key_at = s.came("T 1");
+            let played_ms = s.played.len() as f64 * 1000.0 / tempo_fast::SAMPLE_RATE as f64;
+            let what = format!("{split_ms} ms a write: keyed {key_at:.0} ms in");
+            if key_at + 100.0 >= s.period_ms {
+                assert!(
+                    s.played.is_empty() && !s.act.tx_this_slot,
+                    "{what}: played {played_ms:.0} ms past its {} ms period",
+                    s.period_ms
+                );
+                assert!(s.eng.tx_enabled(), "{what}: TX halted");
+            } else {
+                assert!(s.act.tx_this_slot, "{what}: premise: keyed in its period");
+                assert!(
+                    key_at + played_ms <= s.period_ms + 150.0,
+                    "{what}: played {played_ms:.0} ms, to {:.0} ms of a {} ms period",
+                    key_at + played_ms,
+                    s.period_ms
+                );
+                assert!(
+                    s.act
+                        .tx_until_ms
+                        .is_some_and(|t| t - s.slot_start <= s.period_ms),
+                    "{what}: PTT held past the period: {:?}",
+                    s.act.tx_until_ms.map(|t| t - s.slot_start)
+                );
+            }
+        }
+    }
+
+    /// ⛔ STOP TX LANDS BETWEEN THE SPLIT WRITES, NOT AFTER THEM ALL. A radio at 300 ms a split write,
+    /// Stop TX pressed 400 ms into the over's key-time writes (counted without the engine's lock,
+    /// which the over holds): the write in flight finishes, nothing more is sent, and nothing keys.
+    /// The over is back within one write's time of the press.
+    #[test]
+    fn stop_tx_during_the_split_writes_keys_nothing_and_lands_within_one_write() {
+        use std::sync::atomic::{AtomicBool, AtomicU64};
+        use std::sync::Arc;
+        let (addr, log) = split_link(
+            300,
+            Arc::new(AtomicU64::new(14_074_000)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let mut rig = Rig::rigctld_split_off(&addr);
+        rig.set_slow_transport(true);
+        let eng = rig_split_cq_at(750.0);
+        let stop = eng.stop_tx_handle();
+        let press = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            stop.press();
+            std::time::Instant::now()
+        });
+        let (act, backend, _eng, sent) = over_through(eng, &mut rig, &log);
+        let returned = std::time::Instant::now();
+        let pressed = press.join().unwrap();
+        assert!(
+            !sent.iter().any(|l| l == "T 1"),
+            "keyed after Stop TX: {sent:?}"
+        );
+        assert!(
+            backend.played.is_empty() && !act.tx_this_slot,
+            "the over went out"
+        );
+        assert_eq!(sent, ["S 1 VFOB", "I 14073000"], "written after Stop TX");
+        let late = returned.saturating_duration_since(pressed);
+        assert!(
+            late < std::time::Duration::from_millis(450),
+            "Stop TX landed {late:?} after the press"
+        );
+    }
+
+    /// ⛔ STOP TX IS CHECKED ONCE MORE JUST BEFORE THE KEY, not only between Split Operation = Rig's
+    /// writes. Fake It's dial write goes through none of those checks: on a radio that takes 300 ms
+    /// to answer it, Stop TX pressed 100 ms in (counted without the engine's lock) leaves the write
+    /// to finish and keys nothing.
+    #[test]
+    fn stop_tx_after_the_last_split_check_still_keys_nothing() {
+        let (addr, log) = scripted_rigctld(|line| {
+            if line.starts_with("F ") {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+            Some("RPRT 0\n".to_string())
+        });
+        let mut rig = Rig::rigctld_split_off(&addr);
+        let eng = split_cq_engine(tempo_app::settings::SplitMode::FakeIt);
+        let stop = eng.stop_tx_handle();
+        let press = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            stop.press();
+        });
+        let (act, backend, _eng, sent) = over_through(eng, &mut rig, &log);
+        press.join().unwrap();
+        assert!(
+            !sent.iter().any(|l| l == "T 1"),
+            "keyed after Stop TX: {sent:?}"
+        );
+        assert_eq!(sent, ["F 14073000"], "the dial write, and nothing after it");
+        assert!(
+            backend.played.is_empty() && !act.tx_this_slot,
+            "the over went out"
+        );
+    }
+
     #[test]
     fn a_fast_key_on_split_still_plays_its_over_on_time() {
         // Control: the same split answered at once. The FT8 over keyed on the boundary plays whole
@@ -3180,6 +3442,10 @@ mod tests {
         // FT2: the key-relative deadline this guards is every slot tier's but FT8's and FT4's
         // (see `armed_engine_on`).
         let mut eng = armed_engine_on(tempo_app::dto::Tier::Ft2);
+        // The tick read its clock on the boundary and this call comes CAT_STALL_MS later, so the
+        // over's period is the one the tick was in (`key_decision`).
+        let offset = eng.clock_offset_ms().unwrap_or(0) - CAT_STALL_MS as i64;
+        eng.set_clock_offset_ms(Some(offset));
         let mut rig = Rig::vox();
         let mut backend = MockBackend::new();
         let mut rx = RxRing::new();
@@ -3233,7 +3499,7 @@ mod tests {
         // FT2: the key-relative deadline this guards is every slot tier's but FT8's and FT4's
         // (see `armed_engine_on`).
         let mut eng = armed_engine_on(tempo_app::dto::Tier::Ft2);
-        let mut rig = Rig::rigctld(&slow_rigctld(KEY_MS));
+        let mut rig = Rig::rigctld_split_off(&slow_rigctld(KEY_MS));
         let mut backend = MockBackend::new();
         let mut rx = RxRing::new();
 
@@ -3294,6 +3560,10 @@ mod tests {
         // Whole periods, so the skew stays ~30 s while the steered clock still lands
         // on a boundary — see `align_to_slot_start`. 30 s is two whole FT8 periods.
         align_to_slot_start(&mut eng, OFFSET_MS);
+        // The tick read its clock on the boundary and this call comes CAT_STALL_MS later, so the
+        // over's period is the one the tick was in (`key_decision`).
+        let offset = eng.clock_offset_ms().unwrap_or(0) - CAT_STALL_MS as i64;
+        eng.set_clock_offset_ms(Some(offset));
         let mut rig = Rig::vox();
         let mut backend = MockBackend::new();
         let mut rx = RxRing::new();
@@ -3441,7 +3711,7 @@ mod tests {
         eng.broadcast("CQ W9XYZ EN37");
 
         let (addr, log) = logging_rigctld();
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let mut backend = MockBackend::new();
         let mut rx = RxRing::new();
         let md = eng.rig_mode_effective();
@@ -3641,7 +3911,7 @@ mod tests {
         addr: &str,
         deadline_ms: Option<u64>,
     ) -> (SlotAction, MockBackend, Engine, Rig) {
-        let mut rig = Rig::rigctld(addr);
+        let mut rig = Rig::rigctld_split_off(addr);
         rig.test_reply_deadline_ms = deadline_ms;
         let mut backend = MockBackend::new();
         let mut rx = RxRing::new();
@@ -3981,12 +4251,12 @@ mod tests {
         }
     }
 
-    // ── Split writes before the key: one total budget, and no round trip for a value already set ─────
-    // A held Rig split writes its TX dial and mode before every key. Each write has its own CAT
-    // deadline (2.5 s on a network link), so three slow ones could hold the key for seconds and put
-    // the carrier late into the over. The writes for one over share a total budget measured from the
-    // first; a radio that has not confirmed them all inside it keys nothing, as a refused write does.
-    // On a held split, a TX dial or mode the radio already confirmed is not written again.
+    // ── Split writes before the key: every one confirmed, however slow, and no round trip for a value
+    // already set ──────────────────────────────────────────────────────────────────────────────────
+    // A Rig split writes its TX dial and mode before every key. Each write waits for its answer up
+    // to the CAT link's own deadline, and the key waits for the last, as WSJT-X's does: a slow radio
+    // keys late, its audio on the slot clock, never before every write is confirmed. On a held
+    // split, a TX dial or mode the radio already confirmed is not written again.
 
     /// A rigctld answering every line `RPRT 0` (and `f` with `dial`), each split write (`S`, `I`,
     /// `X`) after `split_ms`; `refuse_i` makes it answer `I` with `RPRT -9` while set.
@@ -4055,60 +4325,41 @@ mod tests {
         assert_eq!(eng.snapshot().radio.slot_key_refused, None, "{what}");
     }
 
+    /// ⭐ A SLOW RADIO KEYS LATE, AFTER EVERY SPLIT WRITE IS CONFIRMED, NEVER BEFORE, as WSJT-X keys
+    /// when its writes are done. Each split write answered `RPRT 0` after 190 ms (an FTDX10 behind
+    /// Hamlib) or 300 ms: the first over sends split on, the TX dial, its mode and split on last,
+    /// every one answered, and only then the key, about 0.8 s and 1.2 s late, its audio played. A
+    /// held over then sends split on last alone, and keys.
     #[test]
-    fn split_writes_the_radio_confirms_past_their_total_budget_key_nothing() {
+    fn a_slow_radio_keys_late_after_every_split_write_is_confirmed() {
         use std::sync::atomic::{AtomicBool, AtomicU64};
         use std::sync::Arc;
-        // Each split write answered `RPRT 0` after 300 ms, well inside its own deadline. The first
-        // over: `S` at 300 ms, `I` at 600 ms, past the budget: `X` is not sent, nothing keys, TX
-        // halts with the split reason. A held over: `I` at 300 ms, `X` at 600 ms: the same.
-        let (addr, log) = split_link(
-            300,
-            Arc::new(AtomicU64::new(14_074_000)),
-            Arc::new(AtomicBool::new(false)),
-        );
-        let mut rig = Rig::rigctld(&addr);
-        rig.set_slow_transport(true);
-        let (act, backend, mut eng, sent) = over_through(rig_split_cq_at(750.0), &mut rig, &log);
-        assert_split_sent_nothing(
-            "the first over, 300 ms a write",
-            &act,
-            &backend,
-            &mut eng,
-            &sent,
-            &["S 1 VFOB", "I 14073000"],
-        );
-        let why = eng.snapshot().radio.slot_key_refused.unwrap().why;
-        assert!(
-            why.contains("500 ms"),
-            "the reason does not say why: {why:?}"
-        );
-        let mut rig = Rig::rigctld(&addr);
-        rig.set_slow_transport(true);
-        rig.tx_split_held = true;
-        let (act, backend, mut eng, sent) = over_through(rig_split_cq_at(750.0), &mut rig, &log);
-        assert_split_sent_nothing(
-            "a held over, 300 ms a write",
-            &act,
-            &backend,
-            &mut eng,
-            &sent,
-            &["I 14073000", "X PKTUSB -1"],
-        );
-        // The control: 100 ms a write, all three inside the budget, keys as before.
-        let (addr, log) = split_link(
-            100,
-            Arc::new(AtomicU64::new(14_074_000)),
-            Arc::new(AtomicBool::new(false)),
-        );
-        let mut rig = Rig::rigctld(&addr);
-        rig.set_slow_transport(true);
-        let (act, backend, eng, sent) = over_through(rig_split_cq_at(750.0), &mut rig, &log);
-        assert_eq!(
-            sent,
-            ["S 1 VFOB", "I 14073000", "X PKTUSB -1", "S 1 VFOB", "T 1"]
-        );
-        keyed_as_before("100 ms a write", &act, &backend, &eng);
+        for split_ms in [190, 300] {
+            let what = format!("{split_ms} ms a write");
+            let (addr, log) = split_link(
+                split_ms,
+                Arc::new(AtomicU64::new(14_074_000)),
+                Arc::new(AtomicBool::new(false)),
+            );
+            let mut rig = Rig::rigctld_split_off(&addr);
+            rig.set_slow_transport(true);
+            let started = std::time::Instant::now();
+            let (act, backend, eng, sent) = over_through(rig_split_cq_at(750.0), &mut rig, &log);
+            let took = started.elapsed().as_millis() as u64;
+            assert_eq!(
+                sent,
+                ["S 1 VFOB", "I 14073000", "X PKTUSB -1", "S 1 VFOB", "T 1"],
+                "{what}: the key before every split write was answered"
+            );
+            assert!(
+                took >= 4 * split_ms,
+                "{what}: keyed {took} ms after the first write, before four answers"
+            );
+            keyed_as_before(&format!("{what}, the first over"), &act, &backend, &eng);
+            let (act, backend, eng, sent) = over_through(rig_split_cq_at(750.0), &mut rig, &log);
+            assert_eq!(sent, ["S 1 VFOB", "T 1"], "{what}: a held over");
+            keyed_as_before(&format!("{what}, a held over"), &act, &backend, &eng);
+        }
     }
 
     #[test]
@@ -4118,7 +4369,7 @@ mod tests {
         let dial = Arc::new(AtomicU64::new(14_074_000));
         let refuse_i = Arc::new(AtomicBool::new(false));
         let (addr, log) = split_link(0, dial.clone(), refuse_i.clone());
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let over = |tx_hz: f32, rig: &mut Rig, want: &[&str], what: &str| {
             let (act, backend, eng, sent) = over_through(rig_split_cq_at(tx_hz), rig, &log);
             assert_eq!(sent, want, "{what}: on the wire");
@@ -4191,7 +4442,7 @@ mod tests {
                 .to_string(),
             )
         });
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let (act, backend, eng, sent) = over_through(rig_split_cq_at(750.0), &mut rig, &log);
         assert_eq!(
             sent,
@@ -4222,7 +4473,7 @@ mod tests {
         for split in [SplitMode::FakeIt, SplitMode::None] {
             let what = format!("{split:?}");
             let (addr, log) = scripted_rigctld(|_: &str| Some("RPRT 0\n".to_string()));
-            let mut rig = Rig::rigctld(&addr);
+            let mut rig = Rig::rigctld_split_off(&addr);
             rig.tx_split_held = true;
             let (act, backend, mut eng, sent) =
                 over_through(split_cq_engine(split), &mut rig, &log);
@@ -4230,7 +4481,7 @@ mod tests {
         }
         // The control: Split Operation still Rig keys from the held split.
         let (addr, log) = scripted_rigctld(|_: &str| Some("RPRT 0\n".to_string()));
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         rig.tx_split_held = true;
         let (act, backend, eng, _) = over_through(rig_split_cq_at(750.0), &mut rig, &log);
         keyed_as_before("still Rig", &act, &backend, &eng);
@@ -4275,7 +4526,7 @@ mod tests {
         use std::sync::Arc;
         let lose = Arc::new(AtomicBool::new(false));
         let (addr, log, connections) = a_link_that_loses_one_key_answer(lose.clone());
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         rig.set_owed_bound_for_test(std::time::Duration::from_millis(1_500));
         let (act, backend, eng, sent) = over_through(rig_split_cq_at(750.0), &mut rig, &log);
         assert_eq!(
@@ -4313,7 +4564,7 @@ mod tests {
         use std::sync::Arc;
         let lose = Arc::new(AtomicBool::new(false));
         let (addr, log, connections) = a_link_that_loses_one_key_answer(lose.clone());
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let (act, backend, eng, sent) = over_through(rig_split_cq_at(750.0), &mut rig, &log);
         assert_eq!(
             sent,
@@ -4354,7 +4605,7 @@ mod tests {
         use std::sync::Arc;
         let lose = Arc::new(AtomicBool::new(false));
         let (addr, log, connections) = a_link_that_loses_one_key_answer(lose.clone());
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let (act, backend, eng, sent) = over_through(rig_split_cq_at(750.0), &mut rig, &log);
         assert_eq!(
             sent,
@@ -4417,7 +4668,7 @@ mod tests {
                 .to_string(),
             )
         });
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let (act, backend, eng, sent) = over_through(rig_split_cq_at(750.0), &mut rig, &log);
         assert_eq!(
             sent,
@@ -4466,7 +4717,7 @@ mod tests {
                         .to_string(),
                     )
                 });
-                let mut rig = Rig::rigctld(&addr);
+                let mut rig = Rig::rigctld_split_off(&addr);
                 let (act, backend, eng, _) = over_through(rig_split_cq_at(750.0), &mut rig, &log);
                 keyed_as_before(&what, &act, &backend, &eng);
                 late.store(late_ms, Ordering::SeqCst);
@@ -4825,7 +5076,7 @@ mod tests {
             align_to_slot_start(&mut eng, 0);
             assert!(eng.tx_enabled(), "{what}: premise: TX is armed");
             let (addr, log, _) = keying_rigctld(answer, 0);
-            let mut rig = Rig::rigctld(&addr);
+            let mut rig = Rig::rigctld_split_off(&addr);
             let mut backend = MockBackend::new();
             let act = key_one_over(&mut eng, &mut rig, &mut backend);
             assert_sent_nothing_and_halted(&what, &mut eng, &act, &backend, &log);
@@ -4836,7 +5087,7 @@ mod tests {
         // The control, in the same scene: a radio that keys gets its over, and TX stays on.
         let mut eng = armed_engine();
         let (addr, _log, _) = keying_rigctld("RPRT 0", 0);
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let mut backend = MockBackend::new();
         let act = key_one_over(&mut eng, &mut rig, &mut backend);
         assert!(
@@ -4884,7 +5135,7 @@ mod tests {
         };
         let key = |eng: &mut Engine, answer: &str, slot: u64, waves: Vec<Vec<f32>>| {
             let (addr, log, _) = keying_rigctld(answer, 0);
-            let keyed = phase(eng, &mut Rig::rigctld(&addr), slot, waves);
+            let keyed = phase(eng, &mut Rig::rigctld_split_off(&addr), slot, waves);
             assert!(
                 log.lock().unwrap().iter().any(|l| l == "T 1"),
                 "{answer}: premise: the over asserted PTT"
@@ -4954,7 +5205,7 @@ mod tests {
             authority.revoke();
             let (addr, log, _) = keying_rigctld("RPRT 0", 0);
             assert!(
-                !phase(&mut eng, &mut Rig::rigctld(&addr), 10, waves),
+                !phase(&mut eng, &mut Rig::rigctld_split_off(&addr), 10, waves),
                 "{tier:?}: premise: the tick saw the revoke"
             );
             assert!(
@@ -4974,7 +5225,7 @@ mod tests {
             assert!(
                 !key_slot_transmitter(
                     &mut eng,
-                    &mut Rig::rigctld(&addr),
+                    &mut Rig::rigctld_split_off(&addr),
                     &mut MockBackend::new(),
                     false
                 ),
@@ -4996,7 +5247,7 @@ mod tests {
         // CONTROL: an FT8 over whose PTT is asserted is not a beacon over.
         let mut eng = armed_engine();
         let (addr, log, _) = keying_rigctld("RPRT 0", 0);
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let act = key_one_over(&mut eng, &mut rig, &mut MockBackend::new());
         assert!(act.tx_this_slot, "premise: the FT8 over keyed");
         assert!(log.lock().unwrap().iter().any(|l| l == "T 1"));
@@ -5028,7 +5279,7 @@ mod tests {
             let mut eng = armed_engine();
             assert!(eng.tx_enabled(), "{what}: premise: TX is armed");
             let (addr, log, _) = keying_rigctld(&what, 0);
-            let mut rig = Rig::rigctld(&addr);
+            let mut rig = Rig::rigctld_split_off(&addr);
             let mut backend = MockBackend::new();
             let act = key_one_over(&mut eng, &mut rig, &mut backend);
             assert_sent_nothing_and_halted(&what, &mut eng, &act, &backend, &log);
@@ -5044,7 +5295,7 @@ mod tests {
         // between 500 ms reads (an answer inside the first second is still taken as keyed).
         let mut eng = armed_engine();
         let (addr, log, _) = keying_rigctld("RPRT 0", 1_500);
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let mut backend = MockBackend::new();
         let act = key_one_over(&mut eng, &mut rig, &mut backend);
         assert!(
@@ -5072,7 +5323,7 @@ mod tests {
         // key, as it always did, and as the other modes' `service::KeyUp::Held` does.
         let mut eng = armed_engine();
         let (addr, log, _) = keying_rigctld("RPRT -1", 0);
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let mut backend = MockBackend::new();
         let mut rx = RxRing::new();
         let now = steered_now_ms(&eng);
@@ -5118,7 +5369,7 @@ mod tests {
             // random phase past the last tone would key nothing at all (see `armed_engine`).
             align_to_slot_start(&mut eng, 0);
             let (addr, log, _) = keying_rigctld("RPRT 0", 0);
-            let mut rig = Rig::rigctld(&addr);
+            let mut rig = Rig::rigctld_split_off(&addr);
             let mut backend = MockBackend::new();
             backend.tx_open_error = Some(NO_OUTPUT.to_string());
             let act = key_one_over(&mut eng, &mut rig, &mut backend);
@@ -5153,7 +5404,7 @@ mod tests {
         // The control, in the same scene: the same over on an output that opens keys and plays.
         let mut eng = armed_engine();
         let (addr, log, _) = keying_rigctld("RPRT 0", 0);
-        let mut rig = Rig::rigctld(&addr);
+        let mut rig = Rig::rigctld_split_off(&addr);
         let mut backend = MockBackend::new();
         let act = key_one_over(&mut eng, &mut rig, &mut backend);
         assert_eq!(*log.lock().unwrap(), ["T 1"], "control: the key");
@@ -5199,15 +5450,13 @@ mod tests {
             // pinned here is every slot tier's.
             let mut eng = armed_engine_on(tempo_app::dto::Tier::Ft2);
             let (addr, log, answered) = keying_rigctld("RPRT 0", KEY_MS);
-            let mut rig = Rig::rigctld(&addr);
+            let mut rig = Rig::rigctld_split_off(&addr);
             let mut backend = StampedBackend::default();
             let called = std::time::Instant::now();
             let act = key_one_over(&mut eng, &mut rig, &mut backend);
             let returned = std::time::Instant::now();
-            assert!(
-                act.tx_this_slot && backend.played == FT8_WAVE,
-                "the over keyed"
-            );
+            // Played from the key, as much of the stand-in over as fits in FT2's period.
+            assert!(act.tx_this_slot && backend.played > 0, "the over keyed");
             assert_eq!(*log.lock().unwrap(), ["T 1"], "the key, and only the key");
             let answered = answered.lock().unwrap().expect("the key was answered");
             let first_play = backend.first_play.expect("the audio was played");

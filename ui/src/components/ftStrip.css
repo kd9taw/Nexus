@@ -1,0 +1,295 @@
+/* FT'S TRANSMIT STRIP AS FIXED CELLS (components/OperateQsoStrip, which imports it, so it loads wherever the strip
+   is drawn). Its parking (sticky at the foot, the dock's offset, its level) is cockpit-panes.css `.cockpit-ftstrip`;
+   this sheet is the inside of the strip. Every rule is under the strip's own class, so a tie with styles.css (which
+   may load after a component's sheet) is won on specificity, never on order.
+
+   THE CONTRACT
+   1. THE STRIP'S HEIGHT NEVER CHANGES WITH STATE. Its lines are explicit rows (`.ftstrip-line`), as many as
+      the form OperateQsoStrip decides live from the cells' fixed widths (the `ch`/`em` widths below, read off
+      `.ftstrip-ruler`, and the drawn widths of the cells no state changes); a line never wraps
+      (`flex-wrap: nowrap`) and clips at its right end rather than grow (`overflow-x: clip`, which makes no
+      scroller and lets the note cell's list drop below). Every line is at least 32 px, the transmit floor.
+   2. NO CELL'S WIDTH DEPENDS ON STATE. Cells take no grow or shrink of their own except the two named
+      absorbers: the free-text box (between 90 and 220 px) and the note cell where it stands last on its
+      line. The state cell and the message cell are fixed in `ch` and end in an ellipsis. A control whose
+      label changes is the widest of its faces (`.ftstrip-faces`).
+   3. COLOUR MEANS SOMETHING OR IS NOT THERE: the note cell's alarm is the stop colour, its cautions the
+      warning colour, its notes neutral. Tokens only. */
+.cockpit-qso.cockpit-ftstrip {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 3px;
+  padding: 3px 10px;
+  overflow: visible;
+}
+/* The ruler: one mark per fixed width below, in the same font as the cell it stands for, never seen, heard or hit,
+   out of the flow. Each mark's width IS its cell's (OperateQsoStrip.sheet.test computes both). */
+.cockpit-ftstrip .ftstrip-ruler {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.cockpit-ftstrip .ftstrip-ruler > span {
+  display: block;
+  height: 0;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='state'] {
+  width: 27ch;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='stateShort'] {
+  width: 15ch;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='msg'] {
+  width: 24ch;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='note'],
+.cockpit-ftstrip .ftstrip-ruler > [data-w='noteTight'] {
+  font-size: var(--fs-label);
+  width: 12em;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='noteTight'] {
+  width: 4.5em;
+}
+.cockpit-ftstrip .ftstrip-line {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 32px;
+  overflow-x: clip;
+}
+.cockpit-ftstrip .ftstrip-cell {
+  flex: none;
+  min-width: 0;
+}
+/* ARM: the five controls at the transmit floor's height, at the line's top, as the line's tallest member. */
+.cockpit-ftstrip .ftstrip-arm {
+  align-self: flex-start;
+  /* At the strip's left padding, as every line starts: the TX cluster's own margin is for the other strips. */
+  margin-left: 0;
+}
+.cockpit-ftstrip .ftstrip-arm > .op-btn {
+  min-height: 32px;
+}
+/* One width for every face a label can show: all stacked in one grid cell, the others kept but unseen. */
+.cockpit-ftstrip .ftstrip-faces {
+  display: inline-grid;
+  justify-items: center;
+}
+.cockpit-ftstrip .ftstrip-face {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+.cockpit-ftstrip .ftstrip-face:not([data-shown]) {
+  visibility: hidden;
+}
+/* STATE: 27ch, 15ch in the short form; Resend at its right edge. The long form's words are two rows (the TX state; the
+   sequencer, the call, the report, the attempts), each ending in an ellipsis: on one row the TX state's word took
+   nearly all of it (1920×1080). The short form's are one. */
+.cockpit-ftstrip .ftstrip-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 27ch;
+}
+.cockpit-ftstrip .ftstrip-state.short {
+  width: 15ch;
+}
+.cockpit-ftstrip .ftstrip-state-words {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.cockpit-ftstrip .ftstrip-state-row {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cockpit-ftstrip .ftstrip-state:not(.short) .ftstrip-state-row {
+  /* Each row one fixed height in its own type, whatever it holds, so no word or pill in it changes the line's
+     height (the AUTO-CQ pill grew the strip 2 px at Larger text). The first row's room holds the TX state's pill. */
+  font-size: 0.78rem;
+  height: 1.35em;
+  line-height: 1.35em;
+}
+.cockpit-ftstrip .ftstrip-state:not(.short) .ftstrip-state-row + .ftstrip-state-row {
+  font-size: 0.72rem;
+  height: 1.2em;
+  line-height: 1.2em;
+}
+.cockpit-ftstrip .ftstrip-state:not(.short) .cq-statecap,
+.cockpit-ftstrip .ftstrip-state:not(.short) .cq-autocq {
+  padding-block: 0;
+}
+.cockpit-ftstrip .ftstrip-state.short .ftstrip-state-words {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cockpit-ftstrip .ftstrip-state.short .ftstrip-state-row {
+  display: inline;
+}
+.cockpit-ftstrip .ftstrip-state-row > * + *,
+.cockpit-ftstrip .ftstrip-state.short .ftstrip-state-row + .ftstrip-state-row:not(:empty) {
+  margin-inline-start: var(--space-1);
+}
+/* MESSAGE, and at lg the cell it shares with the note: 24ch. */
+.cockpit-ftstrip .ftstrip-msg,
+.cockpit-ftstrip .ftstrip-msgnote {
+  flex: none;
+  width: 24ch;
+}
+/* FREE TEXT: the box flexes between 90 and 220 px; Send (and Log, where the strip still has it) fixed. */
+.cockpit-ftstrip .ftstrip-free {
+  flex: 0 1 auto;
+  /* Never narrower than its box's floor and its buttons: shrunk past them, Send and Log were drawn over the period
+     cell (1920×1080, measured). A line too long for its width clips at its end instead. */
+  min-width: min-content;
+}
+.cockpit-ftstrip .ftstrip-free > input {
+  flex: 0 1 220px;
+  width: 220px;
+  min-width: 90px;
+}
+/* …EXCEPT ALONE ON ITS LINE (the five-line form, the fit's last resort): there the cell is the line, and where even that is
+   too narrow for the box at 220 px and its buttons (780×438 at the app's 175 %, in Russian: Send and Log cut) the BOX
+   gives way, down to its 90 px; the buttons never do. It shrinks only past the line's end, so the width the fit reads
+   is still the line's or more, and no shorter form is chosen for it. */
+.cockpit-ftstrip[data-strip-form='five'] .ftstrip-free {
+  min-width: 0;
+}
+.cockpit-ftstrip .ftstrip-rotor {
+  /* The host's rotator strip, whole (OperateQsoStrip `stripLines`): its Stop rotation must be reachable. */
+  flex: none;
+}
+/* …NOT DRAWN while the rotator strip draws nothing (no rotator in the station): on a line it shares, an empty cell is
+   no cell, and takes no gap beside the role. */
+.cockpit-ftstrip .ftstrip-rotor:empty {
+  display: none;
+}
+/* The rotor's own line, not drawn while the rotator strip draws nothing (no rotator in the station). */
+.cockpit-ftstrip .ftstrip-line:has(> .ftstrip-rotor:only-child:empty) {
+  display: none;
+}
+.cockpit-ftstrip .ftstrip-period {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+/* …ALONE ON ITS LINE (four and five lines) it may wrap its controls onto a second row rather than run past the line's
+   end (780×438, app 175 %, Russian at Larger text: cut). Its faces are stacked, so what wraps is set by the language,
+   the text size and the window, never by state. Both forms that stand it alone, so the width the fit reads is the same
+   in either and neither form is chosen for the other's sake. */
+.cockpit-ftstrip[data-strip-form='four'] .ftstrip-period,
+.cockpit-ftstrip[data-strip-form='five'] .ftstrip-period {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+}
+/* NOTE: one height always, empty or full; it takes what its line leaves, from 12em. */
+.cockpit-ftstrip .ftstrip-note {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 12em;
+  height: calc(1.6em + 2px);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--fs-label);
+}
+/* Where the note shares a line with the ARM cell or the state (two and three lines: sm and xs, md below T1), its
+   floor is the alarm cell's, the ▲, the count and the ✕ with the start of the words: 12em there pushed line 1 past
+   the strip at 1366×768 at 175 % (sm). */
+.cockpit-ftstrip[data-strip-form='two'] .ftstrip-note,
+.cockpit-ftstrip[data-strip-form='twoOwn'] .ftstrip-note,
+.cockpit-ftstrip[data-strip-form='three'] .ftstrip-note,
+.cockpit-ftstrip[data-strip-form='four'] .ftstrip-note,
+.cockpit-ftstrip[data-strip-form='five'] .ftstrip-note {
+  min-width: 4.5em;
+}
+.cockpit-ftstrip .ftstrip-note.ftstrip-msgnote {
+  flex: none;
+  min-width: 0;
+}
+.cockpit-ftstrip .ftstrip-note-words {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+  padding: 1px var(--space-1);
+  border-inline-start: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+}
+.cockpit-ftstrip .ftstrip-note[data-level='alarm'] > .ftstrip-note-words {
+  color: var(--state-bad);
+  font-weight: 700;
+  background: color-mix(in srgb, var(--state-bad) 14%, transparent);
+  border-inline-start-color: var(--state-bad);
+}
+.cockpit-ftstrip .ftstrip-note[data-level='caution'] > .ftstrip-note-words {
+  /* The words in the body ink: the warning colour as text is under 4.5:1 on the light theme's face. The bar and
+     the wash carry the meaning. */
+  color: var(--text);
+  font-weight: 700;
+  background: color-mix(in srgb, var(--state-warn) 12%, transparent);
+  border-inline-start-color: var(--state-warn);
+}
+/* The HOUND badge pinned beside whatever note is on top (NoteCell `pin`): its own width, never folded away. */
+.cockpit-ftstrip .ftstrip-note-pin {
+  flex: none;
+  display: inline-flex;
+}
+.cockpit-ftstrip .ftstrip-note-more,
+.cockpit-ftstrip .ftstrip-note-dismiss {
+  flex: none;
+  padding: 1px var(--space-1);
+  font-size: inherit;
+  line-height: 1.2;
+}
+.cockpit-ftstrip .ftstrip-note-list {
+  position: absolute;
+  top: 100%;
+  inset-inline-end: 0;
+  z-index: 1;
+  min-width: 100%;
+  max-width: 40em;
+  margin: 2px 0 0;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.cockpit-ftstrip .ftstrip-note-list > li {
+  padding: 2px var(--space-1);
+  border-inline-start: 2px solid transparent;
+  white-space: normal;
+}
+.cockpit-ftstrip .ftstrip-note-list > li[data-level='alarm'] {
+  color: var(--state-bad);
+  border-inline-start-color: var(--state-bad);
+}
+.cockpit-ftstrip .ftstrip-note-list > li[data-level='caution'] {
+  border-inline-start-color: var(--state-warn);
+}
+/* FT's board frame has no header: Drive and the amplifier's controls stand at the head of the meters cell, the bars
+   after them at their own fixed width. The pair is one cell, measured as drawn (OperateQsoStrip `fitForm`). */
+.cockpit-ftstrip .ftstrip-power {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}

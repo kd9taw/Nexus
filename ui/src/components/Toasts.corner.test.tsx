@@ -179,6 +179,40 @@ describe('the column takes its measured room, clear of the TX surfaces (#445)', 
     }
   })
 
+  // THE SATELLITE TRACK'S STOP is no transmit surface (it keys nothing), but it is the only stop a running track has,
+  // it stands at the right of the Satellites toolbar, and a stack of half-minute pass alerts grew up over it on a short
+  // window (1366×768 at 175 %, scripts/browser-probe --desktop satstop). The column keeps off it: it is a stop control.
+  it('keeps off the satellite track’s stop: the column takes the stretch under it and is no taller than that', () => {
+    const rects = new Map<string, Box>([
+      ['sats-track-stop', { left: 643, top: 101, right: 704, bottom: 125 }],
+      ['ui-toast-viewport', { left: 424, top: 300, right: 764, bottom: 422 }],
+    ])
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const k = [...rects.keys()].find((c) => this.classList.contains(c))
+      const r = k ? rects.get(k)! : { left: 0, top: 0, right: 0, bottom: 0 }
+      return { ...r, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top, toJSON: () => r } as DOMRect
+    })
+    const was = [window.innerWidth, window.innerHeight]
+    Object.defineProperty(window, 'innerWidth', { value: 780, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 438, configurable: true })
+    try {
+      const stop = document.createElement('button')
+      stop.className = 'sats-track-stop'
+      // It is kept clear as a stop control, by its marker (SatellitesView writes it; StopLayer.test pins that).
+      stop.setAttribute('data-stop-control', 'sat-track-stop')
+      document.body.appendChild(stop)
+      const { viewport } = mount('bottom-right')
+      expect(viewport.style.getPropertyValue('--toast-inset')).toBe('16px')
+      // From 16 px under the stop to 16 px off the window's foot: a stack can no longer reach the stop.
+      expect(viewport.style.getPropertyValue('--toast-max-h'), 'the column may still grow up over the ■ stop').toBe(`${438 - 16 - (125 + 16)}px`)
+      stop.remove()
+    } finally {
+      spy.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { value: was[0], configurable: true })
+      Object.defineProperty(window, 'innerHeight', { value: was[1], configurable: true })
+    }
+  })
+
   // A dock that does not fit FOLDS (cockpit-panes.css `.cockpit-txdock[data-fold='on']`): it has no box at all,
   // and only its keep row — Send, PTT, Esc/Stop and the TX latch — stays parked at the foot. The column must keep
   // off that row: measuring the folded dock alone found nothing, and a large notice stood over Esc/Stop (RTTY at

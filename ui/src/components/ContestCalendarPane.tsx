@@ -7,7 +7,7 @@
 // component and never sees a null from it.
 import { useEffect, useState } from 'react'
 import { t, type MessageKey } from '../i18n'
-import { ContestSoonLine } from './ContestSetupWizard'
+import { ContestSoonLine } from './ContestSoon'
 
 /** One upcoming contest (mirrors the Rust `ContestEvent`, camelCase over the wire). */
 export interface ContestEvent {
@@ -110,7 +110,7 @@ export function ContestCalendarPane({
   }, [load])
 
   // ⭐ The quiet line first, from Nexus's own rules data rather than the calendar: a supported contest
-  // that starts within a week, with "Set up…" (ContestSetupWizard.tsx). No pop-up.
+  // that starts within a week, with "Set up…" (ContestSoon.tsx: the button asks the window for the setup). No pop-up.
   const basic = (
     <>
       <ContestSoonLine />

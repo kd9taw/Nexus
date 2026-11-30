@@ -189,14 +189,108 @@ export function CockpitHeader({
   catStatus,
   pinned = false,
 }: CockpitHeaderProps) {
-  const powerValue = power?.value
   const radio = snap.radio
   const catOk = radio.catOk === true
-  const dial = radio.dialMhz
-  const readoutRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLDivElement>(null)
   usePopoverLift(headRef, pinned)
 
+  // ON AIR is the ARBITER's answer, not the FT slot flag: `transmitting` is written only
+  // by the slot/beacon TX path, so a voice over, CW sending, the tune carrier, a held mic
+  // key and SSTV all read as "RX" through it — the #57 report (FTdx10, Phone/CW showed no
+  // TX). `txBusyReason` ships whenever ANY of the seven owners holds the transmitter; the
+  // same rule the wheel-tune gate above already follows.
+  const onAir = isOnAir(radio)
+
+  const actionsBox = (
+        <div className="ch-actions">
+          {actions}
+
+          {/* The amplifier's own controls. Rendered from `snap` with no prop of its own, so every
+              cockpit using this header gets it and none can forget to pass it — and it renders
+              NOTHING when no amplifier is configured, which is almost every station.
+              ⛔ Not a stop control: an amplifier in standby does not end a transmission.
+              Its buttons lock on the ON AIR sign's answer, so every over Nexus keys locks them —
+              `transmitting || rigKeyed` left them live through a voice over, CW, RTTY, PSK, SSTV,
+              a tune and Nexus's PTT whenever the amplifier's own flag did not say keyed (an
+              Elecraft has none). Operator, 2026-09-27: it only ever refuses more. */}
+          <AmpStrip
+            amp={snap?.radio?.amp ?? null}
+            radioTransmitting={onAir}
+          />
+
+          {power && <CockpitPower power={power} />}
+
+          {catStatus ?? (
+            <span
+              className={`cockpit-cat ${catOk ? 'ok' : 'bad'}`}
+              // `catDetail` is the backend's own report and passes through verbatim, but for a
+              // launch Nexus refused itself (`catDetailText`).
+              title={
+                (radio.catDetail && catDetailText(localizeRefusal(radio.catDetail))) ||
+                (catOk ? t('cockpit.header.cat.ok.title') : t('cockpit.header.cat.bad.title'))
+              }
+            >
+              {catOk ? CAT_OK : CAT_BAD}
+            </span>
+          )}
+        </div>
+  )
+
+  return (
+    // `data-pin`: the TX strip turns it "off" where the header, the strip and the dock do not all fit
+    // the window (CockpitTxStrip decidePin); it starts "on".
+    <div ref={headRef} className={pinned ? 'cockpit-header cockpit-header-pinned' : 'cockpit-header'} data-pin={pinned ? 'on' : undefined}>
+      <div className="ch-identity">{modeIndicator}</div>
+
+      <div className="ch-freq">
+        {/* The VFO display is a well (styles.css DISPLAY WELLS): dark in both themes. Only the
+            readout — the band control, Tune and ATU beside it are controls and stay on the frame. */}
+        <CockpitDial radio={radio} onSnap={onSnap} onCommitDial={onCommitDial} wheelTune={wheelTune} digitTune={digitTune} wheelStepHz={wheelStepHz} wheelSensitivity={wheelSensitivity} />
+        {frequencyExtras && <div className="ch-freq-extras">{frequencyExtras}</div>}
+        <div className="ch-band">{bandControl}</div>
+      </div>
+
+      {/* The actions ride at the END of the mode controls' own wrapping row, not as a header item
+          after it. As a header item they were placed by their own width after a cluster that had
+          already taken a whole line, so whenever the cluster wrapped they took a further line of
+          their own (⊞ Panels and CAT alone at the right, a band of empty header above the scope)
+          even when the cluster's last line had room for them. Inside it, `margin-left: auto`
+          keeps them flush right on whichever line they land. With no mode controls passed they
+          stay the header item they always were. */}
+      {children != null ? <div className="ch-mode-extras">{children}{actionsBox}</div> : actionsBox}
+    </div>
+  )
+}
+
+/**
+ * THE MAIN DIAL — the hero readout every cockpit header draws, with its wheel and per-digit tuning, as one
+ * component so FT's radio line (features/widgets/ft/RadioLine) draws the same dial with the same gates.
+ * Moved out of the header unchanged: the same element, the same title, the same one listener.
+ */
+export function CockpitDial({
+  radio,
+  onSnap,
+  onCommitDial,
+  wheelTune = false,
+  digitTune = false,
+  wheelStepHz = 100,
+  wheelSensitivity,
+  caption,
+}: {
+  radio: AppSnapshot['radio']
+  onSnap?: (s: AppSnapshot) => void
+  onCommitDial?: (mhz: number) => void
+  wheelTune?: boolean
+  digitTune?: boolean
+  wheelStepHz?: number
+  wheelSensitivity?: number
+  /** A line drawn inside the well, under the number (FT's radio line at md and lg: the clarifiers that are on), in the
+   *  well's own light-on-dark ink, as a rig's display shows its RIT. */
+  caption?: ReactNode
+}) {
+  const catOk = radio.catOk === true
+  const dial = radio.dialMhz
+  const readoutRef = useRef<HTMLDivElement>(null)
   // Wheel tuning over the readout (Phone/CW hunting) AND per-digit tuning, on ONE listener.
   //
   // WHY ONE. The digit hit regions render inside `.ch-readout`, the element this listener is on,
@@ -255,151 +349,96 @@ export function CockpitHeader({
     },
     onSnap,
   })
-
-  // ON AIR is the ARBITER's answer, not the FT slot flag: `transmitting` is written only
-  // by the slot/beacon TX path, so a voice over, CW sending, the tune carrier, a held mic
-  // key and SSTV all read as "RX" through it — the #57 report (FTdx10, Phone/CW showed no
-  // TX). `txBusyReason` ships whenever ANY of the seven owners holds the transmitter; the
-  // same rule the wheel-tune gate above already follows.
-  const onAir = isOnAir(radio)
-
-  const actionsBox = (
-        <div className="ch-actions">
-          {actions}
-
-          {/* The amplifier's own controls. Rendered from `snap` with no prop of its own, so every
-              cockpit using this header gets it and none can forget to pass it — and it renders
-              NOTHING when no amplifier is configured, which is almost every station.
-              ⛔ Not a stop control: an amplifier in standby does not end a transmission.
-              Its buttons lock on the ON AIR sign's answer, so every over Nexus keys locks them —
-              `transmitting || rigKeyed` left them live through a voice over, CW, RTTY, PSK, SSTV,
-              a tune and Nexus's PTT whenever the amplifier's own flag did not say keyed (an
-              Elecraft has none). Operator, 2026-09-27: it only ever refuses more. */}
-          <AmpStrip
-            amp={snap?.radio?.amp ?? null}
-            radioTransmitting={onAir}
-          />
-
-          {power && (
-            <label
-              className={`cockpit-pwr${power.unit === '%' ? ' ph-power' : ''}`}
-              title={
-                power.title ??
-                t('cockpit.header.power.title', {
-                  label: power.label ?? t('cockpit.header.power.label'),
-                })
-              }
-            >
-              <span>{power.label ?? t('cockpit.header.power.label')}</span>
-              <WheelRange wheelStep={power.wheelStep} disabled={powerValue == null}
-                type="range"
-                min={0}
-                max={power.unit === '%' ? 100 : 1}
-                step={power.unit === '%' ? 1 : 0.01}
-                // Drive-unit sliders (tx_level, 0-1) use a square-law curve between slider
-                // POSITION and the underlying level: position^2 -> level, sqrt(level) ->
-                // position. The real hardware-usable drive range (0 up to just past where ALC
-                // engages) sits in only the bottom ~15-20% of a linear slider, so this spreads
-                // that critical region across most of the travel. The '%' RF-power sliders
-                // (Phone/SSTV) are a different backend value entirely and stay linear. What
-                // tx_level itself means is completely unchanged - only how far the slider
-                // travels to reach a given level. Rounded to the 0.01 step grid: an unrounded
-                // sqrt() rarely lands on a step boundary, and a step-mismatched range input
-                // value fails HTML5 constraint validation.
-                value={
-                  power.unit === 'drive'
-                    ? Math.round(Math.sqrt(powerValue ?? 0) * 100) / 100
-                    : powerValue ?? 0
-                }
-                style={{ visibility: powerValue == null ? 'hidden' : undefined }}
-                onChange={(e) => {
-                  const raw = Number(e.target.value)
-                  power.onChange(power.unit === 'drive' ? raw ** 2 : raw)
-                }}
-                onPointerDown={() => { power.onPointerDown?.() }}
-                onPointerUp={() => { power.onPointerUp?.() }}
-                aria-label={power.label ?? t('cockpit.header.power.label')}
-              />
-              <span className="cockpit-pwr-val">
-                {powerValue == null ? '—' : power.unit === '%' ? `${Math.round(powerValue)}%` : `${Math.round(powerValue * 100)}%`}
-              </span>
-            </label>
-          )}
-
-          {catStatus ?? (
-            <span
-              className={`cockpit-cat ${catOk ? 'ok' : 'bad'}`}
-              // `catDetail` is the backend's own report and passes through verbatim, but for a
-              // launch Nexus refused itself (`catDetailText`).
-              title={
-                (radio.catDetail && catDetailText(localizeRefusal(radio.catDetail))) ||
-                (catOk ? t('cockpit.header.cat.ok.title') : t('cockpit.header.cat.bad.title'))
-              }
-            >
-              {catOk ? CAT_OK : CAT_BAD}
-            </span>
-          )}
-        </div>
-  )
-
   return (
-    // `data-pin`: the TX strip turns it "off" where the header, the strip and the dock do not all fit
-    // the window (CockpitTxStrip decidePin); it starts "on".
-    <div ref={headRef} className={pinned ? 'cockpit-header cockpit-header-pinned' : 'cockpit-header'} data-pin={pinned ? 'on' : undefined}>
-      <div className="ch-identity">{modeIndicator}</div>
-
-      <div className="ch-freq">
-        {/* The VFO display is a well (styles.css DISPLAY WELLS): dark in both themes. Only the
-            readout — the band control, Tune and ATU beside it are controls and stay on the frame. */}
-        <div
-          className="ch-readout well"
-          ref={readoutRef}
-          title={
-            // The red readout's reason when the data MODE is the whole licence lock; every other
-            // lock keeps the red readout alone, as before.
-            radio.dataModeRefusal
-              ? dataModeLockTitle(radio.dataModeRefusal)
-              : digitTune
-                ? t('cockpit.header.readout.digitTune.title')
-                : wheelTune
-                  ? t('cockpit.header.readout.wheelTune.title')
-                  : undefined
-          }
-        >
-          <FrequencyReadout
-            dialMhz={dial}
-            size="hero"
-            editable={onCommitDial != null}
-            disabled={!catOk}
-            // TX-red means "you must not key here", so it is the LICENCE's answer, not the UI
-            // band table's. Derived from `!bandLabelForMhz(dial)` it alarm-coloured the readout
-            // for a whole off-band session — and receiving off the ham bands (WWV, shortwave,
-            // CB, marine, the gaps between band edges) is a supported use case, operator ruling
-            // 2026-08-13. `radio.txAllowed` is the backend's privileges answer for this dial AND
-            // mode: it knows the non-US `Open` class, and the no-privilege gaps INSIDE a band
-            // that a frequency table cannot see (a General on 14.010 read as fine before).
-            txBlocked={!radio.txAllowed}
-            onCommit={onCommitDial}
-            digitTune={digitTune}
-            onTuneHz={tuneBy}
-            // THE optimistic dial, and the only readout in the app that gets one: the main dial of
-            // a remote cockpit. Passed explicitly rather than read from the context inside the
-            // readout, because every other readout in the tree (the top bar, Settings, the memory
-            // rows) must keep showing the station's own number and nothing else.
-          />
-        </div>
-        {frequencyExtras && <div className="ch-freq-extras">{frequencyExtras}</div>}
-        <div className="ch-band">{bandControl}</div>
-      </div>
-
-      {/* The actions ride at the END of the mode controls' own wrapping row, not as a header item
-          after it. As a header item they were placed by their own width after a cluster that had
-          already taken a whole line, so whenever the cluster wrapped they took a further line of
-          their own (⊞ Panels and CAT alone at the right, a band of empty header above the scope)
-          even when the cluster's last line had room for them. Inside it, `margin-left: auto`
-          keeps them flush right on whichever line they land. With no mode controls passed they
-          stay the header item they always were. */}
-      {children != null ? <div className="ch-mode-extras">{children}{actionsBox}</div> : actionsBox}
+    <div
+      className="ch-readout well"
+      ref={readoutRef}
+      title={
+        // The red readout's reason when the data MODE is the whole licence lock; every other
+        // lock keeps the red readout alone, as before.
+        radio.dataModeRefusal
+          ? dataModeLockTitle(radio.dataModeRefusal)
+          : digitTune
+            ? t('cockpit.header.readout.digitTune.title')
+            : wheelTune
+              ? t('cockpit.header.readout.wheelTune.title')
+              : undefined
+      }
+    >
+      <FrequencyReadout
+        dialMhz={dial}
+        size="hero"
+        editable={onCommitDial != null}
+        disabled={!catOk}
+        // TX-red means "you must not key here", so it is the LICENCE's answer, not the UI
+        // band table's. Derived from `!bandLabelForMhz(dial)` it alarm-coloured the readout
+        // for a whole off-band session — and receiving off the ham bands (WWV, shortwave,
+        // CB, marine, the gaps between band edges) is a supported use case, operator ruling
+        // 2026-08-13. `radio.txAllowed` is the backend's privileges answer for this dial AND
+        // mode: it knows the non-US `Open` class, and the no-privilege gaps INSIDE a band
+        // that a frequency table cannot see (a General on 14.010 read as fine before).
+        txBlocked={!radio.txAllowed}
+        onCommit={onCommitDial}
+        digitTune={digitTune}
+        onTuneHz={tuneBy}
+        // THE optimistic dial, and the only readout in the app that gets one: the main dial of
+        // a remote cockpit. Passed explicitly rather than read from the context inside the
+        // readout, because every other readout in the tree (the top bar, Settings, the memory
+        // rows) must keep showing the station's own number and nothing else.
+      />
+      {caption}
     </div>
+  )
+}
+
+/** THE POWER SLIDER: RF power or, in the digital cockpits, Drive (the transmit audio level). A configuration
+ *  control on the transmit path, not a transmit control: it keys nothing. The header's own, and FT's radio
+ *  line's (the FT screen has no header). */
+export function CockpitPower({ power }: { power: CockpitHeaderPower }) {
+  const powerValue = power.value
+  return (
+    <label
+      className={`cockpit-pwr${power.unit === '%' ? ' ph-power' : ''}`}
+      title={
+        power.title ??
+        t('cockpit.header.power.title', {
+          label: power.label ?? t('cockpit.header.power.label'),
+        })
+      }
+    >
+      <span>{power.label ?? t('cockpit.header.power.label')}</span>
+      <WheelRange wheelStep={power.wheelStep} disabled={powerValue == null}
+        type="range"
+        min={0}
+        max={power.unit === '%' ? 100 : 1}
+        step={power.unit === '%' ? 1 : 0.01}
+        // Drive-unit sliders (tx_level, 0-1) use a square-law curve between slider
+        // POSITION and the underlying level: position^2 -> level, sqrt(level) ->
+        // position. The real hardware-usable drive range (0 up to just past where ALC
+        // engages) sits in only the bottom ~15-20% of a linear slider, so this spreads
+        // that critical region across most of the travel. The '%' RF-power sliders
+        // (Phone/SSTV) are a different backend value entirely and stay linear. What
+        // tx_level itself means is completely unchanged - only how far the slider
+        // travels to reach a given level. Rounded to the 0.01 step grid: an unrounded
+        // sqrt() rarely lands on a step boundary, and a step-mismatched range input
+        // value fails HTML5 constraint validation.
+        value={
+          power.unit === 'drive'
+            ? Math.round(Math.sqrt(powerValue ?? 0) * 100) / 100
+            : powerValue ?? 0
+        }
+        style={{ visibility: powerValue == null ? 'hidden' : undefined }}
+        onChange={(e) => {
+          const raw = Number(e.target.value)
+          power.onChange(power.unit === 'drive' ? raw ** 2 : raw)
+        }}
+        onPointerDown={() => { power.onPointerDown?.() }}
+        onPointerUp={() => { power.onPointerUp?.() }}
+        aria-label={power.label ?? t('cockpit.header.power.label')}
+      />
+      <span className="cockpit-pwr-val">
+        {powerValue == null ? '—' : power.unit === '%' ? `${Math.round(powerValue)}%` : `${Math.round(powerValue * 100)}%`}
+      </span>
+    </label>
   )
 }

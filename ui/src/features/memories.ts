@@ -132,7 +132,7 @@ export interface MemoriesBank {
 /** How many ★ favorites the cockpit MEM strip shows, in master-array order (the same
  * order [`hotkeyRecallTarget`] counts). The strip is ONE non-wrapping row in a cockpit
  * header — past ten chips the surplus lives off the right edge, where it is unreadable
- * at header width and (past Ctrl+1..9) unreachable by keyboard. The strip counts the
+ * at header width and (past Ctrl+Shift+1..9) unreachable by keyboard. The strip counts the
  * rest on its ≡ button; the Memories section's ★ view ranks them so the order is
  * editable. Also read by MemoriesView to mark the ranks that are OFF the strip. */
 export const STRIP_FAVORITE_LIMIT = 10
@@ -523,7 +523,7 @@ export function deleteMemories(bank: MemoriesBank, ids: readonly string[]): Memo
  * store is shared with the cockpit strips and with a torn-off Memories window, so putting a
  * stale whole bank back would silently clobber anything they wrote in between. The index
  * matters beyond tidiness — master-array position IS the ★ favorite rank the cockpit strip
- * and Ctrl+1..9 read, so restoring to the end would quietly re-rank the strip. Entries are
+ * and Ctrl+Shift+1..9 read, so restoring to the end would quietly re-rank the strip. Entries are
  * applied in ascending index order (each insert shifts the ones after it) and an id that is
  * already back is skipped, so a double undo cannot duplicate a channel. */
 export function restoreMemories(
@@ -560,7 +560,7 @@ export function moveMemory(bank: MemoriesBank, id: string, dir: -1 | 1): Memorie
  * NEIGHBOURS, which is the wrong verb behind the ★ view's ▲▼: the rows there are the
  * master array filtered, so two visually adjacent stars can be twenty slots apart and a
  * press that swaps a star with a non-favorite changes nothing the operator can see.
- * Rank order is what the cockpit strip and Ctrl+1..9 read, so this is what reorders it. */
+ * Rank order is what the cockpit strip and Ctrl+Shift+1..9 read, so this is what reorders it. */
 export function moveFavorite(bank: MemoriesBank, id: string, dir: -1 | 1): MemoriesBank {
   const favIdx: number[] = []
   bank.memories.forEach((m, i) => {
@@ -735,12 +735,13 @@ export function planRecall(m: Memory, screenOn: (screen: MemoryScreen) => boolea
   return { view: 'phone', freqMhz: m.rxMhz, mode: m.mode, settingsPatch: patch }
 }
 
-/** Quick-recall hotkey policy: Ctrl+1..9 OR Cmd+1..9 → the Nth ★ favorite (1-indexed,
+/** Quick-recall hotkey policy: Ctrl+Shift+1..9 OR Cmd+Shift+1..9 → the Nth ★ favorite (1-indexed,
  * in bank order — the same order the cockpit MEM strip shows). Exactly ONE of Ctrl/Meta,
- * never both, and no Alt/Shift (other rigs' shortcuts). Cmd is accepted because on macOS
- * it is the native app-slot chord — and Ctrl+digit there is Mission Control's
- * Spaces-switching chord, consumed by the OS before the webview ever sees it, so Ctrl-only
- * meant NO working recall chord on a Mac with multiple Spaces (mac QA audit 2026-08-17).
+ * never both, Shift held, and no Alt. Shift is required because Ctrl+1..6 is FT's keyboard
+ * (WSJT-X's Tx rows, components/ftKeys), so Ctrl+digit recalls no memory anywhere and
+ * Ctrl+7..9 are unbound. Cmd is accepted because on macOS Ctrl+digit is Mission Control's
+ * Spaces-switching chord (mac QA audit 2026-08-17); there Cmd+Shift+3, 4 and 5 are the
+ * system's screenshot chords, so the hint names Ctrl+Shift (`memoryChord`).
  * Returns null when the chord isn't a recall chord or there's no favorite at that slot.
  * Pure so the policy is unit-tested; the DOM guard (ignore while typing in a field) stays
  * at the listener. */
@@ -748,7 +749,7 @@ export function hotkeyRecallTarget(
   e: { ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean; code: string },
   bank: MemoriesBank,
 ): Memory | null {
-  if (e.ctrlKey === e.metaKey || e.altKey || e.shiftKey) return null
+  if (e.ctrlKey === e.metaKey || e.altKey || !e.shiftKey) return null
   const digit = /^Digit([1-9])$/.exec(e.code)
   if (!digit) return null
   const favorites = bank.memories.filter((m) => m.favorite)

@@ -50,6 +50,9 @@ const NEVER_IMPORT: readonly string[] = [
   // part-way through one, the next sync would start mid-book and never fetch the pages before.
   'qrzFetchAfterLogid',
   'qrzFetchStartedUnix',
+  // Whose QRZ book those places are in, and the other books' places: this machine's too.
+  'qrzSyncBook',
+  'qrzSyncBooks',
   'eqslLastSync',
   // The LoTW DOWNLOAD cursor — the third of the same family, and the one that was missing.
   // A cursor means "I already have everything up to here", which is true of the machine that
@@ -108,6 +111,8 @@ const NEVER_IMPORT: readonly string[] = [
   // profile carries the club's master-log address), and so does the WSJT-X UDP API (`wsjtxUdp`),
   // a feed other programs listen to rather than a push to one logger.
   'dxkeeperHost',
+  // #529: the TCP ADIF output's host is its on/off too, for the same reasons.
+  'adifTcpHost',
   // The leave for other computers to send the WSJT-X requests that can arm TX. A profile carries
   // the feed (`wsjtxUdp`), but this is never loaded with one: a profile from a file must not be
   // able to turn it on, and one saved before it was turned on must not quietly turn it off.

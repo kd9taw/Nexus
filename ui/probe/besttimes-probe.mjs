@@ -3,7 +3,7 @@
 // The box (ui/src/components/prop/BestTimesPane.tsx) grows when its answer lands: the answer, five
 // windows, the week and a ten-band chart. In the dashboard rail beside a cockpit's TX strip and dock
 // (src/probe/besttimes.tsx), that growth must move no transmit control and cover none. At the
-// representative screens (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %) and at
+// safety screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %, under the floor, to 4K at 200 %) and at
 // 1366×768 and 900×600 (xs) with the app's own UI at 175 % the probe reads every transmit box before the answer and
 // after it, and asserts each is where it was, that the topmost thing at its centre is itself, and that
 // the box did draw its answer.
@@ -18,12 +18,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, LAPTOP, metrics, offMatrix } from './sizes.mjs'
+import { LAPTOP, SAFETY_CORE, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 // xs: 900×600 (the shell's own minimum window, off the matrix) at the app's 175 % is 514×343 effective — the
 // row that keeps the xs layout here; 1366×768 at 175 % is 780 px, sm.
-const SIZES = [...CORE, { ...LAPTOP, zoom: 1.75 }, { ...offMatrix(900, 600), zoom: 1.75 }]
+const SIZES = [...SAFETY_CORE, { ...LAPTOP, zoom: 1.75 }, { ...offMatrix(900, 600), zoom: 1.75 }]
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Every transmit box: its rounded rect, and whether the topmost thing at its centre is itself. */

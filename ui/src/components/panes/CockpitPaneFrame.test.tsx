@@ -127,6 +127,28 @@ describe('CockpitPaneFrame', () => {
     )
   })
 
+  it('a content-fit pane may also take its box’s spare height: it grows, and still never shrinks under its content', () => {
+    render(
+      <>
+        <CockpitPaneFrame title="Strip" fit="content">
+          <p>chips</p>
+        </CockpitPaneFrame>
+        <CockpitPaneFrame title="Stretched" fit="content" stretch>
+          <p>chips</p>
+        </CockpitPaneFrame>
+        <CockpitPaneFrame title="Feed" stretch>
+          <p>rows</p>
+        </CockpitPaneFrame>
+      </>,
+    )
+    expect(screen.getByLabelText('Strip').style.flex, 'the stock strip is what it always was').toBe('0 0 auto')
+    expect(screen.getByLabelText('Stretched').style.flex).toBe('1 0 auto')
+    expect(screen.getByLabelText('Stretched').getAttribute('data-fit')).toBe('content')
+    expect(screen.getByLabelText('Stretched').className).toBe('pane-frame')
+    // Without `fit` it does nothing: a feed is a feed.
+    expect(screen.getByLabelText('Feed').style.flex).toContain('1 1 0')
+  })
+
   it('renders pop-out / remove only when the cockpit supplies them', () => {
     const onPopOut = vi.fn()
     const onRemove = vi.fn()

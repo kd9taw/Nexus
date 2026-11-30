@@ -1,27 +1,28 @@
-// The left rail and the first-run wizard on laptop screens, in real Chrome: `scripts/browser-probe --desktop laptopfit`.
+// The navigation and the first-run wizard on laptop screens, in real Chrome: `scripts/browser-probe --desktop laptopfit`.
 //
-// WHY. On a laptop the rail drew about half its sections and hid the rest below a 4 px scrollbar, with
-// nothing to say they were there: at 1366×768 a fresh install showed 11 of 23, and at 1920×1080 Stats,
-// Contest, POTA/SOTA, Memories and Repeaters sat below the fold. And the first-run wizard's Back / Next
-// sat at the foot of a box taller than the window, so on the radio step a new operator had to find a
-// scrollbar to go on, while the step dots ran off the box in the longer languages.
+// WHY. On a laptop the left rail drew about half its sections and hid the rest below a 4 px scrollbar: at
+// 1366×768 a fresh install showed 11 of 23, and at 1920×1080 Stats, Contest, POTA/SOTA, Memories and
+// Repeaters sat below the fold (a "N more" cue then said so). The rail is gone: the eight areas are in the
+// global bar and each area's sections in the row under it, so nothing is below anything. And the first-run
+// wizard's Back / Next sat at the foot of a box taller than the window, so on the radio step a new operator
+// had to find a scrollbar to go on, while the step dots ran off the box in the longer languages.
 //
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/firstrun-api.ts (a fresh install: every section on, as shipped), over the supported
 // screens (1366×768 to 3840×2160) at the scalings people run them at. Each screen is the window a
 // maximised Nexus gets there: the screen in logical px, less the taskbar (48) and the title bar (31),
 // at that device pixel ratio; the app's own auto-fit then picks its zoom, as it does on the station.
-//   RAIL, at every size: every section is reachable (scrolled to, it is the topmost thing at its centre),
-//     the bottom cluster (mode badge, Settings) is on screen, and EITHER every section is in view at rest
-//     OR the "more below" cue is on screen and reachable — and pressing it brings the next hidden section
-//     into view. Scrolled to the end, the cue is gone. (A section list wider than the rail is reported as a NOTE: it predates this probe.)
+//   NAVIGATION, at every size (probe/nav-measure.mjs, the reading shell-probe uses over the whole matrix): every
+//     area and every section of the area on screen is wholly in the window and the topmost thing where it is
+//     drawn, AT REST: no bar and no nav scrolls or clips, the page does not scroll sideways, nothing runs past
+//     the window's edge, and the callsign, the TX lamp, CAT and the clock are on screen.
 //   WIZARD, at every size in English (and in German and Russian at 1366×768 at 100 and 175 % and 1920×1080): on every step the dialog is inside the
 //     window, every step dot is inside the dialog (none cut or run past its edge), nothing scrolls
 //     sideways, and the step's go-on button (Next, or Finish) is reachable WITHOUT scrolling the dialog —
 //     at the top of the step and at its foot.
-// THE CONTROLS, run every time: the rail with the cue taken away (a size whose rail overflows must then
-// go red), and the wizard with its step buttons put back in the flow (a step taller than the box must
-// then hide Next). If neither control can fail, the probe says so instead of passing.
+// THE CONTROLS, run every time: the areas put in a box that scrolls sideways (every size must then go red),
+// and the wizard with its step buttons put back in the flow (a step taller than the box must then hide
+// Next). If neither control can fail, the probe says so instead of passing.
 //
 // exit: 0 every size clear · 1 a red, or a control that could not fail · 2 a page never drew
 import { createServer } from 'vite'
@@ -31,6 +32,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
 import { at } from './sizes.mjs'
+import { NAV } from './nav-measure.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -52,8 +54,8 @@ const tagOf = ([W, H, s]) => `${W}×${H}@${Math.round(s * 100)}%`
 const LOCALES = ['en', 'de', 'ru']
 // The longer languages are measured where the wizard is tightest and at 1080p; English everywhere.
 const LOCALE_SCREENS = new Set(['1366×768@100%', '1366×768@175%', '1920×1080@100%'])
-// The controls. NO_CUE: the cue taken away. FLOW: the wizard's step buttons back in the flow.
-const NO_CUE = '.mode-nav-more{display:none!important}'
+// The controls. SCROLLER: the areas in a box that scrolls sideways. FLOW: the wizard's step buttons back in the flow.
+const SCROLLER = '.shell-areas{flex-wrap:nowrap!important;overflow-x:auto!important;max-width:9em!important}'
 const FLOW = '.ui-dialog .wizard-actions{position:static!important}'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -75,59 +77,7 @@ const HELPERS = `
     const q = el.getBoundingClientRect(), b = box.getBoundingClientRect()
     return q.top >= b.top - 0.5 && q.bottom <= b.bottom + 0.5 && q.left >= b.left - 0.5 && q.right <= b.right + 0.5
   }
-  const label = (b) => (b.querySelector('.mode-label')?.textContent ?? b.getAttribute('aria-label') ?? '').trim()
 `
-
-const RAIL = `(() => { ${HELPERS}
-  const nav = document.querySelector('.mode-nav'), top = document.querySelector('.mode-nav-top')
-  if (!nav || !top) return null
-  top.scrollTop = 0
-  const btns = [...top.querySelectorAll('button.mode-btn')]
-  const atRest = btns.filter((b) => within(b, top) && seen(b))
-  const hidden = btns.filter((b) => !atRest.includes(b)).map(label)
-  const cue = document.querySelector('.mode-nav-more')
-  const cueSeen = seen(cue)
-  const bottom = [...document.querySelectorAll('.mode-nav-bottom > *')].map((e) => [e.textContent.trim(), seen(e)])
-  const r = top.getBoundingClientRect()
-  return {
-    zoom: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1,
-    viewport: document.documentElement.getAttribute('data-viewport'),
-    total: btns.length, atRest: atRest.length, hidden, cueSeen,
-    // CSS px of the window the scroller takes, and the 'more' it holds.
-    scroller: [Math.round(r.height), Math.round(top.scrollHeight - top.clientHeight)],
-    btnH: Math.round(Math.max(...btns.map((b) => b.getBoundingClientRect().height))),
-    bottom, sideways: Math.max(nav.scrollWidth - nav.clientWidth, top.scrollWidth - top.clientWidth),
-    // What runs past the list's right edge, when something does.
-    wide: [...top.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > r.left + top.clientLeft + top.clientWidth + 0.5)
-      .map((e) => e.className + ':' + e.textContent.trim().slice(0, 12)).slice(0, 4),
-  }
-})()`
-
-const REACH_ALL = `(async () => { ${HELPERS}
-  const top = document.querySelector('.mode-nav-top')
-  const out = [...top.querySelectorAll('button.mode-btn')].filter((b) => !reach(b)).map(label)
-  // The scroll event (and so the cue's count) lands on the next frame: wait for it at each end.
-  top.scrollTop = top.scrollHeight
-  await new Promise((r) => setTimeout(r, 400))
-  const endCue = seen(document.querySelector('.mode-nav-more'))
-  top.scrollTop = 0
-  await new Promise((r) => setTimeout(r, 400))
-  return { unreachable: out, endCue }
-})()`
-
-// Press the cue, then: did a section that was hidden at rest come into view?
-const PRESS_CUE = `(async () => { ${HELPERS}
-  const top = document.querySelector('.mode-nav-top')
-  top.scrollTop = 0
-  const btns = [...top.querySelectorAll('button.mode-btn')]
-  const firstHidden = btns.find((b) => !(within(b, top) && seen(b)))
-  document.querySelector('.mode-nav-more')?.click()
-  await new Promise((r) => setTimeout(r, 900))
-  const ok = !!firstHidden && within(firstHidden, top) && seen(firstHidden)
-  top.scrollTop = 0
-  await new Promise((r) => setTimeout(r, 400))
-  return ok
-})()`
 
 const WIZ = (where) => `(() => { ${HELPERS}
   const d = document.querySelector('.ui-dialog')
@@ -150,16 +100,16 @@ const WIZ = (where) => `(() => { ${HELPERS}
   return res
 })()`
 
-function railFaults(m, reachAll, pressed) {
-  const f = []
-  if (m.total < 20) f.push(`only ${m.total} sections drawn (expected every shipped one)`)
-  for (const [t, on] of m.bottom) if (!on) f.push(`"${t}" at the rail's foot is not on screen`)
-  if (reachAll.unreachable.length) f.push(`unreachable: ${reachAll.unreachable.join(', ')}`)
-  if (m.hidden.length && !m.cueSeen) f.push(`${m.hidden.length} sections hidden with no cue (${m.hidden.join(', ')})`)
-  if (m.hidden.length && m.cueSeen && !pressed) f.push('pressing the cue did not bring a hidden section into view')
-  if (reachAll.endCue) f.push('the cue still shows with the list scrolled to its end')
-  if (!m.hidden.length && m.cueSeen) f.push('the cue shows with nothing hidden')
-  return f
+function railFaults(m) {
+  const red = []
+  if (m.areas !== 8) red.push(`${m.areas} areas in the bar, not 8`)
+  if (m.sections < 2) red.push(`${m.sections} section(s) in the row on Operate`)
+  if (m.hidden.length) red.push(`not on screen at rest: ${m.hidden.join(', ')}`)
+  if (m.scrollers.length) red.push(`scrolls or clips: ${m.scrollers.join(', ')}`)
+  if (m.pageSideways > 0) red.push(`the page scrolls sideways by ${m.pageSideways} px`)
+  if (m.pastEdge > 0) red.push(`the bars run ${m.pastEdge} px past the window`)
+  if (m.mustMissing.length) red.push(`off screen: ${m.mustMissing.join(', ')}`)
+  return red
 }
 function wizFaults(m, where) {
   const f = []
@@ -236,7 +186,7 @@ async function rail(screen, control) {
   try {
     await p.evaluate(`localStorage.clear(); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('probe.seen', '1'); localStorage.setItem('probe.level', 'experienced'); 1`)
     await p.call('Page.navigate', { url: `${origin}/#operate` })
-    if (!(await p.until(`!!document.querySelector('.mode-nav-top button.mode-btn') && !!document.documentElement.getAttribute('data-viewport')`, 100))) return { error: 'the rail never drew' }
+    if (!(await p.until(`!!document.querySelector('.shell-areas > .shell-area') && !!document.documentElement.getAttribute('data-viewport')`, 100))) return { error: 'the navigation never drew' }
     await sleep(800)
     // Anything that opened over the app on a fresh profile (a guide, a walk) is closed first.
     for (let i = 0; i < 3; i++) {
@@ -245,12 +195,12 @@ async function rail(screen, control) {
       await p.evaluate(`(() => { const d = document.querySelector('.gsg-dialog') ?? document.querySelector('.ui-dialog'); d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 1 })()`)
       await sleep(400)
     }
-    if (control) await p.css(NO_CUE)
+    if (control) await p.css(SCROLLER)
     await sleep(200)
-    const m = await p.evaluate(RAIL)
-    const reachAll = await p.evaluate(REACH_ALL)
-    const pressed = m.cueSeen ? await p.evaluate(PRESS_CUE) : null
-    return { m, reachAll, pressed }
+    // The app publishes the window's size a frame or two after it draws: read until it has.
+    let m = null
+    for (let i = 0; i < 40 && !m; i++) { m = await p.evaluate(NAV); if (!m) await sleep(150) }
+    return m ? { m } : { error: 'the app never published its window size' }
   } finally {
     await p.close()
   }
@@ -297,14 +247,12 @@ try {
       const r = await rail(screen, false)
       if (r.error) { console.error(`laptopfit-probe: ${tag}: ${r.error}`); code = 2; continue }
       const { m } = r
-      console.log(`laptopfit-probe: RAIL ${tag} (window ${win.w}×${win.h}, zoom ${m.zoom}, ${m.viewport}): ${m.atRest} of ${m.total} in view at rest, scroller ${m.scroller[0]} px holding ${m.scroller[1]} px more, buttons ${m.btnH} px, cue ${m.cueSeen ? 'shown' : 'none'}${m.hidden.length ? `; hidden: ${m.hidden.join(', ')}` : ''}`)
-      // Reported, not judged: a label a few px wider than its button predates this probe (origin/main).
-      if (m.sideways > 0) console.log(`laptopfit-probe: NOTE ${tag}: the section list is ${m.sideways} px wider than the rail (${m.wide.join(', ')})`)
-      const red = railFaults(m, r.reachAll, r.pressed)
-      if (red.length) { console.error(`laptopfit-probe: RED rail at ${tag} — ${red.join('; ')}`); code = code || 1 }
-      if (m.hidden.length && !cueControl) {
+      console.log(`laptopfit-probe: NAV ${tag} (window ${win.w}×${win.h}, zoom ${m.zoom}, ${m.vp}): ${m.areas} areas and ${m.sections} sections in view at rest, bar ${m.barH} px in ${m.barLines} line(s), row ${m.rowH} px in ${m.rowLines} line(s), fit ${m.fit}`)
+      const red = railFaults(m)
+      if (red.length) { console.error(`laptopfit-probe: RED navigation at ${tag} — ${red.join('; ')}`); code = code || 1 }
+      if (!cueControl) {
         const c = await rail(screen, true)
-        if (!c.error && railFaults(c.m, c.reachAll, c.pressed).some((s) => s.includes('no cue'))) cueControl = true
+        if (!c.error && railFaults(c.m).some((s) => s.includes('not on screen at rest') || s.includes('scrolls or clips'))) cueControl = true
       }
     }
     if (MODE !== 'rail') {
@@ -322,9 +270,9 @@ try {
       }
     }
   }
-  if (MODE !== 'wizard' && !cueControl) { console.error('laptopfit-probe: CONTROL FAILED — with the cue taken away no size went red; the rail check cannot fail'); code = code || 1 }
+  if (MODE !== 'wizard' && !cueControl) { console.error('laptopfit-probe: CONTROL FAILED — with the areas in a sideways scroller no size went red; the navigation check cannot fail'); code = code || 1 }
   if (MODE !== 'rail' && !flowControl) { console.error('laptopfit-probe: CONTROL FAILED — with the step buttons in the flow no step hid Next; the wizard check cannot fail'); code = code || 1 }
-  if (code === 0) console.log(`laptopfit-probe: PASS — every rail section reachable, the hidden ones announced by a cue that brings them into view, and the wizard's Next/Finish and step dots on screen on every step in en/de/ru, at ${SCREENS.map(tagOf).join(', ')}; each control caught`)
+  if (code === 0) console.log(`laptopfit-probe: PASS — every area and section on screen at rest with nothing scrolling, and the wizard's Next/Finish and step dots on screen on every step in en/de/ru, at ${SCREENS.map(tagOf).join(', ')}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

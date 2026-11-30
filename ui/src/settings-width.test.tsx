@@ -174,11 +174,11 @@ const maxWidth = (el: Element): string => applied(el, 'max-width') ?? 'none'
 // keeps that honest — it re-derives the same shapes from the real source, so a refactor that
 // moves a note out of a section fails here instead of quietly making these boxes fictional.
 
-const TIERS = ['xs', 'sm', 'md', 'lg', 'xl'] as const
+const TIERS = ['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'] as const
 type Tier = (typeof TIERS)[number]
 /** The tiers where the panel is unbound — and, by construction, the only ones where any of
  *  the caps below are live. Everything else must be bit-identical to the shipped layout. */
-const WIDE: Tier[] = ['md', 'lg', 'xl']
+const WIDE: Tier[] = ['md', 'lg', 'xl', 'xxl', 'xxxl']
 const NARROW: Tier[] = ['xs', 'sm']
 
 interface Boxes {
@@ -415,6 +415,15 @@ describe('what the width reaches inside Settings', () => {
     const shrunk = WIDE.filter((t) => maxWidth(at(t).roster) !== 'none')
       .map((t) => `${t} → ${maxWidth(at(t).roster)}`)
     expect(shrunk, 'the roster is rows — capping it would waste the width the rows want').toEqual([])
+  })
+
+  it('lets a radio card head wrap, so its buttons never push past a narrow card column', () => {
+    // The cards stand in columns of 360 px at lg beside the status column (about 375 px drawn at 1920×1080), and a radio
+    // card's head is the name, the badge and three buttons: on one unbreakable line it ran 48 px past the card and the
+    // Radios section scrolled sideways (radioswitch probe). The head wraps; the name keeps a usable basis of its own.
+    const head = at('lg').rosterName.parentElement!
+    expect(applied(head, 'flex-wrap'), 'the radio card head is one unbreakable line').toBe('wrap')
+    expect(applied(at('lg').rosterName, 'flex'), 'the name has no basis, so it shrinks to nothing before anything wraps').toBe('1 1 10em')
   })
 
   it('none of the caps are live below the widening', () => {

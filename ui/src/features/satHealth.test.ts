@@ -7,7 +7,7 @@
 // facts, and guessing either one is how a re-entered bird kept its ★ with no
 // mark anywhere.
 import { describe, it, expect } from 'vitest'
-import { satBirdHealth, satExcludedHealth } from './satHealth'
+import { isGoneStatus, isInOrbitStatus, satBirdHealth, satExcludedHealth } from './satHealth'
 
 describe('satBirdHealth (a bird that HAS a row — elements exist)', () => {
   it('an alive bird with a live amateur transmitter is unmarked', () => {
@@ -26,6 +26,13 @@ describe('satBirdHealth (a bird that HAS a row — elements exist)', () => {
     expect(satBirdHealth('dead', true)?.tone).toBe('dead')
     expect(satBirdHealth('re-entered', true)?.label).toBe('re-entered')
     expect(satBirdHealth('re-entered', true)?.tone).toBe('dead')
+  })
+
+  it('marks a bird whose launch failed as gone, not as an unknown status', () => {
+    const h = satBirdHealth('launch failed', true)
+    expect(h?.label).toBe('launch failed')
+    expect(h?.tone).toBe('dead')
+    expect(h?.title).toMatch(/never reached orbit/)
   })
 
   it('marks an ALIVE bird whose amateur transmitters have all gone quiet', () => {
@@ -51,6 +58,34 @@ describe('satBirdHealth (a bird that HAS a row — elements exist)', () => {
 
   it('flags a pre-launch bird as not yet workable', () => {
     expect(satBirdHealth('future', true)?.label).toBe('pre-launch')
+  })
+
+  // SatNOGS renamed its working-bird status from `alive` to `in orbit` in
+  // 2026-08, and the mirror passes the word through as it arrived — every
+  // live bird in the published catalog now reads `in orbit`. It must read
+  // exactly as `alive` did, never as an unseen word under the grey chip.
+  it('reads the post-rename "in orbit" exactly as "alive"', () => {
+    expect(satBirdHealth('in orbit', true)).toBeNull()
+    expect(satBirdHealth('in orbit', undefined)).toBeNull()
+    expect(satBirdHealth('in orbit', false)).toEqual(satBirdHealth('alive', false))
+  })
+
+  it('isGoneStatus is the not-coming-back set satBirdHealth marks gone', () => {
+    for (const s of ['dead', 're-entered', 'launch failed']) {
+      expect(isGoneStatus(s), s).toBe(true)
+      expect(satBirdHealth(s, true)?.tone, s).toBe('dead')
+    }
+    for (const s of ['in orbit', 'alive', 'future', '', null, undefined]) {
+      expect(isGoneStatus(s), String(s)).toBe(false)
+    }
+  })
+
+  it('isInOrbitStatus knows both spellings and nothing else', () => {
+    expect(isInOrbitStatus('in orbit')).toBe(true)
+    expect(isInOrbitStatus('alive')).toBe(true)
+    for (const s of ['dead', 're-entered', 'launch failed', 'future', '', null, undefined]) {
+      expect(isInOrbitStatus(s), String(s)).toBe(false)
+    }
   })
 })
 

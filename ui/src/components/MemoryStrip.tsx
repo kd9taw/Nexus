@@ -9,7 +9,7 @@
 // The row is ONE line (flex-wrap: nowrap) and that IS the header-height bound —
 // never let it become a column again. Bounded sideways too: only the first
 // STRIP_FAVORITE_LIMIT favorites get a chip, because past that they sit off the
-// right edge of a header-width row, unreadable and (past Ctrl+1..9) unreachable
+// right edge of a header-width row, unreadable and (past Ctrl+Shift+1..9) unreachable
 // by keyboard. The surplus is COUNTED on ≡, which is the button that opens the
 // one place they can be re-ranked. ＋ therefore saves at rank 1: appended, a new
 // star with a full strip would be saved and invisible — the same silent "＋ did
@@ -17,7 +17,7 @@
 //
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). Every operator-visible
 // string comes from the catalog. What does NOT: the memory's own name, its dial frequency, its
-// mode, its CTCSS tone and the keyboard chord `modChord` prints — the chord is a key name, and a
+// mode, its CTCSS tone and the keyboard chord `memoryChord` prints — the chord is a key name, and a
 // tone is a number that must never pick up a decimal comma.
 import {
   memoriesStore,
@@ -29,7 +29,7 @@ import {
   type MemoryScreen,
 } from '../features/memories'
 import { t } from '../i18n'
-import { modChord } from '../platform'
+import { memoryChord } from '../platform'
 
 export interface MemoryStripProps {
   /** Current dial (MHz) — what "＋ Save" captures + the active-chip highlight. */
@@ -87,10 +87,10 @@ export function MemoryStrip({ dialMhz, mode, screen, onRecall, onManage }: Memor
       </button>
       {shown.map((m, i) => {
         const active = Math.abs(m.rxMhz - dialMhz) < MATCH_EPS
-        // The first 9 favorites are recallable from any section via Ctrl/⌘+1..9 (App's
+        // The first 9 favorites are recallable from any section via Ctrl+Shift+1..9 (App's
         // global hotkey); surface it in the tooltip so it's discoverable — in the
-        // platform's own vocabulary (Ctrl on a Mac is the Spaces chord, so it reads ⌘).
-        const hotkey = i < 9 ? ` · ${modChord(i + 1)}` : ''
+        // platform's own vocabulary (⌃⇧ on a Mac).
+        const hotkey = i < 9 ? ` · ${memoryChord(i + 1)}` : ''
         return (
           <button
             key={m.id}

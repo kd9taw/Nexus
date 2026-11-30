@@ -11,6 +11,7 @@
  * no api, no storage.
  */
 import type { CredStatus } from '../types'
+import { displayDate } from '../features/dateFormat'
 
 /** The seven states a connector row can be in.
  *  - `none`    — no credential stored; nothing has been configured (grey)
@@ -105,7 +106,8 @@ export function whenLabel(unix: number | null | undefined, now = Date.now()): st
   if (m < 60) return `${m}m ago`
   const h = Math.floor(m / 60)
   if (h < 48) return `${h}h ago`
-  return new Date(unix * 1000).toLocaleDateString()
+  const d = new Date(unix * 1000)
+  return displayDate(d, 'local', () => d.toLocaleDateString())
 }
 
 /** The second line of a row: when it last worked, or when and why it last failed. Empty

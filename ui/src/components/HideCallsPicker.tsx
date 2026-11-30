@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react'
 import { unhideScoped, useHideCalls, type ScopedHide } from '../features/hideCalls'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
+import { displayUtcDay } from '../features/dateFormat'
 
 /** When a scoped hide ends, as the operator's clock in UTC reads it: HH:MM, with the date when it
  *  is not today's. */
@@ -24,7 +25,7 @@ function untilLabel(h: ScopedHide): string {
   const now = new Date()
   const hhmm = end.toISOString().slice(11, 16)
   const sameDay = end.toISOString().slice(0, 10) === now.toISOString().slice(0, 10)
-  return t('hideCalls.scoped.until', { time: sameDay ? hhmm : `${end.toISOString().slice(0, 10)} ${hhmm}` })
+  return t('hideCalls.scoped.until', { time: sameDay ? hhmm : `${displayUtcDay(end)} ${hhmm}` })
 }
 
 export function HideCallsPicker() {

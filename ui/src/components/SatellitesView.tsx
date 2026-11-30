@@ -26,7 +26,8 @@
 // binding prints (MODE_FM/MODE_SSB below), and the sky dome's own plate text —
 // those plates are SIZED from the string by the viewBox arithmetic this file
 // documents at length, so they are instrument tick labels, not prose.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { createPortal } from 'react-dom'
 import type {
   AppSnapshot,
   NeedTag,
@@ -49,7 +50,6 @@ import {
   getSatSked,
   getSatDetail,
   getSettings,
-  setSettings,
   setPegLock,
   confirmSatUplink,
   setSatTransponder,
@@ -59,10 +59,11 @@ import {
   getSatTrackStatus,
   fetchTlesNow,
 } from '../api'
+import { patchPanelSettings } from '../settings/panelSettings'
 import { NEED_CHIP } from '../features/needVisuals'
 import { SAT_VFO_MAPS, satVfoLabel, satVfoPair } from '../features/satVfo'
 import { isSatChased, satChaseKeys, satChasingSet, toggleSatChasing } from '../features/satChase'
-import { satBirdHealth, satExcludedHealth } from '../features/satHealth'
+import { isGoneStatus, isInOrbitStatus, satBirdHealth, satExcludedHealth } from '../features/satHealth'
 import { elementBandParts, elementBandSummary } from '../features/elementBands'
 import {
   ackSatSeedNotice,
@@ -102,6 +103,9 @@ import { Dialog } from './ui/Dialog'
 import { useFocusReturn } from '../focusReturn'
 import { useTheme } from '../useTheme'
 import { fmtDistanceKm, fmtSpeedKmS, useUnits } from '../units'
+import { SectionToolbar } from './SectionToolbar'
+import { satSlotsNow, subscribeSatSlots, useSatSlots, type SatSlot } from '../features/sections/satSlots'
+import { displayDate } from '../features/dateFormat'
 
 interface Props {
   /** Bird to select (map click hand-off). The section follows changes. */
@@ -121,6 +125,12 @@ interface Props {
   onOpenLogbook?: (call: string, id?: string | null) => void
   /** Apply a snapshot the log strip's hunt-tag ✕ answered (LogEntry's `onSnap`). */
   onSnap?: (s: AppSnapshot) => void
+  /** The lead of the Satellites section's board (features/sections/satsBoard): the same view and the same state,
+   *  its header the section toolbar (the tracking ■ stop in it, so no tab or place can hide it), the schedule pane
+   *  tabbed (Schedule, Birds on a laptop-wide board, Sked), and the Pass, Frequencies · transponder, Log
+   *  and Birds parts drawn into the board's places when they stand (features/sections/satSlots), in its own box
+   *  when they do not. Off the board (the pop-out window) the view draws its two columns as always. */
+  section?: boolean
 }
 
 const SCHEDULE_HOURS = 48
@@ -266,7 +276,7 @@ const SKED_FOOTPRINT_LIMIT_KM = 3300
 const ymd = (unix: number) => {
   const d = new Date(unix * 1000)
   const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  return displayDate(d, 'local', () => `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`)
 }
 
 /** SKED WITH A STATION — the section's two-observer band.
@@ -287,9 +297,10 @@ const ymd = (unix: number) => {
  * COLLAPSED BY DEFAULT, because its height comes out of the schedule's row
  * count in this bounded column (see `.sats-plan`). Closed it is one control
  * strip; open it is a disclosure the operator chose. */
-function SkedBand({ favKey, nowSecs }: { favKey: string; nowSecs: number }) {
+function SkedBand({ favKey, nowSecs, tab = false }: { favKey: string; nowSecs: number; tab?: boolean }) {
   const units = useUnits()
-  const [open, setOpen] = useState(false)
+  // On the section's board the band is the schedule pane's Sked tab: shown open, the tab its one click (no disclosure).
+  const [open, setOpen] = useState(tab)
   const [peer, setPeer] = useState('')
   const [busy, setBusy] = useState(false)
   // The backend's refusals are sentences about the box the operator just typed
@@ -324,14 +335,16 @@ function SkedBand({ favKey, nowSecs }: { favKey: string; nowSecs: number }) {
   return (
     <section className="sats-sked" data-testid="sats-sked">
       <div className="sats-sked-strip">
-        <button
-          type="button"
-          className="sats-sked-disclose"
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
-        >
-          {open ? '▾' : '▸'} {t('sat.sked.head')}
-        </button>
+        {!tab && (
+          <button
+            type="button"
+            className="sats-sked-disclose"
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+          >
+            {open ? '▾' : '▸'} {t('sat.sked.head')}
+          </button>
+        )}
         {open && (
           <>
             <input
@@ -457,9 +470,9 @@ function SkedBand({ favKey, nowSecs }: { favKey: string; nowSecs: number }) {
  * SatNOGS calls dead sinks to the bottom. Score is for RANKING only — the UI
  * never shows a made-up number. */
 function passScore(p: SatPass): number {
-  const dead = p.status === 'dead' || p.status === 're-entered'
+  const dead = isGoneStatus(p.status)
   const durMin = (p.losUnix - p.aosUnix) / 60
-  return (dead ? -1000 : 0) + p.maxElDeg + Math.min(durMin, 15) * 0.8 + (p.status === 'alive' ? 8 : 0)
+  return (dead ? -1000 : 0) + p.maxElDeg + Math.min(durMin, 15) * 0.8 + (isInOrbitStatus(p.status) ? 8 : 0)
 }
 
 /** The pass-quality ladder — the section's ONE quality vocabulary. The
@@ -482,9 +495,9 @@ function whyLine(p: SatPass, nowSecs: number): string {
   const el = Math.round(p.maxElDeg)
   const dur = Math.max(1, Math.round((p.losUnix - p.aosUnix) / 60))
   const status =
-    p.status === 'alive'
+    isInOrbitStatus(p.status)
       ? t('sat.why.alive')
-      : p.status === 'dead' || p.status === 're-entered'
+      : isGoneStatus(p.status)
         ? // The upstream status word, printed as it arrived (uppercased for the
           // line's voice) — the source's report, not ours to reword.
           t('sat.why.reported', { status: p.status.toUpperCase() })
@@ -1701,8 +1714,8 @@ const withBaud = (mode: string | null, baud: number | null | undefined) =>
  * stale line with a refresh fix.
  *
  * The two Settings switches (satDopplerOff, satVfoMap) are MIRRORED here live —
- * Settings ▸ Radio stays canonical, writes go read-modify-write through
- * getSettings → setSettings (the OperateCockpit precedent) so nothing else in
+ * Settings ▸ Radio stays canonical, writes go through the panel-side settings
+ * writer (settings/panelSettings: a fresh read, the one listed key) so nothing else in
  * the settings object is clobbered. The rail never flips a default itself:
  * every change is the operator's click on this pass, right now.
  *
@@ -2224,7 +2237,7 @@ function SatLockOn({ onLockOn }: { onLockOn: () => void }) {
  *  and the pass column's. */
 const SATS_COLUMN_VARS = ['--sats-col-a', '--sats-col-b'] as const
 
-export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLogbook, onSnap }: Props) {
+export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLogbook, onSnap, section = false }: Props) {
   const [nativeView, setView] = useState<SatView | null>(null)
   const [favs, setFavs] = useState<Set<string>>(() => satChasingSet())
   const [nativeSchedule, setSchedule] = useState<SatPass[]>([])
@@ -2354,6 +2367,62 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   const [discOpen, setDiscOpen] = useState<boolean | null>(null)
   // Past the row cap, "show all N" — reset when the band collapses.
   const [discAll, setDiscAll] = useState(false)
+  // THE SECTION BOARD'S PLACES (features/sections/satSlots), read only as the board's lead: off the board every
+  // part stands where it always stood. And the schedule pane's tab there (Schedule, Birds, Sked).
+  const satSlots = useSatSlots()
+  const place = (k: SatSlot): HTMLElement | null => (section ? (satSlots[k] ?? null) : null)
+  const globeSlot = place('satGlobe')
+  const globeInto = (el: ReactElement) => (globeSlot ? createPortal(el, globeSlot) : el)
+  const [satTab, setSatTab] = useState<'schedule' | 'birds' | 'sked'>('schedule')
+  // THE LOG BOX NEVER REMOUNTS AS THE BOARD REARRANGES. A portal whose target changes (the Log place appearing or
+  // going as the window crosses a frame line) mounts its content afresh, and LogEntry holds the contact in its own
+  // state: a contest strip keeps no draft, so during Field Day a half-typed contact was lost, and the caret dropped
+  // out of the box at any time. So on the board the strip is portaled ONCE, into a host of its own that never
+  // changes, and it is the host that moves: into the Log place while one stands, else into its home in the lead's
+  // body (`logHomeRef`, where the strip stood before). It moves the instant a place is named or withdrawn (the
+  // place's own mount/unmount, before the withdrawn place leaves the page), and a box the operator was typing in
+  // gets the focus back. `display: contents`: the host draws no box, so the strip lays out exactly as it did.
+  // THE MOVE IS NOT A BLUR. Chromium fires focusout when a node holding the focus is re-inserted, and the call box's
+  // blur is a commit (it binds a contest serial to the call during Field Day, starts a lookup otherwise): a half-typed
+  // call must not be committed because the window crossed a frame line. So the move uses `moveBefore` where the engine
+  // has it (an atomic move: the focus stays and no focus event fires), and any focusout during the move is stopped at
+  // the host, before the strip's handlers hear it (the fallback engines, which then get the focus handed back).
+  const [logHost] = useState(() => {
+    const el = document.createElement('div')
+    el.className = 'sats-log-host'
+    el.style.display = 'contents'
+    return el
+  })
+  const logHomeRef = useRef<HTMLDivElement>(null)
+  const settleLogHost = useCallback(() => {
+    const to = satSlotsNow().satLog ?? logHomeRef.current
+    if (!to || logHost.parentNode === to) return
+    const active = document.activeElement
+    const typing = active instanceof HTMLElement && logHost.contains(active) ? active : null
+    const hush = (e: FocusEvent) => e.stopPropagation()
+    logHost.addEventListener('focusout', hush, true)
+    try {
+      // `moveBefore` moves only within one document tree: the host's first placement (detached) is an insert.
+      const atomic = (to as HTMLElement & { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore
+      if (atomic && logHost.isConnected && to.isConnected) atomic.call(to, logHost, null)
+      else to.appendChild(logHost)
+    } finally {
+      logHost.removeEventListener('focusout', hush, true)
+    }
+    if (typing && document.activeElement !== typing) typing.focus({ preventScroll: true })
+  }, [logHost])
+  useLayoutEffect(() => {
+    if (!section) return
+    const off = subscribeSatSlots(settleLogHost)
+    return () => {
+      off()
+      logHost.remove()
+    }
+  }, [section, logHost, settleLogHost])
+  // …and after every render, for the home's first appearance (it mounts with the lead).
+  useLayoutEffect(() => {
+    if (section) settleLogHost()
+  })
 
   // Map click hand-off: follow later clicks too, not just the mount value.
   useEffect(() => {
@@ -2621,8 +2690,8 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
         // snapshot — the live SatNOGS status and the stamped `earn` (matched
         // by bird + AOS, detailEarn's ±180 s tolerance). Non-★ rows carry
         // NEITHER: earn is stamped only by get_sat_pass_needs (the
-        // declined-cost ruling) and the snapshot's status reads 'alive' for
-        // every admitted bird (the discovery band's no-status-chip refusal,
+        // declined-cost ruling) and the snapshot's status reads a live-bird
+        // status for every admitted bird (the discovery band's no-status-chip refusal,
         // same reason) — so no claim, never a guessed one.
         const fav = isSatChased(p.name, p.norad, chaseKeys)
         const live = fav
@@ -3078,14 +3147,13 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   }
 
   // Live mirrors of the two Settings ▸ Radio switches the readiness rail can
-  // fix in place. Read-modify-write (getSettings → spread → setSettings, the
-  // OperateCockpit precedent): the one field changes, nothing else rides along
-  // wrong. Local state updates only after the write succeeds — the rail must
+  // fix in place. Through the panel-side settings writer (settings/panelSettings):
+  // the one listed field changes over a fresh read, nothing else rides along, and
+  // this view cannot write any other setting. Local state updates only after the write succeeds — the rail must
   // never show a switch position the store refused.
   const writeDopplerOn = () => {
     settingsWriteBusy.current = true
-    getSettings()
-      .then((s: Settings) => setSettings({ ...s, satDopplerOff: false }))
+    patchPanelSettings(() => ({ satDopplerOff: false }))
       .then(() => setDopplerOn(true))
       .catch((e) =>
         pushToast(t('sat.toast.doppler.failed', { error: `${e instanceof Error ? e.message : e}` }), 'error'),
@@ -3221,1302 +3289,1247 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
   /** Title for the work affordances — honest about what an arm will drive. */
   const workTitle = rotorOn ? t('sat.work.title.rotor') : t('sat.work.title.noRotor')
 
-  return (
-    <div className="sats-view" ref={viewRef} style={columnShareStyle(colShare, SATS_COLUMN_VARS)}>
-      <header className="sats-head">
-        <h1>{t('sat.head.title')}</h1>
-        {/* ONE LINE (2026-08-03 pass rebuild). The header used to wrap to two
-            lines at the 1024×768 floor — and it wrapped EXACTLY when a pass went
-            live, because the tracking badge pushed it over. The badge moved to
-            the arm bar below, and the provenance sentence ("modelled from
-            Celestrak elements, N d old") folded into the refresh chip's own
-            tooltip: FT8-console technique 7, density won by changing the
-            control type rather than the type size. */}
-        <span className="sats-sub">{t('sat.head.sub')}</span>
-        {/* The birds the age does not speak for — drifting, or held back past
-            30 d — as a share of the catalog, so "30 of 367 sit out" cannot
-            read like "51 of 100". Dim: it is a fact about a working catalog,
-            not a warning. */}
-        {bandNote && (
-          <span
-            className="sats-sub"
-            data-testid="sat-element-bands"
-            title={t('sat.head.bands.title')}
-          >
-            {bandNote}
-          </span>
-        )}
-        {/* Stale elements stop being a dim parenthetical (the appliance's own
-            failure mode — it buries `tledate`): an amber chip the eye lands
-            on — and the chip IS the manual refresh now (fetch_tles_now,
-            phase 2). The old "there is no manual refresh" tooltip line is
-            dead because the claim is. */}
-        {view && tleStale && (
+  const bandNoteEl = (
+    <>
+      {/* The birds the age does not speak for — drifting, or held back past
+          30 d — as a share of the catalog, so "30 of 367 sit out" cannot
+          read like "51 of 100". Dim: it is a fact about a working catalog,
+          not a warning. */}
+      {bandNote && (
+        <span
+          className="sats-sub"
+          data-testid="sat-element-bands"
+          title={t('sat.head.bands.title')}
+        >
+          {bandNote}
+        </span>
+      )}
+    </>
+  )
+  const refreshChips = (
+    <>
+      {/* Stale elements stop being a dim parenthetical (the appliance's own
+          failure mode — it buries `tledate`): an amber chip the eye lands
+          on — and the chip IS the manual refresh now (fetch_tles_now,
+          phase 2). The old "there is no manual refresh" tooltip line is
+          dead because the claim is. */}
+      {view && tleStale && (
+        <button
+          type="button"
+          className="sat-chip stale"
+          disabled={tleRefreshing}
+          onClick={() => void refreshTles()}
+          title={t('sat.head.stale.title', { days: view.tleAgeDays.toFixed(1) })}
+        >
+          {/* Unit spelled out: the chip voice is uppercase, and "9 d" would
+              render as the wrong unit "9 D". Always plural — stale starts
+              past 14 days. */}
+          {t('sat.head.stale.chip', { days: Math.round(view.tleAgeDays) })}{' '}
+          {tleRefreshing ? t('sat.head.stale.refreshing') : t('sat.head.stale.refresh')}
+        </button>
+      )}
+      {/* THE SECTION'S MANUAL REFRESH when nothing is wrong. The amber chip
+          above IS the refresh, but under median semantics it correctly
+          disappears on a healthy catalog — which used to take the section's
+          only refresh affordance with it (leaving the arm-confirm, the armed
+          rail past 14 d, and Settings ▸ Satellites ▸ Orbital elements). It is
+          here with no elements at all, too: that is when fetching them is
+          the only thing to do. Quiet by construction — it states no age and
+          makes no claim, so it can never be the warning that lied. Exactly
+          one of the two chips renders. */}
+      {!tleStale && (
+        <button
+          type="button"
+          className="sat-chip quiet"
+          disabled={tleRefreshing}
+          onClick={() => void refreshTles()}
+          title={
+            view
+              ? t('sat.head.quiet.title', {
+                  days: view.tleAgeDays.toFixed(1),
+                  sets: view.usableCount,
+                })
+              : t('sat.head.quiet.titleEmpty')
+          }
+        >
+          {tleRefreshing ? t('sat.head.quiet.refreshing') : t('sat.head.quiet.refresh')}
+        </button>
+      )}
+    </>
+  )
+  const popOutBtn = (
+    <>
+      {onPopOut && (
+        <button className="sat-chip quiet" onClick={onPopOut} title={t('sat.head.popOut.title')}>⧉</button>
+      )}
+    </>
+  )
+  const seedNoticeEl = (
+    <>
+      {/* THE SEED NOTICE. The app starred birds on the operator's behalf, so
+          it says so — a silent mutation of their ★ set would be the app
+          having an opinion it never admitted to. Lives INSIDE the header
+          (flex-basis:100%, its own line) rather than as a new grid child:
+          .sats-view's rows are `auto auto minmax(0,1fr)` and an extra
+          column-1 item would push the schedule out of the grower row. */}
+      {seedNotice && (
+        <div className="sats-seed-notice">
+          <span>{t('sat.head.seed.notice', { count: seedNotice.names.length })}</span>
           <button
             type="button"
-            className="sat-chip stale"
-            disabled={tleRefreshing}
-            onClick={() => void refreshTles()}
-            title={t('sat.head.stale.title', { days: view.tleAgeDays.toFixed(1) })}
+            // The glyph is not a name a screen reader can use, and this is
+            // the notice's only control.
+            aria-label={t('sat.head.seed.dismiss.aria')}
+            title={t('sat.head.seed.dismiss.title')}
+            onClick={() => {
+              ackSatSeedNotice()
+              setSeedNotice(null)
+            }}
           >
-            {/* Unit spelled out: the chip voice is uppercase, and "9 d" would
-                render as the wrong unit "9 D". Always plural — stale starts
-                past 14 days. */}
-            {t('sat.head.stale.chip', { days: Math.round(view.tleAgeDays) })}{' '}
-            {tleRefreshing ? t('sat.head.stale.refreshing') : t('sat.head.stale.refresh')}
+            ✕
           </button>
-        )}
-        {/* THE SECTION'S MANUAL REFRESH when nothing is wrong. The amber chip
-            above IS the refresh, but under median semantics it correctly
-            disappears on a healthy catalog — which used to take the section's
-            only refresh affordance with it (leaving the arm-confirm, the armed
-            rail past 14 d, and Settings ▸ Satellites ▸ Orbital elements). It is
-            here with no elements at all, too: that is when fetching them is
-            the only thing to do. Quiet by construction — it states no age and
-            makes no claim, so it can never be the warning that lied. Exactly
-            one of the two chips renders. */}
-        {!tleStale && (
-          <button
-            type="button"
-            className="sat-chip quiet"
-            disabled={tleRefreshing}
-            onClick={() => void refreshTles()}
-            title={
-              view
-                ? t('sat.head.quiet.title', {
-                    days: view.tleAgeDays.toFixed(1),
-                    sets: view.usableCount,
-                  })
-                : t('sat.head.quiet.titleEmpty')
-            }
-          >
-            {tleRefreshing ? t('sat.head.quiet.refreshing') : t('sat.head.quiet.refresh')}
-          </button>
-        )}
-        {onPopOut && (
-          <button className="sat-chip quiet" onClick={onPopOut} title={t('sat.head.popOut.title')}>⧉</button>
-        )}
-        {/* THE SEED NOTICE. The app starred birds on the operator's behalf, so
-            it says so — a silent mutation of their ★ set would be the app
-            having an opinion it never admitted to. Lives INSIDE the header
-            (flex-basis:100%, its own line) rather than as a new grid child:
-            .sats-view's rows are `auto auto minmax(0,1fr)` and an extra
-            column-1 item would push the schedule out of the grower row. */}
-        {seedNotice && (
-          <div className="sats-seed-notice">
-            <span>{t('sat.head.seed.notice', { count: seedNotice.names.length })}</span>
-            <button
-              type="button"
-              // The glyph is not a name a screen reader can use, and this is
-              // the notice's only control.
-              aria-label={t('sat.head.seed.dismiss.aria')}
-              title={t('sat.head.seed.dismiss.title')}
-              onClick={() => {
-                ackSatSeedNotice()
-                setSeedNotice(null)
-              }}
-            >
-              ✕
-            </button>
-          </div>
-        )}
-      </header>
-
-      {/* ================= THE ARM BAR (2026-08-03 pass rebuild) =============
-          Everything that says WHAT IS ARMED AND WHAT IT IS DRIVING, on one
-          full-width row above both columns: the bird's identity, which rig is
-          bound, the way back onto the dial, the five readiness gates, the live
-          tracking badge and the ✕.
-
-          WHY IT IS A ROW AND NOT A STACK. These were six separately-bordered
-          blocks stacked down the 486-px detail column — 175 px of box for what
-          is really one instrument, plus a 25 px sticky heading, in a column
-          whose whole budget is 713 px. Spanning both columns they cost one
-          wrapping row and hand the reclaimed height to the pass surfaces, which
-          is the arithmetic that makes "no scrolling for normal operation"
-          close at all. It is the FT8 console's merged `.cockpit-qso` strip
-          applied here: nothing was deleted, the duplicated FRAMES were.
-
-          AND IT RETIRES A CASCADE TRAP AT THE ROOT. The bird's name used to be
-          `.sats-detail > h2`, whose descendant form out-cascaded `.log-entry h2`
-          and pinned the wrong heading (styles.css:15086 records it). With the
-          identity here there is no heading inside `.sats-detail` at all, and
-          the log strip is no longer nested in that card either.
-
-          RENDER CONDITION: a bird is open, OR a track is running. `selected ==
-          null && track != null` is a real state — ✕ closes the detail and the
-          track keeps running — and the badge is the way back in. */}
-      {(track != null || (selected != null && detail != null)) && (
-        <div className="sats-armbar" data-testid="sats-armbar">
-          {selected != null && detail != null && (
-            <div className="sats-arm-id">
-              <b>{detail.name}</b>
-              {detail.norad != null && (
-                <span className="sat-norad">
-                  {' · '}
-                  {NORAD_LABEL} {detail.norad}
-                </span>
-              )}
-              {detail.status && (
-                <span className={`sat-chip ${detail.status === 'alive' ? 'alive' : 'dead'}`}>
-                  {detail.status}
-                </span>
-              )}
-            </div>
+        </div>
+      )}
+    </>
+  )
+  const armIdEl = (
+    <>
+      {selected != null && detail != null && (
+        <div className="sats-arm-id">
+          <b>{detail.name}</b>
+          {detail.norad != null && (
+            <span className="sat-norad">
+              {' · '}
+              {NORAD_LABEL} {detail.norad}
+            </span>
           )}
-          {/* WHICH RIG WILL MOVE — not gated on a track: a pick tunes the moment
-              it is made, long before a pass is armed, and "which radio?" is
-              exactly the question then. Gated on the HELD bird (the binding is
-              engine-global, one hold at a time): RS-44's rig and frequencies
-              must never render under AO-91's name. */}
-          {binding && detail != null && tuned?.name === detail.name && (
-            <SatRadioBinding binding={binding} pegged={pegged} onTogglePeg={writePegged} />
-          )}
-          {/* LOCK ON — gated on the HOLD, not on the binding line beside it: the
-              engine can hold a transponder this section never saw picked, and
-              the way back must not disappear with the read-back that named the
-              rig. See SatLockOn for why it is not in the Doppler readout. */}
-          {heldPickIndex != null && detail != null && (
-            <SatLockOn
-              onLockOn={() =>
-                pickTransponder(
-                  detail.name,
-                  heldPickIndex,
-                  heldT?.description ?? detailTrack?.transponder ?? '',
-                )
-              }
-            />
-          )}
-          {/* ⚠️ THE BADGE AND THE ✕ ARE EMITTED BEFORE THE RAIL, AND THAT IS A
-              HEIGHT DECISION, NOT A READING-ORDER PREFERENCE. `.sat-rail` is
-              `flex: 1 1 100%` — a chosen wrap point — so anything after it in
-              DOM order lands on a THIRD bar line of its own. Measured at the
-              1024×768 floor with a track armed: 99.2 eff px and four lines with
-              these two last, 79.9 and three with them here. That ~19 px is
-              spent by BOTH columns (the bar spans them), which is why it is
-              worth a reorder rather than a comment.
-              They still read as a trailing group: `.sats-tracking-badge` carries
-              the bar's one `margin-left: auto` and the ✕ gives its own up when it
-              follows the badge (styles.css records why two auto margins on one
-              line was the bug), so both go flush right and the ■ stop stops
-              sliding under the cursor on the 2 s poll. */}
-          {track && (
-          <span
-            className="sats-tracking-badge"
-            title={
-              // The claim must match the DTO's `mode` — a rotor-less track
-              // never borrows the rotor wording. A rotator that QUIT is asked
-              // first: its mode is demoted, so nothing below can tell it apart
-              // from a track that never had one.
-              track.rotorLost
-                ? t('sat.badge.rotorLost.title')
-                : track.mode === 'pass-only'
-                ? t('sat.badge.passOnly.title')
-                : track.mode === 'doppler-only'
-                  ? // Dial ownership keys on the DOWNLINK leg — the leg that
-                    // writes the dial. An uplink-only track drives only the
-                    // TX (split) VFO, and claiming the dial for it would
-                    // contradict the rail's own "the dial stays yours" on
-                    // the same screen (round 3, defect 5).
-                    t('sat.badge.dopplerOnly.title', {
-                      what: track.dopplerDownlink
-                        ? track.downlinkHz != null
-                          ? t('sat.badge.dopplerOnly.dialNow')
-                          : t('sat.badge.dopplerOnly.dialAtAos')
-                        : track.uplinkHz != null
-                          ? t('sat.badge.dopplerOnly.splitNow')
-                          : t('sat.badge.dopplerOnly.splitAtAos'),
-                    })
-                  : track.azDeg == null
-                    ? t('sat.badge.rotorWaiting.title')
-                    : t('sat.badge.rotorDriving.title')
-            }
-          >
-            {/* TWO SEPARATE FACTS, and they must be read from two separate
-                fields. The PHASE comes from `state`, which the backend derives
-                from the clock and always knows. Whether a command has been SENT
-                comes from `azDeg` being present. Deriving the phase word from
-                the angle instead conflates them — and they genuinely come
-                apart: arming a pass that is already under way reports
-                "tracking" with nothing commanded yet, and a rotor that stops
-                answering mid-pass keeps its phase while the command goes
-                stale. Printing "armed" in either case would be flatly wrong.
-
-                With no command to show, the rise azimuth answers the question
-                the operator actually has — where to look — without dressing it
-                up as a command we withheld on purpose. An az-only rotor is
-                never sent an elevation either, and must not print one. */}
-            {/* THE WAY BACK to a live pass: the badge text is a button doing
-                setSelected(track.name) — the one control that never scrolls
-                away once the detail's ✕ exists. Round trip: ✕ → browse →
-                badge → back on the dome. Navigation only; the ■ beside it
-                stays the separate stop control, untouched. */}
-            <button
-              className="sats-badge-open"
-              onClick={() => setSelected(track.name)}
-              title={t('sat.badge.open.title')}
-            >
-              ⟳ {track.state === 'armed' ? t('sat.badge.armed') : t('sat.badge.tracking')}{' '}
-              {track.name}
-              {/* The MODE word, only when a surface is missing: the full
-                  rotor+doppler track is the unmarked case; every partial one
-                  names what it actually drives. A rotator that QUIT says so
-                  instead — the operator armed a track with a mast, and the
-                  demoted mode alone would read as though he never had one. */}
-              {track.rotorLost
-                ? t('sat.badge.mode.rotorLost')
-                : track.mode === 'doppler-only'
-                  ? t('sat.badge.mode.dopplerOnly')
-                  : track.mode === 'pass-only'
-                    ? t('sat.badge.mode.passOnly')
-                    : track.mode === 'rotor-only'
-                      ? t('sat.badge.mode.rotorOnly')
-                      : ''}{' '}
-              ·{' '}
-              {track.azDeg == null
-                ? t('sat.badge.risesAz', { az: Math.round(track.aosAzDeg) })
-                : t('sat.badge.cmdAz', {
-                    az: Math.round(track.azDeg),
-                    // Never an invented elevation: an az-only rotor was sent none.
-                    el:
-                      track.elDeg == null
-                        ? t('sat.badge.azOnly')
-                        : `el ${Math.round(track.elDeg)}°`,
-                  })}
-            </button>
-            <button
-              onClick={disarmTrack}
-              title={
-                track.mode === 'rotor+doppler' || track.mode === 'rotor-only'
-                  ? t('sat.track.stop.rotor.title')
-                  : t('sat.track.stop.noRotor.title')
-              }
-            >
-              {t('sat.track.stop')}
-            </button>
-          </span>
-          )}
-          {selected != null && detail != null && (
-            <button
-              type="button"
-              className="sats-detail-close"
-              aria-label={t('sat.detail.close.aria')}
-              title={t('sat.detail.close.title')}
-              onClick={() => setSelected(null)}
-            >
-              ✕
-            </button>
-          )}
-          {/* THE READINESS RAIL: the arming chain AS a chain, each gate fixable
-              in place. Content-height, and now content-WIDTH too — the five
-              gates lay out across the bar instead of down a column. */}
-          {detailTrack && (
-            <TrackRail
-              track={detailTrack}
-              rotorOn={rotorOn}
-              dopplerOn={dopplerOn}
-              vfoMap={vfoMap}
-              heldDesc={detailTrack.transponder ?? heldT?.description ?? null}
-              heldInverting={detailTrack.inverting || !!heldT?.invert}
-              simplex={!!(binding?.simplex && detail != null && tuned?.name === detail.name)}
-              autoPicked={!!(tuned?.auto && detail != null && tuned.name === detail.name)}
-              canPick={(detail?.transmitters.length ?? 0) > 0}
-              nowSecs={nowSecs}
-              onStop={disarmTrack}
-              onDopplerOn={writeDopplerOn}
-              onVfoMap={writeVfoMap}
-              onGoToPicker={goToPicker}
-              onRefreshElements={() => void refreshTles()}
-              scrollRef={railRef}
-            />
+          {detail.status && (
+            <span className={`sat-chip ${isInOrbitStatus(detail.status) ? 'alive' : 'dead'}`}>
+              {detail.status}
+            </span>
           )}
         </div>
       )}
-
-      {/* THE GATE LADDER, reordered (2026-08 schedule rethink): only !gridSet
-          short-circuits — no grid, no passes, nothing honest to show. The old
-          favs.size===0 branch replaced the entire planning column with one
-          sentence while ~1,800 all-bird pass rows sat unread in memory; an
-          empty ★ set is an inline line INSIDE the schedule now, with the
-          discovery band open beneath it carrying the actual answer. */}
-      {!gridSet ? (
-        <div className="sats-empty">{t('sat.noGrid')}</div>
-      ) : (
-        /* THE PLANNING COLUMN — a bounded flex shell: the Next/Best strip
-           (fit), the schedule (THE grower, and the section's one column-1
-           scroll owner lives inside it), and the radio quadrant (fit) pinned
-           to the bottom.
-
-           WHY THE RADIO QUADRANT IS HERE AND NOT IN THE PASS COLUMN. Operator,
-           2026-08-03: the frequencies and "the slections of what to select"
-           belong on the first screen "as a prominent feature". `.sats-side`
-           already spanned every row below the header, so capping the schedule
-           on its own handed height to a column with nothing to spend it on —
-           the reclaimed height had to be spent on a NAMED thing or the cap
-           would rot. This is that thing, and it is what the automated-rotor
-           operator watches while the mast looks after itself.
-
-           IT ALSO BOUNDS THE SCHEDULE WITHOUT A PIXEL OR A ROW CAP. The
-           schedule scroller keeps `flex: 1 1 auto` and no max-height at all
-           (panel-overflow.test.ts's "the discovery band is bounded by ROW COUNT,
-           never a pixel height" passes verbatim) — what stops it eating the page
-           is the fit-content block underneath it in a bounded column, and the
-           number of rows is set by the window rather than by a constant.
-
-           MEASURED, because a round-1 comment here claimed "15 at the floor,
-           more than 30 in portrait" and neither figure was ever produced: it is
-           5 rows at the 1024×768 floor, 7–8 at 1366×768 and 1280×800, 16 at
-           1920×1080, 24 in a 1200×1390 portrait and 30 at 3440×1440. The
-           operator's "like the first 10 lines" arrives at about 900 px of window
-           height. The per-size statement lives in the CHANGELOG and the guide;
-           styles.css's `.sats-plan` comment carries the full table. */
-        <section className="sats-plan" ref={planRef}>
-          {/* THE NEXT/BEST STRIP — still the primary action surface
-              (litigation ①: a pass is WORKED from here, not merely opened),
-              re-ruled 2026-08 after the field report: the old "Next up" was a
-              quality rank wearing a clock label, and read favorites-only.
-              Two labelled pairs over ALL admitted birds now — "Next" = the 2
-              soonest workable passes in clock order (in-progress first, with
-              the backscan's already-up honesty), "Best 24 h" = the 2 highest
-              passScore passes, deduped against Next. ★ marks a favourite, the
-              mode pill rides every classified row, and ▶ Work + the open
-              click run the same chain for any bird — an unstarred linear
-              bird can finally surface. Side tags spend width, not height:
-              four content rows, within one row-height of the old three. */}
-          {strip.next.length > 0 && (
-          <section className="sats-best">
-            {(
-              [
-                [t('sat.strip.next.label'), t('sat.strip.next.why'), strip.next],
-                [t('sat.strip.best.label'), t('sat.strip.best.why'), strip.best],
-              ] as const
+    </>
+  )
+  const bindingEl = (
+    <>
+      {/* WHICH RIG WILL MOVE — not gated on a track: a pick tunes the moment
+          it is made, long before a pass is armed, and "which radio?" is
+          exactly the question then. Gated on the HELD bird (the binding is
+          engine-global, one hold at a time): RS-44's rig and frequencies
+          must never render under AO-91's name. */}
+      {binding && detail != null && tuned?.name === detail.name && (
+        <SatRadioBinding binding={binding} pegged={pegged} onTogglePeg={writePegged} />
+      )}
+    </>
+  )
+  const lockOnEl = (
+    <>
+      {/* LOCK ON — gated on the HOLD, not on the binding line beside it: the
+          engine can hold a transponder this section never saw picked, and
+          the way back must not disappear with the read-back that named the
+          rig. See SatLockOn for why it is not in the Doppler readout. */}
+      {heldPickIndex != null && detail != null && (
+        <SatLockOn
+          onLockOn={() =>
+            pickTransponder(
+              detail.name,
+              heldPickIndex,
+              heldT?.description ?? detailTrack?.transponder ?? '',
             )
-              .filter(([, , rows]) => rows.length > 0)
-              .map(([label, why, rows]) => (
-                <div key={label} className="sats-best-group">
-                  <h2 className="sats-best-tag" title={why}>
-                    {label}
-                  </h2>
-                  <div className="sats-best-rows">
-                    {rows.map(({ pass: p, fav }) => {
-                      const pill = pillFor(p.name, p.norad)
-                      return (
-                        <div
-                          key={`${p.name}-${p.aosUnix}`}
-                          className={`sats-best-row${p.aosUnix <= nowSecs ? ' live' : ''}`}
-                        >
-                          <PassArcMini pass={p} />
-                          <button
-                            className="sats-best-open"
-                            onClick={() => setSelected(p.name)}
-                            /* ONE LINE, ellipsized (styles.css). The why-line is
-                               a sentence, and at the planning column's width it
-                               wrapped to two or three lines — measured, the
-                               four-row strip cost 236 px of a 719 px column and
-                               left the schedule three rows. It carries itself on
-                               `title`, and the numbers an operator picks a pass
-                               by (time, countdown, elevation) are at the front
-                               of the sentence where the ellipsis never reaches. */
-                            title={t('sat.strip.row.title', {
-                              name: p.name,
-                              why: whyLine(p, nowSecs),
-                            })}
-                          >
-                            {fav && (
-                              <span className="sat-fav-mark" title={t('sat.strip.fav.title')}>
-                                ★
-                              </span>
-                            )}
-                            <b>{p.name}</b>
-                            {pill && <span className="sat-mode-pill">{pill}</span>}{' '}
-                            {whyLine(p, nowSecs)} <EarnChips earn={p.earn} />
-                          </button>
-                          <button
-                            className="sat-work"
-                            onClick={() => workPass(p)}
-                            title={workTitle}
-                          >
-                            {t('sat.work.label')}
-                          </button>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
-          </section>
-          )}
+          }
+        />
+      )}
+    </>
+  )
+  const trackBadge = (
+    <>
+      {/* ⚠️ THE BADGE AND THE ✕ ARE EMITTED BEFORE THE RAIL, AND THAT IS A
+          HEIGHT DECISION, NOT A READING-ORDER PREFERENCE. `.sat-rail` is
+          `flex: 1 1 100%` — a chosen wrap point — so anything after it in
+          DOM order lands on a THIRD bar line of its own. Measured at the
+          1024×768 floor with a track armed: 99.2 eff px and four lines with
+          these two last, 79.9 and three with them here. That ~19 px is
+          spent by BOTH columns (the bar spans them), which is why it is
+          worth a reorder rather than a comment.
+          They still read as a trailing group: `.sats-tracking-badge` carries
+          the bar's one `margin-left: auto` and the ✕ gives its own up when it
+          follows the badge (styles.css records why two auto margins on one
+          line was the bug), so both go flush right and the ■ stop stops
+          sliding under the cursor on the 2 s poll. */}
+      {track && (
+      <span
+        className="sats-tracking-badge"
+        title={
+          // The claim must match the DTO's `mode` — a rotor-less track
+          // never borrows the rotor wording. A rotator that QUIT is asked
+          // first: its mode is demoted, so nothing below can tell it apart
+          // from a track that never had one.
+          track.rotorLost
+            ? t('sat.badge.rotorLost.title')
+            : track.mode === 'pass-only'
+            ? t('sat.badge.passOnly.title')
+            : track.mode === 'doppler-only'
+              ? // Dial ownership keys on the DOWNLINK leg — the leg that
+                // writes the dial. An uplink-only track drives only the
+                // TX (split) VFO, and claiming the dial for it would
+                // contradict the rail's own "the dial stays yours" on
+                // the same screen (round 3, defect 5).
+                t('sat.badge.dopplerOnly.title', {
+                  what: track.dopplerDownlink
+                    ? track.downlinkHz != null
+                      ? t('sat.badge.dopplerOnly.dialNow')
+                      : t('sat.badge.dopplerOnly.dialAtAos')
+                    : track.uplinkHz != null
+                      ? t('sat.badge.dopplerOnly.splitNow')
+                      : t('sat.badge.dopplerOnly.splitAtAos'),
+                })
+              : track.azDeg == null
+                ? t('sat.badge.rotorWaiting.title')
+                : t('sat.badge.rotorDriving.title')
+        }
+      >
+        {/* TWO SEPARATE FACTS, and they must be read from two separate
+            fields. The PHASE comes from `state`, which the backend derives
+            from the clock and always knows. Whether a command has been SENT
+            comes from `azDeg` being present. Deriving the phase word from
+            the angle instead conflates them — and they genuinely come
+            apart: arming a pass that is already under way reports
+            "tracking" with nothing commanded yet, and a rotor that stops
+            answering mid-pass keeps its phase while the command goes
+            stale. Printing "armed" in either case would be flatly wrong.
 
-          <section className="sats-sched">
-            {/* The control strip NEVER scrolls (fit=content; the table below
-                lives in the section's ONE scroller). The disclosure chip
-                lives here so it stays findable under a 126-row schedule —
-                and its live count is the discoverability mechanism: a number
-                that moves is what peripheral vision catches. */}
-            <div className="sats-sched-strip">
-              <h2>{t('sat.schedule.head', { hours: SCHEDULE_HOURS })}</h2>
-              <button
-                type="button"
-                className="sats-more-chip"
-                aria-expanded={discoveryOpen}
-                onClick={() => {
-                  setDiscOpen(!discoveryOpen)
-                  if (discoveryOpen) setDiscAll(false)
-                }}
-                title={t('sat.discovery.chip.title')}
-              >
-                {t('sat.discovery.chip', { count: discovery.length })}{' '}
-                {discoveryOpen ? '▴' : '▾'}
-              </button>
-            </div>
-            <div className="sats-sched-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>★</th>
-                  {schedTh(t('sat.schedule.column.bird'), 'bird')}
-                  {schedTh(t('sat.schedule.column.aos'), 'aos')}
-                  <th></th>
-                  {schedTh(t('sat.schedule.column.maxEl'), 'el')}
-                  {schedTh(t('sat.schedule.column.dur'), 'dur')}
-                  <th>{t('sat.schedule.column.path')}</th>
-                  {schedTh(t('sat.schedule.column.status'), 'status')}
-                  {/* Phase 2: a SORT KEY the operator clicks — never a silent
-                      reorder. Default order stays soonest-AOS. */}
-                  {schedTh(t('sat.schedule.column.needed'), 'need')}
-                  <th>⏰</th>
-                  {/* The work column renders for EVERYONE — the rotor gate on
-                      this column hid the entire tracking arc from the
-                      rotor-less operator (the largest satellite population). */}
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody className="fav">
-                {/* The ladder's old middle branches, inline: the schedule
-                    frame (and the discovery band below it) stay on screen,
-                    and the words stay exactly as honest as the branches were. */}
-                {upcoming.length === 0 && (
-                  <tr className="sats-inline-empty">
-                    <td colSpan={11}>
-                      {favs.size === 0
-                        ? t('sat.schedule.empty.noFavs')
-                        : t('sat.schedule.empty.noPasses', {
-                            hours: SCHEDULE_HOURS,
-                            why:
-                              view == null
-                                ? t('sat.schedule.empty.noElements')
-                                : t('sat.schedule.empty.excluded'),
-                          })}
-                    </td>
-                  </tr>
-                )}
-                {upcoming.map((p) => {
-                  const inPass = p.aosUnix <= nowSecs
-                  const armed = p.name.toUpperCase() in alarms
+            With no command to show, the rise azimuth answers the question
+            the operator actually has — where to look — without dressing it
+            up as a command we withheld on purpose. An az-only rotor is
+            never sent an elevation either, and must not print one. */}
+        {/* THE WAY BACK to a live pass: the badge text is a button doing
+            setSelected(track.name) — the one control that never scrolls
+            away once the detail's ✕ exists. Round trip: ✕ → browse →
+            badge → back on the dome. Navigation only; the ■ beside it
+            stays the separate stop control, untouched. */}
+        <button
+          className="sats-badge-open"
+          onClick={() => setSelected(track.name)}
+          title={t('sat.badge.open.title')}
+        >
+          ⟳ {track.state === 'armed' ? t('sat.badge.armed') : t('sat.badge.tracking')}{' '}
+          {track.name}
+          {/* The MODE word, only when a surface is missing: the full
+              rotor+doppler track is the unmarked case; every partial one
+              names what it actually drives. A rotator that QUIT says so
+              instead — the operator armed a track with a mast, and the
+              demoted mode alone would read as though he never had one. */}
+          {track.rotorLost
+            ? t('sat.badge.mode.rotorLost')
+            : track.mode === 'doppler-only'
+              ? t('sat.badge.mode.dopplerOnly')
+              : track.mode === 'pass-only'
+                ? t('sat.badge.mode.passOnly')
+                : track.mode === 'rotor-only'
+                  ? t('sat.badge.mode.rotorOnly')
+                  : ''}{' '}
+          ·{' '}
+          {track.azDeg == null
+            ? t('sat.badge.risesAz', { az: Math.round(track.aosAzDeg) })
+            : t('sat.badge.cmdAz', {
+                az: Math.round(track.azDeg),
+                // Never an invented elevation: an az-only rotor was sent none.
+                el:
+                  track.elDeg == null
+                    ? t('sat.badge.azOnly')
+                    : `el ${Math.round(track.elDeg)}°`,
+              })}
+        </button>
+        <button
+          // `sats-track-stop`: the section toolbar's and the probes' handle on the ■ stop (no look of its own off the board).
+          className="sats-track-stop"
+          // A STOP CONTROL (the operator's ruling, 2026-11-28: "mirror it like Stop TX"): it is the only stop a running
+          // track has, so the stop layer mirrors it above any dialog or menu that covers it, and everything drawn over
+          // the screen keeps off it (components/StopLayer, features/txSurfaces). Its press stops the track and does
+          // nothing else: it keys nothing and starts nothing.
+          data-stop-control="sat-track-stop"
+          onClick={disarmTrack}
+          title={
+            track.mode === 'rotor+doppler' || track.mode === 'rotor-only'
+              ? t('sat.track.stop.rotor.title')
+              : t('sat.track.stop.noRotor.title')
+          }
+        >
+          {t('sat.track.stop')}
+        </button>
+      </span>
+      )}
+    </>
+  )
+  const detailCloseBtn = (
+    <>
+      {selected != null && detail != null && (
+        <button
+          type="button"
+          className="sats-detail-close"
+          aria-label={t('sat.detail.close.aria')}
+          title={t('sat.detail.close.title')}
+          onClick={() => setSelected(null)}
+        >
+          ✕
+        </button>
+      )}
+    </>
+  )
+  const railEl = (
+    <>
+      {/* THE READINESS RAIL: the arming chain AS a chain, each gate fixable
+          in place. Content-height, and now content-WIDTH too — the five
+          gates lay out across the bar instead of down a column. */}
+      {detailTrack && (
+        <TrackRail
+          track={detailTrack}
+          rotorOn={rotorOn}
+          dopplerOn={dopplerOn}
+          vfoMap={vfoMap}
+          heldDesc={detailTrack.transponder ?? heldT?.description ?? null}
+          heldInverting={detailTrack.inverting || !!heldT?.invert}
+          simplex={!!(binding?.simplex && detail != null && tuned?.name === detail.name)}
+          autoPicked={!!(tuned?.auto && detail != null && tuned.name === detail.name)}
+          canPick={(detail?.transmitters.length ?? 0) > 0}
+          nowSecs={nowSecs}
+          onStop={disarmTrack}
+          onDopplerOn={writeDopplerOn}
+          onVfoMap={writeVfoMap}
+          onGoToPicker={goToPicker}
+          onRefreshElements={() => void refreshTles()}
+          scrollRef={railRef}
+        />
+      )}
+    </>
+  )
+  const nextBest = (
+    <>
+      {/* THE NEXT/BEST STRIP — still the primary action surface
+          (litigation ①: a pass is WORKED from here, not merely opened),
+          re-ruled 2026-08 after the field report: the old "Next up" was a
+          quality rank wearing a clock label, and read favorites-only.
+          Two labelled pairs over ALL admitted birds now — "Next" = the 2
+          soonest workable passes in clock order (in-progress first, with
+          the backscan's already-up honesty), "Best 24 h" = the 2 highest
+          passScore passes, deduped against Next. ★ marks a favourite, the
+          mode pill rides every classified row, and ▶ Work + the open
+          click run the same chain for any bird — an unstarred linear
+          bird can finally surface. Side tags spend width, not height:
+          four content rows, within one row-height of the old three. */}
+      {strip.next.length > 0 && (
+      <section className="sats-best">
+        {(
+          [
+            [t('sat.strip.next.label'), t('sat.strip.next.why'), strip.next],
+            [t('sat.strip.best.label'), t('sat.strip.best.why'), strip.best],
+          ] as const
+        )
+          .filter(([, , rows]) => rows.length > 0)
+          .map(([label, why, rows]) => (
+            <div key={label} className="sats-best-group">
+              <h2 className="sats-best-tag" title={why}>
+                {label}
+              </h2>
+              <div className="sats-best-rows">
+                {rows.map(({ pass: p, fav }) => {
                   const pill = pillFor(p.name, p.norad)
                   return (
-                    <tr
+                    <div
                       key={`${p.name}-${p.aosUnix}`}
-                      className={`${selected === p.name ? 'sel' : ''}${inPass ? ' live' : ''}`}
-                      onClick={() => setSelected(p.name)}
+                      className={`sats-best-row${p.aosUnix <= nowSecs ? ' live' : ''}`}
                     >
-                      <td>
-                        <button
-                          className={`sat-star${isSatChased(p.name, p.norad, chaseKeys) ? ' on' : ''}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onToggleFav(p.name, p.norad)
-                          }}
-                          title={t('sat.schedule.unstar.title')}
-                        >
-                          ★
-                        </button>
-                      </td>
-                      <td className="sat-name">
-                        {p.name}
-                        {/* The mode pill ([FM voice]/[Linear SSB/CW]/…), when
-                            the catalog can say — absent class, no pill. */}
-                        {pill && <span className="sat-mode-pill">{pill}</span>}
-                      </td>
-                      <td>{hhmm(p.aosUnix)}</td>
-                      <td className="sat-count">{countdown(p, nowSecs)}</td>
-                      <td>{Math.round(p.maxElDeg)}°</td>
-                      <td>{Math.max(1, Math.round((p.losUnix - p.aosUnix) / 60))} m</td>
-                      <td>{wind8(p.aosAzDeg)}→{wind8(p.losAzDeg)}</td>
-                      <td>
-                        {p.status === 'alive' && (
-                          <span className="sat-chip alive" title={t('sat.schedule.alive.title')}>
-                            {t('sat.schedule.alive.label')}
+                      <PassArcMini pass={p} />
+                      <button
+                        className="sats-best-open"
+                        onClick={() => setSelected(p.name)}
+                        /* ONE LINE, ellipsized (styles.css). The why-line is
+                           a sentence, and at the planning column's width it
+                           wrapped to two or three lines — measured, the
+                           four-row strip cost 236 px of a 719 px column and
+                           left the schedule three rows. It carries itself on
+                           `title`, and the numbers an operator picks a pass
+                           by (time, countdown, elevation) are at the front
+                           of the sentence where the ellipsis never reaches. */
+                        title={t('sat.strip.row.title', {
+                          name: p.name,
+                          why: whyLine(p, nowSecs),
+                        })}
+                      >
+                        {fav && (
+                          <span className="sat-fav-mark" title={t('sat.strip.fav.title')}>
+                            ★
                           </span>
                         )}
-                        {(p.status === 'dead' || p.status === 're-entered') && (
-                          <span className="sat-chip dead" title={t('sat.schedule.dead.title')}>
-                            {p.status}
-                          </span>
-                        )}
-                      </td>
-                      {/* Earn chips: absent when the pass earns nothing. */}
-                      <td className="sat-need">
-                        <EarnChips earn={p.earn} />
-                      </td>
-                      <td>
-                        <button
-                          className={`sat-bell${armed ? ' on' : ''}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            onToggleAlarm(p.name)
-                          }}
-                          title={armed ? t('sat.schedule.alarm.on') : t('sat.schedule.alarm.off')}
-                        >
-                          ⏰
-                        </button>
-                        {armed && (
-                          <select
-                            className="sat-lead"
-                            value={alarms[p.name.toUpperCase()].leadMin}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => {
-                              setSatAlarmLead(p.name, Number(e.target.value))
-                              setAlarms(satAlarmMap())
-                            }}
-                            title={t('sat.schedule.alarm.lead.title')}
-                          >
-                            {[5, 15, 30, 60].map((m) => (
-                              <option key={m} value={m}>−{m}m</option>
-                            ))}
-                          </select>
-                        )}
-                      </td>
-                      <td>
-                        {track?.name === p.name && Math.abs(track.aosUnix - p.aosUnix) <= 180 ? (
-                          <button
-                            className="sat-track on"
-                            onClick={(e) => { e.stopPropagation(); disarmTrack() }}
-                            title={t('sat.schedule.stop.title')}
-                          >
-                            ■
-                          </button>
-                        ) : (
-                          <button
-                            className="sat-track"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              workPass(p)
-                            }}
-                            title={workTitle}
-                          >
-                            {t('sat.work.short')}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
+                        <b>{p.name}</b>
+                        {pill && <span className="sat-mode-pill">{pill}</span>}{' '}
+                        {whyLine(p, nowSecs)} <EarnChips earn={p.earn} />
+                      </button>
+                      <button
+                        className="sat-work"
+                        onClick={() => workPass(p)}
+                        title={workTitle}
+                      >
+                        {t('sat.work.label')}
+                      </button>
+                    </div>
                   )
                 })}
-              </tbody>
-              {/* THE DISCOVERY BAND — the second tbody in the SAME table, so
-                  its rows share the schedule's columns and read as the same
-                  schedule, never a second list to mentally merge. Collapsed =
-                  ZERO rows in the DOM. One row per BIRD (its best 24 h pass),
-                  worth-sorted, capped at DISCOVERY_ROW_CAP with the remainder
-                  stated — satDiscovery.ts owns the volume law. Starring a row
-                  PROMOTES the bird into the ★ tbody above, where earn chips
-                  and the ⏰ alarm live (both are withheld here on purpose —
-                  the module header says why). */}
-              <tbody className="more">
-                {discoveryOpen && (
-                  <>
-                    <tr className="sats-more-bar">
-                      <td colSpan={11}>{t('sat.discovery.bar')}</td>
-                    </tr>
-                    {discShown.map((b) => {
-                      const p = b.best
-                      const pill = modePillWord(b.birdType)
-                      return (
-                        <tr
-                          key={`d-${b.norad ?? b.name}`}
-                          className={`sats-disc${selected === b.name ? ' sel' : ''}${p.aosUnix <= nowSecs ? ' live' : ''}`}
-                          onClick={() => setSelected(b.name)}
-                        >
-                          <td>
-                            <button
-                              className="sat-star"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onToggleFav(b.name, b.norad)
-                              }}
-                              title={t('sat.discovery.star.title')}
-                            >
-                              ★
-                            </button>
-                          </td>
-                          <td className="sat-name">
-                            {b.name}
-                            {pill && <span className="sat-mode-pill">{pill}</span>}
-                            <span
-                              className="sats-disc-note"
-                              title={t('sat.discovery.workable.title')}
-                            >
-                              {t('sat.discovery.workable', { count: b.workable })}
-                            </span>
-                            {b.altKm != null && (
-                              <span
-                                className="sats-disc-note"
-                                title={t('sat.discovery.altitude.title')}
-                              >
-                                {t('sat.discovery.altitude', { dist: fmtDistanceKm(b.altKm, units) })}
-                              </span>
-                            )}
-                          </td>
-                          {/* aosClamped: the pass out-lasted the backend's
-                              6 h backscan, so aosUnix is the scan window's
-                              edge — a clock time the sky never saw. Say what
-                              was DONE ("already up"), never the fabrication;
-                              the duration is then a lower bound, marked +. */}
-                          <td>
-                            {p.aosClamped ? (
-                              <span title={t('sat.discovery.clamped.title')}>
-                                {t('sat.why.alreadyUp')}
-                              </span>
-                            ) : (
-                              hhmm(p.aosUnix)
-                            )}
-                          </td>
-                          <td className="sat-count">{countdown(p, nowSecs)}</td>
-                          <td title={qualityWord(p.maxElDeg)}>{Math.round(p.maxElDeg)}°</td>
-                          <td>
-                            {Math.max(1, Math.round((p.losUnix - p.aosUnix) / 60))}
-                            {p.aosClamped ? '+' : ''} m
-                          </td>
-                          <td>
-                            {wind8(p.aosAzDeg)}→{wind8(p.losAzDeg)}
-                          </td>
-                          {/* Status: EMPTY on purpose. These rows carry the
-                              bundled catalog's status, which reads 'alive'
-                              for every bird admitted here — including birds
-                              the live SatNOGS overlay (favorites-only) knows
-                              are dead. A constant chip that is sometimes
-                              false is false hope, not information. */}
-                          <td></td>
-                          {/* Needed: earn is stamped only by
-                              get_sat_pass_needs — a non-★ row shows worth-to-
-                              work, never a guessed earn. Absent, not zero. */}
-                          <td className="sat-need"></td>
-                          {/* ⏰ withheld: the alarm map is name-keyed through
-                              the schedule's alias resolution; these rows
-                              carry the element file's CURRENT name, and an
-                              alarm armed under it on a renamed bird would
-                              silently never fire. Star first — the promoted
-                              row above carries the bell. */}
-                          <td></td>
-                          <td>
-                            <button
-                              className="sat-track"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                workPass(p)
-                              }}
-                              title={workTitle}
-                            >
-                              {t('sat.work.short')}
-                            </button>
-                          </td>
-                        </tr>
-                      )
+              </div>
+            </div>
+          ))}
+      </section>
+      )}
+    </>
+  )
+  const discChip = (
+    <>
+      <button
+        type="button"
+        className="sats-more-chip"
+        aria-expanded={discoveryOpen}
+        onClick={() => {
+          setDiscOpen(!discoveryOpen)
+          if (discoveryOpen) setDiscAll(false)
+        }}
+        title={t('sat.discovery.chip.title')}
+      >
+        {t('sat.discovery.chip', { count: discovery.length })}{' '}
+        {discoveryOpen ? '▴' : '▾'}
+      </button>
+    </>
+  )
+  const schedScroll = (
+    <>
+      <div className="sats-sched-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>★</th>
+            {schedTh(t('sat.schedule.column.bird'), 'bird')}
+            {schedTh(t('sat.schedule.column.aos'), 'aos')}
+            <th></th>
+            {schedTh(t('sat.schedule.column.maxEl'), 'el')}
+            {schedTh(t('sat.schedule.column.dur'), 'dur')}
+            <th>{t('sat.schedule.column.path')}</th>
+            {schedTh(t('sat.schedule.column.status'), 'status')}
+            {/* Phase 2: a SORT KEY the operator clicks — never a silent
+                reorder. Default order stays soonest-AOS. */}
+            {schedTh(t('sat.schedule.column.needed'), 'need')}
+            <th>⏰</th>
+            {/* The work column renders for EVERYONE — the rotor gate on
+                this column hid the entire tracking arc from the
+                rotor-less operator (the largest satellite population). */}
+            <th></th>
+          </tr>
+        </thead>
+        <tbody className="fav">
+          {/* The ladder's old middle branches, inline: the schedule
+              frame (and the discovery band below it) stay on screen,
+              and the words stay exactly as honest as the branches were. */}
+          {upcoming.length === 0 && (
+            <tr className="sats-inline-empty">
+              <td colSpan={11}>
+                {favs.size === 0
+                  ? t('sat.schedule.empty.noFavs')
+                  : t('sat.schedule.empty.noPasses', {
+                      hours: SCHEDULE_HOURS,
+                      why:
+                        view == null
+                          ? t('sat.schedule.empty.noElements')
+                          : t('sat.schedule.empty.excluded'),
                     })}
-                    {!discAll && discovery.length > DISCOVERY_ROW_CAP && (
-                      <tr className="sats-more-all">
-                        <td colSpan={11}>
-                          {/* The cap sits on the worth-sorted list, so it can
-                              never hide the best thing — and the remainder is
-                              always on screen. */}
-                          <button type="button" onClick={() => setDiscAll(true)}>
-                            {t('sat.discovery.showAll', { count: discovery.length })}
-                          </button>
-                        </td>
-                      </tr>
-                    )}
-                    {discovery.length === 0 && (
-                      <tr className="sats-inline-empty">
-                        <td colSpan={11}>{t('sat.discovery.empty')}</td>
-                      </tr>
-                    )}
-                  </>
-                )}
-              </tbody>
-            </table>
-            </div>
-          </section>
-
-          {/* ============== THE RADIO QUADRANT — frequencies + transponder =====
-              Two instruments the operator uses together, side by side and
-              permanently on screen: what the radio is tuned to right now (the
-              Doppler legs and the passband strip) and what to point it at (the
-              transponder chooser). They were 1,100–1,800 px down a scrolling
-              column; a pick is the most consequential control in the section
-              (a wrong pick is a wrong uplink) and it was never on the first
-              screen.
-
-              fit-content, never a grower: whatever this costs comes out of the
-              schedule's row count above it, which is exactly where a bird with
-              an unusual number of transmitters should show up. */}
-          <section className="sats-radio">
-            <div className="sats-radio-cell">
-              <h2 className="sats-radio-title">{t('sat.radio.frequencies.head')}</h2>
-              {detailTrack ? (
-                <>
-                  <DopplerReadout
-                    rotor={detailTrack}
-                    dopplerOn={dopplerOn}
-                    held={heldIndex != null || detailTrack.transponder != null}
-                    uplinkOnly={vfoMap === 'uplink-only'}
-                    // Simplex from the engine's binding; a beacon from the
-                    // held record having no uplink at all.
-                    undrivableUplink={heldSimplex || (heldT != null && heldT.uplinkLowHz == null)}
-                    txMode={detailTrack.txMode ?? null}
-                  />
-                  {/* The strip goes under the readout: the readout says what the
-                      radio is tuned to, the strip says where that puts the
-                      operator inside the passband. */}
-                  <PassbandStrip rotor={detailTrack} />
-                </>
-              ) : (
-                <p className="sats-radio-idle">
-                  {detail == null ? t('sat.radio.idle.noBird') : t('sat.radio.idle.noTrack')}
-                </p>
-              )}
-            </div>
-            <div className="sats-radio-cell">
-              <h2 className="sats-radio-title">{t('sat.transponder.head')}</h2>
-              {detail != null && detail.transmitters.length > 0 ? (
-                <>
-                  {/* THE TRANSPONDER CHOOSER — the most consequential control in
-                      the section (a wrong pick is a wrong uplink), so it is on
-                      the first screen beside the frequencies it decides, never
-                      scrolled away. Dead entries collapse behind "show N
-                      inactive". The wire index stays the RAW index of the full
-                      list (dead included): the backend indexes the very list
-                      get_sat_detail returned and refuses dead picks by name. */}
-                  <div
-                    className="sat-tp-list"
-                    data-testid="sat-tp-list"
-                    role="radiogroup"
-                    aria-label={t('sat.transponder.list.aria')}
-                    ref={pickerRef}
+              </td>
+            </tr>
+          )}
+          {upcoming.map((p) => {
+            const inPass = p.aosUnix <= nowSecs
+            const armed = p.name.toUpperCase() in alarms
+            const pill = pillFor(p.name, p.norad)
+            return (
+              <tr
+                key={`${p.name}-${p.aosUnix}`}
+                className={`${selected === p.name ? 'sel' : ''}${inPass ? ' live' : ''}`}
+                onClick={() => setSelected(p.name)}
+              >
+                <td>
+                  <button
+                    className={`sat-star${isSatChased(p.name, p.norad, chaseKeys) ? ' on' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onToggleFav(p.name, p.norad)
+                    }}
+                    title={t('sat.schedule.unstar.title')}
                   >
-                    <label className="sat-tp-card">
+                    ★
+                  </button>
+                </td>
+                <td className="sat-name">
+                  {p.name}
+                  {/* The mode pill ([FM voice]/[Linear SSB/CW]/…), when
+                      the catalog can say — absent class, no pill. */}
+                  {pill && <span className="sat-mode-pill">{pill}</span>}
+                </td>
+                <td>{hhmm(p.aosUnix)}</td>
+                <td className="sat-count">{countdown(p, nowSecs)}</td>
+                <td>{Math.round(p.maxElDeg)}°</td>
+                <td>{Math.max(1, Math.round((p.losUnix - p.aosUnix) / 60))} m</td>
+                <td>{wind8(p.aosAzDeg)}→{wind8(p.losAzDeg)}</td>
+                <td>
+                  {isInOrbitStatus(p.status) && (
+                    <span className="sat-chip alive" title={t('sat.schedule.alive.title')}>
+                      {t('sat.schedule.alive.label')}
+                    </span>
+                  )}
+                  {isGoneStatus(p.status) && (
+                    <span className="sat-chip dead" title={t('sat.schedule.dead.title')}>
+                      {p.status}
+                    </span>
+                  )}
+                </td>
+                {/* Earn chips: absent when the pass earns nothing. */}
+                <td className="sat-need">
+                  <EarnChips earn={p.earn} />
+                </td>
+                <td>
+                  <button
+                    className={`sat-bell${armed ? ' on' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onToggleAlarm(p.name)
+                    }}
+                    title={armed ? t('sat.schedule.alarm.on') : t('sat.schedule.alarm.off')}
+                  >
+                    ⏰
+                  </button>
+                  {armed && (
+                    <select
+                      className="sat-lead"
+                      value={alarms[p.name.toUpperCase()].leadMin}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => {
+                        setSatAlarmLead(p.name, Number(e.target.value))
+                        setAlarms(satAlarmMap())
+                      }}
+                      title={t('sat.schedule.alarm.lead.title')}
+                    >
+                      {[5, 15, 30, 60].map((m) => (
+                        <option key={m} value={m}>−{m}m</option>
+                      ))}
+                    </select>
+                  )}
+                </td>
+                <td>
+                  {track?.name === p.name && Math.abs(track.aosUnix - p.aosUnix) <= 180 ? (
+                    <button
+                      className="sat-track on"
+                      onClick={(e) => { e.stopPropagation(); disarmTrack() }}
+                      title={t('sat.schedule.stop.title')}
+                    >
+                      ■
+                    </button>
+                  ) : (
+                    <button
+                      className="sat-track"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        workPass(p)
+                      }}
+                      title={workTitle}
+                    >
+                      {t('sat.work.short')}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+        {/* THE DISCOVERY BAND — the second tbody in the SAME table, so
+            its rows share the schedule's columns and read as the same
+            schedule, never a second list to mentally merge. Collapsed =
+            ZERO rows in the DOM. One row per BIRD (its best 24 h pass),
+            worth-sorted, capped at DISCOVERY_ROW_CAP with the remainder
+            stated — satDiscovery.ts owns the volume law. Starring a row
+            PROMOTES the bird into the ★ tbody above, where earn chips
+            and the ⏰ alarm live (both are withheld here on purpose —
+            the module header says why). */}
+        <tbody className="more">
+          {discoveryOpen && (
+            <>
+              <tr className="sats-more-bar">
+                <td colSpan={11}>{t('sat.discovery.bar')}</td>
+              </tr>
+              {discShown.map((b) => {
+                const p = b.best
+                const pill = modePillWord(b.birdType)
+                return (
+                  <tr
+                    key={`d-${b.norad ?? b.name}`}
+                    className={`sats-disc${selected === b.name ? ' sel' : ''}${p.aosUnix <= nowSecs ? ' live' : ''}`}
+                    onClick={() => setSelected(b.name)}
+                  >
+                    <td>
+                      <button
+                        className="sat-star"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onToggleFav(b.name, b.norad)
+                        }}
+                        title={t('sat.discovery.star.title')}
+                      >
+                        ★
+                      </button>
+                    </td>
+                    <td className="sat-name">
+                      {b.name}
+                      {pill && <span className="sat-mode-pill">{pill}</span>}
+                      <span
+                        className="sats-disc-note"
+                        title={t('sat.discovery.workable.title')}
+                      >
+                        {t('sat.discovery.workable', { count: b.workable })}
+                      </span>
+                      {b.altKm != null && (
+                        <span
+                          className="sats-disc-note"
+                          title={t('sat.discovery.altitude.title')}
+                        >
+                          {t('sat.discovery.altitude', { dist: fmtDistanceKm(b.altKm, units) })}
+                        </span>
+                      )}
+                    </td>
+                    {/* aosClamped: the pass out-lasted the backend's
+                        6 h backscan, so aosUnix is the scan window's
+                        edge — a clock time the sky never saw. Say what
+                        was DONE ("already up"), never the fabrication;
+                        the duration is then a lower bound, marked +. */}
+                    <td>
+                      {p.aosClamped ? (
+                        <span title={t('sat.discovery.clamped.title')}>
+                          {t('sat.why.alreadyUp')}
+                        </span>
+                      ) : (
+                        hhmm(p.aosUnix)
+                      )}
+                    </td>
+                    <td className="sat-count">{countdown(p, nowSecs)}</td>
+                    <td title={qualityWord(p.maxElDeg)}>{Math.round(p.maxElDeg)}°</td>
+                    <td>
+                      {Math.max(1, Math.round((p.losUnix - p.aosUnix) / 60))}
+                      {p.aosClamped ? '+' : ''} m
+                    </td>
+                    <td>
+                      {wind8(p.aosAzDeg)}→{wind8(p.losAzDeg)}
+                    </td>
+                    {/* Status: EMPTY on purpose. These rows carry the
+                        bundled catalog's status, which reads a live-bird
+                        status for every bird admitted here — including birds
+                        the live SatNOGS overlay (favorites-only) knows
+                        are dead. A constant chip that is sometimes
+                        false is false hope, not information. */}
+                    <td></td>
+                    {/* Needed: earn is stamped only by
+                        get_sat_pass_needs — a non-★ row shows worth-to-
+                        work, never a guessed earn. Absent, not zero. */}
+                    <td className="sat-need"></td>
+                    {/* ⏰ withheld: the alarm map is name-keyed through
+                        the schedule's alias resolution; these rows
+                        carry the element file's CURRENT name, and an
+                        alarm armed under it on a renamed bird would
+                        silently never fire. Star first — the promoted
+                        row above carries the bell. */}
+                    <td></td>
+                    <td>
+                      <button
+                        className="sat-track"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          workPass(p)
+                        }}
+                        title={workTitle}
+                      >
+                        {t('sat.work.short')}
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+              {!discAll && discovery.length > DISCOVERY_ROW_CAP && (
+                <tr className="sats-more-all">
+                  <td colSpan={11}>
+                    {/* The cap sits on the worth-sorted list, so it can
+                        never hide the best thing — and the remainder is
+                        always on screen. */}
+                    <button type="button" onClick={() => setDiscAll(true)}>
+                      {t('sat.discovery.showAll', { count: discovery.length })}
+                    </button>
+                  </td>
+                </tr>
+              )}
+              {discovery.length === 0 && (
+                <tr className="sats-inline-empty">
+                  <td colSpan={11}>{t('sat.discovery.empty')}</td>
+                </tr>
+              )}
+            </>
+          )}
+        </tbody>
+      </table>
+      </div>
+    </>
+  )
+  const radioQuadrant = (
+    <>
+      {/* ============== THE RADIO QUADRANT — frequencies + transponder =====
+          Two instruments the operator uses together, side by side and
+          permanently on screen: what the radio is tuned to right now (the
+          Doppler legs and the passband strip) and what to point it at (the
+          transponder chooser). They were 1,100–1,800 px down a scrolling
+          column; a pick is the most consequential control in the section
+          (a wrong pick is a wrong uplink) and it was never on the first
+          screen.
+
+          fit-content, never a grower: whatever this costs comes out of the
+          schedule's row count above it, which is exactly where a bird with
+          an unusual number of transmitters should show up. */}
+      <section className="sats-radio">
+        <div className="sats-radio-cell">
+          <h2 className="sats-radio-title">{t('sat.radio.frequencies.head')}</h2>
+          {detailTrack ? (
+            <>
+              <DopplerReadout
+                rotor={detailTrack}
+                dopplerOn={dopplerOn}
+                held={heldIndex != null || detailTrack.transponder != null}
+                uplinkOnly={vfoMap === 'uplink-only'}
+                // Simplex from the engine's binding; a beacon from the
+                // held record having no uplink at all.
+                undrivableUplink={heldSimplex || (heldT != null && heldT.uplinkLowHz == null)}
+                txMode={detailTrack.txMode ?? null}
+              />
+              {/* The strip goes under the readout: the readout says what the
+                  radio is tuned to, the strip says where that puts the
+                  operator inside the passband. */}
+              <PassbandStrip rotor={detailTrack} />
+            </>
+          ) : (
+            <p className="sats-radio-idle">
+              {detail == null ? t('sat.radio.idle.noBird') : t('sat.radio.idle.noTrack')}
+            </p>
+          )}
+        </div>
+        <div className="sats-radio-cell">
+          <h2 className="sats-radio-title">{t('sat.transponder.head')}</h2>
+          {detail != null && detail.transmitters.length > 0 ? (
+            <>
+              {/* THE TRANSPONDER CHOOSER — the most consequential control in
+                  the section (a wrong pick is a wrong uplink), so it is on
+                  the first screen beside the frequencies it decides, never
+                  scrolled away. Dead entries collapse behind "show N
+                  inactive". The wire index stays the RAW index of the full
+                  list (dead included): the backend indexes the very list
+                  get_sat_detail returned and refuses dead picks by name. */}
+              <div
+                className="sat-tp-list"
+                data-testid="sat-tp-list"
+                role="radiogroup"
+                aria-label={t('sat.transponder.list.aria')}
+                ref={pickerRef}
+              >
+                <label className="sat-tp-card">
+                  <input
+                    type="radio"
+                    name="sat-transponder"
+                    checked={heldIndex == null}
+                    onChange={() => pickTransponder(detail.name, null)}
+                    aria-label={t('sat.transponder.none.aria')}
+                  />
+                  <span className="sat-tp-desc">{t('sat.transponder.none.label')}</span>
+                </label>
+                {aliveShown.map(({ t: tx, aliveIndex }) => (
+                    <label
+                      key={aliveIndex ?? tx.description}
+                      className={`sat-tp-card${heldIndex === aliveIndex ? ' held' : ''}`}
+                    >
                       <input
                         type="radio"
                         name="sat-transponder"
-                        checked={heldIndex == null}
-                        onChange={() => pickTransponder(detail.name, null)}
-                        aria-label={t('sat.transponder.none.aria')}
+                        checked={heldIndex === aliveIndex}
+                        data-pref={prefIndex === aliveIndex ? '' : undefined}
+                        onChange={() =>
+                          aliveIndex != null && pickFromChooser(detail, aliveIndex)
+                        }
+                        aria-label={t('sat.transponder.card.aria', {
+                          description: tx.description,
+                        })}
                       />
-                      <span className="sat-tp-desc">{t('sat.transponder.none.label')}</span>
-                    </label>
-                    {aliveShown.map(({ t: tx, aliveIndex }) => (
-                        <label
-                          key={aliveIndex ?? tx.description}
-                          className={`sat-tp-card${heldIndex === aliveIndex ? ' held' : ''}`}
+                      <span className="sat-tp-main">
+                        <span className="sat-tp-desc">
+                          {tx.description}
+                          {tx.invert && (
+                            <span className="sat-invert" title={t('sat.inverting.title')}>
+                              {t('sat.inverting.label')}
+                            </span>
+                          )}
+                          {kindWord(tx.kind) && (
+                            <span className="sat-tp-kind">{kindWord(tx.kind)}</span>
+                          )}
+                          {tx.downlinkMode == null &&
+                            tx.uplinkMode == null &&
+                            withBaud(tx.mode, tx.baud) && (
+                              <span className="sat-tp-kind">{withBaud(tx.mode, tx.baud)}</span>
+                            )}
+                        </span>
+                        <span className="sat-tp-legs">
+                          <span className="sat-tp-leg">
+                            ↓ <b>{fmtLeg(tx.downlinkLowHz, tx.downlinkHighHz)}</b>
+                            {/* A single-mode card's chip carries its mode and rate; a per-leg card prints the downlink's here. */}
+                            {(tx.downlinkMode != null || tx.uplinkMode != null) &&
+                              withBaud(downMode(tx), tx.baud) &&
+                              ` ${withBaud(downMode(tx), tx.baud)}`}
+                          </span>
+                          <span className="sat-tp-leg">
+                            ↑ <b>{fmtLeg(tx.uplinkLowHz, tx.uplinkHighHz)}</b>
+                            {tx.uplinkMode ? ` ${tx.uplinkMode}` : ''}
+                          </span>
+                        </span>
+                        {heldIndex === aliveIndex && tuned?.auto && (
+                          <span className="sat-tp-auto">{t('sat.transponder.auto')}</span>
+                        )}
+                        {tpPref?.source === 'last' && prefIndex === aliveIndex && (
+                          <span className="sat-tp-last" title={t('sat.transponder.last.title')}>
+                            {t('sat.transponder.last')}
+                          </span>
+                        )}
+                      </span>
+                      {/* ★ THE FAVORITE — stored, never sent: starring a row tunes
+                          nothing. A button inside the card's label, so its click is
+                          kept from reaching the radio input (preventDefault). Only a
+                          workable row can be the one "Work this pass" picks. */}
+                      {aliveIndex != null && isWorkableTp(tx) && (
+                        <button
+                          type="button"
+                          className={`sat-star sat-tp-fav${tpPref?.source === 'favorite' && prefIndex === aliveIndex ? ' on' : ''}`}
+                          aria-pressed={tpPref?.source === 'favorite' && prefIndex === aliveIndex}
+                          aria-label={t('sat.transponder.fav.aria', { description: tx.description })}
+                          title={
+                            tpPref?.source === 'favorite' && prefIndex === aliveIndex
+                              ? t('sat.transponder.fav.on.title')
+                              : t('sat.transponder.fav.off.title')
+                          }
+                          onClick={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            toggleTpFavorite(detail, aliveIndex)
+                          }}
                         >
-                          <input
-                            type="radio"
-                            name="sat-transponder"
-                            checked={heldIndex === aliveIndex}
-                            data-pref={prefIndex === aliveIndex ? '' : undefined}
-                            onChange={() =>
-                              aliveIndex != null && pickFromChooser(detail, aliveIndex)
-                            }
-                            aria-label={t('sat.transponder.card.aria', {
-                              description: tx.description,
-                            })}
-                          />
+                          {tpPref?.source === 'favorite' && prefIndex === aliveIndex ? '★' : '☆'}
+                        </button>
+                      )}
+                    </label>
+                  ))}
+                {!tpAll && aliveRows.length > TP_ALIVE_CAP && (
+                  <button
+                    type="button"
+                    className="sat-tp-more"
+                    onClick={() => setTpAll(true)}
+                    title={t('sat.transponder.showAll.title')}
+                  >
+                    {t('sat.transponder.showAll', { count: aliveRows.length })}
+                  </button>
+                )}
+                {tpRows.some((r) => !r.t.alive) &&
+                  (showDead ? (
+                    tpRows
+                      .filter((r) => !r.t.alive)
+                      .map(({ t: tx }, k) => (
+                        <div key={`dead-${k}`} className="sat-tp-card off">
+                          <span className="sat-tp-deadmark" aria-hidden>
+                            ○
+                          </span>
                           <span className="sat-tp-main">
                             <span className="sat-tp-desc">
                               {tx.description}
-                              {tx.invert && (
-                                <span className="sat-invert" title={t('sat.inverting.title')}>
-                                  {t('sat.inverting.label')}
-                                </span>
-                              )}
-                              {kindWord(tx.kind) && (
-                                <span className="sat-tp-kind">{kindWord(tx.kind)}</span>
-                              )}
-                              {tx.downlinkMode == null &&
-                                tx.uplinkMode == null &&
-                                withBaud(tx.mode, tx.baud) && (
-                                  <span className="sat-tp-kind">{withBaud(tx.mode, tx.baud)}</span>
-                                )}
+                              <span className="sat-tp-kind">{t('sat.transponder.dead')}</span>
                             </span>
                             <span className="sat-tp-legs">
                               <span className="sat-tp-leg">
                                 ↓ <b>{fmtLeg(tx.downlinkLowHz, tx.downlinkHighHz)}</b>
-                                {/* A single-mode card's chip carries its mode and rate; a per-leg card prints the downlink's here. */}
-                                {(tx.downlinkMode != null || tx.uplinkMode != null) &&
-                                  withBaud(downMode(tx), tx.baud) &&
-                                  ` ${withBaud(downMode(tx), tx.baud)}`}
                               </span>
                               <span className="sat-tp-leg">
                                 ↑ <b>{fmtLeg(tx.uplinkLowHz, tx.uplinkHighHz)}</b>
-                                {tx.uplinkMode ? ` ${tx.uplinkMode}` : ''}
                               </span>
                             </span>
-                            {heldIndex === aliveIndex && tuned?.auto && (
-                              <span className="sat-tp-auto">{t('sat.transponder.auto')}</span>
-                            )}
-                            {tpPref?.source === 'last' && prefIndex === aliveIndex && (
-                              <span className="sat-tp-last" title={t('sat.transponder.last.title')}>
-                                {t('sat.transponder.last')}
-                              </span>
-                            )}
                           </span>
-                          {/* ★ THE FAVORITE — stored, never sent: starring a row tunes
-                              nothing. A button inside the card's label, so its click is
-                              kept from reaching the radio input (preventDefault). Only a
-                              workable row can be the one "Work this pass" picks. */}
-                          {aliveIndex != null && isWorkableTp(tx) && (
-                            <button
-                              type="button"
-                              className={`sat-star sat-tp-fav${tpPref?.source === 'favorite' && prefIndex === aliveIndex ? ' on' : ''}`}
-                              aria-pressed={tpPref?.source === 'favorite' && prefIndex === aliveIndex}
-                              aria-label={t('sat.transponder.fav.aria', { description: tx.description })}
-                              title={
-                                tpPref?.source === 'favorite' && prefIndex === aliveIndex
-                                  ? t('sat.transponder.fav.on.title')
-                                  : t('sat.transponder.fav.off.title')
-                              }
-                              onClick={(e) => {
-                                e.preventDefault()
-                                e.stopPropagation()
-                                toggleTpFavorite(detail, aliveIndex)
-                              }}
-                            >
-                              {tpPref?.source === 'favorite' && prefIndex === aliveIndex ? '★' : '☆'}
-                            </button>
-                          )}
-                        </label>
-                      ))}
-                    {!tpAll && aliveRows.length > TP_ALIVE_CAP && (
-                      <button
-                        type="button"
-                        className="sat-tp-more"
-                        onClick={() => setTpAll(true)}
-                        title={t('sat.transponder.showAll.title')}
-                      >
-                        {t('sat.transponder.showAll', { count: aliveRows.length })}
-                      </button>
-                    )}
-                    {tpRows.some((r) => !r.t.alive) &&
-                      (showDead ? (
-                        tpRows
-                          .filter((r) => !r.t.alive)
-                          .map(({ t: tx }, k) => (
-                            <div key={`dead-${k}`} className="sat-tp-card off">
-                              <span className="sat-tp-deadmark" aria-hidden>
-                                ○
-                              </span>
-                              <span className="sat-tp-main">
-                                <span className="sat-tp-desc">
-                                  {tx.description}
-                                  <span className="sat-tp-kind">{t('sat.transponder.dead')}</span>
-                                </span>
-                                <span className="sat-tp-legs">
-                                  <span className="sat-tp-leg">
-                                    ↓ <b>{fmtLeg(tx.downlinkLowHz, tx.downlinkHighHz)}</b>
-                                  </span>
-                                  <span className="sat-tp-leg">
-                                    ↑ <b>{fmtLeg(tx.uplinkLowHz, tx.uplinkHighHz)}</b>
-                                  </span>
-                                </span>
-                              </span>
-                            </div>
-                          ))
-                      ) : (
-                        <button
-                          type="button"
-                          className="sat-tp-more"
-                          onClick={() => setShowDead(true)}
-                          title={t('sat.transponder.showDead.title')}
-                        >
-                          {t('sat.transponder.showDead', {
-                            count: tpRows.filter((r) => !r.t.alive).length,
-                          })}
-                        </button>
-                      ))}
-                  </div>
-                  {/* A saved transponder SatNOGS no longer lists as working: one quiet
-                      line, and the usual pick stands. It stays saved, so it is found again
-                      if it comes back. */}
-                  {tpPref?.gone && (
-                    <div className="sat-tp-state" data-testid="sat-tp-pref-gone">
-                      {t('sat.transponder.pref.gone', { label: tpPref.gone })}
-                    </div>
-                  )}
-                  {/* Display only — the engine owns the command. With a live
-                      track the ENGINE's declared answer (DTO txMode) is the
-                      only thing phrased as a command; when it says nothing, so
-                      do we (a downlink-only mapping or an operator take-back
-                      means no X write, whatever the SatNOGS record's per-leg
-                      modes say). With no track there is no command to claim
-                      yet — the record data reads as a forecast, conditions
-                      stated. The CW forecast never promises CW to a soundcard
-                      keyer: the engine gives that one a data mode. */}
-                  {heldT != null && txNoteUp != null && (
-                    <div className="sat-tp-txmode" data-testid="sat-tp-txmode">
-                      {detailTrack != null ? (
-                        detailTrack.txMode != null ? (
-                          <T
-                            k="sat.transponder.txMode.commanded"
-                            tags={{ b: <b /> }}
-                            vals={{
-                              tx: detailTrack.txMode,
-                              down: downMode(heldT) ?? '',
-                            }}
-                          />
-                        ) : (
-                          // The component KNOWS the cause — name the live one
-                          // instead of an enumeration whose first entry
-                          // ("Doppler off") is false in the default state, one
-                          // row under "correcting the downlink".
-                          t('sat.transponder.txMode.notCommanded', {
-                            up: txNoteUp,
-                            down: downMode(heldT) ?? '',
-                            why: !dopplerOn
-                              ? t('sat.transponder.txMode.why.dopplerOff')
-                              : !detailTrack.dopplerUplink
-                                ? t('sat.transponder.txMode.why.notDriving')
-                                : t('sat.transponder.txMode.why.shared'),
-                          })
-                        )
-                      ) : txNoteCw ? (
-                        t('sat.transponder.txMode.forecastCw', {
-                          up: txNoteUp,
-                          down: downMode(heldT) ?? '',
-                        })
-                      ) : (
-                        t('sat.transponder.txMode.forecast', {
-                          up: txNoteUp,
-                          down: downMode(heldT) ?? '',
-                        })
-                      )}
-                    </div>
-                  )}
-                  {/* The uplink-only branches key on the TRACK's per-leg truth
-                      (the engine's own legs), never the settings mirror alone:
-                      "only the transmit VFO is tuned" was rendered while the
-                      mapping was unconfirmed for the radio in play — a present-
-                      tense claim directly under the engine's own "nothing was
-                      tuned" binding note. With no live track the line states
-                      the mechanism conditionally instead of claiming a write. */}
-                  {heldIndex != null && (
-                    <div className={`sat-tp-state${dopplerLive ? '' : ' warn'}`}>
-                      {!dopplerOn
-                        ? t('sat.transponder.state.dopplerOff')
-                        : vfoMap === 'uplink-only'
-                          ? heldSimplex || heldT?.uplinkLowHz == null
-                            ? t('sat.uplinkOnly.noLeg')
-                            : detailTrack != null
-                              ? detailTrack.dopplerUplink
-                                ? t('sat.transponder.state.uplinkOnly.driving')
-                                : t('sat.transponder.state.uplinkOnly.unconfirmed')
-                              : t('sat.transponder.state.uplinkOnly.pending')
-                          : t('sat.transponder.state.tuning')}
-                    </div>
-                  )}
-                  {tuned && tuned.name !== detail.name && (
-                    <div className="sat-tp-state warn">
-                      {t('sat.transponder.otherBird', { name: tuned.name })}
-                    </div>
-                  )}
-                  <div className="sats-credit">{t('sat.credit.satnogs')}</div>
-                </>
-              ) : (
-                <div className="sats-credit">
-                  {detail == null
-                    ? t('sat.credit.noBird')
-                    : detail.dataFetchedAt == null
-                    ? t('sat.credit.noData')
-                    : detail.norad != null && detail.transmittersCovered === false
-                    ? t('sat.credit.fetching')
-                    : t('sat.credit.noTransmitters')}
-                </div>
-              )}
-            </div>
-          </section>
-        </section>
-      )}
-
-      <aside className="sats-side" ref={sideRef}>
-        {/* SKED WITH A STATION — the two-observer band.
-            COLUMN 2, NOT COLUMN 1, and the reason is a budget rather than a
-            taste. It reads like a planning block and the thought that reaches
-            it starts in the schedule ("that pass is mine — is it theirs?"), so
-            column 1 is where it wants to live. But `.sats-plan` is budgeted as
-            exactly three blocks whose leftover IS the schedule's row count, and
-            that count is a MEASURED claim (5 rows at the 1024×768 floor, 16 at
-            1920×1080 — styles.css carries the table). A fourth block there,
-            however small, invalidates every one of those numbers, and this box
-            cannot re-measure them. Column 2 already holds a variable set of
-            blocks and an input strip ("Log this QSO"), and carries no such
-            claim, so the band costs nothing that is written down.
-            FIRST in the column, above the pass graphics: collapsed it is one
-            line, and a disclosure the operator has to scroll a favourites list
-            to find is a disclosure nobody opens. */}
-        <SkedBand favKey={favKey} nowSecs={nowSecs} />
-        {selected && detail && (
-          <section className="sats-detail">
-            {/* THE TWO MAPS, SIDE BY SIDE. Operator, 2026-08-03: "It also would
-                be great to bring the other map to the main screen, the main
-                screen that shows now with los overall could overall be reduced
-                in size." The globe was already in this section — it was just
-                ~1,860 px below the top of a 713 px column, i.e. two screens of
-                scrolling at every window size. It is not new machinery; it is
-                the same MapView in embedded mode, moved up and made small,
-                beside a dome that came down.
-
-                THIS ONE MOVE IS WHY THE HEIGHT BUDGET CLOSES. Stacked, the two
-                square graphics cost more than the whole column. Abreast, the
-                row is the height of the taller one — and both are capped
-                against --vh-eff, so the row is close to width-invariant.
-
-                The dome keeps the left (it is the instrument a mast is turned
-                by, and it is read first); the globe takes the right, where
-                "whose grids does the footprint cross" is a glance rather than a
-                journey. */}
-            <div className="sats-pass-graphics" data-testid="sats-pass-graphics">
-              {detail.pass ? (
-                <SkyDome
-                  name={detail.name}
-                  pass={detail.pass}
-                  track={detail.passTrack}
-                  rotor={detailTrack}
-                  nowSecs={nowSecs}
-                />
-              ) : nextBeyond ? (
-                <div className="sat-passline">
-                  {t('sat.passline.beyond', {
-                    time: hhmm(nextBeyond.aosUnix),
-                    countdown: countdown(nextBeyond, nowSecs),
-                  })}
-                </div>
-              ) : (
-                <div className="sat-passline">{t('sat.passline.none')}</div>
-              )}
-              <div
-                /* The ground-track globe, PROMOTED to the dome's side (it used
-                   to be the last block in a 2,300 px card). Sizing lives in
-                   styles.css (.sat-globe-box) with the rest of the section — an
-                   inline style block is invisible to every cascade-computing
-                   guard, and capping HEIGHT alone let the box go 2:1 wide at
-                   3440 px. Its old hard `min-height: 260px` is now written to
-                   yield, because this box lives under a bounded parent. */
-                data-testid="sat-globe-box"
-                className="sat-globe-box"
-              >
-                <MapView
-                  embedded={{ focusSat: detail.name }}
-                  myGrid={myGrid}
-                  theme={theme}
-                  stations={noStations}
-                  prop={null}
-                  selectedCall={null}
-                  onSelectCall={noSelectCall}
-                  needByCall={noNeeds}
-                  onSelectSat={selectSatInBox}
-                />
+                        </div>
+                      ))
+                  ) : (
+                    <button
+                      type="button"
+                      className="sat-tp-more"
+                      onClick={() => setShowDead(true)}
+                      title={t('sat.transponder.showDead.title')}
+                    >
+                      {t('sat.transponder.showDead', {
+                        count: tpRows.filter((r) => !r.t.alive).length,
+                      })}
+                    </button>
+                  ))}
               </div>
+              {/* A saved transponder SatNOGS no longer lists as working: one quiet
+                  line, and the usual pick stands. It stays saved, so it is found again
+                  if it comes back. */}
+              {tpPref?.gone && (
+                <div className="sat-tp-state" data-testid="sat-tp-pref-gone">
+                  {t('sat.transponder.pref.gone', { label: tpPref.gone })}
+                </div>
+              )}
+              {/* Display only — the engine owns the command. With a live
+                  track the ENGINE's declared answer (DTO txMode) is the
+                  only thing phrased as a command; when it says nothing, so
+                  do we (a downlink-only mapping or an operator take-back
+                  means no X write, whatever the SatNOGS record's per-leg
+                  modes say). With no track there is no command to claim
+                  yet — the record data reads as a forecast, conditions
+                  stated. The CW forecast never promises CW to a soundcard
+                  keyer: the engine gives that one a data mode. */}
+              {heldT != null && txNoteUp != null && (
+                <div className="sat-tp-txmode" data-testid="sat-tp-txmode">
+                  {detailTrack != null ? (
+                    detailTrack.txMode != null ? (
+                      <T
+                        k="sat.transponder.txMode.commanded"
+                        tags={{ b: <b /> }}
+                        vals={{
+                          tx: detailTrack.txMode,
+                          down: downMode(heldT) ?? '',
+                        }}
+                      />
+                    ) : (
+                      // The component KNOWS the cause — name the live one
+                      // instead of an enumeration whose first entry
+                      // ("Doppler off") is false in the default state, one
+                      // row under "correcting the downlink".
+                      t('sat.transponder.txMode.notCommanded', {
+                        up: txNoteUp,
+                        down: downMode(heldT) ?? '',
+                        why: !dopplerOn
+                          ? t('sat.transponder.txMode.why.dopplerOff')
+                          : !detailTrack.dopplerUplink
+                            ? t('sat.transponder.txMode.why.notDriving')
+                            : t('sat.transponder.txMode.why.shared'),
+                      })
+                    )
+                  ) : txNoteCw ? (
+                    t('sat.transponder.txMode.forecastCw', {
+                      up: txNoteUp,
+                      down: downMode(heldT) ?? '',
+                    })
+                  ) : (
+                    t('sat.transponder.txMode.forecast', {
+                      up: txNoteUp,
+                      down: downMode(heldT) ?? '',
+                    })
+                  )}
+                </div>
+              )}
+              {/* The uplink-only branches key on the TRACK's per-leg truth
+                  (the engine's own legs), never the settings mirror alone:
+                  "only the transmit VFO is tuned" was rendered while the
+                  mapping was unconfirmed for the radio in play — a present-
+                  tense claim directly under the engine's own "nothing was
+                  tuned" binding note. With no live track the line states
+                  the mechanism conditionally instead of claiming a write. */}
+              {heldIndex != null && (
+                <div className={`sat-tp-state${dopplerLive ? '' : ' warn'}`}>
+                  {!dopplerOn
+                    ? t('sat.transponder.state.dopplerOff')
+                    : vfoMap === 'uplink-only'
+                      ? heldSimplex || heldT?.uplinkLowHz == null
+                        ? t('sat.uplinkOnly.noLeg')
+                        : detailTrack != null
+                          ? detailTrack.dopplerUplink
+                            ? t('sat.transponder.state.uplinkOnly.driving')
+                            : t('sat.transponder.state.uplinkOnly.unconfirmed')
+                          : t('sat.transponder.state.uplinkOnly.pending')
+                      : t('sat.transponder.state.tuning')}
+                </div>
+              )}
+              {tuned && tuned.name !== detail.name && (
+                <div className="sat-tp-state warn">
+                  {t('sat.transponder.otherBird', { name: tuned.name })}
+                </div>
+              )}
+              <div className="sats-credit">{t('sat.credit.satnogs')}</div>
+            </>
+          ) : (
+            <div className="sats-credit">
+              {detail == null
+                ? t('sat.credit.noBird')
+                : detail.dataFetchedAt == null
+                ? t('sat.credit.noData')
+                : detail.norad != null && detail.transmittersCovered === false
+                ? t('sat.credit.fetching')
+                : t('sat.credit.noTransmitters')}
             </div>
-            {detail.pass && (
-              <PassTimeline
+          )}
+        </div>
+      </section>
+    </>
+  )
+  const passDetail = (
+    <>
+      {selected && detail && (
+        <section className="sats-detail">
+          {/* THE TWO MAPS, SIDE BY SIDE. Operator, 2026-08-03: "It also would
+              be great to bring the other map to the main screen, the main
+              screen that shows now with los overall could overall be reduced
+              in size." The globe was already in this section — it was just
+              ~1,860 px below the top of a 713 px column, i.e. two screens of
+              scrolling at every window size. It is not new machinery; it is
+              the same MapView in embedded mode, moved up and made small,
+              beside a dome that came down.
+
+              THIS ONE MOVE IS WHY THE HEIGHT BUDGET CLOSES. Stacked, the two
+              square graphics cost more than the whole column. Abreast, the
+              row is the height of the taller one — and both are capped
+              against --vh-eff, so the row is close to width-invariant.
+
+              The dome keeps the left (it is the instrument a mast is turned
+              by, and it is read first); the globe takes the right, where
+              "whose grids does the footprint cross" is a glance rather than a
+              journey. */}
+          <div className={globeSlot ? 'sats-pass-graphics solo' : 'sats-pass-graphics'} data-testid="sats-pass-graphics">
+            {detail.pass ? (
+              <SkyDome
+                name={detail.name}
                 pass={detail.pass}
-                tcaUnix={tcaUnix}
+                track={detail.passTrack}
+                rotor={detailTrack}
                 nowSecs={nowSecs}
-                earn={detailEarn}
               />
+            ) : nextBeyond ? (
+              <div className="sat-passline">
+                {t('sat.passline.beyond', {
+                  time: hhmm(nextBeyond.aosUnix),
+                  countdown: countdown(nextBeyond, nowSecs),
+                })}
+              </div>
+            ) : (
+              <div className="sat-passline">{t('sat.passline.none')}</div>
             )}
-          </section>
-        )}
-        {/* LOG THIS QSO — the section's missing half (operator, 0.27.3: "I
-            dont have a spot to log within the satellites section to log my
-            sat qso's. Lets not reinvent anything, logging sections exist in
-            the phone area, can we drop that in?").
-
-            Dropped in, not rebuilt: this is the SAME shared LogEntry the
-            Phone and CW cockpits render, with the same props they pass, and
-            it logs the SAME ORDINARY CONTACT they log. It is NOT a
-            satellite-aware log — nothing about the bird reaches the record.
-            Satellite tagging (ADIF PROP_MODE/SAT_NAME, which LoTW needs for
-            satellite credit — BOTH: TQSL refuses to sign a record carrying
-            only one of the pair, in either direction, so a half-tag costs
-            the whole QSO, see `Engine::log_qso`) is NOT YET BUILT —
-            deferred, not designed away; see the note line
-            below, docs/guide/satellites.md and the CHANGELOG, all of which
-            say so plainly so nobody waits on credit that isn't coming. Two
-            further consequences of dropping in the shared strip UNCHANGED
-            are documented in the guide rather than fixed here: during Field
-            Day this strip logs to the ordinary log while the Phone and CW
-            strips route to the contest log (App.tsx passes those two
-            `fieldDay`; each cockpit then supplies its own literal `fdMode` —
-            "PH" in PhoneCockpit, "CW" in CwCockpit — so wiring this section
-            up means BOTH, and there is no third mode literal to reuse), and
-            the recorded MODE is folded from the sideband, which is wrong on
-            a digital tier (see `adifModeFromStation`).
-
-            WHY IT IS A SIBLING OF `.sats-detail` AND NOT INSIDE IT — and
-            this half is a BUG FIX, not a placement preference. LogEntry
-            holds every field in its own local state, so while it was nested
-            in `{selected && detail && …}` (SatellitesView.tsx:3194 before
-            this change) hitting ✕, pressing Escape or clicking a different
-            bird unmounted it and destroyed a half-typed contact. Mid-pass,
-            between overs, that is the worst possible moment to lose a
-            callsign. It now renders from `snap` alone — the operator's own
-            radio state — so nothing about which bird is open, whether a
-            track is armed, or whether AOS has happened can take the form
-            away. `SatellitesView.remount.test.tsx` is the guard.
-
-            WHY HERE IN THE COLUMN. Directly under the pass block: the sky
-            dome and the pass timeline stay on screen while he types, and
-            the frequencies and the transponder chooser are in the OTHER
-            column entirely now, so nothing he needs mid-pass is behind the
-            form. Below it is the Birds catalog, which is the section's one
-            deliberately below-the-fold surface. No new scroller, no sticky,
-            no fixed positioning: a plain in-flow block in the column that
-            already owns the overflow. Document order is pinned by a test. */}
-        {snap && (
-          <div className="sats-log">
-            {/* `exchange="satellite"`: what the two stations pass each other
-                through a bird. It decides two fields and only two — a Grid
-                box beside the reports (grid-for-grid IS the exchange here),
-                and no POTA/SOTA row (operator, 0.28.1: "that section still
-                has a pota/sota section, which is shouldnt"). One prop, not a
-                fork of the shared component. Net effect on this column,
-                measured: the strip is 48 px SHORTER than 0.28.1's, which is
-                what he asked for one message earlier — "make it smaller so
-                the logging and az/el map are visable together". */}
-            {/* ⭐ `fieldDay` + `fdMode`: the section logs into a RUNNING Field Day
-                session, the way the Phone and CW strips already do. Until 2026-09-22 it
-                got neither, so a satellite contact made during FD landed in the general
-                log and scored the club nothing — with FD visibly running everywhere
-                else in the app.
-
-                The strip swaps to the contest layout exactly as it does in the two
-                cockpits (Call + the received exchange; `asksForGrid` is already
-                `exchange === 'satellite' && !fdActive`, so the Grid box stands down on
-                its own — during Field Day the exchange IS class + section, not a grid).
-
-                ⚠️ The band a pass contact is filed on comes from the TRANSPONDER, not
-                the dial — `contestLogSatellite`, routed inside LogEntry off this same
-                `exchange` prop. Without that the wiring would ship the bug the guide
-                warned about: a 70 cm pass typed up after LOS, with the radio back on
-                the HF run, filed on 20 m in the Cabrillo and on the N1MM / N3FJP
-                wire. */}
-            <LogEntry
-              onOpenLogbook={onOpenLogbook}
-              snap={snap}
-              mode={logMode}
-              defaultRst={logMode === 'CW' ? '599' : '59'}
-              exchange="satellite"
-              fieldDay={snap.fieldDay}
-              {...fdClassForLogMode(logMode)}
-              onSnap={onSnap}
-              // Nothing in the section unmounts the strip (above), but App's view switch does: a
-              // page switch mid-pass leaves the contact in the draft until the section is back.
-              draft="sats"
-            />
-            <p
-              className="sats-log-note"
-              /* Clamped to ONE line in styles.css (`line-clamp: 1`) — the full
-                 sentence stays in the DOM for a screen reader, and is here for a
-                 pointer. */
-              title={t('sat.log.note.title')}
+            {/* From 2,400 px on the section's board the globe is a column of its own (the place `satGlobe`). */}
+            {globeInto(
+            <div
+              /* The ground-track globe, PROMOTED to the dome's side (it used
+                 to be the last block in a 2,300 px card). Sizing lives in
+                 styles.css (.sat-globe-box) with the rest of the section — an
+                 inline style block is invisible to every cascade-computing
+                 guard, and capping HEIGHT alone let the box go 2:1 wide at
+                 3440 px. Its old hard `min-height: 260px` is now written to
+                 yield, because this box lives under a bounded parent. */
+              data-testid="sat-globe-box"
+              className="sat-globe-box"
             >
-              {/* ONE sentence-set with its emphasis as markers: the four <b>
-                  spans sit mid-sentence, and a language that orders the clause
-                  differently cannot be served by gluing five fragments. */}
-              <T k="sat.log.note" tags={{ b: <b /> }} />
-            </p>
+              <MapView
+                embedded={{ focusSat: detail.name }}
+                myGrid={myGrid}
+                theme={theme}
+                stations={noStations}
+                prop={null}
+                selectedCall={null}
+                onSelectCall={noSelectCall}
+                needByCall={noNeeds}
+                onSelectSat={selectSatInBox}
+              />
+            </div>,
+            )}
           </div>
-        )}
-
-        <section className="sats-favmgr">
-          <h2>{t('sat.birds.head', { count: allBirds.length })}</h2>
-          <input
-            className="sats-search"
-            type="text"
-            placeholder={t('sat.birds.search.placeholder')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            spellCheck={false}
-          />
-          <ul>
-            {allBirds.map((b) => {
-              // What the CATALOG said (dead / re-entered / alive-but-silent),
-              // and — for a ★ bird with no row of its own — why it could not
-              // be placed. Both can be true at once; both are shown.
-              const health = satBirdHealth(b.status, b.amateur)
-              const gap = b.reason == null ? null : satExcludedHealth(b.reason)
-              return (
-                <li
-                  key={`${b.norad ?? ''}-${b.name}`}
-                  className={selected === b.name ? 'sel' : ''}
-                >
-                  <button
-                    className={`sat-star${isSatChased(b.name, b.norad, chaseKeys) ? ' on' : ''}`}
-                    onClick={() => onToggleFav(b.name, b.norad)}
-                    title={t('sat.birds.star.title')}
-                  >
-                    ★
-                  </button>
-                  <button className="sat-pick" onClick={() => setSelected(b.name)}>
-                    {b.name}
-                  </button>
-                  {health && (
-                    <span className={`sat-chip ${health.tone}`} title={health.title}>
-                      {health.label}
-                    </span>
-                  )}
-                  {gap && (
-                    <span className={`sat-chip ${gap.tone}`} title={gap.title}>
-                      {gap.label}
-                    </span>
-                  )}
-                  {/* How high it is right now. "alt" is not decoration: the
-                      other km figure an operator reads on these surfaces is
-                      RANGE (distance from the shack), and the two are wildly
-                      different numbers for the same bird. A row with no
-                      elements has no subpoint and so shows nothing at all —
-                      never 0 km. */}
-                  {b.altKm != null && (
-                    <span className="sat-row-alt" title={t('sat.birds.alt.title')}>
-                      {t('sat.birds.alt', { dist: fmtDistanceKm(b.altKm, units) })}
-                    </span>
-                  )}
-                </li>
-              )
-            })}
-            {view == null && <li className="sats-empty">{t('sat.birds.empty')}</li>}
-          </ul>
+          {detail.pass && (
+            <PassTimeline
+              pass={detail.pass}
+              tcaUnix={tcaUnix}
+              nowSecs={nowSecs}
+              earn={detailEarn}
+            />
+          )}
         </section>
-      </aside>
-
-      {/* The planning column | pass column divider (layout L7): out of flow, in the gap before the
-          pass column (styles.css `.sats-colseam`), and only while both columns are there — without
-          a grid the planning column is a one-line notice. The stacked sm/xs layout hides it. */}
-      {gridSet && (
-        <PaneSeam
-          above={planRef}
-          below={sideRef}
-          axis="x"
-          columnsOn={viewRef}
-          varName="--sats-col"
-          columnVars={SATS_COLUMN_VARS}
-          floors={[VIEW_COLUMN_FLOOR, VIEW_COLUMN_FLOOR]}
-          className="sats-colseam"
-          onCommit={(a: number) => commitCols(a)}
-          onReset={() => commitCols(null)}
-          label={t('sat.columns.split.label')}
-        />
       )}
+    </>
+  )
+  const logStrip = (
+    <>
+      {/* LOG THIS QSO — the section's missing half (operator, 0.27.3: "I
+          dont have a spot to log within the satellites section to log my
+          sat qso's. Lets not reinvent anything, logging sections exist in
+          the phone area, can we drop that in?").
 
+          Dropped in, not rebuilt: this is the SAME shared LogEntry the
+          Phone and CW cockpits render, with the same props they pass, and
+          it logs the SAME ORDINARY CONTACT they log. It is NOT a
+          satellite-aware log — nothing about the bird reaches the record.
+          Satellite tagging (ADIF PROP_MODE/SAT_NAME, which LoTW needs for
+          satellite credit — BOTH: TQSL refuses to sign a record carrying
+          only one of the pair, in either direction, so a half-tag costs
+          the whole QSO, see `Engine::log_qso`) is NOT YET BUILT —
+          deferred, not designed away; see the note line
+          below, docs/guide/satellites.md and the CHANGELOG, all of which
+          say so plainly so nobody waits on credit that isn't coming. Two
+          further consequences of dropping in the shared strip UNCHANGED
+          are documented in the guide rather than fixed here: during Field
+          Day this strip logs to the ordinary log while the Phone and CW
+          strips route to the contest log (App.tsx passes those two
+          `fieldDay`; each cockpit then supplies its own literal `fdMode` —
+          "PH" in PhoneCockpit, "CW" in CwCockpit — so wiring this section
+          up means BOTH, and there is no third mode literal to reuse), and
+          the recorded MODE is folded from the sideband, which is wrong on
+          a digital tier (see `adifModeFromStation`).
+
+          WHY IT IS A SIBLING OF `.sats-detail` AND NOT INSIDE IT — and
+          this half is a BUG FIX, not a placement preference. LogEntry
+          holds every field in its own local state, so while it was nested
+          in `{selected && detail && …}` (SatellitesView.tsx:3194 before
+          this change) hitting ✕, pressing Escape or clicking a different
+          bird unmounted it and destroyed a half-typed contact. Mid-pass,
+          between overs, that is the worst possible moment to lose a
+          callsign. It now renders from `snap` alone — the operator's own
+          radio state — so nothing about which bird is open, whether a
+          track is armed, or whether AOS has happened can take the form
+          away. `SatellitesView.remount.test.tsx` is the guard.
+
+          WHY HERE IN THE COLUMN. Directly under the pass block: the sky
+          dome and the pass timeline stay on screen while he types, and
+          the frequencies and the transponder chooser are in the OTHER
+          column entirely now, so nothing he needs mid-pass is behind the
+          form. Below it is the Birds catalog, which is the section's one
+          deliberately below-the-fold surface. No new scroller, no sticky,
+          no fixed positioning: a plain in-flow block in the column that
+          already owns the overflow. Document order is pinned by a test. */}
+      {snap && (
+        <div className="sats-log">
+          {/* `exchange="satellite"`: what the two stations pass each other
+              through a bird. It decides two fields and only two — a Grid
+              box beside the reports (grid-for-grid IS the exchange here),
+              and no POTA/SOTA row (operator, 0.28.1: "that section still
+              has a pota/sota section, which is shouldnt"). One prop, not a
+              fork of the shared component. Net effect on this column,
+              measured: the strip is 48 px SHORTER than 0.28.1's, which is
+              what he asked for one message earlier — "make it smaller so
+              the logging and az/el map are visable together". */}
+          {/* ⭐ `fieldDay` + `fdMode`: the section logs into a RUNNING Field Day
+              session, the way the Phone and CW strips already do. Until 2026-09-22 it
+              got neither, so a satellite contact made during FD landed in the general
+              log and scored the club nothing — with FD visibly running everywhere
+              else in the app.
+
+              The strip swaps to the contest layout exactly as it does in the two
+              cockpits (Call + the received exchange; `asksForGrid` is already
+              `exchange === 'satellite' && !fdActive`, so the Grid box stands down on
+              its own — during Field Day the exchange IS class + section, not a grid).
+
+              ⚠️ The band a pass contact is filed on comes from the TRANSPONDER, not
+              the dial — `contestLogSatellite`, routed inside LogEntry off this same
+              `exchange` prop. Without that the wiring would ship the bug the guide
+              warned about: a 70 cm pass typed up after LOS, with the radio back on
+              the HF run, filed on 20 m in the Cabrillo and on the N1MM / N3FJP
+              wire. */}
+          <LogEntry
+            onOpenLogbook={onOpenLogbook}
+            snap={snap}
+            mode={logMode}
+            defaultRst={logMode === 'CW' ? '599' : '59'}
+            exchange="satellite"
+            fieldDay={snap.fieldDay}
+            {...fdClassForLogMode(logMode)}
+            onSnap={onSnap}
+            // Nothing in the section unmounts the strip (above), but App's view switch does: a
+            // page switch mid-pass leaves the contact in the draft until the section is back.
+            draft="sats"
+          />
+          <p
+            className="sats-log-note"
+            /* Clamped to ONE line in styles.css (`line-clamp: 1`) — the full
+               sentence stays in the DOM for a screen reader, and is here for a
+               pointer. */
+            title={t('sat.log.note.title')}
+          >
+            {/* ONE sentence-set with its emphasis as markers: the four <b>
+                spans sit mid-sentence, and a language that orders the clause
+                differently cannot be served by gluing five fragments. */}
+            <T k="sat.log.note" tags={{ b: <b /> }} />
+          </p>
+        </div>
+      )}
+    </>
+  )
+  const birdsList = (
+    <>
+      <section className="sats-favmgr">
+        <h2>{t('sat.birds.head', { count: allBirds.length })}</h2>
+        <input
+          className="sats-search"
+          type="text"
+          placeholder={t('sat.birds.search.placeholder')}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          spellCheck={false}
+        />
+        <ul>
+          {allBirds.map((b) => {
+            // What the CATALOG said (dead / re-entered / alive-but-silent),
+            // and — for a ★ bird with no row of its own — why it could not
+            // be placed. Both can be true at once; both are shown.
+            const health = satBirdHealth(b.status, b.amateur)
+            const gap = b.reason == null ? null : satExcludedHealth(b.reason)
+            return (
+              <li
+                key={`${b.norad ?? ''}-${b.name}`}
+                className={selected === b.name ? 'sel' : ''}
+              >
+                <button
+                  className={`sat-star${isSatChased(b.name, b.norad, chaseKeys) ? ' on' : ''}`}
+                  onClick={() => onToggleFav(b.name, b.norad)}
+                  title={t('sat.birds.star.title')}
+                >
+                  ★
+                </button>
+                <button className="sat-pick" onClick={() => setSelected(b.name)}>
+                  {b.name}
+                </button>
+                {health && (
+                  <span className={`sat-chip ${health.tone}`} title={health.title}>
+                    {health.label}
+                  </span>
+                )}
+                {gap && (
+                  <span className={`sat-chip ${gap.tone}`} title={gap.title}>
+                    {gap.label}
+                  </span>
+                )}
+                {/* How high it is right now. "alt" is not decoration: the
+                    other km figure an operator reads on these surfaces is
+                    RANGE (distance from the shack), and the two are wildly
+                    different numbers for the same bird. A row with no
+                    elements has no subpoint and so shows nothing at all —
+                    never 0 km. */}
+                {b.altKm != null && (
+                  <span className="sat-row-alt" title={t('sat.birds.alt.title')}>
+                    {t('sat.birds.alt', { dist: fmtDistanceKm(b.altKm, units) })}
+                  </span>
+                )}
+              </li>
+            )
+          })}
+          {view == null && <li className="sats-empty">{t('sat.birds.empty')}</li>}
+        </ul>
+      </section>
+    </>
+  )
+  const armConfirmDialog = (
+    <>
       {/* THE >14 d ARM CONFIRM (phase 3): the STALE threshold's second
           consequence. Three honest exits — Refresh (fetch fresh elements,
           then re-run the whole work-pass chain against them), Arm anyway
@@ -4573,6 +4586,278 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
           </button>
         </div>
       </Dialog>
+    </>
+  )
+
+  /** THE VIEW AS ITS SECTION BOARD'S LEAD. The same parts as the two columns below, moved, not rebuilt:
+   *  · THE TOOLBAR is the header: the name, the hint, the element note and the refresh on the left; the tracking
+   *    badge and its ■ stop, then Pop out, on the right. The ■ stop is here and only here while tracking (moved from
+   *    the arm bar's right end), so whatever tab is shown and whatever the board's width, it stands at the head of
+   *    the lead, which leads its cell at every width. Same button, same handler (`disarmTrack`).
+   *  · THE SCHEDULE PANE is tabbed: Schedule (the table and its other-birds chip), Birds (the bird list, only on a
+   *    laptop-wide board: the Pass box beside the schedule and no Birds box), and Sked (the band, shown open: the tab is its one click,
+   *    as the disclosure was). A tab not shown keeps its state (hidden, not unmounted).
+   *  · THE OTHER PARTS go to their places on the board (portals: one state tree): the arm bar (the bird, the rig
+   *    binding and "change", Lock on, the readiness gates, ✕) at the head of the Pass box over the pass graphics;
+   *    the Frequencies · transponder box; Log this QSO; the Birds box; from 2,400 px the globe. A part whose place
+   *    is not on the board stands in the lead's own body, under the schedule. */
+  const sectionView = () => {
+    const passSlot = place('satPass')
+    const radioSlot = place('satRadio')
+    const birdsSlot = place('satBirds')
+    const into = (el: ReactElement, slot: HTMLElement | null) => (slot ? createPortal(el, slot) : el)
+    // THE BIRDS TAB stands only on a laptop-wide board (the Pass box beside the schedule, no Birds box): with a Birds
+    // box the list is in it, and on a frame too narrow for any place it stands in the lead's body with every other
+    // part. A Birds tab shown when it goes shows the schedule again.
+    const birdsTab = passSlot != null && birdsSlot == null
+    const tab = !birdsTab && satTab === 'birds' ? 'schedule' : satTab
+    const tabButton = (id: typeof satTab, label: string) => (
+      <button
+        type="button"
+        role="tab"
+        className="sats-tab"
+        aria-selected={tab === id}
+        onClick={() => setSatTab(id)}
+      >
+        {label}
+      </button>
+    )
+    const opened = selected != null && detail != null
+    // The arm bar's own parts, in their own order, less the badge (which is the toolbar's now): drawn while a bird
+    // is open (or a track runs on it), as the bar was.
+    const passBox = (
+      <div className="sats-pass-box">
+        {(track != null || opened) && detail != null && (
+          <div className="sats-armbar" data-testid="sats-armbar">
+            {armIdEl}
+            {bindingEl}
+            {lockOnEl}
+            {detailCloseBtn}
+            {railEl}
+          </div>
+        )}
+        {passDetail}
+        {!opened && <p className="sats-place-idle">{t('sat.pass.idle')}</p>}
+      </div>
+    )
+    return (
+      <section className="panel sats-lead section-lead" data-section-lead="sats">
+        <SectionToolbar
+          className="section-toolbar sats-toolbar"
+          title={
+            <>
+              <h2 className="section-name">{t('sat.head.title')}</h2>
+              <span className="section-hint" title={t('sat.head.sub')}>
+                {t('sat.head.sub')}
+              </span>
+              {bandNoteEl}
+            </>
+          }
+          find={refreshChips}
+          work={
+            <>
+              {trackBadge}
+              {popOutBtn}
+            </>
+          }
+        />
+        {seedNoticeEl}
+        <div className={passSlot ? 'sats-lead-body' : 'sats-lead-body sats-lead-stack'}>
+          {!gridSet ? (
+            <div className="sats-empty">{t('sat.noGrid')}</div>
+          ) : (
+            <>
+              {nextBest}
+              <section className="sats-sched">
+                <div className="sats-sched-strip">
+                  <div className="sats-tabs" role="tablist" aria-label={t('sat.tabs.aria')}>
+                    {tabButton('schedule', t('sat.schedule.head', { hours: SCHEDULE_HOURS }))}
+                    {birdsTab && tabButton('birds', t('sat.birds.head', { count: allBirds.length }))}
+                    {tabButton('sked', t('sat.sked.head'))}
+                  </div>
+                  {tab === 'schedule' && discChip}
+                </div>
+                <div className="sats-tabpanel" role="tabpanel" hidden={tab !== 'schedule'}>
+                  {schedScroll}
+                </div>
+                {birdsTab && (
+                  <div className="sats-tabpanel" role="tabpanel" hidden={tab !== 'birds'}>
+                    {birdsList}
+                  </div>
+                )}
+                <div className="sats-tabpanel" role="tabpanel" hidden={tab !== 'sked'}>
+                  <SkedBand favKey={favKey} nowSecs={nowSecs} tab />
+                </div>
+              </section>
+              {into(radioQuadrant, radioSlot)}
+            </>
+          )}
+          {into(passBox, passSlot)}
+          {/* The Log box's home: its host stands here while the board has no Log place (see `logHost`). */}
+          <div ref={logHomeRef} style={{ display: 'contents' }} />
+          {createPortal(logStrip, logHost)}
+          {birdsSlot ? createPortal(birdsList, birdsSlot) : !birdsTab && birdsList}
+          {globeSlot && !opened && createPortal(<p className="sats-place-idle">{t('sat.pass.idle')}</p>, globeSlot)}
+        </div>
+        {armConfirmDialog}
+      </section>
+    )
+  }
+  if (section) return sectionView()
+
+  return (
+    <div className="sats-view" ref={viewRef} style={columnShareStyle(colShare, SATS_COLUMN_VARS)}>
+      <header className="sats-head">
+        <h1>{t('sat.head.title')}</h1>
+        {/* ONE LINE (2026-08-03 pass rebuild). The header used to wrap to two
+            lines at the 1024×768 floor — and it wrapped EXACTLY when a pass went
+            live, because the tracking badge pushed it over. The badge moved to
+            the arm bar below, and the provenance sentence ("modelled from
+            Celestrak elements, N d old") folded into the refresh chip's own
+            tooltip: FT8-console technique 7, density won by changing the
+            control type rather than the type size. */}
+        <span className="sats-sub">{t('sat.head.sub')}</span>
+        {bandNoteEl}
+        {refreshChips}
+        {popOutBtn}
+        {seedNoticeEl}
+      </header>
+
+      {/* ================= THE ARM BAR (2026-08-03 pass rebuild) =============
+          Everything that says WHAT IS ARMED AND WHAT IT IS DRIVING, on one
+          full-width row above both columns: the bird's identity, which rig is
+          bound, the way back onto the dial, the five readiness gates, the live
+          tracking badge and the ✕.
+
+          WHY IT IS A ROW AND NOT A STACK. These were six separately-bordered
+          blocks stacked down the 486-px detail column — 175 px of box for what
+          is really one instrument, plus a 25 px sticky heading, in a column
+          whose whole budget is 713 px. Spanning both columns they cost one
+          wrapping row and hand the reclaimed height to the pass surfaces, which
+          is the arithmetic that makes "no scrolling for normal operation"
+          close at all. It is the FT8 console's merged `.cockpit-qso` strip
+          applied here: nothing was deleted, the duplicated FRAMES were.
+
+          AND IT RETIRES A CASCADE TRAP AT THE ROOT. The bird's name used to be
+          `.sats-detail > h2`, whose descendant form out-cascaded `.log-entry h2`
+          and pinned the wrong heading (styles.css:15086 records it). With the
+          identity here there is no heading inside `.sats-detail` at all, and
+          the log strip is no longer nested in that card either.
+
+          RENDER CONDITION: a bird is open, OR a track is running. `selected ==
+          null && track != null` is a real state — ✕ closes the detail and the
+          track keeps running — and the badge is the way back in. */}
+      {(track != null || (selected != null && detail != null)) && (
+        <div className="sats-armbar" data-testid="sats-armbar">
+          {armIdEl}
+          {bindingEl}
+          {lockOnEl}
+          {trackBadge}
+          {detailCloseBtn}
+          {railEl}
+        </div>
+      )}
+
+      {/* THE GATE LADDER, reordered (2026-08 schedule rethink): only !gridSet
+          short-circuits — no grid, no passes, nothing honest to show. The old
+          favs.size===0 branch replaced the entire planning column with one
+          sentence while ~1,800 all-bird pass rows sat unread in memory; an
+          empty ★ set is an inline line INSIDE the schedule now, with the
+          discovery band open beneath it carrying the actual answer. */}
+      {!gridSet ? (
+        <div className="sats-empty">{t('sat.noGrid')}</div>
+      ) : (
+        /* THE PLANNING COLUMN — a bounded flex shell: the Next/Best strip
+           (fit), the schedule (THE grower, and the section's one column-1
+           scroll owner lives inside it), and the radio quadrant (fit) pinned
+           to the bottom.
+
+           WHY THE RADIO QUADRANT IS HERE AND NOT IN THE PASS COLUMN. Operator,
+           2026-08-03: the frequencies and "the slections of what to select"
+           belong on the first screen "as a prominent feature". `.sats-side`
+           already spanned every row below the header, so capping the schedule
+           on its own handed height to a column with nothing to spend it on —
+           the reclaimed height had to be spent on a NAMED thing or the cap
+           would rot. This is that thing, and it is what the automated-rotor
+           operator watches while the mast looks after itself.
+
+           IT ALSO BOUNDS THE SCHEDULE WITHOUT A PIXEL OR A ROW CAP. The
+           schedule scroller keeps `flex: 1 1 auto` and no max-height at all
+           (panel-overflow.test.ts's "the discovery band is bounded by ROW COUNT,
+           never a pixel height" passes verbatim) — what stops it eating the page
+           is the fit-content block underneath it in a bounded column, and the
+           number of rows is set by the window rather than by a constant.
+
+           MEASURED, because a round-1 comment here claimed "15 at the floor,
+           more than 30 in portrait" and neither figure was ever produced: it is
+           5 rows at the 1024×768 floor, 7–8 at 1366×768 and 1280×800, 16 at
+           1920×1080, 24 in a 1200×1390 portrait and 30 at 3440×1440. The
+           operator's "like the first 10 lines" arrives at about 900 px of window
+           height. The per-size statement lives in the CHANGELOG and the guide;
+           styles.css's `.sats-plan` comment carries the full table. */
+        <section className="sats-plan" ref={planRef}>
+          {nextBest}
+
+          <section className="sats-sched">
+            {/* The control strip NEVER scrolls (fit=content; the table below
+                lives in the section's ONE scroller). The disclosure chip
+                lives here so it stays findable under a 126-row schedule —
+                and its live count is the discoverability mechanism: a number
+                that moves is what peripheral vision catches. */}
+            <div className="sats-sched-strip">
+              <h2>{t('sat.schedule.head', { hours: SCHEDULE_HOURS })}</h2>
+              {discChip}
+            </div>
+            {schedScroll}
+          </section>
+
+          {radioQuadrant}
+        </section>
+      )}
+
+      <aside className="sats-side" ref={sideRef}>
+        {/* SKED WITH A STATION — the two-observer band.
+            COLUMN 2, NOT COLUMN 1, and the reason is a budget rather than a
+            taste. It reads like a planning block and the thought that reaches
+            it starts in the schedule ("that pass is mine — is it theirs?"), so
+            column 1 is where it wants to live. But `.sats-plan` is budgeted as
+            exactly three blocks whose leftover IS the schedule's row count, and
+            that count is a MEASURED claim (5 rows at the 1024×768 floor, 16 at
+            1920×1080 — styles.css carries the table). A fourth block there,
+            however small, invalidates every one of those numbers, and this box
+            cannot re-measure them. Column 2 already holds a variable set of
+            blocks and an input strip ("Log this QSO"), and carries no such
+            claim, so the band costs nothing that is written down.
+            FIRST in the column, above the pass graphics: collapsed it is one
+            line, and a disclosure the operator has to scroll a favourites list
+            to find is a disclosure nobody opens. */}
+        <SkedBand favKey={favKey} nowSecs={nowSecs} />
+        {passDetail}
+        {logStrip}
+
+        {birdsList}
+      </aside>
+
+      {/* The planning column | pass column divider (layout L7): out of flow, in the gap before the
+          pass column (styles.css `.sats-colseam`), and only while both columns are there — without
+          a grid the planning column is a one-line notice. The stacked sm/xs layout hides it. */}
+      {gridSet && (
+        <PaneSeam
+          above={planRef}
+          below={sideRef}
+          axis="x"
+          columnsOn={viewRef}
+          varName="--sats-col"
+          columnVars={SATS_COLUMN_VARS}
+          floors={[VIEW_COLUMN_FLOOR, VIEW_COLUMN_FLOOR]}
+          className="sats-colseam"
+          onCommit={(a: number) => commitCols(a)}
+          onReset={() => commitCols(null)}
+          label={t('sat.columns.split.label')}
+        />
+      )}
+
+      {armConfirmDialog}
     </div>
   )
 }

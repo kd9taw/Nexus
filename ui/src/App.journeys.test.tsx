@@ -186,6 +186,8 @@ const settle = () => new Promise((r) => setTimeout(r, 100))
 /** Settings ▸ App ▸ Run the setup again, from a station that has used Nexus. */
 async function rerun() {
   localStorage.setItem('nexus.features.wizardSeen', '1')
+  // …and has read the "what moved" guide, so no dialog stands over the screen under test.
+  localStorage.setItem('nexus.shell.movedSeen', '1')
   localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'everything', enabled: {} }))
   await mount('#settings')
   fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.app'] }))
@@ -256,6 +258,8 @@ describe('an updating station', () => {
     const before = JSON.stringify(backend.stored)
     localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { phone: false } }))
     localStorage.setItem('nexus.features.wizardSeen', '1')
+    // …and has read the "what moved" guide, so no dialog stands over the screen under test.
+    localStorage.setItem('nexus.shell.movedSeen', '1')
     await mount()
     await settle()
     expect(screen.queryByRole('dialog')).toBeNull()

@@ -109,6 +109,10 @@ pub struct Station {
     /// partner still owes a 73) instead of the combined `RR73`. Default `false`
     /// (RR73 — modern FT8 practice). Mirrors WSJT-X's "Settings ▸ behaviour".
     pub confirm_with_rrr: bool,
+    /// True while `pending` is the operator's ([`Self::override_next`]: a Tx row clicked) and not the
+    /// sequencer's; the partner advancing the exchange makes it the sequencer's again. A changed roger
+    /// choice ([`Self::set_confirm_with_rrr`]) never rewrites the operator's over.
+    pub pending_by_operator: bool,
     /// Hound (FT8 DXpedition) finish rule: complete on the Fox's RR73 WITHOUT
     /// transmitting a parting 73 (the Fox segment must stay clean). Set by the
     /// engine when the operator's special-op mode is Hound.
@@ -134,6 +138,10 @@ pub struct Station {
     /// (`widgets/mainwindow.cpp:9216-9231`); the engine reads this to do the same with the rest
     /// of an over still on the air. Nothing is queued for a later over.
     pub signed_off_with_73: bool,
+    /// True when a DUAL frame's roger to us closed the QSO ([`Self::observe_dual_frames`]):
+    /// WSJT-X logs it, sends no 73 and selects Tx6, its CQ, for the rest of an over still on the
+    /// air (`widgets/mainwindow.cpp:9295-9306`), as after [`Self::signed_off_with_73`].
+    pub closed_by_dual_frame: bool,
     /// The call this station's latest over went out under ([`Self::after_tx`]): its call then.
     /// `None` until it keys. A contact is logged under it, so a call changed after that over, and
     /// taken up for the overs after it ([`Self::sign_as`]), does not relabel what the air carried.
@@ -144,10 +152,10 @@ pub struct Station {
 
 /// The operator's grid AS IT GOES ON AIR: the 4-character field+square, upper-cased.
 ///
-/// ⚠️ A STANDARD FT8/FT4 MESSAGE CARRIES FOUR CHARACTERS AND NO MORE (#42). Hand the packer a
-/// six-character locator and it cannot build the standard grid message at all — it falls out to
-/// free text, which the station you are working cannot auto-sequence against, so the QSO stalls
-/// on their side for reasons invisible on yours.
+/// ⚠️ A STANDARD FT8/FT4 MESSAGE CARRIES FOUR CHARACTERS AND NO MORE (#42). The packer reads
+/// only the first four of a six-character locator (`packjt77.f90` `pack77_1`,
+/// `is_grid4(w(nwords)(1:4))`), so the frame carries four either way; a message TEXT holding six
+/// is what the operator then sees on the TX line and in ALL.TXT, and it is not what was sent.
 ///
 /// Baselined against real WSJT-X rather than reasoned about: `MainWindow::genStdMsgs` opens with
 /// `auto const& my_grid = m_config.my_grid ().left (4);` and every standard message it builds uses
@@ -192,6 +200,8 @@ impl Station {
             advanced_on_air: false,
             keyed_on_air: false,
             signed_off_with_73: false,
+            pending_by_operator: false,
+            closed_by_dual_frame: false,
             keyed_as: None,
             transcript: Vec::new(),
         }
@@ -218,6 +228,8 @@ impl Station {
             advanced_on_air: false,
             keyed_on_air: false,
             signed_off_with_73: false,
+            pending_by_operator: false,
+            closed_by_dual_frame: false,
             keyed_as: None,
             transcript: Vec::new(),
         }
@@ -428,6 +440,8 @@ impl Station {
             advanced_on_air: false,
             keyed_on_air: false,
             signed_off_with_73: false,
+            pending_by_operator: false,
+            closed_by_dual_frame: false,
             keyed_as: None,
             transcript: vec![log_line],
         };
@@ -822,6 +836,43 @@ impl Station {
         self.pending = Some(msg);
         self.tx_count = 0;
         self.rv_count = 0;
+        self.pending_by_operator = true;
+    }
+
+    /// The operator's roger choice changed while this station is live (Settings, Alt+R / Ctrl+R, an
+    /// FT8 <-> FT4 switch, a new call: the engine's `confirm_with_rrr`). WSJT-X applies it at once
+    /// (`on_txrb4_doubleClicked` → `genStdMsgs` rewrites Tx4, and auto-sequencing sends Tx4 as it
+    /// then reads), so the next roger this station chooses follows it, and the roger it has queued
+    /// (`Confirming`) is rewritten: one not yet on the air, and the next repeat of one that is (an
+    /// RRR repeats each over; an RR73 goes once, so after it keys nothing is queued to rewrite).
+    /// Judged on this station's state, never a timer, and never mid-over: an over already planned
+    /// keeps the text it was planned with. A roger the operator queued by clicking its row is the
+    /// operator's. Nothing else changes: not the state, the partner, the counters or the transcript.
+    pub fn set_confirm_with_rrr(&mut self, rrr: bool) {
+        self.confirm_with_rrr = rrr;
+        if self.state != State::Confirming || self.pending_by_operator {
+            return;
+        }
+        self.pending = match self.pending.take() {
+            Some(Msg::Rr73 { to, de } | Msg::Rrr { to, de }) if rrr => Some(Msg::Rrr { to, de }),
+            Some(Msg::Rr73 { to, de } | Msg::Rrr { to, de }) => Some(Msg::Rr73 { to, de }),
+            other => other,
+        };
+    }
+
+    /// Call a DIRECTED CQ next: `CQ <dir> <mycall> <grid>` (`CQ DX`, `CQ POTA`, a kHz figure …),
+    /// as the operator's edited Tx6 asks, in place of whatever was about to go out.
+    ///
+    /// ⚠️ Built from this station's own call and grid, never a grid handed in: `self.mygrid` is
+    /// already cut to the four characters a standard message carries ([`air_grid`]), which is
+    /// WSJT-X's `genCQMsg` (`grid.left (4)`). A directed CQ built from the Settings locator
+    /// showed and logged six characters while the packer sent four.
+    pub fn set_cq_dir(&mut self, dir: &str) {
+        self.override_next(Msg::Cq {
+            de: self.mycall.clone(),
+            grid: self.mygrid.clone(),
+            dir: dir.to_string(),
+        });
     }
 
     /// The message a Tx panel row the operator clicked stands for: `text` read back, except our
@@ -1329,10 +1380,82 @@ impl Station {
         if self.state != state_before {
             self.rv_count = 0;
             self.tx_count = 0;
+            self.pending_by_operator = false;
             // …and the partner answering us at all is what tells a real QSO from a
             // `start()` seed. See `completed_report_less`.
             self.advanced_on_air = true;
         }
+    }
+
+    /// Close the QSO on a DUAL frame from our PARTNER that rogers us, `MYCALL RR73; W9XYZ
+    /// <PARTNER> -08` ([`crate::message::dual_frame_rr73`]): an MSHV multi-answer station or a
+    /// Fox-style sender answering several callers in one transmission. `decodes` are whole frames,
+    /// before the engine splits a Fox multiplex into its halves. True when it closed the QSO.
+    ///
+    /// WSJT-X 3.0.2, `widgets/mainwindow.cpp:9295-9306`:
+    ///
+    /// ```text
+    /// else if (5 == message_words.size ()
+    ///          && m_baseCall == message_words.at (1)) {
+    ///   // dual Fox style message, possibly from MSHV
+    ///   if (m_config.prompt_to_log() || m_config.autoLog()) {
+    ///     logQSOTimer.start(0);
+    ///   }
+    ///   else {
+    ///     cease_auto_Tx_after_QSO ();
+    ///   }
+    ///   m_ntx=6;
+    ///   ui->txrb6->setChecked(true);
+    /// }
+    /// ```
+    ///
+    /// It logs the contact and sends NO 73, and so does this. It is reached only through
+    /// `auto_sequence` (:7542-7550, `|| message_words.at(1) == m_baseCall // <de-call> RR73;
+    /// ...`), whose gate is `!m_bCallingCQ && !m_sentFirst73`: in a QSO, not calling CQ, and
+    /// before our own first 73 or RR73 has gone out (`message_is_73`, :315-321; :8105-8106). Here
+    /// that is every in-QSO wait, and `Confirming` only while our closing over is still queued
+    /// (an RRR, or an RR73 not yet keyed; a keyed RR73 is cleared by [`Self::after_tx`]).
+    ///
+    /// ⛔ ONE DELIBERATE DIFFERENCE, the partner check (operator ruling). WSJT-X does not ask who
+    /// sent the frame: the first half names us and says RR73, and that is all it reads. Nexus
+    /// closes the QSO only when the frame's sender (message word 2, the call in brackets) is the
+    /// station we are working, so a bystander Fox's or MSHV station's frame that happens to roger
+    /// our call never closes a contact with someone else (#236). A frame from anyone else is
+    /// ignored, as before.
+    ///
+    /// Never as a Hound ([`Self::quiet_finish`]): a WSJT-X Hound does not run `auto_sequence` in
+    /// FT8 (:7430-7434), and the engine already gives a Hound QSO the Fox's half as its RR73.
+    pub fn observe_dual_frames(&mut self, decodes: &[Decode]) -> bool {
+        let waiting = match self.state {
+            State::AwaitReport | State::AwaitRoger | State::AwaitRr73 => true,
+            State::Confirming => self.pending.is_some(),
+            State::Listening | State::CallingCq | State::Done => false,
+        };
+        if !waiting || self.quiet_finish {
+            return false;
+        }
+        let Some(dx) = self.dxcall.clone() else {
+            return false;
+        };
+        let Some(d) = decodes.iter().find(|d| {
+            crate::message::dual_frame_rr73(&d.message).is_some_and(|(to, de)| {
+                crate::message::is_my_base_call(to, &self.mycall)
+                    && crate::message::same_call(de, &dx)
+            })
+        }) else {
+            return false;
+        };
+        self.pending = None;
+        self.state = State::Done;
+        self.closed_by_dual_frame = true;
+        self.rv_count = 0;
+        self.tx_count = 0;
+        self.advanced_on_air = true;
+        self.log(format!(
+            "got RR73 in a dual frame ({}) → QSO complete, no 73",
+            d.message
+        ));
+        true
     }
 }
 
@@ -1478,6 +1601,14 @@ mod start_context_tests {
         );
 
         assert_eq!(Station::monitoring("KD9TAW", "EN52ab").mygrid, "EN52");
+
+        // The directed CQ is built from the same cut grid.
+        let mut directed = Station::calling_cq("KD9TAW", "EN52ab");
+        directed.set_cq_dir("DX");
+        assert_eq!(
+            directed.outgoing().expect("CQ is pending").to_text(),
+            "CQ DX KD9TAW EN52"
+        );
     }
 
     /// Four characters are untouched, and a lower-case locator comes out matching the CQ path —
@@ -2741,6 +2872,102 @@ mod start_context_tests {
             "the QSO finishes instead of livelocking"
         );
     }
+
+    const DUAL_TO_ME: &str = "KD9TAW RR73; K1ABC <W9XYZ> -12";
+
+    /// #530: WSJT-X's dual arm (`widgets/mainwindow.cpp:9295-9306`) closes a QSO at every wait
+    /// `auto_sequence` lets reach it (:7542-7550, `!m_bCallingCQ && !m_sentFirst73`): logged by
+    /// the engine, and no 73 queued.
+    #[test]
+    fn a_dual_frame_roger_closes_every_wait_without_a_73() {
+        let await_report = Station::answering(ME, MY_GRID, DX);
+        let mut await_rr73 = Station::answering(ME, MY_GRID, DX);
+        await_rr73.observe(&[dec("KD9TAW W9XYZ -12", -8)]);
+        let mut await_roger = Station::calling_cq(ME, MY_GRID);
+        await_roger.observe(&[dec("KD9TAW W9XYZ EN52", -8)]);
+        let mut rrr_queued = Station::calling_cq(ME, MY_GRID);
+        rrr_queued.confirm_with_rrr = true;
+        rrr_queued.observe(&[dec("KD9TAW W9XYZ EN52", -8)]);
+        rrr_queued.observe(&[dec("KD9TAW W9XYZ R-12", -8)]);
+        rrr_queued.after_tx();
+        let mut rr73_unkeyed = Station::calling_cq(ME, MY_GRID);
+        rr73_unkeyed.observe(&[dec("KD9TAW W9XYZ EN52", -8)]);
+        rr73_unkeyed.observe(&[dec("KD9TAW W9XYZ R-12", -8)]);
+        for (what, mut s, state) in [
+            ("AwaitReport", await_report, State::AwaitReport),
+            ("AwaitRr73", await_rr73, State::AwaitRr73),
+            ("AwaitRoger", await_roger, State::AwaitRoger),
+            ("our RRR on the air", rrr_queued, State::Confirming),
+            ("our RR73 not yet keyed", rr73_unkeyed, State::Confirming),
+        ] {
+            assert_eq!(s.state, state, "{what}: premise");
+            assert!(s.pending.is_some(), "{what}: premise");
+            assert!(s.observe_dual_frames(&[dec(DUAL_TO_ME, -10)]), "{what}");
+            assert_eq!(s.state, State::Done, "{what}");
+            assert_eq!(s.pending_text(), None, "{what}: no 73");
+            assert!(s.closed_by_dual_frame, "{what}");
+            assert!(s.advanced_on_air, "{what}");
+        }
+    }
+
+    /// …and nowhere else: not calling CQ, not listening, not once our RR73 is on the air (WSJT-X's
+    /// `m_sentFirst73`), not as a Hound (its own path), never for another call's dual frame, and,
+    /// by Nexus's deliberate partner check, never for a frame our partner did not send.
+    #[test]
+    fn a_dual_frame_roger_is_ignored_outside_a_wait_and_as_a_hound() {
+        let mut cq = Station::calling_cq(ME, MY_GRID);
+        assert!(!cq.observe_dual_frames(&[dec(DUAL_TO_ME, -10)]), "CQ");
+        assert_eq!(cq.state, State::CallingCq);
+        assert_eq!(cq.pending_text().as_deref(), Some("CQ KD9TAW EN61"));
+        let mut idle = Station::monitoring(ME, MY_GRID);
+        assert!(!idle.observe_dual_frames(&[dec(DUAL_TO_ME, -10)]), "idle");
+        assert_eq!(idle.state, State::Listening);
+        let mut rr73_sent = Station::calling_cq(ME, MY_GRID);
+        rr73_sent.observe(&[dec("KD9TAW W9XYZ EN52", -8)]);
+        rr73_sent.observe(&[dec("KD9TAW W9XYZ R-12", -8)]);
+        rr73_sent.after_tx();
+        assert_eq!(rr73_sent.pending, None, "premise: our RR73 is keyed");
+        assert!(!rr73_sent.observe_dual_frames(&[dec(DUAL_TO_ME, -10)]));
+        assert_eq!(rr73_sent.state, State::Confirming);
+        assert!(!rr73_sent.closed_by_dual_frame);
+        let mut hound = Station::answering(ME, MY_GRID, DX);
+        hound.quiet_finish = true;
+        hound.observe(&[dec("KD9TAW W9XYZ -12", -8)]);
+        let before = hound.pending_text();
+        assert!(!hound.observe_dual_frames(&[dec(DUAL_TO_ME, -10)]), "hound");
+        assert_eq!(hound.state, State::AwaitRr73);
+        assert_eq!(hound.pending_text(), before);
+        let mut other = Station::answering(ME, MY_GRID, DX);
+        other.observe(&[dec("KD9TAW W9XYZ -12", -8)]);
+        assert!(!other.observe_dual_frames(&[dec("K1ABC RR73; KD9TAW <W9XYZ> -12", -10)]));
+        assert_eq!(
+            other.state,
+            State::AwaitRr73,
+            "a dual frame rogering someone else"
+        );
+        // Nexus's partner check: a bystander's dual frame rogering us closes nothing (#236).
+        let mut bystander = Station::answering(ME, MY_GRID, DX);
+        bystander.observe(&[dec("KD9TAW W9XYZ -12", -8)]);
+        let before = bystander.pending_text();
+        assert!(!bystander.observe_dual_frames(&[dec("KD9TAW RR73; K1ABC <PJ4DX> -12", -10)]));
+        assert_eq!(
+            bystander.state,
+            State::AwaitRr73,
+            "a bystander's dual frame"
+        );
+        assert_eq!(bystander.pending_text(), before, "our R-report again");
+    }
+
+    /// WSJT-X compares the dual call with its BASE call (`m_baseCall`): working as KD9TAW/P, a
+    /// frame to KD9TAW closes the QSO.
+    #[test]
+    fn a_dual_frame_roger_reads_our_base_call() {
+        let mut s = Station::answering("KD9TAW/P", MY_GRID, DX);
+        s.observe(&[dec("KD9TAW/P W9XYZ -12", -8)]);
+        assert_eq!(s.state, State::AwaitRr73, "premise");
+        assert!(s.observe_dual_frames(&[dec(DUAL_TO_ME, -10)]));
+        assert_eq!(s.state, State::Done);
+    }
 }
 
 #[cfg(test)]
@@ -2877,6 +3104,83 @@ mod harq_seq_tests {
         d.observe(&[decode("W9XYZ K2DEF FN31")]);
         d.observe(&[decode("W9XYZ K2DEF R-12")]);
         assert!(matches!(d.pending, Some(Msg::Rr73 { .. })), "default RR73");
+    }
+
+    /// A changed roger choice on a live station: the next roger follows it, a roger chosen but not
+    /// yet keyed is rewritten, one on the air or the operator's is not, and nothing else moves.
+    #[test]
+    fn set_confirm_with_rrr_follows_the_choice_until_the_roger_keys() {
+        let roger_due = || {
+            let mut s = Station::calling_cq("W9XYZ", "EN37");
+            s.observe(&[decode("W9XYZ K2DEF FN31")]);
+            s
+        };
+        // Before the roger: the next one follows.
+        let mut s = roger_due();
+        s.set_confirm_with_rrr(true);
+        assert_eq!(s.state, State::AwaitRoger);
+        s.observe(&[decode("W9XYZ K2DEF R-12")]);
+        assert!(
+            matches!(s.pending, Some(Msg::Rrr { .. })),
+            "{:?}",
+            s.pending
+        );
+        // Chosen, not keyed: rewritten, both ways, and only the message moves.
+        s.set_confirm_with_rrr(false);
+        assert!(matches!(&s.pending, Some(Msg::Rr73 { to, de }) if to == "K2DEF" && de == "W9XYZ"));
+        let (state, dx, rx) = (s.state, s.dxcall.clone(), s.rx_report);
+        s.set_confirm_with_rrr(true);
+        assert!(matches!(s.pending, Some(Msg::Rrr { .. })));
+        assert_eq!(
+            (s.state, s.dxcall.clone(), s.rx_report, s.tx_count),
+            (state, dx, rx, 0)
+        );
+        // On the air (an RRR repeats): the next repeat is what Tx4 now says.
+        s.after_tx();
+        s.set_confirm_with_rrr(false);
+        assert!(
+            matches!(s.pending, Some(Msg::Rr73 { .. })),
+            "the RRR repeat becomes RR73"
+        );
+        // …which goes once: after it keys there is nothing left to rewrite.
+        s.after_tx();
+        assert_eq!(s.pending, None);
+        s.set_confirm_with_rrr(true);
+        assert_eq!(
+            s.pending, None,
+            "a sent RR73 is not queued again by a change"
+        );
+        // The operator's click: theirs.
+        let mut o = roger_due();
+        o.observe(&[decode("W9XYZ K2DEF R-12")]);
+        o.override_next(Msg::Rrr {
+            to: "K2DEF".into(),
+            de: "W9XYZ".into(),
+        });
+        o.set_confirm_with_rrr(false);
+        assert!(
+            matches!(o.pending, Some(Msg::Rrr { .. })),
+            "the clicked RRR stays"
+        );
+        // A click before the partner advanced is spent by the advance: the roger it chose follows.
+        let mut r = roger_due();
+        r.override_next(Msg::Report {
+            to: "K2DEF".into(),
+            de: "W9XYZ".into(),
+            snr: -10,
+        });
+        r.observe(&[decode("W9XYZ K2DEF R-12")]);
+        r.set_confirm_with_rrr(true);
+        assert!(
+            matches!(r.pending, Some(Msg::Rrr { .. })),
+            "{:?}",
+            r.pending
+        );
+        // Another state's over is never touched.
+        let mut c = Station::calling_cq("W9XYZ", "EN37");
+        let cq = c.pending.clone();
+        c.set_confirm_with_rrr(true);
+        assert_eq!(c.pending, cq);
     }
 
     #[test]

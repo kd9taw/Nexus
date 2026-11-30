@@ -56,7 +56,7 @@ minus-shift repeater on a 103.5 Hz tone, `→52.030` for an odd split, `MoWe
 follow. Clicking the row body tunes it, as does the **Tune** button at the right
 end; **✎** opens the inline editor and **✕** deletes the row. In **All memories**,
 with no sort and no search active, ▲ ▼ arrows appear for hand-ordering the bank —
-that order is what the cockpit MEM strip and the Ctrl+1…9 hotkeys follow. Rows
+that order is what the cockpit MEM strip and the Ctrl+Shift+1…9 hotkeys follow. Rows
 are split into an **HF** section (below 30 MHz) and a **VHF / UHF** section (30
 MHz and up), with the headers appearing only when the view actually spans both.
 
@@ -109,7 +109,7 @@ the current dial and mode as a favorite; each chip tunes; **≡** opens this
 section. A chip highlights when the dial is within 500 Hz of its frequency, so
 you can see at a glance that you are sitting on a saved channel. Chip tooltips
 carry the full name, the frequency to four decimals, the mode, the tone if there
-is one, and — for the first nine — the **Ctrl+1** … **Ctrl+9** hotkey that
+is one, and — for the first nine — the **Ctrl+Shift+1** … **Ctrl+Shift+9** hotkey that
 recalls it from any section. The strip is **one row that never wraps**: past
 about 40 rem of chips it scrolls sideways inside itself, so the cockpit header
 cannot grow taller as your favorites pile up (the header used to, and that is the
@@ -135,7 +135,7 @@ only while the Memories section is enabled.
 
 ### Tune a saved channel
 
-1. Click the row (or its **Tune** button, or its MEM chip, or **Ctrl+1**…**9**
+1. Click the row (or its **Tune** button, or its MEM chip, or **Ctrl+Shift+1**…**9**
    for the first nine favorites — the hotkeys work from any section and are
    ignored while you are typing in a field).
 2. Nexus applies the Phone submode and, for an FM memory, the repeater shift and

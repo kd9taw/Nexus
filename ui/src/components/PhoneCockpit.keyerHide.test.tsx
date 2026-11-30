@@ -2,6 +2,15 @@
 //
 // HIDING THE VOICE KEYER IS A STOP, AND THE OPERATOR IS TOLD BOTH HALVES OF IT FIRST.
 //
+// SINCE THE BOARD FRAMES THE KEYER IS NOT A PANE. It is the Phone frame's dock, folded to one button and
+// opened again by a key of the dock's own (features/keyerFold); it has no id in Phone's pane vocabulary,
+// so no pane's tick, no ⊞ Undo and no arrangement can hide it. "Hiding" below is FOLDING: the two doors
+// that fold it are the dock's fold button and the ⊞ Panels entry kept for it, and each still unmounts the
+// keyer, which is the teardown this file has always watched at the wire. What changed is the count of
+// doors (⊞ Undo is not one any more, and that is pinned), not what a door does or what it says first.
+// The history below is the rule as it was argued while the keyer was a pane; the practice it computes
+// holds for the fold unchanged.
+//
 // THIS FILE COMPUTES THE PRACTICE, NOT THE RULE. THE STOP LINE (features/panelState.ts) is
 // the rule and it is one sentence: the operator must never be unable to stop a transmission —
 // mechanically, in every cockpit at least one control that stops one renders OUTSIDE every
@@ -42,7 +51,7 @@
 // pinned below.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
-import { PhoneCockpit, VOICE_KEYER_STOPS_ON_HIDE, VOICE_KEYER_UNDO_ENDS } from './PhoneCockpit'
+import { PhoneCockpit, VOICE_KEYER_STOPS_ON_HIDE } from './PhoneCockpit'
 import type { AppSnapshot } from '../types'
 import { BOX_IDS, PHONE_PANELS, PHONE_PANEL_IDS, usePanelLayout } from '../features/panelState'
 import type { PanelLayoutApi, PhonePanelId } from '../features/panelState'
@@ -129,8 +138,15 @@ vi.mock('./panes/BoxBody', () => ({ BoxBody: () => <div data-testid="box-body-st
 const BOX_SOURCE: BoxSource = { myGrid: 'EN52', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
 const isBox = (id: string) => (BOX_IDS as readonly string[]).includes(id)
 /** The ⊞ menu's entries: the vocabulary without its boxes, which come and go through ⊞ Arrange's
- *  "+ Add a box" and their own ✕. */
-const MENU_IDS = PHONE_PANEL_IDS.filter((id) => !isBox(id))
+ *  "+ Add a box" and their own ✕, and THE KEYER'S FOLD, which is the dock's entry and no pane's: it stands
+ *  where the keyer's entry always stood, after Band Activity. */
+const KEYER = 'the voice keyer’s fold' as const
+const PANE_MENU_IDS = PHONE_PANEL_IDS.filter((id) => !isBox(id))
+const MENU_IDS: Array<PhonePanelId | typeof KEYER> = [
+  ...PANE_MENU_IDS.slice(0, PANE_MENU_IDS.indexOf('bandActivity') + 1),
+  KEYER,
+  ...PANE_MENU_IDS.slice(PANE_MENU_IDS.indexOf('bandActivity') + 1),
+]
 // VoiceKeyer is deliberately NOT mocked — its unmount cleanup is the behaviour under test.
 
 afterEach(() => {
@@ -275,10 +291,11 @@ describe('hiding the Phone voice keyer', () => {
     await playF1()
     expect(stopVoice).not.toHaveBeenCalled()
 
-    // The operator unticks Voice Keyer: the pane goes, and the transmission goes with it.
+    // The operator unticks Voice Keyer: the keyer goes, and the transmission goes with it.
     // Not the safety argument — Stop TX and PTT are still there either way — but the
     // behaviour the ⊞ note promises, and the reason the note has to exist at all.
-    r.rerender(view(['voiceKeyer']))
+    void r
+    toggle(/Voice Keyer/, false)
     await act(async () => {})
     expect(document.querySelector('[data-pane="voiceKeyer"]')).toBeNull()
     expect(stopVoice, 'hiding the keyer did not abort playback — it stranded it').toHaveBeenCalled()
@@ -340,7 +357,8 @@ describe('hiding the Phone voice keyer', () => {
     await act(async () => {})
     expect(startVoiceRecording, 'the harness never started a recording').toHaveBeenCalled()
 
-    r.rerender(view(['voiceKeyer']))
+    void r
+    toggle(/Voice Keyer/, false)
     await act(async () => {})
     expect(cancelVoiceRecording, 'the recorder was left running behind a closed pane').toHaveBeenCalled()
     const said = pushToast.mock.calls.map((c) => String(c[0])).join(' | ')
@@ -420,11 +438,12 @@ describe('hiding the Phone voice keyer', () => {
     expect(said, 'the recorder may still be running and nothing said so').toMatch(/still be running/i)
   })
 
-  it('⊞ Undo is a SECOND hide path, and it says what it will end before the press', async () => {
-    // Reproduced before it was covered: untick the keyer, tick it back, start a recording,
-    // press ⊞ Undo — the keyer unmounts, cancelVoiceRecording bins the take, and the only
-    // word about it arrived after the fact. The tick warns first; so must this. The real
-    // panel record is required here — a stubbed `undo: () => {}` proves nothing about it.
+  it('⊞ Undo is NOT a hide path any more: it cannot fold the keyer, so it bins no take and warns of none', async () => {
+    // While the keyer was a pane, Undo was a second door to its teardown: untick the keyer, tick it back,
+    // start a recording, press ⊞ Undo, and the keyer unmounted and the take was binned. The fold is the
+    // dock's own key now, outside the panel record Undo restores, so the same presses leave the keyer
+    // mounted and the recording running. The real panel record is required here: a stubbed
+    // `undo: () => {}` proves nothing about it.
     render(<LivePanels />)
     await act(async () => {})
     toggle(/Voice Keyer/, false)
@@ -432,23 +451,24 @@ describe('hiding the Phone voice keyer', () => {
     toggle(/Voice Keyer/, true)
     await act(async () => {})
     expect(document.querySelector('[data-pane="voiceKeyer"] .vk')).not.toBeNull()
+    // Folding and opening the keyer wrote nothing to the panel record: there is nothing for Undo to restore.
+    expect((within(openMenu()).getByRole('button', { name: /undo last change/i }) as HTMLButtonElement).disabled, 'the keyer’s fold went into the panel record’s history').toBe(true)
 
-    // BEFORE the press: the consequence is on the button the operator is about to click.
-    const undo = within(openMenu()).getByRole('button', { name: /undo last change/i })
-    expect((undo as HTMLButtonElement).disabled, 'nothing to undo — the case is vacuous').toBe(false)
-    expect(
-      descriptionOf(undo),
-      'the ⊞ Undo that will unmount the voice keyer says nothing about it',
-    ).toBe(VOICE_KEYER_UNDO_ENDS)
-
-    // …and the press really does reach the same teardown the tick does.
+    // Give Undo something to restore (a pane hidden and shown again), with a recording in progress.
+    toggle(/Receiver/, false)
+    await act(async () => {})
     fireEvent.click(screen.getByTitle(/^Record F1\./))
     await act(async () => {})
+    const undo = within(openMenu()).getByRole('button', { name: /undo last change/i })
+    expect((undo as HTMLButtonElement).disabled, 'nothing to undo — the case is vacuous').toBe(false)
+    expect(descriptionOf(undo), 'Undo warns of ending a voice message it can no longer reach').toBe('')
     cancelVoiceRecording.mockClear()
-    fireEvent.click(within(openMenu()).getByRole('button', { name: /undo last change/i }))
+    stopVoice.mockClear()
+    fireEvent.click(undo)
     await act(async () => {})
-    expect(document.querySelector('[data-pane="voiceKeyer"]'), 'Undo did not hide the keyer — this case proves nothing').toBeNull()
-    expect(cancelVoiceRecording, 'the recorder was left running behind a closed pane').toHaveBeenCalled()
+    expect(document.querySelector('[data-pane="voiceKeyer"] .vk'), 'Undo folded the keyer').not.toBeNull()
+    expect(cancelVoiceRecording, 'Undo binned the take').not.toHaveBeenCalled()
+    expect(stopVoice, 'Undo tore down the keyer').not.toHaveBeenCalled()
   })
 
   it('an Undo that ends nothing carries no warning', async () => {
@@ -470,12 +490,11 @@ describe('hiding the Phone voice keyer', () => {
   })
 
   it('⊞ Reset layout can only MOUNT the keyer — it is not a teardown path', async () => {
-    // Three places said the discard notice "covers Reset layout". It cannot: reset applies
-    // `emptyPanelLayout()`, which puts every pane at its default, and the keyer's default is
-    // 'docked', so the one thing reset can never do is remove the keyer. (It does hide Spots and
-    // Needed, which Phone ships hidden and whose hides end nothing — PhoneCockpit.boards.test.)
-    // Driven rather than argued, because the claim was printed in the CHANGELOG for operators
-    // to rely on.
+    // Three places said the discard notice "covers Reset layout". It cannot: reset puts every pane
+    // at its default and OPENS the keyer's fold, so the one thing reset can never do is remove the
+    // keyer. (It does hide Spots and Needed, which Phone ships hidden and whose hides end nothing —
+    // PhoneCockpit.boards.test.) Driven rather than argued, because the claim was printed in the
+    // CHANGELOG for operators to rely on.
     render(<LivePanels />)
     await act(async () => {})
     expect(document.querySelector('[data-pane="voiceKeyer"] .vk')).not.toBeNull()
@@ -501,14 +520,14 @@ describe('hiding the Phone voice keyer', () => {
     // NOTHING is not this test's business, and is not the rule's either: it is hideable and
     // it warns about nothing, which is what Operate's Tx messages already do.)
     //
-    // Red both ways at the real site: delete voiceKeyer from `notes` in PhoneCockpit and it
-    // fails "stops something on hide and its ⊞ entry says nothing"; add a note to `dsp` and
+    // Red both ways at the real site: take the note off the keyer's entry in PhoneCockpit and it
+    // fails "stops something on hide and its ⊞ entry says nothing"; add a note to `receiver` and
     // it fails "carries a consequence note but hiding it stops nothing".
-    const noteFor = async (id: PhonePanelId) => {
+    const noteFor = async (id: PhonePanelId | typeof KEYER) => {
       render(view())
       await act(async () => {})
       // A BOX is hidden by its own ✕ (it has no ⊞ entry), so its note is the one its ✕ carries.
-      if (isBox(id)) {
+      if (id !== KEYER && isBox(id)) {
         const close = document.querySelector(`.pane-frame[data-pane="${id}"] .pane-head button[aria-label]`)
         expect(close, `the box "${id}" is not on screen, so its hide would sweep nothing`).not.toBeNull()
         const text = descriptionOf(close!)
@@ -520,32 +539,40 @@ describe('hiding the Phone voice keyer', () => {
       // Lock), and a bare getAllByRole would index into them.
       const menu = screen.getByRole('group', { name: /panels on this screen/i })
       const boxes = within(menu).getAllByRole('checkbox') as HTMLInputElement[]
-      // The menu is built from the vocabulary's own panes in order, so the id's box is at its
-      // index — asserted, not assumed, or a reordering would silently read the wrong entry's
-      // note and this guard would go quietly vacuous.
-      expect(boxes.length, 'the ⊞ menu no longer lists exactly the Phone vocabulary’s own panes').toBe(
+      // The menu is built from the vocabulary's own panes in order, with the keyer's fold after Band
+      // Activity, so the id's box is at its index — asserted, not assumed, or a reordering would
+      // silently read the wrong entry's note and this guard would go quietly vacuous.
+      expect(boxes.length, 'the ⊞ menu no longer lists exactly the Phone vocabulary’s own panes and the keyer’s fold').toBe(
         MENU_IDS.length,
       )
       const box = boxes[MENU_IDS.indexOf(id)]
+      if (id === KEYER) expect(box.getAttribute('aria-label') ?? box.closest('label')?.textContent ?? '', 'the entry read as the keyer’s is not it').toMatch(/voice keyer/i)
       const whyId = box.getAttribute('aria-describedby')
       const text = whyId ? (document.getElementById(whyId)?.textContent ?? '') : ''
       cleanup()
       return text
     }
-    const stopsOnHide = async (id: PhonePanelId) => {
+    const stopsOnHide = async (id: PhonePanelId | typeof KEYER) => {
       const r = render(view())
       await act(async () => {})
       // The keyer's hide ends a message in flight, so one is playing when each id is hidden.
       await playF1()
       stopVoice.mockClear()
       cancelVoiceRecording.mockClear()
-      r.rerender(view([id]))
+      // A pane is hidden through the panel record the ⊞ menu writes; the keyer through its own entry,
+      // which writes the dock's key.
+      if (id === KEYER) toggle(/Voice Keyer/, false)
+      else r.rerender(view([id]))
       await act(async () => {})
       const fired = stopVoice.mock.calls.length + cancelVoiceRecording.mock.calls.length > 0
       cleanup()
+      localStorage.clear()
       return fired
     }
-    for (const id of PHONE_PANEL_IDS) {
+    // THE SWEEP IS READING SOMETHING: the keyer's fold does stop a message at the wire (or every row
+    // below would pass with nothing stopping anything).
+    expect(await stopsOnHide(KEYER), 'folding the keyer stopped nothing: the sweep would prove nothing').toBe(true)
+    for (const id of [...PHONE_PANEL_IDS, KEYER]) {
       const stops = await stopsOnHide(id)
       const note = await noteFor(id)
       // "Consequence note" is specifically one that warns about hiding. The station-state
@@ -565,5 +592,54 @@ describe('hiding the Phone voice keyer', () => {
         ).toBe(false)
       }
     }
+  })
+})
+
+// ── THE KEYER HAS NO ID: nothing a pane vocabulary can do reaches it ──────────────────────────────────
+describe('the voice keyer is no pane: no id of the Phone vocabulary can hide it', () => {
+  it('the vocabulary does not list it, and neither does its arrangement', () => {
+    expect((PHONE_PANEL_IDS as readonly string[]).includes('voiceKeyer')).toBe(false)
+    expect(JSON.stringify(PHONE_PANELS)).not.toContain('voiceKeyer')
+    expect(PHONE_PANELS.arrange?.pinned).toEqual([])
+  })
+
+  it('with EVERY id of the vocabulary hidden, one at a time and all at once, the keyer and its F-key stay, a message keeps playing, and PTT stays', async () => {
+    const cases: Array<[string, PhonePanelId[]]> = [...PHONE_PANEL_IDS.map((id): [string, PhonePanelId[]] => [id, [id]]), ['every id at once', [...PHONE_PANEL_IDS]]]
+    for (const [what, hidden] of cases) {
+      const r = render(view())
+      await act(async () => {})
+      await playF1()
+      stopVoice.mockClear()
+      r.rerender(view(hidden))
+      await act(async () => {})
+      expect(document.querySelector('[data-pane="voiceKeyer"] .vk-play'), `hidden: ${what}: the keyer’s F1 went`).not.toBeNull()
+      expect(stopVoice, `hidden: ${what}: the message was stopped`).not.toHaveBeenCalled()
+      expect(document.querySelector('.cockpit-txdock .ph-ptt'), `hidden: ${what}: PTT went`).not.toBeNull()
+      cleanup()
+      playVoiceMessage.mockClear()
+    }
+  })
+
+  it('a panel record that still names it (an older build’s) hides nothing: the gate drops the id', async () => {
+    localStorage.setItem('nexus.phone.dock.keyerFold', 'open')
+    function Stored() {
+      const panels = usePanelLayout(PHONE_PANELS)
+      return <PhoneCockpit snap={makeSnap()} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels} />
+    }
+    const { panelStorageKey } = await import('../features/panelState')
+    localStorage.setItem(panelStorageKey('phone'), JSON.stringify({ v: 2, state: { voiceKeyer: 'removed' }, share: {}, place: { voiceKeyer: { col: 'log', order: 0 } } }))
+    render(<Stored />)
+    await act(async () => {})
+    expect(document.querySelector('[data-pane="voiceKeyer"] .vk'), 'a stored pane state folded the keyer').not.toBeNull()
+    expect(document.querySelector('[data-pane="voiceKeyer"]')!.closest('.cockpit-col')!.querySelector('[data-pane="log"]'), 'a stored placement moved the keyer to the log column').toBeNull()
+  })
+
+  it('it has no ✕ and no grip: it is handed no close handler', async () => {
+    render(view())
+    await act(async () => {})
+    const frame = document.querySelector('[data-pane="voiceKeyer"]')!
+    expect(frame.querySelector('.pane-head [data-pane-grip]'), 'the keyer can be picked up').toBeNull()
+    expect(frame.querySelector('.pane-head')!.hasAttribute('data-pane-grip')).toBe(false)
+    expect(within(frame as HTMLElement).queryByRole('button', { name: /^hide /i }), 'the keyer has a ✕').toBeNull()
   })
 })

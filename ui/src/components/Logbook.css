@@ -1,0 +1,490 @@
+/* THE LOGBOOK'S FRAME (Logbook.tsx): the toolbar and its group trays, the summary line with the QSL key,
+   the QSL glyph column, the day bands, and the table beside the docked contact card.
+
+   Loaded with the Logbook, so BEFORE styles.css: where a rule here meets one there of equal weight,
+   this sheet's selector carries the view's own class (`.logbook`) to win on specificity, never on order.
+
+   The order of the page, top to bottom: the toolbar (finding on the left, the log's work on the
+   right), the open group's tray, the summary line, then the scroller, whose first band is the 3-D
+   globe where there is one. The toolbar stands ABOVE the globe, never under it: it is the page's
+   one bar and stays where it is whether the globe is drawn, dragged taller, switched off or
+   scrolled away, and the column headers alone pin under it.
+
+   The width contract: nothing here may make the page or the panel scroll sideways. The toolbar and
+   the trays wrap; the table and the card share one row (`.log-body`), where the table stands at its
+   useful width (`--log-useful-w`, set by the Logbook from its columns) and never wider while the card
+   is docked, the card taking the rest; a table whose columns need more than it is given scrolls
+   inside its own scroller (`.logbook-table.wide`), as before.
+
+   One control height: everything in the toolbar and the trays (the search box, the chips, the
+   buttons, the tray's fields) is `--touch` tall, so the bar reads as one line of controls.
+
+   Type: a row is scanned by its callsign, so the call alone is heavy; every other figure is the
+   regular weight, and the date and the time, which the day band already says, are the dim ink.
+
+   Colour: only state means colour here. The QSL glyphs: confirmed is the good-state green, a refusal
+   the caution amber, sent and waiting neutral ink of falling weight, nothing at all the faintest ink.
+   The toolbar, the trays, the summary, the day bands and the card are neutral. The accent is
+   selection and focus only: the open group, the sorted header, the row the card is reading. */
+
+/* ── The header: toolbar, tray, summary ─────────────────────────────────────────────────────────── */
+.logbook > .log-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+.log-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+.logbook .log-toolbar > .log-searchbar {
+  flex: 1 1 28rem;
+  min-width: 0;
+  padding: 0;
+}
+/* THE OPEN FILTER PANEL SPANS THE BAR. It is a child of the finding half (it must wrap under the
+   search box), which is only as wide as the work half leaves it: left there, the panel was squeezed
+   into that half, stood the work buttons in the middle of its height and pushed Columns under it.
+   So the panel takes the toolbar's own width (the bar is its size container) and hands the extra
+   back as a negative margin, which keeps its line in the finding half exactly full; it comes last
+   in that half, and the bar's two halves stand at its top. */
+.logbook .log-toolbar {
+  container-type: inline-size;
+}
+.logbook .log-toolbar:has(.log-filter-panel) {
+  align-items: flex-start;
+}
+.logbook .log-searchbar > .log-filter-panel {
+  order: 1;
+  flex: 0 0 100cqw;
+  margin-right: calc(100% - 100cqw);
+  box-sizing: border-box;
+}
+.logbook .log-toolbar .log-search {
+  flex: 0 1 18rem;
+  min-width: 10rem;
+  min-height: var(--touch);
+}
+/* The chips beside the search box (needs confirmation, Filters, a set filter, Columns) stand as
+   tall as the buttons across the bar. Scoped to the toolbar's own line: the filter panel's chips
+   keep their size. */
+.logbook .log-searchbar > .log-filter-chip {
+  min-height: var(--touch);
+  padding: 0 var(--space-3);
+}
+/* A chip that has something open under it (the filter panel, the column menu) says so the way an
+   open group does: the selection treatment. */
+.logbook .log-searchbar > .log-filter-chip[aria-expanded='true'] {
+  color: var(--sel-ink);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
+}
+.logbook .log-searchbar > .log-search-clear {
+  width: var(--touch);
+  height: var(--touch);
+}
+.logbook .log-toolbar .export-btn,
+.logbook .log-tray .export-btn {
+  padding: 0 var(--space-3);
+}
+.logbook .log-toolbar > .log-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+/* A group's button says it opens something (▾), and which one is open: the selection underline. */
+.logbook .log-group::after {
+  content: ' ▾';
+  font-size: 0.85em;
+  color: var(--text-faint);
+}
+.logbook .log-group.open {
+  color: var(--sel-ink);
+  border-color: var(--sel-border);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
+}
+.logbook .log-group.open::after {
+  content: ' ▴';
+}
+/* THE OPEN GROUP'S TRAY stands in the work half right after its group button (so the Tab order runs
+   from the button into the tray), and is drawn last there, on a line of its own under the buttons, as
+   wide as the work half. The finding half then stands at the bar's top, not centred on button and tray. */
+.logbook .log-toolbar:has(> .log-actions > .log-tray) {
+  align-items: flex-start;
+}
+.logbook .log-actions > .log-tray {
+  order: 1;
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  /* Its own buttons never widen the work half: the tray takes the half's width and wraps inside it,
+     so opening it never moves the toolbar's buttons. */
+  contain: inline-size;
+}
+.log-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--hairline, 1px) solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+/* The tray says whose it is: the open group's name (the tray's own accessible name), at the far
+   end from its buttons, which stand under the group buttons they came out of. */
+.log-tray::before {
+  content: attr(aria-label);
+  margin-right: auto;
+  font-size: calc(10px * var(--text-scale));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.logbook .log-tray .settings-input {
+  min-height: var(--touch);
+}
+.log-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  font-size: calc(12px * var(--text-scale));
+  color: var(--text-dim);
+}
+.log-summary > h2 {
+  margin: 0;
+  font-size: calc(12px * var(--text-scale));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.log-summary-item {
+  color: var(--text);
+}
+.log-summary-item::before {
+  content: '·';
+  margin-right: var(--space-3);
+  color: var(--text-faint);
+}
+.log-qsl-key {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-2);
+  font-size: calc(11px * var(--text-scale));
+  color: var(--text-faint);
+}
+.log-qsl-key-head {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.log-qsl-key-sep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--border-soft);
+}
+
+/* ── The QSL glyphs (table cell, key, card) ─────────────────────────────────────────────────────── */
+.log-qslg {
+  display: flex;
+  gap: 0.3em;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.log-qslg-letter {
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+.log-qslg-letter.is-confirmed {
+  color: var(--state-good);
+}
+.log-qslg-letter.is-done {
+  color: var(--text);
+}
+.log-qslg-letter.is-waiting,
+.log-qslg-letter.is-resend {
+  color: var(--text-dim);
+}
+.log-qslg-letter.is-failed {
+  color: var(--state-warn);
+}
+.log-qslg-letter.is-none {
+  color: var(--text-faint);
+  opacity: 0.45;
+}
+
+/* ── The table's type ───────────────────────────────────────────────────────────────────────────── */
+.logbook .logbook-row:not(.head) .log-cell.mono:not(.log-call) {
+  font-weight: 400;
+}
+.logbook .logbook-row .log-cell.log-call,
+.logbook .logbook-row .log-call > .qrz-link-call {
+  font-weight: 700;
+}
+.logbook .logbook-row .log-date,
+.logbook .logbook-row .log-time {
+  color: var(--text-dim);
+}
+/* A header that is wider than its column breaks onto a second line instead of being cut: "TIME
+   (UTC)" with its sort mark is wider than the eight figures under it. The row's headers stand on
+   one baseline, the last line's. */
+.logbook .logbook-row.head {
+  align-items: end;
+}
+.logbook .logbook-row.head > .log-cell {
+  white-space: normal;
+  line-height: 1.25;
+}
+/* The row under the pointer, and the row the docked card is reading. A row's own fill is its stripe
+   (set on the row itself), so both are drawn over it as an inset wash; the card's row also carries
+   the selection mark down its leading edge. */
+.logbook .logbook-row:not(.head):not(.placeholder):hover {
+  box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--text) 4%, transparent);
+}
+.logbook .logbook-row.in-card,
+.logbook .logbook-row.in-card:hover {
+  box-shadow:
+    inset 2px 0 0 var(--accent),
+    inset 0 0 0 999px color-mix(in srgb, var(--accent) 9%, transparent);
+}
+/* A ROW IS AS TALL AS ITS TWO BUTTONS, AND NO TALLER. The buttons are 32 px targets and stay 32 px;
+   the row's own padding used to stand above and below them as well, which made every row 41 px
+   for 20 px of text. The cell that holds them now reaches into that padding (by the Standard
+   padding's 4 px, scaled with the density like the padding itself), so at Standard the row is the
+   targets' 32 px and its hairline: 33 px, a fifth more contacts on a screen. The targets are whole,
+   inside their own row and inside their cell (the CELL moves, so the cell's clip never reaches
+   them); Comfortable keeps the rest of its roomier padding. Measured in real Chrome by
+   `scripts/browser-probe --desktop logbook` (the row sweep: targets, and the row's height). */
+.logbook .logbook-row .log-rowactions {
+  margin-block: calc(-4px * var(--density-scale, 1));
+}
+/* The row's two buttons are drawn (their glyphs always are) and quiet: the box round each shows
+   when the row is pointed at or holds the keyboard, so a screen of rows is not a screen of boxes. */
+.logbook .logbook-row .log-rowbtn {
+  border-color: transparent;
+}
+.logbook .logbook-row:hover .log-rowbtn,
+.logbook .logbook-row:focus-within .log-rowbtn,
+.logbook .logbook-row .log-rowbtn[data-state='open'] {
+  border-color: var(--border);
+}
+.logbook .logbook-row .log-rowbtn:hover,
+.logbook .logbook-row .log-rowbtn:focus-visible {
+  border-color: var(--accent);
+}
+
+/* ── The Add / Edit form's call field ────────────────────────────────────────────────────────────
+   The call shares its cell with the QRZ lookup button. In one track of the form's grid (about
+   123 px on a 1366 px window) the two do not fit, and the button dropped under the box, making the
+   whole first line of the form taller. From md up, where the form has many tracks, the call takes
+   two: box and button stand on one line. Below md the form may be a single track wide, where a
+   two-track field would push the grid past its panel, so the wrap stays. */
+[data-viewport='md'] .logbook .logbook-field-call,
+[data-viewport='lg'] .logbook .logbook-field-call,
+[data-viewport='xl'] .logbook .logbook-field-call,
+[data-viewport='xxl'] .logbook .logbook-field-call,
+[data-viewport='xxxl'] .logbook .logbook-field-call {
+  grid-column: span 2;
+}
+
+/* ── The day band: the first contact of each UTC day carries its day above its cells ────────────── */
+.logbook-table .logbook-row[data-day] {
+  row-gap: 0;
+}
+.logbook-table .logbook-row[data-day]::before {
+  content: attr(data-day);
+  grid-column: 1 / -1;
+  margin: calc(-1 * var(--density-scale, 1) * var(--log-row-pad-y, 4px)) calc(-1 * var(--space-4))
+    calc(var(--density-scale, 1) * var(--log-row-pad-y, 4px));
+  padding: 3px var(--space-4);
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+}
+
+/* ── The table beside the docked card ───────────────────────────────────────────────────────────── */
+.log-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: var(--space-2);
+}
+.log-body > .logbook-table {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.log-body.docked > .logbook-table {
+  flex: 0 1 var(--log-useful-w);
+}
+/* THE DOCKED CARD. It takes whatever the table leaves, which on an ultra-wide window is most of
+   the window, so its content keeps a reading measure of its own: the heading, the call and where
+   it is, then two blocks, the contact's facts and its confirmations, side by side wherever the
+   card holds two of them and stacked where it does not. Nothing in it stretches to the card's
+   width; the room it does not need stays plain. */
+.log-dock {
+  /* The least width is the Logbook's own number (`--log-dock-min` on `.log-body`), the one its dock
+     decision reads, so the card docks only where this width fits. */
+  flex: 1 1 var(--log-dock-min);
+  min-width: var(--log-dock-min);
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-left: var(--hairline, 1px) solid var(--border-soft);
+  font-size: calc(12px * var(--text-scale));
+  color: var(--text-dim);
+}
+/* THE FULL CARD IN THE DOCK (ContactCard `docked`, where the window holds the table and the card's own least
+   width, Logbook `dockFull`). The host is no box of its own: the card's `<aside>` is the row's second cell, as the
+   short card is. The card's sections (the radio's boxes, the station's, the fields kept as written, the awards, the
+   call's last contacts, the history) stand side by side in as many columns as the dock holds at a reading width,
+   so an ultra-wide window is filled and never a single tall ribbon; its head (the photo, the call, the QRZ page)
+   and its Save row span them all, and Save stays at the dock's foot however far the card is scrolled. */
+.log-dock-host {
+  display: contents;
+}
+.log-dock-card {
+  color: var(--text);
+  padding-bottom: 0;
+}
+.log-dock-card > .contact-card {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  align-items: start;
+  gap: var(--space-3) var(--space-5, 24px);
+}
+.log-dock-card > .contact-card > .contact-card-head,
+.log-dock-card > .contact-card > .contact-card-actions {
+  grid-column: 1 / -1;
+}
+.log-dock-title,
+.log-dock-sub {
+  margin: 0;
+  font-size: calc(10px * var(--text-scale));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.log-dock-title {
+  margin-bottom: var(--space-3);
+}
+.log-dock-empty {
+  margin: 0;
+  max-width: 28rem;
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+.log-dock-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  max-width: 58rem;
+}
+.log-dock-call {
+  font-size: calc(22px * var(--text-scale));
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+.log-dock-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+.logbook .log-dock-actions > .export-btn {
+  padding: 0 var(--space-3);
+}
+.log-dock-where {
+  margin: var(--space-1) 0 0;
+  max-width: 58rem;
+  font-size: calc(13px * var(--text-scale));
+  color: var(--text);
+}
+.log-dock-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 28rem));
+  gap: var(--space-4) var(--space-6);
+  align-items: start;
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: var(--hairline, 1px) solid var(--border-soft);
+  max-width: 58rem;
+}
+.log-dock-facts {
+  display: grid;
+  gap: var(--space-1) 0;
+  margin: 0;
+}
+.log-dock-facts > div {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: baseline;
+}
+.log-dock-facts dt {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: calc(10px * var(--text-scale));
+  color: var(--text-faint);
+}
+.log-dock-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  color: var(--text);
+}
+.log-dock-block {
+  min-width: 0;
+}
+.log-dock-qsl {
+  display: grid;
+  gap: var(--space-1) 0;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.log-dock-qsl > li {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: baseline;
+  color: var(--text-dim);
+}
+.log-dock-qsl > li.is-confirmed,
+.log-dock-qsl > li.is-done {
+  color: var(--text);
+}
+.log-dock-qsl > li.is-confirmed > .log-qslg-letter {
+  color: var(--state-good);
+}
+.log-dock-qsl > li.is-failed > .log-qslg-letter {
+  color: var(--state-warn);
+}
+.log-dock-qsl > li.is-none > .log-qslg-letter {
+  color: var(--text-faint);
+  opacity: 0.45;
+}
+/* An Authenticity Guaranteed eQSL: its E carries a small AG, as the old cell's "AG" said. */
+.log-qslg-letter.ag::after {
+  content: 'AG';
+  font-size: 0.6em;
+  vertical-align: super;
+}

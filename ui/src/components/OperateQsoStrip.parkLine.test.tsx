@@ -10,6 +10,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 import { OperateQsoStrip } from './OperateQsoStrip'
+import { FrameInfoProvider } from '../features/boards/BoardFrame'
+import type { BoardTier } from '../features/boards/boardGrid'
 import type { RadioStatus } from '../types'
 
 afterEach(() => {
@@ -27,7 +29,7 @@ const ZOOM = 1.75
 const STRIP = { top: 400, height: 350 }
 const LINE_BOTTOM = 400 + 105
 
-/** The alarm cell's line, under the cluster's (a strip that draws one: the transmitter alarm, on its second line after Log). */
+/** The note cell's line, under the ARM cell's (the three-line form, xs: the transmitter alarm stands there). */
 const ALARM_BOTTOM = 400 + 160
 let shellH = 1000
 
@@ -39,8 +41,11 @@ function stub() {
   const box = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 500, width: 500, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     if (this.classList.contains('cockpit-qso')) return box(STRIP.top, STRIP.height)
-    if (this.classList.contains('cq-txctl')) return box(STRIP.top + 4, LINE_BOTTOM - STRIP.top - 4)
-    if (this.classList.contains('ch-txalarm')) return box(LINE_BOTTOM + 20, ALARM_BOTTOM - LINE_BOTTOM - 20)
+    if (this.classList.contains('ftstrip-line')) {
+      if (this.querySelector(':scope > .cq-txctl')) return box(STRIP.top + 4, LINE_BOTTOM - STRIP.top - 4)
+      if (this.querySelector(':scope > .ftstrip-note')) return box(LINE_BOTTOM + 20, ALARM_BOTTOM - LINE_BOTTOM - 20)
+      return box(ALARM_BOTTOM + 4, 30)
+    }
     return box(0, 0)
   })
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
@@ -62,18 +67,13 @@ const rest = () => strip().style.getPropertyValue('--cockpit-ftstrip-rest')
  *  1366×768 at 175 %, Chrome). */
 const exact = (layoutPx: number) => `${Math.round(layoutPx * 100) / 100}px`
 /** The strip in its shell, as OperateCockpit draws it (the shell is what the scroll padding goes on). */
-function InShell() {
-  return (
-    <main className="layout single operate-cockpit">
+function InShell({ tier = null, padBottom }: { tier?: BoardTier | null; padBottom?: string }) {
+  const inner = (
+    <main className="layout single operate-cockpit" style={padBottom ? { paddingBottom: padBottom } : undefined}>
       <Strip />
     </main>
   )
-}
-/** Put an alarm cell where a strip that draws one has it: its own child, after the cluster. */
-function addAlarmCell() {
-  const cell = document.createElement('div')
-  cell.className = 'ch-txalarm ch-txalarm-own'
-  strip().appendChild(cell)
+  return tier ? <FrameInfoProvider value={{ tier, width: 700, widgets: new Set() }}>{inner}</FrameInfoProvider> : inner
 }
 
 describe("FT's strip parks only its first line, the line with Stop TX", () => {
@@ -114,12 +114,19 @@ describe("FT's strip parks only its first line, the line with Stop TX", () => {
     expect(shell.style.getPropertyValue('--cockpit-ftstrip-park-h'), 'what parks is not cleared by a focus').toBe(`${Math.ceil(reach * ZOOM)}px`)
   })
 
-  it('a strip that draws an alarm cell parks through its line where both lines fit the scrollport', () => {
+  it('…and the shell’s own bottom padding under it, where the sticky line parks, so the last controls above it scroll clear', () => {
+    stub()
+    render(<InShell padBottom="12px" />)
+    const shell = document.querySelector<HTMLElement>('main')!
+    const reach = (LINE_BOTTOM - STRIP.top) / ZOOM
+    expect(shell.style.getPropertyValue('--cockpit-ftstrip-park-h'), 'the parked line stands the padding above the foot').toBe(`${Math.ceil((reach + 12) * ZOOM)}px`)
+  })
+
+  it('where the note cell stands on a line under Stop TX’s (xs), that line parks too where both fit the scrollport', () => {
     stub()
     const { rerender } = render(<InShell />)
-    expect(rest(), 'control: without a cell, the first line parks').toBe(exact((STRIP.top + STRIP.height - LINE_BOTTOM) / ZOOM))
-    addAlarmCell()
-    rerender(<InShell />)
+    expect(rest(), 'control: the note on the first line (one-line form), the first line parks').toBe(exact((STRIP.top + STRIP.height - LINE_BOTTOM) / ZOOM))
+    rerender(<InShell tier="xs" />)
     expect(rest(), 'the alarm waits past the foot, out of sight, below Stop TX').toBe(exact((STRIP.top + STRIP.height - ALARM_BOTTOM) / ZOOM))
     const shell = document.querySelector<HTMLElement>('main')!
     expect(shell.style.getPropertyValue('--cockpit-ftstrip-park-h')).toBe(`${Math.ceil(ALARM_BOTTOM - STRIP.top)}px`)
@@ -127,11 +134,10 @@ describe("FT's strip parks only its first line, the line with Stop TX", () => {
 
   it('where the two lines do not fit, only the first parks: Stop TX is never pushed above the window for the words', () => {
     stub()
-    const { rerender } = render(<InShell />)
-    addAlarmCell()
+    const { rerender } = render(<InShell tier="xs" />)
     // The two lines need (ALARM_BOTTOM - STRIP.top) / ZOOM layout px; one short of that.
     shellH = Math.ceil((ALARM_BOTTOM - STRIP.top) / ZOOM) - 1
-    rerender(<InShell />)
+    rerender(<InShell tier="xs" />)
     expect(rest(), 'the two lines park in a scrollport too short for them').toBe(exact((STRIP.top + STRIP.height - LINE_BOTTOM) / ZOOM))
   })
 })

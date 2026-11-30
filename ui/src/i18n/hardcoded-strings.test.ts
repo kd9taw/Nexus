@@ -89,6 +89,8 @@ const MIGRATED = [
   'lan/ConnectEntry.tsx',
   'components/SettingsStation.tsx',
   'components/StationProfiles.tsx',
+  // A profile's display name, apart from the editor so a panel that names a profile does not import the editor.
+  'components/stationProfileName.ts',
   // Settings ▸ Appearance ▸ Colours (2026-09-26) — born migrated: the section's rows, and the role
   // table whose `labelKey`/`hintKey` entries name every role and preset word.
   'components/SettingsColours.tsx',
@@ -97,6 +99,32 @@ const MIGRATED = [
   // and the looks table whose `labelKey` entries name each look.
   'components/SettingsLooks.tsx',
   'features/looks.ts',
+  // The tier pills (features/tierPills), moved out of shell/ShellBars: their tooltips are catalogued; their
+  // names and tags are the modes' own tokens.
+  'features/tierPills.ts',
+  // The board engine's canvas and head (features/boards): born migrated, the tab list's and the head's
+  // accessible names and the head divider's label.
+  'features/boards/BoardCanvas.tsx',
+  // FT's radio line (features/widgets/ft/RadioLine): born migrated. Hound, Native and Companion are the
+  // backend's and WSJT-X's own names, written as constants, as in the FT cockpit.
+  'features/widgets/ft/RadioLine.tsx',
+  // The cockpit widget list (features/widgets/cockpitWidgets): each widget's title, through the catalogue.
+  'features/widgets/cockpitWidgets.ts',
+  // FT's factory boards (features/widgets/ft/ftBoards): born migrated, each board named by the layout picker's words.
+  'features/widgets/ft/ftBoards.tsx',
+  // Conditions on boards (step 4): the screen, its boards, the map moved out of ConnectView and the map's
+  // widget — born migrated.
+  'components/ConditionsScreen.tsx',
+  'components/connect/ConditionsMap.tsx',
+  'features/conditions/conditionsBoards.ts',
+  'features/conditions/boardAnswer.ts',
+  'features/conditions/conditionsMigrate.ts',
+  'features/widgets/conditions/ConditionsMapWidget.tsx',
+  'components/connect/MapLayersMenu.tsx',
+  'features/conditions/mapLayers.ts',
+  // FT's Needed on this band (features/widgets/ft/NeededBand): born migrated. The call, the grid, the entity,
+  // the SNR and the need tags are data.
+  'features/widgets/ft/NeededBand.tsx',
   // Settings ▸ Licenses (2026-10-05) — born migrated: the header button, its dialog and the two
   // lines shown while the texts load or when a build does not carry them.
   'components/SettingsLicenses.tsx',
@@ -112,6 +140,11 @@ const MIGRATED = [
   // the three stops a transmission; PskCockpit.tsx stays on PARTIAL for its stop controls.
   'components/MacroEditor.tsx',
   'components/PskMacroEditor.tsx',
+  // The keyboard-mode TX line RTTY and PSK share — born migrated: display only, it stops
+  // nothing, and its plate tokens are named constants.
+  'components/KeyboardTxLine.tsx',
+  // The date format field (#554) — born migrated: its patterns are named format tokens.
+  'components/SettingsDateFormat.tsx',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.
   'components/JttyCockpit.tsx',
   'features/pskMacros.ts',
@@ -171,6 +204,11 @@ const MIGRATED = [
   'components/LogColumnsMenu.tsx',
   'components/LogFilterBar.tsx',
   'features/logColumns.ts',
+  // The Logbook's QSL glyph column, its key and the docked contact card — born migrated. The glyphs'
+  // letters and the service names are invariant (like the Q-code labels in Logbook.tsx).
+  'components/QslGlyphs.tsx',
+  'components/LogContactDock.tsx',
+  'features/qslGlyphs.ts',
   // The words for a LoTW upload that skipped contacts, which the Logbook and the Awards
   // upload buttons share — born migrated.
   'features/lotwSkips.ts',
@@ -224,6 +262,10 @@ const MIGRATED = [
   'components/AwardsView.tsx',
   'components/AwardsMore.tsx',
   'components/AwardStatus.tsx',
+  'components/AwardProgressPane.tsx',
+  'components/BoardImportDialog.tsx',
+  'components/BoardTagPicker.tsx',
+  'components/BoardOffer.tsx',
   'components/CallStatsPane.tsx',
   'components/RecentQsosPane.tsx',
   'components/AwardsJourney.tsx',
@@ -297,9 +339,10 @@ const MIGRATED = [
   'components/prop/SunRegionsDisc.tsx',
   // The space-weather chip stack: two chips and "+N more" on a narrow map, and the list it opens.
   'components/prop/WxChipStack.tsx',
-  'components/prop/DxpedCalendar.tsx',
-  'components/prop/DxpedDigest.tsx',
-  'components/prop/DxpedMonth.tsx',
+  'components/dxped/DxpedOnAir.tsx',
+  'components/dxped/DxpedTimeline.tsx',
+  'components/dxped/DxpedDetail.tsx',
+  'components/dxped/dxpedWords.ts',
   'components/prop/dxpedLink.ts',
   'components/prop/GetoutCompass.tsx',
   'components/prop/GreylineWindow.tsx',
@@ -321,6 +364,16 @@ const MIGRATED = [
   'components/prop/BestTimesAnswer.tsx',
   'components/prop/BestTimesChart.tsx',
   'components/prop/BestTimesPane.tsx',
+  'components/prop/ReachPane.tsx',
+  'components/prop/RatePane.tsx',
+  'components/prop/AvailablePane.tsx',
+  'components/connect/BoardAnswerLine.tsx',
+  'components/prop/SatTimelinePane.tsx',
+  'components/prop/SatNextPane.tsx',
+  'components/prop/ComingPane.tsx',
+  'components/prop/BandLadderPane.tsx',
+  'components/prop/SatDopplerPane.tsx',
+  'components/prop/HeardNearPane.tsx',
   'components/BestTimesCard.tsx',
   // The flare / proton overlay on a path and the outlook's "now" line (solar paths and outlook).
   'features/pathNow.ts',
@@ -331,7 +384,6 @@ const MIGRATED = [
   'components/prop/ScalesAnnunciator.tsx',
   'components/prop/SolarTrends.tsx',
   'components/prop/SpaceWxGauges.tsx',
-  'components/prop/WorkNowCard.tsx',
   // Batch 5 (2026-08-18) — spots, the watch list, the display filters and the Settings
   // sections that configure them. The firehose is nearly ALL tokens: every callsign,
   // spotter, DXCC entity, US state, band, mode, submode, frequency and cluster comment on
@@ -396,10 +448,18 @@ const MIGRATED = [
   'useRadioSwitchNotice.ts',
   // The one-time UI-scale prompt on a scaled display: born migrated. The percentages are data.
   'useScaleFitNotice.ts',
+  // The under-the-comfort-floor hint (a window too small even at the smallest scale): born migrated.
+  'useBelowFloorHint.ts',
   // The first-contact walk-through and the experience answers (2026-10-27): born migrated. The TX
   // buttons' names in the walk are the strip's own untranslated labels, quoted as data.
   'components/FirstContactWalk.tsx',
   'settings/experience.ts',
+  // The gear's name, "<tab> settings" (2026-11-24): born migrated. A mode tab's name is a mode name,
+  // the same word in every language, and is quoted from the registry as data.
+  'settings/gear.ts',
+  // The Settings section list (2026-11-25): born migrated; its rows are the panel's own legends and
+  // titles, read from the page as drawn.
+  'components/SettingsSectionList.tsx',
   'components/ContestView.tsx',
   'components/ContestOperators.tsx',
   // The activator's pane and its Stop checklist (2026-10-25): born migrated.
@@ -417,6 +477,21 @@ const MIGRATED = [
   // The contest setup (2026-10-26): born migrated — every string is a catalog key; contest names,
   // Cabrillo tokens and UTC times are invariant tokens.
   'components/ContestSetupWizard.tsx',
+  // The contest setup's quiet line, split from it so a panel draws the line without the setup.
+  'components/ContestSoon.tsx',
+  // The board control (which board a screen shows, Boards ▾): born migrated. A board's name is the operator's own.
+  'components/BoardControl.tsx',
+  'components/boardActions.ts',
+  // Edit mode (the session, the bar over the section tabs, the layer over a board): born migrated. The grip, the
+  // arrows and the ✕ are glyphs, each with its name in the catalogue.
+  'components/boardEditSession.ts',
+  'components/BoardEditBar.tsx',
+  'components/BoardWindow.tsx',
+  'features/boards/BoardEditLayer.tsx',
+  'features/boards/BoardPalette.tsx',
+  'features/boards/BoardDividers.tsx',
+  'features/boards/BoardDrag.ts',
+  'features/widgets/palette.ts',
   // Build your own contest (2026-11-14): born migrated — every string is a catalog key; the operator's
   // contest names and captions are data, mode names and WSJT-X's message names invariant tokens.
   'components/CustomContestBuilder.tsx',
@@ -591,7 +666,14 @@ const MIGRATED = [
   // a transmit control) and its ▲ TX indicator, a state token, did not move at all.
   'App.tsx',
   'DetachedPanel.tsx',
-  'components/ModeNav.tsx',
+  'shell/ShellNav.tsx',
+  // The shell (the global bar's areas, the side stage's host, the "what moved" guide and its rows).
+  'shell/areas.ts',
+  'shell/AppShell.tsx',
+  'shell/SideStage.tsx',
+  'shell/AreaMenu.tsx',
+  'shell/WhatMoved.tsx',
+  'shell/whatMoved.ts',
   'components/NowBar.tsx',
   'components/TempoHeader.tsx',
   // CockpitHeader.tsx (graduated 2026-10-02). It sat on PARTIAL for the four
@@ -603,6 +685,8 @@ const MIGRATED = [
   'components/PanelsMenu.tsx',
   'components/ThemeSwitcher.tsx',
   'features/skins.ts',
+  // The decode highlighting list — born migrated.
+  'components/SettingsHighlights.tsx',
   'components/PalettePicker.tsx',
   'components/Toasts.tsx',
   // Splitter.tsx and SplitterSeam.tsx sat here until PaneSeam replaced both (layout L1).
@@ -645,6 +729,13 @@ const MIGRATED = [
   // The Rx/Tx Hz entry, moved out of OperateCockpit when JS8 took it too (#448); its Rx/Tx/Hz
   // tokens moved with it.
   'components/DfField.tsx',
+  // The Tx1–Tx6 message machine, moved out of OperateCockpit for FT's dock; its refusals moved with it.
+  'components/useFtTxMachine.ts',
+  // FT's dock: the Tx1–Tx6 rows re-housed; their tokens as TxPanel's.
+  'components/FtDock.tsx',
+  'components/CqWordPicker.tsx',
+  // FT's screen in its board frame: the board tools (the layout picker, the map, the pop-out), as the cockpit drew them.
+  'components/ftScreen.tsx',
   'components/OperateDecodes.tsx',
   'components/OperateRoster.tsx',
   'components/TxPanel.tsx',
@@ -851,6 +942,28 @@ const MIGRATED = [
   // The JS8 sounds from any screen, and a sound file's notice when it cannot play — migrated from birth.
   'components/Js8SoundPlayer.tsx',
   'features/js8Sounds.ts',
+  // The Phone/CW radio widgets (features/widgets/radio): born migrated. The meter names (S, PO, SWR, ALC,
+  // COMP), CW, SP, LP, AZ and the delta sign are the instruments' own tokens, written as constants; every
+  // reading is a measurement built there.
+  'features/widgets/radio/MeterBars.tsx',
+  'features/widgets/radio/NeedleMeter.tsx',
+  'features/widgets/radio/FilterShape.tsx',
+  'features/widgets/radio/BandPlanBar.tsx',
+  'features/widgets/radio/BandButtons.tsx',
+  'features/widgets/radio/CompassDial.tsx',
+  'features/widgets/radio/radioWidgets.ts',
+  // The digital frames (features/widgets/digital; components/DigitalStrip, KeyboardDock): born migrated. The frame
+  // panes' own words are their cockpits'; the dock's Set and Form buttons are KeyboardDock's.
+  'features/widgets/digital/digitalFrame.tsx',
+  'features/widgets/digital/digitalBoards.tsx',
+  'components/DigitalStrip.tsx',
+  'components/KeyboardDock.tsx',
+  'components/AprsDock.tsx',
+  // The Phone and CW frames (features/widgets/radio/radioFrame, radioBoards; components/radioScreen): born migrated.
+  // The frame panes' own words are their cockpits'; the voice keyer's fold button is radioScreen's.
+  'features/widgets/radio/radioFrame.tsx',
+  'features/widgets/radio/radioBoards.tsx',
+  'components/radioScreen.tsx',
 ]
 
 /**
@@ -969,8 +1082,8 @@ const MIGRATED = [
  * PTT handler raises included (the batch-19 ruling: a toast is not a control and no sweep can
  * see one), and the whole voice keyer besides its two buttons — a pane that STARTS a
  * transmission is not a transmit control (batch 18). Both files graduate the moment the
- * transmit-path batch lands. Deliberately NOT migrated and flagged in PhoneCockpit: the two ⊞
- * menu notes for the voice keyer (VOICE_KEYER_STOPS_ON_HIDE / VOICE_KEYER_UNDO_ENDS), because
+ * transmit-path batch lands. Deliberately NOT migrated and flagged in PhoneCockpit: the ⊞
+ * menu note for the voice keyer (VOICE_KEYER_STOPS_ON_HIDE; its Undo twin went with the pane id), because
  * the other four notes on that same menu live in `features/panelHost.ts`, `waterfall.ts` and
  * `TxMeters.tsx`, which this batch does not own — moving two of five would leave one menu
  * speaking two languages. They are named constants, so the guard cannot see them either way.
@@ -1013,7 +1126,7 @@ const PARTIAL = [
   // tooltips until the transmit-path batch, with the stop-line sweeps re-run. Everything else it
   // draws (the group's name, the TX state, Hold Tx, a remote stop's progress) is catalogued.
   'components/CockpitTxStrip.tsx',
-  'components/TopBar.tsx',
+  'shell/ShellBars.tsx',
   'components/UtcClock.tsx',
   'components/SetupHealth.tsx',
   'components/AprsCockpit.tsx',

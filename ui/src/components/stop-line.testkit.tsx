@@ -32,6 +32,7 @@ import {
 } from '../features/panelState'
 import type { PanelLayoutApi } from '../features/panelState'
 import type { BoxSource } from './panes/CockpitBox'
+import { publishFeedBoards } from '../features/selfFed/feeds'
 import {
   arrangeIds,
   coerceLeftSide,
@@ -119,6 +120,12 @@ export const fdStatus = {
 /** The Spots and Needed boards as App lends them to Phone and CW (#345), empty. */
 export const spotsBoard = { bandPlan: [], selectedCall: null, onSelect: () => {}, onWork: () => {} }
 export const neededBoard = { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} }
+/** App's feed boards as Phone and CW read them (features/selfFed/feeds): the boards above, published
+ *  before the cockpit renders, as App stages them before its tree. */
+function withFeeds<T>(draw: () => T): T {
+  publishFeedBoards({ spotsFeed: { rows: [], board: spotsBoard }, neededBoard })
+  return draw()
+}
 /** What App lends the boxes of Phone, CW and JS8 on the desktop (any pane in any area, 2026-10-07). */
 export const boxSource: BoxSource = { myGrid: 'EN52', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
 
@@ -167,18 +174,18 @@ export const phone: Case<(typeof PHONE_PANEL_IDS)[number]> = {
   // SHIPPED cockpit unswept for the whole of the weekend it exists for, which is how a mount
   // autofocus added for another cockpit reached this one and disarmed its Space PTT.
   render: (panels) =>
-    render(
-      <PhoneCockpit
-        snap={snap}
-        theme="dark"
-        onWorkSpot={() => {}}
-        spots={[]}
-        panels={panels}
-        fieldDay={fdStatus}
-        spotsBoard={spotsBoard}
-        neededBoard={neededBoard}
-        boxes={boxSource}
-      />,
+    withFeeds(() =>
+      render(
+        <PhoneCockpit
+          snap={snap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+        />,
+      ),
     ),
 }
 
@@ -193,18 +200,18 @@ export const cw: Case<(typeof CW_PANEL_IDS)[number]> = {
   // `fieldDay` for the same reason as Phone's case above: the FD log strip is a different
   // strip, and this cockpit is one of the two that host it during the event.
   render: (panels) =>
-    render(
-      <CwCockpit
-        snap={snap}
-        theme="dark"
-        onWorkSpot={() => {}}
-        spots={[]}
-        panels={panels}
-        fieldDay={fdStatus}
-        spotsBoard={spotsBoard}
-        neededBoard={neededBoard}
-        boxes={boxSource}
-      />,
+    withFeeds(() =>
+      render(
+        <CwCockpit
+          snap={snap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+        />,
+      ),
     ),
 }
 
@@ -262,6 +269,19 @@ export const rtty: Case<(typeof RTTY_PANEL_IDS)[number]> = {
   render: (panels) => render(<RttyCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} />),
 }
 
+/** RTTY IN ITS BOARD FRAME (the main window's screen, App passes `framed`): the same vocabulary, swept through the same
+ *  hides. The frame draws the strip and the dock itself, outside the board, so no hide may take a stop control there.
+ *  Two more stops are outside every pane here and so are swept: the sequencer's Abort (the strip's STATE cell, ALWAYS
+ *  drawn in the frame, disabled while no sequence runs, which this idle fixture is: the sweep holds its state equal to
+ *  the baseline's, and RttyCockpit.frame.test proves it live while a sequence runs) and the Auto toggle (the strip's
+ *  MODE cell; its off-click stops the sequencer and unkeys). */
+export const rttyFramed: Case<(typeof RTTY_PANEL_IDS)[number]> = {
+  ...rtty,
+  cockpit: 'RTTY in its board frame',
+  stopControls: [...rtty.stopControls, ['Stop (RTTY sequencer abort)', /^esc\s*abort$/i], ['Auto (off stops the sequencer)', /^auto( on)?$/i]],
+  render: (panels) => withFeeds(() => render(<RttyCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} framed />)),
+}
+
 export const psk: Case<(typeof PSK_PANEL_IDS)[number]> = {
   cockpit: 'PSK',
   view: 'psk',
@@ -285,6 +305,14 @@ export const psk: Case<(typeof PSK_PANEL_IDS)[number]> = {
   render: (panels) => render(<PskCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} />),
 }
 
+/** PSK IN ITS BOARD FRAME (App passes `framed`): the same vocabulary and stops, swept through the same hides; the
+ *  frame draws the strip and the dock itself, outside the board. */
+export const pskFramed: Case<(typeof PSK_PANEL_IDS)[number]> = {
+  ...psk,
+  cockpit: 'PSK in its board frame',
+  render: (panels) => withFeeds(() => render(<PskCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} framed />)),
+}
+
 export const jtty: Case<(typeof JTTY_PANEL_IDS)[number]> = {
   cockpit: 'JTTY',
   view: 'jtty',
@@ -306,6 +334,14 @@ export const jtty: Case<(typeof JTTY_PANEL_IDS)[number]> = {
   render: (panels) => render(<JttyCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} />),
 }
 
+/** JTTY IN ITS BOARD FRAME (App passes `framed`): the same vocabulary and stops, swept through the same hides; the
+ *  frame draws the strip and the dock itself, outside the board. */
+export const jttyFramed: Case<(typeof JTTY_PANEL_IDS)[number]> = {
+  ...jtty,
+  cockpit: 'JTTY in its board frame',
+  render: (panels) => withFeeds(() => render(<JttyCockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} framed />)),
+}
+
 export const js8: Case<(typeof JS8_PANEL_IDS)[number]> = {
   cockpit: 'JS8',
   view: 'js8',
@@ -324,6 +360,12 @@ export const js8: Case<(typeof JS8_PANEL_IDS)[number]> = {
   render: (panels) => render(<Js8Cockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} boxes={boxSource} />),
 }
 
+export const js8Framed: Case<(typeof JS8_PANEL_IDS)[number]> = {
+  ...js8,
+  cockpit: 'JS8 in its board frame',
+  render: (panels) => render(<Js8Cockpit snap={snap} panels={panels} onSetTxEnabled={() => {}} boxes={boxSource} framed />),
+}
+
 export const sstv: Case<(typeof SSTV_PANEL_IDS)[number]> = {
   cockpit: 'SSTV',
   view: 'sstv',
@@ -331,6 +373,14 @@ export const sstv: Case<(typeof SSTV_PANEL_IDS)[number]> = {
   stopControls: [['Stop', /^stop$/i], TX_LATCH],
   // Same as App's .sstv-host block.
   render: (panels) => render(<SstvView snap={snap} panels={panels} onSetTxEnabled={() => {}} />),
+}
+
+/** SSTV IN ITS BOARD FRAME (App passes `framed`): the same vocabulary and stops (its transmit bar is the frame's dock),
+ *  swept through the same hides. */
+export const sstvFramed: Case<(typeof SSTV_PANEL_IDS)[number]> = {
+  ...sstv,
+  cockpit: 'SSTV in its board frame',
+  render: (panels) => withFeeds(() => render(<SstvView snap={snap} panels={panels} onSetTxEnabled={() => {}} framed />)),
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -355,36 +405,78 @@ export const phoneDual: Case<(typeof PHONE_PANEL_IDS)[number]> = {
   ...phone,
   cockpit: 'Phone with a Sub receiver',
   render: (panels) =>
-    render(
-      <PhoneCockpit
-        snap={dualSnap}
-        theme="dark"
-        onWorkSpot={() => {}}
-        spots={[]}
-        panels={panels}
-        fieldDay={fdStatus}
-        spotsBoard={spotsBoard}
-        neededBoard={neededBoard}
-        boxes={boxSource}
-      />,
+    withFeeds(() =>
+      render(
+        <PhoneCockpit
+          snap={dualSnap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+        />,
+      ),
     ),
 }
 export const cwDual: Case<(typeof CW_PANEL_IDS)[number]> = {
   ...cw,
   cockpit: 'CW with a Sub receiver',
   render: (panels) =>
-    render(
-      <CwCockpit
-        snap={dualSnap}
-        theme="dark"
-        onWorkSpot={() => {}}
-        spots={[]}
-        panels={panels}
-        fieldDay={fdStatus}
-        spotsBoard={spotsBoard}
-        neededBoard={neededBoard}
-        boxes={boxSource}
-      />,
+    withFeeds(() =>
+      render(
+        <CwCockpit
+          snap={dualSnap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+        />,
+      ),
+    ),
+}
+
+/** Phone and CW IN THEIR BOARD FRAMES (the main window's screens, App passes `framed`): the same vocabularies, the same
+ *  stop controls, swept through the same hides. The frame draws the strip and the dock itself, outside the board, so no
+ *  hide may take a stop control there either. */
+export const phoneFramed: Case<(typeof PHONE_PANEL_IDS)[number]> = {
+  ...phone,
+  cockpit: 'Phone in its board frame',
+  render: (panels) =>
+    withFeeds(() =>
+      render(
+        <PhoneCockpit
+          snap={snap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+          framed
+        />,
+      ),
+    ),
+}
+export const cwFramed: Case<(typeof CW_PANEL_IDS)[number]> = {
+  ...cw,
+  cockpit: 'CW in its board frame',
+  render: (panels) =>
+    withFeeds(() =>
+      render(
+        <CwCockpit
+          snap={snap}
+          theme="dark"
+          onWorkSpot={() => {}}
+          spots={[]}
+          panels={panels}
+          fieldDay={fdStatus}
+          boxes={boxSource}
+          framed
+        />,
+      ),
     ),
 }
 
@@ -404,13 +496,12 @@ function operateOrder(): string[] {
           ? 'callRoster'
           : el.matches('.cockpit-roster')
             ? 'stations'
-            : el.matches('.tx-panel')
-              ? 'txmsgs'
-              : el.matches('.recall-card')
-                ? 'recall'
-                : null)
+            : el.matches('.recall-card')
+              ? 'recall'
+              : null)
   const out: string[] = []
-  for (const el of lower.querySelectorAll('[data-pane], .cockpit-decodes, .cockpit-decodes-side, .cockpit-rxfreq, .cockpit-roster-main, .cockpit-roster, .tx-panel, .recall-card')) {
+  // The Tx1–Tx6 machine (`.tx-panel`) is not read: it is a fixed part of Classic, no pane, and has no id to list.
+  for (const el of lower.querySelectorAll('[data-pane], .cockpit-decodes, .cockpit-decodes-side, .cockpit-rxfreq, .cockpit-roster-main, .cockpit-roster, .recall-card')) {
     const id = of(el)
     if (id && out[out.length - 1] !== id) out.push(id)
   }
@@ -511,12 +602,12 @@ export const operateRoster = operateCase('roster')
  *  (stop-line.test.tsx's transmitter alarm). */
 export const CASE_SNAPS: AppSnapshot[] = [snap, dualSnap, operateSnap as unknown as AppSnapshot]
 
-export const CASES: Array<Case<any>> = [phone, cw, rtty, psk, jtty, js8, sstv, phoneDual, cwDual, operateClassic, operateRoster]
+export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, phoneFramed, cwFramed, operateClassic, operateRoster]
 
 /** Each case by the name it is exported under: how stop-line.test.tsx reads which case a sweep file sweeps
  *  (its coverage checks), so a file that sweeps the wrong cockpit, or none, is red there. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, psk, jtty, js8, sstv, phoneDual, cwDual, operateClassic, operateRoster }
+export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, phoneFramed, cwFramed, operateClassic, operateRoster }
 
 export async function settle() {
   await act(async () => {

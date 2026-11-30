@@ -206,6 +206,8 @@ describe('the first-run experience question in the app', () => {
     const tuned = JSON.stringify({ profile: 'custom', enabled: {} })
     localStorage.setItem('nexus.features.v1', tuned)
     localStorage.setItem('nexus.features.wizardSeen', '1')
+    // …and has read the "what moved" guide, so no dialog stands over the screen under test.
+    localStorage.setItem('nexus.shell.movedSeen', '1')
     Element.prototype.scrollIntoView = () => {}
     Element.prototype.scrollTo = () => {}
     await mount('#settings')
@@ -234,6 +236,8 @@ describe('the first-run experience question in the app', () => {
       return screen.findByRole('dialog', { name: EN['firstContact.title'] })
     }
     localStorage.setItem('nexus.features.wizardSeen', '1')
+    // …and has read the "what moved" guide, so no dialog stands over the screen under test.
+    localStorage.setItem('nexus.shell.movedSeen', '1')
     // "Double-click arms TX" off: the walk must not promise that a double-click turns TX on.
     settingsAnswer = { ...defaultSettings, setupWizardSeen: true, doubleClickSetsTx: false }
     await mount()
@@ -253,6 +257,8 @@ describe('the first-run experience question in the app', () => {
     const before = JSON.stringify({ profile: 'custom', enabled: { phone: false, cw: true } })
     localStorage.setItem('nexus.features.v1', before)
     localStorage.setItem('nexus.features.wizardSeen', '1')
+    // …and has read the "what moved" guide, so no dialog stands over the screen under test.
+    localStorage.setItem('nexus.shell.movedSeen', '1')
     await mount()
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.queryByText(EN['setup.about.title'])).toBeNull()

@@ -57,6 +57,10 @@ interface Props {
   roamStatus?: string
   onToggleRoam?: () => void
   onRoamSettings?: () => void
+  /** In Tempo's board frame: the thread alone. Call CQ, the heartbeat and Roam stand in the frame's strip, the quick
+   *  replies, the band keys and the message box in its dock, so the pane draws none of them (the same handlers draw
+   *  them there). Absent: the whole conversation, as every other host draws it. */
+  framed?: boolean
 }
 
 /**
@@ -110,6 +114,7 @@ export function Conversation({
   roamStatus,
   onToggleRoam,
   onRoamSettings,
+  framed = false,
 }: Props) {
   // Bottom-pinned via the shared discipline — this pane is a CHAT CLIENT
   // (Trillian ruling): pinned-at-bottom follows new messages; an operator
@@ -162,25 +167,29 @@ export function Conversation({
               />
             </p>
           )}
-          <button type="button" className="cq-btn" onClick={onCallCq}>
-            {t('tempo.cq.button')}
-          </button>
+          {!framed && (
+            <button type="button" className="cq-btn" onClick={onCallCq}>
+              {t('tempo.cq.button')}
+            </button>
+          )}
           <p className="cq-onair">
             <T k="tempo.cq.onAir" vals={{ cq: cqText }} tags={{ b: <strong /> }} />
           </p>
-          <button
-            type="button"
-            className={`heartbeat-btn${beaconOn ? ' on' : ''}`}
-            onClick={onToggleBeacon}
-            aria-pressed={beaconOn}
-            title={t('tempo.heartbeat.launch.title')}
-          >
-            {beaconOn ? t('tempo.heartbeat.launch.on') : t('tempo.heartbeat.launch.off')}
-          </button>
+          {!framed && (
+            <button
+              type="button"
+              className={`heartbeat-btn${beaconOn ? ' on' : ''}`}
+              onClick={onToggleBeacon}
+              aria-pressed={beaconOn}
+              title={t('tempo.heartbeat.launch.title')}
+            >
+              {beaconOn ? t('tempo.heartbeat.launch.on') : t('tempo.heartbeat.launch.off')}
+            </button>
+          )}
           {/* Roam must be reachable from the launchpad too — the conversation
               header (which also carries these chips) only exists once a peer is
               selected, and Roam setup usually happens BEFORE the QSO. */}
-          {onToggleRoam && (
+          {!framed && onToggleRoam && (
             <div className="empty-conv-roam">
               <button
                 type="button"
@@ -208,6 +217,7 @@ export function Conversation({
               )}
             </div>
           )}
+          {!framed && (
           <div className="quick-replies band-quickbar" aria-label={t('tempo.band.quickbar.aria')}>
             {macros.band.map((q, i) => (
               <button
@@ -220,6 +230,7 @@ export function Conversation({
               </button>
             ))}
           </div>
+          )}
         </div>
       </section>
     )
@@ -237,6 +248,7 @@ export function Conversation({
             ? t('tempo.header.broadcastAs', { call: mycall || CQ_PLACEHOLDER.call })
             : t('tempo.header.messages', { count: messages.length })}
         </span>
+        {!framed && (
         <button
           type="button"
           className={`heartbeat-chip${beaconOn ? ' on' : ''}`}
@@ -246,7 +258,8 @@ export function Conversation({
         >
           {beaconOn ? t('tempo.heartbeat.chip.on') : t('tempo.heartbeat.chip.off')}
         </button>
-        {onToggleRoam && (
+        )}
+        {!framed && onToggleRoam && (
           <button
             type="button"
             className={`heartbeat-chip roam-toggle${roamEnabled ? ' on' : ''}`}
@@ -262,7 +275,7 @@ export function Conversation({
               : t('roam.chip.label')}
           </button>
         )}
-        {onRoamSettings && (
+        {!framed && onRoamSettings && (
           <button
             type="button"
             className="heartbeat-chip roam-gear"
@@ -309,6 +322,7 @@ export function Conversation({
         ))}
       </div>
 
+      {!framed && (
       <Composer
         peer={peer}
         mode={mode}
@@ -318,6 +332,7 @@ export function Conversation({
         broadcast={isBand}
         mycall={mycall}
       />
+      )}
     </section>
   )
 }

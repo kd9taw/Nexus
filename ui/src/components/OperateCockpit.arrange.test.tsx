@@ -201,7 +201,8 @@ const STOCK: Array<{ name: string; layoutMode: 'classic' | 'roster'; rail?: 'lef
   { name: 'classic, the card shown, rail on the left', layoutMode: 'classic', rail: 'left', call: 'W1ABC' },
   { name: 'classic, Stations hidden', layoutMode: 'classic', hidden: ['stations'] },
   { name: 'classic, Band Activity hidden', layoutMode: 'classic', hidden: ['bandActivity'] },
-  { name: 'classic, Rx Frequency and Tx messages hidden', layoutMode: 'classic', hidden: ['rxfreq', 'txmsgs'] },
+  // The middle column stands with Rx Frequency hidden: the Tx1–Tx6 machine is a fixed part of it, with no id to hide.
+  { name: 'classic, Rx Frequency hidden', layoutMode: 'classic', hidden: ['rxfreq'] },
   { name: 'classic, the card shown, Stations hidden, rail on the left', layoutMode: 'classic', rail: 'left', call: 'W1ABC', hidden: ['stations'] },
   { name: 'roster', layoutMode: 'roster' },
   { name: 'roster, rail on the left', layoutMode: 'roster', rail: 'left' },
@@ -246,10 +247,11 @@ describe('until the operator arranges anything, FT draws today’s tree', () => 
 // ── WHAT ARRANGE DOES ───────────────────────────────────────────────────────────────────────────────
 const lower = () => document.querySelector('.cockpit-lower')!
 const stacks = () => [...lower().querySelectorAll(':scope > .op-stack')] as HTMLElement[]
-/** An arranged column's panes, top to bottom, by id (the card is the `.recall-card` it always was). */
+/** An arranged column's panes, top to bottom, by id (the card is the `.recall-card` it always was). The Tx1–Tx6
+ *  machine at the foot of Classic's middle column is no pane and has no id, so it is not in the list. */
 const idsIn = (col: Element) =>
   [...col.children]
-    .filter((c) => !c.classList.contains('pane-splitter'))
+    .filter((c) => !c.classList.contains('pane-splitter') && !c.querySelector(':scope > .tx-panel'))
     .map((c) => c.getAttribute('data-pane') ?? (c.classList.contains('recall-card') ? 'recall' : `?${c.className}`))
 const rendered = () => stacks().map(idsIn)
 const seamsIn = (col: Element) => [...col.querySelectorAll(':scope > [role="separator"]')].map((s) => s.getAttribute('aria-label'))
@@ -289,7 +291,9 @@ describe('the large TX meters pane in FT', () => {
     expect(frame.getAttribute('data-fit')).toBe('fill')
     expect(frame.closest('aside.op-stack'), 'it stands in the rail').not.toBeNull()
     expect(frame.querySelector('.pane-body button, .pane-body input, .pane-body [role="slider"]')).toBeNull()
-    expect(frame.querySelectorAll('.ph-txneedle-needle')).toHaveLength(3)
+    // FT is digital: the pane draws its meters as bars and numbers, never needle faces (analogFaces.ts).
+    expect(frame.querySelector('.ph-txmeters')).not.toBeNull()
+    expect(frame.querySelectorAll('.ph-txneedle-needle')).toHaveLength(0)
     expect(frame.nextElementSibling?.getAttribute('role')).toBe('separator')
     // The QSO strip, with Stop TX, stays outside every pane.
     expect(document.querySelector('.cockpit-qso')?.closest('[data-pane]')).toBeNull()
@@ -332,14 +336,16 @@ describe('⊞ Arrange in FT', () => {
     // Classic was never arranged: it is today's tree.
     expect(lower().hasAttribute('data-arranged')).toBe(false)
     expect(`## classic\n${treeOf(lower())}\n`).toBe(goldenSection('classic'))
-    move('txmsgs', 'right', 'classic')
-    expect(rendered()).toEqual([['bandActivity'], ['rxfreq'], ['stations', 'txmsgs']])
+    move('rxfreq', 'right', 'classic')
+    // Classic's middle column still stands, empty of panes: the Tx1–Tx6 machine is at its foot, and is no pane.
+    expect(rendered()).toEqual([['bandActivity'], [], ['stations', 'rxfreq']])
+    expect(stacks()[1].lastElementChild?.querySelector('.tx-panel'), 'the Tx1–Tx6 machine left its column').not.toBeNull()
     view.rerender(<Live layoutMode="roster" />)
     await settle()
     expect(rendered()).toEqual([['callRoster', 'rxfreq'], ['bandActivity']])
     view.rerender(<Live layoutMode="classic" />)
     await settle()
-    expect(rendered()).toEqual([['bandActivity'], ['rxfreq'], ['stations', 'txmsgs']])
+    expect(rendered()).toEqual([['bandActivity'], [], ['stations', 'rxfreq']])
     const stored = JSON.parse(localStorage.getItem(panelStorageKey('operate'))!)
     expect(Object.keys(stored.places).sort()).toEqual(['classic', 'roster'])
     expect(stored.place, 'FT keeps no single placement').toBeUndefined()
@@ -523,7 +529,7 @@ describe('⊞ Arrange in FT', () => {
 })
 
 describe('every FT pane in both layouts (the operator’s pick)', () => {
-  // Classic can place the Call Roster, and Roster the Tx messages and Stations, in any column. Each layout's
+  // Classic can place the Call Roster, and Roster Stations, in any column. Each layout's
   // ⊞ Panels offers them unticked, so each layout opens as it always did; ticked, one stands where that
   // layout's stock arrangement lists it and moves like any pane; its ✕ takes it out of that layout only.
   const tick = (label: string) => {
@@ -543,43 +549,51 @@ describe('every FT pane in both layouts (the operator’s pick)', () => {
     expect(tick('Call Roster'), 'Classic offered the Call Roster ticked').toBe(false)
     await settle()
     expect(lower().hasAttribute('data-arranged')).toBe(true)
-    expect(rendered()).toEqual([['bandActivity', 'callRoster'], ['rxfreq', 'txmsgs'], ['stations']])
+    expect(rendered()).toEqual([['bandActivity', 'callRoster'], ['rxfreq'], ['stations']])
+    // The Tx1–Tx6 machine stands at the foot of the middle column in the arranged columns too: once, with no
+    // ✕ and no grip, in no pane (nothing carries its old id), and Tx6 still calls CQ from there.
+    const machines = lower().querySelectorAll('.tx-panel')
+    expect(machines.length).toBe(1)
+    expect(stacks()[1].lastElementChild?.contains(machines[0]), 'the machine is not at the foot of the middle column').toBe(true)
+    expect(machines[0].closest('[data-pane]'), 'the machine stands in a pane').toBeNull()
+    expect(within(machines[0] as HTMLElement).queryByRole('button', { name: /^hide /i }), 'the machine has a ✕').toBeNull()
+    expect(machines[0].querySelector('.pane-grip'), 'the machine has a grip').toBeNull()
+    vi.mocked(startCq).mockClear()
+    fireEvent.click(within(machines[0] as HTMLElement).getByTitle('Call CQ (Alt+6)'))
+    await settle()
+    expect(startCq).toHaveBeenCalled()
     // It is the Call Roster: a double-click on a station calls through the cockpit's own handler.
     fireEvent.doubleClick(within(pane('callRoster')!).getByText('W1ABC'))
     expect(onCall).toHaveBeenCalled()
     expect(onCall.mock.calls[0][0]).toBe('W1ABC')
     move('callRoster', 'right', 'classic')
     await settle()
-    expect(rendered()).toEqual([['bandActivity'], ['rxfreq', 'txmsgs', 'callRoster'], ['stations']])
+    expect(rendered()).toEqual([['bandActivity'], ['rxfreq', 'callRoster'], ['stations']])
+    expect(stacks()[1].lastElementChild?.querySelector('.tx-panel'), 'a pane moved in under the Tx1–Tx6 machine').not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Hide Call Roster' }))
     await settle()
-    expect(rendered()).toEqual([['bandActivity'], ['rxfreq', 'txmsgs'], ['stations']])
+    expect(rendered()).toEqual([['bandActivity'], ['rxfreq'], ['stations']])
     // Taken out of Classic only: Roster's main column still holds it.
     view.rerender(<Live layoutMode="roster" />)
     await settle()
     expect(document.querySelector('.cockpit-roster-main'), 'the ✕ in Classic hid the Call Roster in Roster').not.toBeNull()
   })
 
-  it('Roster: the Tx messages and Stations stand in the rail under Rx Frequency, and Tx6 calls CQ from there', async () => {
+  it('Roster: Stations stands in the rail under Rx Frequency; the Tx rows are no pane, so there is no tick for them in either layout', async () => {
     const view = render(<Live layoutMode="roster" />)
     await settle()
     expect(`## roster\n${treeOf(lower())}\n`, 'Roster changed before anything was added').toBe(goldenSection('roster'))
-    expect(tick('Tx Messages')).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: /panels/i }))
+    expect(screen.queryByRole('checkbox', { name: 'Tx Messages' }), 'a tick for the Tx rows').toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /panels/i }))
     expect(tick('Stations')).toBe(false)
     await settle()
-    expect(rendered()).toEqual([['callRoster'], ['bandActivity', 'rxfreq', 'txmsgs', 'stations']])
-    // The Tx messages start a transmission wherever they stand, as they always could; no stop control is in
-    // them (Stop TX stays in the QSO strip, which no layout lists).
-    expect(within(pane('txmsgs')!).queryByRole('button', { name: /^stop tx$/i })).toBeNull()
+    expect(rendered()).toEqual([['callRoster'], ['bandActivity', 'rxfreq', 'stations']])
     expect(document.querySelector('.cockpit-qso')?.querySelector('.op-btn.stop'), 'Stop TX left the QSO strip').not.toBeNull()
-    vi.mocked(startCq).mockClear()
-    fireEvent.click(within(pane('txmsgs')!).getByTitle('Call CQ (Alt+6)'))
+    move('stations', 'left', 'roster')
     await settle()
-    expect(startCq).toHaveBeenCalled()
-    move('txmsgs', 'left', 'roster')
-    await settle()
-    expect(rendered()).toEqual([['callRoster', 'txmsgs'], ['bandActivity', 'rxfreq', 'stations']])
-    // Classic is untouched: it was never arranged, and draws its own Tx messages and Stations as it always did.
+    expect(rendered()).toEqual([['callRoster', 'stations'], ['bandActivity', 'rxfreq']])
+    // Classic is untouched: it was never arranged, and draws its own Tx1–Tx6 machine and Stations as it always did.
     view.rerender(<Live layoutMode="classic" />)
     await settle()
     expect(`## classic\n${treeOf(lower())}\n`).toBe(goldenSection('classic'))
@@ -590,7 +604,7 @@ describe('every FT pane in both layouts (the operator’s pick)', () => {
     render(<Live layoutMode="classic" />)
     await settle()
     expect(lower().hasAttribute('data-arranged')).toBe(true)
-    expect(rendered()).toEqual([['bandActivity', 'callRoster'], ['rxfreq', 'txmsgs'], ['stations']])
+    expect(rendered()).toEqual([['bandActivity', 'callRoster'], ['rxfreq'], ['stations']])
   })
 
   it('Reset takes both layouts back as they shipped, the added panes with them', async () => {
@@ -615,7 +629,7 @@ describe('FT’s boxes', () => {
     fireEvent.click(document.querySelector('.panels-menu-btn')!)
     fireEvent.click(screen.getByRole('button', { name: t('panels.box.add.b.aria') }))
     await settle()
-    expect(rendered()).toEqual([['bandActivity'], ['rxfreq', 'txmsgs', 'box1'], ['stations']])
+    expect(rendered()).toEqual([['bandActivity'], ['rxfreq', 'box1'], ['stations']])
     expect(bodyOf('box1')).toBe('box-body-advisory')
   })
 

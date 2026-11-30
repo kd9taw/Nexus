@@ -1,11 +1,12 @@
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). Every operator-visible
 // string comes from the catalog; a hardcoded one fails CI.
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { AwardsView } from './AwardsView'
 import { JourneyView } from './JourneyView'
 import { t } from '../i18n'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
+import { SectionToolbar } from './SectionToolbar'
 import type { AwardSummary, DiagnosticsReport } from '../types'
 
 /** PER-SURFACE: which tab this window is parked on is "where I am", not "what I like". */
@@ -45,10 +46,19 @@ export function AwardsJourney({
     surfaceSet(TAB_KEY, t)
   }
 
+  // THE PAGE (the sections' restyle, components/sections.css): the section's toolbar, a pane of its own height,
+  // carries its name and the two tabs; the tab's page fills the rest.
+  const bar = (tabs: ReactNode) => (
+    <section className="panel section-bar">
+      <SectionToolbar className="section-toolbar" title={<h2 className="section-name">{t('awards.title')}</h2>} find={tabs} work={null} />
+    </section>
+  )
+
   // Achievements off → no Journey, just the official tracker (no tab bar).
   if (!showGamification) {
     return (
-      <main className="awards-journey">
+      <main className="awards-journey section-page">
+        {bar(null)}
         <div className="aj-scroll">
           <AwardsView showGamification={false} onOpenSettings={onOpenSettings} onOpenLogbook={onOpenLogbook} observation={observation} diagnostics={diagnostics} />
         </div>
@@ -57,7 +67,8 @@ export function AwardsJourney({
   }
 
   return (
-    <main className="awards-journey">
+    <main className="awards-journey section-page">
+      {bar(
       <div className="aj-tabs" role="tablist" aria-label={t('awards.tabs.aria')}>
         <button
           type="button"
@@ -79,7 +90,8 @@ export function AwardsJourney({
         >
           {t('awards.tab.official')}
         </button>
-      </div>
+      </div>,
+      )}
       <div className="aj-scroll">
         {tab === 'journey' ? (
           <JourneyView />

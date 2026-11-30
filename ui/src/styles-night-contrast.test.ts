@@ -53,6 +53,7 @@ import {
   type Rule,
 } from './cssCascade'
 import { PALETTE_ROLES } from './features/paletteRoles'
+import { CALM_TOKENS, SELECTION_TOKENS } from './tokens/finish'
 
 const blank = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
 const read = (name: string) => readFileSync(fileURLToPath(new URL(`./${name}`, import.meta.url)), 'utf8')
@@ -251,6 +252,11 @@ function lockedProblems(rules: Rule[]): string[] {
       const [night, day] = [tokensIn(rules, mode, scope), tokensIn(rules, dayOf(mode), scope)]
       for (const t of new Set([...day.keys(), ...night.keys()])) {
         if (NIGHT_TOKENS.has(t)) continue
+        // The selection and the calm controls are drawn from night tokens (a raised surface, the inks, a
+        // border, the accent, the focus ring), so they move with them and only that way: no night rule
+        // may declare one (above), and tokens/selection.test.ts holds what each resolves to in every
+        // mode, night included.
+        if (([...SELECTION_TOKENS, ...CALM_TOKENS] as readonly string[]).includes(t)) continue
         const follows = FOLLOWS_INK[t]
         if (follows) {
           // Measured at <html>, where both are declared. Inside a well the ON AIR rim is what

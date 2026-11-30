@@ -8,7 +8,8 @@ import { useMemo } from 'react'
 import { sampleLut } from '../colormaps'
 import { t } from '../i18n'
 
-export function MapLegend() {
+/** `reach`: the Reach from here rings are drawn, so the legend says what they are, and that they are modelled. */
+export function MapLegend({ reach = false }: { reach?: boolean } = {}) {
   const stops = useMemo(() => {
     return Array.from({ length: 6 }, (_, i) => {
       const [r, g, b] = sampleLut('inferno', i / 5)
@@ -35,6 +36,13 @@ export function MapLegend() {
       <span>{t('map.legend.txPath')}</span>
       <span className="map-legend-line rx" />
       <span>{t('map.legend.rxPath')}</span>
+      {reach && (
+        <>
+          <span className="map-legend-sep" />
+          <span className="map-legend-line reach" />
+          <span>{t('map.legend.reach')}</span>
+        </>
+      )}
       <span className="map-legend-sep" />
       <span>{t('map.legend.opening')}</span>
       <span className="map-legend-bar" style={{ background: `linear-gradient(90deg, ${stops})` }} />

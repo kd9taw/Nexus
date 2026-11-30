@@ -41,6 +41,7 @@ import {
 import type { AppSnapshot } from '../types'
 import { EN } from '../i18n'
 import type { CwPanelId, PanelLayoutApi, PanelState, PhonePanelId } from '../features/panelState'
+import { saveKeyerFold } from '../features/keyerFold'
 
 // THE BUDGET (2026-10-09). The slowest case here, "Phone, audio bandscope: listed, ticked, and it says…", takes
 // 0.30 s and 0.25 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than
@@ -665,7 +666,10 @@ describe('⊞ Panels — a line the operator has already answered is not left st
     // Phone's Voice Keyer note reads "hiding this stops a voice message that is playing…".
     // On an entry that IS hidden there is nothing left to stop; the sentence describes the
     // past. Ticking it back is not a hide, so nothing there needs a warning either.
-    await openPhone({}, { voiceKeyer: 'removed' })
+    // The keyer's entry is the dock's fold (features/keyerFold), not a pane's: folded is its "hidden".
+    saveKeyerFold('folded')
+    await openPhone()
+    localStorage.clear()
     const box = expectOperable('Voice Keyer')
     expect(box.checked).toBe(false)
     expect(
@@ -678,15 +682,15 @@ describe('⊞ Panels — a line the operator has already answered is not left st
 describe('⊞ Panels — keyboard and screen-reader mechanics', () => {
   it('the "popped out" tag annotates the entry instead of renaming it', async () => {
     // The tag used to sit INSIDE the <label>, so it joined the checkbox's accessible NAME
-    // with no separator: "Voice Keyerpopped out". Outside the label and hung off
+    // with no separator: "Band Activitypopped out". Outside the label and hung off
     // aria-describedby, the name is the panel's name and the state still reaches a screen
     // reader — which is what the operator needs from it.
-    await openPhone({}, { voiceKeyer: 'popped' })
-    const box = screen.getByLabelText('Voice Keyer') as HTMLInputElement
+    await openPhone({}, { bandActivity: 'popped' })
+    const box = screen.getByLabelText('Band Activity') as HTMLInputElement
     expect(
       box.getAttribute('aria-label') ?? box.labels?.[0]?.textContent,
       'the state tag is glued into the checkbox name',
-    ).toBe('Voice Keyer')
+    ).toBe('Band Activity')
     const ids = (box.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
     const described = ids.map((i) => document.getElementById(i)?.textContent ?? '').join(' ')
     expect(described, 'a popped-out panel does not say so to a screen reader').toMatch(/popped out/)

@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 //
-// THE MAP STYLE (Map layers ▸ Map style): Atlas or Dark for the flat map and the 2-D globe, whatever
+// THE MAP STYLE (Map layers ▸ Map style): Auto, or Atlas, Dusk or Night pinned, for the flat map and the 2-D globe, whatever
 // the UI theme (#444). What this file holds:
 //   1. the pick is a validated enum, CLAMPED ON LOAD: anything a store from another build could hold
 //      that is not a style reads as no pick;
 //   2. the precedence: an operator's pick paints its own palette; no pick paints the theme's map
 //      (Atlas, or a dark built-in theme's own);
-//   3. Dark IS dark, and everything drawn over it reads: the grid, range rings and coasts, the
+//   3. Dusk IS dark, and everything drawn over it reads: the grid, range rings and coasts, the
 //      greyline, the TX/RX arcs, and every marker ink the map paints with, in every UI theme, mode
-//      and colour-role set. The markers are read from the dark palette (a display well) on a Dark
+//      and colour-role set. The markers are read from the dark palette (a display well) on a dark
 //      map, so the light theme's dark inks never land on dark land; the negative control proves the
 //      light theme's own inks would not have read there.
 import { readFileSync } from 'node:fs'
@@ -32,14 +32,15 @@ import {
   type Mode,
   type Rgb,
 } from '../cssCascade'
-import { MAP_TOKENS, SKINS, STANDARD_MAP, type MapToken } from './skins'
+import { MAP_TOKENS, SKINS, STANDARD_MAP, skinOf, type MapToken } from './skins'
 import {
-  DARK_MAP,
+  DUSK_MAP,
   MAP_STYLES,
   loadMapStyle,
   mapPaletteFor,
   mapStyleOf,
   mapStyleOptions,
+  effectiveMapStyle,
   mapStylePick,
   mapStyleShown,
   saveMapStyle,
@@ -55,13 +56,13 @@ afterEach(() => {
 })
 
 describe('the pick is a validated enum, clamped on load', () => {
-  it('names exactly Atlas and Dark', () => {
-    expect([...MAP_STYLES]).toEqual(['atlas', 'dark'])
+  it('names exactly Atlas, Dusk and Night', () => {
+    expect([...MAP_STYLES]).toEqual(['atlas', 'dusk', 'night'])
   })
 
   it('reads back what was saved, per window', () => {
-    saveMapStyle('dark')
-    expect(loadMapStyle()).toBe('dark')
+    saveMapStyle('dusk')
+    expect(loadMapStyle()).toBe('dusk')
     saveMapStyle('atlas')
     expect(loadMapStyle()).toBe('atlas')
     saveMapStyle(null)
@@ -74,19 +75,19 @@ describe('the pick is a validated enum, clamped on load', () => {
   })
 
   it('anything that is not a style is no pick', () => {
-    for (const v of [undefined, null, 1, true, {}, ['dark'], 'photo']) expect(mapStyleOf(v)).toBeNull()
-    expect(mapStyleOf('dark')).toBe('dark')
+    for (const v of [undefined, null, 1, true, {}, ['dusk'], 'photo']) expect(mapStyleOf(v)).toBeNull()
+    expect(mapStyleOf('dusk')).toBe('dusk')
     expect(mapStyleOf('atlas')).toBe('atlas')
   })
 
   it('a pop-out starts on the main window’s pick and keeps its own after', () => {
-    saveMapStyle('dark')
+    saveMapStyle('dusk')
     window.history.replaceState({}, '', '/?panel=connect&instance=w2')
-    expect(loadMapStyle()).toBe('dark')
+    expect(loadMapStyle()).toBe('dusk')
     saveMapStyle('atlas')
     expect(loadMapStyle()).toBe('atlas')
     window.history.replaceState({}, '', '/')
-    expect(loadMapStyle()).toBe('dark')
+    expect(loadMapStyle()).toBe('dusk')
   })
 
   it('a pop-out that follows the main window’s pick follows a change made there, live', () => {
@@ -95,10 +96,10 @@ describe('the pick is a validated enum, clamped on load', () => {
     expect(popout.result.current[0]).toBeNull()
     // The main window writes its record; this window hears it through the storage event.
     act(() => {
-      localStorage.setItem('nexus.map.style', 'dark')
-      window.dispatchEvent(new StorageEvent('storage', { key: 'nexus.map.style', newValue: 'dark' }))
+      localStorage.setItem('nexus.map.style', 'dusk')
+      window.dispatchEvent(new StorageEvent('storage', { key: 'nexus.map.style', newValue: 'dusk' }))
     })
-    expect(popout.result.current[0]).toBe('dark')
+    expect(popout.result.current[0]).toBe('dusk')
   })
 
   it('with storage refusing writes, a pick still applies for the session', () => {
@@ -106,9 +107,9 @@ describe('the pick is a validated enum, clamped on load', () => {
       throw new Error('QuotaExceededError')
     })
     const { result } = renderHook(() => useMapStyle())
-    act(() => result.current[1]('dark'))
-    expect(result.current[0]).toBe('dark')
-    expect(loadMapStyle()).toBe('dark')
+    act(() => result.current[1]('dusk'))
+    expect(result.current[0]).toBe('dusk')
+    expect(loadMapStyle()).toBe('dusk')
     act(() => result.current[1](null))
     expect(result.current[0]).toBeNull()
     expect(set).toHaveBeenCalled()
@@ -118,50 +119,99 @@ describe('the pick is a validated enum, clamped on load', () => {
     const a = renderHook(() => useMapStyle())
     const b = renderHook(() => useMapStyle())
     expect(a.result.current[0]).toBeNull()
-    act(() => a.result.current[1]('dark'))
-    expect(b.result.current[0]).toBe('dark')
-    expect(loadMapStyle()).toBe('dark')
+    act(() => a.result.current[1]('dusk'))
+    expect(b.result.current[0]).toBe('dusk')
+    expect(loadMapStyle()).toBe('dusk')
   })
 })
 
-describe('precedence: a pick wins, no pick is the theme’s map', () => {
+describe('precedence: a pinned style wins; no pick is Auto, and Auto follows the theme', () => {
   const midnight = SKINS.find((s) => s.id === 'midnight')!
   const paper = SKINS.find((s) => s.id === 'paper')!
 
-  it('a pick paints its own palette, on any theme', () => {
-    expect(mapPaletteFor('dark')).toEqual(DARK_MAP)
+  it('a pinned style paints its own palette, on any theme', () => {
+    expect(mapPaletteFor('dusk')).toEqual(DUSK_MAP)
     expect(mapPaletteFor('atlas')).toEqual(STANDARD_MAP)
+    expect(mapPaletteFor('night')).toEqual(skinOf('console')!.map)
+    for (const [skin, theme] of [[null, 'light'], [null, 'dark'], ['console', 'dark'], [midnight.id, 'dark'], [paper.id, 'light']] as const)
+      for (const style of MAP_STYLES) expect(effectiveMapStyle(style, skin, theme)).toBe(style)
   })
 
-  it('no pick reads the theme’s tokens (Atlas, or a dark theme’s own map)', () => {
+  it('AUTO: Atlas on a light theme, Dusk on the dark theme and under Console, a dark built-in theme’s own map where it brings one', () => {
     expect(mapPaletteFor(null)).toBeNull()
-  })
-
-  it('the control offers the theme’s own map only where the theme brings one', () => {
-    expect(mapStyleOptions(null)).toEqual(['atlas', 'dark'])
-    expect(mapStyleOptions(paper.id)).toEqual(['atlas', 'dark'])
+    expect(effectiveMapStyle(null, null, 'light')).toBeNull() // the standard tokens: Atlas
+    expect(effectiveMapStyle(null, paper.id, 'light')).toBeNull()
+    expect(effectiveMapStyle(null, null, 'dark')).toBe('dusk')
+    expect(effectiveMapStyle(null, 'console', 'dark')).toBe('dusk')
     expect(midnight.map).toBeDefined()
-    expect(mapStyleOptions(midnight.id)).toEqual(['theme', 'atlas', 'dark'])
+    expect(effectiveMapStyle(null, midnight.id, 'dark')).toBeNull() // its own tokens
   })
 
-  it('the control shows what the map paints', () => {
-    expect(mapStyleShown(null, null)).toBe('atlas')
-    expect(mapStyleShown('dark', null)).toBe('dark')
-    expect(mapStyleShown(null, midnight.id)).toBe('theme')
-    expect(mapStyleShown('atlas', midnight.id)).toBe('atlas')
-    expect(mapStyleShown('dark', midnight.id)).toBe('dark')
+  it('the control lists Auto and the three styles, the same under every theme, and shows Auto until one is pinned', () => {
+    expect(mapStyleOptions()).toEqual(['auto', 'atlas', 'dusk', 'night'])
+    expect(mapStyleShown(null)).toBe('auto')
+    for (const style of MAP_STYLES) expect(mapStyleShown(style)).toBe(style)
   })
 
-  it('choosing what the theme already paints stores no pick, so a later dark theme still brings its map', () => {
-    expect(mapStylePick('atlas', null)).toBeNull()
-    expect(mapStylePick('dark', null)).toBe('dark')
-    expect(mapStylePick('theme', midnight.id)).toBeNull()
-    expect(mapStylePick('atlas', midnight.id)).toBe('atlas')
-    expect(mapStylePick('dark', midnight.id)).toBe('dark')
+  it('choosing Auto stores no pick; choosing a style pins it, even the one Auto paints now, so it stays when the theme changes', () => {
+    expect(mapStylePick('auto')).toBeNull()
+    for (const style of MAP_STYLES) expect(mapStylePick(style)).toBe(style)
+    // Pinned Atlas on a light theme is still Atlas after a move to the dark theme; Auto would be Dusk.
+    expect(effectiveMapStyle(mapStylePick('atlas'), null, 'dark')).toBe('atlas')
+    expect(effectiveMapStyle(mapStylePick('auto'), null, 'dark')).toBe('dusk')
+  })
+
+  it('a pick an older build stored as "dark" is Dusk', () => {
+    expect(mapStyleOf('dark')).toBe('dusk')
+    localStorage.setItem('nexus.map.style', 'dark')
+    expect(loadMapStyle()).toBe('dusk')
   })
 })
 
-// ── Dark reads, and so does everything drawn over it ─────────────────────────────────────────
+// THE LEGIBILITY RULES, computed for every style a map can paint: the three palettes and each dark built-in
+// theme's own map. The operator's report: a beam map "way too dark", a contest map dark in daylight.
+describe('in every style the daylight side is the lighter one, and land stands off sea on both sides', () => {
+  const lum = (hex: string) => luminance(parseHex(hex)!)
+  /** A ground after the night shading's three stacked caps (MapView draws each at the shade's alpha). */
+  const night = (hex: string, land: string): Rgb => {
+    const shade = nightShadeFor(land)
+    const ink = shade.ink.match(/\d+/g)!.map(Number)
+    let c: number[] = [...parseHex(hex)!]
+    for (let k = 0; k < 3; k++) c = c.map((v, n) => v * (1 - shade.alpha) + ink[n] * shade.alpha)
+    return [c[0], c[1], c[2]] as const
+  }
+  const PALETTES: [string, Readonly<Record<MapToken, string>>][] = [
+    ['Atlas', STANDARD_MAP],
+    ['Dusk', DUSK_MAP],
+    ['Night', skinOf('console')!.map!],
+    ...SKINS.filter((k) => k.map && k.id !== 'console').map((k) => [k.id, k.map!] as [string, Readonly<Record<MapToken, string>>]),
+  ]
+  for (const [name, map] of PALETTES) {
+    it(`${name}: night land and night sea are each a visible step darker than by day`, () => {
+      const land = map['--map-land']
+      for (const token of ['--map-land', '--map-ocean'] as const) {
+        const day = oklab(parseHex(map[token])!)[0]
+        const dark = oklab(night(map[token], land))[0]
+        // 0.03 OKLab lightness is a step an eye sees between two flat fills side by side.
+        expect(day - dark, `${name} ${token}: day ${day.toFixed(3)}, night ${dark.toFixed(3)}`).toBeGreaterThanOrEqual(0.03)
+      }
+    })
+    it(`${name}: land and sea differ in lightness by day and by night`, () => {
+      const land = map['--map-land']
+      const byDay = Math.abs(oklab(parseHex(land)!)[0] - oklab(parseHex(map['--map-ocean'])!)[0])
+      const byNight = Math.abs(oklab(night(land, land))[0] - oklab(night(map['--map-ocean'], land))[0])
+      expect(byDay, `${name} by day`).toBeGreaterThanOrEqual(0.06)
+      expect(byNight, `${name} by night`).toBeGreaterThanOrEqual(0.03)
+    })
+  }
+  it('the three styles are three different looks, lightest to darkest: Atlas, Dusk, Night', () => {
+    const [atlas, dusk, nightMap] = [STANDARD_MAP, DUSK_MAP, skinOf('console')!.map!].map((m) => lum(m['--map-land']))
+    expect(atlas).toBeGreaterThan(dusk * 3)
+    expect(dusk).toBeGreaterThan(nightMap * 1.8)
+  })
+})
+
+// ── Dusk reads, and so does everything drawn over it ─────────────────────────────────────────
 const sheet = (name: string) =>
   readFileSync(resolve(process.cwd(), 'src', name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
 const RULES = parseRules(sheet('styles.css') + '\n' + sheet('cockpit-panes.css'))
@@ -198,7 +248,7 @@ const MARKER_TOKENS = [
   '--route-flare-out',
   '--route-pca',
 ] as const
-/** A display well, the dark palette's scope (styles.css DISPLAY WELLS): what a Dark map reads its
+/** A display well, the dark palette's scope (styles.css DISPLAY WELLS): what a dark map reads its
  *  marker inks from. */
 const WELL = [{ tag: 'span', classes: ['well'], attrs: {} }]
 const hex = (c: string): Rgb => parseHex(c)!
@@ -212,16 +262,16 @@ const GROUNDS = (p: Readonly<Record<MapToken, string>>) =>
   (['--map-land', '--map-land-globe', '--map-ocean', '--map-ocean-lit'] as const).map((t) => [t, hex(p[t])] as const)
 /** The night side as the map shades it over `c` on the map `p` (MapView `nightShadeFor`): its ink at
  *  `caps` stacked twilight caps (three at the core, astronomical night; one at the civil-twilight edge). */
-function night(c: Rgb, p: Readonly<Record<MapToken, string>> = DARK_MAP, caps = 3): Rgb {
+function night(c: Rgb, p: Readonly<Record<MapToken, string>> = DUSK_MAP, caps = 3): Rgb {
   const shade = nightShadeFor(p['--map-land'])
   return over(c, rgbOf(shade.ink), 1 - (1 - shade.alpha) ** caps)
 }
 /** OKLab lightness: the perceptual step. WCAG's ratio adds a 0.05 flare to both sides, so it calls two
  *  near-blacks the same however far apart they look; the night side is judged by its lightness step. */
 const okL = (c: Rgb) => oklab(c)[0]
-/** Every dark map: Dark, and each dark built-in theme's own. */
-const DARK_MAPS: Array<[string, Readonly<Record<MapToken, string>>]> = [
-  ['Dark', DARK_MAP],
+/** Every dark map: Dusk, and each dark built-in theme's own. */
+const DUSK_MAPS: Array<[string, Readonly<Record<MapToken, string>>]> = [
+  ['Dusk', DUSK_MAP],
   ...SKINS.flatMap((s) => (s.map ? [[s.id, s.map] as [string, Readonly<Record<MapToken, string>>]] : [])),
 ]
 
@@ -247,45 +297,45 @@ function markerFaults(palette: Readonly<Record<MapToken, string>>, mode: Mode, t
   return out
 }
 
-describe('Dark is a dark map', () => {
+describe('Dusk is a dark map', () => {
   it('declares every basemap token, as plain hexes', () => {
-    expect(Object.keys(DARK_MAP).sort()).toEqual([...MAP_TOKENS].sort())
-    for (const t of MAP_TOKENS) expect(DARK_MAP[t], t).toMatch(/^#[0-9a-f]{6}$/)
+    expect(Object.keys(DUSK_MAP).sort()).toEqual([...MAP_TOKENS].sort())
+    for (const t of MAP_TOKENS) expect(DUSK_MAP[t], t).toMatch(/^#[0-9a-f]{6}$/)
   })
 
   it('its land and sea are dark, apart, and the globe’s shading runs lit → sea → limb', () => {
     for (const t of ['--map-land', '--map-land-globe', '--map-ocean', '--map-ocean-lit', '--map-ocean-deep'] as const) {
-      expect(luminance(hex(DARK_MAP[t])), t).toBeLessThan(0.05)
+      expect(luminance(hex(DUSK_MAP[t])), t).toBeLessThan(0.05)
     }
-    expect(contrast(hex(DARK_MAP['--map-land']), hex(DARK_MAP['--map-ocean']))).toBeGreaterThanOrEqual(1.3)
-    expect(contrast(hex(DARK_MAP['--map-land-globe']), hex(DARK_MAP['--map-ocean']))).toBeGreaterThanOrEqual(1.2)
-    const L = (t: MapToken) => luminance(hex(DARK_MAP[t]))
+    expect(contrast(hex(DUSK_MAP['--map-land']), hex(DUSK_MAP['--map-ocean']))).toBeGreaterThanOrEqual(1.3)
+    expect(contrast(hex(DUSK_MAP['--map-land-globe']), hex(DUSK_MAP['--map-ocean']))).toBeGreaterThanOrEqual(1.2)
+    const L = (t: MapToken) => luminance(hex(DUSK_MAP[t]))
     expect(L('--map-ocean-lit')).toBeGreaterThan(L('--map-ocean'))
     expect(L('--map-ocean')).toBeGreaterThan(L('--map-ocean-deep'))
   })
 
   it('is not any theme’s map, nor the atlas', () => {
     for (const p of [STANDARD_MAP, ...SKINS.flatMap((s) => (s.map ? [s.map] : []))]) {
-      expect(DARK_MAP['--map-ocean']).not.toBe(p['--map-ocean'])
+      expect(DUSK_MAP['--map-ocean']).not.toBe(p['--map-ocean'])
     }
   })
 })
 
-describe('everything drawn over Dark reads', () => {
+describe('everything drawn over Dusk reads', () => {
   it('coasts and borders, the grid and the range rings (the coast ink) stand off land and sea', () => {
-    for (const [g, bg] of GROUNDS(DARK_MAP)) {
-      expect(contrast(hex(DARK_MAP['--map-coast']), bg), `coast on ${g}`).toBeGreaterThanOrEqual(4.5)
+    for (const [g, bg] of GROUNDS(DUSK_MAP)) {
+      expect(contrast(hex(DUSK_MAP['--map-coast']), bg), `coast on ${g}`).toBeGreaterThanOrEqual(4.5)
       // The grid is stroked at 0.6 of its opacity: it reads at least as well as on Atlas.
-      const grid = contrast(over(bg, hex(DARK_MAP['--map-coast']), 0.6), bg)
+      const grid = contrast(over(bg, hex(DUSK_MAP['--map-coast']), 0.6), bg)
       const atlas = Math.min(...GROUNDS(STANDARD_MAP).map(([, a]) => contrast(over(a, hex(STANDARD_MAP['--map-coast']), 0.6), a)))
       expect(grid, `grid on ${g}`).toBeGreaterThanOrEqual(atlas)
     }
-    expect(contrast(hex(DARK_MAP['--map-state']), hex(DARK_MAP['--map-land'])), 'state lines on land').toBeGreaterThanOrEqual(2)
-    expect(contrast(hex(DARK_MAP['--map-rim']), hex(DARK_MAP['--map-land'])), 'rivers on land').toBeGreaterThanOrEqual(1.3)
+    expect(contrast(hex(DUSK_MAP['--map-state']), hex(DUSK_MAP['--map-land'])), 'state lines on land').toBeGreaterThanOrEqual(2)
+    expect(contrast(hex(DUSK_MAP['--map-rim']), hex(DUSK_MAP['--map-land'])), 'rivers on land').toBeGreaterThanOrEqual(1.3)
   })
 
   it('the greyline’s line reads on the day side and the night side', () => {
-    for (const [g, bg] of GROUNDS(DARK_MAP)) {
+    for (const [g, bg] of GROUNDS(DUSK_MAP)) {
       expect(contrast(rgbOf(GREYLINE_INK), bg), `day ${g}`).toBeGreaterThanOrEqual(4.5)
       expect(contrast(rgbOf(GREYLINE_INK), night(bg)), `night ${g}`).toBeGreaterThanOrEqual(4.5)
     }
@@ -298,7 +348,7 @@ describe('everything drawn over Dark reads', () => {
     const step = (p: Readonly<Record<MapToken, string>>) => contrast(hex(p['--map-land']), night(hex(p['--map-land'])))
     const themes = SKINS.flatMap((s) => (s.map ? [step(s.map)] : []))
     expect(themes.length).toBeGreaterThan(0)
-    expect(step(DARK_MAP)).toBeGreaterThanOrEqual(Math.max(1.25, Math.min(...themes)))
+    expect(step(DUSK_MAP)).toBeGreaterThanOrEqual(Math.max(1.25, Math.min(...themes)))
   })
 
   it('the TX and RX arcs, the band colours and the need colours read on every ground', () => {
@@ -307,7 +357,7 @@ describe('everything drawn over Dark reads', () => {
     for (const n of needs) fixed[n] = needColor(n)!
     const faults: string[] = []
     for (const [name, c] of Object.entries(fixed)) {
-      for (const [g, bg] of GROUNDS(DARK_MAP)) {
+      for (const [g, bg] of GROUNDS(DUSK_MAP)) {
         const r = contrast(hex(c), bg)
         if (r < 3) faults.push(`${name} ${c} on ${g} = ${r.toFixed(2)}:1`)
       }
@@ -317,11 +367,11 @@ describe('everything drawn over Dark reads', () => {
 
   it('every marker ink, read from the dark palette (a well), reads in every UI theme and mode', () => {
     expect(ALL_MODES.some((m) => baseTheme(m) === 'light')).toBe(true)
-    expect(ALL_MODES.flatMap((m) => markerFaults(DARK_MAP, m, tokensAt(RULES, m, WELL)))).toEqual([])
+    expect(ALL_MODES.flatMap((m) => markerFaults(DUSK_MAP, m, tokensAt(RULES, m, WELL)))).toEqual([])
   })
 
-  it('NEGATIVE CONTROL — the light theme’s own inks would not read on Dark (why the map reads the well)', () => {
-    expect(markerFaults(DARK_MAP, 'light', rootTokensFrom(RULES, 'light')).length).toBeGreaterThan(0)
+  it('NEGATIVE CONTROL — the light theme’s own inks would not read on Dusk (why the map reads the well)', () => {
+    expect(markerFaults(DUSK_MAP, 'light', rootTokensFrom(RULES, 'light')).length).toBeGreaterThan(0)
   })
 })
 
@@ -336,7 +386,7 @@ describe('the night side shows on a dark map, and everything over it still reads
     expect(nightShadeFor('')).toEqual({ ink: NIGHT_INK, alpha: 0.2 })
   })
 
-  it.each(DARK_MAPS)('%s: the night land is a visible step darker than the day land, at the core and at the twilight edge', (_n, p) => {
+  it.each(DUSK_MAPS)('%s: the night land is a visible step darker than the day land, at the core and at the twilight edge', (_n, p) => {
     for (const t of LANDS) {
       const day = hex(p[t])
       const core = okL(day) - okL(night(day, p))
@@ -349,14 +399,14 @@ describe('the night side shows on a dark map, and everything over it still reads
     }
   })
 
-  it.each(DARK_MAPS)('%s: the coasts, borders, grid and rings (drawn under the shading) still stand off the night land', (_n, p) => {
+  it.each(DUSK_MAPS)('%s: the coasts, borders, grid and rings (drawn under the shading) still stand off the night land', (_n, p) => {
     for (const t of LANDS) {
       const step = okL(night(hex(p['--map-coast']), p)) - okL(night(hex(p[t]), p))
       expect(step, t).toBeGreaterThanOrEqual(0.1)
     }
   })
 
-  it.each(DARK_MAPS)('%s: the greyline line, the arcs, the band and need colours read on the night side', (_n, p) => {
+  it.each(DUSK_MAPS)('%s: the greyline line, the arcs, the band and need colours read on the night side', (_n, p) => {
     const needs: NeedTag[] = ['NewEntity', 'NewIota', 'NewZone', 'NewBand', 'NewMode', 'Confirm']
     const fixed: Record<string, string> = { GETTING_OUT, PATH_RX, ...BAND_COLOR }
     for (const n of needs) fixed[n] = needColor(n)!
@@ -372,8 +422,8 @@ describe('the night side shows on a dark map, and everything over it still reads
     expect(faults).toEqual([])
   })
 
-  it('every marker and label ink reads on the night side: the dark palette on Dark in every mode, each dark theme’s own in its modes', () => {
-    const faults = ALL_MODES.flatMap((m) => markerFaults(DARK_MAP, m, tokensAt(RULES, m, WELL), true))
+  it('every marker and label ink reads on the night side: the dark palette on Dusk in every mode, each dark theme’s own in its modes', () => {
+    const faults = ALL_MODES.flatMap((m) => markerFaults(DUSK_MAP, m, tokensAt(RULES, m, WELL), true))
     for (const s of SKINS.filter((x) => x.map)) {
       for (const b of skinBaseModes(s.id)) {
         const m = `${b} skin=${s.id}` as Mode

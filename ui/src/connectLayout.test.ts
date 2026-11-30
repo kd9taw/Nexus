@@ -202,7 +202,7 @@ describe('connect layout invariants', () => {
       { classes: ['connect'], attrs: {} },
     ]
 
-    it.each(['xl', 'lg', 'md', 'sm', 'xs'])('at %s the map cell is the only track', (vp) => {
+    it.each(['xxxl', 'xxl', 'xl', 'lg', 'md', 'sm', 'xs'])('at %s the map cell is the only track', (vp) => {
       const rows = winner(chainAt(vp, true), 'grid-template-rows')
       expect(rows, 'nothing decides the full-screen grid rows at all').not.toBeNull()
       expect(rows!.value).toBe('minmax(0, 1fr)')

@@ -266,15 +266,16 @@ fn a_shack_only_command_is_refused_at_both_ends() {
 
 /// The desktop's FT buttons that start a transmission, as the operator signed them for a computer
 /// driving the shack: Enable TX, CQ and directed CQ, a reply to a decode, Tx5 and the next-message
-/// choice, resend, the Operate strip's Call CQ and contest S&P, and a run mode entered (a CQ run,
-/// or Field Day's Running). Written here, not read from the table, so a change to the table cannot
-/// move them.
-const FT_STARTS: [&str; 10] = [
+/// choice, resend, the Operate strip's Call CQ and contest S&P, a run mode entered (a CQ run,
+/// or Field Day's Running), and the CQ word of Tx 6 (the operator's yes of 2026-11-26). Written
+/// here, not read from the table, so a change to the table cannot move them.
+const FT_STARTS: [&str; 11] = [
     "call_cq",
     "call_station",
     "override_next_tx",
     "qso_freetext",
     "qso_resend",
+    "set_cq_type",
     "set_mode",
     "set_tx_enabled",
     "start_cq",
@@ -1027,6 +1028,128 @@ fn a_save_from_afar_keeps_the_ptt_of_the_radio_its_form_edited() {
         save.ptt_method, "cat",
         "from afar, with no roster, the live radio's PTT"
     );
+}
+
+/// A shack of two radios cabled and capped differently, the live one radio 1 (B): radio 0 (A)
+/// keys on RTS through a WinKeyer and FSK, capped at 30 % digital; radio 1 keys over CAT with the
+/// defaults, capped at 80 %. The CAT broker's PTT, the station's, is off.
+fn two_radios_cabled_apart() -> tempo_app::settings::Settings {
+    use tempo_app::settings::{CwKeyerBackend, RadioProfile, Settings};
+    let a = RadioProfile {
+        id: 0,
+        name: "A".into(),
+        ptt_method: "rts".into(),
+        cat_rts_keys_ptt: true,
+        cat_ptt_line_state: "low".into(),
+        cat_rts_state: "high".into(),
+        cat_dtr_state: "untouched".into(),
+        cat_serial_handshake: "none".into(),
+        cw_keyer: CwKeyerBackend::WinKeyer,
+        winkeyer_port: "COM6".into(),
+        cw_key_port: "COM7".into(),
+        cw_key_line: "rts".into(),
+        rtty_backend: "fsk".into(),
+        rtty_fsk_port: "COM8".into(),
+        rtty_fsk_line: "rts".into(),
+        max_power_phone: Some(0.5),
+        max_power_cw: Some(0.4),
+        max_power_digital: Some(0.3),
+        max_power_am: Some(0.2),
+        ..RadioProfile::default()
+    };
+    let b = RadioProfile {
+        id: 1,
+        name: "B".into(),
+        ptt_method: "cat".into(),
+        rigctld_port: 4535,
+        max_power_phone: Some(0.9),
+        max_power_cw: Some(0.9),
+        max_power_digital: Some(0.8),
+        max_power_am: Some(0.25),
+        ..RadioProfile::default()
+    };
+    let mut shack = Settings {
+        radios: vec![a, b],
+        active_radio: 1,
+        ..Settings::default()
+    };
+    shack.sync_flat_from_active();
+    shack.cat_broker_ptt = false;
+    shack
+}
+
+/// ⛔ A SAVE FROM AFAR NEVER WRITES THE LIVE RADIO'S KEYING LINES OR CAPS INTO ANOTHER RADIO. The
+/// remote form opened on radio A; the shack has switched to radio B since. The save's flat fields
+/// describe A and `Engine::apply_settings` folds them into A's profile, so its PTT lines, keyers
+/// and caps must come back as the shack has them FOR A (not B's, the live flat ones), whatever the
+/// form says: A's profile is unchanged and B's untouched. The CAT broker's PTT, the station's,
+/// stays as the shack has it.
+#[test]
+fn a_save_from_afar_after_a_switch_keeps_each_radios_own_lines_and_caps() {
+    let shack = two_radios_cabled_apart();
+    let afar = Afar {
+        stand_down: 3,
+        starts_voided: 0,
+    };
+    // The form, opened on A: its flat fields as B has them now (the worst case), and an attempt
+    // to raise A's cap and turn its broker PTT on.
+    let mut save = shack.clone();
+    save.active_radio = 0;
+    save.max_power_digital = Some(1.0);
+    save.cat_broker_ptt = true;
+    keep_the_shacks_transmit_settings(&shack, &mut save, Some(&afar));
+    let mut e = tempo_app::engine::Engine::with_settings(shack.clone());
+    e.apply_settings(save);
+    let after = e.settings();
+    assert_eq!(after.active_radio, 1, "the shack stays on B");
+    assert!(!after.cat_broker_ptt, "the station's broker PTT stays off");
+    for (i, who) in [(0, "radio A's"), (1, "radio B's")] {
+        assert_eq!(
+            radio_keying(&after.radios[i]),
+            radio_keying(&shack.radios[i]),
+            "{who} PTT, keyers and caps are as the shack had them"
+        );
+    }
+    // CONTROL: the same save at the shack is taken, and A takes the form's cap.
+    let mut save = shack.clone();
+    save.active_radio = 0;
+    save.max_power_digital = Some(0.6);
+    keep_the_shacks_transmit_settings(&shack, &mut save, None);
+    let mut e = tempo_app::engine::Engine::with_settings(shack.clone());
+    e.apply_settings(save);
+    assert_eq!(
+        e.settings().radios[0].max_power_digital,
+        Some(0.6),
+        "CONTROL: at the shack, the form's cap reaches the radio it edited"
+    );
+}
+
+/// A radio's PTT method, keying lines, keyers and power caps, by their wire keys.
+fn radio_keying(p: &tempo_app::settings::RadioProfile) -> serde_json::Value {
+    let all = serde_json::to_value(p).expect("a profile serializes");
+    let keys = [
+        "pttMethod",
+        "catRtsState",
+        "catDtrState",
+        "catRtsKeysPtt",
+        "catSerialHandshake",
+        "catPttLineState",
+        "cwKeyer",
+        "winkeyerPort",
+        "cwKeyPort",
+        "cwKeyLine",
+        "rttyBackend",
+        "rttyFskPort",
+        "rttyFskLine",
+        "maxPowerPhone",
+        "maxPowerCw",
+        "maxPowerDigital",
+        "maxPowerAm",
+    ];
+    keys.iter()
+        .map(|k| (k.to_string(), all[*k].clone()))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
 }
 
 /// ⛔ The per-radio edit from afar (`update_radio_profile`) keeps that radio's PTT method and port;
@@ -2095,7 +2218,7 @@ fn no_credential_is_typed_or_cleared_from_afar() {
         .collect();
     assert_eq!(
         setters.len(),
-        23,
+        24,
         "premise: the credential setters are found by name: {setters:?}"
     );
     for name in setters {
@@ -2840,6 +2963,12 @@ const NO_OFF_HALF: &[(&str, &str)] = &[
         "sstv_send",
         "Whether the call goes in the picture is part of what is sent, not a switch.",
     ),
+    (
+        "start_cq",
+        "Its `rewrite` says the text is the Tx6 box written again mid-run, which a run calling CQ \
+         keys at its next over and nothing else reads, not a switch: the run is stopped by Stop TX \
+         and Enable TX.",
+    ),
 ];
 
 #[test]
@@ -2873,14 +3002,18 @@ fn every_store_command_is_a_registered_station_command() {
     }
 }
 
-/// The durable keys that belong to the computer the operator sits at: the UI scale's cap, the
-/// rail's order, which modes the rail shows, and the main window's one-time layout switch. The main
-/// window's pane layouts (`nexus.panels.<view>.main`) are durable by prefix and stay there too.
+/// The durable keys that belong to the computer the operator sits at: the UI scale's cap and its
+/// Shrink to fit companion (both follow that computer's screen), the rail's order, which modes the
+/// rail shows, the main window's one-time layout switch, and the library of boards (how this
+/// computer's screens are arranged). The main window's pane layouts (`nexus.panels.<view>.main`)
+/// are durable by prefix and stay there too.
 const OWN_KEYS: &[&str] = &[
     "nexus-ui-scale-cap",
+    "nexus-ui-scale-shrink",
     "nexus.navOrder",
     "nexus.features.v1",
     "nexus.connect.switch.main",
+    "nexus.boards.library",
 ];
 
 #[test]

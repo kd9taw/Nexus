@@ -105,6 +105,8 @@ beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
   localStorage.setItem('nexus.features.wizardSeen', '1')
+  // …and has read the "what moved" guide, so no dialog stands over the screen under test.
+  localStorage.setItem('nexus.shell.movedSeen', '1')
   state.snap = { ...base, logQsoWaiting: 2 } as AppSnapshot
   state.logReply = { logged: true, alreadyWaiting: true, call: '7P8RU', snapshot: state.snap }
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
@@ -120,14 +122,14 @@ afterEach(() => {
 async function logButton() {
   window.location.hash = '#operate'
   render(<App />)
-  await waitFor(() => expect(document.querySelector('.cockpit-qso .cq-log')).not.toBeNull())
-  return document.querySelector<HTMLButtonElement>('.cockpit-qso .cq-log')!
+  await waitFor(() => expect(document.querySelector('.ft-dock .ftdock-logbtn')).not.toBeNull())
+  return document.querySelector<HTMLButtonElement>('.ft-dock .ftdock-logbtn')!
 }
 
 describe("the main window's Log button", () => {
   it('shows how many contacts wait for Log QSO, and stays live with no station on screen', async () => {
     const log = await logButton()
-    await waitFor(() => expect(document.querySelector('.cockpit-qso .cq-log-waiting')?.textContent).toBe('2'))
+    await waitFor(() => expect(document.querySelector('.ft-dock .ftdock-waiting')?.textContent).toBe('2'))
     expect(log.disabled).toBe(false)
   })
 

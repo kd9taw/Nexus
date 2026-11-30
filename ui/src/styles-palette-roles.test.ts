@@ -73,6 +73,7 @@ import {
   type Rule,
 } from './cssCascade'
 import { PALETTE_ROLES, isLockedToken, type PalettePreset, type PaletteRole } from './features/paletteRoles'
+import { PENDING_DE } from './tokens/readoutPending'
 import { STANDARD_LIGHT_WELL } from './features/skins'
 
 const blank = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
@@ -85,7 +86,6 @@ const TEXT_MIN = 4.5
 const STATUS_MIN = 3
 const LOCKED_DE = 0.15
 const LOCKED_DE_CVD = 0.06
-const PENDING_DE = 0.1
 const OK_AMBER_DE = 0.12
 const PRESET_DE = 0.06
 const AMBER_PRESET_DE = 0.04
@@ -457,8 +457,9 @@ function fillsIn(rules: Rule[]): Fill[] {
   const out: Fill[] = []
   for (const rule of rules) {
     const bg = rule.decls.filter((d) => d.prop === 'background' || d.prop === 'background-color').pop()
-    const m = bg && /^var\((--[\w-]+)\)$/.exec(bg.value.trim())
-    if (!m || !owned.has(m[1])) continue
+    // A primitive's fill may sit behind a theme's finish (`var(--pill-sel-bg, var(--accent))`): its role fill is the fallback.
+    const m = bg && /^var\((--[\w-]+)(?:,\s*var\((--[\w-]+)\))?\)$/.exec(bg.value.trim())
+    if (!m || !owned.has(m[2] ?? m[1])) continue
     const base = rule.selector.replace(/\.[\w-]+$/, '')
     const ink = declOf(rule.selector, 'color') ?? (base && base !== rule.selector ? declOf(base, 'color') : undefined)
     // No ink = a dot or a bar, not lettering; an ink that IS the fill is a dot drawn in its colour.
@@ -503,7 +504,7 @@ describe('lettering on a role-colour fill', () => {
   const FILLS = fillsIn(RULES)
   it('finds the known fills (the discovery cannot silently empty out)', () => {
     expect(FILLS.map((f) => f.selector)).toEqual(
-      expect.arrayContaining(['.band-chip.active', '.theme-chip.active', '.bubble.mine', '.decode-tag.me', '.cockpit-txarm.armed', '.opening-new']),
+      expect.arrayContaining(['.cq-btn', '.send-btn', '.bubble.mine', '.decode-tag.me', '.cockpit-txarm.armed', '.opening-new']),
     )
   })
   it('stays readable under every preset combination, in every mode', () => {

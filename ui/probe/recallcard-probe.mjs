@@ -11,8 +11,9 @@
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts swapped
 // for probe/waterfalls-api.ts with a contact in progress with N9BNE: a callbook answer (Barry N Evans, Indianapolis,
 // IN), two prior contacts with a note, and the ✓ and New mode badges. Classic and Roster, at the app's own fit and at
-// its 100 %, over screens of probe/sizes.mjs: CORE, 1366×768 unscaled and at 150 %, 1080p at 150 % and 1440×900 at
-// 125 % by default; RECALL_FULL=1 runs the whole MATRIX (1366×768 to 4K, 100-175 % and 200 % on 4K).
+// its 100 %, over screens of probe/sizes.mjs: CORE (from the comfort floor, 1366×768) and 1080p at 125 % by default;
+// RECALL_FULL=1 runs COMFORT (the matrix from the floor up). The card's own checks hold from the floor up; under it
+// (1366×768 at 175 %, run too) the layout is best effort and only the ⤢'s transmit checks hold.
 //   THE CARD, at every size where it is drawn: the name is on ONE line; it is cut short (an ellipsis) only on a
 //     card under NAME_ROOM px; on a rail of RAIL_ROOM px or more the name, the call and the avatar are each wholly
 //     inside the card and topmost at their centres with nothing scrolled (asserted at every such size); and wherever the card's ceiling (min(14em, a third of its rail): cockpit-panes.css `.cockpit-recall`)
@@ -23,7 +24,7 @@
 //   NO GROWTH (the layout review): wherever the name's line has room for the name, the call and the badges side by
 //     side, the badges add nothing to the identity row's height, as on main, where they stood beside it. Moved onto a line of their own they added 4-6 px on every wide
 //     rail, and the Stations list paid for it.
-//   THE ⤢, at the CORE screens: a real click opens the whole card in a floating box, drawn and topmost at its own
+//   THE ⤢, at the CORE screens and 1366×768 at 175 %: a real click opens the whole card in a floating box, drawn and topmost at its own
 //     centre; Stop TX and every transmit surface (features/txSurfaces TX_AVOID) stand exactly where they stood and
 //     are never under the box at nine points across each; the avatar's QRZ button in it still opens QRZ; Esc
 //     closes it, and so does a click outside it.
@@ -37,7 +38,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, FHD_150, FLOOR_150, LAPTOP, MATRIX, at, css } from './sizes.mjs'
+import { BELOW_FLOOR, COMFORT, CORE, FHD_125, LAPTOP, MATRIX, atOrAboveFloor, css } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -50,9 +51,10 @@ const NAME_ROOM = 300
 const RAIL_ROOM = 220
 const LAYOUTS = (process.env.RECALL_LAYOUTS ?? 'classic,roster').split(',')
 const SCALES = (process.env.RECALL_SCALES ?? 'auto,100').split(',')
-/** The default set: CORE, the floor screen unscaled and at 150 %, 1080p at 150 % and 1440×900 at 125 % (the Classic
- *  rail's narrowest cards, where main squeezed the name hardest). RECALL_FULL=1 sweeps the whole MATRIX. */
-const SIZES = process.env.RECALL_FULL === '1' ? MATRIX : [...CORE, LAPTOP, FLOOR_150, FHD_150, at(1440, 900, 125)]
+/** The default set: CORE and 1080p at 125 % (with the floor, the Classic rail's narrowest cards at or above the comfort
+ *  floor), and 1366×768 at 175 % (under the floor), where only the ⤢'s transmit-safety checks run. RECALL_FULL=1 sweeps
+ *  COMFORT, the matrix from the floor up, and the same window under it. */
+const SIZES = [...(process.env.RECALL_FULL === '1' ? COMFORT : [...CORE, FHD_125]), BELOW_FLOOR]
 
 // THE API SWAP — the waterfalls probe's stub, with the snapshot's subscription made real (`__push`), the log
 // answering the card's two questions, the callbook answering, and QRZ's opener counted.
@@ -109,7 +111,7 @@ const swap = {
 /** The card as it stands, nothing scrolled: its box, the name's lines and whether it is cut short, whether the
  *  avatar and the identity row are inside the card's visible box, and whether the card scrolls. */
 const MEASURE = `(() => {
-  const card = [...document.querySelectorAll('main.operate-cockpit .recall-card')].find((c) => c.closest('[hidden]') == null && c.getBoundingClientRect().width > 0)
+  const card = [...document.querySelectorAll('main.board-frame[data-frame="ft"] .recall-card')].find((c) => c.closest('[hidden]') == null && c.getBoundingClientRect().width > 0)
   if (!card) return null
   card.scrollTop = 0
   // In the narrow stack (sm/xs) the card's column can stand below the window, and at the floor the region's view is
@@ -126,7 +128,8 @@ const MEASURE = `(() => {
   const seen = (el) => { if (!el || !inside(el)) return false; const q = el.getBoundingClientRect(); const t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
     const ok = !!t && (t === el || el.contains(t)); if (!ok) over[el.className.split(' ')[0]] = t ? String(t.className || t.tagName).split(' ')[0] + '@' + Math.round(q.top + q.height / 2) + '/' + innerHeight : 'off-window'; return ok }
   const callEl = card.querySelector('.recall-call')
-  const rail = card.parentElement
+  // The rail the card shares: on FT's board frame its cell (the card's own box, the board item, is its own height).
+  const rail = card.closest('.board-cell') ?? card.parentElement
   // What the badges add to the identity row's height: the row as drawn, less the row with the badges taken out.
   // Main stood them beside the identity, where they added nothing; read and undone in one task, nothing paints it.
   const badgeGrowth = (() => { const b = card.querySelector('.recall-badges'); if (!b) return 0; const h1 = head.getBoundingClientRect().height
@@ -242,7 +245,7 @@ const notes = []
 const redAt = (s) => { reds.push(s); console.log('RED ' + s) }
 const red = redAt
 let drew = 0
-const isCore = (s) => CORE.some((c) => c.name === s.name) || s.name === LAPTOP.name
+const isCore = (s) => CORE.some((c) => c.name === s.name) || s.name === BELOW_FLOOR.name
 
 /** The card's checks for one measure. */
 function judge(tag, m, ordinary, red = redAt) {
@@ -273,7 +276,7 @@ function judge(tag, m, ordinary, red = redAt) {
 
 /** THE ⤢: open, check the box and every transmit surface, the QRZ button, Esc and a click outside. */
 async function expandChecks(p, tag) {
-  const at = await p.evaluate(centre('main.operate-cockpit .recall-expand'))
+  const at = await p.evaluate(centre('main.board-frame[data-frame="ft"] .recall-expand'))
   if (!at) return red(`${tag}: no ⤢ on the card`)
   const before = await p.evaluate(TX)
   await p.click(at)
@@ -302,7 +305,7 @@ async function expandChecks(p, tag) {
   await frames(p)
   if (await p.evaluate(FULL)) red(`${tag}: Esc did not close the whole card`)
   // A click outside closes it: a corner of the window outside the box.
-  const again = await p.evaluate(centre('main.operate-cockpit .recall-expand'))
+  const again = await p.evaluate(centre('main.board-frame[data-frame="ft"] .recall-expand'))
   if (!again) return red(`${tag}: the ⤢ was gone after Esc`)
   await p.click(again)
   for (let i = 0; i < 10 && !(await p.evaluate(FULL)); i++) await frames(p)
@@ -316,16 +319,18 @@ async function expandChecks(p, tag) {
 for (const scale of SCALES) for (const layout of LAYOUTS) {
   const p = await openPage(layout, MATRIX[0], scale)
   try {
-    for (let i = 0; i < 120; i++) { await sleep(250); if (await p.evaluate(`!!document.querySelector('main.operate-cockpit .op-btn.stop')`).catch(() => false)) break }
+    for (let i = 0; i < 120; i++) { await sleep(250); if (await p.evaluate(`!!document.querySelector('main.board-frame[data-frame="ft"] .op-btn.stop')`).catch(() => false)) break }
     for (const s of SIZES) {
       await p.size(s)
       const tag = `${layout} ${scale} ${s.name} (${css(s)})`
       const m = await showCall(p, 'N9BNE', 'Barry N Evans')
       if (!m) { console.log(`${tag}: no card drawn`); continue }
       drew++
-      judge(tag, m, false)
+      // Under the comfort floor the card's own layout is best effort: only the ⤢'s transmit checks below run there.
+      const cardRed = atOrAboveFloor(s) ? redAt : () => {}
+      judge(tag, m, false, cardRed)
       const n = await showCall(p, 'K9NEW', 'Dale R Hughes')
-      if (n) judge(`${tag} first contact`, n, true)
+      if (n) judge(`${tag} first contact`, n, true, cardRed)
       console.log(`${tag} [${m.vp} ×${m.zoom}]: card ${m.w}×${m.h}, name ${m.lines} line${m.cut ? ' (cut)' : ''}, identity ${m.headH} px (badges +${m.badgeGrowth}${m.badgeRoom ? ', room beside the call' : ''}), avatar ${m.avatar ? 'whole' : 'CUT'}, rail ${m.rail} (other panes ${m.feeds.join('+')})${m.scrolls ? ', scrolls' : ''}; first contact ${n ? `${n.w}×${n.h}${n.scrolls ? ' SCROLLS' : ''}` : 'none'}`)
       if (isCore(s)) {
         await showCall(p, 'N9BNE', 'Barry N Evans')
@@ -344,7 +349,7 @@ let seenCaught = null
 {
   const p = await openPage('classic', LAPTOP, '100')
   try {
-    for (let i = 0; i < 120; i++) { await sleep(250); if (await p.evaluate(`!!document.querySelector('main.operate-cockpit .op-btn.stop')`).catch(() => false)) break }
+    for (let i = 0; i < 120; i++) { await sleep(250); if (await p.evaluate(`!!document.querySelector('main.board-frame[data-frame="ft"] .op-btn.stop')`).catch(() => false)) break }
     await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'ctl'; s.textContent = '.recall-name{white-space:normal!important;max-width:3.5em!important}'; document.head.appendChild(s); return 1 })()`)
     const m = await showCall(p, 'N9BNE', 'Barry N Evans')
     const caught = []
@@ -353,7 +358,7 @@ let seenCaught = null
     console.log(`CONTROL — the name forced to wrap: ${m?.lines} lines${squeezeCaught ? ' (caught)' : ''}`)
     await p.evaluate(`document.getElementById('ctl').remove()`)
     // The visibility control: the name, the call and the avatar each covered by a planted box must all be caught.
-    await p.evaluate(`(() => { for (const sel of ['.recall-name', '.recall-call', '.recall-avatar']) { const e = document.querySelector('main.operate-cockpit ' + sel); const q = e.getBoundingClientRect(); const d = document.createElement('div'); d.className = 'ctl-cover'
+    await p.evaluate(`(() => { for (const sel of ['.recall-name', '.recall-call', '.recall-avatar']) { const e = document.querySelector('main.board-frame[data-frame="ft"] ' + sel); const q = e.getBoundingClientRect(); const d = document.createElement('div'); d.className = 'ctl-cover'
       d.style.cssText = 'position:fixed;z-index:99999;background:#000;left:' + q.left + 'px;top:' + q.top + 'px;width:' + q.width + 'px;height:' + q.height + 'px'; document.body.appendChild(d) } return 1 })()`)
     const v = await p.evaluate(MEASURE)
     const hid = []
@@ -361,11 +366,11 @@ let seenCaught = null
     seenCaught = ['the name is not', 'the call is not', 'the avatar is not'].every((k) => hid.some((x) => x.includes(k)))
     console.log(`CONTROL — the name, call and avatar covered: ${seenCaught ? 'all three caught' : 'NOT all caught'}`)
     await p.evaluate(`(() => { document.querySelectorAll('.ctl-cover').forEach((d) => d.remove()); return 1 })()`)
-    const at = await p.evaluate(centre('main.operate-cockpit .recall-expand'))
+    const at = await p.evaluate(centre('main.board-frame[data-frame="ft"] .recall-expand'))
     if (at) {
       await p.click(at)
       for (let i = 0; i < 20 && (await p.evaluate(FULL))?.placed !== 'yes'; i++) await frames(p)
-      await p.evaluate(`(() => { const b = document.querySelector('main.operate-cockpit .op-btn.stop').getBoundingClientRect(); const d = document.querySelector('.recall-full'); d.style.left = b.left + 'px'; d.style.top = b.top + 'px'; return 1 })()`)
+      await p.evaluate(`(() => { const b = document.querySelector('main.board-frame[data-frame="ft"] .op-btn.stop').getBoundingClientRect(); const d = document.querySelector('.recall-full'); d.style.left = b.left + 'px'; d.style.top = b.top + 'px'; return 1 })()`)
       await frames(p)
       const tx = await p.evaluate(TX)
       coverCaught = tx.some((t) => t.under > 0)

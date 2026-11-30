@@ -58,6 +58,7 @@ pub mod text;
 pub mod textmode;
 pub mod timing;
 pub mod tx;
+pub mod tx4;
 pub mod wavfile;
 pub mod winlink;
 pub mod wrl;

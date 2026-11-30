@@ -1,8 +1,8 @@
 // Stop TX on screen and topmost on every cockpit, in every state, at the default scroll position, in real Chrome:
 // `scripts/browser-probe --desktop stopvisible`.
 //
-// THE GUARANTEE. On every cockpit (FT, Tempo, Phone, CW, RTTY, PSK, JTTY, SSTV, APRS, JS8), at every size class
-// xs-xl, at 100-175 % and the app's own fit, in every language, at least one Stop TX (`.op-btn.stop`, halt_tx) is
+// THE GUARANTEE. On every cockpit (FT, Tempo, Phone, CW, RTTY, PSK, JTTY, SSTV, APRS, JS8, and FT in its own window), at every size class
+// xs-xxxl, at 100-175 % and the app's own fit, in every language, at least one Stop TX (`.op-btn.stop`, halt_tx) is
 // FULLY inside the window and the topmost thing over its whole face, with nothing scrolled: the screen as it opens,
 // whatever the radio is doing. Not "reachable by scrolling": an operator who needs Stop TX has no time to look for it.
 // digishell holds the stops at every scroll position of the screens it opens in the plain state; this probe adds the
@@ -27,19 +27,42 @@
 // grid across its face (inset past its round corners) the topmost element is the button. While it reads, every
 // element takes pointer events, so a notice that lets clicks through still counts as covering what it hides.
 //
-// AND THE TAB WALK (FT, plain, 150/175 % up to 1366×768): real Tab through the shell; no focused control may have its
-// centre behind the QSO strip's parked line (it covered 36 Tab stops at 900×600 / 175 % before the shell's scroll
-// padding read the parked line's height).
+// AND THE TAB WALK (every operating frame in English and FT in each of its languages, plain, every pinned scale, from the
+// smallest window the app draws (1366×768 at the OS's 175 %) up to 1366×768): real Tab through the frame, the section's
+// `<main>` and its one scroller. At each stop:
+//   · no focused control may have its centre behind a parked surface: FT's QSO strip, a dock (folded to its keep row
+//     or whole), SSTV's bar, the TX strip (in a frame it parks at the top and, below its own place, at the foot right
+//     above the dock) or a pinned header; nor under one standing in its own place (an overlap of the layout, which no
+//     scroll clears). FT's line covered 36 Tab stops at 900×600 / 175 % before the scroll padding read its height, and
+//     a whole dock that wrote no padding hid 38 on CW at 1366×768 at the OS's 175 % (measured on the cockpit shells);
+//   · none may be focused outside the window;
+//   · Stop TX stays whole and topmost (the matrix's own reading), whatever the reveal scrolled;
+//   · nothing outside the frame scrolled: the frame is the one scroller, so a reveal that moves a box round it moved
+//     the wrong one (the Tab fallback's scroller is the nearest `<main>`, which in a frame is the frame itself).
+// A hidden or outside control is a red at the comfort floor and printed under it, where the layout is best effort; Stop
+// TX lost or a scroll outside the frame is a red at every size.
 //
-// AND THE HEADER-CHANGE GUARD (FT at 100 % and fit, the floor (1366×768 at 175 %) and 1366×768, en/ru, CAT lost and the alarms): Stop TX stands
+// AND THE ONE-JUMP REVEAL (every operating frame where the walk runs and the frame scrolls): from the top of the frame,
+// each control of what parks in it (FT's QSO strip, the TX strip, the dock, SSTV's bar), focused (`focus()`) and
+// revealed the layout contract's way (`focus({ preventScroll })` + `scrollIntoView({ block: 'nearest' })`), must end on
+// screen and topmost, and already so in the first frame drawn after it, with Stop TX whole and topmost and nothing
+// outside the frame scrolled. Parked, a strip is held at the scrollport's edge and the browser's reveal measures its
+// lines where they are held, so it can stop short (the larger-meters button at y 454–478 of 438 on the cockpit shell, at
+// 1366×768 at the OS's 175 %, measured). Red and printed as the Tab walk's rows are.
+//
+// AND THE HEADER-CHANGE GUARD (FT at 100 % and fit, the smallest window (1366×768 at 175 %) and 1366×768, en/ru, CAT lost and the alarms): Stop TX stands
 // where a fresh layout (the window resized away and back) puts it, so the waterfall's divider re-fit to the header.
 //
 // AND THE STOP LAYER (a modal open): one real click at Stop TX on FT's parked line, and at Stop TX and SSTV's own Stop in its
 // squeezed bar while sending, stops exactly once.
 //
-// THE CONTROLS, run every time: a planted box over Stop TX on FT at 900×600 / 175 % must be caught, and so must the
-// shell's scroll padding taken away there (a Tab stop behind the parked line). If one is not, its check cannot fail and
-// the probe says so instead of passing.
+// THE CONTROLS, run every time: a planted box over Stop TX on FT at 900×600 / 100 % must be caught, and so must, for the
+// Tab walk and the reveal: the frame's scroll padding taken away on FT at 1366×768 at the OS's 175 % (a Tab stop behind
+// the parked line), a control planted below the window there (focused outside it), a reveal stopped short of a button there
+// (not revealed), on CW at 1366×768 a button held behind the whole dock and one drawn into the TX
+// strip's own place, and on CW at 1366×768 at the OS's 175 % a box that covers Stop TX once the frame has scrolled and a
+// box round the frame made the scroller in its place. If one is not, its check cannot fail and the probe says so instead
+// of passing.
 //
 // SCOPE. The default is the CI matrix below. STOPVIS_FULL=1 runs every size × scale × language; STOPVIS_VIEWS,
 // STOPVIS_LOCS, STOPVIS_SCALES ("100,175,auto") and STOPVIS_SIZES ("900x600,700x800") narrow either one, so the full sweep can be run in parts.
@@ -51,7 +74,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FLOOR, FLOOR_150, LAPTOP, MATRIX, UHD, UHD_200 } from './sizes.mjs'
+import { BELOW_FLOOR, FLOOR_150, LAPTOP, MATRIX, UHD, UHD_200, UW5K, UWQHD } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -61,7 +84,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /** [label, route]. Tempo is the `chat` view. */
 const VIEWS = [['FT', 'operate'], ['Tempo', 'chat'], ['Phone', 'phone'], ['CW', 'cw'], ['RTTY', 'rtty'], ['PSK', 'psk'],
-  ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['APRS', 'aprs'], ['JS8', 'js8']]
+  ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['APRS', 'aprs'], ['JS8', 'js8'],
+  // FT in its own window (the pop-out): the same frame under a tools row of its own, opened as that window is
+  // (`?panel=operate`), not through the main window's route.
+  ['FT pop-out', 'pop:operate']]
+/** A view's address: the main window's route, or a pop-out's own window. */
+const urlOf = (route) => (route.startsWith('pop:') ? `/?panel=${route.slice(4)}` : `/#${route}`)
 const ALL_LOCS = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 /** A window as [CSS width, CSS height, the OS's scaling as a device pixel ratio] — a screen of probe/sizes.mjs, or a
  *  bare [w, h] window off the matrix (dragged below any supported screen: 700×800, 900×600, 1200×750 hold xs). */
@@ -70,14 +98,21 @@ const lab = ([W, H, D = 1]) => `${W}×${H}${D === 1 ? '' : ` (OS ${Math.round(D 
 const OFF = [[700, 800], [900, 600], [1200, 750]]
 /** [scale ('auto' = the app's own fit), sizes, languages]: one page per view × scale × language, resized through its sizes.
  *  The scale is the app's own; the floor's row is 1366×768 at the OS's 175 % (a 780×438 window at ratio 1.75), the same
- *  effective window as 1366×768 at the app's 175 %, and 4K is there at 100 % (the widest) and at the OS's 200 %. */
+ *  effective window as 1366×768 at the app's 175 %, and 4K is there at 100 % and at the OS's 200 %. */
 const CI = [
-  ['175', [[700, 800], [900, 600], px(LAPTOP)], ['en', 'ru']],
-  ['150', [[900, 600], px(LAPTOP)], ['en']],
-  ['100', [px(FLOOR), px(UHD), px(UHD_200)], ['en']],
-  ['auto', [[1200, 750], px(FLOOR)], ['en']],
+  // The app's own 150 and 175 % now stop at the comfort-floor ceiling (useScale.ts `scaleCeiling`), so the windows these
+  // rows held at those scales (700×800 and 900×600 at 175 %, 900×600 at 150 %, 1366×768 at both) are drawn at their
+  // EFFECTIVE size at the app's 100 %: the same layouts, kept as transmit-safety rows under the floor; and the floor
+  // screen itself at 100 %, where a stored 175 % pin lands now.
+  ['100', [[400, 457], [514, 342], [780, 438], px(LAPTOP)], ['en', 'ru']],
+  ['100', [[600, 400], [910, 512]], ['en']],
+  // …and the redesign's ultra-wides (probe/sizes.mjs SPEC): 3440×1440 and 4K are the xxl tier, 5120×2160 the xxxl.
+  ['100', [px(BELOW_FLOOR), px(UHD), px(UHD_200), px(UWQHD), px(UW5K)], ['en']],
+  ['auto', [[1200, 750], px(BELOW_FLOOR)], ['en']],
 ]
 const FULL_SIZES = [...OFF, ...MATRIX.map(px)]
+// The app's 125-175 % here are held to the comfort-floor ceiling on each window (useScale.ts `scaleCeiling`): a row's
+// label is the stored pin, and on a window under 2560×1440 it draws at the ceiling (100 % up to 1600×900, 125 % on 1080p).
 const FULL = [
   ['175', FULL_SIZES, ALL_LOCS], ['150', FULL_SIZES, ALL_LOCS], ['125', FULL_SIZES, ALL_LOCS],
   ['100', FULL_SIZES, ALL_LOCS], ['auto', FULL_SIZES, ALL_LOCS],
@@ -92,6 +127,8 @@ const PLAN = (process.env.STOPVIS_FULL === '1' ? FULL : CI)
   .map(([s, sizes, locs]) => [s, wantSizes ?? sizes, wantLocs ?? locs])
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true, aprs: true, chat: true } })
 
+// A subscriber is handed the snapshot as it subscribes, as the real bridge does: a pop-out window draws nothing until
+// its first snapshot arrives through the subscription (it does not poll), so without this FT in its own window never drew.
 // THE API SWAP — the waterfalls probe's stub (with the APRS map probe's answers appended), with three seams for the states: the snapshot's subscription is real
 // (`__push`), and the SSTV / JTTY engines' polled state reads an override (`__modeOver`).
 const realSrc = await readFile(REAL_API, 'utf8')
@@ -99,7 +136,7 @@ let stubPatched = (await readFile(STUB_SRC, 'utf8'))
   .replace('export function subscribeSnapshot(_fn: unknown): () => void { return () => {} }',
     `const __subs: any[] = []
 ;(globalThis as any).__push = (radio: any, top: any) => { snapshot.radio = { ...snapshot.radio, ...(radio || {}) }; Object.assign(snapshot, top || {}); const s = { ...snapshot, radio: { ...snapshot.radio } }; __subs.forEach((f) => f(s)); return __subs.length }
-export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }`)
+export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); queueMicrotask(() => { if (__subs.includes(fn)) fn({ ...snapshot, radio: { ...snapshot.radio } }) }); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }`)
   // Whole lines, whatever another probe's own override on them says.
   .replace(/^export async function getSstvState\(\).*$/m,
     'export async function getSstvState(): Promise<any> { return { ...sstv, ...(globalThis as any).__modeOver?.sstv } }')
@@ -178,12 +215,12 @@ const MEASURE = `(() => {
       const t = document.elementFromPoint(x, y)
       if (!(t === b || b.contains(t))) { covered++; by ??= name(t) }
     }
-    return { where: b.closest('.cockpit-qso') ? 'strip' : b.closest('.cockpit-txstrip') ? 'strip' : b.closest('.topbar, header') ? 'bar' : 'other',
+    return { where: b.closest('.cockpit-qso') ? 'strip' : b.closest('.cockpit-txstrip') ? 'strip' : b.closest('.shell-row, .shell-bar, header') ? 'bar' : 'other',
       box: [q.left, q.top, q.width, q.height].map((v) => Math.round(v)), inside, covered, by, ok: inside && covered === 0 }
   })
   lift.remove()
   const shells = [...document.querySelectorAll('main')].filter((m) => m.closest('[hidden]') == null && m.getBoundingClientRect().height > 0)
-  const head = [...document.querySelectorAll('.cockpit-header')].find((h) => h.closest('[hidden]') == null && h.getBoundingClientRect().height > 0)
+  const head = [...document.querySelectorAll('.cockpit-header, .board-head')].find((h) => h.closest('[hidden]') == null && h.getBoundingClientRect().height > 0)
   // Printed, not failed: whether the strip's transmitter alarm cell (where a screen draws one) is on screen.
   const cell = [...document.querySelectorAll('.ch-txalarm-text')].find((x) => x.closest('[hidden]') == null && x.getBoundingClientRect().width > 0)
   const cq = cell?.getBoundingClientRect()
@@ -236,7 +273,7 @@ async function openPage(route, [W, H, D = 1], scale, loc) {
   // Tempo is the MSG workspace's screen; on 'dx' its route opens FT.
   const ls = { 'nexus.workspace': route === 'chat' ? 'msg' : 'dx', 'nexus.features.v1': FEATURES, 'tempo-theme': 'dark', 'nexus.locale': loc, ...(scale !== 'auto' ? { 'nexus-ui-scale-mode': scale } : {}) }
   await evaluate(`localStorage.clear(); ${Object.entries(ls).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
-  await call('Page.navigate', { url: `${origin}/#${route}` })
+  await call('Page.navigate', { url: `${origin}${urlOf(route)}` })
   return { told: false, call, evaluate, size, close: () => browser.call('Target.closeTarget', { targetId }) }
 }
 
@@ -262,39 +299,131 @@ async function apply(p, st, route) {
   return st.mode && POLLED.has(route) ? 1300 : 0
 }
 
-/** THE TAB WALK (FT, plain state, sizes where its strip parks): real Tab from the start of the shell, and every control it
- *  focuses in the shell must not have its centre behind the parked QSO-strip line. Parked at the foot, the line covered
- *  36 Tab stops at 900×600 / 175 % (measured) until the shell's scroll padding read its height. Returns the names hidden. */
+/** What parks at a frame's foot: FT's QSO strip, a folded dock's keep row, a whole dock, SSTV's bar. */
+const PARKED_FOOT = ".cockpit-ftstrip, .cockpit-txdock-keep[data-fold='on'], .cockpit-txdock, .sstv-tx-bar"
+/** What parks at its top (and, below its own place, rests on what parks at the foot): the TX strip, a pinned header. */
+const PARKED_TOP = '.cockpit-txstrip, .cockpit-header-pinned'
+/** In the page, as a function of the frame: the frame's Stop TX is whole inside the window and the topmost thing at each
+ *  point of the matrix's 5 × 3 grid, every element lifted into hit-testing while it reads. */
+const STOP_WHOLE = `((shell) => {
+  const stops = [...shell.querySelectorAll('.op-btn.stop:not([data-stop-mirror])')].filter((b) => b.getBoundingClientRect().width > 0)
+  const lift = document.createElement('style'); lift.textContent = ${JSON.stringify(LIFT_CSS)}; document.head.appendChild(lift)
+  const ok = stops.some((b) => { const q = b.getBoundingClientRect()
+    if (q.left < -0.5 || q.top < -0.5 || q.right > innerWidth + 0.5 || q.bottom > innerHeight + 0.5) return false
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) { const t = document.elementFromPoint(q.left + q.width * (0.12 + 0.19 * i), q.top + q.height * (0.2 + 0.3 * j)); if (!(t === b || b.contains(t))) return false }
+    return true })
+  lift.remove(); return ok })`
+/** In the page, as a function of the frame: the boxes round it that are scrolled (the document's own scroller included). */
+const OUTER_MOVED = `((shell) => { const moved = []
+  for (let a = shell.parentElement; a; a = a.parentElement) if (a.scrollTop > 0.5) moved.push(a.tagName.toLowerCase() + (a.className ? '.' + String(a.className).split(' ')[0] : ''))
+  return moved })`
+/** The operating frame on screen, kept on the page for the walk and the reveal. */
+const FRAME = `(window.__tabShell = [...document.querySelectorAll('main.board-frame[data-frame-kind="operating"]')].find((x) => x.closest('[hidden]') == null && x.getBoundingClientRect().height > 0))`
+
+/** THE TAB WALK (every operating frame, plain state, sizes where something parks; see the header): real Tab from the start
+ *  of the frame. Returns the controls hidden behind a parked surface (`surface:name@y`), those under one standing in its
+ *  own place, those focused outside the window, those whose stop left Stop TX not whole or topmost, those whose stop
+ *  left a box round the frame scrolled, and whether the dock was folded. */
 async function tabWalk(p) {
-  await p.evaluate(`(() => { document.activeElement?.blur?.(); const m = document.querySelector('main.operate-cockpit'); m.scrollTop = 0; m.querySelector('button, input, select')?.focus({ preventScroll: true }); m.scrollTop = 0; return 1 })()`)
+  await p.evaluate(`(() => { document.activeElement?.blur?.(); const m = ${FRAME}
+    m.scrollTop = 0; m.querySelector('button, input, select, textarea')?.focus({ preventScroll: true }); m.scrollTop = 0; return 1 })()`)
   const hidden = []
+  const overlap = []
+  const off = []
+  const stopLost = []
+  const outer = []
   let first = null
-  for (let i = 0; i < 160; i++) {
+  for (let i = 0; i < 220; i++) {
     await p.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
     await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
     await frames(p)
-    const f = await p.evaluate(`(() => { const e = document.activeElement; if (!e || !e.closest('main.operate-cockpit')) return { out: true }
+    const f = await p.evaluate(`(() => { const shell = window.__tabShell, e = document.activeElement; if (!e || !shell.contains(e)) return { out: true }
       const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2
-      const name = ((e.getAttribute('aria-label') || e.textContent || e.tagName) + '').replace(/\\s+/g, ' ').trim().slice(0, 20) + '@' + Math.round(y)
-      if (!r.width || !r.height || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return { name }
+      // Named as a screen reader would first: its aria-label, then its <label>'s words (a field has no text of its own),
+      // then its text; its tag only where none of those exists.
+      const name = ((e.getAttribute('aria-label') || e.labels?.[0]?.textContent?.trim() || e.textContent || e.tagName) + '').replace(/\\s+/g, ' ').trim().slice(0, 20) + '@' + Math.round(y)
+      const stop = ${STOP_WHOLE}(shell), outer = ${OUTER_MOVED}(shell)
+      if (!r.width || !r.height) return { name, stop, outer }
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return { name, off: true, stop, outer }
       const lift = document.createElement('style'); lift.textContent = ${JSON.stringify(LIFT_CSS)}; document.head.appendChild(lift)
       const t = document.elementFromPoint(x, y); lift.remove()
-      return { name, behind: !(t === e || e.contains(t)) && !!t?.closest('.cockpit-ftstrip') && !e.closest('.cockpit-ftstrip') } })()`).catch(() => null)
+      const over = t && !(t === e || e.contains(t)) ? t : null
+      const b = over?.closest(${JSON.stringify(PARKED_FOOT)})
+      const h = over?.closest(${JSON.stringify(PARKED_TOP)})
+      const by = b && !b.contains(e) ? (b.matches('.cockpit-ftstrip') ? 'strip' : b.matches('.cockpit-txdock-keep') ? 'keep' : b.matches('.sstv-tx-bar') ? 'bar' : 'dock')
+        : h && !h.contains(e) ? (h.matches('.cockpit-txstrip') ? 'txstrip' : 'header') : null
+      if (!by) return { name, stop, outer }
+      // PARKED, or standing in its own place: a surface where it would stand unstuck covers the control in any scroll, so
+      // that is an overlap of the layout, not a reach a scroll padding could give (told apart in the report; red the same).
+      const sf = by === 'txstrip' || by === 'header' ? h : b
+      const was = sf.style.position, at = sf.getBoundingClientRect().top
+      sf.style.position = 'static'; const own = sf.getBoundingClientRect().top; sf.style.position = was
+      return { name, by, overlap: Math.abs(own - at) < 1, stop, outer } })()`).catch(() => null)
     if (!f) continue
     if (f.out) { if (first) break; continue }
     if (f.name === first) break
     first ??= f.name
-    if (f.behind) hidden.push(f.name)
+    if (f.by && f.overlap) overlap.push(`${f.by}:${f.name}`)
+    else if (f.by) hidden.push(`${f.by}:${f.name}`)
+    if (f.off) off.push(f.name)
+    if (!f.stop) stopLost.push(f.name)
+    if (f.outer.length) outer.push(`${f.name} (${f.outer.join(', ')})`)
   }
-  await p.evaluate(`(() => { document.activeElement?.blur?.(); document.querySelector('main.operate-cockpit').scrollTop = 0; return 1 })()`)
-  return hidden
+  const folded = await p.evaluate(`(() => { document.activeElement?.blur?.(); const m = window.__tabShell; m.scrollTop = 0; return !!m.querySelector(":scope > .cockpit-txdock[data-fold='on']") })()`)
+  return { hidden, overlap, off, stopLost, outer, folded }
 }
-const TAB_SIZES = (W, H) => W <= 1366 && H <= 800
+// Windows the app can still draw (the smallest is 1366×768 at the OS's 175 %): the effective windows below it stand for
+// the app's old 150-175 % on a small window, which the comfort-floor ceiling took away, and hold Stop TX only.
+const TAB_SIZES = (W, H) => W <= 1366 && H <= 800 && W >= 780 && H >= 438
+
+/** What parks in a frame, whose controls the one-jump reveal brings in. */
+const REVEAL_SEL = ':scope > .cockpit-ftstrip, :scope > .cockpit-txstrip, :scope > .cockpit-txdock, :scope > .sstv-tx-bar'
+/** THE ONE-JUMP REVEAL (see the header): every control under `sel` in the frame, from scrollTop 0, focused and revealed
+ *  both ways; returns the ones not on screen and topmost after it, the ones on screen only from a later frame, and the
+ *  ones whose reveal left Stop TX not whole or topmost, or a box round the frame scrolled. */
+async function revealCheck(p, sel = REVEAL_SEL) {
+  return p.evaluate(`(async () => {
+    const shell = ${FRAME}
+    if (!shell || shell.scrollHeight <= shell.clientHeight + 1) return { scrolls: false, n: 0, bad: [], late: [], stop: [], outer: [] }
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r(1)))
+    const name = (e) => ((e.getAttribute('aria-label') || e.labels?.[0]?.textContent?.trim() || e.textContent || e.tagName) + '').replace(/\\s+/g, ' ').trim().slice(0, 24)
+    const seen = (e) => {
+      const q = e.getBoundingClientRect()
+      if (!q.width || !q.height || q.top < 0 || q.left < 0 || q.bottom > innerHeight || q.right > innerWidth) return false
+      const lift = document.createElement('style'); lift.textContent = ${JSON.stringify(LIFT_CSS)}; document.head.appendChild(lift)
+      const t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); lift.remove()
+      return t === e || e.contains(t)
+    }
+    const ctl = [...new Set([...shell.querySelectorAll(${JSON.stringify(sel)})].flatMap((s) => [...s.querySelectorAll('button, input, select, textarea')]))]
+      .filter((e) => e.getBoundingClientRect().width > 0 && !e.disabled)
+    const bad = [], late = [], stop = [], outer = []
+    let n = 0
+    for (const e of ctl) for (const how of ['focus()', 'scrollIntoView']) {
+      document.activeElement?.blur?.(); shell.scrollTop = 0; await frame(); await frame()
+      if (how === 'focus()') e.focus()
+      else { e.focus({ preventScroll: true }); e.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
+      if (document.activeElement !== e) continue
+      n++
+      // Registered after anything the focus itself scheduled, so it reads the first frame that will be drawn.
+      let first = null
+      requestAnimationFrame(() => { first = seen(e) })
+      await frame(); await frame(); await frame()
+      if (!seen(e)) bad.push(how + ' ' + name(e))
+      else if (!first) late.push(how + ' ' + name(e))
+      if (!${STOP_WHOLE}(shell)) stop.push(how + ' ' + name(e))
+      const moved = ${OUTER_MOVED}(shell)
+      if (moved.length) outer.push(how + ' ' + name(e) + ' (' + moved.join(', ') + ')')
+    }
+    document.activeElement?.blur?.(); shell.scrollTop = 0
+    return { scrolls: true, n, bad, late, stop, outer }
+  })()`)
+}
 
 const POLLED = new Set(['sstv', 'jtty'])
 const rows = []
 const reds = []
 const nudgeRows = []
+const tabRows = []
 let errors = 0
 const t0 = Date.now()
 for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
@@ -323,11 +452,30 @@ for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
             // The first-run state is only a test while the nudge is drawn: printed per row, so a nudge that moved off a
             // screen reads as such, and a page that never drew it anywhere is a red below.
             if (state === 'firstRun') { row.nudge = !!m?.nudge; nudgeRows.push(row) }
-            if (route === 'operate' && state === 'plain' && scale !== 'auto' && Number(scale) >= 150 && TAB_SIZES(W, H)) {
-              const hidden = await tabWalk(p)
-              if (hidden.length) {
-                reds.push(`${label} ${sz} ${scale} ${loc} plain: Tab focuses ${hidden.length} controls behind the parked QSO-strip line (${hidden.slice(0, 8).join(', ')})`)
-                console.log('RED ' + reds[reds.length - 1])
+            // Every operating frame in English; FT, whose line was the first case, in each language of its rows. Every pinned
+            // scale: above 100 % the app's own scale is held to the floor ceiling on these windows.
+            if (state === 'plain' && scale !== 'auto' && TAB_SIZES(W, H) && (route === 'operate' || loc === 'en')) {
+              const at = `${label} ${sz} ${scale} ${loc} plain`
+              const w = await tabWalk(p)
+              const r = await revealCheck(p)
+              tabRows.push(at)
+              const found = [
+                ...(w.hidden.length || w.overlap.length ? [[false, `Tab focuses ${w.hidden.length} controls behind a parked surface${w.folded ? ' (dock folded)' : ''} (${w.hidden.slice(0, 8).join(', ')}) and ${w.overlap.length} under a surface standing in its own place, an overlap of the layout (${w.overlap.slice(0, 8).join(', ')})`]] : []),
+                ...(w.off.length ? [[false, `Tab focuses ${w.off.length} controls outside the window (${w.off.slice(0, 8).join(', ')})`]] : []),
+                ...(r.bad.length || r.late.length ? [[false, `a one-jump reveal leaves ${r.bad.length} of ${r.n} controls of what parks off screen or covered (${r.bad.slice(0, 6).join(', ')}) and ${r.late.length} a frame late (${r.late.slice(0, 6).join(', ')})`]] : []),
+                // Stop TX and the frame's own scroll hold at every size, the small windows included.
+                ...(w.stopLost.length || r.stop.length ? [[true, `Stop TX not whole and topmost at ${w.stopLost.length} Tab stops (${w.stopLost.slice(0, 8).join(', ')}) and after ${r.stop.length} reveals (${r.stop.slice(0, 6).join(', ')})`]] : []),
+                ...(w.outer.length || r.outer.length ? [[true, `a box round the frame scrolled at ${w.outer.length} Tab stops (${w.outer.slice(0, 6).join(', ')}) and after ${r.outer.length} reveals (${r.outer.slice(0, 6).join(', ')})`]] : []),
+              ]
+              if (!found.length) console.log(`TAB ${at}: no Tab stop hidden or outside the window, Stop TX whole and the frame the one scroller throughout${r.scrolls ? `; ${r.n} reveals of what parks, each on screen in its first frame` : ''}`)
+              for (const [always, what] of found) {
+                // Under the comfort floor (1366×768) the layout is best effort and a hidden control is printed, not failed:
+                // only Stop TX's own rows hold there. At the floor and above it is a red.
+                if (!always && (W < 1366 || H < 768)) console.log(`NOTE (under the comfort floor, best effort) ${at}: ${what}`)
+                else {
+                  reds.push(`${at}: ${what}`)
+                  console.log('RED ' + reds[reds.length - 1])
+                }
               }
             }
             if (!row.stops.length && !p.told) { p.told = true; console.log(`${label} ${sz} ${scale} ${loc} ${state}: NO STOP TX — page errors: ${JSON.stringify(await p.evaluate('(window.__errs || []).slice(-4)').catch((e) => String(e)))}; page: ${await p.evaluate(`JSON.stringify({ hash: location.hash, mains: [...document.querySelectorAll('main')].map((m) => m.className.slice(0, 40) + (m.closest('[hidden]') ? ' [hidden]' : '') + ' ' + Math.round(m.getBoundingClientRect().height)), stops: [...document.querySelectorAll('.op-btn.stop')].map((b) => Math.round(b.getBoundingClientRect().width) + (b.closest('[hidden]') ? 'H' : '')), text: document.body.innerText.slice(-500) })`).catch((e) => String(e))}`) }
@@ -352,8 +500,8 @@ for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
 // waterfall's divider must re-fit to that, as a fresh layout would: Stop TX is measured as the state leaves it, the window
 // is then resized away and back (every divider re-fits on that), and Stop TX must stand where it stood. A divider that
 // re-fit only on the shell's own resize left the waterfall at its old height and Stop TX 28 px off on CAT lost.
-const FRESH = [['100', px(FLOOR)], ['100', px(LAPTOP)], ['auto', px(FLOOR)], ['auto', px(LAPTOP)]]
-const stopY = `(() => { const b = document.querySelector('main.operate-cockpit .cockpit-qso .op-btn.stop'); return b ? Math.round(b.getBoundingClientRect().top * 10) / 10 : null })()`
+const FRESH = [['100', px(BELOW_FLOOR)], ['100', px(LAPTOP)], ['auto', px(BELOW_FLOOR)], ['auto', px(LAPTOP)]]
+const stopY = `(() => { const b = document.querySelector('main.board-frame[data-frame="ft"] .cockpit-qso .op-btn.stop'); return b ? Math.round(b.getBoundingClientRect().top * 10) / 10 : null })()`
 async function freshCheck(p, [W, H, D = 1], plant = null) {
   await settle(p)
   const before = plant ? await p.evaluate(plant) : await p.evaluate(stopY)
@@ -389,6 +537,15 @@ if (wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0') {
 }
 // ITS CONTROL: a divider value left stale (written and read in one task, before any observer can re-fit it) must be caught.
 // On 1366×768 at 100 %: at the floor the waterfall already stands on its own floor, so half the value lays out the same.
+// WHAT IT PLANTS ON FT'S BOARD FRAME, AND WHY NOT A MEASURED VALUE. The waterfall height this guard was built for (a
+// value JS measured and wrote, which a header change left stale) is gone: FT's head height is the board's stored fill,
+// declared by render, so it is never stale. Of what the frame still measures in JS, none sits between the header and
+// Stop TX: the strip's form only moves the strip's lines BELOW its first (Stop TX leads the first, in every form), the
+// park line only sets the scroll padding, and the dock's fold moves the dock, under the strip. So the planted fault is
+// the class itself: the head's height held at half by a sheet rule that the window's next resize removes, as a re-fit
+// on resize would. Until that resize the layout is not the one a fresh layout gives, and Stop TX stands elsewhere: the
+// guard must catch that, or it cannot fail. (A value planted on the head's own style survives the resize, since React
+// writes the style only when the fill changes, and reads as fresh: that is why it is a sheet rule.)
 let freshControl = null
 if (wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0') {
   const p = await openPage('operate', px(LAPTOP), '100', 'en')
@@ -396,8 +553,10 @@ if (wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0') {
     let m = null
     for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
     await apply(p, PLAIN, 'operate')
-    const dy = await freshCheck(p, px(LAPTOP), `(() => { const body = document.querySelector('main.operate-cockpit .cockpit-body'); const v = parseFloat(body.style.getPropertyValue('--cockpit-wf-h')) || 25
-      body.style.setProperty('--cockpit-wf-h', (v / 2) + '%'); return ${stopY} })()`)
+    // FT's divider is the seam under its board's head: it writes the head's fill height on the head.
+    const dy = await freshCheck(p, px(LAPTOP), `(() => { const head = document.querySelector('main.board-frame[data-frame="ft"] > .board-head'); const v = parseFloat(head.style.getPropertyValue('--board-head-fill')) || 8.5
+      const s = document.createElement('style'); s.textContent = 'main.board-frame[data-frame="ft"] > .board-head { --board-head-fill: ' + (v / 2) + 'em !important }'
+      document.head.appendChild(s); addEventListener('resize', () => s.remove(), { once: true }); return ${stopY} })()`)
     freshControl = dy != null && Math.abs(dy) > 1
     console.log(`CONTROL — FT ${lab(px(LAPTOP))} 100 % with the divider's value left stale: Stop TX ${dy} px from a fresh layout${freshControl ? ' (caught)' : ''}`)
   } finally {
@@ -408,7 +567,7 @@ if (wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0') {
 // THE CONTROL: a box planted over FT's Stop TX must be caught.
 let control = null
 {
-  const p = await openPage('operate', [900, 600], '175', 'en')
+  const p = await openPage('operate', [900, 600], '100', 'en')
   try {
     let m = null
     for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
@@ -423,27 +582,108 @@ let control = null
   }
 }
 
-// THE TAB CONTROL: the shell's scroll padding taken away must leave a Tab stop behind FT's parked line.
+// THE TAB CONTROLS (FT at 1366×768 at the OS's 175 %, where its frame scrolls): the frame's scroll padding taken away must
+// leave a Tab stop behind FT's parked line; a control planted in the frame below the window must be read as focused
+// outside it; and a button whose reveal stops short (its scroll margin) must come out of the one-jump reveal not revealed.
 let tabControl = null
+let offControl = null
+let revealControl = null
 {
-  const p = await openPage('operate', [900, 600], '175', 'en')
+  const p = await openPage('operate', px(BELOW_FLOOR), '100', 'en')
   try {
     let m = null
     for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
     await apply(p, PLAIN, 'operate')
     await settle(p)
-    await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.layout.single { scroll-padding-bottom: 0 !important }'; document.head.appendChild(s); return 1 })()`)
-    const hidden = await tabWalk(p)
+    await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.layout.single, .board-frame { scroll-padding-bottom: 0 !important }'; document.head.appendChild(s)
+      const b = document.createElement('button'); b.setAttribute('aria-label', 'off-window plant'); b.style.cssText = 'position: fixed; left: 10px; top: calc(100vh + 200px)'
+      document.querySelector('main.board-frame[data-frame="ft"]').appendChild(b); return 1 })()`)
+    const { hidden, off } = await tabWalk(p)
     tabControl = hidden.length > 0
-    console.log(`CONTROL — FT 900×600 175 % with the shell's scroll padding taken away: ${hidden.length} Tab stops behind the parked line${hidden.length ? ' (caught)' : ''}`)
+    offControl = off.some((n) => n.startsWith('off-window plant'))
+    console.log(`CONTROL — FT ${lab(px(BELOW_FLOOR))} 100 % with the frame's scroll padding taken away: ${hidden.length} Tab stops behind the parked line${hidden.length ? ' (caught)' : ''}`)
+    console.log(`CONTROL — FT ${lab(px(BELOW_FLOOR))} 100 % with a control planted below the window: ${offControl ? 'focused outside the window (caught)' : 'not read as outside the window'}`)
+    // A reveal that stops short: a box in the flow before the dock, below the window at the top of the scroll, whose
+    // button's negative scroll margin has every reveal stop 200 px before it, under the parked surfaces and the window's foot.
+    await p.evaluate(`(() => { const m = document.querySelector('main.board-frame[data-frame="ft"]'); const box = document.createElement('div'); box.className = 'reveal-plant'
+      box.style.cssText = 'flex: 0 0 auto; margin-top: 600px'
+      const b = document.createElement('button'); b.textContent = 'reveal plant'; b.style.scrollMarginBottom = '-200px'; box.appendChild(b); m.insertBefore(box, m.querySelector(':scope > .cockpit-txdock')); return 1 })()`)
+    const r = await revealCheck(p, ':scope > .reveal-plant')
+    revealControl = r.scrolls && r.bad.length > 0
+    console.log(`CONTROL — FT ${lab(px(BELOW_FLOOR))} 100 % with a reveal that stops short of a button: ${r.bad.length} of ${r.n} reveals not on screen${revealControl ? ' (caught)' : ''}`)
+  } finally {
+    await p.close()
+  }
+}
+
+// THE DOCK CONTROLS (CW at 1366×768, the floor, its dock whole): a button planted at the frame's foot under the dock (sticky
+// at the bottom, below the dock's level), after a tall spacer that keeps its own place, and the dock's, far down the
+// frame's scroll, so no reveal can bring it clear and the dock is parked wherever the walk scrolls, must be read as
+// focused behind the dock and make the row red. Then a button drawn into the TX strip's own place (pulled up under it in
+// the flow) moves with the strip's own place, so no scroll separates the two: it must make the row red, as an overlap.
+let dockControl = null
+let overlapControl = null
+{
+  const p = await openPage('cw', px(LAPTOP), '100', 'en')
+  try {
+    let m = null
+    for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
+    await apply(p, PLAIN, 'cw')
+    await settle(p)
+    await p.evaluate(`(() => { const sh = document.querySelector('main.board-frame[data-frame="cw"]'); const b = document.createElement('button'); b.setAttribute('aria-label', 'dock plant')
+      b.style.cssText = 'position: sticky; bottom: 0; z-index: 1; flex: 0 0 auto; align-self: flex-start'
+      const gap = document.createElement('div'); gap.className = 'dock-plant-gap'; gap.style.cssText = 'flex: 0 0 2000px'
+      const dock = sh.querySelector(':scope > .cockpit-txdock'); sh.insertBefore(gap, dock); sh.insertBefore(b, dock); return 1 })()`)
+    const d = await tabWalk(p)
+    dockControl = !d.folded && d.hidden.some((h) => h.startsWith('dock:dock plant'))
+    console.log(`CONTROL — CW ${lab(px(LAPTOP))} 100 % with a button planted under the whole dock: ${dockControl ? 'read as behind the dock (caught)' : `not caught (folded ${d.folded}, hidden ${d.hidden.join(', ')})`}`)
+    await p.evaluate(`(() => { document.querySelector('[aria-label="dock plant"]')?.remove(); document.querySelector('.dock-plant-gap')?.remove()
+      const sh = document.querySelector('main.board-frame[data-frame="cw"]'); const strip = sh.querySelector(':scope > .cockpit-txstrip'); const box = document.createElement('div')
+      box.style.cssText = 'flex: 0 0 auto; position: relative; z-index: 1; margin-top: -' + strip.offsetHeight + 'px; padding-left: 40px'
+      const b = document.createElement('button'); b.setAttribute('aria-label', 'overlap plant'); b.textContent = '•'; box.appendChild(b); strip.after(box); return 1 })()`)
+    const o = await tabWalk(p)
+    overlapControl = [...o.hidden, ...o.overlap].some((h) => h.includes(':overlap plant@'))
+    console.log(`CONTROL — CW ${lab(px(LAPTOP))} 100 % with a button drawn into the TX strip's own place: ${overlapControl ? 'read as under it (caught)' : `not caught (hidden ${o.hidden.join(', ')}; overlap ${o.overlap.join(', ')})`}`)
+  } finally {
+    await p.close()
+  }
+}
+
+// THE SCROLL CONTROLS (CW at 1366×768 at the OS's 175 %, where Tab scrolls the frame a long way): a box drawn over Stop TX
+// the moment the frame has scrolled must be caught by the walk's Stop TX reading; and with a box round the frame made the
+// scroller in its place (the frame unbounded, its parent scrolling), the reveal moves that box, which must be caught.
+let stopControl = null
+let outerControl = null
+{
+  const p = await openPage('cw', px(BELOW_FLOOR), '100', 'en')
+  try {
+    let m = null
+    for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
+    await apply(p, PLAIN, 'cw')
+    await settle(p)
+    await p.evaluate(`(() => { const sh = document.querySelector('main.board-frame[data-frame="cw"]'), b = sh.querySelector('.op-btn.stop')
+      sh.addEventListener('scroll', () => { if (window.__stopPlantOff || document.querySelector('.stop-plant') || sh.scrollTop < 1) return; const q = b.getBoundingClientRect(); const d = document.createElement('div'); d.className = 'stop-plant'
+        d.style.cssText = 'position:fixed;z-index:99999;background:#000;left:' + q.left + 'px;top:' + q.top + 'px;width:' + q.width + 'px;height:' + q.height + 'px'; document.body.appendChild(d) })
+      return 1 })()`)
+    const s = await tabWalk(p)
+    stopControl = s.stopLost.length > 0
+    console.log(`CONTROL — CW ${lab(px(BELOW_FLOOR))} 100 % with a box over Stop TX once the frame scrolls: ${stopControl ? `Stop TX lost at ${s.stopLost.length} Tab stops (caught)` : 'Stop TX never read as lost'}`)
+    await p.evaluate(`(() => { window.__stopPlantOff = true; document.querySelector('.stop-plant')?.remove(); const sh = document.querySelector('main.board-frame[data-frame="cw"]'); sh.scrollTop = 0
+      const s = document.createElement('style'); s.textContent = 'main.board-frame[data-frame="cw"] { overflow: visible !important; flex: 0 0 auto !important } .outer-plant { overflow-y: auto !important }'; document.head.appendChild(s)
+      sh.parentElement.classList.add('outer-plant'); return 1 })()`)
+    await settle(p)
+    const o = await tabWalk(p)
+    outerControl = o.outer.length > 0
+    console.log(`CONTROL — CW ${lab(px(BELOW_FLOOR))} 100 % with a box round the frame scrolling in its place: ${outerControl ? `moved at ${o.outer.length} Tab stops (caught: ${o.outer[0]})` : 'never read as moved'}`)
   } finally {
     await p.close()
   }
 }
 
 // THE STOP LAYER OVER A PARKED STRIP AND A SQUEEZED BAR (components/StopLayer): with a modal open over the whole window,
-// a real click at Stop TX's own place on FT's parked line (900×600 / 175 %), and at Stop TX and at SSTV's own Stop in its
-// squeezed bar while SSTV is sending under an alarm (900×600 / 175 %, ru), stops exactly once, through the layer's mirror.
+// a real click at Stop TX's own place on FT's parked line (1366×768 at the OS's 175 %, the smallest window there is now
+// that the app's own scale stops at the comfort-floor ceiling), and at Stop TX and at SSTV's own Stop in its squeezed bar
+// while SSTV is sending under an alarm (searched for, ru first), stops exactly once, through the layer's mirror.
 // The control: the stop layer taken away, the same click stops nothing (the modal takes it).
 async function mirrorCase(route, size, scale, loc, state, sel, kind, css = null) {
   const p = await openPage(route, size, scale, loc)
@@ -472,22 +712,24 @@ async function mirrorCase(route, size, scale, loc, state, sel, kind, css = null)
   }
 }
 const MIRROR = [
-  ['FT parked line, Stop TX', 'operate', [900, 600], '175', 'en', 'plain', 'main.operate-cockpit .cockpit-qso .op-btn.stop', 'halts'],
-  ['SSTV squeezed bar, Stop TX', 'sstv', null, '175', null, 'keyedAlarm', 'main.sstv-view .cockpit-txstrip .op-btn.stop', 'halts'],
-  ['SSTV squeezed bar, its own Stop (sending)', 'sstv', null, '175', null, 'keyedAlarm', 'main.sstv-view .sstv-tx-bar .sstv-tx-stop', 'sstv'],
+  ['FT parked line, Stop TX', 'operate', px(BELOW_FLOOR), '100', 'en', 'plain', 'main.board-frame[data-frame="ft"] .cockpit-qso .op-btn.stop', 'halts'],
+  ['SSTV squeezed bar, Stop TX', 'sstv', null, '100', null, 'keyedAlarm', 'main.board-frame[data-frame="sstv"] .cockpit-txstrip .op-btn.stop', 'halts'],
+  ['SSTV squeezed bar, its own Stop (sending)', 'sstv', null, '100', null, 'keyedAlarm', 'main.board-frame[data-frame="sstv"] .sstv-tx-bar .sstv-tx-stop', 'sstv'],
 ]
 /** Where SSTV's bar really squeezes while sending under an alarm, the first of these: the shell's room depends on the top
  *  bar and the header, which other changes move (a top bar that no longer grows for a status message squeezes far less),
  *  so the case is searched for, and asserted squeezed, never assumed. */
-const SQUEEZE_AT = [[[900, 600], 'ru'], [[900, 600], 'ja'], [[800, 520], 'ru'], [[700, 500], 'ja'], [[640, 480], 'ru']]
+// The app's own 175 % no longer reaches a small window (the comfort-floor ceiling), so after the smallest real window the
+// search tries the EFFECTIVE windows it used to measure at the app's 100 %: 900×600, 800×520, 700×500 and 640×480 at 175 %.
+const SQUEEZE_AT = [[px(BELOW_FLOOR), 'ru'], [px(BELOW_FLOOR), 'ja'], [[514, 342], 'ru'], [[514, 342], 'ja'], [[457, 297], 'ru'], [[400, 285], 'ja'], [[365, 274], 'ru']]
 async function squeezedSstv() {
   for (const [size, loc] of SQUEEZE_AT) {
-    const p = await openPage('sstv', size, '175', loc)
+    const p = await openPage('sstv', size, '100', loc)
     try {
       let m = null
       for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
       await settle(p, await apply(p, STATES.keyedAlarm, 'sstv'))
-      if (await p.evaluate("!!document.querySelector(\"main.sstv-view .sstv-tx-bar[data-squeeze='on']\")")) return [size, loc]
+      if (await p.evaluate("!!document.querySelector(\"main.board-frame[data-frame='sstv'] .sstv-tx-bar[data-squeeze='on']\")")) return [size, loc]
     } finally {
       await p.close()
     }
@@ -498,8 +740,8 @@ const mirrorReds = []
 let mirrorControl = null
 if (process.env.STOPVIS_MIRROR !== '0' && wantViews.includes('FT')) {
   const sqAt = await squeezedSstv()
-  if (!sqAt) mirrorReds.push(`stop layer — SSTV: no size of ${SQUEEZE_AT.map(([[w, h], l]) => `${w}×${h} ${l}`).join(', ')} at 175 % squeezes the bar while sending under an alarm: the squeezed-bar cases cannot run`)
-  else console.log(`stop layer — SSTV's bar squeezes at ${sqAt[0].join('×')} 175 % ${sqAt[1]}`)
+  if (!sqAt) mirrorReds.push(`stop layer — SSTV: no size of ${SQUEEZE_AT.map(([s, l]) => `${lab(s)} ${l}`).join(', ')} at 100 % squeezes the bar while sending under an alarm: the squeezed-bar cases cannot run`)
+  else console.log(`stop layer — SSTV's bar squeezes at ${lab(sqAt[0])} 100 % ${sqAt[1]}`)
   for (const [what, route, size, scale, loc, ...rest] of MIRROR) {
     const sstv = route === 'sstv'
     if (sstv && !sqAt) continue
@@ -516,7 +758,7 @@ if (process.env.STOPVIS_MIRROR !== '0' && wantViews.includes('FT')) {
 // THE PROMPT TO LOG BESIDE THE STOPS (2026-11-13). The prompt to log (LogConfirm) is a card over the whole window, capped
 // to the window's height. At 1366×768 at 175 % (the floor, a 780×438 window) that card stood over every cockpit's stop
 // controls, so their stop-layer mirrors were drawn over the card's own boxes: a click meant for the Comment box was a Stop TX.
-// On every cockpit, at the floor (the app's fit and 100 %) and 1366×768 at the app's 175 %, with a contact waiting to be
+// On every cockpit, at 1366×768 at the OS's 175 % (the app's fit and 100 %) and 1366×768, with a contact waiting to be
 // logged: no stop control (`[data-stop-control]`, other than the card's own) may meet the card, the card is wholly inside the
 // window, and Stop TX must be on screen and reachable — the topmost thing at its centre is Stop TX or its mirror. Whether Log
 // shows without a scroll is printed. THE CONTROL: the card centred over the whole window again must meet one.
@@ -557,11 +799,55 @@ async function logCard(route, size, scale, css = null) {
 }
 const logReds = []
 let logControl = null
+/** Whether a pop-out window can draw the prompt to log at all: read from its module's source, not assumed. */
+const POPOUT_DRAWS_PROMPT = /\bLogConfirm\b/.test(await readFile(join(UI, 'src', 'DetachedPanel.tsx'), 'utf8'))
+let popRows = 0
+let popControl = null
+/** A window with no prompt, a contact waiting: is a card drawn, is Stop TX on screen and topmost over its whole face,
+ *  and does one real click on it stop exactly once. `css`: a plant, for the control. */
+async function popWithoutPrompt(route, size, scale, css = null) {
+  const p = await openPage(route, size, scale, 'en')
+  try {
+    let m = null
+    for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
+    if (!m?.stops.length) return { error: 'no Stop TX ever drew' }
+    await settle(p, await apply(p, PLAIN, route))
+    await p.evaluate(`globalThis.__push(null, { pendingLog: ${JSON.stringify(PENDING)} })`)
+    for (let i = 0; i < 12; i++) await frames(p)
+    if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    m = await settle(p)
+    const stop = (m?.stops ?? []).find((s) => s.ok)
+    const at = await p.evaluate(`(() => { const b = [...document.querySelectorAll('.op-btn.stop')].find((x) => { const q = x.getBoundingClientRect(); return q.width > 0 && q.bottom > 0 && q.top < innerHeight }); if (!b) return null; const q = b.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`)
+    if (!at) return { error: 'no Stop TX on screen' }
+    const before = await p.evaluate('globalThis.__probeStops()')
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y })
+    await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+    await sleep(300)
+    const after = await p.evaluate('globalThis.__probeStops()')
+    return { card: await p.evaluate("!!document.querySelector('.logconfirm')"), onTop: !!stop, stops: after.halts - before.halts }
+  } finally {
+    await p.close()
+  }
+}
 if (process.env.STOPVIS_LOG !== '0') {
-  const LOG_AT = [['auto', px(FLOOR)], ['100', px(FLOOR)], ['175', px(LAPTOP)]]
+  const LOG_AT = [['auto', px(BELOW_FLOOR)], ['100', px(BELOW_FLOOR)], ['100', px(LAPTOP)]]
   for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) for (const [scale, size] of LOG_AT) {
-    const r = await logCard(route, size, scale)
     const at = `${label} ${lab(size)} ${scale}`
+    // A WINDOW THAT CANNOT DRAW THE PROMPT HAS NO PROMPT ROW, AND IS HELD TO SOMETHING STRONGER INSTEAD. The prompt to log
+    // is drawn by the main window alone (App mounts LogConfirm; the pop-out's module does not import it: read from the
+    // source below, so the day a pop-out gains the prompt these rows run for it with no edit here). For such a window
+    // the row is `popWithoutPrompt`: with the same contact waiting, NO card is drawn, and Stop TX is on screen, the
+    // topmost thing over its whole face, and one real click on it stops exactly once. Every other view's rows are as
+    // they were.
+    if (route.startsWith('pop:') && !POPOUT_DRAWS_PROMPT) {
+      const r = await popWithoutPrompt(route, size, scale)
+      console.log(`no prompt in its own window — ${at}: ${JSON.stringify(r)}`)
+      if (r.error || r.card || !r.onTop || r.stops !== 1) { logReds.push(`no prompt in its own window — ${at}: ${r.error ?? (r.card ? 'a prompt card drew (its rows must run: POPOUT_DRAWS_PROMPT is wrong)' : !r.onTop ? 'Stop TX is not on screen and topmost with a contact waiting' : `one real click on Stop TX stopped ${r.stops} times`)}`); console.log('RED ' + logReds.at(-1)) }
+      popRows++
+      continue
+    }
+    const r = await logCard(route, size, scale)
     if (!r) { logReds.push(`prompt to log — ${at}: the prompt never drew`); console.log('RED ' + logReds.at(-1)); continue }
     const meets = r.rows.filter((x) => x.meets), tx = r.rows.filter((x) => x.kind === 'stop-tx')
     console.log(`prompt to log — ${at}: card ${r.card.join(',')}${r.inWindow ? '' : ' (NOT inside the window)'}, Log ${r.log?.join('–')}${r.logSeen ? ' seen' : ' NOT seen without a scroll'}; stops ${r.rows.map((x) => `${x.kind}@${x.box.join(',')}${x.meets ? ' MEETS' : ''}${x.reach ? '' : ' unreachable'}`).join(' ')}`)
@@ -572,7 +858,15 @@ if (process.env.STOPVIS_LOG !== '0') {
   }
   // The control: the card's placement taken away, so it is centred over the whole window as before (base's layout).
   // The room is the backdrop's padding and the card's own width and height (LogConfirm), so all three are put back.
-  const c = await logCard('operate', px(FLOOR), '100', '.logconfirm-backdrop { padding: 0 !important } .logconfirm { width: min(420px, calc(0.92 * var(--vw-eff))) !important; max-height: calc(0.9 * var(--vh-eff)) !important }')
+  const c = await logCard('operate', px(BELOW_FLOOR), '100', '.logconfirm-backdrop { padding: 0 !important } .logconfirm { width: min(420px, calc(0.92 * var(--vw-eff))) !important; max-height: calc(0.9 * var(--vh-eff)) !important }')
+  // THE CONTROL for the window with no prompt: a box planted over its Stop TX must be caught (not on top, and the click
+  // stops nothing). If it is not, that row cannot fail and the probe says so.
+  if (popRows > 0) {
+    const [, popRoute] = VIEWS.find(([, r]) => r.startsWith('pop:'))
+    const c = await popWithoutPrompt(popRoute, px(LAPTOP), '100', 'body::after { content: ""; position: fixed; inset: 0; z-index: 2147483647; background: rgba(0,0,0,0.2) }')
+    popControl = !c.error && !c.onTop && c.stops === 0
+    console.log(`CONTROL — FT in its own window, a box planted over the whole window: ${JSON.stringify(c)}${popControl ? ' (caught)' : ''}`)
+  }
   logControl = !!c && c.rows.some((x) => x.meets)
   console.log(`CONTROL — FT at the floor (100 %), the prompt centred over the whole window: ${c ? (logControl ? 'it meets a stop (caught)' : 'it meets none') : 'never drew'}`)
 }
@@ -581,16 +875,18 @@ if (process.env.STOPVIS_LOG !== '0') {
 // cockpit that went on the air or under an alarm with the prompt open moved its stops and the card stayed where it was.
 // Each case: the prompt opened with the cockpit plain, the Comment box focused and the card scrolled; then the cockpit
 // is put in the state. Asserted: the card meets no stop control, it is inside the window, the Comment box still has the
-// focus, and the card's scroll is where it was (or at its end, if the card got shorter). THE CONTROL, on the first
-// case: the card held where it opened (its room pinned) must meet a stop after the same change.
+// focus, and the card's scroll is where it was (or at its end, if the card got shorter). THE CONTROL, on the cases in
+// order until one is caught: the card held where it opened (its room pinned) must meet a stop after the same change.
 const LOG_MOVES = [
   // [view, route, scale, size, state] — where that change moved a stop into the room the card opened in (measured on
-  // the tree before the fix: Stop TX on the strip, and SSTV's own Stop as it starts to send).
-  ['Phone', 'phone', '175', [900, 600], 'keyed'],
-  ['CW', 'cw', '175', [900, 600], 'keyedAlarm'],
-  ['JS8', 'js8', '175', [900, 600], 'keyed'],
+  // the tree before the fix: Stop TX on the strip, and SSTV's own Stop as it starts to send). Measured with the app's own
+  // 175 % on 900×600 and 700×800; that scale now stops at the comfort-floor ceiling, so the same EFFECTIVE windows are
+  // drawn at the app's 100 % (514×342 and 400×457), where the change still moves a stop into the card's room.
+  ['Phone', 'phone', '100', [514, 342], 'keyed'],
+  ['CW', 'cw', '100', [514, 342], 'keyedAlarm'],
+  ['JS8', 'js8', '100', [514, 342], 'keyed'],
   ['SSTV', 'sstv', '100', px(FLOOR_150), 'keyed'],
-  ['SSTV', 'sstv', '175', [700, 800], 'worst'],
+  ['SSTV', 'sstv', '100', [400, 457], 'worst'],
 ]
 async function logMove(route, scale, size, state, pin) {
   const p = await openPage(route, size, scale, 'en')
@@ -638,10 +934,15 @@ if (process.env.STOPVIS_LOG !== '0') {
       scrollOk ? null : `the card's scroll went ${r.before.scroll}→${r.kept.scroll}`].filter(Boolean)
     if (why.length) { moveReds.push(`prompt to log, a stop moves — ${at}: ${why.join('; ')}`); console.log('RED ' + moveReds.at(-1)) }
   }
-  const [label, route, scale, size, state] = LOG_MOVES[0]
-  const c = await logMove(route, scale, size, state, true)
-  moveControl = !!c.after?.rows.some((x) => x.meets)
-  console.log(`CONTROL — ${label} ${lab(size)} ${scale} plain→${state}, the card held where it opened: ${moveControl ? 'it meets a stop (caught)' : 'it meets none'}`)
+  // The cases in order until one moves a stop into the pinned card's room: Phone and CW stand in their board frames, where
+  // a key-down no longer moves Stop TX at all, so the first case alone can no longer prove the check can fail.
+  moveControl = false
+  for (const [label, route, scale, size, state] of LOG_MOVES) {
+    const c = await logMove(route, scale, size, state, true)
+    moveControl = !!c.after?.rows.some((x) => x.meets)
+    console.log(`CONTROL — ${label} ${lab(size)} ${scale} plain→${state}, the card held where it opened: ${moveControl ? 'it meets a stop (caught)' : 'it meets none'}`)
+    if (moveControl) break
+  }
 }
 
 await browser.stop?.()
@@ -650,6 +951,7 @@ await rm(cacheDir, { recursive: true, force: true })
 
 if (nudgeRows.length) console.log(`note: the first-run nudge is drawn in ${nudgeRows.filter((r) => r.nudge).length} of ${nudgeRows.length} first-run rows` +
   ` (drawn on: ${[...new Set(nudgeRows.filter((r) => r.nudge).map((r) => r.view))].join(', ') || 'none'})`)
+console.log(`Tab walk and one-jump reveal: ${tabRows.length} rows on ${new Set(tabRows.map((r) => r.split(' ')[0])).size} frames`)
 console.log(`\n${rows.length} rows (${VIEWS.filter(([l]) => wantViews.includes(l)).length} screens × ${Object.keys(STATES).length} states), ${Math.round((Date.now() - t0) / 1000)} s`)
 {
   const withCell = rows.filter((r) => r.alarmSeen !== null)
@@ -659,7 +961,7 @@ console.log(`\n${rows.length} rows (${VIEWS.filter(([l]) => wantViews.includes(l
       (hidden.length ? `; not on screen: ${[...new Set(hidden.map((r) => `${r.view} ${r.W}×${r.H} ${r.scale} ${r.loc}`))].slice(0, 12).join(', ')}` : ''))
   }
 }
-if (control !== true) console.log(`CONTROL FAILED: a box planted over FT's Stop TX at 900×600 / 175 % was ${control === null ? 'never measured' : 'not caught'}`)
+if (control !== true) console.log(`CONTROL FAILED: a box planted over FT's Stop TX at 900×600 / 100 % was ${control === null ? 'never measured' : 'not caught'}`)
 if (errors) { console.log(`stopvisible: ${errors} screens never drew`); process.exit(2) }
 {
   const all = rows.filter((r) => r.squeezed)
@@ -681,13 +983,20 @@ if (errors) { console.log(`stopvisible: ${errors} screens never drew`); process.
   }
 }
 if (tabControl !== true) console.log('CONTROL FAILED: with the scroll padding taken away, no Tab stop landed behind FT’s parked line: the Tab check cannot fail')
+if (offControl !== true) console.log('CONTROL FAILED: a control planted below the window was not read as focused outside it: the off-window Tab check cannot fail')
+if (revealControl !== true) console.log('CONTROL FAILED: a button whose reveal stops short came out revealed: the one-jump reveal check cannot fail')
+if (dockControl !== true) console.log('CONTROL FAILED: a button planted under the whole dock was not read as behind it: the dock Tab check cannot fail')
+if (overlapControl !== true) console.log('CONTROL FAILED: a button drawn into the TX strip’s own place was not read as under it: the overlap Tab check cannot fail')
+if (stopControl !== true) console.log('CONTROL FAILED: a box over Stop TX once the frame scrolled was not caught: the walk’s Stop TX check cannot fail')
+if (outerControl !== true) console.log('CONTROL FAILED: a box round the frame scrolling in its place was not caught: the one-scroller check cannot fail')
 if (mirrorControl === false) console.log('CONTROL FAILED: with the stop layer taken away the click still stopped: the stop layer check cannot fail')
 if (freshControl === false) console.log('CONTROL FAILED: a stale divider value was not caught: the fresh-layout guard cannot fail')
 if (freshReds.length) console.log(`stopvisible: RED — ${freshReds.length} rows where Stop TX stood off a fresh layout`)
 if (logControl === false) console.log('CONTROL FAILED: the prompt to log over the whole window met no stop: the prompt check cannot fail')
+if (popControl === false) console.log('CONTROL FAILED: a box planted over FT’s own window was not caught: its no-prompt row cannot fail')
 if (moveControl === false) console.log('CONTROL FAILED: the prompt to log held where it opened met no stop after the change: the moving-stop check cannot fail')
 if (moveReds.length) console.log(`stopvisible: RED — ${moveReds.length} rows where the prompt to log met a stop that moved while it was open:\n  ${moveReds.join('\n  ')}`)
 if (logReds.length) console.log(`stopvisible: RED — ${logReds.length} rows where the prompt to log met a stop control or hid Stop TX:\n  ${logReds.join('\n  ')}`)
-if (reds.length || freshReds.length || mirrorReds.length || logReds.length || moveReds.length || logControl === false || moveControl === false || mirrorControl === false || freshControl === false || control !== true || tabControl !== true) { console.log(`stopvisible: RED — ${reds.length} rows with no Stop TX on screen and topmost`); process.exit(1) }
-console.log('stopvisible: PASS — a Stop TX fully on screen and topmost in every row, no Tab stop behind FT’s parked line, FT’s Stop TX where a fresh layout puts it after a header change, one click through the stop layer stops once over a parked strip and a squeezed bar, the prompt to log meets no stop control and leaves Stop TX reachable, also after a stop moves while it is open; every control was caught')
+if (reds.length || freshReds.length || mirrorReds.length || logReds.length || moveReds.length || logControl === false || popControl === false || moveControl === false || mirrorControl === false || freshControl === false || control !== true || tabControl !== true || offControl !== true || revealControl !== true || dockControl !== true || overlapControl !== true || stopControl !== true || outerControl !== true) { console.log(`stopvisible: RED — ${reds.length} rows with no Stop TX on screen and topmost, or a Tab walk or reveal red`); process.exit(1) }
+console.log('stopvisible: PASS — a Stop TX fully on screen and topmost in every row, no Tab stop hidden behind what parks or outside the window on any operating frame, Stop TX whole and the frame the one scroller through every Tab stop and every reveal of what parks, FT’s Stop TX where a fresh layout puts it after a header change, one click through the stop layer stops once over a parked strip and a squeezed bar, the prompt to log meets no stop control and leaves Stop TX reachable, also after a stop moves while it is open; every control was caught')
 process.exit(0)

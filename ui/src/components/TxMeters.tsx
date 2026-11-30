@@ -191,11 +191,16 @@ export function TxMeters({
   inline: inlineProp = false,
   strip = false,
   pane = false,
+  digital = false,
   controls,
   memory,
 }: {
   radio: RadioStatus
   pinned?: boolean
+  /** A digital cockpit's meters (FT, Tempo, SSTV): bars and numbers only, whatever Settings ▸ TX meters says and in the
+   *  large pane too. No analog face in a digital cockpit (analogFaces.ts), with no exception: a stored Needle is the
+   *  Phone and CW look, and reads as Bars here. */
+  digital?: boolean
   /** What this panel remembers across overs (the held last readings, which meters the rig has
    *  reported, whether it has keyed), shared with another panel of the same radio: Operate's cell and
    *  its larger dialog pass one (`useTxMeterMemory`), so a dialog opened between overs holds the
@@ -237,7 +242,8 @@ export function TxMeters({
   const units = useUnits()
   // #343: Settings ▸ Workspace ▸ TX meters. Needle draws PO, ALC and SWR as needles (TxNeedles) in
   // place of their bars; COMP and the temperatures stay bars. Bars is the default.
-  const needle = useTxMeterStyle() === 'needle'
+  const style = useTxMeterStyle()
+  const needle = !digital && style === 'needle'
   // #476: the operator's own high-SWR cutoff, when they have one switched on (swrCutoff.ts).
   const swrCutoff = useSwrCutoff()
   // The radio's ALC zone as it came with the last ALC reading. The engine sends the zone with each
@@ -535,7 +541,7 @@ export function TxMeters({
   // BEFORE the first over. So the strip keeps the dock's four slots from the start, in the compact
   // geometry, without the hint line (a cell of its own in the strip's two rows); the rows' dashes
   // and their titles say the same until a reading arrives.
-  if (pane) {
+  if (pane && !digital) {
     return (
       <TxNeedles
         rows={rows.filter((r): r is NeedleRow => isNeedle(r.key))}
@@ -666,6 +672,7 @@ const isNeedle = (k: MeterKey): k is NeedleKey => (NEEDLE_KEYS as readonly strin
  *  The dialog's panel shares the cell's memory (`useTxMeterMemory`): live while keyed, and between
  *  overs the same held last readings the cell shows, however late it is opened. */
 export function TxMetersCell({ radio, pane }: { radio: RadioStatus; pane?: TxMetersPaneToggleProps }) {
+  // FT's cell: a digital cockpit's, bars and numbers only (`digital`).
   const [open, setOpen] = useState(false)
   // One memory for the cell and the dialog: opened between overs, the dialog holds the readings the
   // cell holds, so the two never disagree.
@@ -687,7 +694,7 @@ export function TxMetersCell({ radio, pane }: { radio: RadioStatus; pane?: TxMet
           setOpen(true)
         }}
       >
-        <TxMeters radio={radio} inline memory={memory} />
+        <TxMeters radio={radio} inline digital memory={memory} />
       </div>
       <Dialog
         open={open}
@@ -697,7 +704,7 @@ export function TxMetersCell({ radio, pane }: { radio: RadioStatus; pane?: TxMet
         onCloseAutoFocus={returnFocus}
       >
         <div className="txmeters-large">
-          <TxMeters radio={radio} pinned memory={memory} />
+          <TxMeters radio={radio} pinned digital memory={memory} />
         </div>
         <div className="txmeters-actions">
           {pane && !pane.shown && (
@@ -755,6 +762,7 @@ export function TxMetersPane({
   share,
   close,
   lowFloor = '--txmeters-pane-floor',
+  digital = false,
 }: {
   radio: RadioStatus
   paneRef?: Ref<HTMLElement>
@@ -767,6 +775,8 @@ export function TxMetersPane({
   close?: Pick<ComponentProps<typeof CockpitPaneFrame>, 'onRemove' | 'hideNote'>
   /** The low floor's knob (cockpit-panes.css): FT's own steps up on a tall window, every other cockpit's is the stock. */
   lowFloor?: '--txmeters-pane-floor' | '--txmeters-pane-floor-ft'
+  /** A digital cockpit's pane (FT, SSTV): the large bars and numbers, never the needle faces (`TxMeters` `digital`). */
+  digital?: boolean
 }) {
   return (
     <CockpitPaneFrame
@@ -779,7 +789,7 @@ export function TxMetersPane({
       paneRef={paneRef}
       {...close}
     >
-      <TxMeters radio={radio} pane />
+      <TxMeters radio={radio} pane digital={digital} />
     </CockpitPaneFrame>
   )
 }

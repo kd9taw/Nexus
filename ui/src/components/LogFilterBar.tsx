@@ -94,7 +94,63 @@ export function LogFilterBar({ filter, onChange }: Props) {
       >
         {count ? t('logbook.filters.labelCount', { count }) : t('logbook.filters.label')}
       </button>
+      <LogFilterChips filter={filter} onChange={onChange} />
       {open && <LogFilterPanel id={panelId} filter={filter} onChange={onChange} />}
+    </>
+  )
+}
+
+/** The filter's set fields as chips beside the Filters button, each with the × that clears that one
+ *  field: what the list is narrowed by, read without opening the panel, and undone in one click. */
+export function filterChips(filter: LogFilter): { label: string; clear: () => LogFilter }[] {
+  const f = cleanFilter(filter)
+  const out: { label: string; clear: () => LogFilter }[] = []
+  const field = <K extends keyof LogFilter>(k: K, label: string, value: string) =>
+    out.push({ label: `${label} ${value}`, clear: () => withField(f, k, undefined) })
+  if (f.call) field('call', t('logbook.filters.call'), f.call)
+  if (f.band) field('band', t('logbook.column.band'), f.band)
+  if (f.mode) field('mode', t('logbook.column.mode'), f.mode)
+  if (f.fromUnix !== undefined) field('fromUnix', t('logbook.filters.from'), unixDay(f.fromUnix))
+  if (f.toUnix !== undefined) field('toUnix', t('logbook.filters.to'), unixDay(f.toUnix - 86_400))
+  if (f.entity) field('entity', t('logbook.filters.entity'), f.entity)
+  if (f.continent) field('continent', t('logbook.column.cont'), f.continent)
+  if (f.cqZone !== undefined) field('cqZone', t('logbook.column.cqz'), String(f.cqZone))
+  if (f.ituZone !== undefined) field('ituZone', t('logbook.column.ituz'), String(f.ituZone))
+  if (f.grid) field('grid', t('logbook.column.grid'), f.grid)
+  if (f.state) field('state', t('logbook.column.state'), f.state)
+  if (f.county) field('county', t('logbook.column.county'), f.county)
+  if (f.iota) field('iota', t('logbook.column.iota'), f.iota)
+  if (f.reference) field('reference', t('logbook.filters.reference'), f.reference)
+  if (f.myRef) field('myRef', t('logbook.filters.myRef'), f.myRef)
+  if (f.contest) field('contest', t('logbook.column.contest'), f.contest)
+  if (f.need) field('need', t('logbook.filters.need'), NEED_LABEL[f.need])
+  if (f.path) field('path', t('logbook.filters.path'), f.path === 'long' ? t('logbook.filters.pathLong') : t('logbook.filters.pathPolar'))
+  if (f.text) field('text', t('logbook.filters.text'), f.text)
+  for (const s of QSL_SERVICES) {
+    const v = f.qsl?.[s]
+    if (!v) continue
+    const word = v === 'confirmed' ? t('logbook.filters.confirmed') : v === 'sent' ? t('logbook.filters.sent') : t('logbook.filters.notSent')
+    out.push({ label: `${s === 'card' ? t('logbook.filters.card') : SERVICE_LABEL[s]} ${word}`, clear: () => withQsl(f, s, '') })
+  }
+  return out
+}
+
+function LogFilterChips({ filter, onChange }: Props) {
+  return (
+    <>
+      {filterChips(filter).map((c) => (
+        <button
+          key={c.label}
+          type="button"
+          className="log-filter-chip active log-filter-set"
+          onClick={() => onChange(c.clear())}
+          aria-label={t('logbook.filters.chip.remove', { filter: c.label })}
+          title={t('logbook.filters.chip.remove', { filter: c.label })}
+        >
+          {c.label}
+          <span aria-hidden="true"> ×</span>
+        </button>
+      ))}
     </>
   )
 }

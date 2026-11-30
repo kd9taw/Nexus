@@ -1,4 +1,4 @@
-// Settings ▸ Digital ▸ JS8: what JS8Call 3.0.3 keeps for its lists and sounds, at its defaults —
+// Settings ▸ JS8: what JS8Call 3.0.3 keeps for its lists and sounds, at its defaults —
 // the RX block list ("Hide messages from these callsigns in the RX pane", empty), the primary and
 // secondary highlight lists (words or callsigns, empty), the end-of-transmission and missing-frame
 // marks (♢ and ……), the notification sounds (all off), each with the WAV file it plays, as JS8Call

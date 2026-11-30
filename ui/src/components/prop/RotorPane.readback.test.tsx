@@ -12,10 +12,11 @@
 // So the two states are separated here: nothing configured draws only its one line (most stations),
 // configured-but-silent keeps the controls and shows "—". Pinned because the honest-looking
 // fix (a fake needle at 0°) and the tidy-looking one (hide it all) are both worse.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { RotorPane } from './RotorPane'
 import { t } from '../../i18n'
+import { css, loadSheets } from '../../cssCascade.testkit'
 import type { RotatorState } from '../../types'
 
 /** The DCU-1 case: rotctld answers, and the backend has no position to give, for ever. */
@@ -40,6 +41,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../../api', () => api)
 vi.mock('../../toast', () => ({ pushToast: vi.fn() }))
 
+beforeAll(() => loadSheets(['styles.css', 'cockpit-panes.css', 'features/widgets/radio/radio.css', 'components/prop/RotorPane.css']))
 beforeEach(() => {
   vi.clearAllMocks()
   api.readRotator.mockImplementation(() => Promise.resolve(null))
@@ -68,7 +70,7 @@ describe('a configured rotator that does not report its position', () => {
     await waitFor(() => expect(container.querySelector('.rotor-pane')).not.toBeNull())
     expect(screen.getByText(/—°T/)).not.toBeNull()
     // A needle at 0° would be a lie about where the antenna is pointing.
-    expect(container.querySelectorAll('.rotor-needle:not(.target)').length).toBe(0)
+    expect(container.querySelectorAll('.rw-compass-needle').length).toBe(0)
   })
 
   it('a typed bearing still reaches the rotator', async () => {
@@ -115,7 +117,7 @@ describe('a rotator that does answer is unchanged', () => {
     api.readRotatorState.mockImplementation(() => Promise.resolve({ azDeg: 213, reading: 'position' }))
     const { container } = render(<RotorPane />)
     await waitFor(() => expect(screen.queryByText(/213°T/)).not.toBeNull())
-    expect(container.querySelectorAll('.rotor-needle:not(.target)').length).toBe(1)
+    expect(container.querySelectorAll('.rw-compass-needle').length).toBe(1)
   })
 })
 
@@ -128,7 +130,7 @@ describe('a controller that is switched off (a tester read "Error 61" on every c
     expect(screen.getByText(/—°T/).closest('[title]')?.getAttribute('title')).toBe(t('rotor.pane.notAnswering'))
     // …and STOP is still there: the pane never hides it.
     expect(screen.getByRole('button', { name: /stop/i })).not.toBeNull()
-    expect(container.querySelectorAll('.rotor-needle:not(.target)').length).toBe(0)
+    expect(container.querySelectorAll('.rw-compass-needle').length).toBe(0)
   })
 
   it('one missed poll keeps the last bearing, dimmed, and only a run of misses says "not answering"', async () => {
@@ -144,12 +146,17 @@ describe('a controller that is switched off (a tester read "Error 61" on every c
     )
     const { container } = render(<RotorPane />)
     await waitFor(() => expect(screen.queryByText(/213°T/)).not.toBeNull())
+    // The control: a live needle is drawn at full strength.
+    expect(css(container.querySelector('.rw-compass-needle')!, 'opacity')).toBeNull()
     // The second poll misses: the bearing stays, marked stale, and the pane does not cry wolf.
     await waitFor(() => expect(container.querySelector('.rotor-az.stale')).not.toBeNull(), { timeout: 4_000 })
     expect(screen.queryByText(/213°T/)).not.toBeNull()
     // …and on an az/el rotator (a G-5500) the elevation is kept the same way.
     expect(container.querySelector('.rotor-el.stale')?.textContent).toBe('EL 45°')
-    expect(container.querySelector('.rotor-needle.stale')).not.toBeNull()
+    // The needle stays where it was, drawn dimmed (the compass dial's stale form).
+    const dimmed = container.querySelector('.rw-compass[data-stale] .rw-compass-needle')
+    expect(dimmed).not.toBeNull()
+    expect(css(dimmed!, 'opacity'), 'the stale needle reads as live').toBe('0.45')
     expect(screen.queryByText(t('rotor.pane.stale'))).not.toBeNull()
     expect(screen.queryByText(t('rotor.pane.notAnswering'))).toBeNull()
     // Misses in a row: now it is not answering, and the needle goes.
@@ -157,7 +164,7 @@ describe('a controller that is switched off (a tester read "Error 61" on every c
       timeout: 8_000,
     })
     expect(screen.queryByText(/213°T/)).toBeNull()
-    expect(container.querySelectorAll('.rotor-needle:not(.target)').length).toBe(0)
+    expect(container.querySelectorAll('.rw-compass-needle').length).toBe(0)
   }, 15_000)
 
   it('the DCU-1, which answers with no position, keeps its own words', async () => {

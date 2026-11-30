@@ -8,8 +8,10 @@
 //
 // The probe serves the REAL app (index.html, App, every cockpit) with src/api.ts swapped for probe/waterfalls-api.ts,
 // as digishell-probe does, with a snapshot it can push live. On FT, Phone, CW, RTTY, PSK, JTTY, SSTV and JS8, at
-// the app's 150 and 175 % (the xs and sm tiers) at 700×800 and 900×600 (windows dragged below any supported screen)
-// and 1366×768 (the floor screen, probe/sizes.mjs), in ALL EIGHT languages (switched
+// the windows that were 700×800, 900×600 (dragged below any supported screen) and 1366×768 at the app's 150 and 175 %
+// (the xs and sm tiers). The app's own scale now stops at the comfort-floor ceiling (useScale.ts `scaleCeiling`), so
+// each is drawn at its EFFECTIVE size at the app's 100 % (467×533, 400×457, 600×400, 514×342, 910×512, 780×438): the
+// same layouts, kept as this transmit-safety probe's rows under the floor. In ALL EIGHT languages (switched
 // live, so one page serves a screen and a zoom), it pushes a transmitter alarm and takes it away again, and asserts:
 // the strip is the same height and Stop TX at the same place with the alarm as without, and the alarm's words are on
 // screen and topmost at their centre.
@@ -24,21 +26,26 @@
 // And on each of those pages, at the end of the contact, every position of FT's own scroll (every 6 px, top to end)
 // leaves Stop TX wholly on screen and the topmost thing at its centre (the operator accepted FT scrolling on the floor
 // screen so its waterfall draws, on exactly this condition, 2026-11-12; at the 15 % lower floor it no longer needs to).
-// Every word of the contact (`.cq-status`) must stand whole in every state, inside its box, the strip and the window.
+// Every one of FT's strip cells (`[data-cell]`, fixed widths: a cell's own words end in an ellipsis by design) must stand
+// whole inside the strip and the window in every state: a cell pushed past the strip's end is a line too long for its width.
 // AT LARGER TEXT (Settings ▸ Text size, 1.25) too, both layouts, every one of those pages: the TX state's word ("▲
 // TRANSMITTING") on Stop TX's line wrapped to a line of its own on the first transmit at 1366×768 with the app at 175 %,
 // and Stop TX moved 41.8 px (2026-11-13); the word now stands in the contact's box, so it is held to the same.
-// THE CONTACT CONTROLS: the contact's words given back their own width and height (`.cq-status` loose) at 1366×768
-// 175 %, where they were measured to wrap: Stop TX must then move; and the box clipped to 40 px: a word must read as cut.
+// THE CONTACT CONTROLS: FT's state cell made content-width and put before the ARM cell on its line at 2560×1440 100 %
+// (the one-line strip, where the state shares Stop TX's line): the contact's words must then move Stop TX; and a cell
+// pushed past the strip's end must read as cut.
 //
 // THE FIRST-RUN NUDGE: every screen and zoom again, in English, with no callsign set, so the first-run nudge to set one
 // (OnboardingBanner) is wherever the app draws it, as a new operator meets it. The probe's own station has a callsign,
 // so before 2026-11-13 no row ever showed it.
 //
-// THE CONTROL, run every time: the cell's one height taken off (`height: auto`, the shape that shipped the second
-// break) on the screens and languages where that break was measured. There an alarm must move Stop TX; if it does
-// not, the check cannot fail and the probe says so instead of passing.
-// THE REACH CONTROL: the words left unpainted (`visibility: hidden`) on FT at 900×600 175 %, the screen whose strip
+// THE CONTROL, run every time: the one height taken off (`height: auto`, the shape that shipped the second break), the
+// cell's and, in the digital frames, the readout's that holds it, on the screens and languages where the readout stands
+// on a line of its own (SSTV and JTTY at 514×342; without its height an alarm grew SSTV's strip 16 px, measured). There
+// an alarm must move Stop TX; if it does not, the check cannot fail and the probe says so instead of passing. (It stood
+// on RTTY and CW at 467×533, the old cockpits' cell on a line of its own; in the board frames that line has other
+// content, and the plant moved nothing.)
+// THE REACH CONTROL: the words left unpainted (`visibility: hidden`) on FT at 514×342 (900×600 at 175 %), whose strip
 // is reached by scrolling. Every position of the shell's scroll is tried, so the words must then be judged hidden;
 // if they are not, the reach check cannot fail.
 //
@@ -49,7 +56,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, LAPTOP, MID, QHD, UHD_200 } from './sizes.mjs'
+import { FHD, BELOW_FLOOR, MID, QHD, UHD_200 } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -60,17 +67,20 @@ const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk:
 const ALL_SCREENS = [['FT', 'operate'], ['Phone', 'phone'], ['CW', 'cw'], ['RTTY', 'rtty'], ['PSK', 'psk'], ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['JS8', 'js8']]
 // `ALARMCELL_SCREENS=FT,RTTY` narrows a local run to those screens (CI runs them all).
 const SCREENS = process.env.ALARMCELL_SCREENS ? ALL_SCREENS.filter(([n]) => process.env.ALARMCELL_SCREENS.split(',').includes(n)) : ALL_SCREENS
-const SCALES = process.env.ALARMCELL_SCALES ? process.env.ALARMCELL_SCALES.split(',') : ['150', '175']
+const SCALES = process.env.ALARMCELL_SCALES ? process.env.ALARMCELL_SCALES.split(',') : ['100']
 // The old floor row, 1024 wide (683 / 585 px at 150 / 175 %), went with the 2026-11-11 ruling; it was NOT the same window as
 // 1366×768 there (910 / 780 px, sm). xs stays covered by 700×800 and 900×600, which is why this one could go.
-const SIZES = process.env.ALARMCELL_SIZES ? process.env.ALARMCELL_SIZES.split(',').map((s) => s.split('x').map(Number)) : [[700, 800], [900, 600], [LAPTOP.w, LAPTOP.h]]
+// The effective windows of 700×800, 900×600 and 1366×768 at the app's 150 and 175 % (see the header).
+const SIZES = process.env.ALARMCELL_SIZES ? process.env.ALARMCELL_SIZES.split(',').map((s) => s.split('x').map(Number)) : [[467, 533], [400, 457], [600, 400], [514, 342], [910, 512], [780, 438]]
 const LOCALES = process.env.ALARMCELL_LOCALES ? process.env.ALARMCELL_LOCALES.split(',') : ['en', 'ru', 'de', 'fr', 'es', 'it', 'ja', 'zh', 'zh-hant']
 const ALARM = { id: 1, text: 'High SWR: 3.2:1 — transmit was stopped', radioId: 1, radioName: 'IC-7300', atMs: Date.UTC(2026, 10, 8, 14, 22, 33) }
-const NO_HEIGHT = '.ch-txalarm{height:auto!important}'
-// Where the cell stands on a line of its own and its missing height was measured to move Stop TX (700x800 150 %).
-const CONTROL = [['RTTY', 'rtty', '150', 'es', [700, 800]], ['CW', 'cw', '150', 'de', [700, 800]]]
-const UNPAINTED = '.ch-txalarm-text{visibility:hidden!important}'
-const REACH_CONTROL = ['FT', 'operate', '175', 'en', [900, 600]]
+/** ALARMCELL_OUT=<file> writes every row's measures, every transmit control's box with them, for a before/after diff. */
+const OUT = process.env.ALARMCELL_OUT ?? null
+const NO_HEIGHT = '.ch-txalarm{height:auto!important}.cockpit-txstrip-readout-alarm{height:auto!important}'
+// Where the digital strip's readout stands on a line of its own, so its missing height moves Stop TX (measured).
+const CONTROL = [['SSTV', 'sstv', '100', 'en', [514, 342]], ['JTTY', 'jtty', '100', 'de', [514, 342]]]
+const UNPAINTED = '.ch-txalarm-text,.ftstrip-note-words{visibility:hidden!important}'
+const REACH_CONTROL = ['FT', 'operate', '100', 'en', [514, 342]]
 /** FT's contact, step by step: [name, radio fields, snapshot fields]. Each step is settled before it is measured. */
 const Q = (o) => ({ state: 'Idle', dxcall: null, rxReport: null, running: false, cqRunning: false, txNow: null, stalled: false, txCount: 0, watchdogStopped: false, ...o })
 const CQ = { running: true, cqRunning: true }
@@ -87,10 +97,11 @@ const CONTACT_STEPS = [
 ]
 /** [name, window, app scale, device scale]. */
 const CONTACT_PAGES = [
-  ['1366×768 175 %', [LAPTOP.w, LAPTOP.h], '175', 1],
-  ['1366×768 150 %', [LAPTOP.w, LAPTOP.h], '150', 1],
-  [`${FLOOR.name} (fit)`, [FLOOR.w, FLOOR.h], 'auto', FLOOR.scale],
-  [`${MID.name} 150 %`, [MID.w, MID.h], '150', 1],
+  // 1366×768 at the app's 175 and 150 %, drawn at their effective windows (the app's own scale stops at 100 % there now).
+  ['1366×768 175 % (780×438)', [780, 438], '100', 1],
+  ['1366×768 150 % (910×512)', [910, 512], '100', 1],
+  [`${BELOW_FLOOR.name} (fit)`, [BELOW_FLOOR.w, BELOW_FLOOR.h], 'auto', BELOW_FLOOR.scale],
+  [`${MID.name} 150 % (960×600)`, [960, 600], '100', 1],
   [`${FHD.name} 100 %`, [FHD.w, FHD.h], '100', 1],
   // NOT 1920×1080 at 150 % OS scaling: there the TOP BAR's now-bar fits its first line while transmitting and takes a
   // second line otherwise, so the whole cockpit, Stop TX with it, moves 18.9 px on the first transmit (1.24.0 too). A
@@ -98,9 +109,14 @@ const CONTACT_PAGES = [
   [`${QHD.name} 100 %`, [QHD.w, QHD.h], '100', 1],
   [`${UHD_200.name} (fit)`, [UHD_200.w, UHD_200.h], 'auto', UHD_200.scale],
 ]
-const CONTACT_LOOSE = '.cq-status{flex:none!important;height:auto!important}'
-/** The words control: the box clipped narrow, as the first zero-basis try left it at 1366×768 at 175 %. */
-const CONTACT_CLIPPED = '.cq-status{flex:0 1 0!important;max-width:40px!important;overflow:hidden!important}'
+/** The state cell of a content width, before the ARM cell: what the fixed cells and the ARM-first order prevent. */
+const CONTACT_LOOSE = '.cockpit-ftstrip [data-cell=state]{order:-1!important;width:auto!important}.cockpit-ftstrip .ftstrip-state-words{flex:none!important}'
+/** The page the contact controls run on: the one-line strip, where the state shares Stop TX's line. 2560×1440, not
+ *  1920×1080: there the rotor's held width (OperateQsoStrip useStripForm) gives it a line of its own below two lines,
+ *  and the state no longer shares Stop TX's line, so loose words could not move it. */
+const CONTACT_CONTROL_PAGE = 5
+/** The cells control: one cell pushed past the strip's end. */
+const CONTACT_CLIPPED = '.cockpit-ftstrip [data-cell=period]{margin-inline-start:4000px!important}'
 
 const realSrc = await readFile(REAL_API, 'utf8')
 let stubSrc = await readFile(STUB_SRC, 'utf8')
@@ -143,7 +159,8 @@ const MEASURE = `(() => {
   if (!Number.isFinite(vw) || !Number.isFinite(vh) || Math.abs(vw * z - innerWidth) > 1 || Math.abs(vh * z - innerHeight) > 1) return null
   const stop = [...strip.querySelectorAll('button')].find((b) => /^stop tx$/i.test(b.textContent.trim()) && vis(b))
   const s = strip.getBoundingClientRect(), st = stop?.getBoundingClientRect()
-  const w = strip.querySelector('.ch-txalarm-text')
+  // FT's strip says the alarm in its note cell (its highest note); every other screen's in its alarm cell.
+  const w = strip.querySelector('.ch-txalarm-text, .ftstrip-note[data-level="alarm"] > .ftstrip-note-words')
   // Geometry above is taken first. Where the words are off the window (FT at 150-175 %, whose strip scrolls with
   // its screen, Stop TX with it) the operator scrolls to them, as to Stop TX: they are judged scrolled into
   // view, where nothing may cover them. The scroll is put back before returning, so it never reads as a move.
@@ -168,15 +185,15 @@ const MEASURE = `(() => {
     why = { y: Math.round(y), vh: innerHeight, hit: hit ? (hit.className?.toString?.() || hit.tagName).slice(0, 50) : null }
     if (sc && saved != null) sc.scrollTop = saved
   }
-  // FT's contact words (\`.cq-status\`): each one drawn whole — wider than nothing, its text not cut inside it, and inside
-  // its box, the strip and the window. Clipping them to keep Stop TX still was the first try, and it hid the state.
-  const box = strip.querySelector('.cq-status')
-  const cut = box ? [...box.children].filter((e) => {
-    const r = e.getBoundingClientRect(), b = box.getBoundingClientRect()
-    return !(r.width > 0 && r.height > 0 && e.scrollWidth <= e.clientWidth + 1 && r.left >= b.left - 0.5 && r.right <= b.right + 0.5 &&
-      r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5 && r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.right <= innerWidth + 0.5)
-  }).map((e) => (e.className.toString().split(' ')[0] || e.tagName) + ' "' + e.textContent.trim().slice(0, 30) + '"') : null
-  return { lang: document.documentElement.lang, h: Math.round(s.height * 10) / 10, top: Math.round(s.top * 10) / 10, cut,
+  // FT's cells (\`[data-cell]\`), each whole inside the strip and the window: a line too long for its width clips at its end.
+  // A cell with nothing in it has no words to cut: the rotor's, where the station has no rotator, is not drawn.
+  const cells = [...strip.querySelectorAll('[data-cell]')].filter((e) => e.childNodes.length > 0)
+  const cut = strip.matches('.cockpit-ftstrip') ? cells.filter((e) => {
+    const r = e.getBoundingClientRect()
+    return !(r.width > 0 && r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.right <= innerWidth + 0.5)
+  }).map((e) => e.getAttribute('data-cell')) : null
+  return { lang: document.documentElement.lang, h: Math.round(s.height * 10) / 10, top: Math.round(s.top * 10) / 10, cut,${OUT ? `
+    ctl: [...document.querySelectorAll('.cockpit-txstrip button, .cockpit-txstrip input, .cockpit-qso button, .cockpit-qso input, .cockpit-txdock button, .cockpit-txdock input')].filter(vis).map((e) => { const q = e.getBoundingClientRect(); return [(e.getAttribute('aria-label') || e.textContent || e.tagName).trim().slice(0, 24), Math.round(q.left * 10) / 10, Math.round(q.top * 10) / 10, Math.round(q.width * 10) / 10, Math.round(q.height * 10) / 10] }),` : ''}
     stop: st ? [Math.round(st.left * 10) / 10, Math.round(st.top * 10) / 10] : null, words: !!w, seen, why }
 })()`
 
@@ -280,7 +297,7 @@ async function contactSweep([name, size, scale, dpr], layout, css, temps = false
     }
     const span = (i) => Math.max(...at.map(([, s]) => s[i])) - Math.min(...at.map(([, s]) => s[i]))
     const scroll = await p.evaluate(`(() => {
-      const shell = document.querySelector('main.operate-cockpit')
+      const shell = document.querySelector('main.board-frame[data-frame="ft"]')
       const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
       const stop = [...shell.querySelectorAll('.cockpit-qso button')].find((b) => /^stop tx$/i.test(b.textContent.trim()) && vis(b))
       if (!stop) return { error: 'no Stop TX' }
@@ -314,6 +331,7 @@ try {
     if (r.moved) { console.error(`alarmcell-probe: RED ${at} — an alarm moved the strip or Stop TX: strip ${r.off.h} → ${r.on.h} px, Stop TX ${JSON.stringify(r.off.stop)} → ${JSON.stringify(r.on.stop)}`); code = code || 1 }
     if (r.hidden) { console.error(`alarmcell-probe: RED ${at} — the alarm's words are not on screen and topmost: ${JSON.stringify(r.on.why)}`); code = code || 1 }
   }
+  if (OUT) await writeFile(OUT, JSON.stringify(Object.fromEntries(all.map((r) => [`${r.name} ${r.w}x${r.h} ${r.scale} ${r.loc}${r.banner ? ' nudge' : ''}`, { off: r.off, on: r.on }])), null, 1))
   const ok = all.filter((r) => !r.error)
   console.log(`alarmcell-probe: ${ok.length} rows (${SCREENS.length} screens × ${SCALES.length} zooms × ${SIZES.length} sizes × ${LOCALES.length} languages, and English with the first-run nudge up), ${ok.filter((r) => r.moved).length} moved, ${ok.filter((r) => r.hidden).length} hidden`)
   // FT'S CONTACT STATES: Stop TX at one place through a whole contact.
@@ -330,15 +348,15 @@ try {
     }
   }
   {
-    const r = await contactSweep(CONTACT_PAGES[0], 'Roster', CONTACT_LOOSE)
+    const r = await contactSweep(CONTACT_PAGES[CONTACT_CONTROL_PAGE], 'Roster', CONTACT_LOOSE)
     const caught = r && !r.error && r.moved > 0.5
-    console.log(`alarmcell-probe: CONTACT CONTROL FT ${CONTACT_PAGES[0][0]}, the contact's words loose: ${r?.error ?? `Stop TX moves ${r.moved} px${caught ? ' (caught)' : ''}`}`)
+    console.log(`alarmcell-probe: CONTACT CONTROL FT ${CONTACT_PAGES[CONTACT_CONTROL_PAGE][0]}, the state cell loose before the ARM cell: ${r?.error ?? `Stop TX moves ${r.moved} px${caught ? ' (caught)' : ''}`}`)
     if (!caught) { console.error('alarmcell-probe: CONTACT CONTROL FAILED — with the words loose Stop TX did not move; the contact check cannot fail'); code = code || 1 }
   }
   {
-    const r = await contactSweep(CONTACT_PAGES[0], 'Roster', CONTACT_CLIPPED)
+    const r = await contactSweep(CONTACT_PAGES[CONTACT_CONTROL_PAGE], 'Roster', CONTACT_CLIPPED)
     const caught = r && !r.error && r.cuts.length > 0
-    console.log(`alarmcell-probe: CONTACT CONTROL FT ${CONTACT_PAGES[0][0]}, the contact's words clipped: ${r?.error ?? (caught ? `cut (caught): ${r.cuts[0]}` : 'judged whole')}`)
+    console.log(`alarmcell-probe: CONTACT CONTROL FT ${CONTACT_PAGES[CONTACT_CONTROL_PAGE][0]}, a cell past the strip's end: ${r?.error ?? (caught ? `cut (caught): ${r.cuts[0]}` : 'judged whole')}`)
     if (!caught) { console.error('alarmcell-probe: CONTACT CONTROL FAILED — clipped words were judged whole; the words check cannot fail'); code = code || 1 }
   }
   // THE CONTROL: the cell's one height taken off must make an alarm move Stop TX somewhere it was measured to.

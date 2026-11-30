@@ -107,7 +107,7 @@ describe('the panel record carries the left side and its width', () => {
 })
 
 describe('a move with the left side', () => {
-  const shown = (id: PhonePanelId) => ['bandActivity', 'voiceKeyer', 'spots', 'needed', 'receiver', 'transmitter'].includes(id)
+  const shown = (id: PhonePanelId) => ['bandActivity', 'spots', 'needed', 'receiver', 'transmitter'].includes(id)
 
   it('◀ in column 1 puts a listed pane at the foot of the side, and keeps its place for ▶', () => {
     const a = moveArranged(SPEC, {}, 'bandActivity', 'left', shown, true)!
@@ -129,7 +129,7 @@ describe('a move with the left side', () => {
   })
 
   it('never a pane the spec does not list, and never from column 2 straight to the side', () => {
-    expect(moveArranged(SPEC, {}, 'voiceKeyer', 'left', shown, true)).toBeNull()
+    expect(moveArranged(SPEC, {}, 'voiceKeyer' as PhonePanelId, 'left', shown, true), 'the voice keyer is no pane').toBeNull()
     // Receiver in column 1 still cannot go: not listed.
     const inA = moveArranged(SPEC, {}, 'receiver', 'left', shown, true)!
     expect(placedColumns(SPEC, inA.place).a).toContain('receiver')
@@ -141,11 +141,11 @@ describe('a move with the left side', () => {
   })
 
   it('a column move steps past the panes on the side, which are not in the column on screen', () => {
-    // Column 1 on screen: Voice Keyer, Spots (Band Activity is on the side).
-    const arr = { leftSide: ['bandActivity'] as PhonePanelId[] }
-    const up = moveArranged(SPEC, arr, 'voiceKeyer', 'up', shown, true)
-    expect(up, 'the keyer is already at the top of column 1 on screen').toBeNull()
-    expect(canMoveArranged(SPEC, arr, 'voiceKeyer', 'down', shown, true)).toBe(true)
+    // Column 1 on screen: Spots, then the Receiver moved in under it (Band Activity is on the side).
+    const arr = moveArranged(SPEC, { leftSide: ['bandActivity'] as PhonePanelId[] }, 'receiver', 'left', shown, true)!
+    const up = moveArranged(SPEC, arr, 'spots', 'up', shown, true)
+    expect(up, 'Spots is already at the top of column 1 on screen').toBeNull()
+    expect(canMoveArranged(SPEC, arr, 'spots', 'down', shown, true)).toBe(true)
   })
 
   it('WITHOUT ROOM FOR THE SIDE no move reaches it: its panes move in their columns, the side is kept as stored', () => {

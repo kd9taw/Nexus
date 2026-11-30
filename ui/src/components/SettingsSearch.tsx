@@ -10,7 +10,8 @@ import { searchSettings, type SettingsHit } from '../settings/registry'
  *
  * FREE EVERYWHERE, checked before it was taken: a census of every key handler in the UI found no
  * Ctrl/⌘+K anywhere — the cockpits' keys are Escape, Space, F1–F8, PgUp/PgDn and Alt+1–6, the app's
- * own are Ctrl/⌘+1–9, and nothing is registered with the OS. It is live only while Settings is open,
+ * own are Ctrl/⌘+Shift+1–9 (FT's WSJT-X keys, Ctrl+1–6 and Alt or Ctrl with a letter, take no K), and nothing is
+ * registered with the OS. It is live only while Settings is open,
  * and it never touches another key, so Escape keeps reaching CW's and Operate's stop listeners.
  *
  * ⚠️ ONE MODIFIER PER PLATFORM, a deliberate exception to platform.ts's "Ctrl and ⌘ both, everywhere":
@@ -61,7 +62,7 @@ function panelHint(query: string): string | null {
  * could not find a toggle that had already shipped, folded inside a collapsed group — and it
  * was closed with a hint rewrite, leaving the finding problem exactly where it was.
  */
-export function SettingsSearch({ onPick }: { onPick: (sectionId: string) => void }) {
+export function SettingsSearch({ onPick }: { onPick: (target: string) => void }) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
@@ -102,7 +103,8 @@ export function SettingsSearch({ onPick }: { onPick: (sectionId: string) => void
   }, [open])
 
   const choose = (h: SettingsHit) => {
-    onPick(h.section.id)
+    // A group's hit lands on its card; a section's on the section.
+    onPick(h.group?.id ?? h.section.id)
     setOpen(false)
     setQ('')
   }
@@ -176,7 +178,7 @@ export function SettingsSearch({ onPick }: { onPick: (sectionId: string) => void
             )
           ) : (
             hits.map((h, i) => (
-              <li key={h.section.id} role="option" aria-selected={i === active}>
+              <li key={h.group?.id ?? h.section.id} role="option" aria-selected={i === active}>
                 <button
                   type="button"
                   className={`settings-search-hit${i === active ? ' active' : ''}`}
@@ -187,10 +189,14 @@ export function SettingsSearch({ onPick }: { onPick: (sectionId: string) => void
                   }}
                   onMouseEnter={() => setActive(i)}
                 >
-                  <span className="settings-search-hit-label">{h.section.label}</span>
+                  <span className="settings-search-hit-label">{h.group?.label ?? h.section.label}</span>
+                  {/* A group's hit says which section its card is in. */}
+                  {h.group && (
+                    <span className="settings-search-hit-why">{t('settings.search.inSection', { section: h.section.label })}</span>
+                  )}
                   {/* Why this result is here. A search that cannot explain a hit trains the
                       operator to distrust it. */}
-                  {h.matched.toLowerCase() !== h.section.label.toLowerCase() && (
+                  {!h.group && h.matched.toLowerCase() !== h.section.label.toLowerCase() && (
                     <span className="settings-search-hit-why">
                       {t('settings.search.matched', { term: h.matched })}
                     </span>

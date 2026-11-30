@@ -31,7 +31,7 @@ import { AwardStatusPanel } from './AwardStatus'
 
 /** The programmes' own names. Award names are invariant tokens — DXCC is DXCC in every
  * language, and a translated one names no award anybody can apply for. */
-const AWARD_NAMES = {
+export const AWARD_NAMES = {
   dxcc: 'DXCC',
   honorRoll: 'Honor Roll',
   challenge: 'Challenge',
@@ -50,13 +50,13 @@ const AWARD_NAMES = {
 }
 
 /** Confirmed entities for the basic DXCC award. */
-const DXCC_BASIC = 100
+export const DXCC_BASIC = 100
 /** Confirmed entity×band slots for the DXCC Challenge award. */
-const CHALLENGE_AWARD = 1000
+export const CHALLENGE_AWARD = 1000
 /** CQ zones for the Worked All Zones (WAZ) award. */
-const WAZ_ZONES = 40
+export const WAZ_ZONES = 40
 /** US states for the Worked All States (WAS) award. */
-const WAS_STATES = 50
+export const WAS_STATES = 50
 /** Grid squares for VUCC (6m/2m — the headline VHF grid award). The Satellite
  * VUCC category needs the same 100; ARRL counts a satellite contact toward it
  * ONLY, so the terrestrial and satellite tallies are separate cards. */

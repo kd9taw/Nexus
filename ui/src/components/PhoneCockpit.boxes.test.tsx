@@ -14,10 +14,12 @@ import { render, cleanup, act, fireEvent, screen, within } from '@testing-librar
 import { PhoneCockpit } from './PhoneCockpit'
 import type { AppSnapshot } from '../types'
 import { BOX_IDS, PHONE_PANELS, boxEntries, panelStorageKey, usePanelLayout, type PanelLayoutApi, type PhonePanelId } from '../features/panelState'
-import { arrangeIds, placedColumns, regionGroups, type PaneMove } from '../features/panelPlace'
+import { arrangeIds, regionGroups, type PaneMove } from '../features/panelPlace'
 import { SHARED_PANES } from '../features/sharedPanes'
 import type { BoxSource } from './panes/CockpitBox'
 import { t } from '../i18n'
+import { stageFeedBoards } from '../features/selfFed/feeds'
+import { useCommitSlices } from '../features/selfFed/sliceStore'
 
 // THE BUDGET (2026-10-09). The slowest case here, "80 random box and pane acts, with window and tier flips…", takes
 // 0.93 s and 0.96 s on one core (two runs), nearly all of it CPU work (3.35 s at a third of a CPU); a loaded full
@@ -124,6 +126,9 @@ let api: PanelLayoutApi<PhonePanelId> | null = null
 function Live({ lend = true, feeds = false, source = SOURCE }: { lend?: boolean; feeds?: boolean; source?: BoxSource }) {
   const panels = usePanelLayout(PHONE_PANELS)
   api = panels
+  // The two boards are self-fed (features/selfFed/feeds): staged in the render, as App does.
+  useCommitSlices()
+  stageFeedBoards(feeds ? { spotsFeed: { rows: [], board: BOARDS.spotsBoard }, neededBoard: BOARDS.neededBoard } : {})
   return (
     <PhoneCockpit
       snap={makeSnap()}
@@ -132,7 +137,6 @@ function Live({ lend = true, feeds = false, source = SOURCE }: { lend?: boolean;
       spots={[]}
       panels={panels}
       boxes={lend ? source : undefined}
-      {...(feeds ? BOARDS : {})}
     />
   )
 }
@@ -156,7 +160,7 @@ function openMenu() {
 }
 const addTo = (area: 'a' | 'b' | 'log' | 'side') => fireEvent.click(screen.getByRole('button', { name: t(`panels.box.add.${area}.aria` as const) }))
 /** What this Phone shows of its own (no native scope; the boards only with `feeds`). */
-const OWN = new Set<PhonePanelId>(['bandActivity', 'voiceKeyer', 'receiver', 'transmitter'])
+const OWN = new Set<PhonePanelId>(['bandActivity', 'receiver', 'transmitter'])
 const FIRST = SHARED_PANES.map((e) => e.id)
 const paneOf = (entry: string) => SHARED_PANES.find((e) => e.id === entry)!.pane
 
@@ -342,10 +346,16 @@ describe('THE FIBER-IDENTITY SWEEP, with boxes: no add, pick, hide or move remou
       expect(sideFrames(), `step ${step}`).toEqual(onSide)
       const tracks = Number(region().getAttribute('data-cols')) as 1 | 2 | 3
       seen.tiers.add(tracks)
+      // The voice keyer is no pane of the arrangement: it stands fixed in the leading column, under Band Activity
+      // where that stands there, else at its head, so that column always stands.
+      const withKeyer = (ids: readonly string[]): string[] => {
+        const at = ids.indexOf('bandActivity') + 1
+        return [...ids.slice(0, at), 'voiceKeyer', ...ids.slice(at)]
+      }
       const want = regionGroups(PHONE_PANELS.arrange!, api!.layout.place, tracks, (x) => shownNow(x) && !onSide.includes(x))
-        .filter((g) => g.col === 'log' || tracks === 3 || g.ids.length > 0)
+        .filter((g) => g.col === 'log' || g.col === 'a' || tracks === 3 || g.ids.length > 0)
         // The log form heads its column (2026-10-14): a pane placed there stands under it.
-        .map((g) => (g.col === 'log' ? ['log', ...g.ids] : g.ids))
+        .map((g) => (g.col === 'log' ? ['log', ...g.ids] : g.col === 'a' ? withKeyer(g.ids) : g.ids))
       expect(rendered(), `step ${step} — the region is not the arrangement`).toEqual(want)
       // Every box on screen shows what the record says.
       for (const [b, e] of Object.entries(now)) expect(bodyOf(b), `step ${step}: ${b}`).toBe(`box-body-${paneOf(e!)}`)
@@ -364,6 +374,7 @@ describe('THE FIBER-IDENTITY SWEEP, with boxes: no add, pick, hide or move remou
     expect(seen.sided, 'nothing ever stood on the side').toBeGreaterThan(5)
     expect(seen.boxesShown, 'the boxes were rarely on screen').toBeGreaterThan(100)
     expect([...seen.tiers].sort()).toEqual([1, 2, 3])
-    expect(placedColumns(PHONE_PANELS.arrange!, api!.layout.place).a).toContain('voiceKeyer')
+    // No act wrote the keyer into the record: it has no id there to write.
+    expect(JSON.stringify(api!.layout)).not.toContain('voiceKeyer')
   })
 })

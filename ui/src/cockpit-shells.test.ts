@@ -110,9 +110,12 @@ const RULES = parseRules(css)
  *  element modelled without it — SSTV's sized stage (layout L6) is the element that has it. */
 function compoundClasses(compound: string): string[] | null {
   if (/[\s>+~:#]/.test(compound)) return null
-  const parts = compound.match(/\.[a-zA-Z0-9_-]+|\[[a-zA-Z0-9_-]+\]/g)
+  // …and the one VALUED attribute the shells' rules key on, the viewport bucket on <html> (`[data-viewport='xs']`),
+  // as its own token (`[data-viewport=xs]`): a chain sees a bucket's rules only when it models that bucket's root, so
+  // every chain that does not (all of them but the per-bucket ones below) matches exactly what it did before.
+  const parts = compound.match(/\.[a-zA-Z0-9_-]+|\[[a-zA-Z0-9_-]+\]|\[data-viewport=(['"]?)[a-z]+\1\]/g)
   if (!parts || parts.join('') !== compound) return null
-  return parts.map((p) => (p.startsWith('.') ? p.slice(1) : p))
+  return parts.map((p) => (p.startsWith('.') ? p.slice(1) : p.replace(/['"]/g, '')))
 }
 
 /** Right-to-left match of a class-only selector (descendant/child combinators OK)
@@ -290,9 +293,10 @@ function blockFlexDirection(body: string): string | null {
 function winningValue<T>(
   chain: Array<Set<string>>,
   blockValue: (body: string) => T | null,
+  rules: Rule[] = RULES,
 ): { value: T; selector: string } | null {
   let win: { value: T; selector: string; spec: number; order: number } | null = null
-  for (const r of RULES) {
+  for (const r of rules) {
     if (r.media !== null || !matchesChain(r.selector, chain)) continue
     const v = blockValue(r.body)
     if (v === null) continue
@@ -1473,6 +1477,52 @@ describe('RTTY: the waterfall and the tuning scope share one strip, side by side
   })
 })
 
+/** THE OPERATOR'S PICTURE GUARANTEE, RTTY's row only (2026-11-22, the operator's ruling on the 0 px picture). RTTY's
+ *  row floor is `max(<the shared yielding floor>, calc(var(--rtty-wf-head-h, 0px) + 40px))`: the second term is the
+ *  waterfall header's own height, measured onto the row (RttyCockpit useWaterfallHeadHeight), with 40 px of picture
+ *  under it, because the row is a size container and the header's lines never sized it (the picture was 0 px at 17
+ *  matrix sizes, measured). A measured height cannot be computed here, so the 30 % cap, the "resolves" check and the
+ *  divider's declared lower end hold for the SHARED term exactly as before; the second term must be exactly this form,
+ *  on RTTY's row alone (below); and rttyfit measures that the row honours max(shared, header + 40) within 1 px. The
+ *  divider is not left with dead travel where the second term binds: PaneSeam clamps to the range the layout honours
+ *  (`honouredRange`), measured. */
+const PICTURE_TERM = /^max\((.*), calc\(var\(--rtty-wf-head-h, 0px\) \+ 40px\)\)$/
+function sharedFloor(shell: string, value: string): string {
+  const m = PICTURE_TERM.exec(value)
+  if (shell !== 'rtty-cockpit') {
+    expect(m, `.${shell}'s strip floor carries RTTY's picture term: \`${value}\``).toBeNull()
+    return value
+  }
+  expect(m, `.rtty-wf-row's floor is \`${value}\`, not max(<the shared floor>, calc(var(--rtty-wf-head-h, 0px) + 40px))`).not.toBeNull()
+  return m![1]
+}
+/** Every (selector, property) in either sheet whose value reads the header's measured height. */
+function headVarUsers(rules: Rule[]): string[] {
+  const out: string[] = []
+  for (const r of rules) {
+    for (const decl of r.body.split(';')) {
+      const at = decl.indexOf(':')
+      if (at < 0 || !decl.slice(at + 1).includes('--rtty-wf-head-h')) continue
+      out.push(`${r.selector.trim()} / ${decl.slice(0, at).trim()}`)
+    }
+  }
+  return out
+}
+const PANES_SHEET = readFileSync(fileURLToPath(new URL('./cockpit-panes.css', import.meta.url)), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+
+describe("RTTY's picture term is RTTY's row's alone", () => {
+  it('nothing but `.rtty-wf-row`’s min-height reads the measured header height, in either sheet', () => {
+    expect(headVarUsers([...RULES, ...parseRules(PANES_SHEET)])).toEqual(['.rtty-wf-row / min-height'])
+  })
+  it('the controls: the term planted on another strip, or in another property of the row, is read as another user', () => {
+    const elsewhere = parseRules('.psk-cockpit .waterfall-wrap { min-height: calc(var(--rtty-wf-head-h, 0px) + 40px) }')
+    expect(headVarUsers([...RULES, ...elsewhere]), 'a planted strip went unseen').toContain('.psk-cockpit .waterfall-wrap / min-height')
+    const inRow = parseRules('.rtty-wf-row { flex-basis: calc(var(--rtty-wf-head-h, 0px) + 300px) }')
+    expect(headVarUsers([...RULES, ...inRow]), 'a planted property of the row went unseen').toContain('.rtty-wf-row / flex-basis')
+    expect(() => sharedFloor('psk-cockpit', 'max(8em, calc(var(--rtty-wf-head-h, 0px) + 40px))'), 'the strip check missed it').toThrow()
+  })
+})
+
 describe('the RTTY/PSK waterfall floor YIELDS (and is the lower end of its divider)', () => {
   // `.rtty-cockpit .waterfall-wrap` shares the strip shape with `.ph-scope-panel`, and
   // carried the same `min-height: 120px` — and until layout L6 RTTY gave the operator no drag
@@ -1489,7 +1539,7 @@ describe('the RTTY/PSK waterfall floor YIELDS (and is the lower end of its divid
       const win = winningValue(chain, blockLonghand('min-height'))
       expect(win, `.${shell} .waterfall-wrap: nothing declares min-height`).not.toBeNull()
       // Not "delete the floor" — at a normal window the strip must still be a strip.
-      const v = win!.value
+      const v = sharedFloor(shell, win!.value)
       expect(
         lengthPx(v, { fontPx: 14, vhEff: 768 }),
         `.${shell} .waterfall-wrap min-height is \`${v}\` — at a 768 window the floor must ` +
@@ -1498,7 +1548,7 @@ describe('the RTTY/PSK waterfall floor YIELDS (and is the lower end of its divid
     })
 
     it(`.${shell} never claims more than 30% of the effective viewport`, () => {
-      const v = winningValue(chain, blockLonghand('min-height'))!.value
+      const v = sharedFloor(shell, winningValue(chain, blockLonghand('min-height'))!.value)
       for (const vhEff of [1440, 768, 439, 384, 300]) {
         const floor = lengthPx(v, { fontPx: 14, vhEff })
         expect(floor, `min-height \`${v}\` is unreadable as a length`).not.toBeNull()
@@ -1643,8 +1693,10 @@ describe("the scope Splitter's declared range is the range the sheet HONOURS", (
         )
         const sheet = winningValue(chain, blockLonghand(prop))
         expect(sheet, `.${shell} .${strip}: nothing declares ${prop}`).not.toBeNull()
+        // RTTY's floor: the shared term, which the divider declares (the picture term is measured; see sharedFloor).
+        const value = prop === 'min-height' && strip === 'rtty-wf-row' ? sharedFloor('rtty-cockpit', sheet!.value) : sheet!.value
         for (const g of GEOMS) {
-          const want = lengthPx(sheet!.value, g)
+          const want = lengthPx(value, g)
           expect(want, `\`${sheet!.value}\` is unreadable as a length`).not.toBeNull()
           const got = declaredPx(props[end], g)
           expect(
@@ -1820,3 +1872,54 @@ describe("CW's Both view: the radio's scope and the audio view stacked inside th
     expect(winner([...strip, new Set(['ph-scope'])], blockLonghand('min-height'))?.value).toBe('0')
   })
 })
+
+describe("APRS's body has a fixed 10em floor, and the shell it floors in scrolls (2026-11-22)", () => {
+  // The body (the map and the rail) had `min-height: 0`, and where the header and the TX strip took the whole shell
+  // it was crushed to 0 px: the map and the rail's fields gone, clipped where the strip stands (900×600 at 175 %, and
+  // 1366×768 / 1440×900 / 1536×864 at the OS's 150–175 % with the app at 150–175 %, measured). It floors at a pane's
+  // 10em now — FIXED, never content, which would re-arm the map's growth loop (aprsLayout.test.ts) — and that floor is
+  // safe only because the shell is a definite-height flex column whose deficit valve scrolls. CASCADE WINNERS, all
+  // three: a declaration that loses never reaches the box.
+  // PER VIEWPORT BUCKET: the rules keyed on `[data-viewport]` are live in one bucket each, and xs, where the floor binds,
+  // has APRS rules of its own (the one-column stack). Each bucket's chain carries its root (<html>'s bucket token).
+  const BUCKETS = ['xs', 'sm', 'md', 'lg', 'xl']
+  const blockDisplay = blockLonghand('display')
+  const fails = (rules: Rule[]): string[] => {
+    const out: string[] = []
+    for (const vp of BUCKETS) {
+      const shell = [new Set([`[data-viewport=${vp}]`]), ...APRS_CHAIN]
+      const body = [...shell, new Set(['aprs-body'])]
+      const floor = winningValue(body, blockLonghand('min-height'), rules)
+      if (floor?.value !== '10em') out.push(`${vp}: .aprs-body min-height is ${JSON.stringify(floor)}`)
+      // No height of its own either: a content height (`max-content`) would size it past any floor's reach.
+      const height = winningValue(body, blockLonghand('height'), rules)
+      if (height !== null) out.push(`${vp}: .aprs-body declares a height, ${JSON.stringify(height)}`)
+      const valve = winningValue(shell, blockOverflowY, rules)
+      if (valve?.value !== 'auto') out.push(`${vp}: the APRS shell's overflow-y is ${JSON.stringify(valve)}`)
+      const display = winningValue(shell, blockDisplay, rules)
+      if (display?.value !== 'flex') out.push(`${vp}: the APRS shell's display is ${JSON.stringify(display)}`)
+    }
+    return out
+  }
+  it('in every viewport bucket the body floors at 10em with no height of its own, the shell scrolls, and it is a flex column', () => {
+    expect(fails(RULES)).toEqual([])
+  })
+  // THE CONTROLS: each plant, one at a time, must leave a red.
+  const PLANTS: Array<[string, () => Rule[]]> = [
+    ['a second `min-height: auto` in the body’s own rule', () => parseRules(css.replace(/(\.aprs-body \{[^}]*?min-height: 10em;)/, '$1\n  min-height: auto;'))],
+    ['a later, more specific content floor', () => [...RULES, ...parseRules('.aprs-cockpit .aprs-body { min-height: min-content }').map((r) => ({ ...r, order: 1e9 }))]],
+    ['the valve outranked by a later rule', () => [...RULES, ...parseRules('.app .shell .layout.single.needed-panel.aprs-cockpit { overflow-y: hidden }').map((r) => ({ ...r, order: 1e9 }))]],
+    ['the shell switched to display: block', () => [...RULES, ...parseRules('.app .layout.single.needed-panel.aprs-cockpit { display: block }').map((r) => ({ ...r, order: 1e9 }))]],
+    ['a content floor in the xs bucket alone', () => [...RULES, ...parseRules("[data-viewport='xs'] .aprs-body { min-height: min-content }").map((r) => ({ ...r, order: 1e9 }))]],
+    ['the shell switched to display: block in the sm bucket alone', () => [...RULES, ...parseRules("[data-viewport='sm'] .layout.single.needed-panel.aprs-cockpit { display: block }").map((r) => ({ ...r, order: 1e9 }))]],
+    ['a content height on the body', () => [...RULES, ...parseRules('.aprs-body { height: max-content }').map((r) => ({ ...r, order: 1e9 }))]],
+  ]
+  for (const [what, rules] of PLANTS) {
+    it(`the control: ${what} goes red`, () => {
+      const planted = rules()
+      expect(planted.length, 'the plant did not apply').toBeGreaterThan(0)
+      expect(fails(planted), `${what} passed`).not.toEqual([])
+    })
+  }
+})
+

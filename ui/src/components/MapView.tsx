@@ -47,7 +47,9 @@ import { WxChipStack } from './prop/WxChipStack'
 import { agoLabel } from './prop/SpaceWxGauges'
 import { MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from './MapLayersPanel'
 import type { Theme } from '../useTheme'
-import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator } from '../api'
+import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, readRotatorState } from '../api'
+import { ROTATOR_POLL_MS } from '../features/rotorTargets'
+import { DEFAULT_BEAM_DEG } from '../features/widgets/radio/CompassDial'
 import type { MyPark } from '../api'
 import { logSource } from '../features/logSource'
 // CQ-zone boundaries (HB9HIL hamradio-zones-geojson, MIT — see NOTICE): bundled
@@ -68,7 +70,6 @@ import { SAT_ICON_RECTS, SAT_ICON_TILT_DEG } from '../features/satIcon'
 import { surfaceGet, surfaceHasOwn, surfaceSet } from '../features/windowScope'
 import { useStableByKey } from '../features/useStableByKey'
 import { loadIntentSetup, saveIntentSetup, type MapChoice } from '../features/intentMapSettings'
-import { ownGlobePicks, type SharedMapLayer } from '../features/globeLayers'
 import { MapPicker, FLAT_MAP_CHOICES } from './MapPicker'
 import {
   gridToLatLon,
@@ -102,6 +103,7 @@ import {
   subsolarPoint,
   moonAt,
   inView,
+  maidenheadLabels,
   flareRScale,
   flareClass,
   type Projection,
@@ -114,7 +116,30 @@ import { t, type MessageKey } from '../i18n'
 import { StateBlock } from './StateBlock'
 import { usePaletteKey } from '../usePaletteRoles'
 import { STANDARD_MAP, STANDARD_SKY, type MapToken, type SkyToken } from '../features/skins'
-import { mapPaletteFor, useMapStyle } from '../features/mapStyle'
+import { effectiveMapStyle, mapPaletteFor, useMapStyle } from '../features/mapStyle'
+import { useSkinActive } from '../useSkin'
+import { mufRings } from '../features/conditions/mufContours'
+import { closedByModel, parkBands, reachFrom, ringLines, ringsToDraw } from '../features/conditions/reach'
+import {
+  DEFAULT_LAYERS,
+  INTENT_PRESETS,
+  intentMapLayers,
+  layersFromStored,
+  layersFromValue,
+  setIntentMapLayer,
+  setIntentMapLayerOpacity,
+  withIntentPreset,
+  withOwnGlobePicks,
+  type Layer,
+  type LayerKey,
+} from '../features/mapLayerTable'
+export { DEFAULT_LAYERS, intentMapLayers, layersFromStored, setIntentMapLayer, setIntentMapLayerOpacity, type Layer, type LayerKey }
+
+/** A stored map pick as a 2-D projection — `null` for 3D, Street or nothing stored. A 2-D-only map (the
+ *  POTA pop-out) opens its preset projection instead of a WebGL map it cannot draw. */
+function flatPick(map: MapChoice | undefined): Projection | null {
+  return map && map !== '3d' && map !== 'street' ? map : null
+}
 import { MapStylePick } from './MapStylePick'
 import { MOON_DISC, SUN_DISC, drawMoon, drawSun } from '../features/skyGlyphs'
 import { bandRings, flareFootprint, sunWarmth, warmSunInk, XRAY_LIVE_SECS, type FlareNoaa } from '../flareNow'
@@ -126,11 +151,12 @@ import { clampReplay, replayFlux, replayStart, replayWindow, REPLAY_SPAN_SECS } 
 import { regionsShown, regionsDayLabel, regionsUntil } from '../sunRegions'
 import { ReplayBar, ReplayButton } from './prop/ReplayBar'
 import { regionWithLimb } from './prop/SunRegionsDisc'
-import { useViewportClass } from '../useViewport'
+import { useViewportClass, viewportAtLeast } from '../useViewport'
 // The base geography (Natural Earth 1:110m/50m/10m by zoom, public domain) and the shaded relief
 // laid over the World view's land (Natural Earth's hillshade, public domain). See basemap.ts.
 import {
   basemapAt,
+  equirectCopies,
   onBasemapLoaded,
   paintEquirect,
   paintProjected,
@@ -172,7 +198,7 @@ const StreetMap = __STREET_MAP__ ? lazy(() => import('./StreetMap')) : null
 /** Connect intent presets — beginner picks a goal once; the map configures
  * itself (projection + default color-by + which layers are on). Soft: the user
  * can still tweak any control afterwards without leaving the intent. */
-export type MapIntent = 'dx' | 'pota' | 'casual' | 'vhf'
+export type MapIntent = 'dx' | 'pota' | 'casual' | 'vhf' | 'contest' | 'sats' | 'prop'
 
 interface Props {
   myGrid: string
@@ -206,6 +232,10 @@ interface Props {
    *  own and never stores a pick — the host does. Omitted, the map owns its projection and puts the
    *  picker (without 3D) in its own toolbar — the dedicated POTA map pop-out. */
   projection?: Projection
+  /** The zoom the BEAM map opens on and Reset returns to (a host whose board is about the region round the
+   *  grid: mapGeo `beamZoomFor`). Absent, and on every other view, the map opens on the whole Earth. It is
+   *  where the map starts, not a limit: the operator zooms out and in from it as from any view. */
+  homeZoom?: number
   /** The installed street map to draw when `projection` is `street` (the host checks it can draw:
    *  a pack and WebGL2). Without one, a `street` projection draws the flat map. */
   streetPack?: StreetPack
@@ -291,6 +321,10 @@ interface Props {
    *  features/connectPresets `mapLayers`, through `setIntentMapLayer`): the map reads its layers
    *  again. */
   layersRev?: number
+  /** The map stands on a board whose bar carries its Layers menu and whose boxes stand beside it (the
+   *  Conditions boards): its own Layers panel and its Conditions rail start FOLDED, each still one click
+   *  away, and an operator's own fold or unfold on record decides from then on. */
+  boardHost?: boolean
 }
 
 /** Where a POINT lands on the map, or null where the map cannot show it: off the projection, or on
@@ -379,106 +413,6 @@ const SUN_CORE = 'rgba(255, 244, 214, 0.95)'
 const SUN_GLOW = 'rgba(255, 205, 110, 0.75)'
 const SUN_FADE = 'rgba(255, 170, 60, 0)'
 
-const INTENT_PRESETS: Record<
-  MapIntent,
-  { kind: Projection; colorBy: 'need' | 'snr'; layers: Partial<Record<LayerKey, boolean>> }
-> = {
-  // ⭐ EVERY INTENT OPENS ON THE GLOBE (operator decision 2026-09-13, late: Globe is the map
-  // picker's default). A projection — or 3D — the operator picks is remembered per intent
-  // (features/intentMapSettings). All four presets agree, which is the 2026-07-26 ruling: one intent
-  // silently switching projection reads as a rendering bug, not a preset.
-  // Chase DX: need-colored, openings + DXpeditions + rings on.
-  dx: { kind: 'globe', colorBy: 'need', layers: { dxped: false, rings: true, heat: true } },
-  // POTA/SOTA: need-colored activators; de-emphasize rings and heat.
-  pota: { kind: 'globe', colorBy: 'need', layers: { dxped: false, rings: false, heat: false, ota: true } },
-  // Ragchew: who-can-I-hear (signal), calm — dxped off.
-  casual: { kind: 'globe', colorBy: 'snr', layers: { dxped: false, rings: true, heat: false } },
-  // 6m/VHF: heat ON — visualizing the Es/F2 opening footprint IS this intent.
-  vhf: { kind: 'globe', colorBy: 'snr', layers: { dxped: false, rings: true, heat: true, openings: true } },
-}
-
-/** A stored map pick as a 2-D projection — `null` for 3D, Street or nothing stored. A 2-D-only map (the
- *  POTA pop-out) opens its preset projection instead of a WebGL map it cannot draw. */
-function flatPick(map: MapChoice | undefined): Projection | null {
-  return map && map !== '3d' && map !== 'street' ? map : null
-}
-
-/** The 2-D table of a window where the 2-D map has never been shown starts, for the layers both maps
- *  draw, from what the operator chose on THIS window's 3-D globe (features/globeLayers
- *  `ownGlobePicks`); an intent's preset goes on top, so the layers it names keep that intent's promise.
- *  A window that lived on the globe used to meet a 2-D table nobody there had chosen — another window's,
- *  or the defaults with their state outlines — the day it showed the 2-D map (2026-10-04). */
-function withOwnGlobePicks(L: Record<LayerKey, Layer>): Record<LayerKey, Layer> {
-  const next = { ...L }
-  for (const [k, on] of Object.entries(ownGlobePicks()) as [SharedMapLayer, boolean][]) {
-    next[k] = { ...next[k], visible: on }
-  }
-  return next
-}
-
-/** An intent's preset applied SOFTLY over a layer table: only the layers it names change, so the
- *  operator's other picks carry into an intent they open for the first time. */
-function withIntentPreset(L: Record<LayerKey, Layer>, intent: MapIntent): Record<LayerKey, Layer> {
-  const p = INTENT_PRESETS[intent]
-  const next = { ...L }
-  for (const k of Object.keys(p.layers) as LayerKey[]) {
-    next[k] = { ...next[k], visible: p.layers[k]! }
-  }
-  return next
-}
-
-// THE OPERATOR'S MAP SETUP — projection, layer picks (#199) and colour mode — is remembered PER
-// INTENT and PER SURFACE by features/intentMapSettings (with the 2-D/3-D choice ConnectView keeps
-// there too). It used to be one shared projection key and one shared layer key that every intent
-// switch overwrote with that intent's preset. The embedded sat/APRS maps never touch it: they
-// force their own layer sets, exactly as the detail globe force-locks its projection.
-
-/** Stored blob → a full layer table, or `null` for anything unusable. Everything accepted
- *  is CLAMPED against the current table: unknown keys dropped, missing keys defaulted,
- *  opacity bounded to [0,1] — a persisted blob from an older or newer build is exactly the
- *  input this will meet. Pure and exported for `MapView.layers.test.ts`. */
-export function layersFromStored(v: string | null): Record<LayerKey, Layer> | null {
-  if (!v) return null
-  let raw: unknown
-  try {
-    raw = JSON.parse(v)
-  } catch {
-    return null
-  }
-  return layersFromValue(raw)
-}
-
-/** Turn one layer on or off in an intent's stored map setup on this surface, starting from what the
- *  map shows there: the stored table, or the intent's preset for an intent not yet used here. A
- *  LAYOUT'S reach into the map (features/connectPresets `mapLayers`): Connect calls this when a
- *  layout is picked, then bumps the map's `layersRev` so a mounted map reads its layers again.
- *  Returns whether anything changed. */
-export function setIntentMapLayer(intent: MapIntent, key: keyof typeof DEFAULT_LAYERS, on: boolean): boolean {
-  const table = layersFromValue(loadIntentSetup(intent)?.layers) ?? withIntentPreset(DEFAULT_LAYERS, intent)
-  if (table[key].visible === on) return false
-  saveIntentSetup(intent, { layers: { ...table, [key]: { ...table[key], visible: on } } })
-  return true
-}
-
-/** `layersFromStored` for an already-parsed value (the per-intent store holds the table as JSON). */
-function layersFromValue(raw: unknown): Record<LayerKey, Layer> | null {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
-  const blob = raw as Record<string, { visible?: unknown; opacity?: unknown }>
-  const out = { ...DEFAULT_LAYERS }
-  for (const k of Object.keys(DEFAULT_LAYERS) as LayerKey[]) {
-    const r = blob[k]
-    if (typeof r !== 'object' || r === null) continue
-    out[k] = {
-      visible: typeof r.visible === 'boolean' ? r.visible : DEFAULT_LAYERS[k].visible,
-      opacity:
-        typeof r.opacity === 'number' && r.opacity >= 0 && r.opacity <= 1
-          ? r.opacity
-          : DEFAULT_LAYERS[k].opacity,
-    }
-  }
-  return out
-}
-
 // FULL-SCREEN (operator request): the map fills its window — on Connect that means the
 // header, the four rail panes and the bottom strip go with the Layers panel, so a map on a
 // second monitor is all map. Deliberately NOT the Fullscreen API: this is a Tauri window the
@@ -528,36 +462,6 @@ export function needColor(tag: NeedTag | undefined): string | null {
   }
 }
 
-type LayerKey =
-  | 'daynight'
-  | 'sunMoon'
-  | 'relief'
-  | 'muf'
-  | 'aurora'
-  | 'flare'
-  | 'pca'
-  | 'gridLabels'
-  | 'cqzones'
-  | 'coverage'
-  | 'sats'
-  | 'aprs'
-  | 'coast'
-  | 'states'
-  | 'grid'
-  | 'rings'
-  | 'heat'
-  | 'openings'
-  | 'liveSpots'
-  | 'stations'
-  | 'paths'
-  | 'txPaths'
-  | 'rxPaths'
-  | 'dxped'
-  | 'ota'
-interface Layer {
-  visible: boolean
-  opacity: number
-}
 /** Each layer's NAME, looked up when the panel renders rather than at import — the
  * record below is module state, and resolving it here would freeze whichever locale
  * happened to be active when this module first loaded. The layer ids are code. */
@@ -566,6 +470,8 @@ const LAYER_LABEL: Record<LayerKey, { labelKey: MessageKey }> = {
   sunMoon: { labelKey: 'map.layer.sunMoon.label' },
   relief: { labelKey: 'map.layer.relief.label' },
   muf: { labelKey: 'map.layer.muf.label' },
+  mufBands: { labelKey: 'map.layer.mufBands.label' },
+  reach: { labelKey: 'map.layer.reach.label' },
   aurora: { labelKey: 'map.layer.aurora.label' },
   flare: { labelKey: 'map.layer.flare.label' },
   pca: { labelKey: 'map.layer.pca.label' },
@@ -578,6 +484,7 @@ const LAYER_LABEL: Record<LayerKey, { labelKey: MessageKey }> = {
   sats: { labelKey: 'map.layer.sats.label' },
   aprs: { labelKey: 'map.layer.aprs.label' },
   rings: { labelKey: 'map.layer.rings.label' },
+  beam: { labelKey: 'map.layer.beam.label' },
   heat: { labelKey: 'map.layer.heat.label' },
   openings: { labelKey: 'map.layer.openings.label' },
   liveSpots: { labelKey: 'map.layer.liveSpots.label' },
@@ -589,54 +496,6 @@ const LAYER_LABEL: Record<LayerKey, { labelKey: MessageKey }> = {
   ota: { labelKey: 'map.layer.ota.label' },
 }
 const layerLabel = (k: LayerKey): string => t(LAYER_LABEL[k].labelKey)
-export const DEFAULT_LAYERS: Record<LayerKey, Layer> = {
-  daynight: { visible: true, opacity: 1 },
-  // The sun and the moon where each is overhead. On by default and free: they are drawn in the
-  // redraws the map already makes (the 60 s greyline clock moves them), never on a clock of their own.
-  sunMoon: { visible: true, opacity: 1 },
-  relief: { visible: true, opacity: 1 },
-  muf: { visible: true, opacity: 0.9 },
-  aurora: { visible: false, opacity: 0.85 },
-  // Visible by default and FREE until a real event: the layer only draws during
-  // an M/X flare (R1+, the same onset as the flare insight + toast) — so the
-  // default costs nothing until the sun actually does something.
-  flare: { visible: true, opacity: 0.8 },
-  // Same free-until-real-event pattern: PCA points only exist during a proton
-  // event (S1+), so the default-on layer draws nothing on a quiet sun.
-  pca: { visible: true, opacity: 0.8 },
-  coast: { visible: true, opacity: 0.85 },
-  states: { visible: true, opacity: 0.55 },
-  grid: { visible: true, opacity: 0.5 },
-  gridLabels: { visible: false, opacity: 0.7 },
-  cqzones: { visible: false, opacity: 0.6 },
-  coverage: { visible: false, opacity: 0.45 },
-  sats: { visible: false, opacity: 0.9 },
-  // Off by default on Connect — APRS has its own section, and this layer is fed
-  // by that section rather than polled here.
-  aprs: { visible: false, opacity: 0.95 },
-  rings: { visible: true, opacity: 0.55 },
-  heat: { visible: true, opacity: 0.55 },
-  // Free until a real event: sectors draw only while a band is actually open,
-  // so the default-on layer costs nothing on a quiet band.
-  openings: { visible: true, opacity: 0.8 },
-  liveSpots: { visible: true, opacity: 0.9 },
-  stations: { visible: true, opacity: 1 },
-  paths: { visible: true, opacity: 1 },
-  // "Am I getting out" — the scarce, high-value half of the picture (5–40 paths on a
-  // busy band), and the 3-D globe has drawn these arcs by default since it shipped.
-  txPaths: { visible: true, opacity: 0.9 },
-  // OFF by default, deliberately. The roster on a busy FT8 band is 100+ stations, and a
-  // line is far more ink than a dot — default-on would web the map for every operator on
-  // upgrade. One checkbox turns it on, and `mapPaths` caps it either way.
-  rxPaths: { visible: false, opacity: 0.75 },
-  // Off by default: Connect is the PROPAGATION view (DXpeditions have their own area).
-  // The layer toggle stays for anyone who wants DX-target markers on the map.
-  dxped: { visible: false, opacity: 1 },
-  // Parks on the air. Off by default like the other activity overlays, but the
-  // POTA/SOTA intent preset turns it on — that preset's whole promise is
-  // "park/summit activators", and until this layer existed it could not keep it.
-  ota: { visible: false, opacity: 1 },
-}
 // The satellite-detail mini-globe (embedded mode) shows JUST the bird on a clean
 // planet: the basemap (day/night + coastline + graticule) plus the sat layer, and
 // nothing else — no spots, stations, MUF, rings, or space-weather overlays.
@@ -896,6 +755,10 @@ export function invalidateCssVarCache(scope: Element | null = null): void {
   cssVarCache.clear()
   cssVarScope = scope
 }
+/** The element the ink reader holds now, or null (for tests: an unmounted map leaves it null). */
+export function heldInkScope(): Element | null {
+  return cssVarScope
+}
 function cssVar(name: string, fallback = '#888'): string {
   const hit = cssVarCache.get(name)
   if (hit !== undefined) return hit
@@ -926,6 +789,7 @@ export function MapView({
   dedicatedIntent = false,
   onFullChange,
   projection,
+  homeZoom,
   streetPack,
   centreRef,
   onWorkSpot,
@@ -953,6 +817,7 @@ export function MapView({
   flareNoaa = null,
   embedded,
   layersRev = 0,
+  boardHost = false,
 }: Props) {
   // The roster, CONTENT-keyed. App sends a new array on every 300 ms snapshot whether or not
   // anything was decoded; `placed`, `rxLines`, `selStation` and the draw effect all key on this,
@@ -973,6 +838,8 @@ export function MapView({
         .map((s) => ({ lat: s.lat, lon: s.lon, muf: s.mufMhz as number })),
     [muf],
   )
+  // THE MUF RINGS, one per band, from the same sounders (features/conditions/mufContours).
+  const mufRingLines = useMemo(() => mufRings(muf ?? []), [muf])
   // THE OPERATOR'S SETUP FOR THIS INTENT (features/intentMapSettings): what they left here, or —
   // the first time this intent is used on this surface — its preset, over what was chosen on this
   // window's 3-D globe (`withOwnGlobePicks`). The embedded detail/APRS maps
@@ -1010,14 +877,16 @@ export function MapView({
   // SWITCHING INTENT restores that intent's setup — or applies its preset if it has never been used
   // here. Done DURING RENDER (React's "adjust state when a prop changes" pattern), not in an effect:
   // the persist effect below then never sees the new intent paired with the old intent's state, so
-  // it can never write one intent's picks into another's record.
+  // it can never write one intent's picks into another's record. An intent never used here starts from the same
+  // table a first mount does, never from the intent shown before it: a preset applied over the last board's table
+  // carried that board's Reach rings, parks and paths onto every board opened after it.
   const [setupIntent, setSetupIntent] = useState(intent)
   if (!embedded && intent && intent !== setupIntent) {
     setSetupIntent(intent)
     const saved = loadIntentSetup(intent, dedicatedIntent)
     setKind(flatPick(saved?.map) ?? INTENT_PRESETS[intent].kind)
     setColorBy(saved?.colorBy ?? INTENT_PRESETS[intent].colorBy)
-    setLayers((L) => layersFromValue(saved?.layers) ?? withIntentPreset(L, intent))
+    setLayers(layersFromValue(saved?.layers) ?? withIntentPreset(withOwnGlobePicks(DEFAULT_LAYERS), intent))
   }
   // A HOST THAT REWROTE THE STORED LAYERS (a Connect layout turning one on: `setIntentMapLayer`) bumps
   // `layersRev`, and the map reads them again — during render, like the intent switch above, so the
@@ -1073,7 +942,9 @@ export function MapView({
   // marker inks from `inkWellRef`, a display well (the dark palette), so the light theme's dark inks
   // never land on dark land. The 3-D globe does not read it.
   const [mapStyle, setMapStyle] = useMapStyle()
-  const stylePalette = mapPaletteFor(mapStyle)
+  // What the map paints: the pick, else the theme's default (Night under the near-black palette).
+  const paintStyle = effectiveMapStyle(mapStyle, useSkinActive(), theme)
+  const stylePalette = mapPaletteFor(paintStyle)
   const inkWellRef = useRef<HTMLSpanElement>(null)
   // Opening-pulse tick: the main nowMs clock is a 60 s greyline tick, far too
   // coarse to animate the heat pulse (it froze the sine). Run a 1 s tick ONLY
@@ -1118,14 +989,15 @@ export function MapView({
   // The APRS map opens on the LOCAL picture — see APRS_HOME_ZOOM for why a whole
   // planet is the wrong opening view for a 2 m packet section.
   const DEFAULT_VIEW: MapView3 = {
-    zoom: embedded?.aprs ? APRS_HOME_ZOOM : 1,
+    zoom: embedded?.aprs ? APRS_HOME_ZOOM : kind === 'aeqd' && homeZoom != null ? Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, homeZoom)) : 1,
     rotate: null,
     panX: 0,
     panY: 0,
   }
   const [view, setView] = useState<MapView3>(DEFAULT_VIEW)
   const dragRef = useRef<{ x: number; y: number; base: MapView3; moved: boolean } | null>(null)
-  useEffect(() => setView(DEFAULT_VIEW), [kind]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A new home (the host's board changed under the same view) is a new opening view, as a new projection is.
+  useEffect(() => setView(DEFAULT_VIEW), [kind, homeZoom]) // eslint-disable-line react-hooks/exhaustive-deps
   // THE STREET CAMERA (features/streetOverlay.ts). `streetView` is the camera the overlays are drawn
   // at: state, so a change redraws them. `liveViewRef` is where MapLibre is this instant and
   // `drawnViewRef` where the overlay canvases were last drawn. Two views of one Mercator differ only by
@@ -1232,7 +1104,7 @@ export function MapView({
   const flareRings = useMemo(() => (flareFoot ? bandRings(flareFoot, replayAt ?? nowMs) : []), [flareFoot, replayAt, nowMs])
   // Ring labels only where there is room for them (md and up).
   const viewport = useViewportClass()
-  const ringLabels = viewport === 'md' || viewport === 'lg' || viewport === 'xl'
+  const ringLabels = viewportAtLeast(viewport, 'md')
   const scrubHour = scrubMs != null ? new Date(scrubMs).getUTCHours() : null
   // Amateur satellites — polled only while the layer is on (subpoints move
   // ~4°/min; 30 s keeps dots honest without hammering the 10-min view cache).
@@ -1272,6 +1144,27 @@ export function MapView({
       clearInterval(id)
     }
   }, [satsOn])
+  // THE BEAM HEADING: the rotator's reported azimuth, read while the layer is on (the rotor pane's own cadence).
+  // A rotator that does not report gives no heading, and the layer draws nothing: never a guessed bearing.
+  const beamOn = layers.beam.visible && !embedded
+  const [beamAz, setBeamAz] = useState<number | null>(null)
+  useEffect(() => {
+    if (!beamOn) {
+      setBeamAz(null)
+      return
+    }
+    let live = true
+    const read = () =>
+      readRotatorState()
+        .then((r) => live && setBeamAz(r && typeof r.azDeg === 'number' && Number.isFinite(r.azDeg) ? r.azDeg : null))
+        .catch(() => live && setBeamAz(null))
+    read()
+    const id = setInterval(read, ROTATOR_POLL_MS)
+    return () => {
+      live = false
+      clearInterval(id)
+    }
+  }, [beamOn])
   // Birds the ★ filter hides when it hides EVERYTHING: stars exist but none
   // matched (a starred bird aged past the backend's 30-day element cutoff, or
   // left the group file). filterSatsToChased is honest about zero stars (shows
@@ -1629,6 +1522,16 @@ export function MapView({
   // otherwise the layer feeds itself.
   const otaSpots = ota ?? otaFetched
 
+  // REACH FROM HERE (features/conditions/reach): the rings round the operator's own grid, never a borrowed
+  // centre, from the same sounders as the MUF layers; the focused band's alone while one is focused. A park
+  // board (POTA/SOTA, Rove) rings the bands its activators are on, then 40 m and 20 m; the others the highest.
+  const reachLines = useMemo(() => {
+    if (!myQth) return []
+    // A band the band advice calls closed has no ring, as it has no bar in the Reach by band box.
+    const wanted = intent === 'pota' ? parkBands(otaSpots) : undefined
+    return ringsToDraw(reachFrom(muf ?? [], myQth.lat, myQth.lon), focusBand, 3, closedByModel(prop), wanted).map((r) => ({ band: r.band, ...ringLines(r, myQth.lat, myQth.lon) }))
+  }, [muf, myQth, focusBand, prop, intent, otaSpots])
+
   // Your own parks on the same layer: the running activation's, and the ones you have activated,
   // from the log and the park directory — never the network. Read with the spots.
   const [myParks, setMyParks] = useState<MyPark[]>([])
@@ -1862,13 +1765,16 @@ export function MapView({
   }, [workedGrids])
 
 
+  // The ink reader keeps this map's well as module state (`cssVarScope`); an unmounted map hands it back, so
+  // the module never holds a removed map's element, and through it the whole detached tree it hung in.
+  useEffect(() => () => invalidateCssVarCache(), [])
   // Draw.
   useEffect(() => {
     // Empty the cssVar memo BEFORE any token is read: each draw then resolves
     // each token exactly once (the point of the memo), and the first frame
     // after a theme switch can never paint from the old theme's cache.
     // A Dark map is read from the well (see `inkWellRef`); Street is MapLibre's map, in the UI theme.
-    invalidateCssVarCache(mapStyle === 'dark' && kind !== 'street' ? inkWellRef.current : null)
+    invalidateCssVarCache((paintStyle === 'dusk' || paintStyle === 'night') && kind !== 'street' ? inkWellRef.current : null)
     /** A basemap ink: the picked style's, or the theme's token where nothing is picked. */
     const baseInk = (token: MapToken) => stylePalette?.[token] ?? mapInk(token)
     const canvas = canvasRef.current
@@ -2086,11 +1992,19 @@ export function MapView({
           states: layers.states.visible ? layers.states.opacity : 0,
         }
         if (kind === 'world') {
-          const [tx, ty] = proj.translate()
+          // The flat map is turned to the operator's longitude, so the stored world is drawn in a copy
+          // each side of the seam, each clipped to its own columns.
           const relief = layers.relief.visible ? reliefRef.current : null
-          paintEquirect(ctx, ppd, tx, ty, paint, relief
-            ? (c) => paintRelief(c, relief, tx - 180 * ppd, ty - 90 * ppd, tx + 180 * ppd, ty + 90 * ppd, w, h, reliefAlphaFor(ppd) * layers.relief.opacity)
-            : undefined)
+          for (const { tx, ty, clipX0, clipX1, region } of equirectCopies(proj, w, h)) {
+            ctx.save()
+            ctx.beginPath()
+            ctx.rect(clipX0, 0, clipX1 - clipX0, h)
+            ctx.clip()
+            paintEquirect(ctx, ppd, tx, ty, { ...paint, region }, relief
+              ? (c) => paintRelief(c, relief, tx - 180 * ppd, ty - 90 * ppd, tx + 180 * ppd, ty + 90 * ppd, w, h, reliefAlphaFor(ppd) * layers.relief.opacity)
+              : undefined)
+            ctx.restore()
+          }
         } else {
           paintProjected(ctx, proj, paint)
         }
@@ -2175,36 +2089,10 @@ export function MapView({
         ctx.fillStyle = cssVar('--text-faint')
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
-        for (let fi = 0; fi < 18; fi++) {
-          for (let fj = 0; fj < 18; fj++) {
-            const clon = -180 + fi * 20 + 10
-            const clat = -90 + fj * 10 + 5
-            const pc = placePoint(kind, proj, { lat: clat, lon: clon })
-            if (!pc || pc[0] < -40 || pc[0] > w + 40 || pc[1] < -40 || pc[1] > h + 40) continue
-            // Field width in px via a 2° probe at the field center.
-            const probe = project(proj, { lat: clat, lon: clon + 2 })
-            const sqW = probe ? Math.hypot(probe[0] - pc[0], probe[1] - pc[1]) : 0
-            const fieldW = sqW * 10
-            if (fieldW < 70) continue
-            const field = String.fromCharCode(65 + fi) + String.fromCharCode(65 + fj)
-            if (fieldW < 420) {
-              ctx.font = `600 ${Math.min(22, 10 + fieldW / 40)}px ${cssVar('--font-mono') || 'monospace'}`
-              ctx.fillText(field, pc[0], pc[1])
-            } else {
-              // Zoomed in: label the 10×10 squares of this field instead.
-              ctx.font = `500 11px ${cssVar('--font-mono') || 'monospace'}`
-              for (let di = 0; di < 10; di++) {
-                for (let dj = 0; dj < 10; dj++) {
-                  const p = placePoint(kind, proj, {
-                    lat: -90 + fj * 10 + dj + 0.5,
-                    lon: -180 + fi * 20 + di * 2 + 1,
-                  })
-                  if (!p || p[0] < 0 || p[0] > w || p[1] < 0 || p[1] > h) continue
-                  ctx.fillText(`${field}${di}${dj}`, p[0], p[1])
-                }
-              }
-            }
-          }
+        const mono = cssVar('--font-mono') || 'monospace'
+        for (const l of maidenheadLabels(kind, proj, w, h)) {
+          ctx.font = l.square ? `500 11px ${mono}` : `600 ${Math.min(22, 10 + l.fieldW / 40)}px ${mono}`
+          ctx.fillText(l.text, l.x, l.y)
         }
         ctx.globalAlpha = 1
       }
@@ -2250,7 +2138,7 @@ export function MapView({
         ctx.globalAlpha = 1
       }
     }
-    const baseDeps = [kind, w, h, dpr, view, streetView, me, focusLL, theme, colourRoles, mapStyle, reliefReady, basemapRev, stars, layers.relief, layers.coast, layers.states, layers.grid, layers.gridLabels, layers.cqzones, layers.coverage, cqzones, coverageDim, coverageGridGeo, workedZones]
+    const baseDeps = [kind, w, h, dpr, view, streetView, me, focusLL, theme, colourRoles, paintStyle, reliefReady, basemapRev, stars, layers.relief, layers.coast, layers.states, layers.grid, layers.gridLabels, layers.cqzones, layers.coverage, cqzones, coverageDim, coverageGridGeo, workedZones]
     const cache = baseRef.current
     const base = cache.canvas ?? (cache.canvas = document.createElement('canvas'))
     if (
@@ -2811,6 +2699,141 @@ export function MapView({
         haloStroke(1)
       }
       ctx.globalAlpha = 1
+    }
+
+    // THE BEAM HEADING: the rotator's bearing from the station as a great-circle line, and the beam's two edges
+    // (the default beam width) dashed, in the readout ink, as the compass dial draws its needle and wedge.
+    if (layers.beam.visible && beamAz != null && me) {
+      const dest = (brg: number, km: number): { lat: number; lon: number } => {
+        const d = km / 6371
+        const b = (brg * Math.PI) / 180
+        const la1 = (me.lat * Math.PI) / 180
+        const lo1 = (me.lon * Math.PI) / 180
+        const la2 = Math.asin(Math.sin(la1) * Math.cos(d) + Math.cos(la1) * Math.sin(d) * Math.cos(b))
+        const lo2 = lo1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(la1), Math.cos(d) - Math.sin(la1) * Math.sin(la2))
+        return { lat: (la2 * 180) / Math.PI, lon: ((((lo2 * 180) / Math.PI + 540) % 360) - 180) }
+      }
+      const line = (brg: number) => {
+        ctx.beginPath()
+        let pen = false
+        for (let km = 0; km <= 12000; km += 250) {
+          const p = placePoint(kind, proj, dest(brg, km))
+          if (!p) {
+            pen = false
+            continue
+          }
+          if (pen) ctx.lineTo(p[0], p[1])
+          else ctx.moveTo(p[0], p[1])
+          pen = true
+        }
+        ctx.stroke()
+      }
+      ctx.globalAlpha = layers.beam.opacity
+      ctx.strokeStyle = cssVar('--readout', GREYLINE_INK)
+      ctx.lineWidth = 2 * ms
+      line(beamAz)
+      ctx.setLineDash([6 * ms, 5 * ms])
+      ctx.lineWidth = 1.2 * ms
+      line(beamAz - DEFAULT_BEAM_DEG / 2)
+      line(beamAz + DEFAULT_BEAM_DEG / 2)
+      ctx.setLineDash([])
+      ctx.globalAlpha = 1
+    }
+
+    // MUF RINGS: where each band's MUF edge lies (features/conditions/mufContours), in the band's own colour.
+    // A ring alone does not say which side is open, so ticks stand on its OPEN side; a loop with the band
+    // closed inside (a low auroral island) is labelled "30m closed", the others with the band's name.
+    if (layers.mufBands.visible && mufRingLines.length > 0) {
+      ctx.globalAlpha = layers.mufBands.opacity
+      ctx.lineWidth = 1.6 * ms
+      ctx.font = `${Math.round(10 * ms)}px ${cssVar('--font-mono') || 'monospace'}`
+      for (const ring of mufRingLines) {
+        if (ring.lines.length === 0) continue
+        ctx.strokeStyle = BAND_COLOR[ring.band] ?? GREYLINE_INK
+        ctx.beginPath()
+        path({ type: 'MultiLineString', coordinates: ring.lines.map((l) => l.map(([la, lo]) => [lo, la])) })
+        ctx.stroke()
+        ctx.beginPath()
+        for (const t of ring.openTicks) {
+          const a = placePoint(kind, proj, { lat: t.at[0], lon: t.at[1] })
+          const b = placePoint(kind, proj, { lat: t.toward[0], lon: t.toward[1] })
+          if (!a || !b) continue
+          const d = Math.hypot(b[0] - a[0], b[1] - a[1])
+          if (!(d > 0)) continue
+          ctx.moveTo(a[0], a[1])
+          ctx.lineTo(a[0] + ((b[0] - a[0]) / d) * 5 * ms, a[1] + ((b[1] - a[1]) / d) * 5 * ms)
+        }
+        ctx.stroke()
+        ctx.fillStyle = BAND_COLOR[ring.band] ?? GREYLINE_INK
+        // The band's name once, on its first line that is not a closed island; each closed island its own.
+        const plain = ring.closedInside.indexOf(false)
+        ring.lines.forEach((line, i) => {
+          if (!ring.closedInside[i] && i !== plain) return
+          const mid = line[Math.floor(line.length / 2)]
+          const at = mid ? placePoint(kind, proj, { lat: mid[0], lon: mid[1] }) : null
+          if (at) ctx.fillText(ring.closedInside[i] ? t('map.mufBands.closed', { band: ring.band }) : ring.band, at[0] + 3, at[1] - 3)
+        })
+      }
+      ctx.globalAlpha = 1
+    }
+
+    // REACH FROM HERE: where each band's first hop from the grid lands (features/conditions/reach), in the band's
+    // own colour. The outer edge is a solid line carrying the band's name; the skip zone's edge is dashed and
+    // says so, so the hole never reads as the reach.
+    if (layers.reach.visible && reachLines.length > 0) {
+      ctx.save()
+      ctx.globalAlpha = layers.reach.opacity
+      ctx.font = `${Math.round(10 * ms)}px ${cssVar('--font-mono') || 'monospace'}`
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'alphabetic'
+      const stroke = (lines: [number, number][][]) => {
+        ctx.beginPath()
+        path({ type: 'MultiLineString', coordinates: lines.map((l) => l.map(([la, lo]) => [lo, la])) })
+        ctx.stroke()
+      }
+      // Each ring's words start at a bearing of their own (the rings are a third of a turn apart, the skip
+      // zone's a sixth on from its ring's) and move on along their line, a twelfth of a turn at a time, past
+      // any words already placed or the canvas edge. Words with no clear place on their line are left off: on
+      // a small map the rings crowd round the grid, and a pile of names there reads as none.
+      // Haloed like every other map label (`haloText`), so a band's ink reads on a pale map as on a dark one.
+      const placed: { x0: number; y0: number; x1: number; y1: number }[] = []
+      const label = (line: [number, number][] | undefined, words: string, turn: number) => {
+        if (!line) return
+        const tw = ctx.measureText(words).width
+        const th = 11 * ms
+        for (let k = 0; k < 12; k++) {
+          const at1 = (((turn + k / 12) % 1) + 1) % 1
+          const p = line[Math.floor(at1 * (line.length - 1))]
+          const at = p ? placePoint(kind, proj, { lat: p[0], lon: p[1] }) : null
+          if (!at) continue
+          const box = { x0: at[0] + 1, y0: at[1] - 3 - th, x1: at[0] + 5 + tw, y1: at[1] - 1 }
+          if (box.x0 < 0 || box.y0 < 0 || box.x1 > w || box.y1 > h) continue
+          if (placed.some((b) => box.x0 < b.x1 && b.x0 < box.x1 && box.y0 < b.y1 && b.y0 < box.y1)) continue
+          placed.push(box)
+          haloText(words, at[0] + 3, at[1] - 3)
+          return
+        }
+      }
+      for (const [n, ring] of reachLines.entries()) {
+        const turn = 1 / 8 + n / 3
+        const ink = BAND_COLOR[ring.band] ?? GREYLINE_INK
+        ctx.strokeStyle = ink
+        ctx.fillStyle = ink
+        ctx.lineWidth = 1.8 * ms
+        ctx.setLineDash([])
+        stroke(ring.outer)
+        // The outer edge is where one hop ends, not where the band stops: it says so.
+        label(ring.outer[0], t('map.reach.edge', { band: ring.band }), turn)
+        if (ring.skip.length) {
+          ctx.strokeStyle = ink // the label's halo borrowed the stroke
+          ctx.lineWidth = 1.2 * ms
+          ctx.setLineDash([4 * ms, 4 * ms])
+          stroke(ring.skip)
+          ctx.setLineDash([])
+          label(ring.skip[0], t('map.reach.skip', { band: ring.band }), turn + 1 / 6)
+        }
+      }
+      ctx.restore()
     }
 
     // Aurora oval (OVATION forecast, labelled with its time on the layer row) — green (low) →
@@ -3384,7 +3407,7 @@ export function MapView({
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, mapStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
+  }, [me, myQth, myGrid, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the
@@ -4265,7 +4288,10 @@ export function MapView({
               </div>
             </div>
           )}
-          {!embedded && !anyLocated && (
+          {/* Only over a map with nothing on it: not over live spots or parks, never on the Satellites
+              board, whose map is the birds, and never on the 6m/VHF board, whose spots are cut to 6 m and up
+              (features/conditions/vhfOnly): an HF decode it leaves out is not "nothing decoded". */}
+          {!embedded && intent !== 'sats' && intent !== 'vhf' && !anyLocated && !prop?.spots?.length && otaSpots.length === 0 && (
             <div className="map-empty-hint">{t('map.emptyHint', { grid: myGrid })}</div>
           )}
           {satAllHidden > 0 && (
@@ -4273,8 +4299,10 @@ export function MapView({
               {t('map.sats.allHidden', { count: satAllHidden })}
             </div>
           )}
-          {!embedded && <MapLegend />}
-          {layers.muf.visible && <MufLegend />}
+          {!embedded && <MapLegend reach={layers.reach.visible && reachLines.length > 0} />}
+          {/* The MUF key reads 40 m to 10 m: an HF scale, so the 6m/VHF board, which asks about 6 m and up,
+              does not carry it (the diamonds keep their hover). */}
+          {layers.muf.visible && intent !== 'vhf' && <MufLegend />}
           {/* The APRS map's Layers panel: the same overlay as Connect's, with the layers that mean
               something on a 2 m packet map (APRS_LAYER_CHOICES). */}
           {embedded?.aprs && (
@@ -4310,7 +4338,7 @@ export function MapView({
             <MapLayersPanel
               className="map-layers"
               title={t('map.layers.head')}
-              narrow={prop != null && size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX}
+              narrow={boardHost || (prop != null && size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX)}
             >
               <MapStylePick pick={mapStyle} onPick={setMapStyle} />
               {(Object.keys(layers) as LayerKey[]).map((k) => (
@@ -4501,6 +4529,7 @@ export function MapView({
               outlook={outlook}
               onBandClick={onFocusBand}
               activeBand={focusBand}
+              foldedByDefault={boardHost}
             />
           )}
           {/* The dark palette's scope, never shown: a Dark map reads its marker inks here (`inkWellRef`). */}

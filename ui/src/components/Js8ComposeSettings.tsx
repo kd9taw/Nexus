@@ -1,4 +1,4 @@
-// Settings ▸ Digital ▸ JS8 ▸ Composing: the compose box as JS8Call 3.0.3 keeps it — the CQ message
+// Settings ▸ JS8 ▸ Composing: the compose box as JS8Call 3.0.3 keeps it — the CQ message
 // (`CQMessage`, default `CQ CQ CQ <MYGRID4>`), the reply message (`Reply`, `HW CPY?`), the saved
 // messages (its Saved Messages tab: a list to add to, edit, order and delete from; one, `TNX 73
 // GL`, out of the box), "send at once" (its "Immediately transmit CQ, Reply, Info, Saved, and

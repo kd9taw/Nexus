@@ -1,4 +1,4 @@
-// Settings ▸ Digital ▸ Decoder: which FT8 decoder and which FT4 decoder run the full pass, and the
+// Settings ▸ FT8 / FT4 ▸ Decoder: which FT8 decoder and which FT4 decoder run the full pass, and the
 // JTDX-style decoders' shared preset and knobs. FT4's JTDX-style decoder (JTDX's own) reads only
 // the preset's SWL; its depth is 3 under every preset and Decode depth under Custom.
 //
@@ -33,6 +33,12 @@ export function autoThreads(cores: number): number {
   if (cores < 9) return cores - 2
   if (cores < 16) return cores - 3
   return JTDX_MAX_THREADS
+}
+
+/** The threads an explicit count (Ludicrous's, a Custom count) takes on `cores` logical cores: one under them,
+ *  never none, as the decoder holds it (ft8 `leave_a_core`). 0 (automatic) is passed on as it is. */
+export function leaveACore(requested: number, cores: number): number {
+  return requested <= 0 ? requested : Math.max(1, Math.min(requested, cores - 1))
 }
 
 /** The logical cores this computer reports (what WSJT-X's thread count is measured against). */
@@ -171,7 +177,7 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
           {preset === 'ludicrous' && (
             <span className="settings-hint settings-warn" role="note" data-cpu-warning="ludicrous" data-ludicrous-warning>
               {t('settings.digital.jtdxPreset.ludicrousWarning', {
-                cores: Math.min(JTDX_MAX_THREADS, PRESET_KNOBS.ludicrous.threads),
+                cores: leaveACore(Math.min(JTDX_MAX_THREADS, PRESET_KNOBS.ludicrous.threads), have),
                 have,
               })}
             </span>

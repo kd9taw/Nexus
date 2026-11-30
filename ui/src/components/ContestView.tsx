@@ -22,7 +22,7 @@ import { drivesAnotherStation } from '../features/durableStore'
 import { patchSettings } from '../settings/patch'
 import { FdAdvisories } from './FdAdvisories'
 import { ContestOverDialog, contestOverOffer, hasOffer, type ContestOverOffer } from './ContestOverDialog'
-import { ContestSetupWizard, ContestSoonLine } from './ContestSetupWizard'
+import { ContestSetupWizard, ContestSoonSetup } from './ContestSetupWizard'
 import { blockerTarget, blockerText, cabrilloLineWords, READ_AS_THE_SESSION_STARTS, startBlocker, type StartBlocker } from '../features/contestStart'
 import { WfdObjectivesSection } from './WfdObjectivesSection'
 import { WFD_OBJECTIVES, wfdEarnedIds, type WfdObjective } from '../features/wfdObjectives'
@@ -75,6 +75,7 @@ import { UtcClock } from './UtcClock'
 import { askMainToWorkIn, dismissWorkInHint, workInHintSeen, workInLabel, workInTitle, workInViewsFor, type WorkInView } from '../features/contestWorkIn'
 import { useFeatures } from '../useFeatures'
 import { upperTyped } from '../typedInput'
+import { displayUtcDay } from '../features/dateFormat'
 
 /**
  * ⚠️ INVARIANT — the FD mode codes an entry is scored by, printed as they are logged and
@@ -2707,12 +2708,13 @@ function FdUnmergedNote({
       {unmerged.map((u) => {
         const contest = contestName(u.event)
         const [first, last] = [utcDay(u.firstUnix), utcDay(u.lastUnix)]
+        const [shownFirst, shownLast] = [displayUtcDay(new Date(u.firstUnix * 1000)), displayUtcDay(new Date(u.lastUnix * 1000))]
         return (
           <div className="fd-merge" key={u.event}>
             <p className="fd-score-note" role="note">
               {first === last
-                ? t('fieldDay.unmerged.day', { count: u.count, contest, date: first })
-                : t('fieldDay.unmerged.days', { count: u.count, contest, first, last })}
+                ? t('fieldDay.unmerged.day', { count: u.count, contest, date: shownFirst })
+                : t('fieldDay.unmerged.days', { count: u.count, contest, first: shownFirst, last: shownLast })}
             </p>
             <button
               type="button"
@@ -4098,7 +4100,7 @@ export function ContestView({
 
       {/* ⭐ "<contest> this weekend — Set up…": a quiet line when a contest starts within a week and
           none runs. No pop-up. */}
-      {!fieldDay && !observed && !logger && <ContestSoonLine onWorkIn={onWorkIn} />}
+      {!fieldDay && !observed && !logger && <ContestSoonSetup onWorkIn={onWorkIn} />}
       <div className="panel-header fd-header">
         <div className="fd-ident">
           <h2 className="conv-peer">

@@ -1,0 +1,1010 @@
+/* THE SHELL'S SHEET — the global bar, its second row, the body they stand over, the side stage and the
+   "what moved" guide (components: shell/AppShell, ShellBars, ShellNav). Loaded after styles.css and
+   cockpit-panes.css (main.tsx), so on a tie of specificity a rule here wins.
+
+   THE CONTRACT (the rules a change here must keep; the shell tests compute them, never match text):
+
+   1. TWO BARS, EACH ONE LINE WHERE IT FITS. The bar is 44 px and the row 34 px at the stock text size;
+      both are `min-height`, never `height`, so larger text grows them and nothing is clipped. Neither
+      scrolls and neither clips: no `overflow` other than visible on either, at any size.
+
+   2. WHAT FITS IS DECIDED IN ONE PLACE. The bar's children are rigid (`flex: none`) except the status
+      lane and the operator chip, whose rules (cockpit-panes.css) give them only the bar's free room.
+      Which optional things are on the line is the fit level (shell/useBarFit), published as
+      `data-fit` on the bar; this sheet only draws a level. No rule here hides the callsign, an area,
+      the TX lamp, CAT, the clock or the Dashboard switch at any level or size.
+
+   3. WHEN A LINE CANNOT HOLD ITS THINGS IT WRAPS, at any size (a narrow window, long words): the bar
+      and the row are `flex-wrap: wrap`, and the areas and the sections wrap inside their own navs
+      (at xs their buttons wrap in the bar's and the row's own lines, see "the narrowest window").
+      Navigation is never reached by scrolling.
+
+   4. NOTHING HERE REACHES A TRANSMIT CONTROL'S PRESENCE. The row's four transmit buttons
+      (`.shell-tx`) are never hidden, covered, shrunk below 32 px or reordered by a rule in this
+      sheet, at any size class; they are the row's last item and keep the row's right end.
+
+   5. RESPONSIVE BEHAVIOUR IS `[data-viewport]` AND `--vw-eff` / `--vh-eff` ONLY: no size `@media`, no
+      raw `vh` / `vw` (the guide's dialog box is the portaled exception the layout contract names).
+
+   6. COLOUR IS TOKENS ONLY: palette, signal and finish tokens, each finish token read with the value
+      the primitive had before it existed. */
+
+/* ── the global bar ─────────────────────────────────────────────────────────────────────────────── */
+.shell-bar {
+  /* The bar's gap, which the status lane cancels with its own margin (cockpit-panes.css): one value,
+     read by both. */
+  --chrome-bar-gap: 10px;
+  --shell-area-pad: 11px;
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: var(--chrome-bar-gap);
+  row-gap: 2px;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 10px;
+  background: var(--bg);
+  border-bottom: var(--hairline, 1px) solid var(--border);
+}
+/* The tight levels: the spacing tightens (and at the last one the brand word is not drawn). */
+.shell-bar[data-fit='5'],
+.shell-bar[data-fit='6'] {
+  --chrome-bar-gap: 6px;
+  --shell-area-pad: 7px;
+  padding: 0 6px;
+}
+/* …and the two ornaments that are not words go: the gear beside "Settings", and the clock's larger size. */
+.shell-bar[data-fit='5'] .shell-area > svg,
+.shell-bar[data-fit='6'] .shell-area > svg {
+  display: none;
+}
+.shell-bar[data-fit='5'] > .utc-clock .utc-time,
+.shell-bar[data-fit='6'] > .utc-clock .utc-time {
+  font-size: calc(15px * var(--text-scale));
+}
+.shell-bar > .shell-brand,
+.shell-bar > .mycall,
+.shell-bar > .radio-switcher,
+.shell-bar > .txrx-indicator,
+.shell-bar > .shell-dial,
+.shell-bar > .shell-cat,
+.shell-bar > .shell-now,
+.shell-bar > .mode-current,
+.shell-bar > .utc-clock {
+  flex: none;
+}
+
+.shell-brand {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+.shell-brand .logo {
+  font-weight: 700;
+  font-size: calc(15px * var(--text-scale));
+  letter-spacing: 0.01em;
+  color: var(--text);
+}
+.shell-brand .app-version {
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--text-scale));
+  color: var(--text-faint);
+}
+.shell-bar > .mycall {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.shell-bar > .mycall .mygrid {
+  font-size: calc(12px * var(--text-scale));
+  letter-spacing: 0.08em;
+}
+
+/* The operator chip in the bar, and the empty cell that stands in its place while there is no operator to
+   show (`.shell-opslot`): the same floor either way (cockpit-panes.css `.topbar-opchip`, in the chip's own
+   type size), and never taller than the bar's line. So the chip coming up (contest mode on, an operator
+   set) changes neither where the bar's line breaks nor how tall it is. */
+.shell-bar > .topbar-opchip {
+  box-sizing: border-box;
+  height: 28px;
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  /* A little over the 6.5em it has outside the bar: here its cell is reserved, so the floor is all it may
+     get on a full line, and the longest "Set operator" (French) must show over half its words in it. */
+  min-width: 7.5em;
+}
+.shell-opslot {
+  font-size: calc(11px * var(--text-scale));
+  visibility: hidden;
+}
+
+/* ── the areas ─────────────────────────────────────────────────────────────────────────────────── */
+.shell-areas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  /* Alone on a line narrower than its buttons, it wraps them rather than run past the window. */
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.shell-area,
+.shell-section {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--radius-pill, 6px);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-sans);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: var(--transition);
+}
+.shell-area {
+  min-height: 30px;
+  padding: 0 var(--shell-area-pad);
+  font-size: calc(13px * var(--text-scale));
+}
+.shell-area:hover,
+.shell-section:hover {
+  background: var(--pill-bg, var(--bg-elev-2));
+  color: var(--text);
+}
+/* The area, and the section, on screen: a step-lighter fill, full-strength ink and the accent mark. */
+.shell-area.active,
+.shell-section.active {
+  background: var(--pill-sel-bg, var(--bg-elev-2));
+  color: var(--pill-sel-ink, var(--text));
+  box-shadow: var(--pill-sel-mark, inset 0 -2px 0 var(--accent));
+}
+/* Greyed in place: an area with no screen in this build keeps its place and says why on hover. */
+.shell-area.reserved {
+  color: var(--text-faint);
+  cursor: default;
+  opacity: 0.6;
+}
+.shell-area.reserved:hover {
+  background: transparent;
+  color: var(--text-faint);
+}
+.shell-area.dragging,
+.shell-section.dragging {
+  opacity: 0.4;
+}
+.shell-area.dragover,
+.shell-section.dragover {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* ── the areas' quick lists (shell/AreaMenu) ────────────────────────────────────────────────────── */
+/* One list at a time, the nav's last child and out of the bar's line (absolute: the bar's fit never
+   counts it, and nothing in the bar moves when it opens). The component places it: under the bar at
+   its area, and never over the row's transmit buttons. Past six sections it is two columns. */
+.shell-area-menu {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  z-index: 60;
+  box-sizing: border-box;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(9em, max-content);
+  gap: 1px 4px;
+  width: max-content;
+  max-width: calc(var(--vw-eff, 100vw) - 8px);
+  padding: 4px;
+  background: var(--panel);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, var(--radius-sm));
+  box-shadow: var(--shadow);
+}
+.shell-area-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill, 6px);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-sans);
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.shell-area-item:hover,
+.shell-area-item:focus-visible {
+  background: var(--pill-bg, var(--bg-elev-2));
+  color: var(--text);
+}
+.shell-area-item.active {
+  background: var(--pill-sel-bg, var(--bg-elev-2));
+  color: var(--pill-sel-ink, var(--text));
+  box-shadow: var(--pill-sel-mark, inset 2px 0 0 var(--accent));
+}
+.shell-area-item-mark {
+  margin-left: auto;
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 400;
+  color: var(--text-faint);
+}
+
+/* ── the lamp, the dial, CAT, the badge, the clock ─────────────────────────────────────────────── */
+.shell-bar > .txrx-indicator {
+  box-sizing: border-box;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(12px * var(--text-scale));
+  letter-spacing: 0.1em;
+  border-radius: var(--radius-pill, var(--radius-sm));
+}
+.shell-dial {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.shell-dial-text {
+  font-family: var(--font-readout, var(--font-mono));
+  font-variant-numeric: tabular-nums;
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 500;
+  color: var(--text);
+}
+.shell-dial-mode {
+  margin-left: 6px;
+  color: var(--text-dim);
+}
+/* The frequency control in the bar: one line, at the bar's scale. */
+.shell-dial .freq-control.compact {
+  flex-wrap: nowrap;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill, 999px);
+}
+/* THE CAPSULE IS ONE SHAPE. The channel button is a segment of it, not a box inside it: no border
+   ring, no corners of its own, the capsule's full height, and one hairline (in the band's colour,
+   which the button carries) dividing it from the readout. The capsule's round end is the only curve
+   at that end. The keyboard's focus is drawn inside the segment, round like the capsule. */
+.shell-dial .freq-control.compact {
+  align-items: stretch;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.shell-dial .freq-control.compact > * {
+  align-self: center;
+}
+.shell-dial .freq-control.compact > .freq-channel-wrap {
+  align-self: stretch;
+  justify-content: center;
+}
+.shell-dial .freq-channel {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 28px;
+  padding: 0 8px 0 2px;
+  border: 0;
+  border-right: var(--hairline, 1px) solid;
+  border-radius: 0;
+  background: transparent;
+}
+.shell-dial .freq-channel:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--accent));
+  outline-offset: -2px;
+  border-radius: var(--radius-pill, 999px);
+}
+/* The readout at the bar's scale: the cockpits' hero digits are for a cockpit. */
+.shell-dial .readout.hero .readout-val {
+  font-size: calc(15px * var(--text-scale));
+}
+/* Typing a frequency: the field at the readout's own size, so the bar keeps its height. */
+.shell-dial .readout-input {
+  font-size: calc(15px * var(--text-scale));
+}
+/* "The dial readout shortens": the band tag repeats the band the channel button names, the unit is
+   understood, and the channel button keeps its band (its menu and tooltip keep the whole of it). */
+.shell-bar[data-fit='4'] .shell-dial .readout-unit,
+.shell-bar[data-fit='5'] .shell-dial .readout-unit,
+.shell-bar[data-fit='6'] .shell-dial .readout-unit {
+  display: none;
+}
+.shell-bar[data-fit='4'] .shell-dial .freq-band-tag,
+.shell-bar[data-fit='5'] .shell-dial .freq-band-tag,
+.shell-bar[data-fit='6'] .shell-dial .freq-band-tag,
+.shell-bar[data-fit='4'] .shell-dial .band-picker-dot,
+.shell-bar[data-fit='5'] .shell-dial .band-picker-dot,
+.shell-bar[data-fit='6'] .shell-dial .band-picker-dot {
+  display: none;
+}
+.shell-bar[data-fit='4'] .shell-dial .freq-channel,
+.shell-bar[data-fit='5'] .shell-dial .freq-channel,
+.shell-bar[data-fit='6'] .shell-dial .freq-channel {
+  max-width: 6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shell-cat {
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--text-scale));
+  white-space: nowrap;
+}
+.shell-cat.na {
+  color: var(--text-faint);
+}
+.shell-bar > .mode-current {
+  padding: 0;
+  border-top: 0;
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.shell-bar > .utc-clock {
+  flex-direction: row-reverse;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+.shell-bar > .utc-clock .utc-time {
+  font-weight: 500;
+  font-size: calc(17px * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.shell-bar > .utc-clock .utc-label {
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--label-color, var(--text-faint));
+}
+
+/* ── the NOW chips in the bar ──────────────────────────────────────────────────────────────────── */
+.shell-now {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* In the line: one row of chips, no label of their own (the bar is the frame). */
+.shell-now > .now-bar {
+  flex-wrap: nowrap;
+  padding: 0;
+  background: transparent;
+  border-bottom: 0;
+  white-space: nowrap;
+}
+.shell-now > .now-bar > .nb-label {
+  display: none;
+}
+.shell-now-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 0 9px;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--pill-bg, transparent);
+  color: var(--text-dim);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.shell-now-btn:hover,
+.shell-now-btn[aria-expanded='true'] {
+  color: var(--text);
+  background: var(--pill-sel-bg, var(--bg-elev-2));
+}
+/* The folded chips' panel: under the bar, over the screen (nothing below it moves). A stop control it
+   covers is mirrored above it by the stop layer, as under every overlay. */
+.shell-now-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(34em, calc(var(--vw-eff, 100vw) - 20px));
+  padding: var(--space-2);
+  background: var(--panel);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, var(--radius-sm));
+  box-shadow: var(--shadow);
+}
+.shell-now-panel > .now-bar {
+  padding: 0;
+  background: transparent;
+  border-bottom: 0;
+}
+
+/* THE ROOM THE DASHBOARD SWITCH KEEPS IS GIVEN BACK BY THE NOW BUTTON. The switch used to fold away with
+   the chips and now stays as its icon, about 38 px of a line that was already full. So the button the
+   chips fold behind draws its arrow alone and keeps its word for a screen reader (its name and tooltip
+   are whole), as it already did on the narrowest window: the word was 36 px and more in every language
+   that spells it out, and no bar reaches a tighter level because the switch stayed. */
+.shell-bar .shell-now-folded .shell-now-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* THE DASHBOARD SWITCH, in the bar's line and never in the Now panel: rigid like the things that never
+   leave, 28 px like the bar's other controls. Its tight form is the icon alone in a square cell. */
+.shell-bar > .shell-dash {
+  flex: none;
+  box-sizing: border-box;
+  min-height: 28px;
+  white-space: nowrap;
+}
+.shell-bar > .shell-dash.nb-rail-compact {
+  justify-content: center;
+  min-width: 28px;
+  padding-left: 6px;
+  padding-right: 6px;
+  /* A square cell, not the chips' round end: pressed, the selection mark under it is a straight rule, as
+     under every other selected control (on a circle it read as an arc). */
+  border-radius: var(--radius-pill, 6px);
+}
+
+/* ── the bars on the narrowest window (xs) ───────────────────────────────────────────────────── */
+/* xs is a window dragged smaller than any supported screen (about 510 to 770 px wide; under the app's
+   175 % it is laid out under 460). Nothing leaves the bars there either, but every px of their height
+   is the cockpit's (on SSTV at 800×520 and 175 % in Russian the bars took 225 px of 297, and the
+   screen's own Stop was pushed out of sight), so they are drawn at their most compact:
+
+   · ONE FLOW PER BAR. The areas' nav and the sections' nav make no box of their own (`display:
+     contents`), so their buttons wrap in the bar's and the row's own lines: the callsign shares its
+     line with the first areas, the last area shares its line with the lamp and the dial, and the last
+     section shares its line with the row's tools. A nav that kept its box took whole lines, and left
+     the callsign, the clock and one wrapped button each alone on a line of its own. The order on
+     screen is still the document's, and each nav is still a landmark with its name.
+   · The areas are drawn tighter (the readability floor's 12 px, no gear), the clock keeps its digits
+     and drops its "UTC" tag (its tooltip says it), and the operator's cell keeps a smaller floor. (The Now
+     button is its arrow alone at every size: see the Dashboard switch.)
+   · The row still packs its tools and its transmit buttons to the right: an empty grower stands after
+     the last section (the nav's own `::after`, a flex item of the row like its buttons), so the line
+     the sections end on gives its free room there, and a line the tools or the transmit buttons take
+     alone packs right as at every size. */
+[data-viewport='xs'] .shell-bar {
+  --shell-area-pad: 5px;
+  --chrome-bar-gap: 4px;
+}
+[data-viewport='xs'] .shell-areas,
+[data-viewport='xs'] .shell-sections {
+  display: contents;
+}
+[data-viewport='xs'] .shell-sections::after {
+  content: '';
+  flex: 1 1 0;
+}
+[data-viewport='xs'] .shell-row {
+  column-gap: 3px;
+}
+/* The tools keep the room the row's wider gap gave them on both sides, as padding: a margin on them or
+   on the transmit buttons could split a line's free room and take the buttons off the right end. */
+[data-viewport='xs'] .shell-tools {
+  padding: 0 5px;
+}
+[data-viewport='xs'] .shell-area {
+  min-height: 28px;
+  font-size: calc(12px * var(--text-scale));
+}
+[data-viewport='xs'] .shell-area > svg,
+[data-viewport='xs'] .shell-bar > .utc-clock .utc-label {
+  display: none;
+}
+[data-viewport='xs'] .shell-bar > .topbar-opchip {
+  min-width: 4.5em;
+}
+
+/* ── the second row ────────────────────────────────────────────────────────────────────────────── */
+.shell-row {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  /* Every line of the row packs to the RIGHT: the sections take a line's free room (below), so on a line
+     of their own the tools and the transmit buttons still stand at the right end. */
+  justify-content: flex-end;
+  column-gap: 8px;
+  row-gap: 2px;
+  box-sizing: border-box;
+  min-height: 34px;
+  padding: 0 10px;
+  background: var(--bg);
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.shell-row-label {
+  flex: none;
+  font-size: var(--label-size, calc(12px * var(--text-scale)));
+  font-weight: var(--label-weight, 600);
+  letter-spacing: var(--label-tracking, 0.08em);
+  text-transform: var(--label-transform, uppercase);
+  color: var(--label-color, var(--text-faint));
+  white-space: nowrap;
+}
+.shell-sections {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  /* The row's one grower: it takes the free room of its line, its buttons packed to the left. */
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* THE EDIT BAR (components/BoardEditBar) stands over the sections' own box while a board is edited: out of flow, so
+   the row is the same row in both states. Its words give way first (they shrink and are cut); its buttons do not. */
+.shell-sections[data-editing] {
+  position: relative;
+}
+.shell-edit {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  /* Cut sideways only: its buttons are the row's 28 px, taller than a short tab's box, and stand centred on it. */
+  overflow-x: clip;
+  overflow-y: visible;
+  background: var(--bg);
+}
+/* A free board's own window (components/BoardWindow): its head, then the board. */
+.board-window {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.board-window-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.board-window-name {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-window-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font-size: calc(12px * var(--text-scale));
+}
+.board-window-gone {
+  margin: auto;
+  color: var(--text-dim);
+}
+.shell-edit-inline {
+  position: static;
+  flex: 1 1 auto;
+  min-height: 28px;
+}
+.shell-edit-words {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: clip;
+  overflow-y: visible;
+  white-space: nowrap;
+  font-size: calc(12px * var(--text-scale));
+}
+.shell-edit-badge {
+  /* Gives way after the size's words and before a button does: the caps on every panel say the board is being
+     edited too, and a button cut off the row cannot be pressed. */
+  flex: 0 50 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.shell-edit-name {
+  flex: 0 10 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.shell-edit-size,
+.shell-edit-paused {
+  /* The first to give way. */
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-faint);
+}
+.shell-edit-paused {
+  color: var(--state-warn);
+}
+.shell-edit .theme-chip {
+  flex: none;
+}
+.shell-edit-btn {
+  min-width: 28px;
+  justify-content: center;
+}
+.shell-edit .theme-chip[aria-disabled='true'] {
+  opacity: 0.5;
+}
+.shell-section {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: calc(12.5px * var(--text-scale));
+}
+/* Greyed in place (the Club Board with contest mode off): it keeps its place and its name, and says why. */
+.shell-section.unavailable {
+  opacity: 0.5;
+  cursor: default;
+}
+.shell-section.unavailable:hover {
+  background: transparent;
+  color: var(--text-dim);
+}
+.shell-order-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: calc(12px * var(--text-scale));
+  cursor: pointer;
+}
+.shell-order-reset:hover {
+  color: var(--text);
+}
+
+/* The screen's tools, then the transmit buttons: the row's right end. Rigid on a line they fit; on a
+   window narrower than the tools themselves (the FT screens' on a small window) they take a line of
+   their own and wrap inside it, packed to the right, so none is ever off the window's edge. */
+.shell-tools {
+  flex: 0 1 auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.shell-row .theme-chip {
+  min-height: 28px;
+  font-size: calc(12px * var(--text-scale));
+  white-space: nowrap;
+}
+.shell-row .rx-level-label,
+.shell-row .slot-label,
+.shell-row .timesync,
+.shell-row .dt-readout,
+.shell-row .clock-repair-btn,
+.shell-row .clock-repair-note {
+  font-size: calc(12px * var(--text-scale));
+  white-space: nowrap;
+}
+/* THE ROW'S WIDTH DOES NOT FOLLOW THE RADIO'S STATE: the cells whose words change with it (Sync, DT, the
+   Tx cycle's Auto button, the mode button) keep a floor wide enough for their usual words, so a state
+   coming or going does not re-flow the row. */
+.shell-row .timesync {
+  box-sizing: border-box;
+  min-width: 8.5em;
+}
+.shell-row .dt-readout {
+  display: inline-block;
+  min-width: 8ch;
+}
+.shell-row .tx-period > .tier-btn:first-child {
+  min-width: 5.5em;
+}
+.shell-row .tier-menu-btn {
+  min-width: 5.5em;
+  justify-content: center;
+}
+/* The FT screens' groups at the row's height: no pill round the group, 28 px buttons. */
+.shell-row .tier-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.shell-row .tier-btn {
+  min-height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill, 999px);
+  white-space: nowrap;
+}
+.shell-row .tier-btn small {
+  font-size: calc(12px * var(--text-scale));
+}
+.shell-row .slot-clock,
+.shell-row .clock-stack,
+.shell-row .clock-repair {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+.shell-row .slot-count {
+  font-size: calc(13px * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+  /* The countdown's digits change every tenth of a second: a fixed cell, so the row never re-flows. */
+  display: inline-block;
+  min-width: 5ch;
+  text-align: right;
+}
+/* The FT screens at the small size: the eleven pills fold into the one mode button and the Tx cycle
+   loses its small captions (the button and its menu keep every mode). */
+[data-viewport='sm'] .shell-row .tier-toggle:not(.tx-period) > .tier-btn:not(.tier-menu-btn),
+[data-viewport='xs'] .shell-row .tier-toggle:not(.tx-period) > .tier-btn:not(.tier-menu-btn),
+[data-viewport='sm'] .shell-row .tx-period small,
+[data-viewport='xs'] .shell-row .tx-period small {
+  display: none;
+}
+[data-viewport='sm'] .shell-row .tier-menu-btn,
+[data-viewport='xs'] .shell-row .tier-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+/* The slot timing folded behind its button (the screens with no cockpit, where the row's line cannot
+   hold it beside the transmit buttons): the button's face is the clock chip, and the panel hangs
+   under the ROW, at its right end, over the screen, so nothing below it moves. Under the row and
+   not under the button: where the row has wrapped, the transmit buttons are on the line below the
+   button, and the panel must never lie over them. A stop control of the screen that it covers is
+   mirrored above it by the stop layer, as under every overlay. */
+.shell-row {
+  position: relative;
+}
+.shell-timing {
+  display: inline-flex;
+  align-items: center;
+}
+.shell-timing-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 0 9px;
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--pill-bg, transparent);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.shell-timing-btn:hover,
+.shell-timing-btn[aria-expanded='true'] {
+  color: var(--text);
+  background: var(--pill-sel-bg, var(--bg-elev-2));
+}
+.shell-timing-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 10px;
+  z-index: 60;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  width: max-content;
+  max-width: min(60em, calc(var(--vw-eff, 100vw) - 20px));
+  padding: var(--space-2) var(--space-3);
+  background: var(--panel);
+  border: var(--hairline, 1px) solid var(--border);
+  border-radius: var(--radius-panel, var(--radius-sm));
+  box-shadow: var(--shadow);
+}
+/* The row's tightest level: the button's face is the chip's dot alone (its words are clipped, and are
+   still the button's name), and the tools' spacing gives back at least the room the button takes, so
+   the row is no wider than it is with no slot timing in it. The transmit buttons, their spacing and
+   the row's right edge are not touched. */
+.shell-row[data-fit='3'],
+.shell-row[data-fit='4'] {
+  column-gap: 4px;
+  padding-left: 6px;
+}
+.shell-row[data-fit='3'] .shell-tools,
+.shell-row[data-fit='4'] .shell-tools {
+  column-gap: 4px;
+}
+.shell-row[data-fit='3'] .shell-tools .tier-btn,
+.shell-row[data-fit='4'] .shell-tools .tier-btn {
+  padding: 0 7px;
+}
+.shell-row[data-fit='3'] .shell-tools .theme-chip,
+.shell-row[data-fit='4'] .shell-tools .theme-chip {
+  padding-left: calc(var(--space-2) - 2px);
+  padding-right: calc(var(--space-2) - 2px);
+}
+.shell-row[data-fit='3'] .shell-timing-btn,
+.shell-row[data-fit='4'] .shell-timing-btn {
+  padding: 0 5px;
+}
+.shell-row[data-fit='3'] .shell-timing-btn > .timesync,
+.shell-row[data-fit='4'] .shell-timing-btn > .timesync {
+  min-width: 0;
+  max-width: 8px;
+  overflow: hidden;
+}
+.shell-timing-btn > .timesync > .dot {
+  flex: none;
+}
+/* The slot timing off the FT screens is drawn from md up, as the top bar drew it: at the small size
+   the row there keeps its lines for the sections and the transmit buttons. Operate and Tempo
+   (`.shell-row--ft`) keep it at every size. */
+[data-viewport='sm'] .shell-row:not(.shell-row--ft) :is(.slot-clock, .clock-stack, .timesync, .clock-repair, .dt-readout, .shell-timing),
+[data-viewport='xs'] .shell-row:not(.shell-row--ft) :is(.slot-clock, .clock-stack, .timesync, .clock-repair, .dt-readout, .shell-timing) {
+  display: none;
+}
+/* Where the row is tight (md and narrower) the area's own word gives its room to the tools: the area
+   is already the lit button in the bar above. */
+[data-viewport='xs'] .shell-row-label,
+[data-viewport='sm'] .shell-row-label,
+[data-viewport='md'] .shell-row-label {
+  display: none;
+}
+/* …and wherever the row's line is full (its fit level, shell/useBarFit): the word is the first thing
+   to leave it, before the slot timing folds. */
+.shell-row[data-fit='1'] .shell-row-label,
+.shell-row[data-fit='2'] .shell-row-label,
+.shell-row[data-fit='3'] .shell-row-label,
+.shell-row[data-fit='4'] .shell-row-label {
+  display: none;
+}
+
+/* ⛔ THE ROW'S TRANSMIT BUTTONS (contract 4): the last item, at the right end, 32 px tall, never
+   hidden or shrunk. On whichever line of the row they stand, that line packs to the right. */
+.shell-tx {
+  flex: none;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.shell-tx .op-btn {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill, 999px);
+  white-space: nowrap;
+}
+/* TX On and TX Off are one button with two words, and the four stand at the row's right end, so a
+   wider word would move this button's own left edge (Tune, Stop TX and Hold Tx are to its right and
+   never move for it). Its floor holds the wider word, TX Off: 3.5em of text at the stock font, with
+   the button's 24 px of padding and its two hairlines beside it, so the box is the same with either
+   word at every text size. The two words are the same in all nine languages until the transmit
+   controls are translated; that batch re-measures this floor. */
+.shell-tx .op-btn.monitor {
+  min-width: calc(3.7em + 26px);
+}
+
+/* ── the side stage ────────────────────────────────────────────────────────────────────────────── */
+/* The body's last child, at every size (shell/SideStage). A SLOT, not a box: what it holds (the dashboard,
+   cockpit-panes.css `.dash-rail`) is the shell's flex item beside the screen, its width the stored one fitted
+   into the window, so the stage never overlays a cockpit and adds no box of its own. Empty, it is `hidden`
+   and takes no room. */
+.shell-stage {
+  display: contents;
+}
+.shell-stage[hidden] {
+  display: none;
+}
+
+/* ── the "what moved" guide ────────────────────────────────────────────────────────────────────── */
+.shell-moved-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-body);
+}
+.shell-moved-table th,
+.shell-moved-table td {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: var(--hairline, 1px) solid var(--border-soft);
+}
+.shell-moved-table thead th {
+  font-size: var(--label-size, var(--fs-label));
+  font-weight: var(--label-weight, 600);
+  letter-spacing: var(--label-tracking, 0.06em);
+  text-transform: var(--label-transform, uppercase);
+  color: var(--label-color, var(--text-faint));
+}
+.shell-moved-table tbody th {
+  font-weight: 600;
+  color: var(--text);
+}
+.shell-moved-table td {
+  color: var(--text-dim);
+}
+.shell-moved-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-3);
+}
+/* The FT screen's slots in the row (shell/shellSlots): the radio line's station tools and FT's board tools. Each is
+   one rigid group on the line, its controls side by side; as a block it shrank and stacked its own controls. */
+.shell-row .mode-tools,
+.shell-row .board-tools {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* FT's board tools at the row's own chip size: the cockpit header's pill metrics made the row wrap in Spanish,
+   Italian and Russian at 1366 px (shell-probe). */
+.shell-row .board-tools .clt-opt,
+.shell-row .board-tools .cockpit-map-btn {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: calc(12px * var(--text-scale));
+}
+/* THE BOARD CONTROL NEVER WRAPS THE ROW (components/BoardControl). The row stands over the transmit strip: a second
+   line moves Stop TX. Up to md the control is at its least: no segment for the operator's own board (it is in the
+   menu, ticked), and the menu's button is its arrow, the word kept for the accessible name only. FT's second row in
+   German, Spanish, French, Italian, Japanese and Russian at 1366 px, and Phone's and CW's at 1152 px once a board of
+   the operator's own exists, wrapped with the word and the segment drawn (shell and radioframe probes). */
+[data-viewport='xs'] .shell-row .board-tools :is(.board-own-seg, .board-own-only),
+[data-viewport='sm'] .shell-row .board-tools :is(.board-own-seg, .board-own-only),
+[data-viewport='md'] .shell-row .board-tools :is(.board-own-seg, .board-own-only) {
+  display: none;
+}
+[data-viewport='xs'] .shell-row .board-tools .board-menu-word,
+[data-viewport='sm'] .shell-row .board-tools .board-menu-word,
+[data-viewport='md'] .shell-row .board-tools .board-menu-word {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+.shell-row .board-tools .board-menu-btn {
+  position: relative;
+}
+/* …and the row's last fold (ShellBars `data-boards-folded`): the factory boards' segments leave the line for the
+   control's menu, which lists every board with its tick. */
+.shell-row[data-boards-folded] .board-tools .cockpit-layout-toggle {
+  display: none;
+}

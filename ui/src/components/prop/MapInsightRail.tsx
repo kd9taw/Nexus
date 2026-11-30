@@ -33,6 +33,7 @@ export function MapInsightRail({
   outlook,
   onBandClick,
   activeBand,
+  foldedByDefault = false,
 }: {
   prop: PropagationSnapshot
   /** The current path/general outlook (selected station's path, else the no-selection
@@ -40,8 +41,14 @@ export function MapInsightRail({
   outlook?: PathPrediction | null
   onBandClick?: (band: string) => void
   activeBand?: string | null
+  /** With no fold on record for this window, the rail starts folded (a board whose boxes already stand
+   *  beside the map). The operator's own fold or unfold is kept either way. */
+  foldedByDefault?: boolean
 }) {
-  const [collapsed, setCollapsed] = useState(() => surfaceGet(COLLAPSE_KEY) === '1')
+  const [collapsed, setCollapsed] = useState(() => {
+    const stored = surfaceGet(COLLAPSE_KEY)
+    return stored === '1' || (stored !== '0' && foldedByDefault)
+  })
   const toggle = () =>
     setCollapsed((v) => {
       const nv = !v

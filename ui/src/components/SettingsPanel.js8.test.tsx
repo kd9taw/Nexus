@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
-// Settings ▸ Digital ▸ JS8 — the section exists, sits where the registry says (the Digital
-// tab, its own <fieldset id="settings-js8"> between PSK and SSTV), and its controls edit the
+// Settings ▸ JS8 — the section exists, sits where the registry says (the JS8 tab, its one
+// <fieldset id="settings-js8">), and its controls edit the
 // fields interfaces.md §3.2 names. Defaults are asserted the JS8Call way (spec G3): auto-reply
 // ON, relay ON, HB-ack OFF, all five speeds decoded (JS8Call 3.0's every-speed decode). The five
 // speed switches write ONE number (js8RxSpeeds, a bitmask: slow 1 · normal 2 · fast 4 · turbo 8
@@ -108,7 +108,7 @@ afterEach(cleanup)
 
 async function openJs8(): Promise<HTMLFieldSetElement> {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Digital' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'JS8' }))
   // The panel renders once the settings promise lands; wait on a JS8 control, not the legend
   // (the word "JS8" also appears in hint text).
   await screen.findByText('Transmit speed')
@@ -134,13 +134,12 @@ function control(fs: HTMLElement, label: string): HTMLElement {
   return el as HTMLElement
 }
 
-describe('Settings ▸ Digital ▸ JS8', () => {
-  it('is one fieldset on the Digital tab, between PSK and SSTV, with the registry label as legend', async () => {
+describe('Settings ▸ JS8', () => {
+  it('is the one fieldset on the JS8 tab, with the registry label as legend', async () => {
     const fs = await openJs8()
     expect(fs.querySelector('legend')!.textContent).toBe('JS8')
     const ids = Array.from(document.querySelectorAll('fieldset.settings-section')).map((f) => f.id)
-    expect(ids.indexOf('settings-js8')).toBe(ids.indexOf('settings-psk') + 1)
-    expect(ids.indexOf('settings-sstv')).toBe(ids.indexOf('settings-js8') + 1)
+    expect(ids).toEqual(['settings-js8'])
   })
 
   it('reads the JS8Call defaults: auto-reply on, relay on, HB-ack off, five speeds decoded', async () => {
@@ -397,7 +396,7 @@ async function clickSave() {
 // be transmitted" (HoldPTT, Configuration.cpp:2404) and "Allow Tx frequency changes while
 // transmitting" (TxQSYAllowed, :2305), its TX-offset half. A settings file from before them carries
 // neither key, and reads off.
-describe('Settings ▸ Digital ▸ JS8 ▸ Sending', () => {
+describe('Settings ▸ JS8 ▸ Sending', () => {
   it('Hold PTT between frames and Allow TX offset changes while sending read off, and save on', async () => {
     const fs = await openJs8()
     for (const label of ['Hold PTT between frames', 'Allow TX offset changes while sending']) {
@@ -441,7 +440,7 @@ describe('Settings ▸ Digital ▸ JS8 ▸ Sending', () => {
 // 1226-1231), while this form may be open. The form's Save carries only what the operator changed,
 // over the settings the backend holds at the Save, and its edit of that list is made against the
 // list as it is then: a station the rule added after Settings opened is never written away.
-describe('Settings ▸ Digital ▸ JS8: the never-acknowledge list the 55-minute rule adds to', () => {
+describe('Settings ▸ JS8: the never-acknowledge list the 55-minute rule adds to', () => {
   it('keeps a station the rule added while Settings was open, the list edited or not', async () => {
     const loaded = { ...defaultSettings, ...js8Defaults, mycall: 'KD9TAW', mygrid: 'EN52', js8HbAckDeny: ['N0XYZ', 'K9ZZZ'] }
     api.get('getSettings').mockImplementation(() => Promise.resolve(loaded as never))

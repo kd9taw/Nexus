@@ -2,7 +2,7 @@
 // `scripts/browser-probe --desktop atu`.
 //
 // The probe serves src/probe/atu.tsx with the app's own Vite config at the representative screens
-// (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), in the dark and the light theme,
+// (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %, under the comfort floor, and the floor up to 4K at 200 %), in the dark and the light theme,
 // and asserts:
 //   · nothing scrolls sideways: the page, the strip and its control group are no wider than they show;
 //   · TX On, Tune, ATU and Stop TX are each the topmost thing where they stand;
@@ -25,10 +25,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, metrics } from './sizes.mjs'
+import { SAFETY_CORE, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SIZES = CORE
+const SIZES = SAFETY_CORE
 const THEMES = ['dark', 'light']
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 

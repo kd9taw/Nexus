@@ -10,6 +10,7 @@ import { esNowcastLine, getoutLine, openingsLine } from './paneFormat'
 import type { PaneContext } from './paneContext'
 import type { GettingOut, HeardMe, OpeningView } from '../../types'
 import type { Units } from '../../units'
+import { vhfGettingOut } from '../../features/conditions/vhfOnly'
 
 // 965 km is 600 mi; 644 km is 400 mi.
 const heard = (call: string, octant: string, km: number): HeardMe => ({
@@ -95,5 +96,16 @@ describe('the opening Basic lines', () => {
   it('Es nowcast: the reach of the Es opening in the chosen unit', () => {
     expect(esNowcastLine(ctx('imperial', { prop }))).toBe('6m OPEN SW — ~600 mi Sporadic-E, 5 stns.')
     expect(esNowcastLine(ctx('metric', { prop }))).toBe('6m OPEN SW — ~965 km Sporadic-E, 5 stns.')
+  })
+})
+
+describe('the Getting Out line on the 6m/VHF board', () => {
+  // The board is handed only the reports on 6 m and up (features/conditions/vhfOnly); HF reports it left out
+  // must not read as "nobody hears you".
+  const hfOnly: GettingOut = { count: 2, maxKm: 965, reports: [heard('DL1AA', 'NE', 965), heard('G4XYZ', 'E', 644)] }
+  it('says there are no 6 m reports yet, not that there are no reports at all', () => {
+    const line = getoutLine(ctx('metric', { intent: 'vhf', getout: vhfGettingOut(hfOnly) }))
+    expect(line).toContain('6 m and up')
+    expect(line).not.toBe(getoutLine(ctx('metric', { intent: 'dx', getout: { count: 0, maxKm: 0, reports: [] } })))
   })
 })

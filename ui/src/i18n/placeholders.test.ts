@@ -250,7 +250,14 @@ describe('call sites agree with their catalog entries', () => {
     // 97 with the contest setup dialog, and the one added was LOOKED AT: `t(k)` in
     // `ContestSetupWizard.tsx`, the step dots reading the dialog's own `STEPS` table, the registry
     // shape again (96 on the tree before it). Its keys stay checked as literals in `titleKey` entries.
-    expect(allSkipped, 'call sites with a computed key or spread params').toBeLessThan(98)
+    //
+    // 99 with the shell (the global bar's areas and the "what moved" guide), and the two added were
+    // LOOKED AT, each a table read by its own row: `t(area.labelKey)` in `shell/areas.ts` (`areaLabel`,
+    // the one place an area's word is read, over the `AREAS` table) and `t(key)` in `shell/WhatMoved.tsx`
+    // (the guide's rows, `MOVED_ROWS` in shell/whatMoved.ts). Their keys stay checked as literals in
+    // `labelKey` and `whatKey`/`fromKey`/`toKey` entries. The navigation's `t(sub.titleKey)` is not one of
+    // the two: it was counted already, and came with the rail's table when that moved to `shell/ShellNav.tsx`.
+    expect(allSkipped, 'call sites with a computed key or spread params').toBeLessThan(100)
   })
 
   it('supplies every value its entry asks for', () => {

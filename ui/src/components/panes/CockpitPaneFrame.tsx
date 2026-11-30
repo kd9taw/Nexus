@@ -35,6 +35,7 @@ import { PaneCloseButton } from './PaneCloseButton'
  *  A placement input like the frame's own, never a size a pane declares. */
 export function paneRoleStyle({
   fit,
+  stretch,
   weight,
   share,
   split,
@@ -42,6 +43,7 @@ export function paneRoleStyle({
   lowFloor,
 }: {
   fit?: 'content'
+  stretch?: boolean
   weight?: number
   share?: number
   split?: number
@@ -55,7 +57,7 @@ export function paneRoleStyle({
   const stock = floor ? `max(${lowered}, var(${floor}, 0px))` : lowered
   const named = floor != null || lowFloor != null
   return fit === 'content'
-    ? { flex: '0 0 auto' }
+    ? { flex: stretch ? '1 0 auto' : '0 0 auto' }
     : share != null || split != null
       ? ({
           ...(share != null ? { '--pane-share': share } : {}),
@@ -70,6 +72,7 @@ export function CockpitPaneFrame({
   paneId,
   children,
   fit,
+  stretch,
   weight,
   share,
   split,
@@ -104,6 +107,11 @@ export function CockpitPaneFrame({
    *  fenced to those two shell rules by cockpit-panes.test.ts: inherited into a
    *  region's tier-2/3 `overflow: hidden` it would be the clip bug reborn. */
   fit?: 'content'
+  /** A content-fit frame that also takes its box's SPARE height (`flex: 1 0 auto`): never under its
+   *  content, so it is still a strip, but as tall as the box it stands in where that is taller. For a
+   *  strip in a board cell beside a taller strip (features/boards), so no blank is left under it. A
+   *  typed placement input from the host, like `fit` itself. Ignored without fit. */
+  stretch?: boolean
   /** Fill share among fill siblings, default 1 (CW gives DECODE 3). Ignored with fit. */
   weight?: number
   /** The OPERATOR'S share for a fill pane that a PaneSeam splits (the panel record's
@@ -160,7 +168,7 @@ export function CockpitPaneFrame({
       aria-label={title}
       // Inline, not a class: a per-pane styling hook is what this component refuses to
       // have, and an inline placement cannot be outranked or forked in either sheet.
-      style={paneRoleStyle({ fit, weight, share, split, floor, lowFloor })}
+      style={paneRoleStyle({ fit, stretch, weight, share, split, floor, lowFloor })}
     >
       {/* THE HEAD IS THE PANE'S GRIP (2026-10-08): in a cockpit that arranges by drag (panes/PaneDrag), a
           pane is picked up by its title. Only a pane the operator can close is marked — one with an id in

@@ -28,6 +28,7 @@ import { t, type MessageKey } from '../i18n'
 import type { LoggedQso, UploadStatus } from '../types'
 import type { LogSortKey } from './logQuery'
 import { parkRefs } from './potaActivation'
+import { displayDate, displayUtcDay } from './dateFormat'
 
 export type LogColumnGroup = 'contact' | 'location' | 'qsl' | 'uploads' | 'contest' | 'station'
 
@@ -77,8 +78,16 @@ export const ACTIONS_TRACK = `minmax(${ACTIONS_W}, ${ACTIONS_W})`
  *  Country and Notes, which cut to a tooltip, and never from what a contact is scanned by. Read in
  *  real Chrome at 1024×768 (the supported floor) by `scripts/browser-probe --desktop logbook`. */
 const CALL_TRACK = 'minmax(96px, 1fr)'
-const DATE_TRACK = 'minmax(84px, 1fr)'
-const TIME_TRACK = 'minmax(64px, 0.6fr)'
+/** THE DATE AND THE TIME SHARE THEIR 1.6fr EVENLY, and the time's floor is its HEADER's width. The pair
+ *  was divided 1.0/0.6, the ratio of `2026-09-14` to `00:58`, with a 64 px floor under the time: enough
+ *  for `14:06:22`, and too little for "TIME (UTC)" with the sort mark it carries whenever the log is in
+ *  time order (the default), which needs 80 px at the default size. So the header read "TIME (UTC…" on
+ *  every window under about 2000 px, while the date beside it stood 40 px wider than a date is. Even
+ *  shares give each what it needs (a date 84 px, the time's header 80) without taking a px from any
+ *  other column: the pair's total is the 1.6fr it always was. A longer translation of the header
+ *  breaks onto a second line (Logbook.css), never cut. */
+const DATE_TRACK = 'minmax(84px, 0.8fr)'
+const TIME_TRACK = 'minmax(84px, 0.8fr)'
 const QSL_TRACK = 'minmax(88px, 0.7fr)'
 
 /** Every column, in the order the table shows them. */
@@ -365,6 +374,26 @@ export function logTableMinWidth(cols: readonly LogColumn[], saved: LogColumnsSa
   return px ? `calc(${rem}rem + ${px}px)` : `${rem}rem`
 }
 
+/** CSS px a column's text reads whole in, per `fr` of its share, at the default text size: a callsign,
+ *  a date, a frequency or a country name is never cut, with no slack beyond it. */
+const USEFUL_PX_PER_FR = 100
+/** The notes cell holds free text, which reads better wider: it counts three times its share. */
+const USEFUL_NOTES_FACTOR = 3
+
+/** The width, in the app's own CSS px, past which the table only spreads its columns apart: each
+ *  column's reading width (a saved width as it is, the action cluster's fixed track, a share as
+ *  `USEFUL_PX_PER_FR`), plus the row's gaps (10 px) and side padding. The docked contact card takes
+ *  what the window has beyond it. */
+export function logTableUsefulPx(cols: readonly LogColumn[], saved: LogColumnsSaved): number {
+  let px = 32 + Math.max(0, cols.length - 1) * 10
+  for (const c of cols) {
+    const w = c.id === 'actions' ? c.minPx : saved.widths[c.id]
+    if (w !== undefined) px += w
+    else px += parseFloat(/([\d.]+)fr\)?$/.exec(c.track)?.[1] ?? '0') * USEFUL_PX_PER_FR * (c.id === 'notes' ? USEFUL_NOTES_FACTOR : 1)
+  }
+  return Math.round(px)
+}
+
 /** The choice with column `id` shown or hidden. A fixed column does not move. */
 export function withColumnShown(saved: LogColumnsSaved, id: string, on: boolean): LogColumnsSaved {
   const c = BY_ID.get(id)
@@ -409,11 +438,16 @@ export function eqslAg(q: LoggedQso): boolean {
   return extraTag(q, 'APP_EQSL_AG')?.toUpperCase() === 'Y'
 }
 
-/** An ADIF date (`YYYYMMDD`) as the table prints dates; anything else as it came. */
+/** An ADIF date (`YYYYMMDD`) as the table prints dates — ISO, or the operator's date format;
+ *  anything else as it came. */
 export function adifDate(v: string | null): string | null {
   if (!v) return null
   const m = /^(\d{4})(\d{2})(\d{2})$/.exec(v)
-  return m ? `${m[1]}-${m[2]}-${m[3]}` : v
+  if (!m) return v
+  const iso = `${m[1]}-${m[2]}-${m[3]}`
+  // A day that does not exist (20261302) is shown as stored, never rolled into another one.
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
+  return d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] ? displayDate(d, 'utc', () => iso) : iso
 }
 
 /** The sent and received exchange of a contest contact: the exchange as logged, else the ADIF
@@ -504,7 +538,7 @@ export function addedColumnText(q: LoggedQso, id: string): string | null {
     case 'eqslRcvdDate':
       return adifDate(extraTag(q, 'EQSL_QSLRDATE'))
     case 'qslSentDate':
-      return q.qslSent?.dateUnix ? new Date(q.qslSent.dateUnix * 1000).toISOString().slice(0, 10) : null
+      return q.qslSent?.dateUnix ? displayUtcDay(new Date(q.qslSent.dateUnix * 1000)) : null
     case 'contest':
       return q.contest?.contestId?.trim() || null
     case 'exchSent':

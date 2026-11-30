@@ -27,6 +27,7 @@ import { CwCockpit } from './CwCockpit'
 import type { AppSnapshot } from '../types'
 import type { CwPanelId, PanelLayoutApi } from '../features/panelState'
 import { CW_PANELS, panelStorageKey, usePanelLayout } from '../features/panelState'
+import { publishFeedBoards } from '../features/selfFed/feeds'
 
 const decodeState = {
   text: 'CQ CQ DE KD9TAW',
@@ -960,7 +961,8 @@ describe('the large TX meters pane', () => {
   })
 
   it('with a feed directly under it, shares a divider with that feed', async () => {
-    await renderCockpit({ panels: ticked(), neededBoard: { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} } as never })
+    publishFeedBoards({ neededBoard: { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} } })
+    await renderCockpit({ panels: ticked() })
     stubWidth(document.querySelector('.cockpit-panes')!, 1800)
     act(() => fire!())
     await frame()

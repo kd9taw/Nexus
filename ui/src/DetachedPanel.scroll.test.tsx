@@ -128,6 +128,9 @@ vi.mock('./api', async () => {
   out.contestUnmerged = vi.fn().mockResolvedValue([])
   out.getNeedAlerts = vi.fn().mockResolvedValue([])
   out.getAllSpots = vi.fn().mockResolvedValue([])
+  // The POTA map pop-out's Parks layer feeds itself, and its Reach rings follow the bands those
+  // activators are on, so the feed is a list too.
+  out.getOtaMapSpots = vi.fn().mockResolvedValue([])
   out.parksCount = vi.fn().mockResolvedValue(0)
   out.huntedParksCount = vi.fn().mockResolvedValue(0)
   // Read through the global for the same reason as the snapshot: this factory runs while

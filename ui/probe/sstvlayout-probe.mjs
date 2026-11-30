@@ -5,7 +5,8 @@
 // Send/Stop bar. The composer lays the picture and its options side by side and wraps them by its own width. This
 // probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts swapped for
 // probe/waterfalls-api.ts, opens SSTV with fresh storage at every size class (xs, sm, md, lg, xl) at 100 % and at
-// 175 %, in English and in Russian, and asserts:
+// the largest scale the app offers there, in English and in Russian, and asserts (under the comfort floor, xs and sm,
+// checks 2, 3 and 4's alarms: the layout itself is best effort there):
 //   1. THE COMPOSER IS AT THE FOOT. On screen, the composer stands below the gallery (and below the meters pane
 //      when it shows), and the Send/Stop bar is below the composer.
 //   2. NO STOP CONTROL MOVES. Stop TX (the strip) and Stop (the bar) stand where they stood, to the pixel, after the
@@ -41,28 +42,34 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, LAPTOP, QHD, UHD } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FHD_175, FLOOR_150, LAPTOP, QHD, UHD } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
 const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 const STUB_API = join(UI, 'probe', '__sstvlayout-api.ts')
-/** [class, window W, H, pinned UI scale, the OS's scaling as a device pixel ratio]: each class at 100 % and at 175 %
- *  (effective width = W / scale). The screens are probe/sizes.mjs's — sm at 100 % is the floor (1366×768 at the OS's
- *  175 %); xs (700×800, 900×600) and 4320×2160 are windows off the matrix, the only way to those classes there. */
+/** [class, window W, H, pinned UI scale, the OS's scaling as a device pixel ratio]: each class at 100 %, and at the
+ *  largest scale the app offers there (useScale.ts `scaleCeiling`: 125 % on 1920×1080, 175 % from 2560×1440), with
+ *  effective width = W / scale. The screens are probe/sizes.mjs's — sm at 100 % is 1366×768 at the OS's 175 %; xs
+ *  (700×800) and 4320×2160 are windows off the matrix, the only way to those classes there. xs and sm are under the
+ *  comfort floor: there the stop (2), reach (3) and alarm (4) checks hold, the layout ones do not (`belowFloor`). */
 const S = (cls, s, scale) => [cls, s.w, s.h, scale, s.scale]
 const SIZES = [
-  ['xs', 700, 800, '100'], S('sm', FLOOR, '100'), S('md', LAPTOP, '100'), S('lg', FHD, '100'), S('xl', QHD, '100'),
-  ['xs', 900, 600, '175'], S('sm', FHD, '175'), S('md', QHD, '175'), S('lg', UHD, '175'), ['xl', 4320, 2160, '175'],
-  // The floor screen unscaled at the app's 150 and 175 % (check 6 was measured red at 175 %).
-  S('sm', LAPTOP, '150'), S('sm', LAPTOP, '175'),
+  ['xs', 700, 800, '100'], S('sm', BELOW_FLOOR, '100'), S('md', LAPTOP, '100'), S('lg', FHD, '100'), S('xl', QHD, '100'),
+  S('md', FHD, '125'), S('md', QHD, '175'), S('lg', UHD, '175'), ['xl', 4320, 2160, '175'],
+  // The windows the app's own 175 % and 150 % used to make on small screens, now reached by the OS's scaling (or, for
+  // 900×600 at 175 %, its effective 514×342): under the floor, held to the stop, reach and alarm checks.
+  ['xs', 514, 342, '100'], S('sm', FHD_175, '100'), S('sm', FLOOR_150, '100'),
 ]
+/** Whether a row's window is under the comfort floor (1366×768 CSS px). */
+const belowFloor = ([, W, H]) => W < 1366 || H < 768
 const LANGS = ['en', 'ru']
 /** SSTVLAYOUT_ONLY=<class>:<scale>:<lang> runs that one page and no controls, and SSTVLAYOUT_ONLY=controls the
  *  controls alone (debugging aids). */
 const ONLY = process.env.SSTVLAYOUT_ONLY?.split(':') ?? null
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { sstv: true } })
-const SEL = 'main.sstv-view'
+// SSTV stands in its board frame (the main window's screen).
+const SEL = 'main.board-frame[data-frame="sstv"]'
 /** The engine's sentence for a dropped picture, long enough to wrap at 175 %. */
 const DROPPED = 'SSTV: the picture was dropped while it waited for the transmitter, because transmit went off.'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -113,6 +120,8 @@ const STOPS = `(async () => {
 const ORDER = `(async () => {
   const s = document.querySelector(${JSON.stringify(SEL)}); const col = s.querySelector('.cockpit-col')
   s.scrollTop = s.scrollHeight; if (col) col.scrollTop = col.scrollHeight
+  // In the board frame a stack scrolls in its own cell: each to its end, as the column was.
+  for (const c of s.querySelectorAll('.board-cell')) c.scrollTop = c.scrollHeight
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   const box = (sel) => { const e = s.querySelector(sel); return e ? e.getBoundingClientRect() : null }
   const comp = box('[data-pane="txcompose"]'), gal = box('[data-pane="gallery"]'), met = box('[data-pane="txMetersPane"]'), bar = box(':scope > .sstv-tx-bar')
@@ -152,8 +161,14 @@ const REACH_SETUP = `(() => {
       const a = clipScrolled(e); if (a) { a.scrollTop = 0; a.scrollLeft = 0; await frame(); continue }
       if (topmost(e)) return true
     }
+    // Every 6 px of the shell's scroll: on the smallest windows the strip and the bar park over all of the shell but
+    // a band or two some 14 px high, and a coarser walk steps over a band (at 900×600 and 175 % a 24 px walk found the
+    // composer's warning in the band under the bar or missed it by where the chrome above happened to end).
     const max = s.scrollHeight - s.clientHeight
-    for (let y = 0; y <= max + 5; y += 24) { s.scrollTop = Math.min(y, max); await frame(); if (topmost(e)) return true }
+    // Fine enough to land in the narrowest band the parked strip and bar leave: at 900×600 at 175 % they cover all of
+    // SSTV's 179 px scrollport but about 15 px, and a 24 px step stepped over it, so whether a control was found
+    // depended on where its own offset happened to fall (a 50 px change in the header's height turned three to red).
+    for (let y = 0; y <= max + 5; y += 4) { s.scrollTop = Math.min(y, max); await frame(); if (topmost(e)) return true }
     return false
   }
   // A file input is drawn hidden inside its label (the "Choose image" button): the label is what is clicked.
@@ -169,7 +184,8 @@ const REACH_END = `(async () => {
   const warn = s.querySelector('.sstv-tx-notice.warn')
   if (!warn) alarms.push('the composer warning never appeared')
   else if (!(await reach(warn))) alarms.push('the composer warning is hidden')
-  const alert = s.querySelector(':scope > .sstv-tx-bar [role=alert]')
+  // The bar's alert, or in the board frame the strip's note, where the frame says it.
+  const alert = s.querySelector(':scope > .sstv-tx-bar [role=alert]') ?? s.querySelector(':scope > .cockpit-txstrip .dstrip-note [role=alert]')
   if (!alert) alarms.push('the bar alert never appeared')
   else {
     for (const where of ['top', 'end']) {
@@ -310,12 +326,14 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
     await sleep(1200)
     // Check 5: the waterfall's divider, by real keys.
     m.divider = await (async () => {
-      const at = await evaluate(`(() => { const s = document.querySelector(${JSON.stringify(SEL)}); s.scrollTop = 0; const d = s.querySelector(':scope > .pane-splitter'); const st = s.querySelector(':scope > .sstv-canvas'); if (!d || !st) return null; if (getComputedStyle(d).display === 'none') return { hidden: true }; d.focus({ preventScroll: true }); return { h: Math.round(st.getBoundingClientRect().height), travel: Number(d.getAttribute('aria-valuemax')) - Number(d.getAttribute('aria-valuemin')) } })()`)
+      const at = await evaluate(`(() => { const s = document.querySelector(${JSON.stringify(SEL)}); s.scrollTop = 0; const d = s.querySelector(':scope > .pane-splitter') ?? s.querySelector('.board-head-seam'); const st = s.querySelector(':scope > .sstv-canvas') ?? s.querySelector(':scope > .board-head'); if (!d || !st) return null; if (getComputedStyle(d).display === 'none') return { hidden: true }; d.focus({ preventScroll: true }); return { h: Math.round(st.getBoundingClientRect().height), travel: Number(d.getAttribute('aria-valuemax')) - Number(d.getAttribute('aria-valuemin')) } })()`)
       if (at == null) return { none: true }
       if (at.hidden) return { hidden: true }
       const travel = at.travel
       // Up: a stock stage on a short window already stands at the most its neighbours' floors leave it.
-      const h = () => evaluate(`Math.round(document.querySelector(${JSON.stringify(SEL)} + ' > .sstv-canvas').getBoundingClientRect().height)`)
+      // The stage the divider sizes: the view's RX stage, or in the board frame the head (the waterfall's row).
+      const stage = `(document.querySelector(${JSON.stringify(SEL)} + ' > .sstv-canvas') ?? document.querySelector(${JSON.stringify(SEL)} + ' > .board-head'))`
+      const h = () => evaluate(`Math.round(${stage}.getBoundingClientRect().height)`)
       for (let i = 0; i < 3; i++) await key('ArrowUp', 'ArrowUp', 38)
       await sleep(200)
       let grown = await h()
@@ -323,7 +341,7 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
       if (grown === at.h) { for (let i = 0; i < 3; i++) await key('ArrowDown', 'ArrowDown', 40); await sleep(200); grown = await h() }
       await key('Backspace', 'Backspace', 8)
       await sleep(200)
-      const back = await evaluate(`Math.round(document.querySelector(${JSON.stringify(SEL)} + ' > .sstv-canvas').getBoundingClientRect().height)`)
+      const back = await evaluate(`Math.round(${stage}.getBoundingClientRect().height)`)
       return { at: at.h, grown, back, travel }
     })()
     return m
@@ -332,9 +350,17 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
   }
 }
 
-function reds(name, m) {
+function reds(name, m, best = false) {
   const out = []
   if (m.gone !== undefined) return [`${name}: the SSTV screen went away after the meters pane was ticked: ${JSON.stringify(m.gone)}`]
+  // Under the comfort floor: no stop control moves, every control stays reachable and no transmit alarm is hidden. The
+  // layout itself (the composer's place, the meters pane whole, the divider, nothing sideways) is best effort.
+  if (best) {
+    const r = [...m.moved, ...m.reach.alarms]
+    if (m.reach.page > 0) r.push(`the page scrolls ${m.reach.page} px`)
+    if (m.reach.unreached.length) r.push(`never on screen and topmost: ${m.reach.unreached.join(', ')}`)
+    return r.map((x) => `${name}: ${x}`)
+  }
   if (m.metersVia === 'none' || !m.meters) out.push(`${name}: the large meters pane could not be ticked (${m.metersVia})`)
   if (!m.dropped) out.push(`${name}: the picture never loaded into the composer`)
   for (const r of m.moved) out.push(`${name}: ${r}`)
@@ -377,19 +403,20 @@ try {
       console.log(`sstvlayout-probe: ${name.padEnd(26)} composer ${m.order.reads}, meters via ${m.metersVia} (whole at scroll ${JSON.stringify(m.metersWhole?.found ?? null)}, header pin ${m.metersWhole?.pin}), ${m.reach.n} controls, ` +
         `${m.reach.unreached.length} unreachable, ${m.moved.length} stop moves, ${m.reach.alarms.length} hidden alarms, ${m.divider.hidden ? 'divider hidden (sm/xs)' : `divider ${m.divider.at}→${m.divider.grown}→${m.divider.back} (travel ${m.divider.travel} px)`}`)
       for (const n of m.reach.notes) console.log(`sstvlayout-probe:   note: ${n}`)
-      for (const r of reds(name, m)) red(r)
+      for (const r of reds(name, m, belowFloor(size))) red(r)
     }
   }
   // THE CONTROLS.
   const controls = [
-    ['the composer ordered above the gallery', ['md', 1366, 768, '100'], '[data-pane="txcompose"] { order: -1 }', (r) => r.includes('not below the gallery')],
-    ['a region sized by its content', ['md', 1366, 768, '100'], '.cockpit-panes { flex: 0 0 auto !important; min-height: 0 !important }', (r) => r.includes('moved after')],
+    // SSTV stands in its board frame: the composer is a widget of a board cell, and the region is the board canvas.
+    ['the composer ordered above the gallery', ['md', 1366, 768, '100'], '[data-widget="sstvComposer"] { order: -1 }', (r) => r.includes('not below the gallery')],
+    ['a region sized by its content', ['md', 1366, 768, '100'], '.board-canvas { flex: 0 0 auto !important; min-height: 0 !important }', (r) => r.includes('moved after')],
     ['a composer body clipped to two lines', ['md', 1366, 768, '100'], '[data-pane="txcompose"] .pane-body { overflow: hidden !important; max-height: 2.5em !important }', (r) => r.includes('never on screen') || r.includes('hidden')],
     // Check 6's: an opaque band over all of the window but its bottom 120 px (a parked surface too tall for the pane, as
     // the pinned header was): no meters pane (186 px here since the half-size dials, 245 in 1.24.0) is whole in what is
     // left. Sized from the window's foot, not as a share of it: a 60 % band left 307 px and stopped failing once the
     // dials' pane shrank to 186 (main 932c1c882, review round 2).
-    ['an opaque band over the window down to its last 120 px', ['sm', 1366, 768, '175'], 'body::after { content: ""; position: fixed; left: 0; right: 0; top: 0; height: calc(100% - 120px); z-index: 99999; background: #000 }', (r) => r.includes('meters pane')],
+    ['an opaque band over the window down to its last 120 px', ['md', 1366, 768, '100'], 'body::after { content: ""; position: fixed; left: 0; right: 0; top: 0; height: calc(100% - 120px); z-index: 99999; background: #000 }', (r) => r.includes('meters pane')],
   ]
   for (const [what, size, css, hit] of ONLY && ONLY[0] !== 'controls' ? [] : controls) {
     const m = await run(size, 'en', css)

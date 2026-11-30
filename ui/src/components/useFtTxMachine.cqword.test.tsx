@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+//
+// THE TX6 CQ WORD, PICKED AND TYPED, TOLD TO THE ENGINE (components/useFtTxMachine). WSJT-X 3.0.2 has one word, `m_CQtype`,
+// set by finishing a Tx6 edit (`on_tx6_editingFinished`, mainwindow.cpp 10075-10087) and read by `genCQMsg` (9466) every
+// time Tx6 is written again; its box is what it keys. Nexus keeps the box here and the run in the engine, so a word
+// picked from the dock's CQ chip, or left by a finished edit, is told to the engine at once (`setCqType`), and the box
+// follows the engine's word when it changes there (an activation started or stopped). Picking sends nothing.
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { renderHook, act, cleanup, render, fireEvent } from '@testing-library/react'
+import { useFtTxMachine, type FtTxMachineInput } from './useFtTxMachine'
+import { TxPanel } from './TxPanel'
+import type { AppSnapshot } from '../types'
+import * as api from '../api'
+
+vi.mock('../api', () => ({
+  clearDxCall: vi.fn(async () => ({})),
+  setDxBox: vi.fn(async () => {}),
+  startCq: vi.fn(async () => ({})),
+  startRunning: vi.fn(async () => ({})),
+  rewriteCq: vi.fn(async () => ({})),
+  setCqType: vi.fn(async () => ({})),
+}))
+vi.mock('../toast', () => ({ pushToast: vi.fn() }))
+
+afterEach(cleanup)
+beforeEach(() => vi.clearAllMocks())
+
+function snapOf(over: Partial<AppSnapshot> = {}): AppSnapshot {
+  return { mycall: 'W8NET', mygrid: 'EN91', stations: [], qso: null, radio: { dialMhz: 14.074, transmitting: false }, ...over } as unknown as AppSnapshot
+}
+
+function mount(snap = snapOf()) {
+  const p = (s: AppSnapshot): FtTxMachineInput => ({ snap: s, tier: 'FT8' as never, preferRrr: false, dxClearTick: 0, onOverrideTx: vi.fn() })
+  const h = renderHook((q: FtTxMachineInput) => useFtTxMachine(q), { initialProps: p(snap) })
+  return { h, rerender: (s: AppSnapshot) => h.rerender(p(s)) }
+}
+
+describe('a word picked from the chip', () => {
+  it('writes Tx6 again with it, tells the engine, and sends nothing', () => {
+    const { h } = mount()
+    expect(h.result.current.tx6).toBe('CQ W8NET EN91')
+    act(() => h.result.current.pickCqType('POTA'))
+    expect(h.result.current.tx6).toBe('CQ POTA W8NET EN91')
+    expect(h.result.current.cqType).toBe('POTA')
+    expect(api.setCqType).toHaveBeenCalledWith('POTA')
+    expect(api.startCq).not.toHaveBeenCalled()
+    expect(api.startRunning).not.toHaveBeenCalled()
+    act(() => h.result.current.pickCqType(null))
+    expect(h.result.current.tx6).toBe('CQ W8NET EN91')
+    expect(api.setCqType).toHaveBeenLastCalledWith(null)
+  })
+  it('replaces a hand-typed grid or free text, as Generate does', () => {
+    const { h } = mount()
+    act(() => h.result.current.handleTx6('CQ W8NET EN91AB'))
+    act(() => h.result.current.pickCqType('DX'))
+    expect(h.result.current.tx6).toBe('CQ DX W8NET EN91')
+  })
+  it('Tx 6 then calls the CQ with the word, as typed', () => {
+    const { h } = mount()
+    act(() => h.result.current.pickCqType('POTA'))
+    act(() => h.result.current.doTx(6))
+    expect(api.startCq).toHaveBeenCalledWith(null, 'CQ POTA W8NET EN91')
+  })
+  it('a contest that runs typed CQ (no WSJT-X activity) calls the picked word through its Running', () => {
+    const { h } = mount(snapOf({ contestCqTyped: true } as Partial<AppSnapshot>))
+    act(() => h.result.current.pickCqType('NA'))
+    act(() => h.result.current.doTx(6))
+    expect(api.startRunning).toHaveBeenCalledWith(null, 'CQ NA W8NET EN91')
+  })
+  it('a nonstandard call tells the engine nothing (it has no directed CQ)', () => {
+    const { h } = mount(snapOf({ mycall: 'PJ4/K1ABC' }))
+    act(() => h.result.current.pickCqType('DX'))
+    expect(api.setCqType).not.toHaveBeenCalled()
+  })
+})
+
+describe('a word typed into Tx6', () => {
+  it('shows on the chip as it is typed, and reaches the engine when the edit is finished', () => {
+    const { h } = mount()
+    act(() => h.result.current.handleTx6('CQ NA W8NET EN91'))
+    expect(h.result.current.cqType).toBe('NA')
+    expect(api.setCqType, 'not on every key').not.toHaveBeenCalled()
+    act(() => h.result.current.finishTx6Edit())
+    expect(api.setCqType).toHaveBeenCalledWith('NA')
+  })
+  it('an edit that leaves the engine’s word as it was tells it nothing', () => {
+    const { h } = mount(snapOf({ cqType: 'NA' } as Partial<AppSnapshot>))
+    act(() => h.result.current.handleTx6('CQ NA W8NET EN91AB'))
+    act(() => h.result.current.finishTx6Edit())
+    expect(api.setCqType).not.toHaveBeenCalled()
+  })
+})
+
+describe('the classic Tx panel’s Tx6', () => {
+  it('a finished edit (Enter, or the box left) is the machine’s finishTx6Edit there too', () => {
+    const done = vi.fn()
+    const msgs = { tx1: '', tx2: '', tx3: '', tx4: '', tx5: '', tx6: 'CQ W8NET EN91' }
+    const c = render(
+      <TxPanel dxCall="" dxGrid="" onDxCall={vi.fn()} onDxGrid={vi.fn()} messages={msgs} tx5="" onTx5={vi.fn()} tx6="CQ NA W8NET EN91"
+        onTx6={vi.fn()} onTx6Done={done} nextIndex={null} onTx={vi.fn()} onGenerate={vi.fn()} onClear={vi.fn()} qsoMacros={[]} />,
+    ).container
+    const box = c.querySelector<HTMLInputElement>('.txp-cq-edit')!
+    fireEvent.keyDown(box, { key: 'Enter' })
+    fireEvent.blur(box)
+    expect(done).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the engine’s word, changed there (an activation, another window)', () => {
+  it('a cockpit mounted mid-session starts from it', () => {
+    const { h } = mount(snapOf({ cqType: 'DX' } as Partial<AppSnapshot>))
+    expect(h.result.current.cqType).toBe('DX')
+    expect(h.result.current.tx6).toBe('CQ DX W8NET EN91')
+  })
+  it('the box and the chip follow it: an activation started, then stopped', () => {
+    const { h, rerender } = mount()
+    act(() => rerender(snapOf({ cqType: 'POTA' } as Partial<AppSnapshot>)))
+    expect(h.result.current.cqType).toBe('POTA')
+    expect(h.result.current.tx6).toBe('CQ POTA W8NET EN91')
+    act(() => rerender(snapOf({ cqType: null } as Partial<AppSnapshot>)))
+    expect(h.result.current.cqType).toBeNull()
+    expect(h.result.current.tx6).toBe('CQ W8NET EN91')
+    expect(api.setCqType, 'the box tells back nothing').not.toHaveBeenCalled()
+  })
+  it('the box’s own word coming back does not write the box again (a typed grid stays)', () => {
+    const { h, rerender } = mount()
+    act(() => h.result.current.handleTx6('CQ NA W8NET EN91AB'))
+    act(() => h.result.current.finishTx6Edit())
+    act(() => rerender(snapOf({ cqType: 'NA' } as Partial<AppSnapshot>)))
+    expect(h.result.current.tx6).toBe('CQ NA W8NET EN91AB')
+  })
+})

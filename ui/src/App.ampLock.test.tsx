@@ -123,12 +123,10 @@ describe('the dashboard rail beside a cockpit', () => {
 describe('a box in a cockpit’s own columns', () => {
   it.each(BOTH)('%s', async (_what, onAir) => {
     serve(snapshot(onAir))
-    localStorage.setItem(
-      'nexus.panels.operate.main',
-      JSON.stringify({ v: 2, state: { box1: 'docked', recall: 'removed' }, share: {}, boxes: { box1: 'amp' } }),
-    )
-    await mountOn('operate')
-    const b = await boxButton(`${COCKPIT_MAIN.operate} .pane-frame[data-pane="box1"]`)
+    // CW's own columns: FT's screen is a board frame, whose board holds widgets, not the stored boxes.
+    localStorage.setItem('nexus.panels.cw.main', JSON.stringify({ v: 2, state: { box1: 'docked' }, share: {}, boxes: { box1: 'amp' } }))
+    await mountOn('cw')
+    const b = await boxButton(`${COCKPIT_MAIN.cw} .pane-frame[data-pane="box1"]`)
     expect(b.disabled).toBe(onAir)
   })
 })

@@ -41,7 +41,11 @@ import { azimuthLabel, azimuthTitle, azimuthTo, type LatLon } from '../grid'
 import { useEntityCentroids } from '../features/entityCentroids'
 import { callCardTrigger, qrzPageOf } from './CallCard'
 import { CallRowMenu, isMenuKey, useMenuFocusReturn } from './CallRowMenu'
+import { firstClickRow, useFirstClick } from '../useFirstClick'
 import { useWatchMatch, watchColorStyle, type WatchColor } from '../watchlist'
+import { useSignalOrder } from '../features/signalOrder'
+import { decodeSignals, leadSignal } from '../features/needSignals'
+import type { SignalId } from '../tokens/signals'
 
 /**
  * The pane's invariant vocabulary — never translated, never locale-formatted.
@@ -441,6 +445,8 @@ export function OperateDecodes({
   // #299 — the watch list, live, for the colour an entry gives its station's row. Which rows are
   // watched is still the station's call (the `Wanted` need); this only says in what colour.
   const watchOf = useWatchMatch()
+  // The frame's colour order, where it colours rows by the signals (FT's board frame); null elsewhere.
+  const signalOrder = useSignalOrder()
   // Entity centroids for the azimuth beside the country. Most decodes carry no grid
   // (only CQ/grid messages do), so without this the heading would appear on a
   // minority of rows and read as a glitch rather than a feature.
@@ -705,9 +711,17 @@ export function OperateDecodes({
 
   const selectedUp = selectedCall?.trim().toUpperCase() || null
 
+  // A double-click acts on the row its FIRST click landed on (useFirstClick), by entry id since one
+  // call can have many rows: a period's decodes landing between the two clicks moves the rows (the
+  // feed follows its newest line), and the second click would otherwise act on what slid under it.
+  // Only which row acts is decided here; the scrolling is usePinnedScroll's, untouched.
+  const firstClick = useFirstClick((id) => drawn.find((x) => x.id === id))
+
   // WSJT-X double-click dispatch: Alt = toggle session ignore; Ctrl = populate
   // DX fields + move RX onto the signal (no QSO start, no TX arm); plain = work.
-  const handleDouble = (e: React.MouseEvent, d: DecodeEntry) => {
+  const handleDouble = (e: React.MouseEvent, under: DecodeEntry) => {
+    const d = firstClick.double(under.id)
+    if (!d) return
     // A row heard before a band or mode change is display only: answering it here would start a
     // QSO on the band or mode it was not heard on.
     if (!d.from || d.heard) return
@@ -744,11 +758,12 @@ export function OperateDecodes({
 
   // The row handlers read the LATEST render's values through `live`, so `rowActions` can be one
   // object for the pane's lifetime and leave the memoised rows' props alone.
-  const live = useRef({ roving, handleDouble, onSelectDecode, closeMenu, menuFocus })
-  live.current = { roving, handleDouble, onSelectDecode, closeMenu, menuFocus }
+  const live = useRef({ roving, handleDouble, onSelectDecode, closeMenu, menuFocus, firstClick })
+  live.current = { roving, handleDouble, onSelectDecode, closeMenu, menuFocus, firstClick }
   const rowActions = useMemo<RowActions>(
     () => ({
-      click: (index, d) => {
+      click: (index, d, detail) => {
+        if (!live.current.firstClick.click(d.id, detail)) return
         live.current.roving.setActive(index)
         if (d.from && !d.heard)
           live.current.onSelectDecode?.(d.from, gridFromMessage(d.message), d.message, d.snr)
@@ -969,6 +984,7 @@ export function OperateDecodes({
         ref={scrollRef}
         onScroll={shown.length > 0 ? onScroll : undefined}
         onKeyDown={roving.containerProps.onKeyDown}
+        {...firstClick.containerProps}
       >
         {shown.length === 0 &&
           // TWO different empty states, and conflating them cost a field report its
@@ -1088,6 +1104,7 @@ export function OperateDecodes({
                 actions={rowActions}
                 watchColor={watchOf({ call: d.from, entity: d.country, grid: d.grid })?.color}
                 menuOpen={menu?.id === d.id}
+                signalOrder={signalOrder}
               />
             </Fragment>
           )
@@ -1100,7 +1117,8 @@ export function OperateDecodes({
 /** The parent's row handlers, through one stable object (see `rowActions`), so a memoised row
  *  never re-renders just because a handler closure was rebuilt. */
 interface RowActions {
-  click: (index: number, d: DecodeEntry) => void
+  /** `detail` is the click's count: a later click of a double-click begun on another row is ignored. */
+  click: (index: number, d: DecodeEntry, detail: number) => void
   double: (e: React.MouseEvent, d: DecodeEntry) => void
   menu: (e: React.MouseEvent | React.KeyboardEvent, d: DecodeEntry) => void
   closeMenu: () => void
@@ -1128,6 +1146,9 @@ interface DecodeRowViewProps {
   /** Not read: a locale switch must redraw rows whose data did not change. */
   locale: string
   actions: RowActions
+  /** The highlight list's colour order where the frame colours rows by the signals (features/signalOrder): the row
+   *  is marked with the meaning that colours it. Null elsewhere: no mark, the row's own look. */
+  signalOrder: readonly SignalId[] | null
   /** #299 — the colour the operator gave the watch entry naming this station, if any: its watch
    *  mark (row tint and WATCH chip) paints in it instead of the lime. A string, so the memo holds. */
   watchColor?: WatchColor
@@ -1157,6 +1178,7 @@ const DecodeRowView = memo(function DecodeRowView({
   actions,
   watchColor,
   menuOpen,
+  signalOrder,
 }: DecodeRowViewProps) {
   const hlStyle = hlEntry
     ? {
@@ -1175,6 +1197,7 @@ const DecodeRowView = memo(function DecodeRowView({
   // surface's mode is the tier, the mode every row here is decoded in: a "new mode" need
   // is for one mode, so an FT4 need never marks a row on the FT8 feed.
   const needs = resolveDecodeNeeds(d, band, alerts, tier, needScopes)
+  const signal = signalOrder ? leadSignal(decodeSignals(d, needs.cats), signalOrder) : null
   // Beam heading for this row: the decode's own grid when it sent one, else
   // the centre of its entity (marked `~`), else nothing at all.
   const az = azimuthTo(myGrid, d.grid, d.country, centroids)
@@ -1184,6 +1207,8 @@ const DecodeRowView = memo(function DecodeRowView({
         className={`decode-row ${rowClass(d, needs.rowNeed)}${selected ? ' selected' : ''}${ignored ? ' ignored' : ''}${d.refilled ? ' refilled' : ''}`}
         role="option"
         data-pin-key={d.id}
+        data-signal={signal ?? undefined}
+        {...firstClickRow(d.id)}
         aria-selected={selected}
         aria-label={
           d.from
@@ -1210,7 +1235,7 @@ const DecodeRowView = memo(function DecodeRowView({
         onFocus={() => actions.focus(index)}
         style={rowStyle}
         aria-haspopup={d.from ? 'menu' : undefined}
-        onClick={() => actions.click(index, d)}
+        onClick={(e) => actions.click(index, d, e.detail)}
         onDoubleClick={(e) => actions.double(e, d)}
         onContextMenu={(e) => actions.menu(e, d)}
         onKeyDown={(e) => actions.menu(e, d)}

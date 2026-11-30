@@ -7,6 +7,7 @@
 // one can take the tag away. The strip's own behaviour is LogEntry.huntClear.test.tsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
+import { lastSection, pressNav } from './shell/nav.testkit'
 
 // THE STATION: one hunt, set on the POTA / SOTA view, that only `clear_hunt_target` ends. Every answer
 // that carries the station's snapshot names it, as the engine's would.
@@ -88,11 +89,7 @@ function tagIn(root: string): Promise<HTMLElement> {
 
 /** ModeNav's button for a section, by its visible label (App.dashRail.test.tsx's helper). */
 function navTo(label: string): void {
-  const btn = [...document.querySelectorAll<HTMLButtonElement>('.mode-nav .mode-btn')].find(
-    (b) => b.querySelector('.mode-label')?.textContent === label,
-  )
-  expect(btn, `no navigation button labelled ${label}`).toBeTruthy()
-  fireEvent.click(btn!)
+  pressNav(label)
 }
 
 describe('the hunt tag’s ✕ on every log line that shows it', () => {
@@ -119,6 +116,8 @@ describe('after the ✕, the POTA / SOTA view', () => {
   // The view itself, not a box of it (`data-ota-box`).
   const VIEW = 'section.pota-view:not([data-ota-box])'
   it('has nothing waiting at the top', async () => {
+    // The operator's last cockpit was Phone, so the Operate area reopens there.
+    lastSection('phone')
     await mountOn('pota')
     // CONTROL — the same hunt shows there before the ✕.
     await waitFor(() => expect(document.querySelector(`${VIEW} .pota-hunt-banner`), 'premise: the hunt’s banner').toBeTruthy())

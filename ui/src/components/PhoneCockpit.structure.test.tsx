@@ -32,6 +32,8 @@ import { PhoneCockpit } from './PhoneCockpit'
 import type { AppSnapshot } from '../types'
 import { PHONE_PANEL_IDS, PHONE_PANELS, panelStorageKey, usePanelLayout } from '../features/panelState'
 import type { PanelLayoutApi, PhonePanelId } from '../features/panelState'
+import { saveKeyerFold } from '../features/keyerFold'
+import { publishFeedBoards } from '../features/selfFed/feeds'
 
 // THE BUDGET (2026-10-09). The slowest case here, "hiding ANY panel in the vocabulary leaves every…", takes 0.36 s
 // and 0.36 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than one
@@ -106,7 +108,11 @@ beforeEach(() => {
     unobserve() {}
   } as unknown as typeof ResizeObserver
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  // The voice keyer's fold is the dock's own key (features/keyerFold): a case that folds it leaves nothing behind.
+  localStorage.clear()
+})
 
 /** jsdom has no layout: clientWidth is 0 unless stubbed. */
 function stubWidth(el: Element, w: number) {
@@ -413,12 +419,18 @@ describe('PhoneCockpit pane-grid shell', () => {
     expect(document.querySelector('.cockpit-header')).not.toBeNull()
   })
 
-  it('the voice keyer is a panel now: docked by default, gone when the operator hides it', () => {
+  it('the voice keyer is NO panel: open by default, no pane id hides it, and gone only when the operator folds it', () => {
     renderCockpit({ panels: fakePanels() })
-    expect(document.querySelector('[data-pane="voiceKeyer"]'), 'keyer not docked by default').not.toBeNull()
+    expect(document.querySelector('[data-pane="voiceKeyer"]'), 'keyer not open by default').not.toBeNull()
     cleanup()
-    renderCockpit({ panels: fakePanels(['voiceKeyer']) })
-    expect(document.querySelector('[data-pane="voiceKeyer"]'), 'keyer survived its own ⊞ entry').toBeNull()
+    // Every id of the vocabulary hidden: the keyer is none of them.
+    renderCockpit({ panels: fakePanels([...PHONE_PANEL_IDS]) })
+    expect(document.querySelector('[data-pane="voiceKeyer"]'), 'a pane id hid the keyer').not.toBeNull()
+    cleanup()
+    // Folded through its own key (the dock's fold button and the ⊞ entry kept for it both write it).
+    saveKeyerFold('folded')
+    renderCockpit({ panels: fakePanels() })
+    expect(document.querySelector('[data-pane="voiceKeyer"]'), 'keyer survived its own fold').toBeNull()
     // Hiding the keyer is a stop, never a strand: PTT is untouched, and the pane's own
     // unmount aborts the message (PhoneCockpit.keyerHide.test.tsx renders the real one).
     expect(document.querySelector('.cockpit-txdock .ph-ptt')).not.toBeNull()
@@ -436,9 +448,10 @@ describe('PhoneCockpit pane-grid shell', () => {
     // only thing that can take them away — so the rig's silence no longer empties anything
     // and the operator has to untick them too. Weakening this case to "two ticks and a
     // silent rig" would have left it passing while asserting nothing.
+    saveKeyerFold('folded')
     renderCockpit({
       snap: makeSnap({ nb: null, nr: null, nrLevel: null, agc: null }),
-      panels: fakePanels(['bandActivity', 'voiceKeyer', 'receiver', 'transmitter']),
+      panels: fakePanels(['bandActivity', 'receiver', 'transmitter']),
     })
     const region = document.querySelector('.cockpit-panes')!
     stubWidth(region, 1800)
@@ -634,9 +647,11 @@ describe('PhoneCockpit Spots and Needed feeds', () => {
     spotsBoard: { bandPlan: [], selectedCall: null, onSelect: () => {}, onWork: () => {} },
     neededBoard: { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} },
   }
-  const withFeeds = (panels = fakePanels()) => (
-    <PhoneCockpit snap={makeSnap()} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels} {...wiring} />
-  )
+  // The two boards are self-fed (features/selfFed/feeds): published as App would stage them.
+  const withFeeds = (panels = fakePanels()) => {
+    publishFeedBoards({ spotsFeed: { rows: [], board: wiring.spotsBoard }, neededBoard: wiring.neededBoard })
+    return <PhoneCockpit snap={makeSnap()} theme="dark" onWorkSpot={() => {}} spots={[]} panels={panels} />
+  }
   const framesIn = (col: Element) =>
     [...col.querySelectorAll(':scope > .pane-frame')].map((f) => (f as HTMLElement).dataset.pane)
   async function tier(region: Element, width: number) {
@@ -712,20 +727,21 @@ describe('PhoneCockpit Spots and Needed feeds', () => {
   it('the feeds alone hold their tracks, and no track is ever left empty', async () => {
     // Everything else unticked: at tier 3 Spots holds the leading track and Needed the middle one,
     // so an ultrawide still gets three — none of them empty (the "empty black" rule counts them).
-    const r = render(withFeeds(fakePanels(['bandActivity', 'voiceKeyer', 'receiver', 'transmitter'])))
+    saveKeyerFold('folded')
+    const r = render(withFeeds(fakePanels(['bandActivity', 'receiver', 'transmitter'])))
     const region = document.querySelector('.cockpit-panes')!
     await tier(region, 1800)
     expect(region.getAttribute('data-cols')).toBe('3')
     let cols = region.querySelectorAll(':scope > .cockpit-col')
     expect([...cols].map(framesIn)).toEqual([['spots'], ['needed'], ['log', 'stats']])
     // Spots alone as well: nothing for a middle track, so an ultrawide stays at two.
-    r.rerender(withFeeds(fakePanels(['bandActivity', 'voiceKeyer', 'receiver', 'transmitter', 'needed'])))
+    r.rerender(withFeeds(fakePanels(['bandActivity', 'receiver', 'transmitter', 'needed'])))
     await frame()
     expect(region.getAttribute('data-cols')).toBe('2')
     cols = region.querySelectorAll(':scope > .cockpit-col')
     expect([...cols].map(framesIn)).toEqual([['spots'], ['log', 'stats']])
     // …and Needed alone, with nothing in the leading track at tier 3: two, Needed leading.
-    r.rerender(withFeeds(fakePanels(['bandActivity', 'voiceKeyer', 'receiver', 'transmitter', 'spots'])))
+    r.rerender(withFeeds(fakePanels(['bandActivity', 'receiver', 'transmitter', 'spots'])))
     await frame()
     expect(region.getAttribute('data-cols')).toBe('2')
     cols = region.querySelectorAll(':scope > .cockpit-col')
@@ -1160,7 +1176,8 @@ describe('the large TX meters pane', () => {
   })
 
   it('with a feed directly under it, shares a divider with that feed', async () => {
-    renderCockpit({ panels: ticked(), neededBoard: { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} } as never })
+    publishFeedBoards({ neededBoard: { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} } })
+    renderCockpit({ panels: ticked() })
     stubWidth(document.querySelector('.cockpit-panes')!, 1800)
     act(() => fire!())
     await frame()

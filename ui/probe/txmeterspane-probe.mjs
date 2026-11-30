@@ -6,10 +6,16 @@
 // smaller than it was, in a shorter pane. The probe serves the REAL app
 // (index.html, main.tsx, App) with the app's own Vite config and src/api.ts swapped for probe/waterfalls-api.ts,
 // keys the radio with readings (100 W, ALC 30 %, SWR 1.2:1), opens FT8, Phone, CW and SSTV with the large meters
-// pane ticked and otherwise fresh storage, on the supported screens at the OS's display scaling (PAGES: 1366×768 at
-// 100–175 % to 4K at 200 %, the app's own scale left to fit itself), and asserts:
+// pane ticked (FT8 and SSTV are digital: their pane is bars and numbers, held to having no face and to check 3 alone;
+// the dial's checks are Phone's and CW's) and otherwise fresh storage, on the supported screens at the OS's display scaling (PAGES: 1366×768, the
+// comfort floor, to 4K at 200 %, the app's own scale left to fit itself), and asserts:
 //   1. THE DIAL IS HALF: each face's scale arc on screen is 50 % ± 5 points (± 10 % of the half) of 1.24.0's on the
-//      same page (BEFORE), in width and in height.
+//      same page (BEFORE), in width and in height. ON THE ONE PAGE WHERE 1.24.0'S OWN FACE WAS SQUEEZED (UNSQUEEZED,
+//      FT at 1366×768 and 175 %), the upper bound is half of its unsqueezed face: a dial is drawn to its face's
+//      width, and there 1.24.0's face stood in a column the navigation rail had narrowed (64.8 px, where FT itself
+//      drew 80.7 at 125 % on the same screen, as Phone, CW and SSTV did on that very page). The shell has no rail,
+//      the column is wider and the face is no longer squeezed, so "half of what it was" there is at most half of
+//      80.7. The lower bound there, and both bounds on every other page, are 1.24.0's own as before.
 //   2. THE READOUT IS NO SMALLER: the name's and the value's glyph boxes are at least 1.24.0's high, each whole inside
 //      its face and clear of the other and of the dial, and in view once the pane is scrolled to wherever 1.24.0's were.
 //   3. THE PANE TAKES ROOM ONLY FROM ITSELF: the pane is shorter than in 1.24.0; and against the SAME tree with the
@@ -25,8 +31,8 @@
 //   4. THE SCALE'S NUMBERS STAY LEGIBLE (review 2026-11-12): they are drawn at 1.24.0's size around the half-size arc,
 //      so each one's glyph box is at least 1.24.0's high, and on every face none overlaps another, the needle (which
 //      reads 100 W, so it points straight at "100"), the band, or the drawing's top edge.
-// THE CONTROLS, run every time: Phone at 1920×1080 100 % with 150 px taken from its log beside the pane must fail check
-// 3; FT8 at 1920×1080 100 % with 1.24.0's dial drawn back by a planted style (the dial's own
+// THE CONTROLS, run every time: Phone at 1920×1080 100 % with its Recent contacts pane beside the pane planted 40 px high must fail check
+// 3; Phone at 1366×768 at 175 % (under the floor) with Stop TX pushed down 40 px must fail check 3's transmit half; FT8 at 1920×1080 100 % with 1.24.0's dial drawn back by a planted style (the dial's own
 // scale taken away) must fail check 1, and FT8 at the floor (1366×768 175 %) with the numbers planted at twice 1.24.0's
 // size must fail check 4, and FT8 at 1920×1080 100 % with the numbers planted at half 1.24.0's size must fail check
 // 4's height. If any passes, its check cannot fail and the probe says so.
@@ -51,7 +57,9 @@ const STUB_API = join(UI, 'probe', '__txmeterspane-api.ts')
 // The supported screens (operator, 2026-11-12: laptops of the last 8–10 years, 1366×768 up, to 4K) at the OS's
 // display scaling, from ui/probe/sizes.mjs (`at()`: a CSS window of the screen divided by the scale, at that
 // devicePixelRatio), with the app's own scale left at its default (auto-fit), so the app fits itself as it does on
-// that laptop. The floor (1366×768 at 175 %, a 780×438 window) and every scaling of it, 1080p, 1200p, 1440p and 4K.
+// that laptop: 1366×768 at 100–175 %, 1080p, 1200p, 1440p and 4K. Under the comfort floor (1366×768 at 125–175 %, 1080p
+// at 150 %) the pane's own sizes are best effort and only check 3's transmit half is held (`safetyFaults`: Stop TX on
+// screen, topmost and where it stood with the pane hidden, and the TX strip's height).
 // The names are this probe's own (BEFORE is keyed by them).
 /** [name, window W, H (CSS px), device scale]. */
 const PAGES = [
@@ -61,12 +69,26 @@ const PAGES = [
 ].map(([sw, sh, pct]) => { const s = at(sw, sh, pct); return [`${sw}×${sh} @${pct} %`, s.w, s.h, s.scale] })
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { sstv: true } })
 /** [name, hash, panel view]. */
+// The one page where 1.24.0 drew its face squeezed by the navigation rail, and the face it drew unsqueezed (check
+// 1 says why this is the upper bound there). A page is added here only with the same evidence: 1.24.0's own
+// larger face for the same pane on the same screen.
+const UNSQUEEZED = { 'FT8 1366×768 @175 %': [80.7, 14.7] }
+// The pages 1.24.0 drew at an app scale under 100 % that the app now draws at 100 %, and the scale it drew them at.
+// Auto scale fitted the main window into a 1200×900 box, 85 % at 1366×768; since the redesign it never goes below
+// 100 % there (useScale MAIN_AUTO_FLOOR, the laptop layout at the floor, the operator's call), so every face on the page,
+// the dial with it, is drawn 1 / 0.85 larger for that alone. Check 1's half is of 1.24.0's dial in the app's own units:
+// its on-screen size here divided by this scale, times the page's own (--ui-zoom). Readouts are still held to 1.24.0's
+// on-screen size. A page is added here only with the same evidence: 1.24.0's own app scale on it.
+const SCALED_SINCE = { 'Phone 1366×768 @100 %': 0.85, 'CW 1366×768 @100 %': 0.85 }
 const VIEWS = [
   ['FT8', 'operate', 'operate'],
   ['Phone', 'phone', 'phone'],
   ['CW', 'cw', 'cw'],
   ['SSTV', 'sstv', 'sstv'],
 ]
+/** The digital cockpits among them: their pane draws bars and numbers and no face (the operator, 2026-11-22: no analog
+ *  element in a digital cockpit, src/analogFaces.ts), so they are held to that and to check 3, not to the dial's checks. */
+const DIGITAL = new Set(['FT8', 'SSTV'])
 const RADIO = { rigKeyed: true, transmitting: true, txPoW: 100, txAlc: 0.3, txSwr: 1.2, swrScaleVerified: true, ratedWatts: Number(process.env.PROBE_TXMETERSPANE_RATED ?? 100) }
 const PRINT = process.env.PROBE_TXMETERSPANE_PRINT === '1'
 const ONLY = process.env.PROBE_TXMETERSPANE_ONLY ?? null
@@ -79,7 +101,9 @@ const MEASURE = `(async () => {
   const pane = [...document.querySelectorAll('[data-pane="txMetersPane"]')].find(vis)
   if (!pane) return null
   const faces = [...pane.querySelectorAll('.txmeters-pane-meter')]
-  if (faces.length !== 3) return null
+  // A digital cockpit's pane (FT, SSTV) is bars and numbers, no face at all; Phone's and CW's has the three faces.
+  const bars = pane.querySelector('.ph-txmeters') != null
+  if (faces.length !== 3 && !bars) return null
   const shell = pane.closest('main')
   const body = pane.querySelector('.pane-body') ?? pane
   const R = (q) => ({ l: q.left, t: q.top, r: q.right, b: q.bottom, w: q.width, h: q.height })
@@ -103,7 +127,10 @@ const MEASURE = `(async () => {
   // Where everything stands with no scroll moved, then the pane brought into view (the operator scrolls to it
   // where it stands below the fold) for its faces, and every scroller put back.
   const layout = {
+    bars,
+    faceCount: faces.length,
     vp: document.documentElement.getAttribute('data-viewport'),
+    zoom: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1,
     pane: round(rect(pane)),
     panes: [...shell.querySelectorAll('[data-pane]')].filter((p) => vis(p) && p !== pane && !p.contains(pane) && !pane.contains(p))
       .map((p) => [p.dataset.pane, Math.round(p.getBoundingClientRect().height)]),
@@ -158,7 +185,7 @@ const MEASURE = `(async () => {
   const out = {
     ...layout,
     seenAt: round(rect(pane)),
-    faces: faces.map((f) => {
+    faces: (faces.length === 3 ? faces : []).map((f) => {
       const box = rect(f)
       const arc = rect(f.querySelector('.ph-txneedle-scale'))
       const label = glyph(f.querySelector('.txmeters-pane-label'))
@@ -180,12 +207,12 @@ const MEASURE = `(async () => {
   return out
 })()`
 
-/** Ticks the large meters pane in the shown screen's ⊞ Panels menu, and closes the menu with its own button (Escape
- *  is the app's halt key). */
+/** Ticks the large meters pane in the shown screen's ⊞ Panels menu (in the screen's own head, or FT's in the shell's
+ *  second row), and closes the menu with its own button (Escape is the app's halt key). */
 const TICK = `(async () => {
   const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0
   if ([...document.querySelectorAll('[data-pane="txMetersPane"]')].some(vis)) return 'shown'
-  const btn = [...document.querySelectorAll('main .panels-menu-btn')].find(vis)
+  const btn = [...document.querySelectorAll('main .panels-menu-btn, .board-tools .panels-menu-btn')].find(vis)
   if (!btn) return null
   btn.click()
   await new Promise((r) => setTimeout(r, 300))
@@ -245,7 +272,7 @@ const browser = await chrome()
 
 /** One page: `hash` in a W×H window at `zoom`, the meters pane ticked, measured once it settles. `css` is planted
  *  once the pane has drawn. */
-async function measure(hash, view, [W, H, dpr = 1], css = null, hidden = false) {
+async function measure(hash, view, [W, H, dpr = 1], css = null, hidden = false, plant = null) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
@@ -288,6 +315,7 @@ async function measure(hash, view, [W, H, dpr = 1], css = null, hidden = false) 
     }
     if (!m) return null
     if (css) await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    if (plant) await evaluate(`(() => { ${plant}; return 1 })()`)
     let last = null
     for (let i = 0; i < 40; i++) {
       await sleep(250)
@@ -360,9 +388,13 @@ const BEFORE = {
   "SSTV 3840×2160 @200 %": { pane: 140, arc: [125.5, 22.8], value: 17, label: 12, num: 9, seen: true, panes: { gallery: 140, txcompose: 138 }, floors: { gallery: "min(140px, 100%)", txcompose: "0px" }, stop: [292, 563], strip: 40 },
 }
 
-/** The panes that share the meters pane's column by weight, per view, and so give it room: measured on every page
- *  (FT8's and Phone's give up nothing). Every other pane may give up at most 1 px. */
-const SHARED = { operate: [], phone: [], cw: ['decode'], sstv: ['gallery'] }
+/** The panes that share the meters pane's columns, per view, and so give it room: measured on every page. FT8's board
+ *  frame stands the pane at the foot of its last column, under Band Activity and Rx Frequency, in that stack by weight.
+ *  Phone's and CW's board frames stand it across two columns, over the panes of those two (the contact card, the Stats
+ *  and rig scope strips, the Spots feed, FreeDV, CW's copilot; on a laptop's Strip the Filter and Levels tabs too),
+ *  which are one row shorter while it is ticked. Every other pane may give up at most 1 px. */
+const UNDER = ['contact', 'stats', 'rigscope', 'spots', 'freedv', 'copilot', 'filterDsp', 'levels']
+const SHARED = { operate: ['bandActivity', 'rxfreq'], phone: UNDER, cw: UNDER, sstv: ['gallery'] }
 /** The same page with the pane HIDDEN: the other panes, their floors, Stop TX and the strip (check 3's baseline). */
 const BARE = `(() => {
   const vis = (el) => el && el.closest('[hidden]') == null && el.getBoundingClientRect().width > 0
@@ -382,14 +414,58 @@ const BARE = `(() => {
   }
 })()`
 
+/** Check 3's transmit half alone, for a page under the comfort floor: Stop TX on screen, topmost and where it stood
+ *  with the pane hidden (`bare`), and the TX strip as tall; empty when nothing is wrong. */
+function safetyFaults(tag, m, bare) {
+  const f = []
+  if (!bare) f.push('the page never drew with the pane hidden')
+  else {
+    if (!m.stop?.reach) f.push('Stop TX is not on screen or something covers it')
+    else if (JSON.stringify(m.stop.at) !== JSON.stringify(bare.stop.at)) f.push(`Stop TX moved from ${bare.stop.at} (pane hidden) to ${m.stop.at}`)
+    if (m.strip !== bare.strip) f.push(`the TX strip is ${m.strip} px high with the pane, ${bare.strip} without`)
+  }
+  return f.map((s) => `${tag}: ${s}`)
+}
+
+/** What is wrong with a digital cockpit's page: a face drawn at all, the pane not bars, and check 3 (its room against
+ *  the same page with the pane hidden: no floor changed, nothing outside its column giving up room, the TX strip and
+ *  Stop TX unmoved); under the comfort floor, the transmit half alone. Empty when nothing is. */
+function digitalFaults(tag, m, bare, view, under) {
+  const f = []
+  if (!m.bars || m.faceCount) f.push(`the pane draws ${m.faceCount} needle face(s): a digital cockpit's is bars and numbers`)
+  if (under) return [...f.map((s) => `${tag}: ${s}`), ...safetyFaults(tag, m, bare)]
+  if (!bare) f.push('the page never drew with the pane hidden')
+  else {
+    const was = Object.fromEntries(bare.floors)
+    for (const [id, v] of m.floors) if (was[id] != null && v !== was[id]) f.push(`the ${id} pane's computed floor is ${v} with the pane, ${was[id]} without`)
+    const h0 = Object.fromEntries(bare.panes)
+    const shared = new Set(SHARED[view] ?? [])
+    let given = 0
+    for (const [id, h] of m.panes) {
+      const lost = Math.max(0, (h0[id] ?? h) - h)
+      if (shared.has(id)) given += lost
+      else if (lost > 1) f.push(`the ${id} pane gives up ${lost} px to the pane (it shares no column with it)`)
+    }
+    if (given > m.pane.h + 16) f.push(`the panes sharing its column give up ${given} px for a ${m.pane.h} px pane`)
+    if (!m.stop?.reach) f.push('Stop TX is not on screen or something covers it')
+    else if (JSON.stringify(m.stop.at) !== JSON.stringify(bare.stop.at)) f.push(`Stop TX moved from ${bare.stop.at} (pane hidden) to ${m.stop.at}`)
+    if (m.strip !== bare.strip) f.push(`the TX strip is ${m.strip} px high with the pane, ${bare.strip} without`)
+  }
+  return f.map((s) => `${tag}: ${s}`)
+}
+
 /** What is wrong with one page: its dial and readout against 1.24.0's (`before`), its room against the same page with
  *  the pane hidden (`bare`); empty when nothing is. */
 function faults(tag, m, before, bare, view = null) {
   const f = []
   for (const face of m.faces) {
     for (const [dim, k, i] of [['wide', 'w', 0], ['high', 'h', 1]]) {
-      const ratio = face.arc[k] / before.arc[i]
-      if (Math.abs(ratio - 0.5) > 0.05) f.push(`${face.key}'s dial is ${face.arc[k]} px ${dim}, ${(ratio * 100).toFixed(0)} % of 1.24.0's ${before.arc[i]}`)
+      // 1.24.0's dial at this page's app scale (SCALED_SINCE): its own on every page that kept 1.24.0's scale.
+      const was = SCALED_SINCE[tag] ? Math.round((before.arc[i] / SCALED_SINCE[tag]) * (m.zoom ?? 1) * 10) / 10 : before.arc[i]
+      const ratio = face.arc[k] / was
+      // 1.24.0's face on this page with nothing squeezing it: its own, except on the page UNSQUEEZED names.
+      const free = UNSQUEEZED[tag]?.[i] ?? was
+      if (ratio < 0.45 || face.arc[k] > 0.55 * free) f.push(`${face.key}'s dial is ${face.arc[k]} px ${dim}, ${(ratio * 100).toFixed(0)} % of 1.24.0's ${was}${was !== before.arc[i] ? ` (its ${before.arc[i]} at 1.24.0's ${SCALED_SINCE[tag] * 100} % app scale)` : ''}${free > was ? ` (${((face.arc[k] / free) * 100).toFixed(0)} % of its unsqueezed ${free})` : ''}`)
     }
     if (face.value.h < before.value - 0.5) f.push(`${face.key}'s value is ${face.value.h} px high, under 1.24.0's ${before.value}`)
     if (face.label.h < before.label - 0.5) f.push(`${face.key}'s name is ${face.label.h} px high, under 1.24.0's ${before.label}`)
@@ -416,7 +492,9 @@ function faults(tag, m, before, bare, view = null) {
       if (shared.has(id)) given += lost
       else if (lost > 1) f.push(`the ${id} pane gives up ${lost} px to the pane (it shares no column with it)`)
     }
-    if (given > m.pane.h + 16) f.push(`the panes sharing its column give up ${given} px for a ${m.pane.h} px pane`)
+    // Phone's and CW's pane stands over TWO columns, each of which gives up its row: the allowance is per column.
+    const columns = view === 'phone' || view === 'cw' ? 2 : 1
+    if (given > columns * (m.pane.h + 16)) f.push(`the panes sharing its column give up ${given} px for a ${m.pane.h} px pane`)
     if (!m.stop?.reach) f.push('Stop TX is not on screen or something covers it')
     else if (JSON.stringify(m.stop.at) !== JSON.stringify(bare.stop.at)) f.push(`Stop TX moved from ${bare.stop.at} (pane hidden) to ${m.stop.at}`)
     if (m.strip !== bare.strip) f.push(`the TX strip is ${m.strip} px high with the pane, ${bare.strip} without`)
@@ -445,46 +523,74 @@ try {
     }
     const before = BEFORE[tag]
     const bare = await measure(hash, view, [w, h, dpr], null, true)
+    if (DIGITAL.has(name)) {
+      console.log(`txmeterspane-probe: ${tag} (${m.vp}): pane ${m.pane.h} px of bars (${m.faceCount} faces); Stop TX at ${m.stop?.at} (hidden: ${bare?.stop.at})`)
+      for (const r of digitalFaults(`${tag}${w < 1366 || h < 768 ? ' (under the comfort floor)' : ''}`, m, bare, view, w < 1366 || h < 768)) red(r)
+      continue
+    }
     const face = m.faces[0]
     const h0 = Object.fromEntries(bare?.panes ?? [])
     const gains = m.panes.filter(([id, h]) => h0[id] != null && h !== h0[id]).map(([id, h]) => `${id} ${h - h0[id] > 0 ? '+' : ''}${h - h0[id]}`)
     console.log(`txmeterspane-probe: ${tag} (${m.vp}): pane ${before?.pane} → ${m.pane.h} px; dial ${face.arc.w}×${face.arc.h} (1.24.0 ${before?.arc.join('×')}), ${face.above} px above it; value ${face.value.h} px (1.24.0 ${before?.value}), name ${face.label.h} px (1.24.0 ${before?.label}); the others against the pane hidden: ${gains.length ? gains.join(', ') : 'unchanged'}; Stop TX at ${m.stop?.at} (hidden: ${bare?.stop.at})`)
-    if (!before) red(`${tag}: no 1.24.0 measure to hold it to`)
+    if (w < 1366 || h < 768) for (const r of safetyFaults(`${tag} (under the comfort floor)`, m, bare)) red(r)
+    else if (!before) red(`${tag}: no 1.24.0 measure to hold it to`)
     else for (const r of faults(tag, m, before, bare, view)) red(r)
   }
   if (!PRINT && !ONLY) {
     // THE CONTROL: 1.24.0's dial drawn back (the dial's own scale planted away) must fail check 1.
-    const tag = 'FT8 1920×1080 @100 %'
-    const m = await measure('operate', 'operate', [1920, 1080, 1], '.txmeters-pane-dial { transform: none !important }')
+    const tag = 'Phone 1920×1080 @100 %'
+    const m = await measure('phone', 'phone', [1920, 1080, 1], '.txmeters-pane-dial { transform: none !important }')
     const caught = m ? faults(tag, m, BEFORE[tag]) : []
     console.log(`txmeterspane-probe: CONTROL 1.24.0's dial drawn back: caught ${JSON.stringify(caught)}`)
     if (!caught.some((s) => s.includes('dial is'))) red("CONTROL FAILED: 1.24.0's dial drawn back was not seen; the check cannot fail")
   }
   if (!PRINT && !ONLY) {
-    // CHECK 3'S CONTROL: 150 px stolen from Phone's log by the pane's page alone (a planted margin under the log, which
-    // shares no column with the meters pane) must be caught.
+    // THE DIGITAL PANE'S CONTROL: a needle face planted in FT's pane must be caught (FT draws no dial of its own now, so
+    // the unsqueezed-face control that stood here has nothing to hold).
+    const tag = 'FT8 1920×1080 @100 %'
+    const bare = await measure('operate', 'operate', [1920, 1080, 1], null, true)
+    const m = await measure('operate', 'operate', [1920, 1080, 1], null, false, `const f = document.createElement('div'); f.className = 'txmeters-pane-meter'; document.querySelector('[data-pane="txMetersPane"] .pane-body')?.appendChild(f)`)
+    const caught = m ? digitalFaults(tag, m, bare, 'operate', false) : ['the page never drew']
+    console.log(`txmeterspane-probe: CONTROL a face planted in FT's pane: caught ${JSON.stringify(caught.filter((x) => x.includes('face')))}`)
+    if (!caught.some((x) => x.includes('needle face'))) red("CONTROL FAILED: a face in FT's pane was not seen; the digital check cannot fail")
+  }
+  if (!PRINT && !ONLY) {
+    // CHECK 3'S CONTROL: room stolen from Phone's Recent contacts pane by the pane's page alone (the pane, which stands
+    // in the third column and shares none with the meters pane, planted 40 px high) must be caught. It stood on the
+    // Band Activity strip until the redesign took that pane off Phone's board (the band's spots stand on the VFO
+    // band displays now).
     const tag = 'Phone 1920×1080 @100 %'
     const bare = await measure('phone', 'phone', [1920, 1080, 1], null, true)
-    const m = await measure('phone', 'phone', [1920, 1080, 1], '[data-pane="log"] { margin-bottom: 150px !important }')
+    const m = await measure('phone', 'phone', [1920, 1080, 1], '[data-pane="recent"] { height: 40px !important; flex: none !important }')
     const caught = m ? faults(tag, m, BEFORE[tag], bare, 'phone') : []
-    console.log(`txmeterspane-probe: CONTROL 150 px stolen from Phone's log: caught ${JSON.stringify(caught.filter((s) => s.includes('gives up')))}`)
-    if (!caught.some((s) => s.includes('the log pane gives up'))) red("CONTROL FAILED: 150 px taken from Phone's log was not seen; check 3 cannot fail")
+    console.log(`txmeterspane-probe: CONTROL room stolen from Phone's Recent contacts pane: caught ${JSON.stringify(caught.filter((s) => s.includes('gives up')))}`)
+    if (!caught.some((s) => s.includes('the recent pane gives up'))) red("CONTROL FAILED: room taken from Phone's Recent contacts pane was not seen; check 3 cannot fail")
   }
   if (!PRINT && !ONLY) {
     // THE NUMBERS' CONTROL: the scale's numbers planted at twice 1.24.0's size must be caught crowding one another.
-    const tag = 'FT8 1366×768 @175 %'
-    const m = await measure('operate', 'operate', [780, 438, 1.75], '.txmeters-pane-scale { font-size: 9.2px !important }')
+    const tag = 'Phone 1366×768 @175 %'
+    const m = await measure('phone', 'phone', [780, 438, 1.75], '.txmeters-pane-scale { font-size: 9.2px !important }')
     const caught = m ? faults(tag, m, BEFORE[tag]) : []
     console.log(`txmeterspane-probe: CONTROL the scale's numbers at twice 1.24.0's size: caught ${JSON.stringify(caught)}`)
     if (!caught.some((s) => s.includes('scale numbers overlap') || s.includes('needle crosses'))) red("CONTROL FAILED: crowded scale numbers were not seen; the check cannot fail")
   }
   if (!PRINT && !ONLY) {
     // THE NUMBERS' HEIGHT CONTROL: the scale's numbers planted at half 1.24.0's size must be caught as smaller.
-    const tag = 'FT8 1920×1080 @100 %'
-    const m = await measure('operate', 'operate', [1920, 1080, 1], '.txmeters-pane-scale { font-size: 2.3px !important }')
+    const tag = 'Phone 1920×1080 @100 %'
+    const m = await measure('phone', 'phone', [1920, 1080, 1], '.txmeters-pane-scale { font-size: 2.3px !important }')
     const caught = m ? faults(tag, m, BEFORE[tag]) : []
     console.log(`txmeterspane-probe: CONTROL the scale's numbers at half 1.24.0's size: caught ${JSON.stringify(caught)}`)
     if (!caught.some((s) => /scale numbers are .* under 1\.24\.0's/.test(s))) red("CONTROL FAILED: halved scale numbers were not seen; the check cannot fail")
+  }
+  if (!PRINT && !ONLY) {
+    // THE UNDER-THE-FLOOR CONTROL: on a page under the comfort floor, Stop TX pushed down 40 px with the pane
+    // ticked (planted on that measure only) must be caught by the transmit half, or it cannot fail there.
+    const tag = 'Phone 1366×768 @175 % (under the comfort floor)'
+    const bare = await measure('phone', 'phone', [780, 438, 1.75], null, true)
+    const m = await measure('phone', 'phone', [780, 438, 1.75], '.op-btn.stop { position: relative !important; top: 40px !important }')
+    const caught = m ? safetyFaults(tag, m, bare) : []
+    console.log(`txmeterspane-probe: CONTROL Stop TX pushed down under the floor: caught ${JSON.stringify(caught)}`)
+    if (!caught.some((x) => x.includes('Stop TX'))) red('CONTROL FAILED: Stop TX moved under the floor was not seen; the transmit half cannot fail there')
   }
   if (code === 0 && !PRINT) console.log('txmeterspane-probe: PASS — every dial half of 1.24.0\'s with its readout no smaller, whole and in view, in a pane shorter than 1.24.0\'s that takes room only from itself (against the same page with it hidden: no floor changed, no pane outside its column giving up more than 1 px and those in it no more than its own height, the TX strip and Stop TX unmoved), on FT8, Phone, CW and SSTV at every size and zoom; the controls caught')
   process.exitCode = code

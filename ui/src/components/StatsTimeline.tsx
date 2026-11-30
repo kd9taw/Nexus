@@ -62,9 +62,11 @@ export function StatsTimeline() {
   const lines = useMemo(() => (shown?.timeline ? timelineLines(shown.timeline) : []), [shown])
 
   return (
-    <div className="stats-card stats-tl">
-      <div className="stats-tl-head">
-        <h3>{t('stats.timeline.head')}</h3>
+    // A pane across the Statistics grid (components/sections.css): its range switch in the pane's head, the chart
+    // growing with the window in the body.
+    <section className="pane-frame stats-card stats-tl" aria-label={t('stats.timeline.head')}>
+      <div className="pane-head stats-tl-head">
+        <h3 className="pane-title">{t('stats.timeline.head')}</h3>
         <div className="stats-tl-ranges" role="group" aria-label={t('stats.timeline.range.aria')}>
           {RANGES.map((r) => (
             <button
@@ -79,16 +81,18 @@ export function StatsTimeline() {
           ))}
         </div>
       </div>
-      {!shown ? (
-        <p className="stats-empty">{t('stats.loading')}</p>
-      ) : !shown.timeline ? (
-        <p className="stats-empty">{t('stats.failed')}</p>
-      ) : lines.length === 0 ? (
-        <p className="stats-empty">{t('stats.timeline.empty')}</p>
-      ) : (
-        <TimelineChart range={range} timeline={shown.timeline} lines={lines} />
-      )}
-    </div>
+      <div className="pane-body stats-tl-body">
+        {!shown ? (
+          <p className="stats-empty">{t('stats.loading')}</p>
+        ) : !shown.timeline ? (
+          <p className="stats-empty">{t('stats.failed')}</p>
+        ) : lines.length === 0 ? (
+          <p className="stats-empty">{t('stats.timeline.empty')}</p>
+        ) : (
+          <TimelineChart range={range} timeline={shown.timeline} lines={lines} />
+        )}
+      </div>
+    </section>
   )
 }
 

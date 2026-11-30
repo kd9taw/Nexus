@@ -21,19 +21,23 @@
 //     Connect's rail clamps (features/connectRails): the stored value is never rewritten by a fit, so
 //     a bigger window gets it back.
 //   · "Never on small windows" is the published viewport class (useViewport): the rail renders
-//     nothing below `lg`. Never a size-based @media. Below it, beside the cockpits whose columns take
-//     boxes (`DASH_RAIL_FOLDS`), the rail's boxes stand in those columns instead (the operator's "They
+//     nothing below `md` (it rendered nothing below `lg` until the operator asked for the dashboard at
+//     every size, 2026-11-20: `md` is the supported 1366×768 floor). Never a size-based @media. Below it, beside the cockpits whose columns take
+//     boxes (`DASH_RAIL_FOLDS`; not FT, whose screen is a board frame), the rail's boxes stand in those columns instead (the operator's "They
 //     move into the columns", 2026-10-07) until the window is wide enough; nothing here is rewritten.
 //
 // THE COCKPIT KEEPS ITS FLOOR. The rail may take only what the window has BEYOND the supported floor
 // window (1024×768 at its own auto zoom): the cockpit beside it is never narrower than it is on a
 // 1024×768 screen, where every cockpit is built and swept to work — whatever the navigation rail's
 // width. Every cockpit's viewport rules are small-window compactions (sm/xs), none of which applies
-// at lg, so a cockpit at least that wide is in a layout it already ships.
+// at lg, so a cockpit at least that wide is in a layout it already ships. ON A 1366-CLASS WINDOW (`md`)
+// that room is under the rail's own floor, and the rail stands at RAIL_MIN: the operator's pick (the
+// dashboard at every size) spends those few pixels, and the cockpit beside it is still wider than the
+// `md` class's lower edge on the supported 1366×768 floor.
 import { useCallback, useState } from 'react'
 import { assignIn, coercePlacement, type PaneVocabulary } from './paneLayout'
 import { PANE_IDS, type PaneId } from './connectConfig'
-import { clampRail, fitRails } from './connectRails'
+import { RAIL_MIN, clampRail, fitRails } from './connectRails'
 import { surfaceGet, surfaceSet, windowInstance } from './windowScope'
 import { SHARED_PANES, sharedPaneOf } from './sharedPanes'
 import { pickInitialZoom } from '../useScale'
@@ -51,10 +55,11 @@ export function isDashRailSection(v: string): v is DashRailSection {
 }
 
 /** THE COCKPITS THE RAIL FOLDS INTO on a window too small for it (the operator's "They move into the
- *  columns", 2026-10-07): the ones whose columns take boxes of their own, FT, Phone, CW and JS8. There the
+ *  columns", 2026-10-07): the ones whose columns take boxes of their own, Phone and CW. There the
  *  rail's boxes stand at the foot of the column the cockpit's own boxes stand in until the window is wide
- *  enough again. Beside RTTY, PSK, SSTV and APRS, which have no such columns, the rail stays hidden there. */
-export const DASH_RAIL_FOLDS: readonly DashRailSection[] = ['operate', 'phone', 'cw', 'js8']
+ *  enough again. Beside RTTY, PSK, SSTV and APRS, which have no such columns, the rail stays hidden there,
+ *  and beside FT and JS8, whose screens are board frames: a board holds widgets, not the rail's boxes. */
+export const DASH_RAIL_FOLDS: readonly DashRailSection[] = ['phone', 'cw']
 
 /** The rail's four slots, top to bottom. */
 export const DASH_SLOT_IDS = ['rail1', 'rail2', 'rail3', 'rail4'] as const
@@ -295,7 +300,7 @@ export function saveRailWidth(px: number | null): void {
 
 /** The LOAD and RESIZE path: the preference (or the default) fitted into this window, never below
  *  RAIL_MIN (a rail whose handle cannot be grabbed back is worse than a cockpit a few pixels short on a
- *  window below lg, where the rail does not render anyway) and never past RAIL_MAX. Connect's one-rail
+ *  window below lg, where it costs the cockpit those few pixels) and never past RAIL_MAX. Connect's one-rail
  *  fit, with the room the cockpit's floor leaves. */
 export function fitRailWidth(pref: number | null, effW: number): number {
   const fitted = fitRails(
@@ -315,4 +320,66 @@ export function stepRailWidth(px: number, effW: number): number {
 /** The widest the rail may be dragged in this window. */
 export function railWidthMax(effW: number): number {
   return clampRail(Infinity, 0, dashRailRoom(effW))
+}
+
+// ── THE SIDE STAGE: THE RAIL AT EVERY SIZE, FULL FROM xxl ─────────────────────────────────────────
+//
+// THE OPERATOR'S PICK (2026-11-20): the dashboard is one click at EVERY size, a side stage beside the
+// cockpit: below xxl a narrow column (the rail as it always was, `fitRailWidth` above), from xxl the full
+// stage, where any free board may be picked. The rail's records (slots, panels, on/off per section) are the
+// stage's Dashboard board, unchanged. What the full stage adds is kept here, per window:
+//   · ITS OWN WIDTH, a stored preference apart from the narrow column's (each is a statement about a
+//     different shape), fitted into the window on load and on every resize, never rewritten by a fit.
+//   · WHICH BOARD IT SHOWS: the Dashboard or the Conditions boards. Read only from xxl: below it the narrow
+//     column always shows the Dashboard, and the stored pick waits for a window wide enough.
+
+// PER-SURFACE, as the rail's width is.
+const STAGE_WIDTH_KEY = 'nexus.stage.width'
+
+/** The full stage's width until the operator sizes it: this share of the window (the stage host's
+ *  original `min(32%, …)`). */
+export const STAGE_FULL_SHARE = 0.32
+/** The most of the window the full stage may take: the cockpit beside it keeps at least half. */
+export const STAGE_FULL_MAX_SHARE = 0.5
+
+/** The widest the full stage may be dragged in this window: half of it, and never past the room the
+ *  cockpit's floor leaves; never under the rail's own floor (its handle must stay grabbable). */
+export function stageWidthMax(effW: number): number {
+  return Math.max(RAIL_MIN, Math.floor(Math.min(effW * STAGE_FULL_MAX_SHARE, dashRailRoom(effW))))
+}
+
+/** The LOAD and RESIZE path of the full stage: the preference (or the default share) fitted into this
+ *  window. Also a MOVE's clamp: the same bounds. */
+export function fitStageWidth(pref: number | null, effW: number): number {
+  const want = pref ?? effW * STAGE_FULL_SHARE
+  return Math.max(RAIL_MIN, Math.min(stageWidthMax(effW), Math.round(want)))
+}
+
+export function loadStageWidth(): number | null {
+  return parseRailWidth(surfaceGet(STAGE_WIDTH_KEY))
+}
+
+/** Store the full stage's preference; null is "back to the default". */
+export function saveStageWidth(px: number | null): void {
+  surfaceSet(STAGE_WIDTH_KEY, px == null ? '' : String(Math.round(px)))
+}
+
+// PER-SURFACE: the board THIS window's full stage shows.
+const STAGE_BOARD_KEY = 'nexus.stage.board'
+
+/** The boards the full stage offers: the Dashboard (the rail's board) and the Conditions boards. */
+export const STAGE_BOARDS = ['dashboard', 'conditions'] as const
+export type StageBoard = (typeof STAGE_BOARDS)[number]
+
+/** A stored pick from any input: anything unknown is the Dashboard. */
+export function coerceStageBoard(raw: string | null): StageBoard {
+  return raw != null && (STAGE_BOARDS as readonly string[]).includes(raw) ? (raw as StageBoard) : 'dashboard'
+}
+
+export function loadStageBoard(): StageBoard {
+  return coerceStageBoard(surfaceGet(STAGE_BOARD_KEY))
+}
+
+export function saveStageBoard(b: StageBoard): void {
+  surfaceSet(STAGE_BOARD_KEY, b)
 }

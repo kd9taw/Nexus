@@ -208,8 +208,10 @@ async function mountOn(view: string, area: 'dx' | 'msg' = 'dx'): Promise<void> {
  *  a JS8 speed chip or a roster row cannot be mistaken for it. */
 const tempoTierRow = () => document.querySelector('[aria-label="Tempo tier"]')
 const tempoTierText = () => tempoTierRow()?.textContent ?? null
-const tempoRoster = () => document.querySelector('.grid-stations')
-const tempoChat = () => document.querySelector('.grid-center')
+// Tempo stands in its board frame: its stations and its conversation are the frame's board widgets, band activity
+// keeps its rail's class.
+const tempoRoster = () => document.querySelector('[data-widget="tempoStations"]')
+const tempoChat = () => document.querySelector('[data-widget="tempoConversation"]')
 const tempoRail = () => document.querySelector('.right-rail')
 
 /** Elements NOT inside a collapsed keep-alive host. Every cockpit stays MOUNTED across
@@ -361,7 +363,7 @@ describe('the JS8 panes take their colours and fonts from Settings', () => {
     )
     try {
       await mountOn('js8')
-      await waitFor(() => expect((document.querySelector('main.js8-cockpit') as HTMLElement).style.getPropertyValue('--js8-rx-bg')).toBe('#123456'), {
+      await waitFor(() => expect((document.querySelector('.js8-pane-vars') as HTMLElement).style.getPropertyValue('--js8-rx-bg')).toBe('#123456'), {
         timeout: 3000,
       })
     } finally {

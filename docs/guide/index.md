@@ -15,7 +15,7 @@ Nexus left beta at 1.0.0. The habit the beta was written with does not close wit
 it: where a feature is opt-in, or a number comes from simulation rather than the
 air, these pages say so, and each page ends with what its section does **not** do.
 
-**This guide documents Nexus 1.25.0.** These pages ship inside the app, and the same files are
+**This guide documents Nexus 1.26.0.** These pages ship inside the app, and the same files are
 synced to the website and built into the PDF and EPUB at each release — so a copy matches the
 release it came out with. It cannot promise to match the build *you* are running. The website
 and the downloads track the latest release; your installed copy may be older, or newer than a
@@ -178,6 +178,9 @@ Fourteen panels tear off into their own OS window — see
   POTA/SOTA hunter.
 
 ### System
+- **[Boards](boards.md)** — arrange a screen your way: move, resize, add and remove its
+  panels, keep several arrangements, tag them, and share them as files. Transmit controls
+  are never part of a board.
 - **[Repeaters](program.md)** — the radio-programming workbench: the repeaters
   around a location become a channel list, and the list becomes a CHIRP CSV.
 - **[Remote](remote.md)** — operate the station from a web browser or a second
@@ -208,8 +211,8 @@ of a page.
 | Cap transmit power or share the rig with another program | [Settings ▸ Radio ▸ Transmit limits & sharing](settings-reference.md#transmit-limits--sharing) |
 | Set up a rotator | [Settings ▸ Radio ▸ Rotator](settings-reference.md#rotator) |
 | Set up an amplifier | [Settings ▸ Radio ▸ Amplifier](settings-reference.md#amplifier) |
-| Turn auto-sequencing, TX enable or decode depth up or down | [Settings ▸ Digital ▸ Digital (FT8/FT4)](settings-reference.md#digital-ft8ft4) |
-| Change the dial frequency a mode starts on | [Settings ▸ Digital ▸ Working Frequencies](settings-reference.md#working-frequencies) |
+| Turn auto-sequencing, TX enable or decode depth up or down | [Settings ▸ FT8 / FT4 ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4) |
+| Change the dial frequency a mode starts on | [Settings ▸ FT8 / FT4 ▸ Working Frequencies](settings-reference.md#working-frequencies) |
 | Set keyer speed, sidetone or the keying backend | [Settings ▸ CW](settings-reference.md#cw) |
 | Set repeater shift, CTCSS tone or mic gain | [Settings ▸ Phone ▸ Phone (SSB / FM)](settings-reference.md#phone-ssb--fm) |
 | Add a DX cluster, RBN or PSK Reporter feed | [Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds) |
@@ -245,15 +248,32 @@ Shortcuts fall into three scopes:
 - **List** — only while that list has keyboard focus.
 
 A few keys deliberately ignore the typing rule, because the moment you reach for
-them is the moment your hands are in a field. Those are called out below.
+them is the moment your hands are in a field. Those are called out below. On
+macOS, FT's `Alt` (`⌥`) and `Ctrl` (`⌃`) letter keys act only outside a text
+field: there `⌥`+letter types an accented character and `⌃E`, `⌃F` and `⌃L` move
+the cursor.
 
 | Keys | Scope | What it does |
 |---|---|---|
-| `Ctrl+1`–`Ctrl+9` (`⌘+1`–`⌘+9` on macOS) | Global | Recall favorite memory 1–9: tunes the rig and opens that mode's cockpit. |
+| `Ctrl+Shift+1`–`Ctrl+Shift+9` (`⌃⇧1`–`⌃⇧9` on macOS) | Global | Recall favorite memory 1–9: tunes the rig and opens that mode's cockpit. `Ctrl+1`–`Ctrl+9` no longer recall a memory: `Ctrl+1`–`Ctrl+6` are FT's Tx rows. On macOS `⌘⇧` works too, except `⌘⇧3`–`⌘⇧5`, which the system keeps for screenshots. |
 | `Esc` | Operate — **fires while typing too** | Halt TX. |
 | `F4` | Operate — **fires while typing too** | Clear the DX call. |
 | `F6` | Operate | Re-decode the last period, adding only what the first pass missed. |
 | `Alt+1`–`Alt+6` | Operate | Send that Tx slot. |
+| `Ctrl+1`–`Ctrl+6` | Operate (main window) | Send that Tx slot, exactly as clicking its row in the dock does. |
+| `Alt+N` | Operate (main window) — **fires while typing too** | TX On / TX Off, as the strip's button. |
+| `Alt+H` | Operate (main window) — **fires while typing too** | Stop TX. |
+| `Alt+T` | Operate (main window) — **fires while typing too** | Tune on / off. |
+| `Alt+D` | Operate (main window) — **fires while typing too** | Decode the last period again, as `F6`. |
+| `Alt+E` | Operate (main window) — **fires while typing too** | Erase the Rx Frequency window; pressed twice within half a second, Band Activity as well. |
+| `Alt+G` | Operate (main window) — **fires while typing too** | Generate the standard messages. |
+| `Alt+Q` | Operate (main window) — **fires while typing too** | Log QSO. |
+| `Alt+R` | Operate (main window) — **fires while typing too** | Make Tx4 RR73 when it is RRR, as WSJT-X does (the same switch as Settings' RRR choice). It changes the message only; nothing transmits. Already RR73, it does nothing. A compound call such as `/MM` that is not on WSJT-X's short list always sends RRR, so there it does nothing either. |
+| `Ctrl+R` | Operate (main window) — **fires while typing too** | Make Tx4 RRR when it is RR73, as WSJT-X does. It changes the message only; nothing transmits. It does nothing in FT4, which always sends RR73. On the FT screen it never reloads the window. |
+| `Ctrl+L` | Operate (main window) — **fires while typing too** | Open the DX call's QRZ page. |
+| `Ctrl+E` / `Shift+E` | Operate (main window) — `Ctrl+E` **fires while typing too** | Transmit in the 1st (even) / the 2nd (odd) period. |
+| `Ctrl+F` | Operate (main window) — **fires while typing too** | Put the cursor in the free-text box. |
+| `F11` / `F12` | Operate (main window) — **fire while typing too** | Move the Rx offset down / up by 1 Hz. |
 | `F1`–`F8` | CW — **fire while typing too** | Fire that macro (not while its macro editor is open). |
 | `Esc` | CW — **fires while typing too** | Abort keying: clears the queue and stops the rig. With the macro editor open and nothing on the air, it closes the editor and leaves TX on. |
 | `PgUp` / `PgDn` | CW — **fire while typing too** | Nudge WPM ±2, with Shift ±4. |
@@ -262,7 +282,7 @@ them is the moment your hands are in a field. Those are called out below.
 | `Esc` | Phone — **fires while typing too** | Halt TX, as the header's **Stop TX** does. With the Voice keyer pane on screen and the cursor outside a text field, it stops playback as well. |
 | `Ctrl+D` | Any cockpit showing the contest log strip, and the Contest screen while a contest runs — **fires while typing too** | Remove your newest contest contact: the first press names it on the strip, a second within 5 seconds removes it. Held down, it is one press; with Alt, Shift or Cmd it does nothing. It never keys or stops TX. |
 | `Ctrl+Y` | Any cockpit showing the contest log strip, and the Contest screen while a contest runs — **fires while typing too** | Edit your newest contest contact, in place of the strip's boxes: Enter saves, Esc leaves it as it was. It keeps its time and serial. With Alt, Shift or Cmd it does nothing; at a club it is not offered yet. It never keys or stops TX. |
-| `Alt+W` (`⌥+W` on macOS) | Any cockpit showing the contest log strip, the Contest screen while a contest runs, and the logger window — **fires while typing too** | Wipe the log line: the call and every exchange box. Pressed again right after, with no other key between, it puts the line back. It never keys or stops TX. |
+| `Alt+W` (`⌥+W` on macOS) or `Ctrl+W` | Every screen with a log line: Phone, CW, RTTY, PSK, JTTY, JS8 and Satellites, the Contest screen while a contest runs, and the logger window — `Alt+W` **fires while typing too**; `Ctrl+W` fires in the log line's own boxes and outside any text box, and is left to any other text box | Wipe the log line: the call and every box, exchange boxes included. `Alt+W` pressed again right after, with no other key between, puts the line back; `Ctrl+W` cannot be undone, as in N1MM Logger+. It never keys or stops TX. |
 | `Ctrl+O` | Any cockpit showing the contest log strip, the Contest screen while a contest runs, and the logger window — **fires while typing too** | Put the cursor in the operator box: the Contest screen opens with it, or in the logger window its own. The mode and the radio stay as they are. |
 | `Esc` | RTTY / PSK / JS8 | Stop TX: drops the queue, drops the continuous-TX latch and unkeys. |
 | `Ctrl+Shift+F1`–`Ctrl+Shift+F8` | RTTY / PSK / CW — **fire while typing too** | Open that macro's editor, with the cursor in its message. It never sends; the editor's **Send once** does, through the key's own checks. |
@@ -325,7 +345,7 @@ How they behave:
   pop-out behind the main window.
 - **They do not survive a restart.** Only the main window is restored. Band-map
   geometry is remembered, but the window itself is not reopened.
-- **The memory hotkeys do not work in a pop-out.** `Ctrl+1`–`Ctrl+9` belong to
+- **The memory hotkeys do not work in a pop-out.** `Ctrl+Shift+1`–`Ctrl+Shift+9` belong to
   the app shell, which a torn-off window does not run.
 
 Nexus 1.10.3.

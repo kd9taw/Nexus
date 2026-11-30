@@ -116,7 +116,7 @@ describe('Units is a station-wide setting (#248)', () => {
 
   it('is no longer filed under Digital ▸ Station Housekeeping', async () => {
     renderPanel()
-    await openTab('Digital')
+    await openTab('FT8 / FT4')
     // Positive control: the Digital tab rendered its FT8/FT4 section.
     expect(await screen.findByText('Station Housekeeping')).toBeTruthy()
     expect(screen.queryByRole('combobox', { name: 'Units' })).toBeNull()

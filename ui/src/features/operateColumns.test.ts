@@ -34,19 +34,20 @@ describe('where Classic’s widths come from', () => {
     expect(classicStyle(layout())).toBeUndefined()
   })
 
-  it('an earlier build’s pair opens in the proportions that build painted (Band Activity left to the sheet)', () => {
-    // That build: 1.15fr | 1.2fr | 0.8fr. The sheet writes Band Activity's 1.15 as 115fr now.
-    const l = layout({ share: { txmsgs: 1.2, stations: 0.8 } })
+  it('an earlier build’s Stations width opens as that build painted it (the other two left to the sheet)', () => {
+    // That build: 1.15fr | its Rx Frequency column | 0.8fr. The sheet writes Band Activity's 1.15 as 115fr now.
+    // Its Rx Frequency column's width was stored under the Tx1–Tx6 machine's old pane id: the machine has no id
+    // now, the record's gate drops that share, and the column opens at the sheet's own width.
+    const l = layout({ share: { stations: 0.8 } })
     const w = classicWidths(l)
     expect(w.source).toBe('legacy')
-    expect(w.fr.map((v) => +v.toFixed(9))).toEqual([115, 120, 80])
-    expect(classicStyle(l)).toEqual({ '--op-col-a': `${w.fr[1]}fr`, '--op-col-b': `${w.fr[2]}fr` })
-    // Half a pair (a hand-edited record) paints its half, as before.
+    expect(w.fr.map((v) => +v.toFixed(9))).toEqual([115, 95, 80])
+    expect(classicStyle(l)).toEqual({ '--op-col-b': `${w.fr[2]}fr` })
     expect(classicStyle(layout({ share: { stations: 0.5 } }))).toEqual({ '--op-col-b': '50fr' })
   })
 
   it('the dividers’ widths: fractions ×2 for the two edge columns, the Rx Frequency column the rest', () => {
-    const l = layout({ v: 2, share: { txmsgs: 1.2, stations: 0.8 }, cols: { a: 0.8, b: 0.5 } })
+    const l = layout({ v: 2, share: { stations: 0.8 }, cols: { a: 0.8, b: 0.5 } })
     const w = classicWidths(l)
     expect(w.source, 'the dividers’ own widths win over an older pair').toBe('cols')
     expect(w.fr.map((v) => +v.toFixed(9))).toEqual([40, 35, 25])
@@ -55,7 +56,7 @@ describe('where Classic’s widths come from', () => {
 
   it('a stored pair that leaves the Rx Frequency column nothing is not a layout: the earlier layers stand', () => {
     expect(classicWidths(layout({ v: 2, cols: { a: 1.2, b: 0.8 } })).source).toBe('stock')
-    expect(classicWidths(layout({ v: 2, share: { txmsgs: 1 }, cols: { a: 1.85, b: 1.85 } })).source).toBe('legacy')
+    expect(classicWidths(layout({ v: 2, share: { stations: 1 }, cols: { a: 1.85, b: 1.85 } })).source).toBe('legacy')
     expect(classicWidths(layout({ v: 2, cols: { a: 0.8 } })).source, 'half a pair').toBe('stock')
   })
 })
@@ -63,7 +64,7 @@ describe('where Classic’s widths come from', () => {
 describe('a Classic divider moves only its own two columns', () => {
   const starts: Array<[string, PanelLayout<OperatePanelId>]> = [
     ['the sheet', layout()],
-    ['an earlier build’s pair', layout({ share: { txmsgs: 1.4, stations: 0.6 } })],
+    ['an earlier build’s Stations width', layout({ share: { stations: 0.6 } })],
     ['the dividers’ widths', layout({ v: 2, cols: { a: 0.7, b: 0.4 } })],
   ]
   for (const [from, l] of starts) {

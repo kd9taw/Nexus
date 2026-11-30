@@ -48,13 +48,15 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|freeboard|freestage
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
   ruling: 1366×768 to 4K, OS scaling 100-175 % and 200 % on 4K, emulated as the screen divided by
-  the scale at that device pixel ratio). "The floor" is 1366×768 at 175 % (a 780×438 window); "the
-  CORE screens" are the floor, 1440×900, 1920×1080, 2560×1440 and 4K at 200 %.
+  the scale at that device pixel ratio). "The floor" is the comfort floor, 1366×768 at 100 %
+  (2026-11-21); "under the floor" is 1366×768 at 175 % (a 780×438 window), kept for reach and
+  transmit-safety rows; "the CORE screens" are the floor, 1440×900, 1920×1080, 2560×1440 and 4K at 200 %
+  (SAFETY_CORE adds the 780×438 window).
 
   --desktop-shard <n> <of>
                         every --desktop scenario of shard <n> of <of>, one after another,
@@ -93,9 +95,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         (ui/probe/spots-probe.mjs; it builds nothing)
   --desktop callcard    the station card and the Best times card beside the transmit controls: a call just above
                         the TX strip and dock, one above FT's QSO strip, and one above a
-                        folded keyboard dock's sequencer Abort, clicked at 1366×768 and the
-                        floor, asserting the card is drawn and covers no point of the strip,
-                        Stop TX, the dock, the QSO strip, Abort or the keep row, with a
+                        folded keyboard dock's sequencer Abort, clicked at 1366×768 and
+                        1366×768 at 175 %, asserting the card is drawn and covers no point of
+                        the strip, Stop TX, the dock, the QSO strip, Abort or the keep row, with a
                         control (the transmit classes removed) where it must cover one
                         (ui/probe/callcard-probe.mjs; it builds nothing)
   --desktop recallcard  FT's callsign card in the real app, Classic and Roster, at the app's fit and 100 %,
@@ -148,12 +150,14 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         and the Log QSO prompt's words, Log QSO and Not now on screen,
                         with a control (a box over Messages and Log QSO) that must be
                         seen as covered (ui/probe/jtty-probe.mjs)
-  --desktop waterfalls  every mode's waterfall in the real app at the floor, 1366×768,
+  --desktop waterfalls  every mode's waterfall in the real app at the floor (1366×768),
                         1920×1080, 2560×1440 and 4K at 200 %, asserting each starts at 25 % of its
                         cockpit (or the layout's ceiling) and all are the same width and,
                         where the layout lets them, the same height; Stop TX, Tune and PTT
                         on screen; Phone's scope full width beside its left side; Tempo
-                        stacked; with a moved divider and a planted margin that must be
+                        stacked; every strip divider follows a real mouse drag at 1366×768
+                        and 1920×1080 with no ResizeObserver loop; with a moved divider, a
+                        planted margin and a strip pinned under the drag that must be
                         caught (ui/probe/waterfalls-probe.mjs; it builds nothing)
   --desktop txmeters    the transmit meters in Phone's dock (with the COMP row's level bar,
                         PROC and transmit-bandwidth chip) and Operate's telemetry cell, with a
@@ -177,7 +181,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         choice are on screen with nothing sideways, with a planted overflow in
                         the notice and in a card that must be caught (ui/probe/radioswitch-probe.mjs)
   --desktop toastcorner the pop-up corner in the real app, on FT, Phone, CW and PSK at
-                        the floor, 1920×1080 and 4K at 200 %, in each corner, with a burst of nine (which
+                        1366×768 at 175 %, 1920×1080 and 4K at 200 %, in each corner, with a burst of nine (which
                         covers the lone toast's place too): no toast covers a transmit
                         control (TX strip, TX dock, FT's QSO strip, the top bar's cluster,
                         any Stop) and the column is inside the window; and RTTY and JTTY
@@ -217,12 +221,23 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         on one line) that must be caught; and the prompt to log's Prop mode taking
                         its whole row, wide enough for its longest name, on the supported screens
                         (ui/probe/stopabove-probe.mjs; it builds nothing)
+  --desktop overlaystop the RTTY, PSK and JTTY frames at every matrix screen with nothing, the dock's
+                        Set panel, its open log form and both open, at the frame's top, middle and
+                        end: every stop control inside the window and topmost (its centre and 90 %
+                        of a 9 × 5 grid its own or its mirror's), with a plain box planted over
+                        Stop TX as the control that must be caught (ui/probe/overlaystop-probe.mjs;
+                        it builds nothing)
   --desktop menustop    with a menu open (Help, and the band pill's where the screen draws it),
                         on the Logbook and on Operate at 700×800 (xs) and 2560×1440 (xl): one
                         real click on Stop TX stops once, closes the menu and leaves the keyboard
                         on Stop TX, with the modal menu's pointer lock planted as the control
-                        that must swallow the click (ui/probe/menustop-probe.mjs; it builds nothing)
-  --desktop topbar      the top bar on the FT screen and on CW at the common full-screen sizes
+                        that must swallow the click; then on FT at 1366×768 @175 %, 1920×1080 and
+                        2560×1440, every menu and popover opened in turn leaves every stop control
+                        clear (its centre and 90 % of a 9 × 5 grid its own or its mirror's), and a
+                        menu planted over a third of Stop TX gets a mirror that stops once, with the
+                        same plant minus the stop layer as the control (ui/probe/menustop-probe.mjs;
+                        it builds nothing)
+  --desktop topbar      the shell's bars on the FT screen and on CW at the common full-screen sizes
                         and 125/150 % on a 1080p screen, without and with a status-lane message,
                         asserting the message changes neither the bar's height nor the line any
                         group sits on, shows its flag, and nothing runs past the window, with a
@@ -235,7 +250,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         with a control (the old bar: the now-bar at its content width, the TX/RX
                         sign and TX On/Off at their text widths) that must move them at 1920×1080
                         @150 % (ui/probe/topbarnow-probe.mjs; it builds nothing)
-  --desktop header      the cockpit header with a CW header's controls, 780 (the floor) to 2560
+  --desktop header      the cockpit header with a CW header's controls, 1366 (the floor) to 2560
                         wide, 110-175 % on 1920×1080 and the OS's 125-200 %, asserting ⊞ Panels and CAT never take a line of
                         their own while the mode controls' last line has room for them and
                         nothing runs past the window, with the header's previous shape as the
@@ -251,7 +266,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         screen, with a planted margin that must be caught
                         (ui/probe/rttyfit-probe.mjs; it builds nothing)
   --desktop digishell   the SSTV, RTTY and PSK screens in the real app, from 900×600 and 700×800
-                        at 175 % and the floor up to 1920×1080, and CW, Phone, JS8 and JTTY at the small sizes, at
+                        at 175 % and 1366×768 at 175 % up to 1920×1080, and CW, Phone, JS8 and JTTY at the small sizes, at
                         seven scroll positions top to end: nothing in the cockpit header covers a
                         TX strip or dock control, every stop control and Send/PTT is on screen and
                         topmost, every strip and dock control and ⊞ Panels can be clicked at
@@ -268,18 +283,113 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         words are on screen and topmost. The cell without its one height must move
                         Stop TX (control). ALARMCELL_SCREENS=FT,RTTY narrows a local run
                         (ui/probe/alarmcell-probe.mjs; it builds nothing)
-  --desktop overflow    the cockpit header's ⋯ group (memories, the rotator, split, REC) on Phone and
-                        CW in the real app, rail off and on, at 1920×1080, 1536×864, 1440×900, 1920×1200
-                        and 2560×1440 at 125 %: opened, it lies inside the cockpit and the window and is
-                        topmost at its corners and centre. Its old right-aligned shape at 1920×1080 with
-                        the rail must be caught (control) (ui/probe/overflow-probe.mjs; it builds nothing)
-  --desktop ftline      FT's QSO strip in the real app at 1024×768, 1366×768, 1920×1080 and 2560×1440, at
+  --desktop seamdrag    the waterfall and scope dividers under a REAL pointer drag in the real app: FT, Tempo,
+                        SSTV, RTTY and CW at 1366×768 and 1920×1080, the divider follows each move (or stops
+                        at its range's end), with no ResizeObserver-loop error; and FT's header changing
+                        height under a held press released without a move leaves Stop TX where no press
+                        does. A frozen divider and a moved Stop TX planted must be caught (controls)
+                        (ui/probe/seamdrag-probe.mjs; it builds nothing)
+  --desktop rosterdbl   FT's Call Roster in the real app (Roster layout), 1366×768 and 1920×1080 at the
+                        app's fit and at 175 %: selecting a station leaves the grid where it was, at the
+                        roster's own width and held at every width 240-900 px; and a real double-click
+                        whose second click lands a row lower (the grid moved between them) works the row
+                        the first click landed on. Spot let back to its label's width must be caught
+                        (control) (ui/probe/rosterdbl-probe.mjs; it builds nothing)
+  --desktop tempotall   Tempo's waterfall made tall in the real app, at 1366×768, 1920×1080, 2560×1440 and 4K: a drag of
+                        the divider under the head to the window's foot leaves the waterfall at 65 % of the
+                        window or stopped by the canvas's floor, the canvas at or above its floor, the frame
+                        unscrolled, Stop TX and the dock their stock size, on the window and topmost; a stored
+                        head height of 200 em reads back the same on load (ui/probe/tempotall-probe.mjs; it
+                        builds nothing; TEMPOTALL_SHOTS=<dir> saves screenshots)
+  --desktop overflow    what the old header's ⋯ group held (memories, split, REC) on Phone and CW in
+                        their board frames in the real app, Dashboard rail off and on, at 1920×1080,
+                        1536×864, 1440×900, 1920×1200, 2560×1440 at 125 %, 3440×1440 and 5120×2160: no ⋯
+                        is drawn, Split stands in the strip and REC and the memories in the head, inside
+                        the screen and the window and on top. Split pushed off an ultra-wide or put under
+                        an overlay must be caught (controls) (ui/probe/overflow-probe.mjs; it builds nothing)
+  --desktop boardsafety generated boards in every operating frame (the empty board, the fullest and seeded
+                        ones, from the real widget registry) at 1366×768 at 175 % (780×438) and 1920×1080: nothing
+                        clipped, the canvas never over the transmit strip or the dock, Stop TX in the same
+                        place on every board, unmoved by the canvas's scroll, topmost and stopping once on
+                        one real click at both ends of the frame's scroll; the keyboard kept through a new
+                        board and a tier switch; the band scope leading its cell keeps its node across a
+                        tier switch; every widget opener opened over Stop TX in CW and FT, which must still
+                        stop once. A canvas planted over the dock, a widget menu portaled over Stop TX and
+                        the scope second in its cell must each be caught (controls)
+                        (ui/probe/boardsafety-probe.mjs; it builds nothing)
+  --desktop ftline      FT's QSO strip in the real app at 780×438, 1366×768, 1440×900, 1920×1080 and 2560×1440, at
                         65, 100 and 175 %, with the dashboard rail off and on: the next-over box ("TX CQ …",
                         Free text, Send, Log) starts where its line does, the strip's left edge on the second
                         line, with and without a transmitter alarm; Stop TX is on screen and topmost, and the
                         alarm's words are seen. The empty alarm cell planted before the box must be caught
                         (control). FTLINE_OUT=<file> writes the geometry (ui/probe/ftline-probe.mjs; it builds
                         nothing)
+  --desktop ftdock      FT's board frame with its real strip and its real dock (ui/probe/boardsafety.html,
+                        frame=ft) on the empty and the fullest board, at 780×438, 910×512, 700×800 and 900×600 at
+                        the app's 100, 150 and 175 %, at 1920×1080, 2560×1440, 3440×1440 and 4K at 200 % (100 and
+                        175 %), and with a head taller than the window: Stop TX holds still, whole and topmost
+                        through 9 strip and dock states at both ends of the scroll and at every 6 px of it, no
+                        point of its line lands off the strip, and every strip and dock control can be scrolled
+                        to. A content-width TX On/Off, an ATU drawn only with a tuner, the fold taken away and the
+                        strip left in its place in a folded frame must each be caught (controls)
+                        (ui/probe/ftdock-probe.mjs; it builds nothing)
+  --desktop radioframematrix   the same probe's voice-keyer fold check at every other screen-matrix entry (Phone)
+  --desktop radioframestage    the same probe's check that neither the Dashboard opening nor the large TX meters pane
+                        moves Stop TX or PTT, at every matrix entry, the ultra-wides and three windows between, and
+                        that the Band Activity tick on the air moves no Stop TX at 1366 and 1920 (Phone)
+  --desktop radioframestagecw  the same, on CW (Stop TX and Send)
+  --desktop radioframe  (run as four: this one is the windows below; see radioframematrix, radioframestage and
+                        radioframestagecw) Phone and CW in their board frames in the real app, at digishell's small windows, the
+                        safety screens and 3440×1440: at seven scroll positions Stop TX and PTT (Phone) or Send
+                        (CW) are whole and topmost; every strip and dock control can be scrolled to (the frame,
+                        or its own scroller); a real Tab walk never leaves the focus under a parked surface;
+                        folding Phone's voice keyer and opening it again moves none of PTT, Lock and Stop TX and
+                        leaves the dock one height, there and at every other screen-matrix entry. The keyer below the PTT row, the strip
+                        not parked and a box over the dock must each be caught (controls)
+                        (ui/probe/radioframe-probe.mjs; it builds nothing)
+  --desktop boardeditwide   the same probe as boardedit at its last two sizes, 3440×1440 and the smallest window
+  --desktop boardeditlangs  the same probe's nine-language block alone: on FT at 1366×768 and the smallest window the
+                        edit bar's buttons and the Add panel list fit in every language
+  --desktop boardedit   (run as three: this one is the first two sizes, 1366×768 and 1920×1080; see boardeditwide
+                        and boardeditlangs) edit mode on every operating screen in the real app, at 1366×768, 1920×1080, 3440×1440 and
+                        the smallest window (1366×768 at 175 %, where the strip and the dock park over the canvas:
+                        a panel carried onto them there draws no ghost and drops nothing; Enter in the dock asks
+                        for what it asks for outside edit mode):
+                        entering and leaving it moves no box of Stop TX, the transmit strip, the dock or the
+                        shell's second row; in it Stop TX is whole and topmost, off the air and on it; every cap
+                        is inside its widget's box and meets neither the strip nor the dock; Done is always
+                        reachable; Esc with the keyboard on a cap asks for the same stops as outside edit mode
+                        and does not leave, and Phone's talk key asks for the same; a width step, a height step,
+                        a removal and its undo in the canvas move none of them; the palette opens inside the
+                        canvas, adds a panel and closes on Esc (which still halts) without moving them, and is
+                        shut on the air; the head's divider dragged over the strip covers nothing of it; every
+                        divider dragged far past both limits leaves no cell squeezed and moves nothing of them;
+                        a panel carried across the strip and the dock draws no ghost over them and drops
+                        nothing there; a panel's gear menu leaves Stop TX on top; on the
+                        air no cap offers a ✕,
+                        the head's divider is not one, and Delete changes no board. Caps
+                        put in the flow, and a cap let out over the window, must each be caught (controls)
+                        (ui/probe/boardedit-probe.mjs; it builds nothing)
+  --desktop freeboard   the operator's own free boards on Conditions in the real app, at 1366×768 and 1920×1080:
+                        a new blank board is shown in a bare free frame (no transmit strip, no dock, no head, no
+                        transmit control); it is edited in Conditions' own bar; its palette offers no sender and
+                        no cockpit's own panel (read against the registry); a panel added stays after Done; Esc
+                        in the palette halts once; the screen's stock board is one click away again. A sender
+                        planted in the palette must be caught (control)
+                        (ui/probe/freeboard-probe.mjs; it builds nothing)
+  --desktop freestage   the side stage's free board beside FT and RTTY at 3440×1440, and Conditions at 780×438
+                        and 1366×768: on the air the stage's Boards menu and its editor change nothing and cover
+                        no stop control; a board is made and edited in the stage alone, the cockpit's section
+                        tabs staying; Esc in the stage's bar and palette stops what it stops outside; the
+                        cockpit's own Edit takes the session; on Conditions a delete is undone exactly, and its
+                        Undo pressed on the air puts nothing back
+                        (ui/probe/freestage-probe.mjs; it builds nothing)
+  --desktop headheight  FT8, Phone, CW and RTTY in the real app at 1366×768, 780×438 and 1920×1080, on the stock
+                        board and on a board whose head holds every strip declared for the head and the stock
+                        head's own panels: idle, in a
+                        contact and on the air the head, every panel in it and Stop TX keep their height and
+                        place to the pixel; a head panel planted a line taller on the air must be caught
+                        (ui/probe/headheight-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -288,13 +398,25 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         seen, and the waterfall's divider still sizes it, with three planted faults
                         that must be caught (ui/probe/sstvlayout-probe.mjs; it builds nothing)
   --desktop stopvisible every cockpit in the real app (FT, Tempo, Phone, CW, RTTY, PSK, JTTY, SSTV, APRS,
-                        JS8) from 700×800 at 175 % and the floor up to 4K, plain, with CAT lost, under transmitter
+                        JS8) from 700×800 at 175 % and 1366×768 at 175 % up to 4K, plain, with CAT lost, under transmitter
                         alarms and a critical status message, on the air, and all of them at once with SSTV's
                         dropped-picture sentence and JTTY's refusal: with nothing scrolled, a Stop TX is wholly
-                        inside the window and the topmost thing over its whole face. A box planted over FT's
-                        Stop TX must be caught. STOPVIS_FULL=1 runs every size, scale and language
+                        inside the window and the topmost thing over its whole face. Real Tab through every
+                        operating frame, and a one-jump reveal of what parks in it, leave no control behind a
+                        parked surface or outside the window, Stop TX whole and the frame the one scroller.
+                        A box planted over FT's Stop TX, and a fault for each Tab and reveal check, must be
+                        caught. STOPVIS_FULL=1 runs every size, scale and language
                         (ui/probe/stopvisible-probe.mjs; it builds nothing)
-  --desktop opchip      the top bar's operator chip in the real app at the floor (1366×768 at 175 %), at 100 %
+  --desktop satstop     the Satellites section in the real app with a track running, at every matrix size, with each
+                        tab of the schedule pane shown and with a bird open, in English (German and Russian at the
+                        floor, the smallest window and 1080p): the tracking ■ stop is drawn once, in the section
+                        toolbar, wholly inside the window and the topmost thing over its whole face, in no tab. A box
+                        planted over it must be caught (ui/probe/satstop-probe.mjs; it builds nothing)
+  --desktop satblur     the Satellites section's Log box in the real app, a call half-typed, the window walked across
+                        the board's frame lines and back, with Field Day running and without: the call stays, the caret
+                        stays in the box, and the box's blur (a commit: contest_working, a lookup) is never heard. A real
+                        blur must reach contest_working (ui/probe/satblur-probe.mjs; it builds nothing)
+  --desktop opchip      the top bar's operator chip in the real app at 1366×768 at 175 % and at the floor, at 100 %
                         and the fit, in English, French and Russian: turning contest mode on leaves every
                         Stop TX where it stood on FT, Field Day, the Logbook and CW, and the chip shows the
                         whole call (or half its words with nobody set). Controls: the chip's old sizing
@@ -306,13 +428,37 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         walk on screen, and Settings folded for a new operator with Show all
                         opening it, with a planted overflow in an answer and in the walk that
                         must be caught (ui/probe/firstrun-probe.mjs)
-  --desktop laptopfit   the left rail and the first-run wizard in the real app over the supported
-                        laptop-to-4K screens at 100-200 % scaling: every rail section reachable and,
-                        where some sit below the rail's edge, the "N more" cue on screen bringing
-                        them into view; the wizard's Next/Finish and step dots on screen on every
-                        step in English, German and Russian, with no scrolling; with the cue taken
-                        away and the step buttons put back in the flow as controls that must be
+  --desktop laptopfit   the navigation and the first-run wizard in the real app over the supported
+                        laptop-to-4K screens at 100-200 % scaling: every area and every section of
+                        the area on screen in view at rest, with nothing scrolling or clipped; the
+                        wizard's Next/Finish and step dots on screen on every step in English,
+                        German and Russian, with no scrolling; with the areas put in a sideways
+                        scroller and the step buttons put back in the flow as controls that must be
                         caught (ui/probe/laptopfit-probe.mjs)
+  --desktop shell       the global bar and its second row in the real app: navigation never scrolls
+                        at any matrix or spec screen (at the fit and at 100 %); the bar and the row
+                        are one line at 1366 px in all nine languages, with no small caps in
+                        Japanese or Chinese; a full bar gives way in its order (version, feed chips,
+                        every chip, the dial's Hz, spacing) as a window narrows; the second row's
+                        Stop TX is on screen, topmost and at the right end on the eleven screens
+                        without a cockpit; the slot timing is on those screens from md up, in the
+                        line or behind its button, and Stop TX stands where it does with no timing
+                        drawn; the Dashboard switch never leaves the bar (its icon alone on a full
+                        bar); with seven planted controls that must be caught
+                        (ui/probe/shell-probe.mjs)
+  --desktop areamenu    the areas' quick lists in the real app: a real pointer resting on each area
+                        opens its list at every matrix and spec screen (the Logbook and CW) and at
+                        the representative and the narrowest windows (Contest, FT, SSTV, RTTY); the list
+                        is inside the window, over none of TX On/Off, Tune, Stop TX and Hold Tx,
+                        every stop control stays on top and in place, the bars do not change size,
+                        focus does not move; the keyboard opens and closes it; a list forced over
+                        the transmit buttons with no stop layer must be caught (control)
+                        (ui/probe/areamenu-probe.mjs)
+  --desktop settings    Settings in the real app: every registry section, picked from the panel's
+                        search, lands in view on its tab; every screen's gear names where it goes
+                        and lands there; no tab scrolls sideways at 1366, 1920 and 3440 px; the
+                        eighteen tabs fit in nine languages; records each tab's scroll length
+                        (SETTINGS_PROBE_OUT) (ui/probe/settings-probe.mjs)
   --desktop journeys    the first-run journeys in the real app, at the CORE screens in the
                         dark and light themes: About you with both questions, "Two or more"
                         opening the radio setup once the second radio is saved, "Experienced"
@@ -333,13 +479,30 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         station's card opening inside the map with Follow on screen, with a toolbar
                         forced onto one row that must be caught (ui/probe/aprsmap-probe.mjs)
   --desktop contestsetup
-                        the contest setup and its Build your own contest steps at the floor,
-                        1366×768 and 2560×1440: on the pick step (every contest and the
+                        the contest setup and its Build your own contest steps at the floor
+                        (1366×768) and 2560×1440: on the pick step (every contest and the
                         operator's own) and on every builder step, the dialog inside the
                         window, nothing sideways, and Next/Save contest, Back and Cancel on
                         screen WITHOUT scrolling (the step buttons are pinned); a planted
                         overflow, and at the floor the buttons un-pinned, are controls that
                         must be caught (ui/probe/contestsetup-probe.mjs; it builds nothing)
+  --desktop space       the space budget: every section of the real app at the redesign spec's screens
+                        (probe/sizes.mjs SPEC), content / chrome / unallocated share of the window,
+                        the chrome above and below the content, each chrome strip's height and every
+                        pane column's blank tail, held to ui/src/space-budget.json (today's measured
+                        floor, or the spec's budget once a screen is marked enforced); a forced strip
+                        break in FT and a content-height pane at CW's column foot must be caught
+                        (ui/probe/space-probe.mjs; SPACE_RECORD=1 rewrites the floors)
+  --desktop analog      no needle, dial or segment face in any digital cockpit as shipped: every
+                        digital route with every meter on the air, Dark and Light, at the SPEC and
+                        CORE screens; the large TX Meters pane of FT and SSTV ticked on keeps its
+                        faces inside it; a needle planted in FT's strip must be caught
+                        (ui/probe/analog-probe.mjs)
+  --desktop perf        two live canvases (FT's waterfall and the RF scope pane) at 3840×2160 and 4K at 150 %
+                        maximised: the main thread's busy time in units of the machine's own speed,
+                        held to ui/probe/perf-baseline.json × its factor; frame intervals and long
+                        tasks printed only; planted per-frame work must be caught
+                        (ui/probe/perf-probe.mjs; PERF_RECORD=1, PERF_REPORT_ONLY=1)
   --desktop logbook     the Logbook in the app's own wrapper at the CORE screens,
                         asserting the panel spans the window and the table the
                         panel, nothing scrolls sideways at the page, the default table fits,
@@ -347,7 +510,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         real drag of a header moves the column without sorting while a click
                         still sorts; then each row's ✎ and ⋯ buttons, call/date/time whole from
                         1024 px up, nothing invisible clickable, and the ⋯ menu inside the window,
-                        from the floor to 4K at 100% and 150% in both themes (LOGBOOK_PROBE_SHOTS=<dir>
+                        from the floor to 4K at 100% and 1080p at 125% in both themes (LOGBOOK_PROBE_SHOTS=<dir>
                         saves screenshots); the old centred measure, 22 px buttons and a hidden
                         row button are controls that must be caught (ui/probe/logbook-probe.mjs;
                         it builds nothing)
@@ -372,11 +535,25 @@ USAGE
 # new probe, or when the shards drift apart again, re-cut the columns from the CI log's
 # "browser-probe: <name> passed in <n> s" lines rather than slotting it in by guess: one probe
 # added mid-list moves every probe after it to another shard.
-# overflow came after that cut and is appended last, so no other probe changed shard.
-DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout txmeterspane header alarmcell menustop journeys
-  opchip waterfalls topbarnow laptopfit stopabove logbook ftline recallcard txmeters firstrun
-  atu radiosetup rttyfit profiles clublog besttimes logwaiting radioswitch spots contestlog
-  activation aprsmap contestsetup jtty contactcard callcard rotor voicenote overflow)
+# RE-CUT 2026-11-19, when boardsafety grew to about 340 s and space, analog and perf had joined: the columns
+# below are four shards (11, 11, 11 and 10 probes), each shard's slowest first, interleaved so that index % 4
+# hands shard n its own column back. Seconds, from ONE local run of every probe on the build box (scripts/gates
+# --job desktop-probes; boardsafety from its own run; space, analog and perf as their probe's author recorded
+# them): stopvisible 516, toastcorner 419, digishell 397, topbar 349, boardsafety 340, alarmcell 262, header
+# 229, sstvlayout 217, txmeterspane 211, waterfalls 146, journeys 107, opchip 102, laptopfit 91, stopabove 88,
+# topbarnow 86, recallcard 85, logbook 83, menustop 78, analog 76, txmeters 63, overflow 61, space 54, the rest
+# 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
+# to read; re-cut from the CI log when it has one.
+# `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `overlaystop`, `satstop`,
+# `satblur`, `settings`, `seamdrag`, `rosterdbl`, `tempotall`, `boardedit`, `freeboard`, `freestage`, `headheight`, `boardeditwide`,
+# `boardeditlangs`, `radioframematrix`, `radioframestage` and `radioframestagecw` are APPENDED, so no probe before them changed
+# shard; fold them into the next re-cut.
+DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
+  waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
+  radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
+  ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
+  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings seamdrag rosterdbl tempotall boardedit freeboard freestage
+  headheight boardeditwide boardeditlangs radioframematrix radioframestage radioframestagecw)
 
 SCENARIO='stream'
 SHARD=''
@@ -429,7 +606,9 @@ if [ -n "$DSHARD" ]; then
   # Each probe is capped to catch a hang, not to race a slow one. The slowest probe's CI time
   # (stopvisible, 593 s on 2026-11-16) sat 7 s under the old 600 s cap and timed out on a
   # loaded runner; keep the cap at least half again above the slowest probe in the list above.
-  PROBE_CAP_S=900
+  # Since the Tab walk came to cover every keyboard cockpit (2026-11-22) stopvisible takes about
+  # 1000 s alone on the development box (its rows finish at 860-880 s), past the 900 s cap.
+  PROBE_CAP_S=1500
   red=()
   for s in "${mine[@]}"; do
     t0=$SECONDS
@@ -489,16 +668,45 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = digishell ] && exec node "$ROOT/ui/probe/digishell-probe.mjs"
   [ "$DESKTOP" = alarmcell ] && exec node "$ROOT/ui/probe/alarmcell-probe.mjs"
   [ "$DESKTOP" = ftline ] && exec node "$ROOT/ui/probe/ftline-probe.mjs"
+  [ "$DESKTOP" = ftdock ] && exec node "$ROOT/ui/probe/ftdock-probe.mjs"
+  # ONE PROBE FILE, FOUR RUNS: all of it at once (1061-1409 s) is past the shard's cap for one probe, so it runs by part:
+  # the scroll, reach, Tab and fold checks at its windows with the keyer labels and their controls; the fold at the rest
+  # of the screen matrix; the Dashboard and meters-pane check, one screen a run.
+  [ "$DESKTOP" = radioframe ] && RADIOFRAME_PART=scroll exec node "$ROOT/ui/probe/radioframe-probe.mjs"
+  [ "$DESKTOP" = radioframematrix ] && RADIOFRAME_PART=matrix exec node "$ROOT/ui/probe/radioframe-probe.mjs"
+  [ "$DESKTOP" = radioframestage ] && RADIOFRAME_PART=stage RADIOFRAME_VIEWS=Phone exec node "$ROOT/ui/probe/radioframe-probe.mjs"
+  [ "$DESKTOP" = radioframestagecw ] && RADIOFRAME_PART=stage RADIOFRAME_VIEWS=CW exec node "$ROOT/ui/probe/radioframe-probe.mjs"
+  [ "$DESKTOP" = seamdrag ] && exec node "$ROOT/ui/probe/seamdrag-probe.mjs"
+  [ "$DESKTOP" = rosterdbl ] && exec node "$ROOT/ui/probe/rosterdbl-probe.mjs"
+  [ "$DESKTOP" = tempotall ] && exec node "$ROOT/ui/probe/tempotall-probe.mjs"
+  # ONE PROBE FILE, THREE RUNS: all of it at once is past the shard's cap for one probe (PROBE_CAP_S), so the screens
+  # are halved by size and the nine languages run on their own.
+  [ "$DESKTOP" = boardedit ] && BOARDEDIT_SIZES=0,1 exec node "$ROOT/ui/probe/boardedit-probe.mjs"
+  [ "$DESKTOP" = boardeditwide ] && BOARDEDIT_SIZES=2,3 exec node "$ROOT/ui/probe/boardedit-probe.mjs"
+  [ "$DESKTOP" = boardeditlangs ] && BOARDEDIT_VIEWS=NONE BOARDEDIT_LANGS=all exec node "$ROOT/ui/probe/boardedit-probe.mjs"
+  [ "$DESKTOP" = freeboard ] && exec node "$ROOT/ui/probe/freeboard-probe.mjs"
+  [ "$DESKTOP" = freestage ] && exec node "$ROOT/ui/probe/freestage-probe.mjs"
+  [ "$DESKTOP" = headheight ] && exec node "$ROOT/ui/probe/headheight-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"
   [ "$DESKTOP" = profiles ] && exec node "$ROOT/ui/probe/profiles-probe.mjs"
   [ "$DESKTOP" = sstvlayout ] && exec node "$ROOT/ui/probe/sstvlayout-probe.mjs"
   [ "$DESKTOP" = stopvisible ] && exec node "$ROOT/ui/probe/stopvisible-probe.mjs"
+  [ "$DESKTOP" = satstop ] && exec node "$ROOT/ui/probe/satstop-probe.mjs"
+  [ "$DESKTOP" = satblur ] && exec node "$ROOT/ui/probe/satblur-probe.mjs"
   [ "$DESKTOP" = opchip ] && exec node "$ROOT/ui/probe/opchip-probe.mjs"
   [ "$DESKTOP" = menustop ] && exec node "$ROOT/ui/probe/menustop-probe.mjs"
   [ "$DESKTOP" = stopabove ] && exec node "$ROOT/ui/probe/stopabove-probe.mjs"
+  [ "$DESKTOP" = overlaystop ] && exec node "$ROOT/ui/probe/overlaystop-probe.mjs"
   [ "$DESKTOP" = overflow ] && exec node "$ROOT/ui/probe/overflow-probe.mjs"
+  [ "$DESKTOP" = space ] && exec node "$ROOT/ui/probe/space-probe.mjs"
+  [ "$DESKTOP" = analog ] && exec node "$ROOT/ui/probe/analog-probe.mjs"
+  [ "$DESKTOP" = perf ] && exec node "$ROOT/ui/probe/perf-probe.mjs"
+  [ "$DESKTOP" = shell ] && exec node "$ROOT/ui/probe/shell-probe.mjs"
+  [ "$DESKTOP" = areamenu ] && exec node "$ROOT/ui/probe/areamenu-probe.mjs"
+  [ "$DESKTOP" = settings ] && exec node "$ROOT/ui/probe/settings-probe.mjs"
+  [ "$DESKTOP" = boardsafety ] && exec node "$ROOT/ui/probe/boardsafety-probe.mjs"
   exec node "$ROOT/ui/probe/desktop-probe.mjs" "$DESKTOP"
 fi
 

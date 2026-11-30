@@ -135,7 +135,7 @@ describe('the operator can find a setting by the words they would use', () => {
     fireEvent.pointerDown(hit)
     await waitFor(() => expect(selectedTab()).toBe('Radio'))
     await waitFor(() => {
-      const toggle = screen.getAllByRole('button').find((b) => b.textContent?.trim() === 'Advanced')
+      const toggle = screen.getAllByRole('button').find((b) => b.textContent?.trim() === 'Advanced' && b.classList.contains('settings-group-toggle'))
       expect(toggle?.getAttribute('aria-expanded')).toBe('true')
     })
   })

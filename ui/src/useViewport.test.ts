@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, it, expect } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
-import { classifyViewport, useViewport, useViewportSize } from './useViewport'
+import { classifyViewport, useViewport, useViewportSize, viewportAtLeast, VIEWPORT_TIERS } from './useViewport'
 
 describe('classifyViewport', () => {
   it('maps effective width to the right size class at each boundary', () => {
@@ -14,7 +14,21 @@ describe('classifyViewport', () => {
     expect(classifyViewport(1600)).toBe('lg')
     expect(classifyViewport(2399)).toBe('lg')
     expect(classifyViewport(2400)).toBe('xl')
-    expect(classifyViewport(3840)).toBe('xl')
+    expect(classifyViewport(3199)).toBe('xl')
+    // The ultra-wides: 3440×1440, 3840×1600 and 4K at 100 % are xxl; a 5K2K screen is xxxl.
+    expect(classifyViewport(3200)).toBe('xxl')
+    expect(classifyViewport(3440)).toBe('xxl')
+    expect(classifyViewport(3840)).toBe('xxl')
+    expect(classifyViewport(4399)).toBe('xxl')
+    expect(classifyViewport(4400)).toBe('xxxl')
+    expect(classifyViewport(5120)).toBe('xxxl')
+  })
+
+  it('"this wide or wider" holds for every tier above the one asked, and for none before the first stamp', () => {
+    expect(VIEWPORT_TIERS).toEqual(['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'])
+    expect(VIEWPORT_TIERS.filter((t) => viewportAtLeast(t, 'lg'))).toEqual(['lg', 'xl', 'xxl', 'xxxl'])
+    expect(VIEWPORT_TIERS.filter((t) => viewportAtLeast(t, 'xxl'))).toEqual(['xxl', 'xxxl'])
+    expect(viewportAtLeast(null, 'xs')).toBe(false)
   })
 })
 

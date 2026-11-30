@@ -1,7 +1,7 @@
 {
   "name": "tempo-ui",
   "private": true,
-  "version": "1.25.0",
+  "version": "1.26.0",
   "type": "module",
   "description": "Nexus web UI — unified ham digital-ops nerve center",
   "author": "KD9TAW <kd9taw@protonmail.com>",
@@ -15,7 +15,8 @@
     "build": "tsc -b && vite build",
     "build:remote": "tsc -b && vite build --config vite.remote.config.ts",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "census": "node census/generate.mjs"
   },
   "dependencies": {
     "@auth0/auth0-spa-js": "2.24.1",
@@ -46,6 +47,7 @@
     "@types/three": "^0.185.1",
     "@types/topojson-client": "^3.1.5",
     "@vitejs/plugin-react": "^4.3.4",
+    "dom-accessibility-api": "^0.5.16",
     "jsdom": "^29.1.1",
     "typescript": "^5.6.3",
     "us-atlas": "^3.0.1",

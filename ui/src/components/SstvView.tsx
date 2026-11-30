@@ -6,12 +6,20 @@
 // catalog under `sstv.*`; the mode names, rasters, key-down seconds, VIS codes, dial
 // readings, callsigns, FSK IDs and the picture's own painted text are invariant tokens and
 // stay in the code.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { confirmDialog } from '../confirm'
 import type { AppSnapshot, BandChannel, SstvGalleryEntry, SstvHealth, SstvState } from '../types'
+import { isOnAir } from '../types'
 import { Waterfall } from './Waterfall'
 import { RfScopePane } from './RfScopePane'
-import { CockpitHeader } from './CockpitHeader'
+import { CockpitDial, CockpitHeader, CockpitPower, type CockpitHeaderPower } from './CockpitHeader'
+import { BoardFrame } from '../features/boards/BoardFrame'
+import { WIDGET_CATALOG } from '../features/widgets/registry'
+import { DigitalFrameProvider, type DigitalFramePanes } from '../features/widgets/digital/digitalFrame'
+import { SSTV_BOARD, digitalBoardShown, digitalTabLabel, renderDigitalWidget } from '../features/widgets/digital/digitalBoards'
+import { DigitalStrip } from './DigitalStrip'
+import { DigitalBoardTools, DigitalLine, useDigitalBoardInUse } from './digitalScreen'
+import { useHeadFill, withHeadFill } from './ftScreen'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
 import { TxMeters, TxMetersPane, TX_METERS_PANE_WEIGHT } from './TxMeters'
@@ -87,7 +95,7 @@ import { ShackFilesSave } from './ShackFilesSave'
 import { pollSingleFlight } from '../singleFlight'
 import { t } from '../i18n'
 // The 15 transmittable modes, their rasters and their exact key-down seconds. A pure
-// module because Settings ▸ Digital ▸ SSTV picks the DEFAULT mode from the same rows —
+// module because Settings ▸ SSTV picks the DEFAULT mode from the same rows —
 // see its header for why that is not a second hand-written table.
 import { fskIdSeconds, MODE_BY_SLUG, SSTV_RX_MODES, SSTV_TX_MODES, TX_MODE_GROUPS } from '../sstvModes'
 
@@ -182,6 +190,17 @@ function fmtClock(secs: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
+/** The board widget each of SSTV's ⊞ Panels ids shows (the panel record keeps the view's own ids). */
+const SSTV_WIDGET_OF: Readonly<Record<SstvPanelId, string>> = {
+  scope: 'waterfall',
+  rfScope: 'rfScope',
+  txMetersPane: 'txMetersPane',
+  txcompose: 'sstvComposer',
+  gallery: 'sstvGallery',
+}
+/** Where SSTV's head heights are kept, per window. */
+const SSTV_HEAD_FILL_KEY = 'nexus.sstv.headFill'
+
 interface Props {
   /** Live snapshot — may be absent while the app is still connecting; the shell
    * (canvas / gallery) renders without it, only the header needs it. */
@@ -190,15 +209,15 @@ interface Props {
   theme?: string
   /** Wheel sensitivity (Settings) — how much scroll one tuning step costs on the readout. */
   wheelSensitivity?: number
-  /** Settings ▸ Digital ▸ SSTV — default transmit mode: a `sstvModes.ts` slug, or
+  /** Settings ▸ SSTV — default transmit mode: a `sstvModes.ts` slug, or
    *  'auto'/undefined to keep the band-aware pick. */
   txModeDefault?: string
-  /** Settings ▸ Digital ▸ SSTV: append the operator's callsign as an FSK ID burst
+  /** Settings ▸ SSTV: append the operator's callsign as an FSK ID burst
    *  after each transmitted picture (default off). Read here for ONE reason — the
    *  key-down time this screen quotes before Send must include it. The burst itself
    *  is appended in Rust, inside `sstv_send`, where no webview path can bypass it. */
   txFskId?: boolean
-  /** Settings ▸ Digital ▸ SSTV — transmit power, percent. null/undefined = leave the
+  /** Settings ▸ SSTV — transmit power, percent. null/undefined = leave the
    *  rig's power alone (the shipped behaviour). */
   txPowerPct?: number | null
   /** Apply a snapshot returned by a command without waiting for the poll. */
@@ -213,7 +232,7 @@ interface Props {
   /** The app's own tune on opening (`sstvTuneOnOpen`: machinery provenance, so the channel is
    *  never remembered as the operator's Phone dial). Absent ⇒ no tune on opening. */
   onTuneOnOpen?: (dialMhz: number, band: string, mode: string) => void
-  /** Settings ▸ Digital ▸ SSTV ▸ tune to the band's SSTV frequency when SSTV opens (#451, default
+  /** Settings ▸ SSTV ▸ tune to the band's SSTV frequency when SSTV opens (#451, default
    *  off): each entry tunes to [`sstvChannelOnOpen`]'s channel through `onTuneOnOpen`. Undefined
    *  = not known yet (the settings still loading): an entry waits for the answer. */
   tuneOnOpen?: boolean
@@ -224,6 +243,9 @@ interface Props {
   /** Panel visibility/resize record — host-owned (App), so it survives this view's remounts.
    *  Optional: without it the panels all show and there's no ⊞ menu. */
   panels?: PanelLayoutApi<SstvPanelId>
+  /** Draw SSTV in its board frame (the main window's screen): the board's head and canvas, the view's own strip and
+   *  transmit bar round them. Absent: the view as it always was (the pop-out, the tests that mount it). */
+  framed?: boolean
   /** Is THIS radio set to hold the data submode for as long as the SSTV receiver runs
    *  (`Settings::sstv_hold_data_submode`, per radio, default off)? Absent/false ⇒ the rig drops
    *  back to plain USB/FM between pictures, and the view says where the switch is — see the
@@ -430,7 +452,7 @@ export function sstvChannelForDial(plan: BandChannel[], dialMhz?: number): BandC
   return Math.abs(nearest.dialMhz - dialMhz) <= within ? nearest : null
 }
 
-/** #451: where Settings ▸ Digital ▸ SSTV ▸ "Tune to the band's SSTV frequency when SSTV opens"
+/** #451: where Settings ▸ SSTV ▸ "Tune to the band's SSTV frequency when SSTV opens"
  * moves the dial on entering the screen, or null to leave it.
  *
  * The band's own SSTV channel: the plan row named for the band alone ("20m", not "20m-alt"),
@@ -632,7 +654,7 @@ function ReceivedThumb({entry}: {entry:SstvGalleryEntry}) {
  * receiver keeps listening while the operator is on another section.
  * txState=false: nothing here transmits.
  */
-export function SstvView({ snap, theme = 'default', onSnap, active = true, onSetFrequency, onTuneOnOpen, tuneOnOpen, onSetTxEnabled, wheelSensitivity, txModeDefault, txFskId, txPowerPct, panels, onOpenSettings, holdDataSubmode }: Props) {
+export function SstvView({ snap, theme = 'default', onSnap, active = true, onSetFrequency, onTuneOnOpen, tuneOnOpen, onSetTxEnabled, wheelSensitivity, txModeDefault, txFskId, txPowerPct, panels, onOpenSettings, holdDataSubmode, framed = false }: Props) {
   // Deleting a received picture is permanent and it is the operator's only copy, so a browser may
   // do it only while the station advertises its gallery verb.
   // Panels (Phase 3): the RX canvas + the TX bar are pinned chrome (never panels); only the
@@ -644,10 +666,23 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   // compact dock, `.cockpit-txstrip-meters`): SSTV carries the picture in the audio, so the ALC beside
   // the RF power and Tune is what keeps an overdriven picture off the air. Below md there is no room.
   const chrome = useCompactChrome()
-  const host = panels ? panelHost(panels, { menu: SSTV_PANEL_IDS, side: [], main: 'gallery', labels: sstvPanelLabels(), shipsHidden: SSTV_PANELS.defaultRemoved }) : null
+  // THE BOARD IN USE (features/widgets/boardHost): this screen's place shows a board of the operator's own once one is
+  // picked; until then the factory board, drawn from this window's record as before. The ⊞ Panels entries that are a
+  // widget of the board read and write the board in use (components/digitalScreen `useDigitalBoardInUse`).
+  const digitalBoard = useDigitalBoardInUse<SstvPanelId>({
+    screen: 'sstv',
+    framed,
+    onAir: snap != null && isOnAir(snap.radio),
+    contestRunning: snap?.fieldDay?.running === true,
+    widgetOf: SSTV_WIDGET_OF,
+  })
+  const host = panels ? panelHost(digitalBoard.api(panels), { menu: SSTV_PANEL_IDS, side: [], main: 'gallery', labels: sstvPanelLabels(), shipsHidden: SSTV_PANELS.defaultRemoved }) : null
   // No panel record (a render without a host): every pane at its vocabulary's default — shown,
   // except the RF scope pane, which ships hidden (`defaultRemoved`).
   const shown = (id: SstvPanelId) => (host ? host.shown(id) : !SSTV_PANELS.defaultRemoved?.includes(id))
+  // IN THE BOARD FRAME A PANE IS BUILT WHATEVER IS TICKED: which panes are on the board is the board's alone (the
+  // ticks are applied to the board, at `board`), so a pane a board places is never without its element.
+  const built = (id: SstvPanelId) => framed || shown(id)
   // The pane's own ✕ — the SAME setPanelState the ⊞ tick makes (panelHost.closeProps).
   const closeProps = (id: SstvPanelId) => (host ? host.closeProps(id) : {})
   // THE LARGE TX METERS PANE: ships hidden, so with no panel record it stays hidden (CW's and Phone's rule).
@@ -758,7 +793,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   // as the Phone cockpit's slider. Deliberately not read back from CAT: no rig reports
   // drive reliably, and a wrong read-back here would move the operator's power for them.
   const [txPower, setTxPower] = useState(100)
-  // Settings ▸ Digital ▸ SSTV seeds that slider. Tracks whether the operator has since
+  // Settings ▸ SSTV seeds that slider. Tracks whether the operator has since
   // dragged it, because a drag already reached the rig and must not be re-sent at Send.
   //
   // ⚠️ THIS EFFECT MUST NOT CALL setRfPower. Opening a screen may not move the operator's
@@ -1854,85 +1889,32 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
 
   // The one pane region: one column group, so it fills at every width (see the region below).
   const { ref: panesRef } = useRegionCols<HTMLDivElement>(1, true)
+  // THE BOARD FRAME's own state (`framed`): the head's stored heights, and the factory board as this window's ⊞ Panels
+  // list has it (the view's own panel record, by SSTV's pane ids).
+  const [headFill] = useHeadFill(SSTV_HEAD_FILL_KEY)
+  const shownKey = SSTV_PANEL_IDS.filter((id) => shown(id)).join(',')
+  // The factory board as this window shows it: less the widgets of the entries `ticked` says are off.
+  const factoryBoardOf = (ticked: (id: SstvPanelId) => boolean) => {
+    const hidden = new Set(SSTV_PANEL_IDS.filter((id) => !ticked(id)).map((id) => SSTV_WIDGET_OF[id]))
+    return withHeadFill(digitalBoardShown(SSTV_BOARD, (w) => !hidden.has(w)), headFill)
+  }
+  const ownBoard = digitalBoard.own
+  const board = useMemo(
+    // A board of the operator's own is drawn as it is stored: nothing in this window's record takes a pane off it.
+    () => (ownBoard ? withHeadFill(ownBoard, headFill) : factoryBoardOf(shown)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shownKey, headFill, ownBoard],
+  )
+  // The first change to the factory board: the board on screen with one entry flipped, or null where that changes
+  // nothing on it.
+  digitalBoard.drawn.current = board
+  digitalBoard.factoryWith.current = (tick, on) => {
+    const changed = factoryBoardOf((id) => (id === tick ? on : shown(id)))
+    return JSON.stringify([changed.layouts, changed.head]) === JSON.stringify([board.layouts, board.head]) ? null : changed
+  }
 
-  return (
-    <main className="layout single sstv-view">
-      {snap && (
-        <CockpitHeader
-          pinned
-          snap={snap}
-          onSnap={onSnap}
-          // RF POWER (the radio's output over CAT, `setRfPower`; labelled "RF power", never the
-          // audio drive's "Drive"). SSTV shipped with only the TX-enable latch, so an operator had
-          // no power control, no Tune to set it against, and no Stop TX in the place every other
-          // cockpit puts one (operator, 2026-08-04). It matters more here than anywhere: SSTV
-          // carries the picture in the AUDIO, so overdriving past ALC does not just splatter, it
-          // visibly wrecks the image at the far end. The latch, Tune, the ATU and Stop TX are in
-          // the TX strip under the stage.
-          power={{
-            value: txPower,
-            unit: '%',
-            onChange: (pct: number) => {
-              // The drag IS the operator's latest word on drive, and it has already reached
-              // the rig — Send must not overwrite it with the Settings default.
-              powerTouched.current = true
-              setTxPower(pct)
-              void setRfPower(pct / 100).catch(showWhenDriving)
-            },
-            label: t('sstv.header.power.label'),
-            title: t('sstv.header.power.title'),
-          }}
-          modeIndicator={
-            <span className="cw-mode-badge" title={t('sstv.header.mode.title')}>
-              {modeBadge}
-            </span>
-          }
-          bandControl={
-            onSetFrequency ? (
-              <FrequencyControl
-                channels={plan}
-                dialMhz={snap.radio.dialMhz}
-                band={snap.radio.band}
-                mode={snap.radio.sideband}
-                variant="compact"
-                showReadout={false}
-                // ⭐ THE MISSING HALF OF THE TESTER'S WORKFLOW: with this off there was no way
-                // to declare a CUSTOM dial FM in this cockpit at all — only the plan's two FM
-                // rows could ever arm the hold, so "my own custom-mode frequency (local FM
-                // repeater)" could not be operated. The pick routes through `sstv_tune`, which
-                // arms the FM-channel hold for mode == "fm".
-                //
-                // ⚠️ ≥29 MHz ONLY, and the floor is not ours to move: `Settings::rig_mode` and
-                // `rig_mode_effective` both refuse FM below 29 MHz on purpose
-                // (`fm_does_not_follow_the_operator_down_to_hf` — working an FM repeater and
-                // then tuning to 20 m phone must not command FM onto 20 m). Showing the button
-                // on HF would let it LATCH (the toggle reads `radio.sideband`, which the pick
-                // writes) while nothing commanded FM — a control that looks like it worked and
-                // did nothing. HF SSTV is SSB everywhere, so there is nothing to offer there.
-                showModeToggle={snap.radio.dialMhz >= FM_FLOOR_MHZ}
-                onSet={onSetFrequency}
-              />
-            ) : (
-              <span className="cockpit-ph-pill" title={t('sstv.header.band.title')}>
-                {bandLabelForMhz(snap.radio.dialMhz) || '— band —'}
-              </span>
-            )
-          }
-          onCommitDial={onSetFrequency ? commitDial : undefined}
-          digitTune={onSetFrequency != null}
-          wheelSensitivity={wheelSensitivity}
-          actions={
-            host && panels ? (
-              <PanelsMenu
-                items={host.menuItems}
-                onToggle={(id, show) => panels.setPanelState(id as SstvPanelId, show ? 'docked' : 'removed')}
-                onUndo={panels.undo}
-                canUndo={panels.canUndo}
-                onReset={panels.reset}
-              />
-            ) : undefined
-          }
-        >
+  // THE PARTS THE VIEW AND ITS BOARD FRAME BOTH DRAW: one element each, so the two forms share every handler.
+  const rxControls = <>
           <label className="cw-wpm" title={t('sstv.header.slant.title')}>
             <span>{t('sstv.header.slant.label')}</span>
             <input
@@ -1987,39 +1969,16 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           >
             {t('sstv.manualRx.start.label')}
           </button>
-          {/* THE ROTOR STRIP, after the receive controls so none of them moves. SSTV has no Call
-              box: the station it answers is the one the Reply preset uses, the newest FSK ID heard.
-              `active`, because this cockpit stays mounted while hidden (its VIS receiver never
-              sleeps). Its ■ stops the rotator, never a transmission. */}
+    </>
+  const rotorEl = <>
           <RotorStrip
             active={active}
             onOpenSettings={onOpenSettings}
             targetCall={lastHeardCall}
             onPointAt={rotorPointAt()}
           />
-        </CockpitHeader>
-      )}
-
-      {/* THE RX STAGE — and the ⊞ tick reaches only HALF of it, which is what the gate says.
-          This one region is the band waterfall until a VIS lands and the decoding PICTURE after
-          it (they swap in place rather than reflowing the view). `scope` hides the band half; a
-          picture in flight takes the stage whatever the box says, because the decode is the
-          thing this view is FOR, not a panel — an operator who unticked the waterfall last week
-          has not asked to stop seeing pictures.
-
-          THE GATE IS ON THE WHOLE SECTION, not on the <Waterfall> inside it, and that is the
-          layout half. `.sstv-canvas` is `flex: 1.1 1 0` with a 16em floor — keep the section and
-          hide only its contents and the operator trades a waterfall for a 16em bordered void
-          that hoards the height he was trying to reclaim. Dropped entirely, the height goes to
-          the pane region (the shell's grower, its gallery the fill pane) and the composer stays content-height.
-
-          Nothing here stops a transmission: the stage is display only, with no click-to-tune at
-          all in this cockpit. Stop lives in `.sstv-tx-bar` and the TX-enable latch in the
-          header, neither with a ⊞ id (THE STOP LINE). */}
-      {(inFlight || shown('scope')) && (
-      <>
-      <section className="sstv-canvas" aria-label={t('sstv.stage.aria')} ref={stageRefCb}>
-        {inFlight ? (
+    </>
+  const liveEl = <>
           <div className="sstv-live">
             {preview && (
               <canvas
@@ -2051,18 +2010,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
               {dataModeSignpost}
             </div>
           </div>
-        ) : (
-          // ⭐ THE BAND, WHEN NOTHING IS DECODING. The operator had no way to see
-          // what was on the frequency: "I've got no waterfall. It'd be nice to have
-          // a waterfall ... to understand what's on the band right now."
-          //
-          // The SAME REGION becomes the picture once a VIS lands (the branch
-          // above), which is the operator's other ask — "as the band is coming in
-          // with the signal, actually show the image in the band as it decodes" —
-          // and they chose the picture REPLACING the band over an overlay or a
-          // split. One place: it is the band until there is an image, then it is
-          // the image.
-          <div className="sstv-band">
+    </>
+  const bandWaterfall = (
             <Waterfall
               {...closeProps('scope')}
               paneTitle={sstvPanelLabels().scope}
@@ -2085,6 +2034,10 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
               txOffsetHz={0}
               hint={t('sstv.waterfall.hint')}
             />
+  )
+  const bandEl = <>
+          <div className="sstv-band">
+            {bandWaterfall}
             {/* The guidance stays on screen. A waterfall shows you the band but
                 does not tell you WHERE to point the radio, and this view is often
                 the first place a new operator lands.
@@ -2119,87 +2072,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
               {dataModeSignpost}
             </div>
           </div>
-        )}
-      </section>
-      {/* THE STAGE'S DIVIDER (layout L6), under it and with it, a shell child like the scope
-          dividers. It sizes the stage — the band or the picture, whichever is on it — and it
-          paints NOTHING until the operator moves it: the stage is a grower that follows this
-          view at every window, and no fixed share reproduces it (`.sstv-canvas[data-sized]`,
-          styles.css). Moved, the size is stored per surface; Backspace or a double-click gives
-          the growing stage back. It stops nothing and sends nothing (THE STOP LINE). */}
-      <PaneSeam
-        axis="y"
-        varName="--sstv-stage-h"
-        strip={stageRef}
-        storageKey="nexus.split.sstv.stage"
-        min={SSTV_STAGE_SPLIT_MIN}
-        max={SSTV_STAGE_SPLIT_MAX}
-        defaultPct={null}
-        label={t('sstv.stage.splitter.label')}
-      />
-      </>
-      )}
-
-      {/* THE TX STRIP — FT's cluster under the RX stage (2026-10-01): the TX-enable
-          latch (a STOP here: set_tx_enabled(false) arms sstv_abort), Tune, the rig's ATU and
-          Stop TX, sticky so they never leave the window. A shell child with no ⊞ id. The view's
-          own pinned Stop in `.sstv-tx-bar` stays — it is the TX-locked one the stop-line census
-          pins (stop-line.test.tsx) — and this is the familiar Stop TX every screen has. */}
-      {snap && (
-        <CockpitTxStrip
-          alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
-          radio={snap.radio}
-          onSetTxEnabled={onSetTxEnabled}
-          onTune={(on) => { void setTune(on).then((st) => onSnap?.(st)).catch((e) => pushToast(String(e), 'error')) }}
-          onAtuTune={() =>
-            void atuTune()
-              .then((st) => onSnap?.(st))
-              .catch((e) => pushToast(String(e), 'error'))
-          }
-          onAtuBypass={() =>
-            void atuBypass()
-              .then((st) => onSnap?.(st))
-              .catch((e) => pushToast(String(e), 'error'))
-          }
-          onStopTx={() => { void haltTx() }}
-          meters={chrome.wide ? <TxMeters radio={snap.radio} strip /> : undefined}
-          // The way to the large meters, after the strip's meters (CW's and Phone's button): it opens a
-          // readout and moves no control in the strip.
-          metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
-        />
-      )}
-
-      {/* THE PANE REGION — the shell contract's one `.cockpit-panes` region (RTTY's and PSK's): a
-          single column holding the RF scope pane, the large TX meters pane, the gallery and, LAST, the
-          composer, directly over the Send/Stop bar (#479: the gallery in the middle, the composer at
-          the bottom). One column group, so it fills at every width (useRegionCols `oneGroup`); the
-          composer is a content-height strip and the gallery the fill pane, and where they do not fit
-          the COLUMN scrolls, not the shell. The header (pinned), the RX stage, the TX strip and the TX
-          bar stay shell children, so no pane can move them. The order is this code's: SSTV stores no
-          placement, so a saved layout opens in it with every pane shown or hidden as it was. */}
-      <div className="cockpit-panes" ref={panesRef}>
-      <div className="cockpit-col">
-      {/* THE RF SCOPE PANE — the radio's own panadapter, hidden until ticked (RF_SCOPE_PANEL_ID):
-          RTTY's placement, a fill frame first in the region under the TX strip. Display only — it hosts no
-          stop control and no sender — and separate from the RX stage, which stays the band or the
-          picture whatever this box says. */}
-      {shown('rfScope') && (
-        <RfScopePane
-          closeProps={closeProps('rfScope')}
-          dialMhz={snap?.radio.dialMhz ?? 0}
-          keyed={sending || (snap?.radio.tuning ?? false)}
-          theme={theme}
-          active={active}
-          privilegeMode={snap?.radio.operatingMode}
-        />
-      )}
-
-      {/* THE LARGE TX METERS PANE (#479): FT's, Phone's and CW's readout, hidden until ticked, here or
-          from the strip's button. A fill pane under the RF scope pane and over the gallery, sharing the
-          spare height with it. Display only: it keys nothing, stops nothing, and its hide ends nothing. */}
-      {hasMetersPane && snap && <TxMetersPane radio={snap.radio} weight={TX_METERS_PANE_WEIGHT.sstv} close={closeProps('txMetersPane')} />}
-
-      {shown('gallery') && (
+    </>
+  const galleryPane = built('gallery') ? (
         <CockpitPaneFrame
           title={t('sstv.panel.gallery')}
           paneId="gallery"
@@ -2300,18 +2174,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
             )}
           </div>
         </CockpitPaneFrame>
-      )}
-
-      {/* THE COMPOSER, LAST — CockpitPaneFrame with ROLES, in the region's one column, at its foot over
-          the Send/Stop bar (#479). The old `.sstv-lower` wrapper split the region 50/50 whatever the
-          panes held (census #10: ~440px dead per pane on an ultrawide with an empty gallery); the
-          composer is a content-height strip and the gallery the fill pane.
-          ITS BODY IS ONE ROW (cockpit-panes.css `.sstv-compose-row`): the picture side (the drop zone and
-          the file picker), then the options (the overlays, what goes out, the ident, the warnings). The
-          row wraps by the composer's own width, so the options fall under the picture where both do not
-          fit, at any zoom. Empty, the picture side takes the whole row as the drop zone always did;
-          loaded, it is the preview's width. The options are drawn only once there is something in them. */}
-      {shown('txcompose') && (
+  ) : null
+  const composePane = built('txcompose') ? (
         <CockpitPaneFrame title={t('sstv.panel.txcompose')} paneId="txcompose" fit="content" {...closeProps('txcompose')}>
           {/* Unnamed section: the frame above is the landmark ("Transmit"); the wrapper
               stays for its column layout, with `.pane-body > .panel` stripping the
@@ -2621,17 +2485,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
             </div>
           </section>
         </CockpitPaneFrame>
-      )}
-      </div>
-      </div>
-
-      {/* Pinned TX dock — transmit mode + Send + Stop + progress. TX-LOCKED: never a
-          removable panel, so Stop is ALWAYS reachable (paramount SSTV TX-safety). LAST
-          shell child on purpose (the .cockpit-txdock discipline): the bar is sticky at
-          the scrollport bottom, so when the shell's deficit valve scrolls, Send/Stop
-          stay parked — mid-column it scrolled off the TOP on the way to the gallery. */}
-      {/* ⚠️ THE BAR'S OWN ACCESSIBLE NAME IS NOT MIGRATED — it names the stop control it
-          holds, and it moves with the stop line in the transmit-path batch. */}
+  ) : null
+  const txBar = (
       <div className="sstv-tx-bar" aria-label="SSTV transmit controls">
         <label className="sstv-tx-mode">
           <span>{t('sstv.tx.mode.label')}</span>
@@ -2710,6 +2565,353 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
           </div>
         )}
       </div>
+  )
+  const sstvPower = (): CockpitHeaderPower => ({
+            value: txPower,
+            unit: '%',
+            onChange: (pct: number) => {
+              // The drag IS the operator's latest word on drive, and it has already reached
+              // the rig — Send must not overwrite it with the Settings default.
+              powerTouched.current = true
+              setTxPower(pct)
+              void setRfPower(pct / 100).catch(showWhenDriving)
+            },
+            label: t('sstv.header.power.label'),
+            title: t('sstv.header.power.title'),
+          })
+
+  // ── SSTV IN ITS BOARD FRAME (`framed`: the main window's SSTV screen) ───────────────────────────────────────────
+  // Two things where the view had one stage: the band waterfall in the head (always, so the band stays in sight while a
+  // picture arrives), and the picture in the Receive widget, whose head holds the receive controls (Armed, Start in a
+  // mode, Start, Slant). What moved, and only moved: RF power with the meters and the way to the large meters pane to
+  // the strip's METERS cell; the rotor to ROTOR. The transmit bar (mode, Send, Stop, progress) is the frame's dock, the
+  // same element on the same handlers; TX On, Tune, ATU and Stop TX are the strip's cluster as before.
+  if (framed) {
+    const panes: DigitalFramePanes = {
+      radioLine: snap ? (
+        <DigitalLine
+          screen="sstv"
+          band={
+            onSetFrequency ? (
+              <FrequencyControl channels={plan} dialMhz={snap.radio.dialMhz} band={snap.radio.band} mode={snap.radio.sideband} variant="compact" showReadout={false} showModeToggle={snap.radio.dialMhz >= FM_FLOOR_MHZ} onSet={onSetFrequency} />
+            ) : (
+              <span className="cockpit-ph-pill" title={t('sstv.header.band.title')}>
+                {bandLabelForMhz(snap.radio.dialMhz) || '— band —'}
+              </span>
+            )
+          }
+          mode={
+            <span className="cw-mode-badge" title={t('sstv.header.mode.title')}>
+              {modeBadge}
+            </span>
+          }
+          dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={onSetFrequency ? commitDial : undefined} digitTune={onSetFrequency != null} wheelSensitivity={wheelSensitivity} />}
+        />
+      ) : null,
+      // The waterfall alone: the receiver's words stand in the Receive pane, so the head's row is all picture.
+      waterfall: built('scope') ? <div className="sstv-band">{bandWaterfall}</div> : null,
+      sstvReceive: (
+        <CockpitPaneFrame title={t('sstv.stage.aria')} paneId="sstvReceive">
+          {/* The receive controls as the pane's first row, which wraps (in a pane head they ran past its edge at
+              514x342 in Russian, measured); the picture under them. */}
+          <div className="sstv-rx-controls">{rxControls}</div>
+          <section className="sstv-canvas sstv-receive" aria-label={t('sstv.stage.aria')} ref={stageRefCb}>
+            {inFlight ? (
+              liveEl
+            ) : (
+              <div className={`sstv-band-caption rx-${rx.state}`}>
+                {rx.text}
+                {dataModeSignpost}
+              </div>
+            )}
+          </section>
+        </CockpitPaneFrame>
+      ),
+      sstvGallery: galleryPane,
+      sstvComposer: composePane,
+      rfScope: built('rfScope') ? (
+        <RfScopePane closeProps={closeProps('rfScope')} dialMhz={snap?.radio.dialMhz ?? 0} keyed={sending || (snap?.radio.tuning ?? false)} theme={theme} active={active} privilegeMode={snap?.radio.operatingMode} />
+      ) : null,
+      // In the board the pane fills its widget box; its share of the column is the board item's weight (SSTV_BOARD).
+      txMetersPane: host != null && snap ? <TxMetersPane radio={snap.radio} weight={1} close={closeProps('txMetersPane')} digital /> : null,
+      spotsBoard: null,
+      neededBoard: null,
+    }
+    const strip = snap ? (
+      <DigitalStrip
+        screen="sstv"
+        active={active}
+        radio={snap.radio}
+        onSetTxEnabled={onSetTxEnabled}
+        onTune={(on) => {
+          void setTune(on).then((st) => onSnap?.(st)).catch((e) => pushToast(String(e), 'error'))
+        }}
+        onAtuTune={() =>
+          void atuTune()
+            .then((st) => onSnap?.(st))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        onAtuBypass={() =>
+          void atuBypass()
+            .then((st) => onSnap?.(st))
+            .catch((e) => pushToast(String(e), 'error'))
+        }
+        onStopTx={() => {
+          void haltTx()
+        }}
+        alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+        power={<CockpitPower power={sstvPower()} />}
+        meters={<TxMeters radio={snap.radio} strip digital />}
+        metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
+        rotor={rotorEl}
+      />
+    ) : (
+      <div className="cockpit-txstrip" />
+    )
+    return (
+      <DigitalFrameProvider panes={panes}>
+        <BoardFrame
+          frame="sstv"
+          board={board}
+          factory={ownBoard == null}
+          catalog={WIDGET_CATALOG}
+          renderWidget={(ctx) => renderDigitalWidget(ctx, 'sstv')}
+          tabLabel={digitalTabLabel}
+          headDivider
+          strip={strip}
+          dock={txBar}
+        />
+        <DigitalBoardTools
+          active={active}
+          control={digitalBoard.control(board)}
+          panels={
+            host && panels ? (
+              <PanelsMenu
+                items={host.menuItems}
+                onToggle={(id, show) => digitalBoard.api(panels).setPanelState(id as SstvPanelId, show ? 'docked' : 'removed')}
+                onUndo={panels.undo}
+                canUndo={panels.canUndo}
+                onReset={() => digitalBoard.reset(panels.reset)}
+                stopRoot='main.board-frame[data-frame="sstv"]'
+              />
+            ) : undefined
+          }
+        />
+      </DigitalFrameProvider>
+    )
+  }
+
+  return (
+    <main className="layout single sstv-view">
+      {snap && (
+        <CockpitHeader
+          pinned
+          snap={snap}
+          onSnap={onSnap}
+          // RF POWER (the radio's output over CAT, `setRfPower`; labelled "RF power", never the
+          // audio drive's "Drive"). SSTV shipped with only the TX-enable latch, so an operator had
+          // no power control, no Tune to set it against, and no Stop TX in the place every other
+          // cockpit puts one (operator, 2026-08-04). It matters more here than anywhere: SSTV
+          // carries the picture in the AUDIO, so overdriving past ALC does not just splatter, it
+          // visibly wrecks the image at the far end. The latch, Tune, the ATU and Stop TX are in
+          // the TX strip under the stage.
+          power={sstvPower()}
+          modeIndicator={
+            <span className="cw-mode-badge" title={t('sstv.header.mode.title')}>
+              {modeBadge}
+            </span>
+          }
+          bandControl={
+            onSetFrequency ? (
+              <FrequencyControl
+                channels={plan}
+                dialMhz={snap.radio.dialMhz}
+                band={snap.radio.band}
+                mode={snap.radio.sideband}
+                variant="compact"
+                showReadout={false}
+                // ⭐ THE MISSING HALF OF THE TESTER'S WORKFLOW: with this off there was no way
+                // to declare a CUSTOM dial FM in this cockpit at all — only the plan's two FM
+                // rows could ever arm the hold, so "my own custom-mode frequency (local FM
+                // repeater)" could not be operated. The pick routes through `sstv_tune`, which
+                // arms the FM-channel hold for mode == "fm".
+                //
+                // ⚠️ ≥29 MHz ONLY, and the floor is not ours to move: `Settings::rig_mode` and
+                // `rig_mode_effective` both refuse FM below 29 MHz on purpose
+                // (`fm_does_not_follow_the_operator_down_to_hf` — working an FM repeater and
+                // then tuning to 20 m phone must not command FM onto 20 m). Showing the button
+                // on HF would let it LATCH (the toggle reads `radio.sideband`, which the pick
+                // writes) while nothing commanded FM — a control that looks like it worked and
+                // did nothing. HF SSTV is SSB everywhere, so there is nothing to offer there.
+                showModeToggle={snap.radio.dialMhz >= FM_FLOOR_MHZ}
+                onSet={onSetFrequency}
+              />
+            ) : (
+              <span className="cockpit-ph-pill" title={t('sstv.header.band.title')}>
+                {bandLabelForMhz(snap.radio.dialMhz) || '— band —'}
+              </span>
+            )
+          }
+          onCommitDial={onSetFrequency ? commitDial : undefined}
+          digitTune={onSetFrequency != null}
+          wheelSensitivity={wheelSensitivity}
+          actions={
+            host && panels ? (
+              <PanelsMenu
+                items={host.menuItems}
+                onToggle={(id, show) => panels.setPanelState(id as SstvPanelId, show ? 'docked' : 'removed')}
+                onUndo={panels.undo}
+                canUndo={panels.canUndo}
+                onReset={panels.reset}
+              />
+            ) : undefined
+          }
+        >
+          {rxControls}
+          {/* THE ROTOR STRIP, after the receive controls so none of them moves. SSTV has no Call
+              box: the station it answers is the one the Reply preset uses, the newest FSK ID heard.
+              `active`, because this cockpit stays mounted while hidden (its VIS receiver never
+              sleeps). Its ■ stops the rotator, never a transmission. */}
+          {rotorEl}
+        </CockpitHeader>
+      )}
+
+      {/* THE RX STAGE — and the ⊞ tick reaches only HALF of it, which is what the gate says.
+          This one region is the band waterfall until a VIS lands and the decoding PICTURE after
+          it (they swap in place rather than reflowing the view). `scope` hides the band half; a
+          picture in flight takes the stage whatever the box says, because the decode is the
+          thing this view is FOR, not a panel — an operator who unticked the waterfall last week
+          has not asked to stop seeing pictures.
+
+          THE GATE IS ON THE WHOLE SECTION, not on the <Waterfall> inside it, and that is the
+          layout half. `.sstv-canvas` is `flex: 1.1 1 0` with a 16em floor — keep the section and
+          hide only its contents and the operator trades a waterfall for a 16em bordered void
+          that hoards the height he was trying to reclaim. Dropped entirely, the height goes to
+          the pane region (the shell's grower, its gallery the fill pane) and the composer stays content-height.
+
+          Nothing here stops a transmission: the stage is display only, with no click-to-tune at
+          all in this cockpit. Stop lives in `.sstv-tx-bar` and the TX-enable latch in the
+          header, neither with a ⊞ id (THE STOP LINE). */}
+      {(inFlight || shown('scope')) && (
+      <>
+      <section className="sstv-canvas" aria-label={t('sstv.stage.aria')} ref={stageRefCb}>
+        {inFlight ? (
+          liveEl
+        ) : (
+          // ⭐ THE BAND, WHEN NOTHING IS DECODING. The operator had no way to see
+          // what was on the frequency: "I've got no waterfall. It'd be nice to have
+          // a waterfall ... to understand what's on the band right now."
+          //
+          // The SAME REGION becomes the picture once a VIS lands (the branch
+          // above), which is the operator's other ask — "as the band is coming in
+          // with the signal, actually show the image in the band as it decodes" —
+          // and they chose the picture REPLACING the band over an overlay or a
+          // split. One place: it is the band until there is an image, then it is
+          // the image.
+          bandEl
+        )}
+      </section>
+      {/* THE STAGE'S DIVIDER (layout L6), under it and with it, a shell child like the scope
+          dividers. It sizes the stage — the band or the picture, whichever is on it — and it
+          paints NOTHING until the operator moves it: the stage is a grower that follows this
+          view at every window, and no fixed share reproduces it (`.sstv-canvas[data-sized]`,
+          styles.css). Moved, the size is stored per surface; Backspace or a double-click gives
+          the growing stage back. It stops nothing and sends nothing (THE STOP LINE). */}
+      <PaneSeam
+        axis="y"
+        varName="--sstv-stage-h"
+        strip={stageRef}
+        storageKey="nexus.split.sstv.stage"
+        min={SSTV_STAGE_SPLIT_MIN}
+        max={SSTV_STAGE_SPLIT_MAX}
+        defaultPct={null}
+        label={t('sstv.stage.splitter.label')}
+      />
+      </>
+      )}
+
+      {/* THE TX STRIP — FT's cluster under the RX stage (2026-10-01): the TX-enable
+          latch (a STOP here: set_tx_enabled(false) arms sstv_abort), Tune, the rig's ATU and
+          Stop TX, sticky so they never leave the window. A shell child with no ⊞ id. The view's
+          own pinned Stop in `.sstv-tx-bar` stays — it is the TX-locked one the stop-line census
+          pins (stop-line.test.tsx) — and this is the familiar Stop TX every screen has. */}
+      {snap && (
+        <CockpitTxStrip
+          alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+          radio={snap.radio}
+          onSetTxEnabled={onSetTxEnabled}
+          onTune={(on) => { void setTune(on).then((st) => onSnap?.(st)).catch((e) => pushToast(String(e), 'error')) }}
+          onAtuTune={() =>
+            void atuTune()
+              .then((st) => onSnap?.(st))
+              .catch((e) => pushToast(String(e), 'error'))
+          }
+          onAtuBypass={() =>
+            void atuBypass()
+              .then((st) => onSnap?.(st))
+              .catch((e) => pushToast(String(e), 'error'))
+          }
+          onStopTx={() => { void haltTx() }}
+          meters={chrome.wide ? <TxMeters radio={snap.radio} strip digital /> : undefined}
+          // The way to the large meters, after the strip's meters (CW's and Phone's button): it opens a
+          // readout and moves no control in the strip.
+          metersPane={panels?.setPanelState ? { shown: hasMetersPane, onToggle: () => panels.setPanelState('txMetersPane', hasMetersPane ? 'removed' : 'docked') } : undefined}
+        />
+      )}
+
+      {/* THE PANE REGION — the shell contract's one `.cockpit-panes` region (RTTY's and PSK's): a
+          single column holding the RF scope pane, the large TX meters pane, the gallery and, LAST, the
+          composer, directly over the Send/Stop bar (#479: the gallery in the middle, the composer at
+          the bottom). One column group, so it fills at every width (useRegionCols `oneGroup`); the
+          composer is a content-height strip and the gallery the fill pane, and where they do not fit
+          the COLUMN scrolls, not the shell. The header (pinned), the RX stage, the TX strip and the TX
+          bar stay shell children, so no pane can move them. The order is this code's: SSTV stores no
+          placement, so a saved layout opens in it with every pane shown or hidden as it was. */}
+      <div className="cockpit-panes" ref={panesRef}>
+      <div className="cockpit-col">
+      {/* THE RF SCOPE PANE — the radio's own panadapter, hidden until ticked (RF_SCOPE_PANEL_ID):
+          RTTY's placement, a fill frame first in the region under the TX strip. Display only — it hosts no
+          stop control and no sender — and separate from the RX stage, which stays the band or the
+          picture whatever this box says. */}
+      {shown('rfScope') && (
+        <RfScopePane
+          closeProps={closeProps('rfScope')}
+          dialMhz={snap?.radio.dialMhz ?? 0}
+          keyed={sending || (snap?.radio.tuning ?? false)}
+          theme={theme}
+          active={active}
+          privilegeMode={snap?.radio.operatingMode}
+        />
+      )}
+
+      {/* THE LARGE TX METERS PANE (#479): FT's, Phone's and CW's readout, hidden until ticked, here or
+          from the strip's button. A fill pane under the RF scope pane and over the gallery, sharing the
+          spare height with it. Display only: it keys nothing, stops nothing, and its hide ends nothing. */}
+      {hasMetersPane && snap && <TxMetersPane radio={snap.radio} weight={TX_METERS_PANE_WEIGHT.sstv} close={closeProps('txMetersPane')} digital />}
+
+      {galleryPane}
+
+      {/* THE COMPOSER, LAST — CockpitPaneFrame with ROLES, in the region's one column, at its foot over
+          the Send/Stop bar (#479). The old `.sstv-lower` wrapper split the region 50/50 whatever the
+          panes held (census #10: ~440px dead per pane on an ultrawide with an empty gallery); the
+          composer is a content-height strip and the gallery the fill pane.
+          ITS BODY IS ONE ROW (cockpit-panes.css `.sstv-compose-row`): the picture side (the drop zone and
+          the file picker), then the options (the overlays, what goes out, the ident, the warnings). The
+          row wraps by the composer's own width, so the options fall under the picture where both do not
+          fit, at any zoom. Empty, the picture side takes the whole row as the drop zone always did;
+          loaded, it is the preview's width. The options are drawn only once there is something in them. */}
+      {composePane}
+      </div>
+      </div>
+
+      {/* Pinned TX dock — transmit mode + Send + Stop + progress. TX-LOCKED: never a
+          removable panel, so Stop is ALWAYS reachable (paramount SSTV TX-safety). LAST
+          shell child on purpose (the .cockpit-txdock discipline): the bar is sticky at
+          the scrollport bottom, so when the shell's deficit valve scrolls, Send/Stop
+          stay parked — mid-column it scrolled off the TOP on the way to the gallery. */}
+      {/* ⚠️ THE BAR'S OWN ACCESSIBLE NAME IS NOT MIGRATED — it names the stop control it
+          holds, and it moves with the stop line in the transmit-path batch. */}
+      {txBar}
     </main>
   )
 }

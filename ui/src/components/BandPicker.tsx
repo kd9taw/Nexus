@@ -33,6 +33,31 @@ interface Props {
 export const QO100_NORAD = 43700
 const QO100_ITEM = 'sat:QO-100'
 
+/** THE LICENSED BAND PICK, one handler for every band control of a cockpit (this menu, and the Phone and CW band
+ *  grid): the bands this licence may use in `mode` (asked again for another radio), and the pick that names a band
+ *  of that plan to the engine. A band outside the plan is not picked: the gate is the same wherever the pick is made. */
+export function useLicensedBandPick(mode: string, radioId: AppSnapshot['activeRadioId'], onSnap?: (snap: AppSnapshot) => void) {
+  const [plan, setPlan] = useState<BandChannel[]>([])
+  // Re-read on a radio switch too: a row's dial follows the radio the pick lands on (the 3 cm
+  // home differs between an IC-905 and SDR Console).
+  useEffect(() => {
+    let live = true
+    getLicensedBandPlan(mode)
+      .then((next) => { if (live) setPlan(next) })
+      // A read that failed is not a licence change: KEEP the last answer.
+      .catch(() => {})
+    return () => { live = false }
+  }, [mode, radioId])
+  const licensed = (band: string) => plan.some((c) => c.band === band)
+  const pick = (band: string) => {
+    if (!licensed(band)) return
+    void pickBand(band, mode)
+      .then((s) => onSnap?.(s))
+      .catch(showWhenDriving)
+  }
+  return { plan, licensed, pick }
+}
+
 /**
  * Licensed-band dropdown for the CW/Phone cockpits: lists only the bands the operator may use
  * in the current mode (per their license class). Selecting one names the BAND to the engine
@@ -45,28 +70,14 @@ const QO100_ITEM = 'sat:QO-100'
  * and never the lock.
  */
 export function BandPicker({ snap, mode, onSnap, onOpenSatellite }: Props) {
-  const [plan, setPlan] = useState<BandChannel[]>([])
-  // Re-read on a radio switch too: a row's dial follows the radio the pick lands on (the 3 cm
-  // home differs between an IC-905 and SDR Console).
-  const radioId = snap.activeRadioId
-  useEffect(() => {
-    let live = true
-    getLicensedBandPlan(mode)
-      .then((next) => { if (live) setPlan(next) })
-      // A read that failed is not a licence change: KEEP the last answer.
-      .catch(() => {})
-    return () => { live = false }
-  }, [mode, radioId])
+  const { plan, pick } = useLicensedBandPick(mode, snap.activeRadioId, onSnap)
 
   const onPick = (band: string) => {
     if (band === QO100_ITEM) {
       onOpenSatellite?.(QO100_NORAD)
       return
     }
-    if (!plan.some((c) => c.band === band)) return
-    void pickBand(band, mode)
-      .then((s) => onSnap?.(s))
-      .catch(showWhenDriving)
+    pick(band)
   }
 
   // If the operator has manually tuned to a band that's not a licensed jump target (or off

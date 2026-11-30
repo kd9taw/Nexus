@@ -74,6 +74,9 @@ export const DURABLE_KEYS: readonly string[] = [
   // scoping and its guard. The audit in #28 named both; the codebase has since split them, and
   // the split wins. The cap is the station-wide ceiling and is global.
   'nexus-ui-scale-cap',
+  // Shrink to fit (useScale.ts `MAIN_AUTO_FLOOR`): the cap's companion, the same kind of eyesight
+  // choice. An operator who turned it on for the large layout should not lose it to a reinstall.
+  'nexus-ui-scale-shrink',
   // WHICH MODES THE OPERATOR RUNS. Turning CW, SSTV, RTTY and the rest off is a deliberate
   // setup of the station, not a preference — an operator who has pruned the rail to the four
   // things he actually uses should not find all fifteen back after an upgrade. Reported
@@ -87,6 +90,12 @@ export const DURABLE_KEYS: readonly string[] = [
   // `switchKey`), so a pop-out's `nexus.connect.switch.<surface>` is not on this list and stays in
   // localStorage, per-surface chrome.
   'nexus.connect.switch.main',
+  // THE LIBRARY OF BOARDS (features/boards/boardStore): every board the operator made, for every mode, section
+  // and free board. Hours of arranging, and one library for all the station's windows, so it is beside the
+  // settings and in the backup. Which board each place of a window shows is that window's own and stays in
+  // localStorage (`nexus.boards.place`), like every other per-window choice. It stays on the computer the
+  // operator sits at: a board is how THIS screen is arranged, not the station's data (not a `STATION_KEYS` entry).
+  'nexus.boards.library',
 ]
 
 /** The MAIN window's pane layout is durable; a detached panel's is not.

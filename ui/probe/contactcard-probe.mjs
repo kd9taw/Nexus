@@ -2,7 +2,7 @@
 // contactcard`.
 //
 // The probe serves src/probe/contactcard.tsx (the real Logbook) with the app's own Vite config at the
-// representative screens (probe/sizes.mjs CORE: 1366×768 at 175 %, the floor, to 4K at 200 %), double-clicks a contact's callsign cell with a real mouse — the
+// representative screens (probe/sizes.mjs SAFETY_CORE: 1366×768 at 175 %, under the comfort floor, and the floor up to 4K at 200 %), double-clicks a contact's callsign cell with a real mouse — the
 // gesture must reach the row through whatever the cell holds — and asserts the card is drawn whole: its
 // box inside the window, scrolling nowhere sideways, the callbook photo drawn, and Save and Cancel the
 // topmost thing at their centres. Then it scrolls the card to its foot and asserts the last of the ten
@@ -12,14 +12,15 @@
 // opening the QRZ page, so `open_qrz_page` shows among the refused commands — the gesture as the app's
 // own call cells take it, not a fault.
 //
-// THE CONTROL, run every time: at the floor the card with its Save bar put back into the flow
+// THE CONTROL, run every time: at 1366×768 at 175 % the card with its Save bar put back into the flow
 // (`?footer=static`). There Save starts below the fold and must come back NOT on screen; if it does
 // not, the card is too short for the check to fail and the probe says so instead of passing.
 //
 // THE FILLED IOTA BOX (`?iota=1`): the Logbook's Add form opened with a real click, a call typed, and the
 // form's IOTA box filled by the station (EU-901, "from the spot") under a very long group name, at
-// 1366×768 and 1920×1080 (the OS at 100 %) at the app's smallest (65 %) and largest (175 %) UI scale, and
-// 900×600 at 175 % (xs). Asserted: the box holds
+// 1366×768 and 1920×1080 (the OS at 100 %) at the app's smallest (65 %) and largest UI scale there (100 % and 125 %,
+// the comfort-floor ceiling) and at 175 % (the effective windows of the OS's 175 %), 1366×768 at 100 % (where the date box's
+// old 190 px floor scrolled the form sideways), and 900×600 at 175 % (xs). Asserted: the box holds
 // the reference and is the topmost thing at its centre, the group name is drawn whole inside the form
 // and covers the centre of no control, the source is shown, nothing scrolls sideways (page or form), and
 // Log is topmost once scrolled to. Its CONTROL (`&iotacontrol=1`, 1366×768 at 175 %): the name may not
@@ -38,10 +39,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { CORE, FHD, LAPTOP, metrics, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, SAFETY_CORE, FHD, LAPTOP, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
-const SIZES = CORE
+const SIZES = SAFETY_CORE
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The card as drawn: its box against the window, the photo, and whether Save, Cancel and the last
@@ -243,13 +244,20 @@ async function measureIota(size, zoom, control, islandControl = false) {
   return last
 }
 
-// The app's own UI zoom at its two ends, on the floor screen and on 1080p, both unscaled by the OS.
+// The app's own UI zoom at its two ends, on the floor screen and on 1080p, both unscaled by the OS: 65 %, the top of the
+// ladder each screen allows now (useScale.ts `scaleCeiling`: 100 % on 1366×768, 125 % on 1080p), and 175 %, which the
+// ceiling no longer offers there but whose effective windows the OS's own scaling still reaches (1366×768 at 175 % is a
+// 780×438 window): the form's controls must stay reachable there.
+// At 100 % on the floor screen the date box's old 190 px floor pushed it past the form's 140 px grid track, and the form
+// scrolled sideways.
 const IOTA_SIZES = [
   { ...LAPTOP, zoom: 0.65 },
+  { ...LAPTOP, zoom: 1 },
   { ...LAPTOP, zoom: 1.75 },
   { ...FHD, zoom: 0.65 },
+  { ...FHD, zoom: 1.25 },
   { ...FHD, zoom: 1.75 },
-  // xs: the shell's own 900×600 minimum window at the app's 175 % (514×343 effective); 1366×768 at 175 % is sm.
+  // xs: the shell's own 900×600 minimum window at 175 % (514×343 effective); 1366×768 at 175 % is sm.
   { ...offMatrix(900, 600), zoom: 1.75 },
 ]
 
@@ -317,8 +325,8 @@ try {
       code = code || 1
     }
   }
-  const c = await measure(SIZES[0], '?footer=static')
-  console.log(`contactcard-probe: CONTROL Save bar in the flow, window ${SIZES[0].name}: ${JSON.stringify(c)}`)
+  const c = await measure(BELOW_FLOOR, '?footer=static')
+  console.log(`contactcard-probe: CONTROL Save bar in the flow, window ${BELOW_FLOOR.name}: ${JSON.stringify(c)}`)
   if (!c || c.opened.save) {
     console.error('contactcard-probe: CONTROL FAILED — with the Save bar in the flow it was still on screen at the top of the card; the check cannot fail')
     code = code || 1
