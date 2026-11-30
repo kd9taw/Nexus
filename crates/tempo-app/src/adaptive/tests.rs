@@ -75,6 +75,7 @@ impl Sim {
             cores_free: self.cores_free,
             share: (self.share)(p),
             max_rung: (self.max_rung)(p),
+            chosen_ceiling: false,
         }
     }
 
@@ -166,7 +167,13 @@ fn first_at(trace: &[Trace], rung: Rung) -> Option<usize> {
 #[test]
 fn the_rungs_are_the_presets_knobs_exactly() {
     let p = |x: JtdxPreset| x.knobs(&JtdxCustom::default());
-    assert_eq!(Rung::Easy.knobs(1), p(JtdxPreset::Easy));
+    assert_eq!(
+        Rung::Easy.knobs(1),
+        JtdxCustom {
+            threads: 1,
+            ..p(JtdxPreset::Easy)
+        }
+    );
     assert_eq!(
         Rung::Keen.knobs(6),
         JtdxCustom {
@@ -428,6 +435,7 @@ fn a_stutter_at_ludicrous_halves_threads_keeps_a_core_and_closes_ludicrous() {
         cores_free: CoresFree::Automatic,
         share: None,
         max_rung: Rung::Ludicrous,
+        chosen_ceiling: false,
     };
     let obs = Observation {
         rung: Some(Rung::Ludicrous),
@@ -465,6 +473,7 @@ fn a_strained_pass_sheds_one_thread_and_keeps_the_depth() {
         cores_free: CoresFree::Automatic,
         share: None,
         max_rung: Rung::Ludicrous,
+        chosen_ceiling: false,
     };
     assert_eq!(step(&mut st, &obs, &limits), Some(Reason::ScreenStrained));
     assert_eq!((st.rung, st.threads), (Rung::Keen, 5));
@@ -491,6 +500,7 @@ fn a_stutter_in_the_last_cycle_pulls_the_gate_in_rather_than_halving() {
         cores_free: CoresFree::Automatic,
         share: None,
         max_rung: Rung::Ludicrous,
+        chosen_ceiling: false,
     };
     step(&mut st, &obs, &limits);
     assert_eq!(st.threads, 7, "one thread, not half");
@@ -583,6 +593,7 @@ fn three_cut_short_passes_above_easy_fall_back_to_easy_and_hold() {
         cores_free: CoresFree::Automatic,
         share: None,
         max_rung: Rung::Ludicrous,
+        chosen_ceiling: false,
     };
     let mut last = None;
     for _ in 0..3 {
@@ -615,6 +626,7 @@ fn a_deferred_path_pass_runs_at_easy_and_is_not_counted() {
         cores_free: CoresFree::Automatic,
         share: None,
         max_rung: Rung::Ludicrous,
+        chosen_ceiling: false,
     };
     let p = plan(
         &st,
@@ -697,6 +709,7 @@ fn step_is_total_and_the_invariants_hold_for_any_observation() {
             cores_free: choice,
             share: (rng.next() < 0.3).then(|| (rng.next() * 8.0) as u32),
             max_rung: Rung::Ludicrous,
+            chosen_ceiling: false,
         };
         let mut st = AdaptiveState::default();
         for _ in 0..60 {
@@ -805,6 +818,7 @@ fn lim(cores: u32) -> Limits {
         cores_free: CoresFree::Automatic,
         share: None,
         max_rung: Rung::Ludicrous,
+        chosen_ceiling: false,
     }
 }
 
@@ -1225,6 +1239,7 @@ fn a_smaller_ceiling_clamps_rather_than_faulting() {
         cores_free: CoresFree::Four,
         share: None,
         max_rung: Rung::Ludicrous,
+        chosen_ceiling: false,
     };
     let r = feed(&mut st, 900.0, Screen::Clear, &l);
     assert_ne!(r, Some(Reason::FellBackToEasy));
@@ -1308,6 +1323,7 @@ fn a_deferred_pass_runs_on_no_more_than_easys_cap() {
         cores_free: CoresFree::Automatic,
         share: Some(3),
         max_rung: Rung::Ludicrous,
+        chosen_ceiling: false,
     };
     let p = plan(
         &st,
@@ -1467,6 +1483,7 @@ fn a_strained_light_does_not_step_up_when_easy_needs_more_threads() {
 fn capped(cores: u32, max: Rung) -> Limits {
     Limits {
         max_rung: max,
+        chosen_ceiling: false,
         ..lim(cores)
     }
 }
@@ -1863,5 +1880,112 @@ fn issue_583_easy_on_a_busy_band_uses_the_cores_rather_than_one() {
             trace.iter().skip(60).all(|t| t.plan.threads > 1),
             "{max:?}: settled on more than one thread"
         );
+    }
+}
+
+// ---- under the operator's chosen preset (the engine's first wiring) ------------------------
+
+/// The limits the engine passes under a chosen preset, on 8 cores.
+fn chosen(max_rung: Rung) -> Limits {
+    Limits {
+        cores: 8,
+        cores_free: CoresFree::Automatic,
+        share: None,
+        max_rung,
+        chosen_ceiling: true,
+    }
+}
+
+/// One pass as the engine reports it: the time, the rung and threads it ran, nothing else.
+fn timed(st: &mut AdaptiveState, limits: &Limits, took_ms: f64) -> Option<Reason> {
+    let p = plan(st, limits, &PrePass::default());
+    let obs = Observation {
+        rung: Some(p.rung),
+        threads: p.threads,
+        took_ms,
+        budget_ms: BUDGET,
+        ..Observation::default()
+    };
+    step(st, &obs, limits)
+}
+
+#[test]
+fn a_chosen_preset_starts_as_it_runs_today() {
+    // Keen on WSJT-X's automatic count; Ludicrous on the room budget (never the last core).
+    let st = AdaptiveState::starting_on(&chosen(Rung::Keen));
+    assert_eq!((st.rung, st.threads), (Rung::Keen, auto_threads(8)));
+    let st = AdaptiveState::starting_on(&chosen(Rung::Ludicrous));
+    assert_eq!((st.rung, st.threads), (Rung::Ludicrous, 7));
+    let st = AdaptiveState::starting_on(&chosen(Rung::Easy));
+    assert_eq!((st.rung, st.threads), (Rung::Easy, auto_threads(8)));
+}
+
+#[test]
+fn under_a_chosen_preset_a_pass_inside_the_budget_holds() {
+    let l = chosen(Rung::Ludicrous);
+    let mut st = AdaptiveState::starting_on(&l);
+    for took in [1_600.0, 1_900.0, BUDGET] {
+        timed(&mut st, &l, took);
+        assert_eq!(st.rung, Rung::Ludicrous, "{took} ms is on time");
+    }
+}
+
+#[test]
+fn under_a_chosen_preset_a_late_pass_steps_down_one_preset_and_easy_is_the_floor() {
+    let l = chosen(Rung::Ludicrous);
+    let mut st = AdaptiveState::starting_on(&l);
+    assert_eq!(timed(&mut st, &l, 3_000.0), Some(Reason::CutShort));
+    assert_eq!(st.rung, Rung::Keen, "one preset, as the guard stepped");
+    timed(&mut st, &l, 3_000.0);
+    assert_eq!(st.rung, Rung::Easy, "Deeper is skipped");
+    for _ in 0..10 {
+        timed(&mut st, &l, 3_000.0);
+        assert_eq!(st.rung, Rung::Easy, "never Light");
+    }
+}
+
+#[test]
+fn under_a_chosen_preset_on_time_passes_climb_back_over_the_presets_alone_to_the_choice() {
+    let l = chosen(Rung::Ludicrous);
+    let mut st = AdaptiveState::starting_on(&l);
+    timed(&mut st, &l, 3_000.0);
+    timed(&mut st, &l, 3_000.0);
+    assert_eq!(st.rung, Rung::Easy);
+    let mut seen = vec![st.rung];
+    for _ in 0..240 {
+        timed(&mut st, &l, 300.0);
+        if seen.last() != Some(&st.rung) {
+            seen.push(st.rung);
+        }
+    }
+    assert_eq!(seen, [Rung::Easy, Rung::Keen, Rung::Ludicrous]);
+
+    // Never past the chosen preset.
+    let l = chosen(Rung::Keen);
+    let mut st = AdaptiveState::starting_on(&l);
+    for _ in 0..240 {
+        timed(&mut st, &l, 100.0);
+        assert_eq!(st.rung, Rung::Keen);
+    }
+}
+
+#[test]
+fn under_a_chosen_preset_a_strained_screen_keeps_ludicrous_closed() {
+    let l = chosen(Rung::Ludicrous);
+    let mut st = AdaptiveState::starting_on(&l);
+    timed(&mut st, &l, 3_000.0);
+    assert_eq!(st.rung, Rung::Keen);
+    for _ in 0..240 {
+        let p = plan(&st, &l, &PrePass::default());
+        let obs = Observation {
+            rung: Some(p.rung),
+            threads: p.threads,
+            took_ms: 300.0,
+            budget_ms: BUDGET,
+            screen: Screen::Strained,
+            ..Observation::default()
+        };
+        step(&mut st, &obs, &l);
+        assert_eq!(st.rung, Rung::Keen);
     }
 }

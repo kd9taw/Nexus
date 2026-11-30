@@ -1,8 +1,9 @@
-// The JTDX-style FT8 decoder's CPU guard notice: one line when Nexus steps the decoder's preset down
+// The JTDX-style FT8 decoder's step-down notice: one line when Nexus steps the decoder's preset down
 // because a full pass took longer than a reply can wait ("FT8 decoding took 2,900 ms … now runs Keen
-// instead of Ludicrous"), and once, when even Easy is too slow.
+// instead of Ludicrous"), and once, when even Easy is too slow. Under Easy, Keen and Ludicrous the
+// step lasts until decoding keeps up again; under Custom (the CPU guard), for the session.
 //
-// What raises it is the engine's own record (`AppSnapshot.ft8StepDown`, written only by the guard),
+// What raises it is the engine's own record (`AppSnapshot.ft8StepDown`, written only by the step),
 // each step once (`seq`). A step made before this window opened (a reload, a pop-out) is history,
 // not news: the first snapshot only sets the mark.
 import { useEffect, useRef } from 'react'
@@ -39,9 +40,10 @@ export function useFt8StepDownNotice(snap: Pick<AppSnapshot, 'ft8StepDown'> | nu
     }
     if (seq === null || seq === seen.current || !sd) return
     seen.current = seq
+    const key = sd.chosen === 'custom' ? 'ft8StepDown.stepped' : 'ft8StepDown.steppedUntil'
     pushToast(
       sd.to
-        ? t('ft8StepDown.stepped', { ms: sd.decodeMs, budget: sd.budgetMs, from: presetName(sd.from), to: presetName(sd.to) })
+        ? t(key, { ms: sd.decodeMs, budget: sd.budgetMs, from: presetName(sd.from), to: presetName(sd.to) })
         : t('ft8StepDown.floor', { ms: sd.decodeMs, budget: sd.budgetMs }),
       'info',
       FT8_STEP_DOWN_NOTICE_MS,

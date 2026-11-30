@@ -1,7 +1,14 @@
 //! Adaptive decoding's controller: how deep the JTDX-style FT8 decoder goes and on how many
 //! threads, decided again after every full pass from how that pass went. Pure: no clock, no I/O,
-//! no globals. Nothing calls it yet; it is wired to the decoder in a later step, behind an
-//! operator switch that is off by default.
+//! no globals.
+//!
+//! **Wired so far** (the engine's `adaptive` field): only under the preset the operator chose,
+//! Easy, Keen or Ludicrous, as its ceiling ([`Limits::chosen_ceiling`]), in place of the CPU
+//! guard's step down for the rest of the session. It starts on that preset, takes the decoder
+//! down one preset for a pass past the budget, and back up once passes are on time again. Its
+//! only inputs there are each pass's time, rung and threads: the screen, the free cores, the
+//! window drag and the deferred-path rule are not wired, and Custom keeps the guard. The
+//! operator switch that lets it climb past the chosen preset, off by default, is a later step.
 //!
 //! # What it decides
 //!
@@ -389,6 +396,51 @@ pub struct Limits {
     /// The deepest rung allowed. Ludicrous allows them all; the step that wires the controller
     /// passes Easy until the decoder can be stopped at its deadline.
     pub max_rung: Rung,
+    /// `max_rung` is the preset the operator chose, run as it always ran, and the controller only
+    /// takes the decoder down from it and back ([`crate::engine`]'s first wiring, before the
+    /// decoder can be stopped at its deadline). Then:
+    /// - the ladder is the presets alone (Easy, Keen, Ludicrous): Light and Deeper are skipped,
+    ///   every step down is one preset, and Easy is the floor;
+    /// - only a pass past the budget steps the depth down: a pass inside it was on time, and
+    ///   must not cost the operator's preset for the session (a Tight pass still takes or
+    ///   gives threads);
+    /// - going back to a chosen Ludicrous needs no screen or free-core evidence, which it ran
+    ///   without before the step: a screen seen strained or stuttering still keeps it closed.
+    pub chosen_ceiling: bool,
+}
+
+impl Limits {
+    /// A rung the controller may settle on.
+    fn on_ladder(&self, r: Rung) -> bool {
+        !self.chosen_ceiling || matches!(r, Rung::Easy | Rung::Keen | Rung::Ludicrous)
+    }
+
+    /// The next rung up on the ladder.
+    fn up_from(&self, r: Rung) -> Option<Rung> {
+        let mut n = r.up()?;
+        while !self.on_ladder(n) {
+            n = n.up()?;
+        }
+        Some(n)
+    }
+
+    /// The next rung down on the ladder.
+    fn down_from(&self, r: Rung) -> Option<Rung> {
+        let mut n = r.down()?;
+        while !self.on_ladder(n) {
+            n = n.down()?;
+        }
+        Some(n)
+    }
+
+    /// How much longer a pass at `to` takes than at `from` (below it), on the same threads: the
+    /// table's ratios over every rung between.
+    fn cost_between(&self, from: Rung, to: Rung) -> f64 {
+        Rung::ALL[from.idx()..to.idx()]
+            .iter()
+            .map(|r| r.cost_up())
+            .product()
+    }
 }
 
 /// Why the settled rung or threads changed.
@@ -533,6 +585,27 @@ impl Default for AdaptiveState {
 const RECENT: usize = 20;
 
 impl AdaptiveState {
+    /// A session that starts on the deepest rung allowed, on the most threads this window may
+    /// use there, instead of Easy on one: the operator's chosen preset as it runs today
+    /// ([`Limits::chosen_ceiling`]).
+    pub fn starting_on(limits: &Limits) -> Self {
+        let rung = limits.max_rung;
+        let threads = cap(rung, limits, &Self::default());
+        let mut st = Self {
+            rung,
+            threads,
+            ..Self::default()
+        };
+        st.changes.clear();
+        st.changes.push_back(Change {
+            pass: 0,
+            reason: Reason::Started,
+            rung,
+            threads,
+        });
+        st
+    }
+
     /// A band, mode or radio change: the machine did not change, so the rung stays; the holds and
     /// the pass counts start over.
     pub fn context_changed(&mut self) {
@@ -877,11 +950,19 @@ fn decide(
             st.add_thread();
             return Some(Reason::AddedCores);
         }
-        let floor = floor_rung(st);
-        let steps = if z_down == Zone::CutShort { 2 } else { 1 };
+        // Under the operator's chosen preset, a pass inside the budget was on time: it holds.
+        if limits.chosen_ceiling && z_down < Zone::CutShort {
+            return None;
+        }
+        let floor = floor_rung(st, limits);
+        let steps = if z_down == Zone::CutShort && !limits.chosen_ceiling {
+            2
+        } else {
+            1
+        };
         let mut to = st.rung;
         for _ in 0..steps {
-            to = to.down().unwrap_or(to).max(floor);
+            to = limits.down_from(to).unwrap_or(to).max(floor);
         }
         // Easy to Light only when Light on one thread is predicted faster than this Easy pass: on
         // a box whose Easy runs on several threads, Light on one can be the slower of the two.
@@ -927,7 +1008,10 @@ fn decide(
                 if st.rung == Rung::Ludicrous {
                     st.step_down_to(Rung::Keen);
                 } else if rescale(took, ran, half) > 0.7 * budget {
-                    if let Some(d) = st.rung.down().filter(|d| *d >= floor_rung(st)) {
+                    if let Some(d) = limits
+                        .down_from(st.rung)
+                        .filter(|d| *d >= floor_rung(st, limits))
+                    {
                         st.step_down_to(d);
                     }
                 }
@@ -1014,7 +1098,11 @@ fn decide(
 
 /// Easy, unless Easy itself on the most threads it could have had (its base budget, or what the
 /// screen or a hold on adding allowed) was Tight or worse in 2 of the last 4 passes: then Light.
-fn floor_rung(st: &AdaptiveState) -> Rung {
+/// Always Easy under a chosen preset ([`Limits::chosen_ceiling`]).
+fn floor_rung(st: &AdaptiveState, limits: &Limits) -> Rung {
+    if limits.chosen_ceiling {
+        return Rung::Easy;
+    }
     let easy_bad = st
         .last(4)
         .filter(|p| p.rung == Rung::Easy && p.at_most && p.zone >= Zone::Tight)
@@ -1096,10 +1184,17 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
             // room budget's threads, and not on hold or closed.
             // Ludicrous needs the screen seen clear (a hidden window is not) and the cores free
             // known (unknown, D4 is not entered), and never runs on fewer threads than Keen did.
+            // Back to a chosen Ludicrous: no screen seen strained or stuttering in the last 20,
+            // with unknown counted as clear, as for every other rung ([`Limits::chosen_ceiling`]).
             let room = cap(Rung::Ludicrous, limits, st);
+            let evidence = if limits.chosen_ceiling {
+                st.last(20)
+                    .all(|p| matches!(p.screen, Screen::Clear | Screen::Unknown))
+            } else {
+                st.clear_for_20() && same.first().is_some_and(|p| p.free_known)
+            };
             let reachable = limits.max_rung >= Rung::Ludicrous
-                && st.clear_for_20()
-                && same.first().is_some_and(|p| p.free_known)
+                && evidence
                 && !st.on_hold(Rung::Ludicrous)
                 && st.pass >= st.ludicrous_closed_until
                 && room >= st.threads;
@@ -1115,9 +1210,13 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
             // Keen that is not yet Spare takes one more toward it.
             // Only toward a Ludicrous that can be reached: on a hidden window or with free cores
             // unknown, threads added here would only be taken back by thrift, for ever.
+            let evidence_soon = if limits.chosen_ceiling {
+                screen_ok(4)
+            } else {
+                screen_clear(&same, 4) && same.first().is_some_and(|p| p.free_known)
+            };
             let reachable_soon = limits.max_rung >= Rung::Ludicrous
-                && screen_clear(&same, 4)
-                && same.first().is_some_and(|p| p.free_known)
+                && evidence_soon
                 && !st.on_hold(Rung::Ludicrous)
                 && st.pass >= st.ludicrous_closed_until;
             if !spare(4, 0.45) && reachable_soon {
@@ -1186,19 +1285,20 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
             Some(Reason::WentDeeper)
         }
         r => {
-            let next = r.up()?;
+            let next = limits.up_from(r)?;
             if st.on_hold(next) || next > limits.max_rung {
                 return None;
             }
+            let cost = limits.cost_between(r, next);
             if eligible && screen_ok(if spare(4, 0.45) { 4 } else { 2 }) {
                 let n = if spare(4, 0.45) { 4 } else { 2 };
-                if worst(n) * r.cost_up() * 1.25 <= 0.7 * budget {
+                if worst(n) * cost * 1.25 <= 0.7 * budget {
                     st.enter(next);
                     st.threads = st.threads.min(cap(next, limits, st));
                     return Some(Reason::WentDeeper);
                 }
             }
-            add_toward(st, &same, c, r.cost_up(), budget, can_add)
+            add_toward(st, &same, c, cost, budget, can_add)
         }
     }
 }

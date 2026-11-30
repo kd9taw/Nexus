@@ -1,7 +1,9 @@
-//! The JTDX-style FT8 decoder's CPU guard: a full pass that takes longer than a reply can wait
+//! The JTDX-style FT8 decoder's step down: a full pass that takes longer than a reply can wait
 //! (`JTDX_FULL_PASS_BUDGET`) steps the preset down one — Ludicrous to Keen, Keen and Custom to
 //! Easy — and says so; Easy is the floor, said once; the standard decoder is never chosen for the
-//! operator; picking a preset in Settings starts over. The slow decode is injected
+//! operator; picking a preset in Settings starts over. Under Easy, Keen and Ludicrous the step is
+//! the controller's, which steps back up once passes are on time again (`tests/issue_583.rs`);
+//! under Custom it is the CPU guard's, for the session. The slow decode is injected
 //! (`DecodeResult::with_jtdx_took`): a real one on this machine is never that slow.
 
 use std::time::Duration;
@@ -85,10 +87,18 @@ fn late_passes_step_down_one_preset_at_a_time_to_easy_and_stop_there() {
 }
 
 #[test]
-fn custom_steps_down_to_easy() {
+fn custom_steps_down_to_easy_for_the_session() {
     let mut e = station(JtdxPreset::Custom);
     full_pass(&mut e, 1, LATE);
     assert_eq!(e.jtdx_preset_running(), JtdxPreset::Easy);
+    for slot in 2..242 {
+        full_pass(&mut e, slot, ON_TIME);
+    }
+    assert_eq!(
+        e.jtdx_preset_running(),
+        JtdxPreset::Easy,
+        "Custom keeps the CPU guard: the controller takes only Easy, Keen and Ludicrous"
+    );
 }
 
 #[test]

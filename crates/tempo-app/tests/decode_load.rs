@@ -9,7 +9,7 @@ use std::time::Duration;
 use tempo_app::decode_load::PassKind;
 use tempo_app::dto::{DecodeHeadroom, Tier};
 use tempo_app::engine::{run_decode_job, DecodePass, Engine, JTDX_FULL_PASS_BUDGET};
-use tempo_app::settings::{DecoderStyle, JtdxPreset, Settings};
+use tempo_app::settings::{DecoderStyle, JtdxCustom, JtdxPreset, Settings};
 
 /// The decoders keep process-global state between periods: one test at a time.
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -210,7 +210,15 @@ fn ft8_sample() -> Vec<f32> {
 /// The sample's full pass, measured (with the screen probes running beside it, a main-thread
 /// poster installed) or not.
 fn decode_sample(style: DecoderStyle, measured: bool) -> Vec<modes::Decode> {
-    let mut e = station(Tier::Ft8, style, JtdxPreset::Easy);
+    // Easy's knobs on one thread (Custom): on several, the JTDX-style decoder hands its decodes
+    // back in the order its threads finish them, a quality sometimes differing in its last digits.
+    let mut e = station(Tier::Ft8, style, JtdxPreset::Custom);
+    let mut st = e.settings().clone();
+    st.jtdx_custom = JtdxCustom {
+        threads: 1,
+        ..JtdxPreset::Easy.knobs(&JtdxCustom::default())
+    };
+    e.apply_settings(st);
     e.set_rx_offset(1500.0);
     let job = e.build_decode_job(ft8_sample(), 1, DecodePass::Boundary);
     let job = if measured { job } else { job.without_measure() };
@@ -227,7 +235,7 @@ fn the_measurement_changes_no_decode() {
         std::thread::spawn(f);
         true
     }));
-    // The standard decoder, and the JTDX-style one on Easy's single thread: both deterministic.
+    // The standard decoder, and the JTDX-style one on one thread: both deterministic.
     // ft8var keeps state from period to period (`ft8::var`): the first two passes over the same
     // sample differ from each other (quality, the unchecked flag) whatever is measured, and from
     // the third on every pass is identical. So two unmeasured passes first, then measured and

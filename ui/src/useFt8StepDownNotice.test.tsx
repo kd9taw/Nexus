@@ -11,9 +11,14 @@ afterEach(() => {
   for (const x of toasts) dismissToast(x.id)
 })
 
-const step = (seq: number, from: Ft8StepDown['from'], to: Ft8StepDown['to']): Ft8StepDown => ({
+const step = (
+  seq: number,
+  from: Ft8StepDown['from'],
+  to: Ft8StepDown['to'],
+  chosen: Ft8StepDown['chosen'] = 'ludicrous',
+): Ft8StepDown => ({
   seq,
-  chosen: 'ludicrous',
+  chosen,
   from,
   to,
   decodeMs: 2900,
@@ -32,10 +37,18 @@ describe('the FT8 decoder step-down notice', () => {
     const next = mount()
     next(step(1, 'ludicrous', 'keen'))
     expect(toasts.map((t) => t.message)).toEqual([
-      'FT8 decoding took 2900 ms, more than the 2100 ms a reply can wait. The JTDX-style decoder now runs Keen instead of Ludicrous for this session.',
+      'FT8 decoding took 2900 ms, more than the 2100 ms a reply can wait. The JTDX-style decoder now runs Keen instead of Ludicrous until decoding keeps up again.',
     ])
     next(step(1, 'ludicrous', 'keen'))
     expect(toasts).toHaveLength(1)
+  })
+
+  it('says a step from Custom is for the session', () => {
+    const next = mount()
+    next(step(1, 'custom', 'easy', 'custom'))
+    expect(toasts[0].message).toBe(
+      'FT8 decoding took 2900 ms, more than the 2100 ms a reply can wait. The JTDX-style decoder now runs Easy instead of Custom for this session.',
+    )
   })
 
   it('says the floor', () => {

@@ -16,7 +16,7 @@ export const JTDX_MAX_THREADS = 12
 
 /** What each preset runs: the engine's `JtdxPreset::knobs`. */
 export const PRESET_KNOBS: Record<Exclude<JtdxPreset, 'custom'>, JtdxKnobs> = {
-  easy: { cycles: 2, sensitivity: 2, rxFreqSensitivity: 3, threads: 1, wideDxSearch: true, candThin: 100, swl: false },
+  easy: { cycles: 2, sensitivity: 2, rxFreqSensitivity: 3, threads: 0, wideDxSearch: true, candThin: 100, swl: false },
   keen: { cycles: 3, sensitivity: 3, rxFreqSensitivity: 3, threads: 0, wideDxSearch: true, candThin: 100, swl: false },
   ludicrous: { cycles: 3, sensitivity: 3, rxFreqSensitivity: 3, threads: 12, wideDxSearch: true, candThin: 100, swl: true },
 }
