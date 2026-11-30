@@ -66,7 +66,7 @@
 //   (l) A HEAD CONTROL REVEALED WITHOUT TAB STANDS CLEAR OF THE STRIP: every head control, brought into view by a native
 //       focus() and by the contract's reveal from the frame's top and end, has its centre under neither the strip nor the
 //       keep row (Phone and CW, plain and in a contest, at 514×342, 400×457, 731×411, 910×512 and 780×438 at 175 %).
-//       What already failed on 8052f0b22 is printed as KNOWN and not counted.
+//       Every page is clean: the frame re-centres a head control after any focus but a window regain.
 //
 //   (l) ON THE AIR, THE BAND ACTIVITY TICK MOVES NOTHING (part `stage`, the screen it runs): at the floor screen and
 //       Full HD, a transmission pushed in the snapshot, the ⊞ Panels Band Activity entry unticked with a real click
@@ -109,7 +109,8 @@
 //   · Phone at the floor screen with the open tools in the slot's row again must cover a Play (k); and at 514×342 with
 //     a folded slot's reveal counting the strip at the foot again (no scroll margin), CQ's tools must cover a strip
 //     control, be buried, and a click at ● must not record (k);
-//   · Phone at 400×457 with the frame's foot padding not counting the strip must leave head controls under it (l).
+//   · Phone at 514×342 with the frame's re-centre after a head control's focus switched off must leave head controls
+//     under the strip (l); and at 400×457 with that and the frame's foot padding not counting the strip, too (l).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -972,27 +973,16 @@ try {
   if (!stripControl) reds.push("the slot's reveal counting the strip at the foot left CQ's tools clear: check (k)'s strip and click rows cannot fail")
   // (l) A HEAD CONTROL REVEALED WITHOUT TAB STANDS CLEAR OF THE STRIP: every focusable control of the head (before the
   // strip: the radio line's mode, VFO, RIT, tune, the scope), from the frame's top and from its end, brought into view by a
-  // native focus() and by the layout contract's reveal (focus with preventScroll, then scrollIntoView nearest): the centre
-  // of what can be seen of it is never under the strip or the keep row. Phone and CW, plain and with a contest running, at
-  // 514×342, 400×457, 731×411, 910×512 and 780×438 at 175 %. Each is a CAT write on Enter or Space. Real Tab is (d)'s
-  // and centreInFrame's; this is every other path, which dropping the strip from the frame's foot padding (to clear the
-  // keyer's slots) left under the strip resting at the foot (76 of Phone's at 514×342). KNOWN, as on 8052f0b22 before any
-  // keyer fix: where the frame is too short for its paddings the contract reveal (and on CW at 514×342 with a contest,
-  // native focus too) leaves head controls under the strip; exactly those are printed and not counted, any other is a red. The control: the foot padding
-  // without the strip (`--cockpit-txdock-keep-h` alone) must leave Phone's head controls covered at 400×457.
-  // Exactly what each KNOWN page left covered on 8052f0b22 (measured; the same with this fix): a control not listed, or a
-  // page not listed, is a red.
-  const HEAD_KNOWN = {
-    "contract CW 514×342 (off-matrix)": ["from the top: A", "from the top: B", "from the top: Di play  etting ", "from the top: Filter", "from the top: Full", "from the top: HiDef", "from the top: Hide Scope", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scroll  down", "from the top: Std", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
-    "contract CW 514×342 (off-matrix) contest": ["from the end: 14.0740MHz", "from the end: A", "from the end: B", "from the end: Di play  etting ", "from the end: Filter", "from the end: Full", "from the end: HiDef", "from the end: Hide Scope", "from the end: Legend", "from the end: RIT", "from the end: RIT down", "from the end: RIT up", "from the end: Record QSO audio", "from the end: Scope vi ual gain", "from the end: Scope vi ual zero (floor)", "from the end: Scroll  down", "from the end: Std", "from the end: Swap VFO A and B", "from the end: Tune down 100 Hz", "from the end: Tune down 1000 Hz", "from the end: Tune up 100 Hz", "from the end: Tune up 1000 Hz", "from the end: Tuning  tep", "from the end: Waterfall color palette (Phone", "from the end: XIT", "from the end: XIT down", "from the end: XIT up", "from the end: ≡", "from the end: ⏸", "from the end: ◭", "from the end: ⧉ Band map", "from the end: ＋", "from the top: 14.0740MHz", "from the top: A", "from the top: B", "from the top: Di play  etting ", "from the top: Filter", "from the top: Full", "from the top: HiDef", "from the top: Hide Scope", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Std", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
-    "contract Phone 1366×768 @175 %": ["from the top: 1.5k", "from the top: 14.0740MHz", "from the top: 800", "from the top: A", "from the top: AM", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Voice", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ＋"],
-    "contract Phone 1366×768 @175 % contest": ["from the top: 1.5k", "from the top: 14.0740MHz", "from the top: 800", "from the top: A", "from the top: AM", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Voice", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ＋"],
-    "contract Phone 400×457 (off-matrix) contest": ["from the top: AUTO·USB", "from the top: LSB", "from the top: USB"],
-    "contract Phone 514×342 (off-matrix)": ["from the top: 1.5k", "from the top: 800", "from the top: A", "from the top: AM", "from the top: AUTO·USB", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: LSB", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: USB", "from the top: Voice", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
-    "contract Phone 514×342 (off-matrix) contest": ["from the top: 1.5k", "from the top: 800", "from the top: A", "from the top: AM", "from the top: AUTO·USB", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: LSB", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: USB", "from the top: Voice", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
-    "native CW 514×342 (off-matrix) contest": ["from the end: 14.0740MHz", "from the end: A", "from the end: B", "from the end: Di play  etting ", "from the end: Filter", "from the end: Full", "from the end: HiDef", "from the end: Hide Scope", "from the end: Legend", "from the end: RIT", "from the end: RIT down", "from the end: RIT up", "from the end: Record QSO audio", "from the end: Scope vi ual gain", "from the end: Scope vi ual zero (floor)", "from the end: Scroll  down", "from the end: Std", "from the end: Swap VFO A and B", "from the end: Tune down 100 Hz", "from the end: Tune down 1000 Hz", "from the end: Tune up 100 Hz", "from the end: Tune up 1000 Hz", "from the end: Tuning  tep", "from the end: Waterfall color palette (Phone", "from the end: XIT", "from the end: XIT down", "from the end: XIT up", "from the end: ≡", "from the end: ⏸", "from the end: ◭", "from the end: ⧉ Band map", "from the end: ＋", "from the top: 14.0740MHz", "from the top: A", "from the top: B", "from the top: Di play  etting ", "from the top: Filter", "from the top: Full", "from the top: HiDef", "from the top: Hide Scope", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Std", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
-  }
-  const known = (how, at) => HEAD_KNOWN[`${how} ${at}`] != null
+  // native focus() and by the layout contract's reveal (focus with preventScroll, then scrollIntoView nearest): two frames
+  // later the centre of what can be seen of it is never under the strip or the keep row. Phone and CW, plain and with a
+  // contest running, at 514×342, 400×457, 731×411, 910×512 and 780×438 at 175 %. Each is a CAT write on Enter or Space.
+  // Real Tab is (d)'s; this is every other path. Where the frame is too short for its paddings the browser's own reveal
+  // left head controls under the strip resting at the foot (Phone's contract reveal at 514×342 and at 780×438 at 175 %,
+  // CW's at 514×342 and its native focus there in a contest, measured), so the frame re-centres a head control after any
+  // focus as it does after Tab (CockpitTxStrip onFocus, centreInFrame). Every page must be clean: there is no known list.
+  // The controls, each with that re-centre switched off (the frame's own scroll writes dropped, the probe's kept):
+  // Phone at 514×342 must leave head controls under the strip, and the foot padding without the strip
+  // (`--cockpit-txdock-keep-h` alone) must leave Phone's covered at 400×457.
   const HEAD_FOCUSABLES = (route) => `(() => { const fr = document.querySelector('main.board-frame[data-frame="${route}"]'); const strip = fr.querySelector(':scope > .cockpit-txstrip'); window.__rfHead = [...fr.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')].filter((e) => e.getClientRects().length > 0 && !e.disabled && (strip.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING) !== 0); return window.__rfHead.length })()`
   const HEAD_COVERED = (route) => `(() => {
     const fr = document.querySelector('main.board-frame[data-frame="${route}"]')
@@ -1010,7 +1000,14 @@ try {
     }
     if (r.right - r.left < 1 || r.bottom - r.top < 1) return null
     const t = document.elementFromPoint(Math.min(Math.max((r.left + r.right) / 2, 0), innerWidth - 1), Math.min(Math.max((r.top + r.bottom) / 2, 0), innerHeight - 1))
-    return t && parked.some((p) => p.contains(t)) ? (el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || el.className || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 30) : ''
+    return t && parked.some((p) => p.contains(t)) ? (el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || el.className || el.tagName).trim().replace(/\\s+/g, ' ').slice(0, 30) : ''
+  })()`
+  // The controls' switch: the frame's own scroll writes (the re-centre's) dropped; the probe's own, under a flag, kept.
+  const NO_RECENTRE = (route) => `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="${route}"]')
+    const d = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+    Object.defineProperty(fr, 'scrollTop', { configurable: true, get() { return d.get.call(this) }, set(v) { if (window.__rfProbeScroll) d.set.call(this, v) } })
+    return 1
   })()`
   const headReveals = async (p, route) => {
     const n = await p.evaluate(HEAD_FOCUSABLES(route))
@@ -1018,10 +1015,12 @@ try {
     for (let i = 0; i < n; i++) {
       for (const end of [0, 1]) {
         for (const [how, js] of [['native', 'el.focus()'], ['contract', "el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' })"]]) {
-          await p.evaluate(`(() => { document.activeElement?.blur?.(); const fr = document.querySelector('main.board-frame[data-frame="${route}"]'); fr.scrollTop = ${end} ? fr.scrollHeight : 0; return 1 })()`)
+          await p.evaluate(`(() => { document.activeElement?.blur?.(); const fr = document.querySelector('main.board-frame[data-frame="${route}"]'); window.__rfProbeScroll = 1; fr.scrollTop = ${end} ? fr.scrollHeight : 0; window.__rfProbeScroll = 0; return 1 })()`)
           await sleep(20)
           await p.evaluate(`(() => { const el = window.__rfHead[${i}]; if (!el?.isConnected) return 0; ${js}; return 1 })()`)
-          await sleep(40)
+          // The re-centre runs a frame after the focus (after the contract's scrollIntoView): two frames, then read.
+          await p.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))`)
+          await sleep(20)
           const h = await p.evaluate(HEAD_COVERED(route))
           if (h) hit[how].add((end ? 'from the end: ' : 'from the top: ') + h)
         }
@@ -1031,26 +1030,30 @@ try {
   }
   const HEAD_SIZES = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100'], [SAFETY_CORE[0], '100']]
   const HEAD_CONTROL_CSS = `main.board-frame[data-frame] { scroll-padding-bottom: var(--cockpit-txdock-keep-h, 0px) !important }`
-  let headControl = false
-  for (const [name, route, keySel, entry, state, css] of !runs('scroll') ? [] : [
-    ...VIEWS.flatMap(([name, route, keySel]) => HEAD_SIZES.flatMap((e) => ['plain', 'a contest running'].map((st) => [name, route, keySel, e, st, null]))),
-    ['Phone', 'phone', '.ph-ptt', HEAD_SIZES[1], 'plain', HEAD_CONTROL_CSS],
+  let headControl = false, recentreControl = false
+  for (const [name, route, keySel, entry, state, css, control] of !runs('scroll') ? [] : [
+    ...VIEWS.flatMap(([name, route, keySel]) => HEAD_SIZES.flatMap((e) => ['plain', 'a contest running'].map((st) => [name, route, keySel, e, st, null, null]))),
+    ['Phone', 'phone', '.ph-ptt', HEAD_SIZES[0], 'plain', null, 'recentre'],
+    ['Phone', 'phone', '.ph-ptt', HEAD_SIZES[1], 'plain', HEAD_CONTROL_CSS, 'padding'],
   ]) {
     const at = `${name} ${entry[0].name}${state === 'plain' ? '' : ' contest'}`
     const p = await openPage(route, keySel, entry, css, null, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
     if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
     if (state !== 'plain') { await p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`); await sleep(900) }
+    if (control) await p.evaluate(NO_RECENTRE(route))
     const { n, hit } = await headReveals(p, route)
     await p.close()
-    const line = (how) => `${how} ${hit[how].size}${known(how, at) ? ' (KNOWN, not counted)' : ''}`
-    console.log(`radioframe: (l) ${at}${css ? ' (CONTROL: the foot padding without the strip)' : ''}: ${n} head controls; centre under the strip or keep row: ${line('native')}, ${line('contract')}${[...hit.native, ...hit.contract].length ? ' · e.g. ' + [...hit.native, ...hit.contract].slice(0, 3).join(' · ') : ''}`)
-    for (const how of ['native', 'contract']) for (const h of [...hit[how]].sort()) console.log(`radioframe: (l)   ${how} ${at}: ${h}`)
+    const label = control === 'padding' ? ' (CONTROL: the foot padding without the strip, no re-centre)' : control ? ' (CONTROL: no re-centre)' : ''
+    console.log(`radioframe: (l) ${at}${label}: ${n} head controls; centre under the strip or keep row: native ${hit.native.size}, contract ${hit.contract.size}${[...hit.native, ...hit.contract].length ? ' · e.g. ' + [...hit.native, ...hit.contract].slice(0, 3).join(' · ') : ''}`)
+    for (const how of ['native', 'contract']) for (const h of [...hit[how]].sort()) console.log(`radioframe: (l)   ${how} ${at}${label}: ${h}`)
     if (!n) { reds.push(`${at}: no head control found: check (l) proves nothing here`); continue }
-    if (css) { headControl = hit.native.size > 0; continue }
-    for (const how of ['native', 'contract']) for (const h of known(how, at) ? [...hit[how]].filter((x) => !HEAD_KNOWN[`${how} ${at}`].includes(x)) : []) reds.push(`${at}: ${h} revealed by ${how === 'native' ? 'a native focus()' : "the contract's reveal"} stands with its centre under the strip or the keep row, which it did not on 8052f0b22`)
-    for (const how of ['native', 'contract']) if (hit[how].size && !known(how, at)) reds.push(`${at}: ${hit[how].size} head controls revealed by ${how === 'native' ? 'a native focus()' : "the contract's reveal"} stand with their centre under the strip or the keep row: ${[...hit[how]].slice(0, 4).join(' · ')}`)
+    if (control === 'padding') { headControl = hit.native.size > 0; continue }
+    if (control) { recentreControl = hit.native.size + hit.contract.size > 0; continue }
+    for (const how of ['native', 'contract']) if (hit[how].size) reds.push(`${at}: ${hit[how].size} head controls revealed by ${how === 'native' ? 'a native focus()' : "the contract's reveal"} stand with their centre under the strip or the keep row: ${[...hit[how]].slice(0, 4).join(' · ')}`)
   }
   if (runs('scroll')) {
+    console.log(`radioframe: CONTROL — no re-centre after a head control's focus: ${recentreControl ? "Phone's head controls left under the strip at 514×342 (caught)" : 'NOT caught'}`)
+    if (!recentreControl) reds.push("with no re-centre every head control stood clear: check (l) cannot fail")
     console.log(`radioframe: CONTROL — the foot padding without the strip: ${headControl ? "Phone's head controls left under the strip at the foot (caught)" : 'NOT caught'}`)
     if (!headControl) reds.push("the foot padding without the strip left every head control clear: check (l) cannot fail")
   }

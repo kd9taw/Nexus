@@ -832,7 +832,8 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
     // ONLY A REAL TAB CENTRES. `:focus-visible` was not enough: it matches a text field on a mouse press, so a press re-centred
     // the field under the held pointer and a double click's second press reached a sender (21 send calls, measured), and
     // focusin fires again on a window regain, so the screen jumped under the next click. The focus Tab moves follows its
-    // keydown within this task; nothing else counts.
+    // keydown within this task; nothing else counts. (In a board frame a head control is centred on any focus but a window
+    // regain, and after a press only once a double click's second press could have landed: see onFocus.)
     let tabAt = -Infinity
     // What scrolls: the shell, or where the strip stands in a wrapper with no dock (Tempo's header) the `<main>` round it.
     // The nearest `<main>`: in a board frame that is the frame itself, never a `<main>` outside it.
@@ -847,19 +848,38 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
     const onAnyPress = () => {
       pressedAt = performance.now()
     }
+    // A window regain fires focusin again on the control focus was left on; the operator may have scrolled it away since.
+    // Set on the window's own blur, spent by the next focusin (or a moment after the window's focus, if none follows).
+    let away = false
+    // (The window's own events: an element's focus and blur do not bubble to it. Not `=== window`: jsdom's target is not.)
+    const onWindowBlur = (e: Event) => {
+      if (!(e.target instanceof Node)) away = true
+    }
+    const onWindowFocus = (e: Event) => {
+      if (!(e.target instanceof Node)) window.setTimeout(() => { away = false })
+    }
     const onFocus = (e: FocusEvent) => {
       const el = e.target
       if (!(el instanceof HTMLElement)) return
+      const regain = away
+      away = false
       if (e.timeStamp - tabAt < TAB_FOCUS_MS) {
         requestAnimationFrame(() => {
           if (document.activeElement === el) centreIfBehind(scroller, strip, dock, el)
         })
       } else if (scroller.classList.contains('board-frame')) {
-        // A focus given in code (or by the keyboard other than Tab) inside what parks at a frame's foot (revealInParked).
+        // A focus given in code (or by the keyboard other than Tab): inside what parks at a frame's foot, its own scrollers
+        // (revealInParked); in the HEAD (before the strip: the radio line, the scope), the frame, as Tab's is (centreInFrame).
+        // The frame's scroll padding cannot clear both of a short frame's edges, so a native focus() or the layout contract's
+        // focus-then-scrollIntoView left 72 to 76 of Phone's head controls (CW's 62) with their centre under the strip
+        // resting at the foot at 514×342, 400×457 and 1366×768 at the OS's 175 % (measured); each is a CAT write on Enter.
+        // It runs a frame later, after the contract's scrollIntoView, and never on a window regain.
         const reveal = () => {
+          if (document.activeElement !== el) return
           const keep = dock?.getAttribute('data-fold') === 'on' ? keepRow(dock) : undefined
           const parked = keep ?? (dock && getComputedStyle(dock).position === 'sticky' ? dock : undefined)
-          if (document.activeElement === el && parked?.contains(el)) revealInParked(parked, el)
+          if (parked?.contains(el)) revealInParked(parked, el)
+          else if (!regain && (strip.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING) !== 0) centreInFrame(scroller, strip, dock, el)
         }
         const since = performance.now() - pressedAt
         if (since >= DOUBLE_CLICK_MS) {
@@ -909,6 +929,8 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
     }
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('pointerdown', onAnyPress, true)
+    window.addEventListener('blur', onWindowBlur)
+    window.addEventListener('focus', onWindowFocus)
     shell.addEventListener('focusin', onFocus)
     shell.addEventListener('pointerdown', onPress, true)
     shell.addEventListener('scroll', hold)
@@ -919,6 +941,8 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
       unpin()
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('pointerdown', onAnyPress, true)
+      window.removeEventListener('blur', onWindowBlur)
+      window.removeEventListener('focus', onWindowFocus)
       clearTimeout(revealLater)
       shell.removeEventListener('focusin', onFocus)
       shell.removeEventListener('pointerdown', onPress, true)
