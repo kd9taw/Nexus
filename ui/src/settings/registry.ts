@@ -555,7 +555,9 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       // follow. Searched for by what they do: the beep, or what the board lists.
       'beep', 'needed board',
       // The board's opt-in WPX and WAE chips, by the awards' names and by what they mark.
-      'wpx', 'prefix', 'wae', 'worked all europe'],
+      'wpx', 'prefix', 'wae', 'worked all europe',
+      // …and the county chip, by the award's name and the county hunter's.
+      'county', 'counties', 'usa-ca'],
   },
 
   // ---- Logbook -----------------------------------------------------------------

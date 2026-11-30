@@ -262,6 +262,11 @@ pub struct NeedAlert {
     /// operator has turned on "Show WAE country needs"; `None` otherwise, and then not sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wae_need: Option<String>,
+    /// The US county (`ST,County`, the ADIF `CNTY` form) this station is in and the log has not
+    /// worked, when the operator has turned on "Show US county needs"
+    /// ([`crate::us_counties::mark_county_needs`]). `None` otherwise, and then not sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub county_need: Option<String>,
     /// The IOTA island group the station is on, as the evidence named it ([`Heard::iota`]), so a
     /// row can name the group; `None` otherwise, and then not sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -686,6 +691,7 @@ pub fn score_heard(
         licensed: true,
         wpx_need: None,
         wae_need: None,
+        county_need: None,
         iota,
     })
 }
@@ -1007,6 +1013,7 @@ pub fn activation_alert(
         licensed: true,
         wpx_need: None,
         wae_need: None,
+        county_need: None,
         iota: None,
     });
     // The award's row names the scored mode itself where it names FT8, FT4 or RTTY; this row is
@@ -1129,6 +1136,7 @@ pub fn watched_alert(
         licensed: true,
         wpx_need: None,
         wae_need: None,
+        county_need: None,
         iota: None,
     });
     mark_watched(&mut alert);
@@ -4239,6 +4247,7 @@ mod tests {
             licensed,
             wpx_need: None,
             wae_need: None,
+            county_need: None,
             iota: None,
         };
         let allowed = serde_json::to_value(row(true)).unwrap();
@@ -4290,6 +4299,7 @@ mod tests {
                 licensed: true,
                 wpx_need: None,
                 wae_need: None,
+                county_need: None,
                 iota: None,
             }
         }

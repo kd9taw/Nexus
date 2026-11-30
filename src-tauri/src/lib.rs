@@ -456,6 +456,47 @@ mod whole_log_reader_tests {
         );
     }
 
+    /// The Needed board's county chip: from the award fold's counties worked and the places the
+    /// callbook answers give, a row whose station is in an unworked county names it, a worked
+    /// county and an unknown place name nothing, and nothing else on a row moves.
+    #[test]
+    fn the_county_chip_marks_only_an_unworked_county() {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.import_adif(
+            "<CALL:5>W1XYZ<BAND:3>20m<MODE:3>FT8<QSO_DATE:8>20260101<TIME_ON:6>010000<STATE:2>CT<CNTY:11>CT,Hartford<EOR>\n",
+        );
+        let engine: SharedEngine = Arc::new(Mutex::new(e));
+        let tallies = LogTallies::default();
+        let row = |call: &str| -> propagation::NeedAlert {
+            serde_json::from_value(serde_json::json!({
+                "call": call, "entity": "United States", "band": "20m", "zone": 5, "tags": ["NewBand"],
+                "priority": 50, "headline": "New band", "mode": "Digital",
+            }))
+            .unwrap()
+        };
+        let rows = vec![row("W9ABC"), row("K1XYZ"), row("N0ZZZ")];
+        let places: std::collections::HashMap<String, (String, String)> = [
+            (
+                "W9ABC".to_string(),
+                ("IN".to_string(), "Marion".to_string()),
+            ),
+            (
+                "K1XYZ".to_string(),
+                ("CT".to_string(), "Hartford".to_string()),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let marked = log_folds::county_need_chips(&engine, &tallies, rows.clone(), &places);
+        let chips: Vec<Option<String>> = marked.iter().map(|r| r.county_need.clone()).collect();
+        assert_eq!(chips, vec![Some("IN,Marion".into()), None, None]);
+        for (a, b) in marked.iter().zip(&rows) {
+            let mut stripped = a.clone();
+            stripped.county_need = None;
+            assert_eq!(&stripped, b);
+        }
+    }
+
     /// ★ The needs model is the model the old fold made, whoever asks — the propagation
     /// refetch, the Needed board, a satellite pass — and an unchanged log is folded ONCE for all
     /// of them; a logged contact folds it once more.
@@ -36833,6 +36874,7 @@ async fn get_need_alerts(
     region_paths: State<'_, SharedRegionPaths>,
     spots: State<'_, SharedSpots>,
     ota_cache: State<'_, SharedOtaSpots>,
+    callbook: State<'_, SharedCallbookCache>,
 ) -> Result<Vec<propagation::NeedAlert>, String> {
     let (needs, live_paths, region_paths, spots, ota_cache) = (
         tallies.needs.clone(),
@@ -36846,23 +36888,51 @@ async fn get_need_alerts(
     // would flag a DXCC/state/grid as needed that the other one already worked. Read with the
     // Engine lock released; two atomic reads when nothing changed.
     sync_shared_log(&state).await?;
-    let (alerts, wpx, wae) = with_engine(&state, move |eng| {
-        // The opt-in WPX and WAE chips (both off as they ship): read with the board's own lock.
-        let (wpx, wae) = (eng.settings().show_wpx_needs, eng.settings().show_wae_needs);
+    let (alerts, wpx, wae, county) = with_engine(&state, move |eng| {
+        // The opt-in WPX, WAE and county chips (all off as they ship): read with the board's own
+        // lock.
+        let s = eng.settings();
+        let (wpx, wae, county) = (s.show_wpx_needs, s.show_wae_needs, s.show_county_needs);
         read_need_alerts(eng, &needs, &live_paths, &region_paths, &spots, &ota_cache)
-            .map(|alerts| (alerts, wpx, wae))
+            .map(|alerts| (alerts, wpx, wae, county))
     })
     .await??;
-    if !wpx && !wae {
+    if !wpx && !wae && !county {
         return Ok(alerts);
+    }
+    // Where each US station is, from the callbook answers ALREADY kept: the board never looks a
+    // call up (a poll would spend the operator's daily lookups on strangers), and a peek leaves
+    // the cache's use order alone.
+    let mut places: std::collections::HashMap<String, (String, String)> =
+        std::collections::HashMap::new();
+    if county {
+        for a in &alerts {
+            let call = a.call.to_ascii_uppercase();
+            if places.contains_key(&call) || !us_station(&call) {
+                continue;
+            }
+            if let Some(place) = callbook.county_of(&call) {
+                places.insert(call, place);
+            }
+        }
     }
     let (engine, tallies) = (state.inner().clone(), tallies.inner().clone());
     log_folds::off_the_runtime(move || {
-        Ok(log_folds::award_need_chips(
-            &engine, &tallies, alerts, wpx, wae,
-        ))
+        let alerts = log_folds::award_need_chips(&engine, &tallies, alerts, wpx, wae);
+        Ok(if county {
+            log_folds::county_need_chips(&engine, &tallies, alerts, &places)
+        } else {
+            alerts
+        })
     })
     .await
+}
+
+/// Whether `call` resolves to the United States, Alaska or Hawaii — the stations a US county
+/// can belong to ([`propagation::dxcc::is_us_state_entity`]).
+fn us_station(call: &str) -> bool {
+    propagation::dxcc::resolve(call)
+        .is_some_and(|d| propagation::dxcc::is_us_state_entity(d.entity))
 }
 
 /// An activation counts as "current" for about this long after its spot. Both hunter-feed
@@ -45311,6 +45381,18 @@ impl SharedCallbookCache {
         let hit = store.get(call).ok()??;
         let dto = serde_json::from_str(&hit.answer).ok()?;
         Some((dto, hit.fetched_at))
+    }
+
+    /// Where the kept answer for `call` puts it, `(state, county)`, at any age and without
+    /// marking it used ([`tempo_core::callbook_cache::CallbookCache::peek`]): the Needed board's
+    /// county chip. `None` with no answer kept, or one with no state or county.
+    fn county_of(&self, call: &str) -> Option<(String, String)> {
+        let store = self.store()?.lock().ok()?;
+        let hit = store.peek(call).ok()??;
+        let dto: tempo_app::dto::QrzLookupDto = serde_json::from_str(&hit.answer).ok()?;
+        let state = dto.state.filter(|s| !s.trim().is_empty())?;
+        let county = dto.county.filter(|c| !c.trim().is_empty())?;
+        Some((state, county))
     }
 
     /// When QRZ may be asked again after refusing service, while that is after `now`.

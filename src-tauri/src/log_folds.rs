@@ -319,6 +319,8 @@ pub(crate) struct AwardsKept {
     /// The WPX prefixes and WAE countries worked per band and mode class, for the Needed board's
     /// opt-in chips ([`award_need_chips`]).
     pub(crate) wpx_wae: Arc<propagation::WpxWaeWorked>,
+    /// The US counties worked, for the Needed board's opt-in county chip ([`county_need_chips`]).
+    pub(crate) counties: Arc<std::collections::HashSet<usize>>,
 }
 
 /// `get_awards`'s summary, folded again only when the log's content or the operator's call (the
@@ -378,6 +380,25 @@ pub(crate) fn award_need_chips(
     alerts
 }
 
+/// The Needed board's opt-in county chip on `alerts`
+/// ([`propagation::us_counties::mark_county_needs`]), from the award fold the Awards view counts
+/// with. `places` is where each call is, `(state, county)` by upper-case call, from the callbook
+/// answers already kept (never looked up for this). Like [`award_need_chips`], a refused fold
+/// leaves the rows without the chip, and the next poll asks again.
+pub(crate) fn county_need_chips(
+    engine: &Mutex<Engine>,
+    tallies: &LogTallies,
+    mut alerts: Vec<propagation::NeedAlert>,
+    places: &std::collections::HashMap<String, (String, String)>,
+) -> Vec<propagation::NeedAlert> {
+    if let Ok(kept) = awards_fold_kept(engine, tallies) {
+        propagation::us_counties::mark_county_needs(&mut alerts, &kept.counties, |call| {
+            places.get(&call.to_ascii_uppercase()).cloned()
+        });
+    }
+    alerts
+}
+
 /// The Stats pane's answer for `call` typed on `band` in `mode`, from the kept index
 /// ([`call_stats_kept`]). The station has no record, so where it is comes from `state_of` — the
 /// licence index in the app ([`crate::us_state_hint`]), as for a station heard.
@@ -422,6 +443,7 @@ fn awards_fold_kept(
         chart: Arc::new(awards.dxcc_chart()),
         qsl_wants: Arc::new(awards.what_to_qsl()),
         wpx_wae: Arc::new(awards.wpx_wae_worked()),
+        counties: Arc::new(awards.counties_worked()),
     };
     keep(&tallies.awards, mark, my_call, kept, fresh)
 }

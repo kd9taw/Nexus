@@ -3837,6 +3837,10 @@ export interface NeedAlert {
   /** The WAE country this station would be new in on this band in this mode class. Sent only
    *  while "Show WAE country needs" is on (off as it ships); the board shows a WAE chip for it. */
   waeNeed?: string | null
+  /** The US county (`ST,County`) this station is in and the log has not worked. Sent only while
+   *  "Show US county needs" is on (off as it ships), from callbook answers already kept; the board
+   *  shows a USA-CA chip for it. */
+  countyNeed?: string | null
   /** The IOTA island group the station is on, when its spot's comment or a callbook answer named
    * one — present on a NewIota row, and on a Confirm row the group raised. */
   iota?: string | null
@@ -6403,6 +6407,8 @@ export interface Settings {
   showWpxNeeds?: boolean
   /** The same for a new WAE country. Off as it ships; a chip only. */
   showWaeNeeds?: boolean
+  /** The same for a US county not yet worked (USA-CA). Off as it ships; a chip only. */
+  showCountyNeeds?: boolean
   /** WSJT-X's "dB reports to comments": the logged QSO's COMMENT carries
    *  "<mode>  Sent: <rpt>  Rcvd: <rpt>". Opt-in, exactly as WSJT-X ships it. */
   logReportsToComments?: boolean
