@@ -138,8 +138,9 @@ describe('the engine’s word, changed there (an activation, another window)', (
 describe('a Tx6 edited while the run calls CQ', () => {
   const calling = (over: Partial<AppSnapshot> = {}) =>
     snapOf({ qso: { cqRunning: true, state: 'CallingCq' }, ...over } as unknown as Partial<AppSnapshot>)
-  const engineTakes = (cqType: string | null) =>
-    vi.mocked(api.rewriteCq).mockImplementation(async () => ({ cqType }) as unknown as AppSnapshot)
+  // The snapshot the engine answers with: still calling CQ unless told otherwise.
+  const engineTakes = (cqType: string | null, rest: object = { qso: { cqRunning: true, state: 'CallingCq' } }) =>
+    vi.mocked(api.rewriteCq).mockImplementation(async () => ({ cqType, ...rest }) as unknown as AppSnapshot)
 
   it('free text goes to the engine as typed, keyed at the next over', async () => {
     engineTakes('QSO')
@@ -173,12 +174,39 @@ describe('a Tx6 edited while the run calls CQ', () => {
     expect(api.setCqType).not.toHaveBeenCalled()
   })
   it('a station that had already left calling CQ (a caller answered) still gets the word for the CQ after it', async () => {
-    engineTakes(null)
+    engineTakes(null, { qso: { cqRunning: true, state: 'AwaitReport' } })
     const { h } = mount(calling())
     act(() => h.result.current.handleTx6('TNX QSO 73'))
     await act(async () => h.result.current.finishTx6Edit())
     expect(api.rewriteCq).toHaveBeenCalledWith('TNX QSO 73')
     expect(api.setCqType).toHaveBeenCalledWith('QSO')
+  })
+  // The engine reads its word with `split_whitespace`, the box with WSJT-X's `split(' ')`: with a doubled, trailing or
+  // leading space the two words differ while the engine still calls CQ. That is no reason to tell it the word: telling it
+  // re-queues a generated CQ over the text just handed over.
+  it('a doubled space: the text handed over is not replaced by a generated CQ', async () => {
+    engineTakes('QSO')
+    const { h } = mount(calling())
+    act(() => h.result.current.handleTx6('TNX  QSO 73'))
+    await act(async () => h.result.current.finishTx6Edit())
+    expect(api.rewriteCq).toHaveBeenCalledWith('TNX  QSO 73')
+    expect(api.setCqType).not.toHaveBeenCalled()
+  })
+  it('a trailing space: the text handed over is not replaced by a generated CQ', async () => {
+    engineTakes('DX')
+    const { h } = mount(calling({ cqType: 'DX' } as Partial<AppSnapshot>))
+    act(() => h.result.current.handleTx6('QRT '))
+    await act(async () => h.result.current.finishTx6Edit())
+    expect(api.rewriteCq).toHaveBeenCalledWith('QRT ')
+    expect(api.setCqType).not.toHaveBeenCalled()
+  })
+  it('a leading space: the text handed over is not replaced by a generated CQ', async () => {
+    engineTakes('QSO')
+    const { h } = mount(calling({ cqType: 'DX' } as Partial<AppSnapshot>))
+    act(() => h.result.current.handleTx6(' TNX QSO 73'))
+    await act(async () => h.result.current.finishTx6Edit())
+    expect(api.rewriteCq).toHaveBeenCalledWith(' TNX QSO 73')
+    expect(api.setCqType).not.toHaveBeenCalled()
   })
   it('in a contact the edit is the word only, as before (the box is not the over)', async () => {
     const { h } = mount(snapOf({ qso: { cqRunning: true, state: 'AwaitReport' } } as unknown as Partial<AppSnapshot>))
@@ -188,7 +216,7 @@ describe('a Tx6 edited while the run calls CQ', () => {
     expect(api.setCqType).toHaveBeenCalledWith('QSO')
   })
   it('a contest WSJT-X has no activity for, calling CQ, keys the row as typed too', async () => {
-    engineTakes('QSO')
+    engineTakes('QSO', { contestCqTyped: true, fieldDay: { running: true, state: 'CallingCq' } })
     const { h } = mount(snapOf({ contestCqTyped: true, fieldDay: { running: true, state: 'CallingCq' } } as unknown as Partial<AppSnapshot>))
     act(() => h.result.current.handleTx6('TNX QSO 73'))
     await act(async () => h.result.current.finishTx6Edit())
