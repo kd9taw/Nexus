@@ -450,6 +450,7 @@ pub const STATION_KEYS: &[&str] = &[
     "nexus.dxped.alarms",
     "nexus.dxped.alarms.fired",
     "nexus.dxped.chasing",
+    "nexus.mail.callsign",
     "nexus.memory.bank.v1",
     "nexus.memory.bank.v2",
     "nexus.profiles",

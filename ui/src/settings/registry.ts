@@ -922,7 +922,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     id: 'features',
     label: 'Features',
     tab: 'app',
-    groups: groups('features', 'Core — always on', 'Operate', 'DX & Awards', 'Propagation', 'POTA/SOTA'),
+    groups: groups('features', 'Core — always on', 'Operate', 'DX & Awards', 'Propagation', 'POTA/SOTA', 'System'),
     // Not 'contest mode': the switch is on the Contesting tab (`field-day`) and the Contest
     // screen only, so a search for it lands there.
     keywords: ['sections', 'enable', 'disable', 'turn off', 'hide', 'profile', 'goal',

@@ -41,6 +41,9 @@ export interface AreaDef {
   home?: View
   /** The area draws no second row: its one screen carries its own row there. */
   noRow?: boolean
+  /** While none of its sections is switched on, the area stays in the bar, greyed in its place and
+   *  saying its screens come later, rather than leaving the bar. */
+  holdsPlace?: boolean
 }
 
 /** The areas, in the shipped order, for a station with no satellite set up. Operate's order is the
@@ -57,8 +60,9 @@ const SHIPPED: readonly AreaDef[] = [
   { id: 'log', labelKey: 'frame.area.log', sections: ['logbook', 'awards', 'stats'] },
   { id: 'events', labelKey: 'frame.area.events', sections: ['fieldDay', 'pota'] },
   { id: 'station', labelKey: 'frame.area.station', sections: ['memories', 'program'] },
-  // Reserved: the area and its place in the bar exist; its screens arrive with the Networks feature.
-  { id: 'networks', labelKey: 'frame.area.networks', sections: [] },
+  // Mail (Winlink over the internet) is its first screen and ships off, so a station that has not turned
+  // it on sees the reserved place it always saw; the rest of its screens arrive with the Networks feature.
+  { id: 'networks', labelKey: 'frame.area.networks', sections: ['mail'], holdsPlace: true },
   { id: 'settings', labelKey: 'nav.settings.label', sections: ['settings'] },
 ]
 

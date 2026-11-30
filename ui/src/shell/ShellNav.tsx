@@ -47,6 +47,7 @@ import {
   Users,
   MessagesSquare,
   Captions,
+  Mail,
 } from 'lucide-react'
 import { Fragment, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { Tooltip, TooltipProvider } from '../components/ui/Tooltip'
@@ -233,6 +234,7 @@ export const ITEMS: Item[] = [
   item({ id: 'logbook', icon: BookOpen, labelKey: 'nav.logbook.label', titleKey: 'nav.logbook.title' }),
   item({ id: 'awards', icon: Trophy, labelKey: 'nav.awards.label', titleKey: 'nav.awards.title' }),
   item({ id: 'stats', icon: BarChart3, labelKey: 'nav.stats.label', titleKey: 'nav.stats.title' }),
+  item({ id: 'mail', icon: Mail, labelKey: 'nav.mail.label', titleKey: 'nav.mail.title' }),
   // The contest screen, whichever contest is picked. Its tooltip names that contest, which only
   // the render knows (`titleOf` below); this title is what shows before the settings arrive.
   {
@@ -423,14 +425,18 @@ export function AreaNav() {
     <TooltipProvider>
       <nav className="shell-areas" aria-label={t('frame.areas.aria')}>
         {areas.map((area) => {
-          const reserved = area.sections.length === 0
           const target = sectionToOpen(area, saved, last, isOn)
-          // Every section of the area is switched off in Features: the area has nowhere to go.
+          // Nothing in it is on: greyed in its place if it holds one, else it has nowhere to go and is not drawn.
+          const reserved = target == null && area.holdsPlace === true
           if (!reserved && target == null) return null
           const active = area.id === here
           const label = areaLabel(area)
-          // An area of one screen IS that screen's button, so it keeps the name the rail gave it.
-          const single = area.sections.length === 1 ? sectionWords(area.sections[0], c.contest).title : undefined
+          // An area of one screen IS that screen's button, so it keeps the name the rail gave it. Where the area's
+          // word is not the screen's (Networks, whose one screen so far is Mail), the area's word stays its name and
+          // the tooltip leads with it, so the name says what the bar shows.
+          const words = area.sections.length === 1 && !reserved ? sectionWords(area.sections[0], c.contest) : undefined
+          const named = words?.label === label
+          const single = words && (named ? words.title : `${label} — ${words.title}`)
           const on = orderedSections(area, saved).filter(isOn)
           // More than one section to choose from: the area opens their list (AreaMenu.tsx).
           const hasMenu = on.length > 1
@@ -455,7 +461,7 @@ export function AreaNav() {
               className={`shell-area${active ? ' active' : ''}${reserved ? ' reserved' : ''}${drag.cls(area.id)}`}
               data-area={area.id}
               aria-current={active ? 'page' : undefined}
-              aria-label={single}
+              aria-label={named ? single : undefined}
               aria-haspopup={hasMenu ? 'menu' : undefined}
               aria-expanded={isOpen || undefined}
               aria-controls={isOpen ? menuId : undefined}

@@ -2773,6 +2773,77 @@ export async function syncQrz(): Promise<LotwSyncResult> {
   return invoke<LotwSyncResult>('sync_qrz')
 }
 
+/** Winlink mail: the inbox list, newest arrival first. */
+export function winlinkInbox(): Promise<import('./types').WinlinkRow[]> {
+  return invoke('winlink_mailbox_list')
+}
+
+/** Winlink mail: the outbox, unconfirmed, sent or declined list. */
+export function winlinkFolder(folder: 'outbox' | 'unconfirmed' | 'sent' | 'declined'): Promise<import('./types').WinlinkRow[]> {
+  return invoke('winlink_folder_list', { folder })
+}
+
+/** Winlink mail: one received message. */
+export function winlinkMessage(mid: string): Promise<import('./types').WinlinkMessage> {
+  return invoke('winlink_message', { mid })
+}
+
+/** Winlink mail: one message from the outbox, unconfirmed, sent or declined folder. */
+export function winlinkFolderMessage(
+  folder: 'outbox' | 'unconfirmed' | 'sent' | 'declined',
+  mid: string,
+): Promise<import('./types').WinlinkMessage> {
+  return invoke('winlink_folder_message', { folder, mid })
+}
+
+/** Records that a received message has been opened. */
+export function winlinkMarkRead(mid: string): Promise<void> {
+  return invoke('winlink_mark_read', { mid })
+}
+
+/** Queues a message in the outbox and returns its id. It goes at the next Connect, not now. A
+ *  rejection is one of `compose.rs`'s tokens, or `outboxWrite`. */
+export function winlinkCompose(draft: {
+  callsign: string
+  to: string[]
+  cc: string[]
+  subject: string
+  body: string
+}): Promise<string> {
+  return invoke('winlink_compose', draft)
+}
+
+/** Takes a message back out of the outbox before it has gone. */
+export function winlinkCancel(mid: string): Promise<void> {
+  return invoke('winlink_outbox_cancel', { mid })
+}
+
+/** Opens one mail session to the server, with the saved password. The operator's click is the only
+ *  thing that may call this: there is no polling and no reconnect. */
+export function winlinkConnect(callsign: string): Promise<void> {
+  return invoke('winlink_connect', { callsign, password: '' })
+}
+
+/** Ends the mail session. A clean teardown, not a transmit stop: nothing here keys a radio. */
+export function winlinkDisconnect(): Promise<void> {
+  return invoke('winlink_disconnect')
+}
+
+/** The running mail session, or how the last one ended. */
+export function winlinkSessionStatus(): Promise<import('./types').WinlinkSession> {
+  return invoke('winlink_session_status')
+}
+
+/** Store the Winlink account password in the OS keychain (write-only; empty clears it). */
+export async function setWinlinkPassword(password: string): Promise<void> {
+  await invoke<void>('set_winlink_password', { password })
+}
+
+/** Remove the stored Winlink password from the OS keychain (idempotent). */
+export async function clearWinlinkPassword(): Promise<void> {
+  await invoke<void>('clear_winlink_password')
+}
+
 /** Store the QRZ password in the OS keychain (write-only; empty clears it). */
 export async function setQrzPassword(password: string): Promise<void> {
   await invoke<void>('set_qrz_password', { password })

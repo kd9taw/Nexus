@@ -48,8 +48,8 @@
 > 3b46573a204e3043414c4c0d
 
 # > our SID
-#   [Nexus-1.0-B2FHM$]<CR>
-> 5b4e657875732d312e302d423246484d245d0d
+#   [Nexus-1.1-B2FHM$]<CR>
+> 5b4e657875732d312e312d423246484d245d0d
 
 # > the challenge answered (see the header note on the password)
 #   ;PR: 74706169<CR>
@@ -79,7 +79,12 @@
 #   <SOH><0F>ABCDEFGHIJKL<00>0<00><STX><00>sZV<STX><00><00><EC><FD>~<1C>mg7<9D><CF><E8>tz]><A7> ... (388 bytes)
 < 010f4142434445464748494a4b4c0030000200735a56020000ecfd7e1c6d67379dcfe8747a5d3ea757add7ec6672d7bed00f8e160efb795fc2ddd7716b28d6d1ded0a1566b4b3f002ff2302fdcff62014f0825ccbb9cfdfe68d4efe2d0cebbfab0b1f7cb49b984e3f1cc7409652b3f17137525199b818aaf2bda7afb02d6092b2803eefb22c24221049059f7d1c3fefb93ab66cc5afe888fc6a295b165dfa58740d2fc425609a748d82a77f4c999ef384febbc87251de678cab24502842ae092c0482e430d0179859e730c8b7b172d782be7ff459674bf6a3939f7261f9dfc80951f7ef04e3b2ad22816815086593d1513388f93d9a4df4e5e272318f7f7edfded6ec140e6052ecd23c4cd2297c145997cfd09026dc11d496b77e79ed43695e8596c687a13d68397dca6d2af5ec1f1b5bf8c8f029f85bbebb2f79ab8137d87828d67cbbdde3e6b727ec19d320bcd6041fa6fd605b7ebcfb00c92f2ac6d2022c59b452815ca12528aaecd7fc578917aa7b0b353b92ff608fea3a3b269eed6605208a00451
 
-# < the transfer is done and the peer has nothing more
+# > the transfer is done, so the turn is ours (FBB: the receiver "acknowledges by sending its
+# > proposal, and the system is reversed"), and we have nothing to propose
+#   FF<CR>
+> 46460d
+
+# < the peer has nothing more
 #   FF<CR>
 < 46460d
 

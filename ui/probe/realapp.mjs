@@ -19,7 +19,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /** Every section turned on, so every screen draws (the features registry's ids). */
 export const ALL_FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true, aprs: true, chat: true,
-  fieldDay: true, connect: true, needed: true, spots: true, dxped: true, sats: true, memories: true, program: true, awards: true, stats: true, pota: true } })
+  fieldDay: true, connect: true, needed: true, spots: true, dxped: true, sats: true, memories: true, program: true, awards: true, stats: true, pota: true, mail: true } })
 
 /** Start Vite and Chrome. `tag` names the generated stub file (deleted again by `stop`). `stub`: a probe's own answers
  *  (exported functions, TypeScript), appended to the stub, each in place of the stub's own one-line answer if it has one. */
@@ -29,10 +29,10 @@ export async function startApp(tag, { stub = '' } = {}) {
   const realSrc = await readFile(REAL_API, 'utf8')
   let stubSrc = await readFile(join(UI, 'probe', 'waterfalls-api.ts'), 'utf8')
   // Lists, not objects, on the screens whose readers iterate what the generated default answers (the dead-space
-  // audit's harness did the same): POTA, Stats, Awards, APRS and Satellites crash on `{}`.
+  // audit's harness did the same): POTA, Stats, Awards, APRS and Satellites crash on `{}`, and Mail's folder list does.
   const arrSeam = 'location.hash.match(/phone|cw/)'
   if (!stubSrc.includes(arrSeam)) throw new Error('realapp: waterfalls-api.ts no longer has the list-default seam')
-  stubSrc = stubSrc.replace(arrSeam, 'location.hash.match(/phone|cw|pota|stats|awards|aprs|sats/)')
+  stubSrc = stubSrc.replace(arrSeam, 'location.hash.match(/phone|cw|pota|stats|awards|aprs|sats|mail/)')
   // APRS's answers, as the APRS map probe serves them (a small local net round the snapshot's grid): without them the
   // APRS screen crashes on the generated default.
   stubSrc += '\n' + (await readFile(join(UI, 'probe', 'aprsmap-api.ts'), 'utf8'))
