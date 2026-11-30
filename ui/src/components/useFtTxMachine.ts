@@ -125,8 +125,11 @@ export function useFtTxMachine({ snap, tier, preferRrr, dxClearTick, onOverrideT
       pushToast(t('operate.tx.tx5.loggerRefused', { reason: udpFreeText.refused }), 'error')
     }
   }, [udpFreeText?.seq])
+  // An edit not yet finished (`finishTx6Edit`), so Enter and then leaving the box hand it over once.
+  const tx6Dirty = useRef(false)
   const handleTx6 = (v: string) => {
     tx6Edited.current = true
+    tx6Dirty.current = true
     setTx6(v)
     const type = cqTypeFromTx6(v)
     if (type !== undefined) setCqType(type)
@@ -139,9 +142,26 @@ export function useFtTxMachine({ snap, tier, preferRrr, dxClearTick, onOverrideT
     if (!isStdCall(snap.mycall)) return
     void sendCqType(word).then((s) => onSnapRef.current?.(s)).catch((e) => pushToast(String(e), 'error'))
   }
-  /** A Tx6 edit finished (Enter, or the box left): WSJT-X's `on_tx6_editingFinished`, which sets `m_CQtype`. */
+  /** A Tx6 edit finished (Enter, or the box left): WSJT-X's `on_tx6_editingFinished`, which sets `m_CQtype`.
+   *  ⭐ WHILE THE RUN CALLS CQ THE BOX IS THE OVER: WSJT-X keys `ui->tx6->text()` at the next period (`guiUpdate`,
+   *  mainwindow.cpp 7801, 7904), free text included, so the row goes to the engine as typed (`Engine::rewrite_cq`, which
+   *  takes the word from it too). Handing over only the word keyed a generated `CQ QSO <call> <grid>` for `TNX QSO 73`.
+   *  An engine that had already left calling CQ (a caller answered since this snapshot) keys nothing of it and keeps its
+   *  word, so the word is told after, for the CQ after that contact. Anywhere else the edit is the word only. */
   const finishTx6Edit = () => {
-    if (cqTypeRef.current !== (snap.cqType ?? null)) tellCqType(cqTypeRef.current)
+    const word = cqTypeRef.current
+    const handOver = tx6Dirty.current && callingCqRef.current
+    tx6Dirty.current = false
+    if (!handOver) {
+      if (word !== (snap.cqType ?? null)) tellCqType(word)
+      return
+    }
+    void rewriteCq(tx6)
+      .then((s) => {
+        onSnapRef.current?.(s)
+        if ((s.cqType ?? null) !== word) tellCqType(word)
+      })
+      .catch((e) => pushToast(String(e), 'error'))
   }
   /** A word picked from the dock's CQ chip (null: plain CQ). Exactly a Tx6 edit of the word: the box is written again as
    *  WSJT-X's `genCQMsg` writes it (a hand-typed grid or free text in it is replaced, as Generate replaces it), and the

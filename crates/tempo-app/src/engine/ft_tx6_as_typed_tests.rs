@@ -663,3 +663,109 @@ fn a_tx_row_with_a_six_character_grid_goes_out_with_four() {
         assert_eq!(keyed(&mut e, 0), None, "{row}: nothing keys");
     }
 }
+
+/// ⭐ FREE TEXT TYPED INTO TX6 WHILE THE RUN CALLS CQ IS KEYED AS TYPED. WSJT-X keys its box at the
+/// next period (`guiUpdate`, mainwindow.cpp 7801, 7904) and every period after while nobody
+/// answers; finishing the edit leaves only the CQ word behind (`on_tx6_editingFinished`,
+/// 10075-10087: `TNX QSO 73` gives `CQ QSO`), which the CQ after the next contact is built from
+/// (`genCQMsg`, 9466). The cockpit hands a finished edit over here mid-run; handing over the word
+/// alone ([`Engine::set_cq_type`]) keyed `CQ QSO K1ABC FN31` instead.
+#[test]
+fn free_text_typed_mid_run_is_keyed_as_typed_until_a_caller_answers() {
+    let mut e = station(Tier::Ft8);
+    e.start_cq_as_typed("CQ K1ABC FN31").expect("a run");
+    assert_eq!(keyed(&mut e, 0).as_deref(), Some("CQ K1ABC FN31"));
+    e.rewrite_cq("TNX QSO 73").expect("the edit, mid-run");
+    assert_eq!(tx_now(&e).as_deref(), Some("TNX QSO 73"), "the TX line");
+    assert_eq!(e.cq_dir.as_deref(), Some("QSO"), "the word left behind");
+    let sent = keyed(&mut e, 2).expect("the next over");
+    assert_eq!(sent, "TNX QSO 73");
+    assert_eq!(ft8_bits(&sent), ft8_bits("TNX QSO 73"), "free text bits");
+    // Nobody answers: the box goes out again. A caller does: the return to CQ is the regenerated
+    // one with the word (`work_a_contact` hears it at 2, so this run is a fresh one).
+    assert_eq!(keyed(&mut e, 4).as_deref(), Some("TNX QSO 73"), "repeats");
+    let mut e = station(Tier::Ft8);
+    e.start_cq_as_typed("CQ K1ABC FN31").expect("a run");
+    assert_eq!(keyed(&mut e, 0).as_deref(), Some("CQ K1ABC FN31"));
+    e.rewrite_cq("TNX QSO 73").expect("the edit, mid-run");
+    work_a_contact(&mut e);
+    assert_eq!(keyed(&mut e, 6).as_deref(), Some("CQ QSO K1ABC FN31"));
+    // CONTROL, the old hand-over: the word alone keys a generated CQ, not the text.
+    let mut e = station(Tier::Ft8);
+    e.start_cq_as_typed("CQ K1ABC FN31").expect("a run");
+    assert_eq!(keyed(&mut e, 0).as_deref(), Some("CQ K1ABC FN31"));
+    e.set_cq_type(Some("QSO")).expect("the word");
+    assert_eq!(keyed(&mut e, 2).as_deref(), Some("CQ QSO K1ABC FN31"));
+}
+
+/// A CQ with a word typed into Tx6 mid-run still sets the run's direction: it keys as typed and
+/// the CQ after a contact carries the word. A row whose second word no CQ carries leaves a plain
+/// CQ (`m_CQtype = "CQ"`, mainwindow.cpp 10082).
+#[test]
+fn a_cq_word_typed_mid_run_sets_the_direction() {
+    let mut e = station(Tier::Ft8);
+    e.start_cq_as_typed("CQ K1ABC FN31").expect("a run");
+    assert_eq!(keyed(&mut e, 0).as_deref(), Some("CQ K1ABC FN31"));
+    e.rewrite_cq("CQ POTA K1ABC FN31").expect("the edit");
+    assert_eq!(e.cq_dir.as_deref(), Some("POTA"));
+    assert_eq!(keyed(&mut e, 2).as_deref(), Some("CQ POTA K1ABC FN31"));
+    e.hear_for_test("K1ABC W9XYZ EN37", -12, 4);
+    assert_eq!(keyed(&mut e, 4).as_deref(), Some("W9XYZ K1ABC -12"));
+    e.hear_for_test("K1ABC W9XYZ R-05", -12, 6);
+    assert_eq!(keyed(&mut e, 6).as_deref(), Some("W9XYZ K1ABC RR73"));
+    e.hear_for_test("CQ N0OTH EM48", -3, 8);
+    assert_eq!(keyed(&mut e, 8).as_deref(), Some("CQ POTA K1ABC FN31"));
+    // Free text whose second word no CQ carries: a plain CQ is the word left behind.
+    e.rewrite_cq("QRT 73 TNX").expect("the edit");
+    assert_eq!(e.cq_dir, None);
+    assert_eq!(keyed(&mut e, 10).as_deref(), Some("QRT 73 TNX"));
+}
+
+/// ANSWERING A CQ, the Tx6 box is not the over (WSJT-X's `m_ntx` is 1, not 6): an edit there keys
+/// nothing of it, and the Tx1 to the CQ goes on.
+#[test]
+fn answering_a_cq_a_tx6_edit_keys_nothing() {
+    let mut e = station(Tier::Ft8);
+    e.hear_for_test("CQ W1AW FN42", -12, 1);
+    e.work_station("W1AW", None, Some("CQ W1AW FN42"), Some(-12), None)
+        .expect("the double-click");
+    assert_eq!(
+        (2..5).find_map(|s| keyed(&mut e, s)).as_deref(),
+        Some("W1AW K1ABC FN31"),
+        "premise: Tx1"
+    );
+    e.rewrite_cq("TNX QSO 73").expect("no-op");
+    assert_eq!(
+        tx_now(&e).as_deref(),
+        Some("W1AW K1ABC FN31"),
+        "the TX line"
+    );
+    assert_eq!(
+        (5..9).find_map(|s| keyed(&mut e, s)).as_deref(),
+        Some("W1AW K1ABC FN31"),
+        "Tx1 again"
+    );
+}
+
+/// A contest WSJT-X has an activity for is unchanged: its CQ is the activity's (`genCQMsg`,
+/// mainwindow.cpp 9504-9527), the row is read-only, and a Tx6 text handed over changes nothing.
+/// In one WSJT-X has no activity for, the box is keyed as typed, as in its normal mode.
+#[test]
+fn a_contest_run_calls_its_own_cq_or_the_row_as_typed() {
+    let mut e = engine_for("arrlfd", SETTINGS_GRID);
+    e.set_tier(Tier::Ft8);
+    e.start_running().expect("Field Day running");
+    assert_eq!(keyed(&mut e, 0).as_deref(), Some("CQ FD K1ABC FN31"));
+    let before = e.cq_dir.clone();
+    e.rewrite_cq("TNX QSO 73").expect("no-op");
+    assert_eq!(keyed(&mut e, 2).as_deref(), Some("CQ FD K1ABC FN31"));
+    assert_eq!(e.cq_dir, before, "the word underneath stands");
+
+    let mut e = engine_for("txqp", SETTINGS_GRID);
+    e.set_tier(Tier::Ft8);
+    e.start_running_as_typed("CQ QP K1ABC FN31")
+        .expect("the run");
+    assert_eq!(keyed(&mut e, 0).as_deref(), Some("CQ QP K1ABC FN31"));
+    e.rewrite_cq("TNX QSO 73").expect("the edit");
+    assert_eq!(keyed(&mut e, 2).as_deref(), Some("TNX QSO 73"));
+}

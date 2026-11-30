@@ -130,3 +130,76 @@ describe('the engine’s word, changed there (an activation, another window)', (
     expect(h.result.current.tx6).toBe('CQ NA W8NET EN91AB')
   })
 })
+
+// ⭐ A TX6 EDITED WHILE THE RUN CALLS CQ IS KEYED AS TYPED. WSJT-X keys its box (`guiUpdate`, mainwindow.cpp 7801, 7904):
+// `TNX QSO 73` typed mid-run goes out as `TNX QSO 73` at the next period, and the edit leaves its CQ word behind
+// (`on_tx6_editingFinished`, 10075-10087) for the CQ after the next contact. It used to reach the engine as the word only,
+// so the run keyed `CQ QSO W8NET EN91`.
+describe('a Tx6 edited while the run calls CQ', () => {
+  const calling = (over: Partial<AppSnapshot> = {}) =>
+    snapOf({ qso: { cqRunning: true, state: 'CallingCq' }, ...over } as unknown as Partial<AppSnapshot>)
+  const engineTakes = (cqType: string | null) =>
+    vi.mocked(api.rewriteCq).mockImplementation(async () => ({ cqType }) as unknown as AppSnapshot)
+
+  it('free text goes to the engine as typed, keyed at the next over', async () => {
+    engineTakes('QSO')
+    const { h } = mount(calling())
+    act(() => h.result.current.handleTx6('TNX QSO 73'))
+    await act(async () => h.result.current.finishTx6Edit())
+    expect(api.rewriteCq).toHaveBeenCalledWith('TNX QSO 73')
+    expect(api.setCqType, 'not the word alone: that keys CQ QSO W8NET EN91').not.toHaveBeenCalled()
+  })
+  it('a CQ with a word still sets the direction (the engine reads it from the row)', async () => {
+    engineTakes('POTA')
+    const { h } = mount(calling())
+    act(() => h.result.current.handleTx6('CQ POTA W8NET EN91'))
+    await act(async () => h.result.current.finishTx6Edit())
+    expect(api.rewriteCq).toHaveBeenCalledWith('CQ POTA W8NET EN91')
+    expect(h.result.current.cqType).toBe('POTA')
+    expect(api.setCqType).not.toHaveBeenCalled()
+  })
+  it('Enter, then the box left, hands the text over once', async () => {
+    engineTakes('QSO')
+    const { h } = mount(calling())
+    act(() => h.result.current.handleTx6('TNX QSO 73'))
+    await act(async () => h.result.current.finishTx6Edit())
+    await act(async () => h.result.current.finishTx6Edit())
+    expect(api.rewriteCq).toHaveBeenCalledTimes(1)
+  })
+  it('the box left without an edit hands nothing over', async () => {
+    const { h } = mount(calling())
+    await act(async () => h.result.current.finishTx6Edit())
+    expect(api.rewriteCq).not.toHaveBeenCalled()
+    expect(api.setCqType).not.toHaveBeenCalled()
+  })
+  it('a station that had already left calling CQ (a caller answered) still gets the word for the CQ after it', async () => {
+    engineTakes(null)
+    const { h } = mount(calling())
+    act(() => h.result.current.handleTx6('TNX QSO 73'))
+    await act(async () => h.result.current.finishTx6Edit())
+    expect(api.rewriteCq).toHaveBeenCalledWith('TNX QSO 73')
+    expect(api.setCqType).toHaveBeenCalledWith('QSO')
+  })
+  it('in a contact the edit is the word only, as before (the box is not the over)', async () => {
+    const { h } = mount(snapOf({ qso: { cqRunning: true, state: 'AwaitReport' } } as unknown as Partial<AppSnapshot>))
+    act(() => h.result.current.handleTx6('TNX QSO 73'))
+    await act(async () => h.result.current.finishTx6Edit())
+    expect(api.rewriteCq).not.toHaveBeenCalled()
+    expect(api.setCqType).toHaveBeenCalledWith('QSO')
+  })
+  it('a contest WSJT-X has no activity for, calling CQ, keys the row as typed too', async () => {
+    engineTakes('QSO')
+    const { h } = mount(snapOf({ contestCqTyped: true, fieldDay: { running: true, state: 'CallingCq' } } as unknown as Partial<AppSnapshot>))
+    act(() => h.result.current.handleTx6('TNX QSO 73'))
+    await act(async () => h.result.current.finishTx6Edit())
+    expect(api.rewriteCq).toHaveBeenCalledWith('TNX QSO 73')
+  })
+  it('a contest WSJT-X has an activity for is unchanged: its CQ is the activity’s', async () => {
+    const { h } = mount(
+      snapOf({ contestCq: 'CQ FD W8NET EN91', fieldDay: { running: true, state: 'CallingCq' } } as unknown as Partial<AppSnapshot>),
+    )
+    act(() => h.result.current.handleTx6('TNX QSO 73'))
+    await act(async () => h.result.current.finishTx6Edit())
+    expect(api.rewriteCq).not.toHaveBeenCalled()
+  })
+})
