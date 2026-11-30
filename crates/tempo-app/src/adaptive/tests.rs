@@ -1757,3 +1757,111 @@ fn a_box_with_no_fitting_count_still_leaves_light_for_a_faster_easy() {
     let (st, trace) = run(&mut sim, 400);
     assert_eq!((st.rung, st.threads), (Rung::Easy, 6), "{:?}", trace.last());
 }
+
+// ---- GitHub issue 583: the shipped CPU guard's three complaints, against this controller --------
+//
+// The shipped guard steps the preset down one on a single full pass over 2.1 s and never steps it
+// back up, and its floor, Easy, runs on one thread. These pin what the controller does instead
+// in the same situations. They say nothing about the shipped guard, which this module does not
+// replace until the step that wires it.
+
+/// A settled 8-thread box: the pass it stood on before a spike, and how many passes it took to
+/// stand there again after it.
+fn spike_and_back(sim: &mut Sim, spike_at: u64, passes: u64) -> (Vec<Trace>, (Rung, u32), usize) {
+    let (_, trace) = run(sim, passes);
+    let before = trace[spike_at as usize - 1].after;
+    let back = trace
+        .iter()
+        .skip(spike_at as usize)
+        .position(|t| t.after.0 >= before.0)
+        .expect("climbs back to the rung it stood on");
+    (trace, before, back)
+}
+
+#[test]
+fn issue_583_one_late_pass_does_not_cost_the_rest_of_the_session() {
+    // An i7-7700-class box (8 threads) settled for 200 passes, then one pass four times as slow
+    // as usual for a reason that is not the computer being too slow (an update, a virus scan, a
+    // program starting): over the 2.1 s budget.
+    let mut sim = Sim::new(8, 2_400.0);
+    sim.band = Box::new(|p| if p == 200 { 4.0 } else { 1.0 });
+    let (trace, before, back) = spike_and_back(&mut sim, 200, 400);
+    assert!(
+        before.0 >= Rung::Keen,
+        "settled at Keen or deeper: {before:?}"
+    );
+    assert!(
+        trace[200].obs.took_ms > BUDGET,
+        "the spike is late: {:?}",
+        trace[200]
+    );
+    assert!(
+        trace[200].reason.is_some(),
+        "it does step down on it: {:?}",
+        trace[200]
+    );
+    // Keen again within 4 FT8 periods (one minute). Ludicrous, when that is where it stood,
+    // takes longer by design: it is re-entered only after 20 passes in a row with the screen seen
+    // clear and 8 with room to spare. Within 15 minutes either way, and still there at the end.
+    let keen_again = trace
+        .iter()
+        .skip(200)
+        .position(|t| t.after.0 >= before.0.min(Rung::Keen))
+        .unwrap();
+    assert!(keen_again <= 4, "Keen again after {keen_again} passes");
+    assert!(back <= 60, "back after {back} passes");
+    assert!(
+        trace.last().unwrap().after.0 >= before.0,
+        "{:?}",
+        trace.last()
+    );
+    // No pass after the spike is late.
+    assert!(
+        trace.iter().skip(201).all(|t| t.obs.took_ms <= BUDGET),
+        "late again after the spike"
+    );
+}
+
+#[test]
+fn issue_583_easy_on_a_busy_band_uses_the_cores_rather_than_one() {
+    // The issue's station: 8 threads, Easy on one thread late on busy bands (2,113 to 3,101 ms
+    // with 37 to 65 decodes against a usual 30). Here Easy on one thread is 1.5 s on a usual band
+    // and 1.3 to 2 times that on a busy one, so one thread alone is late on most busy passes.
+    // Checked with Easy as the deepest rung allowed (how the controller is first wired) and with
+    // the whole ladder.
+    for max in [Rung::Easy, Rung::Ludicrous] {
+        let mut sim = Sim::new(8, 3_000.0);
+        sim.max_rung = Box::new(move |_| max);
+        sim.band = Box::new(|p| {
+            if p < 40 {
+                1.0
+            } else {
+                1.3 + 0.7 * ((p % 7) as f64 / 6.0)
+            }
+        });
+        let one_thread_late = (40..400u64)
+            .filter(|&p| 3_000.0 * work(Rung::Easy) * (sim.band)(p) > BUDGET)
+            .count();
+        assert!(
+            one_thread_late > 150,
+            "{max:?}: the busy band makes Easy/1 late"
+        );
+        let (_, trace) = run(&mut sim, 400);
+        let late = trace
+            .iter()
+            .skip(40)
+            .filter(|t| t.obs.took_ms > BUDGET)
+            .count();
+        assert!(late <= 1, "{max:?}: {late} late passes on the busy band");
+        let last = trace.last().unwrap();
+        assert!(
+            last.after.0 >= Rung::Easy,
+            "{max:?}: never below Easy: {last:?}"
+        );
+        assert!(last.after.1 > 1, "{max:?}: more than one thread: {last:?}");
+        assert!(
+            trace.iter().skip(60).all(|t| t.plan.threads > 1),
+            "{max:?}: settled on more than one thread"
+        );
+    }
+}
