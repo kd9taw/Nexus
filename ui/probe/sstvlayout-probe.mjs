@@ -241,13 +241,20 @@ const DROP = `(async () => {
   return false
 })()`
 
-/** Inset the gallery's received picture in the reply, the operator's way (its ⧉). The browser has no Tauri asset
- *  protocol, so the picture's file is answered with a drawn one through the convertFileSrc the app asks. */
-const INSET = `(async () => {
-  const c = document.createElement('canvas'); c.width = 320; c.height = 256
-  const g = c.getContext('2d'); g.fillStyle = '#a36'; g.fillRect(0, 0, 320, 256)
-  const url = URL.createObjectURL(await new Promise((r) => c.toBlob(r, 'image/png')))
+/** The gallery's received picture (a 320×256 PNG). The browser has no Tauri asset protocol, so every page answers
+ *  the convertFileSrc the app asks with this picture, set before the app loads: the card draws at its real size,
+ *  and ⧉ can inset it. */
+const PICTURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAEACAIAAABNqjiRAAACL0lEQVR42u3TAQkAAAgEse9kJ8OZ0hzKYAkOLlMNHBUJwMCAgQEDg4EBAwMGBgwMBgYMDBgYDAwYGDAwYGAwMGBgwMCAgcHAgIEBA4OBAQMDBgYMDAYGDAwYGDAwGBgwMGBgMDBgYMDAgIHBwICBAQODgVUAAwMGBgwMBgYMDBgYMDAYGDAwYGAwMGBgwMCAgcHAgIEBAwMGBgMDBgYMDAYGDAwYGDAwGBgwMGBgwMBgYMDAgIHBwICBAQMDBgYDAwYGDAwGBgwMGBgwMBgYMDBgYMDAYGDAwICBwcCAgQEDAwYGAwMGBgwMGBgMDBgYMDAYGDAwYGDAwGBgwMCAgQEDg4EBAwMGBgMDBgYMDBgYDAwYGDAwGBgwMGBgwMBgYMDAgIEBA4OBAQMDBgYDAwYGDAwYGAwMGBgwMGBgMDBgYMDAYGDAwICBAQODgQEDAwYGA6sABgYMDBgYDAwYGDAwYGAwMGBgwMBgYMDAgIEBA4OBAQMDBgYMDAYGDAwYGAwMGBgwMGBgMDBgYMDAgIHBwICBAQODgQEDAwYGDAwGBgwMGBgMDBgYMDBgYDAwYGDAwICBwcCAgQEDg4EBAwMGBgwMBgYMDBgYMDAYGDAwYGAwMGBgwMCAgcHAgIEBAwMGBgMDBgYMDAYGDAwYGDAwGBgwMGBgMDBgYMDAgIHBwICBAQMDBgYDAwYGDAwGBgwMGBgwMBgYMDBgYMDAYGDAwICBwcCAgQEDAwaGjxasfteeIRYN/wAAAABJRU5ErkJggg=='
+// Served as a blob: URL, as the app's own pictures are once read.
+const ASSETS = `(() => {
+  const bin = atob(${JSON.stringify(PICTURE.split(',')[1])}); const b = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i)
+  const url = URL.createObjectURL(new Blob([b], { type: 'image/png' }))
   window.__TAURI__ = { core: { convertFileSrc: () => url } }
+})()`
+
+/** Inset the gallery's received picture in the reply, the operator's way (its ⧉). */
+const INSET = `(async () => {
   const b = document.querySelector(${JSON.stringify(SEL)} + ' .sstv-thumb-inset')
   if (!b) return false
   b.click()
@@ -282,6 +289,9 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
   }
   try {
     await call('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: D, mobile: false })
+    // The Page domain on first: without it the script never runs (alarmcell-probe.mjs found the same).
+    await call('Page.enable', {})
+    await call('Page.addScriptToEvaluateOnNewDocument', { source: ASSETS })
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
     const ls = { 'nexus.workspace': 'dx', 'nexus.features.v1': FEATURES, 'tempo-theme': 'dark', 'nexus-ui-scale-mode': scale, 'nexus.locale': lang }

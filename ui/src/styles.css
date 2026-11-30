@@ -31998,11 +31998,13 @@ button.sat-chip:disabled {
   padding: 2px 5px;
   cursor: pointer;
 }
-/* Inset in reply (picture-in-picture): the third thumb button, left of ✎. */
+/* Inset in reply (picture-in-picture): top left, beside the tick box. Not in the ✕/✎ row on the
+   right: a third button there reached the middle of a 140 px card, and an unhovered (transparent)
+   button over the picture's top centre takes the click meant to open the picture. */
 .sstv-thumb-inset {
   position: absolute;
   top: 4px;
-  right: 56px;
+  left: 26px;
   opacity: 0;
   border: 1px solid var(--border);
   background: var(--bg);
