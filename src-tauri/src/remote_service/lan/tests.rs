@@ -24,6 +24,7 @@ mod hostile;
 /// The station's key for the internet road, said by the station on this network's road.
 mod identity;
 mod link;
+mod roles;
 /// A computer signing in with the station's account (`crate::lan_client::account`).
 mod signing;
 mod stop_road;
@@ -95,6 +96,8 @@ impl Computer {
 pub(crate) struct LanStore {
     pub(crate) key: Arc<Mutex<Option<String>>>,
     pub(crate) devices: Arc<Mutex<Option<String>>>,
+    /// The shared station log's roles entry: who may log.
+    pub(crate) loggers: Arc<Mutex<Option<String>>>,
     pub(crate) locked: Arc<AtomicBool>,
     pub(crate) writes: Arc<AtomicUsize>,
 }
@@ -169,6 +172,20 @@ impl LanVault for LanStore {
         }
         self.writes.fetch_add(1, Ordering::SeqCst);
         *self.devices.lock().unwrap() = None;
+        Ok(())
+    }
+    fn lan_loggers(&self) -> Result<Option<LanDevices>, &'static str> {
+        self.get(&self.loggers)
+    }
+    fn save_lan_loggers(&self, loggers: &LanDevices) -> Result<(), &'static str> {
+        self.put(&self.loggers, serde_json::to_string(loggers).unwrap())
+    }
+    fn remove_lan_loggers(&self) -> Result<(), &'static str> {
+        if self.locked.load(Ordering::SeqCst) {
+            return Err("credentialStoreUnavailable");
+        }
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        *self.loggers.lock().unwrap() = None;
         Ok(())
     }
 }

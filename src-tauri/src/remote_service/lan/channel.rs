@@ -326,6 +326,10 @@ enum FromComputer {
         operation: u8,
         name: String,
         nonce: String,
+        /// The role asked for: `"log"` for the shared station log; absent (every computer of
+        /// before roles) or `"operate"` for operating. Any other closes the connection.
+        #[serde(default)]
+        role: Option<String>,
     },
     /// A computer enrolling by its own sign-in to the station's account (`super::enrol`): the
     /// first message only, and it never reaches the lane.
@@ -638,13 +642,21 @@ where
             operation,
             name,
             nonce,
-        }) => match refusal((protocol, stream, operation)) {
-            Some(reason) => told(socket, reason).await,
-            None => Ok(Opened::Pairing(
-                socket,
-                Asked::new(&name, &nonce, key, exporter).ok_or(())?,
-            )),
-        },
+            role,
+        }) => {
+            let role = match role.as_deref() {
+                None | Some("operate") => super::book::Role::Operate,
+                Some("log") => super::book::Role::Log,
+                Some(_) => return Err(()),
+            };
+            match refusal((protocol, stream, operation)) {
+                Some(reason) => told(socket, reason).await,
+                None => Ok(Opened::Pairing(
+                    socket,
+                    Asked::for_role(role, &name, &nonce, key, exporter).ok_or(())?,
+                )),
+            }
+        }
         // Nor does anything enrol through it.
         Ok(FromComputer::Enrol { .. }) if shared.desk.is_none() => Err(()),
         Ok(FromComputer::Enrol {

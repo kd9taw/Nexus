@@ -143,6 +143,7 @@ pub mod tls;
 pub(crate) use tempo_client::wire;
 
 pub use book::Book;
+pub use book::Role;
 pub(crate) use book::{device_id, tunnel_device_id, valid_name, NAME_CHARS};
 /// Who may hold a session on a listener: the LAN's paired computers, or the room's tunnel's own.
 pub(crate) use channel::Roster;
@@ -532,6 +533,36 @@ impl Lan {
             return Err("invalidRequest");
         }
         self.state.book.open(Instant::now(), super::now_ms())
+    }
+
+    /// Pair a computer for `role` ([`book::Role`]), at the shack: [`Lan::pair`] for that role, the
+    /// window pairing for it and nothing else.
+    pub fn pair_for(&self, role: Role) -> Result<(), &'static str> {
+        if !self.state.on.load(Ordering::SeqCst) {
+            return Err("invalidRequest");
+        }
+        self.state
+            .book
+            .open_for(Instant::now(), super::now_ms(), role)
+    }
+
+    /// Give `role` to a paired computer, at the shack, with no code: a press of the shack's
+    /// alone. The store can block, as for [`Lan::revoke`].
+    pub fn grant_role(&self, device: &str, role: Role) -> Result<(), &'static str> {
+        self.state.book.grant(device, role)
+    }
+
+    /// Take `role` from a paired computer, at the shack, keeping any other it holds. Taking
+    /// *operate* ends its station control at once, as a removal does. The store can block, as for
+    /// [`Lan::revoke`].
+    pub fn revoke_role(&self, device: &str, role: Role) -> Result<(), &'static str> {
+        if !self.state.book.revoke(device, role)? {
+            return Err("invalidRequest");
+        }
+        if role == Role::Operate {
+            release(&self.state.authority, &[device.to_string()]);
+        }
+        Ok(())
     }
 
     /// Close the pairing window before its ten minutes are up.

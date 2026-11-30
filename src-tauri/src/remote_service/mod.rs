@@ -433,6 +433,17 @@ pub enum Action {
     /// Pair a computer over this network, at the shack: the pairing window opens with a new code,
     /// and this press is the approval (as ruled on 2026-10-04, "One press").
     LanPair {},
+    /// Pair a computer to LOG to this station's shared station log, at the shack: a pairing window
+    /// for that role alone. It gives no operating.
+    LanPairLog {},
+    /// Give (`give`) or take away a role of a paired computer, at the shack, with no code: a press
+    /// of the shack's alone. Taking away its last role removes it, as [`Action::LanRevoke`] does.
+    LanRole {
+        #[serde(rename = "deviceId")]
+        device_id: String,
+        role: lan::Role,
+        give: bool,
+    },
     /// Close the pairing window early.
     LanCancel {},
     /// Remove a paired computer, at the shack: out at once, its station control and its session
@@ -520,6 +531,8 @@ impl Action {
             | Action::LanOff {}
             | Action::LanAddress { .. }
             | Action::LanPair {}
+            | Action::LanPairLog {}
+            | Action::LanRole { .. }
             | Action::LanCancel {}
             | Action::LanRevoke { .. }
             | Action::LanReset {}
@@ -1740,6 +1753,47 @@ impl Service {
             }
             Action::LanPair {} => {
                 self.lan()?.ok_or("serviceUnavailable")?.pair()?;
+                return self.status();
+            }
+            Action::LanPairLog {} => {
+                self.lan()?
+                    .ok_or("serviceUnavailable")?
+                    .pair_for(lan::Role::Log)?;
+                return self.status();
+            }
+            Action::LanRole {
+                device_id,
+                role,
+                give,
+            } => {
+                if !identifier(device_id) {
+                    return Err("invalidRequest");
+                }
+                let lan = self.lan()?.ok_or("serviceUnavailable")?;
+                let held = lan
+                    .status()
+                    .devices
+                    .into_iter()
+                    .find(|d| d.id == *device_id)
+                    .ok_or("invalidRequest")?;
+                let other = match role {
+                    lan::Role::Operate => held.log,
+                    lan::Role::Log => held.operate,
+                };
+                if !*give && !other {
+                    // Its last role: removed, on every road, exactly as Remove takes it.
+                    let roads = self.roads(Road::Lan(device_id))?;
+                    self.end_roads(&roads).await?;
+                    return self.status();
+                }
+                let (id, role, give) = (device_id.clone(), *role, *give);
+                // Off this thread, since the credential store can block.
+                tokio::task::spawn_blocking(move || match give {
+                    true => lan.grant_role(&id, role),
+                    false => lan.revoke_role(&id, role),
+                })
+                .await
+                .map_err(|_| "serviceUnavailable")??;
                 return self.status();
             }
             Action::LanCancel {} => {
@@ -3630,6 +3684,8 @@ impl Controller {
             | Action::LanOff {}
             | Action::LanAddress { .. }
             | Action::LanPair {}
+            | Action::LanPairLog {}
+            | Action::LanRole { .. }
             | Action::LanCancel {}
             | Action::LanRevoke { .. }
             | Action::LanReset {} => return Err("invalidRequest"),

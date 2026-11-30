@@ -34,7 +34,9 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::road::{self, Failed, Opened, Socket};
 use super::{hex, ComputerKey};
-use crate::remote_service::lan::pairing::{code_key, hex32, holds, proof, transcript, Side};
+use crate::remote_service::lan::pairing::{
+    code_key, hex32, holds, proof, transcript_for, Role, Side,
+};
 use crate::remote_service::lan::{device_id, tls, valid_name, VERSIONS};
 use crate::remote_service::vault::PairedStation;
 
@@ -55,6 +57,9 @@ enum FromStation {
         device_id: String,
         #[serde(rename = "stationId")]
         station_id: String,
+        /// `"log"` for a pairing for the shared station log; absent for operating.
+        #[serde(default)]
+        role: Option<String>,
     },
     Refused {
         reason: String,
@@ -72,6 +77,10 @@ fn refusal(reason: &str) -> &'static str {
         "unavailable" => "stationUnavailable",
         "updateStation" => "updateStation",
         "updateComputer" => "updateComputer",
+        // The shack's window pairs for the other role: said by name, so the screen can tell the
+        // operator which press to make at the shack.
+        "codeForOperating" => "codeForOperating",
+        "codeForLogging" => "codeForLogging",
         _ => "notStation",
     }
 }
@@ -99,10 +108,22 @@ pub(crate) async fn pair(
     name: &str,
     known: &[PairedStation],
 ) -> Result<PairedStation, &'static str> {
+    pair_for(Role::Operate, at, code, name, known).await
+}
+
+/// [`pair`] for `role`: the role is asked by name and bound into both proofs, so a code the shack
+/// made for the other role refuses it by name (`codeForOperating`, `codeForLogging`).
+pub(crate) async fn pair_for(
+    role: Role,
+    at: SocketAddrV4,
+    code: [u8; 8],
+    name: &str,
+    known: &[PairedStation],
+) -> Result<PairedStation, &'static str> {
     if !valid_name(name) {
         return Err("badName");
     }
-    tokio::time::timeout(PAIRING, ceremony(at, code, name.trim(), known))
+    tokio::time::timeout(PAIRING, ceremony(role, at, code, name.trim(), known))
         .await
         .unwrap_or(Err("unreachable"))
 }
@@ -115,6 +136,7 @@ enum Ceremony<'a> {
 }
 
 async fn ceremony(
+    role: Role,
     at: SocketAddrV4,
     code: [u8; 8],
     name: &str,
@@ -122,13 +144,13 @@ async fn ceremony(
 ) -> Result<PairedStation, &'static str> {
     let (key, pkcs8) = ComputerKey::generate().ok_or("unavailable")?;
     let config = tls::client::pairing(&pkcs8).ok_or("unavailable")?;
-    let own = match with(at, code, name, &key, pkcs8, config, known).await? {
+    let own = match with(role, at, code, name, &key, pkcs8, config, known).await? {
         Ceremony::Paired(record) => return Ok(record),
         Ceremony::Known(own) => own,
     };
     let key = ComputerKey::restore(&own.pkcs8).ok_or("unavailable")?;
     let config = tls::client::config(&own.pkcs8, &own.station_key).ok_or("unavailable")?;
-    match with(at, code, name, &key, own.pkcs8.clone(), config, &[]).await? {
+    match with(role, at, code, name, &key, own.pkcs8.clone(), config, &[]).await? {
         // The same station by its id as well as its key.
         Ceremony::Paired(record) if record.station_id == own.station_id => Ok(record),
         _ => Err("notStation"),
@@ -137,7 +159,9 @@ async fn ceremony(
 
 /// One pairing connection, with `key` (its PKCS#8 document `pkcs8`) on TLS `config`, knowing the
 /// stations in `known`.
+#[allow(clippy::too_many_arguments)]
 async fn with<'a>(
+    role: Role,
     at: SocketAddrV4,
     code: [u8; 8],
     name: &str,
@@ -169,8 +193,14 @@ async fn with<'a>(
         .fill(&mut ours)
         .map_err(|_| "unavailable")?;
     let (protocol, stream, operation) = VERSIONS;
-    let asked = json!({"type":"pair","protocol":protocol,"stream":stream,"operation":operation,
-        "name":name,"nonce":hex(&ours)});
+    // The role is named only for logging, so a shack of before roles hears exactly what it
+    // always heard from a computer pairing to operate.
+    let asked = match role {
+        Role::Operate => json!({"type":"pair","protocol":protocol,"stream":stream,
+            "operation":operation,"name":name,"nonce":hex(&ours)}),
+        Role::Log => json!({"type":"pair","protocol":protocol,"stream":stream,
+            "operation":operation,"name":name,"nonce":hex(&ours),"role":"log"}),
+    };
     road::say(&mut socket, asked.to_string())
         .await
         .map_err(|_| "unreachable")?;
@@ -182,7 +212,7 @@ async fn with<'a>(
         FromStation::Refused { reason } => return Err(refusal(&reason)),
         FromStation::Paired { .. } => return Err("notStation"),
     };
-    let t = transcript(&station, &computer, &ours, &theirs, &exporter);
+    let t = transcript_for(role, &station, &computer, &ours, &theirs, &exporter);
     let k = code_key(&code).ok_or("unavailable")?;
     if !holds(&k, Side::Station, &t, &station_proof) {
         // Not the code the station holds, or not the station: leave without a word of ours.
@@ -199,10 +229,13 @@ async fn with<'a>(
         .await
         .map_err(|_| "unreachable")?;
     let (device, station_id) = match heard(&mut socket).await? {
+        // The shack names the role it paired for: anything but the one asked is no answer.
         FromStation::Paired {
             device_id,
             station_id,
-        } => (device_id, station_id),
+            role: said,
+        } if said.as_deref() == (role == Role::Log).then_some("log") => (device_id, station_id),
+        FromStation::Paired { .. } => return Err("notStation"),
         FromStation::Refused { reason } => return Err(refusal(&reason)),
         FromStation::PairProof { .. } => return Err("notStation"),
     };

@@ -28,6 +28,26 @@
 //! end, and only then out of the store. If the store will not take the shorter list, its entry is
 //! deleted instead, so a restart admits nobody rather than a computer removed here.
 //!
+//! ## Roles: operate and log (the operator's ruling of 2026-11-30, the separate roles entry)
+//!
+//! A paired computer may OPERATE the station (Remote over this network: the grant, the lease, the
+//! Stop and audio roads), LOG to its shared station log, or both. Each role is its own press at
+//! the shack, and no role ever adds the other.
+//!
+//! - **Operate** is exactly the paired list above, in its own entry with exactly its old meaning:
+//!   [`Book::paired`] (what TLS and the hello admit) and [`Book::ids`] (what the operations
+//!   authority grants) read it and nothing else. A computer that holds only *log* is in neither,
+//!   so it can never be granted control.
+//! - **Log** is a second list in a second entry, the roles entry (`vault::LanVault::lan_loggers`),
+//!   of the same records. An older Nexus never reads it: rolled back, a logging-only computer is
+//!   simply not paired, and an operating one keeps operating; rolled forward again, nothing was
+//!   lost. A roles entry that does not read admits nobody to the log and is never written over,
+//!   as the paired list's own rule.
+//!
+//! In memory and on the shack's screen the two lists are one ([`View`]): one row per computer
+//! (per pin), with what it may do. [`MAX_PAIRED`] counts that union. Removing a computer
+//! ([`Book::forget`]) takes both roles; taking one role away ([`Book::revoke`]) leaves the other.
+//!
 //! ## The pairing window (the operator's ruling of 2026-10-04, "One press")
 //!
 //! Opening it at the shack is the approval. It holds a code of sixteen hexadecimal characters (64
@@ -131,6 +151,17 @@ enum Key {
     Kept { key: LanKey, fingerprint: String },
 }
 
+/// What a paired computer may do: the role a pairing window pairs for, and a press at the shack
+/// gives or takes away. See the module header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    /// Remote over this network: hold the station.
+    Operate,
+    /// The shared station log: log to this shack's log.
+    Log,
+}
+
 /// One paired computer, in memory.
 #[derive(Clone)]
 struct Device {
@@ -172,11 +203,16 @@ struct Kept {
     /// The paired computers. `None` until read, or when the store would not give them up: nobody
     /// is admitted then, and nobody added, since writing would lose what the store holds.
     devices: Option<Vec<Device>>,
+    /// The computers that may log (the roles entry), by the same rule: `None` admits nobody to
+    /// the log and adds nobody to it.
+    loggers: Option<Vec<Device>>,
 }
 
 /// The pairing window while it is open.
 struct Window {
     code: [u8; 8],
+    /// The role it pairs for, and nothing else.
+    role: Role,
     /// Which window this is: a pairing started under one cannot finish under another.
     serial: u64,
     until: Instant,
@@ -202,6 +238,8 @@ pub enum Checked {
 pub struct PairingView {
     /// The code, sixteen lowercase hexadecimal characters.
     pub code: String,
+    /// The role it pairs for.
+    pub role: Role,
     /// When it closes, in milliseconds since 1970.
     pub closes_at: u64,
 }
@@ -213,6 +251,10 @@ pub struct ComputerView {
     pub id: String,
     pub name: String,
     pub key: String,
+    /// It may operate the station.
+    pub operate: bool,
+    /// It may log to the station's log.
+    pub log: bool,
 }
 
 /// What the shack shows of the book.
@@ -286,9 +328,25 @@ impl Book {
             Key::Absent => Some(Vec::new()),
             Key::Unread | Key::Locked => None,
         };
+        // The roles entry, by the same rule, read on its own: one that will not read takes the
+        // log from everybody and leaves operating exactly as the paired list says.
+        let loggers = match &key {
+            Key::Kept { key, .. } => match self.vault.lan_loggers() {
+                Ok(Some(list)) if list.station_id == key.station_id => {
+                    let loggers: Option<Vec<Device>> =
+                        list.devices.iter().map(Device::from_record).collect();
+                    loggers.filter(|d| d.len() <= MAX_PAIRED && unique(d))
+                }
+                Ok(_) => Some(Vec::new()),
+                Err(_) => None,
+            },
+            Key::Absent => Some(Vec::new()),
+            Key::Unread | Key::Locked => None,
+        };
         if let Ok(mut kept) = self.kept.lock() {
             kept.key = key;
             kept.devices = devices;
+            kept.loggers = loggers;
             kept.generation = kept.generation.wrapping_add(1);
         }
         self.revised();
@@ -336,8 +394,11 @@ impl Book {
         {
             return Ok(());
         }
-        // The old key's computers first: if the new key cannot be kept, they are still gone.
+        // The old key's computers first: if the new key cannot be kept, they are still gone. The
+        // roles entry is bound to the old station id too, so under a new key it admits nobody
+        // even when the store would not delete it.
         self.vault.remove_lan_devices()?;
+        let _ = self.vault.remove_lan_loggers();
         let (_, pkcs8) = Signer::generate().ok_or("credentialStoreUnavailable")?;
         let station_id = super::channel::session_id().ok_or("credentialStoreUnavailable")?;
         let key = LanKey { station_id, pkcs8 };
@@ -350,6 +411,7 @@ impl Book {
         if let Ok(mut kept) = self.kept.lock() {
             kept.key = made;
             kept.devices = Some(Vec::new());
+            kept.loggers = Some(Vec::new());
             kept.generation = kept.generation.wrapping_add(1);
         }
         self.revised();
@@ -369,6 +431,28 @@ impl Book {
             .iter()
             .find(|d| d.pin == *pin)
             .map(|d| d.id.clone())
+    }
+
+    /// The computer that holds the key with this pin and may LOG: its device id. ⛔ Never what
+    /// admits a computer to operate: that is [`Self::paired`] alone. The shared log's lane admits
+    /// by it once that lane rides this listener; until then only the tests ask.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn logs(&self, pin: &[u8; 32]) -> Option<String> {
+        let kept = self.kept.lock().ok()?;
+        kept.loggers
+            .as_ref()?
+            .iter()
+            .find(|d| d.pin == *pin)
+            .map(|d| d.id.clone())
+    }
+
+    /// Every computer that may log: its device id. As [`Self::logs`], for the log lane.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn log_ids(&self) -> Vec<String> {
+        self.kept.lock().map_or_else(
+            |_| Vec::new(),
+            |k| k.loggers.iter().flatten().map(|d| d.id.clone()).collect(),
+        )
     }
 
     /// What TLS asks at each handshake: who holds a key, and whether the window is open now.
@@ -416,13 +500,22 @@ impl Book {
     /// minutes, in place of any window already open. Refused with no key (`noKey`), a store that
     /// would not give up the paired computers, or [`MAX_PAIRED`] of them already (`lanFull`).
     pub fn open(&self, now: Instant, wall_ms: u64) -> Result<(), &'static str> {
+        self.open_for(now, wall_ms, Role::Operate)
+    }
+
+    /// [`Self::open`], for `role`: the window pairs for that role and nothing else. A window for
+    /// logging is refused too when the roles entry would not read.
+    pub fn open_for(&self, now: Instant, wall_ms: u64, role: Role) -> Result<(), &'static str> {
         {
             let kept = self.kept.lock().map_err(|_| "credentialStoreUnavailable")?;
             if !matches!(kept.key, Key::Kept { .. }) {
                 return Err("noKey");
             }
             let devices = kept.devices.as_ref().ok_or("credentialStoreUnavailable")?;
-            if devices.len() >= MAX_PAIRED {
+            if role == Role::Log && kept.loggers.is_none() {
+                return Err("credentialStoreUnavailable");
+            }
+            if union(devices, kept.loggers.as_deref().unwrap_or(&[])) >= MAX_PAIRED {
                 return Err("lanFull");
             }
         }
@@ -433,6 +526,7 @@ impl Book {
         let serial = self.serial.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
         *self.window.lock().map_err(|_| "serviceUnavailable")? = Some(Window {
             code,
+            role,
             serial,
             until: now + PAIRING_FOR,
             closes_at: wall_ms.saturating_add(PAIRING_FOR.as_millis() as u64),
@@ -456,10 +550,17 @@ impl Book {
     }
 
     /// For a pairing that starts at `now`: which window it is, and the key its code gives.
+    #[cfg(test)]
     pub(super) fn proof_key(&self, now: Instant) -> Option<(u64, ring::hmac::Key)> {
+        self.proof_key_for(now)
+            .map(|(serial, key, _)| (serial, key))
+    }
+
+    /// [`Self::proof_key`], with the role the window pairs for.
+    pub(super) fn proof_key_for(&self, now: Instant) -> Option<(u64, ring::hmac::Key, Role)> {
         let window = self.window.lock().ok()?;
         let window = window.as_ref().filter(|w| now < w.until)?;
-        Some((window.serial, pairing::code_key(&window.code)?))
+        Some((window.serial, pairing::code_key(&window.code)?, window.role))
     }
 
     /// The computer's proof over `transcript`, for a pairing started under window `serial`.
@@ -525,7 +626,7 @@ impl Book {
             return Err("invalidRequest");
         }
         devices.retain(|d| d.pin != pin);
-        if devices.len() >= MAX_PAIRED {
+        if devices.len() >= MAX_PAIRED || self.union_with(&devices, &pin) >= MAX_PAIRED {
             return Err("pairingFull");
         }
         let device = Device {
@@ -562,12 +663,19 @@ impl Book {
     /// Take `device` out of memory: refused from now on, and its session told to end. Returns
     /// whether it was paired. The store follows with [`Book::keep`].
     pub fn forget(&self, device: &str) -> bool {
+        // Both roles: the computer leaves the one list the shack shows.
         let removed = self.kept.lock().is_ok_and(|mut kept| {
-            kept.devices.as_mut().is_some_and(|devices| {
+            let operated = kept.devices.as_mut().is_some_and(|devices| {
                 let before = devices.len();
                 devices.retain(|d| d.id != device);
                 devices.len() != before
-            })
+            });
+            let logged = kept.loggers.as_mut().is_some_and(|loggers| {
+                let before = loggers.len();
+                loggers.retain(|d| d.id != device);
+                loggers.len() != before
+            });
+            operated || logged
         });
         if removed {
             self.revised();
@@ -581,9 +689,19 @@ impl Book {
         self.close();
         let gone = self.kept.lock().map_or_else(
             |_| Vec::new(),
-            |mut kept| match kept.devices.as_mut() {
-                Some(devices) => devices.drain(..).map(|d| d.id).collect(),
-                None => Vec::new(),
+            |mut kept| {
+                let mut gone: Vec<String> = match kept.devices.as_mut() {
+                    Some(devices) => devices.drain(..).map(|d| d.id).collect(),
+                    None => Vec::new(),
+                };
+                if let Some(loggers) = kept.loggers.as_mut() {
+                    for d in loggers.drain(..) {
+                        if !gone.contains(&d.id) {
+                            gone.push(d.id);
+                        }
+                    }
+                }
+                gone
             },
         );
         self.revised();
@@ -609,10 +727,179 @@ impl Book {
                 _ => return Ok(()),
             }
         };
-        if !record.devices.is_empty() && self.vault.save_lan_devices(&record).is_ok() {
+        let loggers = self.keep_loggers();
+        let operators =
+            if !record.devices.is_empty() && self.vault.save_lan_devices(&record).is_ok() {
+                Ok(())
+            } else {
+                self.vault.remove_lan_devices()
+            };
+        operators.and(loggers)
+    }
+
+    /// [`Self::keep`]'s half for the roles entry, by the same rule: written, or deleted when the
+    /// store will not take it, so a restart admits nobody to the log rather than one removed here.
+    /// A roles entry that was never read is not written over.
+    fn keep_loggers(&self) -> Result<(), &'static str> {
+        let record = {
+            let kept = self.kept.lock().map_err(|_| "credentialStoreUnavailable")?;
+            match (&kept.key, &kept.loggers) {
+                (Key::Kept { key, .. }, Some(loggers)) => LanDevices {
+                    station_id: key.station_id.clone(),
+                    devices: loggers.iter().map(Device::record).collect(),
+                },
+                _ => return Ok(()),
+            }
+        };
+        if !record.devices.is_empty() && self.vault.save_lan_loggers(&record).is_ok() {
             return Ok(());
         }
-        self.vault.remove_lan_devices()
+        self.vault.remove_lan_loggers()
+    }
+
+    /// How many computers the two lists hold together with one of pin `pin` added.
+    fn union_with(&self, operators: &[Device], pin: &[u8; 32]) -> usize {
+        let kept = self.kept.lock();
+        let loggers = kept
+            .as_ref()
+            .ok()
+            .and_then(|k| k.loggers.clone())
+            .unwrap_or_default();
+        let mut all: Vec<&Device> = operators.iter().collect();
+        all.extend(
+            loggers
+                .iter()
+                .filter(|l| operators.iter().all(|o| o.pin != l.pin)),
+        );
+        all.iter().filter(|d| d.pin != *pin).count()
+    }
+
+    /// ★ Pair the key with this pin as `name` for `role`, proved under the LAN station id `under`
+    /// ([`Self::add`] for operating). Logging: kept in the roles entry first, then admitted to the
+    /// log — never to operate. A computer already paired keeps the role it has: no role adds the
+    /// other.
+    pub(super) fn add_as(
+        &self,
+        pin: [u8; 32],
+        name: &str,
+        under: &str,
+        role: Role,
+    ) -> Result<String, &'static str> {
+        match role {
+            Role::Operate => self.add(pin, name, under),
+            Role::Log => self.add_logger(pin, name, Some(under)),
+        }
+    }
+
+    /// Give the log role to the key with this pin, as `name`: by a pairing proved under `under`,
+    /// or (`None`) by a press at the shack for a computer paired already.
+    fn add_logger(
+        &self,
+        pin: [u8; 32],
+        name: &str,
+        under: Option<&str>,
+    ) -> Result<String, &'static str> {
+        let _writing = self.writing.lock().map_err(|_| "unavailable")?;
+        let (station_id, operators, mut loggers) = {
+            let kept = self.kept.lock().map_err(|_| "unavailable")?;
+            let Key::Kept { key, .. } = &kept.key else {
+                return Err("unavailable");
+            };
+            if under.is_some_and(|under| key.station_id != under) {
+                return Err("pairingClosed");
+            }
+            (
+                key.station_id.clone(),
+                kept.devices.clone().ok_or("unavailable")?,
+                kept.loggers.clone().ok_or("unavailable")?,
+            )
+        };
+        if !valid_name(name) {
+            return Err("invalidRequest");
+        }
+        loggers.retain(|d| d.pin != pin);
+        let others = loggers
+            .iter()
+            .filter(|l| operators.iter().all(|o| o.pin != l.pin))
+            .count();
+        let fresh = operators.iter().all(|o| o.pin != pin);
+        if operators.len() + others + usize::from(fresh) > MAX_PAIRED {
+            return Err("pairingFull");
+        }
+        let device = Device {
+            pin,
+            id: device_id(&pin),
+            name: name.trim().to_string(),
+        };
+        loggers.push(device.clone());
+        let record = LanDevices {
+            station_id,
+            devices: loggers.iter().map(Device::record).collect(),
+        };
+        if !fits(&record) {
+            return Err("pairingFull");
+        }
+        self.vault
+            .save_lan_loggers(&record)
+            .map_err(|_| "unavailable")?;
+        {
+            let mut kept = self.kept.lock().map_err(|_| "unavailable")?;
+            let same =
+                matches!(&kept.key, Key::Kept { key, .. } if key.station_id == record.station_id);
+            let Some(list) = kept.loggers.as_mut().filter(|_| same) else {
+                return Err("unavailable");
+            };
+            list.retain(|d| d.pin != pin);
+            list.push(device.clone());
+        }
+        self.revised();
+        Ok(device.id)
+    }
+
+    /// ★ A press at the shack: give `role` to the paired computer `device`, with no code — its
+    /// key is pinned already. Refused for a computer not paired (`notPaired`).
+    pub fn grant(&self, device: &str, role: Role) -> Result<(), &'static str> {
+        let (pin, name, station_id) = {
+            let kept = self.kept.lock().map_err(|_| "unavailable")?;
+            let Key::Kept { key, .. } = &kept.key else {
+                return Err("unavailable");
+            };
+            let known = kept
+                .devices
+                .iter()
+                .flatten()
+                .chain(kept.loggers.iter().flatten())
+                .find(|d| d.id == device)
+                .ok_or("notPaired")?;
+            (known.pin, known.name.clone(), key.station_id.clone())
+        };
+        match role {
+            Role::Log => self.add_logger(pin, &name, None).map(|_| ()),
+            Role::Operate => self.add(pin, &name, &station_id).map(|_| ()),
+        }
+    }
+
+    /// ★ A press at the shack: take `role` from `device`, keeping any other it holds. Out of memory
+    /// first, so its session on that lane is refused at once, then out of the store
+    /// ([`Self::keep`]'s rule). A computer left with no role is no longer paired. Whether it held
+    /// the role.
+    pub fn revoke(&self, device: &str, role: Role) -> Result<bool, &'static str> {
+        let removed = self.kept.lock().is_ok_and(|mut kept| {
+            let list = match role {
+                Role::Operate => kept.devices.as_mut(),
+                Role::Log => kept.loggers.as_mut(),
+            };
+            list.is_some_and(|list| {
+                let before = list.len();
+                list.retain(|d| d.id != device);
+                list.len() != before
+            })
+        });
+        if removed {
+            self.revised();
+            self.keep()?;
+        }
+        Ok(removed)
     }
 
     /// A new LAN key with nobody paired to it, kept in the store: the second half of a reset. The
@@ -629,16 +916,21 @@ impl Book {
             if let Key::Kept { fingerprint, .. } = &kept.key {
                 view.key = Some(fingerprint.clone());
             }
-            view.devices = kept
-                .devices
-                .iter()
-                .flatten()
-                .map(|d| ComputerView {
+            let operators = kept.devices.as_deref().unwrap_or(&[]);
+            let loggers = kept.loggers.as_deref().unwrap_or(&[]);
+            for d in operators.iter().chain(
+                loggers
+                    .iter()
+                    .filter(|l| operators.iter().all(|o| o.pin != l.pin)),
+            ) {
+                view.devices.push(ComputerView {
                     id: d.id.clone(),
                     name: d.name.clone(),
                     key: hex(&d.pin),
-                })
-                .collect();
+                    operate: operators.iter().any(|o| o.pin == d.pin),
+                    log: loggers.iter().any(|l| l.pin == d.pin),
+                });
+            }
         }
         if let Ok(window) = self.window.lock() {
             view.pairing = window
@@ -646,6 +938,7 @@ impl Book {
                 .filter(|w| now < w.until)
                 .map(|w| PairingView {
                     code: hex(&w.code),
+                    role: w.role,
                     closes_at: w.closes_at,
                 });
         }
@@ -664,6 +957,15 @@ fn kept(key: LanKey) -> Option<Key> {
         fingerprint: hex(digest(&SHA256, &spki).as_ref()),
         key,
     })
+}
+
+/// How many computers two lists hold together, one per key.
+fn union(operators: &[Device], loggers: &[Device]) -> usize {
+    operators.len()
+        + loggers
+            .iter()
+            .filter(|l| operators.iter().all(|o| o.pin != l.pin))
+            .count()
 }
 
 /// No two records hold the same key.

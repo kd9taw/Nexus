@@ -68,12 +68,17 @@ use serde_json::json;
 use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::Message;
 
+pub use super::book::Role;
 use super::book::{valid_name, Book, Checked};
 use super::channel::Socket;
 use super::tls;
 
 /// What the transcript and the code's key begin with.
 pub const LABEL: &[u8] = b"nexus-lan-pairing/1";
+/// What the transcript begins with for a pairing for the shared station log (`Role::Log`), in
+/// place of [`LABEL`]: the role is bound into both proofs, so a code made for one role cannot
+/// complete as the other, even past a machine in the middle that rewrote the role asked.
+pub const LOG_LABEL: &[u8] = b"nexus-lan-pairing-log/1";
 /// The TLS exporter label: 32 bytes, no context, from each side of this one session (the road's,
 /// which exports it on every session it opens).
 pub use tempo_client::road::EXPORTER;
@@ -95,7 +100,9 @@ impl Side {
 }
 
 /// T: SHA-256 over [`LABEL`], the shack's key and the computer's (SPKI, each after its length),
-/// the computer's nonce, the shack's, and this TLS session's exporter.
+/// the computer's nonce, the shack's, and this TLS session's exporter. For operating; both sides
+/// call [`transcript_for`] with the role.
+#[cfg(test)]
 pub fn transcript(
     station: &[u8],
     computer: &[u8],
@@ -103,8 +110,31 @@ pub fn transcript(
     station_nonce: &[u8; 32],
     exporter: &[u8; 32],
 ) -> [u8; 32] {
+    transcript_for(
+        Role::Operate,
+        station,
+        computer,
+        computer_nonce,
+        station_nonce,
+        exporter,
+    )
+}
+
+/// [`transcript`] for a pairing for `role`: [`LABEL`] for operating, exactly as before roles,
+/// [`LOG_LABEL`] for logging.
+pub fn transcript_for(
+    role: Role,
+    station: &[u8],
+    computer: &[u8],
+    computer_nonce: &[u8; 32],
+    station_nonce: &[u8; 32],
+    exporter: &[u8; 32],
+) -> [u8; 32] {
     let mut hash = Context::new(&SHA256);
-    hash.update(LABEL);
+    hash.update(match role {
+        Role::Operate => LABEL,
+        Role::Log => LOG_LABEL,
+    });
     for key in [station, computer] {
         hash.update(&(key.len() as u16).to_be_bytes());
         hash.update(key);
@@ -185,6 +215,8 @@ impl Desk {
 
 /// What a pairing connection's first message asked, with what its TLS session proved.
 pub(super) struct Asked {
+    /// The role the computer asks to be paired for.
+    role: Role,
     name: String,
     nonce: [u8; 32],
     /// The computer's key, SPKI, as this session presented it.
@@ -193,12 +225,19 @@ pub(super) struct Asked {
 }
 
 impl Asked {
-    /// `None` for a name or a nonce out of shape.
-    pub(super) fn new(name: &str, nonce: &str, key: Vec<u8>, exporter: [u8; 32]) -> Option<Self> {
+    /// `None` for a name or a nonce out of shape. `role`: the role the computer asked for.
+    pub(super) fn for_role(
+        role: Role,
+        name: &str,
+        nonce: &str,
+        key: Vec<u8>,
+        exporter: [u8; 32],
+    ) -> Option<Self> {
         if !valid_name(name) {
             return None;
         }
         Some(Self {
+            role,
             name: name.trim().to_string(),
             nonce: hex32(nonce)?,
             key,
@@ -271,14 +310,25 @@ async fn prove<S>(socket: &mut Socket<S>, asked: Asked, desk: &Desk) -> Outcome
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
-    let Some((window, key)) = desk.book.proof_key(Instant::now()) else {
+    let Some((window, key, role)) = desk.book.proof_key_for(Instant::now()) else {
         return refuse(socket, "pairingClosed", Outcome::Turned).await;
     };
+    // ⛔ A window pairs for its own role only: a code made for operating never pairs a computer
+    // asking to log, nor the reverse. Said by name, before any proof, and not counted as a wrong
+    // code: the computer asked for the other role, it did not guess.
+    if role != asked.role {
+        let reason = match role {
+            Role::Operate => "codeForOperating",
+            Role::Log => "codeForLogging",
+        };
+        return refuse(socket, reason, Outcome::Turned).await;
+    }
     let mut nonce = [0; 32];
     if SystemRandom::new().fill(&mut nonce).is_err() {
         return refuse(socket, "unavailable", Outcome::Turned).await;
     }
-    let t = transcript(
+    let t = transcript_for(
+        role,
         &desk.station,
         &asked.key,
         &asked.nonce,
@@ -313,17 +363,22 @@ where
             // computer go only once the book keeps its pairing, so a pairing that fails part-way
             // leaves it held to its proof's age, never the reverse.
             let paired = tokio::task::spawn_blocking(move || -> Result<String, &'static str> {
-                let device = book.add(pin, &name, &under)?;
+                let device = book.add_as(pin, &name, &under, role)?;
                 enrolment.paired_by_code(&pin)?;
                 Ok(device)
             });
             match paired.await {
                 Ok(Ok(device)) => {
-                    say(
-                        socket,
-                        json!({"type":"paired","deviceId":device,"stationId":desk.station_id}),
-                    )
-                    .await;
+                    // The role is named only for logging, so a computer of before roles, which
+                    // pairs for operating alone, hears exactly what it always heard.
+                    let said = match role {
+                        Role::Operate => {
+                            json!({"type":"paired","deviceId":device,"stationId":desk.station_id})
+                        }
+                        Role::Log => json!({"type":"paired","deviceId":device,
+                            "stationId":desk.station_id,"role":"log"}),
+                    };
+                    say(socket, said).await;
                     Outcome::Paired
                 }
                 Ok(Err(reason)) => refuse(socket, reason, Outcome::Turned).await,
