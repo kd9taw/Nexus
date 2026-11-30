@@ -9,7 +9,7 @@ import { isStreamInput } from './stream-input'
 import '../remote-web/remote.css'
 
 /** The presses the Devices list makes: a refusal of one is said beside it. */
-const DEVICES_PRESSES: ReadonlySet<RemoteStationAction['type']> = new Set(['device', 'allowTransmit', 'stationPermission', 'uninvite', 'lanRevoke'])
+const DEVICES_PRESSES: ReadonlySet<RemoteStationAction['type']> = new Set(['device', 'allowTransmit', 'stationPermission', 'uninvite', 'lanRevoke', 'lanRole'])
 
 export function RemoteStation() {
   const [status, setStatus] = useState<RemoteStationStatus | null>(null)
