@@ -91,7 +91,7 @@ const LIST = [
   { id: 'stats', transmits: 'never', frames: 'any' },
   { id: 'recent', transmits: 'never', frames: 'any' },
   { id: 'txMetersPane', transmits: 'never', frames: ['ft', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'js8', 'tempo', 'sstv', 'free'] },
-  // The Phone and CW radio panes and readouts (features/widgets/radio/radioWidgets). None transmits: PTT, Lock, the
+  // The Phone and CW radio panes and readouts (features/widgets/radio/radioWidgetEntries). None transmits: PTT, Lock, the
   // voice keyer, the CW keys and send line, VOX, Split, Tune and Stop TX are the frame's strip and dock.
   { id: 'meterNeedle', transmits: 'never', frames: ['phone', 'cw'] },
   { id: 'meterBars', transmits: 'never', frames: ['phone', 'cw', 'free'] },

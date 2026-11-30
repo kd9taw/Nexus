@@ -363,7 +363,7 @@ const menuCheck = (sel, where, at = 0) => `(async () => {
     return t && t.closest('.cockpit-txstrip') ? 'strip' : t && t.closest('.cockpit-txdock, .sstv-tx-bar') ? 'dock' : 'other:' + (t ? String(t.className).split(' ')[0] || t.tagName : 'none')
   })
   // 4d. EVERY item can be reached by the menu's own scroll: brought to the middle of the menu, it is on screen,
-  // inside the shell's scrollport, and the topmost thing where it stands.
+  // inside the shell's scrollport (a frame's portaled menu: the window alone, as 4b), and the topmost thing where it stands.
   const unreached = []
   for (const b of items) {
     const q0 = b.getBoundingClientRect()
@@ -372,7 +372,7 @@ const menuCheck = (sel, where, at = 0) => `(async () => {
     const q = b.getBoundingClientRect()
     const sb = shell.getBoundingClientRect()
     const cx = q.left + q.width / 2, cy = q.top + q.height / 2
-    const inside = cy >= Math.max(0, sb.top) && cy <= Math.min(innerHeight, sb.bottom) && cx >= 0 && cx <= innerWidth
+    const inside = cy >= (portaled ? 0 : Math.max(0, sb.top)) && cy <= (portaled ? innerHeight : Math.min(innerHeight, sb.bottom)) && cx >= 0 && cx <= innerWidth
     const t = inside ? document.elementFromPoint(cx, cy) : null
     if (!(t && (t === b || b.contains(t) || pop.contains(t)))) unreached.push((b.textContent || b.tagName).replace(/\s+/g, ' ').trim().slice(0, 18))
   }
@@ -857,6 +857,17 @@ function reds(name, m, cover = true) {
   return out
 }
 
+/** The operator's ruling (2026-11-30): on PSK and JTTY at 514×342 and 731×411 a tall notice (a CAT notice is 114 px)
+ *  cannot stand clear of ⊞ Panels without being cut harder — kept off the button it gets 60-77 px, over it 86-104 px.
+ *  A notice carries a transmit refusal or an alarm and the column takes no pointer, so the NOTICE WINS: it takes the
+ *  taller room, over ⊞ Panels, until it is closed with its ×. Exactly these four pages' "⊞ Panels covered" and "did not open" lines, and only while the notice is
+ *  on screen, are reported as known rather than red; every other check-13 line on them stays red. */
+const NOTICE_WINS = new Set(['PSK@514×342', 'PSK@731×411', 'JTTY@514×342', 'JTTY@731×411'])
+const noticeWins = (view, size, r, m) =>
+  m.toastShown &&
+  NOTICE_WINS.has(`${view}@${size[0].w}×${size[0].h}`) &&
+  (r.includes('⊞ Panels is covered or off screen at every scroll position') || /⊞ Panels opened by click at scroll \d+: did not open$/.test(r))
+
 let code = 0
 const red = (msg) => {
   console.error(`digishell-probe: RED — ${msg}`)
@@ -910,7 +921,10 @@ try {
     if (m.click.focused !== 'mouse') red(`${name}: the mouse click did not leave mouse focus on a mode button (${m.click.focused}), so check 15 tests nothing`)
     else if (!m.click.seen) red(`${name}: a notice raised after a mouse click on a mode button expired without ever being drawn (${JSON.stringify(m.click.n)})`)
     if (m.jump.hits.length) red(`${name}: in the frame a scroll lands, the notice stands over a stop control on ${m.jump.hits.length} of ${m.jump.n} jumps (${m.jump.hits.slice(0, 6).join(', ')})`)
-    for (const r of [...reds(name, m), ...coverReds(name, m.cover), ...focusReds(name, m), ...pinReds(name, m)]) red(r)
+    for (const r of [...reds(name, m), ...coverReds(name, m.cover), ...focusReds(name, m), ...pinReds(name, m)]) {
+      if (noticeWins(view, size, r, m)) console.log(`digishell-probe: KNOWN (the notice wins, operator's ruling) — ${r}`)
+      else red(r)
+    }
   }
   // THE CONTROL. The controls plant their faults on the windows they were measured on; the app's own 150 and 175 % no
   // longer reach those on a small window (the comfort-floor ceiling), so each is drawn at its EFFECTIVE size at the app's

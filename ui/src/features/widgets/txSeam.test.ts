@@ -124,7 +124,7 @@ describe('the transmit seam: no placeable panel\'s code can reach a transmit com
   it('reads a graph worth reading: the registry\'s panels, their panes and the api module at its edge', () => {
     expect(graph.size, 'the walk found almost nothing: every check below would be reading nothing').toBeGreaterThan(200)
     expect(graph.has(API), 'no panel module imports the api module at all: the walk is not following imports').toBe(true)
-    for (const must of ['features/widgets/cockpitWidgets.ts', 'features/widgets/ft/FtWidgets.tsx', 'features/widgets/radio/radioWidgets.ts', 'features/widgets/digital/digitalWidgets.ts', 'features/sharedPanes.ts', 'components/connect/panes.tsx']) {
+    for (const must of ['features/widgets/cockpitWidgets.ts', 'features/widgets/ft/FtWidgets.tsx', 'features/widgets/radio/radioWidgetEntries.ts', 'features/widgets/digital/digitalWidgets.ts', 'features/sharedPanes.ts', 'components/connect/panes.tsx']) {
       expect(graph.has(at(must)), must).toBe(true)
     }
   })

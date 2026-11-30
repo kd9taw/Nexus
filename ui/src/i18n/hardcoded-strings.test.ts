@@ -671,7 +671,7 @@ const MIGRATED = [
   'shell/SideStage.tsx',
   'shell/AreaMenu.tsx',
   'shell/WhatMoved.tsx',
-  'shell/whatMoved.ts',
+  'shell/whatMovedRows.ts',
   'components/NowBar.tsx',
   'components/TempoHeader.tsx',
   // CockpitHeader.tsx (graduated 2026-10-02). It sat on PARTIAL for the four
@@ -949,7 +949,7 @@ const MIGRATED = [
   'features/widgets/radio/BandPlanBar.tsx',
   'features/widgets/radio/BandButtons.tsx',
   'features/widgets/radio/CompassDial.tsx',
-  'features/widgets/radio/radioWidgets.ts',
+  'features/widgets/radio/radioWidgetEntries.ts',
   // The digital frames (features/widgets/digital; components/DigitalStrip, KeyboardDock): born migrated. The frame
   // panes' own words are their cockpits'; the dock's Set and Form buttons are KeyboardDock's.
   'features/widgets/digital/digitalFrame.tsx',

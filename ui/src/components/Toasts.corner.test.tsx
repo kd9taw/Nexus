@@ -213,6 +213,157 @@ describe('the column takes its measured room, clear of the TX surfaces (#445)', 
     }
   })
 
+  // A board frame's ⊞ Panels stands in the shell's second row, and on a small window the only stretch clear of the frame's
+  // transmit surfaces is at the top, over that row: a sticky notice stood on the button for as long as it was up, and the
+  // one control that brings a pane back could not be seen (JTTY, PSK and JS8 at 900×600 and 700×800 at 175 %, measured).
+  it('keeps off ⊞ Panels where it stands: the column takes the stretch above it', () => {
+    const rects = new Map<string, Box>([
+      ['cockpit-txdock-keep', { left: 0, top: 120, right: 731, bottom: 411 }],
+      ['panels-menu-btn', { left: 545, top: 92, right: 620, bottom: 114 }],
+      ['ui-toast-viewport', { left: 375, top: 16, right: 715, bottom: 100 }],
+    ])
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const k = [...rects.keys()].find((c) => this.classList.contains(c))
+      const r = k ? rects.get(k)! : { left: 0, top: 0, right: 0, bottom: 0 }
+      return { ...r, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top, toJSON: () => r } as DOMRect
+    })
+    const was = [window.innerWidth, window.innerHeight]
+    Object.defineProperty(window, 'innerWidth', { value: 731, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 411, configurable: true })
+    const keep = document.createElement('div')
+    keep.className = 'cockpit-txdock-keep'
+    const btn = document.createElement('button')
+    btn.className = 'panels-menu-btn'
+    document.body.append(keep, btn)
+    try {
+      const { viewport } = mount('bottom-right')
+      // A bottom corner's inset is from the window's foot: the column's foot 16 px above the button.
+      expect(viewport.style.getPropertyValue('--toast-inset'), 'the column stands over ⊞ Panels').toBe(`${411 - (92 - 16)}px`)
+      expect(viewport.style.getPropertyValue('--toast-max-h'), 'the column stands over ⊞ Panels').toBe(`${92 - 16 - 16}px`)
+    } finally {
+      keep.remove()
+      btn.remove()
+      spy.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { value: was[0], configurable: true })
+      Object.defineProperty(window, 'innerHeight', { value: was[1], configurable: true })
+    }
+  })
+
+  // …unless that cuts a toast the column could otherwise show whole: the notice comes first (Phone and CW at 1920×1080
+  // at 175 %, a 45 px toast in the 22 px left above the button, measured).
+  it('stands over ⊞ Panels where keeping off it would cut a toast the stretch could show whole', () => {
+    const rects = new Map<string, Box>([
+      ['cockpit-txdock-keep', { left: 0, top: 83, right: 1097, bottom: 617 }],
+      ['panels-menu-btn', { left: 900, top: 54, right: 975, bottom: 77 }],
+      ['ui-toast-viewport', { left: 742, top: 16, right: 1082, bottom: 61 }],
+      ['ui-toast', { left: 742, top: 16, right: 1082, bottom: 61 }],
+    ])
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const k = [...rects.keys()].find((c) => this.classList.contains(c))
+      const r = k ? rects.get(k)! : { left: 0, top: 0, right: 0, bottom: 0 }
+      return { ...r, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top, toJSON: () => r } as DOMRect
+    })
+    const was = [window.innerWidth, window.innerHeight]
+    Object.defineProperty(window, 'innerWidth', { value: 1097, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 617, configurable: true })
+    const keep = document.createElement('div')
+    keep.className = 'cockpit-txdock-keep'
+    const btn = document.createElement('button')
+    btn.className = 'panels-menu-btn'
+    document.body.append(keep, btn)
+    try {
+      const { viewport } = mount('bottom-right')
+      // Kept off the button the column would be 54 - 16 - 16 = 22 px, under the 45 px toast; the stretch over it is 51.
+      expect(viewport.style.getPropertyValue('--toast-max-h'), 'a 45 px toast cut to keep off ⊞ Panels').toBe(`${83 - 16 - 16}px`)
+    } finally {
+      keep.remove()
+      btn.remove()
+      spy.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { value: was[0], configurable: true })
+      Object.defineProperty(window, 'innerHeight', { value: was[1], configurable: true })
+    }
+  })
+
+  // …and where neither place shows the toast whole, the column never takes the SHORTER one to keep the button clear: a
+  // toast carries a transmit refusal or an alarm, and the column takes no pointer, so the operator cannot scroll a cut one.
+  it('never cuts a toast shorter to keep off ⊞ Panels when neither place shows it whole', () => {
+    const rects = new Map<string, Box>([
+      ['cockpit-txdock-keep', { left: 0, top: 200, right: 900, bottom: 600 }],
+      ['panels-menu-btn', { left: 700, top: 40, right: 775, bottom: 80 }],
+      ['ui-toast-viewport', { left: 544, top: 16, right: 884, bottom: 206 }],
+      ['ui-toast', { left: 544, top: 16, right: 884, bottom: 206 }],
+    ])
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const k = [...rects.keys()].find((c) => this.classList.contains(c))
+      const r = k ? rects.get(k)! : { left: 0, top: 0, right: 0, bottom: 0 }
+      return { ...r, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top, toJSON: () => r } as DOMRect
+    })
+    const was = [window.innerWidth, window.innerHeight]
+    Object.defineProperty(window, 'innerWidth', { value: 900, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 600, configurable: true })
+    const keep = document.createElement('div')
+    keep.className = 'cockpit-txdock-keep'
+    const btn = document.createElement('button')
+    btn.className = 'panels-menu-btn'
+    document.body.append(keep, btn)
+    try {
+      const { viewport } = mount('bottom-right')
+      // A 190 px toast: kept off the button the column would be 40 - 16 - 16 = 8 px; over it, 200 - 16 - 16 = 168 px.
+      // Neither is whole, so the longer stretch wins, as before the ⊞ rule.
+      expect(viewport.style.getPropertyValue('--toast-max-h'), 'a toast cut shorter to keep off ⊞ Panels').toBe(`${200 - 16 - 16}px`)
+    } finally {
+      keep.remove()
+      btn.remove()
+      spy.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { value: was[0], configurable: true })
+      Object.defineProperty(window, 'innerHeight', { value: was[1], configurable: true })
+    }
+  })
+
+  // …and "whole" means the whole STACK: two toasts that each fit the stretch kept off the button, but together do not,
+  // would leave the newest (the one appended last, often a transmit refusal) cut or hidden. The longer stretch wins.
+  it('never cuts a stack of toasts shorter to keep off ⊞ Panels when the stack does not fit there whole', () => {
+    const rects = new Map<string, Box>([
+      ['cockpit-txdock-keep', { left: 0, top: 200, right: 900, bottom: 600 }],
+      ['panels-menu-btn', { left: 700, top: 40, right: 775, bottom: 80 }],
+      ['ui-toast-viewport', { left: 544, top: 16, right: 884, bottom: 184 }],
+      ['ui-toast', { left: 544, top: 16, right: 884, bottom: 96 }],
+    ])
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const k = [...rects.keys()].find((c) => this.classList.contains(c))
+      const r = k ? rects.get(k)! : { left: 0, top: 0, right: 0, bottom: 0 }
+      return { ...r, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top, toJSON: () => r } as DOMRect
+    })
+    // Two 80 px toasts and the gap between them: the column's content is 168 px.
+    const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('ui-toast-viewport') ? 168 : 0
+    })
+    const was = [window.innerWidth, window.innerHeight]
+    Object.defineProperty(window, 'innerWidth', { value: 900, configurable: true })
+    Object.defineProperty(window, 'innerHeight', { value: 600, configurable: true })
+    const keep = document.createElement('div')
+    keep.className = 'cockpit-txdock-keep'
+    const btn = document.createElement('button')
+    btn.className = 'panels-menu-btn'
+    document.body.append(keep, btn)
+    try {
+      act(() => {
+        pushToast('Spot from W1AW', 'info')
+      })
+      const { viewport } = mount('bottom-right')
+      // Kept off the button the column stands under it, from 80 + 16 to the keep row's 200 - 16: 88 px, which holds
+      // either 80 px toast but not both. The stretch over the button, 200 - 16 - 16 = 168 px, holds the whole stack.
+      expect(viewport.style.getPropertyValue('--toast-max-h'), 'a stack cut shorter to keep off ⊞ Panels').toBe(`${200 - 16 - 16}px`)
+    } finally {
+      keep.remove()
+      btn.remove()
+      spy.mockRestore()
+      tall.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { value: was[0], configurable: true })
+      Object.defineProperty(window, 'innerHeight', { value: was[1], configurable: true })
+    }
+  })
+
   // A dock that does not fit FOLDS (cockpit-panes.css `.cockpit-txdock[data-fold='on']`): it has no box at all,
   // and only its keep row — Send, PTT, Esc/Stop and the TX latch — stays parked at the foot. The column must keep
   // off that row: measuring the folded dock alone found nothing, and a large notice stood over Esc/Stop (RTTY at

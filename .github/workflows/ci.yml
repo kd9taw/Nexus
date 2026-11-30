@@ -1191,7 +1191,9 @@ jobs:
   # (the order had gone stale), and the 79 probe-minutes cannot be dealt into three shards under ~27
   # however they are ordered, so there are now four, dealt from the probes' own CI times: ~20 minutes
   # each. By 2026-11-29 the redesign had taken the set to 63 probes, and all four shards hit the
-  # 40-minute cap and were cancelled with nothing red, so there are now eight. The count is stated twice, as the matrix
+  # 40-minute cap and were cancelled with nothing red, so there were eight. At eight, shard 2 still reached the cap
+  # on 6615956cf, so there are now ten, about 24.5 minutes each from that run's CI times (the per-shard totals are in
+  # scripts/browser-probe above DESKTOP_ALL). The count is stated twice, as the matrix
   # length and as --desktop-shard's <of>, and scripts/gates.test.mjs holds the two equal. In series within a shard: each probe starts its own
   # Vite server and Chrome, and two on four cores would race each other's frames. A red does not stop
   # the shard; the end of the step names every red one.
@@ -1202,7 +1204,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -1247,7 +1249,7 @@ jobs:
         run: |
           fc-match sans-serif
           fc-match monospace
-          scripts/browser-probe --desktop-shard ${{ matrix.shard }} 8
+          scripts/browser-probe --desktop-shard ${{ matrix.shard }} 10
       # Only on failure, as the browser sweep's: each red probe's log and the last picture of each of
       # its pages (a green probe's are removed as it passes).
       - name: The red probes' logs and pictures
