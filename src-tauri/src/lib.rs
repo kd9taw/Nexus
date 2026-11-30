@@ -497,6 +497,35 @@ mod whole_log_reader_tests {
         }
     }
 
+    /// A mobile or portable never gets the county chip from the callbook: the cache keeps the
+    /// base licensee's answer (the licence address) under `W9ABC/M` as under `W9ABC`, so a call
+    /// with a `/` is never placed, while `W9ABC` alone still is.
+    #[test]
+    fn a_portable_or_mobile_call_gets_no_county_chip() {
+        let e = Engine::new("KD9TAW", "EN52", 0);
+        let engine: SharedEngine = Arc::new(Mutex::new(e));
+        let tallies = LogTallies::default();
+        let row = |call: &str| -> propagation::NeedAlert {
+            serde_json::from_value(serde_json::json!({
+                "call": call, "entity": "United States", "band": "20m", "zone": 5, "tags": ["NewBand"],
+                "priority": 50, "headline": "New band", "mode": "Digital",
+            }))
+            .unwrap()
+        };
+        let rows = vec![
+            row("W9ABC/M"),
+            row("W9ABC/P"),
+            row("KL7/W9ABC"),
+            row("W9ABC"),
+        ];
+        // The cache answers every spelling of the call with the licence address.
+        let cached = |_: &str| Some(("IN".to_string(), "Marion".to_string()));
+        let places = county_places(&rows, |_| true, cached);
+        let marked = log_folds::county_need_chips(&engine, &tallies, rows, &places);
+        let chips: Vec<Option<String>> = marked.iter().map(|r| r.county_need.clone()).collect();
+        assert_eq!(chips, vec![None, None, None, Some("IN,Marion".into())]);
+    }
+
     /// ★ The needs model is the model the old fold made, whoever asks — the propagation
     /// refetch, the Needed board, a satellite pass — and an unchanged log is folded ONCE for all
     /// of them; a logged contact folds it once more.
@@ -36903,19 +36932,11 @@ async fn get_need_alerts(
     // Where each US station is, from the callbook answers ALREADY kept: the board never looks a
     // call up (a poll would spend the operator's daily lookups on strangers), and a peek leaves
     // the cache's use order alone.
-    let mut places: std::collections::HashMap<String, (String, String)> =
-        std::collections::HashMap::new();
-    if county {
-        for a in &alerts {
-            let call = a.call.to_ascii_uppercase();
-            if places.contains_key(&call) || !us_station(&call) {
-                continue;
-            }
-            if let Some(place) = callbook.county_of(&call) {
-                places.insert(call, place);
-            }
-        }
-    }
+    let places = if county {
+        county_places(&alerts, us_station, |call| callbook.county_of(call))
+    } else {
+        std::collections::HashMap::new()
+    };
     let (engine, tallies) = (state.inner().clone(), tallies.inner().clone());
     log_folds::off_the_runtime(move || {
         let alerts = log_folds::award_need_chips(&engine, &tallies, alerts, wpx, wae);
@@ -36926,6 +36947,29 @@ async fn get_need_alerts(
         })
     })
     .await
+}
+
+/// Where each US station on the Needed board is, `(state, county)` by upper-case call, from
+/// `county_of` (the callbook answers already kept). A call with a `/` in it (`W9ABC/M`, `/P`,
+/// `KL7/W9ABC`) is never placed: the callbook answers for the base licensee, whose licence
+/// address is not where a mobile or portable is, and the chip never guesses — county hunters
+/// work exactly those stations.
+fn county_places(
+    alerts: &[propagation::NeedAlert],
+    is_us: impl Fn(&str) -> bool,
+    county_of: impl Fn(&str) -> Option<(String, String)>,
+) -> std::collections::HashMap<String, (String, String)> {
+    let mut places = std::collections::HashMap::new();
+    for a in alerts {
+        let call = a.call.to_ascii_uppercase();
+        if call.contains('/') || places.contains_key(&call) || !is_us(&call) {
+            continue;
+        }
+        if let Some(place) = county_of(&call) {
+            places.insert(call, place);
+        }
+    }
+    places
 }
 
 /// Whether `call` resolves to the United States, Alaska or Hawaii — the stations a US county

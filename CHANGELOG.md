@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **US county chips on the Needed board, off by default.** Settings ▸ Spots & Alerts ▸ Alerts has a new switch, Show US county needs. With it on, a station on the board that is in a US county you have not worked yet (any band, any mode, as the US Counties award counts) gets a USA-CA chip naming the county. Nexus knows a station's county only from a callbook lookup you have already made for that call, so the chip shows for stations you have looked up before; the board never looks a call up itself, so it spends none of your daily lookups. Like the WPX and WAE chips, it marks stations already on the board and changes nothing else: no sound, no pop-up, and each row's headline and order stay the same.
+- **US county chips on the Needed board, off by default.** Settings ▸ Spots & Alerts ▸ Alerts has a new switch, Show US county needs. With it on, a station on the board that is in a US county you have not worked yet (any band, any mode, as the US Counties award counts) gets a USA-CA chip naming the county. Nexus knows a station's county only from a callbook lookup you have already made for that call, so the chip shows for stations you have looked up before, and never for a mobile or portable call (W9ABC/M, /P, KL7/W9ABC), since the callbook gives the licence address and not where the station is now; the board never looks a call up itself, so it spends none of your daily lookups. Like the WPX and WAE chips, it marks stations already on the board and changes nothing else: no sound, no pop-up, and each row's headline and order stay the same.
 
 ## [1.26.0] — 2026-11-29
 
