@@ -5,6 +5,11 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **SSTV replies can carry the other station's picture in a corner.** Each received picture in the SSTV gallery has a new ⧉ button that insets it, small, in a corner of the picture you are about to send, so the station you answer sees their own picture came through. The Transmit pane shows which picture is inset, lets you pick the corner (bottom right to start, away from your callsign) and has a Remove inset button. The inset sits under your text and under the callsign plate, so it never covers your identification.
+
 ## [1.26.0] — 2026-11-29
 
 ### Added

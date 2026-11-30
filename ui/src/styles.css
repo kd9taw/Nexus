@@ -31998,6 +31998,22 @@ button.sat-chip:disabled {
   padding: 2px 5px;
   cursor: pointer;
 }
+/* Inset in reply (picture-in-picture): the third thumb button, left of ✎. */
+.sstv-thumb-inset {
+  position: absolute;
+  top: 4px;
+  right: 56px;
+  opacity: 0;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--tx);
+  border-radius: 4px;
+  line-height: 1;
+  padding: 2px 5px;
+  cursor: pointer;
+}
+.sstv-thumb:hover .sstv-thumb-inset,
+.sstv-thumb-inset:focus-visible,
 .sstv-thumb:hover .sstv-thumb-edit,
 .sstv-thumb-edit:focus-visible,
 .sstv-thumb:hover .sstv-thumb-del,
@@ -32160,6 +32176,23 @@ button.sat-chip:disabled {
   padding: 2px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+}
+/* The reply inset's row in the composer: which picture, its corner, remove. Wraps like the
+   overlay rows. */
+.sstv-inset-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.sstv-inset-row button {
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.sstv-inset-hint {
+  color: var(--text-faint);
+  font-size: var(--fs-body);
 }
 .sstv-ov-row {
   display: flex;

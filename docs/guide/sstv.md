@@ -144,6 +144,14 @@ and **Plate** or **Outline** for what keeps it readable at the far end. Drag a
 line on the preview to place it, click to select, arrows nudge, Delete removes.
 Text draws under the ID plate, never over it.
 
+**Their picture in yours (picture-in-picture).** Each picture in the gallery has a
+**⧉** button: it puts that picture, small, in a corner of the picture you send
+back, so the other station sees their own picture came through. The Transmit pane
+then shows which picture is inset, a corner picker (it starts bottom right, away
+from your callsign) and **Remove inset**. The inset draws over your picture and
+under your text and the ID plate. Load your own picture as usual; the inset stays
+put when you change it.
+
 **Your callsign is burned into the top-left corner**, and that is not decoration —
 see [Your callsign goes out in the picture](#your-callsign-goes-out-in-the-picture)
 below. A line above the preview says where the identification is on this
