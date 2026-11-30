@@ -4863,13 +4863,15 @@ mod picker_radio_hold_tests {
 /// The SHARED data directory that holds the ONE unified logbook across all instances.
 /// Default = `<base>/tempo` (the default profile's dir — i.e. the pre-profile location, so an
 /// existing `log.adi` stays put and simply becomes the shared one, no migration). Override
-/// with `NEXUS_DATA_DIR` to place the shared log on a NAS/Drive-synced folder (a multi-PC shack).
+/// with `NEXUS_DATA_DIR` to place the log on a NAS/Drive-synced folder. That folder is refused as a
+/// database's (`data_folder_location`) and runs on the 1.13 `log.adi` path; several computers
+/// sharing one log is the shared station log's job now (`tempo_app::sharelog`).
 #[cfg(not(test))]
 fn shared_data_dir() -> PathBuf {
     // ⚠️ RESOLVED ONCE PER PROCESS (#289). The operator can choose this folder in Settings, and a
     // change must reach the app at the NEXT launch only: the logbook handle is opened from this
     // path at startup while Winlink asks again per call, so a mid-session change would split the
-    // station's data across two folders. `NEXUS_DATA_DIR` still wins, for the multi-PC shack.
+    // station's data across two folders. `NEXUS_DATA_DIR` still wins, for a shack that set it.
     static RESOLVED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     RESOLVED
         .get_or_init(
@@ -8532,7 +8534,7 @@ fn snap_bandmap_to_edge(
 /// Where the ADIF logbook is persisted: the SHARED data dir (NOT the per-profile config
 /// dir), so every instance reads and writes the ONE unified log. Default
 /// `%APPDATA%\tempo\log.adi` / `~/.config/tempo/log.adi` (unchanged for a single instance);
-/// `NEXUS_DATA_DIR` relocates it (multi-PC shack). See [`shared_data_dir`].
+/// `NEXUS_DATA_DIR` relocates it. See [`shared_data_dir`].
 fn logbook_path() -> PathBuf {
     shared_data_dir().join(LOG_FILE_NAME)
 }

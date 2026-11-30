@@ -5,6 +5,14 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **One station log for several computers (in progress, not in the screens yet).** The groundwork for logging from several computers into one log: one computer holds the station log and the others keep a full copy of it, so worked-before, needed marks, awards and the Logbook read the same everywhere. A contact logged on another computer reaches the one holding the log within a second, and comes back to every other computer. If that computer cannot be reached, the others keep logging, and their contacts go to it in order when it is back, with nothing lost or doubled. Only the computer holding the log uploads to QRZ, Club Log, eQSL and the other services; DXKeeper and N3FJP stay with the computer that made the contact. Joining keeps the computer's own log aside and merges it in once. The settings to turn it on come in a later release.
+
+### Changed
+- **Remote over this network: a paired computer may operate the station, log to its log, or both.** The computers paired with Remote over this network today keep exactly what they had: they operate the station, and nothing changes for them. A computer paired only to log can never take control of the station or transmit. Each role is its own press at the shack, a pairing code is made for one role, and Remove takes both. Moving back to an older Nexus leaves a logging-only computer unpaired there, and every operating one still operating.
+
 ## [1.26.0] — 2026-11-29
 
 ### Added
