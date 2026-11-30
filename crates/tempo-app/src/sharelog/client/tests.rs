@@ -260,8 +260,8 @@ fn a_restore_sends_back_only_this_computers_later_contacts() {
     let lane = run_lane(&c, road(&home, "op-pc-2"));
     log(&h.engine, "W1HOME", 500);
     log(&c.engine, "K1MINE", 501);
-    wait_until("both logs hold both", || {
-        stored(&h.engine).len() == 2 && same_log(&h, &c)
+    wait_until("both logs hold both, and the queue is answered", || {
+        stored(&h.engine).len() == 2 && same_log(&h, &c) && outbox_len(&c.engine) == 0
     });
     drop(lane);
     // The restore: Home's log is now a backup of moment 1, which holds neither contact.

@@ -118,8 +118,8 @@ fn leaving_keeps_everything() {
     let lane = run_lane(&c, r.clone());
     log(&h.engine, "W1AW", 300);
     log(&c.engine, "K1ABC", 301);
-    wait_until("both logs hold both", || {
-        stored(&h.engine).len() == 2 && same_log(&h, &c)
+    wait_until("both logs hold both, and the queue is answered", || {
+        stored(&h.engine).len() == 2 && same_log(&h, &c) && outbox_len(&c.engine) == 0
     });
     drop(lane);
     log(&c.engine, "K2ABC", 302); // not sent: the lane is stopped

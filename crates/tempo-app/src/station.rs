@@ -2387,6 +2387,11 @@ pub(crate) fn plan_import(
     })
 }
 
+/// Every upload leg.
+fn upload_legs_all() -> u8 {
+    crate::engine::upload_legs::ALL
+}
+
 /// A Client's new contacts at Home planned ([`crate::sharelog`]): each record whose id the log does
 /// not hold appended under that id; one whose id it holds left exactly as it is (a resend of what
 /// Home took before the link dropped). **By id only**: never the import's same-contact rule, which
@@ -4331,7 +4336,34 @@ impl StationCore {
     /// Called by the shell's upload worker; empty when nothing was logged.
     pub fn take_pending_uploads(&mut self) -> Vec<PendingUpload> {
         self.purged_since_drain = false;
-        self.pending_uploads.drain(..).collect()
+        let here = self.legs_here(upload_legs_all());
+        self.pending_uploads
+            .drain(..)
+            .filter_map(|mut u| {
+                u.legs &= here;
+                (u.legs != 0).then_some(u)
+            })
+            .collect()
+    }
+
+    /// ★ Whether this computer uploads to the services at all: not on a Client of a shared
+    /// station log, where Home holds the log and the logins and is the only one that uploads
+    /// (`crate::sharelog`). Every service timer — the LoTW batch, the QRZ sync — asks this.
+    pub fn uploads_here(&self) -> bool {
+        !matches!(self.share, crate::sharelog::Role::Client { .. })
+    }
+
+    /// Of `legs`, the ones this computer may run: all of them, or on a Client only the local
+    /// programs beside it (DXKeeper, N3FJP), which are the computer's that made the contact.
+    /// The upload queue's door, its drain and the catch-up sweep all pass through it, so a
+    /// Client's service settings stay as they are and simply do nothing while it is a Client.
+    pub(crate) fn legs_here(&self, legs: u8) -> u8 {
+        use crate::engine::upload_legs::{DXKEEPER, N3FJP};
+        if self.uploads_here() {
+            legs
+        } else {
+            legs & (DXKEEPER | N3FJP)
+        }
     }
 
     /// THE QUEUE'S ONE DOOR (#290). Every upload enters here — a live contact from
@@ -4345,7 +4377,11 @@ impl StationCore {
     ///
     /// What is dropped waits in [`Self::take_dropped_uploads`] for the connector worker to
     /// name it in the Connections log.
-    pub(crate) fn enqueue_upload(&mut self, upload: PendingUpload) {
+    pub(crate) fn enqueue_upload(&mut self, mut upload: PendingUpload) {
+        upload.legs = self.legs_here(upload.legs);
+        if upload.legs == 0 {
+            return;
+        }
         self.pending_uploads.push_back(upload);
         if self.pending_uploads.len() <= UPLOAD_QUEUE_CAP {
             return;
@@ -4465,9 +4501,14 @@ impl StationCore {
     /// Each record carries only what it is actually short of, so a contact that reached QRZ
     /// but not eQSL is re-pushed to eQSL alone rather than duplicated at QRZ.
     pub fn requeue_catch_up(&mut self, stale: Vec<(QsoRecord, u8)>) -> usize {
-        let n = stale.len();
+        let mut n = 0;
         for (rec, owed) in stale {
+            let owed = self.legs_here(owed);
+            if owed == 0 {
+                continue;
+            }
             self.requeue_upload_at(rec, owed, 0, 0, crate::engine::UploadOrigin::CatchUp);
+            n += 1;
         }
         n
     }

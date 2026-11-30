@@ -5,6 +5,12 @@ use super::{upload_legs, Engine, PendingUpload, UploadOrigin};
 use tempo_core::logbook::QsoRecord;
 
 impl Engine {
+    /// Whether this computer uploads to the services ([`crate::station::StationCore::uploads_here`]):
+    /// not while it logs to another computer's log.
+    pub fn uploads_here(&self) -> bool {
+        self.station.uploads_here()
+    }
+
     /// The operator's contest switch.
     pub(crate) fn contest_switch(&self) -> bool {
         self.settings.fd_active

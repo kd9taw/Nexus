@@ -56471,11 +56471,13 @@ fn start_on_the_logbook(
         let sync_engine = engine.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(300));
+            // On a Client of a shared station log the sync is Home's: its confirmations reach
+            // this computer on Home's feed.
             let (on, hours, last) = {
                 let eng = engine_lock(&sync_engine);
                 let s = eng.settings();
                 (
-                    s.qrz_auto_sync,
+                    s.qrz_auto_sync && eng.uploads_here(),
                     s.qrz_sync_hours.max(1),
                     s.qrz_last_sync_unix,
                 )
@@ -56533,11 +56535,13 @@ fn start_on_the_logbook(
         let auto_engine = engine.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(300));
+            // On a Client of a shared station log only Home uploads: the batch is Home's.
             let (settings, suspended) = {
                 let eng = engine_lock(&auto_engine);
                 (
                     eng.settings().clone(),
-                    LOTW_AUTO_SUSPENDED.load(std::sync::atomic::Ordering::Relaxed),
+                    LOTW_AUTO_SUSPENDED.load(std::sync::atomic::Ordering::Relaxed)
+                        || !eng.uploads_here(),
                 )
             };
             let now = now_unix().max(0) as u64;

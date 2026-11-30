@@ -847,3 +847,77 @@ fn a_client_copy_follows_the_feed_and_never_echoes_it() {
         "only the Client's own contact is queued"
     );
 }
+
+// ---- Uploads: only Home uploads ----
+
+use crate::engine::upload_legs;
+
+/// The legs a contact made on a Client still owes there: the local programs beside it.
+const LOCAL: u8 = upload_legs::DXKEEPER | upload_legs::N3FJP;
+
+/// ★ A Client runs no service leg: a contact it logs owes only the local programs beside it
+/// (DXKeeper, N3FJP), and a catch-up sweep of its copy queues no service at all. Its upload
+/// settings are left exactly as they were, so leaving the shared log restores them.
+#[test]
+fn a_client_runs_no_service_leg() {
+    let c = station("uploads-client");
+    let mut s = engine_lock(&c.engine).settings().clone();
+    s.qrz_logbook_upload = true;
+    s.clublog_upload = true;
+    engine_lock(&c.engine).apply_settings(s.clone());
+    start_client(&c.engine, "shack-pc").unwrap();
+    log(&c.engine, "K1ABC", 1);
+    let queued = engine_lock(&c.engine).take_pending_uploads();
+    assert!(!queued.is_empty(), "the local programs are still owed");
+    for u in &queued {
+        assert_eq!(
+            u.legs & !LOCAL,
+            0,
+            "no service leg on a Client: {:#010b}",
+            u.legs
+        );
+    }
+    // The catch-up sweep as the shell runs it: the pick read with the lock released.
+    let (rows, room) = {
+        let e = engine_lock(&c.engine);
+        (e.log_rows(), e.catch_up_room())
+    };
+    let stale = crate::station::catch_up_records(&rows, upload_legs::ALL, room, Default::default())
+        .unwrap();
+    assert!(!stale.is_empty(), "premise: the copy's contact is unsent");
+    assert_eq!(
+        engine_lock(&c.engine).requeue_catch_up(stale),
+        0,
+        "a catch-up sweep queues nothing for a service"
+    );
+    assert!(engine_lock(&c.engine).take_pending_uploads().is_empty());
+    assert!(!engine_lock(&c.engine).uploads_here());
+    let after = engine_lock(&c.engine).settings().clone();
+    assert!(
+        after.qrz_logbook_upload && after.clublog_upload,
+        "toggles untouched"
+    );
+}
+
+/// ★ Home uploads a Client's contact, once, as its own — every service leg, and never its own
+/// local programs (the Client feeds those beside it).
+#[test]
+fn home_uploads_a_clients_contact_once() {
+    let (s, home) = home();
+    let a = from_client("K1ABC", 1);
+    engine_lock(&s.engine).take_pending_uploads();
+    assert_eq!(
+        home.apply(CLIENT, 1, false, ShareOp::AppendOne { record: wire(&a) }),
+        Ok(Outcome::Applied)
+    );
+    assert_eq!(
+        home.apply(CLIENT, 1, false, ShareOp::AppendOne { record: wire(&a) }),
+        Ok(Outcome::Applied),
+        "sent again"
+    );
+    let queued = engine_lock(&s.engine).take_pending_uploads();
+    assert_eq!(queued.len(), 1, "queued once");
+    assert_eq!(queued[0].legs, upload_legs::ALL & !LOCAL);
+    assert_eq!(queued[0].rec.id, a.id);
+    assert!(engine_lock(&s.engine).uploads_here());
+}
