@@ -560,9 +560,10 @@ impl Lan {
     /// Give `role` to a paired computer, at the shack, with no code: a press of the shack's
     /// alone. The store can block, as for [`Lan::revoke`].
     pub fn grant_role(&self, device: &str, role: Role) -> Result<(), &'static str> {
-        self.state.book.grant(device, role)?;
         // Giving *operate* at the shack is the shack's word on operating, as a pairing for it is: a
-        // removal kept for the computer's key is lifted, or the sweep would take it again.
+        // removal kept for the computer's key is lifted, or the sweep would take it again. Lifted
+        // FIRST: the sweep runs on its own thread (at launch, after each list), and one landing
+        // between the grant and the lift would take the operating just given.
         if role == Role::Operate {
             let pin = self
                 .state
@@ -575,7 +576,7 @@ impl Lan {
                 .ok_or("unavailable")?;
             self.state.enrolment.paired_by_code(&pin)?;
         }
-        Ok(())
+        self.state.book.grant(device, role)
     }
 
     /// Take `role` from a paired computer, at the shack, keeping any other it holds. Taking
