@@ -9863,6 +9863,7 @@ export const DE: PartialCatalog = {
   "mail.reader.loadFailed": "Diese Nachricht konnte nicht geöffnet werden: {{why}}",
   "mail.reader.reply": "Antworten",
   "mail.reader.cancel": "Zurücknehmen",
+  "mail.reader.cancelWhileSession": "Eine Sitzung läuft und hat diese Nachricht bereits übernommen, daher kann sie nicht mehr zurückgenommen werden. Geht sie nicht hinaus, ist „Zurücknehmen“ nach dem Ende der Sitzung wieder verfügbar.",
   "mail.reader.attachment": "{{name}} ({{bytes}} Byte)",
   "mail.account.callsign": "Rufzeichen",
   "mail.account.password": "Winlink-Passwort",

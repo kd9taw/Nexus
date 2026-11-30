@@ -750,6 +750,7 @@ export const ZH: PartialCatalog = {
   "mail.reader.loadFailed": "无法打开此邮件：{{why}}",
   "mail.reader.reply": "回复",
   "mail.reader.cancel": "收回",
+  "mail.reader.cancelWhileSession": "会话正在进行，已经取走了这封邮件，因此无法收回。如果它没有发出，会话结束后可以再次收回。",
   "mail.reader.attachment": "{{name}}（{{bytes}} 字节）",
   "mail.account.callsign": "呼号",
   "mail.account.password": "Winlink 密码",

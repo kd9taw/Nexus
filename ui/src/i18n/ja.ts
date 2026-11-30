@@ -9778,6 +9778,7 @@ export const JA: PartialCatalog = {
   "mail.reader.loadFailed": "このメッセージを開けませんでした: {{why}}",
   "mail.reader.reply": "返信",
   "mail.reader.cancel": "取り消す",
+  "mail.reader.cancelWhileSession": "セッションの実行中で、このメッセージはすでに送信対象になっているため取り消せません。送信されなかった場合は、セッション終了後に「取り消す」が使えるようになります。",
   "mail.reader.attachment": "{{name}}（{{bytes}} バイト）",
   "mail.account.callsign": "コールサイン",
   "mail.account.password": "Winlink パスワード",

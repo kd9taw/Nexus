@@ -276,7 +276,10 @@ export function MailView() {
       setMessage(null)
       void loadFolder('outbox')
     } catch (e) {
-      setReaderError(errorText(e))
+      // A session the UI had not seen yet (another window, a remote client) holds the outbox.
+      // Reading its status brings the disabled button and the reason with it.
+      if (errorText(e) === 'sessionRunning') void winlinkSessionStatus().then(setSession, () => {})
+      else setReaderError(errorText(e))
     }
   }
 
@@ -449,11 +452,21 @@ export function MailView() {
               </button>
             )}
             {folder === 'outbox' && (
-              <button type="button" className="settings-test-btn" onClick={() => void takeBack()}>
+              <button
+                type="button"
+                className="settings-test-btn"
+                disabled={running || claiming}
+                onClick={() => void takeBack()}
+              >
                 {t('mail.reader.cancel')}
               </button>
             )}
           </div>
+          {/* A running session read the outbox when it started and sends what it read, so taking a
+              message back now would not stop it going. The backend refuses it too. */}
+          {folder === 'outbox' && (running || claiming) && (
+            <p className="mail-note mail-session-state">{t('mail.reader.cancelWhileSession')}</p>
+          )}
           <dl className="mail-headers">
             {message.headers.map(([name, value], i) => (
               <div key={`${name}-${i}`} className="mail-header-row">
@@ -463,8 +476,8 @@ export function MailView() {
             ))}
           </dl>
           <pre className="mail-body">{message.body}</pre>
-          {message.attachments.map((a) => (
-            <p className="mail-note mail-session-state" key={a.name}>
+          {message.attachments.map((a, i) => (
+            <p className="mail-note mail-session-state" key={`${i}-${a.name}`}>
               {t('mail.reader.attachment', { name: a.name, bytes: a.len })}
             </p>
           ))}

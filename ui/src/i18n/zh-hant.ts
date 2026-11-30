@@ -752,6 +752,7 @@ export const ZH_HANT: PartialCatalog = {
   "mail.reader.loadFailed": "無法開啟此郵件：{{why}}",
   "mail.reader.reply": "回覆",
   "mail.reader.cancel": "收回",
+  "mail.reader.cancelWhileSession": "工作階段正在進行，已經取走了這封郵件，因此無法收回。如果它沒有寄出，工作階段結束後可以再次收回。",
   "mail.reader.attachment": "{{name}}（{{bytes}} 位元組）",
   "mail.account.callsign": "呼號",
   "mail.account.password": "Winlink 密碼",

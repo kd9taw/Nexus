@@ -23,10 +23,13 @@ callsign, because a Winlink account can be a different one. The password goes in
 it again, and it does not cross the network: the server asks a question that only
 someone with the password can answer, and Nexus sends the answer.
 
-> **The first connection can create an account.** If Winlink does not know your
-> callsign, your first connection may create an account for it, using the password you
-> saved. Use the callsign you mean to keep and a password you are happy to keep. If you
-> already have an account, use its password.
+The session itself is not encrypted, like every Winlink session over telnet. Someone on
+the network path between you and the server can read your mail, and could work at the
+answer to guess a weak password. Use a strong one.
+
+> **Use an account you already have.** Nexus has not been tried with a callsign that
+> Winlink does not know yet, so set your account up with Winlink first and save its
+> password here.
 
 ## Get and send mail
 

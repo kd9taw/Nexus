@@ -833,6 +833,7 @@ export const RU: PartialCatalog = {
   "mail.reader.loadFailed": "Не удалось открыть сообщение: {{why}}",
   "mail.reader.reply": "Ответить",
   "mail.reader.cancel": "Забрать обратно",
+  "mail.reader.cancelWhileSession": "Идёт сеанс, и он уже взял это сообщение, поэтому забрать его нельзя. Если оно не уйдёт, «Забрать обратно» снова станет доступно после конца сеанса.",
   "mail.reader.attachment": "{{name}} ({{bytes}} байт)",
   "mail.account.callsign": "Позывной",
   "mail.account.password": "Пароль Winlink",

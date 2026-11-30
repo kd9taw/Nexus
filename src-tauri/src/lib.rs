@@ -59084,10 +59084,40 @@ fn winlink_compose_at(
 }
 
 /// Takes a message back out of the outbox before it has gone.
+///
+/// ⚠️ **Refused with the token `sessionRunning` while a session runs.** The session read the
+/// outbox when it started and offers what it read, so a message taken back mid-session still
+/// crosses, and then lands in no folder, because the blob its bookkeeping would move is gone. The
+/// UI also withholds the button while a session runs, but this refusal is the real guard: a remote
+/// client reaches this command without that button.
 #[tauri::command(async)]
 fn winlink_outbox_cancel(mid: String) -> Result<(), String> {
-    let mid = winlink_mid_bytes(&mid)?;
-    tempo_core::winlink::outbox::open(&winlink_dir())
+    winlink_outbox_cancel_in(&WINLINK_SESSION, &winlink_dir(), &mid)
+}
+
+/// [`winlink_outbox_cancel`] with its session slot and folder in hand, so a test uses neither the
+/// process-global slot nor the operator's mailbox.
+///
+/// The slot stays locked across the check and the removal, for the reason [`winlink_claim`] gives:
+/// a connect that claimed the slot between the two would read the outbox with the message still in
+/// it. Held this way, a connect waits until the message is gone, and its session never sees it.
+fn winlink_outbox_cancel_in(
+    slot: &Mutex<Option<WinlinkFeed>>,
+    root: &Path,
+    mid: &str,
+) -> Result<(), String> {
+    let mid = winlink_mid_bytes(mid)?;
+    let slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(f) = slot.as_ref() {
+        if f.outcome
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none()
+        {
+            return Err("sessionRunning".into());
+        }
+    }
+    tempo_core::winlink::outbox::open(root)
         .cancel(&mid)
         .map_err(|e| format!("could not take that message back: {e}"))
 }
@@ -59627,6 +59657,105 @@ mod tests {
             outbox.pending().unwrap().0.len(),
             2,
             "a refused draft is not queued"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Taking a message back while a session runs must be refused, because the session already
+    /// read the outbox when it started and will offer the message anyway. Allowed, the mail
+    /// crosses and then lands in no folder at all: not Sent, not Unconfirmed, only one failed line
+    /// in the log. Once the session has ended, taking back works again.
+    #[test]
+    fn a_message_cannot_be_taken_back_while_a_session_runs() {
+        use std::sync::{Arc, Mutex};
+        use tempo_core::winlink::outbox::{DECLINED_DIR, OUTBOX_DIR, SENT_DIR, UNCONFIRMED_DIR};
+        use tempo_net::wl2k::ByteSession;
+
+        let root = std::env::temp_dir().join(format!("wl-cancel-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let now = || 1_700_000_000;
+        let draft = |subject: &str| tempo_core::winlink::compose::Draft {
+            from: "N0CALL".into(),
+            to: vec!["W1AW".into()],
+            cc: Vec::new(),
+            subject: subject.into(),
+            body: "x".into(),
+        };
+        let outbox = tempo_core::winlink::outbox::open(&root);
+        let msg = tempo_core::winlink::compose::build(
+            &draft("take me back"),
+            b"CANCELME0001".to_vec(),
+            now(),
+        )
+        .unwrap();
+        outbox.queue(&msg, now()).unwrap();
+
+        // A running session, as `winlink_connect` leaves the slot: claimed, no outcome yet.
+        let outcome = Arc::new(Mutex::new(None));
+        let slot = Mutex::new(Some(super::WinlinkFeed {
+            stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            state: Arc::new(tempo_net::wl2k::SessionState::default()),
+            log: Arc::new(Mutex::new(tempo_app::winlink::SessionLog::default())),
+            outcome: outcome.clone(),
+        }));
+        let mut d = tempo_app::winlink::Driver::new(
+            &tempo_core::winlink::ClientConfig {
+                callsign: "N0CALL".into(),
+                password: "pw".into(),
+            },
+            &root,
+            now,
+        )
+        .unwrap();
+
+        assert_eq!(
+            super::winlink_outbox_cancel_in(&slot, &root, "CANCELME0001"),
+            Err("sessionRunning".to_string()),
+            "Take back went through while a session that had read the outbox was running"
+        );
+
+        let mut wire = Vec::new();
+        for chunk in [
+            &b"[WL2K-5.0-B2FWIHJM$]\r;PQ: 41913235\r"[..],
+            b"FS +\r",
+            b"FF\r",
+        ] {
+            for c in d.feed(chunk) {
+                wire.extend(c);
+            }
+        }
+        let text = String::from_utf8_lossy(&wire);
+        let crossed = text.contains("CANCELME0001") || text.contains("take me back");
+        let anywhere = [OUTBOX_DIR, UNCONFIRMED_DIR, SENT_DIR, DECLINED_DIR]
+            .iter()
+            .any(|f| {
+                tempo_core::winlink::restore::restore(&root.join(f))
+                    .map(|s| !s.index.entries.is_empty())
+                    .unwrap_or(false)
+            });
+        assert!(
+            !crossed || anywhere,
+            "a message crossed and no folder records it (failed: {:?})",
+            d.log().failed()
+        );
+
+        // The session has ended: taking back reaches the outbox again.
+        let later =
+            tempo_core::winlink::compose::build(&draft("later"), b"CANCELME0002".to_vec(), now())
+                .unwrap();
+        outbox.queue(&later, now()).unwrap();
+        *outcome.lock().unwrap() = Some("complete".to_string());
+        assert_eq!(
+            super::winlink_outbox_cancel_in(&slot, &root, "CANCELME0002"),
+            Ok(())
+        );
+        assert!(!outbox.knows(b"CANCELME0002"));
+        // And with no session at all.
+        outbox.queue(&later, now()).unwrap();
+        assert_eq!(
+            super::winlink_outbox_cancel_in(&Mutex::new(None), &root, "CANCELME0002"),
+            Ok(())
         );
         let _ = std::fs::remove_dir_all(&root);
     }

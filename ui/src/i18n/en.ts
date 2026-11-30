@@ -15401,6 +15401,7 @@ export const EN = {
   'mail.reader.loadFailed': 'Could not open this message: {{why}}',
   'mail.reader.reply': 'Reply',
   'mail.reader.cancel': 'Take back',
+  'mail.reader.cancelWhileSession': 'A session is running and has already picked up this message, so it can no longer be taken back. If it does not go, Take back returns when the session ends.',
   'mail.reader.attachment': '{{name}} ({{bytes}} bytes)',
   'mail.account.callsign': 'Callsign',
   'mail.account.password': 'Winlink password',

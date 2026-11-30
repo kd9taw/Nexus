@@ -318,6 +318,40 @@ describe('reading', () => {
     expect(screen.queryByRole('button', { name: t('mail.reader.cancel') })).toBeNull()
   })
 
+  // A running session read the outbox when it started and sends what it read, so a message taken
+  // back mid-session still crosses, and then lands in no folder.
+  it('withholds Take back while a session runs, and says why', async () => {
+    answers.winlink_folder_list = (a: unknown) =>
+      (a as { folder: string }).folder === 'outbox' ? [{ ...ROW, unread: false }] : []
+    answers.winlink_folder_message = { mid: ROW.mid, headers: [], body: 'queued', attachments: [] }
+    answers.winlink_session_status = { ...IDLE, running: true, connected: true, loggedIn: true }
+    render(<MailView />)
+    await screen.findByText(t('mail.session.loggedIn'))
+    fireEvent.click(screen.getByRole('tab', { name: t('mail.folder.outbox') }))
+    fireEvent.click(await screen.findByRole('button', { name: /Radiogram/ }))
+    await screen.findByText('queued')
+    expect((button('mail.reader.cancel') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(t('mail.reader.cancelWhileSession'))).toBeTruthy()
+    fireEvent.click(button('mail.reader.cancel'))
+    expect(called('winlink_outbox_cancel')).toHaveLength(0)
+  })
+
+  it('turns a refusal from a session it had not seen into the same reason', async () => {
+    answers.winlink_folder_list = (a: unknown) =>
+      (a as { folder: string }).folder === 'outbox' ? [{ ...ROW, unread: false }] : []
+    answers.winlink_folder_message = { mid: ROW.mid, headers: [], body: 'queued', attachments: [] }
+    answers.winlink_outbox_cancel = new Error('sessionRunning')
+    render(<MailView />)
+    fireEvent.click(screen.getByRole('tab', { name: t('mail.folder.outbox') }))
+    fireEvent.click(await screen.findByRole('button', { name: /Radiogram/ }))
+    await screen.findByText('queued')
+    answers.winlink_session_status = { ...IDLE, running: true, connected: true }
+    fireEvent.click(button('mail.reader.cancel'))
+    expect(await screen.findByText(t('mail.reader.cancelWhileSession'))).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText('queued')).toBeTruthy()
+  })
+
   it('explains the declined folder, because the wire cannot', async () => {
     render(<MailView />)
     fireEvent.click(screen.getByRole('tab', { name: t('mail.folder.declined') }))

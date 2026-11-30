@@ -4845,6 +4845,7 @@ export const ES: PartialCatalog = {
   "mail.reader.loadFailed": "No se pudo abrir este mensaje: {{why}}",
   "mail.reader.reply": "Responder",
   "mail.reader.cancel": "Retirar",
+  "mail.reader.cancelWhileSession": "Hay una sesión en curso que ya ha tomado este mensaje, así que ya no se puede retirar. Si no sale, «Retirar» vuelve cuando termine la sesión.",
   "mail.reader.attachment": "{{name}} ({{bytes}} bytes)",
   "mail.account.callsign": "Indicativo",
   "mail.account.password": "Contraseña de Winlink",
