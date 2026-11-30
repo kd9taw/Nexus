@@ -149,9 +149,13 @@ const REACH_SETUP = `(() => {
   const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   const vis = (e) => e.closest('[hidden]') == null && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0 && getComputedStyle(e).visibility !== 'hidden'
   const name = (e) => (e.getAttribute('aria-label') || e.textContent || e.title || e.type || e.tagName).replace(/\\s+/g, ' ').trim().slice(0, 28)
-  const topmost = (e) => { const q = e.getBoundingClientRect(); const x = q.left + q.width / 2, y = q.top + Math.min(q.height / 2, 8)
-    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false
-    const t = document.elementFromPoint(x, y); return t != null && (t === e || e.contains(t) || (e.labels && [...e.labels].some((l) => l.contains(t)))) }
+  // Near the top (a control the parked chrome half-covers shows its top first), or at its centre, the point check 3
+  // names: a tall control (a gallery picture) can show its centre in the band the parked strip and bar leave when its top
+  // never gets there.
+  const topmost = (e) => { const q = e.getBoundingClientRect(); const x = q.left + q.width / 2
+    return [q.top + Math.min(q.height / 2, 8), q.top + q.height / 2].some((y) => {
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false
+      const t = document.elementFromPoint(x, y); return t != null && (t === e || e.contains(t) || (e.labels && [...e.labels].some((l) => l.contains(t)))) }) }
   // A box that clips (overflow hidden or clip) is no scroller to the operator, though a script can scroll it: a
   // control reached only by scrolling one is not reached.
   const clipScrolled = (e) => { for (let a = e.parentElement; a && a !== s.parentElement; a = a.parentElement) { const c = getComputedStyle(a)
