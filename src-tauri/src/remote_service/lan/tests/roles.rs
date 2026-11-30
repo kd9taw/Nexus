@@ -314,3 +314,131 @@ fn the_bound_counts_both_roles_together() {
     );
     assert_eq!(book.open_for(Instant::now(), 0, Role::Log), Err("lanFull"));
 }
+
+/// ★ STOPPING A COMPUTER'S OPERATING ENDS ITS CONTROL AT ONCE, WHATEVER THE STORE SAYS: as Remove
+/// does, out of memory and its control released before the credential store is written, so a store
+/// that refuses the write leaves no control behind. Its logging stays.
+#[tokio::test]
+async fn stopping_operating_ends_control_even_when_the_store_refuses() {
+    use super::ceremony::{acquire_as_paired, controls, lan_on};
+    let s = shack(home());
+    let scratch = Scratch::new();
+    let lan = lan_on(&s, &scratch);
+    let book = s.shared.desk.as_ref().unwrap().book.clone();
+    book.grant(&s.device, Role::Log).unwrap();
+    let (_stop, stop) = watch::channel(false);
+    let (mut socket, _, acquired) = acquire_as_paired(&s, &s.computer, PEER, stop).await;
+    assert_eq!(
+        acquired["value"]["phase"], "controlling",
+        "premise: {acquired}"
+    );
+    assert!(controls(&s, &s.device), "premise");
+    s.store.locked.store(true, Ordering::SeqCst);
+    let _ = lan.revoke_role(&s.device, Role::Operate);
+    assert!(
+        !controls(&s, &s.device),
+        "control outlived stopping its operating"
+    );
+    assert!(
+        next(&mut socket).await["closed"].is_string(),
+        "the session outlived stopping its operating"
+    );
+    assert_eq!(book.paired(&s.computer.pin), None);
+    assert_eq!(
+        book.logs(&s.computer.pin),
+        Some(s.device.clone()),
+        "its logging stays"
+    );
+}
+
+/// ★ THE SWEEP TAKES ONLY OPERATING: a computer whose operating was stopped (its key kept as
+/// removed) keeps its logging through the sweep that runs at launch and after each list.
+#[test]
+fn the_removed_key_sweep_takes_only_operating() {
+    let station_key = fixture_key();
+    let operator = Computer::new();
+    let store = LanStore::holding(&station_key, STATION, &[(&operator.pin, "Shack laptop")]);
+    let book = book_on(&store);
+    book.grant(&operator.device, Role::Log).unwrap();
+    let vault = crate::remote_service::tests::MemoryVault::default();
+    let enrolment = super::super::enrol::Enrolment::kept_in(Arc::new(vault), || 1_800_000_000);
+    enrolment.load();
+    enrolment
+        .remove(&[tempo_client::hex(&operator.pin)])
+        .unwrap();
+    // A key kept as removed that still operates (its removal not kept by the book): the sweep
+    // takes its operating, and only that.
+    let authority = Authority::default();
+    super::super::expire(&book, &authority, &enrolment);
+    assert_eq!(book.paired(&operator.pin), None, "operating taken");
+    assert_eq!(
+        book.logs(&operator.pin),
+        Some(operator.device.clone()),
+        "the sweep took its logging"
+    );
+    let kept = book_on(&store);
+    assert_eq!(kept.logs(&operator.pin), Some(operator.device.clone()));
+    assert_eq!(kept.paired(&operator.pin), None);
+}
+
+/// ★ TAKING THE LOG ROLE IS KEPT EVEN WHEN THE OPERATE ENTRY DOES NOT READ: the roles entry is
+/// written on its own, so a restart does not bring a removed logger back.
+#[test]
+fn a_log_revoke_is_kept_when_the_operate_entry_does_not_read() {
+    let station_key = fixture_key();
+    let operator = Computer::new();
+    let store = LanStore::holding(&station_key, STATION, &[(&operator.pin, "Shack laptop")]);
+    let book = book_on(&store);
+    let logger = Computer::new();
+    book.add_as(logger.pin, "Op PC 2", STATION, Role::Log)
+        .unwrap();
+    *store.devices.lock().unwrap() = Some("{not a list".into());
+    let broken = book_on(&store);
+    assert_eq!(
+        broken.logs(&logger.pin),
+        Some(logger.device.clone()),
+        "premise"
+    );
+    assert!(broken.revoke(&logger.device, Role::Log).unwrap());
+    assert_eq!(
+        book_on(&store).logs(&logger.pin),
+        None,
+        "back after a restart"
+    );
+    assert_eq!(
+        store.devices.lock().unwrap().as_deref(),
+        Some("{not a list"),
+        "the operate entry that does not read is never written over"
+    );
+}
+
+/// An unknown role closes the connection and pairs nothing, for either role, and does not burn the
+/// window.
+#[tokio::test]
+async fn an_unknown_role_never_pairs() {
+    let s = shack(home());
+    let book = s.shared.desk.as_ref().unwrap().book.clone();
+    let (_stop, stop) = watch::channel(false);
+    book.open_for(Instant::now(), 0, Role::Operate).unwrap();
+    let c = Computer::new();
+    for bad in ["Operate", "LOG", "both", ""] {
+        let (_task, p) = dial_pairing(&s, &c.key, "192.168.1.40:50000", stop.clone()).await;
+        let mut p = p.unwrap();
+        let ours = nonce();
+        send(
+            &mut p.socket,
+            json!({"type":"pair","protocol":VERSIONS.0,"stream":VERSIONS.1,
+                "operation":VERSIONS.2,"name":"Den PC","nonce":hex(&ours),"role":bad}),
+        )
+        .await;
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            let _ = next(&mut p.socket).await;
+        })
+        .await;
+        assert!(
+            book.paired(&c.pin).is_none() && book.logs(&c.pin).is_none(),
+            "{bad}"
+        );
+    }
+    assert!(book.pairing(Instant::now()), "window not burnt");
+}

@@ -152,7 +152,7 @@ fn other_than(code: &[u8; 8]) -> [u8; 8] {
 /// Welcomed on a connection of its own, with the shack's key pinned, then the state and an
 /// acquire, with no grant given by the test: control only if the station gives it. The socket, the
 /// session the station stamped, and the acquire's answer.
-async fn acquire_as_paired(
+pub(super) async fn acquire_as_paired(
     s: &Shack,
     computer: &Computer,
     peer: &str,
@@ -175,7 +175,7 @@ async fn acquire_as_paired(
 
 /// LAN on at this station, from `s`'s own book, with no socket of its own: the shack's grants and
 /// presses, with connections dialled straight into `channel::connection`.
-fn lan_on(s: &Shack, scratch: &Scratch) -> Lan {
+pub(super) fn lan_on(s: &Shack, scratch: &Scratch) -> Lan {
     let lan = switch_for(
         s,
         scratch,
@@ -186,7 +186,7 @@ fn lan_on(s: &Shack, scratch: &Scratch) -> Lan {
     lan
 }
 
-fn controls(s: &Shack, device: &str) -> bool {
+pub(super) fn controls(s: &Shack, device: &str) -> bool {
     s.shared.authority.local_status()["controlDevices"]
         .as_array()
         .unwrap()

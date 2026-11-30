@@ -716,6 +716,9 @@ impl Book {
             .writing
             .lock()
             .map_err(|_| "credentialStoreUnavailable")?;
+        // The roles entry first and on its own: an operate entry that does not read must not keep
+        // a log role taken away from being written.
+        let loggers = self.keep_loggers();
         let record = {
             let kept = self.kept.lock().map_err(|_| "credentialStoreUnavailable")?;
             match (&kept.key, &kept.devices) {
@@ -724,10 +727,9 @@ impl Book {
                     devices: devices.iter().map(Device::record).collect(),
                 },
                 // Nothing was read, so nothing is written over what the store holds.
-                _ => return Ok(()),
+                _ => return loggers,
             }
         };
-        let loggers = self.keep_loggers();
         let operators =
             if !record.devices.is_empty() && self.vault.save_lan_devices(&record).is_ok() {
                 Ok(())
@@ -883,7 +885,19 @@ impl Book {
     /// first, so its session on that lane is refused at once, then out of the store
     /// ([`Self::keep`]'s rule). A computer left with no role is no longer paired. Whether it held
     /// the role.
+    #[cfg(test)]
     pub fn revoke(&self, device: &str, role: Role) -> Result<bool, &'static str> {
+        let removed = self.drop_role(device, role);
+        if removed {
+            self.keep()?;
+        }
+        Ok(removed)
+    }
+
+    /// The first half of taking a role away: `role` taken from `device` in memory only, so that lane
+    /// refuses it at once. Whether it held the role. The store follows with [`Self::keep`], after
+    /// anything that must not wait on it — the station control a computer loses with *operate*.
+    pub fn drop_role(&self, device: &str, role: Role) -> bool {
         let removed = self.kept.lock().is_ok_and(|mut kept| {
             let list = match role {
                 Role::Operate => kept.devices.as_mut(),
@@ -897,9 +911,8 @@ impl Book {
         });
         if removed {
             self.revised();
-            self.keep()?;
         }
-        Ok(removed)
+        removed
     }
 
     /// A new LAN key with nobody paired to it, kept in the store: the second half of a reset. The

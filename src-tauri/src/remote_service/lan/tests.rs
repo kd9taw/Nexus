@@ -1569,7 +1569,13 @@ fn switch_with(
             engine: s.shared.engine.clone(),
             feeds: s.shared.feeds.clone(),
             book,
-            enrolment: Arc::default(),
+            // The shack's own, so a test that set one (`enrol::enrolling`) has the switch use it too.
+            enrolment: s
+                .shared
+                .desk
+                .as_ref()
+                .map(|desk| desk.enrolment.clone())
+                .unwrap_or_default(),
             resolve,
             advertise,
             firewall,

@@ -3291,7 +3291,10 @@ impl Controller {
                         let vault = &*self.accounts.vault;
                         let in_book = self.control.lock().ok().is_some_and(|control| {
                             control.lan.as_deref().is_some_and(|book| {
-                                book.status().devices.iter().any(|c| c.key == lan)
+                                book.status()
+                                    .devices
+                                    .iter()
+                                    .any(|c| c.operate && c.key == lan)
                             })
                         });
                         let _ = Self::keep_for_lan(
@@ -3356,7 +3359,12 @@ impl Controller {
                 return;
             };
             let book: Vec<String> = control.lan.as_deref().map_or_else(Vec::new, |lan| {
-                lan.status().devices.into_iter().map(|c| c.key).collect()
+                lan.status()
+                    .devices
+                    .into_iter()
+                    .filter(|c| c.operate)
+                    .map(|c| c.key)
+                    .collect()
             });
             let ties = control.enrolment.ties();
             let now = now_ms();

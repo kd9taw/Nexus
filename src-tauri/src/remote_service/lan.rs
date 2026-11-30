@@ -549,20 +549,37 @@ impl Lan {
     /// Give `role` to a paired computer, at the shack, with no code: a press of the shack's
     /// alone. The store can block, as for [`Lan::revoke`].
     pub fn grant_role(&self, device: &str, role: Role) -> Result<(), &'static str> {
-        self.state.book.grant(device, role)
+        self.state.book.grant(device, role)?;
+        // Giving *operate* at the shack is the shack's word on operating, as a pairing for it is: a
+        // removal kept for the computer's key is lifted, or the sweep would take it again.
+        if role == Role::Operate {
+            let pin = self
+                .state
+                .book
+                .view(Instant::now())
+                .devices
+                .into_iter()
+                .find(|d| d.id == device)
+                .and_then(|d| pairing::hex32(&d.key))
+                .ok_or("unavailable")?;
+            self.state.enrolment.paired_by_code(&pin)?;
+        }
+        Ok(())
     }
 
     /// Take `role` from a paired computer, at the shack, keeping any other it holds. Taking
     /// *operate* ends its station control at once, as a removal does. The store can block, as for
     /// [`Lan::revoke`].
     pub fn revoke_role(&self, device: &str, role: Role) -> Result<(), &'static str> {
-        if !self.state.book.revoke(device, role)? {
+        // As Remove: out of memory, its control released, and only then the store — so a store
+        // that refuses the write never leaves a computer in control.
+        if !self.state.book.drop_role(device, role) {
             return Err("invalidRequest");
         }
         if role == Role::Operate {
             release(&self.state.authority, &[device.to_string()]);
         }
-        Ok(())
+        self.state.book.keep()
     }
 
     /// Close the pairing window before its ten minutes are up.
@@ -659,18 +676,22 @@ fn release(authority: &Authority, devices: &[String]) {
 /// cache, as does every one when the store will not keep the book: the LAN still refuses each at
 /// every admission. A computer removed at the shack whose removal the book's store did not keep
 /// (`enrol::Enrolment::is_removed`) is taken out with them.
+///
+/// ⛔ It takes OPERATING only: a sign-in's age and a removal at the shack are both about operating,
+/// so a computer that also logs keeps its logging.
 fn expire(book: &Book, authority: &Authority, enrolment: &enrol::Enrolment) {
     let removed = book
         .view(Instant::now())
         .devices
         .into_iter()
+        .filter(|computer| computer.operate)
         .filter_map(|computer| pairing::hex32(&computer.key))
         .filter(|pin| enrolment.is_removed(pin));
     let gone: Vec<[u8; 32]> = enrolment
         .expired()
         .into_iter()
         .chain(removed)
-        .filter(|pin| book.forget(&device_id(pin)))
+        .filter(|pin| book.drop_role(&device_id(pin), Role::Operate))
         .collect();
     if gone.is_empty() {
         return;

@@ -2005,3 +2005,39 @@ async fn a_log_pairing_never_touches_operatings_enrolment() {
     assert_eq!(answer["type"], "paired", "{answer}");
     assert!(!enrolment.is_removed(&newcomer.pin), "control");
 }
+
+/// ★ GIVING OPERATING BACK AT THE SHACK IS THE SHACK'S WORD ON OPERATING: a computer whose operating
+/// was stopped (its key kept as removed), given operating again by a press at the shack, has its
+/// removal lifted, so the sweep that runs at launch and after each list does not take it again.
+/// Its logging stays throughout.
+#[tokio::test(flavor = "multi_thread")]
+async fn giving_operating_back_lifts_the_removal() {
+    use super::super::book::Role;
+    let mut s = shack(home());
+    let scratch = Scratch::new();
+    let vault = caching(Vec::new());
+    let enrolment = Arc::new(lan_enrol::Enrolment::kept_in(
+        Arc::new(vault.clone()),
+        fixture_now,
+    ));
+    enrolment.load();
+    enrolling(&mut s, enrolment.clone());
+    let lan = super::ceremony::lan_on(&s, &scratch);
+    let book = s.shared.desk.as_ref().unwrap().book.clone();
+    book.grant(&s.device, Role::Log).unwrap();
+    // Stop its operating, as the shack's press does: its key kept as removed, then operate taken.
+    enrolment
+        .remove(&[tempo_client::hex(&s.computer.pin)])
+        .unwrap();
+    lan.revoke_role(&s.device, Role::Operate).unwrap();
+    assert!(enrolment.is_removed(&s.computer.pin), "premise");
+    lan.grant_role(&s.device, Role::Operate).unwrap();
+    assert!(!enrolment.is_removed(&s.computer.pin), "the removal stands");
+    lan.expire();
+    assert_eq!(
+        book.paired(&s.computer.pin),
+        Some(s.device.clone()),
+        "the sweep undid the press"
+    );
+    assert_eq!(book.logs(&s.computer.pin), Some(s.device.clone()));
+}

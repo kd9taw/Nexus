@@ -3232,12 +3232,26 @@ async fn stopping_a_computers_operating_ends_every_operating_road_and_keeps_its_
     let mut again = row;
     again["generation"] = 4.into();
     *cloud.devices.lock().unwrap() = json!({ "devices": [again] }).to_string();
-    service.action(Action::Refresh {}).await.unwrap();
+    let status = service.action(Action::Refresh {}).await.unwrap();
     assert!(
         pinned(&service).is_empty(),
         "granted again on its old proof"
     );
     assert!(on_tunnel(&service).is_empty());
+    // The sweep after the list it read took nothing more: still logging.
+    let shown = status
+        .lan
+        .as_ref()
+        .unwrap()
+        .devices
+        .iter()
+        .find(|d| d.id == lan_id)
+        .map(|d| (d.operate, d.log));
+    assert_eq!(
+        shown,
+        Some((false, true)),
+        "its logging went with the sweep"
+    );
 }
 
 /// ★ REMOVE IN YOUR COMPUTERS ENDS ITS ROAD ON THIS NETWORK TOO: the same computer, removed from the
