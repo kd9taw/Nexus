@@ -1199,7 +1199,10 @@ button.rw-band {
 /* ── THE ONE-LINE RADIO HEAD (`RadioHeadLine`: the `radioHeadLine` panel of a Simple board) ─────────────────────────────
    One row: the band menu, the mode, the dial, the S meter as one bar, CW's speed, and ⋯ Radio at the right end.
    56 px: its controls at the Simple layout's 32 px floor and the dial's own type. It never wraps and never grows by
-   state: a group that does not fit is cut at the row's end (`clip`), because Stop TX stands right under the head. */
+   state: a group that does not fit is cut at the row's end (`clip`), because Stop TX stands right under the head.
+   Below md it is two rows (`data-rows`, from the frame's width class, as FT's radio line): the band menu, the mode
+   and the dial over the meter, CW's speed and ⋯ Radio, each row 40 px and clipped as the one row is, the dial at
+   22 px. Its height is then the width class's, never the state's. */
 .radio-head {
   display: flex;
   flex-direction: row;
@@ -1255,6 +1258,28 @@ button.rw-band {
   min-width: 4.2em;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+.radio-head[data-rows='2'] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  height: auto;
+  padding: var(--space-1) var(--space-3);
+}
+.radio-head-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-3);
+  height: 40px;
+  min-width: 0;
+  overflow-x: clip;
+}
+.radio-head-row > * {
+  flex: none;
+}
+.radio-head[data-rows='2'] .radio-head-dial .readout-val {
+  font-size: calc(22px * var(--text-scale));
 }
 /* The S meter as one bar row (components/SMeter `SMeterRow`). */
 .smeter-row {

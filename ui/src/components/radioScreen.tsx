@@ -38,8 +38,11 @@
 //     operator's own from it, and its head keeps its own height.
 //   · THE ONE-LINE RADIO HEAD (`RadioHeadLine`, the `radioHeadLine` panel a Simple board holds) is the cockpit's own
 //     controls on one row (the band menu, the mode, the dial, the S meter, CW's speed) and ⋯ Radio, whose drawer at
-//     the top of the canvas holds the head panes the board does not (components/FrameSheet `CanvasDrawer`). Nothing
-//     in the line or the drawer keys or stops anything.
+//     the top of the canvas holds the head panes the board does not (components/FrameSheet `CanvasDrawer`). Below md
+//     it is two rows (the band menu, the mode and the dial; then the meter, CW's speed and ⋯ Radio), chosen from the
+//     frame's width class as FT's radio line's are (`radioLineRows`), so its height moves only with the width class,
+//     never by state, and ⋯ Radio and the speed's − and + stay whole where one row cut them. Nothing in the line or
+//     the drawer keys or stops anything.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../i18n'
@@ -47,6 +50,7 @@ import { useShellSlot } from '../shell/shellSlots'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { loadKeyerFold, saveKeyerFold } from '../features/keyerFold'
 import { useFrameInfo } from '../features/boards/BoardFrame'
+import { radioLineRows } from '../features/widgets/ft/RadioLine'
 import { CW_BOARD, PHONE_BOARD, RADIO_ARRANGEMENTS, radioBoardArranged, type RadioArrangement } from '../features/widgets/radio/radioBoards'
 import { addWidget, boardHas, removeWidget, type EditContext, type EditResult } from '../features/boards/boardEdit'
 import { isFactoryBoardId, mayStandInHead, type Board } from '../features/boards/boardSchema'
@@ -534,18 +538,25 @@ const RADIO_MORE = '⋯'
 
 /** THE ONE-LINE RADIO HEAD of a Phone or CW Simple board (see the header): the cockpit's own controls, each handed
  *  in as the element the cockpit built from its own state and handlers, in the screens' order (band first, then
- *  mode), and ⋯ Radio at the right end. `drawer`: the head panes the board does not hold, by id, each the cockpit's
- *  own element for that pane; an element is drawn in the drawer only, never twice. */
+ *  mode), and ⋯ Radio at the right end; below md, two rows from the frame's width class. `drawer`: the head panes the
+ *  board does not hold, by id, each the cockpit's own element for that pane; an element is drawn in the drawer only,
+ *  never twice. */
 export function RadioHeadLine({ band, mode, dial, meter, extra, drawer }: { band: ReactNode; mode: ReactNode; dial: ReactNode; meter?: ReactNode; extra?: ReactNode; drawer: ReadonlyArray<readonly [id: string, pane: ReactNode]> }) {
   const sheets = useFrameSheets()
   const drawerId = useSheetDomId()
   useSheetOwner('radio')
+  const { tier } = useFrameInfo()
+  const rows = radioLineRows(tier)
   const panes = drawer.filter(([, pane]) => pane != null && pane !== false)
-  return (
-    <div className="radio-head">
+  const lead = (
+    <>
       <div className="radio-head-band">{band}</div>
       <div className="radio-head-mode">{mode}</div>
       <div className="radio-head-dial">{dial}</div>
+    </>
+  )
+  const rest = (
+    <>
       {meter != null && <div className="radio-head-meter">{meter}</div>}
       {extra}
       <span className="radio-head-spring" />
@@ -553,6 +564,21 @@ export function RadioHeadLine({ band, mode, dial, meter, extra, drawer }: { band
         <span aria-hidden="true">{RADIO_MORE}</span>
         {t('simple.radio.label')}
       </SheetButton>
+    </>
+  )
+  return (
+    <div className="radio-head" data-rows={rows}>
+      {rows === 1 ? (
+        <>
+          {lead}
+          {rest}
+        </>
+      ) : (
+        <>
+          <div className="radio-head-row">{lead}</div>
+          <div className="radio-head-row">{rest}</div>
+        </>
+      )}
       {sheets.open === 'radio' && (
         <CanvasDrawer id={drawerId} label={t('simple.radio.aria')} className="radio-drawer">
           {panes.map(([id, pane]) => (

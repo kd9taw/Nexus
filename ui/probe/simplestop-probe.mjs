@@ -38,7 +38,14 @@
 //      dock merely 20 px taller is absorbed by the canvas, by design: it moves nothing above it. The probe prints
 //      that reading beside the two.)
 //
-// SCOPE. SIMPLESTOP_VIEWS ("FT,CW"), SIMPLESTOP_SIZES ("1280x720") and SIMPLESTOP_STATES ("plain,keyed") narrow a run.
+// (h) THE HEAD LINE (Phone's and CW's one-line radio head, `.radio-head`), in the Simple layout at 514×768 (xs), 800×768,
+//     1093×614 (sm), 1280×720, 1366×768 and 1920×1080, in English, and at 514 and 800 in Russian too: every control of
+//     the head (the band menu, the mode, the dial, CW's speed − and +, ⋯ Radio) is WHOLE inside the head's box and the
+//     TOPMOST thing at its centre; below md the head draws two rows (`data-rows`, from the frame's width class), from md
+//     one. The head's box and Stop TX's are printed per size, the before/after reading of a change to the head. Its
+//     CONTROL: the head squeezed to 300 px must be caught.
+//
+// SCOPE. SIMPLESTOP_VIEWS ("FT,CW"), SIMPLESTOP_SIZES ("1280x720") and SIMPLESTOP_STATES ("plain,keyed") narrow a run; SIMPLESTOP_HEAD=only runs (h) alone.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { startApp, sleep } from './realapp.mjs'
@@ -446,11 +453,69 @@ async function plantedControls(p, always) {
   await apply(p, STATES.plain, 'operate')
 }
 
+/** (h) THE HEAD LINE: the sizes and languages it is read at ([w, h, pct, locale]). */
+const HEAD_AT = [[514, 768, 100, 'en'], [514, 768, 100, 'ru'], [800, 768, 100, 'en'], [800, 768, 100, 'ru'], [1366, 768, 125, 'en'], [1280, 720, 100, 'en'], [1366, 768, 100, 'en'], [1920, 1080, 100, 'en']]
+const HEAD_READ = `(() => {
+  const f = ${FRAME}; if (!f) return null
+  const head = [...f.querySelectorAll('.radio-head')].find((e) => e.getBoundingClientRect().width > 1)
+  if (!head) return { noHead: true }
+  const hb = head.getBoundingClientRect()
+  const ctl = [...head.querySelectorAll('button, select, input, [role=button], a[href]')].filter((e) => !e.closest('.radio-drawer') && e.getBoundingClientRect().width > 1)
+  const bad = []
+  for (const e of ctl) {
+    const r = e.getBoundingClientRect()
+    const nm = (e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent || e.className).trim().slice(0, 24)
+    if (!(r.left >= hb.left - 0.5 && r.right <= hb.right + 0.5 && r.top >= hb.top - 0.5 && r.bottom <= hb.bottom + 0.5)) { bad.push(nm + ' cut at ' + Math.round(r.left) + '..' + Math.round(r.right) + ' in ' + Math.round(hb.left) + '..' + Math.round(hb.right)); continue }
+    const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    if (!(t === e || e.contains(t))) bad.push(nm + ' under ' + (t ? String(t.className || t.tagName).split(' ')[0] : 'nothing'))
+  }
+  const stop = [...f.querySelectorAll('.cockpit-txstrip .op-btn.stop:not([data-stop-mirror])')].find((e) => e.getBoundingClientRect().width > 1)
+  const bx = (r) => [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10)
+  return { tier: f.getAttribute('data-frame-tier'), rows: head.getAttribute('data-rows'), head: bx(hb), stop: stop ? bx(stop.getBoundingClientRect()) : null,
+    controls: ctl.length, more: !!head.querySelector('.radio-head-more'), speed: head.querySelectorAll('.radio-head-speed > button').length, bad }
+})()`
+const headReads = []
+async function headSweep(label, route, [w, h, pct, loc]) {
+  const size = at(w, h, pct)
+  const where = `${label} ${lab([w, h, pct])} ${loc}`
+  const storage = { 'nexus-layout': 'simple', 'nexus.locale': loc, 'probe.radio': JSON.stringify(RADIO[route]) }
+  const p = await app.openPage(route, size, storage)
+  try {
+    let m = null
+    for (let i = 0; i < 80 && !(m && !m.noHead); i++) { await sleep(400); m = await p.evaluate(HEAD_READ).catch(() => null) }
+    if (!m || m.noHead) { never++; console.log(`  NEVER DREW (h) ${where}: no head line`); return }
+    await sleep(800)
+    m = await p.evaluate(HEAD_READ)
+    checks++
+    headReads.push({ where, ...m })
+    console.log(`  (h) ${where}: frame ${m.tier}, rows ${m.rows ?? '—'}, head ${m.head}, Stop TX ${m.stop}, ${m.controls} controls${m.bad.length ? ', CUT: ' + m.bad.join('; ') : ''}`)
+    if (!m.more) red(`(h) ${where}`, '⋯ Radio is not drawn')
+    if (label === 'CW' && m.speed !== 2) red(`(h) ${where}`, `CW's speed − and + are not both drawn (${m.speed})`)
+    for (const b of m.bad) red(`(h) ${where}`, b)
+    const small = m.tier === 'xs' || m.tier === 'sm'
+    if (m.rows !== (small ? '2' : '1')) red(`(h) ${where}`, `the head draws ${m.rows ?? 'no'} rows on a ${m.tier} frame (${small ? 2 : 1} wanted)`)
+    // The control, once per screen at 1366×768: the head squeezed to 300 px must cut a control.
+    if (w === 1366 && pct === 100) {
+      await p.evaluate(`(() => { const st = document.createElement('style'); st.id = 'probe-plant'; st.textContent = '.radio-head { width: 300px !important; max-width: 300px !important }'; document.head.appendChild(st); return 1 })()`)
+      await frames(p)
+      const c = await p.evaluate(HEAD_READ)
+      const caught = !!c && c.bad.length > 0 && m.bad.length === 0
+      controls.push({ name: `(h) ${label}: the head squeezed to 300 px`, caught, detail: `${c?.bad.length} cut` })
+      console.log(`  control ${caught ? 'caught' : 'NOT CAUGHT'}: (h) ${label}: the head squeezed to 300 px (${c?.bad.length} cut)`)
+    }
+  } finally {
+    await p.close().catch(() => {})
+  }
+}
+
 const t0 = Date.now()
 try {
-  for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
+  if (process.env.SIMPLESTOP_HEAD !== 'only') for (const [label, route] of VIEWS.filter(([l]) => wantViews.includes(l))) {
     const sizes = [...DESIGNED, ...(MAIN.has(label) ? EXTRA : [])].filter(([w, h, pct]) => !wantSizes || wantSizes.includes(`${at(w, h, pct).w}x${at(w, h, pct).h}`) || wantSizes.includes(`${w}x${h}`))
     for (const size of sizes) await sweep(label, route, size)
+  }
+  for (const [label, route] of [['Phone', 'phone'], ['CW', 'cw']].filter(([l]) => wantViews.includes(l))) {
+    for (const s of HEAD_AT) await headSweep(label, route, s)
   }
 } finally {
   await app.stop()
@@ -470,11 +535,11 @@ for (const r of readings.filter((x) => MAIN.has(x.label) && x.size[2] === 100 &&
 }
 console.log(`\nsimplestop: ${checks} reads in ${Math.round((Date.now() - t0) / 1000)} s; ${reds.length} red; ${controls.filter((c) => c.caught).length} of ${controls.length} controls caught; ${never} never drew`)
 for (const r of reds.slice(0, 60)) console.log(`  RED ${r}`)
-const plantedRan = wantViews.includes('FT') && (!wantSizes || wantSizes.includes('1280x720'))
+const plantedRan = process.env.SIMPLESTOP_HEAD !== 'only' && wantViews.includes('FT') && (!wantSizes || wantSizes.includes('1280x720'))
 const uncaught = controls.filter((c) => !c.caught)
-if (plantedRan && controls.length < 4) console.log(`  CONTROLS: only ${controls.length} of 4 ran: the checks they stand for may not be able to fail`)
+if (plantedRan && controls.filter((c) => !c.name.startsWith('(h)')).length < 4) console.log(`  CONTROLS: only ${controls.filter((c) => !c.name.startsWith('(h)')).length} of 4 ran: the checks they stand for may not be able to fail`)
 for (const c of uncaught) console.log(`  CONTROL NOT CAUGHT: ${c.name}: its check cannot fail (${c.detail})`)
 if (checks === 0) { console.log('simplestop: nothing was read (the filters named no screen at any size): that is not a pass'); process.exit(2) }
 if (never > 0) process.exit(2)
-if (reds.length > 0 || uncaught.length > 0 || (plantedRan && controls.length < 4)) process.exit(1)
+if (reds.length > 0 || uncaught.length > 0 || (plantedRan && controls.filter((c) => !c.name.startsWith('(h)')).length < 4)) process.exit(1)
 console.log('simplestop: PASS')
