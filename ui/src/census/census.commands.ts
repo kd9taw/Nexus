@@ -459,6 +459,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   uploadLotwReport: 'outward',
   uploadLotwReportByIds: 'outward',
   useSingleRadio: 'outward',
+  webviewProbe: 'outward', // the window's own timings around a decode pass, to the diagnostic log
   wrlPushQso: 'outward',
 
   // ── read ────────────────────────────────────────────────────────────────────────────────────────────

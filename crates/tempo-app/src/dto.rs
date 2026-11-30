@@ -5459,7 +5459,7 @@ pub struct AppSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ft8_step_down: Option<Ft8StepDown>,
     /// What the current FT tier's full decode pass costs this computer, for the readout in
-    /// Settings ▸ Digital ▸ Decoder. Absent until a pass of this mode has been measured.
+    /// Settings ▸ FT8 / FT4 ▸ Decoder. Absent until a pass of this mode has been measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decode_load: Option<DecodeLoad>,
     /// Mirror of `Settings::b4_match_mode` so display surfaces (the recall Dupe badge) apply

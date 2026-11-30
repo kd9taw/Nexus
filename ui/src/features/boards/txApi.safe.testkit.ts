@@ -107,5 +107,5 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'syncLotwReport', 'syncQrz', 'tciProbe', 'testCat', 'testRadioCat', 'uiStateLoad',
   'uiStateSave', 'undoHistoryRun', 'undoQsoChange', 'undoableHistoryRuns', 'updateInstallBlock',
   'updateRoute', 'uploadBacklog', 'uploadLotwReport', 'uploadLotwReportByIds',
-  'useSingleRadio', 'workSpot', 'workSpotRecall', 'wrlPushQso',
+  'useSingleRadio', 'webviewProbe', 'workSpot', 'workSpotRecall', 'wrlPushQso',
 ]

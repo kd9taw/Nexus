@@ -19764,7 +19764,7 @@ impl RadioLoop {
                     // And to the diagnostic log: a Windows build has no console, so stderr
                     // alone never told the operator that a period's decode was lost.
                     tempo_core::applog::warn("decode", &dropped);
-                    // And to the decoder readout (Settings ▸ Digital ▸ Decoder): display only.
+                    // And to the decoder readout (Settings ▸ FT8 / FT4 ▸ Decoder): display only.
                     eng.note_dropped_decode();
                     // ⭐ BUILD THIS OVER WITH THE ENGINE MUTEX RELEASED.
                     //

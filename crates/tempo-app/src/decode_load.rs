@@ -5,7 +5,7 @@
 //! timed start to finish on the decode worker, whichever decoder runs it, and carries what it ran:
 //! the tier, the JTDX-style preset (or the standard decoder), and the threads it used. The engine
 //! keeps the last [`WINDOW`] of them ([`LoadTracker`]) with the periods the radio loop had to drop
-//! because the worker was still busy, and shows one line in Settings ▸ Digital ▸ Decoder
+//! because the worker was still busy, and shows one line in Settings ▸ FT8 / FT4 ▸ Decoder
 //! ([`crate::dto::DecodeLoad`]).
 //!
 //! # The contract: nothing here changes what is decoded or when
