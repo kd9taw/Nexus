@@ -60,6 +60,9 @@
 //!   and would be refused as replays. Whoever answers a Client's hello treats a Client whose largest
 //!   number is under the high-water it holds as such a store, and has it draw a new outbox identity
 //!   ([`OUTBOX_ID`]) — the mirror of the epoch rule below.
+//! - **`share_joins`**: at Home, the outboxes a join is open for ([`LogDb::open_join`]): the only
+//!   ones whose import ([`super::share_wire::ShareOp::Import`]) Home takes, and each only until its
+//!   last chunk is in. A join is a once-per-outbox event; a computer that leaves draws a new outbox.
 //! - **`share_link`**: at a Client, the Home it follows — the station, the epoch its copy is of, and
 //!   the last feed number applied. One row or none. The cursor moves **in the transaction that
 //!   writes the feed's rows** ([`super::sqlite::Batch::cursor`]): a crash between the two re-reads
@@ -173,6 +176,10 @@ CREATE TABLE IF NOT EXISTS share_refused (
   why     TEXT    NOT NULL,     -- Home's reason, as the wire names it
   row_now TEXT,                 -- the contact as Home held it, own-log ADIF; NULL: gone
   at_unix INTEGER NOT NULL      -- when Home's answer came
+);
+CREATE TABLE IF NOT EXISTS share_joins (
+  client TEXT PRIMARY KEY NOT NULL,  -- the computer and its outbox, as the lane names them
+  done   INTEGER NOT NULL DEFAULT 0  -- 1: its import is all in; no other is taken from it
 );
 CREATE TABLE IF NOT EXISTS share_link (
   one     INTEGER PRIMARY KEY CHECK (one = 1),
@@ -532,6 +539,47 @@ impl LogDb {
         })?;
         self.conn.execute("VACUUM INTO ?1", [path])?;
         Ok(())
+    }
+
+    /// At Home, open a join for `client`, once: answers whether its import may be taken now — true
+    /// for a join opened now or still open, false for one already done.
+    pub fn open_join(&mut self, client: &str) -> Result<bool> {
+        self.conn.execute(
+            "INSERT INTO share_joins (client, done) VALUES (?1, 0) ON CONFLICT(client) DO NOTHING",
+            [client],
+        )?;
+        self.join_open(client)
+    }
+
+    /// At Home, whether a join is open for `client`: its import may be taken.
+    pub fn join_open(&self, client: &str) -> Result<bool> {
+        let done: Option<bool> = self
+            .conn
+            .query_row(
+                "SELECT done FROM share_joins WHERE client = ?1",
+                [client],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(done == Some(false))
+    }
+
+    /// At Home, `client`'s join is all in: no import is taken from that outbox again.
+    pub fn close_join(&mut self, client: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE share_joins SET done = 1 WHERE client = ?1",
+            [client],
+        )?;
+        Ok(())
+    }
+
+    /// At a Client, whether its outbox holds a join's import still to send.
+    pub fn outbox_has_import(&self) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM share_outbox WHERE op LIKE '{\"kind\":\"import\"%')",
+            [],
+            |r| r.get(0),
+        )?)
     }
 
     /// The changes Home did not take, oldest first.

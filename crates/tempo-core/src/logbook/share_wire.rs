@@ -131,6 +131,11 @@ pub enum ToHome {
         epoch: Option<i64>,
         /// The last feed number the Client applied.
         cursor: u64,
+        /// The Client is joining: its outbox holds its log as a join's import
+        /// ([`ShareOp::Import`]). Home takes an import only from an outbox it has opened a join
+        /// for, once.
+        #[serde(default)]
+        join: bool,
     },
     /// One outbox entry.
     #[serde(rename_all = "camelCase")]
@@ -297,8 +302,9 @@ pub enum ShareOp {
         #[serde(with = "id_text")]
         id: RecordId,
     },
-    /// Chunk `chunk` (from 0) of an import of `of` chunks, through Home's own import and its
-    /// duplicate rule.
+    /// Chunk `chunk` (from 0) of a joining computer's log, `of` chunks, through Home's own import
+    /// and its duplicate rule. Sent only by a join, and taken only from an outbox Home has opened
+    /// a join for; Home keeps nothing of a record but the contact and its upload stamps.
     #[serde(rename_all = "camelCase")]
     Import {
         chunk: u32,

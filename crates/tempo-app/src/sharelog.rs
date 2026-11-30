@@ -168,6 +168,16 @@ pub fn as_from_a_peer(rec: &mut QsoRecord) {
     rec.extra.retain(|(k, _)| !is_bookkeeping(k));
 }
 
+/// A contact as Home keeps it from a joining computer's log: [`as_from_a_peer`], but its upload
+/// stamps kept — the one thing the operator decided a join is trusted with, so a contact that
+/// computer already sent is not sent again. Never a confirmation, a credit or Nexus's own
+/// bookkeeping: a merge onto a contact Home holds takes none of them, so Home's own stand.
+pub fn as_joined(rec: &mut QsoRecord) {
+    let stamps = std::mem::take(&mut rec.upload);
+    as_from_a_peer(rec);
+    rec.upload = stamps;
+}
+
 /// A field that says what a service did with a contact, or that is Nexus's own.
 fn is_bookkeeping(tag: &str) -> bool {
     const PREFIXES: &[&str] = &[
@@ -259,6 +269,9 @@ pub trait LogHome: Send + Sync {
     fn apply(&self, client: &str, n: u64, contest: bool, op: ShareOp) -> Result<Outcome, String>;
     /// The feed past `after`, at most `limit` items, in feed order.
     fn feed(&self, after: u64, limit: usize) -> Result<Vec<WireFeedItem>, String>;
+    /// `client` opened saying it is joining: open its join, once per outbox. Whether its import
+    /// may be taken. Home takes a join's import ([`ShareOp::Import`]) from no other outbox.
+    fn open_join(&self, client: &str) -> Result<bool, String>;
 }
 
 /// Home's backend over the shared engine.
@@ -429,7 +442,17 @@ fn appended(
 fn joined(engine: &Mutex<Engine>, records: &[String]) -> (Result<Outcome, String>, Durability) {
     let mut text = String::new();
     for r in records {
-        text.push_str(r);
+        let Some(mut rec) = parse_adif(r).into_iter().next() else {
+            return (
+                Ok(Outcome::Refused {
+                    why: Why::Unreadable,
+                    row_now: None,
+                }),
+                Durability::default(),
+            );
+        };
+        as_joined(&mut rec);
+        text.push_str(&adif_record_own_log(&rec));
         text.push('\n');
     }
     let (made, d) = crate::logwrite::import_join(engine, &text);
@@ -478,6 +501,27 @@ impl LogHome for EngineLogHome {
         if n <= acked {
             return Ok(Outcome::Applied);
         }
+        // ⛔ A join's import only from an outbox Home opened a join for, and only until its last
+        // chunk is in: anything else is refused, and answered, like any refusal.
+        let last_chunk = match &op {
+            ShareOp::Import { chunk, of, .. } => {
+                let who = client.to_string();
+                let (open, _) = reads
+                    .read(Duration::ZERO, move |db| db.join_open(&who))
+                    .map_err(|e| e.to_string())?;
+                if !open {
+                    let who = client.to_string();
+                    writer
+                        .share_admin(move |db| db.record_ack(&who, n).map(|_| ()), DURABLE_WAIT)?;
+                    return Ok(Outcome::Refused {
+                        why: Why::NotAllowed,
+                        row_now: None,
+                    });
+                }
+                chunk + 1 == *of
+            }
+            _ => false,
+        };
         let ((outcome, durability), _) =
             with_lane(Lane::Applies(Some((client.to_string(), n))), || {
                 self.make(op, contest)
@@ -488,16 +532,28 @@ impl LogHome for EngineLogHome {
         // The ack rode the change that took it. A change that wrote nothing (refused, or already
         // so) took none: the high-water moves on its own, durably, before the answer.
         let who = client.to_string();
+        let imported = matches!(outcome, Outcome::Imported { .. });
         writer.share_admin(
             move |db| {
                 if db.acked(&who)? < n {
                     db.record_ack(&who, n)?;
+                }
+                if last_chunk && imported {
+                    db.close_join(&who)?;
                 }
                 Ok(())
             },
             DURABLE_WAIT,
         )?;
         Ok(outcome)
+    }
+
+    fn open_join(&self, client: &str) -> Result<bool, String> {
+        let Some((_, writer)) = self.handles() else {
+            return Ok(false);
+        };
+        let who = client.to_string();
+        writer.share_admin(move |db| db.open_join(&who), DURABLE_WAIT)
     }
 
     fn feed(&self, after: u64, limit: usize) -> Result<Vec<WireFeedItem>, String> {

@@ -91,6 +91,7 @@ fn every_message() -> (Vec<ToHome>, Vec<ToClient>) {
         outbox: "op-pc-2/12345".into(),
         epoch: Some(-9),
         cursor: 77,
+        join: false,
     }];
     home.extend(ops.into_iter().enumerate().map(|(i, op)| ToHome::Op {
         n: i as u64 + 1,
@@ -334,6 +335,7 @@ fn a_message_out_of_bounds_is_refused_at_both_ends() {
             outbox: String::new(),
             epoch: None,
             cursor: 0,
+            join: false,
         },
     ];
     for m in out {
@@ -372,6 +374,7 @@ fn a_message_out_of_bounds_is_refused_at_both_ends() {
             outbox: "op-pc-2/1".into(),
             epoch: None,
             cursor: u64::MAX,
+            join: false,
         },
     ] {
         assert_eq!(encode(&m), Err(Refused::OutOfBounds), "encode {m:?}");

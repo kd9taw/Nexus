@@ -73,13 +73,14 @@ pub fn serve(
     let Ok(Some(first)) = frames.recv(OPEN_WAIT) else {
         return Ended::Closed;
     };
-    let (outbox, epoch, cursor) = match decode_to_home(&first) {
+    let (outbox, epoch, cursor, join) = match decode_to_home(&first) {
         Ok(ToHome::Open {
             outbox,
             epoch,
             cursor,
+            join,
             ..
-        }) => (outbox, epoch, cursor),
+        }) => (outbox, epoch, cursor, join),
         Err(Refused::Version(theirs)) => {
             let update = update_side(Side::Home, theirs).unwrap_or(Side::Client);
             return refuse(frames, LaneRefusal::Version { update });
@@ -87,6 +88,13 @@ pub fn serve(
         _ => return refuse(frames, LaneRefusal::Malformed),
     };
     let client = format!("{computer}/{outbox}");
+    // A join is opened when the open says so; whether its import is then taken is Home's
+    // decision, chunk by chunk ([`LogHome::apply`]).
+    if join {
+        if let Err(e) = home.open_join(&client) {
+            return Ended::Store(e);
+        }
+    }
     let welcome = match home.welcome(&client) {
         Ok(Some(w)) => w,
         Ok(None) => return refuse(frames, LaneRefusal::NotHome),

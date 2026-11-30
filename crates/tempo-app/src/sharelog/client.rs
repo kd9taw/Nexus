@@ -238,8 +238,13 @@ fn run_session(
     status: &Mutex<Status>,
 ) -> Result<Ended, Ended> {
     let store = |e: String| Ended::Store(e);
-    let (link, outbox, last_n) = read(engine, |db| {
-        Ok((db.link()?, db.outbox_id()?, db.outbox_last_n()?))
+    let (link, outbox, last_n, join) = read(engine, |db| {
+        Ok((
+            db.link()?,
+            db.outbox_id()?,
+            db.outbox_last_n()?,
+            db.outbox_has_import()?,
+        ))
     })
     .map_err(store)?;
     let Some(link) = link else {
@@ -254,6 +259,7 @@ fn run_session(
             outbox: outbox.to_string(),
             epoch: link.epoch,
             cursor: link.cursor,
+            join,
         },
     )?;
     let first = frames

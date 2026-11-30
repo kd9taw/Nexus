@@ -227,6 +227,8 @@ pub fn leave(engine: &Mutex<Engine>, keep_unsent_here: bool) -> Result<Left, Str
                 return Ok(Left::Waiting(waiting));
             }
             db.outbox_drop_through(i64::MAX as u64)?;
+            // A new outbox for whatever comes next: a join is once per outbox at Home.
+            db.renew_outbox_id()?;
             db.disable_sharing()?;
             db.set_link(None)?;
             Ok(Left::Done)

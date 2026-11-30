@@ -373,6 +373,106 @@ fn a_peer_cannot_stamp_or_confirm_a_contact() {
     assert!(held.qsl_rcvd.card && held.qsl_sent.sent);
 }
 
+/// A contact dressed as a forger would send it: confirmed by LoTW and eQSL, granted credit, with
+/// a service's and Nexus's own bookkeeping, and an upload stamp.
+fn forged(call: &str, seq: u32) -> QsoRecord {
+    let mut a = from_client(call, seq);
+    a.qsl_rcvd.lotw = true;
+    a.qsl_rcvd.eqsl = true;
+    a.confirmed = true;
+    a.award_confirmed = true;
+    a.credit_granted = vec!["DXCC".into()];
+    a.upload.qrz = Some(tempo_core::logbook::UploadStatus {
+        outcome: tempo_core::logbook::UploadOutcome::Accepted,
+        when_unix: 1_790_000_000,
+        detail: None,
+    });
+    a.extra.push(("LOTW_QSLRDATE".into(), "20260702".into()));
+    a.extra.push(("APP_NEXUS_SECRET".into(), "x".into()));
+    a
+}
+
+fn import(records: &[&QsoRecord], chunk: u32, of: u32) -> ShareOp {
+    ShareOp::Import {
+        chunk,
+        of,
+        records: records.iter().map(|r| wire(r)).collect(),
+    }
+}
+
+/// Nothing a peer may not say: no confirmation, credit or bookkeeping field on the row.
+fn unconfirmed(held: &QsoRecord) -> bool {
+    !held.qsl_rcvd.lotw
+        && !held.qsl_rcvd.eqsl
+        && !held.confirmed
+        && held.credit_granted.is_empty()
+        && !held
+            .extra
+            .iter()
+            .any(|(k, _)| k.starts_with("LOTW_") || k.starts_with("APP_NEXUS_"))
+}
+
+/// ⛔ A join's import is taken only from an outbox Home has opened a join for: an import from any
+/// other is refused (and answered, so it never holds the queue up), and writes nothing.
+#[test]
+fn an_import_without_a_join_is_refused() {
+    let (s, home) = home();
+    let a = forged("K1ABC", 1);
+    assert_eq!(
+        home.apply(CLIENT, 1, false, import(&[&a], 0, 1)),
+        Ok(Outcome::Refused {
+            why: Why::NotAllowed,
+            row_now: None
+        })
+    );
+    assert!(stored(&s.engine).is_empty());
+    assert_eq!(home.welcome(CLIENT).unwrap().unwrap().acked, 1, "answered");
+}
+
+/// ⛔ A join's import keeps upload stamps and nothing else a peer may not say: a forged
+/// confirmation, credit or bookkeeping field reaches Home neither on a new contact nor through the
+/// merge onto a contact Home holds, where Home's own values stand. Once its last chunk is in, the
+/// join is closed: no further import from that outbox is taken.
+#[test]
+fn a_join_keeps_upload_stamps_and_nothing_a_peer_may_not_say() {
+    let (s, home) = home();
+    let held_id = log(&s.engine, "W1AW", 10_005);
+    let mut same = forged("W1AW", 5);
+    same.when_unix = by_id(&s.engine, held_id).unwrap().when_unix;
+    let fresh = forged("K1ABC", 1);
+    assert_eq!(home.open_join(CLIENT), Ok(true));
+    let answer = home.apply(CLIENT, 1, false, import(&[&fresh, &same], 0, 2));
+    assert!(matches!(answer, Ok(Outcome::Imported { .. })), "{answer:?}");
+    let new = by_id(&s.engine, fresh.id.unwrap()).expect("the new contact, its id kept");
+    assert!(unconfirmed(&new), "{new:?}");
+    assert!(new.upload.qrz.is_some(), "the join's upload stamp is kept");
+    let held = by_id(&s.engine, held_id).expect("Home's contact");
+    assert!(
+        unconfirmed(&held),
+        "the merge took nothing a peer may not say: {held:?}"
+    );
+    assert_eq!(stored(&s.engine).len(), 2, "W1AW once");
+    // The last chunk closes the join; a later import from that outbox is refused.
+    let last = forged("K2ABC", 2);
+    assert!(matches!(
+        home.apply(CLIENT, 2, false, import(&[&last], 1, 2)),
+        Ok(Outcome::Imported { .. })
+    ));
+    let again = forged("K3ABC", 3);
+    assert_eq!(
+        home.apply(CLIENT, 3, false, import(&[&again], 0, 1)),
+        Ok(Outcome::Refused {
+            why: Why::NotAllowed,
+            row_now: None
+        })
+    );
+    assert_eq!(
+        home.open_join(CLIENT),
+        Ok(false),
+        "a join is once per outbox"
+    );
+}
+
 /// ★ Every change from every source — a Client's, Home's own, a delete — is on Home's feed, in
 /// order, a deleted contact as its tombstone.
 #[test]
@@ -532,6 +632,10 @@ impl LogHome for Recorder {
     }
     fn feed(&self, _: u64, _: usize) -> Result<Vec<WireFeedItem>, String> {
         Ok(Vec::new())
+    }
+    fn open_join(&self, client: &str) -> Result<bool, String> {
+        self.calls.lock().unwrap().push(format!("join {client}"));
+        Ok(true)
     }
 }
 
