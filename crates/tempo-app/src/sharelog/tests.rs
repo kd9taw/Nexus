@@ -12,7 +12,7 @@ use tempo_core::logbook::share_wire::ShareOp;
 use tempo_core::logbook::sqlite::Resolved;
 use tempo_core::logbook::{FieldEdit, QsoEdit, RecordId};
 
-pub(super) struct Station {
+pub(crate) struct Station {
     pub dir: std::path::PathBuf,
     pub engine: Arc<Mutex<Engine>>,
 }
@@ -24,7 +24,7 @@ impl Drop for Station {
 }
 
 /// A station on a store of its own in a fresh folder.
-pub(super) fn station(tag: &str) -> Station {
+pub(crate) fn station(tag: &str) -> Station {
     let dir = std::env::temp_dir().join(format!(
         "nexus-sharelog-{tag}-{}-{}",
         std::process::id(),
@@ -50,7 +50,7 @@ fn now_unix_nanos() -> u128 {
         .as_nanos()
 }
 
-pub(super) fn contact(call: &str, when: u64) -> QsoRecord {
+pub(crate) fn contact(call: &str, when: u64) -> QsoRecord {
     parse_adif(&format!(
         "<CALL:{}>{call}<QSO_DATE:8>20260701<TIME_ON:6>{:06}<BAND:3>20m<MODE:3>FT8\
          <FREQ:9>14.074000<CNTY:7>IL,COOK<EOR>",
@@ -72,7 +72,7 @@ fn from_client(call: &str, seq: u32) -> QsoRecord {
 }
 
 /// Every contact the store holds, read as a reader of it sees them.
-pub(super) fn stored(engine: &Mutex<Engine>) -> Vec<QsoRecord> {
+pub(crate) fn stored(engine: &Mutex<Engine>) -> Vec<QsoRecord> {
     let reads = engine_lock(engine).station().store.reads();
     reads.rows(Duration::from_secs(10)).unwrap().0
 }
@@ -82,7 +82,7 @@ fn by_id(engine: &Mutex<Engine>, id: RecordId) -> Option<QsoRecord> {
 }
 
 /// Log `call` on `engine` as the operator does, and wait for it to be in the store.
-pub(super) fn log(engine: &Mutex<Engine>, call: &str, when: u64) -> RecordId {
+pub(crate) fn log(engine: &Mutex<Engine>, call: &str, when: u64) -> RecordId {
     engine_lock(engine).log_qso(contact(call, when));
     engine_lock(engine)
         .flush_log_store(Duration::from_secs(10))

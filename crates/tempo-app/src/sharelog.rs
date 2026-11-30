@@ -61,6 +61,7 @@ use crate::logstore::{Durability, DURABLE_WAIT};
 use crate::station::{self, RowRefusal};
 
 pub mod client;
+pub mod join;
 pub mod session;
 
 /// This computer's part in a shared station log. See the module header.
@@ -83,6 +84,9 @@ enum Lane {
     Applies(Option<(String, u64)>),
     /// A Client, taking in Home's feed: the cursor, until a change takes it. Never an outbox entry.
     Feed(Option<FeedCursor>),
+    /// A computer joining: the join's import, queued by the change that empties its copy
+    /// (`join`), until a change takes it. Never the outbox entries read off the change's rows.
+    Join(Option<Vec<tempo_core::logbook::share::OutboxEntry>>),
 }
 
 thread_local! {
@@ -104,7 +108,7 @@ fn with_lane<T>(lane: Lane, f: impl FnOnce() -> T) -> (T, bool) {
     let taken = LANE.with(|l| {
         matches!(
             &*l.borrow(),
-            Some(Lane::Applies(None)) | Some(Lane::Feed(None))
+            Some(Lane::Applies(None)) | Some(Lane::Feed(None)) | Some(Lane::Join(None))
         )
     });
     (out, taken)
@@ -120,6 +124,10 @@ pub(crate) fn share_tag(role: Role, pairs: &[RowPair]) -> ShareTag {
         }),
         Some(Lane::Feed(cursor)) => Some(ShareTag {
             cursor: cursor.take(),
+            ..ShareTag::default()
+        }),
+        Some(Lane::Join(import)) => Some(ShareTag {
+            outbox: import.take().unwrap_or_default(),
             ..ShareTag::default()
         }),
         None => None,
@@ -279,7 +287,7 @@ impl EngineLogHome {
         match op {
             ShareOp::AppendOne { record } => appended(engine, &[record], contest),
             ShareOp::AppendRows { records } => appended(engine, &records, contest),
-            ShareOp::Import { records, .. } => appended(engine, &records, contest),
+            ShareOp::Import { records, .. } => joined(engine, &records),
             ShareOp::Edit { id, edit, base_key } => {
                 let (made, d) = crate::logwrite::edit_row(engine, id, &base_key, &edit);
                 (answered(made.map(|m| m.map(|_| ()))), d)
@@ -410,6 +418,29 @@ fn appended(
         }
     });
     (made.map(|_| Outcome::Applied), d)
+}
+
+/// A chunk of a joining computer's log ([`ShareOp::Import`], sent only by a join), through Home's
+/// own import and its duplicate rule: a contact Home already holds is upgraded from it, never
+/// stored twice, and a new one keeps its id. **Its upload stamps are kept** (the operator's
+/// decision for the join merge, pressed at the joining computer): a contact it already sent to a
+/// service is not sent again by Home. Nothing is queued here: Home's catch-up sweep, under Home's
+/// start points, decides what the merged contacts still owe.
+fn joined(engine: &Mutex<Engine>, records: &[String]) -> (Result<Outcome, String>, Durability) {
+    let mut text = String::new();
+    for r in records {
+        text.push_str(r);
+        text.push('\n');
+    }
+    let (made, d) = crate::logwrite::import_join(engine, &text);
+    (
+        made.map(|(added, skipped, merged)| Outcome::Imported {
+            added: added as u64,
+            updated: merged as u64,
+            duplicates: skipped as u64,
+        }),
+        d,
+    )
 }
 
 impl LogHome for EngineLogHome {

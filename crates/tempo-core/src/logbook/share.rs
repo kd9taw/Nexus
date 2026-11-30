@@ -524,6 +524,16 @@ impl LogDb {
         Ok(ids.into_iter().filter_map(|id| id.parse().ok()).collect())
     }
 
+    /// A whole, consistent copy of this store at `path` (SQLite's `VACUUM INTO`): what a computer
+    /// joining a shared log keeps aside. Refused when `path` exists.
+    pub fn copy_into(&self, path: &std::path::Path) -> Result<()> {
+        let path = path.to_str().ok_or_else(|| {
+            super::sqlite::Error::Sql(rusqlite::Error::InvalidPath(path.to_path_buf()))
+        })?;
+        self.conn.execute("VACUUM INTO ?1", [path])?;
+        Ok(())
+    }
+
     /// The changes Home did not take, oldest first.
     pub fn refused(&self) -> Result<Vec<RefusedEntry>> {
         let mut stmt = self

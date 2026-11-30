@@ -718,6 +718,15 @@ fn import_as(
     )
 }
 
+/// A joining computer's log, chunk by chunk, into Home's ([`crate::sharelog`]): the Logbook's own
+/// import and its duplicate rule, ids kept. `(added, skipped, merged)`.
+pub(crate) fn import_join(
+    engine: &Mutex<Engine>,
+    text: &str,
+) -> (Result<(usize, usize, usize), String>, Durability) {
+    import(engine, text, None)
+}
+
 /// What an import answers: `(added, skipped, merged, total, unmatched)` — the contacts it added,
 /// the ones the log already held, those of them it upgraded, the log's size after it, and the
 /// confirmations of a LoTW report that match no contact (none for any other file).

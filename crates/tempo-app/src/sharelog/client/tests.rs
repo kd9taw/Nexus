@@ -15,11 +15,11 @@ use tempo_core::logbook::QsoEdit;
 /// Home session on a thread of its own. `down` makes Home unreachable; `cut` ends every open
 /// session at once.
 #[derive(Clone)]
-struct ToHomeRoad {
+pub(crate) struct ToHomeRoad {
     home: Arc<EngineLogHome>,
     computer: &'static str,
-    down: Arc<AtomicBool>,
-    cut: Arc<AtomicBool>,
+    pub(crate) down: Arc<AtomicBool>,
+    pub(crate) cut: Arc<AtomicBool>,
 }
 
 impl Road for ToHomeRoad {
@@ -34,23 +34,23 @@ impl Road for ToHomeRoad {
     }
 }
 
-fn home_station() -> (Station, Arc<EngineLogHome>) {
+pub(crate) fn home_station() -> (Station, Arc<EngineLogHome>) {
     let s = station("lane-home");
     start_home(&s.engine).unwrap();
     let backend = Arc::new(EngineLogHome(Arc::clone(&s.engine)));
     (s, backend)
 }
 
-fn client_station(tag: &str) -> Station {
+pub(crate) fn client_station(tag: &str) -> Station {
     let c = station(tag);
     start_client(&c.engine, "shack-pc").unwrap();
     c
 }
 
 /// A lane running for `client` to `road`, stopped and joined when dropped.
-struct Running {
-    stop: Arc<AtomicBool>,
-    status: Arc<Mutex<Status>>,
+pub(crate) struct Running {
+    pub(crate) stop: Arc<AtomicBool>,
+    pub(crate) status: Arc<Mutex<Status>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -63,7 +63,7 @@ impl Drop for Running {
     }
 }
 
-fn run_lane(client: &Station, road: ToHomeRoad) -> Running {
+pub(crate) fn run_lane(client: &Station, road: ToHomeRoad) -> Running {
     let lock = LaneLock::take(&client.dir)
         .unwrap()
         .expect("the lane is free");
@@ -91,7 +91,7 @@ fn run_lane(client: &Station, road: ToHomeRoad) -> Running {
     }
 }
 
-fn road(home: &Arc<EngineLogHome>, computer: &'static str) -> ToHomeRoad {
+pub(crate) fn road(home: &Arc<EngineLogHome>, computer: &'static str) -> ToHomeRoad {
     ToHomeRoad {
         home: Arc::clone(home),
         computer,
@@ -112,7 +112,7 @@ pub(crate) fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
 }
 
 /// The log as (id, call, comment), sorted: what two copies must agree on.
-fn rows(engine: &Mutex<Engine>) -> Vec<(String, String, Option<String>)> {
+pub(crate) fn rows(engine: &Mutex<Engine>) -> Vec<(String, String, Option<String>)> {
     let mut v: Vec<_> = stored(engine)
         .into_iter()
         .map(|r| {
@@ -127,11 +127,11 @@ fn rows(engine: &Mutex<Engine>) -> Vec<(String, String, Option<String>)> {
     v
 }
 
-fn outbox_len(engine: &Mutex<Engine>) -> u64 {
+pub(crate) fn outbox_len(engine: &Mutex<Engine>) -> u64 {
     read(engine, |db| db.outbox_len()).unwrap()
 }
 
-fn same_log(a: &Station, b: &Station) -> bool {
+pub(crate) fn same_log(a: &Station, b: &Station) -> bool {
     rows(&a.engine) == rows(&b.engine)
 }
 

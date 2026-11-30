@@ -559,4 +559,4 @@ pub fn run(
 
 #[cfg(test)]
 #[path = "client/tests.rs"]
-mod tests;
+pub(super) mod tests;
