@@ -97,6 +97,9 @@ export function useFtTxMachine({ snap, tier, preferRrr, dxClearTick, onOverrideT
   // Whether the station is calling CQ in a run that keys this box, read through a ref for the
   // same reason (set below, once the contest flags are read).
   const callingCqRef = useRef(false)
+  const callingCq = (s: AppSnapshot) =>
+    (s.qso?.cqRunning === true && s.qso.state === 'CallingCq') ||
+    (s.contestCqTyped === true && s.fieldDay?.running === true && s.fieldDay.state === 'CallingCq')
   const onSnapRef = useRef(onSnap)
   onSnapRef.current = onSnap
   const regenTx6 = () => {
@@ -125,8 +128,11 @@ export function useFtTxMachine({ snap, tier, preferRrr, dxClearTick, onOverrideT
       pushToast(t('operate.tx.tx5.loggerRefused', { reason: udpFreeText.refused }), 'error')
     }
   }, [udpFreeText?.seq])
+  // An edit not yet finished (`finishTx6Edit`), so Enter and then leaving the box hand it over once.
+  const tx6Dirty = useRef(false)
   const handleTx6 = (v: string) => {
     tx6Edited.current = true
+    tx6Dirty.current = true
     setTx6(v)
     const type = cqTypeFromTx6(v)
     if (type !== undefined) setCqType(type)
@@ -139,9 +145,29 @@ export function useFtTxMachine({ snap, tier, preferRrr, dxClearTick, onOverrideT
     if (!isStdCall(snap.mycall)) return
     void sendCqType(word).then((s) => onSnapRef.current?.(s)).catch((e) => pushToast(String(e), 'error'))
   }
-  /** A Tx6 edit finished (Enter, or the box left): WSJT-X's `on_tx6_editingFinished`, which sets `m_CQtype`. */
+  /** A Tx6 edit finished (Enter, or the box left): WSJT-X's `on_tx6_editingFinished`, which sets `m_CQtype`.
+   *  ⭐ WHILE THE RUN CALLS CQ THE BOX IS THE OVER: WSJT-X keys `ui->tx6->text()` at the next period (`guiUpdate`,
+   *  mainwindow.cpp 7801, 7904), free text included, so the row goes to the engine as typed (`Engine::rewrite_cq`, which
+   *  takes the word from it too). Handing over only the word keyed a generated `CQ QSO <call> <grid>` for `TNX QSO 73`.
+   *  An engine that had already left calling CQ (a caller answered since this snapshot) keys nothing of it and keeps its
+   *  word, so the word is told after, for the CQ after that contact. That is read from the answer's state, never from its
+   *  word: the engine splits the row on any whitespace and WSJT-X's rule on single spaces, so with a doubled, leading or
+   *  trailing space the words differ while the engine still calls CQ, and telling it the word then would re-queue a
+   *  generated CQ over the text just handed over. Anywhere else the edit is the word only. */
   const finishTx6Edit = () => {
-    if (cqTypeRef.current !== (snap.cqType ?? null)) tellCqType(cqTypeRef.current)
+    const word = cqTypeRef.current
+    const handOver = tx6Dirty.current && callingCqRef.current
+    tx6Dirty.current = false
+    if (!handOver) {
+      if (word !== (snap.cqType ?? null)) tellCqType(word)
+      return
+    }
+    void rewriteCq(tx6)
+      .then((s) => {
+        onSnapRef.current?.(s)
+        if (!callingCq(s) && (s.cqType ?? null) !== word) tellCqType(word)
+      })
+      .catch((e) => pushToast(String(e), 'error'))
   }
   /** A word picked from the dock's CQ chip (null: plain CQ). Exactly a Tx6 edit of the word: the box is written again as
    *  WSJT-X's `genCQMsg` writes it (a hand-typed grid or free text in it is replaced, as Generate replaces it), and the
@@ -306,9 +332,7 @@ export function useFtTxMachine({ snap, tier, preferRrr, dxClearTick, onOverrideT
   // directed or plain, as in its normal mode: the row stays editable, and on this computer Tx 6 and
   // Call CQ hand the direction typed there to the contest's Running (`snap.contestCqTyped`).
   const contestCqTyped = snap.contestCqTyped === true
-  callingCqRef.current =
-    (snap.qso?.cqRunning === true && snap.qso.state === 'CallingCq') ||
-    (contestCqTyped && snap.fieldDay?.running === true && snap.fieldDay.state === 'CallingCq')
+  callingCqRef.current = callingCq(snap)
 
   // The six panel rows (Tx5 + Tx6 = the live editable texts). The "next" dot
   // follows the row qso.txNow stands for (txRowIndex) — in a contest the over its sequencer sends
