@@ -71,6 +71,8 @@ export type EditRefusal =
   | 'rigid'
   /** It is part of the screen (the radio line): it moves and resizes, and is never taken off a board. */
   | 'permanent'
+  /** It is never offered (`BoardWidgetSpec.unlisted`): only a factory board puts it on a board. */
+  | 'unlisted'
 
 export type EditResult = { ok: true; board: Board; led?: string[] } | { ok: false; reason: EditRefusal }
 
@@ -244,6 +246,7 @@ function placed(layout: BoardLayout | undefined, item: BoardItem, strip: boolean
 export function addWidget(board: Board, widget: string, ctx: EditContext, region: BoardRegion = 'canvas', key = widget): EditResult {
   const spec = ctx.catalog.get(widget)
   if (!spec) return { ok: false, reason: 'unknown' }
+  if (spec.unlisted) return { ok: false, reason: 'unlisted' }
   if (!widgetAllowed(spec, board.frame)) return { ok: false, reason: !isOperatingFrame(board.frame) && spec.transmits !== 'never' ? 'transmits' : 'frame' }
   if (spec.homes && ctx.home !== undefined && !spec.homes.includes(ctx.home)) return { ok: false, reason: 'home' }
   if (region === 'head' && (!isOperatingFrame(board.frame) || !mayStandInHead(spec))) return { ok: false, reason: 'head' }
@@ -305,6 +308,7 @@ export function replaceWidget(board: Board, key: string, widget: string, ctx: Ed
   if (ctx.catalog.get(was.widget)?.permanent || ctx.catalog.get(was.widget)?.fixed) return { ok: false, reason: 'permanent' }
   const spec = ctx.catalog.get(widget)
   if (!spec) return { ok: false, reason: 'unknown' }
+  if (spec.unlisted) return { ok: false, reason: 'unlisted' }
   if (!widgetAllowed(spec, board.frame)) return { ok: false, reason: !isOperatingFrame(board.frame) && spec.transmits !== 'never' ? 'transmits' : 'frame' }
   if (spec.homes && ctx.home !== undefined && !spec.homes.includes(ctx.home)) return { ok: false, reason: 'home' }
   if (!spec.multiple && on.some((i) => i.widget === widget)) return { ok: false, reason: 'copy' }

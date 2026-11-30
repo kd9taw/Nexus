@@ -360,7 +360,8 @@ describe('the palette lists exactly what the board may hold', () => {
   const allowed = (frame: FrameId, home: string) =>
     WIDGETS.filter((w) => {
       const spec = WIDGET_CATALOG.get(w.id)!
-      return widgetAllowed(spec, frame) && (!spec.homes || spec.homes.includes(home))
+      // A panel never offered (the Simple layout's one-line radio head) is no list's, and the engine refuses it.
+      return !spec.unlisted && widgetAllowed(spec, frame) && (!spec.homes || spec.homes.includes(home))
     })
       .map((w) => w.id)
       .sort()

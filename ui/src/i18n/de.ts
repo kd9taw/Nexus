@@ -11393,6 +11393,8 @@ export const DE: PartialCatalog = {
   "palette.describe.contact": "Die Station, mit der Sie arbeiten, während Sie ihr Rufzeichen eingeben",
   "palette.describe.lastContacts": "Die zuletzt geloggten QSOs",
   "palette.describe.radioScope": "Scope und Wasserfall des Bands",
+  "radioWidgets.headLine.title": "Funkgerät",
+  "palette.describe.radioHeadLine": "Der Kopf des Funkgeräts: Frequenz, Band, Betriebsart und Instrumente zusammen",
   "palette.describe.spots": "Spots für diese Betriebsart, neueste zuerst",
   "palette.describe.needed": "Gesuchte Stationen, die jetzt gespottet sind",
   "palette.describe.rigscope": "Das Scope-Bild des Funkgeräts",

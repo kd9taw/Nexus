@@ -181,7 +181,7 @@ const HELPERS = (frame) => `(() => {
           return !inside(b, box(c.parentElement)) || window.__be.paintsOver(vis) }).map((c) => c.dataset.editItem + (window.__BE_DEBUG ? ' ' + JSON.stringify({ cap: box(c), widget: box(c.parentElement), region: box(c.closest('.board-head, .board-canvas')), strip: s, dock: d, cs: getComputedStyle(c.parentElement).position + '/' + getComputedStyle(c.parentElement).display }) : '')),
         inChrome: [strip(), dock()].filter((el) => el?.querySelector('.board-edit-cap, [inert]') || el?.closest('[inert]')).length,
         withX: caps.filter((c) => c.querySelector('button.be-x:not(.be-gear)')).length,
-        radioX: !!fr().querySelector('.board-edit-cap[data-edit-item="radioLine"] button.be-x:not(.be-gear), .board-edit-cap[data-edit-item="radioHead"] button.be-x:not(.be-gear)'),
+        radioX: !!fr().querySelector('.board-edit-cap[data-edit-item="radioLine"] button.be-x:not(.be-gear), .board-edit-cap[data-edit-item="radioHeadLine"] button.be-x:not(.be-gear)'),
       }
     },
     // The keyboard on a canvas panel that can be removed (so not the radio line), by its key or the first one.

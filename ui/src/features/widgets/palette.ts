@@ -113,6 +113,7 @@ export const WIDGET_PALETTE: Readonly<Record<string, PaletteRow>> = {
   levels: { group: 'radio', describe: () => t('palette.describe.levels') },
   contact: { group: 'contact', describe: () => t('palette.describe.contact') },
   lastContacts: { group: 'contact', describe: () => t('palette.describe.lastContacts') },
+  radioHeadLine: { group: 'radio', describe: () => t('palette.describe.radioHeadLine') },
   radioScope: { group: 'radio', describe: () => t('palette.describe.radioScope') },
   spots: { group: 'contact', describe: () => t('palette.describe.spots') },
   needed: { group: 'contact', describe: () => t('palette.describe.needed') },

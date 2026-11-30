@@ -72,14 +72,13 @@
      "via": "filters"
     },
     {
-     "what": "Sent; Copilot; Recent contacts; Contact stats; the band activity strip; Needed; the TX meters pane; the needle; any Conditions box",
+     "what": "Sent; Copilot; Recent contacts; Contact stats; Needed; the TX meters pane; the needle; any Conditions box",
      "reach": "tick",
      "panels": [
       "sent",
       "copilot",
       "lastContacts",
       "stats",
-      "bandSpots",
       "needed",
       "txMetersPane",
       "meterNeedle"
@@ -112,10 +111,9 @@
      "via": "filters"
     },
     {
-     "what": "The band activity strip; FreeDV; the rig scope; Needed; Contact stats; the TX meters pane; the needle; any Conditions box",
+     "what": "FreeDV; the rig scope; Needed; Contact stats; the TX meters pane; the needle; any Conditions box",
      "reach": "tick",
      "panels": [
-      "bandSpots",
       "freedv",
       "rigscope",
       "needed",

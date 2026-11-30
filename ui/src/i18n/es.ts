@@ -11403,6 +11403,8 @@ export const ES: PartialCatalog = {
   "palette.describe.contact": "La estación que trabajas, mientras escribes su indicativo",
   "palette.describe.lastContacts": "Los últimos contactos que registraste",
   "palette.describe.radioScope": "El analizador y la cascada de la banda",
+  "radioWidgets.headLine.title": "Radio",
+  "palette.describe.radioHeadLine": "La cabecera de la radio: frecuencia, banda, modo y medidores juntos",
   "palette.describe.spots": "Spots de este modo, los más nuevos primero",
   "palette.describe.needed": "Estaciones que necesitas, anunciadas ahora",
   "palette.describe.rigscope": "La imagen del analizador de la propia radio",

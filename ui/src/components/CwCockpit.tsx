@@ -1039,7 +1039,7 @@ export function CwCockpit({
   // On the stock factory board there is none of the three, and the cockpit builds exactly what it always built.
   const fixedBoard = radioBoard.fixed
   const storedBoard = radioBoard.own ?? fixedBoard
-  const headLineOn = framed && storedBoard != null && boardHas(storedBoard, 'radioHead')
+  const headLineOn = framed && storedBoard != null && boardHas(storedBoard, 'radioHeadLine')
   const scopeCompact = framed && boardFormOf(storedBoard, 'radioScope') === 'compact'
   const spotsCompact = framed && boardFormOf(storedBoard, 'spots') === 'compact'
   const host = panels
@@ -3436,7 +3436,7 @@ export function CwCockpit({
   // In the frame Split stands in the strip, and the keyer back-end, the macro profile and the log form in the dock,
   // beside the keys and the send line, because each decides what keys the rig, where, or what it sends (the log
   // form's Enter sends a message while a contest runs).
-  // THE ONE-LINE RADIO HEAD (the `radioHead` panel; built only while the board on screen holds it): the band menu,
+  // THE ONE-LINE RADIO HEAD (the `radioHeadLine` panel; built only while the board on screen holds it): the band menu,
   // the mode, VFO A's own dial with its handlers, the S meter as one bar, the speed with − and + (the speed slider's
   // own handler), and ⋯ Radio. Its drawer holds the head panes the board does not hold, each this cockpit's own
   // element for that pane, so none is ever drawn twice. Nothing here keys or stops anything.
@@ -3469,7 +3469,7 @@ export function CwCockpit({
   )
   const framePanes: RadioFramePanes = {
     // Only while the board holds it: on every other board the keys of this record are what they always were.
-    ...(headLineOn ? { radioHead: radioHeadPane } : {}),
+    ...(headLineOn ? { radioHeadLine: radioHeadPane } : {}),
     bandGrid: bandGridPane,
     modeGrid: modeGridPane,
     vfoA: vfoAPane,

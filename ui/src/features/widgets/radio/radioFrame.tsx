@@ -34,6 +34,8 @@ export const RADIO_FRAME_PANES = [
   'tuning',
   'filterDsp',
   'levels',
+  // The Simple layout's one-line radio head, where its Simple board holds it.
+  'radioHeadLine',
   'radioScope',
   // The station in the log line: the log form's own card, drawn beside the feeds.
   'contact',

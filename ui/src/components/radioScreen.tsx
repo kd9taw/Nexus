@@ -36,7 +36,7 @@
 //   · A SCREEN'S SIMPLE BOARD IS DRAWN AS IT IS STORED (`useRadioBoardInUse` `fixed`), as FT's is: this window's
 //     panel record and arrangement take nothing off it and put nothing on it, the first ⊞ tick makes a board of the
 //     operator's own from it, and its head keeps its own height.
-//   · THE ONE-LINE RADIO HEAD (`RadioHeadLine`, the `radioHead` panel a Simple board holds) is the cockpit's own
+//   · THE ONE-LINE RADIO HEAD (`RadioHeadLine`, the `radioHeadLine` panel a Simple board holds) is the cockpit's own
 //     controls on one row (the band menu, the mode, the dial, the S meter, CW's speed) and ⋯ Radio, whose drawer at
 //     the top of the canvas holds the head panes the board does not (components/FrameSheet `CanvasDrawer`). Nothing
 //     in the line or the drawer keys or stops anything.

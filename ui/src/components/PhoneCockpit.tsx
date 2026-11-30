@@ -1753,7 +1753,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // On the stock factory board there is none of the three, and the cockpit builds exactly what it always built.
   const fixedBoard = radioBoard.fixed
   const storedBoard = radioBoard.own ?? fixedBoard
-  const headLineOn = framed && storedBoard != null && boardHas(storedBoard, 'radioHead')
+  const headLineOn = framed && storedBoard != null && boardHas(storedBoard, 'radioHeadLine')
   const scopeCompact = framed && boardFormOf(storedBoard, 'radioScope') === 'compact'
   const spotsCompact = framed && boardFormOf(storedBoard, 'spots') === 'compact'
   const host = panels
@@ -3964,7 +3964,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // for the pane region (radioFrame): the same JSX and the same handlers, placed by the board instead of the region.
   // In the frame VOX and Split stand in the strip, and the voice keyer and the log form in the dock, because each of
   // them keys the rig or decides where it transmits (the log form's Enter sends a message while a contest runs).
-  // THE ONE-LINE RADIO HEAD (the `radioHead` panel; built only while the board on screen holds it): the band menu,
+  // THE ONE-LINE RADIO HEAD (the `radioHeadLine` panel; built only while the board on screen holds it): the band menu,
   // the mode as one menu of the mode buttons' own choices on their own handler (`pickMode`, with their disabled
   // rules), VFO A's own dial with its handlers, the S meter as one bar, and ⋯ Radio. Its drawer holds the head panes
   // the board does not hold, each this cockpit's own element for that pane, so none is ever drawn twice. Nothing here
@@ -3998,7 +3998,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   )
   const framePanes: RadioFramePanes = {
     // Only while the board holds it: on every other board the keys of this record are what they always were.
-    ...(headLineOn ? { radioHead: radioHeadPane } : {}),
+    ...(headLineOn ? { radioHeadLine: radioHeadPane } : {}),
     bandGrid: bandGridPane,
     modeGrid: modeGridPane,
     vfoA: vfoAPane,

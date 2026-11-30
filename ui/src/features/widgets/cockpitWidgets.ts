@@ -113,6 +113,8 @@ interface CockpitWidgetBase {
   readonly required?: true
   /** The screen's own table (boardSchema `BoardWidgetSpec.fixed`). */
   readonly fixed?: true
+  /** Never offered in an Add-panel list (boardSchema `BoardWidgetSpec.unlisted`). */
+  readonly unlisted?: true
 }
 
 /** One entry of the list (see the header). */

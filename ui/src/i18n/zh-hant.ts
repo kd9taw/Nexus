@@ -11359,6 +11359,8 @@ export const ZH_HANT: PartialCatalog = {
   "palette.describe.contact": "你正在通聯的電台，隨你輸入呼號顯示",
   "palette.describe.lastContacts": "你最近記錄的通聯",
   "palette.describe.radioScope": "本波段的頻譜和瀑布圖",
+  "radioWidgets.headLine.title": "電台",
+  "palette.describe.radioHeadLine": "電台頭部：頻率、波段、模式和錶頭合在一起",
   "palette.describe.spots": "本模式的報點，最新在前",
   "palette.describe.needed": "現在被報點的所需電台",
   "palette.describe.rigscope": "電台自帶的頻譜畫面",

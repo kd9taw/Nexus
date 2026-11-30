@@ -175,6 +175,8 @@ interface WidgetBase {
   readonly required?: true
   /** The screen's own table (boardSchema `BoardWidgetSpec.fixed`). */
   readonly fixed?: true
+  /** Never offered in an Add-panel list (boardSchema `BoardWidgetSpec.unlisted`). */
+  readonly unlisted?: true
   /** The palette's group for it, and the one line that says what it is (features/widgets/palette). */
   readonly group: WidgetGroup
   readonly describe: string
@@ -282,6 +284,7 @@ function fromCockpitDef(d: CockpitWidgetDef): WidgetEntry {
     ...(d.permanent ? { permanent: true as const } : {}),
     ...(d.required ? { required: true as const } : {}),
     ...(d.fixed ? { fixed: true as const } : {}),
+    ...(d.unlisted ? { unlisted: true as const } : {}),
     ...sizes,
     ...role,
   }
@@ -304,6 +307,7 @@ export function boardSpecOf(w: WidgetEntry): BoardWidgetSpec {
     ...(w.permanent ? { permanent: true } : {}),
     ...(w.required ? { required: true } : {}),
     ...(w.fixed ? { fixed: true } : {}),
+    ...(w.unlisted ? { unlisted: true } : {}),
     // What the engine clamps a placement's stored record by: the declaration without its name.
     options: w.options.map(({ label: _label, ...spec }) => spec),
   }

@@ -225,7 +225,7 @@ describe('FT’s ⋯ Radio drawer, as the radio line draws it', () => {
   it('the panel whose drawer it is, is registered as never transmitting and may stand in a head', () => {
     const entry = widgetById('radioLine')!
     expect(entry.transmits).toBe('never')
-    for (const id of ['waterfall', 'radioHead', 'radioScope', 'bandGrid', 'modeGrid', 'vfoB', 'tuning', 'filterDsp', 'levels']) expect(widgetById(id)!.transmits, id).toBe('never')
+    for (const id of ['waterfall', 'radioHeadLine', 'radioScope', 'bandGrid', 'modeGrid', 'vfoB', 'tuning', 'filterDsp', 'levels']) expect(widgetById(id)!.transmits, id).toBe('never')
   })
 
   it('a board with no waterfall: the decode tools are the drawer’s', () => {

@@ -1196,7 +1196,7 @@ button.rw-band {
   background: var(--need-color, transparent);
 }
 
-/* ── THE ONE-LINE RADIO HEAD (`RadioHeadLine`: the `radioHead` panel of a Simple board) ─────────────────────────────
+/* ── THE ONE-LINE RADIO HEAD (`RadioHeadLine`: the `radioHeadLine` panel of a Simple board) ─────────────────────────────
    One row: the band menu, the mode, the dial, the S meter as one bar, CW's speed, and ⋯ Radio at the right end.
    56 px: its controls at the Simple layout's 32 px floor and the dial's own type. It never wraps and never grows by
    state: a group that does not fit is cut at the row's end (`clip`), because Stop TX stands right under the head. */

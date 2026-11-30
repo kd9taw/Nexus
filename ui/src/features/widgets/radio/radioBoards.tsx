@@ -218,13 +218,13 @@ export const CW_BOARD_RIG_SCOPE: Board = { ...CW_BOARD, headFill: RADIO_HEAD_FIL
 // ── THE SIMPLE LAYOUT'S BOARDS (features/layout) ───────────────────────────────────────────────────────────────────
 // One board per screen, drawn AS IT IS STORED (components/radioScreen `useRadioBoardInUse` `fixed`): this window's
 // panel record, readouts and arrangement take nothing off it and put nothing on it, and the Auto | Console | Strip
-// pick is not its. THE HEAD is the one-line radio head (`radioHead`: the band menu first, then the mode, the dial,
+// pick is not its. THE HEAD is the one-line radio head (`radioHeadLine`: the band menu first, then the mode, the dial,
 // the S meter, and ⋯ Radio, whose drawer holds the head panes the board leaves out) over the scope, alone in the
 // last row so it leads its cell at every width class; the scope and the Spots pane are placed compact
 // (features/widgets/formOption). Every other pane is one ⊞ Panels tick away, and the first tick makes a board of
 // the operator's own. A board names panels only: the transmit strip and the dock are the frame's, and in the Simple
 // layout CW's dock takes its Simple grid in code (features/boards/simpleForm), whatever board is on screen.
-const SIMPLE_HEAD: Tiers = { xs: layout(1, [cell(0, 0, ['radioHead']), cell(0, 1, ['radioScope'])]) }
+const SIMPLE_HEAD: Tiers = { xs: layout(1, [cell(0, 0, ['radioHeadLine']), cell(0, 1, ['radioScope'])]) }
 /** The scope as a 96 px picture at md and lg (its tool rows are behind its ⚙), a little more from xl. */
 const SIMPLE_HEAD_FILL: Board['headFill'] = { md: 6.9, lg: 6.9, xl: 8, xxl: 8, xxxl: 8 }
 const SIMPLE_SETTINGS: Board['settings'] = { radioScope: { form: 'compact' }, spots: { form: 'compact' } }
