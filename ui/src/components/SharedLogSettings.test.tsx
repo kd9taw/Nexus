@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
   shareStationLog: vi.fn(() => Promise.resolve()),
   stopSharingStationLog: vi.fn(() => Promise.resolve()),
   stopLoggingToHome: vi.fn(() => Promise.resolve(0)),
+  logToStation: vi.fn(() => Promise.resolve(3)),
 }))
 vi.mock('../api', () => api)
 vi.mock('../toast', () => ({
@@ -103,5 +104,52 @@ describe('Shared station log in Settings', () => {
     mount(overview({ unavailable: 'x' }))
     expect(await screen.findByText(EN['settings.sharedLog.unavailable'] as string)).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
+  })
+})
+
+describe('Logging to another computer’s log', () => {
+  it('pairs for logging with the address and code typed, asked first, then reads the part again', async () => {
+    mount(overview({}))
+    fireEvent.change(await screen.findByLabelText(EN['settings.sharedLog.join.address'] as string), {
+      target: { value: '192.168.1.20' },
+    })
+    fireEvent.change(screen.getByLabelText(EN['settings.sharedLog.join.code'] as string), {
+      target: { value: '0123 4567 89ab cdef' },
+    })
+    api.sharedLogOverview.mockResolvedValue(overview({ role: 'client', station: 'x', lane: true }))
+    fireEvent.click(screen.getByRole('button', { name: EN['settings.sharedLog.join'] as string }))
+    expect(api.logToStation).not.toHaveBeenCalled()
+    await confirm(EN['settings.sharedLog.join.confirm.yes'] as string)
+    await waitFor(() => expect(api.logToStation).toHaveBeenCalledWith('192.168.1.20', '0123 4567 89ab cdef'))
+    expect(await screen.findByText(EN['settings.sharedLog.client'] as string)).toBeTruthy()
+  })
+
+  it('a code made for operating is refused by name, saying which press to make at the station', async () => {
+    api.logToStation.mockRejectedValueOnce('codeForOperating')
+    mount(overview({}))
+    fireEvent.change(await screen.findByLabelText(EN['settings.sharedLog.join.address'] as string), {
+      target: { value: '192.168.1.20' },
+    })
+    fireEvent.change(screen.getByLabelText(EN['settings.sharedLog.join.code'] as string), {
+      target: { value: '0123456789abcdef' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: EN['settings.sharedLog.join'] as string }))
+    await confirm(EN['settings.sharedLog.join.confirm.yes'] as string)
+    expect((await screen.findByRole('alert')).textContent).toBe(EN['settings.sharedLog.join.error.codeForOperating'])
+  })
+
+  it('says how the lane stands: copying, connected, or away with worked-before as of a time', async () => {
+    mount(overview({ role: 'client', station: 'x', lane: true, copying: [41_200, 150_000] }))
+    expect(await screen.findByText(t('settings.sharedLog.state.copying', { done: '41200', of: '150000' }))).toBeTruthy()
+    cleanup()
+    mount(overview({ role: 'client', station: 'x', lane: true, connected: true }))
+    expect(await screen.findByText(EN['settings.sharedLog.state.connected'] as string)).toBeTruthy()
+    cleanup()
+    mount(overview({ role: 'client', station: 'x', lane: true, fedUnix: 1_782_000_000 }))
+    expect(await screen.findByText(EN['settings.sharedLog.state.away'] as string)).toBeTruthy()
+    expect(screen.getByText(/2026-06-21 00:00Z/)).toBeTruthy()
+    cleanup()
+    mount(overview({ role: 'client', station: 'x', lane: true, refusedBy: 'notLogging' }))
+    expect(await screen.findByText(EN['settings.sharedLog.state.notLogging'] as string)).toBeTruthy()
   })
 })

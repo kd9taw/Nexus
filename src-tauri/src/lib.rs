@@ -5286,12 +5286,93 @@ fn stop_shared_log_lane() {
     }
 }
 
-/// The shared station log as Settings, the top bar and the Logbook show it.
+/// The shared station log as Settings shows it: the part this computer plays and, on a Client
+/// whose lane runs in this process, how the lane stands.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedLogView {
+    #[serde(flatten)]
+    overview: tempo_app::sharelog::Overview,
+    /// The lane runs in this process.
+    lane: bool,
+    /// Its session with the station is open.
+    connected: bool,
+    /// While the copy is taken from the start: feed numbers taken, of the station's head.
+    copying: Option<(u64, u64)>,
+    /// When the copy last took in the station's changes, Unix seconds.
+    fed_unix: Option<u64>,
+    /// Contacts sent back after the station's log was replaced.
+    sent_back: u64,
+    /// The station refused this computer: `notLogging`, `notHome`, `version` or `malformed`.
+    refused_by: Option<&'static str>,
+}
+
 #[tauri::command(async)]
-fn shared_log_overview(
+fn shared_log_overview(state: State<'_, SharedEngine>) -> Result<SharedLogView, String> {
+    let overview = tempo_app::sharelog::overview(state.inner())?;
+    let lane = SHARED_LOG_LANE
+        .lock()
+        .ok()
+        .and_then(|held| held.as_ref().map(|lane| lane.status.clone()));
+    let status = lane
+        .as_ref()
+        .and_then(|status| status.lock().ok().map(|s| s.clone()))
+        .unwrap_or_default();
+    use tempo_core::logbook::share_wire::LaneRefusal;
+    Ok(SharedLogView {
+        overview,
+        lane: lane.is_some(),
+        connected: status.connected,
+        copying: status.copying,
+        fed_unix: status.fed_unix,
+        sent_back: status.sent_back,
+        refused_by: status.refused.map(|r| match r {
+            LaneRefusal::NotLogging => "notLogging",
+            LaneRefusal::NotHome => "notHome",
+            LaneRefusal::Version { .. } => "version",
+            LaneRefusal::Malformed => "malformed",
+        }),
+    })
+}
+
+/// Log to another computer's log: pair this computer FOR LOGGING with the station at `address`
+/// with the `code` its shack shows (a code made for logging; one made for operating is refused by
+/// name), keep the station's record, join its shared log (this computer's log kept aside and merged
+/// in once), and start the lane. How many contacts the join queued. On the blocking pool: the
+/// pairing waits on the network and the join on the store.
+#[tauri::command]
+async fn log_to_station(
     state: State<'_, SharedEngine>,
-) -> Result<tempo_app::sharelog::Overview, String> {
-    tempo_app::sharelog::overview(state.inner())
+    address: String,
+    code: String,
+) -> Result<usize, String> {
+    let at: std::net::SocketAddrV4 = address
+        .trim()
+        .parse()
+        .or_else(|_| format!("{}:{}", address.trim(), tempo_stream::lan::PORT).parse())
+        .map_err(|_| "badAddress".to_string())?;
+    let code = lan_client::code(&code).ok_or_else(|| "badCode".to_string())?;
+    let stations = lan_client::Stations::new(Arc::new(remote_service::vault::SystemVault));
+    let known = stations.records().map_err(str::to_string)?;
+    let record = lan_client::pairing::pair_for(
+        remote_service::lan::Role::Log,
+        at,
+        code,
+        &lan_client::computer_name(),
+        &known,
+    )
+    .await
+    .map_err(str::to_string)?;
+    stations.keep(&record).map_err(str::to_string)?;
+    let engine = state.inner().clone();
+    let station = record.station_id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let joined = tempo_app::sharelog::join::join(&engine, &station)?;
+        start_shared_log_lane(&engine);
+        Ok(joined.contacts)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The changes the shared log's Home did not take, for the list the operator opens.
@@ -58109,6 +58190,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_data_folder,
         shared_log_overview,
         shared_log_not_taken,
+        log_to_station,
         share_station_log,
         stop_sharing_station_log,
         stop_logging_to_home,

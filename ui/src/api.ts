@@ -3218,6 +3218,14 @@ export async function sharedLogNotTaken(): Promise<import('./types').SharedLogNo
   return invoke<import('./types').SharedLogNotTaken[]>('shared_log_not_taken')
 }
 
+/** Log to another computer's log: pair this computer for logging with the station at `address`
+ *  with the code its shack shows, merge this computer's log in once (kept aside first), and start
+ *  logging there. How many contacts the join queued. Refusals come back by name (`badAddress`,
+ *  `badCode`, `codeForOperating`, `wrongCode`, `pairingClosed`, `unreachable`, …). */
+export async function logToStation(address: string, code: string): Promise<number> {
+  return invoke<number>('log_to_station', { address, code })
+}
+
 /** Share this computer's log with the computers paired to log here: it becomes the station
  *  log's Home. */
 export async function shareStationLog(): Promise<void> {

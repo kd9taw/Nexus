@@ -385,6 +385,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setCwRstSent: 'outward',
   setCwSpeedMatch: 'outward',
   setDataFolder: 'outward',
+  logToStation: 'outward', // pairs for logging with another computer and merges this log into its log
   shareStationLog: 'outward', // makes this log a shared station log's Home
   stopLoggingToHome: 'outward', // the copy becomes this computer's own log
   stopSharingStationLog: 'outward', // this log stops being shared

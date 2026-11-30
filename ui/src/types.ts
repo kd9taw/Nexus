@@ -3168,6 +3168,18 @@ export interface SharedLogOverview {
   refused: number
   /** This session's log cannot be shared (it is on the 1.13 path): why, in words. */
   unavailable: string | null
+  /** On a Client: its lane runs in this window's process. */
+  lane?: boolean
+  /** Its session with the station is open. */
+  connected?: boolean
+  /** While the copy is taken from the start: feed numbers taken, of the station's head. */
+  copying?: [number, number] | null
+  /** When the copy last took in the station's changes, Unix seconds. */
+  fedUnix?: number | null
+  /** Contacts sent back after the station's log was replaced. */
+  sentBack?: number
+  /** The station refused this computer. */
+  refusedBy?: 'notLogging' | 'notHome' | 'version' | 'malformed' | null
 }
 
 /** One change the shared log's Home did not take (`shared_log_not_taken`). */

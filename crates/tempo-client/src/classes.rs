@@ -369,6 +369,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("log_operators",                  RunsAtShack, "From the shack's logbook."),
     ("log_path_grades",                RunsAtShack, "The path grades of the shack's logbook rows; reads, changes nothing."),
     ("log_qso",                        RunsAtShack, "Logs a contact at the shack."),
+    ("log_to_station",                 RefusedHere, "Pairs the shack with another computer's log and merges its log in; decided at the shack only."),
     ("logbook_save_choice",            RunsHere,    "This computer's own quit-time question."),
     ("lookup_park",                    RunsAtShack, "The shack's park list."),
     ("lookup_park_live",               RunsAtShack, "A park lookup from the shack."),
