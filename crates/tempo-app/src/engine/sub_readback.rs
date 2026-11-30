@@ -133,7 +133,7 @@ impl SubReading {
 
     /// `newer` laid over this reading: every value it answered replaces this one's, every value
     /// it did not answer keeps this one's. A Live cycle arrives one item at a time.
-    fn merge(&mut self, newer: SubReading) {
+    pub fn merge(&mut self, newer: SubReading) {
         let SubReading {
             dial_hz,
             mode,

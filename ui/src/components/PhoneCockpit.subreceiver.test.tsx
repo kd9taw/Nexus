@@ -318,3 +318,17 @@ describe('the Sub as the radio reports it', () => {
     expect(vi.mocked(pushToast).mock.calls).toEqual([['Nexus could not read the sub receiver.', 'error']])
   })
 })
+
+describe('a Sub read back on a path that cannot command it (the TS-990S on Hamlib)', () => {
+  it('shows the Sub’s dial, mode and S reading, and no control', () => {
+    mountDual({
+      ...dual({ ...SUB_7610, dialMhz: 14.2, band: '20m', rigMode: 'USB', smeterDb: 12 }, false),
+      subReadRoute: 'live',
+    })
+    const strip = subStrip()!
+    expect(strip.querySelector('[data-sub-dial]')?.textContent).toBe('14.2000')
+    expect(strip.querySelector('[data-sub-smeter]')?.textContent).toBe('S9+12')
+    expect(subRows(), 'no Sub control without a Sub-named write').toEqual([])
+    expect(strip.querySelector('[data-sub-read]')).toBeNull()
+  })
+})

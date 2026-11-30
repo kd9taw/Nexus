@@ -6400,6 +6400,15 @@ impl RadioLoop {
         self.rig_keyed || self.sat_inferred_keyed || self.split_inferred_keyed
     }
 
+    /// The radio's Sub on the BUNDLED Hamlib (`crate::hamlib_sub`): only while this loop's own
+    /// spawned `rigctld` serves the radio, whose version and model it knows — never a `rigctld`
+    /// someone else runs, or any other daemon.
+    fn hamlib_sub(&self) -> Option<crate::hamlib_sub::HamlibSub> {
+        matches!(self.rigctld_proc, Some(CatDaemon::Spawned(_)))
+            .then(|| crate::hamlib_sub::HamlibSub::for_model(self.applied.rig_model))
+            .flatten()
+    }
+
     /// ⛔ The radio is transmitting at its own mic or paddle in a terrestrial split, as the
     /// frequency it reported says (`split_inferred_keyed`): hold EVERY retune-class write (dial,
     /// mode, split on or off, split TX dial) until it unkeys. They are left pending, not dropped,
@@ -13559,22 +13568,34 @@ impl RadioLoop {
                         // command and hands it back, and no selection may move while anything is
                         // on the air. `operator_keyed` also sees the inferred key, which this
                         // block's own gate does not.
+                        //
+                        // The FTDX101 on the bundled Hamlib (`crate::hamlib_sub`) is the one other
+                        // path: Hamlib's own Sub-named write for it, sent raw with `W … 0`.
                         if !self.operator_keyed() {
-                            let names_sub = self
+                            let native_names = self
                                 .rigctld_proc
                                 .as_ref()
                                 .and_then(CatDaemon::native)
                                 .is_some_and(|d| d.names_receivers());
+                            let hamlib = self
+                                .hamlib_sub()
+                                .filter(|f| !native_names && f.commandable());
+                            let names_sub = native_names || hamlib.is_some();
                             // Drained under the lock, the lock RELEASED, then the CAT writes.
                             let writes = engine_lock(engine).take_sub_level_requests(names_sub);
                             for w in writes {
-                                let ok = rig
-                                    .set_rx_level_on(
-                                        tempo_app::dualrx::ReceiverId::Sub,
-                                        w.level.token(),
-                                        w.value,
-                                    )
-                                    .is_ok();
+                                let ok = match hamlib {
+                                    Some(f) => f
+                                        .set_command(w.level, w.value)
+                                        .is_some_and(|cmd| rig.send_raw_set(&cmd)),
+                                    None => rig
+                                        .set_rx_level_on(
+                                            tempo_app::dualrx::ReceiverId::Sub,
+                                            w.level.token(),
+                                            w.value,
+                                        )
+                                        .is_ok(),
+                                };
                                 engine_lock(engine).observe_sub_level(w, ok);
                             }
                         }
@@ -14198,7 +14219,10 @@ impl RadioLoop {
                 self.sub_dial_still_since = now;
             }
             let native = self.rigctld_proc.as_ref().and_then(CatDaemon::native);
-            let route = native.and_then(|d| d.sub_read_route());
+            let hamlib = self.hamlib_sub().filter(|_| native.is_none());
+            let route = native
+                .and_then(|d| d.sub_read_route())
+                .or(hamlib.map(crate::hamlib_sub::HamlibSub::route));
             let (sub_ask, slot_keys, model) = {
                 let mut eng = engine_lock(engine);
                 let ask = eng.sub_read_ask(route);
@@ -14207,7 +14231,7 @@ impl RadioLoop {
                     && eng.settings().operating_mode == tempo_app::settings::OperatingMode::Digital;
                 (ask, slot_keys, eng.settings().rig_model)
             };
-            if let (Some(d), Some(ask)) = (native, sub_ask) {
+            if let Some(ask) = sub_ask {
                 use tempo_app::engine::sub_readback::{sub_read_due, SubItem, SubReadRoute};
                 let quiet = !retuned
                     && self.tx_until_ms.is_none()
@@ -14220,7 +14244,10 @@ impl RadioLoop {
                     && self.freq_misses == 0
                     && self.last_freq_poll != now
                     && self.last_smeter_poll != now;
-                let items = SubItem::for_model(model);
+                let mut items = SubItem::for_model(model);
+                if let Some(f) = hamlib {
+                    items.retain(|i| f.read_command(*i).is_some());
+                }
                 let next = self.sub_next_item;
                 // A Live cycle already under way reads its next item; otherwise a new read starts
                 // only when it is due.
@@ -14251,7 +14278,22 @@ impl RadioLoop {
                         }
                     };
                     // The engine lock is RELEASED for the read; the answer carries its owner.
-                    let reading = d.read_sub(&asked);
+                    let reading = match (native, hamlib) {
+                        (Some(d), _) => d.read_sub(&asked),
+                        // Hamlib's own Sub-named read, raw (`w`): the radio answers a read.
+                        (None, Some(f)) => Some(asked.iter().fold(
+                            tempo_app::engine::sub_readback::SubReading::default(),
+                            |mut acc, item| {
+                                if let Some(reply) =
+                                    f.read_command(*item).and_then(|cmd| rig.send_raw(cmd))
+                                {
+                                    acc.merge(f.parse(*item, &reply));
+                                }
+                                acc
+                            },
+                        )),
+                        (None, None) => None,
+                    };
                     engine_lock(engine).observe_sub_reading(ask, reading);
                 }
             } else {
@@ -49115,6 +49157,152 @@ mod tests {
                 "{icom:?}: the press waits for receive time"
             );
         }
+    }
+
+    /// A bundled-Hamlib `rigctld` serving an FTDX101, as far as the Sub needs: the receive-time
+    /// poll's reads, and the radio's answers to Hamlib's own Sub-named raw reads (`w FB;`…). A raw
+    /// set (`W … 0`) is answered with the newline Hamlib's empty reply ends in. Every line logged.
+    fn ftdx101_rigctld_stub() -> (String, Arc<Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let rec = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                let Ok(mut out) = stream.try_clone() else {
+                    return;
+                };
+                for line in BufReader::new(stream).lines() {
+                    let Ok(line) = line else { break };
+                    let l = line.trim().to_string();
+                    let reply = match l.as_str() {
+                        "f" => "14074000\n".to_string(),
+                        "m" => "USB\n2400\n".to_string(),
+                        "t" => "0\n".to_string(),
+                        "w FB;" => "FB007100000;\n".to_string(),
+                        "w MD1;" => "MD13;\n".to_string(),
+                        "w SM1;" => "SM1160;\n".to_string(),
+                        "w RG1;" => "RG1255;\n".to_string(),
+                        "w AG1;" => "AG1051;\n".to_string(),
+                        "w SQ1;" => "SQ1050;\n".to_string(),
+                        l if l.starts_with("W ") => "\n".to_string(),
+                        _ => "RPRT 0\n".to_string(),
+                    };
+                    rec.lock().unwrap().push(l);
+                    if out.write_all(reply.as_bytes()).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        (addr, seen)
+    }
+
+    /// ⭐ C4: AN FTDX101 ON THE BUNDLED HAMLIB — the loop reads its Sub with Hamlib's own
+    /// Sub-named raw reads, one per tick, and a Sub level goes out as Hamlib's own Sub-named
+    /// write. Nothing else that names a receiver, and no `L Sub` line, reaches the daemon.
+    #[test]
+    fn the_loop_reads_and_sets_an_ftdx101_sub_through_hamlib() {
+        use tempo_app::engine::sub_controls::SubLevel;
+        let (addr, seen) = ftdx101_rigctld_stub();
+        let engine = engine_on(1040);
+        let spawned = || {
+            CatDaemon::Spawned(crate::rigctld_proc::RigctldProc::from_child_for_test(
+                std::process::Command::new("sleep")
+                    .arg("300")
+                    .spawn()
+                    .unwrap(),
+            ))
+        };
+        ticks_20ms(&engine, Rig::rigctld(&addr), Some(spawned()), 150, |_| {}); // 3 s
+        {
+            let eng = engine.lock().unwrap();
+            let sub = eng.receivers().sub.expect("FTDX101D Sub");
+            assert_eq!(sub.dial_mhz, Some(7.1));
+            assert_eq!(sub.rig_mode.as_deref(), Some("CW"));
+            assert_eq!(sub.smeter_db, Some(0));
+            assert_eq!(sub.af_gain, Some(0.2));
+            assert_eq!(sub.squelch, Some(0.5));
+            assert_eq!(eng.sub_commandable(), Some(true));
+            let dto = eng.receivers_dto();
+            assert_eq!(
+                dto.sub_read_route,
+                Some(tempo_app::dto::SubReadRouteDto::Live)
+            );
+        }
+        engine
+            .lock()
+            .unwrap()
+            .request_sub_level(SubLevel::Af, 0.2)
+            .expect("the FTDX101's Sub AF is commandable");
+        ticks_20ms(&engine, Rig::rigctld(&addr), Some(spawned()), 60, |_| {});
+        let lines = seen.lock().unwrap().clone();
+        assert!(
+            lines.iter().any(|l| l == "W AG1051; 0"),
+            "Hamlib's Sub AF write: {lines:?}"
+        );
+        assert!(
+            !lines.iter().any(|l| l.contains("Sub")),
+            "no Sub-named line: {lines:?}"
+        );
+        // Every raw line that names the Sub is one of Hamlib's own reads, or the one write.
+        let sub_named = |l: &str| {
+            ["FB", "MD1", "SM1", "RG1", "AG1", "SQ1"]
+                .iter()
+                .any(|c| l.get(2..).is_some_and(|rest| rest.starts_with(c)))
+        };
+        for l in lines
+            .iter()
+            .filter(|l| l.starts_with("w ") || l.starts_with("W "))
+        {
+            if sub_named(l) {
+                assert!(
+                    [
+                        "w FB;",
+                        "w MD1;",
+                        "w SM1;",
+                        "w RG1;",
+                        "w AG1;",
+                        "w SQ1;",
+                        "W AG1051; 0"
+                    ]
+                    .contains(&l.as_str()),
+                    "a Sub-named raw line this path does not send: {l}"
+                );
+            }
+        }
+    }
+
+    /// A TS-990S on the bundled Hamlib: its Sub's dial, mode and S-meter are read; no level is
+    /// read or set (no Sub-named write in Hamlib's source), and the Sub is not commandable.
+    #[test]
+    fn a_ts990s_sub_on_hamlib_is_read_and_never_set() {
+        let (addr, seen) = accepting_rigctld_stub();
+        let engine = engine_on(2039);
+        let spawned = CatDaemon::Spawned(crate::rigctld_proc::RigctldProc::from_child_for_test(
+            std::process::Command::new("sleep")
+                .arg("300")
+                .spawn()
+                .unwrap(),
+        ));
+        ticks_20ms(&engine, Rig::rigctld(&addr), Some(spawned), 100, |_| {});
+        let lines = seen.lock().unwrap().clone();
+        for want in ["w FB;", "w OM1;", "w SM1;"] {
+            assert!(lines.iter().any(|l| l.trim() == want), "{want}: {lines:?}");
+        }
+        assert!(
+            !lines
+                .iter()
+                .any(|l| ["w RG1;", "w AG1;", "w SQ1;"].contains(&l.trim())),
+            "no level read: {lines:?}"
+        );
+        assert!(
+            !lines.iter().any(|l| l.starts_with("W ")),
+            "nothing set: {lines:?}"
+        );
+        assert_eq!(engine.lock().unwrap().sub_commandable(), Some(false));
     }
 
     /// A rigctld that ACCEPTS everything and answers the reads a receive-time poll makes — the

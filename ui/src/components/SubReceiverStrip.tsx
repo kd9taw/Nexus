@@ -1,10 +1,11 @@
 // THE SUB RECEIVER STRIP — the Phone cockpit's view of a dual-receiver radio's SECOND receiver.
 //
-// ⭐ IT RENDERS NOTHING UNLESS THE SNAPSHOT OFFERS A SUB NEXUS CAN COMMAND (`subRowShown`). A
+// ⭐ IT RENDERS NOTHING UNLESS THE SNAPSHOT OFFERS A SUB NEXUS CAN COMMAND OR READ (`subRowShown`). A
 // radio with one receiver, a radio nobody has read a manual for (UNKNOWN — never a "no", and no
 // Sub UI on it, ruling D3), a shared-front-end radio this build does not offer a Sub for, a
-// dual-receiver radio on a CAT path that cannot name its Sub (operator ruling 2026-09-23, "Hide
-// it"), and a station older than the field all draw exactly what they drew before; goldens in
+// dual-receiver radio on a CAT path that can neither name nor read its Sub (operator ruling
+// 2026-09-23, "Hide it"), and a station older than the field all draw exactly what they drew
+// before; goldens in
 // PhoneCockpit.subreceiver.test.tsx and CwCockpit.subreceiver.test.tsx hold that byte for byte.
 //
 // Two hosts, by operator ruling ("Phone and CW"): Phone's receiver pane and CW's rig strip. Main's
