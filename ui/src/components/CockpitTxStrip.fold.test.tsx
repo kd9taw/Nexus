@@ -711,6 +711,30 @@ describe('a focused control is never left behind the parked keep row', () => {
       expect(main().scrollTop, 'the regain scrolled the frame').toBe(500)
     })
 
+    // A mouse press focuses a button in Chromium/WebView2: centring that focus moved the frame 36–67 px half a second after
+    // the click, so a second click at the same spot landed on another control (Tune down 100 Hz, XIT down: CAT writes).
+    it('a focus that follows a mouse press never moves the frame, not even after a double click’s wait', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+      try {
+        const el = mountFrame()
+        fireEvent.pointerDown(el)
+        el.focus()
+        flush()
+        fireEvent.pointerUp(window)
+        vi.advanceTimersByTime(600)
+        flush()
+        expect(main().scrollTop, 'the click’s focus re-centred the frame under the pointer').toBe(500)
+        // The control: a focus given in code once the press is past is still centred.
+        el.blur()
+        vi.advanceTimersByTime(1000)
+        el.focus()
+        flush()
+        expect(main().scrollTop).toBeCloseTo(500 + (300 - 166.5) / 1.75, 3)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('the control: a head control already in its room does not move the frame', () => {
       const el = mountFrame()
       boxes['head-key'] = box(150, 40)
