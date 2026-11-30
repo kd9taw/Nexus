@@ -72,9 +72,9 @@ afterEach(() => {
   sheet = null
 })
 
-function Shell({ keep = true, dial = 7.04, header = false, dockClass = 'cockpit-txdock', extra = false, reason = false }: { keep?: boolean; dial?: number; header?: boolean; dockClass?: string; extra?: boolean; reason?: boolean }) {
+function Shell({ keep = true, dial = 7.04, header = false, dockClass = 'cockpit-txdock', extra = false, reason = false, frame = false }: { keep?: boolean; dial?: number; header?: boolean; dockClass?: string; extra?: boolean; reason?: boolean; frame?: boolean }) {
   return (
-    <main className="layout single cw-cockpit">
+    <main className={frame ? 'board-frame' : 'layout single cw-cockpit'}>
       {header && <div className="cockpit-header cockpit-header-pinned" data-pin="on" />}
       <CockpitTxStrip radio={{ ...radio, dialMhz: dial }} onSetTxEnabled={() => {}} onTune={() => {}} onStopTx={() => {}} />
       <div className={dockClass}>
@@ -666,5 +666,81 @@ describe('a focused control is never left behind the parked keep row', () => {
     main().scrollTop = 500
     focusOn('key-d', 300)
     expect(main().scrollTop).toBe(500)
+  })
+  // IN A BOARD FRAME a head control (before the strip: the radio line, the scope) brought into view by any path but Tab —
+  // a native focus(), or the layout contract's focus-then-scrollIntoView — was left with its centre under the strip
+  // resting on the keep row: the frame's scroll padding cannot clear both edges of a short frame (Phone at 514×342, 400×457
+  // and 1366×768 at the OS's 175 %, CW at 514×342, measured). It is centred in its room a frame later, as Tab's is.
+  describe('in a board frame, a head control focused in code', () => {
+    const mountFrame = () => {
+      injectSheet(SHEET)
+      shellH = FITS - 1
+      // The frame's box as the shell's above; the strip resting on the keep row, 233..300.
+      boxes['board-frame'] = box(100, 356)
+      boxes['cockpit-txstrip'] = box(233, 67)
+      render(<Shell frame />)
+      main().scrollTop = 500
+      boxes['head-key'] = box(280, 40)
+      const el = document.createElement('button')
+      el.className = 'head-key'
+      main().insertBefore(el, main().firstChild)
+      return el
+    }
+
+    it('a native focus() is centred in the room above the strip', () => {
+      const el = mountFrame()
+      el.focus()
+      flush()
+      expect(main().scrollTop, 'the radio line’s key stayed under the strip').toBeCloseTo(500 + (300 - 166.5) / 1.75, 3)
+    })
+
+    it('the contract’s reveal (focus without scroll, then scrollIntoView nearest) is centred too', () => {
+      const el = mountFrame()
+      el.scrollIntoView = () => {}
+      el.focus({ preventScroll: true })
+      el.scrollIntoView({ block: 'nearest' })
+      flush()
+      expect(main().scrollTop).toBeCloseTo(500 + (300 - 166.5) / 1.75, 3)
+    })
+
+    it('the control: a window regain moves nothing (focusin fires again on the control focus was left on)', () => {
+      const el = mountFrame()
+      window.dispatchEvent(new FocusEvent('blur'))
+      el.focus()
+      flush()
+      expect(main().scrollTop, 'the regain scrolled the frame').toBe(500)
+    })
+
+    // A mouse press focuses a button in Chromium/WebView2: centring that focus moved the frame 36–67 px half a second after
+    // the click, so a second click at the same spot landed on another control (Tune down 100 Hz, XIT down: CAT writes).
+    it('a focus that follows a mouse press never moves the frame, not even after a double click’s wait', () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+      try {
+        const el = mountFrame()
+        fireEvent.pointerDown(el)
+        el.focus()
+        flush()
+        fireEvent.pointerUp(window)
+        vi.advanceTimersByTime(600)
+        flush()
+        expect(main().scrollTop, 'the click’s focus re-centred the frame under the pointer').toBe(500)
+        // The control: a focus given in code once the press is past is still centred.
+        el.blur()
+        vi.advanceTimersByTime(1000)
+        el.focus()
+        flush()
+        expect(main().scrollTop).toBeCloseTo(500 + (300 - 166.5) / 1.75, 3)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('the control: a head control already in its room does not move the frame', () => {
+      const el = mountFrame()
+      boxes['head-key'] = box(150, 40)
+      el.focus()
+      flush()
+      expect(main().scrollTop).toBe(500)
+    })
   })
 })
