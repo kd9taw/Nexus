@@ -769,3 +769,30 @@ fn a_contest_run_calls_its_own_cq_or_the_row_as_typed() {
     e.rewrite_cq("TNX QSO 73").expect("the edit");
     assert_eq!(keyed(&mut e, 2).as_deref(), Some("TNX QSO 73"));
 }
+
+/// STRAY SPACES IN TX6 LEAVE WSJT-X'S CQ WORD. `on_tx6_editingFinished` (mainwindow.cpp
+/// 10075-10087) takes the word only when a space follows the first character
+/// (`t.indexOf(" ")>0`), and then it is the second `split(" ")` field: empty when the spaces are
+/// doubled or the space trails, so a plain CQ, while a leading space leaves the word as it was.
+/// The cockpit reads the word by the same rule, so the engine's answer never differs from it, and
+/// the over is still the typed text, collapsed as the packer collapses it.
+#[test]
+fn stray_spaces_in_a_tx6_edit_leave_wsjtxs_cq_word() {
+    for (typed, word, sent) in [
+        ("TNX  QSO 73", None, "TNX QSO 73"),
+        (" TNX QSO 73", Some("DX"), "TNX QSO 73"),
+        ("QRT ", None, "QRT"),
+        ("TNX QSO 73", Some("QSO"), "TNX QSO 73"),
+    ] {
+        let mut e = station(Tier::Ft8);
+        e.start_cq_as_typed("CQ DX K1ABC FN31").expect("a run");
+        assert_eq!(keyed(&mut e, 0).as_deref(), Some("CQ DX K1ABC FN31"));
+        e.rewrite_cq(typed).expect("the edit, mid-run");
+        assert_eq!(e.cq_dir.as_deref(), word, "{typed:?}: the word");
+        assert_eq!(
+            keyed(&mut e, 2).as_deref(),
+            Some(sent),
+            "{typed:?}: the over"
+        );
+    }
+}
