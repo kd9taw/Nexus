@@ -128,7 +128,9 @@ function useToastRoom(viewport: RefObject<HTMLOListElement | null>, corner: Popu
         toastPlace(corner, { w: window.innerWidth, h: window.innerHeight }, r.width, hard, inUse, GAP_PX * zoom, vp.scrollHeight * zoom, TOAST_MIN_ROOM * zoom)
       // The tallest toast, in window px: a room that holds it shows every toast whole.
       const tallest = Math.max(0, ...Array.from(vp.querySelectorAll('.ui-toast'), (t) => t.getBoundingClientRect().height))
-      const whole = (p: ReturnType<typeof toastPlace>) => p.room != null && p.room.maxHeight >= tallest
+      // …and the room must hold the whole stack too, or the newest toast (appended last) is the one cut.
+      const need = Math.max(tallest, vp.scrollHeight * zoom)
+      const whole = (p: ReturnType<typeof toastPlace>) => p.room != null && p.room.maxHeight >= need
       let at: ReturnType<typeof toastPlace> | null = null
       if (r.width > 0) {
         const clear = panels.length > 0 ? placeAvoiding([...avoid, ...panels]) : null
