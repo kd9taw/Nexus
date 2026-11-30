@@ -14088,6 +14088,7 @@ export const EN = {
   'sstv.tx.id.inPicture': "{{call}} — you've said it's already in the picture",
   'sstv.tx.id.inText': '{{call}} in your text · no plate burned in',
   'sstv.tx.id.plate': '{{call}} burned in · top left',
+  'sstv.tx.id.plateInset': '{{call}} burned in · top left, because the inset could cover the call in your picture',
   'sstv.tx.id.missing':
     'No callsign set — SSTV identifies by burning your call into the picture, so it will not transmit without one.',
   'sstv.tx.id.missing.action': 'Set your callsign',
@@ -14197,6 +14198,20 @@ export const EN = {
   'sstv.gallery.edit.title': 'Load this image into the composer',
   'sstv.gallery.edit.loaded': 'Loaded {{mode}} image into the composer',
   'sstv.gallery.edit.failed': 'Could not load that image into the composer',
+  'sstv.gallery.inset.aria.call': 'Inset the picture from {{call}} in your reply',
+  'sstv.gallery.inset.aria': 'Inset the {{mode}} image received {{when}} in your reply',
+  'sstv.gallery.inset.title': 'Put this picture in a corner of your reply',
+  'sstv.tx.inset.label.call': 'Inset: the picture from {{call}}',
+  'sstv.tx.inset.label': 'Inset: the {{mode}} picture received {{when}}',
+  'sstv.tx.inset.corner.aria': 'Inset corner',
+  'sstv.tx.inset.corner.tl': 'Top left',
+  'sstv.tx.inset.corner.tr': 'Top right',
+  'sstv.tx.inset.corner.bl': 'Bottom left',
+  'sstv.tx.inset.corner.br': 'Bottom right',
+  'sstv.tx.inset.remove': 'Remove inset',
+  'sstv.tx.inset.needPicture': 'Load your own picture; the inset goes in its corner',
+  'sstv.tx.inset.added': 'Picture inset in the reply',
+  'sstv.tx.inset.failed': 'Could not read that picture for the inset',
 
   // ══════════════════════════════════════════════════════════════════════════════════════
   // THE CW COCKPIT — the keyer, the zero-beat scope, the decode and the F-key dock.
