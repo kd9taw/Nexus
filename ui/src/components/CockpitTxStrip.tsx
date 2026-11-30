@@ -472,7 +472,7 @@ function decideSqueeze(shell: HTMLElement, strip: HTMLElement, head: HTMLElement
   const cs = getComputedStyle(shell)
   const room = Math.floor(
     shell.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) -
-      strip.offsetHeight - (head?.offsetHeight ?? 0),
+      parkedStripH(strip) - (head?.offsetHeight ?? 0),
   ) - 1
   const ps = getComputedStyle(parked)
   const natural = parked.scrollHeight + (parseFloat(ps.borderTopWidth) || 0) + (parseFloat(ps.borderBottomWidth) || 0)
@@ -546,6 +546,62 @@ const REASON_NARROW_PX = 160
 
 /** What is parked at the bottom, from its top edge down: the keep row, and a notice standing on it (JTTY's, out of flow on
  *  its top edge, in the row's `[role=status]`), which hides what is under it just as the row does. */
+/** THE STRIP PARKS ITS STOP TX LINE ALONE where it and a folded dock's keep row, both parked, leave the frame less than
+ *  FOLD_ROOM_EM between them: there nothing that scrolls could ever come out between the two. RTTY at 900×600 at 175 %
+ *  (514×342): its strip of three lines parked 112 px at the top and the keep row 85 px at the foot of a 206 px scrollport,
+ *  9 px between them, so its F-keys, their ✎, the log box and its Log could not be clicked at any scroll position and a
+ *  Tab left focus behind one or the other on 26 of 30 controls (measured).
+ *  THERE IT PARKS AS FT'S QSO STRIP DOES, BY FT'S OWN MECHANISM (cockpit-panes.css `.cockpit-ftstrip` and
+ *  `.cockpit-ftstrip[data-fold='on']`, OperateQsoStrip `useParkLine`): the strip takes that class and `data-fold="on"`, so it
+ *  is the frame's last flow item before the keep row (whose `order` it shares, earlier in the frame) and parks at the foot
+ *  with its first line (TX On, Tune, ATU, Stop TX) right above the parked dock (`--board-dock-h`: a folded dock parks its
+ *  keep row, so the row's height, written on the strip) and the rest of it under the row (`--cockpit-ftstrip-rest`,
+ *  layout px, measured as FT measures it), which paints over it at the same level. Its place is always at or below the
+ *  foot, so the line parks at every scroll position and the end of the scroll shows the strip whole. Stop TX and the keep
+ *  row's Send and Esc/Stop are parked at every scroll position as before; the strip's other lines (the sequencer, its
+ *  Abort, the readout) are reached at the end of the scroll. Nothing a control sends changes: only where it stands.
+ *  A board frame only, and only where the room is that short: everywhere else the strip carries exactly the class,
+ *  attributes and style it had. Decided on the strip's whole height, which parking does not change, so it cannot flap. */
+const PARK_LINE = 'cockpit-ftstrip'
+function decideParkLine(shell: HTMLElement, strip: HTMLElement, keep: HTMLElement | undefined): void {
+  const stop = strip.querySelector<HTMLElement>('.op-btn.stop')
+  const line = stop?.closest<HTMLElement>('.cq-txctl') ?? stop
+  let on = false
+  let kz = 1
+  if (keep && line && shell.classList.contains('board-frame') && shell.clientHeight > 0 && strip.offsetHeight > 0 && keep.offsetWidth > 0) {
+    const cs = getComputedStyle(shell)
+    const em = parseFloat(cs.fontSize) || 16
+    kz = keep.getBoundingClientRect().width / keep.offsetWidth
+    const room = shell.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) - strip.offsetHeight - parkedTop(keep).height / kz
+    on = room < FOLD_ROOM_EM * em
+  }
+  if (on && keep && line) {
+    // As OperateQsoStrip measures it: to the foot of the line, and the strip's own bottom padding and border under it.
+    const q = strip.getBoundingClientRect()
+    const scs = getComputedStyle(strip)
+    const cz = (strip as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom
+    const z = typeof cz === 'number' && cz > 0 ? cz : q.height / strip.offsetHeight
+    const reach = (line.getBoundingClientRect().bottom - q.top) / z + (parseFloat(scs.paddingBottom) || 0) + (parseFloat(scs.borderBottomWidth) || 0)
+    const write = (name: string, v: string) => {
+      if (strip.style.getPropertyValue(name) !== v) strip.style.setProperty(name, v)
+    }
+    if (!strip.classList.contains(PARK_LINE)) strip.classList.add(PARK_LINE)
+    if (strip.getAttribute('data-fold') !== 'on') strip.setAttribute('data-fold', 'on')
+    write('--cockpit-ftstrip-rest', `${Math.max(0, Math.round((q.height / z - reach) * 100) / 100)}px`)
+    write('--board-dock-h', `${Math.round((parkedTop(keep).height / kz) * 100) / 100}px`)
+  } else {
+    if (strip.classList.contains(PARK_LINE)) strip.classList.remove(PARK_LINE)
+    if (strip.hasAttribute('data-fold')) strip.removeAttribute('data-fold')
+    for (const v of ['--cockpit-ftstrip-rest', '--board-dock-h']) if (strip.style.getPropertyValue(v)) strip.style.removeProperty(v)
+  }
+}
+/** Whether the strip parks its Stop TX line alone (decideParkLine). */
+const parksLine = (strip: HTMLElement) => strip.classList.contains(PARK_LINE)
+/** What of the strip stands parked, in layout px: all of it, or its Stop TX line alone. */
+function parkedStripH(strip: HTMLElement): number {
+  return parksLine(strip) ? strip.offsetHeight - (parseFloat(strip.style.getPropertyValue('--cockpit-ftstrip-rest')) || 0) : strip.offsetHeight
+}
+
 function parkedTop(keep: HTMLElement): { top: number; height: number } {
   const k = keep.getBoundingClientRect()
   const reason = keep.querySelector<HTMLElement>(':scope > [role="status"]')?.getBoundingClientRect()
@@ -590,7 +646,9 @@ function parkedEdges(shell: HTMLElement, strip: HTMLElement, dock: HTMLElement |
   const sticky = getComputedStyle(strip).position === 'sticky'
   const head = pinnedAbove(shell, strip)
   const stripH = sticky ? strip.getBoundingClientRect().height : 0
-  const top = sticky ? (parseFloat(cs.paddingTop) || 0) * z + (head ? head.getBoundingClientRect().height : 0) + stripH : 0
+  // A strip parked by its line (decideParkLine) stands at the foot only: nothing of it parks at the top.
+  const atTop = parksLine(strip) ? 0 : stripH
+  const top = sticky ? (parseFloat(cs.paddingTop) || 0) * z + (head ? head.getBoundingClientRect().height : 0) + atTop : 0
   const keep = dock?.getAttribute('data-fold') === 'on' ? keepRow(dock) : undefined
   const parkedH = keep ? parkedTop(keep).height : dock && getComputedStyle(dock).position === 'sticky' ? dock.getBoundingClientRect().height : 0
   const padB = (parseFloat(cs.paddingBottom) || 0) * z
@@ -677,6 +735,17 @@ function centreInFrame(frame: HTMLElement, strip: HTMLElement, dock: HTMLElement
     return
   }
   if (!keep) return
+  // A strip parked by its line stands at the foot over the keep row, after these controls on screen though before them in
+  // the frame: their room is from the frame's content top to the strip's top.
+  if (parksLine(strip)) {
+    const f = frame.getBoundingClientRect()
+    const fz = f.height / frame.offsetHeight
+    const lo = f.top + (parseFloat(getComputedStyle(frame).paddingTop) || 0) * fz
+    const hi = Math.min(s.top, parkedTop(keep).top)
+    if (hi <= lo || (cy >= lo && cy <= hi)) return
+    scrollToMove(frame, el, cy - (lo + hi) / 2, fz)
+    return
+  }
   const parkedAt = parkedTop(keep).top
   if (cy < parkedAt && (cy < s.top || cy > s.bottom)) return
   if (parkedAt <= s.bottom) return
@@ -763,6 +832,7 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
     // Never over Stop TX: squeezed into the room the strip leaves, where both do not fit. A keyboard dock that does not
     // fit whole folds first (decideFold), so it is a keep row or SSTV's bar that is squeezed.
     const parked = keep ?? (dock && !keepRow(dock) && getComputedStyle(dock).position === 'sticky' ? dock : undefined)
+    decideParkLine(shell, strip, keep)
     if (parked) {
       if (getComputedStyle(strip).position === 'sticky') decideSqueeze(shell, strip, head, parked)
       else unsqueeze(parked)
@@ -805,7 +875,7 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
     // it, so every cockpit shell's document is unchanged.
     if (shell.classList.contains('board-frame')) {
       const foot = keep ? parkedTop(keep).height : dock && getComputedStyle(dock).position === 'sticky' ? dock.getBoundingClientRect().height : 0
-      const own = getComputedStyle(strip).position === 'sticky' ? strip.getBoundingClientRect().height : 0
+      const own = getComputedStyle(strip).position === 'sticky' ? parkedStripH(strip) * edge.z : 0
       // …and the frame's own bottom padding, which they park inside, as the shells' `edge.bottom` counts it: without it a
       // focus the browser revealed could stand that much (6 px at the frame's zoom) under the strip parked at the foot.
       const padB = foot + own > 0 ? (parseFloat(getComputedStyle(shell).paddingBottom) || 0) * edge.z : 0
