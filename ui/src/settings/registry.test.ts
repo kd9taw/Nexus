@@ -501,7 +501,7 @@ describe('the Settings regroup — every section keeps its id and lands on one t
       appearance: ['workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'connect-web',
         'accessibility'],
       app: ['features', 'app-updates', 'start-at-sign-in', 'this-computer', 'performance', 'data-folder',
-        'configurations'],
+        'shared-log', 'configurations'],
     })
     // Every section is on one of them: none was dropped by the split.
     expect(Object.values(placed).flat().sort()).toEqual(SETTINGS_SECTIONS.map((s) => s.id).sort())

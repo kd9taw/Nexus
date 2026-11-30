@@ -5197,6 +5197,60 @@ struct DataFolderInfo {
     sync_suspected: bool,
 }
 
+/// The shared station log as Settings, the top bar and the Logbook show it.
+#[tauri::command(async)]
+fn shared_log_overview(
+    state: State<'_, SharedEngine>,
+) -> Result<tempo_app::sharelog::Overview, String> {
+    tempo_app::sharelog::overview(state.inner())
+}
+
+/// The changes the shared log's Home did not take, for the list the operator opens.
+#[tauri::command(async)]
+fn shared_log_not_taken(
+    state: State<'_, SharedEngine>,
+) -> Result<Vec<tempo_app::sharelog::NotTaken>, String> {
+    tempo_app::sharelog::not_taken(state.inner())
+}
+
+/// Share this computer's log with the computers paired to log here: it becomes the station log's
+/// Home. On the blocking pool: it fills the change feed, which reads the whole log.
+#[tauri::command]
+async fn share_station_log(state: State<'_, SharedEngine>) -> Result<(), String> {
+    let engine = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || tempo_app::sharelog::start_home(&engine))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Stop sharing this computer's log: it is its own log again, untouched.
+#[tauri::command]
+async fn stop_sharing_station_log(state: State<'_, SharedEngine>) -> Result<(), String> {
+    let engine = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || tempo_app::sharelog::stop_home(&engine))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Stop logging to another computer's log: the copy becomes this computer's own log. `keepUnsent`:
+/// leave with changes not yet sent, keeping them only here. Answers how many still wait when it is
+/// refused for them (`0`: done).
+#[tauri::command]
+async fn stop_logging_to_home(
+    state: State<'_, SharedEngine>,
+    keep_unsent: bool,
+) -> Result<u64, String> {
+    let engine = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        match tempo_app::sharelog::join::leave(&engine, keep_unsent)? {
+            tempo_app::sharelog::join::Left::Done => Ok(0),
+            tempo_app::sharelog::join::Left::Waiting(n) => Ok(n),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Read the data folder for Settings.
 #[tauri::command(async)]
 fn get_data_folder() -> DataFolderInfo {
@@ -56434,6 +56488,15 @@ fn start_on_the_logbook(
     }
     // Field Day, if the operator left it on — after the attach, and before the radio loop starts.
     resume_field_day(&engine);
+    // The shared station log's part this computer played, read back off the store — after the
+    // attach and before anything that logs starts, so a Client's first contact of this run already
+    // goes to its outbox. Off the engine lock: it waits for the store.
+    if let Err(why) = tempo_app::sharelog::resume(&engine) {
+        tempo_core::applog::warn(
+            "logbook",
+            &format!("could not read whether this log is shared: {why}"),
+        );
+    }
 
     // Parsec presence mode — reads Parsec's log off the engine lock and passes only a verdict in.
     // A no-op off Windows, and idle until the operator switches the mode on.
@@ -57953,6 +58016,11 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         shack_files::shack_file_save,
         shack_files::shack_gallery_image,
         get_data_folder,
+        shared_log_overview,
+        shared_log_not_taken,
+        share_station_log,
+        stop_sharing_station_log,
+        stop_logging_to_home,
         set_data_folder,
         clear_data_folder,
         pick_data_folder,

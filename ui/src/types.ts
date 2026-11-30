@@ -3156,6 +3156,33 @@ export interface SstvState {
 }
 
 /** Where the station's data + log folder is, and where it came from (#289). */
+/** The shared station log as this computer stands in it (`shared_log_overview`). */
+export interface SharedLogOverview {
+  /** Its own log, the log's Home, or a Client logging to another computer's log. */
+  role: 'own' | 'home' | 'client'
+  /** On a Client, the Home it logs to (its LAN station id). */
+  station: string | null
+  /** On a Client, the changes still to send. */
+  waiting: number
+  /** On a Client, the changes Home did not take. */
+  refused: number
+  /** This session's log cannot be shared (it is on the 1.13 path): why, in words. */
+  unavailable: string | null
+}
+
+/** One change the shared log's Home did not take (`shared_log_not_taken`). */
+export interface SharedLogNotTaken {
+  n: number
+  /** Home's reason. */
+  why: 'changed' | 'gone' | 'notAllowed' | 'unreadable'
+  /** The contact it named; empty when nothing says. */
+  call: string
+  band: string
+  whenUnix: number
+  /** When Home's answer came, Unix seconds. */
+  atUnix: number
+}
+
 export interface DataFolderInfo {
   /** The folder in use for THIS run. A change applies at the next launch. */
   current: string

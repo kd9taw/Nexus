@@ -246,6 +246,171 @@ pub fn start_client(engine: &Mutex<Engine>, station: &str) -> Result<(), String>
     Ok(())
 }
 
+/// ★ At launch, once the store is attached: the part this computer played when it last ran, read
+/// back off its store — a shared store following a Home is a Client, a shared store following none
+/// is Home, any other is its own log. Without it a Client restarted as its own log would queue
+/// nothing for Home, and its contacts would never leave it. ⚠️ It waits for the store: never call
+/// it holding a lock.
+pub fn resume(engine: &Mutex<Engine>) -> Result<Role, String> {
+    let (writer, contest) = {
+        let e = engine_lock(engine);
+        if e.station().store.lane().is_some() {
+            return Ok(Role::Own);
+        }
+        (e.station().store.writer(), e.contest_switch())
+    };
+    // A store that never shared has none of the shared log's tables: asked nothing more.
+    let (sharing, link) = writer.share_admin(
+        |db| match db.sharing()? {
+            true => Ok((true, db.link()?)),
+            false => Ok((false, None)),
+        },
+        DURABLE_WAIT,
+    )?;
+    let role = match (sharing, link) {
+        (true, Some(_)) => Role::Client { contest },
+        (true, None) => Role::Home,
+        (false, _) => Role::Own,
+    };
+    engine_lock(engine).station_mut().share = role;
+    Ok(role)
+}
+
+/// Stop holding a shared log, at Home: the feed goes, and every write costs what it did before.
+/// The log itself is untouched. Refused on a computer that is not Home. ⚠️ It waits for the store.
+pub fn stop_home(engine: &Mutex<Engine>) -> Result<(), String> {
+    let writer = {
+        let e = engine_lock(engine);
+        if e.station().share != Role::Home {
+            return Err(NOT_SHARING.into());
+        }
+        e.station().store.writer()
+    };
+    writer.share_admin(|db| db.disable_sharing(), DURABLE_WAIT)?;
+    engine_lock(engine).station_mut().share = Role::Own;
+    Ok(())
+}
+
+/// Why a Home press was refused: this computer does not hold a shared log.
+pub const NOT_SHARING: &str = "this computer does not hold a shared log";
+
+/// The shared log as the screens show it ([`overview`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    /// `"own"`, `"home"` or `"client"`.
+    pub role: &'static str,
+    /// On a Client, the Home it logs to (Remote's LAN station id).
+    pub station: Option<String>,
+    /// On a Client, the changes still to send.
+    pub waiting: u64,
+    /// On a Client, the changes Home did not take.
+    pub refused: u64,
+    /// This session's log cannot be shared (it is on the 1.13 path): why, in words.
+    pub unavailable: Option<&'static str>,
+}
+
+/// ★ The shared log as the screens show it. Reads the store with no lock held.
+pub fn overview(engine: &Mutex<Engine>) -> Result<Overview, String> {
+    let (role, reads, lane) = {
+        let e = engine_lock(engine);
+        (
+            e.station().share,
+            e.station().store.reads(),
+            e.station().store.lane().is_some(),
+        )
+    };
+    if lane {
+        return Ok(Overview {
+            role: "own",
+            station: None,
+            waiting: 0,
+            refused: 0,
+            unavailable: Some(NOT_HOME),
+        });
+    }
+    let client = matches!(role, Role::Client { .. });
+    let (station, waiting, refused) = if client {
+        reads
+            .read(Duration::ZERO, |db| {
+                Ok((
+                    db.link()?.map(|l| l.station),
+                    db.outbox_len()?,
+                    db.refused()?.len() as u64,
+                ))
+            })
+            .map(|(v, _)| v)
+            .map_err(|e| e.to_string())?
+    } else {
+        (None, 0, 0)
+    };
+    Ok(Overview {
+        role: match role {
+            Role::Own => "own",
+            Role::Home => "home",
+            Role::Client { .. } => "client",
+        },
+        station,
+        waiting,
+        refused,
+        unavailable: None,
+    })
+}
+
+/// One change Home did not take, as the list the operator opens shows it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotTaken {
+    /// Its outbox number: the list's order.
+    pub n: u64,
+    /// Home's reason: `"changed"`, `"gone"`, `"notAllowed"` or `"unreadable"`.
+    pub why: String,
+    /// The contact it named: its call, band and time, from the row as Home held it, or else from
+    /// the change itself. Empty when neither says.
+    pub call: String,
+    pub band: String,
+    pub when_unix: u64,
+    /// When Home's answer came, Unix seconds.
+    pub at_unix: i64,
+}
+
+/// ★ The changes Home did not take, oldest first. Reads the store with no lock held.
+pub fn not_taken(engine: &Mutex<Engine>) -> Result<Vec<NotTaken>, String> {
+    let reads = engine_lock(engine).station().store.reads();
+    let (list, _) = reads
+        .read(Duration::ZERO, |db| db.refused())
+        .map_err(|e| e.to_string())?;
+    Ok(list
+        .into_iter()
+        .map(|r| {
+            let named = r
+                .row_now
+                .as_deref()
+                .and_then(|t| parse_adif(t).into_iter().next())
+                .or_else(|| named_by(&r.op));
+            NotTaken {
+                n: r.n,
+                why: r.why,
+                call: named.as_ref().map(|q| q.call.clone()).unwrap_or_default(),
+                band: named.as_ref().map(|q| q.band.clone()).unwrap_or_default(),
+                when_unix: named.as_ref().map_or(0, |q| q.when_unix),
+                at_unix: r.at_unix,
+            }
+        })
+        .collect())
+}
+
+/// The contact an outbox entry's change carries whole, when it carries one.
+fn named_by(op: &str) -> Option<QsoRecord> {
+    match serde_json::from_str::<ShareOp>(op).ok()? {
+        ShareOp::AppendOne { record } => parse_adif(&record).into_iter().next(),
+        ShareOp::AppendRows { records } | ShareOp::Import { records, .. } => {
+            parse_adif(records.first()?).into_iter().next()
+        }
+        _ => None,
+    }
+}
+
 /// Home's answer to a Client's open ([`tempo_core::logbook::share_wire::ToClient::Welcome`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Welcome {

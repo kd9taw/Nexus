@@ -385,6 +385,9 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setCwRstSent: 'outward',
   setCwSpeedMatch: 'outward',
   setDataFolder: 'outward',
+  shareStationLog: 'outward', // makes this log a shared station log's Home
+  stopLoggingToHome: 'outward', // the copy becomes this computer's own log
+  stopSharingStationLog: 'outward', // this log stops being shared
   setDecodeDepth: 'outward',
   setDefaultRadio: 'outward',
   setDxBox: 'outward',
@@ -536,6 +539,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getCtyStatus: 'read',
   getCustomAwards: 'read',
   getDataFolder: 'read',
+  sharedLogNotTaken: 'read',
+  sharedLogOverview: 'read',
   getDeclination: 'read',
   getDecodeRefill: 'read',
   getDisplayMetrics: 'read',

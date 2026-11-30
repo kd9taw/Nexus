@@ -921,3 +921,92 @@ fn home_uploads_a_clients_contact_once() {
     assert_eq!(queued[0].rec.id, a.id);
     assert!(engine_lock(&s.engine).uploads_here());
 }
+
+// ---- Across a restart, and what the screens read ----
+
+/// This computer's engine on its store again, as at a launch: a fresh engine, the store attached,
+/// and nothing said about sharing.
+fn relaunch(s: &mut Station) {
+    engine_lock(&s.engine)
+        .flush_log_store(Duration::from_secs(10))
+        .unwrap();
+    drop(std::mem::replace(
+        &mut s.engine,
+        Arc::new(Mutex::new(Engine::new("K2DEF", "FN31", 0))),
+    ));
+    let opened = logstore::open(
+        &s.dir.join("log.adi"),
+        Arc::new(|_| Resolved::default()),
+        None,
+    )
+    .unwrap();
+    engine_lock(&s.engine).attach_log_store(opened);
+}
+
+/// ★ A launch reads back the part this computer played: a Client is a Client again — so what it
+/// logs after the restart still goes to its outbox — a Home is Home again, and a computer that
+/// never shared is its own log.
+#[test]
+fn a_launch_resumes_the_part_this_computer_played() {
+    let mut c = station("resume-client");
+    start_client(&c.engine, "shack-pc").unwrap();
+    relaunch(&mut c);
+    assert_eq!(resume(&c.engine), Ok(Role::Client { contest: false }));
+    log(&c.engine, "K1AFTER", 1);
+    assert_eq!(outbox(&c.engine).len(), 1, "queued after the restart");
+
+    let (mut h, _) = home();
+    relaunch(&mut h);
+    assert_eq!(resume(&h.engine), Ok(Role::Home));
+
+    let o = station("resume-own");
+    assert_eq!(resume(&o.engine), Ok(Role::Own));
+}
+
+/// ★ What the screens read: the part played, the Home followed, what waits, and the changes Home
+/// did not take with the contact each named. Stopping Home leaves its own log and refuses on any
+/// other computer.
+#[test]
+fn the_screens_read_the_shared_log_as_it_stands() {
+    let o = station("overview-own");
+    let seen = overview(&o.engine).unwrap();
+    assert_eq!((seen.role, seen.unavailable), ("own", None));
+    assert_eq!(stop_home(&o.engine), Err(NOT_SHARING.into()));
+
+    let c = station("overview-client");
+    start_client(&c.engine, "shack-pc").unwrap();
+    log(&c.engine, "K1WAIT", 2);
+    let w = engine_lock(&c.engine).station().store.writer();
+    w.share_admin(
+        |db| db.refuse_entry(1, "changed", None).map(|_| ()),
+        Duration::from_secs(10),
+    )
+    .unwrap();
+    log(&c.engine, "K2WAIT", 3);
+    let seen = overview(&c.engine).unwrap();
+    assert_eq!(
+        (
+            seen.role,
+            seen.station.as_deref(),
+            seen.waiting,
+            seen.refused
+        ),
+        ("client", Some("shack-pc"), 1, 1)
+    );
+    let listed = not_taken(&c.engine).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        (
+            listed[0].why.as_str(),
+            listed[0].call.as_str(),
+            listed[0].band.as_str()
+        ),
+        ("changed", "K1WAIT", "20m"),
+        "named by the change it carried"
+    );
+
+    let (h, _) = home();
+    assert_eq!(overview(&h.engine).unwrap().role, "home");
+    stop_home(&h.engine).unwrap();
+    assert_eq!(overview(&h.engine).unwrap().role, "own");
+}

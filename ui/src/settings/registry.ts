@@ -974,6 +974,17 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'shared log', 'two computers', 'storage', 'path', 'folder'],
   },
   {
+    // The shared station log: several computers logging into one log, one of them holding it. Beside
+    // the data folder, because the operators who look for "a log on two computers" land there, and
+    // its keywords send them here.
+    id: 'shared-log',
+    label: 'Shared station log',
+    tab: 'app',
+    keywords: ['shared log', 'shared station log', 'two computers', 'several computers', 'multi op',
+      'multi-op', 'one log', 'log from another computer', 'home', 'client', 'sync my log', 'second pc',
+      'laptop', 'outbox'],
+  },
+  {
     id: 'configurations',
     label: 'Backup & reset',
     tab: 'app',

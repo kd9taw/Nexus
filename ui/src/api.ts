@@ -3208,6 +3208,33 @@ export async function revealRecordings(): Promise<void> {
   await invoke('reveal_recordings')
 }
 
+/** The shared station log as this computer stands in it. */
+export async function sharedLogOverview(): Promise<import('./types').SharedLogOverview> {
+  return invoke<import('./types').SharedLogOverview>('shared_log_overview')
+}
+
+/** The changes the shared log's Home did not take, oldest first. */
+export async function sharedLogNotTaken(): Promise<import('./types').SharedLogNotTaken[]> {
+  return invoke<import('./types').SharedLogNotTaken[]>('shared_log_not_taken')
+}
+
+/** Share this computer's log with the computers paired to log here: it becomes the station
+ *  log's Home. */
+export async function shareStationLog(): Promise<void> {
+  await invoke('share_station_log')
+}
+
+/** Stop sharing this computer's log: it is its own log again, untouched. */
+export async function stopSharingStationLog(): Promise<void> {
+  await invoke('stop_sharing_station_log')
+}
+
+/** Stop logging to another computer's log: the copy becomes this computer's own. Refused while
+ *  changes wait unless `keepUnsent`; answers how many wait (0: done). */
+export async function stopLoggingToHome(keepUnsent: boolean): Promise<number> {
+  return invoke<number>('stop_logging_to_home', { keepUnsent })
+}
+
 /** Where the station's data + log folder is (#289). */
 export async function getDataFolder(): Promise<import('./types').DataFolderInfo> {
   return invoke<import('./types').DataFolderInfo>('get_data_folder')
