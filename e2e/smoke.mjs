@@ -161,7 +161,7 @@ try {
   // crash-on-Settings incident; a regression here kills the session and
   // fails loudly instead of reaching users.
   // ⚠️ THE RELOAD RACE. The wizard is an OVERLAY rendered beside the shell, not
-  // instead of it, so `.mode-nav` is ALREADY in the pre-reload document. Waiting on
+  // instead of it, so the top bar's areas nav is ALREADY in the pre-reload document. Waiting on
   // it (or on `readyState`, which is 'complete' for the doomed page until the
   // navigation actually starts) is satisfied INSTANTLY by the old DOM — and the next
   // step then queries a document that is mid-teardown and gets null. That is a flaky
@@ -174,21 +174,49 @@ try {
   await exec(
     `window.__nexusPreReload = true; localStorage.setItem('nexus.features.wizardSeen', '1'); location.reload()`,
   )
+  // The redesigned shell: the top bar's areas nav (`nav.shell-areas`), whose
+  // Settings area is a button of its own (`data-area="settings"`).
+  const SETTINGS = 'nav.shell-areas button[data-area="settings"]'
   await waitFor(
     'the reloaded main UI, with the Settings button live',
     `return !window.__nexusPreReload
        && document.readyState === 'complete'
-       && !!document.querySelector('.mode-nav')
-       && !!document.querySelector('button[aria-label="Settings"]')`,
+       && !!document.querySelector('nav.shell-areas')
+       && !!document.querySelector('${SETTINGS}')`,
   )
-  console.log('PASS 3a: main UI mounted (.mode-nav + Settings button present)')
-  await exec(`document.querySelector('button[aria-label="Settings"]').click()`)
-  await waitFor(
-    'the Settings panel',
-    `return !!document.querySelector('[class*="settings"]')`,
+  console.log('PASS 3a: main UI mounted (areas nav + Settings button present)')
+
+  // The "What moved" guide opens by itself, once, for an install that was set up
+  // before this launch — which the wizardSeen mark above makes this profile. Read
+  // it and put it away the way an operator does: "Got it".
+  const movedTitle = await waitFor(
+    'the What-moved guide',
+    `return document.querySelectorAll('.ui-dialog.shell-moved').length === 1
+       ? document.querySelector('.ui-dialog.shell-moved .ui-dialog-title')?.textContent ?? 'untitled'
+       : ''`,
     15_000,
   )
-  console.log('PASS 3b: Settings opened without killing the app')
+  const gotIt = await exec(
+    `const b = document.querySelector('.ui-dialog.shell-moved .shell-moved-actions button')
+     if (!b) return ''
+     b.click()
+     return b.textContent`,
+  )
+  if (!/got it/i.test(gotIt ?? '')) throw new Error(`What-moved "Got it" button not found (got ${JSON.stringify(gotIt)})`)
+  await waitFor('the What-moved guide to close', `return !document.querySelector('.ui-dialog.shell-moved')`, 5_000)
+  console.log(`PASS 3b: What-moved guide shown once (${JSON.stringify(movedTitle.trim())}) and dismissed with "Got it"`)
+
+  await exec(`document.querySelector('${SETTINGS}').click()`)
+  await waitFor(
+    'the Settings panel',
+    `return !!document.querySelector('.settings-panel')`,
+    15_000,
+  )
+  // Once means once: the guide is marked read and does not come back over Settings.
+  if (await exec(`return !!document.querySelector('.ui-dialog.shell-moved')`)) {
+    throw new Error('What-moved guide reopened after "Got it"')
+  }
+  console.log('PASS 3c: Settings opened without killing the app')
 
   // The webview must still be alive and sane after all of it.
   const title = await exec('return document.title')
