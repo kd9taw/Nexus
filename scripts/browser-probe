@@ -544,16 +544,31 @@ USAGE
 # topbarnow 86, recallcard 85, logbook 83, menustop 78, analog 76, txmeters 63, overflow 61, space 54, the rest
 # 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
 # to read; re-cut from the CI log when it has one.
-# `shell` (the redesign's shell probe), `areamenu` (its quick lists), `ftdock`, `radioframe`, `overlaystop`, `satstop`,
-# `satblur`, `settings`, `seamdrag`, `rosterdbl`, `tempotall`, `boardedit`, `freeboard`, `freestage`, `headheight`, `boardeditwide`,
-# `boardeditlangs`, `radioframematrix`, `radioframestage` and `radioframestagecw` are APPENDED, so no probe before them changed
-# shard; fold them into the next re-cut.
-DESKTOP_ALL=(stopvisible toastcorner digishell topbar sstvlayout header alarmcell boardsafety laptopfit txmeterspane
-  waterfalls journeys stopabove recallcard logbook opchip analog txmeters menustop topbarnow
-  radiosetup logwaiting space overflow rttyfit perf firstrun profiles atu radioswitch
-  ftline besttimes spots activation contestlog clublog contactcard voicenote contestsetup aprsmap
-  callcard rotor jtty shell areamenu ftdock radioframe overlaystop satstop satblur settings seamdrag rosterdbl tempotall boardedit freeboard freestage
-  headheight boardeditwide boardeditlangs radioframematrix radioframestage radioframestagecw)
+# RE-CUT 2026-11-29 into TEN shards (ci.yml's matrix and --desktop-shard <of> move together), from CI run 46345716823
+# on main 6615956cf, both attempts, each probe's slower time ("passed in" or "went red ... after"; seconds). Eight
+# shards cannot hold the 63 probes' 14730 s under the 40-minute cap with room to spare (the best deal is ~1847 s, about
+# 31 minutes each), and shard 2 was cancelled at the cap. Ten deal 1471-1475 s, about 24.5 minutes each. The list
+# below is the ten columns, each shard's slowest first, interleaved so that index % 10 hands shard n its own column
+# (shards 0-2 hold 7 probes, 3-9 hold 6). Per shard:
+#   0 1472 s: shell 1180, txmeters 82, rosterdbl 67, perf 53, contestlog 33, tempotall 33, spots 24
+#   1 1473 s: stopvisible 1028, header 212, logbook 122, besttimes 51, jtty 28, contestsetup 19, rotor 13
+#   2 1473 s: radioframestage 845, alarmcell 290, journeys 145, radiosetup 79, atu 51, aprsmap 36, callcard 27
+#   3 1475 s: menustop 686, satstop 320, areamenu 244, radioframematrix 129, profiles 79, voicenote 17
+#   4 1471 s: toastcorner 670, waterfalls 322, opchip 256, topbarnow 115, freestage 69, clublog 39
+#   5 1473 s: digishell 619, radioframestagecw 400, stopabove 237, logwaiting 94, space 75, headheight 48
+#   6 1475 s: boardeditwide 600, ftdock 403, rttyfit 245, analog 110, recallcard 85, contactcard 32
+#   7 1474 s: boardsafety 541, topbar 436, settings 279, boardeditlangs 93, laptopfit 92, satblur 32
+#   8 1474 s: overlaystop 516, ftline 468, sstvlayout 269, overflow 94, firstrun 80, radioswitch 47
+#   9 1471 s: radioframe 492, boardedit 469, txmeterspane 286, seamdrag 124, freeboard 56, activation 44
+# boardeditwide is an ESTIMATE: both attempts were cancelled while it ran (at least 404 s), so it is counted as 600 s;
+# re-cut its shard from its first complete CI time. A new probe goes at the END (it changes no other probe's shard)
+# until the next re-cut.
+DESKTOP_ALL=(shell stopvisible radioframestage menustop toastcorner digishell boardeditwide boardsafety overlaystop radioframe
+  txmeters header alarmcell satstop waterfalls radioframestagecw ftdock topbar ftline boardedit rosterdbl logbook
+  journeys areamenu opchip stopabove rttyfit settings sstvlayout txmeterspane perf besttimes radiosetup
+  radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
+  freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
+  headheight contactcard satblur radioswitch activation spots rotor callcard)
 
 SCENARIO='stream'
 SHARD=''
