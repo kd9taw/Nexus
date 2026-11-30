@@ -63,6 +63,9 @@ The full list is in the CHANGELOG under 1.26.0.
 - **Phone, AGN message during a contest at 1366×768 and 1280 px:** once you open the AGN message's ⋯ tools, their
   box stands over the log line's QRZ and Clear buttons until you close it (click ⋯ again, press Esc or click
   elsewhere).
+- **PSK and JTTY in very small windows (514×342 and 731×411):** a tall notice, such as a CAT error, takes the
+  tallest room the window has and can stand over ⊞ Panels until you close it with its ×. A warning is never cut
+  shorter to keep the button clear.
 - **Simple** (the reduced layout for newer operators) is not in this beta. It comes after it.
 - **Not tried on the air by the developer.** This build has been tested in software only, with no on-air test
   on a real radio. Please run it beside your usual setup the first time you transmit with it, and report anything
