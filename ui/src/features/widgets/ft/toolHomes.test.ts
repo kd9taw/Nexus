@@ -29,10 +29,10 @@ describe('toolHomes', () => {
     expect(toolHomes('xl', NO_WF, false)).toEqual({ decode: 'line', station: 'line', clarifiers: 'line' })
   })
 
-  it('a compact line keeps neither group on its row, at any width: decode to the waterfall’s ⚙ (else the drawer), station to the drawer', () => {
+  it('a compact line keeps neither group on its row, at any width: decode to the waterfall’s ⚙ (else the drawer), station to the drawer, the clarifiers with the step', () => {
     for (const tier of [...BOARD_TIERS, null]) for (const slot of [true, false]) {
-      expect(toolHomes(tier, WF, slot, true), `${tier} ${slot}`).toEqual({ decode: 'waterfall', station: 'drawer' })
-      expect(toolHomes(tier, NO_WF, slot, true), `${tier} ${slot}`).toEqual({ decode: 'drawer', station: 'drawer' })
+      expect(toolHomes(tier, WF, slot, true), `${tier} ${slot}`).toEqual({ decode: 'waterfall', station: 'drawer', clarifiers: 'line' })
+      expect(toolHomes(tier, NO_WF, slot, true), `${tier} ${slot}`).toEqual({ decode: 'drawer', station: 'drawer', clarifiers: 'line' })
     }
   })
 

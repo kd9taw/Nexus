@@ -220,10 +220,11 @@ describe('THE CONTROL-FLOOR TOKEN: 36 px for a transmit control in Simple, and n
 
 describe('FT’S STRIP AND DOCK SHEETS: no rule Full reads was edited, and every added rule is under a Simple form', () => {
   const MARK = "/* ── THE SIMPLE LAYOUT'S FORMS"
-  // The sheets as they stood before the Simple forms were added (sha-256 of the whole file then).
+  // The sheets as they stood before the Simple forms were added (sha-256 of the whole file then: main at 6615956cf,
+  // the tree the Simple layout was merged onto).
   const BEFORE: Record<string, string> = {
-    'ftStrip.css': '41c602e48899474c759bc904bd9fd012002d1ac78a9da1fa10b2fb3f239aa497',
-    'ftDock.css': '69ae29651040d1a820bf78e9c6828ba312e973b2f9defb2863d34dedceb1ad58',
+    'ftStrip.css': 'a0051d5fe3057cc11646542b509bcb069c83d94ffda121d453225d31eea0780c',
+    'ftDock.css': 'ef040897125fc79a14f827e39a12df31c32fe04b40d56c2c15d8c443ae098bd9',
   }
   /** What a rule added for Simple may be keyed on: a Simple form's attribute, or a class only a Simple form draws. */
   const SIMPLE_ONLY = /\[data-(strip|dock)-form='(simple|simpleTwo|simpleRows)'\]|\.ftstrip-more\b|\.ftstrip-sheet\b|\[data-w='(msgSimple|more)'\]|\.ftdock-sheet\b/

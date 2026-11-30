@@ -35,7 +35,11 @@
 </div>
 <div class="ftdock-row">
 <button type="button" class="ftdock-fire ftdock-cq" title="Call CQ (Alt+6)" aria-keyshortcuts="Control+6 Alt+6">Tx 6</button>
-<input type="text" class="ftdock-text ftdock-edit mono" maxlength="22" spellcheck="false" placeholder="CQ call" aria-label="Tx6 Call CQ (edit for a directed CQ)" title="Edit for a directed CQ — CQ DX / CQ NA / CQ POTA / CQ TEST" value="CQ KD9TAW EN52">
+<button type="button" class="ftdock-cqword mono" title="The word your CQ carries: CQ. Pick another and Tx 6 is written again with it (a grid or text typed there is replaced). It sends nothing by itself." aria-label="CQ word: CQ" id="ID" aria-haspopup="menu" aria-expanded="false" data-state="closed">
+<span class="ftdock-cqword-word">CQ</span>
+<span aria-hidden="true">▾</span>
+</button>
+<input type="text" class="ftdock-text ftdock-edit ftdock-tx6 mono" maxlength="22" spellcheck="false" placeholder="CQ call" aria-label="Tx6 Call CQ (edit for a directed CQ)" title="Edit for a directed CQ — CQ DX / CQ NA / CQ POTA / CQ TEST" value="CQ KD9TAW EN52">
 </div>
 </div>
 <div class="ftdock-log">

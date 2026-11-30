@@ -22,6 +22,8 @@ export function machine(over: Partial<FtTxMachine> = {}): FtTxMachine {
     msgs: { tx1: 'JA1XYZ KD9TAW EN52', tx2: 'JA1XYZ KD9TAW -12', tx3: 'JA1XYZ KD9TAW R-12', tx4: 'JA1XYZ KD9TAW RR73' },
     tx5: '73', tx6: 'CQ KD9TAW EN52', contestCq: null, nextIndex: 2,
     doTx: vi.fn(), handleGenerate: vi.fn(), clearDxAndContact: vi.fn(), handleTx5: vi.fn(), handleTx6: vi.fn(), editDxCall: vi.fn(), setDxGrid: vi.fn(),
+    // Tx 6's CQ word picker and the end of a Tx 6 edit (main's dock, beside the Simple forms).
+    myCall: 'KD9TAW', cqType: null, pickCqType: vi.fn(), finishTx6Edit: vi.fn(),
     ...over,
   } as unknown as FtTxMachine
 }
