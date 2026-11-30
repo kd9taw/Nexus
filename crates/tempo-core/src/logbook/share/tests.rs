@@ -52,6 +52,7 @@ fn entry(op: &str) -> OutboxEntry {
         base_key: None,
         made_unix: 1_700_000_000,
         contest: false,
+        mine: Vec::new(),
     }
 }
 
@@ -121,7 +122,7 @@ fn share_objects(db: &LogDb) -> Vec<String> {
         .collect();
     let mut st = db
         .conn_for_tests()
-        .prepare("SELECT k FROM log_meta WHERE k LIKE 'share_%' OR k = 'log_epoch'")
+        .prepare("SELECT k FROM log_meta WHERE k LIKE 'share_%' OR k LIKE 'log_epoch%'")
         .unwrap();
     found.extend(
         st.query_map([], |r| r.get::<_, String>(0))
@@ -620,9 +621,14 @@ fn the_epoch_is_kept_until_the_log_is_replaced() {
         "turning it on again changes nothing"
     );
     assert_eq!(db.outbox_id().unwrap(), outbox);
-    let rolled = db.roll_epoch().unwrap();
+    let rolled = db.roll_epoch(1_600_000_000).unwrap();
     assert_ne!(rolled, epoch);
     assert_eq!(db.log_epoch().unwrap(), rolled);
+    assert_eq!(
+        db.epoch_at().unwrap(),
+        Some(1_600_000_000),
+        "a restore names the backup's moment"
+    );
     assert_eq!(
         db.outbox_id().unwrap(),
         outbox,
@@ -630,6 +636,76 @@ fn the_epoch_is_kept_until_the_log_is_replaced() {
     );
     assert_eq!(db.meta("schema_version").unwrap(), Some(SCHEMA_VERSION));
     assert_eq!(SCHEMA_VERSION, 1, "an older build opens a shared store");
+}
+
+/// ★ Every epoch names the moment the log is of: sharing turned on and a clear, now; a restore,
+/// the backup's. A Client sends back only its own contacts made after it.
+#[test]
+fn every_epoch_names_the_moment_its_log_is_of() {
+    let mut db = shared_mem();
+    let at = db.epoch_at().unwrap().expect("turned on now");
+    assert!((now_unix() - at).abs() < 60);
+    db.roll_epoch(5).unwrap();
+    assert_eq!(db.epoch_at().unwrap(), Some(5));
+    db.apply(Batch {
+        clear: true,
+        ..Batch::default()
+    })
+    .unwrap();
+    assert!((now_unix() - db.epoch_at().unwrap().unwrap()).abs() < 60);
+    db.disable_sharing().unwrap();
+    assert_eq!(db.epoch_at().unwrap(), None, "leaving takes it out");
+}
+
+/// ★ A Client's own contacts are written down with the outbox entry that sends them, in its
+/// transaction; a refused answer moves its entry to the list the operator sees, in one; and the
+/// outbox's counter says how far it has ever gone, past any emptying, until a new identity.
+#[test]
+fn a_clients_own_contacts_and_refusals_are_kept() {
+    let mut db = shared_mem();
+    let mut e = entry(r#"{"kind":"delete","id":"~0000000000000001"}"#);
+    e.mine = vec![id(1), id(2)];
+    e.made_unix = 100;
+    let mut later = entry(r#"{"kind":"delete","id":"~0000000000000003"}"#);
+    later.mine = vec![id(3)];
+    later.made_unix = 200;
+    db.apply(Batch {
+        upsert: &rows(&[rec("K1ABC", 1), rec("K2ABC", 2)]),
+        outbox: &[e],
+        ..Batch::default()
+    })
+    .unwrap();
+    db.apply(Batch {
+        upsert: &rows(&[rec("K3ABC", 3)]),
+        outbox: &[later],
+        ..Batch::default()
+    })
+    .unwrap();
+    let mut all = db.mine_after(0).unwrap();
+    all.sort_by_key(|i| i.to_string());
+    assert_eq!(all, [id(1), id(2), id(3)]);
+    assert_eq!(db.mine_after(150).unwrap(), [id(3)]);
+    assert_eq!(db.outbox_last_n().unwrap(), 2);
+    assert!(db
+        .refuse_entry(1, "changed", Some("<CALL:5>K1ABC<EOR>"))
+        .unwrap());
+    assert!(!db.refuse_entry(1, "changed", None).unwrap(), "only once");
+    let refused = db.refused().unwrap();
+    assert_eq!(refused.len(), 1);
+    assert_eq!(
+        (
+            refused[0].n,
+            refused[0].why.as_str(),
+            refused[0].row_now.as_deref()
+        ),
+        (1, "changed", Some("<CALL:5>K1ABC<EOR>"))
+    );
+    assert_eq!(db.outbox(0, 10).unwrap().len(), 1, "the queue moved on");
+    db.outbox_drop_through(2).unwrap();
+    assert_eq!(db.outbox_last_n().unwrap(), 2, "emptying never rewinds it");
+    let before = db.outbox_id().unwrap();
+    assert_ne!(db.renew_outbox_id().unwrap(), before);
+    assert_eq!(db.outbox_id().unwrap(), db.outbox_id().unwrap());
 }
 
 /// ★ A store with sharing off — every store until its computer joins a shared log — is exactly the

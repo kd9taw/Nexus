@@ -65,8 +65,17 @@
 //!   writes the feed's rows** ([`super::sqlite::Batch::cursor`]): a crash between the two re-reads
 //!   a chunk, and never skips one.
 //!
-//! And two values in `log_meta`: [`EPOCH`], the log's identity, and [`OUTBOX_ID`], this store's
-//! outbox's.
+//! - **`share_mine`**: at a Client, the contacts this store put in itself — the id of every contact
+//!   an outbox entry appends ([`OutboxEntry::mine`]) and when it was made, written with the entry.
+//!   After Home's log is restored from a backup, these are the contacts this computer sends back
+//!   (the ones made after the backup's moment that the restored log lacks): an id alone cannot say
+//!   which computer made a contact, since a minted id's nonce is drawn per open log.
+//! - **`share_refused`**: at a Client, the changes Home did not take, each with why and the contact
+//!   as Home held it then: an outbox entry Home refused moves here in one transaction
+//!   ([`LogDb::refuse_entry`]) and the queue moves on. The list the operator is shown.
+//!
+//! And three values in `log_meta`: [`EPOCH`], the log's identity, [`EPOCH_AT`], the moment the log
+//! is of when the epoch was drawn, and [`OUTBOX_ID`], this store's outbox's.
 //!
 //! # The epoch
 //!
@@ -111,6 +120,12 @@ use super::{QsoRecord, RecordId};
 /// The `log_meta` key of the log's epoch (see the module header).
 pub const EPOCH: &str = "log_epoch";
 
+/// The `log_meta` key of the moment, Unix seconds, the log is of as of its epoch: the backup's
+/// moment for a restore ([`LogDb::roll_epoch`]), and the moment itself for a clear or for sharing
+/// turned on. A Client whose copy is of another epoch sends back its own contacts made after it
+/// that the log lacks, and no others — so nothing cleared or deleted before it comes back.
+pub const EPOCH_AT: &str = "log_epoch_at";
+
 /// The `log_meta` key of this store's outbox identity: a random number minted the first time sharing
 /// is turned on in this store, and kept when it is turned off. A Home keys its high-water on it together with the computer
 /// ([`LogDb::acked`]): a computer that starts a new store (joining again, after leaving) starts a
@@ -147,6 +162,17 @@ CREATE TABLE IF NOT EXISTS share_outbox (
 CREATE TABLE IF NOT EXISTS share_acked (
   client TEXT PRIMARY KEY NOT NULL,  -- the computer and its outbox, as the lane names them
   n      INTEGER NOT NULL            -- the highest outbox number taken
+);
+CREATE TABLE IF NOT EXISTS share_mine (
+  qso_id    TEXT PRIMARY KEY NOT NULL,  -- a contact this store put in itself
+  made_unix INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS share_refused (
+  n       INTEGER PRIMARY KEY,  -- its outbox number
+  op      TEXT    NOT NULL,     -- the change, as the wire carries it
+  why     TEXT    NOT NULL,     -- Home's reason, as the wire names it
+  row_now TEXT,                 -- the contact as Home held it, own-log ADIF; NULL: gone
+  at_unix INTEGER NOT NULL      -- when Home's answer came
 );
 CREATE TABLE IF NOT EXISTS share_link (
   one     INTEGER PRIMARY KEY CHECK (one = 1),
@@ -191,7 +217,7 @@ DROP TRIGGER IF EXISTS share_feed_put;
 DROP TRIGGER IF EXISTS share_feed_change;
 DROP TRIGGER IF EXISTS share_feed_gone;
 DROP TABLE IF EXISTS share_feed;
-DELETE FROM log_meta WHERE k IN ('share_feed_fill_rowid', 'share_feed_filled', 'log_epoch');
+DELETE FROM log_meta WHERE k IN ('share_feed_fill_rowid', 'share_feed_filled', 'log_epoch', 'log_epoch_at');
 ";
 
 /// One change waiting in a Client's outbox, as [`super::sqlite::Batch::outbox`] writes it.
@@ -207,6 +233,9 @@ pub struct OutboxEntry {
     /// Made while this computer's contest switch was on: Home holds its upload as it holds its own
     /// contest contacts.
     pub contest: bool,
+    /// The contacts this entry puts in, by id: written to `share_mine` with the entry (not to the
+    /// outbox row, so not read back by [`LogDb::outbox`]).
+    pub mine: Vec<RecordId>,
 }
 
 /// An outbox entry and its number.
@@ -291,6 +320,28 @@ pub(crate) fn signed(v: u64) -> i64 {
     i64::try_from(v).unwrap_or(i64::MAX)
 }
 
+/// Now, Unix seconds: the moment a clear or sharing turned on leaves the log of ([`EPOCH_AT`]).
+pub(crate) fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| signed(d.as_secs()))
+}
+
+/// One change Home did not take, as a Client lists it ([`LogDb::refused`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedEntry {
+    /// Its outbox number.
+    pub n: u64,
+    /// The change, as the wire carries it.
+    pub op: String,
+    /// Home's reason, as the wire names it.
+    pub why: String,
+    /// The contact as Home held it, own-log ADIF; `None`: it is gone.
+    pub row_now: Option<String>,
+    /// When Home's answer came, Unix seconds.
+    pub at_unix: i64,
+}
+
 /// A fresh epoch: the id minter's draw, never zero (zero reads as "none" nowhere, but a reader
 /// should never have to wonder).
 pub(crate) fn new_epoch() -> i64 {
@@ -353,6 +404,11 @@ impl LogDb {
             params![EPOCH, new_epoch()],
         )?;
         tx.execute(
+            "INSERT INTO log_meta (k, v) VALUES (?1, ?2)
+             ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+            params![EPOCH_AT, now_unix()],
+        )?;
+        tx.execute(
             "INSERT INTO log_meta (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO NOTHING",
             params![OUTBOX_ID, new_epoch()],
         )?;
@@ -378,13 +434,113 @@ impl LogDb {
         Ok(self.meta(EPOCH)?.unwrap_or(0))
     }
 
-    /// Draw a new epoch: the log was replaced wholesale (a restore), and every Client's copy is of a
-    /// log that is no longer this one. Answers the new epoch. Call it only on a shared store; on
-    /// another it writes the one key, which nothing reads.
-    pub fn roll_epoch(&mut self) -> Result<i64> {
+    /// Draw a new epoch: the log was replaced wholesale (a restore of a backup of moment `at`, Unix
+    /// seconds), and every Client's copy is of a log that is no longer this one. Answers the new
+    /// epoch. Call it only on a shared store; on another it writes two keys, which nothing reads.
+    pub fn roll_epoch(&mut self, at: i64) -> Result<i64> {
         let epoch = new_epoch();
-        self.set_meta(EPOCH, epoch)?;
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        for (k, v) in [(EPOCH, epoch), (EPOCH_AT, at)] {
+            tx.execute(
+                "INSERT INTO log_meta (k, v) VALUES (?1, ?2)
+                 ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+                params![k, v],
+            )?;
+        }
+        tx.commit()?;
         Ok(epoch)
+    }
+
+    /// The moment the log is of as of its epoch ([`EPOCH_AT`]); `None` for a store that is not
+    /// shared.
+    pub fn epoch_at(&self) -> Result<Option<i64>> {
+        self.meta(EPOCH_AT)
+    }
+
+    /// The largest outbox number this store has ever handed out (SQLite's `AUTOINCREMENT`
+    /// counter), `0` for none: a Home holding a high-water past it for this outbox is following a
+    /// store copied back over this one (see `share_acked` in the module header).
+    pub fn outbox_last_n(&self) -> Result<u64> {
+        let v: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT seq FROM sqlite_sequence WHERE name = 'share_outbox'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(v.map_or(0, unsigned))
+    }
+
+    /// Draw this store a new outbox identity ([`OUTBOX_ID`]): Home keeps a high-water per identity,
+    /// so the next open starts this outbox afresh there, and every entry in it is sent again.
+    /// Answers the new identity.
+    pub fn renew_outbox_id(&mut self) -> Result<i64> {
+        let id = new_epoch();
+        self.set_meta(OUTBOX_ID, id)?;
+        Ok(id)
+    }
+
+    /// The contacts this store put in itself after `after` (Unix seconds), by id
+    /// (`share_mine`).
+    pub fn mine_after(&self, after: i64) -> Result<Vec<RecordId>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT qso_id FROM share_mine WHERE made_unix > ?1")?;
+        let ids: Vec<String> = stmt
+            .query_map([after], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids.into_iter().filter_map(|id| id.parse().ok()).collect())
+    }
+
+    /// Move outbox entry `n` to the list of changes Home did not take, with Home's reason and the
+    /// contact as Home holds it — one transaction, so the entry is in one place or the other.
+    /// Answers whether the entry was still in the outbox.
+    pub fn refuse_entry(&mut self, n: u64, why: &str, row_now: Option<&str>) -> Result<bool> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let moved = tx.execute(
+            "INSERT OR REPLACE INTO share_refused (n, op, why, row_now, at_unix)
+             SELECT n, op, ?2, ?3, ?4 FROM share_outbox WHERE n = ?1",
+            params![signed(n), why, row_now, now_unix()],
+        )?;
+        tx.execute("DELETE FROM share_outbox WHERE n = ?1", [signed(n)])?;
+        tx.commit()?;
+        Ok(moved > 0)
+    }
+
+    /// Every contact id the log holds: what a Client's copy held before it copied a Home's log
+    /// again, to take out what the log no longer has. Ids this build does not read are left out.
+    pub fn held_ids(&self) -> Result<Vec<RecordId>> {
+        let mut stmt = self.conn.prepare("SELECT id FROM qso")?;
+        let ids: Vec<String> = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids.into_iter().filter_map(|id| id.parse().ok()).collect())
+    }
+
+    /// The changes Home did not take, oldest first.
+    pub fn refused(&self) -> Result<Vec<RefusedEntry>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT n, op, why, row_now, at_unix FROM share_refused ORDER BY n")?;
+        let out = stmt
+            .query_map([], |r| {
+                Ok(RefusedEntry {
+                    n: unsigned(r.get(0)?),
+                    op: r.get(1)?,
+                    why: r.get(2)?,
+                    row_now: r.get(3)?,
+                    at_unix: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(out)
     }
 
     /// This store's outbox identity ([`OUTBOX_ID`]). `0` for a store that has never been shared.
@@ -514,6 +670,7 @@ impl LogDb {
                         base_key: r.get(2)?,
                         made_unix: r.get(3)?,
                         contest: r.get(4)?,
+                        mine: Vec::new(),
                     },
                 })
             })?

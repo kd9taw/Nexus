@@ -28,45 +28,47 @@
 use super::hot::RowPair;
 use super::share::OutboxEntry;
 use super::share_wire::{ShareOp, RECORDS};
-use super::{adif_record_own_log, FieldEdit, QsoEdit, QsoRecord};
+use super::{adif_record_own_log, FieldEdit, QsoEdit, QsoRecord, RecordId};
 
 /// The outbox entries for one change a Client made: `pairs` as the station committed them, in log
 /// order, `contest` when its contest switch was on, made at `made_unix`.
 pub fn entries(pairs: &[RowPair], made_unix: i64, contest: bool) -> Vec<OutboxEntry> {
     let mut out = Vec::new();
-    let mut appended: Vec<String> = Vec::new();
-    let entry = |op: ShareOp, base_key: Option<String>| OutboxEntry {
+    let mut appended: Vec<(String, Option<RecordId>)> = Vec::new();
+    let entry = |op: ShareOp, base_key: Option<String>, mine: Vec<RecordId>| OutboxEntry {
         op: serde_json::to_string(&op).expect("an op always serializes"),
         base_key,
         made_unix,
         contest,
+        mine,
     };
-    let flush = |appended: &mut Vec<String>, out: &mut Vec<OutboxEntry>| {
+    let flush = |appended: &mut Vec<(String, Option<RecordId>)>, out: &mut Vec<OutboxEntry>| {
         for chunk in std::mem::take(appended).chunks(RECORDS) {
+            let mine = chunk.iter().filter_map(|(_, id)| *id).collect();
             let op = match chunk {
-                [one] => ShareOp::AppendOne {
+                [(one, _)] => ShareOp::AppendOne {
                     record: one.clone(),
                 },
                 many => ShareOp::AppendRows {
-                    records: many.to_vec(),
+                    records: many.iter().map(|(r, _)| r.clone()).collect(),
                 },
             };
-            out.push(entry(op, None));
+            out.push(entry(op, None, mine));
         }
     };
     for (before, after) in pairs {
         match (before, after) {
-            (None, Some(a)) => appended.push(adif_record_own_log(a)),
+            (None, Some(a)) => appended.push((adif_record_own_log(a), a.id)),
             (Some(b), None) => {
                 flush(&mut appended, &mut out);
                 if let Some(id) = b.id {
-                    out.push(entry(ShareOp::Delete { id }, None));
+                    out.push(entry(ShareOp::Delete { id }, None, Vec::new()));
                 }
             }
             (Some(b), Some(a)) => {
                 flush(&mut appended, &mut out);
                 for (op, key) in changed(b, a) {
-                    out.push(entry(op, key));
+                    out.push(entry(op, key, Vec::new()));
                 }
             }
             (None, None) => {}

@@ -426,6 +426,31 @@ fn only_home_answers() {
     assert!(stored(&s.engine).is_empty());
 }
 
+/// ★ The same station worked on two computers in the same second is two contacts at Home: two
+/// ids, two rows — Home never folds them by the import's same-contact rule.
+#[test]
+fn the_same_contact_from_two_computers_is_two_contacts() {
+    let (s, home) = home();
+    let a = from_client("K1ABC", 1);
+    let mut b = a.clone();
+    b.id = Some(RecordId::Minted {
+        posid: 8,
+        nonce: 0xbeef,
+        seq: 1,
+    });
+    for (client, rec) in [("op-pc-2/1", &a), ("op-pc-3/1", &b)] {
+        assert_eq!(
+            home.apply(client, 1, false, ShareOp::AppendOne { record: wire(rec) }),
+            Ok(Outcome::Applied)
+        );
+    }
+    let mut ids: Vec<_> = stored(&s.engine).into_iter().map(|r| r.id).collect();
+    ids.sort_by_key(|i| i.map(|i| i.to_string()));
+    let mut want = vec![a.id, b.id];
+    want.sort_by_key(|i| i.map(|i| i.to_string()));
+    assert_eq!(ids, want);
+}
+
 /// The outbox, read on the writer's thread.
 fn outbox(engine: &Mutex<Engine>) -> Vec<ShareOp> {
     let w = engine_lock(engine).station().store.writer();

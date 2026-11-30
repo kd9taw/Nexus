@@ -896,9 +896,10 @@ pub fn import_logged_contact(
     (made.map(|(added, _, _)| added), durability)
 }
 
-/// ★ Contacts a Client logged, into Home's log ([`crate::sharelog`]): by the import's "new only"
-/// rule, which keeps each record's id and leaves a contact the log already holds exactly as it
-/// is — never the log funnel's 300 s duplicate check, which the Client ran on its own copy. `then`
+/// ★ Contacts a Client logged, into Home's log ([`crate::sharelog`]): new by id only
+/// ([`station::plan_append_by_id`]), each keeping its id, a contact the log already holds by id
+/// left exactly as it is — never the import's same-contact rule nor the log funnel's 300 s
+/// duplicate check, which the Client ran on its own copy. `then`
 /// runs in the hold of the lock that made the change, with the rows it added. How many it added.
 pub(crate) fn append_new_only(
     engine: &Mutex<Engine>,
@@ -909,7 +910,7 @@ pub(crate) fn append_new_only(
         engine,
         "shared log",
         None,
-        |plan| station::plan_import_new_only(plan, text),
+        |plan| station::plan_append_by_id(plan, text),
         |e, (added, _, _), appended| {
             then(e, appended);
             added

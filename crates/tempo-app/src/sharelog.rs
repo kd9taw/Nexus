@@ -60,6 +60,7 @@ use crate::engine::{engine_lock, Engine};
 use crate::logstore::{Durability, DURABLE_WAIT};
 use crate::station::{self, RowRefusal};
 
+pub mod client;
 pub mod session;
 
 /// This computer's part in a shared station log. See the module header.
@@ -379,10 +380,10 @@ fn by_ops(
     (out, d)
 }
 
-/// A Client's new contacts, by the import's "new only" rule and keeping each id: a contact Home
-/// already holds (the same id, or the import's same contact to the second) is kept exactly as
-/// Home holds it, so a resend of what Home took in part before it died writes nothing again. Each
-/// one added is queued for Home's uploads.
+/// A Client's new contacts, new by id only and keeping each id: a contact Home already holds by id
+/// is kept exactly as Home holds it, so a resend of what Home took in part before it died writes
+/// nothing again; the same station worked on two computers in the same second is two ids and two
+/// contacts. Each one added is queued for Home's uploads.
 fn appended(
     engine: &Mutex<Engine>,
     records: &[String],
@@ -424,7 +425,7 @@ impl LogHome for EngineLogHome {
                     acked: db.acked(&client)?,
                     head: db.feed_head()?,
                     rows: db.row_count()?,
-                    restored_at: None,
+                    restored_at: db.epoch_at()?.and_then(|t| u64::try_from(t).ok()),
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -506,17 +507,33 @@ pub fn take_feed(
     for item in items {
         let row = match &item.record {
             Some(text) => {
-                let mut rec = parse_adif(text)
-                    .into_iter()
-                    .next()
-                    .ok_or_else(|| format!("feed item {} does not read", item.seq))?;
-                rec.id = Some(item.id);
-                Some(Arc::new(rec))
+                Some(Arc::new(read_row(text, item.id).ok_or_else(|| {
+                    format!("feed item {} does not read", item.seq)
+                })?))
             }
             None => None,
         };
         theirs.push((item.id, row));
     }
+    take_rows(engine, &theirs, Some(cursor))
+}
+
+/// A contact as Home sent it, own-log ADIF, under `id`.
+pub(crate) fn read_row(text: &str, id: tempo_core::logbook::RecordId) -> Option<QsoRecord> {
+    let mut rec = parse_adif(text).into_iter().next()?;
+    rec.id = Some(id);
+    Some(rec)
+}
+
+/// On a Client, contacts as Home holds them (`None`: gone) put into its copy through the station's
+/// own commit, with NO outbox entry, and the feed cursor moved with them when there is one —
+/// [`take_feed`]'s write, and the lane's for a refusal's row and for what a copy taken again no
+/// longer has. ⚠️ Never call it holding a lock.
+pub(crate) fn take_rows(
+    engine: &Mutex<Engine>,
+    theirs: &[(tempo_core::logbook::RecordId, Option<Arc<QsoRecord>>)],
+    cursor: Option<FeedCursor>,
+) -> Result<(), String> {
     let ids: Vec<_> = theirs.iter().map(|(id, _)| *id).collect();
     let mut made = None;
     for _ in 0..station::PLANS {
@@ -535,7 +552,7 @@ pub fn take_feed(
         } else {
             tempo_core::logbook::OpClass::Structural
         };
-        let ((stale, durability), taken) = with_lane(Lane::Feed(Some(cursor)), || {
+        let ((stale, durability), taken) = with_lane(Lane::Feed(cursor), || {
             let mut e = engine_lock(engine);
             e.with_log_tickets(|e| {
                 if !e.station().unchanged_since(&plan, &read) {
@@ -549,7 +566,7 @@ pub fn take_feed(
                         class,
                         pairs,
                         purged: false,
-                        bulk: items.len() > 1,
+                        bulk: theirs.len() > 1,
                         meta: Vec::new(),
                         checked: true,
                     },
@@ -571,7 +588,7 @@ pub fn take_feed(
     let Some(taken) = made else {
         return Err(station::LOG_BUSY.into());
     };
-    if !taken {
+    if let (false, Some(cursor)) = (taken, cursor) {
         let writer = engine_lock(engine).station().store.writer();
         writer.share_admin(
             move |db| {

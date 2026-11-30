@@ -2387,6 +2387,37 @@ pub(crate) fn plan_import(
     })
 }
 
+/// A Client's new contacts at Home planned ([`crate::sharelog`]): each record whose id the log does
+/// not hold appended under that id; one whose id it holds left exactly as it is (a resend of what
+/// Home took before the link dropped). **By id only**: never the import's same-contact rule, which
+/// would fold two operators' real contacts of one station, logged on two computers in the same
+/// second, into one — two ids are two contacts, as the shared log's conflict rules say. A record
+/// with no id, or an id twice in one text, is not added. `(added, skipped, 0)`, and the plan.
+///
+/// ⚠️ It reads the store: never under the Engine lock.
+pub(crate) fn plan_append_by_id(
+    plan: &LogPlan,
+    text: &str,
+) -> Result<((usize, usize, usize), Planned), String> {
+    let rows = tempo_core::logbook::parse_adif(text);
+    let ids: Vec<RecordId> = rows.iter().filter_map(|r| r.id).collect();
+    let held = plan.rows(&ids)?;
+    plan_on_candidates(plan, Vec::<String>::new(), &ids, OpClass::Append, |log| {
+        let (mut added, mut skipped) = (0, 0);
+        let mut taken = HashSet::new();
+        for rec in rows {
+            match rec.id {
+                Some(id) if !held.contains_key(&id) && taken.insert(id) => {
+                    log.add(rec);
+                    added += 1;
+                }
+                _ => skipped += 1,
+            }
+        }
+        (added, skipped, 0)
+    })
+}
+
 /// [`plan_import`] with "Import new only" (`Logbook::import_adif_new_only`): the contacts the log
 /// lacks appended, and the ones it holds left exactly as they are.
 ///

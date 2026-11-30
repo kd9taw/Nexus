@@ -1391,14 +1391,25 @@ impl LogDb {
                     "UPDATE log_meta SET v = ?2 WHERE k = ?1",
                     params![super::share::EPOCH, super::share::new_epoch()],
                 )?;
+                tx.execute(
+                    "UPDATE log_meta SET v = ?2 WHERE k = ?1",
+                    params![super::share::EPOCH_AT, super::share::now_unix()],
+                )?;
             }
             if !b.outbox.is_empty() {
                 let mut put = tx.prepare(
                     "INSERT INTO share_outbox (op, base_key, made_unix, contest)
                      VALUES (?1, ?2, ?3, ?4)",
                 )?;
+                let mut mine = tx.prepare(
+                    "INSERT INTO share_mine (qso_id, made_unix) VALUES (?1, ?2)
+                     ON CONFLICT(qso_id) DO NOTHING",
+                )?;
                 for e in b.outbox {
                     put.execute(params![e.op, e.base_key, e.made_unix, e.contest])?;
+                    for id in &e.mine {
+                        mine.execute(params![id.to_string(), e.made_unix])?;
+                    }
                 }
             }
             if let Some(ack) = b.ack.filter(|a| a.last) {
