@@ -31,7 +31,9 @@ const TOAST_AVOID = `${TX_AVOID}, .update-banner`
 /** ⊞ Panels, the one control that brings a pane back, kept off where it stands (it is no transmit surface, so not
  *  everywhere a scroll could bring it). A board frame's stands in the shell's second row, and on a small window the only
  *  stretch clear of the frame's transmit surfaces is at the top, over that row: a sticky notice stood on the button for as
- *  long as it was up (JTTY, PSK and JS8 at 900×600 and 700×800 at 175 %, measured). */
+ *  long as it was up (JTTY, PSK and JS8 at 900×600 and 700×800 at 175 %, measured). Unless keeping off it would cut a
+ *  toast the column could otherwise show whole: then the notice comes first, as before (Phone and CW at 1920×1080 at
+ *  175 %, a 45 px toast in the 22 px left above the button, measured). */
 const PANELS_BUTTON = '.panels-menu-btn'
 /** What the operator is using right now, which the column keeps off too where there is room and steps aside for where
  *  there is not (features/toastRoom.ts `toastPlace`): an open ⊞ Panels menu or any open menu, and the notice parked on
@@ -114,16 +116,24 @@ function useToastRoom(viewport: RefObject<HTMLOListElement | null>, corner: Popu
         boxOf(el, at)
         if (at.length) avoid.push(scrollReach(at[0], scrollersOf(el)))
       }
-      for (const el of document.querySelectorAll(PANELS_BUTTON)) if (!vp.contains(el)) boxOf(el, avoid)
+      const panels: Box[] = []
+      for (const el of document.querySelectorAll(PANELS_BUTTON)) if (!vp.contains(el)) boxOf(el, panels)
       const inUse: Box[] = []
       for (const el of document.querySelectorAll(IN_USE)) if (!vp.contains(el)) boxOf(el, inUse)
       const focused = document.activeElement
       if (focused && focused !== document.body && !vp.contains(focused) && focused.matches(FOCUSED) && focused.matches(':focus-visible'))
         boxOf(focused, inUse)
-      const at =
-        r.width > 0
-          ? toastPlace(corner, { w: window.innerWidth, h: window.innerHeight }, r.width, avoid, inUse, GAP_PX * zoom, vp.scrollHeight * zoom, TOAST_MIN_ROOM * zoom)
-          : null
+      const placeAvoiding = (hard: Box[]) =>
+        toastPlace(corner, { w: window.innerWidth, h: window.innerHeight }, r.width, hard, inUse, GAP_PX * zoom, vp.scrollHeight * zoom, TOAST_MIN_ROOM * zoom)
+      // The tallest toast, in window px: a room that holds it shows every toast whole.
+      const tallest = Math.max(0, ...Array.from(vp.querySelectorAll('.ui-toast'), (t) => t.getBoundingClientRect().height))
+      const whole = (p: ReturnType<typeof toastPlace>) => p.room != null && p.room.maxHeight >= tallest
+      let at: ReturnType<typeof toastPlace> | null = null
+      if (r.width > 0) {
+        const clear = panels.length > 0 ? placeAvoiding([...avoid, ...panels]) : null
+        const bare = placeAvoiding(avoid)
+        at = clear && clear.room != null && (whole(clear) || !whole(bare)) ? clear : bare
+      }
       const room = at?.room ?? null
       write('--toast-inset', room ? `${room.inset / zoom}px` : null)
       write('--toast-max-h', room ? `${room.maxHeight / zoom}px` : null)
