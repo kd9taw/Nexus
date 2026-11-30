@@ -5,7 +5,7 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.26.0] — 2026-11-29
 
 ### Added
 - **A new look for every screen (Beta).** The left rail and the old top bar are gone, so every screen has the whole width of the window. One bar across the top holds the callsign, eight areas (Operate, Conditions, Hunt, Log, Events, Station, Networks, Settings), the TX lamp, the dial and mode, CAT, the NOW chips and UTC. Under it, a second row lists the sections of the area you are in, with that screen's own tools at its right end. Rest the pointer on an area for a moment, or press the down arrow on it, and a list of its sections opens, so any screen is one move away; a click on the area opens the section you last used there. Areas and sections can be dragged to reorder them, and the order you gave the old rail carries over. A gear in the second row opens Settings at that screen's own settings. Once you star a satellite, Satellites gets a place of its own in the bar, after Hunt. When the bar is full it wraps onto another line rather than hiding anything behind a scroll.
