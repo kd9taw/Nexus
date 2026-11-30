@@ -185,6 +185,11 @@ pub struct Change {
     /// none of it does (an undo of a whole run). It is still overtaken by nothing it shares a row
     /// with, and it holds the store's lock for as long as its rows take.
     pub whole: bool,
+    /// What it carries for the shared log ([`super::share::ShareTag`]): a Client's outbox entries,
+    /// written with its first chunk; Home's acknowledgement of a Client's change, checked on every
+    /// chunk and moved with the last; a Client's feed cursor, moved with the last. Empty for a log
+    /// that is not shared.
+    pub share: super::share::ShareTag,
 }
 
 impl Change {
@@ -256,6 +261,7 @@ impl Change {
             expect: Vec::new(),
             history: None,
             whole: false,
+            share: super::share::ShareTag::default(),
         }
     }
 
@@ -419,7 +425,11 @@ impl Change {
     /// Whether this change writes anything at all. An empty change still moves the
     /// watermarks, so it is only skipped by a caller that knows nothing changed.
     pub fn is_empty(&self) -> bool {
-        !self.clear && self.remove.is_empty() && self.upsert.is_empty() && self.meta.is_empty()
+        !self.clear
+            && self.remove.is_empty()
+            && self.upsert.is_empty()
+            && self.meta.is_empty()
+            && self.share.is_empty()
     }
 }
 
@@ -704,6 +714,10 @@ impl Drop for HeldLooks<'_> {
     }
 }
 
+/// Work on the shared log's own tables ([`LogWriter::share_admin`]), run on the writer's thread
+/// once every change submitted before it is written. It answers its caller itself.
+type AdminRequest = Box<dyn FnOnce(&mut LogDb) + Send>;
+
 /// A copy of the database (see [`LogWriter::copy_database`]): where, and who is waiting.
 type CopyRequest = (
     std::path::PathBuf,
@@ -771,6 +785,7 @@ enum Msg {
     /// A change and the rows it takes out besides its own `remove` ([`RemoveLater`]).
     WriteRemovingLater(Box<Change>, Arc<Slot>, RemoveLater),
     Copy(CopyRequest),
+    Admin(AdminRequest),
     /// Take the history's old whole contacts out ([`LogWriter::trim_history`]).
     Trim(TrimRequest),
     /// Look for another process's commits now, and answer with the count
@@ -1120,6 +1135,32 @@ impl LogWriter {
         answer
     }
 
+    /// Run `work` on the shared log's own tables FROM THE WRITER THREAD, the one holder of the
+    /// connection, after every change submitted before this call is written: turning sharing on or
+    /// off, the Home a Client follows, its outbox entries Home has answered
+    /// ([`super::share`]). Blocks up to `deadline`; never call it holding a lock.
+    pub fn share_admin<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut LogDb) -> sqlite::Result<T> + Send + 'static,
+        deadline: Duration,
+    ) -> std::result::Result<T, String> {
+        io_fence::off_engine_lock("a wait for the shared log's tables");
+        let (reply, answer) = std::sync::mpsc::sync_channel(1);
+        let request: AdminRequest = Box::new(move |db| {
+            let _ = reply.send(work(db).map_err(|e| e.to_string()));
+        });
+        let sent = self
+            .tx
+            .as_ref()
+            .is_some_and(|tx| tx.send(Msg::Admin(request)).is_ok());
+        if !sent {
+            return Err("the logbook writer is not running".into());
+        }
+        answer
+            .recv_timeout(deadline)
+            .map_err(|_| "the shared log's tables did not answer in time".to_string())?
+    }
+
     /// Copy the database to `dst` ([`sqlite::copy_database`]) FROM THE WRITER THREAD, after
     /// every change submitted before this call is written, and with none written while it
     /// runs. The data-folder move uses this while the store is open: a copy taken beside a
@@ -1196,6 +1237,9 @@ struct Job {
     whole: bool,
     /// Where the change came from ([`Change::history`]): every chunk writes its rows' history.
     history: Option<Arc<super::history::Note>>,
+    /// For the shared log ([`Change::share`]): the outbox entries ride the first chunk, the ack
+    /// every chunk, the feed cursor the last.
+    share: super::share::ShareTag,
     cursor: Cursor,
 }
 
@@ -1227,6 +1271,7 @@ impl Job {
             expect: c.expect.into_iter().collect(),
             whole: c.whole,
             history: c.history,
+            share: c.share,
             cursor: Cursor::default(),
         }
     }
@@ -1293,6 +1338,9 @@ fn plan(job: &Job) -> Chunk<'_> {
         up_from
     };
     let finishes = removed == job.remove.len() && upserted == job.upsert.len();
+    // Nothing of the job is in yet: this is its first chunk, which its outbox entries ride, so a
+    // Client's change and its entries land together or not at all.
+    let first = !job.cursor.cleared && from == 0 && up_from == 0;
     Chunk {
         batch: Batch {
             clear: job.clear && !job.cursor.cleared,
@@ -1303,9 +1351,13 @@ fn plan(job: &Job) -> Chunk<'_> {
             index_move: finishes && job.index_move,
             expect: (!job.expect.is_empty()).then_some(&job.expect),
             history: job.history.as_deref(),
-            outbox: &[],
-            ack: None,
-            cursor: None,
+            outbox: if first { &job.share.outbox } else { &[] },
+            ack: job.share.ack.as_ref().map(|(client, n)| super::share::Ack {
+                client,
+                n: *n,
+                last: finishes,
+            }),
+            cursor: if finishes { job.share.cursor } else { None },
         },
         removed,
         upserted,
@@ -1444,6 +1496,8 @@ fn pump(
     // Copies wait for the queue ahead of them to empty: a copy must hold every change
     // submitted before it was asked for.
     let mut copies: VecDeque<CopyRequest> = VecDeque::new();
+    // The shared log's own work ([`LogWriter::share_admin`]), likewise after the queue ahead.
+    let mut admins: VecDeque<AdminRequest> = VecDeque::new();
     // Trims of the history, a step at a time while there is nothing else to write.
     let mut trims: VecDeque<TrimRequest> = VecDeque::new();
     // Callers waiting for a look at other processes' commits ([`LogWriter::foreign_commits_now`]).
@@ -1484,6 +1538,7 @@ fn pump(
                     queue.push_back(Job::removing_later(*c, slot, later));
                 }
                 Ok(Msg::Copy(request)) => copies.push_back(request),
+                Ok(Msg::Admin(request)) => admins.push_back(request),
                 Ok(Msg::Trim(request)) => trims.push_back(request),
                 Ok(Msg::Foreign(reply)) => looks.push(reply),
                 Err(TryRecvError::Empty) => break,
@@ -1499,6 +1554,11 @@ fn pump(
             // made.
             for reply in looks.drain(..) {
                 let _ = reply.send(shared.foreign.load(std::sync::atomic::Ordering::Acquire));
+            }
+            if let Some(work) = admins.pop_front() {
+                io_fence::on_log_lane("the shared log's own tables");
+                work(&mut db);
+                continue;
             }
             if let Some((dst, reply)) = copies.pop_front() {
                 io_fence::on_log_lane("a logbook database copy");
@@ -1543,6 +1603,7 @@ fn pump(
                     queue.push_back(Job::removing_later(*c, slot, later));
                 }
                 Ok(Msg::Copy(request)) => copies.push_back(request),
+                Ok(Msg::Admin(request)) => admins.push_back(request),
                 Ok(Msg::Trim(request)) => trims.push_back(request),
                 Ok(Msg::Foreign(reply)) => looks.push(reply),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
@@ -1674,7 +1735,12 @@ fn commit(db: &mut LogDb, batch: Batch<'_>, shared: &Shared) -> std::result::Res
             return Err(Refusal {
                 reason: e.to_string(),
                 retryable: retryable(&e),
-                conflict: matches!(e, sqlite::Error::Conflict { .. }),
+                // A Client's change Home took already ([`sqlite::Error::Replayed`]) is in the
+                // store: turned back like a conflict, never counted lost nor sent again.
+                conflict: matches!(
+                    e,
+                    sqlite::Error::Conflict { .. } | sqlite::Error::Replayed { .. }
+                ),
             });
         }
         attempt += 1;

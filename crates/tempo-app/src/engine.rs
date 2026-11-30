@@ -209,6 +209,7 @@ mod reply_arms_tests;
 mod restore_session_tests;
 #[cfg(test)]
 mod rtty_sideband_tests;
+mod sharelog;
 /// The operator's split +/- refused where it would leave the licence.
 #[cfg(test)]
 mod split_privilege_tests;

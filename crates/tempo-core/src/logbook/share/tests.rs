@@ -829,6 +829,96 @@ fn a_multi_chunk_change_sent_again_is_refused_at_its_first_chunk() {
     ));
 }
 
+/// A change through the writer thread, carrying `share`, `rows` of it (over [`CHUNK_ROWS`] makes
+/// several chunks).
+fn through_writer(
+    w: &crate::logbook::writer::LogWriter,
+    rev: u64,
+    rs: &[QsoRecord],
+    share: ShareTag,
+) -> crate::logbook::writer::Ticket {
+    w.submit(Change {
+        rev,
+        upsert: rows(rs),
+        share,
+        ..Change::default()
+    })
+}
+
+fn many(from: u64, n: u64) -> Vec<QsoRecord> {
+    (from..from + n)
+        .map(|i| rec(&format!("K{i}AB"), i))
+        .collect()
+}
+
+/// ★ Through the writer thread, as the app sends them: a Client's outbox entries land with the
+/// change's first chunk, and only once however many chunks it has; Home's ack moves with the
+/// change's last chunk, and a resend of a change it took whole writes nothing (a turned-back
+/// change, never a loss: the writer is not failing); a Client's feed cursor moves with the last
+/// chunk; and a change that carries only shared-log state is still written.
+#[test]
+fn the_writer_carries_the_shared_logs_state_with_the_change() {
+    use crate::logbook::writer::{LogWriter, WriteState, CHUNK_ROWS};
+    use std::time::Duration;
+    let dir = TempDir::new("writer");
+    let mut db = shared_at(&dir.db());
+    db.set_link(Some("shack-pc")).unwrap();
+    let w = LogWriter::start(db);
+    let wait = Duration::from_secs(10);
+    let big = many(1, CHUNK_ROWS as u64 + 10);
+    let t = through_writer(
+        &w,
+        1,
+        &big,
+        ShareTag {
+            outbox: vec![entry("a"), entry("b")],
+            ..ShareTag::default()
+        },
+    );
+    w.wait_durable(&t, wait).expect("the Client's change is in");
+    // Home's side, in the same store for the test: an ack across two chunks.
+    let homes = many(1_000, CHUNK_ROWS as u64 + 3);
+    let ack = |n| ShareTag {
+        ack: Some(("op-pc-2/9".into(), n)),
+        ..ShareTag::default()
+    };
+    let t = through_writer(&w, 2, &homes, ack(4));
+    w.wait_durable(&t, wait).expect("Home's apply is in");
+    let resent = through_writer(&w, 3, &homes, ack(4));
+    assert!(
+        w.wait_durable(&resent, wait).is_err(),
+        "a resend is turned back"
+    );
+    let refusal = resent.refusal().expect("refused");
+    assert!(refusal.conflict, "turned back, not lost: {refusal:?}");
+    assert_ne!(
+        w.status().state,
+        WriteState::Failed,
+        "the writer is not failing"
+    );
+    // A feed chunk that changes no row still moves the cursor.
+    let t = w.submit(Change {
+        rev: 4,
+        share: ShareTag {
+            cursor: Some(FeedCursor { epoch: 7, seq: 42 }),
+            ..ShareTag::default()
+        },
+        ..Change::default()
+    });
+    w.wait_durable(&t, wait).expect("the cursor is in");
+    let (queued, acked, link) = w
+        .share_admin(
+            |db| Ok((db.outbox(0, 10)?, db.acked("op-pc-2/9")?, db.link()?)),
+            wait,
+        )
+        .expect("read on the writer's thread");
+    let ops: Vec<&str> = queued.iter().map(|q| q.entry.op.as_str()).collect();
+    assert_eq!(ops, ["a", "b"], "each entry once, in order");
+    assert_eq!(acked, 4);
+    let link = link.expect("linked");
+    assert_eq!((link.epoch, link.cursor), (Some(7), 42));
+}
+
 /// ★ Turning sharing on puts every contact already in the log on the feed, once, each at its own
 /// number — and a fill cut short carries on at the next open. A contact changed while the fill is
 /// under way keeps the number its change gave it.

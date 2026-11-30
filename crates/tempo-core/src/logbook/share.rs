@@ -231,6 +231,26 @@ pub struct Ack<'a> {
     pub last: bool,
 }
 
+/// What one change carries for the shared log, through the writer thread
+/// ([`super::writer::Change::share`]) to the transaction that writes its rows: a Client's outbox
+/// entries (with the change's FIRST chunk), Home's acknowledgement of the Client change it applies
+/// (checked on EVERY chunk, moved with the last), or a Client's feed cursor (with the LAST chunk).
+/// Empty for every other change, which is every change of a log that is not shared.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShareTag {
+    pub outbox: Vec<OutboxEntry>,
+    /// The computer and its outbox, as the lane names them, and the outbox number.
+    pub ack: Option<(String, u64)>,
+    pub cursor: Option<FeedCursor>,
+}
+
+impl ShareTag {
+    /// Whether it carries nothing.
+    pub fn is_empty(&self) -> bool {
+        self.outbox.is_empty() && self.ack.is_none() && self.cursor.is_none()
+    }
+}
+
 /// At a Client, where its copy stands after a chunk of the feed ([`super::sqlite::Batch::cursor`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FeedCursor {

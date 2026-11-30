@@ -47,6 +47,7 @@ pub mod remote_monitor;
 pub mod rig_modes;
 pub mod scp;
 pub mod serial_port;
+pub mod sharelog;
 pub mod sstv_gallery;
 #[cfg(test)]
 mod stage1_tests;

@@ -2656,6 +2656,10 @@ pub struct StationCore {
     /// that makes it — an undo, a job's run, the contest merge ([`crate::loghistory::Origin`]).
     /// Taken by that change; otherwise the change's own context names its source.
     pub(crate) origin: Option<crate::loghistory::Origin>,
+    /// This computer's part in a shared station log ([`crate::sharelog`]): its own log (the
+    /// default, and all there is unless the operator turns sharing on), the Home that holds the
+    /// log, or a Client whose every change also goes to its outbox, in the change's transaction.
+    pub(crate) share: crate::sharelog::Role,
     /// The store that owns the log — see [`crate::logstore`]: the operator's database, or on the
     /// 1.13 path a store in memory that `log.adi` is kept from. A new station holds an empty one in
     /// memory ([`LogStore::in_memory`]) until the launch gives it the operator's
@@ -2938,6 +2942,7 @@ impl StationCore {
             minter: Minter::new(0, &HashSet::new()),
             recent: Recent::default(),
             origin: None,
+            share: crate::sharelog::Role::Own,
             store: empty_store(),
             store_problem: None,
             pending_take_in: None,
@@ -3347,6 +3352,9 @@ impl StationCore {
         c.meta = change.meta;
         c.history = Some(note);
         c.whole = whole;
+        // A Client's change goes to its outbox in the same transaction; Home's apply of a Client's
+        // change carries its acknowledgement; a Client's take of Home's feed, its cursor.
+        c.share = crate::sharelog::share_tag(self.share, &change.pairs);
         // A stamp on held rows, and nothing else, moves nothing a hot index reads: it costs
         // another window sharing the store no rebuild (SPEC-2 v3 C19, D4-A).
         c.stamp_only = change.class == OpClass::Stamp
@@ -3720,9 +3728,10 @@ impl StationCore {
             tempo_core::logbook::canonical::contact(r);
         }
         let rows: Vec<Arc<QsoRecord>> = recs.iter().cloned().map(Arc::new).collect();
+        let pairs: Vec<RowPair> = rows.iter().map(|r| (None, Some(Arc::clone(r)))).collect();
         let (marks, _) = self.make(&RowChange {
             class: OpClass::Append,
-            pairs: rows.iter().map(|r| (None, Some(Arc::clone(r)))).collect(),
+            pairs: pairs.clone(),
             purged: false,
             bulk: false,
             meta: Vec::new(),
@@ -3744,6 +3753,8 @@ impl StationCore {
         let store = &mut self.store;
         let mut change = Change::appended(&rows, marks, store.resolved());
         change.history = Some(note);
+        // The door every logged contact passes: a Client's goes to its outbox with it.
+        change.share = crate::sharelog::share_tag(self.share, &pairs);
         let ticket = store.submit_appended(change);
         let receipts = match (ticket, receipt) {
             // Redeemed once the change is safe: committed, and on the 1.13 path in `log.adi` too.

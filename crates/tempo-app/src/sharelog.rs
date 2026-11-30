@@ -1,0 +1,591 @@
+//! One station log across several computers — the app's half: which part this computer plays,
+//! the tag a change carries through the station's one commit door, and Home's backend for the
+//! log lane.
+//!
+//! The store's half is `tempo_core::logbook::share` (the feed, the outbox, the high-water, the
+//! epoch), the messages are `share_wire`, and what a Client's change sends is read off its rows by
+//! `share_ops`. The session that carries the messages rides Remote's LAN listener and pairing; it
+//! is the shell's, and reaches Home only through [`LogHome`].
+//!
+//! # The part this computer plays ([`Role`])
+//!
+//! Its own log (the default: nothing listens, nothing is written that was not written before),
+//! **Home** (it holds the station log and is its one writer), or a **Client** (it keeps a full copy
+//! of Home's log, and every change it makes also goes to its outbox).
+//!
+//! # The one door, and the tag
+//!
+//! Every change to the log reaches the store through the station's commit
+//! (`StationCore::commit_as`), which asks [`share_tag`] what the change carries:
+//!
+//! - **on a Client, a change it made** → its outbox entries, read off the change's rows, written in
+//!   the change's own transaction (a crash keeps both or neither);
+//! - **at Home, a Client's change being applied** → that change's acknowledgement (the Client's
+//!   outbox number), checked and moved in the change's own transaction, so a change is applied
+//!   once however often it is sent;
+//! - **on a Client, Home's feed being taken in** → the feed cursor, moved with the rows, and NO
+//!   outbox entry: what came from Home never echoes back.
+//!
+//! The last two are said by the thread that makes the change, for the change it makes next
+//! ([`Lane`]): the lane's own thread, around its own call into the write path, so no other
+//! thread's change — the radio loop's, another command's — can take them. The first ack or cursor
+//! is taken by the first change made; a change made after it in the same call carries none, and
+//! whatever was not taken is written on its own once the call's changes are on disk.
+//!
+//! # Home's backend ([`LogHome`], [`EngineLogHome`])
+//!
+//! ⛔ **Data plane only.** The trait is the whole of what a log session can reach: a welcome, one
+//! change applied, the feed read. Nothing behind it can key, tune, reach CAT, read or write a
+//! setting or a credential, hold a grant or a lease, or clear the log — the same rule the Field Day
+//! club sync keeps for its socket (`tempo_net::fdsync`), pinned here by
+//! `the_log_lane_reaches_the_log_and_nothing_else`.
+//!
+//! Home applies a Client's change through the code path its own window uses (`crate::logwrite`),
+//! so a Client's edit and a Home edit cannot diverge; it answers only after the change is on disk.
+//! A contact from a Client keeps the id the Client minted, carries no upload stamp, confirmation or
+//! credit of the Client's ([`as_from_a_peer`]), is never put through the 300-second duplicate
+//! guard (the Client ran it on its own copy), and is queued for Home's uploads as Home's own
+//! contacts are — never for Home's local loggers, which are the other computer's to feed.
+
+use std::cell::RefCell;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tempo_core::logbook::hot::RowPair;
+use tempo_core::logbook::share::{FeedCursor, ShareTag};
+use tempo_core::logbook::share_wire::{Outcome, ShareOp, Why, WireFeedItem, LOG_VERSION};
+use tempo_core::logbook::{adif_record_own_log, parse_adif, QsoRecord};
+
+use crate::engine::{engine_lock, Engine};
+use crate::logstore::{Durability, DURABLE_WAIT};
+use crate::station::{self, RowRefusal};
+
+pub mod session;
+
+/// This computer's part in a shared station log. See the module header.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Role {
+    /// Its own log, shared with nobody.
+    #[default]
+    Own,
+    /// It holds the station log for the computers paired to log here.
+    Home,
+    /// It logs to another computer's log. `contest`: its contest switch, which every outbox entry
+    /// it makes carries — Home holds that contact's uploads as it holds its own contest contacts.
+    Client { contest: bool },
+}
+
+/// What the lane's thread says of the next change it makes ([`with_lane`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Lane {
+    /// Home, applying a Client's change: its acknowledgement, until a change takes it.
+    Applies(Option<(String, u64)>),
+    /// A Client, taking in Home's feed: the cursor, until a change takes it. Never an outbox entry.
+    Feed(Option<FeedCursor>),
+}
+
+thread_local! {
+    static LANE: RefCell<Option<Lane>> = const { RefCell::new(None) };
+}
+
+/// Run `f` with this thread's next change carrying `lane`'s ack or cursor; whether a change took
+/// it. Restores what the thread said before, however `f` ends.
+fn with_lane<T>(lane: Lane, f: impl FnOnce() -> T) -> (T, bool) {
+    struct Restore(Option<Lane>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let back = self.0.take();
+            LANE.with(|l| *l.borrow_mut() = back);
+        }
+    }
+    let _restore = Restore(LANE.with(|l| l.borrow_mut().replace(lane)));
+    let out = f();
+    let taken = LANE.with(|l| {
+        matches!(
+            &*l.borrow(),
+            Some(Lane::Applies(None)) | Some(Lane::Feed(None))
+        )
+    });
+    (out, taken)
+}
+
+/// ★ What one change carries for the shared log — asked by the station's commit, the one door
+/// every change passes (see the module header). `role` is the station's; `pairs` the change's rows.
+pub(crate) fn share_tag(role: Role, pairs: &[RowPair]) -> ShareTag {
+    let lane = LANE.with(|l| match &mut *l.borrow_mut() {
+        Some(Lane::Applies(ack)) => Some(ShareTag {
+            ack: ack.take(),
+            ..ShareTag::default()
+        }),
+        Some(Lane::Feed(cursor)) => Some(ShareTag {
+            cursor: cursor.take(),
+            ..ShareTag::default()
+        }),
+        None => None,
+    });
+    if let Some(tag) = lane {
+        return tag;
+    }
+    match role {
+        Role::Client { contest } => ShareTag {
+            outbox: tempo_core::logbook::share_ops::entries(pairs, now_unix() as i64, contest),
+            ..ShareTag::default()
+        },
+        Role::Own | Role::Home => ShareTag::default(),
+    }
+}
+
+fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// A contact as Home keeps it from a peer: nothing that says what has happened to it since it was
+/// logged — no upload stamp, no service confirmation, no award credit — and none of Nexus's own
+/// bookkeeping fields. Only Home's own workers stamp and confirm (the contact port's rule: a
+/// program on the network cannot mark a contact confirmed). The operator's own marks stay: the
+/// QSL-sent declaration and a paper card are theirs to say on any computer. The id stays.
+pub fn as_from_a_peer(rec: &mut QsoRecord) {
+    rec.upload = Default::default();
+    rec.qsl_rcvd.lotw = false;
+    rec.qsl_rcvd.eqsl = false;
+    rec.qsl_rcvd.qrz = false;
+    rec.confirmed = rec.qsl_rcvd.any();
+    rec.award_confirmed = rec.qsl_rcvd.award();
+    rec.credit_granted.clear();
+    rec.credit_submitted.clear();
+    rec.extra.retain(|(k, _)| !is_bookkeeping(k));
+}
+
+/// A field that says what a service did with a contact, or that is Nexus's own.
+fn is_bookkeeping(tag: &str) -> bool {
+    const PREFIXES: &[&str] = &[
+        "APP_NEXUS_",
+        "LOTW_",
+        "EQSL_",
+        "APP_QRZLOG",
+        "QRZCOM_",
+        "CLUBLOG_",
+        "HRDLOG_",
+        "APP_EQSL",
+        "APP_LOTW",
+    ];
+    let tag = tag.to_ascii_uppercase();
+    PREFIXES.iter().any(|p| tag.starts_with(p))
+        || matches!(
+            tag.as_str(),
+            "QSL_RCVD" | "QSLRDATE" | "CREDIT_GRANTED" | "CREDIT_SUBMITTED"
+        )
+}
+
+/// Turn sharing on in this computer's store, as Home: the feed and its epoch. Refused, saying why,
+/// when the session's log is on the 1.13 path (a network data folder, or a database that would not
+/// open): a log Home cannot hold in one transaction per change would bring back the lost writes
+/// this feature exists to end. ⚠️ It waits for the store: never call it holding a lock.
+pub fn start_home(engine: &Mutex<Engine>) -> Result<(), String> {
+    let writer = {
+        let e = engine_lock(engine);
+        if e.station().store.lane().is_some() {
+            return Err(NOT_HOME.into());
+        }
+        e.station().store.writer()
+    };
+    writer.share_admin(|db| db.enable_sharing(), DURABLE_WAIT)?;
+    engine_lock(engine).station_mut().share = Role::Home;
+    Ok(())
+}
+
+/// Why this computer cannot hold a shared log.
+pub const NOT_HOME: &str = "this computer's log is not in its database this session, so it \
+    cannot hold a shared log: move the data folder to a drive inside this computer";
+
+/// Turn sharing on in this computer's store, as a Client of `station` (Remote's LAN station id):
+/// from now on every change it makes also goes to its outbox. ⚠️ It waits for the store: never
+/// call it holding a lock.
+pub fn start_client(engine: &Mutex<Engine>, station: &str) -> Result<(), String> {
+    let (writer, contest) = {
+        let e = engine_lock(engine);
+        if e.station().store.lane().is_some() {
+            return Err(NOT_HOME.into());
+        }
+        (e.station().store.writer(), e.contest_switch())
+    };
+    let station = station.to_string();
+    writer.share_admin(
+        move |db| {
+            db.enable_sharing()?;
+            if db.link()?.is_none_or(|l| l.station != station) {
+                db.set_link(Some(&station))?;
+            }
+            Ok(())
+        },
+        DURABLE_WAIT,
+    )?;
+    engine_lock(engine).station_mut().share = Role::Client { contest };
+    Ok(())
+}
+
+/// Home's answer to a Client's open ([`tempo_core::logbook::share_wire::ToClient::Welcome`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Welcome {
+    pub epoch: i64,
+    pub acked: u64,
+    pub head: u64,
+    pub rows: u64,
+    pub restored_at: Option<u64>,
+}
+
+/// ⛔ Everything a log session can reach at Home. Data plane only: see the module header.
+///
+/// `client` is the computer and its outbox, as the session names them: the computer from the key
+/// its TLS pinned, never from anything the peer says, and the outbox identity from its open.
+pub trait LogHome: Send + Sync {
+    /// The welcome for `client`'s open, or `None` when this computer does not hold a shared log.
+    fn welcome(&self, client: &str) -> Result<Option<Welcome>, String>;
+    /// Apply outbox entry `n` from `client`, and answer it once it is on disk. `Err`: the store
+    /// could not be read or written — not an answer; the session ends and the Client sends it
+    /// again on its next.
+    fn apply(&self, client: &str, n: u64, contest: bool, op: ShareOp) -> Result<Outcome, String>;
+    /// The feed past `after`, at most `limit` items, in feed order.
+    fn feed(&self, after: u64, limit: usize) -> Result<Vec<WireFeedItem>, String>;
+}
+
+/// Home's backend over the shared engine.
+pub struct EngineLogHome(pub Arc<Mutex<Engine>>);
+
+impl EngineLogHome {
+    fn handles(
+        &self,
+    ) -> Option<(
+        crate::logstore::StoreReads,
+        Arc<tempo_core::logbook::writer::LogWriter>,
+    )> {
+        let e = engine_lock(&self.0);
+        (e.station().share == Role::Home)
+            .then(|| (e.station().store.reads(), e.station().store.writer()))
+    }
+
+    /// Make `op` through Home's own write path, as `client`'s change `n` carries it.
+    fn make(&self, op: ShareOp, contest: bool) -> (Result<Outcome, String>, Durability) {
+        let engine: &Mutex<Engine> = &self.0;
+        let answered = |made: Result<Result<(), RowRefusal>, String>| match made {
+            Ok(Ok(())) => Ok(Outcome::Applied),
+            Ok(Err(refusal)) => Ok(refused(refusal)),
+            Err(e) => Err(e),
+        };
+        match op {
+            ShareOp::AppendOne { record } => appended(engine, &[record], contest),
+            ShareOp::AppendRows { records } => appended(engine, &records, contest),
+            ShareOp::Import { records, .. } => appended(engine, &records, contest),
+            ShareOp::Edit { id, edit, base_key } => {
+                let (made, d) = crate::logwrite::edit_row(engine, id, &base_key, &edit);
+                (answered(made.map(|m| m.map(|_| ()))), d)
+            }
+            ShareOp::SetFields { id, fields } => {
+                let (made, d) = crate::logwrite::change_row(
+                    engine,
+                    id,
+                    "shared log: fields",
+                    |_, stored| {
+                        for f in &fields {
+                            if f.check().is_err() || f.check_on(stored).is_err() {
+                                return Err(RowRefusal::Changed(Arc::clone(stored)));
+                            }
+                        }
+                        if !fields.iter().all(|f| f.is_fresh(stored)) {
+                            return Err(RowRefusal::Changed(Arc::clone(stored)));
+                        }
+                        let op = tempo_core::logbook::LogOp::SetFields {
+                            id,
+                            fields: fields.iter().map(|f| (f.tag.clone(), f.value())).collect(),
+                        };
+                        Ok(station::ops_on(stored, &[op]))
+                    },
+                    |_, _| (),
+                );
+                (answered(made.map(|m| m.map(|_| ()))), d)
+            }
+            ShareOp::SetDxcc { id, dxcc, country } => by_ops(
+                engine,
+                id,
+                tempo_core::logbook::LogOp::SetDxcc { id, dxcc, country },
+            ),
+            ShareOp::SetSatTag { id, sat_name } => by_ops(
+                engine,
+                id,
+                tempo_core::logbook::LogOp::SetSatTag { id, sat_name },
+            ),
+            ShareOp::MarkQslSent { id, via, date_unix } => by_ops(
+                engine,
+                id,
+                tempo_core::logbook::LogOp::MarkQslSent { id, via, date_unix },
+            ),
+            ShareOp::MarkQslCard {
+                id,
+                received,
+                date_unix,
+            } => by_ops(
+                engine,
+                id,
+                tempo_core::logbook::LogOp::MarkQslCard {
+                    id,
+                    received,
+                    date_unix,
+                },
+            ),
+            ShareOp::Delete { id } => by_ops(engine, id, tempo_core::logbook::LogOp::Delete(id)),
+        }
+    }
+}
+
+/// A refusal as the Client hears it: why, and the contact as Home now holds it.
+fn refused(refusal: RowRefusal) -> Outcome {
+    match refusal {
+        RowRefusal::Gone => Outcome::Refused {
+            why: Why::Gone,
+            row_now: None,
+        },
+        RowRefusal::Changed(row) => Outcome::Refused {
+            why: Why::Changed,
+            row_now: Some(adif_record_own_log(&row)),
+        },
+        _ => Outcome::Refused {
+            why: Why::Changed,
+            row_now: None,
+        },
+    }
+}
+
+/// One op on the contact `id`, through the by-id change every command makes.
+fn by_ops(
+    engine: &Mutex<Engine>,
+    id: tempo_core::logbook::RecordId,
+    op: tempo_core::logbook::LogOp,
+) -> (Result<Outcome, String>, Durability) {
+    let (made, d) = crate::logwrite::change_row(
+        engine,
+        id,
+        "shared log",
+        |_, stored| Ok(station::ops_on(stored, std::slice::from_ref(&op))),
+        |_, _| (),
+    );
+    let out = match made {
+        Ok(Ok(_)) => Ok(Outcome::Applied),
+        Ok(Err(refusal)) => Ok(refused(refusal)),
+        Err(e) => Err(e),
+    };
+    (out, d)
+}
+
+/// A Client's new contacts, by the import's "new only" rule and keeping each id: a contact Home
+/// already holds (the same id, or the import's same contact to the second) is kept exactly as
+/// Home holds it, so a resend of what Home took in part before it died writes nothing again. Each
+/// one added is queued for Home's uploads.
+fn appended(
+    engine: &Mutex<Engine>,
+    records: &[String],
+    contest: bool,
+) -> (Result<Outcome, String>, Durability) {
+    let mut text = String::new();
+    for r in records {
+        let Some(mut rec) = parse_adif(r).into_iter().next() else {
+            return (
+                Ok(Outcome::Refused {
+                    why: Why::Unreadable,
+                    row_now: None,
+                }),
+                Durability::default(),
+            );
+        };
+        as_from_a_peer(&mut rec);
+        text.push_str(&adif_record_own_log(&rec));
+        text.push('\n');
+    }
+    let (made, d) = crate::logwrite::append_new_only(engine, &text, |e, appended| {
+        for row in appended {
+            e.queue_peer_upload(QsoRecord::clone(row), contest);
+        }
+    });
+    (made.map(|_| Outcome::Applied), d)
+}
+
+impl LogHome for EngineLogHome {
+    fn welcome(&self, client: &str) -> Result<Option<Welcome>, String> {
+        let Some((reads, _)) = self.handles() else {
+            return Ok(None);
+        };
+        let client = client.to_string();
+        let (w, _) = reads
+            .read(crate::logstore::READ_WAIT, move |db| {
+                Ok(Welcome {
+                    epoch: db.log_epoch()?,
+                    acked: db.acked(&client)?,
+                    head: db.feed_head()?,
+                    rows: db.row_count()?,
+                    restored_at: None,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Some(w))
+    }
+
+    fn apply(&self, client: &str, n: u64, contest: bool, op: ShareOp) -> Result<Outcome, String> {
+        let Some((reads, writer)) = self.handles() else {
+            return Ok(Outcome::Refused {
+                why: Why::NotAllowed,
+                row_now: None,
+            });
+        };
+        let who = client.to_string();
+        let (acked, _) = reads
+            .read(Duration::ZERO, move |db| db.acked(&who))
+            .map_err(|e| e.to_string())?;
+        // Taken already, and answered before the link dropped: answered again, never applied again.
+        if n <= acked {
+            return Ok(Outcome::Applied);
+        }
+        let ((outcome, durability), _) =
+            with_lane(Lane::Applies(Some((client.to_string(), n))), || {
+                self.make(op, contest)
+            });
+        let outcome = outcome?;
+        // ★ On disk before it is answered.
+        durability.wait(DURABLE_WAIT)?;
+        // The ack rode the change that took it. A change that wrote nothing (refused, or already
+        // so) took none: the high-water moves on its own, durably, before the answer.
+        let who = client.to_string();
+        writer.share_admin(
+            move |db| {
+                if db.acked(&who)? < n {
+                    db.record_ack(&who, n)?;
+                }
+                Ok(())
+            },
+            DURABLE_WAIT,
+        )?;
+        Ok(outcome)
+    }
+
+    fn feed(&self, after: u64, limit: usize) -> Result<Vec<WireFeedItem>, String> {
+        let Some((reads, _)) = self.handles() else {
+            return Ok(Vec::new());
+        };
+        let (items, _) = reads
+            .read(Duration::ZERO, move |db| db.feed_after(after, limit))
+            .map_err(|e| e.to_string())?;
+        Ok(items
+            .into_iter()
+            .map(|i| WireFeedItem {
+                seq: i.seq,
+                id: i.id,
+                record: i.row.as_ref().map(adif_record_own_log),
+            })
+            .collect())
+    }
+}
+
+/// The log lane's version, for a session's open and welcome.
+pub const VERSION: u32 = LOG_VERSION;
+
+/// ★ On a Client, a chunk of Home's feed taken into its copy, through the station's own commit so
+/// the hot index follows each row and every window sees it: each contact as Home holds it (its id
+/// kept), each tombstone a delete. The copy's cursor moves to `cursor` in the same transaction as
+/// the rows, so a crash reads the chunk again and never skips one; and nothing of it goes to the
+/// outbox, so nothing echoes back. A row the copy already holds as Home does (this computer's own
+/// change, back on the feed) writes nothing, and the cursor still moves.
+///
+/// ⚠️ It reads the store and waits for the disk: never call it holding a lock.
+pub fn take_feed(
+    engine: &Mutex<Engine>,
+    items: &[WireFeedItem],
+    cursor: FeedCursor,
+) -> Result<(), String> {
+    let mut theirs = Vec::with_capacity(items.len());
+    for item in items {
+        let row = match &item.record {
+            Some(text) => {
+                let mut rec = parse_adif(text)
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| format!("feed item {} does not read", item.seq))?;
+                rec.id = Some(item.id);
+                Some(Arc::new(rec))
+            }
+            None => None,
+        };
+        theirs.push((item.id, row));
+    }
+    let ids: Vec<_> = theirs.iter().map(|(id, _)| *id).collect();
+    let mut made = None;
+    for _ in 0..station::PLANS {
+        let plan = crate::engine::log_plan(engine);
+        let held = plan.rows(&ids)?;
+        let pairs: Vec<RowPair> = theirs
+            .iter()
+            .filter_map(|(id, after)| {
+                let before = held.get(id).cloned();
+                (before.is_some() || after.is_some()).then(|| (before, after.clone()))
+            })
+            .collect();
+        let read: Vec<Arc<QsoRecord>> = pairs.iter().filter_map(|(b, _)| b.clone()).collect();
+        let class = if pairs.iter().all(|(b, _)| b.is_none()) {
+            tempo_core::logbook::OpClass::Append
+        } else {
+            tempo_core::logbook::OpClass::Structural
+        };
+        let ((stale, durability), taken) = with_lane(Lane::Feed(Some(cursor)), || {
+            let mut e = engine_lock(engine);
+            e.with_log_tickets(|e| {
+                if !e.station().unchanged_since(&plan, &read) {
+                    return true;
+                }
+                if pairs.is_empty() {
+                    return false;
+                }
+                e.station_mut().commit(
+                    station::RowChange {
+                        class,
+                        pairs,
+                        purged: false,
+                        bulk: items.len() > 1,
+                        meta: Vec::new(),
+                        checked: true,
+                    },
+                    "shared log",
+                );
+                false
+            })
+        });
+        if stale {
+            continue;
+        }
+        if durability.turned_back(DURABLE_WAIT) {
+            continue;
+        }
+        durability.wait(DURABLE_WAIT)?;
+        made = Some(taken);
+        break;
+    }
+    let Some(taken) = made else {
+        return Err(station::LOG_BUSY.into());
+    };
+    if !taken {
+        let writer = engine_lock(engine).station().store.writer();
+        writer.share_admin(
+            move |db| {
+                db.apply(tempo_core::logbook::sqlite::Batch {
+                    cursor: Some(cursor),
+                    ..Default::default()
+                })
+            },
+            DURABLE_WAIT,
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "sharelog/tests.rs"]
+mod tests;

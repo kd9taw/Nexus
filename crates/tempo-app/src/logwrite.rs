@@ -896,6 +896,27 @@ pub fn import_logged_contact(
     (made.map(|(added, _, _)| added), durability)
 }
 
+/// ★ Contacts a Client logged, into Home's log ([`crate::sharelog`]): by the import's "new only"
+/// rule, which keeps each record's id and leaves a contact the log already holds exactly as it
+/// is — never the log funnel's 300 s duplicate check, which the Client ran on its own copy. `then`
+/// runs in the hold of the lock that made the change, with the rows it added. How many it added.
+pub(crate) fn append_new_only(
+    engine: &Mutex<Engine>,
+    text: &str,
+    then: impl FnOnce(&mut Engine, &[Arc<QsoRecord>]),
+) -> (Result<usize, String>, Durability) {
+    bulk_rows(
+        engine,
+        "shared log",
+        None,
+        |plan| station::plan_import_new_only(plan, text),
+        |e, (added, _, _), appended| {
+            then(e, appended);
+            added
+        },
+    )
+}
+
 /// What became of a contact another program logged ([`intake_contact`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntakeOutcome {
