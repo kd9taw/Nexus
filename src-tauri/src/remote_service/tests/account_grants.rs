@@ -3165,6 +3165,81 @@ async fn removing_a_paired_computer_ends_its_internet_road_too() {
     assert!(listed_ids(&cloud).is_empty(), "the service was not told");
 }
 
+/// ★ STOPPING A COMPUTER'S OPERATING ENDS EVERY OPERATING ROAD, AS REMOVE DOES, AND LEAVES ITS
+/// LOGGING: a computer on the LAN and, by its own sign-in, on the internet, allowed to transmit,
+/// that also logs to the shack's shared log. Stop its operating at the shack: out of the room's
+/// tunnel, its pin and its waiver gone, the service told, its key kept as removed so its old
+/// account proof cannot bring it back to operate (`tokenRemoved`) — and still on the LAN book,
+/// logging only.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_a_computers_operating_ends_every_operating_road_and_keeps_its_logging() {
+    let cloud = fake_cloud().await;
+    let vault = owned_vault(&cloud.origin, Vec::new());
+    let row = computer_row(&token("computer"), "operate");
+    let (service, _store, _scratch, lan_id) =
+        on_both_roads(&cloud, &vault, &[], vec![row.clone()]).await;
+    service.action(allow(COMPUTER_ID)).await.unwrap();
+    assert_eq!(on_tunnel(&service).len(), 1, "premise: on the tunnel");
+    service
+        .action(Action::LanRole {
+            device_id: lan_id.clone(),
+            role: lan::Role::Log,
+            give: true,
+        })
+        .await
+        .unwrap();
+    let operations = service.control.lock().unwrap().operations.clone();
+
+    let status = service
+        .action(Action::LanRole {
+            device_id: lan_id.clone(),
+            role: lan::Role::Operate,
+            give: false,
+        })
+        .await
+        .unwrap();
+    let shown = status
+        .lan
+        .as_ref()
+        .unwrap()
+        .devices
+        .iter()
+        .find(|d| d.id == lan_id)
+        .map(|d| (d.operate, d.log));
+    assert_eq!(
+        shown,
+        Some((false, true)),
+        "logging only, still in the book"
+    );
+    assert!(pinned(&service).is_empty(), "still pinned");
+    assert!(on_tunnel(&service).is_empty(), "still on the tunnel");
+    assert!(
+        operations.tx_held(COMPUTER_ID, past_the_window()),
+        "its waiver kept"
+    );
+    assert!(listed_ids(&cloud).is_empty(), "the service was not told");
+    // Both its keys kept as removed, as Remove keeps them.
+    let kept = ties_kept(&vault);
+    for name in ["road", "computerLan"] {
+        let k = short(&sha256(&key(name)));
+        assert!(
+            kept.removed.iter().any(|r| r.key == k),
+            "its {name} key not kept as removed: {:?}",
+            kept.removed
+        );
+    }
+    // Its old proof, listed again, brings back no operating.
+    let mut again = row;
+    again["generation"] = 4.into();
+    *cloud.devices.lock().unwrap() = json!({ "devices": [again] }).to_string();
+    service.action(Action::Refresh {}).await.unwrap();
+    assert!(
+        pinned(&service).is_empty(),
+        "granted again on its old proof"
+    );
+    assert!(on_tunnel(&service).is_empty());
+}
+
 /// ★ REMOVE IN YOUR COMPUTERS ENDS ITS ROAD ON THIS NETWORK TOO: the same computer, removed from the
 /// account's list at the shack, leaves the LAN book at once, in memory and in the store. CONTROL:
 /// another computer paired by code stays.

@@ -364,7 +364,12 @@ where
             // leaves it held to its proof's age, never the reverse.
             let paired = tokio::task::spawn_blocking(move || -> Result<String, &'static str> {
                 let device = book.add_as(pin, &name, &under, role)?;
-                enrolment.paired_by_code(&pin)?;
+                // ⛔ Only a pairing for operating is the shack's word on operating: it alone lets
+                // the computer out of the sign-in cache and takes out a removal. A pairing for the
+                // log touches neither, so it can never bring a removed key back to operate.
+                if role == Role::Operate {
+                    enrolment.paired_by_code(&pin)?;
+                }
                 Ok(device)
             });
             match paired.await {

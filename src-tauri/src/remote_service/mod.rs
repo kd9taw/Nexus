@@ -1786,6 +1786,28 @@ impl Service {
                     self.end_roads(&roads).await?;
                     return self.status();
                 }
+                if !*give && *role == lan::Role::Operate {
+                    // ⛔ Its operating ends on every road, exactly as Remove ends it: its keys kept
+                    // as removed (so no account proof signed before brings it back), its internet
+                    // road, pin and listing gone, the service told. Only its LAN book entry is
+                    // spared, and there only its operating goes: its logging stays.
+                    let mut roads = self.roads(Road::Lan(device_id))?;
+                    let on_lan = std::mem::take(&mut roads.lan);
+                    let ended = self.end_roads(&roads).await;
+                    let out = tokio::task::spawn_blocking(move || {
+                        let mut out = Ok(());
+                        for id in &on_lan {
+                            out = out.and(lan.revoke_role(id, lan::Role::Operate));
+                        }
+                        out
+                    })
+                    .await
+                    .map_err(|_| "serviceUnavailable")
+                    .and_then(|out| out);
+                    ended?;
+                    out?;
+                    return self.status();
+                }
                 let (id, role, give) = (device_id.clone(), *role, *give);
                 // Off this thread, since the credential store can block.
                 tokio::task::spawn_blocking(move || match give {

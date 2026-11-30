@@ -1953,3 +1953,55 @@ async fn a_connection_reads_again_what_did_not_read() {
     };
     assert_eq!(welcome["type"], "welcome", "{welcome}");
 }
+
+/// ★ A PAIRING FOR THE SHARED LOG TOUCHES NOTHING OF OPERATING'S: a computer whose key was removed
+/// at the shack, with an entry in the LAN's device cache, paired by a code for LOGGING, keeps its
+/// removal (no account proof signed before it brings it back to operate) and its cache entry. Only
+/// a pairing for operating is the shack's word on operating. CONTROL: paired by a code for
+/// operating, the removal is taken out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_log_pairing_never_touches_operatings_enrolment() {
+    use super::super::book::Role;
+    let (_tx, stop) = watch::channel(false);
+    let mut s = shack(home());
+    let newcomer = Computer::new();
+    let vault = caching(vec![kept(&newcomer.pin, false, fixture_now() - 60)]);
+    let enrolment = Arc::new(lan_enrol::Enrolment::kept_in(
+        Arc::new(vault.clone()),
+        fixture_now,
+    ));
+    enrolment.load();
+    enrolling(&mut s, enrolment.clone());
+    enrolment
+        .remove(&[tempo_client::hex(&newcomer.pin)])
+        .unwrap();
+    assert!(enrolment.is_removed(&newcomer.pin), "premise: removed");
+    let cache_before = vault.device_cache().unwrap();
+    let book = s.shared.desk.as_ref().unwrap().book.clone();
+    book.open_for(Instant::now(), 0, Role::Log).unwrap();
+    let code = super::ceremony::shown_code(&book);
+    let (_task, p) =
+        super::ceremony::dial_pairing(&s, &newcomer.key, "192.168.1.40:50000", stop.clone()).await;
+    let answer =
+        super::roles::prove_as(&mut p.unwrap(), &newcomer, &code, Some("log"), Role::Log).await;
+    assert_eq!(answer["type"], "paired", "{answer}");
+    assert!(book.logs(&newcomer.pin).is_some());
+    assert!(
+        enrolment.is_removed(&newcomer.pin),
+        "a log pairing took out operating's removal"
+    );
+    assert_eq!(
+        vault.device_cache().unwrap(),
+        cache_before,
+        "a log pairing changed operating's device cache"
+    );
+    // CONTROL: a pairing for operating is the shack's word on operating.
+    book.open_for(Instant::now(), 0, Role::Operate).unwrap();
+    let code = super::ceremony::shown_code(&book);
+    let (_task, p) =
+        super::ceremony::dial_pairing(&s, &newcomer.key, "192.168.1.41:50000", stop).await;
+    let answer =
+        super::roles::prove_as(&mut p.unwrap(), &newcomer, &code, None, Role::Operate).await;
+    assert_eq!(answer["type"], "paired", "{answer}");
+    assert!(!enrolment.is_removed(&newcomer.pin), "control");
+}

@@ -11,7 +11,7 @@ use super::*;
 
 /// The computer's half of a pairing that ASKS for `asked`, its proofs over the transcript for
 /// `bound` (an honest computer: the same; a machine in the middle that rewrote the role: not).
-async fn prove_as(
+pub(super) async fn prove_as(
     p: &mut Pairing,
     computer: &Computer,
     typed: &[u8; 8],
