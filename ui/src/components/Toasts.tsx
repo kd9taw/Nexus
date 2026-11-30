@@ -32,8 +32,9 @@ const TOAST_AVOID = `${TX_AVOID}, .update-banner`
  *  everywhere a scroll could bring it). A board frame's stands in the shell's second row, and on a small window the only
  *  stretch clear of the frame's transmit surfaces is at the top, over that row: a sticky notice stood on the button for as
  *  long as it was up (JTTY, PSK and JS8 at 900×600 and 700×800 at 175 %, measured). Unless keeping off it would cut a
- *  toast the column could otherwise show whole: then the notice comes first, as before (Phone and CW at 1920×1080 at
- *  175 %, a 45 px toast in the 22 px left above the button, measured). */
+ *  toast: kept off it only where the room left shows every toast whole, and otherwise the notice comes first, as before
+ *  (Phone and CW at 1920×1080 at 175 %, a 45 px toast in the 22 px left above the button, measured). A toast carries a
+ *  transmit refusal or an alarm, and the column takes no pointer, so it is never cut shorter to keep the button clear. */
 const PANELS_BUTTON = '.panels-menu-btn'
 /** What the operator is using right now, which the column keeps off too where there is room and steps aside for where
  *  there is not (features/toastRoom.ts `toastPlace`): an open ⊞ Panels menu or any open menu, and the notice parked on
@@ -132,7 +133,7 @@ function useToastRoom(viewport: RefObject<HTMLOListElement | null>, corner: Popu
       if (r.width > 0) {
         const clear = panels.length > 0 ? placeAvoiding([...avoid, ...panels]) : null
         const bare = placeAvoiding(avoid)
-        at = clear && clear.room != null && (whole(clear) || !whole(bare)) ? clear : bare
+        at = clear?.room != null && whole(clear) ? clear : bare
       }
       const room = at?.room ?? null
       write('--toast-inset', room ? `${room.inset / zoom}px` : null)
