@@ -196,6 +196,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   clearQrzLogbookKey: 'outward',
   clearQrzPassword: 'outward',
   clearVoiceMessage: 'outward',
+  clearWinlinkPassword: 'outward', // removes the Winlink password from the keychain
   clearWrlKey: 'outward',
   clientStillHere: 'outward',
   clientTakeControl: 'outward',
@@ -431,6 +432,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setWatchList: 'outward',
   setWindowBehind: 'outward',
   setWindowOnTop: 'outward',
+  setWinlinkPassword: 'outward', // stores the Winlink password in the keychain
   setWrlKey: 'outward',
   shackFileSave: 'outward',
   sstvArm: 'outward',
@@ -459,6 +461,11 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   uploadLotwReport: 'outward',
   uploadLotwReportByIds: 'outward',
   useSingleRadio: 'outward',
+  winlinkCancel: 'outward', // takes a message back out of the Winlink outbox
+  winlinkCompose: 'outward', // queues a message in the Winlink outbox
+  winlinkConnect: 'outward', // opens a mail session to the Winlink server over the internet; keys nothing
+  winlinkDisconnect: 'outward', // ends the Winlink mail session
+  winlinkMarkRead: 'outward', // records a received message as read
   wrlPushQso: 'outward',
 
   // ── read ────────────────────────────────────────────────────────────────────────────────────────────
@@ -676,4 +683,9 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   undoableHistoryRuns: 'read',
   updateInstallBlock: 'read',
   uploadBacklog: 'read',
+  winlinkFolder: 'read',
+  winlinkFolderMessage: 'read',
+  winlinkInbox: 'read',
+  winlinkMessage: 'read',
+  winlinkSessionStatus: 'read',
 }

@@ -431,10 +431,12 @@ export function AreaNav() {
           if (!reserved && target == null) return null
           const active = area.id === here
           const label = areaLabel(area)
-          // An area of one screen IS that screen's button, so it keeps the name the rail gave it, after the
-          // area's own word where the two differ (Networks, whose one screen so far is Mail).
+          // An area of one screen IS that screen's button, so it keeps the name the rail gave it. Where the area's
+          // word is not the screen's (Networks, whose one screen so far is Mail), the area's word stays its name and
+          // the tooltip leads with it, so the name says what the bar shows.
           const words = area.sections.length === 1 && !reserved ? sectionWords(area.sections[0], c.contest) : undefined
-          const single = words && (words.label === label ? words.title : `${label} — ${words.title}`)
+          const named = words?.label === label
+          const single = words && (named ? words.title : `${label} — ${words.title}`)
           const on = orderedSections(area, saved).filter(isOn)
           // More than one section to choose from: the area opens their list (AreaMenu.tsx).
           const hasMenu = on.length > 1
@@ -459,7 +461,7 @@ export function AreaNav() {
               className={`shell-area${active ? ' active' : ''}${reserved ? ' reserved' : ''}${drag.cls(area.id)}`}
               data-area={area.id}
               aria-current={active ? 'page' : undefined}
-              aria-label={single}
+              aria-label={named ? single : undefined}
               aria-haspopup={hasMenu ? 'menu' : undefined}
               aria-expanded={isOpen || undefined}
               aria-controls={isOpen ? menuId : undefined}

@@ -17,16 +17,17 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
+import { BELOW_FLOOR, CORE, FLOOR, UWQHD, css, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
+// probe/sizes.mjs: the representative screens at the app's 100 %, the ultra-wide, and under the floor at 100 %
+// and at the app's smallest zoom; and the floor screen at the app's largest zoom.
 const SIZES = [
-  { w: 1024, h: 768, zoom: 1 },
-  { w: 1366, h: 768, zoom: 1 },
-  { w: 1920, h: 1080, zoom: 1 },
-  { w: 3440, h: 1440, zoom: 1 },
-  { w: 1200, h: 750, zoom: 0.8 },
-  { w: 900, h: 600, zoom: 0.65 },
-  { w: 1024, h: 768, zoom: 1.75 },
+  ...CORE.map((size) => ({ size, zoom: 1 })),
+  { size: UWQHD, zoom: 1 },
+  { size: BELOW_FLOOR, zoom: 1 },
+  { size: BELOW_FLOOR, zoom: 0.65 },
+  { size: FLOOR, zoom: 1.75 },
 ]
 const STATES = ['read', 'running', 'dropped']
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -43,17 +44,17 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function open(w, h, query) {
+async function open(size, query) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
-  await call('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
+  await call('Emulation.setDeviceMetricsOverride', metrics(size))
   await call('Page.navigate', { url: `${origin}/probe/mail.html?${query}` })
   return { targetId, call }
 }
 
-async function measure(w, h, query) {
-  const { targetId, call } = await open(w, h, query)
+async function measure(size, query) {
+  const { targetId, call } = await open(size, query)
   let last = null
   for (let i = 0; i < 150; i++) {
     await sleep(150)
@@ -71,7 +72,7 @@ async function walk(backend, dir) {
   await mkdir(dir, { recursive: true })
   const post = (cmd, args = {}) =>
     fetch(`${backend}/invoke`, { method: 'POST', body: JSON.stringify({ cmd, args }) }).then((r) => r.json())
-  const { targetId, call } = await open(1366, 768, `backend=${encodeURIComponent(backend)}`)
+  const { targetId, call } = await open(FLOOR, `backend=${encodeURIComponent(backend)}`)
   const run = async (expression) => {
     const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
     if (r.exceptionDetails) throw new Error(`${expression}: ${JSON.stringify(r.exceptionDetails)}`)
@@ -103,7 +104,7 @@ async function walk(backend, dir) {
     n += 1
     await writeFile(join(dir, `${String(n).padStart(2, '0')}-${name}.png`), Buffer.from(data, 'base64'))
   }
-  const resize = (w, h) => call('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
+  const resize = (size) => call('Emulation.setDeviceMetricsOverride', metrics(size))
   const compose = async (to, subject, body) => {
     await run(`__click('New message'); null`)
     await sleep(150)
@@ -181,12 +182,14 @@ async function walk(backend, dir) {
 
   await gotoFolder('Inbox')
   await run(`document.querySelector('.mail-row')?.click(); null`)
-  for (const [w, h] of [[1024, 768], [900, 600], [640, 480]]) {
-    await resize(w, h)
-    await shot(`window-${w}x${h}`)
+  // Under the floor, then a window dragged smaller than any supported screen.
+  const SMALL = offMatrix(640, 480)
+  for (const size of [BELOW_FLOOR, SMALL]) {
+    await resize(size)
+    await shot(`window-${css(size)}`)
   }
   await run(`document.querySelector('main.mail-view').scrollTop = 99999; null`)
-  await shot('window-640x480-scrolled')
+  await shot(`window-${css(SMALL)}-scrolled`)
   await browser.call('Target.closeTarget', { targetId })
 }
 
@@ -196,29 +199,29 @@ try {
     await walk(process.env.MAIL_BACKEND, process.env.MAIL_SHOTS ?? join(tmpdir(), 'mail-shots'))
   } else if (process.env.MAIL_SHOTS) {
     await mkdir(process.env.MAIL_SHOTS, { recursive: true })
-    for (const { w, h, zoom } of SIZES) {
-      const { targetId, call } = await open(w, h, `state=read&zoom=${zoom}`)
+    for (const { size, zoom } of SIZES) {
+      const { targetId, call } = await open(size, `state=read&zoom=${zoom}`)
       await sleep(2000)
       const { data } = await call('Page.captureScreenshot', { format: 'png' })
-      await writeFile(join(process.env.MAIL_SHOTS, `fixture-${w}x${h}-z${zoom}.png`), Buffer.from(data, 'base64'))
+      await writeFile(join(process.env.MAIL_SHOTS, `fixture-${css(size)}-z${zoom}.png`), Buffer.from(data, 'base64'))
       await browser.call('Target.closeTarget', { targetId })
     }
   } else {
     for (const state of STATES) {
-      for (const { w, h, zoom } of SIZES) {
-        const m = await measure(w, h, `state=${state}&zoom=${zoom}`)
-        console.log(`mail-probe: ${state}, window ${w}×${h} at ${zoom}: ${JSON.stringify(m)}`)
+      for (const { size, zoom } of SIZES) {
+        const m = await measure(size, `state=${state}&zoom=${zoom}`)
+        console.log(`mail-probe: ${state}, ${size.name} at zoom ${zoom}: ${JSON.stringify(m)}`)
         if (!m) {
-          console.error(`mail-probe: the screen never drew at ${w}×${h} (${state})`)
+          console.error(`mail-probe: the screen never drew at ${size.name} (${state})`)
           code = 2
         } else if (!Object.values(m.seen).every(Boolean) || m.sideways) {
-          console.error(`mail-probe: RED at ${w}×${h} zoom ${zoom} (${state}) — a part cannot be reached, or the screen scrolls sideways`)
+          console.error(`mail-probe: RED at ${size.name} zoom ${zoom} (${state}) — a part cannot be reached, or the screen scrolls sideways`)
           code = code || 1
         }
       }
     }
-    const c = await measure(1024, 768, 'state=read&control=1')
-    console.log(`mail-probe: CONTROL 1024×768, the session button covered: ${JSON.stringify(c)}`)
+    const c = await measure(FLOOR, 'state=read&control=1')
+    console.log(`mail-probe: CONTROL ${FLOOR.name}, the session button covered: ${JSON.stringify(c)}`)
     const { connect, ...rest } = c?.seen ?? {}
     if (!c || connect || !Object.values(rest).every(Boolean)) {
       console.error('mail-probe: CONTROL FAILED — a covered part came back on screen, or an uncovered one did not')

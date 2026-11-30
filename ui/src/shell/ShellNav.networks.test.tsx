@@ -5,7 +5,7 @@
 //   · Mail off (the shipped default): the bar is the one every station saw before, Networks greyed in
 //     its place with the same words, and pressing it goes nowhere;
 //   · Mail on: Networks is an ordinary area of one screen, lit on Mail, one press from anywhere, and
-//     its accessible name starts with the word the bar shows.
+//     it is named by the word the bar shows (its tooltip, which jsdom does not open, names Mail).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, fireEvent } from '@testing-library/react'
 import { ChromeNav, ALL_ON } from './chrome.testkit'
@@ -49,11 +49,10 @@ describe('Networks in the bar', () => {
     expect(onSelect).toHaveBeenCalledWith('mail')
   })
 
-  it('on Mail, Networks is the lit area, and its name starts with the word the bar shows', () => {
+  it('on Mail, Networks is the lit area, named by the word the bar shows', () => {
     renderNav('mail')
     expect(networks().getAttribute('aria-current')).toBe('page')
-    const name = networks().getAttribute('aria-label') ?? ''
-    expect(name.startsWith('Networks')).toBe(true)
-    expect(name).toContain(EN['nav.mail.title'])
+    expect(networks().getAttribute('aria-label')).toBeNull()
+    expect(networks().textContent).toBe('Networks')
   })
 })
