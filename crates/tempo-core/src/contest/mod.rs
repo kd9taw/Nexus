@@ -62,6 +62,7 @@ pub mod constant_sent;
 pub mod dupe;
 pub mod exchanges;
 pub mod merge;
+pub mod qrb;
 pub mod render;
 pub mod scoring;
 pub mod session;

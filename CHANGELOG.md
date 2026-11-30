@@ -5,6 +5,11 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **A contest you build can score by distance, the EU VHF way.** When your contest's exchange has a grid locator, the builder's Duplicates and points step offers "Score one point per km between the locators, plus one (IARU Region 1 VHF rule)". Each contact then scores the distance from your locator to theirs, measured between the centres of the two squares and cut to whole km, plus one, so a contact in your own square scores 1. This is the scoring of the IARU Region 1 VHF contests and the monthly activity days, and with the RST, serial and 6-character grid exchange it runs alongside the EU VHF messages on FT8 and FT4 that 1.25.0 added. The locator multiplier of the 50 and 70 MHz MGM contests is not included. What goes on the air does not change.
+
 ## [1.26.0] — 2026-11-29
 
 ### Added

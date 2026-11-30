@@ -98,6 +98,12 @@ pub struct ScoreRow<'a> {
     /// `None` for every contest that does not price by it, and for a contact whose
     /// callsign the country file cannot place.
     pub relation: Option<super::callsign::Relation>,
+    /// ⭐ **The QRB to the station worked, truncated to whole kilometres**
+    /// ([`qrb_km`](super::qrb::qrb_km)) — what [`PointsRule::ByDistance`] prices. Computed where
+    /// both locators are in hand (the row's sent and received `GRID`), like
+    /// [`relation`](Self::relation). `None` for a row with no readable locator on either side,
+    /// and everywhere a contest does not score by distance.
+    pub qrb_km: Option<u32>,
 }
 
 /// ⭐ **One row of a [`PointsRule::ByRelation`] table**: what a contact of this relation
@@ -164,6 +170,13 @@ pub enum PointsRule {
     /// list, no band in two rows), because a coverage rule would have to enumerate the
     /// bands, which no rules file does.
     ByBandGroup(&'static [BandPoints]),
+    /// ⭐ **One point per kilometre, plus one** — IARU Region 1's VHF-and-up rule (§1.10.1, quoted
+    /// in [`qrb`](super::qrb)), the EU VHF contests and the activity days run on it.
+    ///
+    /// ⚠️ **A row with no QRB scores zero**: a contact with no readable locator has no distance,
+    /// and the rule has no number for it. The exchange of a contest priced this way carries a
+    /// locator (`custom::check` refuses one that does not).
+    ByDistance,
 }
 
 impl PointsRule {
@@ -200,6 +213,7 @@ impl PointsRule {
                 .iter()
                 .find(|g| g.bands.iter().any(|b| b.eq_ignore_ascii_case(row.band)))
                 .map_or(0, |g| g.points),
+            PointsRule::ByDistance => row.qrb_km.map_or(0, |km| km.saturating_add(1)),
         }
     }
 }
@@ -739,6 +753,7 @@ mod tests {
             entity: None,
             prefix: None,
             relation: None,
+            qrb_km: None,
         })
     }
 
@@ -752,6 +767,7 @@ mod tests {
             entity: None,
             prefix: None,
             relation: Some(rel),
+            qrb_km: None,
         }
     }
 
@@ -811,6 +827,7 @@ mod tests {
             entity: None,
             prefix: None,
             relation: None,
+            qrb_km: None,
         }
     }
 
@@ -1245,6 +1262,7 @@ mod tests {
                 entity: Some(e),
                 prefix: None,
                 relation: None,
+                qrb_km: None,
             })
             .collect();
         let scoring = Scoring {
@@ -1298,6 +1316,7 @@ mod tests {
                 entity: Some(e),
                 prefix: None,
                 relation: None,
+                qrb_km: None,
             })
             .collect();
         let scoring = |m| Scoring {

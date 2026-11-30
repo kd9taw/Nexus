@@ -725,8 +725,9 @@ export interface CustomContestDef {
   /** An RST + serial exchange: the operator asked for WSJT-X's RTTY Roundup messages. Default no. */
   ft_roundup?: boolean
   dupe: 'once' | 'band' | 'band_mode'
-  /** Points per contact by mode class, 0-100; an absent one is 1. */
-  points?: { CW?: number; PH?: number; DIG?: number }
+  /** Points per contact by mode class, 0-100; an absent one is 1. `per_km`: score one point per km
+   *  between the two locators plus one instead (IARU Region 1's VHF rule); needs a locator field. */
+  points?: { CW?: number; PH?: number; DIG?: number; per_km?: boolean }
 }
 export type CustomContestMode = 'CW' | 'SSB' | 'FM' | 'RTTY' | 'PSK' | 'FT8' | 'FT4'
 export type CustomContestWindow =

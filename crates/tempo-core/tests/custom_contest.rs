@@ -198,6 +198,7 @@ fn points_are_per_mode_class_with_no_multiplier() {
         cw: 2,
         ph: 1,
         dig: 1,
+        per_km: false,
     };
     let rs = install(&d);
     let mut log = log_of(rs, "20m");
@@ -215,6 +216,59 @@ fn points_are_per_mode_class_with_no_multiplier() {
     let (qso_points, total) = rs.scoring.qso_and_powered(log.score_rows(), 1);
     assert_eq!((qso_points, total), (5, 5));
     assert!(rs.scoring.multipliers.is_empty());
+}
+
+/// ⭐ **EU VHF scoring: one point per kilometre** (IARU Region 1 VHF-and-up contest rules, §1.10.1,
+/// "Scoring": *"points will be scored based on one point per kilometre, i.e. the calculated
+/// distance in kilometres will be truncated to an integer value and 1 km will be added. The centre
+/// of each locator square is used … a factor of 111.2 should be used when calculating distances
+/// with the aid of the spherical geometry equation."*). The expected numbers were computed apart
+/// from this crate (the same equation in Python): JN18EU→IO91WM 345.8 km, →JO20DB 193.0 km, the
+/// same square 0 km, and a four-character JO21 is read as JO21MM (§1.9.1) at 352.1 km.
+#[test]
+fn a_distance_scored_contest_earns_one_point_per_km_from_my_locator() {
+    let mut d = def("custom_per_km", "CLUB-PER-KM", &["rst", "serial", "grid6"]);
+    d.points.per_km = true;
+    let rs = install(&d);
+    let mut st = station();
+    st.mygrid = "JN18EU".into();
+    let session = ContestSession::for_ruleset(rs, &st).expect("a session starts");
+    let mut log = FieldDayLog::new("F1XYZ", session, "2m");
+    for (i, (call, grid)) in [
+        ("G4ABC", "IO91WM"),
+        ("PA3ABC", "JO20DB"),
+        ("F4ABC", "JN18EU"),
+        ("DL1ABC", "JO21"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let f = [
+            ("RST".to_string(), "599".to_string()),
+            ("NR".to_string(), format!("{}", i + 1)),
+            ("GRID".to_string(), grid.to_string()),
+        ];
+        assert!(
+            log.log_fields_at(call, &f, "CW", "", 0, 1_790_380_800 + i as u64),
+            "{call} logs"
+        );
+    }
+    let (qso_points, total) = rs.scoring.qso_and_powered(log.score_rows(), 1);
+    assert_eq!(qso_points, 346 + 193 + 1 + 353);
+    assert_eq!(total, qso_points, "no multiplier");
+}
+
+/// Points by distance need a locator in the exchange: without one every contact would score 0.
+#[test]
+fn distance_scoring_without_a_locator_in_the_exchange_is_refused() {
+    let mut d = def(
+        "custom_per_km_nogrid",
+        "CLUB-PER-KM-NOGRID",
+        &["rst", "serial"],
+    );
+    d.points.per_km = true;
+    let refused = custom::validate(&d, NOW).expect_err("refused");
+    assert!(refused.contains("locator"), "{refused}");
 }
 
 /// ⚠️ **FT PIN — what FT8/FT4 send for each custom contest shape.** A contest whose exchange
