@@ -542,3 +542,74 @@ fn every_copy_converges_on_homes_log() {
         drop(clients);
     }
 }
+
+fn set_contest(engine: &Mutex<Engine>, on: bool) {
+    let mut s = engine_lock(engine).settings().clone();
+    s.fd_active = on;
+    engine_lock(engine).apply_settings(s);
+}
+
+/// ★ A contest on a Client: its contacts reach Home at once (worked-before is the station's),
+/// but Home holds their uploads for THAT Client — Home's own switch does not release them — until
+/// the Client's switch goes off; then each is queued once, for the services only.
+#[test]
+fn a_clients_contest_uploads_wait_for_its_switch() {
+    use crate::engine::upload_legs;
+    let (h, home) = home_station();
+    let c = client_station("contest");
+    let _lane = run_lane(&c, road(&home, "op-pc-2"));
+    set_contest(&c.engine, true);
+    log(&c.engine, "K1CON", 1_000);
+    wait_until("the contact at Home", || {
+        same_log(&h, &c) && outbox_len(&c.engine) == 0
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        engine_lock(&h.engine).take_pending_uploads().is_empty(),
+        "held for the Client's contest"
+    );
+    // Home's own switch, on and off, leaves the Client's contact held.
+    set_contest(&h.engine, true);
+    set_contest(&h.engine, false);
+    assert!(engine_lock(&h.engine).take_pending_uploads().is_empty());
+    // The Client's switch goes off: Home hears it and lets the contact go, to the services only.
+    set_contest(&c.engine, false);
+    let mut released = Vec::new();
+    wait_until("released at Home", || {
+        released.extend(engine_lock(&h.engine).take_pending_uploads());
+        !released.is_empty()
+    });
+    assert_eq!(released.len(), 1);
+    assert_eq!(released[0].rec.call, "K1CON");
+    assert_eq!(
+        released[0].legs & (upload_legs::DXKEEPER | upload_legs::N3FJP),
+        0,
+        "never Home's own local programs"
+    );
+}
+
+/// ★ A contact another program sends to a Client's contact port is a Client contact: it goes to
+/// Home through the outbox, and the Client queues no service upload for it.
+#[test]
+fn the_contact_port_on_a_client_logs_to_home() {
+    let (h, home) = home_station();
+    let c = client_station("port");
+    let (made, d) = crate::logwrite::intake_contact(
+        &c.engine,
+        "<CALL:5>N1MMX<QSO_DATE:8>20270130<TIME_ON:6>120000<BAND:3>40m<MODE:2>CW<EOR>",
+    );
+    made.unwrap();
+    d.wait(Duration::from_secs(10)).unwrap();
+    assert_eq!(outbox_len(&c.engine), 1);
+    let queued = engine_lock(&c.engine).take_pending_uploads();
+    for u in queued {
+        assert_eq!(
+            u.legs & !(crate::engine::upload_legs::DXKEEPER | crate::engine::upload_legs::N3FJP),
+            0
+        );
+    }
+    let _lane = run_lane(&c, road(&home, "op-pc-2"));
+    wait_until("at Home", || {
+        stored(&h.engine).iter().any(|r| r.call == "N1MMX") && same_log(&h, &c)
+    });
+}

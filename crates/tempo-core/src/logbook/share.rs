@@ -135,6 +135,10 @@ pub const EPOCH_AT: &str = "log_epoch_at";
 /// new outbox at 1, and must not meet the high-water its old one left.
 pub const OUTBOX_ID: &str = "share_outbox_id";
 
+/// The `log_meta` key of a Client's contest switch as it last told Home of it
+/// ([`LogDb::follow_contest`]).
+const CONTEST_ON: &str = "share_contest_on";
+
 /// The `log_meta` key of the feed fill's progress: the largest `qso` rowid put on the feed so far.
 const FILL_ROWID: &str = "share_feed_fill_rowid";
 
@@ -580,6 +584,43 @@ impl LogDb {
             [],
             |r| r.get(0),
         )?)
+    }
+
+    /// At a Client, follow its contest switch, `on` now: when it was on as last written down and
+    /// is off now, queue [`super::share_wire::ShareOp::ContestOff`] — Home holds this computer's
+    /// contest contacts' uploads until it hears it — in the same transaction that writes the switch
+    /// down, so a crash neither loses nor repeats it. Answers whether it was queued.
+    pub fn follow_contest(&mut self, on: bool, made_unix: i64) -> Result<bool> {
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let was: bool = tx
+            .query_row("SELECT v FROM log_meta WHERE k = ?1", [CONTEST_ON], |r| {
+                r.get::<_, i64>(0)
+            })
+            .optional()?
+            .is_some_and(|v| v != 0);
+        let off = was && !on;
+        if off {
+            tx.execute(
+                "INSERT INTO share_outbox (op, base_key, made_unix, contest) VALUES (?1, NULL, ?2, 0)",
+                params![
+                    serde_json::to_string(&super::share_wire::ShareOp::ContestOff)
+                        .expect("an op always serializes"),
+                    made_unix
+                ],
+            )?;
+        }
+        if was != on {
+            tx.execute(
+                "INSERT INTO log_meta (k, v) VALUES (?1, ?2)
+                 ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+                params![CONTEST_ON, i64::from(on)],
+            )?;
+        }
+        tx.commit()?;
+        Ok(off)
     }
 
     /// The changes Home did not take, oldest first.

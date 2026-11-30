@@ -179,6 +179,7 @@ fn op_ids(op: &ShareOp) -> Vec<RecordId> {
         | ShareOp::SetDxcc { id, .. }
         | ShareOp::SetFields { id, .. }
         | ShareOp::Delete { id } => vec![*id],
+        ShareOp::ContestOff => Vec::new(),
     }
 }
 
@@ -212,6 +213,8 @@ struct Pump<'a> {
     /// The largest outbox number sent.
     sent: u64,
     retake: Option<Retake>,
+    /// The contest switch as last written down this session.
+    contest: Option<bool>,
 }
 
 /// ★ Run one session of this computer's lane over `frames`, until `stop`, the channel ends or Home
@@ -318,6 +321,7 @@ fn run_session(
         in_flight: VecDeque::new(),
         sent: acked,
         retake,
+        contest: None,
     };
     if pump.retake.is_some() && head == 0 {
         pump.retaken()?;
@@ -349,8 +353,22 @@ fn send(frames: &mut dyn Frames, message: &ToHome) -> Result<(), Ended> {
 }
 
 impl Pump<'_> {
+    /// Tell Home when the contest switch went off, through the outbox, in order after the
+    /// contacts made with it on ([`LogDb::follow_contest`]): written down whenever it moves.
+    fn follow_contest(&mut self) -> Result<(), Ended> {
+        let on = engine_lock(self.engine).contest_switch();
+        if self.contest == Some(on) {
+            return Ok(());
+        }
+        let made = now_unix() as i64;
+        admin(self.engine, move |db| db.follow_contest(on, made)).map_err(Ended::Store)?;
+        self.contest = Some(on);
+        Ok(())
+    }
+
     /// Send the outbox's next entries, up to the window.
     fn send_more(&mut self, frames: &mut dyn Frames) -> Result<(), Ended> {
+        self.follow_contest()?;
         let room = WINDOW.saturating_sub(self.in_flight.len());
         if room > 0 {
             let after = self.sent;

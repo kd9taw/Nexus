@@ -16,20 +16,36 @@ impl Engine {
         self.settings.fd_active
     }
 
+    /// On a Client of a shared station log, the contest switch its changes carry follows the
+    /// operator's ([`crate::sharelog::Role::Client`]). Called with every settings change; no I/O.
+    pub(crate) fn follow_contest_switch(&mut self) {
+        if let crate::sharelog::Role::Client { contest } = &mut self.station.share {
+            *contest = self.settings.fd_active;
+        }
+    }
+
     /// A contact a Client logged, now in Home's log: queued for Home's service uploads as Home's own
-    /// contacts are, and held while `contest` — the Client's contest switch — was on, as Home holds
-    /// its own. ⛔ Never for Home's local loggers (DXKeeper, N3FJP): those are the computer's that
-    /// made the contact, which feeds its own, and a contact sent to Home's as well would be logged
-    /// there twice.
-    pub(crate) fn queue_peer_upload(&mut self, rec: QsoRecord, contest: bool) {
-        if contest || self.settings.fd_active {
-            self.hold_contest_upload(rec);
+    /// contacts are. ⛔ Never for Home's local loggers (DXKeeper, N3FJP): those are the computer's
+    /// that made the contact, which feeds its own, and a contact sent to Home's as well would be
+    /// logged there twice.
+    ///
+    /// Held while `contest` — the Client's contest switch when it made the contact — was on, for
+    /// THAT Client (`client`): released when it says its switch went off, never by Home's own
+    /// switch. With Home's own switch on, held as Home's own contacts are, released by Home's.
+    pub(crate) fn queue_peer_upload(&mut self, rec: QsoRecord, contest: bool, client: &str) {
+        let owed = upload_legs::ALL & !(upload_legs::DXKEEPER | upload_legs::N3FJP);
+        if contest {
+            self.hold_upload_for(rec, owed, Some(client.to_string()));
+            return;
+        }
+        if self.settings.fd_active {
+            self.hold_upload_for(rec, owed, None);
             return;
         }
         self.station.enqueue_upload(PendingUpload {
             rec,
             origin: UploadOrigin::Live,
-            legs: upload_legs::ALL & !(upload_legs::DXKEEPER | upload_legs::N3FJP),
+            legs: owed,
             attempts: 0,
             retry_after_unix: 0,
             corrected: false,

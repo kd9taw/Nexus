@@ -290,7 +290,12 @@ impl EngineLogHome {
     }
 
     /// Make `op` through Home's own write path, as `client`'s change `n` carries it.
-    fn make(&self, op: ShareOp, contest: bool) -> (Result<Outcome, String>, Durability) {
+    fn make(
+        &self,
+        client: &str,
+        op: ShareOp,
+        contest: bool,
+    ) -> (Result<Outcome, String>, Durability) {
         let engine: &Mutex<Engine> = &self.0;
         let answered = |made: Result<Result<(), RowRefusal>, String>| match made {
             Ok(Ok(())) => Ok(Outcome::Applied),
@@ -298,8 +303,12 @@ impl EngineLogHome {
             Err(e) => Err(e),
         };
         match op {
-            ShareOp::AppendOne { record } => appended(engine, &[record], contest),
-            ShareOp::AppendRows { records } => appended(engine, &records, contest),
+            ShareOp::AppendOne { record } => appended(engine, client, &[record], contest),
+            ShareOp::AppendRows { records } => appended(engine, client, &records, contest),
+            ShareOp::ContestOff => {
+                engine_lock(engine).release_held_for(Some(client));
+                (Ok(Outcome::Applied), Durability::default())
+            }
             ShareOp::Import { records, .. } => joined(engine, &records),
             ShareOp::Edit { id, edit, base_key } => {
                 let (made, d) = crate::logwrite::edit_row(engine, id, &base_key, &edit);
@@ -407,6 +416,7 @@ fn by_ops(
 /// contacts. Each one added is queued for Home's uploads.
 fn appended(
     engine: &Mutex<Engine>,
+    client: &str,
     records: &[String],
     contest: bool,
 ) -> (Result<Outcome, String>, Durability) {
@@ -427,7 +437,7 @@ fn appended(
     }
     let (made, d) = crate::logwrite::append_new_only(engine, &text, |e, appended| {
         for row in appended {
-            e.queue_peer_upload(QsoRecord::clone(row), contest);
+            e.queue_peer_upload(QsoRecord::clone(row), contest, client);
         }
     });
     (made.map(|_| Outcome::Applied), d)
@@ -524,7 +534,7 @@ impl LogHome for EngineLogHome {
         };
         let ((outcome, durability), _) =
             with_lane(Lane::Applies(Some((client.to_string(), n))), || {
-                self.make(op, contest)
+                self.make(client, op, contest)
             });
         let outcome = outcome?;
         // ★ On disk before it is answered.

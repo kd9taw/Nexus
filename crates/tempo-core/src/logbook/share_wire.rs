@@ -302,6 +302,9 @@ pub enum ShareOp {
         #[serde(with = "id_text")]
         id: RecordId,
     },
+    /// The Client's contest switch went off: Home releases the uploads it held for the contacts
+    /// this Client made with it on. In outbox order, so it always follows them.
+    ContestOff,
     /// Chunk `chunk` (from 0) of a joining computer's log, `of` chunks, through Home's own import
     /// and its duplicate rule. Sent only by a join, and taken only from an outbox Home has opened
     /// a join for; Home keeps nothing of a record but the contact and its upload stamps.
@@ -369,9 +372,10 @@ impl Validate for ShareOp {
             ShareOp::AppendOne { record } => record_ok(record),
             ShareOp::AppendRows { records } => records_ok(records),
             ShareOp::Edit { edit, base_key, .. } => key_ok(base_key) && edit_ok(edit),
-            ShareOp::MarkQslSent { .. } | ShareOp::MarkQslCard { .. } | ShareOp::Delete { .. } => {
-                true
-            }
+            ShareOp::MarkQslSent { .. }
+            | ShareOp::MarkQslCard { .. }
+            | ShareOp::Delete { .. }
+            | ShareOp::ContestOff => true,
             ShareOp::SetSatTag { sat_name, .. } => opt_text_ok(sat_name),
             ShareOp::SetDxcc { country, .. } => opt_text_ok(country),
             ShareOp::SetFields { fields, .. } => {
