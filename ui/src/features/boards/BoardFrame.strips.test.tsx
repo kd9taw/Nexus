@@ -230,6 +230,44 @@ describe('what parks at a frame’s foot, and the head above the strip resting t
       .toBe(`${Math.ceil(100 + 67 + PAD * ZOOM)}px`)
   })
 
+  // THE STRIP PARKS ITS STOP TX LINE ALONE only where it and the parked keep row leave less than the dock's fold room
+  // (CockpitTxStrip decideParkLine, RTTY at 514×342). Everywhere else it is exactly what it was: no class, attribute or
+  // style of the line parking, and the foot the frame's scroll padding reads is the whole strip's rendered height.
+  const keepMeasured = () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('cockpit-txdock-keep') ? 500 / ZOOM : 0
+    })
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('cockpit-txdock-keep') ? KEEP_H : 0
+    })
+  }
+  it('a folded dock with room for what scrolls: the strip carries nothing of the line parking, and its foot is the whole strip', () => {
+    keepMeasured()
+    frameH = FITS - 1
+    Object.assign(boxes, { 'board-frame': box(50, 400), 'cockpit-txstrip': box(100, 70), 'cockpit-txdock-keep': box(300, KEEP_H * ZOOM) })
+    render(<CwFrame />)
+    expect(theDock().getAttribute('data-fold')).toBe('on')
+    expect(strip().classList.contains('cockpit-ftstrip'), 'the strip took the line parking').toBe(false)
+    expect(strip().hasAttribute('data-fold')).toBe(false)
+    expect(strip().style.getPropertyValue('--cockpit-ftstrip-rest')).toBe('')
+    expect(strip().style.getPropertyValue('--board-dock-h')).toBe('')
+    expect(frame().style.getPropertyValue('--cockpit-txstrip-foot-h')).toBe(`${Math.ceil(PAD * ZOOM + KEEP_H * ZOOM + 70)}px`)
+  })
+
+  it('…and where they leave less than that room, the strip parks its Stop TX line alone, by FT’s strip’s own rule', () => {
+    keepMeasured()
+    // The frame's room for the strip once the keep row parks, less the fold room, is one px short of the strip.
+    frameH = STRIP_H + KEEP_H + FOLD_ROOM_EM * EM + PAD - 1
+    // The strip 70 rendered over 40 layout px (1.75), its Stop TX line 21 rendered at its top: 12 layout px reached.
+    Object.assign(boxes, { 'board-frame': box(50, 400), 'cockpit-txstrip': box(100, 70), 'cq-txctl': box(100, 21), 'cockpit-txdock-keep': box(300, KEEP_H * ZOOM) })
+    render(<CwFrame />)
+    expect(strip().classList.contains('cockpit-ftstrip')).toBe(true)
+    expect(strip().getAttribute('data-fold')).toBe('on')
+    expect(strip().style.getPropertyValue('--cockpit-ftstrip-rest'), 'the strip under its line').toBe('28px')
+    expect(strip().style.getPropertyValue('--board-dock-h'), 'the keep row it parks over').toBe(`${KEEP_H}px`)
+    expect(frame().style.getPropertyValue('--cockpit-txstrip-foot-h'), 'the line alone over the keep row').toBe(`${Math.ceil(PAD * ZOOM + KEEP_H * ZOOM + 70 - 28 * ZOOM)}px`)
+  })
+
   // The strip rests on the whole dock (Tempo at 780×438): the frame 50–450, the dock 100 tall, the padding 10.5, the strip
   // 67, so the strip's top stands at 272.5 and a head control's room is 50–272.5.
   const resting = () => Object.assign(boxes, { 'board-frame': box(50, 400), 'cockpit-txdock': box(340, 100), 'cockpit-txstrip': box(272.5, 67) })

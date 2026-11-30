@@ -546,6 +546,12 @@ const REASON_NARROW_PX = 160
 
 /** What is parked at the bottom, from its top edge down: the keep row, and a notice standing on it (JTTY's, out of flow on
  *  its top edge, in the row's `[role=status]`), which hides what is under it just as the row does. */
+function parkedTop(keep: HTMLElement): { top: number; height: number } {
+  const k = keep.getBoundingClientRect()
+  const reason = keep.querySelector<HTMLElement>(':scope > [role="status"]')?.getBoundingClientRect()
+  return reason && reason.height > 0 && reason.top < k.top ? { top: reason.top, height: k.bottom - reason.top } : { top: k.top, height: k.height }
+}
+
 /** THE STRIP PARKS ITS STOP TX LINE ALONE where it and a folded dock's keep row, both parked, leave the frame less than
  *  FOLD_ROOM_EM between them: there nothing that scrolls could ever come out between the two. RTTY at 900×600 at 175 %
  *  (514×342): its strip of three lines parked 112 px at the top and the keep row 85 px at the foot of a 206 px scrollport,
@@ -622,11 +628,6 @@ function parkedStripH(strip: HTMLElement): number {
   return parksLine(strip) ? strip.offsetHeight - (parseFloat(strip.style.getPropertyValue('--cockpit-ftstrip-rest')) || 0) : strip.offsetHeight
 }
 
-function parkedTop(keep: HTMLElement): { top: number; height: number } {
-  const k = keep.getBoundingClientRect()
-  const reason = keep.querySelector<HTMLElement>(':scope > [role="status"]')?.getBoundingClientRect()
-  return reason && reason.height > 0 && reason.top < k.top ? { top: reason.top, height: k.bottom - reason.top } : { top: k.top, height: k.height }
-}
 
 /** When a pointer last pressed in a shell, for what a click opens. */
 let lastPressAt = -Infinity
@@ -902,7 +903,10 @@ function useDockClearance(ref: RefObject<HTMLDivElement | null>) {
     // it, so every cockpit shell's document is unchanged.
     if (shell.classList.contains('board-frame')) {
       const foot = keep ? parkedTop(keep).height : dock && getComputedStyle(dock).position === 'sticky' ? dock.getBoundingClientRect().height : 0
-      const own = getComputedStyle(strip).position === 'sticky' ? parkedStripH(strip) * edge.z : 0
+      // A strip parked by its line (decideParkLine) clears that line alone: its rendered height less the rest it parks under
+      // the keep row. Every other strip, exactly its rendered height, as before.
+      const rest = parksLine(strip) ? (parseFloat(strip.style.getPropertyValue('--cockpit-ftstrip-rest')) || 0) * edge.z : 0
+      const own = getComputedStyle(strip).position === 'sticky' ? strip.getBoundingClientRect().height - rest : 0
       // …and the frame's own bottom padding, which they park inside, as the shells' `edge.bottom` counts it: without it a
       // focus the browser revealed could stand that much (6 px at the frame's zoom) under the strip parked at the foot.
       const padB = foot + own > 0 ? (parseFloat(getComputedStyle(shell).paddingBottom) || 0) * edge.z : 0
