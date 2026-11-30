@@ -584,3 +584,58 @@ describe('a card marked received shows its date', () => {
     await waitFor(() => expect(cell().textContent).toBe('2026-10-31'))
   })
 })
+
+describe('whose columns these are changes (the layout, Full or Simple): the saved choice is read again, and the view is NOT remounted', () => {
+  const FULLS: LogColumnsSaved = { shown: ['iota'], hidden: [], widths: {} }
+  const SIMPLES: LogColumnsSaved = { shown: [], hidden: ['notes', 'park'], widths: {} }
+  const Log = (p: { columns: LogColumnsSaved; columnsOf: string; onColumnsChange?: (c: LogColumnsSaved | null) => void }) => (
+    <Logbook defaultBand="20m" defaultFreqMhz={14.074} defaultMode="FT8" {...p} />
+  )
+
+  it('a choice made in one is not carried into the other, and the search being typed stays', async () => {
+    engineLog.mockResolvedValue([CONTACT])
+    const onColumnsChange = vi.fn()
+    const { container, rerender } = render(<Log columns={FULLS} columnsOf="full" onColumnsChange={onColumnsChange} />)
+    await waitFor(() => expect(row(container)).not.toBeNull())
+    expect(headers()).toContain('IOTA')
+    // The operator hides a column in Full: this view's own choice now leads the saved one.
+    const menu = await openChooser()
+    fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: /^Notes/ }))
+    await waitFor(() => expect(headers()).not.toContain('Notes'))
+    expect(onColumnsChange).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    // A search is being typed.
+    const search = container.querySelector<HTMLInputElement>('.logbook input[placeholder]')!
+    fireEvent.change(search, { target: { value: 'DL1' } })
+    const table0 = table(container)
+
+    // The layout switches: Simple's own saved choice, whatever this view chose a moment ago.
+    rerender(<Log columns={SIMPLES} columnsOf="simple" onColumnsChange={onColumnsChange} />)
+    expect(headers()).not.toContain('IOTA')
+    expect(headers()).not.toContain('Park')
+    expect(headers()).toContain('Country')
+    // The same view: the table element is the one that was there, and the search holds what was typed.
+    expect(table(container)).toBe(table0)
+    expect(container.querySelector<HTMLInputElement>('.logbook input[placeholder]')).toBe(search)
+    expect(search.value).toBe('DL1')
+    expect(onColumnsChange, 'a switch writes nothing').toHaveBeenCalledTimes(1)
+
+    // And back: Full's saved choice as the host holds it.
+    rerender(<Log columns={{ ...FULLS, hidden: ['notes'] }} columnsOf="full" onColumnsChange={onColumnsChange} />)
+    expect(headers()).toContain('IOTA')
+    expect(headers()).not.toContain('Notes')
+    expect(headers()).toContain('Park')
+    expect(search.value).toBe('DL1')
+  })
+
+  it('without a change of whose they are, the view’s own choice still leads a stale saved one (as before)', async () => {
+    engineLog.mockResolvedValue([CONTACT])
+    const { container, rerender } = render(<Log columns={FULLS} columnsOf="full" />)
+    await waitFor(() => expect(row(container)).not.toBeNull())
+    const menu = await openChooser()
+    fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: /^Notes/ }))
+    await waitFor(() => expect(headers()).not.toContain('Notes'))
+    rerender(<Log columns={FULLS} columnsOf="full" />)
+    expect(headers()).not.toContain('Notes')
+  })
+})

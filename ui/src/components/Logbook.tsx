@@ -157,6 +157,9 @@ interface Props {
   columns?: LogColumnsSaved | null
   /** A changed column choice, to save — `null` forgets it (the default table). */
   onColumnsChange?: (columns: LogColumnsSaved | null) => void
+  /** Whose choice `columns` is, where there is more than one (the layout: Full's and Simple's are each their own).
+   *  When it changes, the choice this view made itself is forgotten and `columns` is read; nothing else resets. */
+  columnsOf?: string
   /** The activation running now, off the snapshot: while there is one, "This activation" filters
    *  the list to its contacts (features/potaActivation `activationFilter`). */
   activation?: Activation | null
@@ -363,6 +366,7 @@ export function Logbook({
   onConsumeFocusCall,
   logTick,
   columns,
+  columnsOf,
   onColumnsChange,
   activation,
 }: Props) {
@@ -498,6 +502,14 @@ export function Logbook({
   // one, else — nothing saved yet — the table this browser had ("More columns", #239). Clamped on
   // every read against the window it is shown on, never only when it was dragged.
   const [madeColumns, setMadeColumns] = useState<LogColumnsSaved | null>(null)
+  // WHOSE COLUMNS THESE ARE CHANGED (`columnsOf`: the layout, Full or Simple, each with its own choice): the choice
+  // this view made was the other's, so the saved one is read again. The view itself is NOT remounted for it: a
+  // contact being typed, the search, the filter and the selection all stay.
+  const [columnsWere, setColumnsWere] = useState(columnsOf)
+  if (columnsWere !== columnsOf) {
+    setColumnsWere(columnsOf)
+    setMadeColumns(null)
+  }
   const viewport = useViewportClass()
   const windowPx = useViewportSize()?.width ?? null
   const remPx = useRootFontPx()

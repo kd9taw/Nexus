@@ -47,7 +47,8 @@ describe('the factory boards, by home', () => {
       for (const b of boards) expect(b.frame, b.id).toBe(home)
       expect(factoryIdsOf(home)).toEqual(boards.map((b) => b.id))
     }
-    expect(factoryBoards('ft').map((b) => b.id)).toEqual(['factory:ft-roster', 'factory:ft-classic'])
+    // …and the Simple layout's board after them (features/layout): listed in both layouts, stock in Simple only.
+    expect(factoryBoards('ft').map((b) => b.id)).toEqual(['factory:ft-roster', 'factory:ft-classic', 'factory:ft-simple'])
     expect(factoryBoards('free')).toEqual([])
   })
 })

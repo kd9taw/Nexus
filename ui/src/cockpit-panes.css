@@ -34,6 +34,13 @@
    `.rtty-wf-row` / min-height alone, rttyfit bounds it (the row's floor is that max within 1 px) and holds its observer
    to two writes, and its divider re-reads its range when the row moves (PaneSeam `watchStrip`).
 
+   THE LAYOUT, Full or Simple, is ONE MORE ATTRIBUTE ON <html>: [data-layout='full|simple']
+   (features/layout.ts), beside [data-density] and [data-touch]. It is a choice, never a size: a
+   rule may key on it, and the responsive behaviour under it is still [data-viewport] and
+   --vw-eff/--vh-eff only. Simple shows other BOARDS (a board is panels) and never draws the
+   main window below 100 %; the transmit strip and the dock are frame code in both layouts,
+   and no selector here hides, moves or reorders one of them by it.
+
    THE REGION'S STATE IS TWO ATTRIBUTES, AND THAT SPLIT IS A BUG FIX (useRegionCols.ts):
      [data-cols='1|2|3'] is a TRACK COUNT — min(measured tier, how many column groups the
        cockpit can fill right now). It drives `grid-template-columns` and NOTHING else,
@@ -2344,4 +2351,80 @@
   flex-direction: column;
   gap: var(--board-gap, 6px);
   overflow-y: auto;
+}
+
+/* ══ THE SIMPLE LAYOUT'S SHEETS (components/FrameSheet) ══════════════════════════════════════════════
+   What the Simple layout folds away opens in a sheet: an ANCHORED SHEET on the edge of FT's transmit strip
+   (`.frame-sheet-top`: it hangs under the strip) or of FT's dock (`.frame-sheet-bottom`: it stands on the dock), a
+   DRAWER at the top of the canvas (`.frame-drawer`), or a PANEL'S OWN TOOLS over the top of its own box
+   (`.panel-sheet`, and `.panel-sheet-closed` while its ⚙ is closed). SIX CLASSES, ONE RULE EACH, and styles.css names none; how a sheet looks
+   (its face, its border) is components/frameSheet.css, which sizes nothing. The winners are computed in
+   features/boards/boardSheet.test.ts.
+   · NONE IS IN FLOW, so opening one moves no box of the head, the strip, the canvas or the dock, and Stop TX stays
+     where it is.
+   · AN ANCHORED SHEET IS CAPPED AT THE ROOM BETWEEN THE STRIP AND THE DOCK (`--sheet-room`, layout px, measured:
+     features/boards/useSheetRoom; CSS cannot read a sibling's box). WITH NO MEASUREMENT IT HAS NO HEIGHT (the
+     fallback is 0), so it can never grow over the strip or the dock on a guess. It scrolls what the room does not
+     hold. Its containing block is the strip or the dock itself (both sticky), so it parks with them.
+   · THE DRAWER IS INSIDE THE CANVAS (a stacking context at level 0, under the strip and the dock at 4) and no taller
+     than it; THE PANEL'S SHEET is inside its widget frame (`.board-widget`, a containing block and a stacking
+     context) and no taller than it. Neither can reach a stop control by construction.
+   · No `vh`: every height here is the measured room or the box the sheet stands in. */
+.frame-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  max-height: var(--sheet-room, 0px);
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.frame-sheet-top {
+  top: 100%;
+}
+.frame-sheet-bottom {
+  bottom: 100%;
+}
+.frame-drawer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  max-height: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.panel-sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  max-height: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* …CLOSED (`.panel-sheet-closed`): a panel's tools are kept mounted while its ⚙ is closed (a scope portals its own
+   toolbar into them), and take no box at all. A class, not `[hidden]` alone: the rows it holds are flex rows in
+   styles.css, which this sheet outranks only by order, and it must. */
+.panel-sheet-closed {
+  display: none;
+}
+/* CW'S DOCK IN THE SIMPLE LAYOUT (`.radio-dock-cw-simple`, components/radioScreen `RadioDock`: the layout is Simple
+   and the frame md or wider; never by state). The same children in the same order as `.radio-dock-cw`; only the
+   areas differ: the macro keys, the keyer and the profile pickers take the WHOLE first row (the eight keys go from
+   a 78 px share to 125 px at 1280, which ends their clipped labels), and the send line (the keep row) and the log
+   line share the second. After `.radio-dock-cw`, so it wins by order alone; a folded dock is no box
+   (`.cockpit-txdock[data-fold='on']`), so these tracks then lay out nothing, as `.radio-dock-cw`'s do. */
+.radio-dock-cw-simple {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: 'keys keys' 'send log';
+  --radio-dock-row: 6.3em;
 }

@@ -34,6 +34,7 @@ import type { ComponentType } from 'react'
 import type { FrameId, OperatingFrameId } from '../boards/frames'
 import { t } from '../../i18n'
 import { WIDGET_DEFAULT_SETTINGS, type WidgetSettings } from './settings'
+import type { BoardSettings } from '../boards/boardSchema'
 import {
   BandActivityWidget,
   CallRosterWidget,
@@ -69,9 +70,11 @@ export interface WidgetLinks {
   readonly publishes: readonly SelectionLink[]
 }
 
-/** What a cockpit widget's component is handed: its instance (its key on its board), nothing else. */
+/** What a cockpit widget's component is handed: its instance (its key on its board), and what its board stores for
+ *  this placement (its declared options, features/widgets/palette). Nothing else. */
 export interface CockpitWidgetProps {
   instance: string
+  settings?: BoardSettings
 }
 
 /** Where a widget may stand, by its transmit class. A sender lists at least one operating frame. */

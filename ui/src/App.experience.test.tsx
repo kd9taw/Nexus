@@ -157,7 +157,8 @@ describe('the first-run experience question in the app', () => {
     await mount()
     await screen.findByRole('heading', { name: EN['setup.about.title'] })
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${EN['setup.about.newToHobby']}`) }))
-    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+    // About you → station → rig → log → layout → finish.
+    for (let i = 0; i < 5; i++) fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Finish/ }))
     await waitFor(() => expect(calls(setExperienceLevel)).toEqual([['newToHobby']]))
     // The class was left as the station holds it (Outside the US), so there is none to write
@@ -215,7 +216,7 @@ describe('the first-run experience question in the app', () => {
     fireEvent.click(await screen.findByRole('button', { name: EN['settings.features.rerunWizard'] }))
     await screen.findByRole('heading', { name: EN['setup.station.title'] })
     expect(screen.queryByText(EN['setup.about.title'])).toBeNull()
-    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Finish/ }))
     await waitFor(() => expect(screen.queryByRole('heading', { name: EN['setup.finish.title'] })).toBeNull())
     expect(localStorage.getItem('nexus.features.v1')).toBe(tuned)

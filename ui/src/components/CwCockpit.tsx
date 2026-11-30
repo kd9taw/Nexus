@@ -21,6 +21,11 @@ import { BandPicker } from './BandPicker'
 import { BandStrip } from './BandStrip'
 import { TuningStrip } from './TuningStrip'
 import { CockpitDial, CockpitHeader } from './CockpitHeader'
+import { PanelTools } from './FrameSheet'
+import { SMeterRow } from './SMeter'
+import { boardHas } from '../features/boards/boardEdit'
+import { boardFormOf } from '../features/widgets/formOption'
+import { CW_SIMPLE_BOARD } from '../features/widgets/radio/radioBoards'
 import { AmpStrip } from './AmpStrip'
 import { CockpitTxStrip, keepInSight, revealAfterPress } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
@@ -61,7 +66,7 @@ import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { RadioFrameProvider, isFramePane, type RadioFramePaneId, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
 import { CW_BOARD, CW_BOARD_RIG_SCOPE, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget, type RadioArrangement } from '../features/widgets/radio/radioBoards'
-import { FrameNarrow, FrameWide, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, readoutOf, useRadioArrangement, useRadioBoardInUse, useRadioReadouts } from './radioScreen'
+import { FrameNarrow, FrameWide, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioHeadLine, RadioVfo, readoutOf, useRadioArrangement, useRadioBoardInUse, useRadioReadouts } from './radioScreen'
 import { BoardControl } from './BoardControl'
 import { refuseLocked } from './boardActions'
 import { showBoard } from '../features/widgets/boardHost'
@@ -801,6 +806,9 @@ export function CwCockpit({
   // The stacked halves' toolbars go into their pane heads (PhoneScope `toolbarHost`), so each half
   // is all picture under its head.
   const [rfTools, setRfTools] = useState<HTMLDivElement | null>(null)
+  // Where a compact scope's own toolbar goes (its ⚙ sheet), and a compact Spots pane's head (its frame's title line).
+  const [scopeTools, setScopeTools] = useState<HTMLDivElement | null>(null)
+  const [spotsHead, setSpotsHead] = useState<HTMLDivElement | null>(null)
   // ON A SHORT WINDOW THE HALVES STAND SIDE BY SIDE. Two scopes one above the other in a strip capped
   // at 45 % of the window leave each a sliver of picture under its head (1366×768 at 175 %: the
   // effective window is 439 px tall); beside each other each keeps the strip's whole height. A
@@ -1025,6 +1033,15 @@ export function CwCockpit({
     headOfTick: BAND_ACTIVITY_IN_HEAD,
     from: t('boards.factory.name'),
   })
+  // THE BOARD AS STORED: one of the operator's own, or the screen's Simple board (drawn as it is). What it stores for
+  // a placement (its form, features/widgets/formOption) is read here, for the panes this cockpit builds itself: the
+  // one-line radio head only where the board holds it, the scope and the Spots pane compact where the board says so.
+  // On the stock factory board there is none of the three, and the cockpit builds exactly what it always built.
+  const fixedBoard = radioBoard.fixed
+  const storedBoard = radioBoard.own ?? fixedBoard
+  const headLineOn = framed && storedBoard != null && boardHas(storedBoard, 'radioHead')
+  const scopeCompact = framed && boardFormOf(storedBoard, 'radioScope') === 'compact'
+  const spotsCompact = framed && boardFormOf(storedBoard, 'spots') === 'compact'
   const host = panels
     ? panelHost(radioBoard.api(withFrameStock(withStatsRoom(panels, statsRoom))), {
         menu: CW_MENU,
@@ -2476,13 +2493,14 @@ export function CwCockpit({
         split={feedsSplit ? 1 : metersWith === 'spots' ? metersSplit : undefined}
         share={feedsSplit ? panels?.layout.share.spots : metersWith === 'spots' ? timesSplit(panels?.layout.share.spots, metersSplit) : undefined}
         paneRef={spotsFrameRef}
+        actions={spotsCompact ? <div className="pane-head-host" ref={setSpotsHead} /> : undefined}
         {...closeProps('spots')}
       >
         <div className={feedWrap}>
           <SpotsPanel
             {...spotsBoard}
             spots={spots ?? []}
-            pane={{ scope: CW_SPOTS_SCOPE, modes: CW_SPOT_MODES, band: snap.radio.band }}
+            pane={{ scope: CW_SPOTS_SCOPE, modes: CW_SPOT_MODES, band: snap.radio.band, compact: spotsCompact, headHost: spotsHead }}
             fieldDay={fieldDay}
           />
         </div>
@@ -2927,8 +2945,11 @@ export function CwCockpit({
 
   // THE SCOPE, one element for both forms: the shell child below, or the head's scope widget in the frame (where its
   // cell, not a splitter, gives it its height: `.radio-scope-cell`).
+  // `inFrame && scopeCompact` (the placement's form): the picture only, the head row and the span row and the
+  // scope's own toolbar behind the ⚙ at its corner (components/FrameSheet `PanelTools`); every control is the same.
   const scopeSectionEl = (inFrame: boolean) => (
-      <section className={`ph-scope-panel${inFrame ? ' radio-scope-cell' : ''}`} ref={scopeRef} title={t('cw.scope.tuneHint')}>
+      <section className={`ph-scope-panel${inFrame ? ' radio-scope-cell' : ''}`} ref={scopeRef} title={t('cw.scope.tuneHint')} data-form={inFrame && scopeCompact ? 'compact' : undefined}>
+        <PanelTools compact={inFrame && scopeCompact} label={t('simple.tools.aria')} title={t('simple.tools.title')} hostRef={setScopeTools}>
         <div className="ph-scope-head">
           {/* When a native panadapter drives the scope, name it honestly (real RF spectrum);
               otherwise it's the CW-narrow audio view for zero-beating. */}
@@ -3014,6 +3035,7 @@ export function CwCockpit({
         {/* Native RF panadapter: the RF span chips (mirror of Phone). In Both they ride the radio's
             pane instead, in its head with the rest of its toolbar. */}
         {nativeRf && !yaesuScope && !stacked && rfZoomRow}
+        </PanelTools>
         {stacked ? (
           // BOTH, STACKED: the radio's own scope as the wide view, and under it the sound-card audio
           // view for the detail inside the radio's filter. Two fill panes in the strip; the strip's
@@ -3108,6 +3130,7 @@ export function CwCockpit({
           key={singleFeed}
           feed={singleFeed}
           cockpit="cw"
+          toolbarHost={inFrame && scopeCompact ? scopeTools : undefined}
           active={active}
           transmitting={snap.radio.transmitting}
           theme={theme}
@@ -3413,7 +3436,40 @@ export function CwCockpit({
   // In the frame Split stands in the strip, and the keyer back-end, the macro profile and the log form in the dock,
   // beside the keys and the send line, because each decides what keys the rig, where, or what it sends (the log
   // form's Enter sends a message while a contest runs).
+  // THE ONE-LINE RADIO HEAD (the `radioHead` panel; built only while the board on screen holds it): the band menu,
+  // the mode, VFO A's own dial with its handlers, the S meter as one bar, the speed with − and + (the speed slider's
+  // own handler), and ⋯ Radio. Its drawer holds the head panes the board does not hold, each this cockpit's own
+  // element for that pane, so none is ever drawn twice. Nothing here keys or stops anything.
+  const stepWpm = (by: number) => {
+    wpmTouched.current = true
+    changeWpm(wpm + by)
+  }
+  const inDrawer = (id: string, pane: ReactNode): readonly [string, ReactNode] => [id, storedBoard != null && boardHas(storedBoard, id) ? null : pane]
+  const radioHeadPane = headLineOn && (
+    <RadioHeadLine
+      band={<BandPicker snap={snap} mode="cw" onSnap={onSnap} onOpenSatellite={onOpenSatellite} />}
+      mode={<span className="radio-vfo-tag">{CW}</span>}
+      dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />}
+      meter={<SMeterRow radio={snap.radio} />}
+      extra={
+        <span className="radio-head-speed" role="group" aria-label={t('cw.wpm.aria')} title={IS_MAC ? t('cw.wpm.title.mac') : t('cw.wpm.title')}>
+          <button type="button" onClick={() => stepWpm(-1)} disabled={wpm <= WPM_MIN} aria-label={t('simple.speed.slower')} title={t('simple.speed.slower')}>
+            −
+          </button>
+          <span className="radio-head-speed-val">
+            {wpm} {WPM}
+          </span>
+          <button type="button" onClick={() => stepWpm(1)} disabled={wpm >= WPM_MAX} aria-label={t('simple.speed.faster')} title={t('simple.speed.faster')}>
+            +
+          </button>
+        </span>
+      }
+      drawer={[inDrawer('tuning', tuningPane), inDrawer('bandGrid', bandGridPane), inDrawer('vfoB', vfoBPane), inDrawer('filterDsp', filterDspPane), inDrawer('levels', levelsPane)]}
+    />
+  )
   const framePanes: RadioFramePanes = {
+    // Only while the board holds it: on every other board the keys of this record are what they always were.
+    ...(headLineOn ? { radioHead: radioHeadPane } : {}),
     bandGrid: bandGridPane,
     modeGrid: modeGridPane,
     vfoA: vfoAPane,
@@ -3459,12 +3515,18 @@ export function CwCockpit({
   const board = useMemo(
     // A board of the operator's own is drawn as it is stored: nothing in this window's record takes a pane off it.
     () => {
+      // The Simple board is drawn as it is too, less a pane this radio cannot build, under its OWN head height: this
+      // window's stored one was dragged for the stock board.
+      if (fixedBoard) {
+        const built = new Set(builtKey.split(','))
+        return { ...radioBoardShown(fixedBoard, (w) => !isFramePane(w) || built.has(w)), name: t('layout.simple') }
+      }
       if (!ownBoard) return factoryBoardOf(shown, hiddenReadouts)
       const built = new Set(builtKey.split(','))
       return withHeadFill(radioBoardShown(ownBoard, (w) => !isFramePane(w) || built.has(w)), headFill)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shownKey, headFill, arrangement, tallStrip, hiddenReadouts, ownBoard, builtKey],
+    [shownKey, headFill, arrangement, tallStrip, hiddenReadouts, ownBoard, fixedBoard, builtKey],
   )
   // The first change to the factory board (`useRadioBoardInUse`): the factory board on screen with one entry flipped,
   // or null where that changes nothing on it (a pane this radio cannot build stays the record's tick).
@@ -3492,6 +3554,8 @@ export function CwCockpit({
       refuseLocked(radioBoard.lock)
       return false
     }
+    // The Simple board is drawn as it is: nothing of this window's record is on it, so there is nothing to put back.
+    if (fixedBoard) return false
     panels?.reset()
     readouts.reset()
     if (ownBoard) showBoard('cw', 'factory:cw')
@@ -3501,7 +3565,7 @@ export function CwCockpit({
   const pickArrangement = (a: RadioArrangement) => {
     // An arrangement is another head (the Console's side columns, the Strip's one row): never on the air.
     if (radioBoard.lock === 'air') return refuseLocked('air')
-    if (ownBoard) {
+    if (ownBoard || fixedBoard) {
       if (radioBoard.lock) return refuseLocked(radioBoard.lock)
       showBoard('cw', 'factory:cw')
     }
@@ -3511,7 +3575,11 @@ export function CwCockpit({
     <BoardControl
       place="cw"
       home="cw"
-      factory={[{ id: 'factory:cw', label: t('boards.factory.name') }]}
+      factory={[
+        { id: 'factory:cw', label: t('boards.factory.name') },
+        // The Simple layout's board (features/layout): a default entry of the library, in both layouts.
+        { id: CW_SIMPLE_BOARD.id, label: t('layout.simple'), title: t('layout.board.simple.cw.title'), fixed: true },
+      ]}
       factorySegments={false}
       copyName={t('boards.name.blank')}
       // What Duplicate copies: the board as it is stored (a pane this radio cannot build is still on it).
@@ -3566,7 +3634,7 @@ export function CwCockpit({
         <RadioBoardTools
           active={active}
           arrangement={pickedArrangement}
-          arranged={ownBoard == null}
+          arranged={ownBoard == null && fixedBoard == null}
           onArrangement={pickArrangement}
           control={boardControl}
           panels={

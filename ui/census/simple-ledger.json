@@ -1,0 +1,168 @@
+{
+ "version": 1,
+ "notes": "The Simple layout's second read of the census (src/census/census.simple.ts). Every control Full has is, in Simple, drawn, or one named press away, or one Panels tick away. Each screen's table is PROPOSED until the maintainer approves it, once per screen; a proposed table is enforced by nothing. Rows are generated from the two reads once Simple's screens are built, then read by a reviewer. FT, CW and Phone were redrafted when their Simple screens were built: drawn with no press and so needing no row are, on FT, TX On/Off, Tune, ATU, Stop TX, Hold Tx, Call CQ, S&P, Resend, the rotator's cell with its Stop rotation, the DX call and grid, Log QSO, QRZ, Form and the TX meters; on CW, the latch, Tune, ATU, Stop TX, Split, the meters' toggle, the rotator readout, every macro key, the keyer and profile pickers, His call, the send box, Send, the log line and Form; on Phone, the latch, Tune, ATU, Stop TX, Split, VOX, the meters' toggle, the rotator readout, PTT, Lock, the voice keyer's fold, the log line and Form.",
+ "screens": [
+  {
+   "section": "operate",
+   "status": "proposed",
+   "placements": [
+    {
+     "what": "FT2 and More modes; the tuning step and arrows; A/B, RIT, XIT, Split; the MSK144 period; Rec, Hound, the receive source, Spot",
+     "reach": "press",
+     "via": "radio"
+    },
+    {
+     "what": "Fast, Norm, Deep; the Rx and Tx Hz boxes; Decode; Calls (the callsign tags); palette, gain, zoom, scroll direction; pop-out; close",
+     "reach": "press",
+     "via": "scope"
+    },
+    {
+     "what": "Generate, Clear; Tx1 to Tx6; Tx5's and Tx6's boxes (drawn as rows from the xl width class up)",
+     "reach": "press",
+     "via": "tx"
+    },
+    {
+     "what": "Free text and Send; TX period; Skip Tx1; the countdown to the next slot; Drive and the amplifier's controls",
+     "reach": "press",
+     "via": "strip"
+    },
+    {
+     "what": "Band Activity's search and filter chips",
+     "reach": "press",
+     "via": "filters"
+    },
+    {
+     "what": "Call roster; the callsign card; Needed on this band; Stations; Contact stats; Recent contacts; the TX meters pane; the RF scope; any Conditions box",
+     "reach": "tick",
+     "panels": [
+      "callRoster",
+      "recall",
+      "neededBand",
+      "stations",
+      "stats",
+      "recent",
+      "txMetersPane",
+      "rfScope"
+     ]
+    },
+    {
+     "what": "The other digital modes; Conditions, Hunt, Events, Station, Settings; Help, Field, the board menu, Panels",
+     "reach": "press",
+     "via": "menu"
+    }
+   ]
+  },
+  {
+   "section": "cw",
+   "status": "proposed",
+   "placements": [
+    {
+     "what": "The band grid; VFO B; the tuning row (step, arrows, A/B, RIT, XIT, memories, record); Filter and DSP; Levels",
+     "reach": "press",
+     "via": "radio"
+    },
+    {
+     "what": "The scope's tool rows (filter width, gain, zoom, HiDef, palette, scroll direction, close)",
+     "reach": "press",
+     "via": "scope"
+    },
+    {
+     "what": "The spots' search and Spot me",
+     "reach": "press",
+     "via": "filters"
+    },
+    {
+     "what": "Sent; Copilot; Recent contacts; Contact stats; the band activity strip; Needed; the TX meters pane; the needle; any Conditions box",
+     "reach": "tick",
+     "panels": [
+      "sent",
+      "copilot",
+      "lastContacts",
+      "stats",
+      "bandSpots",
+      "needed",
+      "txMetersPane",
+      "meterNeedle"
+     ]
+    },
+    {
+     "what": "The areas and their sections; Help, Field, the board menu, Panels, Settings",
+     "reach": "press",
+     "via": "menu"
+    }
+   ]
+  },
+  {
+   "section": "phone",
+   "status": "proposed",
+   "placements": [
+    {
+     "what": "The band grid; the mode buttons; VFO B; the tuning row; Filter and DSP; Levels",
+     "reach": "press",
+     "via": "radio"
+    },
+    {
+     "what": "The scope's tool row",
+     "reach": "press",
+     "via": "scope"
+    },
+    {
+     "what": "The spots' search and Spot me",
+     "reach": "press",
+     "via": "filters"
+    },
+    {
+     "what": "The band activity strip; FreeDV; the rig scope; Needed; Contact stats; the TX meters pane; the needle; any Conditions box",
+     "reach": "tick",
+     "panels": [
+      "bandSpots",
+      "freedv",
+      "rigscope",
+      "needed",
+      "stats",
+      "txMetersPane",
+      "meterNeedle"
+     ]
+    },
+    {
+     "what": "The areas and their sections; Help, Field, the board menu, Panels, Settings",
+     "reach": "press",
+     "via": "menu"
+    }
+   ]
+  },
+  {
+   "section": "pota",
+   "status": "proposed",
+   "placements": [
+    {
+     "what": "Programme, sort, continent, country, the park-list tools, Refresh",
+     "reach": "press",
+     "via": "filters"
+    },
+    {
+     "what": "The Events POTA/SOTA screen itself, with its map and park directory",
+     "reach": "press",
+     "via": "menu"
+    }
+   ]
+  },
+  {
+   "section": "logbook",
+   "status": "proposed",
+   "placements": [
+    {
+     "what": "The filter chips, Columns, Import, Sync, Tools, the QSL legend, the docked card",
+     "reach": "press",
+     "via": "toolbar"
+    },
+    {
+     "what": "Awards and Stats",
+     "reach": "press",
+     "via": "menu"
+    }
+   ]
+  }
+ ],
+ "rows": []
+}

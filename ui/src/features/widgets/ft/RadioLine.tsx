@@ -54,11 +54,18 @@ import { useShellSlot } from '../../../shell/shellSlots'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
 import { useFtFrame } from './ftFrame'
 import { SHELL_TIERS, toolHomes, type ToolHomes } from './toolHomes'
+import { formOf } from '../formOption'
+import { useFrameSheets } from '../../boards/frameSheets'
+import { CanvasDrawer, SheetButton, useSheetDomId, useSheetOwner } from '../../../components/FrameSheet'
 // Its own sheet, loaded with it wherever it is drawn (the app, a pop-out, a probe page).
 import './radioLine.css'
 
 /** The three FT tiers that are always pills, in their order, and the slot length FT8's pill carries. */
 export const FT_PILL_TIERS: readonly Tier[] = ['FT8', 'FT4', 'FT2']
+/** The pills a compact line always draws; the tier in use joins them where it is another. */
+const COMPACT_PILL_TIERS: readonly Tier[] = ['FT8', 'FT4']
+/** ⋯ Radio's face before its word: an ellipsis. */
+const RADIO_MORE = '⋯'
 /** The other modes the line offers under More modes ▾, in the top bar's order. */
 export const OTHER_TIERS: readonly Tier[] = ['WSPR', 'Q65', 'MSK144', 'JT65', 'FST4', 'FST4W']
 /** Tempo's two tiers, at the menu's foot: picking one goes to Tempo, as the second row's tier menu did on this screen.
@@ -84,7 +91,10 @@ const pill = (tier: Tier) => TIER_PILLS.find((p) => p.tier === tier)!
 
 /** THE TIER GROUP: FT8 · FT4 · FT2, the last other mode used, More modes ▾, and MSK144's period in its
  *  reserved place. Selection is the calm look (`.tier-btn.active`). */
-export function FtTierGroup({ tier, periodSecs, onTierChange, onSnap }: { tier: Tier; periodSecs: number; onTierChange?: (t: Tier) => void; onSnap?: (s: AppSnapshot) => void }) {
+/** `part`: a compact line draws the group in two parts, each element once. `line` is FT8 and FT4 and, where the
+ *  tier in use is another, its pill; `rest` (the ⋯ Radio drawer) is what the line left out: FT2, the pinned other
+ *  mode, More modes ▾ and MSK144's period. Absent: the whole group, as ever. */
+export function FtTierGroup({ tier, periodSecs, onTierChange, onSnap, part }: { tier: Tier; periodSecs: number; onTierChange?: (t: Tier) => void; onSnap?: (s: AppSnapshot) => void; part?: 'line' | 'rest' }) {
   const [pinned, setPinned] = useState<Tier | null>(lastOtherTier)
   const choose = (next: Tier) => {
     if ((OTHER_TIERS as readonly string[]).includes(next)) {
@@ -93,9 +103,11 @@ export function FtTierGroup({ tier, periodSecs, onTierChange, onSnap }: { tier: 
     }
     onTierChange?.(next)
   }
-  const pills = [...FT_PILL_TIERS, ...(pinned ? [pinned] : [])]
+  const whole = [...FT_PILL_TIERS, ...(pinned ? [pinned] : [])]
+  const onLine: Tier[] = [...COMPACT_PILL_TIERS, ...(COMPACT_PILL_TIERS.includes(tier) ? [] : [tier])]
+  const pills = part === 'line' ? onLine.filter((tr) => TIER_PILLS.some((p) => p.tier === tr)) : part === 'rest' ? whole.filter((tr) => !onLine.includes(tr)) : whole
   return (
-    <div className="shell-group tier-toggle rl-tiers" role="group" aria-label={t('topbar.tier.aria')}>
+    <div className="shell-group tier-toggle rl-tiers" role="group" aria-label={t('topbar.tier.aria')} data-part={part}>
       {pills.map((tr) => {
         const p = pill(tr)
         const small = tr === 'FT8' ? FT8_SLOT : pillSmall(p)
@@ -113,6 +125,7 @@ export function FtTierGroup({ tier, periodSecs, onTierChange, onSnap }: { tier: 
           </button>
         )
       })}
+      {part !== 'line' && (
       <Menu
         trigger={
           <button type="button" className="tier-btn rl-more-modes" title={t('radioLine.moreModes.title')}>
@@ -125,7 +138,9 @@ export function FtTierGroup({ tier, periodSecs, onTierChange, onSnap }: { tier: 
           return { label: p.name, icon: pillSmall(p) ? <small>{pillSmall(p)}</small> : undefined, title: tierTitle(p), onSelect: () => choose(tr) }
         })}
       />
+      )}
       {/* MSK144's T/R period: its place is always kept, so the dial never moves when the tier changes. */}
+      {part !== 'line' && (
       <span className="rl-period-slot">
         {tier === 'MSK144' && (
           <select
@@ -143,6 +158,7 @@ export function FtTierGroup({ tier, periodSecs, onTierChange, onSnap }: { tier: 
           </select>
         )}
       </span>
+      )}
     </div>
   )
 }
@@ -558,7 +574,7 @@ export function useClippedInert(ref: RefObject<HTMLElement | null>, drawn: boole
 }
 
 /** The radio line widget (see the header). */
-export function RadioLineWidget(_: CockpitWidgetProps) {
+export function RadioLineWidget({ settings }: CockpitWidgetProps) {
   const radio = useFtRadio()
   const wf = useFtWaterfall()
   const line = useFtLine()
@@ -571,8 +587,15 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
   useClippedInert(lineRef, radio != null && wf != null && line != null)
   // The shell's slot is held only at md and lg, the width classes whose station tools stand there, and only while
   // the frame is the screen on screen: a hidden FT never draws into another screen's row.
-  const slot = useShellSlot('modeTools', info.tier != null && SHELL_TIERS.has(info.tier) && frame.active !== false)
-  const homes: ToolHomes = toolHomes(info.tier, info.widgets, slot.available)
+  // COMPACT (the placement's form, features/widgets/formOption): one row of the band, FT8 and FT4 (and the tier in
+  // use), the dial and ⋯ Radio; everything else of the line is the drawer ⋯ Radio opens at the top of the canvas.
+  // Every control there is the line's own element with its own handler: none is added, and none keys anything.
+  const compact = formOf('radioLine', settings) === 'compact'
+  const slot = useShellSlot('modeTools', !compact && info.tier != null && SHELL_TIERS.has(info.tier) && frame.active !== false)
+  const homes: ToolHomes = toolHomes(info.tier, info.widgets, slot.available, compact)
+  const sheets = useFrameSheets()
+  const drawerId = useSheetDomId()
+  useSheetOwner('radio')
   if (!radio || !wf || !line) return null
   const commitDial = (mhz: number) => frame.onSetFrequency?.(mhz, bandLabelForMhz(mhz), radio.sideband || 'USB')
   const rows = radioLineRows(info.tier)
@@ -628,6 +651,30 @@ export function RadioLineWidget(_: CockpitWidgetProps) {
     </div>
   )
   const moreMenu = more.length > 0 ? <MoreMenu badge={clarBadge} title={clarOn.length > 0 ? `${t('radioLine.more.title')} (${clarWords.join(', ')})` : undefined}>{more}</MoreMenu> : null
+  if (compact)
+    return (
+      <div className="radio-line" data-rows={1} data-form="compact" data-frame-tier={info.tier ?? undefined}>
+        <div className="rl-row">
+          {band}
+          <FtTierGroup part="line" tier={wf.tier} periodSecs={decodes?.periodSecs ?? 15} onTierChange={frame.onTierChange} onSnap={frame.onSnap} />
+          {dial}
+          <span className="rl-spring" />
+          <SheetButton sheet="radio" controls={drawerId} className="rl-radio-btn" title={t('simple.radio.title')}>
+            <span aria-hidden="true">{RADIO_MORE}</span>
+            {t('simple.radio.label')}
+          </SheetButton>
+        </div>
+        {sheets.open === 'radio' && (
+          <CanvasDrawer id={drawerId} label={t('simple.radio.aria')} className="rl-drawer">
+            <FtTierGroup part="rest" tier={wf.tier} periodSecs={decodes?.periodSecs ?? 15} onTierChange={frame.onTierChange} onSnap={frame.onSnap} />
+            {step}
+            {split}
+            {homes.decode === 'drawer' && <DecodeTools />}
+            <StationTools />
+          </CanvasDrawer>
+        )}
+      </div>
+    )
   return (
     <div ref={lineRef} className="radio-line" data-rows={rows} data-frame-tier={info.tier ?? undefined}>
       {rows === 1 ? (

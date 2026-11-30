@@ -28,6 +28,10 @@ import { PaneDropLayer, gridTargets, usePaneDrag, type DropArea } from './panes/
 import { SpotDialog } from './SpotDialog'
 import { TuningStrip } from './TuningStrip'
 import { CockpitDial, CockpitHeader, CockpitPower, type CockpitHeaderPower } from './CockpitHeader'
+import { PanelTools } from './FrameSheet'
+import { boardHas } from '../features/boards/boardEdit'
+import { boardFormOf } from '../features/widgets/formOption'
+import { PHONE_SIMPLE_BOARD } from '../features/widgets/radio/radioBoards'
 import { AmpStrip } from './AmpStrip'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { TxAlarmBanner } from './TxAlarmBanner'
@@ -74,7 +78,7 @@ import {
   type RigCapsDto,
   type RigControl,
 } from '../features/rigControls'
-import { SMeter } from './SMeter'
+import { SMeter, SMeterRow } from './SMeter'
 import { SubReceiverStrip, MainReceiverPlate, subScopeMarker } from './SubReceiverStrip'
 import { WheelRange } from './WheelRange'
 import { LogEntry } from './LogEntry'
@@ -124,7 +128,7 @@ import { BoardFrame } from '../features/boards/BoardFrame'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import { RadioFrameProvider, isFramePane, type RadioFramePaneId, type RadioFramePanes } from '../features/widgets/radio/radioFrame'
 import { PHONE_BOARD, CONSOLE_MIN_HEIGHT_PX, effectiveArrangement, radioBoardArranged, radioBoardShown, radioTabLabel, renderRadioWidget, type RadioArrangement } from '../features/widgets/radio/radioBoards'
-import { FrameNarrow, FrameWide, KEYER_FOLD_ITEM, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioVfo, VoiceKeyerFold, readoutOf, useKeyerFold, useRadioArrangement, useRadioBoardInUse, useRadioReadouts } from './radioScreen'
+import { FrameNarrow, FrameWide, KEYER_FOLD_ITEM, RadioArranged, RadioBandGrid, RadioBoardTools, RadioDock, RadioDockLog, RadioHeadLine, RadioVfo, VoiceKeyerFold, readoutOf, useKeyerFold, useRadioArrangement, useRadioBoardInUse, useRadioReadouts } from './radioScreen'
 import { BoardControl } from './BoardControl'
 import { refuseLocked } from './boardActions'
 import { showBoard } from '../features/widgets/boardHost'
@@ -402,6 +406,10 @@ const phonePanelLabels = (): Record<Exclude<PhonePanelId, BoxId>, string> => ({
  *
  *  `scope` names this pane's copy of the board's session filters (`nexus.spots.<key>.phone`). */
 const PHONE_SPOTS_SCOPE = 'phone'
+/** The one-line radio head's mode menu (a Simple board's): the mode buttons' own choices, in their order; AUTO is
+ *  the no-override choice, as on the buttons. Tokens, as the buttons' faces are. */
+const HEAD_MODE_AUTO = 'AUTO'
+const HEAD_MODES = ['USB', 'LSB', 'FM', 'AM'] as const
 const PHONE_SPOT_MODES: readonly string[] = ['Phone']
 /** The Needed pane's filter record — per surface, like the board's own `neededFilters`, and
  *  never that one: a chip here and a chip on the Needed view must not move each other. */
@@ -762,6 +770,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const [contactHost, setContactHost] = useState<HTMLDivElement | null>(null)
   // The frame's scope: where its toolbar is drawn (the scope's title row).
   const [scopeTools, setScopeTools] = useState<HTMLDivElement | null>(null)
+  // A compact Spots pane's head goes in its frame's title line.
+  const [spotsHead, setSpotsHead] = useState<HTMLDivElement | null>(null)
   const [pickedArrangement, setArrangement] = useRadioArrangement('phone')
   // On Auto, the Console only where the window is tall enough for it (radioBoards `effectiveArrangement`).
   const arrangement = effectiveArrangement(pickedArrangement, useEffectiveHeightAtLeast(CONSOLE_MIN_HEIGHT_PX))
@@ -1737,6 +1747,15 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     headOfTick: BAND_ACTIVITY_IN_HEAD,
     from: t('boards.factory.name'),
   })
+  // THE BOARD AS STORED: one of the operator's own, or the screen's Simple board (drawn as it is). What it stores for
+  // a placement (its form, features/widgets/formOption) is read here, for the panes this cockpit builds itself: the
+  // one-line radio head only where the board holds it, the scope and the Spots pane compact where the board says so.
+  // On the stock factory board there is none of the three, and the cockpit builds exactly what it always built.
+  const fixedBoard = radioBoard.fixed
+  const storedBoard = radioBoard.own ?? fixedBoard
+  const headLineOn = framed && storedBoard != null && boardHas(storedBoard, 'radioHead')
+  const scopeCompact = framed && boardFormOf(storedBoard, 'radioScope') === 'compact'
+  const spotsCompact = framed && boardFormOf(storedBoard, 'spots') === 'compact'
   const host = panels
     ? panelHost(radioBoard.api(withFrameStock(withStatsRoom(panels, statsRoom))), {
         menu: PHONE_MENU,
@@ -2338,13 +2357,14 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         split={feedsSplit ? 1 : metersWith === 'spots' ? metersSplit : undefined}
         share={feedsSplit ? panels?.layout.share.spots : metersWith === 'spots' ? timesSplit(panels?.layout.share.spots, metersSplit) : undefined}
         paneRef={spotsFrameRef}
+        actions={spotsCompact ? <div className="pane-head-host" ref={setSpotsHead} /> : undefined}
         {...closeProps('spots')}
       >
         <div className={feedWrap('spots')}>
           <SpotsPanel
             {...spotsBoard}
             spots={spots ?? []}
-            pane={{ scope: PHONE_SPOTS_SCOPE, modes: PHONE_SPOT_MODES, band: snap.radio.band }}
+            pane={{ scope: PHONE_SPOTS_SCOPE, modes: PHONE_SPOT_MODES, band: snap.radio.band, compact: spotsCompact, headHost: spotsHead }}
             fieldDay={fieldDay}
           />
         </div>
@@ -3743,8 +3763,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
 
   // THE SCOPE, one element for both forms: the shell child below, or the head's scope widget in the frame (where its
   // cell, not a splitter, gives it its height: `.radio-scope-cell`).
+  // `inFrame && scopeCompact` (the placement's form): the picture only, its head row (the title, the span controls,
+  // the scope's own toolbar, the view chips, the palette and the ✕) behind the ⚙ at its corner (components/FrameSheet
+  // `PanelTools`); every control is the same.
   const scopeSectionEl = (inFrame: boolean) => (
-      <section className={`ph-scope-panel${inFrame ? ' radio-scope-cell' : ''}`} ref={scopePanelRef}>
+      <section className={`ph-scope-panel${inFrame ? ' radio-scope-cell' : ''}`} ref={scopePanelRef} data-form={inFrame && scopeCompact ? 'compact' : undefined}>
+        <PanelTools compact={inFrame && scopeCompact} label={t('simple.tools.aria')} title={t('simple.tools.title')}>
         <div className="ph-scope-head">
           {(() => {
             // Honest per feed: soundcard FFT = the demodulated RX audio; a native
@@ -3783,6 +3807,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               transmission (THE STOP LINE), so its hide ends nothing and it warns of nothing. */}
           <PaneCloseButton title={phonePanelLabels().scope} {...closeProps('scope')} />
         </div>
+        </PanelTools>
         <div className="ph-scope-wrap" ref={scopeRef} title={t('phone.scope.tuneHint')}>
           {!(inFrame && chrome.wide) && scopeSpanEl}
           <PhoneScope
@@ -3939,7 +3964,41 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // for the pane region (radioFrame): the same JSX and the same handlers, placed by the board instead of the region.
   // In the frame VOX and Split stand in the strip, and the voice keyer and the log form in the dock, because each of
   // them keys the rig or decides where it transmits (the log form's Enter sends a message while a contest runs).
+  // THE ONE-LINE RADIO HEAD (the `radioHead` panel; built only while the board on screen holds it): the band menu,
+  // the mode as one menu of the mode buttons' own choices on their own handler (`pickMode`, with their disabled
+  // rules), VFO A's own dial with its handlers, the S meter as one bar, and ⋯ Radio. Its drawer holds the head panes
+  // the board does not hold, each this cockpit's own element for that pane, so none is ever drawn twice. Nothing here
+  // keys or stops anything: PTT, Lock and the voice keyer are the dock's.
+  const inDrawer = (id: string, pane: ReactNode): readonly [string, ReactNode] => [id, storedBoard != null && boardHas(storedBoard, id) ? null : pane]
+  const radioHeadPane = headLineOn && (
+    <RadioHeadLine
+      band={<BandPicker snap={snap} mode="phone" onSnap={onSnap} onOpenSatellite={onOpenSatellite} />}
+      mode={
+        <select
+          className="theme-chip radio-head-modepick"
+          aria-label={t('phone.mode.aria')}
+          value={modeOverride ?? HEAD_MODE_AUTO}
+          disabled={!catOk}
+          onChange={(e) => pickMode(e.target.value === HEAD_MODE_AUTO ? null : (e.target.value as (typeof HEAD_MODES)[number]))}
+        >
+          <option value={HEAD_MODE_AUTO} title={t('phone.mode.auto.title', { sideband: sidebandAuto })}>
+            {autoPlate(sidebandAuto)}
+          </option>
+          {HEAD_MODES.map((m) => (
+            <option key={m} value={m} disabled={snap.radio.phoneUsbOnly === true && m !== 'USB'} title={snap.radio.phoneUsbOnly === true && m !== 'USB' ? t('phone.mode.usbOnly') : t('phone.mode.force.title', { mode: m })}>
+              {m}
+            </option>
+          ))}
+        </select>
+      }
+      dial={<CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />}
+      meter={<SMeterRow radio={snap.radio} />}
+      drawer={[inDrawer('tuning', tuningPane), inDrawer('bandGrid', bandGridPane), inDrawer('modeGrid', modeGridPane), inDrawer('vfoB', vfoBPane), inDrawer('filterDsp', filterDspPane), inDrawer('levels', levelsPane)]}
+    />
+  )
   const framePanes: RadioFramePanes = {
+    // Only while the board holds it: on every other board the keys of this record are what they always were.
+    ...(headLineOn ? { radioHead: radioHeadPane } : {}),
     bandGrid: bandGridPane,
     modeGrid: modeGridPane,
     vfoA: vfoAPane,
@@ -3984,12 +4043,18 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const board = useMemo(
     // A board of the operator's own is drawn as it is stored: nothing in this window's record takes a pane off it.
     () => {
+      // The Simple board is drawn as it is too, less a pane this radio cannot build, under its OWN head height: this
+      // window's stored one was dragged for the stock board.
+      if (fixedBoard) {
+        const built = new Set(builtKey.split(','))
+        return { ...radioBoardShown(fixedBoard, (w) => !isFramePane(w) || built.has(w)), name: t('layout.simple') }
+      }
       if (!ownBoard) return factoryBoardOf(shown, hiddenReadouts)
       const built = new Set(builtKey.split(','))
       return withHeadFill(radioBoardShown(ownBoard, (w) => !isFramePane(w) || built.has(w)), headFill)
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shownKey, headFill, arrangement, hiddenReadouts, ownBoard, builtKey],
+    [shownKey, headFill, arrangement, hiddenReadouts, ownBoard, fixedBoard, builtKey],
   )
   // The first change to the factory board (`useRadioBoardInUse`): the factory board on screen with one entry flipped,
   // or null where that changes nothing on it (a pane this radio cannot build stays the record's tick).
@@ -4017,6 +4082,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       refuseLocked(radioBoard.lock)
       return false
     }
+    // The Simple board is drawn as it is: nothing of this window's record is on it, so there is nothing to put back.
+    if (fixedBoard) return false
     panels?.reset()
     readouts.reset()
     if (ownBoard) showBoard('phone', 'factory:phone')
@@ -4026,7 +4093,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   const pickArrangement = (a: RadioArrangement) => {
     // An arrangement is another head (the Console's side columns, the Strip's one row): never on the air.
     if (radioBoard.lock === 'air') return refuseLocked('air')
-    if (ownBoard) {
+    if (ownBoard || fixedBoard) {
       if (radioBoard.lock) return refuseLocked(radioBoard.lock)
       showBoard('phone', 'factory:phone')
     }
@@ -4036,7 +4103,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     <BoardControl
       place="phone"
       home="phone"
-      factory={[{ id: 'factory:phone', label: t('boards.factory.name') }]}
+      factory={[
+        { id: 'factory:phone', label: t('boards.factory.name') },
+        // The Simple layout's board (features/layout): a default entry of the library, in both layouts.
+        { id: PHONE_SIMPLE_BOARD.id, label: t('layout.simple'), title: t('layout.board.simple.phone.title'), fixed: true },
+      ]}
       factorySegments={false}
       copyName={t('boards.name.blank')}
       // What Duplicate copies: the board as it is stored (a pane this radio cannot build is still on it).
@@ -4112,7 +4183,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         <RadioBoardTools
           active={active}
           arrangement={pickedArrangement}
-          arranged={ownBoard == null}
+          arranged={ownBoard == null && fixedBoard == null}
           onArrangement={pickArrangement}
           control={boardControl}
           panels={

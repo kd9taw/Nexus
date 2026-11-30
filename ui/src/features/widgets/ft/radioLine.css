@@ -118,3 +118,28 @@
   margin-right: 4px;
   color: var(--text-dim);
 }
+/* ── THE COMPACT LINE (`data-form='compact'`, the placement's form) ─────────────────────────────────────────────────
+   One row at every width: the band, FT8 and FT4 (and the tier in use), the dial, ⋯ Radio at the right end. 44 px:
+   the row's controls at the Simple layout's 32 px floor in the line's own 4 px padding and its border. It may wrap
+   only on a frame too narrow for the four groups (below the widths it is designed for), never by state. */
+.radio-line[data-form='compact'] {
+  padding: 0 8px;
+}
+.radio-line[data-form='compact'] .rl-row {
+  height: 43px;
+}
+.radio-line[data-form='compact'][data-frame-tier='xs'] .rl-row {
+  flex-wrap: wrap;
+}
+.rl-radio-btn {
+  min-height: 32px;
+}
+/* ⋯ RADIO'S DRAWER: the line's own groups it left out, as a row of groups that wraps. Its place and its cap are
+   cockpit-panes.css `.frame-drawer`; its face is components/frameSheet.css. */
+.rl-drawer > * {
+  flex: none;
+}
+/* The compact line's pills at the control floor. */
+.radio-line[data-form='compact'] .tier-btn {
+  min-height: 32px;
+}

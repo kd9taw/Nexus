@@ -5,6 +5,11 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **A Simple layout for small screens.** A new button at the right end of the top bar switches between **Full** and **Simple**; the same choice is in Settings ▸ Appearance ▸ Workspace ▸ Layout, and the setup wizard has a step for it with a picture of the FT8, CW and Phone screens in each. Simple shows less at full size: it never shrinks the main window below 100%, and on FT8 it opens on the two WSJT-X windows, Band Activity and Rx Frequency, with everything else one ⊞ Panels tick away. Each layout remembers its own boards, UI scale and Logbook columns, so going back to Full shows it exactly as you left it. On a small screen a new install's wizard suggests Simple; an install you already have is never switched, and is told once that Simple exists. The layout cannot be switched while you are transmitting. Phone and CW do not have Simple boards of their own yet.
+
 ## [1.26.0] — 2026-11-29
 
 ### Added

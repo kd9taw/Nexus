@@ -13,7 +13,7 @@ vi.mock('../../api', async (importOriginal) =>
 import { coerceBoard, mayStandInHead, widgetsOf, type Board } from '../boards/boardSchema'
 import { HOME_IDS, homeFrame } from '../boards/homes'
 import { WIDGETS, WIDGET_CATALOG, widgetById } from './registry'
-import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD } from './ft/ftBoards'
+import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, FT_SIMPLE_BOARD } from './ft/ftBoards'
 import { CW_BOARD, CW_BOARD_RIG_SCOPE, PHONE_BOARD, RADIO_ARRANGEMENTS, radioBoardArranged } from './radio/radioBoards'
 import { APRS_BOARD, APRS_BOARD_MAP_RIGHT, JS8_BOARD, JTTY_BOARD, PSK_BOARD, RTTY_BOARD, SSTV_BOARD, TEMPO_BOARD } from './digital/digitalBoards'
 import { SATS_BOARD } from '../sections/satsBoard'
@@ -22,6 +22,7 @@ import { sectionBoard } from '../sections/sectionBoard'
 const OPERATING: Board[] = [
   FT_ROSTER_BOARD,
   FT_CLASSIC_BOARD,
+  FT_SIMPLE_BOARD,
   ...RADIO_ARRANGEMENTS.flatMap((a) => [radioBoardArranged(PHONE_BOARD, a), radioBoardArranged(CW_BOARD, a), radioBoardArranged(CW_BOARD_RIG_SCOPE, a)]),
   RTTY_BOARD,
   PSK_BOARD,

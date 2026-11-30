@@ -60,6 +60,7 @@ import { areaById, areaLabel, areaOf } from './areas'
 import { chromeFor } from './screenChrome'
 import { gearLabel, settingsHomeFor } from '../settings/gear'
 import { FIT, ROW_FIT, ROW_FIT_PLAIN, useBarFit } from './useBarFit'
+import { LayoutSwitch } from './LayoutSwitch'
 import { useViewportClass, viewportAtLeast } from '../useViewport'
 import { TIER_PILLS, pillSmall, tierTitle } from '../features/tierPills'
 import { ShellSlotHost } from './shellSlots'
@@ -577,6 +578,9 @@ export function GlobalBar() {
   // The words' widths change with the language, so the fit is taken again from the top.
   // Taken again when the words change, and when Satellites takes its own place in the bar (one more area).
   const fit = useBarFit(bar, `${useLocale()}|${useSatellitesArea()}`)
+  // The window's width class, for the one thing the bar draws by it: the layout switch (below).
+  const barVc = useViewportClass()
+  const narrowBar = barVc === 'xs' || barVc === 'sm'
   const [version, setVersion] = useState('')
   useEffect(() => {
     appVersion().then(setVersion).catch(() => {})
@@ -700,6 +704,13 @@ export function GlobalBar() {
 
       <UtcClock />
       {c.showLocalClock && <UtcClock local />}
+
+      {/* THE LAYOUT SWITCH, Full or Simple (shell/LayoutSwitch), the bar's last thing on every screen FROM THE LAPTOP
+          WIDTH CLASS UP (md). Like the Dashboard switch it becomes its icon alone where the NOW chips fold. BELOW md IT
+          IS NOT DRAWN: there the bar wraps, its second line is the clock's, and a switch on it made the bar taller in
+          both layouts (every screen under it scrolled that much more). The Simple layout is not designed for those
+          widths; the choice stays in Settings ▸ Appearance ▸ Workspace and in the first-run wizard. */}
+      {narrowBar ? null : <LayoutSwitch compact={fit >= FIT.foldRest} />}
     </header>
   )
 }
