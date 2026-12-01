@@ -4,6 +4,7 @@
 // prints — callsign, band, mode, frequency, RST, park reference, QSL letters. Those are wire
 // formats, identical in every language. See the invariant-token rule in `i18n/index.ts`.
 
+import { SharedLogSummary } from '../features/sharedLogStatus'
 import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { confirmDialog } from '../confirm'
 import { oneLineTyped } from '../typedInput'
@@ -3143,6 +3144,7 @@ export function Logbook({
           {picked.size > 0 && (
             <span className="log-summary-item">{t('logbook.summary.picked', { count: picked.size })}</span>
           )}
+          <SharedLogSummary />
           <QslKey />
         </div>
       </div>

@@ -30,6 +30,7 @@ import { t } from '../i18n'
 import { withErrorToast } from '../toast'
 import type { SharedLogNotTaken, SharedLogOverview } from '../types'
 import { Dialog } from './ui/Dialog'
+import { laneLines } from '../features/sharedLogStatus'
 
 /** Home's reason, in words. */
 function whyText(why: SharedLogNotTaken['why']): string {
@@ -66,25 +67,6 @@ function joinRefusal(code: unknown): string {
     default:
       return t('settings.sharedLog.join.error.other')
   }
-}
-
-/** How a Client's lane stands, in words. */
-function laneLines(o: SharedLogOverview): string[] {
-  if (!o.lane) return []
-  if (o.refusedBy === 'notLogging') return [t('settings.sharedLog.state.notLogging')]
-  if (o.refusedBy === 'version') return [t('settings.sharedLog.state.version')]
-  if (o.refusedBy === 'notHome') return [t('settings.sharedLog.state.notHome')]
-  const lines: string[] = []
-  if (o.copying) {
-    lines.push(t('settings.sharedLog.state.copying', { done: String(o.copying[0]), of: String(o.copying[1]) }))
-  } else if (o.connected) {
-    lines.push(t('settings.sharedLog.state.connected'))
-  } else {
-    lines.push(t('settings.sharedLog.state.away'))
-    if (o.fedUnix) lines.push(t('settings.sharedLog.state.asOf', { time: fmtUtc(o.fedUnix) }))
-  }
-  if (o.sentBack) lines.push(t('settings.sharedLog.state.sentBack', { count: o.sentBack }))
-  return lines
 }
 
 export function SharedLogSettings() {
