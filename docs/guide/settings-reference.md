@@ -437,7 +437,8 @@ the rig that ends up active.
 Most controls here are **per radio**: they belong to whichever card you pressed
 **Edit** on, not to the station. These are **station-wide** instead, one setting
 for all your radios: **Interface keys RTS on the CAT port**, **Split operation**,
-**Follow the radio's split** and **Wheel tuning sensitivity**, and under
+**Follow the radio's split**, **Read the sub receiver** and **Wheel tuning
+sensitivity**, and under
 Advanced, **Sharing port**, **Serial handshake** and **Keying line at startup**.
 Changing one while you edit another radio changes it for the radio you are
 operating too.
@@ -532,6 +533,16 @@ Baud continue across to the right.*
   transmits, Nexus will not transmit. Nexus first asks each radio whether its
   split can be read without moving it, and never asks one that cannot. Station-wide,
   like Split operation.
+- **Read the sub receiver** — for a radio with a second receiver: **On request
+  only** (the default), **Slowly** or **Off**. An IC-9700 has no way to read its
+  sub receiver without switching to it, so each read briefly selects the sub band
+  and hands it back; you see the front panel flick to Sub and back. On request
+  only reads it when you press **Read** on the SUB row and at no other time.
+  Slowly also reads it every few seconds while the dial is still (and flicks the
+  panel each time). Off never reads it, not even on Read; the SUB row says so and
+  how to turn it back on. A radio that reads its sub receiver without switching to
+  it, such as the IC-7610, is read continuously unless this is Off. The same choice
+  sits on the SUB row itself. It never changes how Nexus transmits.
 - **Wheel tuning sensitivity** — how far the dial moves per mouse-wheel notch.
   Lower it if a free-spin mouse tunes too far per flick. Applies to the frequency
   readout and the Phone/CW scope wheel.

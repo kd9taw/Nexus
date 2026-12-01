@@ -3004,6 +3004,13 @@ pub struct Settings {
     /// one.
     #[serde(default)]
     pub tci_spots: bool,
+    /// How Nexus reads the radio's SUB receiver back ([`SubReadMode`]; the radio loop's Sub
+    /// read-back, `engine::sub_readback`). Operator ruling (2026-12-01): "Add a choice, default
+    /// 'On request only'". It only turns reads DOWN: no mode adds a CAT command, and none touches
+    /// a transmit path. A value this build does not know loads as the default ([`FILE_CHOICES`]).
+    /// Station-wide: it only matters on a radio with a Sub Nexus reads.
+    #[serde(default)]
+    pub sub_read_mode: SubReadMode,
 
     // --- multi-radio (dual-radio) ---
     /// Configured radios. EMPTY in older settings files → migrated to a single profile 0 mirroring
@@ -5219,6 +5226,7 @@ const FILE_CHOICES: &[(&str, KnowsValue)] = &[
     ("source", knows::<crate::dto::SourceKind>),
     ("specialOp", knows::<SpecialOp>),
     ("splitMode", knows::<SplitMode>),
+    ("subReadMode", knows::<SubReadMode>),
 ];
 
 /// The choices a radio profile in a settings file holds ([`FILE_CHOICES`], one radio at a time).
@@ -5507,6 +5515,27 @@ pub fn lenient_string_choices() -> Vec<(&'static str, Vec<String>)> {
             .map(|c| wire(serde_json::to_value(c).unwrap()))
             .collect(),
     )]
+}
+
+/// How Nexus reads a dual-receiver radio's SUB receiver back ([`Settings::sub_read_mode`]). The
+/// wire values are the UI's: `off`, `onRequest`, `slowly`.
+///
+/// On a radio whose every Sub read SELECTS the Sub band and hands it back (the IC-9700), an
+/// unasked read flicks the front panel to Sub and back and can take a Sub the operator selected
+/// by hand back to Main. So:
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubReadMode {
+    /// Nothing reads the Sub, on any radio, not even the operator's Read. The Sub row says so.
+    Off,
+    /// ⭐ DEFAULT. A Sub read that moves the radio's selection runs only when asked: the
+    /// operator's Read. A Sub named on the wire (the IC-7610, and the Hamlib and TCI Subs) moves
+    /// nothing, and is read as before.
+    #[default]
+    OnRequest,
+    /// As [`Self::OnRequest`], and slowly on its own while Main's dial is still (the behaviour
+    /// before the choice existed).
+    Slowly,
 }
 
 /// What the operator sees when Nexus switches the active radio BY ITSELF — a band or mode the
@@ -7670,6 +7699,7 @@ impl Default for Settings {
             tci_audio: true,
             tci_pan: false,
             tci_spots: false,
+            sub_read_mode: SubReadMode::OnRequest,
             radios: Vec::new(), // migrated to a single profile on load()
             active_radio: 0,
             radio_pegged: false,
@@ -10519,6 +10549,55 @@ mod tests {
         ] {
             std::fs::write(&path, file.to_string()).unwrap();
             assert_eq!(Settings::load(&path).radio_switch_policy, want, "{file}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "Read the sub receiver" ships "On request only" (operator ruling 2026-12-01) on a fresh
+    /// install and on a file from before the choice; each choice survives a load on its wire
+    /// name; and a value this build does not know (a later build's, or junk) loads as the
+    /// default without costing the rest of the file.
+    #[test]
+    fn the_sub_read_choice_ships_on_request_only_and_loads_safely() {
+        let dir = scratch_dir("sub_read_mode");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        assert_eq!(Settings::default().sub_read_mode, SubReadMode::OnRequest);
+        assert_eq!(
+            Settings::load(&path).sub_read_mode,
+            SubReadMode::OnRequest,
+            "a first run (no settings file)"
+        );
+        for (file, want) in [
+            (
+                serde_json::json!({ "mycall": "KD9TAW" }),
+                SubReadMode::OnRequest,
+            ),
+            (
+                serde_json::json!({ "mycall": "KD9TAW", "subReadMode": "off" }),
+                SubReadMode::Off,
+            ),
+            (
+                serde_json::json!({ "mycall": "KD9TAW", "subReadMode": "onRequest" }),
+                SubReadMode::OnRequest,
+            ),
+            (
+                serde_json::json!({ "mycall": "KD9TAW", "subReadMode": "slowly" }),
+                SubReadMode::Slowly,
+            ),
+            (
+                serde_json::json!({ "mycall": "KD9TAW", "subReadMode": "everySecond" }),
+                SubReadMode::OnRequest,
+            ),
+        ] {
+            std::fs::write(&path, file.to_string()).unwrap();
+            let loaded = Settings::load(&path);
+            assert_eq!(loaded.sub_read_mode, want, "{file}");
+            assert_eq!(
+                loaded.mycall, "KD9TAW",
+                "the rest of the file is kept: {file}"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

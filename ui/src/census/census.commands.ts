@@ -135,6 +135,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setSplit: 'hardware',
   setSquelch: 'hardware',
   setSubLevel: 'hardware',
+  // Asks the radio for its Sub: on an IC-9700 that moves the radio's selection and back.
+  readSubReceiver: 'hardware',
   setTxBw: 'hardware',
   setTxLevel: 'hardware',
   setVfo: 'hardware',

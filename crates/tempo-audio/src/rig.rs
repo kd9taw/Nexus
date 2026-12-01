@@ -763,6 +763,14 @@ pub struct Rig {
     /// True when this link's daemon sends an unanswered unkey once more before it answers
     /// ([`Self::set_unkey_retried`]): a release then waits [`RETRIED_RELEASE_DEADLINE_MS`].
     unkey_retried: bool,
+    /// The CI-V daemon's word for "the selection may stand on Sub" and "a key is held"
+    /// ([`Self::set_tx_gate`]). `None` = a link with no such state (every daemon but Nexus's own
+    /// CI-V one).
+    tx_gate: Option<std::sync::Arc<crate::civ::broker::TxGate>>,
+    /// The word this rig took its key claim on (`TxGate::RIG_KEY`), while it holds it, whatever
+    /// line keys the radio: a release lets go of only a claim this rig made, and a reconnect of
+    /// its connection keeps it.
+    line_claim: Option<std::sync::Arc<crate::civ::broker::TxGate>>,
     /// When a release last waited [`RETRIED_RELEASE_DEADLINE_MS`] ([`Self::unkey_deciding_halt`]).
     last_long_release: Option<std::time::Instant>,
     /// When a release last went out on a CAT line ([`Self::released_within`]).
@@ -969,6 +977,28 @@ impl std::fmt::Display for KeyRefused {
 
 impl std::error::Error for KeyRefused {}
 
+/// What a key-down refused by [`Rig`] itself carries while the radio's selection may stand on its
+/// Sub band ([`Rig::set_tx_gate`]): nothing was sent on any line.
+#[derive(Debug)]
+struct SubSelectionStranded;
+
+impl std::fmt::Display for SubSelectionStranded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "not keyed: the radio may still be on its Sub band after a Sub read, and Main is not \
+             back yet",
+        )
+    }
+}
+
+impl std::error::Error for SubSelectionStranded {}
+
+/// Whether `e` is a key-down [`Rig`] refused, nothing sent, while the selection may stand on Sub.
+pub fn refused_for_a_stranded_selection(e: &std::io::Error) -> bool {
+    e.get_ref()
+        .is_some_and(|inner| inner.is::<SubSelectionStranded>())
+}
+
 /// The `RPRT` code rigctld refused a PTT line with, if `e` is that refusal ([`KeyRefused`]).
 pub fn key_refusal_code(e: &std::io::Error) -> Option<i32> {
     e.get_ref()
@@ -1074,6 +1104,8 @@ impl Rig {
             slow_transport: false,
             network_chain: false,
             unkey_retried: false,
+            tx_gate: None,
+            line_claim: None,
             last_long_release: None,
             last_release: None,
             owed_replies: 0,
@@ -1129,6 +1161,27 @@ impl Rig {
     #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
     pub(crate) fn unkey_retried(&self) -> bool {
         self.unkey_retried
+    }
+    /// Hand this rig the CI-V daemon's key-and-window word (`CivDaemon::tx_gate`), or `None` for
+    /// any other link. Set wherever a keying `Rig` is put on a daemon, beside
+    /// [`Self::set_unkey_retried`].
+    ///
+    /// ⛔ WHILE THE SELECTION MAY STAND ON SUB, EVERY KEY-DOWN IS REFUSED, WHATEVER KEYS THE RADIO.
+    /// The daemon refuses its own `T 1`, but a serial RTS/DTR line and VOX key without it, and on
+    /// an IC-9700 with its Sub band selected that carrier is not on the band the licence check
+    /// judged. Every key this rig makes, on any line, claims the word in the same step it is
+    /// checked, so no Sub window opens while it is held. The claim is this rig's, not its
+    /// connection's: a CAT key is also counted on the daemon connection that carries it, but that
+    /// connection can drop mid-over (the daemon then skips its fail-safe unkey, as Nexus is still
+    /// transmitting), and the rig's claim keeps Sub windows off the carrier until the rig's own
+    /// unkey is confirmed. A release is never refused.
+    pub fn set_tx_gate(&mut self, gate: Option<std::sync::Arc<crate::civ::broker::TxGate>>) {
+        self.tx_gate = gate;
+    }
+    /// Whether the radio's selection may stand on Sub right now ([`Self::set_tx_gate`]): a
+    /// key-down is then refused with nothing sent.
+    pub fn selection_stranded(&self) -> bool {
+        self.tx_gate.as_ref().is_some_and(|g| g.stranded())
     }
     /// Whether a release went out on this CAT line less than `within` ago: the radio loop's idle
     /// self-heal sends none sooner than [`RETRIED_RELEASE_DEADLINE_MS`] after another on a link whose
@@ -1192,6 +1245,9 @@ impl Rig {
     /// unkeyed (no answer in time, a lost connection, a line write a port that is open refused)
     /// and answers `false`, so a caller holding receive for a key holds it for those. Reads only.
     pub fn key_definitely_refused(&self, e: &std::io::Error) -> bool {
+        if refused_for_a_stranded_selection(e) {
+            return true; // refused before any line moved
+        }
         match &self.ptt_mode {
             PttMode::Cat | PttMode::CatData => key_refusal_code(e).is_some_and(rprt_keyed_nothing),
             #[cfg(feature = "serial")]
@@ -1714,6 +1770,8 @@ impl Rig {
     /// When the answers just read end what was owed (`remaining` is 0), and the last line owed was a
     /// release with no key written after it ([`Self::owed_release`]), its answer decides: a late
     /// `RPRT 0` means the radio let go, so the keyed belief clears and the idle self-heal stops.
+    /// That is this rig's confirmed unkey, so its key claim (`TxGate::RIG_KEY`) goes too: with the
+    /// self-heal stopped, nothing else would let go of it.
     fn owed_release_settled(&mut self, remaining: usize, answers: &[Vec<u8>]) {
         if remaining > 0 || !self.owed_release {
             return;
@@ -1724,6 +1782,9 @@ impl Rig {
         self.owed_release = false;
         if ptt_reply(&String::from_utf8_lossy(last)).is_ok() {
             self.keyed = false;
+            if let Some(g) = self.line_claim.take() {
+                g.release(crate::civ::broker::TxGate::RIG_KEY);
+            }
         }
     }
 
@@ -2129,6 +2190,26 @@ impl Rig {
                 ),
             );
         }
+        // ⛔ No key-down at all while the selection may stand on Sub ([`Self::set_tx_gate`]):
+        // nothing is sent on any line, and `keyed` is not set. A release always goes on. Every
+        // key, on any line, claims the word here, in the same step as the check, and holds it
+        // until this rig's own release goes through, whatever happens to its connection.
+        let line_bit = crate::civ::broker::TxGate::RIG_KEY;
+        if on {
+            let refused = match &self.tx_gate {
+                Some(g) => {
+                    let claimed = g.try_key(line_bit);
+                    if claimed {
+                        self.line_claim = Some(std::sync::Arc::clone(g));
+                    }
+                    !claimed
+                }
+                None => false,
+            };
+            if refused {
+                return Err(std::io::Error::other(SubSelectionStranded));
+            }
+        }
         if on {
             self.keyed = true;
         }
@@ -2184,6 +2265,19 @@ impl Rig {
         };
         if !on && result.is_ok() {
             self.keyed = false;
+            if let Some(g) = self.line_claim.take() {
+                g.release(line_bit);
+            }
+        }
+        // A line that never went up (a serial port that would not open) holds no Sub window off.
+        if on {
+            if let Err(e) = &result {
+                if self.key_definitely_refused(e) {
+                    if let Some(g) = self.line_claim.take() {
+                        g.release(line_bit);
+                    }
+                }
+            }
         }
         // A keying edge with no CAT command for the trace to see, recorded once it is done.
         if crate::cat_trace::is_on() {
@@ -3197,11 +3291,66 @@ impl Drop for Rig {
         // the whole path propagates I/O errors with `?`, and the diag sink swallows a poisoned
         // lock rather than unwrapping it.)
         let _ = self.ptt(false);
+        // A rig that is gone holds no Sub window off, even if that unkey went unanswered: the
+        // daemon outlives it, and nothing else would ever let go of its claim.
+        if let Some(g) = self.line_claim.take() {
+            g.release(crate::civ::broker::TxGate::RIG_KEY);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    /// ⛔ WHILE THE CI-V DAEMON'S SELECTION MAY STAND ON SUB, NO KEY-DOWN GOES OUT ON ANY LINE:
+    /// not VOX (whose key is the audio that follows), not a serial RTS/DTR line (not even opened),
+    /// not CAT. The refusal is a definite one, `keyed` stays down, and a release is never refused.
+    #[test]
+    fn a_stranded_selection_refuses_every_key_down_whatever_keys_the_radio() {
+        use super::{PttMode, Rig, SerialLine};
+        use crate::civ::broker::TxGate;
+        use std::sync::Arc;
+        let flag = Arc::new(TxGate::new(true));
+        for mode in [
+            PttMode::Vox,
+            PttMode::Serial {
+                port: "NEXUS-TEST-NO-SUCH-PORT".into(),
+                line: SerialLine::Rts,
+            },
+            PttMode::Cat,
+        ] {
+            let control = (mode == PttMode::Cat).then(|| "127.0.0.1:1".to_string());
+            let mut rig = Rig::with_control(control, mode.clone());
+            rig.set_tx_gate(Some(Arc::clone(&flag)));
+            flag.set_stranded(true);
+            for key in [
+                rig.ptt(true),
+                rig.ptt_plain(true),
+                rig.key_awaiting_answer(false),
+            ] {
+                let e = key.expect_err("refused");
+                assert!(super::refused_for_a_stranded_selection(&e), "{mode:?}: {e}");
+                assert!(rig.key_definitely_refused(&e), "{mode:?}: nothing keyed");
+            }
+            assert!(!rig.keyed, "{mode:?}: not keyed");
+            #[cfg(feature = "serial")]
+            assert!(rig.serial.is_none(), "{mode:?}: no serial line opened");
+            assert!(!flag.key_held(), "{mode:?}: a refused key holds nothing");
+            if mode == PttMode::Vox {
+                assert!(rig.ptt(false).is_ok(), "a release is never refused");
+                flag.set_stranded(false);
+                assert!(rig.ptt(true).is_ok(), "Main back: VOX keys again");
+                assert!(rig.keyed);
+                assert!(flag.key_held(), "the VOX key holds every Sub window off");
+                assert!(rig.ptt(false).is_ok());
+                assert!(!flag.key_held(), "…until it is released");
+            }
+        }
+        // No flag (every link but the CI-V daemon): nothing changes.
+        let mut rig = Rig::with_control(None, PttMode::Vox);
+        assert!(!rig.selection_stranded());
+        assert!(rig.ptt(true).is_ok());
+    }
+
     /// A powered-off rig answers `RPRT -5`; the radio loop must see a LINK fault, not a
     /// refusal — that misread is what latched the band give-up on a radio that was only off.
     #[test]
@@ -5114,6 +5263,71 @@ mod tests {
                 .count();
             assert_eq!(unkeys, 1, "{rt} ms");
         }
+    }
+
+    /// ⛔ A CAT KEY HOLDS THE RIG'S CLAIM UNTIL THE RIG'S OWN UNKEY IS CONFIRMED, EVEN LATE. The
+    /// rig keys over CAT on a gated link; its release misses the deadline and is owed, so the
+    /// claim stays (the radio may still be keyed); the late `RPRT 0` read by the next poll is the
+    /// confirmation, so the claim goes with the keyed belief. Before the claim was the rig's, a
+    /// late answer cleared the belief and left the claim with nothing to ever let go of it.
+    #[test]
+    fn a_late_confirmed_release_lets_go_of_the_rigs_key_claim() {
+        use crate::civ::broker::TxGate;
+        let (addr, _) = mock_rigctld_paced(|l| {
+            let after = if l == "T 0" { 800 } else { 30 };
+            let reply = if l == "f" { "14074000\n" } else { "RPRT 0\n" };
+            Some((Duration::from_millis(after), reply.to_string()))
+        });
+        let gate = Arc::new(TxGate::new(false));
+        let mut rig = Rig::rigctld(&addr);
+        rig.set_slow_transport(true);
+        rig.set_unkey_retried(true);
+        rig.set_tx_gate(Some(Arc::clone(&gate)));
+        assert!(rig.ptt(true).is_ok());
+        assert!(gate.key_held(), "a CAT key claims the word");
+        let _ = rig.ptt(false);
+        assert!(rig.keyed, "premise: the release is owed");
+        assert!(gate.key_held(), "an unconfirmed release keeps the claim");
+        let t0 = std::time::Instant::now();
+        while rig.keyed && t0.elapsed() < Duration::from_secs(3) {
+            let _ = rig.read_freq();
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(!rig.keyed, "premise: the late RPRT 0 unkeyed");
+        assert!(
+            !gate.key_held(),
+            "the late confirmed release kept the claim"
+        );
+    }
+
+    /// ⛔ A RIG THAT IS DROPPED KEYED LETS GO OF ITS CLAIM, even when its last unkey is never
+    /// answered: the daemon outlives the rig, and no Sub window may stay off for good.
+    #[test]
+    fn a_rig_dropped_keyed_lets_go_of_its_key_claim() {
+        use crate::civ::broker::TxGate;
+        let (addr, _) = mock_rigctld_paced(|l| {
+            (l != "T 0").then(|| {
+                let reply = if l == "f" { "14074000\n" } else { "RPRT 0\n" };
+                (Duration::from_millis(10), reply.to_string())
+            })
+        });
+        let gate = Arc::new(TxGate::new(false));
+        let mut rig = Rig::rigctld(&addr);
+        rig.set_tx_gate(Some(Arc::clone(&gate)));
+        assert!(rig.ptt(true).is_ok());
+        assert!(
+            rig.ptt(false).is_err(),
+            "premise: the release is never answered"
+        );
+        assert!(
+            gate.key_held(),
+            "premise: the claim stays while the radio may be keyed"
+        );
+        drop(rig);
+        assert!(
+            !gate.key_held(),
+            "a dropped rig still holds Sub windows off"
+        );
     }
 
     /// ⛔ A LATE `RPRT 0` TO A LINE OWED AFTER THE RELEASE IS NOT THE RELEASE'S. The radio refuses

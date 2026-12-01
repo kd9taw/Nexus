@@ -1822,3 +1822,42 @@ fn a_session_whose_driver_dies_ends_its_watcher() {
         drop(d);
     }
 }
+
+// ── The second transceiver as the Sub (the dual-receiver read-back) ─────────────────────────
+
+/// ⭐ A PROGRAM WITH TWO TRANSCEIVERS: the one this daemon does not serve is the Sub, read from
+/// the session's model as the server pushes it, and NOTHING is sent to the server for it. A
+/// program with one transceiver has no Sub.
+#[test]
+fn the_second_transceiver_is_the_sub_read_from_the_model_with_nothing_sent() {
+    let sim = esdr3([]);
+    let d = daemon(&sim);
+    until("the second transceiver is announced", || {
+        d.second_receiver().is_some()
+    });
+    let sent_before = sim.commands().len();
+    sim.operator("vfo:1,0,7074000;modulation:1,lsb;");
+    until("the Sub's dial and mode", || {
+        d.second_receiver()
+            .is_some_and(|r| r.dial_hz == Some(7_074_000) && r.mode.as_deref() == Some("LSB"))
+    });
+    // Our own transceiver is not the Sub: its dial is trx 0's, not this one.
+    let ours = d.snapshot().model.trx(trx0()).vfo[0]
+        .known()
+        .map(|hz| hz.get());
+    assert_ne!(ours, Some(7_074_000), "the Sub is the OTHER transceiver");
+    let sent: Vec<String> = sim.commands()[sent_before..].to_vec();
+    assert!(
+        !sent.iter().any(|c| c.contains(":1,") || c.ends_with(":1;")),
+        "nothing asked of the second transceiver: {sent:?}"
+    );
+
+    let one = sim_one_trx();
+    let d1 = daemon(&one);
+    until("ready", || d1.snapshot().model.ready);
+    assert!(d1.second_receiver().is_none(), "one transceiver: no Sub");
+}
+
+fn sim_one_trx() -> Simulator {
+    sim(SimDialect::pihpsdr(), [])
+}

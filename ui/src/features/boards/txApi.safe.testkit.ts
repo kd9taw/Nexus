@@ -81,7 +81,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'pskClear', 'pskSetMode', 'purgeLog', 'qrzCorrectApply', 'qrzCorrectPreview', 'qrzCorrectUndoMiss', 'qrzLookup',
   'qrzPushQso', 'qrzTestConnection', 'qslCardQueue', 'qsoHistory', 
   'queueQslCardById', 'radioLaunchInfo', 'radioPickerTimedOut', 'radioPickerUnavailable', 'radioprogDeleteProject',
-  'radioprogFileNotice', 'radioprogListProjects', 'radioprogSaveProject', 'readCustomAwardsFile', 'readRotator',
+  'radioprogFileNotice', 'radioprogListProjects', 'radioprogSaveProject', 'readCustomAwardsFile', 'readRotator', 'readSubReceiver',
   'readRotatorState', 'recentlyDeletedQsos', 'recordingsLocation', 'redecode', 'redoQsoChange',
   'refusedThroughStream', 'removeFreqMarker', 'removeRadio', 'removeStationProfile',
   'renameRadio', 'repairClock', 'repeaterSearch', 'requestWindowAttention', 'resetLotwCursor', 'resolveEntity',

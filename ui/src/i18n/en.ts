@@ -8689,7 +8689,7 @@ export const EN = {
   'settings.radios.bands.hint': 'Covers bands (for auto band-routing; none = covers all):',
   'settings.radios.add.action': '+ Add radio',
   'settings.radios.hint.multi':
-    "The Rig / CAT + Audio settings below edit “{{name}}”. Each radio has its OWN CAT + audio — click “Edit” on any radio to configure it WITHOUT changing the one you're operating on; “Make active” swaps your operating radio. These Rig / CAT controls are station-wide instead, so changing one changes every radio: “Interface keys RTS on the CAT port”, “Split operation”, “Follow the radio's split”, “Wheel tuning sensitivity”, and under Advanced, “Sharing port”, “Serial handshake” and “Keying line at startup”.",
+    "The Rig / CAT + Audio settings below edit “{{name}}”. Each radio has its OWN CAT + audio — click “Edit” on any radio to configure it WITHOUT changing the one you're operating on; “Make active” swaps your operating radio. These Rig / CAT controls are station-wide instead, so changing one changes every radio: “Interface keys RTS on the CAT port”, “Split operation”, “Follow the radio's split”, “Read the sub receiver”, “Wheel tuning sensitivity”, and under Advanced, “Sharing port”, “Serial handshake” and “Keying line at startup”.",
   'settings.radios.hint.single':
     'Run two rigs at once — e.g. an HF radio plus a VHF/UHF radio on a different antenna? Add a second radio; you can then Edit either one without interrupting the one you are operating on. Newcomers can ignore this.',
   // The accessible name is its own entry, not a slice of the hint below it: a hint is a whole
@@ -9038,6 +9038,9 @@ export const EN = {
   'settings.rigControl.pttLineState.high': 'Hold it high',
   'settings.rigControl.pttLineState.hint':
     "For the one fault this exists to fix: a rig that keys at launch, before you have touched anything. Leave it on Auto unless that is happening to you — Auto changes nothing about how your station works today. If you change it and CAT stops working, put it back on Auto. Only you can see whether the rig unkeys; nobody can test this from our end, so treat it as something to try on a rig you are watching.",
+  'settings.rigControl.subRead.label': 'Read the sub receiver',
+  'settings.rigControl.subRead.hint':
+    "For a radio with a second receiver. On request only (the default): an IC-9700's sub receiver is read only when you press Read on its SUB row, because each read briefly switches the radio to the sub band and back. Slowly: it is also read every few seconds while the dial is still, and the front panel flicks to the sub band and back each time. Off: Nexus never reads the sub receiver. A radio that reads its sub receiver without switching to it, such as the IC-7610, is read continuously unless this is Off.",
   'settings.digital.tunePower.label': 'Tune power (%)',
   'settings.digital.tunePower.hint':
     "The power a tune-up keys at — leave it empty and Nexus never touches your power, which is what it does today. It can only turn the rig DOWN, never up: it keys at whichever is lower, this or the power you are already running, so 50 % here while you run 25 % still tunes at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind to a loop.",
@@ -14701,17 +14704,31 @@ export const EN = {
   'phone.sub.aria': 'Sub receiver',
   'phone.sub.dial.unread': 'Nexus does not read the sub receiver’s frequency back from the radio.',
   'phone.sub.rf.aria': 'Sub receiver RF gain',
-  'phone.sub.rf.title':
-    'RF gain of the sub receiver — its own front end. Set from Nexus; the radio does not report it back.',
+  'phone.sub.rf.title': 'RF gain of the sub receiver — its own front end.',
   'phone.sub.af.aria': 'Sub receiver AF gain',
-  'phone.sub.af.title':
-    'AF gain of the sub receiver — how loud it plays. Set from Nexus; the radio does not report it back.',
+  'phone.sub.af.title': 'AF gain of the sub receiver — how loud it plays.',
   'phone.sub.sql.aria': 'Sub receiver squelch',
-  'phone.sub.sql.title': 'Squelch of the sub receiver. Set from Nexus; the radio does not report it back.',
+  'phone.sub.sql.title': 'Squelch of the sub receiver.',
   'phone.sub.level.unknown': 'not known',
   'phone.sub.unconfirmed': 'Not confirmed for the sub receiver: {{plates}}',
   'phone.sub.setNotRead': 'Set from Nexus — the radio does not report the sub receiver’s levels back.',
   'phone.sub.failed': 'Nexus could not set the sub receiver’s {{plate}}.',
+  'phone.sub.dial.notYet': 'Not read from the radio yet.',
+  'phone.sub.smeter.aria': 'Sub receiver S-meter',
+  'phone.sub.read': 'Read',
+  'phone.sub.read.title': 'Read the sub receiver from the radio now. Each read briefly selects the sub band.',
+  'phone.sub.read.failed': 'Nexus could not read the sub receiver.',
+  'phone.sub.readOnRequest': 'Read from the radio when you press Read, and every few seconds while the dial is still.',
+  'phone.sub.readOnRequestOnly': 'Read from the radio only when you press Read.',
+  'phone.sub.readOff':
+    'Nexus does not read the sub receiver: reading it is Off. To turn it on, choose On request only or Slowly here, or in Settings ▸ Radio ▸ Rig & CAT.',
+  'phone.sub.dial.off': 'Reading the sub receiver is off.',
+  'phone.sub.readMode.aria': 'Read the sub receiver',
+  'phone.sub.readMode.title':
+    'How Nexus reads the sub receiver. On an IC-9700 each read briefly selects the sub band, so the front panel flicks to it and back.',
+  'phone.sub.readMode.off': 'Off',
+  'phone.sub.readMode.onRequest': 'On request only',
+  'phone.sub.readMode.slowly': 'Slowly',
   'phone.chain.failed': 'Nexus could not set {{plate}}.',
   'phone.monitor.failed': 'Nexus could not set the monitor level.',
   'phone.chain.receiver.aria': 'Receiver chain — what you are hearing',

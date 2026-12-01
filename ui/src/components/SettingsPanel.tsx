@@ -7508,6 +7508,24 @@ export function SettingsPanel({
                 {thisRadio()}
               </div>
 
+              {/* "Read the sub receiver" (operator ruling 2026-12-01, default On request only).
+                  Station-wide, and also on the SUB row itself. It only turns Sub reads down,
+                  so it is not a station-only setting: an unknown value loads as On request only
+                  on the station's side. */}
+              <label className="settings-field">
+                <span className="settings-label">{t('settings.rigControl.subRead.label')}</span>
+                <select
+                  className="settings-input"
+                  value={form.subReadMode ?? 'onRequest'}
+                  onChange={(e) => update('subReadMode', e.target.value as never)}
+                >
+                  <option value="off">{t('phone.sub.readMode.off')}</option>
+                  <option value="onRequest">{t('phone.sub.readMode.onRequest')}</option>
+                  <option value="slowly">{t('phone.sub.readMode.slowly')}</option>
+                </select>
+                <span className="settings-hint">{t('settings.rigControl.subRead.hint')}</span>
+              </label>
+
               <label className="settings-field">
                 <span className="settings-label">
                   {t('settings.rigControl.wheel.label')}{' '}

@@ -1981,6 +1981,9 @@ export interface ReceiverStatus {
  *  ⚠️ ABSENT on a station older than this field — which a relay deploy makes routine, since it
  *  puts the hosted page ahead of every station. Absent means "this station does not say",
  *  NEVER "one receiver". */
+/** How Nexus reads a dual-receiver radio's Sub back — `Settings.subReadMode`. */
+export type SubReadMode = 'off' | 'onRequest' | 'slowly'
+
 export interface ReceiversStatus {
   main: ReceiverStatus
   /** Present only where this build offers a Sub for the active radio (a confirmed independent
@@ -1994,6 +1997,16 @@ export interface ReceiversStatus {
   /** Can Nexus command the Sub's controls on the CAT path serving this radio. null = not
    *  known, which offers nothing. */
   subCommandable?: boolean | null
+  /** How the Sub is READ BACK on this CAT path: `live` (named on the wire, read every second —
+   *  the IC-7610) or `onRequest` (each read selects the Sub band and hands it back — the IC-9700:
+   *  read on Read, or slowly while the dial is still). Absent where nothing reads the Sub. */
+  subReadRoute?: 'live' | 'onRequest' | null
+  /** The operator pressed Read and the station has not answered yet. */
+  subReadPending?: boolean | null
+  /** The operator's "Read the sub receiver" choice (`Settings.subReadMode`), sent with
+   *  `subReadRoute`: `off` reads nothing (the row says so), `onRequest` reads a selecting Sub only
+   *  on Read, `slowly` also reads it slowly while the dial is still. */
+  subReadMode?: SubReadMode | null
   /** The receivers the radio numbers itself — a Flex's slices, ours and other clients', in
    *  the radio's order. Absent on every radio whose receivers are Main and the Sub. */
   set?: ReceiverStatus[]
@@ -6594,6 +6607,11 @@ export interface Settings {
   wantedCalls: string[]
   /** Pounce — how rare a spot must be before Nexus interrupts you the moment it appears. */
   pounceThreshold?: 'off' | 'atno' | 'atnoOrZone' | 'atnoZoneOrState'
+  /** "Read the sub receiver" (Settings ▸ Rig & CAT, and the SUB row): `off` = never;
+   *  `onRequest` (the default; absent reads the same) = a read that moves the radio's selection
+   *  (the IC-9700's) only on Read; `slowly` = also slowly while the dial is still. A Sub named on
+   *  the wire (the IC-7610's) is read live unless `off`. */
+  subReadMode?: SubReadMode
   // --- confirmations (LoTW) ---
   /** LoTW account username (often, but not always, the callsign). The password is
    *  NOT here — it lives in the OS keychain (set via setLotwPassword). */

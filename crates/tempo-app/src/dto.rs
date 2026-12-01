@@ -1163,6 +1163,20 @@ pub struct ReceiversDto {
     /// than one that is not drawn.
     #[serde(default)]
     pub sub_commandable: Option<bool>,
+    /// How the CAT path serving this radio READS the Sub back: `"live"` (named on the wire,
+    /// read every second — the IC-7610), `"onRequest"` (each read selects the Sub and hands the
+    /// selection back — the IC-9700: read on the operator's Read, or slowly while the dial is
+    /// still). ABSENT where nothing reads the Sub, so every other radio's snapshot is unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_read_route: Option<SubReadRouteDto>,
+    /// The operator pressed Read and the radio loop has not answered yet. Absent with no route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_read_pending: Option<bool>,
+    /// The operator's "Read the sub receiver" choice (`Settings::sub_read_mode`): `"off"`,
+    /// `"onRequest"` or `"slowly"`, so the Sub row can show it and say when reads are off.
+    /// Absent with no route, like the two above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_read_mode: Option<crate::settings::SubReadMode>,
     /// The receivers the radio numbers itself — a FlexRadio's slices, ours and other clients',
     /// in the radio's order, each with `id: "slice"` and its `index`. Only Nexus's own Flex client
     /// reports them. ABSENT, not empty, on every other radio, so a Main/Sub radio's snapshot is
@@ -1176,9 +1190,9 @@ pub struct ReceiversDto {
 /// mirrors, so a consumer moving from `radio.dialMhz` to `radio.receivers.main.dialMhz` finds
 /// the same key and the same encoding.
 ///
-/// `None` means NOT KNOWN — never "off", never zero. On the Sub that is almost everything in
-/// this build: nothing reads the Sub back over CAT yet, so it carries only what the engine
-/// knows about it.
+/// `None` means NOT KNOWN — never "off", never zero. On the Sub that is everything no CAT path
+/// reads back: it carries what the engine knows and what the radio last reported
+/// (`engine::sub_readback`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReceiverDto {
@@ -1267,6 +1281,23 @@ pub struct ReceiverDto {
     /// Its audio is muted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
+}
+
+/// How the Sub is read back — `"live"` | `"onRequest"` (`engine::sub_readback::SubReadRoute`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SubReadRouteDto {
+    Live,
+    OnRequest,
+}
+
+impl From<crate::engine::sub_readback::SubReadRoute> for SubReadRouteDto {
+    fn from(r: crate::engine::sub_readback::SubReadRoute) -> Self {
+        match r {
+            crate::engine::sub_readback::SubReadRoute::Live => SubReadRouteDto::Live,
+            crate::engine::sub_readback::SubReadRoute::OnRequest => SubReadRouteDto::OnRequest,
+        }
+    }
 }
 
 /// Which receiver — `"main"` | `"sub"` | `"slice"` (a receiver the radio numbers itself; its
@@ -1468,6 +1499,9 @@ impl From<&crate::engine::receivers::Receivers> for ReceiversDto {
             pairing: rs.pairing.map(PairingDto::from),
             // The engine's model does not carry it; the radio loop reports it.
             sub_commandable: None,
+            sub_read_route: None,
+            sub_read_pending: None,
+            sub_read_mode: None,
             set: rs.set.iter().map(ReceiverDto::from).collect(),
         }
     }
@@ -6743,6 +6777,9 @@ mod receivers_dto_tests {
         };
         let mut dto = ReceiversDto::from(&rs);
         dto.sub_commandable = Some(true);
+        dto.sub_read_route = Some(SubReadRouteDto::OnRequest);
+        dto.sub_read_pending = Some(false);
+        dto.sub_read_mode = Some(crate::settings::SubReadMode::OnRequest);
         dto.set = vec![ReceiverDto::from(&slice())];
         let wire = serde_json::to_value(&dto).unwrap();
         let keys = |v: &serde_json::Value| -> Vec<String> {
