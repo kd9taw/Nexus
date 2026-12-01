@@ -6,6 +6,13 @@
 //! the station takes only from a key that may LOG there. From then on the connection carries the log
 //! lane's messages in binary pieces (`sharelog::session::pieces`), and nothing else.
 //!
+//! **Home moved** (Field Day: another network, another lease). When no remembered address opens,
+//! the road looks by name (`tempo_stream::lan::dnssd`), the way Remote's own link does, and tries
+//! only an advert whose key tag starts the fingerprint of the key PINNED at pairing
+//! (`road::found_for`). A found address is a hint and never an identity: the TLS handshake there
+//! still proves the pinned key, so another station at an old address, or behind a forged advert,
+//! is refused like any other. The address that welcomed it goes first, here and in the store.
+//!
 //! **Liveness** (the operator's ruling of 2026-11-30), the same as the station's: a ping every 15 s,
 //! and a connection that has heard nothing for 45 s is closed, so the lane reconnects instead of
 //! sitting on a dead one.
@@ -31,15 +38,35 @@ const DROP_AFTER: Duration = Duration::from_secs(45);
 /// behind, and the station's wait (unread) while the lane is.
 const WAITING: usize = 64;
 
+/// A look by name on this computer's networks (`tempo_stream::lan::dnssd::find`, or a test's own).
+pub(crate) type Find = Arc<
+    dyn Fn(
+            Duration,
+        )
+            -> Result<Vec<tempo_stream::lan::dnssd::Found>, tempo_stream::lan::dnssd::Unavailable>
+        + Send
+        + Sync,
+>;
+/// Told the address the station welcomed this computer at, to remember it first (`Stations::worked`).
+pub(crate) type Worked = Arc<dyn Fn(SocketAddrV4) + Send + Sync>;
+
 /// The road to one station: its record, and a runtime of its own for the connection's pump.
 pub(crate) struct LogRoad {
     station: Arc<PairedStation>,
+    /// The address that last welcomed this computer, when it is not the record's first: tried
+    /// before the remembered ones.
+    last: std::sync::Mutex<Option<SocketAddrV4>>,
     runtime: Arc<tokio::runtime::Runtime>,
+    find: Find,
+    worked: Worked,
 }
+
+/// How long a look by name listens (the same as Remote's).
+const FIND_FOR: Duration = Duration::from_secs(3);
 
 impl LogRoad {
     /// A road to `station`, with a runtime of its own. `None` when no runtime will start.
-    pub(crate) fn new(station: PairedStation) -> Option<Self> {
+    pub(crate) fn new(station: PairedStation, find: Find, worked: Worked) -> Option<Self> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .thread_name("nexus-shared-log-road")
@@ -48,7 +75,10 @@ impl LogRoad {
             .ok()?;
         Some(Self {
             station: Arc::new(station),
+            last: std::sync::Mutex::new(None),
             runtime: Arc::new(runtime),
+            find,
+            worked,
         })
     }
 }
@@ -79,28 +109,49 @@ impl Frames for Pumped {
 impl tempo_app::sharelog::client::Road for LogRoad {
     fn connect(&mut self) -> std::io::Result<Box<dyn Frames + Send>> {
         let station = Arc::clone(&self.station);
+        let last = self.last.lock().ok().and_then(|last| *last);
+        let find = Arc::clone(&self.find);
         let opened = self.runtime.block_on(async move {
             let config = tls::client::config(&station.pkcs8, &station.station_key)
                 .ok_or(std::io::ErrorKind::InvalidData)?;
-            for at in station
-                .addresses
-                .iter()
-                .filter_map(|a: &String| a.parse::<SocketAddrV4>().ok())
-            {
-                let Ok(road::Opened { mut socket, .. }) = road::open(at, config.clone()).await
-                else {
-                    continue;
-                };
-                let (protocol, stream, operation) = VERSIONS;
-                let open = json!({"type":"log","protocol":protocol,"stream":stream,
-                    "operation":operation});
-                if road::say(&mut socket, open.to_string()).await.is_ok() {
-                    return Ok(socket);
+            let open = |at: SocketAddrV4| {
+                let config = config.clone();
+                async move {
+                    let road::Opened { mut socket, .. } = road::open(at, config).await.ok()?;
+                    let (protocol, stream, operation) = VERSIONS;
+                    let open = json!({"type":"log","protocol":protocol,"stream":stream,
+                        "operation":operation});
+                    road::say(&mut socket, open.to_string()).await.ok()?;
+                    Some(socket)
+                }
+            };
+            let remembered = road::order(&station, last);
+            for &at in &remembered {
+                if let Some(socket) = open(at).await {
+                    return Ok((socket, at));
+                }
+            }
+            // None answered as the station: where a look by name finds the pinned key's advert.
+            let found = tokio::task::spawn_blocking(move || find(FIND_FOR))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_default();
+            for at in road::found_for(&station, &remembered, found) {
+                if let Some(socket) = open(at).await {
+                    return Ok((socket, at));
                 }
             }
             Err(std::io::ErrorKind::NotConnected)
         });
-        let mut socket = opened.map_err(std::io::Error::from)?;
+        let (mut socket, at) = opened.map_err(std::io::Error::from)?;
+        // Welcomed somewhere other than the address tried first: that one goes first from now on.
+        if road::order(&self.station, last).first() != Some(&at) {
+            if let Ok(mut last) = self.last.lock() {
+                *last = Some(at);
+            }
+            (self.worked)(at);
+        }
         let (to_lane, from_station) = std::sync::mpsc::sync_channel::<Vec<u8>>(WAITING);
         let (to_station, mut from_lane) = tokio::sync::mpsc::channel::<Vec<u8>>(WAITING);
         self.runtime.spawn(async move {

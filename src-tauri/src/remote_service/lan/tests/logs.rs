@@ -462,7 +462,9 @@ async fn the_clients_road_reaches_the_log_on_the_listener() {
         addresses: vec![at.to_string()],
     };
     let answered = tokio::task::spawn_blocking(move || {
-        let mut road = crate::lan_client::log_road::LogRoad::new(record).unwrap();
+        let mut road =
+            crate::lan_client::log_road::LogRoad::new(record, nothing_found(), Arc::new(|_| {}))
+                .unwrap();
         let mut frames = road.connect().expect("the road opens");
         frames.send(&lane_open()).unwrap();
         let answer = frames.recv(Duration::from_secs(5)).unwrap();
@@ -513,5 +515,247 @@ async fn a_computer_holds_one_log_session() {
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A look by name that finds nothing.
+fn nothing_found() -> crate::lan_client::log_road::Find {
+    Arc::new(|_| Ok(Vec::new()))
+}
+
+/// A look by name that finds `key`'s station advertised at `at` (its tag: the first 64 bits of the
+/// key's fingerprint), as a station's own advert says, or as a forged one would.
+fn found_as(key: &str, at: SocketAddr) -> crate::lan_client::log_road::Find {
+    let SocketAddr::V4(at) = at else {
+        panic!("IPv4")
+    };
+    let tag = crate::remote_service::fingerprint(key).unwrap()[..16].to_string();
+    Arc::new(move |_| {
+        Ok(vec![tempo_stream::lan::dnssd::Found {
+            name: "Nexus probe".into(),
+            address: at,
+            protocol: u32::from(channel::PROTOCOL_VERSION),
+            key: tag.clone(),
+        }])
+    })
+}
+
+/// A port on `address` that nothing listens at.
+fn closed_port(address: std::net::Ipv4Addr) -> u16 {
+    std::net::TcpListener::bind((address, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// The road opened and the lane welcomed on it, or why not.
+fn lane_welcomed(road: &mut crate::lan_client::log_road::LogRoad) -> Result<(), String> {
+    use tempo_app::sharelog::client::Road;
+    let mut frames = road.connect().map_err(|e| format!("not opened: {e}"))?;
+    frames.send(&lane_open()).map_err(|e| e.to_string())?;
+    let answer = frames
+        .recv(Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
+    match answer.map(|a| decode_to_client(&a)) {
+        Some(Ok(ToClient::Welcome { .. })) => Ok(()),
+        other => Err(format!("not welcomed: {other:?}")),
+    }
+}
+
+/// ★ HOME MOVES ADDRESS (Field Day: a new network, a new lease): the Client's lane, at an address
+/// that no longer answers, finds Home by name, by the tag of the key it PINNED, dials it there, is
+/// welcomed (the pin still checked), and remembers the new address first: no operator action.
+/// CONTROL: with nothing found by name, it is not.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_clients_road_finds_home_at_its_new_address() {
+    let Some(address) = own_private_address() else {
+        eprintln!("skipped: this box has no private IPv4 address of its own to listen on");
+        return;
+    };
+    let network = Network::new(address, 32).unwrap();
+    let s = shack(network);
+    let dir = home_on(&s);
+    let c = logger(&s);
+    let scratch = Scratch::new();
+    let book = s.shared.desk.as_ref().unwrap().book.clone();
+    let lan = switch_for(&s, &scratch, Arc::new(move |_| only(Ok(network))), book);
+    let listen = |port: u16| {
+        lan.turn_on(None, Some(port)).unwrap();
+        lan.turn_off();
+        lan.serve_log(true);
+    };
+    let first = SocketAddr::new(address.into(), closed_port(address));
+    listen(first.port());
+    eventually(&lan, "the log never ran the listener", |st| {
+        st.listening.as_deref() == Some(first.to_string().as_str())
+    })
+    .await;
+    let record = crate::remote_service::vault::PairedStation {
+        station_id: STATION.into(),
+        device_id: c.device.clone(),
+        station_key: s.public_key.clone(),
+        pkcs8: c.key.clone(),
+        addresses: vec![first.to_string()],
+    };
+    // Where it is found by name, from the moment it moves; and what the store is told.
+    let now_at = Arc::new(Mutex::new(None::<SocketAddr>));
+    let worked = Arc::new(Mutex::new(Vec::<std::net::SocketAddrV4>::new()));
+    let find: crate::lan_client::log_road::Find = {
+        let (now_at, key) = (now_at.clone(), s.public_key.clone());
+        Arc::new(move |wait| {
+            let at = *now_at.lock().unwrap();
+            match at {
+                Some(at) => found_as(&key, at)(wait),
+                None => Ok(Vec::new()),
+            }
+        })
+    };
+    let told = worked.clone();
+    let mut road = crate::lan_client::log_road::LogRoad::new(
+        record,
+        find,
+        Arc::new(move |at| told.lock().unwrap().push(at)),
+    )
+    .unwrap();
+    let (welcomed, mut road) =
+        tokio::task::spawn_blocking(move || (lane_welcomed(&mut road), road))
+            .await
+            .unwrap();
+    welcomed.expect("at its first address");
+    // Home moves mid-session.
+    let moved = SocketAddr::new(address.into(), closed_port(address));
+    listen(moved.port());
+    eventually(&lan, "the listener never moved", |st| {
+        st.listening.as_deref() == Some(moved.to_string().as_str())
+    })
+    .await;
+    *now_at.lock().unwrap() = Some(moved);
+    // The switch passes through Remote's listener on its way to the log's own (`listen`), so the
+    // lane tries again a few times, as its own backoff would.
+    let (welcomed, road) = tokio::task::spawn_blocking(move || {
+        let mut welcomed = lane_welcomed(&mut road);
+        for _ in 0..20 {
+            if welcomed.is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+            welcomed = lane_welcomed(&mut road);
+        }
+        (welcomed, road)
+    })
+    .await
+    .unwrap();
+    welcomed.expect("found by name at its new address, and welcomed");
+    let SocketAddr::V4(moved4) = moved else {
+        unreachable!()
+    };
+    assert_eq!(
+        *worked.lock().unwrap(),
+        vec![moved4],
+        "the new address remembered"
+    );
+    // CONTROL: the same road with nothing found by name stays at the old address, and is never
+    // welcomed: it is the look by name that brought the lane back.
+    let blind = crate::remote_service::vault::PairedStation {
+        station_id: STATION.into(),
+        device_id: c.device.clone(),
+        station_key: s.public_key.clone(),
+        pkcs8: c.key.clone(),
+        addresses: vec![first.to_string()],
+    };
+    let out = tokio::task::spawn_blocking(move || {
+        let mut road =
+            crate::lan_client::log_road::LogRoad::new(blind, nothing_found(), Arc::new(|_| {}))
+                .unwrap();
+        lane_welcomed(&mut road)
+    })
+    .await
+    .unwrap();
+    assert!(out.is_err(), "CONTROL: welcomed with nothing found by name");
+    // Its runtime is dropped where blocking is allowed.
+    tokio::task::spawn_blocking(move || drop(road))
+        .await
+        .unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// ★ HOSTILE: another station at the remembered address, and an advert that names the pinned key's
+/// tag but leads to that other station: both refused by the pin. Nothing is remembered.
+/// CONTROL: the same road, pinned to the station actually there, is welcomed.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_station_at_the_address_or_behind_a_forged_advert_is_refused_by_the_pin() {
+    let Some(address) = own_private_address() else {
+        eprintln!("skipped: this box has no private IPv4 address of its own to listen on");
+        return;
+    };
+    let network = Network::new(address, 32).unwrap();
+    let s = shack(network);
+    let dir = home_on(&s);
+    let c = logger(&s);
+    let scratch = Scratch::new();
+    let book = s.shared.desk.as_ref().unwrap().book.clone();
+    let lan = switch_for(&s, &scratch, Arc::new(move |_| only(Ok(network))), book);
+    let at = SocketAddr::new(address.into(), closed_port(address));
+    lan.turn_on(None, Some(at.port())).unwrap();
+    lan.turn_off();
+    lan.serve_log(true);
+    eventually(&lan, "the log never ran the listener", |st| {
+        st.listening.as_deref() == Some(at.to_string().as_str())
+    })
+    .await;
+    // The station this computer paired with: another key than the one listening here.
+    let pinned = tls::Identity::new(&fixture_key(), STATION.into())
+        .unwrap()
+        .public_key()
+        .to_string();
+    let record = |key: &str, addresses: Vec<String>| crate::remote_service::vault::PairedStation {
+        station_id: STATION.into(),
+        device_id: c.device.clone(),
+        station_key: key.to_string(),
+        pkcs8: c.key.clone(),
+        addresses,
+    };
+    let worked = Arc::new(Mutex::new(Vec::<std::net::SocketAddrV4>::new()));
+    let told = worked.clone();
+    let remember: crate::lan_client::log_road::Worked =
+        Arc::new(move |a| told.lock().unwrap().push(a));
+    let elsewhere = SocketAddr::new(address.into(), closed_port(address));
+    let cases = [
+        (
+            "at the remembered address",
+            record(&pinned, vec![at.to_string()]),
+            nothing_found(),
+        ),
+        (
+            "behind a forged advert",
+            record(&pinned, vec![elsewhere.to_string()]),
+            found_as(&pinned, at),
+        ),
+    ];
+    for (case, r, find) in cases {
+        let remember = remember.clone();
+        let out = tokio::task::spawn_blocking(move || {
+            let mut road = crate::lan_client::log_road::LogRoad::new(r, find, remember).unwrap();
+            lane_welcomed(&mut road)
+        })
+        .await
+        .unwrap();
+        assert!(out.is_err(), "{case}: another station was taken");
+    }
+    assert!(
+        worked.lock().unwrap().is_empty(),
+        "an address remembered for another station"
+    );
+    // CONTROL: pinned to the station that is there, through the same advert, it is welcomed.
+    let r = record(&s.public_key, vec![elsewhere.to_string()]);
+    let find = found_as(&s.public_key, at);
+    let out = tokio::task::spawn_blocking(move || {
+        let mut road = crate::lan_client::log_road::LogRoad::new(r, find, remember).unwrap();
+        lane_welcomed(&mut road)
+    })
+    .await
+    .unwrap();
+    out.expect("CONTROL: the pinned station, found by name, is welcomed");
     let _ = std::fs::remove_dir_all(dir);
 }

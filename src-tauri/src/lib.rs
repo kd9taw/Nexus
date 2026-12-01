@@ -5233,7 +5233,16 @@ fn start_shared_log_lane(engine: &SharedEngine) {
     };
     let stations = lan_client::Stations::new(Arc::new(remote_service::vault::SystemVault));
     let road = match stations.get(&station) {
-        Ok(Some(record)) => lan_client::log_road::LogRoad::new(record),
+        Ok(Some(record)) => {
+            let id = record.station_id.clone();
+            lan_client::log_road::LogRoad::new(
+                record,
+                Arc::new(tempo_stream::lan::dnssd::find),
+                Arc::new(move |at| {
+                    let _ = stations.worked(&id, at);
+                }),
+            )
+        }
         _ => {
             tempo_core::applog::warn(
                 "logbook",

@@ -23,10 +23,10 @@ mod enrol;
 mod hostile;
 /// The station's key for the internet road, said by the station on this network's road.
 mod identity;
+mod lane_safety;
 mod link;
 mod logs;
 mod roles;
-mod lane_safety;
 /// A computer signing in with the station's account (`crate::lan_client::account`).
 mod signing;
 mod stop_road;
