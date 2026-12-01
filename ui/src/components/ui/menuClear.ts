@@ -5,15 +5,17 @@
 // it, and could be neither read nor picked. So every Radix menu, submenu and menu-built popover (they all open through
 // MenuParts.tsx) lays itself out round the stop controls: no part of it stands within GAP of any stop control's box.
 //
-// THE SAME THREE MOVES AS THE ⊞ PANELS SHEET (`fitMenu`, PanelsMenu.tsx), in the same order, for a menu that Radix
-// places instead of the stylesheet. That sheet hangs in its cockpit's scroll and is bounded by the parked dock; a Radix
-// menu is portaled, fixed in the window and tracked by its popper, so this is its own small fit, not that function:
-//   · ACROSS: shifted past the stop's column, to whichever side is nearer and inside the window, while it still
-//     stands on its own button's column. The whole list stays in sight.
-//   · FLIPPED to the other side of its button, if it is whole there.
-//   · CAPPED: where neither shows it whole, it takes the place with the most room (its own button's column first, if
-//     that leaves at least MENU_FLOOR_EM of it) and scrolls inside itself; every row stays reachable, and it opens
-//     scrolled to its ticked row.
+// A WHOLE MENU BESIDE THE BUTTON WINS (the operator's ruling, 2026-12-01). The moves, in this order, for a menu that
+// Radix places (the ⊞ panels sheet, which hangs in its cockpit's scroll, has its own fit: `fitMenu`, PanelsMenu.tsx):
+//   · ON ITS OWN BUTTON'S COLUMN, WHOLE: shifted past the stop's column to whichever side is nearer and inside the
+//     window, while it still stands on its button; else FLIPPED to the other side of its button, if it is whole there.
+//   · BESIDE ITS BUTTON, WHOLE: shifted further, past the stop, off the button's column, wherever it stands whole,
+//     uncapped and unscrolled, inside the window. Every row is in sight at once.
+//   · CAPPED, only where no place shows it whole: it takes the place with the most room (its own button's column
+//     first, if that leaves at least MENU_FLOOR_EM of it) and scrolls inside itself; every row stays reachable, and
+//     it opens scrolled to its ticked row. A capped menu is never shorter than its `least` (about two rows): where no
+//     place gives even that clear, it takes the place with the most window and shows its two rows there (the stop
+//     layer still stands above them, components/StopLayer.tsx), never a menu 0 px tall.
 // A submenu, which stands beside its row, moves up or down past the stop instead, or is capped above it.
 //
 // WHERE IT STANDS IS DECIDED FROM WHAT RADIX CANNOT CHANGE IN ANSWER: the button's box, the menu's whole size, the side
@@ -38,6 +40,8 @@ export const GAP = 4
 export const EDGE = 8
 /** The least of a menu worth opening on its own button's column, in its em (the ⊞ sheet's floor, PanelsMenu.tsx). */
 const MENU_FLOOR_EM = 6
+/** The least a capped menu is ever shown, in its em: about two rows. */
+const MENU_LEAST_EM = 4
 
 type Side = 'top' | 'bottom' | 'left' | 'right'
 
@@ -60,6 +64,8 @@ export interface Placing {
   win: { width: number; height: number }
   /** The least height worth keeping on the button's own column. */
   floor: number
+  /** The least a capped menu is ever shown: about two of its rows. */
+  least: number
 }
 
 /** Where a menu stands so that no stop control is under it: its left, its top and its height (under `height`: capped,
@@ -101,8 +107,15 @@ export function clearOfStops(p: Placing): { left: number; top: number; height: n
   const own = cands.filter((c) => c.own)
   const whole = (list: Cand[]) => list.find((c) => room(c) >= p.height)
   const ownMost = most(own)
-  const pick = whole(own) ?? (ownMost && room(ownMost) >= Math.min(p.floor, p.height) ? ownMost : null) ?? whole(cands) ?? most(cands)!
-  const height = Math.max(0, Math.min(p.height, room(pick)))
+  const capped = (ownMost && room(ownMost) >= Math.min(p.floor, p.height) ? ownMost : null) ?? most(cands)!
+  // The window's room from a place, stops or none: where no place gives the least clear, the most of it.
+  const edge = (c: Cand) => (c.dir === 'down' ? hi - c.y : c.y - lo)
+  const least = Math.min(p.least, p.height)
+  const pick =
+    whole(own) ??
+    whole(cands) ??
+    (room(capped) >= least ? capped : cands.reduce((best, c) => (edge(c) > edge(best) ? c : best), cands[0]))
+  const height = Math.max(0, Math.min(p.height, edge(pick), Math.max(room(pick), least)))
   return { left: pick.x, top: pick.dir === 'down' ? pick.y : pick.y - height, height }
 }
 
@@ -153,6 +166,7 @@ export function keepClearOfStops(el: HTMLElement): () => void {
       stops,
       win: { width: window.innerWidth, height: window.innerHeight },
       floor: MENU_FLOOR_EM * (parseFloat(getComputedStyle(el).fontSize) || 16) * zoom,
+      least: MENU_LEAST_EM * (parseFloat(getComputedStyle(el).fontSize) || 16) * zoom,
     })
     const capped = at.height < height - 0.5
     const moved = Math.abs(at.left - (r.left - dx)) > 0.5 || Math.abs(at.top - (r.top - dy)) > 0.5

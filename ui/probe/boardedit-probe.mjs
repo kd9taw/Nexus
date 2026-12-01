@@ -293,18 +293,23 @@ async function openPage(route, frame, size, css = null, locale = 'en') {
 /** Open the Boards menu and press "Edit this board…", as an operator does. False where edit mode did not begin. */
 /** What stood over the menu's item where a click on it did not begin edit mode, or null. */
 let coveredItem = null
+/** How the Boards menu opened for the last enterEdit: whole (nothing capped) or not, and the wheel turns its row took. */
+let boardsMenu = null
 async function enterEdit(p) {
   coveredItem = null
+  boardsMenu = null
   const menu = await p.evaluate('window.__be.menu()')
   if (!menu) return false
   await p.click(menu)
   let item = null
   for (let i = 0; i < 20 && !item; i++) { await sleep(100); item = await p.evaluate('window.__be.item()') }
   if (!item) return false
+  boardsMenu = { whole: await p.evaluate(`(() => { const m = document.querySelector('[role="menu"]'); return m ? m.scrollHeight <= m.clientHeight + 1 : null })()`), wheels: 0 }
   // As an operator does with a capped menu: the wheel over it until the row is in sight, then a click where it is.
   for (let i = 0; i < 20; i++) {
     const v = await p.evaluate('window.__be.itemView()')
     if (!v || v.inside) break
+    boardsMenu.wheels++
     await p.call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: v.menu.x + v.menu.w / 2, y: v.menu.y + v.menu.h / 2, deltaX: 0, deltaY: v.item.y > v.menu.y ? 60 : -60 })
     await sleep(100)
   }
@@ -402,6 +407,7 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     await enterOn()
     const enterPlain = await enterOn()
     if (!(await enterEdit(p))) { red(`${at}: edit mode did not begin from Boards ▸ Edit this board…` + (process.env.BOARDEDIT_DEBUG === '1' ? ' ' + JSON.stringify(await p.evaluate(`({ menu: window.__be.menu(), item: window.__be.item(), off: window.__be.itemOff(), items: [...document.querySelectorAll('[role="menuitem"]')].length, top: (() => { const b = window.__be.menu(); if (!b) return null; const t = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2); return t?.className })(), vw: innerWidth, vh: innerHeight })`)) : '')); continue }
+    console.log(`${at}: Boards menu ${boardsMenu?.whole ? 'opened whole' : 'opened capped'}; Edit this board… took ${boardsMenu?.wheels ?? '?'} turns of the wheel`)
     if (coveredItem) {
       if (!coveredItem.mirror) red(`${at}: a click on "Edit this board…" did not begin edit mode, and what stood over it is no stop control: ${JSON.stringify(coveredItem)}`)
       else console.log(`${at}: note: "Edit this board…" stands under ${coveredItem.text}'s place in the stop layer (a stop control is on top of every menu); edit mode was begun from the keyboard`)
