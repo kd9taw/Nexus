@@ -108,7 +108,7 @@ export function SubReceiverStrip({
         <span
           className="ph-subrx-dial mono"
           data-sub-dial
-          title={dial == null ? t(route ? 'phone.sub.dial.notYet' : 'phone.sub.dial.unread') : undefined}
+          title={dial != null ? undefined : route ? t('phone.sub.dial.notYet') : t('phone.sub.dial.unread')}
         >
           {dial == null ? DASH : formatDialMhz(dial)}
         </span>
