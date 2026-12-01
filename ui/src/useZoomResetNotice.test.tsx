@@ -12,7 +12,9 @@
 // happen once; neither button, nor closing the notice, nor a relaunch brings it back; it waits for the
 // next launch (without resetting) while on the air or in a running contest; an install at the defaults
 // or a fresh one is never touched; Shrink to fit, a 100 % pin and a maximum the display seeded are never
-// counted or reset; and the notice never opens over the "what moved" guide.
+// counted or reset, and a maximum other than the seed goes back to the seed; the station is judged as it
+// was when first known, however late the display answers; and the reset waits, with its notice, for a
+// "what moved" guide that opened at this launch, so it is never made without its notice.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { dpiSeedCap, useScale } from './useScale'
@@ -36,16 +38,16 @@ interface Station {
   ready?: boolean
   onAir?: boolean
   contestRunning?: boolean
-  whatMovedClosed?: boolean
+  whatMoved?: 'deciding' | 'none' | 'open' | 'closed'
 }
 /** The app's own wiring: the scale, and the notice among the overlays. */
-function Harness({ ready = true, onAir = false, contestRunning = false, whatMovedClosed = false }: Station) {
+function Harness({ ready = true, onAir = false, contestRunning = false, whatMoved = 'none' }: Station) {
   const s = useScale()
   const notice = useZoomResetNotice({
     ready,
     onAir,
     contestRunning,
-    whatMovedClosed,
+    whatMoved,
     mode: s.mode,
     cap: s.cap,
     fitRule: s.fitRule,
@@ -80,7 +82,7 @@ const fit = () => screen.getByTestId('fit').textContent
 
 const INTRO = EN['settings.workspace.scale.reset.intro']
 const PIN = (from: number) => `Manual ${from}% is now Auto`
-const CAP = (from: number) => `Max scale ${from}% is now 100%`
+const CAP = (from: number, to = 100) => `Max scale ${from}% is now ${to}%`
 const FIT = 'On a scaled display is now Auto'
 const KEEP = { name: 'Keep my old settings' }
 const OK = { name: 'OK' }
@@ -93,10 +95,23 @@ function noticed(): string[] | null {
 }
 const quit = () => cleanup()
 /** The desktop app, where the scaled-display rule exists (useScale.ts `scaledRuleApplies`); its display
- *  answers with `physicalDpi` (null: Windows, macOS, or no answer), or never answers (`'silent'`). */
-function desktop(on: boolean, physicalDpi: number | null | 'silent' = null) {
+ *  answers with `physicalDpi` (null: Windows, macOS, or no answer), never answers (`'silent'`), or
+ *  answers when the test calls `answer` (`'late'`). */
+let answer: (physicalDpi: number | null) => Promise<void> = async () => {}
+function desktop(on: boolean, physicalDpi: number | null | 'silent' | 'late' = null) {
   const w = window as unknown as { __TAURI_INTERNALS__?: unknown }
-  const metrics = physicalDpi === 'silent' ? new Promise(() => {}) : Promise.resolve({ physicalDpi, scaleFactor: 1 })
+  const metrics =
+    physicalDpi === 'silent'
+      ? new Promise(() => {})
+      : physicalDpi === 'late'
+        ? new Promise((res) => {
+            answer = (dpi) =>
+              act(async () => {
+                res({ physicalDpi: dpi, scaleFactor: 1 })
+                await new Promise((r) => requestAnimationFrame(() => r(null)))
+              })
+          })
+        : Promise.resolve({ physicalDpi, scaleFactor: 1 })
   if (on) w.__TAURI_INTERNALS__ = { invoke: (cmd: string) => (cmd === 'display_metrics' ? metrics : Promise.resolve(null)) }
   else delete w.__TAURI_INTERNALS__
 }
@@ -320,12 +335,16 @@ describe('the first launch of the new layout', () => {
       expect(cap()).toBe(SEED)
     })
 
-    it("a maximum other than this display's seed is still reset", async () => {
+    it("a maximum other than this display's seed is reset to the seed, not to 100, and Keep gives it back", async () => {
       desktop(true, DPI)
       usedBefore({ cap: '175' })
       await launch()
-      expect(noticed()).toEqual([CAP(175)])
-      expect(cap()).toBe(100)
+      expect(noticed()).toEqual([CAP(175, SEED)])
+      expect(cap()).toBe(SEED)
+      expect(localStorage.getItem(CAP_KEY)).toBe(String(SEED))
+      fireEvent.click(screen.getByRole('button', KEEP))
+      expect(cap()).toBe(175)
+      expect(localStorage.getItem(CAP_KEY)).toBe('175')
     })
 
     it('on a display that seeds nothing (Windows, macOS, no answer) the same maximum is reset', async () => {
@@ -346,14 +365,54 @@ describe('the first launch of the new layout', () => {
     })
   })
 
-  describe('one dialog at a time: never over the "what moved" guide', () => {
-    it('where the guide opens at this launch, the reset is made but its notice waits until the guide closes', async () => {
+  describe('one dialog at a time: never over the "what moved" guide, and never a reset without its notice', () => {
+    it('where the guide opens at this launch, the reset waits with its notice until the guide closes', async () => {
       usedBefore({ mode: '110', movedSeen: false })
-      const r = await launch()
-      expect(scale()).toBe(100)
-      expect(localStorage.getItem(DONE_KEY)).toBe('1')
+      const r = await launch({ whatMoved: 'open' })
+      expect(scale()).toBe(110)
+      expect(localStorage.getItem(DONE_KEY)).toBeNull()
       expect(noticed()).toBeNull()
-      r.rerender(<Harness whatMovedClosed />)
+      r.rerender(<Harness whatMoved="closed" />)
+      expect(mode()).toBe('auto')
+      expect(localStorage.getItem(DONE_KEY)).toBe('1')
+      expect(noticed()).toEqual([PIN(110)])
+    })
+
+    it('quitting with the guide still up resets nothing; the next launch resets and says so', async () => {
+      usedBefore({ mode: '110', movedSeen: false })
+      await launch({ whatMoved: 'open' })
+      quit()
+      expect(localStorage.getItem(MODE_KEY)).toBe('110')
+      expect(localStorage.getItem(DONE_KEY)).toBeNull()
+      await launch()
+      expect(scale()).toBe(100)
+      expect(noticed()).toEqual([PIN(110)])
+    })
+
+    it('until AppShell has decided the guide, nothing is reset', async () => {
+      usedBefore({ mode: '110' })
+      const r = await launch({ whatMoved: 'deciding' })
+      expect(scale()).toBe(110)
+      expect(localStorage.getItem(DONE_KEY)).toBeNull()
+      r.rerender(<Harness whatMoved="none" />)
+      expect(mode()).toBe('auto')
+      expect(noticed()).toEqual([PIN(110)])
+    })
+
+    it('the guide closing during an over begun since launch resets nothing in this launch; the next launch asks', async () => {
+      usedBefore({ mode: '110', movedSeen: false })
+      const r = await launch({ whatMoved: 'open' })
+      r.rerender(<Harness whatMoved="open" onAir />)
+      r.rerender(<Harness whatMoved="closed" onAir />)
+      expect(scale()).toBe(110)
+      expect(noticed()).toBeNull()
+      expect(localStorage.getItem(DONE_KEY)).toBeNull()
+      r.rerender(<Harness whatMoved="closed" />)
+      expect(scale()).toBe(110)
+      expect(noticed()).toBeNull()
+      quit()
+      await launch()
+      expect(scale()).toBe(100)
       expect(noticed()).toEqual([PIN(110)])
     })
 
@@ -399,6 +458,43 @@ describe('the first launch of the new layout', () => {
       expect(noticed()).toEqual([PIN(110)])
     })
   }
+
+  describe('the station as first known holds, however late the display answers', () => {
+    it('on the air at the first snapshot, an answer that comes after the over ends resets nothing in this launch', async () => {
+      desktop(true, 'late')
+      usedBefore({ cap: '150' })
+      const r = await launch({ onAir: true })
+      r.rerender(<Harness />)
+      await answer(null)
+      expect(localStorage.getItem(DONE_KEY)).toBeNull()
+      expect(cap()).toBe(150)
+      expect(noticed()).toBeNull()
+    })
+
+    it('the guide not opened because the station was on the air: no silent reset after the over ends', async () => {
+      desktop(true, 'late')
+      usedBefore({ cap: '150', movedSeen: false })
+      // AppShell decided on its first snapshot (on the air) and did not open the guide.
+      const r = await launch({ onAir: true, whatMoved: 'none' })
+      r.rerender(<Harness whatMoved="none" />)
+      await answer(null)
+      expect(localStorage.getItem(DONE_KEY)).toBeNull()
+      expect(cap()).toBe(150)
+      expect(noticed()).toBeNull()
+    })
+
+    it('off the air at the first snapshot, a late answer brings the reset and its notice in this launch', async () => {
+      desktop(true, 'late')
+      usedBefore({ cap: '150' })
+      await launch()
+      expect(localStorage.getItem(DONE_KEY)).toBeNull()
+      expect(cap()).toBe(150)
+      await answer(null)
+      expect(localStorage.getItem(DONE_KEY)).toBe('1')
+      expect(cap()).toBe(100)
+      expect(noticed()).toEqual([CAP(150)])
+    })
+  })
 
   it('decides when the station is first known, not before', async () => {
     usedBefore({ mode: '110' })

@@ -17,20 +17,26 @@
 //       - A MANUAL PIN OF EXACTLY 100 %. It already draws at 100 %.
 //       - A MAXIMUM THE DISPLAY SEEDED. On a dense Linux panel a new install's maximum is not 100 but
 //         the first launch's seed for this display (useDpiSeed.ts, `dpiSeedCap`); putting it back to
-//         100 would draw the app at about half its size, the bug the seed exists to fix. In the desktop
-//         app nothing is decided until the display has answered; Windows, macOS and a display with no
-//         answer seed nothing, so there it is 100.
+//         100 would draw the app at about half its size, the bug the seed exists to fix. So there a
+//         maximum other than the seed is put back to the seed, not to 100. In the desktop app nothing
+//         is decided until the display has answered; Windows, macOS and a display with no answer seed
+//         nothing, so there it is 100.
 //   · KEEP GIVES ALL OF IT BACK AT ONCE: the notice's "Keep my old settings" restores exactly what
 //     was stored, every field it changed. OK, or closing the notice, leaves the defaults. Either way
 //     Settings can change any of it afterwards as always.
-//   · ONE DIALOG AT A TIME. Where the "what moved" guide opens at this launch (the same first
-//     snapshot, the same rule), the reset is made at once but its notice waits until the guide closes.
+//   · ONE DIALOG AT A TIME, AND NEVER A SILENT RESET. AppShell says whether it opened the "what
+//     moved" guide at this launch. Where it did, the reset waits with its notice until the guide
+//     closes: they happen together, so an operator who quits with the guide still up has had nothing
+//     reset, and the next launch asks again.
 //   · IT NEVER RUNS AGAIN. The done mark is stored before the scale is touched and before the notice
 //     is raised, so no button, no dismissal and no crash can bring it back; and where the mark cannot
 //     be stored nothing is reset at all, rather than on every launch.
 //   · NEVER OVER OPERATING (the "what moved" guide's rule, shell/whatMovedRows.ts): on the air or in a
 //     running contest when the station is first known, nothing happens in this launch, not the reset
-//     either, since the screen must not change size under an over. The next launch asks again.
+//     either, since the screen must not change size under an over. The next launch asks again. That
+//     first state is held: a display that answers after the over has ended does not bring the reset
+//     on. And where the reset waited for the guide, it is dropped for this launch if an over or a
+//     contest is running when the guide closes.
 //   · NOT FOR A NEW INSTALL, AND NOT AT THE DEFAULTS. An install the setup wizard has not been through
 //     has no earlier layout to carry a scale from, and one at the defaults has nothing to reset: each is marked done
 //     without a word, so a scale chosen later, on this layout, is never touched.
@@ -43,7 +49,6 @@ import { getDisplayMetrics, isTauri } from './api'
 import { Dialog } from './components/ui/Dialog'
 import { t } from './i18n'
 import { surfaceId } from './features/windowScope'
-import { readMovedState, shouldOfferWhatMoved } from './shell/whatMovedRows'
 import { dpiSeedCap, type FitRule, type Scale, type ScaleMode } from './useScale'
 
 // SHARED: the reset was decided on this install (done, or never needed).
@@ -94,10 +99,10 @@ export function zoomResetPlan(
   return { changes }
 }
 
-/** A change as the notice's line. */
-function changeWords(c: ScaleChange): string {
+/** A change as the notice's line; `capTo` is the maximum the reset put in place. */
+function changeWords(c: ScaleChange, capTo: Scale): string {
   if (c.field === 'pin') return t('settings.workspace.scale.reset.change.pin', { from: c.from })
-  if (c.field === 'cap') return t('settings.workspace.scale.reset.change.cap', { from: c.from })
+  if (c.field === 'cap') return t('settings.workspace.scale.reset.change.cap', { from: c.from, to: capTo })
   return t('settings.workspace.scale.reset.change.fit')
 }
 
@@ -126,18 +131,24 @@ export function useZoomResetNotice(
     ready: boolean
     contestRunning: boolean
     onAir: boolean
-    /** The "what moved" guide was closed in this launch (AppShell). */
-    whatMovedClosed: boolean
+    /** The "what moved" guide at this launch (AppShell): not decided yet, not opened, open, or closed. */
+    whatMoved: 'deciding' | 'none' | 'open' | 'closed'
     /** The group's setters (`useScale`), the ones Settings calls. */
     setMode: (m: ScaleMode) => void
     setCap: (c: Scale) => void
     setFitRule: (r: FitRule) => void
   } & ScaleGroup,
 ): ReactNode {
-  const { ready, contestRunning, onAir, whatMovedClosed, mode, cap, fitRule, setMode, setCap, setFitRule } = o
+  const { ready, contestRunning, onAir, whatMoved, mode, cap, fitRule, setMode, setCap, setFitRule } = o
   // Once per launch, when the station is first known: an over that ends later in this launch does not
   // bring the reset on (the window would change size mid-session); the next launch does.
   const asked = useRef(false)
+  // The station as it was when first known. The reset is decided on it however late the display
+  // answers, so an over that ends before the answer does not bring the reset on in this launch.
+  const first = useRef<{ onAir: boolean; contestRunning: boolean } | null>(null)
+  useEffect(() => {
+    if (ready && !first.current) first.current = { onAir, contestRunning }
+  }, [ready, onAir, contestRunning])
   // The maximum a new install gets on this display: null for none (100 stands), undefined while the
   // desktop app is still asking the display. Asked only where the reset can still be decided.
   const [seedCap, setSeedCap] = useState<Scale | null | undefined>(() =>
@@ -160,8 +171,10 @@ export function useZoomResetNotice(
     // Asked once, at mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  // The notice: what changed, what was stored (for Keep), and whether it waits for the guide to close.
-  const [shown, setShown] = useState<{ changes: ScaleChange[]; was: ScaleGroup; afterGuide: boolean } | null>(null)
+  // The reset decided on, until the guide lets it happen; then the notice: what changed, what was
+  // stored (for Keep), and the maximum put in place.
+  const [due, setDue] = useState<{ changes: ScaleChange[]; was: ScaleGroup } | null>(null)
+  const [shown, setShown] = useState<{ changes: ScaleChange[]; was: ScaleGroup; capTo: Scale } | null>(null)
   // Only the fields that changed are written: an install that never chose a maximum, or was never
   // asked about a scaled display, keeps that fact (useScale.ts `capNeverChosen`, `readFitRule`).
   const apply = (changes: ScaleChange[], to: ScaleGroup) => {
@@ -172,19 +185,32 @@ export function useZoomResetNotice(
     }
   }
   useEffect(() => {
-    if (!ready || seedCap === undefined || asked.current || surfaceId() !== 'main') return
+    if (!first.current || seedCap === undefined || asked.current || surfaceId() !== 'main') return
     asked.current = true
     const was: ScaleGroup = { mode, cap, fitRule }
-    const plan = zoomResetPlan({ ...readState(), ...was, seedCap, contestRunning, onAir })
+    const plan = zoomResetPlan({ ...readState(), ...was, seedCap, ...first.current })
     if (plan === 'skip' || plan === 'wait') return
-    if (!markDone() || plan === 'mark') return
-    apply(plan.changes, FRESH_SCALE_GROUP)
-    // AppShell offers the guide on the same rule; here the over and the contest are already ruled out.
-    setShown({ changes: plan.changes, was, afterGuide: shouldOfferWhatMoved({ ...readMovedState(), contestRunning, onAir }) })
-    // `apply` calls the setters only, and `asked` lets this run once.
+    if (plan === 'mark') {
+      markDone()
+      return
+    }
+    setDue({ changes: plan.changes, was })
+    // `asked` lets this run once; `first` is set by the effect above, in the same commit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, seedCap, contestRunning, onAir, mode, cap, fitRule])
-  if (!shown || (shown.afterGuide && !whatMovedClosed)) return null
+  }, [ready, seedCap, mode, cap, fitRule])
+  useEffect(() => {
+    if (!due || whatMoved === 'deciding' || whatMoved === 'open') return
+    setDue(null)
+    // The guide closed during an over or a contest begun since launch: not now; the next launch asks.
+    if (onAir || contestRunning || !markDone()) return
+    // A new install's maximum on this display: the seed where it seeds one.
+    const capTo = seedCap ?? FRESH_SCALE_GROUP.cap
+    apply(due.changes, { ...FRESH_SCALE_GROUP, cap: capTo })
+    setShown({ ...due, capTo })
+    // `apply` calls the setters only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [due, whatMoved, onAir, contestRunning])
+  if (!shown) return null
   const close = () => setShown(null)
   return (
     <Dialog
@@ -198,7 +224,7 @@ export function useZoomResetNotice(
     >
       <ul className="shell-zoomreset-list">
         {shown.changes.map((c) => (
-          <li key={c.field}>{changeWords(c)}</li>
+          <li key={c.field}>{changeWords(c, shown.capTo)}</li>
         ))}
       </ul>
       <div className="shell-zoomreset-actions">

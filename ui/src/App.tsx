@@ -514,12 +514,12 @@ function App() {
   // The redesigned layout is made for 100 %: once, on its first launch, UI scale settings carried over
   // from the previous layout are put back to a new install's, with a notice that can give them back. Never over an over or a
   // running contest, and its notice never over the "what moved" guide. See useZoomResetNotice.tsx.
-  const [whatMovedClosed, setWhatMovedClosed] = useState(false)
+  const [whatMoved, setWhatMoved] = useState<'deciding' | 'none' | 'open' | 'closed'>('deciding')
   const zoomResetNotice = useZoomResetNotice({
     ready: snap != null,
     contestRunning: snap?.mode === 'fieldDay',
     onAir: snap != null && isOnAir(snap.radio),
-    whatMovedClosed,
+    whatMoved,
     mode: scaleMode,
     cap: scaleCap,
     fitRule: scaleFitRule,
@@ -4587,7 +4587,8 @@ function App() {
       }}
       dashRail={railShown}
       stage={stageBoard}
-      onMovedClose={() => setWhatMovedClosed(true)}
+      onMovedDecided={(opened) => setWhatMoved(opened ? 'open' : 'none')}
+      onMovedClose={() => setWhatMoved('closed')}
       top={
         <>
           <ClientBanner />

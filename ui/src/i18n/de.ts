@@ -2190,7 +2190,7 @@ export const DE: PartialCatalog = {
   "settings.workspace.scale.reset.title": "UI-Skalierung zurückgesetzt",
   "settings.workspace.scale.reset.intro": "Das neue Layout passt bei 100% auf deinen Bildschirm, deshalb wurden deine Einstellungen zur UI-Skalierung auf die Standardwerte zurückgesetzt:",
   "settings.workspace.scale.reset.change.pin": "Manuell {{from}}% ist jetzt Auto",
-  "settings.workspace.scale.reset.change.cap": "Max. Skalierung {{from}}% ist jetzt 100%",
+  "settings.workspace.scale.reset.change.cap": "Max. Skalierung {{from}}% ist jetzt {{to}}%",
   "settings.workspace.scale.reset.change.fit": "„Bei skalierter Anzeige“ ist jetzt Auto",
   "settings.workspace.scale.reset.keep": "Meine alten Einstellungen behalten",
   "settings.workspace.scale.reset.ok": "OK",
