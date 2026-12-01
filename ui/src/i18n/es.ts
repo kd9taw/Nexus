@@ -10901,7 +10901,7 @@ export const ES: PartialCatalog = {
   "customContest.rules.points.dig": "Digital",
   "customContest.rules.perKm": "Un punto por km entre los localizadores, más uno (regla VHF de la IARU Región 1)",
   "customContest.rules.perKmHint": "Cada contacto suma su distancia desde tu localizador al suyo en km enteros, más uno, desde el centro de cada cuadrícula. Un contacto en tu misma cuadrícula suma 1.",
-  "customContest.rules.perKmNeedsGrid": "Para puntuar por distancia, añade un localizador al intercambio.",
+  "customContest.rules.perKmNeedsGrid": "Para puntuar por distancia, añade Locator (6 caracteres) al intercambio: la regla IARU mide entre localizadores de 6 caracteres, así que uno de 4 no basta.",
   "customContest.rules.pointsHint": "Sin multiplicadores: la puntuación es la suma de los puntos de todos los contactos.",
   "customContest.check.title": "Comprobar {{contest}}",
   "customContest.check.failed": "La estación no respondió a la comprobación. Vuelve un paso atrás e inténtalo de nuevo.",

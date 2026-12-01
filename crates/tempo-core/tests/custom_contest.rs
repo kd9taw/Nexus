@@ -271,6 +271,17 @@ fn distance_scoring_without_a_locator_in_the_exchange_is_refused() {
     assert!(refused.contains("locator"), "{refused}");
 }
 
+/// Points by distance need a six-character locator: IARU Region 1 measures between the centres of
+/// 6-character squares (§1.10.1), and a 4-character exchange would put both ends at `..MM` centres,
+/// off by up to some 100 km a contact. A grid4 exchange is refused, as one with no locator is.
+#[test]
+fn distance_scoring_with_a_four_character_grid_is_refused() {
+    let mut d = def("custom_per_km_grid4", "CLUB-PER-KM-GRID4", &["grid4"]);
+    d.points.per_km = true;
+    let refused = custom::validate(&d, NOW).expect_err("refused");
+    assert!(refused.contains("6-character"), "{refused}");
+}
+
 /// ⚠️ **FT PIN — what FT8/FT4 send for each custom contest shape.** A contest whose exchange
 /// matches a WSJT-X contest message, with FT8 or FT4 ticked, sends that activity's messages where
 /// this build has them; every other one, and every one on a tier that is not FT8 or FT4, sends the

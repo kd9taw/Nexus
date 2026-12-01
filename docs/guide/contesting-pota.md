@@ -537,10 +537,11 @@ on the Contest screen. Under **Your contests**, press **Build your own…** and 
    same fields.
 3. **Rules.** Whether a station counts once in the contest, once per band, or once per band and mode,
    and the points a CW, phone or digital contact is worth. There are no multipliers: the score is the
-   points of every contact added up. When the exchange has a grid, you can instead **score one point
-   per km between the locators, plus one**, the IARU Region 1 VHF rule (the distance between the
+   points of every contact added up. When the exchange has a 6-character grid, you can instead **score
+   one point per km between the locators, plus one**, the IARU Region 1 VHF rule (the distance between the
    centres of the two locator squares, truncated to whole km, plus one; a contact in your own square
-   scores 1; a 4-character locator counts as its `MM` square). That is how the EU VHF contests and
+   scores 1; a 4-character locator received counts as its `MM` square). A 4-character grid exchange
+   does not offer it: the rule measures between 6-character locators. That is how the EU VHF contests and
    the monthly activity days score. The rule's locator multiplier for the 50 and 70 MHz MGM contests
    is not part of it.
 4. **Check.** What you would send, a contact as your Cabrillo log writes it, and, if something stops

@@ -10864,7 +10864,7 @@ export const RU: PartialCatalog = {
   "customContest.rules.points.dig": "Цифровые",
   "customContest.rules.perKm": "Одно очко за км между локаторами, плюс одно (правило УКВ IARU Регион 1)",
   "customContest.rules.perKmHint": "Каждая связь даёт расстояние от вашего локатора до локатора корреспондента в целых км плюс одно, от центра каждого квадрата. Связь в своём квадрате даёт 1.",
-  "customContest.rules.perKmNeedsGrid": "Чтобы считать по расстоянию, добавьте локатор в обмен.",
+  "customContest.rules.perKmNeedsGrid": "Чтобы считать по расстоянию, добавьте в обмен «Локатор (6 символов)»: правило IARU измеряет расстояние между 6-символьными локаторами, 4 символов недостаточно.",
   "customContest.rules.pointsHint": "Без множителей: результат — сумма очков всех связей.",
   "customContest.check.title": "Проверка: {{contest}}",
   "customContest.check.failed": "Станция не ответила на проверку. Вернитесь на шаг назад и попробуйте снова.",

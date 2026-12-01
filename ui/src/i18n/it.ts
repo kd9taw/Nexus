@@ -10863,7 +10863,7 @@ export const IT: PartialCatalog = {
   "customContest.rules.points.dig": "Digitale",
   "customContest.rules.perKm": "Un punto per km tra i locatori, più uno (regola VHF della IARU Regione 1)",
   "customContest.rules.perKmHint": "Ogni collegamento vale la distanza dal tuo locatore al suo in km interi, più uno, dal centro di ogni quadrato. Un collegamento nel tuo stesso quadrato vale 1.",
-  "customContest.rules.perKmNeedsGrid": "Per il punteggio a distanza, aggiungi un locatore allo scambio.",
+  "customContest.rules.perKmNeedsGrid": "Per il punteggio a distanza, aggiungi Locatore (6 caratteri) allo scambio: la regola IARU misura tra locatori di 6 caratteri, uno di 4 non basta.",
   "customContest.rules.pointsHint": "Nessun moltiplicatore: il punteggio è la somma dei punti di tutti i collegamenti.",
   "customContest.check.title": "Verifica {{contest}}",
   "customContest.check.failed": "La stazione non ha risposto alla verifica. Torna indietro di un passo e riprova.",

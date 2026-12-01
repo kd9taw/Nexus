@@ -157,7 +157,7 @@ pub struct CustomPoints {
     pub dig: u32,
     /// ⭐ Score by distance instead: one point per kilometre between the two locators, plus one
     /// (IARU Region 1's VHF rule, [`crate::contest::qrb`]). The mode-class points above are then
-    /// not used. Needs a locator in the exchange. Absent is `false`, and `false` is not written,
+    /// not used. Needs a 6-character locator (`grid6`) in the exchange. Absent is `false`, and `false` is not written,
     /// so a definition that does not use it is the same file as before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub per_km: bool,
@@ -660,8 +660,10 @@ fn check(def: &CustomDef, now_unix: u64) -> Result<(), String> {
     if [p.cw, p.ph, p.dig].iter().any(|&x| x > MAX_POINTS) {
         return Err(format!("points above {MAX_POINTS} per contact"));
     }
-    if p.per_km && !def.exchange.iter().any(|f| f.field.starts_with("grid")) {
-        return Err("points by distance need a locator (grid) in the exchange".into());
+    // IARU Region 1 measures between the centres of 6-character squares (§1.10.1); a grid4
+    // exchange would score both ends at `..MM` centres, so it is not enough.
+    if p.per_km && !def.exchange.iter().any(|f| f.field == "grid6") {
+        return Err("points by distance need a 6-character locator (grid6) in the exchange".into());
     }
     Ok(())
 }

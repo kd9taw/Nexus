@@ -10884,7 +10884,7 @@ export const JA: PartialCatalog = {
   "customContest.rules.points.dig": "デジタル",
   "customContest.rules.perKm": "ロケーター間の距離 1 km につき 1 点、さらに 1 点 (IARU 第1地域 VHF ルール)",
   "customContest.rules.perKmHint": "各交信は自局のロケーターから相手局のロケーターまでの距離 (各スクエアの中心、整数 km) に 1 を加えた点数です。同じスクエア内の交信は 1 点です。",
-  "customContest.rules.perKmNeedsGrid": "距離で採点するには、交換にグリッドロケーターを追加してください。",
+  "customContest.rules.perKmNeedsGrid": "距離で採点するには、交換に「グリッド (6 文字)」を追加してください。IARU の規定は 6 文字のロケーター間で測るため、4 文字では足りません。",
   "customContest.rules.pointsHint": "マルチプライヤーはありません。スコアは全交信の得点の合計です。",
   "customContest.check.title": "{{contest}} を確認",
   "customContest.check.failed": "局が確認に応答しませんでした。1つ前のステップに戻ってやり直してください。",

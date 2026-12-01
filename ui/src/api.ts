@@ -726,7 +726,7 @@ export interface CustomContestDef {
   ft_roundup?: boolean
   dupe: 'once' | 'band' | 'band_mode'
   /** Points per contact by mode class, 0-100; an absent one is 1. `per_km`: score one point per km
-   *  between the two locators plus one instead (IARU Region 1's VHF rule); needs a locator field. */
+   *  between the two locators plus one instead (IARU Region 1's VHF rule); needs a grid6 field. */
   points?: { CW?: number; PH?: number; DIG?: number; per_km?: boolean }
 }
 export type CustomContestMode = 'CW' | 'SSB' | 'FM' | 'RTTY' | 'PSK' | 'FT8' | 'FT4'

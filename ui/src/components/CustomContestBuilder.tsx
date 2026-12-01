@@ -87,8 +87,9 @@ const errorText = (e: unknown) => (typeof e === 'string' ? e : e instanceof Erro
 const hasFt = (modes: readonly CustomContestMode[]) => modes.includes('FT8') || modes.includes('FT4')
 const shapeIs = (exchange: readonly CustomContestField[], ...fields: CustomContestFieldId[]) =>
   exchange.length === fields.length && exchange.every((f, i) => f.field === fields[i])
-/** An exchange carrying a locator, which distance scoring measures to (`custom::check`). */
-const hasLocator = (exchange: readonly CustomContestField[]) => exchange.some((f) => f.field === 'grid4' || f.field === 'grid6')
+/** An exchange carrying a 6-character locator, which distance scoring measures to (`custom::check`):
+ *  IARU Region 1 measures between 6-character squares, and a grid4 one gives only the square's centre. */
+const hasLocator = (exchange: readonly CustomContestField[]) => exchange.some((f) => f.field === 'grid6')
 /** An exchange of the RTTY Roundup's shape, which the builder asks about (`custom::ft_activity`). */
 const roundupShaped = (exchange: readonly CustomContestField[]) =>
   shapeIs(exchange, 'rst', 'serial') || shapeIs(exchange, 'rst', 'state_province')
@@ -105,7 +106,7 @@ export function cleanCustomDef(def: CustomContestDef, id: string): CustomContest
   }
   if (!(hasFt(def.modes) && roundupShaped(def.exchange) && def.ft_roundup)) delete out.ft_roundup
   if (!(hasFt(def.modes) && shapeIs(def.exchange, 'grid4') && def.ft_cq)) delete out.ft_cq
-  // Distance scoring only where the exchange carries a locator to measure to.
+  // Distance scoring only where the exchange carries a 6-character locator to measure to.
   if (out.points && !(hasLocator(def.exchange) && out.points.per_km)) {
     const { per_km: _dropped, ...rest } = out.points
     out.points = rest

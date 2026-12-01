@@ -10855,7 +10855,7 @@ export const ZH: PartialCatalog = {
   "customContest.rules.points.dig": "数字",
   "customContest.rules.perKm": "按定位符间距离每公里 1 分，再加 1 分 (IARU 第一区 VHF 规则)",
   "customContest.rules.perKmHint": "每个通联按你的定位符到对方定位符的距离计分 (各方格中心，取整公里)，再加 1。同一方格内的通联计 1 分。",
-  "customContest.rules.perKmNeedsGrid": "要按距离计分，请在交换中加入网格定位符。",
+  "customContest.rules.perKmNeedsGrid": "要按距离计分，请在交换中加入“网格（6 位）”：IARU 规则按 6 位定位符计算距离，4 位不够。",
   "customContest.rules.pointsHint": "没有乘数：得分是所有通联分数之和。",
   "customContest.check.title": "检查 {{contest}}",
   "customContest.check.failed": "电台没有回应检查。请返回上一步再试。",
