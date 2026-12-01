@@ -17136,6 +17136,7 @@ export const EN = {
   'boardEdit.place.above': 'Above {{name}}',
   'boardEdit.place.below': 'Below {{name}}',
   'boardEdit.place.tab': 'In a tab with {{name}}',
+  'boardEdit.place.swap': 'Swap with {{name}}',
   'boardEdit.place.left': 'Left of {{name}}',
   'boardEdit.place.right': 'Right of {{name}}',
   'boardEdit.place.edgeLeft': 'A column of its own at the left edge',

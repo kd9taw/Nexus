@@ -11592,6 +11592,7 @@ export const JA: PartialCatalog = {
   "boardEdit.place.above": "{{name}} の上",
   "boardEdit.place.below": "{{name}} の下",
   "boardEdit.place.tab": "{{name}} とタブにまとめる",
+  "boardEdit.place.swap": "{{name}} と入れ替える",
   "boardEdit.place.left": "{{name}} の左",
   "boardEdit.place.right": "{{name}} の右",
   "boardEdit.place.edgeLeft": "左端に専用の列",

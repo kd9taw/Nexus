@@ -11599,6 +11599,7 @@ export const DE: PartialCatalog = {
   "boardEdit.place.above": "Über {{name}}",
   "boardEdit.place.below": "Unter {{name}}",
   "boardEdit.place.tab": "Als Tab mit {{name}}",
+  "boardEdit.place.swap": "Mit {{name}} tauschen",
   "boardEdit.place.left": "Links von {{name}}",
   "boardEdit.place.right": "Rechts von {{name}}",
   "boardEdit.place.edgeLeft": "Eine eigene Spalte am linken Rand",

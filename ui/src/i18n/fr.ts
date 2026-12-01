@@ -11609,6 +11609,7 @@ export const FR: PartialCatalog = {
   "boardEdit.place.above": "Au-dessus de {{name}}",
   "boardEdit.place.below": "En dessous de {{name}}",
   "boardEdit.place.tab": "En onglet avec {{name}}",
+  "boardEdit.place.swap": "Échanger avec {{name}}",
   "boardEdit.place.left": "À gauche de {{name}}",
   "boardEdit.place.right": "À droite de {{name}}",
   "boardEdit.place.edgeLeft": "Une colonne à part au bord gauche",

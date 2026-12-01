@@ -100,7 +100,8 @@ describe('normalizeLayout: any cells in, a valid layout out', () => {
     const out = normalizeLayout({ cols: 3, cells: [cell(F1, -5, -9, 99, 2), cell(F2, 7, 0, -3, 0)] }, sizing)
     expectValid(out)
     expect(at(out, F1)).toMatchObject({ x: 0, y: 0, w: 3, h: 2 })
-    expect(at(out, F2)).toMatchObject({ w: 1, h: 1 })
+    // (One row tall as asked; it takes the whole row it stands alone in: a hole is healed.)
+    expect(at(out, F2)).toMatchObject({ w: 3, h: 1 })
   })
 
   it('clamps the column count and a cell’s span, and keeps no more widgets than the cap, over all its stacks', () => {
@@ -132,7 +133,8 @@ describe('normalizeLayout: any cells in, a valid layout out', () => {
   it('two cells on the same tracks do not overlap: the later one stands under the earlier', () => {
     const out = normalizeLayout({ cols: 2, cells: [cell(F1, 0, 0, 2, 2), cell(F2, 1, 1, 1, 1)] }, sizing)
     expectValid(out)
-    expect(at(out, F2)).toMatchObject({ x: 1, y: 2 })
+    // Under the earlier one, and across the row it stands alone in (a hole is healed).
+    expect(at(out, F2)).toMatchObject({ x: 0, y: 2, w: 2 })
   })
 
   it('leaves no hole: a cell rises until something stops it, and an unused column goes', () => {
@@ -263,9 +265,12 @@ describe('columnsWithNoFeed: every column needs something that takes the surplus
     expect(columnsWithNoFeed(normalizeLayout({ cols: 2, cells: [cell([F1, S1], 0, 0), cell(F2, 1, 0)] }, sizing), sizing)).toEqual([])
   })
 
-  it('a column with a slot no cell covers is named, feed or not', () => {
-    const layout = normalizeLayout({ cols: 2, cells: [cell(F1, 0, 0, 1, 2), cell(F2, 1, 0, 1, 1)] }, sizing)
+  it('a column with a slot no cell covers is named', () => {
+    // A slot nothing can take: under a strip (one row tall), beside a feed two rows tall.
+    const layout = normalizeLayout({ cols: 2, cells: [cell(F1, 0, 0, 1, 2), cell(S1, 1, 0, 1, 1)] }, sizing)
     expect(columnsWithNoFeed(layout, sizing)).toEqual([1])
+    // Where a feed stands over the slot, the feed takes it and no column is named.
+    expect(columnsWithNoFeed(normalizeLayout({ cols: 2, cells: [cell(F1, 0, 0, 1, 2), cell(F2, 1, 0, 1, 1)] }, sizing), sizing)).toEqual([])
   })
 })
 
@@ -298,11 +303,12 @@ describe('reflowLayout: the same board on fewer column tracks, merged from the r
     const two = reflowLayout(three, 2, sizing)
     expect(two.cells.map((c) => [cellKey(c), c.x, c.y, c.h])).toEqual([[S1, 0, 0, 2], [F2, 1, 0, 1], [F4, 1, 1, 1]])
     expect(columnsWithNoFeed(two, sizing)).toEqual([])
-    // A cell of strips cannot use the rows, so it is left one row tall, and the no-feed check names its track.
+    // A cell of strips cannot use the rows, so it is left one row tall; the feed beside the slot under it takes it.
     const strips = normalizeLayout({ cols: 3, cells: [cell([S1, S2], 0, 0), cell(F1, 1, 0), cell(F2, 2, 0)] }, sizing)
     const merged = reflowLayout(strips, 2, sizing)
     expect(at(merged, S1).h).toBe(1)
-    expect(columnsWithNoFeed(merged, sizing)).toEqual([0])
+    expect(at(merged, F2)).toMatchObject({ x: 0, y: 1, w: 2 })
+    expect(columnsWithNoFeed(merged, sizing)).toEqual([])
   })
 
   it('300 generated layouts with a feed in every column and no hole: merged to any count, they still have none', () => {
@@ -606,5 +612,56 @@ describe('a tier held to the window’s', () => {
     const own = { tier: 'lg' as const, width: 500, fontPx: 14 }
     expect(resolveLayout({ xs: two }, own, wide).cols).toBe(1)
     expect(resolveLayout({ xs: two, lg: two }, { ...own, hold: 'lg' }, wide).cols).toBe(2)
+  })
+})
+
+describe('normalizeLayout heals a hole: a slot no cell covers goes to a neighbour that can take it', () => {
+  const uncovered = (l: BoardLayout) => {
+    const out: string[] = []
+    for (let y = 0; y < rowCount(l); y++) for (let x = 0; x < l.cols; x++) if (!l.cells.some((c) => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h)) out.push(`${x},${y}`)
+    return out
+  }
+  const box = (l: BoardLayout) => l.cells.map((c) => `${cellKey(c)}@${c.x},${c.y} ${c.w}x${c.h}`)
+
+  it('a strip row a removed strip left short: the strip on its left takes the slot (the VFO B case)', () => {
+    // A head of strips: the line across the top, three strips under it on four tracks, the fourth slot left empty.
+    const l = normalizeLayout({ cols: 4, cells: [cell(S1, 0, 0, 4), cell(S2, 0, 1), cell(S3, 1, 1, 2)] }, sizing)
+    expect(uncovered(l)).toEqual([])
+    expect(box(l)).toEqual([`${S1}@0,0 4x1`, `${S2}@0,1 1x1`, `${S3}@1,1 3x1`])
+  })
+
+  it('with nothing on its left, the cell on its right takes it', () => {
+    const l = normalizeLayout({ cols: 3, cells: [cell(S1, 0, 0, 3), cell(S2, 1, 1, 2)] }, sizing)
+    expect(uncovered(l)).toEqual([])
+    expect(box(l)).toEqual([`${S1}@0,0 3x1`, `${S2}@0,1 3x1`])
+  })
+
+  it('a feed takes the room under it before a neighbour takes it sideways', () => {
+    const l = normalizeLayout({ cols: 2, cells: [cell(F1, 0, 0), cell(F2, 1, 0, 1, 2)] }, sizing)
+    expect(uncovered(l)).toEqual([])
+    expect(box(l)).toEqual([`${F1}@0,0 1x2`, `${F2}@1,0 1x2`])
+  })
+
+  it('a neighbour takes a slot only where it can take it whole: a taller cell beside the hole is left as it is', () => {
+    // A strip over an empty slot, beside a feed two rows tall: nothing can take the slot (a strip is one row), and
+    // nothing is moved for it.
+    const l = normalizeLayout({ cols: 2, cells: [cell(S1, 0, 0), cell(F1, 1, 0, 1, 2)] }, sizing)
+    expect(box(l)).toEqual([`${S1}@0,0 1x1`, `${F1}@1,0 1x2`])
+  })
+
+  it('a layout with no hole is not touched, and healing is idempotent over generated layouts', () => {
+    const whole: BoardLayout = { cols: 2, cells: [cell(F1, 0, 0), cell(F2, 1, 0)] }
+    expect(normalizeLayout(whole, sizing)).toEqual(whole)
+    const next = rng(587)
+    const ids = [...FILL_IDS, ...STRIP_IDS]
+    for (let n = 0; n < 300; n++) {
+      const cols = 1 + Math.floor(next() * MAX_COLS)
+      const cells = ids.filter(() => next() < 0.5).map((id) => cell(id, Math.floor(next() * cols), Math.floor(next() * 6), 1 + Math.floor(next() * 4), 1 + Math.floor(next() * 3)))
+      const once = normalizeLayout({ cols, cells }, sizing)
+      expect(normalizeLayout(JSON.parse(JSON.stringify(once)), sizing), `seed step ${n}`).toEqual(once)
+      // Nothing overlaps, and every widget is still there.
+      for (const a of once.cells) for (const b of once.cells) if (a !== b) expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).toBe(false)
+      expect(layoutItems(once).map((i) => i.key).sort()).toEqual(cells.map((c) => c.items[0].key).sort())
+    }
   })
 })

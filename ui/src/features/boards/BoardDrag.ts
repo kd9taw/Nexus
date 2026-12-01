@@ -122,7 +122,7 @@ function boxOf(region: HTMLElement, target: MoveTarget): Box | null {
   if (!cap) return null
   const r = cap.getBoundingClientRect()
   const whole = { left: r.left, top: r.top, width: r.width, height: r.height }
-  if (target.to === 'tab') return whole
+  if (target.to === 'tab' || target.to === 'swap') return whole
   if (target.to === 'split') return target.side === 'left' ? { ...whole, width: r.width / 2 } : { ...whole, left: r.left + r.width / 2, width: r.width / 2 }
   return target.where === 'before' ? { ...whole, height: r.height / 2 } : { ...whole, top: r.top + r.height / 2, height: r.height / 2 }
 }

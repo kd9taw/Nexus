@@ -115,6 +115,7 @@ export function placeWords(target: MoveTarget, nameOfKey: (key: string) => strin
   if (target.to === 'edge') return target.side === 'left' ? t('boardEdit.place.edgeLeft') : target.side === 'right' ? t('boardEdit.place.edgeRight') : target.side === 'top' ? t('boardEdit.place.edgeTop') : t('boardEdit.place.edgeBottom')
   const name = nameOfKey(target.anchor)
   if (target.to === 'tab') return t('boardEdit.place.tab', { name })
+  if (target.to === 'swap') return t('boardEdit.place.swap', { name })
   if (target.to === 'split') return target.side === 'left' ? t('boardEdit.place.left', { name }) : t('boardEdit.place.right', { name })
   return target.where === 'before' ? t('boardEdit.place.above', { name }) : t('boardEdit.place.below', { name })
 }

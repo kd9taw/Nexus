@@ -11563,6 +11563,7 @@ export const ZH: PartialCatalog = {
   "boardEdit.place.above": "{{name}} 上方",
   "boardEdit.place.below": "{{name}} 下方",
   "boardEdit.place.tab": "与 {{name}} 合为标签页",
+  "boardEdit.place.swap": "与 {{name}} 交换位置",
   "boardEdit.place.left": "{{name}} 左侧",
   "boardEdit.place.right": "{{name}} 右侧",
   "boardEdit.place.edgeLeft": "左边缘单独一列",

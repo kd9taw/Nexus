@@ -11565,6 +11565,7 @@ export const ZH_HANT: PartialCatalog = {
   "boardEdit.place.above": "{{name}} 上方",
   "boardEdit.place.below": "{{name}} 下方",
   "boardEdit.place.tab": "與 {{name}} 合為分頁",
+  "boardEdit.place.swap": "與 {{name}} 交換位置",
   "boardEdit.place.left": "{{name}} 左側",
   "boardEdit.place.right": "{{name}} 右側",
   "boardEdit.place.edgeLeft": "左邊緣單獨一欄",

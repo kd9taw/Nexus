@@ -11572,6 +11572,7 @@ export const RU: PartialCatalog = {
   "boardEdit.place.above": "Над «{{name}}»",
   "boardEdit.place.below": "Под «{{name}}»",
   "boardEdit.place.tab": "Вкладкой вместе с «{{name}}»",
+  "boardEdit.place.swap": "Поменять местами с «{{name}}»",
   "boardEdit.place.left": "Слева от «{{name}}»",
   "boardEdit.place.right": "Справа от «{{name}}»",
   "boardEdit.place.edgeLeft": "Отдельный столбец у левого края",
