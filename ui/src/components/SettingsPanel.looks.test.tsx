@@ -149,13 +149,13 @@ const noWrites = (s: Spies) => {
 }
 
 describe('Settings ▸ Workspace ▸ Look', () => {
-  it('is the first thing in Workspace, above UI scale', async () => {
+  it('is the first of the rows it sets in Workspace, above UI scale; only the Layout row (Full or Simple) stands over it', async () => {
     render(<Host start={DEFAULTS} s={spies()} />)
     const g = await row()
     const section = g.closest('fieldset')!
     expect(section.querySelector('legend')?.textContent).toBe(EN['settings.workspace.legend'])
     const labels = Array.from(section.querySelectorAll('.settings-label')).map((n) => n.textContent)
-    expect(labels[0], 'the Look row is not the first row of Workspace').toBe(LOOK)
+    expect(labels.slice(0, 2), 'Layout, then Look, are not the first rows of Workspace').toEqual([EN['settings.workspace.layout.label'], LOOK])
     // Language only renders once a second catalog is installed; UI scale is always there.
     expect(labels.indexOf(EN['settings.workspace.scale.label'])).toBeGreaterThan(0)
   })

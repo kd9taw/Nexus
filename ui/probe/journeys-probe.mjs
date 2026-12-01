@@ -244,6 +244,7 @@ async function run(size, theme, control) {
     await evaluate(CLICK('/^Import$/', `document.querySelector('.import-preview-dialog')`))
     await until(CLICK('/^Close$/', `document.querySelector('.import-preview-dialog')`))
     const result = await until(RESULT)
+    await next() // → Layout (Full or Simple: the step the wizard gained; left as it opens)
     await next() // → Finish
     await evaluate(CLICK('/^Finish/'))
     const settings = await until(SETTINGS)

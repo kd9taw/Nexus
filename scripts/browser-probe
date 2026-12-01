@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|freeboard|freestage|mail
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|freeboard|freestage|mail|simplestop
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -394,6 +394,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         contact and on the air the head, every panel in it and Stop TX keep their height and
                         place to the pixel; a head panel planted a line taller on the air must be caught
                         (ui/probe/headheight-probe.mjs; it builds nothing)
+  --desktop simplestop  the Simple layout on every operating screen in the real app (FT, Tempo, Phone, CW, RTTY, PSK,
+                        JTTY, SSTV, APRS, JS8) at 1280×720 and 1366×768, in every state, with every sheet open
+                        (⋯ Radio, ⚙, the strip's ⋯, Tx ▴, Form ▴, the voice keyer, Filters, Set ▾): Stop TX whole,
+                        topmost and unmoved, one click and Esc each halting once with the sheet still open, no
+                        point of the strip or the dock under a sheet, the promised controls drawn, and FT, CW
+                        and Phone not scrolling; three planted controls it must catch
+                        (ui/probe/simplestop-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -566,14 +573,14 @@ USAGE
 #   9 1471 s: radioframe 492, boardedit 469, txmeterspane 286, seamdrag 124, freeboard 56, activation 44
 # boardeditwide is an ESTIMATE: both attempts were cancelled while it ran (at least 404 s), so it is counted as 600 s;
 # re-cut its shard from its first complete CI time. A new probe goes at the END (it changes no other probe's shard)
-# until the next re-cut. `mail` is APPENDED.
+# until the next re-cut. `mail` and `simplestop` are APPENDED.
 DESKTOP_ALL=(shell stopvisible radioframestage menustop toastcorner digishell boardeditwide boardsafety overlaystop radioframe
   txmeters header alarmcell satstop waterfalls radioframestagecw ftdock topbar ftline boardedit rosterdbl logbook
   journeys areamenu opchip stopabove rttyfit settings sstvlayout txmeterspane perf besttimes radiosetup
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail)
+  mail simplestop)
 
 SCENARIO='stream'
 SHARD=''
@@ -708,6 +715,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = freeboard ] && exec node "$ROOT/ui/probe/freeboard-probe.mjs"
   [ "$DESKTOP" = freestage ] && exec node "$ROOT/ui/probe/freestage-probe.mjs"
   [ "$DESKTOP" = headheight ] && exec node "$ROOT/ui/probe/headheight-probe.mjs"
+  [ "$DESKTOP" = simplestop ] && exec node "$ROOT/ui/probe/simplestop-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"

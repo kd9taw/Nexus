@@ -16,11 +16,15 @@
 //     needed 1962 px in Russian, 1959 in German and 1917 in Spanish on a 1888 px row, more with touch density, and
 //     cut Decode at its end; without the clarifiers every shipped language fits, touch included. FT works split,
 //     not on the clarifiers.
+//   · WHERE THE LINE IS COMPACT (its placement's form, features/widgets/formOption) it is one row of the band, the
+//     tier pills, the dial and ⋯ Radio, at every width: the decode tools stand in the waterfall's own ⚙ sheet where
+//     the board holds a waterfall, else in the line's ⋯ Radio drawer; the station tools stand in the drawer. The
+//     clarifiers stay with the step, which the drawer holds whole ('line': in the tuning strip, never More ▾).
 // A tool has exactly one home at a time: what is not drawn in a home is not drawn there at all.
 import type { BoardTier } from '../../boards/boardGrid'
 
-export type DecodeToolsHome = 'line' | 'waterfall' | 'more'
-export type StationToolsHome = 'line' | 'shell' | 'more'
+export type DecodeToolsHome = 'line' | 'waterfall' | 'more' | 'drawer'
+export type StationToolsHome = 'line' | 'shell' | 'more' | 'drawer'
 export type ClarifiersHome = 'line' | 'more'
 
 export interface ToolHomes {
@@ -39,7 +43,8 @@ export const SHELL_TIERS: ReadonlySet<BoardTier> = new Set<BoardTier>(['md', 'lg
 
 /** The homes of the radio line's two tool groups (see the header). An unknown width class is the
  *  narrowest reading: nothing is placed on a line that may not hold it. */
-export function toolHomes(frameTier: BoardTier | null, widgetsOnBoard: ReadonlySet<string>, hasShellSlot: boolean): ToolHomes {
+export function toolHomes(frameTier: BoardTier | null, widgetsOnBoard: ReadonlySet<string>, hasShellSlot: boolean, compact = false): ToolHomes {
+  if (compact) return { decode: widgetsOnBoard.has('waterfall') ? 'waterfall' : 'drawer', station: 'drawer', clarifiers: 'line' }
   const wide = frameTier != null && WIDE.has(frameTier)
   return {
     decode: wide ? 'line' : widgetsOnBoard.has('waterfall') ? 'waterfall' : 'more',

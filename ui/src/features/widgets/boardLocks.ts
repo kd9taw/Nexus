@@ -27,6 +27,14 @@ export function placeLock(place: string): BoardLock {
   return radioOnAir ? 'air' : (locks.get(place) ?? null)
 }
 
+/** The lock that holds ANY board of this window now: the air's first, then any screen's contest lock. What a
+ *  change of every place at once (the layout, features/layout) reads when it is pressed. */
+export function anyBoardLock(): BoardLock {
+  if (radioOnAir) return 'air'
+  for (const l of locks.values()) if (l === 'contest') return 'contest'
+  return null
+}
+
 /** Whether the radio is on the air, as the window's root reads it. */
 export function setRadioOnAir(on: boolean): void {
   if (radioOnAir === on) return

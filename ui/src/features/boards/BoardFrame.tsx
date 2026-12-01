@@ -44,6 +44,9 @@
 //   · THE CANVAS CAN NEVER COVER THEM. It is one in-flow box between the strip and the dock, it
 //     scrolls its own overflow, and it is a stacking context under both (cockpit-panes.css, THE
 //     BOARD GRID), so nothing a widget draws leaves it or paints over Stop TX.
+//   · IT HOLDS WHICH OF THE SIMPLE LAYOUT'S SHEETS IS OPEN (features/boards/frameSheets), one per frame, and hands
+//     that to what stands in it. A value in context only: the frame draws no sheet, and gains no element, no
+//     attribute and no change of order for it. The strip and the dock are the same elements with the same props.
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { BoardCanvas, BoardHead, type BoardItemContext } from './BoardCanvas'
 import type { Board, BoardCatalog } from './boardSchema'
@@ -52,6 +55,7 @@ import { FRAMES, type OperatingFrameId } from './frames'
 import { useDockPark } from './useDockPark'
 import { useBoardWindow } from './useBoardWindow'
 import { useBoardEdit } from './boardEditMode'
+import { FrameSheetsProvider, useFrameSheetsState } from './frameSheets'
 import { classifyViewport } from '../../useViewport'
 
 interface CanvasProps {
@@ -112,6 +116,10 @@ export interface FrameInfo {
   widgets: ReadonlySet<string>
   /** The frame folds its dock into the flow (`data-fold`): absent outside a frame. */
   fold?: boolean
+  /** What the board stores for its placements, by key (their declared options): a panel may read a neighbour's
+   *  (the waterfall asks whether the radio line is compact, to know which of them holds the decode tools). Never
+   *  read by the strip or the dock. */
+  settings?: Board['settings']
 }
 const NO_FRAME: FrameInfo = Object.freeze({ tier: null, width: null, widgets: new Set<string>() })
 const FrameCtx = createContext<FrameInfo>(NO_FRAME)
@@ -173,9 +181,11 @@ export function BoardFrame(props: BoardFrameProps) {
   // Edit mode, where it is the board at this frame's place that is edited: an operating frame's place is its own id,
   // a free frame's the place it was given (none: never edited).
   const edit = useBoardEdit(props.frame === 'free' ? (props.place ?? null) : props.frame)
+  // The Simple layout's sheets (see the header): state only.
+  const sheets = useFrameSheetsState(ref)
   const info = useMemo<FrameInfo>(() => {
     const ids = [...Object.values(board.layouts ?? {}), ...Object.values(board.head ?? {})].flatMap((l) => l?.cells.flatMap((c) => c.items.map((i) => i.widget)) ?? [])
-    return { tier, width: win.width, widgets: new Set(ids), fold }
+    return { tier, width: win.width, widgets: new Set(ids), fold, settings: board.settings }
   }, [board, tier, win.width, fold])
   const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel, windowTier: props.windowTier === true }
   const canvas = <BoardCanvas {...region} onTier={props.onCanvasTier} edit={edit} />
@@ -198,10 +208,12 @@ export function BoardFrame(props: BoardFrameProps) {
           has its factory board's key (`base`), so the first change to a factory board remounts nothing above the
           transmit strip (the waterfall keeps its picture, a menu's ids stay). */}
       <FrameCtx.Provider value={info}>
-        <BoardHead key={props.board.base ?? props.board.id} {...region} edit={edit} divider={props.headDivider === true} onHeadFill={props.onHeadFill} />
-        {props.strip}
-        {canvas}
-        {props.dock}
+        <FrameSheetsProvider value={sheets}>
+          <BoardHead key={props.board.base ?? props.board.id} {...region} edit={edit} divider={props.headDivider === true} onHeadFill={props.onHeadFill} />
+          {props.strip}
+          {canvas}
+          {props.dock}
+        </FrameSheetsProvider>
       </FrameCtx.Provider>
     </main>
   )

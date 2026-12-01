@@ -19,7 +19,7 @@ import { JA } from '../../i18n/ja'
 import { RU } from '../../i18n/ru'
 import { ZH } from '../../i18n/zh'
 import { ZH_HANT } from '../../i18n/zh-hant'
-import { BOX_OPTIONS, TEXT_SIZE_OPTION, WIDGET_GROUPS, WIDGET_GROUP_LABEL, WIDGET_PALETTE } from './palette'
+import { BOX_OPTIONS, FORM_WIDGETS, TEXT_SIZE_OPTION, WIDGET_GROUPS, WIDGET_GROUP_LABEL, WIDGET_PALETTE } from './palette'
 import { WIDGETS, WIDGET_CATALOG } from './registry'
 import { WidgetView } from './WidgetView'
 import { FULL_LENT, resetWidgetStores } from './widgets.testkit'
@@ -46,7 +46,7 @@ describe('none is missing', () => {
   })
 
   it('every line and every group heading is in all nine catalogues, and no two widgets of one screen read the same', () => {
-    const keys = [...WIDGETS.map((w) => `palette.describe.${w.id}`), ...WIDGET_GROUPS.map((g) => `palette.group.${g}`), 'palette.option.textSize']
+    const keys = [...WIDGETS.map((w) => `palette.describe.${w.id}`), ...WIDGET_GROUPS.map((g) => `palette.group.${g}`), 'palette.option.textSize', 'palette.option.form']
     for (const [lang, cat] of Object.entries({ EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT })) {
       for (const k of keys) expect(((cat as Record<string, string>)[k] ?? '').trim().length, `${lang} lacks ${k}`).toBeGreaterThan(1)
     }
@@ -57,9 +57,10 @@ describe('none is missing', () => {
       expect(Array.isArray(w.options), w.id).toBe(true)
       expect(typeof w.remote, `${w.id}: remote`).toBe('boolean')
       // A shared box: its text size, and what a Conditions board stores for it. The Conditions map: its goal and pins.
-      expect(w.options.map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale', 'tabs', 'shown'] : w.id === 'conditionsMap' ? ['intent', 'pins'] : [])
+      // The panels a Simple board holds compact: their form, full or compact.
+      expect(w.options.map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale', 'tabs', 'shown'] : w.id === 'conditionsMap' ? ['intent', 'pins'] : FORM_WIDGETS.includes(w.id) ? ['form'] : [])
       // What a panel's ⚙ offers has a name; what its screen sets for itself has none.
-      expect(w.options.filter((o) => o.label).map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale'] : [])
+      expect(w.options.filter((o) => o.label).map((o) => o.key), w.id).toEqual(w.source === 'box' ? ['textScale'] : FORM_WIDGETS.includes(w.id) ? ['form'] : [])
       for (const o of w.options) if (o.label) expect(o.label().length, `${w.id}.${o.key}`).toBeGreaterThan(2)
       // The engine's copy is the same declaration without its name.
       expect(WIDGET_CATALOG.get(w.id)!.options, w.id).toEqual(w.options.map(({ label: _l, ...spec }) => spec))

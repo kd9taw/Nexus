@@ -157,15 +157,15 @@ const keyOfWidget = (s: BoardEditSession, widget: string): string | null => item
 
 /**
  * WHAT THE PALETTE LISTS: every widget the board being edited may hold, and nothing else. The one rule is the
- * engine's own (boardSchema `widgetAllowed`, and a widget bound to other homes left out), so the list is exactly what
- * `addWidget` would take: a mode's own panels and the shared ones on its board, never another mode's, and on a free
- * board nothing that transmits. Grouped in the palette's order, by name inside a group.
+ * engine's own (boardSchema `widgetAllowed`, and a widget bound to other homes or never offered left out), so the
+ * list is exactly what `addWidget` would take: a mode's own panels and the shared ones on its board, never another
+ * mode's, and on a free board nothing that transmits. Grouped in the palette's order, by name inside a group.
  */
 export function paletteFor(frame: FrameId, home: string, board: Board | undefined): PaletteEntry[] {
   const on = new Set(itemsOf(board).map((i) => i.widget))
   return WIDGETS.filter((w) => {
     const spec = WIDGET_CATALOG.get(w.id)
-    return spec != null && widgetAllowed(spec, frame) && (!spec.homes || spec.homes.includes(home))
+    return spec != null && !spec.unlisted && widgetAllowed(spec, frame) && (!spec.homes || spec.homes.includes(home))
   })
     .map((w) => ({ id: w.id, name: w.title, describe: w.describe, group: w.group, groupLabel: WIDGET_GROUP_LABEL[w.group](), role: w.role, on: on.has(w.id) && !WIDGET_CATALOG.get(w.id)?.multiple, minWidthEm: w.minWidthEm ?? CELL_MIN_EM }))
     .sort((a, b) => WIDGET_GROUPS.indexOf(a.group) - WIDGET_GROUPS.indexOf(b.group) || a.name.localeCompare(b.name))

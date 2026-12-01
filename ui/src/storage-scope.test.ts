@@ -36,6 +36,9 @@ export const PER_SURFACE = [
   'nexus.cw.scopeView',
   'nexus.phone.scopeView',
   'nexus-ui-scale-mode',
+  // The Simple layout's own UI scale choice (features/layout `layoutKey`; useScale): per window like Full's,
+  // and never Full's key, so a switch of layout writes nothing of the other's.
+  'nexus-ui-scale-mode-simple',
   // APRS's body (layout L7): the station list column's width and the side the map stands on —
   // statements about THIS window's shape, like Connect's rail widths and Operate's rail side.
   // The APRS map's own choices: its map, view and filters (features/aprsMap), and its Layers
@@ -51,6 +54,8 @@ export const PER_SURFACE = [
   // window's choices and keeps its own from its first change. The library of boards itself is one for the
   // station's windows, and durable (features/durableStore `nexus.boards.library`).
   'nexus.boards.place',
+  // The same, for the Simple layout (features/layout): each layout remembers its own boards.
+  'nexus.boards.place-simple',
   // Conditions' board record (features/conditions/conditionsBoardState): the board THIS window shows, the
   // operator's changes beside each factory board and the personal board migrated from its old layout.
   'nexus.conditions.boards',
@@ -187,6 +192,8 @@ export const PER_SURFACE = [
   'nexus.operate.railSide',
   // The callsign tags on Operate's waterfall: what THIS window's waterfall draws.
   'nexus.operate.waterfallCalls',
+  // …and on a waterfall placed compact (a Simple board's), its own answer: off until the operator turns them on.
+  'nexus.operate.waterfallCalls-compact',
   'nexus.operateLayout',
   'nexus.ota.bandFilter',
   // The continent and country filters: what THIS board shows, like the band and mode beside them.
@@ -314,6 +321,12 @@ const SHARED = [
   'nexus.decodes.countryExclude.continents',
   'nexus.navOrder', // left-rail section order — a person/station preference, same in every window
   'nexus-density',
+  // The layout, Full or Simple (features/layout): one word per computer, followed by every window of it, and
+  // whether the one-time small-screen offer was made. Simple's own Logbook columns are kept beside them
+  // (features/simpleLogColumns): Full's are the station's, in settings.json.
+  'nexus-layout',
+  'nexus-layout-offered',
+  'nexus.logbook.columns.simple',
   // Text size (#215): a fact about this screen and the eyes in front of it, like density. A
   // pop-out showing a different size from the window that spawned it would read as broken.
   'nexus-text-size',
@@ -645,6 +658,9 @@ const INDIRECT: Record<string, string[]> = {
   // unscoped layout key — which no test could catch, since its literal would not be in the
   // classification either.
   'features/paneLayout.ts:spec': [],
+  // The per-layout records (features/layout `layoutKey`): Full's key as it always was, and Simple's own.
+  'features/boards/boardStore.ts:boardPlacesKey': ['nexus.boards.place', 'nexus.boards.place-simple'],
+  'useScale.ts:layoutKey': ['nexus-ui-scale-mode', 'nexus-ui-scale-mode-simple'],
   // A board head's divider (components/ftScreen useHeadFill): each framed screen's own record.
   'components/ftScreen.tsx:key': ['nexus.ft.headFill', 'nexus.phone.headFill', 'nexus.cw.headFill', 'nexus.rtty.headFill', 'nexus.psk.headFill', 'nexus.jtty.headFill', 'nexus.sstv.headFill', 'nexus.tempo.headFill', 'nexus.js8.headFill'],
   // Phone's and CW's board arrangement and hidden readouts (radioScreen `useRadioArrangement`, `useRadioReadouts`),
@@ -914,6 +930,19 @@ describe('call sites agree with the classification', () => {
     expect(cond).toContain("const KEY = 'nexus.conditions.boards'")
     expect(cond).toContain("export const STAGE_RECORD_KEY = 'nexus.stage.conditions'")
     expect(cond).toContain('export type RecordKey = typeof KEY | typeof STAGE_RECORD_KEY')
+    // The per-layout records: the base key is a literal in its module, routed through `layoutKey`, whose Simple
+    // form is the base with `-simple` (a hyphen: a dot is the window scope's separator).
+    const store = readFileSync(join(SRC, 'features/boards/boardStore.ts'), 'utf8')
+    expect(store).toContain("export const BOARD_PLACES_KEY = 'nexus.boards.place'")
+    expect(store).toContain('layoutKey(BOARD_PLACES_KEY, layout)')
+    const scale = readFileSync(join(SRC, 'useScale.ts'), 'utf8')
+    expect(scale).toContain("const MODE_KEY = 'nexus-ui-scale-mode'")
+    expect(scale).toContain('layoutKey(MODE_KEY, layout)')
+    expect(readFileSync(join(SRC, 'features/layout.ts'), 'utf8')).toContain("return l === 'simple' ? `${key}-simple` : key")
+    for (const seam of ['features/boards/boardStore.ts:boardPlacesKey', 'useScale.ts:layoutKey']) {
+      const [full, simple] = INDIRECT[seam]
+      expect(simple).toBe(`${full}-simple`)
+    }
     // The Spots view's remembered lists: each key is passed to the hook, and named in the hand-off's list.
     const spotsBoard = readFileSync(join(SRC, 'components/SpotsPanel.tsx'), 'utf8')
     for (const k of INDIRECT['useRememberedList.ts:key']) {

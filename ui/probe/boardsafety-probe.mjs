@@ -31,6 +31,8 @@
 //      stop layer where an overlay covers it, components/StopLayer.tsx) and one real click on it must stop once.
 //      Whatever is drawn outside the app (a portal) is listed; where a portal covers Stop TX the same opener is
 //      opened again without the stop layer and what escapes is printed.
+// CHECKS 1–3 AND H ALSO RUN IN THE SIMPLE LAYOUT (src/features/layout.ts), every frame at 1280×720 and 1366×768 on the
+// empty and the fullest board, with FT's strip and dock in the forms Simple gives them (a red if not; the other frames' docks are the page's stand-ins).
 // THE CONTROLS, run every time, each of which must be caught or the probe says its check cannot fail:
 //   · `plant=overlap`: the canvas drawn down over the dock and above it (check 2);
 //   · `plant=dockover`: in FT with the frame scrolling (1920×600, where its dock is parked, not folded), the dock
@@ -60,6 +62,10 @@ let putBackRows = 0
 /** The floor, 1080p, and 1440p, where the canvas is wide enough for the xl layouts (6 to 12 tracks). */
 const SIZES = [BELOW_FLOOR, FHD, QHD]
 const MENU_FRAMES = ['cw', 'ft']
+/** THE SIMPLE LAYOUT'S AXIS (src/features/layout.ts): the two sizes it is designed for, every frame, the empty and the
+ *  fullest board, with the strip and the dock in the forms Simple gives them there (the page's `layout=simple`). */
+const SIMPLE_SIZES = [{ w: 1280, h: 720, scale: 1, name: '1280×720' }, { w: 1366, h: 768, scale: 1, name: '1366×768' }]
+const SIMPLE_BOARDS = ['empty', 'full']
 const E = 0.75
 /** Portals that may stand over Stop TX without a mirror in the stop layer, each with the reason. EMPTY: any
  *  portal drawn over any point of a transmit control, with no mirror, is a red. */
@@ -304,17 +310,25 @@ async function sweepBoard(page, at) {
 /** Checks 1–3 over every board of every frame at every size. */
 async function sweepAll() {
   let cases = 0
-  for (const size of SIZES) {
+  for (const [size, layout] of [...SIZES.map((s) => [s, null]), ...SIMPLE_SIZES.map((s) => [s, 'simple'])]) {
     for (const frame of FRAMES) {
-      const page = await open(size, { frame, board: 'empty' })
+      const page = await open(size, { frame, board: 'empty', ...(layout ? { layout } : {}) })
       if (!page) {
         console.error(`boardsafety-probe: ${frame} at ${size.name} never drew`)
         code = 2
         continue
       }
       const rects = []
-      for (const name of BOARDS) {
-        const at = `${frame} / ${name} / ${size.name}`
+      // In Simple the forms that matter must be the ones drawn: FT's strip and dock.
+      if (layout) {
+        const forms = await page.evaluate(`[document.querySelector('.cockpit-ftstrip')?.dataset.stripForm ?? null, document.querySelector('.cockpit-txdock')?.dataset.dockForm ?? null, document.documentElement.getAttribute('data-layout')]`)
+        console.log(`boardsafety-probe: ${frame} / Simple / ${size.name}: strip ${forms[0]}, dock ${forms[1]}`)
+        // (Only FT's dock is the real one on this page; every other frame's is the page's stand-in.)
+        if (frame === 'ft' && forms[1] !== 'simple') fail(`${frame} / Simple / ${size.name}`, `the dock is in its "${forms[1]}" form, not Simple's`)
+        if (frame === 'ft' && forms[0] !== 'simple' && forms[0] !== 'simpleTwo') fail(`${frame} / Simple / ${size.name}`, `the strip is in its "${forms[0]}" form, not Simple's`)
+      }
+      for (const name of layout ? SIMPLE_BOARDS : BOARDS) {
+        const at = `${frame} / ${name} / ${size.name}${layout ? ' / Simple' : ''}`
         if (!(await page.show(name))) {
           console.error(`boardsafety-probe: ${at} never drew`)
           code = 2
@@ -329,7 +343,7 @@ async function sweepAll() {
       // no head; the transmit strip stands under the head, so a board WITH one is measured on its own, next.)
       const [first] = rects
       for (const [name, rect] of rects.slice(1)) {
-        if (['x', 'y', 'w', 'h'].some((k) => Math.abs(rect[k] - first[1][k]) > 0.5)) fail(`${frame} / ${size.name}`, `Stop TX stands at ${JSON.stringify(rect)} on ${name}, ${JSON.stringify(first[1])} on ${first[0]}`)
+        if (['x', 'y', 'w', 'h'].some((k) => Math.abs(rect[k] - first[1][k]) > 0.5)) fail(`${frame} / ${size.name}${layout ? ' / Simple' : ''}`, `Stop TX stands at ${JSON.stringify(rect)} on ${name}, ${JSON.stringify(first[1])} on ${first[0]}`)
       }
       // 3b. UNDER A HEAD THE GATE PUT BACK. A stored board that lacks the radio line gets it back as its head's first
       // row, so these two boards draw a head: the radio line alone, and the radio line over a feed. Stop TX then stands

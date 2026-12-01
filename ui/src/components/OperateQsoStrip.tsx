@@ -29,6 +29,17 @@ import { FtStopControl } from './FtStopControl'
 //     Stop TX, and ATU is always drawn (disabled, with its reason, where the radio reports no tuner),
 //     so Stop TX's left edge does not depend on the rig. Line 1 is the line that parks.
 //   · NOTHING HERE CHANGES WHAT IS SENT OR WHEN: every control keeps the handler it had.
+//   · THE SIMPLE LAYOUT HAS ITS OWN TWO FORMS (`simple`, `simpleTwo`), CHOSEN IN CODE FROM THE LAYOUT AND THE FRAME'S
+//     WIDTH CLASS (features/boards/simpleForm), never from a board. ONE LINE: the ARM cell exactly as Full draws it
+//     (the same element, order, faces and handlers, so Stop TX's left edge is where Full's is), the role, the
+//     rotator's cell where a rotator is set up (always drawn: its own Stop rotation must not need a press), the
+//     short state, the message-and-note cell (an alarm always has a place on the line), and ⋯. Behind ⋯, in a sheet
+//     under the strip and over the canvas: the free text and Send, the period, Skip Tx1, the countdown, Drive and
+//     the amplifier's controls: Full's own cells, the same elements with the same handlers. The TX meters are the
+//     dock's in these forms. They are decided the way Full's are, from fixed widths (`fitSimpleForm`), and where
+//     neither fits the strip is Full's `four` or `five`, with Drive and the amplifier's controls on a last line of
+//     their own (the dock keeps the meters there, and there is no ⋯ to hold them). FULL'S FORMS, `stripLines` AND `fitForm` ARE NOT TOUCHED BY
+//     ANY OF THIS: in the Full layout the strip takes the branches it always took and draws the same tree.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '../i18n'
 import { catSaysTxOff } from '../features/catDetail'
@@ -44,6 +55,9 @@ import { withErrorToast } from '../toast'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import { classifyViewport, useViewportClass, useViewportSize } from '../useViewport'
+import { useSimpleForm } from '../features/boards/simpleForm'
+import { useFrameSheets } from '../features/boards/frameSheets'
+import { AnchoredSheet, SheetButton, useSheetDomId, useSheetOwner } from './FrameSheet'
 import './ftStrip.css'
 
 /** `TX` on the now-sending label and `AUTO-CQ` on the run pill are annunciator tokens, not
@@ -56,6 +70,8 @@ const RX_SHORT = 'RX'
 const TX_SHORT = 'TX'
 /** The note cell's count of what else is waiting, a token like the alarm cell's "+N". */
 const moreToken = (n: number) => `+${n}`
+/** The face of the Simple strip's sheet button: an ellipsis, named by its label. */
+const MORE_FACE = '⋯'
 
 /** Below this the rig's RX filter is too narrow for an FT8/FT4 window and decodes are being
  * thrown away wholesale — a CW or RTTY filter left in, or a SmartSDR slice narrowed at the
@@ -165,6 +181,98 @@ export function fitForm(w: StripWidths, meters: boolean, rotor = false): StripFo
   const fits = (form: StripForm) =>
     stripLines(form, meters, rotor).every((line) => line.reduce((sum, id) => sum + width(form, id), 0) + w.gap * (line.length - 1) <= w.room + 0.5)
   return FORMS.find(fits) ?? 'five'
+}
+
+/** THE SIMPLE LAYOUT'S FORMS (see the header): `simple` one line; `simpleTwo` two (a long language, Larger text, or
+ *  a wide rotator cell), the contact's cells on the second. */
+export type SimpleStripForm = 'simple' | 'simpleTwo'
+export const SIMPLE_FORMS: readonly SimpleStripForm[] = ['simple', 'simpleTwo']
+/** Whatever the strip is drawn in: one of Full's forms, or one of Simple's. */
+export type AnyStripForm = StripForm | SimpleStripForm
+const isSimpleForm = (form: AnyStripForm): form is SimpleStripForm => form === 'simple' || form === 'simpleTwo'
+
+type SimpleCellId = CellId | 'more'
+
+/** The cells of each line of a Simple form, in order. LINE 1 OPENS WITH THE ARM CELL in both, and the rotator's cell
+ *  (where the host draws one) and ⋯ are on line 1 in both, so neither is ever a press or a line away. */
+export function simpleStripLines(form: SimpleStripForm, rotor = false): SimpleCellId[][] {
+  const r: SimpleCellId[] = rotor ? ['rotor'] : []
+  return form === 'simple' ? [['arm', 'role', ...r, 'state', 'msgnote', 'more']] : [['arm', 'role', ...r, 'more'], ['state', 'msgnote']]
+}
+
+/** What a Simple form is decided from, in rendered px: as `StripWidths`, for the cells the Simple line holds. `msg`
+ *  is the message-and-note cell's floor (it takes what the line leaves over it), `more` the ⋯ cell's fixed width. */
+export interface SimpleStripWidths {
+  room: number
+  gap: number
+  arm: number
+  role: number
+  rotor: number
+  stateShort: number
+  msg: number
+  more: number
+}
+
+/** THE SIMPLE FORM, DECIDED LIVE, as `fitForm` decides Full's: the first of `SIMPLE_FORMS` whose every line fits.
+ *  Every width it reads is set by the language, the text size, the window and the rotator's setup, never by a
+ *  contact, an alarm or a key-down. Neither fits: null, and the strip is drawn in Full's last resorts. */
+export function fitSimpleForm(w: SimpleStripWidths, rotor = false): SimpleStripForm | null {
+  const width = (id: SimpleCellId): number => (id === 'state' ? w.stateShort : id === 'msgnote' ? w.msg : id === 'arm' ? w.arm : id === 'role' ? w.role : id === 'rotor' ? w.rotor : id === 'more' ? w.more : 0)
+  const fits = (form: SimpleStripForm) => simpleStripLines(form, rotor).every((line) => line.reduce((sum, id) => sum + width(id), 0) + w.gap * (line.length - 1) <= w.room + 0.5)
+  return SIMPLE_FORMS.find(fits) ?? null
+}
+
+/** The Simple cells' widths as drawn now, or null where nothing is laid out. The ARM, role and rotator cells are on
+ *  a line in every form the Simple layout can draw (its own two, and Full's `four` and `five`); the rest are read
+ *  off the ruler, so the fit can be re-decided from any of them. */
+function measureSimpleStrip(strip: HTMLElement): SimpleStripWidths | null {
+  const line = strip.querySelector<HTMLElement>(':scope > .ftstrip-line')
+  const ruler = strip.querySelector<HTMLElement>(':scope > .ftstrip-ruler')
+  if (!line || !ruler || line.offsetWidth < 2) return null
+  const lineBox = line.getBoundingClientRect()
+  const cz = (strip as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom
+  const z = typeof cz === 'number' && cz > 0 ? cz : lineBox.width / line.offsetWidth
+  const px = (v: string) => (parseFloat(v) || 0) * z
+  const cell = (id: SimpleCellId) => strip.querySelector<HTMLElement>(`:scope > .ftstrip-line > [data-cell="${id}"]`)
+  const outer = (e: HTMLElement | null) => {
+    if (!e) return 0
+    const cs = getComputedStyle(e)
+    return e.getBoundingClientRect().width + px(cs.marginLeft) + px(cs.marginRight)
+  }
+  const arm = cell('arm')
+  const role = cell('role')
+  if (!arm || !role) return null
+  const rule = (k: string) => ruler.querySelector<HTMLElement>(`[data-w="${k}"]`)?.getBoundingClientRect().width ?? 0
+  return { room: lineBox.width, gap: px(getComputedStyle(line).columnGap), arm: outer(arm), role: outer(role), rotor: outer(cell('rotor')), stateShort: rule('stateShort'), msg: rule('msgSimple'), more: rule('more') }
+}
+
+/** The Simple layout's fit, live (`on`: the layout is Simple at this width). `'none'`: neither Simple form fits.
+ *  Before the strip is first measured: the one-line form. Off, it reads and watches nothing. The rotator's width,
+ *  once seen, is held, for `useStripForm`'s reason. */
+function useSimpleStripFit(ref: RefObject<HTMLElement | null>, on: boolean, rotor: boolean): SimpleStripForm | 'none' | null {
+  const [live, setLive] = useState<SimpleStripForm | 'none' | null>(null)
+  const rotorSeen = useRef(0)
+  if (!rotor || !on) rotorSeen.current = 0
+  const decide = () => {
+    const strip = on ? ref.current : null
+    const w = strip && measureSimpleStrip(strip)
+    if (!w) return
+    rotorSeen.current = Math.max(rotorSeen.current, w.rotor)
+    const form = fitSimpleForm({ ...w, rotor: rotorSeen.current }, rotor) ?? 'none'
+    setLive((cur) => (cur === form ? cur : form))
+  }
+  const decideRef = useRef(decide)
+  decideRef.current = decide
+  useLayoutEffect(() => decideRef.current())
+  useLayoutEffect(() => {
+    const strip = ref.current
+    if (!on || !strip || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => decideRef.current())
+    ro.observe(strip)
+    for (const cell of strip.querySelectorAll(':scope > .ftstrip-line > [data-cell]')) ro.observe(cell)
+    return () => ro.disconnect()
+  })
+  return on ? (live ?? 'simple') : null
 }
 
 /** The strip's widths as drawn now, or null where nothing is laid out (a keep-alive host under [hidden], jsdom). */
@@ -683,7 +791,16 @@ export function OperateQsoStrip({
   // `.cockpit-ftstrip[data-fold='on']`), so its first line parks at the foot at every scroll position.
   const { fold } = useFrameInfo()
   const meters = (telemetry != null || power != null) && !metersInDock
-  const form = useStripForm(stripRef, stripForm(tier), meters, rotor != null)
+  const fullForm = useStripForm(stripRef, stripForm(tier), meters, rotor != null)
+  // THE SIMPLE LAYOUT'S FORM (see the header): by the layout and the frame's width class alone. Where neither Simple
+  // form fits, Full's last resorts, as Full fits them.
+  const simple = useSimpleForm()
+  const simpleFit = useSimpleStripFit(stripRef, simple, rotor != null)
+  const form: AnyStripForm = simpleFit == null ? fullForm : simpleFit === 'none' ? (fullForm === 'five' ? 'five' : 'four') : simpleFit
+  const sheets = useFrameSheets()
+  const sheetId = useSheetDomId()
+  useSheetOwner('strip')
+  const sheetOpen = isSimpleForm(form) && sheets.open === 'strip'
   const short = form !== 'wide' && form !== 'shared'
   const critical = useCriticalLane()
   useRevealFocus(stripRef)
@@ -1151,14 +1268,47 @@ export function OperateQsoStrip({
     },
   }
 
-  const lines = stripLines(form, meters, rotor != null)
+  // ⋯: the Simple forms' one new cell, the toggle of the strip's sheet. It fires nothing else.
+  const moreCell = (
+    <div key="more" data-cell="more" className="ftstrip-cell ftstrip-more">
+      <SheetButton sheet="strip" controls={sheetId} aria-label={t('simple.strip.more.aria')} title={t('simple.strip.more.title')}>
+        {MORE_FACE}
+      </SheetButton>
+    </div>
+  )
+  const lines: SimpleCellId[][] = isSimpleForm(form) ? simpleStripLines(form, rotor != null) : stripLines(form, meters, rotor != null)
   return (
     <section ref={stripRef} className={`cockpit-qso cockpit-ftstrip panel${radio ? (onAir ? ' tx' : ' rx') : ''}`} data-strip-form={form} data-fold={fold ? 'on' : undefined}>
       {lines.map((line, i) => (
         <div key={i} className="ftstrip-line">
-          {line.map((c) => cells[c]())}
+          {line.map((c) => (c === 'more' ? moreCell : cells[c]()))}
         </div>
       ))}
+      {/* WHERE NEITHER SIMPLE FORM FITS, the strip is Full's four or five lines and has no ⋯; the dock still draws the
+          meters there (it is still in its Simple form), so Full's meters cell, where Drive and the amplifier's
+          controls stand, is not on a line. They are given a last line of their own: the same element the sheet
+          draws, so Drive is never drawn nowhere. By the layout and the fit alone, as every line is. */}
+      {simpleFit === 'none' && power != null && (
+        <div className="ftstrip-line">
+          <div data-cell="power" className="ftstrip-cell ftstrip-power">
+            {power}
+          </div>
+        </div>
+      )}
+      {/* THE SIMPLE FORMS' SHEET, while ⋯ is pressed open: Full's own free-text, period and power cells, the same
+          elements with the same handlers, out of the flow under the strip and over the canvas, capped at the room
+          the dock leaves (components/FrameSheet). Opening or closing it sends nothing and moves nothing. */}
+      {sheetOpen && (
+        <AnchoredSheet sheet="strip" id={sheetId} edge="top" label={t('simple.strip.more.aria')} className="ftstrip-sheet">
+          {cells.free()}
+          {cells.period()}
+          {power != null && (
+            <div data-cell="power" className="ftstrip-cell ftstrip-power">
+              {power}
+            </div>
+          )}
+        </AnchoredSheet>
+      )}
       {/* The ruler `useStripForm` reads the fixed cells' widths off, in the strip's own fonts: never seen or heard. */}
       <div className="ftstrip-ruler" aria-hidden="true">
         <span data-w="state" />
@@ -1166,6 +1316,9 @@ export function OperateQsoStrip({
         <span data-w="msg" />
         <span data-w="note" />
         <span data-w="noteTight" />
+        {/* The Simple fit's two marks, drawn only in the Simple layout: Full's ruler is as it always was. */}
+        {simple && <span data-w="msgSimple" />}
+        {simple && <span data-w="more" />}
       </div>
     </section>
   )

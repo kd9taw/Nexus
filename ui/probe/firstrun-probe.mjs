@@ -209,7 +209,8 @@ async function run(size, control) {
     const about = await evaluate(ABOUT(control))
     if (control) {
       await evaluate(CLICK('/^New to the hobby/'))
-      for (let i = 0; i < 4; i++) { await evaluate(CLICK('/^Next/')); await sleep(250) }
+      // Five steps before Finish since the wizard gained its Layout step (Full or Simple).
+      for (let i = 0; i < 5; i++) { await evaluate(CLICK('/^Next/')); await sleep(250) }
       await evaluate(CLICK('/^Finish/'))
       await until(`!!document.querySelector('.gsg-dialog')`)
       await sleep(500)
@@ -218,7 +219,7 @@ async function run(size, control) {
       return { about, walk }
     }
     await evaluate(CLICK('/^New to the hobby/'))
-    for (let i = 0; i < 4; i++) { await evaluate(CLICK('/^Next/')); await sleep(250) }
+    for (let i = 0; i < 5; i++) { await evaluate(CLICK('/^Next/')); await sleep(250) }
     const finish = await until(FINISH)
     await evaluate(`window.__errs = []; addEventListener('error', (e) => __errs.push('E ' + e.message + ' ' + String(e.error?.stack).slice(0, 600))); addEventListener('unhandledrejection', (e) => __errs.push('R ' + String(e.reason))); const ce = console.error; console.error = (...a) => { __errs.push('C ' + a.map(String).join(' ').slice(0, 300)); ce(...a) }; 1`)
     await evaluate(CLICK('/^Finish/'))

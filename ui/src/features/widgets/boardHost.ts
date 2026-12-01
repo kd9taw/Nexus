@@ -14,6 +14,9 @@
 //   · NOTHING HERE CAN PUT A BOARD IN ANOTHER HOME OR FRAME: every change goes through the library's own
 //     operations (features/boards/boardLibrary), and what a place shows is `boardInUse`'s answer, which is
 //     always a board of the place's own home or one of its factory boards.
+//   · EACH LAYOUT HAS ITS OWN PLACES (features/layout): a switch of layout reads the other layout's places and
+//     writes nothing, and the library is the one both share. Where a place remembers nothing, Simple shows the
+//     home's Simple board where it has one (features/widgets/factoryBoards `factoryBoardsFor`), Full its stock one.
 //   · NOTHING HERE DRAWS OR TRANSMITS. A board names widgets; the frame's strip and dock come from code.
 //
 // The codebase's store pattern (module state + listeners + useSyncExternalStore): one per window.
@@ -36,7 +39,8 @@ import {
   type BoardPlaces,
   storedBoardIds,
 } from '../boards/boardStore'
-import { factoryBoards, factoryIdsOf } from './factoryBoards'
+import { currentLayout, subscribeLayout, useLayout } from '../layout'
+import { factoryBoardsFor, factoryIdsOf } from './factoryBoards'
 import { WIDGET_CATALOG } from './registry'
 
 interface LibraryState {
@@ -58,7 +62,16 @@ const tell = () => {
 
 const read = (): LibraryState => loadBoardLibrary(WIDGET_CATALOG, factoryIdsOf)
 const current = (): LibraryState => (state ??= read())
-const currentPlaces = (): BoardPlaces => (places ??= loadBoardPlaces())
+/** The layout `places` was read for: a switch of layout reads the other layout's own record. */
+let placesLayout = currentLayout()
+function currentPlaces(): BoardPlaces {
+  const layout = currentLayout()
+  if (places == null || placesLayout !== layout) {
+    placesLayout = layout
+    places = loadBoardPlaces(layout)
+  }
+  return places
+}
 
 /** Another window saved the library: read it again. */
 function onStorage(e: StorageEvent) {
@@ -67,12 +80,22 @@ function onStorage(e: StorageEvent) {
   tell()
 }
 
+let unsubscribeLayout: (() => void) | null = null
+
 function subscribe(l: () => void): () => void {
-  if (listeners.size === 0 && typeof window !== 'undefined') window.addEventListener('storage', onStorage)
+  if (listeners.size === 0) {
+    if (typeof window !== 'undefined') window.addEventListener('storage', onStorage)
+    // The layout switched: the places are the other layout's now (read on the next ask), so every place draws again.
+    unsubscribeLayout = subscribeLayout(tell)
+  }
   listeners.add(l)
   return () => {
     listeners.delete(l)
-    if (listeners.size === 0 && typeof window !== 'undefined') window.removeEventListener('storage', onStorage)
+    if (listeners.size === 0) {
+      if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage)
+      unsubscribeLayout?.()
+      unsubscribeLayout = null
+    }
   }
 }
 
@@ -106,10 +129,11 @@ export function changeBoardLibrary(edit: (library: BoardLibrary) => BoardLibrary
 
 /** Show board `id` in a place of this window. A name that is no place changes nothing. */
 export function showBoard(place: string, id: string): void {
-  const next = withBoardInUse(currentPlaces(), place, id)
-  if (next === places) return
+  const before = currentPlaces()
+  const next = withBoardInUse(before, place, id)
+  if (next === before) return
   places = next
-  saveBoardPlaces(next)
+  saveBoardPlaces(next, placesLayout)
   tell()
 }
 
@@ -134,10 +158,11 @@ export function useBoardLibrary(): BoardLibrary {
 export function useBoardInUse(place: string): Board | null {
   const library = useBoardLibrary()
   const here = useSyncExternalStore(subscribe, currentPlaces)
+  const layout = useLayout()
   return useMemo(() => {
     const home = placeHome(place)
-    return home == null ? null : boardInUse(library, here, place, factoryBoards(home))
-  }, [library, here, place])
+    return home == null ? null : boardInUse(library, here, place, factoryBoardsFor(home, layout))
+  }, [library, here, place, layout])
 }
 
 /** The board of the operator's own a place shows, where the board it remembers IS one of its home's own boards; null
