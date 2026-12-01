@@ -42,6 +42,11 @@
 //! would move key-on timing, and an unkey must never wait behind a selection sequence. The
 //! transmit-side CONFIGURATION verbs (XIT, repeater shift and offset, CTCSS) do name the
 //! transmitting receiver, Main by default, and the radio loop withholds them from a keyed rig.
+//! What the keying path does look at, lock-free, is whether the selection may stand on Sub
+//! ([`CivBackend::selection_stranded`]): a new key (`T 1`, `b`) is then REFUSED, nothing sent,
+//! never repaired in front of the carrier. An IC-9700 backend starts that way, since a Sub window
+//! cut short leaves the radio on Sub where a new backend cannot see it; its first dial poll puts
+//! Main back.
 //!
 //! ## Whether this daemon may key at all
 //!
@@ -320,6 +325,10 @@ pub struct CivBackend {
     /// How many keys (`1C 00 01`) this backend has sent, from every connection: an unkey's retry
     /// is skipped when one went out since its first try ([`RigBackend::try_set_ptt`]).
     keys_written: std::sync::atomic::AtomicU64,
+    /// [`SatSplit::sel_stray`], readable without the band lock: the keying path takes no lock,
+    /// and it refuses a new key while the selection may stand on Sub
+    /// ([`RigBackend::try_set_ptt`]). Written only beside `sel_stray`, by [`Self::mark_stray`].
+    stranded: AtomicBool,
 }
 
 /// The operator's filter memories a mode change can land in, for [`CivBackend::fil_memory`]: an
@@ -363,6 +372,13 @@ impl CivBackend {
         data_mode: u8,
         model: Option<IcomModel>,
     ) -> Self {
+        let rx_addressing = RxAddressing::for_model(model);
+        // ⛔ A HELD-SELECTION RADIO (the IC-9700) STARTS AS IF STRANDED. A Sub window cut short
+        // (a cable pull, a port close, the app quitting mid-read) leaves the RADIO on Sub, and a
+        // new backend cannot tell that from a radio left on Main. So the first verb that depends
+        // on the selection puts Main back (`07 D0`, [`Self::ensure_main`]), and a key waits for
+        // it. Every other radio starts as it always did.
+        let held = rx_addressing == RxAddressing::HeldSelection;
         CivBackend {
             h,
             addr,
@@ -378,14 +394,40 @@ impl CivBackend {
             band: Mutex::new(SatSplit {
                 engaged: false,
                 cap: None,
-                sel_stray: false,
+                sel_stray: held,
                 op_satmode_off: false,
             }),
-            rx_addressing: RxAddressing::for_model(model),
+            rx_addressing,
             keying: KeyingPolicy::Allowed,
             retry_unkey: false,
             keys_written: std::sync::atomic::AtomicU64::new(0),
+            stranded: AtomicBool::new(held),
         }
+    }
+
+    /// Record whether the selection may stand on Sub: [`SatSplit::sel_stray`] and its lock-free
+    /// mirror [`Self::stranded`], together. Callers hold the band lock.
+    fn mark_stray(&self, g: &mut SatSplit, stray: bool) {
+        g.sel_stray = stray;
+        self.stranded.store(stray, Ordering::SeqCst);
+    }
+
+    /// May the selection stand on Sub right now ([`SatSplit::sel_stray`])? While it does, a new
+    /// key is refused ([`RigBackend::try_set_ptt`]) until a verb puts Main back.
+    pub(crate) fn selection_stranded(&self) -> bool {
+        self.stranded.load(Ordering::SeqCst)
+    }
+
+    /// Refuse the keying verb `verb` (PTT on, CAT CW) while the selection may stand on Sub,
+    /// noting why. One atomic load: nothing goes on the wire either way.
+    fn stranded_refuses(&self, verb: &str) -> bool {
+        let stranded = self.selection_stranded();
+        if stranded {
+            super::diag::note(&format!(
+                "{verb} refused, nothing sent: the selection may stand on Sub and Main is not back yet"
+            ));
+        }
+        stranded
     }
 
     /// The same backend sending an unanswered unkey once more (`retry`).
@@ -548,7 +590,7 @@ impl CivBackend {
         if !self.select("Main") {
             return false;
         }
-        g.sel_stray = false;
+        self.mark_stray(g, false);
         let _ = self.read(commands::read_freq(self.addr), 0x03, None);
         true
     }
@@ -737,7 +779,7 @@ impl CivBackend {
             if self.select("Main") {
                 let _ = self.ack(commands::set_freq(self.addr, hz, self.model));
             } else {
-                g.sel_stray = true;
+                self.mark_stray(g, true);
             }
         }
         g.engaged = true;
@@ -814,7 +856,8 @@ impl CivBackend {
     /// Send `frames` to receiver `rx`, in order, each the way this radio lets a command name
     /// its receiver — THE one place a per-receiver verb reaches the wire. Every frame is sent
     /// whatever the one before it answered (a rig that refuses a tone's switch must still get
-    /// the tone), and each result comes back in order.
+    /// the tone), and each result comes back in order — except inside a Sub window held by
+    /// selection, which ends at the first frame the radio does not answer at all.
     ///
     /// `None` = the receiver could not be reached at all: a Sub named on a radio this build
     /// offers none for, or a selection the rig would not move — the refusal `set_freq` makes
@@ -873,7 +916,29 @@ impl CivBackend {
         match rx {
             ReceiverId::Main => Some(send_all(frames)),
             ReceiverId::Sub => {
-                let out = self.select("Sub").then(|| send_all(frames));
+                // ⛔ A RADIO THAT STOPS ANSWERING ENDS THE WINDOW. Every frame after the first
+                // one with no answer is skipped (answered as no answer) and the selection goes
+                // back at once, so a quiet radio holds Sub — and the loop, with a key or Stop
+                // that arrives meanwhile — for one deadline, not one per frame. A refusal is an
+                // answer: the window carries on past it.
+                let out = self.select("Sub").then(|| {
+                    let mut quiet = false;
+                    frames
+                        .into_iter()
+                        .map(|(f, e)| {
+                            if quiet {
+                                return Err(CivError::Timeout);
+                            }
+                            let r = if by_name(&f) {
+                                self.transact_on_band(band, f, e)
+                            } else {
+                                self.h.transact(f, e)
+                            };
+                            quiet = matches!(r, Err(CivError::Timeout | CivError::Gone));
+                            r
+                        })
+                        .collect()
+                });
                 // ALWAYS hand the selection back, even when the Sub select itself failed: a
                 // select that timed out may still have landed.
                 let restored = self.restore_main(&mut g);
@@ -889,7 +954,7 @@ impl CivBackend {
     /// push during the Sub window folded the Sub's in. Callers hold the band lock.
     fn restore_main(&self, g: &mut SatSplit) -> bool {
         let restored = self.select("Main");
-        g.sel_stray = !restored;
+        self.mark_stray(g, !restored);
         if restored {
             let _ = self.read(commands::read_freq(self.addr), 0x03, None);
         }
@@ -1753,9 +1818,18 @@ impl RigBackend for CivBackend {
     /// the first try ([`CivBackend::keys_written`]) skips the retry, and the unanswered unkey is
     /// answered `RPRT -5` as it stands. Within one connection this cannot happen: its lines are
     /// served in order, so its next key is read only after both tries.
+    ///
+    /// ⛔ NOT WHILE THE SELECTION MAY STAND ON SUB ([`Self::selection_stranded`]): a key is then
+    /// refused, nothing sent, until a verb puts Main back. The radio loop's licence gate judged
+    /// Main's dial, and with the selection stranded that is not the dial `f` has been reading.
+    /// One atomic load: no frame and no lock is added in front of a key, and an unkey is never
+    /// refused.
     fn try_set_ptt(&self, on: bool) -> Result<(), SetFault> {
         // A key is refused where the link may not key; an unkey never is.
         if on && self.keying_refused("T 1").is_some() {
+            return Err(SetFault::Refused);
+        }
+        if on && self.stranded_refuses("T 1") {
             return Err(SetFault::Refused);
         }
         if on {
@@ -1839,7 +1913,7 @@ impl RigBackend for CivBackend {
     /// transmits, and a selection round trip in front of the first chunk would delay key-on.
     /// Exactly the bytes it always sent — as is `stop_morse`, an unkey that must never wait.
     fn send_morse(&self, text: &str) -> Option<bool> {
-        if self.keying_refused("b").is_some() {
+        if self.keying_refused("b").is_some() || self.stranded_refuses("b") {
             return Some(false);
         }
         // Chunk to the rig's per-frame CW text limit; all chunks must ack.
@@ -1953,7 +2027,7 @@ impl RigBackend for CivBackend {
         // until `ensure_main` repairs it, and the cache re-read is skipped
         // (it would fold Sub's dial in a second time).
         let restored = self.select("Main");
-        g.sel_stray = !restored;
+        self.mark_stray(&mut g, !restored);
         if restored {
             let _ = self.read(commands::read_freq(self.addr), 0x03, None);
         }
@@ -2024,7 +2098,7 @@ impl RigBackend for CivBackend {
             }
         }
         let restored = self.select("Main");
-        g.sel_stray = !restored;
+        self.mark_stray(&mut g, !restored);
         if restored {
             let _ = self.read(commands::read_freq(self.addr), 0x03, None);
         }
@@ -2323,6 +2397,12 @@ impl CivDaemon {
         self.civ.read_sub(items)
     }
 
+    /// May the radio's selection stand on Sub, with Main not back yet? While it does, this
+    /// daemon refuses every new key — see `CivBackend::selection_stranded`.
+    pub fn selection_stranded(&self) -> bool {
+        self.civ.selection_stranded()
+    }
+
     /// Main's IF filter width in `mode` — the name the `m` read just reported. See
     /// `CivBackend::filter_width_in` for why this is not `m`'s passband.
     pub fn filter_width(&self, mode: &str) -> FilterWidthReading {
@@ -2482,6 +2562,16 @@ impl Drop for CivDaemon {
                 .engine
                 .handle()
                 .transact(commands::set_ptt(self.civ_addr, false), Expect::Ack);
+            // …then, where a Sub window may have been cut short, Main handed back (`07 D0`),
+            // best-effort, after the key-up and never in front of it. The next daemon starts
+            // by putting Main back anyway (`CivBackend::new`); this covers the radio's next
+            // controller not being Nexus.
+            if self.civ.selection_stranded() {
+                super::diag::note("CivDaemon::Drop — handing the selection back to Main");
+                if let Some(f) = commands::select_vfo(self.civ_addr, "Main") {
+                    let _ = self.engine.handle().transact(f, Expect::Ack);
+                }
+            }
         }
         self.tcp_stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.tcp_thread.take() {
@@ -4031,8 +4121,32 @@ mod tests {
     }
 
     /// [`backend_on`], with the operator's DATA mode choice (`icom_data_mode`) set to
-    /// `data_mode` instead of D1.
+    /// `data_mode` instead of D1. A held-selection radio (the IC-9700) is past the connect's own
+    /// hand-back to Main ([`CivBackend::new`]), as a running daemon is after its first poll; a
+    /// test of that hand-back starts from [`fresh_backend_on`].
     fn backend_with_data_mode(
+        addr: u8,
+        model: Option<IcomModel>,
+        data_mode: u8,
+    ) -> (CivEngine, Arc<CivBackend>, Arc<Mutex<Regs>>) {
+        let (e, b, regs) = fresh_backend_with_data_mode(addr, model, data_mode);
+        if b.selection_stranded() {
+            assert!(b.ensure_main(&mut b.band()), "the connect's hand-back");
+            regs.lock().unwrap().log.clear();
+            regs.lock().unwrap().wire.clear();
+        }
+        (e, b, regs)
+    }
+
+    /// [`backend_on`] as the daemon builds it, before any verb.
+    fn fresh_backend_on(
+        addr: u8,
+        model: Option<IcomModel>,
+    ) -> (CivEngine, Arc<CivBackend>, Arc<Mutex<Regs>>) {
+        fresh_backend_with_data_mode(addr, model, 1)
+    }
+
+    fn fresh_backend_with_data_mode(
         addr: u8,
         model: Option<IcomModel>,
         data_mode: u8,
@@ -5639,6 +5753,35 @@ mod tests {
             f();
             regs.lock().unwrap().log[n..].to_vec()
         };
+        // Stranded, a key is REFUSED, not repaired first: nothing at all goes out for it, and
+        // the unkey is the one frame it always was.
+        assert_eq!(
+            sent_by(&|| {
+                assert!(!b.set_ptt(true));
+            }),
+            vec![],
+            "a stranded key sends nothing"
+        );
+        assert_eq!(
+            sent_by(&|| {
+                assert_eq!(b.send_morse("CQ"), Some(false));
+            }),
+            vec![],
+            "a stranded CAT CW sends nothing"
+        );
+        assert_eq!(
+            sent_by(&|| {
+                let _ = b.set_ptt(false);
+            }),
+            vec![(0x1C, vec![0x00, 0x00])]
+        );
+        assert!(
+            regs.lock().unwrap().sel_sub,
+            "none of them touched the selection"
+        );
+        // With Main back (a dial poll repairs it), each key is ONE frame, nothing ahead of it.
+        let _ = b.freq_hz();
+        assert!(!regs.lock().unwrap().sel_sub, "scene: Main back");
         assert_eq!(
             sent_by(&|| {
                 let _ = b.set_ptt(true);
@@ -5652,16 +5795,6 @@ mod tests {
             }),
             vec![(0x17, b"CQ".to_vec())],
             "CAT CW keys with ONE frame"
-        );
-        assert_eq!(
-            sent_by(&|| {
-                let _ = b.set_ptt(false);
-            }),
-            vec![(0x1C, vec![0x00, 0x00])]
-        );
-        assert!(
-            regs.lock().unwrap().sel_sub,
-            "none of them touched the selection"
         );
 
         // IC-7610 — `1C` and `17` carry no band-directed mark (A7380-7EX-4 pp. 4, 9): bare.
@@ -6224,6 +6357,113 @@ mod tests {
             regs.lock().unwrap().drop_sub_reads = 0;
             assert_eq!(b.freq_hz(), 145_000_000, "{what}: Main's dial");
         }
+    }
+
+    /// ⛔ A WINDOW CUT SHORT LEAVES THE RADIO ON SUB, AND THE NEXT DAEMON CANNOT TELL. A cable
+    /// pull, a port close or the app quitting after `07 D1` landed: the new IC-9700 backend
+    /// puts Main back before anything that depends on the selection — Main's dial write here —
+    /// and before a key.
+    #[test]
+    fn a_fresh_ic9700_backend_puts_main_back_before_any_dial_write_or_key() {
+        let (_e, b, regs) = fresh_backend_on(0xA2, Some(IcomModel::Ic9700));
+        regs.lock().unwrap().sel_sub = true; // the radio as a cut window left it
+        regs.lock().unwrap().ack_ptt = true;
+        let n = regs.lock().unwrap().log.len();
+        assert!(b.set_freq(145_500_000));
+        assert!(b.set_ptt(true));
+        let r = regs.lock().unwrap();
+        let after = &r.log[n..];
+        assert_eq!(
+            after.first(),
+            Some(&(0x07, vec![0xD0])),
+            "Main asserted first: {after:02x?}"
+        );
+        assert!(!r.sel_sub, "Main is selected");
+        assert!(
+            after.contains(&(0x1C, vec![0x00, 0x01])),
+            "…and then it keys"
+        );
+        drop(r);
+        // A one-receiver radio starts exactly as it always did: no select at all.
+        let (_e, b, regs) = fresh_backend_on(0x94, Some(IcomModel::Ic7300));
+        let n = regs.lock().unwrap().log.len();
+        assert!(b.set_freq(14_074_000));
+        assert!(
+            !regs.lock().unwrap().log[n..].iter().any(|f| f.0 == 0x07),
+            "IC-7300: no select"
+        );
+    }
+
+    /// ⛔ A KEY WAITS FOR MAIN: while the radio keeps refusing the hand-back, a key is refused
+    /// with nothing on the wire, and an unkey still goes out. Once Main is back, keys go again.
+    #[test]
+    fn no_key_goes_out_while_the_selection_is_stranded_on_sub() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz(); // settled on Main
+        regs.lock().unwrap().ack_ptt = true;
+        regs.lock().unwrap().nak_main_select = 100;
+        assert_eq!(b.read_sub(&SubItem::ALL), None);
+        assert!(regs.lock().unwrap().sel_sub, "scene: stranded on Sub");
+        assert!(b.selection_stranded());
+        let n = regs.lock().unwrap().log.len();
+        assert!(!b.set_ptt(true), "the key is refused");
+        assert!(b.set_ptt(false), "an unkey is never refused");
+        {
+            let r = regs.lock().unwrap();
+            let after = &r.log[n..];
+            assert!(
+                !after.contains(&(0x1C, vec![0x00, 0x01])),
+                "no key on the wire with Sub selected: {after:02x?}"
+            );
+            assert!(
+                after.contains(&(0x1C, vec![0x00, 0x00])),
+                "the unkey went out"
+            );
+        }
+        regs.lock().unwrap().nak_main_select = 0;
+        let _ = b.freq_hz(); // the next poll puts Main back
+        assert!(!regs.lock().unwrap().sel_sub);
+        assert!(!b.selection_stranded());
+        assert!(b.set_ptt(true), "keys go again with Main back");
+    }
+
+    /// ⛔ A QUIET RADIO ENDS THE WINDOW AT ITS FIRST UNANSWERED READ: nothing more is asked of
+    /// the Sub, and the selection goes back at once — one deadline on Sub, not one per read.
+    #[test]
+    fn a_sub_window_ends_at_the_first_read_the_radio_does_not_answer() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz();
+        regs.lock().unwrap().drop_sub_reads = 4;
+        let n = regs.lock().unwrap().log.len();
+        let got = b.read_sub(&SubItem::ALL).expect("Main is back");
+        assert_eq!(got, SubReading::default(), "nothing invented");
+        let r = regs.lock().unwrap();
+        let after = &r.log[n..];
+        let sel = after.iter().position(|f| *f == (0x07, vec![0xD1])).unwrap();
+        let back = after.iter().position(|f| *f == (0x07, vec![0xD0])).unwrap();
+        assert_eq!(back - sel, 2, "one read inside the window: {after:02x?}");
+        assert!(!r.sel_sub);
+    }
+
+    /// ⛔ A DAEMON TORN DOWN WITH THE SELECTION STRANDED hands it back after the key-up.
+    #[test]
+    fn a_daemon_torn_down_while_stranded_hands_main_back_after_the_key_up() {
+        let (radio, _push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        let d =
+            CivDaemon::start_with_io(Box::new(radio), 0xA2, 0, 1, Some(IcomModel::Ic9700)).unwrap();
+        await_housekeeping(&regs);
+        regs.lock().unwrap().nak_main_select = 2;
+        assert_eq!(d.read_sub(&SubItem::ALL), None);
+        assert!(d.selection_stranded(), "scene: stranded");
+        let n = regs.lock().unwrap().log.len();
+        drop(d);
+        let r = regs.lock().unwrap();
+        let after = &r.log[n..];
+        let up = after.iter().position(|f| *f == (0x1C, vec![0x00, 0x00]));
+        let main = after.iter().position(|f| *f == (0x07, vec![0xD0]));
+        assert!(up.is_some() && main.is_some() && up < main, "{after:02x?}");
+        assert!(!r.sel_sub, "Main is selected");
     }
 
     /// ⛔ A HAND-BACK THE RADIO KEEPS REFUSING: the read reports nothing, and while the selection

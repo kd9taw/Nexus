@@ -57,6 +57,23 @@ pub const SUB_STILL_READ_MS: f64 = 5_000.0;
 /// without being asked, ms. A dial that moved inside this is a hand on the knob.
 pub const SUB_DIAL_STILL_MS: f64 = 3_000.0;
 
+/// How long after anything was last keyed a [`SubReadRoute::OnRequest`] window may open, ms —
+/// the operator's Read too. A Phone operator in a quick exchange keys again within moments of
+/// letting go, and a window that opened in that gap would hold their next key behind it.
+pub const SUB_AFTER_UNKEY_MS: f64 = 1_500.0;
+
+/// How old the Sub's S-meter may grow before it is no reading at all, ms: three Live cycles, or
+/// on an [`SubReadRoute::OnRequest`] radio two slow reads after the dial settles. A radio that
+/// stops answering the S-meter, or a Sub not read while the operator tunes, shows none rather
+/// than the last signal it heard. The dial, mode and levels stay: they change only when someone
+/// changes them.
+pub fn sub_smeter_max_age_ms(route: SubReadRoute) -> f64 {
+    match route {
+        SubReadRoute::Live => 3.0 * SUB_LIVE_READ_MS,
+        SubReadRoute::OnRequest => SUB_DIAL_STILL_MS + 2.0 * SUB_STILL_READ_MS,
+    }
+}
+
 /// How a read reaches the Sub on the CAT path serving the radio — see the module note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubReadRoute {
@@ -322,6 +339,20 @@ impl Engine {
         }
     }
 
+    /// The Sub's S-meter has grown too old to show ([`sub_smeter_max_age_ms`], the radio loop's
+    /// clock): drop it from the reading, and keep the rest.
+    pub fn forget_sub_smeter(&mut self) {
+        let owner = self.sub_read_owner();
+        if let Some(r) = self
+            .sub_readback
+            .owner
+            .filter(|o| *o == owner)
+            .and(self.sub_readback.reading.as_mut())
+        {
+            r.smeter_db = None;
+        }
+    }
+
     /// A Sub level the radio ACCEPTED from Nexus is newer than any reading taken before it.
     pub(super) fn note_sub_level_accepted(&mut self, token: &str, value: f32) {
         let owner = self.sub_read_owner();
@@ -532,6 +563,17 @@ mod tests {
         assert_eq!(r.smeter_db, Some(5));
         assert_eq!(r.mode.as_deref(), Some("FM"), "not asked again, kept");
         assert_eq!(r.af_gain, Some(0.20));
+        // Too old to show (the loop's clock says so): the S-meter goes, nothing else does.
+        e.forget_sub_smeter();
+        let r = e.sub_reading().unwrap();
+        assert_eq!(r.smeter_db, None);
+        assert_eq!(r.dial_hz, Some(7_150_000));
+        // The S-meter's age limit: a few Live cycles; on an OnRequest radio, longer than the slow
+        // read's own cadence, so a still dial's reading never flickers out between reads.
+        assert_eq!(sub_smeter_max_age_ms(SubReadRoute::Live), 3_000.0);
+        assert!(
+            sub_smeter_max_age_ms(SubReadRoute::OnRequest) > SUB_DIAL_STILL_MS + SUB_STILL_READ_MS
+        );
     }
 
     /// D7 decides what is asked: an IC-7610's Sub every item; an IC-9700's no AF or squelch (no

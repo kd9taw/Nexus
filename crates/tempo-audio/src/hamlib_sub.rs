@@ -129,7 +129,9 @@ impl HamlibSub {
     /// The raw SET for a Sub level, `frac` 0..1, in Hamlib's own format and scale — `None` where
     /// Hamlib's source has no Sub-named write ([`Self::commandable`]).
     pub fn set_command(self, level: SubLevel, frac: f32) -> Option<String> {
-        if !self.commandable() {
+        // A level that is no number (NaN, ±∞) sets nothing: `clamp` passes NaN through and the
+        // cast below would turn it into a zero.
+        if !self.commandable() || !frac.is_finite() {
             return None;
         }
         let f = frac.clamp(0.0, 1.0);
@@ -305,6 +307,13 @@ mod tests {
         );
         assert!(HamlibSub::Ts990s.set_command(SubLevel::Rf, 0.5).is_none());
         assert!(!HamlibSub::Ts990s.commandable());
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(
+                y.set_command(SubLevel::Rf, bad),
+                None,
+                "{bad}: sets nothing"
+            );
+        }
     }
 
     /// Nothing here could key, tune or select: every command is one of the Sub reads or level
