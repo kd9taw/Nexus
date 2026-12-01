@@ -35024,13 +35024,18 @@ tr.sel .aprs-sym {
    choice, Text size, the cards and where the finer options are. The picture is drawn with the page's
    own tokens, the dial and the scope in display wells as they are in a cockpit, so it follows a pick
    with everything else. The right column takes every spare pixel.
-   WHY THE LEFT COLUMN HAS A FLOOR AND THE TWO NEVER WRAP: Stop TX stays clickable above this box at
-   its own place (StopLayer), and over the FT screen a first run opens on, that is the box's left side.
-   Wrapped, the cards would scroll through it. ── */
+   WHY THE SIDE COLUMN HAS A FLOOR AND THE TWO NEVER WRAP: Stop TX stays clickable above this box at
+   its own place (StopLayer), and that place depends on the screen under it: the box's left side over
+   Full FT (where a first run opens), its right side over Simple's Settings (where a re-run opens).
+   Wrapped, the cards would scroll through it. WizardLook reads where the stop layer drew Stop TX: one at
+   the box's foot (its Back, Skip and Next row), the box ends above it (`--look-max-h`); one still over
+   the box, the words-and-picture column stands on its side (`data-stop-side`), as wide as it takes
+   (`--look-floor`). ── */
 .ui-dialog.setup-wizard-look {
   top: 4vh;
   width: min(900px, calc(100vw - 2 * var(--space-4)));
-  max-height: 93vh;
+  /* `--look-max-h`: the box ends above a Stop TX at its foot (WizardLook useStopClear, which reads 93vh). */
+  max-height: min(93vh, var(--look-max-h, 93vh));
 }
 .wizard-look {
   display: flex;
@@ -35040,22 +35045,19 @@ tr.sel .aprs-sym {
 }
 .wizard-look-side {
   /* 240 px where Stop TX is nowhere near (a length, not rem: with Larger text the words wrap and the
-     cards keep their room). Otherwise THE FLOOR: wide enough that the right column begins past FT's
-     Stop TX. Stop TX ends 24.1rem from the window's left at Normal text and 22.9rem at Larger
-     (Monitor, Tune, ATU and Stop TX in the FT strip, measured in app px; the words on them are the
-     same in every language), so the right column begins at 25rem or more: 25rem less the gap, less
-     how far the centred box already stands from the window's left in app px (its 900 px width and
-     the window are real-window px, hence the zoom; a box narrower than 900 px counts as no offset,
-     which only errs wide). The first-run probe holds it, and its control takes this floor away. */
-  flex: 0 0
-    max(
-      240px,
-      calc(25rem - var(--space-5) - max(0px, var(--vw-eff, 100vw) / 2 - 450px / var(--ui-zoom, 1)))
-    );
+     cards keep their room). Otherwise THE FLOOR: as wide as it takes for the choices to begin past
+     every Stop TX over the box, MEASURED from the stop layer's own mirrors (WizardLook useStopClear;
+     never a constant from one screen's strip, which held over Full FT and not over Simple). The
+     first-run probe holds it, and its control takes this floor away. */
+  flex: 0 0 max(240px, var(--look-floor, 0px));
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+/* Stop TX on the box's right: the words and the picture stand there, the choices on the left. */
+.wizard-look[data-stop-side='right'] {
+  flex-direction: row-reverse;
 }
 .wizard-look-side .wizard-title,
 .wizard-look-side .wizard-sub {

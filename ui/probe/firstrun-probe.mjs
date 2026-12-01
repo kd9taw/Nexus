@@ -18,7 +18,9 @@
 //      own place (StopLayer's mirror), and over the FT screen a first run opens on, that place is the box's
 //      left side. At every scroll position of the step, the mirror's box meets no theme card, no Text size
 //      chip and no wizard button. Its control: the side column's floor taken away
-//      (`.wizard-look-side { flex-basis: 0 }`) must put a card under the mirror;
+//      (`.wizard-look-side { flex-basis: 0 }`) must put a card under the mirror. OVER SIMPLE, where Stop TX
+//      stands elsewhere, the same check at 1366×768 at 175 %: a first run over Simple FT (control: the box
+//      held at its full height) and a re-run from Settings, Back to Look and feel (control: the floor taken away);
 //   2. FINISH: after "New to the hobby" and Next through the steps, the guide and walk offers are ticked and
 //      Finish is reachable; Finish writes the answer (newToHobby) through its writer;
 //   3. GUIDE, THEN WALK: the Getting started guide opens first; closed, the first-contact walk opens, its
@@ -39,7 +41,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { SAFETY_CORE, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, SAFETY_CORE, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -175,14 +177,17 @@ const CARD = (control) => `(() => { ${HELPERS}
 
 // Every scroll position of the Look and feel step, from the top to the end, 4 px at a time: the choices
 // under a Stop TX mirror at any of them. With `control`, the side column's floor is taken away first.
-const STOP = (control) => `(async () => {
+// The plant is the floor taken away, unless a check names another.
+const FLOOR_PLANT = '.wizard-look-side { flex-basis: 0 !important }'
+const STOP = (control, plant = FLOOR_PLANT) => `(async () => {
   const d = document.querySelector('.ui-dialog.setup-wizard-look')
   if (!d) return null
   const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
   const planted = document.createElement('style')
-  if (${control}) { planted.textContent = '.wizard-look-side { flex-basis: 0 !important }'; document.head.appendChild(planted); await frame() }
+  if (${control}) { planted.textContent = ${JSON.stringify(plant)}; document.head.appendChild(planted); await frame() }
   const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
-  const name = (e) => (e.querySelector('.theme-card-name')?.textContent ?? e.textContent).trim()
+  const name = (e) => (e.querySelector('.theme-card-name')?.textContent ?? e.getAttribute('aria-label') ?? e.textContent).trim().slice(0, 40)
+  const PRESSABLE = 'button, a[href], input, select, textarea, [role=button], [role=radio], [role=tab], [role=checkbox], [role=link], [tabindex]:not([tabindex="-1"])'
   const under = new Set()
   let mirrors = 0
   // Whether a mirror stands over the box at all: on a wide window the box is clear of Stop TX by its place alone.
@@ -195,9 +200,17 @@ const STOP = (control) => `(async () => {
     const stops = [...document.querySelectorAll('.stop-layer [data-stop-mirror]')].map((m) => m.getBoundingClientRect()).filter((q) => q.width > 0)
     mirrors = Math.max(mirrors, stops.length)
     overBox ||= stops.some((m) => meets(m, box))
-    for (const c of d.querySelectorAll('.theme-card, .wizard-look-size .theme-chip, .wizard-actions button')) {
-      const q = c.getBoundingClientRect()
-      if (q.width > 0 && stops.some((m) => meets(q, m))) under.add(name(c) + ' at scroll ' + Math.round(d.scrollTop))
+    // Everything in the box that can be pressed (the step dots, the cards, Text size, the Settings link, the foot
+    // row), by the part of it the operator can see: clipped by every box it is in, the dialog's own included.
+    for (const c of d.querySelectorAll(PRESSABLE)) {
+      const r = c.getBoundingClientRect()
+      let q = { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+      for (let e = c.parentElement; e && e !== document.body; e = e.parentElement) {
+        if (e !== d && getComputedStyle(e).overflow === 'visible') continue
+        const k = e.getBoundingClientRect()
+        q = { left: Math.max(q.left, k.left), top: Math.max(q.top, k.top), right: Math.min(q.right, k.right), bottom: Math.min(q.bottom, k.bottom) }
+      }
+      if (q.right > q.left && q.bottom > q.top && stops.some((m) => meets(q, m))) under.add(name(c) + ' at scroll ' + Math.round(d.scrollTop))
     }
     if (y >= max) break
   }
@@ -455,6 +468,60 @@ async function run(size, control) {
   }
 }
 
+// OVER SIMPLE: Stop TX stands elsewhere there (the foot of Simple FT; the top of Simple's Settings, which a re-run
+// opens over), and the Look and feel step reads where (WizardLook useStopClear) rather than assuming Full FT's
+// strip. `first`: a first run over Simple FT, where the box ends above Stop TX at its foot (control: the box
+// held at its full height). `rerun`: Settings ▸ Re-run setup wizard, then Back to Look and feel (control: the
+// floor taken away).
+const SIMPLE_PLANT = { first: '.ui-dialog.setup-wizard-look { max-height: 93vh !important }', rerun: FLOOR_PLANT }
+async function simpleRun(size, mode, control) {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (method, params) => browser.call(method, params, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  const until = async (expression, tries = 80) => {
+    for (let i = 0; i < tries; i++) {
+      await sleep(200)
+      const v = await evaluate(expression).catch(() => null)
+      if (v) return v
+    }
+    return null
+  }
+  try {
+    await call('Emulation.setDeviceMetricsOverride', metrics(size))
+    await call('Page.navigate', { url: `${origin}/probe-blank` })
+    await sleep(300)
+    const seen = mode === 'rerun' ? `localStorage.setItem('probe.seen', '1'); localStorage.setItem('probe.level', 'experienced');` : ''
+    await evaluate(`localStorage.clear(); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus-layout', 'simple'); localStorage.setItem('nexus.shell.lookSeen', '1'); ${seen} 1`)
+    if (mode === 'first') {
+      await call('Page.navigate', { url: `${origin}/#operate` })
+      if (!(await until(ABOUT(false)))) return { error: 'the wizard never opened on About you over Simple' }
+      await sleep(800)
+      await evaluate(CLICK('/^New to the hobby/'))
+      await evaluate(CLICK('/^Next/'))
+    } else {
+      await call('Page.navigate', { url: `${origin}/#settings` })
+      if (!(await until(`!!document.querySelector('.settings-tabs [role=tab]')`))) return { error: 'Settings never drew over Simple' }
+      // Re-run lives on the Radio tab: through the tabs until it is drawn.
+      const pressed = await until(`(() => { const b = [...document.querySelectorAll('.settings-linkbtn')].find((b) => /Re-run setup wizard/.test(b.textContent)); if (b) { b.click(); return true } const tabs = [...document.querySelectorAll('.settings-tabs [role=tab]')]; window.__ti = ((window.__ti ?? -1) + 1) % Math.max(1, tabs.length); tabs[window.__ti]?.click(); return false })()`, 60)
+      if (!pressed) return { error: 'Re-run setup wizard was not found in Settings over Simple' }
+      if (!(await until(`!!document.querySelector('.ui-dialog.setup-wizard input')`))) return { error: 'the re-run never opened' }
+      await sleep(500)
+      await evaluate(CLICK('/Back/'))
+    }
+    if (!(await until(LOOK(false)))) return { error: `Look and feel never showed (${mode} over Simple)` }
+    await sleep(600)
+    const layout = await evaluate(`document.documentElement.getAttribute('data-layout')`)
+    return { layout, stop: await evaluate(STOP(control, SIMPLE_PLANT[mode])) }
+  } finally {
+    await browser.call('Target.closeTarget', { targetId })
+  }
+}
+
 let code = 0
 let stopControls = 0
 try {
@@ -534,11 +601,32 @@ try {
       code = code || 1
     }
   }
+  for (const mode of ['first', 'rerun']) {
+    const tag = `${BELOW_FLOOR.name} over Simple (${mode === 'first' ? 'a first run over Simple FT' : 're-run from Settings'})`
+    const r = await simpleRun(BELOW_FLOOR, mode, false).catch((e) => ({ error: String(e) }))
+    const c = await simpleRun(BELOW_FLOOR, mode, true).catch((e) => ({ error: String(e) }))
+    console.log(`firstrun-probe: ${tag}: ${JSON.stringify(r)} CONTROL ${JSON.stringify(c.stop?.under?.slice(0, 2) ?? c)}`)
+    if (r.error || c.error) {
+      console.error(`firstrun-probe: at ${tag} ${r.error ?? c.error}`)
+      code = 2
+      continue
+    }
+    const red = stopFaults(r.stop)
+    if (r.layout !== 'simple') red.push(`the screen under the box was ${r.layout}, not Simple`)
+    if (red.length) {
+      console.error(`firstrun-probe: RED at ${tag} — ${red.join('; ')}`)
+      code = code || 1
+    }
+    if (!stopFaults(c.stop).some((f) => f.startsWith('Stop TX lies over'))) {
+      console.error(`firstrun-probe: CONTROL FAILED at ${tag} — ${SIMPLE_PLANT[mode]} put no choice under Stop TX; the check cannot fail`)
+      code = code || 1
+    }
+  }
   if (!stopControls) {
     console.error('firstrun-probe: CONTROL FAILED — Stop TX stood over the Look and feel box at no size, so its floor was never tested')
     code = code || 1
   }
-  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable and Stop TX over no card, chip or button at any scroll, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the "Make Nexus yours" card once with both buttons on screen and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}; each control caught`)
+  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable and Stop TX over nothing pressable at any scroll (over Full, and over Simple on a first run and a re-run from Settings), every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the "Make Nexus yours" card once with both buttons on screen and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

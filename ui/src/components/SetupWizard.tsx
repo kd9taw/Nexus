@@ -710,14 +710,20 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
     setWantWalk(d.walk)
   }
 
+  /** What the wizard WRITES: the layout pick (only where it is a change), then the settings. Finish and
+   * the re-run's way on to Settings ▸ Appearance both go through here, so a pick made on any step is
+   * kept by either press and the two can never drift apart. */
+  const applyPicks = (profileIds: ProfileId[], view: View, modeIds: FeatureId[]) => {
+    if (layoutChoice && layoutPick !== layoutChoice.current) layoutChoice.onPick(layoutPick)
+    onApply(profileIds, view, modeIds, license === heldLicense ? null : license, draft(), experience)
+  }
+
   /** The one exit that applies: seed packs, write the settings, then open the
    * guide if it was asked for. Both finish buttons go through here so they can
    * never drift apart. */
   const finish = (profileIds: ProfileId[], view: View, modeIds: FeatureId[]) => {
-    // The layout picked on its step: applied on Finish, and only where it is a change.
-    if (layoutChoice && layoutPick !== layoutChoice.current) layoutChoice.onPick(layoutPick)
     seedPacks()
-    onApply(profileIds, view, modeIds, license === heldLicense ? null : license, draft(), experience)
+    applyPicks(profileIds, view, modeIds)
     if (wantGuide) onOpenGuide?.()
     if (wantWalk) onOpenWalk?.()
     if (wantServices && showsServices(level)) onOpenServices?.()
@@ -1009,10 +1015,11 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
         <WizardLook
           {...look}
           // RE-RUN ONLY: the way on to Settings ▸ Appearance closes the wizard, so it KEEPS what was
-          // edited on the station, rig and log steps: the same write Finish makes (the draft and the
-          // licence class), without the last step's offers (packs, the guide, the walk), which this
-          // press never showed. Where Finish could not be pressed (a malformed grid, a radio with no
-          // keying picked) nothing is written and nothing is lost: the press goes to that step.
+          // edited on the station, rig, log and layout steps: the same write Finish makes (applyPicks: the
+          // draft, the licence class and the layout pick), without the last step's offers (packs, the
+          // guide, the walk), which this press never showed. Where Finish could not be pressed (a
+          // malformed grid, a radio with no keying picked) nothing is written and nothing is lost: the
+          // press goes to that step.
           onOpenAppearance={
             look.onOpenAppearance &&
             (() => {
@@ -1021,7 +1028,7 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
                 setStep(gridState === 'bad' ? 0 : 1)
                 return
               }
-              onApply(preset.profiles, 'operate', preset.extraOn, license === heldLicense ? null : license, draft(), experience)
+              applyPicks(preset.profiles, 'operate', preset.extraOn)
               look.onOpenAppearance?.()
             })
           }

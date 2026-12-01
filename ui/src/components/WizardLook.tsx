@@ -18,15 +18,19 @@
 //     dial in a display well, a scope trace, three decodes, the mode keys), so it follows the pick,
 //     Text size and every readability mode with the rest of the window. It is a picture: nothing in
 //     it can be pressed, a screen reader is not shown it, and it holds no transmit control.
-//   · THE COLUMN ON THE LEFT IS WORDS AND THE PICTURE, AND NOTHING THERE CAN BE PRESSED; EVERY CHOICE
-//     (Text size, the cards, the way to Settings) IS ON THE RIGHT. Stop TX stays clickable above every
-//     dialog, at its own place (components/StopLayer.tsx), and over the FT screen a first run opens
-//     on, that place is this box's left side. The left column is at least as wide as it takes for the
-//     right one to begin past Stop TX (styles.css .wizard-look-side), and the two never wrap, so at
-//     every scroll position Stop TX may lie over the words or the picture, never over a choice. The
-//     first-run probe scrolls the step end to end and holds it.
+//   · ONE COLUMN IS WORDS AND THE PICTURE, AND NOTHING THERE CAN BE PRESSED; EVERY CHOICE (Text size,
+//     the cards, the way to Settings) IS IN THE OTHER. Stop TX stays clickable above every dialog, at
+//     its own place (components/StopLayer.tsx), and that place depends on the screen under the box:
+//     part way down its left side over Full FT, where a first run opens; at its foot over Simple FT;
+//     at the top of its right side over Simple's Settings, where a re-run opens. So the place is not
+//     assumed, it is READ, from the stop layer's own mirrors beside the box (`useStopClear` below). A
+//     stop at the box's foot: the box ends above it. One still over the box: the words-and-picture column stands on its side and is at least as wide
+//     as it takes for the choices to begin past it (styles.css .wizard-look-side), and the two never
+//     wrap, so at every scroll position Stop TX may lie over the words or the picture, never over a
+//     choice. The first-run probe scrolls the step end to end and holds it.
 //   · THE FINER OPTIONS STAY IN SETTINGS (motion, contrast, Night, the colour roles): this step says
 //     where, and on a re-run from Settings its last line is the way there.
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { t } from '../i18n'
 import type { SkinId } from '../features/skins'
 import type { ThemeChoice } from '../useTheme'
@@ -98,10 +102,109 @@ function LookPreview() {
   )
 }
 
+/** Where Stop TX stands over the box, as the words-and-picture column needs it: the side it is on, and
+ *  how wide that column must be (in its own CSS px) for the choices to begin past it. Null: no stop is
+ *  over the box, and the column keeps its own width. */
+interface StopFloor {
+  side: 'left' | 'right'
+  px: number
+}
+
+/** The least height, in window px, the box keeps when it ends above a Stop TX at its foot. Below it the
+ *  box keeps its height and the columns alone keep the choices clear. */
+const LOOK_MIN_H = 240
+/** The box's own tallest, as a share of the window: styles.css `.ui-dialog.setup-wizard-look` max-height. */
+const LOOK_MAX_VH = 0.93
+
+/**
+ * Keeps every choice on this step clear of Stop TX, wherever the screen under the box put it. It reads the
+ * stop layer's mirrors (StopLayer.tsx: each drawn at its button's own place, over every overlay) beside the
+ * box, and:
+ *  · A STOP AT THE BOX'S FOOT, where its buttons (Back, Skip, Next) stand on one row across the box and
+ *    no column could keep them clear (a dock at the window's foot: Simple FT at a small window): the box
+ *    ENDS ABOVE IT (`--look-max-h` on the box), where that leaves it LOOK_MIN_H or more. The foot is
+ *    where it is at the box's tallest, so ending the box cannot move it.
+ *  · ANY STOP STILL OVER THE BOX (FT's strip part way down over Full FT; the top of Simple's Settings,
+ *    which a re-run opens over): the words-and-picture column stands on that side and is as wide as it
+ *    takes for the choices to begin past it (the returned floor).
+ * Re-read whenever the layer redraws a mirror (it redraws one the moment its button moves: a text size, a
+ * resize, a different screen) and whenever the row resizes. The box's top, its tallest, its foot row's
+ * height, the row's edges and its gap do not depend on the answer (the box stands at a fixed top), so one
+ * reading is the answer.
+ */
+function useStopClear(row: RefObject<HTMLDivElement | null>, side: RefObject<HTMLDivElement | null>): StopFloor | null {
+  const [floor, setFloor] = useState<StopFloor | null>(null)
+  const measure = () => {
+    const r = row.current
+    const s = side.current
+    const box = r?.closest<HTMLElement>('.ui-dialog')
+    if (!r || !s || !box) return
+    const b = box.getBoundingClientRect()
+    const beside = [...document.querySelectorAll('.stop-layer [data-stop-mirror]')]
+      .map((m) => m.getBoundingClientRect())
+      .filter((q) => q.width > 0 && q.height > 0 && q.left < b.right && b.left < q.right && q.bottom > b.top)
+    // The foot row's band at the box's tallest; a stop reaching into it, with LOOK_MIN_H above it, ends
+    // the box above it (1 px of rounding).
+    const foot = box.querySelector('.wizard-actions')?.getBoundingClientRect().height ?? 0
+    const footTop = b.top + LOOK_MAX_VH * window.innerHeight - foot - (parseFloat(getComputedStyle(box).paddingBottom) || 0)
+    const low = beside.filter((q) => q.bottom > footTop).map((q) => q.top - 1).filter((y) => y - b.top >= LOOK_MIN_H)
+    const end = low.length ? Math.min(...low) : null
+    const want = end == null ? '' : `${Math.floor(end - b.top)}px`
+    if (box.style.getPropertyValue('--look-max-h') !== want) {
+      if (want) box.style.setProperty('--look-max-h', want)
+      else box.style.removeProperty('--look-max-h')
+    }
+    const over = beside.filter((q) => end == null || q.top < end)
+    let next: StopFloor | null = null
+    if (over.length) {
+      const c = r.getBoundingClientRect()
+      // Window px to the column's own px: the dialog's content carries the app's zoom.
+      const z = s.offsetWidth > 0 ? s.getBoundingClientRect().width / s.offsetWidth : 1
+      const gap = (parseFloat(getComputedStyle(r).columnGap) || 0) * z
+      const left = Math.min(...over.map((q) => q.left))
+      const right = Math.max(...over.map((q) => q.right))
+      // The side column's width that puts the choices past the stops, standing on either side (+1 px of rounding).
+      const onLeft = right - c.left - gap + 1
+      const onRight = c.right - left - gap + 1
+      const pick: StopFloor['side'] = onLeft <= onRight ? 'left' : 'right'
+      next = { side: pick, px: Math.ceil(Math.max(0, pick === 'left' ? onLeft : onRight) / z) }
+    }
+    setFloor((was) => (was?.side === next?.side && was?.px === next?.px ? was : next))
+  }
+  const measured = useRef(measure)
+  measured.current = measure
+  useLayoutEffect(() => measured.current())
+  useEffect(() => {
+    const run = () => measured.current()
+    const layer = document.querySelector('.stop-layer')
+    const mo = new MutationObserver(run)
+    if (layer) mo.observe(layer, { childList: true, subtree: true, attributes: true })
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(run)
+    if (row.current) ro?.observe(row.current)
+    window.addEventListener('resize', run)
+    // The box outlives this step (the wizard's other steps): it gets its own height back.
+    const box = row.current?.closest<HTMLElement>('.ui-dialog')
+    return () => {
+      mo.disconnect()
+      ro?.disconnect()
+      window.removeEventListener('resize', run)
+      box?.style.removeProperty('--look-max-h')
+    }
+  }, [row])
+  return floor
+}
+
 export function WizardLook({ theme, skin, onTheme, onSkin, textSize, onTextSize, onOpenAppearance }: WizardLookProps) {
+  const row = useRef<HTMLDivElement>(null)
+  const sideRef = useRef<HTMLDivElement>(null)
+  const floor = useStopClear(row, sideRef)
   return (
-    <div className="wizard-look">
-      <div className="wizard-look-side">
+    <div ref={row} className="wizard-look" data-stop-side={floor?.side}>
+      <div
+        ref={sideRef}
+        className="wizard-look-side"
+        style={floor ? ({ '--look-floor': `${floor.px}px` } as CSSProperties) : undefined}
+      >
         <h2 className="wizard-title">{t('setup.look.title')}</h2>
         <p className="wizard-sub">{t('setup.look.sub')}</p>
         <LookPreview />
