@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { BoardFrame } from './BoardFrame'
-import { CORNER_HIT_EDIT_PX, HANDLE_HIT_EDIT_PX, HANDLE_HIT_LIVE_PX, PanelHandle, handlesOf, readoutOf, type Handle } from './BoardHandles'
+import { CAP_LINE_PX, CORNER_HIT_EDIT_PX, HANDLE_HIT_EDIT_PX, HANDLE_HIT_LIVE_PX, PanelHandle, handlesOf, readoutOf, type Handle } from './BoardHandles'
 import { BoardSizeDialog, widthRange } from './BoardSizeDialog'
 import { __resetLiveGesturesForTests, onArrangeRequest, setBoardEditApi, setLiveGestures, type BoardEditApi, type BoardEditAt, type PanelGestures, type ResizeOutcome } from './boardEditMode'
 import type { PanelSize } from './boardEdit'
@@ -34,7 +34,7 @@ afterEach(() => {
 })
 
 describe('handlesOf: four edges and four corners, from the panel’s own box', () => {
-  it('a feed with something on every side has all eight; each edge is centred on the middle of the gap beside the panel', () => {
+  it('a feed with something on every side has all eight; a side or bottom edge is centred on the middle of the gap beside the panel', () => {
     const hs = handlesOf(PANEL, CELL, size(), false)
     expect(ids(hs)).toEqual(['bottom', 'bottom-left', 'bottom-right', 'left', 'right', 'top', 'top-left', 'top-right'])
     const by = (id: string) => hs.find((h) => h.id === id)!
@@ -42,13 +42,32 @@ describe('handlesOf: four edges and four corners, from the panel’s own box', (
     // Left and right are the CELL'S edges (a stacked panel's column is its cell's); top and bottom the panel's own.
     expect(by('left').box.x + by('left').box.w / 2).toBe(CELL.x - half)
     expect(by('right').box.x + by('right').box.w / 2).toBe(CELL.x + CELL.w + half)
-    expect(by('top').box.y + by('top').box.h / 2).toBe(PANEL.y - half)
     expect(by('bottom').box.y + by('bottom').box.h / 2).toBe(PANEL.y + PANEL.h + half)
     // An edge's bar lies along the panel's own side, inside its ends: the title bar's ends are left to its buttons.
     expect(by('top').box.x).toBeGreaterThan(PANEL.x + CORNER_HIT_EDIT_PX)
     expect(by('top').box.x + by('top').box.w).toBeLessThan(PANEL.x + PANEL.w - CORNER_HIT_EDIT_PX)
     expect([by('left').x, by('left').y, by('top').x, by('top').y]).toEqual(['left', null, null, 'top'])
     expect([by('bottom-right').x, by('bottom-right').y]).toEqual(['right', 'bottom'])
+  })
+
+  it('IN EDIT MODE NO HANDLE LIES OVER THE CAP’S OWN LINE, where its buttons are: the top edge’s and the top corners stand wholly above the panel, and a side handle starts under the line', () => {
+    const line = { x: PANEL.x, y: PANEL.y, w: PANEL.w, h: CAP_LINE_PX }
+    const meets = (b: { x: number; y: number; w: number; h: number }) => b.x < line.x + line.w && line.x < b.x + b.w && b.y < line.y + line.h && line.y < b.y + b.h
+    for (const narrow of [PANEL, { ...PANEL, w: 130 }, { ...PANEL, w: 130, h: 70 }]) {
+      const hs = handlesOf(narrow, { ...CELL, w: narrow.w }, size(), false)
+      expect(hs.filter((h) => h.id.startsWith('top')).length, 'the case is vacuous: no top handle').toBeGreaterThan(0)
+      for (const h of hs.filter((x) => x.id.startsWith('top'))) expect(h.box.y + h.box.h, h.id).toBeLessThanOrEqual(narrow.y)
+      for (const h of hs.filter((x) => x.id === 'left' || x.id === 'right')) expect(h.box.y, h.id).toBeGreaterThanOrEqual(narrow.y + CAP_LINE_PX)
+      for (const h of hs.filter((x) => !x.id.startsWith('bottom'))) expect(meets(h.box), `${h.id} lies over the cap's line`).toBe(false)
+    }
+    // At the top of its region there is no room above: a strip's fixed top handle and a sideways-only top corner are
+    // not drawn (the bottom ones say the same), rather than be pushed down over the buttons.
+    const top = { x: 300, y: 0, w: 400, h: 300 }
+    expect(ids(handlesOf(top, top, size({ strip: true, top: false, bottom: false, twelfths: null }), false, { w: 1000, h: 600 }))).toEqual(['bottom', 'bottom-left', 'bottom-right', 'left', 'right'])
+    expect(ids(handlesOf(top, top, size({ top: false }), false, { w: 1000, h: 600 }))).toEqual(['bottom', 'bottom-left', 'bottom-right', 'left', 'right'])
+    // Outside edit mode there is no cap: a handle is centred on the gap, all round.
+    const lv = handlesOf(PANEL, CELL, size(), true).find((h) => h.id === 'top')!
+    expect(lv.box.y + lv.box.h / 2).toBe(PANEL.y - BOARD_GAP_PX / 2)
   })
 
   it('in edit mode every hit area is at least 24 px each way, a corner 28; outside it a handle is the gap and a few pixels', () => {
@@ -66,7 +85,7 @@ describe('handlesOf: four edges and four corners, from the panel’s own box', (
   })
 
   it('the canvas’s own edge has no handle; a strip’s top and bottom are drawn fixed in edit mode and not at all outside it; its corners are its width', () => {
-    expect(ids(handlesOf(PANEL, CELL, size({ left: false, top: false }), false))).toEqual(['bottom', 'bottom-left', 'bottom-right', 'right', 'top-right'])
+    expect(ids(handlesOf(PANEL, CELL, size({ left: false, top: false }), false))).toEqual(['bottom', 'bottom-left', 'bottom-right', 'right'])
     const strip = handlesOf(PANEL, CELL, size({ strip: true, top: false, bottom: false, twelfths: null }), false)
     expect(strip.filter((h) => h.fixed).map((h) => h.id).sort()).toEqual(['bottom', 'top'])
     expect(strip.filter((h) => h.x && !h.fixed).every((h) => h.y == null), 'a strip’s corner moved its height').toBe(true)

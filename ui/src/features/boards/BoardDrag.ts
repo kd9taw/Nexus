@@ -223,10 +223,10 @@ export function watchBoardDrag(e: Press, source: DragSource, frame: HTMLElement 
     allowed = false
   }
   const end = () => {
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', up)
-    window.removeEventListener('pointercancel', cancel)
-    window.removeEventListener('keydown', esc)
+    window.removeEventListener('pointermove', move, true)
+    window.removeEventListener('pointerup', up, true)
+    window.removeEventListener('pointercancel', cancel, true)
+    window.removeEventListener('keydown', esc, true)
     window.removeEventListener('blur', cancel)
     unsubscribe()
     clear()
@@ -268,10 +268,13 @@ export function watchBoardDrag(e: Press, source: DragSource, frame: HTMLElement 
   const esc = (ev: KeyboardEvent) => {
     if (ev.key === 'Escape') cancel()
   }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', up)
-  window.addEventListener('pointercancel', cancel)
-  window.addEventListener('keydown', esc)
+  // HEARD FIRST, ON THE WAY DOWN (capture): outside edit mode a panel's own content is live under the pointer, and a
+  // list that keeps its pointer moves to itself (a table's own drag) must not be able to hide the carry from the
+  // window. Nothing is stopped or prevented here: every other handler still has each event.
+  window.addEventListener('pointermove', move, true)
+  window.addEventListener('pointerup', up, true)
+  window.addEventListener('pointercancel', cancel, true)
+  window.addEventListener('keydown', esc, true)
   // The window losing the keyboard (alt-tab) ends a drag: it must not stay armed for a release that never comes.
   window.addEventListener('blur', cancel)
   // EDIT MODE PAUSING OR ENDING ENDS THE DRAG AT ONCE (a transmission began): the ghost, the frame's mark and the

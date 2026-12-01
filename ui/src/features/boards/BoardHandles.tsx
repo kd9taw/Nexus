@@ -39,6 +39,9 @@ export const HANDLE_HIT_EDIT_PX = 24
 export const HANDLE_HIT_LIVE_PX = 12
 /** A corner's hit area, square, in edit mode. */
 export const CORNER_HIT_EDIT_PX = 28
+/** The height of a cap's own line (its buttons are 28 px by their own rule, boardEdit.css), with a little to spare:
+ *  what a handle keeps clear of in edit mode. */
+export const CAP_LINE_PX = 30
 
 interface Rect {
   x: number
@@ -80,28 +83,41 @@ export function handlesOf(panel: Rect, cell: Rect, size: PanelSize, live: boolea
   const half = BOARD_GAP_PX / 2
   const lineX = { left: cell.x - half, right: cell.x + cell.w + half }
   const lineY = { top: panel.y - half, bottom: panel.y + panel.h + half }
-  // A bar along the middle of its edge: long enough to find, short enough to leave the title bar its own ends.
+  // A bar along the middle of its edge: long enough to find, short enough to leave the corners their own ends.
   const along = (side: number) => Math.max(hit, Math.min(side - 2 * corner, Math.max(48, side * 0.4)))
+  // IN EDIT MODE A HANDLE NEVER LIES OVER THE CAP'S OWN LINE, whose ⚙, ⋯ and ✕ stand at its right end: a handle is
+  // above a cap in the region's stacking, so one that reached into the line would take the press meant for a button
+  // (on a narrow panel the middle of the top edge IS the buttons). So the top edge's handle and the top corners stand
+  // wholly ABOVE the panel's top edge, over the gap and the foot of what is above it; a left or right handle starts
+  // under the line where the panel is tall enough to give it room; and a top handle with no room above it (the panel
+  // stands at the top of its region: a strip's fixed one, a corner that could only move sideways) is not drawn, the
+  // bottom one saying the same. Outside edit mode there is no cap, and a handle is the gap and a few pixels.
+  const capLine = live ? 0 : CAP_LINE_PX * grow
+  const topY = (h: number) => (live ? lineY.top - h / 2 : panel.y - h)
+  const room = live || panel.y - hit >= 0
   for (const e of ['left', 'right'] as const) {
     if (!size[e]) continue
-    const len = along(panel.h)
-    out.push({ id: e, x: e, y: null, fixed: false, box: { x: lineX[e] - hit / 2, y: panel.y + (panel.h - len) / 2, w: hit, h: len } })
+    const clear = panel.h - capLine >= hit ? capLine : 0
+    const len = along(panel.h - clear)
+    out.push({ id: e, x: e, y: null, fixed: false, box: { x: lineX[e] - hit / 2, y: panel.y + clear + (panel.h - clear - len) / 2, w: hit, h: len } })
   }
   for (const e of ['top', 'bottom'] as const) {
     const fixed = size.strip
     if (!fixed && !size[e]) continue
-    if (fixed && live) continue
+    if (fixed && (live || (e === 'top' && !room))) continue
     const len = along(panel.w)
-    out.push({ id: e, x: null, y: e, fixed, box: { x: panel.x + (panel.w - len) / 2, y: lineY[e] - hit / 2, w: len, h: hit } })
+    out.push({ id: e, x: null, y: e, fixed, box: { x: panel.x + (panel.w - len) / 2, y: e === 'top' ? topY(hit) : lineY[e] - hit / 2, w: len, h: hit } })
   }
   // Corners, where the panel is big enough to hold them clear of its edge bars: both axes where both can move, the
-  // one that can where only one does (a strip's corner is its width).
+  // one that can where only one does (a strip's bottom corner is its width). A top corner is drawn only where the top
+  // edge itself can move (see above).
   if (panel.w >= 4 * corner && panel.h >= 2 * corner) {
     for (const ey of ['top', 'bottom'] as const) {
       for (const ex of ['left', 'right'] as const) {
         const [mx, my] = [size[ex], !size.strip && size[ey]]
         if (!mx && !my) continue
-        out.push({ id: `${ey}-${ex}`, x: mx ? ex : null, y: my ? ey : null, fixed: false, box: { x: lineX[ex] - corner / 2, y: lineY[ey] - corner / 2, w: corner, h: corner } })
+        if (ey === 'top' && !live && !my) continue
+        out.push({ id: `${ey}-${ex}`, x: mx ? ex : null, y: my ? ey : null, fixed: false, box: { x: lineX[ex] - corner / 2, y: ey === 'top' ? topY(corner) : lineY[ey] - corner / 2, w: corner, h: corner } })
       }
     }
   }
@@ -212,11 +228,11 @@ export function PanelHandle({ handle, panel, name, nameOfKey, gestures, at, unit
       return ok
     }
     const end = () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', cancel)
-      window.removeEventListener('keydown', key)
-      window.removeEventListener('keyup', key)
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', cancel, true)
+      window.removeEventListener('keydown', key, true)
+      window.removeEventListener('keyup', key, true)
       window.removeEventListener('blur', cancel)
       document.body.classList.remove('resizing')
       inFlight.current = null
@@ -252,11 +268,12 @@ export function PanelHandle({ handle, panel, name, nameOfKey, gestures, at, unit
     }
     document.body.classList.add('resizing')
     window.addEventListener('blur', cancel)
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', cancel)
-    window.addEventListener('keydown', key)
-    window.addEventListener('keyup', key)
+    // (Heard on the way down, as a carried panel's are: a panel's live content cannot keep the moves to itself.)
+    window.addEventListener('pointermove', move, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', cancel, true)
+    window.addEventListener('keydown', key, true)
+    window.addEventListener('keyup', key, true)
     inFlight.current = cancel
     setDrag({ x: 0, y: 0, limit: false, line: e.shiftKey, out: null })
   }

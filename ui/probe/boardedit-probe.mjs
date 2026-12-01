@@ -280,7 +280,10 @@ const HELPERS = (frame) => `(() => {
       const press = (w) => { const bar = w.querySelector('.pane-head, .panel-header, .od-titlerow, .recall-head'); if (!bar) return null; const b = bar.getBoundingClientRect()
         for (let x = b.left + 8; x < b.right - 8; x += 10) { const y = b.top + b.height / 2; const t = document.elementFromPoint(x, y); if (t && bar.contains(t) && !(t.closest(CONTROL) && bar.contains(t.closest(CONTROL))) && y > 0 && y < innerHeight) return [x, y] }
         return null }
-      const middle = (w) => { const q = w.getBoundingClientRect(); for (const f of [0.5, 0.42, 0.58, 0.65]) { const pt = [q.left + q.width / 2, q.top + q.height * f]; const t = document.elementFromPoint(pt[0], pt[1]); if (t && w.contains(t) && !t.closest('.pane-head, .panel-header, .od-titlerow, .recall-head, .pane-tabs') && pt[1] < innerHeight) return pt } return null }
+      // The middle of what can be SEEN of a panel (the canvas clips a panel taller than itself), well clear of the canvas's
+      // own edge: a point on the edge's band means "a row of its own", and one pixel past it is not the canvas at all.
+      const middle = (w) => { const q = w.getBoundingClientRect(), c = w.closest('.board-canvas').getBoundingClientRect(); const top = Math.max(q.top, c.top + 20), bottom = Math.min(q.bottom, c.bottom - 20, innerHeight - 4); if (bottom - top < 12) return null
+        for (const f of [0.5, 0.42, 0.58, 0.65]) { const pt = [q.left + q.width / 2, top + (bottom - top) * f]; const t = document.elementFromPoint(pt[0], pt[1]); if (t && w.contains(t) && !t.closest('.pane-head, .panel-header, .od-titlerow, .recall-head, .pane-tabs')) return pt } return null }
       for (const a of frames) { const from = press(a); if (!from) continue
         for (const b of [...frames].reverse()) { if (b === a) continue; const to = middle(b); if (to) return { from, to, a: a.dataset.item, b: b.dataset.item } } }
       return null },
