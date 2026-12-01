@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { BOARD_TIERS, rowCount, type BoardLayout, type BoardTier } from '../boards/boardGrid'
 import { coerceBoard, mayStandInHead, namesTxControl, widgetsOf, type Board } from '../boards/boardSchema'
-import { addWidget, removeWidget, resizeColumnOf, type EditContext, type EditResult } from '../boards/boardEdit'
+import { addWidget, moveWidget, removeWidget, resizeColumnOf, type EditContext, type EditResult } from '../boards/boardEdit'
 import { OPERATING_FRAME_IDS } from '../boards/frames'
 import { factoryIdsOf, factoryPlaces } from './factoryBoards'
 import { PHONE_BOARD, radioBoardArranged } from './radio/radioBoards'
@@ -80,12 +80,45 @@ describe('#587: VFO B off and back on, on My board', () => {
   })
 })
 
+describe('a panel spanning other rows or columns beside it is put back in its own rows and columns', () => {
+  it('VFO A comes back beside VFO B, in the VFO row, not beside the tall band column (Console md and lg)', () => {
+    const b = own(radioBoardArranged(PHONE_BOARD, 'console'))
+    const on = ok(addWidget(ok(removeWidget(b, 'vfoA', phone)), 'vfoA', phone, 'head'))
+    expect(holesOf(on)).toEqual([])
+    for (const t of ['md', 'lg'] as const) {
+      const l = on.head![t]!
+      const vfoA = l.cells.find((c) => c.items.some((i) => i.key === 'vfoA'))!
+      const vfoB = l.cells.find((c) => c.items.some((i) => i.key === 'vfoB'))!
+      expect([vfoA.x + vfoA.w, vfoA.y, vfoA.h], t).toEqual([vfoB.x, vfoB.y, vfoB.h])
+    }
+  })
+
+  it('the scope comes back as the factory had it: a row across under the tuning row (Strip), under it between the side columns (Console)', () => {
+    for (const a of ['strip', 'console'] as const) {
+      const b = own(radioBoardArranged(PHONE_BOARD, a))
+      const on = ok(addWidget(ok(removeWidget(b, 'radioScope', phone)), 'radioScope', phone, 'head'))
+      for (const t of BOARD_TIERS) expect(cells(on.head?.[t]), `${a} ${t}`).toEqual(cells(b.head?.[t]))
+    }
+  })
+})
+
+describe('the head is tidied like the canvas at a size an edit changed', () => {
+  it('a strip moved off the row over the scope: the scope takes its room, no slot is left, other sizes stay as they were', () => {
+    const b = own(radioBoardArranged(PHONE_BOARD, 'console'))
+    const moved = ok(moveWidget(b, 'tuning', { to: 'stack', anchor: 'meterBars', where: 'after' }, phone, 'md', 'head'))
+    expect(cells(moved.head!.md)).toEqual(['0,0 1x3 bandGrid+modeGrid+filterDsp', '1,0 2x1 meterBars+tuning', '3,0 1x3 levels', '1,1 1x1 vfoA', '2,1 1x1 vfoB', '1,2 2x1 radioScope'])
+    expect(holesOf(moved)).toEqual([])
+    for (const t of BOARD_TIERS) if (t !== 'md') expect(moved.head?.[t], t).toEqual(b.head?.[t])
+  })
+})
+
 describe('every stock board, every panel: off and back on (generated over the real factory boards)', () => {
   it('leaves no hole, puts the panel back beside its factory neighbour, and it can still be resized', () => {
     let checked = 0
+    const astray: string[] = []
     for (const home of OPERATING_FRAME_IDS) {
       const ctx = ctxOf(home)
-      for (const factory of ctx.factory!) {
+      for (const [n, factory] of ctx.factory!.entries()) {
         const b = own(factory)
         expect(holesOf(b), `${factory.id}: a factory board has no hole`).toEqual([])
         const keys = [...new Set((['head', 'layouts'] as const).flatMap((r) => BOARD_TIERS.flatMap((t) => (b[r]?.[t]?.cells ?? []).flatMap((c) => c.items.map((i) => i.key)))))]
@@ -97,7 +130,7 @@ describe('every stock board, every panel: off and back on (generated over the re
             expect(off.reason, `${factory.id} ${key}`).toBe('permanent')
             continue
           }
-          const tag = `${home} ${factory.id} ${key}`
+          const tag = `${home} ${factory.id}#${n} ${key}`
           expect(holesOf(off.board), `${tag}: off`).toEqual([])
           const region = regionHolding(b, key) === 'head' && mayStandInHead(spec) ? 'head' : 'canvas'
           const on = addWidget(off.board, widget, ctx, region, key)
@@ -116,13 +149,14 @@ describe('every stock board, every panel: off and back on (generated over the re
             const was = before.cells.find((c) => c.items.some((i) => i.key === key))
             const now = after.cells.find((c) => c.items.some((i) => i.key === key))
             if (!was || !now) continue
-            // Alone in its cell with a neighbour on its left in the same row, as the factory had it: beside that
-            // neighbour again, and a column that can be widened or narrowed.
-            const left = was.items.length === 1 ? before.cells.find((c) => c.x + c.w === was.x && c.y === was.y && c.h === was.h) : undefined
-            if (left) {
-              const leftNow = after.cells.find((c) => c.items.some((i) => i.key === left.items[0].key))!
+            // Alone in its cell with a neighbour of exactly its rows on either side, as the factory had it: beside
+            // one of them again, in its row, and a column that can be widened or narrowed.
+            const sides = was.items.length === 1 ? before.cells.filter((c) => c.y === was.y && c.h === was.h && (c.x + c.w === was.x || c.x === was.x + was.w)) : []
+            const sidesNow = sides.map((s) => after.cells.find((c) => c.items.some((i) => i.key === s.items[0].key))).filter((c): c is NonNullable<typeof c> => c != null)
+            if (sidesNow.length > 0) {
               expect(now.items.map((i) => i.key), `${tag} ${t}: a cell of its own`).toEqual([key])
-              expect([now.x, now.y], `${tag} ${t}: beside ${left.items[0].key}`).toEqual([leftNow.x + leftNow.w, leftNow.y])
+              const beside = sidesNow.some((c) => c.y === now.y && c.h === now.h && (c.x + c.w === now.x || now.x + now.w === c.x))
+              if (!beside) astray.push(`${tag} ${t}: not beside ${sides.map((s) => s.items[0].key).join(' or ')}, now ${now.x},${now.y} ${now.w}x${now.h}`)
               const wider = resizeColumnOf(on.board, key, 1, ctx, t, region)
               const narrower = resizeColumnOf(on.board, key, -1, ctx, t, region)
               expect(wider.ok || narrower.ok, `${tag} ${t}: resizable`).toBe(true)
@@ -131,6 +165,44 @@ describe('every stock board, every panel: off and back on (generated over the re
         }
       }
     }
+    expect(astray).toEqual([])
     expect(checked).toBeGreaterThan(100)
   })
+})
+
+describe('every stock board: two panels off and back on in a row (generated over the real factory boards)', () => {
+  it('never leaves a slot nothing can use', () => {
+    const keysOf = (b: Board) => {
+      const m = new Map<string, { widget: string; head: boolean }>()
+      for (const r of ['head', 'layouts'] as const) for (const t of BOARD_TIERS) for (const c of b[r]?.[t]?.cells ?? []) for (const i of c.items) if (!m.has(i.key)) m.set(i.key, { widget: i.widget, head: r === 'head' })
+      return m
+    }
+    const offOn = (b: Board, key: string, w: { widget: string; head: boolean }, ctx: EditContext): Board | null => {
+      const off = removeWidget(b, key, ctx)
+      if (!off.ok) return null
+      const on = addWidget(off.board, w.widget, ctx, w.head && mayStandInHead(WIDGET_CATALOG.get(w.widget)!) ? 'head' : 'canvas', key)
+      return on.ok ? on.board : null
+    }
+    let pairs = 0
+    const holed: string[] = []
+    for (const home of OPERATING_FRAME_IDS) {
+      const ctx = ctxOf(home)
+      for (const [n, factory] of ctx.factory!.entries()) {
+        const b0 = own(factory)
+        for (const [k1, w1] of keysOf(b0)) {
+          const b1 = offOn(b0, k1, w1, ctx)
+          if (!b1) continue
+          for (const [k2, w2] of keysOf(b1)) {
+            const b2 = offOn(b1, k2, w2, ctx)
+            if (!b2) continue
+            pairs++
+            const h = holesOf(b2)
+            if (h.length) holed.push(`${factory.id}#${n} ${k1} then ${k2}: ${h.join(' ')}`)
+          }
+        }
+      }
+    }
+    expect(holed).toEqual([])
+    expect(pairs).toBeGreaterThan(2000)
+  }, 120000)
 })

@@ -14,8 +14,9 @@
 //     once, a strip above the transmit strip that does not say it may stand there: each is REFUSED with its
 //     reason before anything is changed, never placed and silently dropped.
 //   · ADD AND REMOVE APPLY AT EVERY SIZE. A widget is added to every size the board is arranged at, where the
-//     home's factory board had it there (`EditContext.factory`: beside the same neighbour, in its stack or its row,
-//     where that neighbour is on the board), else at its default place (a strip at the top of the last column, a
+//     home's factory board had it there (`EditContext.factory`: beside the same neighbour, in its stack, in its row
+//     or over or under it in its columns, in exactly the rows or columns it had, where that neighbour is on the
+//     board), else at its default place (a strip at the top of the last column, a
 //     feed at its foot, in a tabbed cell as one more tab); and removed from every size and both regions, its cell
 //     closing up where it stood alone.
 //   · MOVE AND RESIZE APPLY TO ONE SIZE, the one on screen (`tier`). A size the board has no arrangement for yet
@@ -335,8 +336,12 @@ function likeness(layout: BoardLayout, ref: BoardLayout, widget: string): number
 /** A widget put back where the factory boards had it at a size (`EditContext.factory`), or null where none of them
  *  says: in each factory arrangement of the region at that size that holds it, beside the neighbour it had there,
  *  where that neighbour is in `layout`. A neighbour in its stack first (the one above it, else below; in a tabbed
- *  cell, as its tab), else the cell beside it in its row (on its left, else its right; one of the same rows first),
- *  whose column it then halves. Nothing is stacked or tabbed into a cell `fixed` says nothing is put into. */
+ *  cell, as its tab); else a cell beside it in its row of EXACTLY its rows (on its left, else its right), whose
+ *  column it then halves, where that cell has as many rows on the board; else a cell over or under it of exactly
+ *  its columns (the one over it first), in a row of its own across those columns (`splitRow`). A cell that only
+ *  overlaps its rows or columns is no place: the panel would take that cell's span, which it never had (a strip
+ *  spanning a tall column's rows settles to its top one and leaves the rest empty). Nothing is stacked or tabbed
+ *  into a cell `fixed` says nothing is put into. */
 function putBack(board: Board, layout: BoardLayout | undefined, item: BoardItem, region: BoardRegion, tier: BoardTier, ctx: EditContext, fixed: (c: BoardCell) => boolean): BoardLayout | null {
   if (!layout || layout.cells.length === 0) return null
   // The factory arrangements that hold it here, the one most like the board first (`likeness`); the order given
@@ -347,30 +352,57 @@ function putBack(board: Board, layout: BoardLayout | undefined, item: BoardItem,
     .filter((f): f is BoardLayout => f != null && f.cells.some((c) => c.items.some((i) => i.widget === item.widget)))
     .map((f, n) => ({ f, n, score: likeness(layout, f, item.widget) }))
     .sort((a, b) => b.score - a.score || a.n - b.n)
+  type Place = { anchor: string; target: (key: string) => Exclude<MoveTarget, { to: 'edge' }> | { to: 'row'; anchor: string; side: 'above' | 'below' }; fits?: (host: BoardCell) => boolean }
   for (const { f } of refs) {
     const cell = f.cells.find((c) => c.items.some((i) => i.widget === item.widget))!
     const n = cell.items.findIndex((i) => i.widget === item.widget)
-    const places: Array<{ anchor: string; target: (key: string) => Exclude<MoveTarget, { to: 'edge' }> }> = []
+    const places: Place[] = []
     if (cell.items.length > 1) {
       if (n > 0) places.push({ anchor: cell.items[n - 1].widget, target: (key) => (cell.tabs ? { to: 'tab', anchor: key } : { to: 'stack', anchor: key, where: 'after' }) })
       if (n < cell.items.length - 1) places.push({ anchor: cell.items[n + 1].widget, target: (key) => (cell.tabs ? { to: 'tab', anchor: key } : { to: 'stack', anchor: key, where: 'before' }) })
     } else {
-      const inRow = (c: BoardCell) => c.y <= cell.y && cell.y < c.y + c.h
-      const same = (c: BoardCell) => (c.y === cell.y && c.h === cell.h ? 0 : 1)
-      const beside = (edge: (c: BoardCell) => boolean) => f.cells.filter((c) => edge(c) && inRow(c)).sort((a, b) => same(a) - same(b))
-      for (const c of beside((c) => c.x + c.w === cell.x)) places.push({ anchor: c.items[0].widget, target: (key) => ({ to: 'split', anchor: key, side: 'right' }) })
-      for (const c of beside((c) => c.x === cell.x + cell.w)) places.push({ anchor: c.items[0].widget, target: (key) => ({ to: 'split', anchor: key, side: 'left' }) })
+      const rows = (c: BoardCell) => c.y === cell.y && c.h === cell.h
+      const cols = (c: BoardCell) => c.x === cell.x && c.w === cell.w
+      const sameRows = (host: BoardCell) => host.h === cell.h
+      for (const c of f.cells.filter((c) => rows(c) && c.x + c.w === cell.x)) places.push({ anchor: c.items[0].widget, target: (key) => ({ to: 'split', anchor: key, side: 'right' }), fits: sameRows })
+      for (const c of f.cells.filter((c) => rows(c) && c.x === cell.x + cell.w)) places.push({ anchor: c.items[0].widget, target: (key) => ({ to: 'split', anchor: key, side: 'left' }), fits: sameRows })
+      for (const c of f.cells.filter((c) => cols(c) && c.y + c.h === cell.y)) places.push({ anchor: c.items[0].widget, target: (key) => ({ to: 'row', anchor: key, side: 'below' }) })
+      for (const c of f.cells.filter((c) => cols(c) && c.y === cell.y + cell.h)) places.push({ anchor: c.items[0].widget, target: (key) => ({ to: 'row', anchor: key, side: 'above' }) })
     }
     for (const p of places) {
       const host = layout.cells.find((c) => c.items.some((i) => i.widget === p.anchor))
-      if (!host) continue
+      if (!host || (p.fits && !p.fits(host))) continue
       const target = p.target(host.items.find((i) => i.widget === p.anchor)!.key)
-      if (target.to !== 'split' && fixed(host)) continue
-      const put = putBeside(layout, item, target)
+      if (target.to !== 'split' && target.to !== 'row' && fixed(host)) continue
+      const put = target.to === 'row' ? splitRow(layout, item, host, target.side, sizingOf(ctx.catalog)) : putBeside(layout, item, target)
       if (typeof put !== 'string') return put
     }
   }
   return null
+}
+
+/** A layout with an item in a row track of its own over or under `anchor`, across `anchor`'s columns: every other
+ *  cell crossing the anchor's edge row spans the new track too, so the grid stays tiled. The new track takes half of
+ *  that row's share where the layout has row shares. Refused ('limit') where a cell would then span more than a cell
+ *  may, or where a cell of strips would (it is one row tall, and the room it could not take would be left empty). */
+function splitRow(layout: BoardLayout, item: BoardItem, anchor: BoardCell, side: 'above' | 'below', sizing: ReturnType<typeof sizingOf>): BoardLayout | 'limit' {
+  const donor = side === 'above' ? anchor.y : anchor.y + anchor.h - 1
+  const y = side === 'above' ? donor : donor + 1
+  const crossing = (c: BoardCell) => c !== anchor && c.y <= donor && donor < c.y + c.h
+  if (layout.cells.some((c) => crossing(c) && (c.h >= MAX_SPAN || cellRole(c, sizing) === 'content'))) return 'limit'
+  const cells = layout.cells.map((c) => {
+    if (c === anchor) return side === 'above' ? { ...c, y: c.y + 1 } : c
+    if (crossing(c)) return { ...c, h: c.h + 1 }
+    return c.y > donor ? { ...c, y: c.y + 1 } : c
+  })
+  const out: BoardLayout = { ...layout, cells: [...cells, { x: anchor.x, y, w: anchor.w, h: 1, items: [item] }] }
+  if (layout.rowWeights) {
+    const weights = Array.from({ length: rowCount(layout) }, (_, i) => layout.rowWeights![i] ?? 1)
+    const half = Math.max(TRACK_WEIGHT_MIN, weights[donor] / 2)
+    weights.splice(donor, 1, half, half)
+    out.rowWeights = weights
+  }
+  return out
 }
 
 /**
