@@ -71,7 +71,7 @@ export function SharedLogPill({ onAir }: { onAir: boolean }) {
   if (!o || o.role === 'own' || o.unavailable) return null
   if (o.role === 'home') {
     return (
-      <span className="nb-chip nb-feed good" title={t('nowbar.sharedLog.home.title')}>
+      <span className="nb-chip nb-feed nb-sharedlog good" title={t('nowbar.sharedLog.home.title')}>
         <Share2 size={12} aria-hidden="true" />
         <span className="nb-v">{t('nowbar.sharedLog.home')}</span>
       </span>
@@ -79,7 +79,7 @@ export function SharedLogPill({ onAir }: { onAir: boolean }) {
   }
   const ok = !!o.connected || !!o.copying
   return (
-    <span className={`nb-chip nb-feed ${ok ? 'good' : 'weak'}`} title={laneLines(o).join(' ') || t('nowbar.sharedLog.client.title')}>
+    <span className={`nb-chip nb-feed nb-sharedlog ${ok ? 'good' : 'weak'}`} title={laneLines(o).join(' ') || t('nowbar.sharedLog.client.title')}>
       <Share2 size={12} aria-hidden="true" />
       <span className="nb-v">
         {o.waiting > 0 ? t('nowbar.sharedLog.client.waiting', { count: o.waiting }) : t('nowbar.sharedLog.client')}
