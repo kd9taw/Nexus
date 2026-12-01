@@ -11488,6 +11488,19 @@ export const EN = {
     'Your display is scaled up, so Nexus now fits this screen at {{scaled}}%, where everything shows without crowding. Keep it?',
   'settings.workspace.scale.fit.keep': 'Keep {{scaled}}%',
   'settings.workspace.scale.fit.classic': 'Use {{classic}}%',
+  // The one-time notice on the first launch of the redesigned layout (useZoomResetNotice.tsx), a small
+  // dialog: the UI scale settings chosen on the previous layout were put back to a new install's. Under
+  // the intro it lists what changed, one `change.*` line each; every line names a setting of Settings ▸
+  // Appearance ▸ UI scale by its own label there, and {{from}} is a percent number. Keep gives every
+  // setting back; OK closes the notice.
+  'settings.workspace.scale.reset.title': 'UI scale reset',
+  'settings.workspace.scale.reset.intro':
+    'The new layout fits your screen at 100%, so your UI scale settings were put back to the defaults:',
+  'settings.workspace.scale.reset.change.pin': 'Manual {{from}}% is now Auto',
+  'settings.workspace.scale.reset.change.cap': 'Max scale {{from}}% is now {{to}}%',
+  'settings.workspace.scale.reset.change.fit': 'On a scaled display is now Auto',
+  'settings.workspace.scale.reset.keep': 'Keep my old settings',
+  'settings.workspace.scale.reset.ok': 'OK',
   // The answer to that prompt, shown and changed later under UI scale ▸ Auto (SettingsPanel.tsx).
   // Auto = the smaller fit on a scaled display; Off = the size Nexus used before.
   'settings.workspace.scale.fit.label': 'On a scaled display',

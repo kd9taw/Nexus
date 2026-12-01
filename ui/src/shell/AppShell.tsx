@@ -38,9 +38,13 @@ interface Props {
   stage?: ReactNode
   /** Over everything: toasts, prompts and dialogs. */
   overlays?: ReactNode
+  /** Whether the "what moved" guide opened by itself at this launch, once, when it is decided. */
+  onMovedDecided?: (opened: boolean) => void
+  /** The "what moved" guide was closed (a notice that waits for it can open now). */
+  onMovedClose?: () => void
 }
 
-export function AppShell({ tx, top, notices, dashRail = false, children, stage, overlays }: Props) {
+export function AppShell({ tx, top, notices, dashRail = false, children, stage, overlays, onMovedDecided, onMovedClose }: Props) {
   const c = useShellChrome()
   // THE "WHAT MOVED" GUIDE: by itself once, at launch, for an operator who used Nexus before; never
   // over a running contest or a transmission (it waits for the next launch). From Help at any time.
@@ -52,11 +56,16 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   useEffect(() => {
     if (!ready || asked) return
     setAsked(true)
-    if (shouldOfferWhatMoved({ ...readMovedState(), contestRunning, onAir })) setMoved(true)
+    const open = shouldOfferWhatMoved({ ...readMovedState(), contestRunning, onAir })
+    if (open) setMoved(true)
+    onMovedDecided?.(open)
+    // `onMovedDecided` is told once, with the launch's decision.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, asked, contestRunning, onAir])
   const closeMoved = () => {
     markMovedSeen()
     setMoved(false)
+    onMovedClose?.()
   }
   return (
     <div className="app">
