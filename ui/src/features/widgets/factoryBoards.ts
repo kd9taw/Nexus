@@ -21,7 +21,7 @@ import { homeFrame, type HomeId } from '../boards/homes'
 import { APRS_BOARD, JS8_BOARD, JTTY_BOARD, PSK_BOARD, RTTY_BOARD, SSTV_BOARD, TEMPO_BOARD } from './digital/digitalBoards'
 import { currentLayout, type Layout } from '../layout'
 import { FT_CLASSIC_BOARD, FT_ROSTER_BOARD, FT_SIMPLE_BOARD } from './ft/ftBoards'
-import { CW_BOARD, CW_SIMPLE_BOARD, PHONE_BOARD, PHONE_SIMPLE_BOARD } from './radio/radioBoards'
+import { CW_BOARD, CW_SIMPLE_BOARD, PHONE_BOARD, PHONE_SIMPLE_BOARD, RADIO_ARRANGEMENTS, radioBoardArranged } from './radio/radioBoards'
 
 const BY_HOME: Readonly<Partial<Record<HomeId, readonly Board[]>>> = {
   // Roster is FT's stock board; Classic is one click away.
@@ -66,4 +66,10 @@ export function factoryBoards(home: HomeId): readonly Board[] {
 /** The ids of the factory boards of a frame: what a stored `base` may name (boardSchema `CoerceOptions.factoryIds`). */
 export function factoryIdsOf(frame: FrameId): readonly string[] {
   return (Object.keys(BY_HOME) as HomeId[]).filter((h) => homeFrame(h) === frame).flatMap((h) => BY_HOME[h]!.map((b) => b.id))
+}
+
+/** Every factory board of a home, Phone's and CW's stock board in each of its arrangements: where a panel put back on a
+ *  board goes (features/boards/boardEdit `EditContext.factory`), whichever of them the board was made from. */
+export function factoryPlaces(home: HomeId): readonly Board[] {
+  return (BY_HOME[home] ?? []).flatMap((b) => (b === PHONE_BOARD || b === CW_BOARD ? RADIO_ARRANGEMENTS.map((a) => radioBoardArranged(b, a)) : [b]))
 }
