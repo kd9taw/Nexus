@@ -107,6 +107,7 @@ beforeEach(() => {
   localStorage.setItem('nexus.features.wizardSeen', '1')
   // …and has read the "what moved" guide, so no dialog stands over the screen under test.
   localStorage.setItem('nexus.shell.movedSeen', '1')
+  localStorage.setItem('nexus.shell.lookSeen', '1')
   state.snap = { ...base, logQsoWaiting: 2 } as AppSnapshot
   state.logReply = { logged: true, alreadyWaiting: true, call: '7P8RU', snapshot: state.snap }
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver

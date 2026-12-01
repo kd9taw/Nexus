@@ -167,7 +167,9 @@ describe('Prove TX in the setup wizard, through App', () => {
     window.location.hash = '#operate'
     render(<App />)
     const wizard = await screen.findByRole('dialog', { name: 'Set up Nexus' })
-    // A first run asks "How much have you done?" first; passing it unanswered is allowed.
+    // A first run asks "How much have you done?" first, then offers the looks; passing both
+    // untouched is allowed.
+    fireEvent.click(within(wizard).getByRole('button', { name: /Next/ }))
     fireEvent.click(within(wizard).getByRole('button', { name: /Next/ }))
     fireEvent.click(within(wizard).getByRole('button', { name: /Next/ }))
     fireEvent.click(await within(wizard).findByRole('button', { name: /COM4/ }))

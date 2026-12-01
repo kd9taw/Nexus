@@ -218,6 +218,7 @@ async function run(size, theme, control) {
     const about = await evaluate(ABOUT)
     await evaluate(CLICK('/^Experienced/'))
     await evaluate(CLICK('/^Two or more/'))
+    await next() // → Look and feel
     await next() // → Your station
     await next() // → Your rig
     const rig = await until(RIG)

@@ -319,8 +319,9 @@ describe('index.html preseed: the theme, System included', () => {
   // System resolves through prefers-color-scheme, in the seed and in useTheme alike. A seed that
   // disagreed would paint the first frame in one theme and snap to the other. The page's own
   // <html data-theme="dark"> is the default when the seed writes nothing, so "what the seed
-  // leaves" is the attribute or, absent that, dark. Nothing stored is System in the desktop app on
-  // Windows only, so the two copies are held together platform by platform (webviewPlatforms.testkit).
+  // leaves" is the attribute or, absent that, dark. Nothing stored is Dark on every platform (operator,
+  // 2026-11-30), the Windows desktop app included; the two copies are held together platform by platform
+  // (webviewPlatforms.testkit).
   const QUERY = '(prefers-color-scheme: dark)'
   const root = document.documentElement
   const os = (setting: 'dark' | 'light' | 'none') => {
@@ -385,25 +386,11 @@ describe('index.html preseed: the theme, System included', () => {
     root.removeAttribute('data-theme')
   })
 
-  it('nothing stored seeds the OS setting in the desktop app on Windows, from the first frame', () => {
-    // A Windows computer that never chose follows the computer from the FIRST frame (operator,
-    // 2026-10-13): no dark flash on a light computer, no light flash on a dark one.
-    onPlatform('windows')
-    for (const [setting, want] of [['light', 'light'], ['dark', 'dark'], ['none', 'dark']] as const) {
-      os(setting)
-      localStorage.clear()
-      root.removeAttribute('data-theme')
-      runPreseed()
-      expect(painted(), `OS ${setting}`).toBe(want)
-    }
-    delete (window as { matchMedia?: unknown }).matchMedia
-    root.removeAttribute('data-theme')
-  })
-
-  it('nothing stored seeds Dark on Linux, the Raspberry Pi, macOS and in a browser, on a light computer too', () => {
-    for (const platform of PLATFORM_NAMES.filter((p) => p !== 'windows')) {
+  it('nothing stored seeds Dark on every platform, the Windows desktop app included, on a light computer too', () => {
+    // From the FIRST frame: a Windows computer that never chose paints Dark at once, with no light flash.
+    for (const platform of PLATFORM_NAMES) {
       onPlatform(platform)
-      for (const setting of ['light', 'dark'] as const) {
+      for (const setting of ['light', 'dark', 'none'] as const) {
         os(setting)
         localStorage.clear()
         root.removeAttribute('data-theme')
@@ -545,8 +532,7 @@ describe('index.html preseed: the built-in themes', () => {
   afterEach(offPlatform)
 
   it('seeds exactly the attribute useSkin writes, theme by theme, for every stored theme and OS setting', () => {
-    // On Windows nothing stored is System, so a light computer seeds the light themes; on Linux it is
-    // Dark, so it seeds the dark ones.
+    // Nothing stored is Dark on every platform, so it seeds the dark themes, on a light computer too.
     const bad: string[] = []
     for (const stored of [...SKINS.map((x) => x.id), 'silver', 'no-such-theme', null]) {
       for (const theme of [null, 'dark', 'light', 'system']) {

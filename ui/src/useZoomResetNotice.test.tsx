@@ -43,7 +43,7 @@ interface Station {
 /** The app's own wiring: the scale, and the notice among the overlays. */
 function Harness({ ready = true, onAir = false, contestRunning = false, whatMoved = 'none' }: Station) {
   const s = useScale()
-  const notice = useZoomResetNotice({
+  const { notice, busy } = useZoomResetNotice({
     ready,
     onAir,
     contestRunning,
@@ -62,6 +62,7 @@ function Harness({ ready = true, onAir = false, contestRunning = false, whatMove
       <output data-testid="cap">{s.cap}</output>
       <output data-testid="shrink">{String(s.shrink)}</output>
       <output data-testid="fit">{String(s.fitRule)}</output>
+      <output data-testid="busy">{String(busy)}</output>
       {notice}
     </>
   )
@@ -79,6 +80,7 @@ const mode = () => screen.getByTestId('mode').textContent
 const cap = () => Number(screen.getByTestId('cap').textContent)
 const shrink = () => screen.getByTestId('shrink').textContent
 const fit = () => screen.getByTestId('fit').textContent
+const busy = () => screen.getByTestId('busy').textContent
 
 const INTRO = EN['settings.workspace.scale.reset.intro']
 const PIN = (from: number) => `Manual ${from}% is now Auto`
@@ -414,6 +416,34 @@ describe('the first launch of the new layout', () => {
       await launch()
       expect(scale()).toBe(100)
       expect(noticed()).toEqual([PIN(110)])
+    })
+
+    it('is busy (the "Make Nexus yours" card waits) until the reset is settled: through the guide and its notice', async () => {
+      usedBefore({ mode: '110', movedSeen: false })
+      const r = await launch({ whatMoved: 'open' })
+      expect(busy()).toBe('true')
+      r.rerender(<Harness whatMoved="closed" />)
+      expect(noticed()).toEqual([PIN(110)])
+      expect(busy()).toBe('true')
+      fireEvent.click(screen.getByRole('button', OK))
+      expect(busy()).toBe('false')
+    })
+
+    it('is not busy once there is nothing to do this launch: done, at the defaults, or on the air', async () => {
+      localStorage.setItem(DONE_KEY, '1')
+      await launch()
+      expect(busy()).toBe('false')
+      quit()
+      localStorage.clear()
+      usedBefore()
+      await launch()
+      expect(busy()).toBe('false')
+      quit()
+      localStorage.clear()
+      usedBefore({ mode: '110' })
+      await launch({ onAir: true })
+      expect(busy()).toBe('false')
+      expect(noticed()).toBeNull()
     })
 
     it('where the guide was read at an earlier launch, the notice opens at once', async () => {

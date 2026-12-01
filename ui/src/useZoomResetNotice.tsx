@@ -41,9 +41,12 @@
 //     has no earlier layout to carry a scale from, and one at the defaults has nothing to reset: each is marked done
 //     without a word, so a scale chosen later, on this layout, is never touched.
 //   · THE MAIN WINDOW'S. A pop-out has no scale of its own to ask about; it follows the main window's.
+//   · THE "MAKE NEXUS YOURS" CARD COMES AFTER IT (AppShell's `lookWaits`): `busy` is true from mount
+//     until this launch's reset is settled, either decided against or its notice closed, so the card
+//     opens after the notice in the same launch and never beside it.
 //
 // `useScale` owns the scale; this only calls its setters, the same ones Settings calls. It returns the
-// notice for App to draw with its other overlays.
+// notice for App to draw with its other overlays, and `busy` for the card that waits on it.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { getDisplayMetrics, isTauri } from './api'
 import { Dialog } from './components/ui/Dialog'
@@ -138,7 +141,7 @@ export function useZoomResetNotice(
     setCap: (c: Scale) => void
     setFitRule: (r: FitRule) => void
   } & ScaleGroup,
-): ReactNode {
+): { notice: ReactNode; busy: boolean } {
   const { ready, contestRunning, onAir, whatMoved, mode, cap, fitRule, setMode, setCap, setFitRule } = o
   // Once per launch, when the station is first known: an over that ends later in this launch does not
   // bring the reset on (the window would change size mid-session); the next launch does.
@@ -175,6 +178,8 @@ export function useZoomResetNotice(
   // stored (for Keep), and the maximum put in place.
   const [due, setDue] = useState<{ changes: ScaleChange[]; was: ScaleGroup } | null>(null)
   const [shown, setShown] = useState<{ changes: ScaleChange[]; was: ScaleGroup; capTo: Scale } | null>(null)
+  // This launch's reset is not settled yet: undecided, waiting for the guide, or its notice is up.
+  const [busy, setBusy] = useState(() => surfaceId() === 'main')
   // Only the fields that changed are written: an install that never chose a maximum, or was never
   // asked about a scaled display, keeps that fact (useScale.ts `capNeverChosen`, `readFitRule`).
   const apply = (changes: ScaleChange[], to: ScaleGroup) => {
@@ -189,9 +194,13 @@ export function useZoomResetNotice(
     asked.current = true
     const was: ScaleGroup = { mode, cap, fitRule }
     const plan = zoomResetPlan({ ...readState(), ...was, seedCap, ...first.current })
-    if (plan === 'skip' || plan === 'wait') return
+    if (plan === 'skip' || plan === 'wait') {
+      setBusy(false)
+      return
+    }
     if (plan === 'mark') {
       markDone()
+      setBusy(false)
       return
     }
     setDue({ changes: plan.changes, was })
@@ -202,7 +211,10 @@ export function useZoomResetNotice(
     if (!due || whatMoved === 'deciding' || whatMoved === 'open') return
     setDue(null)
     // The guide closed during an over or a contest begun since launch: not now; the next launch asks.
-    if (onAir || contestRunning || !markDone()) return
+    if (onAir || contestRunning || !markDone()) {
+      setBusy(false)
+      return
+    }
     // A new install's maximum on this display: the seed where it seeds one.
     const capTo = seedCap ?? FRESH_SCALE_GROUP.cap
     apply(due.changes, { ...FRESH_SCALE_GROUP, cap: capTo })
@@ -210,9 +222,12 @@ export function useZoomResetNotice(
     // `apply` calls the setters only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [due, whatMoved, onAir, contestRunning])
-  if (!shown) return null
-  const close = () => setShown(null)
-  return (
+  if (!shown) return { notice: null, busy }
+  const close = () => {
+    setShown(null)
+    setBusy(false)
+  }
+  const notice = (
     <Dialog
       open
       onOpenChange={(o) => {
@@ -245,4 +260,5 @@ export function useZoomResetNotice(
       </div>
     </Dialog>
   )
+  return { notice, busy }
 }

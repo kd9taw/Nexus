@@ -9480,6 +9480,14 @@ export const EN = {
   'setup.title': 'Set up Nexus',
   'setup.steps.station': 'Your station',
   'setup.steps.about': 'About you',
+  // Look and feel (WizardLook.tsx): the step after About you. Its cards are the theme cards below
+  // (`theme.*`) and its Text size chips are Settings ▸ Appearance ▸ Workspace's own words. The last two
+  // read as one line: the hint, then where (a link on a re-run from Settings, plain words on a first run).
+  'setup.steps.look': 'Look and feel',
+  'setup.look.title': 'Choose your theme',
+  'setup.look.sub': 'Nexus comes in many themes. Press a card and the whole window changes at once, so try a few and keep the one you like.',
+  'setup.look.more.hint': 'Night colours, contrast, motion and the finer options stay in Settings.',
+  'setup.look.more': 'More in Settings ▸ Appearance',
   'setup.about.title': 'How much have you done?',
   'setup.about.sub': 'Your answer sets which screens start on, how much of Settings opens at first and what the last step offers. Change it any time in Settings ▸ Station. Every feature stays in Settings and its search, whatever you pick.',
   'setup.about.newToHobby': 'New to the hobby',
@@ -15743,8 +15751,8 @@ export const EN = {
   'theme.dark.label': 'Dark',
   'theme.dark.title': 'Dark (shack)',
   'theme.dark.line': 'Dark panel, lit dials and meters',
-  // System: follow the computer's own light/dark setting (useTheme.ts). The default for a
-  // computer that never chose a theme in the desktop app on Windows; Dark stays the default elsewhere.
+  // System: follow the computer's own light/dark setting (useTheme.ts). A pick on every platform;
+  // a computer that never chose a theme opens Dark.
   'theme.system.label': 'System',
   'theme.system.title': 'System (follows your computer’s light or dark setting)',
   'theme.system.line': 'Follows your computer, light or dark',
@@ -15753,6 +15761,8 @@ export const EN = {
   // these names"); the ids are invariant tokens. LCD, VFD and OLED are display types.
   'theme.family.rig': 'Rig looks',
   'theme.family.modern': 'Modern',
+  // The wizard's gallery names Light, Dark and System as a group too.
+  'theme.family.standard': 'Standard',
   'theme.amberLcd.label': 'Amber LCD',
   'theme.amberLcd.line': 'Black chassis, amber digits, warm-white lit keys',
   'theme.greenLcd.label': 'Green LCD',
@@ -16753,6 +16763,14 @@ export const EN = {
   'frame.moved.col.from': 'Where it was',
   'frame.moved.col.to': 'Where it is now',
   'frame.moved.close': 'Got it',
+  // The "Make Nexus yours" card (shell/MakeYours.tsx): shown once to an operator who set Nexus up
+  // before the wizard had its Look and feel step. Its first button opens the theme gallery; either
+  // button, Escape or a click outside closes it for good.
+  'frame.look.title': 'Make Nexus yours',
+  'frame.look.intro': 'Nexus comes in many themes: light, dark, the displays of classic rigs and more. Pick the one you like; it takes a moment.',
+  'frame.look.later': 'They are always in Settings ▸ Appearance.',
+  'frame.look.open': 'Choose a theme',
+  'frame.look.dismiss': 'Keep it as it is',
   'frame.moved.nav.what': 'The sections',
   'frame.moved.nav.from': 'The rail down the left side',
   'frame.moved.nav.to': 'Eight areas in the top bar. Each area lists its sections in the row below and reopens where you left it.',

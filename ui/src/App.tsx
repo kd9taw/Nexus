@@ -124,6 +124,7 @@ import { stageRadio } from './features/selfFed/radio'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markMovedSeen } from './shell/whatMovedRows'
+import { markLookSeen } from './shell/makeYoursRule'
 import { StationList, type StationFilter } from './components/StationList'
 import { TempoFrame } from './components/TempoFrame'
 import { CockpitTxStrip } from './components/CockpitTxStrip'
@@ -330,6 +331,8 @@ function markWizardSeen(): void {
   }
   // Set up in this layout: there is no earlier one for the "what moved" guide to explain.
   markMovedSeen()
+  // …and this wizard has the Look and feel step, so the card that points at the looks has nothing to add.
+  markLookSeen()
 }
 // Read-only storage (e.g. Safari private mode): writes throw while reads succeed,
 // so "seen" can't persist. Suppress the wizard there so it can't re-nag on every
@@ -516,7 +519,7 @@ function App() {
   // from the previous layout are put back to a new install's, with a notice that can give them back. Never over an over or a
   // running contest, and its notice never over the "what moved" guide. See useZoomResetNotice.tsx.
   const [whatMoved, setWhatMoved] = useState<'deciding' | 'none' | 'open' | 'closed'>('deciding')
-  const zoomResetNotice = useZoomResetNotice({
+  const zoomReset = useZoomResetNotice({
     ready: snap != null,
     contestRunning: snap?.mode === 'fieldDay',
     onAir: snap != null && isOnAir(snap.radio),
@@ -4593,6 +4596,8 @@ function App() {
       stage={stageBoard}
       onMovedDecided={(opened) => setWhatMoved(opened ? 'open' : 'none')}
       onMovedClose={() => setWhatMoved('closed')}
+      onOpenLook={() => openSettingsAt('theme')}
+      lookWaits={zoomReset.busy}
       top={
         <>
           <ClientBanner />
@@ -4644,7 +4649,7 @@ function App() {
       overlays={
         <>
           <Toasts />
-          {zoomResetNotice}
+          {zoomReset.notice}
           {/* Destructive actions confirm through this, not window.confirm — which is inert in the
               macOS webview and silently answered "no" to every one of them. See src/confirm.tsx. */}
           <ConfirmHost />
@@ -4695,6 +4700,21 @@ function App() {
               onOpenServices={() => openSettingsAt('confirmations')}
               askExperience={wizardAsks}
               rerun={!wizardAsks}
+              // Look and feel: App's own picks and setters, so a card pressed there is a pick here.
+              // Its way on to Settings is given on a re-run only (it closes the wizard, which a first
+              // run must not do by a stray click). The wizard applies the run's edits first, through
+              // onApply, which closes it; this only opens the page.
+              look={{
+                theme: themeChoice,
+                skin,
+                onTheme: setTheme,
+                onSkin: setSkin,
+                textSize,
+                onTextSize: setTextSize,
+                onOpenAppearance: wizardAsks
+                  ? undefined
+                  : () => openSettingsAt('theme'),
+              }}
               // The layout step (features/layout): a new install on a small screen opens it on Simple; nothing
               // is switched until Finish, and never on the air.
               layoutChoice={{ current: layout, suggested: suggestedLayout(screenWorkArea().w, screenWorkArea().h), onPick: pickLayout }}
