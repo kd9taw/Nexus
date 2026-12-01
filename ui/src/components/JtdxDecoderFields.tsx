@@ -35,10 +35,11 @@ export function autoThreads(cores: number): number {
   return JTDX_MAX_THREADS
 }
 
-/** The threads an explicit count (Ludicrous's, a Custom count) takes on `cores` logical cores: one under them,
- *  never none, as the decoder holds it (ft8 `leave_a_core`). 0 (automatic) is passed on as it is. */
-export function leaveACore(requested: number, cores: number): number {
-  return requested <= 0 ? requested : Math.max(1, Math.min(requested, cores - 1))
+/** The threads Ludicrous runs on, `cores` logical cores: all but the cores kept free (one up to 8 cores, two
+ *  above), up to 12, never none. The engine's room budget (`adaptive::budgets`, automatic cores free). */
+export function ludicrousThreads(cores: number): number {
+  const keptFree = cores <= 8 ? 1 : 2
+  return Math.max(1, Math.min(JTDX_MAX_THREADS, cores - keptFree))
 }
 
 /** The logical cores this computer reports (what WSJT-X's thread count is measured against). */
@@ -177,7 +178,7 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, dec
           {preset === 'ludicrous' && (
             <span className="settings-hint settings-warn" role="note" data-cpu-warning="ludicrous" data-ludicrous-warning>
               {t('settings.digital.jtdxPreset.ludicrousWarning', {
-                cores: leaveACore(Math.min(JTDX_MAX_THREADS, PRESET_KNOBS.ludicrous.threads), have),
+                cores: ludicrousThreads(have),
                 have,
               })}
             </span>

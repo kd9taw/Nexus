@@ -1921,6 +1921,20 @@ fn a_chosen_preset_starts_as_it_runs_today() {
 }
 
 #[test]
+fn under_a_chosen_preset_spare_passes_never_trim_its_threads() {
+    // Thrift is off: nothing under a chosen preset adds a trimmed thread back.
+    for rung in [Rung::Easy, Rung::Keen, Rung::Ludicrous] {
+        let l = chosen(rung);
+        let mut st = AdaptiveState::starting_on(&l);
+        let start = st.threads;
+        for _ in 0..200 {
+            timed(&mut st, &l, 300.0);
+            assert_eq!((st.rung, st.threads), (rung, start), "{rung:?}");
+        }
+    }
+}
+
+#[test]
 fn under_a_chosen_preset_a_pass_inside_the_budget_holds() {
     let l = chosen(Rung::Ludicrous);
     let mut st = AdaptiveState::starting_on(&l);

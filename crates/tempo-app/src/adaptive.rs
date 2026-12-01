@@ -405,7 +405,9 @@ pub struct Limits {
     ///   must not cost the operator's preset for the session (a Tight pass still takes or
     ///   gives threads);
     /// - going back to a chosen Ludicrous needs no screen or free-core evidence, which it ran
-    ///   without before the step: a screen seen strained or stuttering still keeps it closed.
+    ///   without before the step: a screen seen strained or stuttering still keeps it closed;
+    /// - Spare passes never take a thread off (no thrift): each preset keeps the threads it
+    ///   starts on, as it ran before.
     pub chosen_ceiling: bool,
 }
 
@@ -1157,8 +1159,9 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
     match st.rung {
         Rung::Ludicrous => {
             // Threads toward the room budget, one per 4 clear Spare passes, until the curve
-            // flattens (one more did not shorten the pass by 5 %).
-            if let Some(prev) = st.last_add.take() {
+            // flattens (one more did not shorten the pass by 5 %). Never under a chosen preset,
+            // which keeps the threads it runs on ([`thrift`]).
+            if let Some(prev) = st.last_add.take().filter(|_| !limits.chosen_ceiling) {
                 if let Some(now) = same.first().map(|p| p.took_ms) {
                     if now > prev * 0.95 {
                         st.flattened = true;
@@ -1177,7 +1180,7 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
                 st.add_thread();
                 return Some(Reason::AddedCores);
             }
-            thrift(st, &same)
+            thrift(st, &same, limits)
         }
         Rung::Keen => {
             // Ludicrous: 8 Spare passes, the screen clear for 20, the prediction fitting on the
@@ -1224,7 +1227,7 @@ fn step_up(st: &mut AdaptiveState, limits: &Limits, budget: f64) -> Option<Reaso
                     return Some(r);
                 }
             }
-            thrift(st, &same)
+            thrift(st, &same, limits)
         }
         Rung::Light => {
             // Light steps up to Easy on the threads Easy needs: predicted from Light on one
@@ -1342,7 +1345,13 @@ fn screen_clear(same: &[Past], n: usize) -> bool {
 }
 
 /// At Keen or Ludicrous with nothing further to climb: after 16 Spare passes, one thread fewer.
-fn thrift(st: &mut AdaptiveState, same: &[Past]) -> Option<Reason> {
+/// Never under a chosen preset ([`Limits::chosen_ceiling`]): nothing there adds the threads back,
+/// so the preset would end on a thread or two, its full pass past the period boundary, and a busy
+/// band would then step it down to Easy on what was left.
+fn thrift(st: &mut AdaptiveState, same: &[Past], limits: &Limits) -> Option<Reason> {
+    if limits.chosen_ceiling {
+        return None;
+    }
     let all_spare = same.len() >= 16 && same.iter().take(16).all(|p| p.zone == Zone::Spare);
     if all_spare && st.threads > 1 {
         st.thrift_from = Some(st.threads);
