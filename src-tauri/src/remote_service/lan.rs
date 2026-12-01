@@ -132,6 +132,7 @@ pub(crate) mod enrol;
 /// The datagram layer of the roads beside the link (the client core's, which both ends read).
 pub(crate) use tempo_client::datagram;
 mod gate;
+mod log_lane;
 /// One connection's writer, at either end of the link (the client core's).
 pub(crate) use tempo_client::outbox;
 pub(crate) mod pairing;
@@ -143,6 +144,7 @@ pub mod tls;
 pub(crate) use tempo_client::wire;
 
 pub use book::Book;
+pub use book::Role;
 pub(crate) use book::{device_id, tunnel_device_id, valid_name, NAME_CHARS};
 /// Who may hold a session on a listener: the LAN's paired computers, or the room's tunnel's own.
 pub(crate) use channel::Roster;
@@ -255,6 +257,10 @@ impl Switch {
 #[serde(rename_all = "camelCase")]
 pub struct LanStatus {
     pub on: bool,
+    /// The listener runs for the shared station log (its Home wants it), with Remote's switch on or
+    /// off.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub log: bool,
     /// Where it listens now, `address:port`, the stream's UDP port the same number.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub listening: Option<String>,
@@ -356,6 +362,11 @@ struct State {
     /// The switch's `on`, for the operations authority, which reads it under its own lock and so
     /// must never wait on this one's file write.
     on: AtomicBool,
+    /// The shared station log's Home wants this listener (the operator's ruling of 2026-11-30:
+    /// the shared log alone runs it). In memory: the store says at each launch whether this
+    /// computer is Home. ⛔ It runs the listener for the LOG only: while Remote's switch is off, no
+    /// computer is admitted to operate, and the grant reads Remote's switch alone.
+    log: AtomicBool,
     status: Mutex<LanStatus>,
     path: PathBuf,
     /// Held while the switch is written to `path`, so presses in a row are written in turn and the
@@ -445,6 +456,7 @@ impl Lan {
         let switch = Switch::load(&path);
         let state = Arc::new(State {
             on: AtomicBool::new(switch.on),
+            log: AtomicBool::new(false),
             switch: Mutex::new(switch),
             status: Mutex::new(LanStatus::default()),
             path,
@@ -532,6 +544,63 @@ impl Lan {
             return Err("invalidRequest");
         }
         self.state.book.open(Instant::now(), super::now_ms())
+    }
+
+    /// Pair a computer for `role` ([`book::Role`]), at the shack: [`Lan::pair`] for that role, the
+    /// window pairing for it and nothing else.
+    pub fn pair_for(&self, role: Role) -> Result<(), &'static str> {
+        if !self.state.on.load(Ordering::SeqCst) {
+            return Err("invalidRequest");
+        }
+        self.state
+            .book
+            .open_for(Instant::now(), super::now_ms(), role)
+    }
+
+    /// Give `role` to a paired computer, at the shack, with no code: a press of the shack's
+    /// alone. The store can block, as for [`Lan::revoke`].
+    pub fn grant_role(&self, device: &str, role: Role) -> Result<(), &'static str> {
+        // Giving *operate* at the shack is the shack's word on operating, as a pairing for it is: a
+        // removal kept for the computer's key is lifted, or the sweep would take it again. Lifted
+        // FIRST: the sweep runs on its own thread (at launch, after each list), and one landing
+        // between the grant and the lift would take the operating just given.
+        if role == Role::Operate {
+            let pin = self
+                .state
+                .book
+                .view(Instant::now())
+                .devices
+                .into_iter()
+                .find(|d| d.id == device)
+                .and_then(|d| pairing::hex32(&d.key))
+                .ok_or("unavailable")?;
+            self.state.enrolment.paired_by_code(&pin)?;
+        }
+        self.state.book.grant(device, role)
+    }
+
+    /// Take `role` from a paired computer, at the shack, keeping any other it holds. Taking
+    /// *operate* ends its station control at once, as a removal does. The store can block, as for
+    /// [`Lan::revoke`].
+    pub fn revoke_role(&self, device: &str, role: Role) -> Result<(), &'static str> {
+        // As Remove: out of memory, its control released, and only then the store — so a store
+        // that refuses the write never leaves a computer in control.
+        if !self.state.book.drop_role(device, role) {
+            return Err("invalidRequest");
+        }
+        if role == Role::Operate {
+            release(&self.state.authority, &[device.to_string()]);
+        }
+        self.state.book.keep()
+    }
+
+    /// The shared station log's Home starts (`true`) or stops wanting this listener: it listens
+    /// while Remote's switch OR the shared log wants it, and for the log alone while Remote's is
+    /// off.
+    #[cfg(test)]
+    pub fn serve_log(&self, on: bool) {
+        self.state.log.store(on, Ordering::SeqCst);
+        self.state.wake.notify_one();
     }
 
     /// Close the pairing window before its ten minutes are up.
@@ -624,22 +693,34 @@ fn release(authority: &Authority, devices: &[String]) {
     }
 }
 
+/// Who TLS admits on this network's listener: a computer that may operate (`operates`, the paired
+/// list as the station holds it) or one that may log (`book`'s roles entry). Which one a connection
+/// is, its first message decides, each against its own list (`channel`).
+pub(super) fn tls_admits(operates: tls::Paired, book: &Arc<Book>) -> tls::Paired {
+    let book = book.clone();
+    Arc::new(move |pin: &[u8; 32]| operates(pin).or_else(|| book.logs(pin)))
+}
+
 /// [`Lan::expire`]. A computer the book does not hold now (not read yet, or never in it) stays in the
 /// cache, as does every one when the store will not keep the book: the LAN still refuses each at
 /// every admission. A computer removed at the shack whose removal the book's store did not keep
 /// (`enrol::Enrolment::is_removed`) is taken out with them.
+///
+/// ⛔ It takes OPERATING only: a sign-in's age and a removal at the shack are both about operating,
+/// so a computer that also logs keeps its logging.
 fn expire(book: &Book, authority: &Authority, enrolment: &enrol::Enrolment) {
     let removed = book
         .view(Instant::now())
         .devices
         .into_iter()
+        .filter(|computer| computer.operate)
         .filter_map(|computer| pairing::hex32(&computer.key))
         .filter(|pin| enrolment.is_removed(pin));
     let gone: Vec<[u8; 32]> = enrolment
         .expired()
         .into_iter()
         .chain(removed)
-        .filter(|pin| book.forget(&device_id(pin)))
+        .filter(|pin| book.drop_role(&device_id(pin), Role::Operate))
         .collect();
     if gone.is_empty() {
         return;
@@ -677,9 +758,19 @@ async fn supervise(state: Arc<State>, deps: Deps) {
     expire(&deps.book, &deps.authority, &deps.enrolment);
     let mut running: Option<Listener> = None;
     let mut looks: u32 = 0;
+    // Whether this computer is the shared log's Home, as last read. ⛔ Read without waiting: this
+    // runtime carries every LAN session and Stop on the command link, and never waits on the engine;
+    // while the engine is held, the last answer stands.
+    let mut home = false;
     while !state.closed.load(Ordering::SeqCst) {
         let want = state.switch();
-        if !want.on {
+        // The shared log's Home wants the listener: said by a press here, or read off the engine
+        // (the store says at each launch whether this computer is Home).
+        if let Some(now) = tempo_app::sharelog::is_home_now(&deps.engine) {
+            home = now;
+        }
+        let log = state.log.load(Ordering::SeqCst) || home;
+        if !want.on && !log {
             if let Some(listener) = running.take() {
                 listener.stop().await;
             }
@@ -688,7 +779,12 @@ async fn supervise(state: Arc<State>, deps: Deps) {
                 reason: want.off.map(Off::code),
                 ..LanStatus::default()
             });
-            state.wake.notified().await;
+            // Looked at again each second as well: becoming the shared log's Home is not a press
+            // of this switch.
+            tokio::select! {
+                _ = state.wake.notified() => {}
+                _ = tokio::time::sleep(LOOK_AGAIN) => {}
+            }
             continue;
         }
         let look = (deps.resolve)(want.address);
@@ -706,10 +802,13 @@ async fn supervise(state: Arc<State>, deps: Deps) {
                 })
             }
             // On the same network and port, with the same key: as it was.
+            // ⛔ Not when Remote's switch moved: a listener started for the log alone admits nobody
+            // to operate, and one started with Remote on is stopped when it goes off, so every
+            // operating session ends with it.
             Ok(network)
-                if running
-                    .as_ref()
-                    .is_some_and(|l| l.is(network, want.port, deps.book.generation())) =>
+                if running.as_ref().is_some_and(|l| {
+                    l.is(network, want.port, deps.book.generation()) && l.operating == want.on
+                }) =>
             {
                 None
             }
@@ -721,7 +820,9 @@ async fn supervise(state: Arc<State>, deps: Deps) {
                     off_by_itself(&state, Off::NoKey);
                     continue;
                 };
-                match Listener::start(network, want.port, &deps, identity, generation).await {
+                match Listener::start(network, want.port, &deps, identity, generation, want.on)
+                    .await
+                {
                     Ok(mut listener) => {
                         tempo_core::applog::info(
                             "remote",
@@ -754,7 +855,8 @@ async fn supervise(state: Arc<State>, deps: Deps) {
         }
         looks = looks.wrapping_add(1);
         state.report(LanStatus {
-            on: true,
+            on: want.on,
+            log,
             listening: running.as_ref().map(Listener::at),
             reason,
             networks: look
@@ -891,6 +993,8 @@ impl Tunnel {
                 gate: Arc::new(gate::Gate::default()),
                 handshake: channel::HANDSHAKE,
                 silence: channel::SILENCE,
+                log_liveness: (log_lane::PING, log_lane::DROP_AFTER),
+                operating: true,
                 dispatcher: deps.dispatcher.clone(),
                 commands: deps.commands.clone(),
                 build: (wire::APP, wire::contract()),
@@ -947,6 +1051,9 @@ struct Listener {
     audio: Option<audio_road::Running>,
     /// The generation of the LAN key it presents: a reset moves it, and the listener restarts.
     generation: u64,
+    /// Started with Remote's switch on: it admits computers that may operate. Started for the
+    /// shared log alone, it admits none.
+    operating: bool,
     stop: watch::Sender<bool>,
     task: tokio::task::JoinHandle<()>,
     /// Its advert by name, withdrawn when it stops.
@@ -969,6 +1076,7 @@ impl Listener {
         deps: &Deps,
         identity: tls::Identity,
         generation: u64,
+        operating: bool,
     ) -> Result<Self, &'static str> {
         if !tempo_stream::lan::listenable(network.address()) {
             return Err("noNetwork");
@@ -979,10 +1087,26 @@ impl Listener {
         // and until it has been, nobody is admitted.
         deps.enrolment.load();
         let paired = deps.enrolment.bounded(paired);
+        // ⛔ For the shared log alone (Remote's switch off): nobody may operate here.
+        let paired: tls::Paired = match operating {
+            true => paired,
+            false => Arc::new(|_: &[u8; 32]| None),
+        };
         // An unknown key is taken for a pairing-only or an enrol-only connection: while the pairing
         // window is open, or while the station can check an enrolment.
         let unknown = deps.enrolment.or_pairing(pairing);
-        let tls = tls::server(&identity, paired.clone(), unknown).map_err(|_| "unavailable")?;
+        // ⛔ For the shared log alone, an unknown key is taken for nothing: no pairing, no sign-in
+        // enrolment. Only a key that may log gets through TLS.
+        let unknown: tls::Pairing = match operating {
+            true => unknown,
+            false => Arc::new(|| false),
+        };
+        // ⛔ TLS admits the computers that may operate OR log; which one a connection is, the first
+        // message decides, each against its own list (`channel`): Remote's hello the operate list
+        // alone, the log's open the log list alone. The log list is not held to a sign-in's age: it
+        // is paired by code at the shack, and stopping a computer's operating keeps its logging.
+        let tls = tls::server(&identity, tls_admits(paired.clone(), &deps.book), unknown)
+            .map_err(|_| "unavailable")?;
         let desk = pairing::Desk::new(deps.book.clone(), &identity, deps.enrolment.clone())
             .ok_or("unavailable")?;
         let socket = tokio::net::TcpListener::bind(SocketAddr::new(network.address().into(), port))
@@ -1039,6 +1163,8 @@ impl Listener {
             gate: Arc::new(gate::Gate::default()),
             handshake: channel::HANDSHAKE,
             silence: channel::SILENCE,
+            log_liveness: (log_lane::PING, log_lane::DROP_AFTER),
+            operating,
             dispatcher: deps.dispatcher.clone(),
             commands: deps.commands.clone(),
             build: (wire::APP, wire::contract()),
@@ -1060,6 +1186,7 @@ impl Listener {
             #[cfg(feature = "radio")]
             audio,
             generation,
+            operating,
             stop,
             task,
             advert: None,

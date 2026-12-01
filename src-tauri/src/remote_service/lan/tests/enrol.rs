@@ -1953,3 +1953,97 @@ async fn a_connection_reads_again_what_did_not_read() {
     };
     assert_eq!(welcome["type"], "welcome", "{welcome}");
 }
+
+/// ★ A PAIRING FOR THE SHARED LOG TOUCHES NOTHING OF OPERATING'S: a computer whose key was removed
+/// at the shack, with an entry in the LAN's device cache, paired by a code for LOGGING, keeps its
+/// removal (no account proof signed before it brings it back to operate) and its cache entry. Only
+/// a pairing for operating is the shack's word on operating. CONTROL: paired by a code for
+/// operating, the removal is taken out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_log_pairing_never_touches_operatings_enrolment() {
+    use super::super::book::Role;
+    let (_tx, stop) = watch::channel(false);
+    let mut s = shack(home());
+    let newcomer = Computer::new();
+    let vault = caching(vec![kept(&newcomer.pin, false, fixture_now() - 60)]);
+    let enrolment = Arc::new(lan_enrol::Enrolment::kept_in(
+        Arc::new(vault.clone()),
+        fixture_now,
+    ));
+    enrolment.load();
+    enrolling(&mut s, enrolment.clone());
+    enrolment
+        .remove(&[tempo_client::hex(&newcomer.pin)])
+        .unwrap();
+    assert!(enrolment.is_removed(&newcomer.pin), "premise: removed");
+    let cache_before = vault.device_cache().unwrap();
+    let book = s.shared.desk.as_ref().unwrap().book.clone();
+    book.open_for(Instant::now(), 0, Role::Log).unwrap();
+    let code = super::ceremony::shown_code(&book);
+    let (_task, p) =
+        super::ceremony::dial_pairing(&s, &newcomer.key, "192.168.1.40:50000", stop.clone()).await;
+    let answer =
+        super::roles::prove_as(&mut p.unwrap(), &newcomer, &code, Some("log"), Role::Log).await;
+    assert_eq!(answer["type"], "paired", "{answer}");
+    assert!(book.logs(&newcomer.pin).is_some());
+    assert!(
+        enrolment.is_removed(&newcomer.pin),
+        "a log pairing took out operating's removal"
+    );
+    assert_eq!(
+        vault.device_cache().unwrap(),
+        cache_before,
+        "a log pairing changed operating's device cache"
+    );
+    // CONTROL: a pairing for operating is the shack's word on operating.
+    book.open_for(Instant::now(), 0, Role::Operate).unwrap();
+    let code = super::ceremony::shown_code(&book);
+    let (_task, p) =
+        super::ceremony::dial_pairing(&s, &newcomer.key, "192.168.1.41:50000", stop).await;
+    let answer =
+        super::roles::prove_as(&mut p.unwrap(), &newcomer, &code, None, Role::Operate).await;
+    assert_eq!(answer["type"], "paired", "{answer}");
+    assert!(!enrolment.is_removed(&newcomer.pin), "control");
+}
+
+/// ★ GIVING OPERATING BACK AT THE SHACK IS THE SHACK'S WORD ON OPERATING: a computer whose operating
+/// was stopped (its key kept as removed), given operating again by a press at the shack, has its
+/// removal lifted, so the sweep that runs at launch and after each list does not take it again.
+/// Its logging stays throughout.
+#[tokio::test(flavor = "multi_thread")]
+async fn giving_operating_back_lifts_the_removal() {
+    use super::super::book::Role;
+    let mut s = shack(home());
+    let scratch = Scratch::new();
+    let vault = caching(Vec::new());
+    let enrolment = Arc::new(lan_enrol::Enrolment::kept_in(
+        Arc::new(vault.clone()),
+        fixture_now,
+    ));
+    enrolment.load();
+    enrolling(&mut s, enrolment.clone());
+    let lan = super::ceremony::lan_on(&s, &scratch);
+    // The switch's own first pass (the store read and its sweep) is done before anything is
+    // pressed here: the case is then the presses alone, every run.
+    eventually(&lan, "the switch's first pass", |st| {
+        st.reason == Some("chooseAddress")
+    })
+    .await;
+    let book = s.shared.desk.as_ref().unwrap().book.clone();
+    book.grant(&s.device, Role::Log).unwrap();
+    // Stop its operating, as the shack's press does: its key kept as removed, then operate taken.
+    enrolment
+        .remove(&[tempo_client::hex(&s.computer.pin)])
+        .unwrap();
+    lan.revoke_role(&s.device, Role::Operate).unwrap();
+    assert!(enrolment.is_removed(&s.computer.pin), "premise");
+    lan.grant_role(&s.device, Role::Operate).unwrap();
+    assert!(!enrolment.is_removed(&s.computer.pin), "the removal stands");
+    lan.expire();
+    assert_eq!(
+        book.paired(&s.computer.pin),
+        Some(s.device.clone()),
+        "the sweep undid the press"
+    );
+    assert_eq!(book.logs(&s.computer.pin), Some(s.device.clone()));
+}

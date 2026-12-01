@@ -227,6 +227,7 @@ import {
 } from '../api'
 import { forgetLegacyMoreColumns } from '../features/logColumns'
 import { AssistanceNote } from './AssistanceNote'
+import { SharedLogSettings } from './SharedLogSettings'
 import { clearCallHistory, getCallHistoryStatus, getScpStatus, importCallHistory, scpEnsure } from '../api'
 import type { CallHistoryStatus, ScpStatus } from '../types'
 import { CONTEST_LISTS_CHANGED } from '../features/contestLists'
@@ -5907,6 +5908,13 @@ export function SettingsPanel({
                   <span className="settings-hint" role="status">{dataFolderNote}</span>
                 )}
               </div>
+            </fieldset>
+          )}
+
+          {tab === 'app' && (
+            <fieldset className="settings-section" id="settings-shared-log" {...fold('shared-log')}>
+              <legend>{t('settings.sharedLog.legend')}</legend>
+              <SharedLogSettings />
             </fieldset>
           )}
 

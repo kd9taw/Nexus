@@ -14,6 +14,7 @@
 // controls switch, and Remove on a person (the invitation taken back). A Remove on a computer known only to
 // this network goes through `removeLan`. Every one of them is refused through a stream, here (`RemoteStation.act`)
 // and at the station: only the shack decides.
+import { Fragment } from 'react'
 import { t } from '../i18n'
 import { shortFingerprint } from '../remote-web/stream-protocol'
 import { isNative, offersAllowTransmit, PLATFORM_NAMES, waitsForApprove, type AccountRole, type LanStatus,
@@ -104,6 +105,11 @@ export function DevicesList({ status, busy, act, removeLan, roleName }: Props) {
     const held = row.listed.filter(d => offersAllowTransmit(status, d))
     if (held.length > 0) said.push(row.holdLeft ? t('remote.devices.state.heldFor', { minutes: Math.max(1, Math.ceil(row.holdLeft / 60)) })
       : t('remote.account.waitingToTransmit'))
+    // A computer on this network that only logs to the shared station log: never "allowed to transmit".
+    if (row.listed.length === 0 && row.lan.length > 0 && row.lan.every(c => c.operate === false)) {
+      said.push(t('remote.devices.state.logsOnly'))
+      return said
+    }
     if (waiting.length === 0 && held.length === 0 && !row.listed.some(unpinned)) {
       const browserOnly = row.lan.length === 0 && row.listed.every(d => !isNative(d))
       said.push(browserOnly ? t('remote.devices.state.approved')
@@ -121,6 +127,27 @@ export function DevicesList({ status, busy, act, removeLan, roleName }: Props) {
     if (lan) return <button type="button" className="remote-button" disabled={busy}
       onClick={() => removeLan(lan.id)}>{t('remote.native.remove')}</button>
     return null
+  }
+  /** What a computer on this network may do, in words. A station of before roles says neither: it operates. */
+  function rolesOf(row: DeviceRow) {
+    if (row.lan.length === 0) return null
+    const operates = row.lan.some(c => c.operate !== false), logs = row.lan.some(c => c.log === true)
+    const words = operates && logs ? t('remote.lan.role.both') : logs ? t('remote.lan.role.log') : t('remote.lan.role.operate')
+    return <span className="remote-device-roles">{words}</span>
+  }
+  /** One press per role, each the shack's own (refused through a stream), for each computer on this network. */
+  function rolePresses(row: DeviceRow) {
+    return row.lan.map(c => {
+      const operates = c.operate !== false, logs = c.log === true
+      return <Fragment key={`roles-${c.id}`}>
+        <button type="button" className="remote-button" disabled={busy}
+          onClick={() => act({ type: 'lanRole', deviceId: c.id, role: 'log', give: !logs })}>
+          {logs ? t('remote.lan.takeLog') : t('remote.lan.giveLog')}</button>
+        <button type="button" className="remote-button" disabled={busy}
+          onClick={() => act({ type: 'lanRole', deviceId: c.id, role: 'operate', give: !operates })}>
+          {operates ? t('remote.lan.takeOperate') : t('remote.lan.giveOperate')}</button>
+      </Fragment>
+    })
   }
   function details(row: DeviceRow) {
     return <details className="remote-device-details"><summary>{t('remote.devices.details')}</summary>
@@ -155,6 +182,7 @@ export function DevicesList({ status, busy, act, removeLan, roleName }: Props) {
       <span className="remote-native-browser-name">{first.name}</span>
       {platform && <span>{t('remote.native.computerPlatform', { platform: PLATFORM_NAMES[platform] })}</span>}
       <span className="remote-device-roads">{roadsOf(row).map(road => <span key={road} className="remote-device-road">{badge(road)}</span>)}</span>
+      {rolesOf(row)}
       <span className="remote-native-browser-state">{state(row, row.listed.find(d => d.role)?.role ?? role).join(' ')}</span>
       {/* What the operator must weigh before pressing Approve stays on the row: the key it pins, and why it asks. */}
       {row.listed.filter(d => (asks(d) || unpinned(d)) && d.key).map(d =>
@@ -173,6 +201,7 @@ export function DevicesList({ status, busy, act, removeLan, roleName }: Props) {
           disabled={busy} onClick={() => approve(d)}>{t('remote.approveAgain')}</button>)}
         {row.listed.filter(d => offersAllowTransmit(status, d)).map(d => <button key={`allow-${d.id}`} type="button" className="remote-button"
           disabled={busy} onClick={() => act({ type: 'allowTransmit', deviceId: d.id })}>{t('remote.account.allowTransmit')}</button>)}
+        {rolePresses(row)}
         {remove(row)}
       </span>
       {details(row)}

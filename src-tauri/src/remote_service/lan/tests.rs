@@ -23,7 +23,10 @@ mod enrol;
 mod hostile;
 /// The station's key for the internet road, said by the station on this network's road.
 mod identity;
+mod lane_safety;
 mod link;
+mod logs;
+mod roles;
 /// A computer signing in with the station's account (`crate::lan_client::account`).
 mod signing;
 mod stop_road;
@@ -95,6 +98,12 @@ impl Computer {
 pub(crate) struct LanStore {
     pub(crate) key: Arc<Mutex<Option<String>>>,
     pub(crate) devices: Arc<Mutex<Option<String>>>,
+    /// The shared station log's roles entry: who may log.
+    pub(crate) loggers: Arc<Mutex<Option<String>>>,
+    /// While set, the roles entry alone will neither be written nor deleted.
+    pub(crate) loggers_locked: Arc<AtomicBool>,
+    /// The keys taken out of the log.
+    pub(crate) loggers_removed: Arc<Mutex<Option<String>>>,
     pub(crate) locked: Arc<AtomicBool>,
     pub(crate) writes: Arc<AtomicUsize>,
 }
@@ -169,6 +178,37 @@ impl LanVault for LanStore {
         }
         self.writes.fetch_add(1, Ordering::SeqCst);
         *self.devices.lock().unwrap() = None;
+        Ok(())
+    }
+    fn lan_loggers(&self) -> Result<Option<LanDevices>, &'static str> {
+        self.get(&self.loggers)
+    }
+    fn save_lan_loggers(&self, loggers: &LanDevices) -> Result<(), &'static str> {
+        if self.loggers_locked.load(Ordering::SeqCst) {
+            return Err("credentialStoreUnavailable");
+        }
+        self.put(&self.loggers, serde_json::to_string(loggers).unwrap())
+    }
+    fn lan_loggers_removed(
+        &self,
+    ) -> Result<Option<super::super::vault::LoggersRemoved>, &'static str> {
+        self.get(&self.loggers_removed)
+    }
+    fn save_lan_loggers_removed(
+        &self,
+        removed: &super::super::vault::LoggersRemoved,
+    ) -> Result<(), &'static str> {
+        self.put(
+            &self.loggers_removed,
+            serde_json::to_string(removed).unwrap(),
+        )
+    }
+    fn remove_lan_loggers(&self) -> Result<(), &'static str> {
+        if self.locked.load(Ordering::SeqCst) || self.loggers_locked.load(Ordering::SeqCst) {
+            return Err("credentialStoreUnavailable");
+        }
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        *self.loggers.lock().unwrap() = None;
         Ok(())
     }
 }
@@ -248,7 +288,7 @@ fn shack_with(network: Network, station_key: String, computer: Computer, store: 
             audio: None,
             stream: super::super::stream::Host::default(),
         },
-        tls: tls::server(&identity, paired, pairing).unwrap(),
+        tls: tls::server(&identity, super::tls_admits(paired.clone(), &book), pairing).unwrap(),
         roster: channel::Roster::lan(&book),
         desk: Some(super::pairing::Desk::new(book, &identity, Arc::default()).unwrap()),
         identity: Arc::new(identity),
@@ -257,6 +297,8 @@ fn shack_with(network: Network, station_key: String, computer: Computer, store: 
         gate: Arc::new(Gate::default()),
         handshake: channel::HANDSHAKE,
         silence: channel::SILENCE,
+        log_liveness: (super::log_lane::PING, super::log_lane::DROP_AFTER),
+        operating: true,
         dispatcher,
         commands: super::commands::Commands::default(),
         build: (super::wire::APP, super::wire::contract()),
@@ -1552,7 +1594,13 @@ fn switch_with(
             engine: s.shared.engine.clone(),
             feeds: s.shared.feeds.clone(),
             book,
-            enrolment: Arc::default(),
+            // The shack's own, so a test that set one (`enrol::enrolling`) has the switch use it too.
+            enrolment: s
+                .shared
+                .desk
+                .as_ref()
+                .map(|desk| desk.enrolment.clone())
+                .unwrap_or_default(),
             resolve,
             advertise,
             firewall,

@@ -320,3 +320,48 @@ it('a station on this network alone, never signed in, still lists its paired com
   await list()
   expect(names(person('You'))).toEqual(['Shack laptop', 'Den PC', 'Guest notebook'])
 })
+
+/** The station with the shared log's roles on this network's computers: the laptop both, the Den PC logging only. */
+const withRoles = (): RemoteStationStatus => {
+  const s = station()
+  s.lan = { ...lan, devices: [
+    { id: LAPTOP_LAN, name: 'Shack laptop', key: key('1'), operate: true, log: true },
+    { id: DEN_LAN, name: 'Den PC', key: key('2'), operate: false, log: true },
+    { id: GUEST_LAN, name: 'Guest notebook', key: key('3'), operate: true, log: false },
+  ] }
+  return s
+}
+
+it('says what each computer on this network may do, and a logging-only one is never "allowed to transmit"', async () => {
+  mount(withRoles())
+  await list()
+  const roles = (name: string) => rowOf(name).querySelector('.remote-device-roles')!.textContent
+  expect(roles('Shack laptop')).toBe(EN['remote.lan.role.both'])
+  expect(roles('Den PC')).toBe(EN['remote.lan.role.log'])
+  expect(roles('Guest notebook')).toBe(EN['remote.lan.role.operate'])
+  expect(stateOf(rowOf('Den PC'))).toBe(EN['remote.devices.state.logsOnly'])
+})
+
+it('gives or takes each role with its own press, at the shack, by its LAN id', async () => {
+  const actions = mount(withRoles())
+  await list()
+  // One at a time, as an operator does: the list is busy while the station answers a press.
+  const press = async (row: string, name: string) => {
+    const before = actions.length
+    const button = within(rowOf(row)).getByRole('button', { name }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
+    await waitFor(() => expect(actions.length).toBe(before + 1))
+  }
+  await press('Den PC', EN['remote.lan.giveOperate'] as string)
+  await press('Den PC', EN['remote.lan.takeLog'] as string)
+  await press('Guest notebook', EN['remote.lan.giveLog'] as string)
+  await press('Shack laptop', EN['remote.lan.takeOperate'] as string)
+  await waitFor(() => expect(actions).toEqual([
+    { type: 'lanRole', deviceId: DEN_LAN, role: 'operate', give: true },
+    { type: 'lanRole', deviceId: DEN_LAN, role: 'log', give: false },
+    { type: 'lanRole', deviceId: GUEST_LAN, role: 'log', give: true },
+    { type: 'lanRole', deviceId: LAPTOP_LAN, role: 'operate', give: false },
+  ]))
+  expect(origins).toEqual(Array(4).fill('shack'))
+})

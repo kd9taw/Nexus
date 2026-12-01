@@ -718,6 +718,15 @@ fn import_as(
     )
 }
 
+/// A joining computer's log, chunk by chunk, into Home's ([`crate::sharelog`]): the Logbook's own
+/// import and its duplicate rule, ids kept. `(added, skipped, merged)`.
+pub(crate) fn import_join(
+    engine: &Mutex<Engine>,
+    text: &str,
+) -> (Result<(usize, usize, usize), String>, Durability) {
+    import(engine, text, None)
+}
+
 /// What an import answers: `(added, skipped, merged, total, unmatched)` — the contacts it added,
 /// the ones the log already held, those of them it upgraded, the log's size after it, and the
 /// confirmations of a LoTW report that match no contact (none for any other file).
@@ -894,6 +903,28 @@ pub fn import_logged_contact(
 ) -> (Result<usize, String>, Durability) {
     let (made, durability) = import(engine, adif, None);
     (made.map(|(added, _, _)| added), durability)
+}
+
+/// ★ Contacts a Client logged, into Home's log ([`crate::sharelog`]): new by id only
+/// ([`station::plan_append_by_id`]), each keeping its id, a contact the log already holds by id
+/// left exactly as it is — never the import's same-contact rule nor the log funnel's 300 s
+/// duplicate check, which the Client ran on its own copy. `then`
+/// runs in the hold of the lock that made the change, with the rows it added. How many it added.
+pub(crate) fn append_new_only(
+    engine: &Mutex<Engine>,
+    text: &str,
+    then: impl FnOnce(&mut Engine, &[Arc<QsoRecord>]),
+) -> (Result<usize, String>, Durability) {
+    bulk_rows(
+        engine,
+        "shared log",
+        None,
+        |plan| station::plan_append_by_id(plan, text),
+        |e, (added, _, _), appended| {
+            then(e, appended);
+            added
+        },
+    )
 }
 
 /// What became of a contact another program logged ([`intake_contact`]).

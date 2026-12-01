@@ -106,7 +106,7 @@ export function LanStation() {
     // anything awaits, while the stream's dispatch is still the one running.
     if (isStreamInput()) { setRefused(true); return }
     setRefused(false); setBusy(true); setError(null)
-    reveal.current = action.type === 'lanPair'
+    reveal.current = action.type === 'lanPair' || action.type === 'lanPairLog'
     try { const next = await remoteStationAction(action); if (mounted.current) setLan(next.lan ?? null) }
     catch (failure) { reveal.current = false; if (mounted.current) setError(typeof failure === 'string' ? failure : 'unavailable') }
     finally { if (mounted.current) setBusy(false) }
@@ -151,6 +151,7 @@ export function LanStation() {
         <p id={codeId} className="remote-lan-pairing-code">{t('remote.pairingCode')} <code>{grouped(lan.pairing.code, 16)}</code></p>
         <p className="remote-lan-pairing-left" role="timer" aria-live="off">
           {t('remote.lan.codeLeft', { time: minutesSeconds(lan.pairing.closesAt - Date.now()) })}</p>
+        {lan.pairing.role === 'log' && <p>{t('remote.lan.codeForLog')}</p>}
         <p>{t('remote.lan.codeHint')}</p>
         <p className="remote-warning">{t('remote.lan.codeWarning')}</p>
         {lan.listening && lan.key && <p>{t('remote.lan.thisStation', { address: lan.listening, key: fingerprint(lan.key) })}</p>}
@@ -177,6 +178,8 @@ export function LanStation() {
       {lan?.listening && <p>{t('remote.lan.guest')}</p>}
       {on && !lan?.pairing && <div className="remote-actions">
         <button type="button" className="remote-button" disabled={busy} onClick={() => void act({ type: 'lanPair' })}>{t('remote.lan.pair')}</button>
+        {/* The shared station log: a window that pairs a computer to log here, and gives it no operating. */}
+        <button type="button" className="remote-button" disabled={busy} onClick={() => void act({ type: 'lanPairLog' })}>{t('remote.lan.pairLog')}</button>
       </div>}
       <details className="remote-native-advanced"><summary>{t('remote.lan.resetTitle')}</summary>
         <p>{t('remote.lan.resetHint')}</p>

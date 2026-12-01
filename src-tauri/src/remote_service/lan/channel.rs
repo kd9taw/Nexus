@@ -115,6 +115,12 @@ pub(super) struct Shared {
     /// [`HANDSHAKE`] and [`SILENCE`]; a test's own, shorter, so it need not wait them out.
     pub handshake: Duration,
     pub silence: Duration,
+    /// The log lane's ping and the silence that drops it (`super::log_lane::PING`, `DROP_AFTER`);
+    /// a test's own, shorter.
+    pub log_liveness: (Duration, Duration),
+    /// Whether anyone may operate here: false while the listener runs for the shared log alone
+    /// (Remote's switch off), when a paired computer's hello is told so and not counted.
+    pub operating: bool,
     /// The command lane's dispatcher: one for the station, so a computer that reconnects finds the
     /// journal of its calls.
     pub dispatcher: Dispatcher<ShackStores>,
@@ -326,6 +332,18 @@ enum FromComputer {
         operation: u8,
         name: String,
         nonce: String,
+        /// The role asked for: `"log"` for the shared station log; absent (every computer of
+        /// before roles) or `"operate"` for operating. Any other closes the connection.
+        #[serde(default)]
+        role: Option<String>,
+    },
+    /// A computer opening the shared station log's lane (`super::log_lane`): the first message
+    /// only. Taken only from a computer that may LOG here, and it never reaches the lane, the
+    /// authority, a Stop road or an audio road: the connection carries the log and nothing else.
+    Log {
+        protocol: u8,
+        stream: u8,
+        operation: u8,
     },
     /// A computer enrolling by its own sign-in to the station's account (`super::enrol`): the
     /// first message only, and it never reaches the lane.
@@ -509,6 +527,21 @@ pub(super) async fn connection<S>(
     match handshake {
         // Refused for its version, and told which side to update: not counted.
         Some(Ok(Opened::Told)) => {}
+        // A log session: one of the log's own places, never one of Remote's, and from here on the
+        // connection holds the log lane and nothing else (`super::log_lane`).
+        Some(Ok(Opened::Log(socket, pin, device))) => {
+            if ticket.opened_log().is_err() {
+                return;
+            }
+            let (book, engine) = match shared.desk.as_ref() {
+                Some(desk) => (desk.book.clone(), shared.engine.clone()),
+                None => return,
+            };
+            let (ping, drop_after) = shared.log_liveness;
+            drop(shared);
+            super::log_lane::serve_with(socket, pin, device, book, engine, stop, ping, drop_after)
+                .await;
+        }
         // Done, and only now holding one of the sessions' places: with every one taken, it is closed
         // before its welcome, not counted.
         Some(Ok(_)) if ticket.opened().is_err() => {}
@@ -566,6 +599,8 @@ enum Opened<S> {
     Pairing(Socket<S>, Asked),
     /// A computer asking to enrol, for an enrol-only connection.
     Enrol(Socket<S>, enrol::Asked),
+    /// A computer that may log, for a log-only connection: its key's pin and its device.
+    Log(Socket<S>, [u8; 32], String),
     /// Refused for its version, and already told which side to update.
     Told,
 }
@@ -622,12 +657,47 @@ where
             // Asked again here, after the verifier: a computer revoked during its own handshake
             // is out, and a key the verifier took only for the pairing window is no paired one.
             let Some(device) = shared.roster.paired(&pin).filter(|d| identifier(d)) else {
+                // Remote's switch is off here: the listener runs for the shared log alone, and TLS
+                // took only a key that may log. Told so, and NOT counted: a computer that operates
+                // and logs, trying Remote, must never lock its own log lane out of this address.
+                if !shared.operating {
+                    refused(peer, "Remote over this network is off");
+                    return told(socket, "remoteOff").await;
+                }
                 refused(peer, "its key is not paired here, or no longer");
                 return Err(());
             };
             match refusal((protocol, stream, operation)) {
                 Some(reason) => told(socket, reason).await,
                 None => Ok(Opened::Session(socket, pin, device)),
+            }
+        }
+        // Nothing logs through the room's pipe in this build.
+        Ok(FromComputer::Log { .. }) if shared.desk.is_none() => Err(()),
+        Ok(FromComputer::Log {
+            protocol,
+            stream,
+            operation,
+        }) => {
+            // ⛔ Only a computer that may LOG, asked after the verifier as the hello asks: the TLS
+            // verifier admits both lists, and this is where the log list alone is read.
+            let book = &shared.desk.as_ref().ok_or(())?.book;
+            let Some(device) = book.logs(&pin).filter(|d| identifier(d)) else {
+                // ⛔ A key neither list holds (TLS took it only for a pairing or an enrolment
+                // window): a failed handshake like any other, counted against its address.
+                if book.paired(&pin).is_none() {
+                    refused(peer, "its key is not paired here");
+                    return Err(());
+                }
+                // Told, and NOT counted against its address: a computer paired here to operate,
+                // whose logging is no longer, holds a role the shack took away, not brute force,
+                // and must never lock its own Remote out of this address.
+                refused(peer, "its key may not log here, or no longer");
+                return told(socket, "notLogging").await;
+            };
+            match refusal((protocol, stream, operation)) {
+                Some(reason) => told(socket, reason).await,
+                None => Ok(Opened::Log(socket, pin, device)),
             }
         }
         // Nothing pairs through the room's pipe.
@@ -638,13 +708,21 @@ where
             operation,
             name,
             nonce,
-        }) => match refusal((protocol, stream, operation)) {
-            Some(reason) => told(socket, reason).await,
-            None => Ok(Opened::Pairing(
-                socket,
-                Asked::new(&name, &nonce, key, exporter).ok_or(())?,
-            )),
-        },
+            role,
+        }) => {
+            let role = match role.as_deref() {
+                None | Some("operate") => super::book::Role::Operate,
+                Some("log") => super::book::Role::Log,
+                Some(_) => return Err(()),
+            };
+            match refusal((protocol, stream, operation)) {
+                Some(reason) => told(socket, reason).await,
+                None => Ok(Opened::Pairing(
+                    socket,
+                    Asked::for_role(role, &name, &nonce, key, exporter).ok_or(())?,
+                )),
+            }
+        }
         // Nor does anything enrol through it.
         Ok(FromComputer::Enrol { .. }) if shared.desk.is_none() => Err(()),
         Ok(FromComputer::Enrol {
@@ -883,7 +961,7 @@ async fn session<S>(
                     break StreamReason::StreamClosed;
                 }
                 match message {
-                    FromComputer::Hello { .. } | FromComputer::Pair { .. } | FromComputer::Enrol { .. } => break StreamReason::StreamClosed,
+                    FromComputer::Hello { .. } | FromComputer::Pair { .. } | FromComputer::Enrol { .. } | FromComputer::Log { .. } => break StreamReason::StreamClosed,
                     FromComputer::Open { profile, app, contract, run, roads } => {
                         if lane.is_some() || run == 0 { break StreamReason::StreamClosed }
                         let profile = Profile::named(&profile);

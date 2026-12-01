@@ -121,6 +121,44 @@ by default and the `billing/checkout` and `billing/portal` routes answer `billin
 No arbitrary Tauri bridge exists: a page reaches the station only through the requests above, and
 the station's native routes refuse any request carrying an `Origin` header.
 
+**Roles on the paired list** (`remote_service/lan/book.rs`). A computer paired over the shack's
+network may *operate* (everything above), *log* to the shared station log (below), or both; each
+role is its own press at the shack, and a pairing window pairs for one role, which is bound into
+both proofs (`lan/pairing.rs`). The paired-computers credential entry keeps exactly its old
+meaning, the computers that may operate, and it alone feeds TLS, the hello and the grant: a
+logging-only computer is never admitted to operate. The log role lives in an entry of its own
+that an older Nexus never reads, so moving between builds fails safe both ways.
+
+## The shared station log
+
+Several computers log into one station log (`crates/tempo-app/src/sharelog`, the store's half in
+`crates/tempo-core/src/logbook/share.rs`, the messages in `share_wire.rs`). One computer is
+**Home**: it holds the log, the upload logins and the only upload worker. Each other computer is a
+**Client** with a full copy of the log in its own store, so every screen reads its log unchanged.
+
+- **Every change goes through one door.** The station's commit asks `sharelog::share_tag` what a
+  change carries. On a Client, the change's rows are read into outbox entries (`share_ops.rs`) and
+  written in the change's own transaction, so a crash keeps both or neither.
+- **The Client's lane** (`sharelog/client.rs`, one per data folder, held by an OS lock file) sends
+  the outbox to Home in order and takes Home's change feed into the copy through the same commit,
+  so the hot index follows it and nothing echoes back. An entry leaves the outbox only when Home
+  has answered it.
+- **Home** (`EngineLogHome`) applies each change through its own write path (`logwrite`), by the
+  contact's id, and answers only once the change is on disk. Its high-water per Client outbox makes
+  a resend harmless. The feed is a table kept by triggers on `qso`, so every write from every
+  source moves it. A peer's contact keeps its id and nothing a peer may not say: no confirmation,
+  credit or bookkeeping.
+- **Only Home uploads.** On a Client the upload queue keeps only the local programs beside it
+  (DXKeeper, N3FJP); a Client's contest contacts are held at Home until that Client's switch goes
+  off.
+- **Join and leave** (`sharelog/join.rs`). A joining computer's log is kept aside, then merged into
+  Home's once, by Home's own import and duplicate rule; leaving makes the copy its own log again.
+- **The road is a seam.** The session takes a framed channel (`sharelog/session.rs`, `Frames`),
+  so Remote's LAN listener can carry it, and the room's tunnel later, with no change above it.
+
+The loopback suite (`crates/tempo-app/tests/sharedlog_loopback.rs`) runs one Home and two Clients
+over TCP through an outage, a kill between commit and answer, and a Field Day club event.
+
 ## Crates (roles, not an exhaustive list)
 
 | Crate | Role |

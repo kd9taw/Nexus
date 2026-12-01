@@ -209,6 +209,7 @@ mod reply_arms_tests;
 mod restore_session_tests;
 #[cfg(test)]
 mod rtty_sideband_tests;
+mod sharelog;
 /// The operator's split +/- refused where it would leave the licence.
 #[cfg(test)]
 mod split_privilege_tests;
@@ -3660,6 +3661,10 @@ struct ContestHeld {
     /// leg stays owed but is not sent, unless the call comes back. Kept in the file, since a redo can
     /// come after a restart.
     dxkeeper_aside: bool,
+    /// Held at a shared log's Home for the Client that logged it (the computer and its outbox,
+    /// as the lane names them): released when THAT computer's contest switch goes off, never by
+    /// Home's own. `None`: this computer's own contact.
+    peer: Option<String>,
 }
 
 /// The held list's file (`contest_held_uploads.json`):
@@ -3676,6 +3681,11 @@ struct ContestHeldFile {
     /// Which contacts' DXKeeper legs are put aside, in the same order; absent reads as none.
     #[serde(default)]
     aside: Vec<bool>,
+    /// The shared log's Client each was held for, in the same order; absent reads as none (this
+    /// computer's own). An older build reads past it and releases them with its own switch,
+    /// which uploads them once all the same.
+    #[serde(default)]
+    peer: Vec<Option<String>>,
 }
 
 /// Version 2 added [`upload_legs::DXKEEPER`] to `owed`; [`contest_held_from_json`] reads version 1.
@@ -3704,6 +3714,7 @@ fn contest_held_to_json(held: &[ContestHeld]) -> std::io::Result<String> {
             .join("\n"),
         owed: held.iter().map(|h| h.owed).collect(),
         aside: held.iter().map(|h| h.dxkeeper_aside).collect(),
+        peer: held.iter().map(|h| h.peer.clone()).collect(),
     };
     serde_json::to_string(&file).map_err(std::io::Error::other)
 }
@@ -3732,6 +3743,7 @@ fn contest_held_from_json(text: &str) -> Result<Vec<ContestHeld>, String> {
         ));
     }
     let mut aside = file.aside.into_iter();
+    let mut peer = file.peer.into_iter();
     Ok(held
         .into_iter()
         .zip(file.owed)
@@ -3745,6 +3757,7 @@ fn contest_held_from_json(text: &str) -> Result<Vec<ContestHeld>, String> {
             released: false,
             dxkeeper_waiting: false,
             dxkeeper_aside: aside.next().unwrap_or(false),
+            peer: peer.next().flatten(),
         })
         .collect())
 }
@@ -9373,6 +9386,8 @@ impl Engine {
         if contest_was_on && !self.settings.fd_active {
             self.release_contest_uploads();
         }
+        // A Client of a shared station log: its changes carry the switch as it now stands.
+        self.follow_contest_switch();
         // …and the RTTY auto-sequencer is reconciled with the SAME switch, for the same
         // reason the mode is: it caches the exchange it was armed with, so the master
         // moving under it left the wrong grammar on the air. Idle-only; see the method.
@@ -20554,6 +20569,12 @@ impl Engine {
     /// turned off. Bounded like the upload queue's reports: past the cap the oldest goes, named
     /// in the diagnostic log, and stays in the Logbook unsent.
     fn hold_contest_upload(&mut self, rec: QsoRecord) {
+        self.hold_upload_for(rec, upload_legs::ALL, None);
+    }
+
+    /// [`Self::hold_contest_upload`] for a contact that owes `owed`, held for `peer` (a shared
+    /// log's Client; `None`: this computer's own).
+    pub(crate) fn hold_upload_for(&mut self, rec: QsoRecord, owed: u8, peer: Option<String>) {
         if self.contest_held_uploads.len() >= CONTEST_HELD_UPLOADS_CAP {
             let dropped = self.contest_held_uploads.remove(0);
             if dropped.dxkeeper_waiting || dropped.dxkeeper_aside {
@@ -20571,10 +20592,11 @@ impl Engine {
         }
         self.contest_held_uploads.push(ContestHeld {
             rec,
-            owed: upload_legs::ALL,
+            owed,
             released: false,
             dxkeeper_waiting: false,
             dxkeeper_aside: false,
+            peer,
         });
         self.persist_contest_held_uploads();
     }
@@ -20617,6 +20639,7 @@ impl Engine {
             released: true,
             dxkeeper_waiting: true,
             dxkeeper_aside: false,
+            peer: None,
         });
         self.persist_contest_held_uploads();
         gone
@@ -20678,6 +20701,7 @@ impl Engine {
                     released: true,
                     dxkeeper_waiting: false,
                     dxkeeper_aside: true,
+                    peer: None,
                 });
                 changed = true;
             }
@@ -20752,7 +20776,16 @@ impl Engine {
     /// ([`Self::contest_upload_done`]): the paced release of a long contest takes a while, and a
     /// quit part-way through sends the rest at the next launch.
     fn release_contest_uploads(&mut self) {
-        for held in self.contest_held_uploads.iter_mut().filter(|h| !h.released) {
+        self.release_held_for(None);
+    }
+
+    /// Hand the held contacts of `peer` (`None`: this computer's own) to the upload queue.
+    pub(crate) fn release_held_for(&mut self, peer: Option<&str>) {
+        for held in self
+            .contest_held_uploads
+            .iter_mut()
+            .filter(|h| !h.released && h.peer.as_deref() == peer)
+        {
             let aside = if held.dxkeeper_aside {
                 upload_legs::DXKEEPER
             } else {

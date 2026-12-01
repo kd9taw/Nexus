@@ -47,6 +47,8 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'getCallHistoryStatus', 'getCallStats', 'getCatCwNoMorseRigModels', 'getCatCwUnprovenRigModels',
   'getCloudlogStations', 'getClusterNodes', 'getConfirmationDiagnostics', 'getConnectionLog', 'getContests',
   'getCredentialsStatus', 'getCtyStatus', 'getCustomAwards', 'getDataFolder', 'getDeclination', 'getDecodeRefill',
+  // The shared station log: its state, and sharing turned on and off. The log only; nothing reaches the radio.
+  'logToStation', 'sharedLogNotTaken', 'sharedLogOverview', 'shareStationLog', 'stopLoggingToHome', 'stopSharingStationLog',
   'getDisplayMetrics', 'getDxccChart', 'getDxccEntities', 'getDxccEntityContinents', 'getDxccEntityLocations',
   'getDxccEntityNames', 'getDxpedWindows', 'getFastPower', 'getFccStatesStatus', 'getFdRulesStatus', 'getFdRuleset',
   'getFeedHealth', 'getFreqMarkers', 'getGettingOut', 'getIotaGroups', 'getIotaIslands', 'getIotaListStatus',

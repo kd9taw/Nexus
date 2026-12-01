@@ -50,6 +50,7 @@ pub mod rig_modes;
 pub mod scp;
 pub mod screen_probe;
 pub mod serial_port;
+pub mod sharelog;
 pub mod sstv_gallery;
 #[cfg(test)]
 mod stage1_tests;

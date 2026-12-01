@@ -468,6 +468,11 @@ const MIGRATED = [
   // The Settings section list (2026-11-25): born migrated; its rows are the panel's own legends and
   // titles, read from the page as drawn.
   'components/SettingsSectionList.tsx',
+  // Settings ▸ App ▸ Shared station log (2026-11-30): born migrated. The contact line's call, band
+  // and UTC time are data.
+  'components/SharedLogSettings.tsx',
+  // The shared log's pill among the NOW chips and its line in the Logbook (2026-11-30): born migrated.
+  'features/sharedLogStatus.tsx',
   'components/ContestView.tsx',
   'components/ContestOperators.tsx',
   // The activator's pane and its Stop checklist (2026-10-25): born migrated.
