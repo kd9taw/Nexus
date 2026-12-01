@@ -83,6 +83,26 @@ impl LogRoad {
     }
 }
 
+/// The station's refusal of a log open (`{"type":"refused","reason":…}`) as the lane's own
+/// refusal message: "notLogging", or the side to update for a version the other side does not
+/// speak. Anything else is not one of the lane's, and the road just ends.
+fn lane_refusal(text: &str) -> Option<Vec<u8>> {
+    use tempo_core::logbook::share_wire::{encode, LaneRefusal, Side, ToClient};
+    let said: serde_json::Value = serde_json::from_str(text).ok()?;
+    if said["type"] != "refused" {
+        return None;
+    }
+    let reason = match said["reason"].as_str()? {
+        "notLogging" => LaneRefusal::NotLogging,
+        "updateStation" => LaneRefusal::Version { update: Side::Home },
+        "updateComputer" => LaneRefusal::Version {
+            update: Side::Client,
+        },
+        _ => return None,
+    };
+    encode(&ToClient::Refused { reason }).ok()
+}
+
 /// The lane's side of the connection: whole messages each way.
 struct Pumped {
     from_station: std::sync::mpsc::Receiver<Vec<u8>>,
@@ -181,8 +201,17 @@ impl tempo_app::sharelog::client::Road for LogRoad {
                                 Err(_) => break,
                             },
                             Message::Ping(_) | Message::Pong(_) => {}
-                            // A refusal of the station's own, as text, or a close: the lane reads
-                            // the end as a closed channel and tries again later.
+                            // The station's refusal of the connection itself, by name: handed to
+                            // the lane as its own, so it waits as after any refusal and the screen
+                            // says why. Then, or on a close, the end.
+                            Message::Text(text) => {
+                                if let Some(refusal) = lane_refusal(&text) {
+                                    let lane = to_lane.clone();
+                                    let _ = tokio::task::spawn_blocking(move || lane.send(refusal))
+                                        .await;
+                                }
+                                break;
+                            }
                             _ => break,
                         }
                     }

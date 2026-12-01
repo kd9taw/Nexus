@@ -867,3 +867,62 @@ async fn an_unknown_keys_log_open_is_counted() {
         .is_ok());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// ★ A CONNECTION-LEVEL REFUSAL REACHES THE LANE TYPED: a computer that may operate but no longer
+/// log opens its log; the station tells it "notLogging" before any log message, and the road hands
+/// the lane that refusal as the lane's own (so it waits its refusal wait and the screen says why),
+/// not a bare close.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_road_hands_the_lane_a_refusal_by_name() {
+    let Some(address) = own_private_address() else {
+        eprintln!("skipped: this box has no private IPv4 address of its own to listen on");
+        return;
+    };
+    let network = Network::new(address, 32).unwrap();
+    let s = shack(network);
+    let dir = home_on(&s);
+    let c = logger(&s);
+    let book = s.shared.desk.as_ref().unwrap().book.clone();
+    book.grant(&c.device, Role::Operate).unwrap();
+    assert!(book.drop_role(&c.device, Role::Log));
+    let scratch = Scratch::new();
+    let lan = switch_for(&s, &scratch, Arc::new(move |_| only(Ok(network))), book);
+    let at = SocketAddr::new(address.into(), closed_port(address));
+    lan.turn_on(None, Some(at.port())).unwrap();
+    lan.serve_log(true);
+    eventually(&lan, "Remote and the log never ran the listener", |st| {
+        st.on && st.log && st.listening.as_deref() == Some(at.to_string().as_str())
+    })
+    .await;
+    let record = crate::remote_service::vault::PairedStation {
+        station_id: STATION.into(),
+        device_id: c.device.clone(),
+        station_key: s.public_key.clone(),
+        pkcs8: c.key.clone(),
+        addresses: vec![at.to_string()],
+    };
+    let answer = tokio::task::spawn_blocking(move || {
+        use tempo_app::sharelog::client::Road;
+        let mut road =
+            crate::lan_client::log_road::LogRoad::new(record, nothing_found(), Arc::new(|_| {}))
+                .unwrap();
+        let mut frames = road.connect().expect("the road opens");
+        let _ = frames.send(&lane_open());
+        let answer = frames.recv(Duration::from_secs(5));
+        drop(frames);
+        drop(road);
+        answer
+    })
+    .await
+    .unwrap();
+    let answer = answer
+        .expect("the lane heard a refusal, not a closed road")
+        .expect("the lane heard a refusal in time");
+    assert_eq!(
+        decode_to_client(&answer),
+        Ok(ToClient::Refused {
+            reason: tempo_core::logbook::share_wire::LaneRefusal::NotLogging
+        })
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
