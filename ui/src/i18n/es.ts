@@ -7424,6 +7424,8 @@ export const ES: PartialCatalog = {
   "settings.audio.device.systemDefault": "Predeterminado del sistema",
   "settings.audio.input.hint": "Tarjeta de sonido con el audio de recepción.",
   "settings.audio.flexDax.note": "El cliente Flex de Nexus está activado, pero su audio DAX nativo está desactivado y esta entrada no es un dispositivo DAX, así que la cascada oye esta tarjeta de sonido y no la radio. Activa <link>Audio DAX nativo de Flex (beta) en Ajustes ▸ Radio ▸ Rig & CAT ▸ Avanzado</link>, o elige aquí un dispositivo DAX Audio RX.",
+  "settings.audio.tci.note": "El audio llega por TCI desde tu programa SDR, así que las tarjetas de sonido de abajo no se usan. <link>Audio por TCI en Ajustes ▸ Radio ▸ Rig & CAT</link> lo desactiva.",
+  "settings.audio.tci.notInUse": "No se usa: el audio llega por TCI.",
   "settings.audio.input.label": "Dispositivo de entrada (RX)",
   "settings.audio.legend": "Audio",
   "settings.audio.multiRadio.levelHint": "<b>Guardar</b> almacena este valor para <b>{{radio}}</b>, y se aplica cuando ese equipo está en uso; el equipo en uso ahora no cambia.",

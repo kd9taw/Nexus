@@ -5747,6 +5747,8 @@ export const JA: PartialCatalog = {
   "settings.audio.input.label": "入力デバイス (RX)",
   "settings.audio.input.hint": "受信オーディオが入ってくるサウンドカードです。",
   "settings.audio.flexDax.note": "Nexus の Flex クライアントはオンですが、ネイティブDAXオーディオがオフで、この入力はDAXデバイスではないため、ウォーターフォールは無線機ではなくこのサウンドカードの音を拾っています。<link>設定 ▸ 無線機 ▸ Rig & CAT ▸ 詳細設定 で「FlexネイティブDAXオーディオ（ベータ）」</link>をオンにするか、ここでDAX Audio RXデバイスを選んでください。",
+  "settings.audio.tci.note": "音声はSDRプログラムからTCI経由で届くため、下のサウンドカードは使われていません。<link>設定 ▸ 無線機 ▸ Rig & CAT の「TCI経由の音声」</link>でオフにできます。",
+  "settings.audio.tci.notInUse": "使用されていません：音声はTCI経由で届きます。",
   "settings.audio.refresh.action": "更新",
   "settings.audio.refresh.title": "オーディオデバイスを再スキャン",
   "settings.audio.output.label": "出力デバイス (TX)",

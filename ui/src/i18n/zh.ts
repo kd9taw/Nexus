@@ -3393,6 +3393,8 @@ export const ZH: PartialCatalog = {
   "settings.audio.input.label": "输入设备（RX）",
   "settings.audio.input.hint": "承载接收音频的声卡。",
   "settings.audio.flexDax.note": "Nexus 的 Flex 客户端已开启，但其原生 DAX 音频已关闭，且此输入不是 DAX 设备，因此瀑布图听到的是这块声卡而不是电台。请开启 <link>设置 ▸ 电台 ▸ 电台与 CAT ▸ 高级 中的“Flex 原生 DAX 音频（Beta）”</link>，或在此选择 DAX Audio RX 设备。",
+  "settings.audio.tci.note": "音频经 TCI 从您的 SDR 程序传来，因此下方的声卡未被使用。<link>设置 ▸ 电台 ▸ 电台与 CAT 中的“经 TCI 传输音频”</link>可将其关闭。",
+  "settings.audio.tci.notInUse": "未使用：音频经 TCI 传来。",
   "settings.audio.refresh.action": "刷新",
   "settings.audio.refresh.title": "重新扫描音频设备",
   "settings.audio.output.label": "输出设备（TX）",

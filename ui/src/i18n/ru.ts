@@ -3559,6 +3559,8 @@ export const RU: PartialCatalog = {
   "settings.audio.input.label": "Устройство ввода (RX)",
   "settings.audio.input.hint": "Звуковая карта, по которой приходит звук приёма.",
   "settings.audio.flexDax.note": "Клиент Flex в Nexus включён, но его собственный звук DAX выключен, а этот вход — не устройство DAX, поэтому водопад слышит эту звуковую карту, а не трансивер. Включите <link>«Собственный звук DAX Flex (бета)» в Настройки ▸ Трансивер ▸ Трансивер и CAT ▸ Дополнительно</link> или выберите здесь устройство DAX Audio RX.",
+  "settings.audio.tci.note": "Звук приходит по TCI из вашей SDR-программы, поэтому звуковые карты ниже не используются. <link>«Звук по TCI» в Настройки ▸ Трансивер ▸ Трансивер и CAT</link> отключает это.",
+  "settings.audio.tci.notInUse": "Не используется: звук приходит по TCI.",
   "settings.audio.refresh.action": "Обновить",
   "settings.audio.refresh.title": "Повторно сканировать аудиоустройства",
   "settings.audio.output.label": "Выходное устройство (TX)",

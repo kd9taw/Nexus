@@ -616,6 +616,11 @@ target to copy.*
 - **Input Device (RX)** — "Sound card carrying receive audio." **Refresh**
   re-scans.
 - **Output Device (TX)** — "Sound card feeding the rig (transmit)."
+- On the **TCI** connection with **Audio over TCI** on (as it ships), a note at
+  the top of Audio says the audio comes over TCI from your SDR program, with a
+  link to that switch in Rig & CAT, and both device pickers are dimmed with "Not
+  in use: audio comes over TCI." They stay, so a choice is kept for when the
+  switch is off.
 - **Live input spectrum** — what the selected input hears, live. "Band noise
   should show as a moving floor. Confirms the RIGHT device before you leave
   Settings." Flat means no audio on that input.

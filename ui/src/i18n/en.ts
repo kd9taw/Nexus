@@ -9143,6 +9143,10 @@ export const EN = {
   // the input is not a DAX device. The <link> opens the switch it names.
   'settings.audio.flexDax.note':
     "Nexus's Flex client is on, but its native DAX audio is off and this input is not a DAX device, so the waterfall hears this sound card, not the radio. Turn on <link>Flex native DAX audio (Beta) in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced</link>, or pick a DAX Audio RX device here.",
+  // #582: in Audio, on the TCI connection with Audio over TCI on. The <link> opens Rig & CAT, where the switch is.
+  'settings.audio.tci.note':
+    "Audio comes over TCI from your SDR program, so the sound cards below are not in use. <link>Audio over TCI in Settings ▸ Radio ▸ Rig & CAT</link> turns this off.",
+  'settings.audio.tci.notInUse': "Not in use: audio comes over TCI.",
   'settings.audio.refresh.action': 'Refresh',
   'settings.audio.refresh.title': 'Re-scan audio devices',
   'settings.audio.output.label': 'Output Device (TX)',

@@ -1119,6 +1119,8 @@ export const DE: PartialCatalog = {
   "settings.audio.input.label": "Eingabegerät (RX)",
   "settings.audio.input.hint": "Soundkarte, die das Empfangsaudio führt.",
   "settings.audio.flexDax.note": "Der Flex-Client von Nexus ist an, aber sein natives DAX-Audio ist aus und dieser Eingang ist kein DAX-Gerät, also hört der Wasserfall diese Soundkarte statt des Funkgeräts. Schalten Sie <link>Natives Flex-DAX-Audio (Beta) unter Einstellungen ▸ Funkgerät ▸ Rig & CAT ▸ Erweitert</link> ein oder wählen Sie hier ein DAX-Audio-RX-Gerät.",
+  "settings.audio.tci.note": "Das Audio kommt über TCI von Ihrem SDR-Programm, daher werden die Soundkarten unten nicht verwendet. <link>Audio über TCI unter Einstellungen ▸ Funkgerät ▸ Rig & CAT</link> schaltet das ab.",
+  "settings.audio.tci.notInUse": "Nicht in Gebrauch: Das Audio kommt über TCI.",
   "settings.audio.refresh.action": "Aktualisieren",
   "settings.audio.refresh.title": "Audiogeräte neu einlesen",
   "settings.audio.output.label": "Ausgabegerät (TX)",

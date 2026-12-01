@@ -3431,6 +3431,8 @@ export const IT: PartialCatalog = {
   "settings.audio.input.label": "Dispositivo di ingresso (RX)",
   "settings.audio.input.hint": "Scheda audio che porta l'audio di ricezione.",
   "settings.audio.flexDax.note": "Il client Flex di Nexus è attivo, ma il suo audio DAX nativo è spento e questo ingresso non è un dispositivo DAX, quindi il waterfall ascolta questa scheda audio e non la radio. Attiva <link>Audio DAX nativo Flex (Beta) in Impostazioni ▸ Radio ▸ Radio e CAT ▸ Avanzate</link>, oppure scegli qui un dispositivo DAX Audio RX.",
+  "settings.audio.tci.note": "L'audio arriva via TCI dal tuo programma SDR, quindi le schede audio qui sotto non sono in uso. <link>Audio via TCI in Impostazioni ▸ Radio ▸ Radio e CAT</link> lo disattiva.",
+  "settings.audio.tci.notInUse": "Non in uso: l'audio arriva via TCI.",
   "settings.audio.refresh.action": "Aggiorna",
   "settings.audio.refresh.title": "Ricerca di nuovo i dispositivi audio",
   "settings.audio.output.label": "Dispositivo di uscita (TX)",
