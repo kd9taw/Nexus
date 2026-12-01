@@ -23,11 +23,16 @@
 // cockpit, and its low floor `--txmeters-pane-floor` in cockpit-panes.css): on the same screen the drawing
 // stands at 1.24.0's scale, the dial half 1.24.0's and the name and value as large as 1.24.0's.
 //
+// THE NEEDLE MOVES AS A METER'S DOES (needleBallistics.ts): up to a reading fast, back down slowly, drawn
+// once a display frame. Only where the needle is drawn: `data-frac`, the value beside it and the peak
+// marker are the reading itself, at once.
+//
 // A READOUT: nothing here keys, gates or sets anything. Drawn in SVG on a display well (dark in
 // both themes, styles.css DISPLAY WELLS), so it scales with `--ui-zoom` and the text size like the
 // bars' type does; its size is its host's, in styles.css's NEEDLE METERS block.
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { t } from '../i18n'
+import { useNeedleBallistics } from '../needleBallistics'
 
 /** The three faces, in the order a rig's meter switch has them. */
 export type NeedleKey = 'po' | 'alc' | 'swr'
@@ -198,6 +203,27 @@ export function needleScale(key: NeedleKey, opts: { ratedWatts: number; swrVerif
   return TICKS.map((frac) => ({ frac, text: String(Math.round(at(frac) * 100) / 100) }))
 }
 
+/** A face's needle: `data-frac` is the reading, and the needle is drawn on its way there
+ *  (needleBallistics.ts). Turned by the SVG attribute, not a CSS transform: the attribute's pivot is
+ *  read alike by every webview Nexus ships in (WebView2, WebKitGTK, WKWebView). */
+function NeedleHand({ frac }: { frac: number }) {
+  const ref = useRef<SVGLineElement>(null)
+  const turn = (pos: number) => `rotate(${needleAngle(pos).toFixed(2)} ${CX} ${CY})`
+  const pos = useNeedleBallistics(frac, (p) => ref.current?.setAttribute('transform', turn(p)))
+  return (
+    <line
+      ref={ref}
+      className="ph-txneedle-needle"
+      data-frac={frac.toFixed(3)}
+      x1={CX}
+      y1={CY}
+      x2={CX}
+      y2={CY - R - 2}
+      transform={turn(pos ?? frac)}
+    />
+  )
+}
+
 export function TxNeedles({
   rows,
   live,
@@ -298,15 +324,7 @@ export function TxNeedles({
                     <path key={f} className="ph-txneedle-tick" d={radial(R - 4, R + 0.5, f)} />
                   ))}
                   {held && <path className="ph-txneedle-peak" data-frac={peak.toFixed(3)} d={radial(R - 7, R + 2.5, peak)} />}
-                  <line
-                    className="ph-txneedle-needle"
-                    data-frac={needle.toFixed(3)}
-                    x1={CX}
-                    y1={CY}
-                    x2={CX}
-                    y2={CY - R - 2}
-                    transform={`rotate(${needleAngle(needle).toFixed(2)} ${CX} ${CY})`}
-                  />
+                  <NeedleHand frac={needle} />
                   </g>
                   {/* The band, past the drawing on every side: a wide face has it edge to edge, and the
                       needle's foot, which runs on to the pivot, never shows under it. */}
@@ -360,17 +378,7 @@ export function TxNeedles({
                     <path key={f} className="ph-txneedle-tick" d={radial(R - 4, R + 0.5, f)} />
                   ))}
                   {held && <path className="ph-txneedle-peak" data-frac={peak.toFixed(3)} d={radial(R - 7, R + 2.5, peak)} />}
-                  {/* Turned by the SVG attribute, not a CSS transform: the attribute's pivot is
-                      read alike by every webview Nexus ships in (WebView2, WebKitGTK, WKWebView). */}
-                  <line
-                    className="ph-txneedle-needle"
-                    data-frac={needle.toFixed(3)}
-                    x1={CX}
-                    y1={CY}
-                    x2={CX}
-                    y2={CY - R - 2}
-                    transform={`rotate(${needleAngle(needle).toFixed(2)} ${CX} ${CY})`}
-                  />
+                  <NeedleHand frac={needle} />
                 </svg>
               </div>
               <div className="ph-txneedle-band">
