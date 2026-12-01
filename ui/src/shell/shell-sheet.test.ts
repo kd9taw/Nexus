@@ -14,7 +14,7 @@ import { VIEWPORT_TIERS } from '../useViewport'
 
 beforeAll(() => loadSheets(['styles.css', 'cockpit-panes.css', 'shell/shell.css']))
 
-const BAR_CHILDREN = ['shell-brand', 'mycall', 'shell-areas', 'shell-opslot topbar-opchip', 'status-lane', 'txrx-indicator rx', 'shell-dial', 'shell-cat cockpit-cat ok', 'shell-now', 'nb-chip nb-rail shell-dash', 'mode-current', 'utc-clock']
+const BAR_CHILDREN = ['shell-brand', 'mycall', 'shell-areas', 'shell-opslot topbar-opchip', 'status-lane', 'txrx-indicator rx', 'shell-dial', 'shell-cat cockpit-cat ok', 'shell-now', 'nb-chip nb-rail shell-dash', 'mode-current', 'utc-clock', 'shell-layout nb-chip']
 
 /** The two bars as the components build them, on a screen with the four transmit buttons. */
 function mount(viewport: string, fit = 0) {
@@ -124,8 +124,8 @@ describe('what fits is decided in one place: the bar’s children are rigid, the
     expect(css(bar, '--chrome-bar-gap')).toBe('10px')
   })
 
-  it('no fit level, and no size class, hides the callsign, an area, the TX lamp, CAT, the clock or the Dashboard switch', () => {
-    const NEVER = ['.mycall', '.shell-areas', '.shell-area', '.txrx-indicator', '.shell-cat', '.utc-clock', '.shell-dash']
+  it('no fit level, and no size class, hides the callsign, an area, the TX lamp, CAT, the clock, the Dashboard switch or the layout switch', () => {
+    const NEVER = ['.mycall', '.shell-areas', '.shell-area', '.txrx-indicator', '.shell-cat', '.utc-clock', '.shell-dash', '.shell-layout']
     for (const vp of VIEWPORT_TIERS)
       for (const fit of [0, 1, 2, 3, 4, 5, 6]) {
         const { q } = mount(vp, fit)
@@ -162,6 +162,34 @@ describe('the room the Dashboard switch keeps', () => {
     expect(pxOf(dash, 'min-height')).toBe(28)
     dash.className += ' nb-rail-compact'
     expect(pxOf(dash, 'min-width')).toBe(28)
+  })
+})
+
+describe('the layout switch, the bar’s last thing', () => {
+  it('is rigid and 28 px wherever it is drawn, and its icon form is a square cell', () => {
+    // Its rule names no width class: below md the bar does not draw it at all (ShellBars.layout.test.tsx), so no
+    // rule here makes it smaller there.
+    for (const vp of VIEWPORT_TIERS) {
+      const { q, bar } = mount(vp, 3)
+      const sw = q('.shell-layout')
+      expect(bar.lastElementChild, vp).toBe(sw)
+      expect(['none', '0 0 auto'], vp).toContain(css(sw, 'flex'))
+      expect(pxOf(sw, 'min-height'), vp).toBe(28)
+      expect(css(sw, 'height'), vp).toBeNull()
+      expect(css(sw, 'order'), 'never reordered').toBeNull()
+      sw.className += ' shell-layout-compact'
+      expect(pxOf(sw, 'min-width'), vp).toBe(28)
+    }
+  })
+
+  it('while the layout cannot switch it reads as unavailable and still takes the press that says why', () => {
+    const { q } = mount('md')
+    const sw = q('.shell-layout')
+    sw.setAttribute('aria-disabled', 'true')
+    expect(css(sw, 'cursor')).toBe('not-allowed')
+    // Never `pointer-events: none`: the press is what says "On the air".
+    expect(css(sw, 'pointer-events')).toBeNull()
+    expect(css(sw, 'display')).not.toBe('none')
   })
 })
 

@@ -140,6 +140,11 @@ interface Props {
    * pane like Rx Frequency). Erase stays (per-pane); the HARQ chip stays too —
    * it's session status, not a control. */
   compact?: boolean
+  /** THE PLACEMENT'S COMPACT FORM (features/widgets/formOption; not `compact` above, which is a pane with no chip
+   *  row): ONE HEAD LINE. The title, the heard count and the head's own controls on one line; the chip row always
+   *  behind its Filters button (the fold a short pane already has), and the search box inside that fold; rows at
+   *  the Simple layout's size. No control is added or removed: each is one press on Filters away at most. */
+  oneLine?: boolean
   /** Header title (default "Band Activity"). */
   title?: string
   /** THE PANE'S OWN ✕ (panelHost.closeProps) — the SAME setPanelState the ⊞ Panels tick
@@ -294,6 +299,7 @@ export function OperateDecodes({
   onToggleIgnore,
   lockedFilter,
   compact = false,
+  oneLine = false,
   // A DEFAULT PARAMETER, so the lookup happens on every render rather than at import — a
   // module-level constant would freeze whichever locale loaded this file first.
   title = t('operate.decodes.title'),
@@ -698,7 +704,9 @@ export function OperateDecodes({
     (hideConfirmed ? 1 : 0) +
     (hideB4 && filter !== 'b4' ? 1 : 0) +
     (hideCalls.entries.length > 0 || hideCalls.scoped.length > 0 ? 1 : 0)
-  const showChips = !chipsFolded || chipsOpen
+  // In the placement's compact form the chip row is always behind Filters, whatever the pane's height.
+  const folded = chipsFolded || oneLine
+  const showChips = !folded || chipsOpen
 
   // Wipe this pane (WSJT-X "Erase") and re-pin to the bottom.
   // Also calls onErase so the cockpit can mirror the gesture to loggers.
@@ -798,8 +806,77 @@ export function OperateDecodes({
     </button>
   )
 
+  // The search box and the status words, each drawn once: in the placement's compact form the box stands in the
+  // Filters fold and the words in the title's line; otherwise the box is in the title's line and the words under it.
+  const searchBox = (
+    <span className="od-search">
+      <input
+        type="search"
+        value={searchText}
+        placeholder={t('operate.decodes.search.placeholder')}
+        onChange={(e) => pickSearch(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') pickSearch('')
+        }}
+        aria-label={t('operate.decodes.search.aria')}
+        title={t('operate.decodes.search.title')}
+      />
+      {searchText && (
+        <button
+          type="button"
+          className="od-search-clear"
+          onClick={() => pickSearch('')}
+          aria-label={t('operate.decodes.search.clear')}
+          title={t('operate.decodes.search.clear')}
+        >
+          ✕
+        </button>
+      )}
+    </span>
+  )
+  const statusBits = (
+    <>
+      <span className={`od-paused${!pinned ? ' on' : ''}`} aria-live="polite">
+        {pinned
+          ? t('operate.decodes.heard', { count: shown.length })
+          : t('operate.decodes.reviewing')}
+      </span>
+      {/* While the box holds a search, say so with what it leaves, so a filtered list never
+          reads as a quiet band — in "reviewing" too, which replaces the heard count. It counts
+          `list` of `kept`, not the drawn rows: the search reaches the whole history, so a count
+          capped at MAX_ROWS would read "300 of 300" while hiding hundreds of lines. */}
+      {searchTests.length > 0 && (
+        <span
+          className="od-search-count"
+          data-testid="od-search-count"
+          title={t('operate.decodes.search.count.title')}
+        >
+          {t('operate.decodes.search.count', { shown: list.length, total: kept.length })}
+        </span>
+      )}
+      {/* Beside the count, so a pane that is hiding rows always says so — including the
+          compact panes, which render no chip bar to notice the picker in. */}
+      {hideExcludedCountries && (
+        <CountryHiddenChip
+          count={countries.keys.size + countries.entities.size}
+          continents={countries.continents.size}
+          onClear={countries.clear}
+          testId="od-hidden"
+        />
+      )}
+      {harqRescues > 0 && (
+        <span
+          className="harq-chip"
+          title={t('operate.decodes.harq.title', { count: harqRescues })}
+        >
+          {DECODE_TOKENS.harq} ×{harqRescues}
+        </span>
+      )}
+    </>
+  )
+
   return (
-    <section ref={paneRef} className={`operate-decodes${compact ? ' compact' : ''}`}>
+    <section ref={paneRef} className={`operate-decodes${compact ? ' compact' : ''}`} data-form={oneLine ? 'compact' : undefined}>
       <div className="od-head" data-pane-grip={grip}>
         {/* Title + ✕ on one line, so the close button sits at the pane's top-right in BOTH
             head layouts — the full head is a flex COLUMN (title over the filter row) and a
@@ -810,35 +887,11 @@ export function OperateDecodes({
               drags by its head, and an input is never a grip (panes/PaneDrag). Esc here empties
               the box; it is ALSO the stop, heard first in the capture phase (useEscStop), as on
               every operating screen — nothing on this pane prevents or stops the key. */}
-          {searchable && (
-            <span className="od-search">
-              <input
-                type="search"
-                value={searchText}
-                placeholder={t('operate.decodes.search.placeholder')}
-                onChange={(e) => pickSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') pickSearch('')
-                }}
-                aria-label={t('operate.decodes.search.aria')}
-                title={t('operate.decodes.search.title')}
-              />
-              {searchText && (
-                <button
-                  type="button"
-                  className="od-search-clear"
-                  onClick={() => pickSearch('')}
-                  aria-label={t('operate.decodes.search.clear')}
-                  title={t('operate.decodes.search.clear')}
-                >
-                  ✕
-                </button>
-              )}
-            </span>
-          )}
+          {searchable && !oneLine && searchBox}
+          {oneLine && <span className="od-status od-status-inline">{statusBits}</span>}
           {/* An .od-chip, lit while a folded chip is, so a folded row never hides that the list
               is filtered. Before the ✕, whose auto margin keeps it at the corner. */}
-          {!compact && chipsFolded && (
+          {!compact && folded && (
             <button
               type="button"
               className={`od-chip od-fold${litFilters > 0 ? ' active' : ''}`}
@@ -868,6 +921,7 @@ export function OperateDecodes({
           )
         ) : showChips && (
           <div className="od-controls" id={chipsId}>
+            {searchable && oneLine && searchBox}
             <div className="od-filters" role="group" aria-label={t('operate.decodes.filters.aria')}>
               {DECODE_FILTERS.map((f) => (
                 <button
@@ -936,44 +990,7 @@ export function OperateDecodes({
         )}
       </div>
 
-      <div className="od-status">
-        <span className={`od-paused${!pinned ? ' on' : ''}`} aria-live="polite">
-          {pinned
-            ? t('operate.decodes.heard', { count: shown.length })
-            : t('operate.decodes.reviewing')}
-        </span>
-        {/* While the box holds a search, say so with what it leaves, so a filtered list never
-            reads as a quiet band — in "reviewing" too, which replaces the heard count. It counts
-            `list` of `kept`, not the drawn rows: the search reaches the whole history, so a count
-            capped at MAX_ROWS would read "300 of 300" while hiding hundreds of lines. */}
-        {searchTests.length > 0 && (
-          <span
-            className="od-search-count"
-            data-testid="od-search-count"
-            title={t('operate.decodes.search.count.title')}
-          >
-            {t('operate.decodes.search.count', { shown: list.length, total: kept.length })}
-          </span>
-        )}
-        {/* Beside the count, so a pane that is hiding rows always says so — including the
-            compact panes, which render no chip bar to notice the picker in. */}
-        {hideExcludedCountries && (
-          <CountryHiddenChip
-            count={countries.keys.size + countries.entities.size}
-            continents={countries.continents.size}
-            onClear={countries.clear}
-            testId="od-hidden"
-          />
-        )}
-        {harqRescues > 0 && (
-          <span
-            className="harq-chip"
-            title={t('operate.decodes.harq.title', { count: harqRescues })}
-          >
-            {DECODE_TOKENS.harq} ×{harqRescues}
-          </span>
-        )}
-      </div>
+      {!oneLine && <div className="od-status">{statusBits}</div>}
 
       <div
         className="od-scroll"

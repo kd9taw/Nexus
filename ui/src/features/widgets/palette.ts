@@ -58,8 +58,15 @@ export const MAP_OPTIONS: readonly WidgetOption[] = Object.freeze([
   Object.freeze({ key: 'pins', kind: 'ids', default: null, max: 6, portable: true }),
 ] as const)
 
+/** A PANEL'S FORM, FULL OR COMPACT (features/widgets/formOption says what it guarantees): the one option of the
+ *  panels a Simple board holds, the same key on each. Its default is never stored (`clampOptions` drops it). */
+export const FORM_OPTION: WidgetOption = Object.freeze({ key: 'form', kind: 'choice', default: 'full', choices: Object.freeze(['full', 'compact']), portable: true, label: () => t('palette.option.form') })
+export const FORM_OPTIONS: readonly WidgetOption[] = Object.freeze([FORM_OPTION])
+/** The panels that declare it. (The POTA/SOTA hunt joins with its Simple screen.) */
+export const FORM_WIDGETS: readonly string[] = ['radioLine', 'waterfall', 'radioScope', 'bandActivity', 'rxfreq', 'spots']
+
 /** The options of the cockpit-list entries that declare any, by id; every other one declares none. */
-export const OWN_OPTIONS: Readonly<Record<string, readonly WidgetOption[]>> = { conditionsMap: MAP_OPTIONS }
+export const OWN_OPTIONS: Readonly<Record<string, readonly WidgetOption[]>> = { conditionsMap: MAP_OPTIONS, ...Object.fromEntries(FORM_WIDGETS.map((id) => [id, FORM_OPTIONS])) }
 
 export interface PaletteRow {
   readonly group: WidgetGroup
@@ -106,6 +113,7 @@ export const WIDGET_PALETTE: Readonly<Record<string, PaletteRow>> = {
   levels: { group: 'radio', describe: () => t('palette.describe.levels') },
   contact: { group: 'contact', describe: () => t('palette.describe.contact') },
   lastContacts: { group: 'contact', describe: () => t('palette.describe.lastContacts') },
+  radioHeadLine: { group: 'radio', describe: () => t('palette.describe.radioHeadLine') },
   radioScope: { group: 'radio', describe: () => t('palette.describe.radioScope') },
   spots: { group: 'contact', describe: () => t('palette.describe.spots') },
   needed: { group: 'contact', describe: () => t('palette.describe.needed') },

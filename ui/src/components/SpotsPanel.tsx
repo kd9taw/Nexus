@@ -8,6 +8,7 @@
 // value a row prints (callsign, spotter, entity, US state, band, mode/submode, frequency,
 // comment) and the age column below — all data and measurement, invariant in every locale.
 import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useSessionState } from '../useSessionState'
 import { useRememberedList } from '../useRememberedList'
 import type { BandChannel, FieldDayStatus, NeedAlert, SpotRow } from '../types'
@@ -136,6 +137,12 @@ export interface SpotsPane {
   readonly scope: string
   readonly modes?: readonly string[]
   readonly band?: string
+  /** THE PLACEMENT'S COMPACT FORM (features/widgets/formOption: a Simple board's Spots pane): ONE HEAD LINE. The
+   *  count and Filters go in the pane frame's own title line (`headHost`, a place in the frame's head the host
+   *  hands over), and the search box and Spot me move into the Filters fold with the filter row. No control is
+   *  added or removed: each is one press on Filters away at most. */
+  readonly compact?: boolean
+  readonly headHost?: HTMLElement | null
 }
 
 /**
@@ -499,50 +506,58 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
   // view shell's sizing (`.layout.single`), and no heading — the frame's head is its name.
   // On a section board the board's frame is the <main>, and this is the panel in its first cell.
   const Root = pane ? 'div' : section ? 'section' : 'main'
-  return (
-    <Root className={pane ? 'np-board' : section ? 'panel needed-panel spots-panel section-lead np-section' : 'layout single needed-panel spots-panel'}>
-      <div className="np-head">
-        {!pane && <h2>{t('spots.title')}</h2>}
-        <span className="np-count">{rows.length}</span>
-        {spots.length !== rows.length && <span className="np-count np-count-filtered">{t('spots.countFiltered', { count: spots.length })}</span>}
-        {/* Not in a pane: "every spot on the air" is untrue of a filtered pane. */}
-        {!pane && <span className="np-hint">{t('spots.hint')}</span>}
-        <FilterSearch query={query} onQuery={setQuery} placeholder={t('spots.search.placeholder')} label={t('spots.search.label')} />
+  // The placement's compact form (see `SpotsPane.compact`): the search box and Spot me stand in the Filters fold.
+  const compact = pane?.compact === true
+  const searchBox = <FilterSearch query={query} onQuery={setQuery} placeholder={t('spots.search.placeholder')} label={t('spots.search.label')} />
+  const headEl = (
+    <div className="np-head">
+      {!pane && <h2>{t('spots.title')}</h2>}
+      <span className="np-count">{rows.length}</span>
+      {spots.length !== rows.length && <span className="np-count np-count-filtered">{t('spots.countFiltered', { count: spots.length })}</span>}
+      {/* Not in a pane: "every spot on the air" is untrue of a filtered pane. */}
+      {!pane && <span className="np-hint">{t('spots.hint')}</span>}
+      {!compact && searchBox}
+      <button
+        type="button"
+        className={`np-filter-toggle${filtersOpen || hasActiveFilters ? ' active' : ''}`}
+        onClick={() => setFiltersOpen((v) => !v)}
+        title={t('spots.filter.toggle.title')}
+        aria-expanded={filtersOpen}
+      >
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M1 2.5A.5.5 0 0 1 1.5 2h13a.5.5 0 0 1 .354.854L10 8.707V14.5a.5.5 0 0 1-.724.447l-4-2A.5.5 0 0 1 5 12.5V8.707L1.146 2.854A.5.5 0 0 1 1 2.5z" />
+        </svg>{' '}
+        {hasActiveFilters ? t('spots.filter.toggle.active') : t('spots.filter.toggle.idle')}
+      </button>
+      {/* Spot me: one cluster spot of this station per press (SpotsSpotMe.tsx). Not on a page that
+          only watches. */}
+      {!compact && spotMe && <SpotsSpotMe {...spotMe} />}
+      {onPopOut && (
         <button
           type="button"
-          className={`np-filter-toggle${filtersOpen || hasActiveFilters ? ' active' : ''}`}
-          onClick={() => setFiltersOpen((v) => !v)}
-          title={t('spots.filter.toggle.title')}
-          aria-expanded={filtersOpen}
+          className="np-popout"
+          onClick={() => {
+            // The window opens on these filters (handOffFilters), so they go over before it is asked for.
+            handOffFilters()
+            onPopOut()
+          }}
+          title={t('spots.popOut.title')}
         >
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <path d="M1 2.5A.5.5 0 0 1 1.5 2h13a.5.5 0 0 1 .354.854L10 8.707V14.5a.5.5 0 0 1-.724.447l-4-2A.5.5 0 0 1 5 12.5V8.707L1.146 2.854A.5.5 0 0 1 1 2.5z" />
-          </svg>{' '}
-          {hasActiveFilters ? t('spots.filter.toggle.active') : t('spots.filter.toggle.idle')}
+          {t('spots.popOut.label')}
         </button>
-        {/* Spot me: one cluster spot of this station per press (SpotsSpotMe.tsx). Not on a page that
-            only watches. */}
-        {spotMe && <SpotsSpotMe {...spotMe} />}
-        {onPopOut && (
-          <button
-            type="button"
-            className="np-popout"
-            onClick={() => {
-              // The window opens on these filters (handOffFilters), so they go over before it is asked for.
-              handOffFilters()
-              onPopOut()
-            }}
-            title={t('spots.popOut.title')}
-          >
-            {t('spots.popOut.label')}
-          </button>
-        )}
-      </div>
+      )}
+    </div>
+  )
+  return (
+    <Root data-form={compact ? 'compact' : undefined} className={pane ? 'np-board' : section ? 'panel needed-panel spots-panel section-lead np-section' : 'layout single needed-panel spots-panel'}>
+      {pane?.compact && pane.headHost ? createPortal(headEl, pane.headHost) : headEl}
 
       {/* A pane opens its bar on the funnel only (SpotsPane); the view also opens it for an
           active filter, so what hides rows is on screen by default. */}
       {(filtersOpen || (!pane && hasActiveFilters)) && (
         <div className="np-filters" role="group" aria-label={t('spots.filters.aria')}>
+          {compact && searchBox}
+          {compact && spotMe && <SpotsSpotMe {...spotMe} />}
           <div className="np-filter-group np-filter-bands">
             {availableBands.map((band) => (
               <button

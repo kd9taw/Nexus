@@ -360,7 +360,8 @@ describe('the palette lists exactly what the board may hold', () => {
   const allowed = (frame: FrameId, home: string) =>
     WIDGETS.filter((w) => {
       const spec = WIDGET_CATALOG.get(w.id)!
-      return widgetAllowed(spec, frame) && (!spec.homes || spec.homes.includes(home))
+      // A panel never offered (the Simple layout's one-line radio head) is no list's, and the engine refuses it.
+      return !spec.unlisted && widgetAllowed(spec, frame) && (!spec.homes || spec.homes.includes(home))
     })
       .map((w) => w.id)
       .sort()
@@ -477,7 +478,8 @@ describe('adding from the palette, and a panel’s options', () => {
     const id = missing()
     act(() => api!.palette.add(id))
     expect(api!.optionsOf(id).map((o) => [o.key, o.value])).toEqual([['textScale', 1]])
-    expect(api!.optionsOf('radioLine')).toEqual([])
+    // The radio line draws itself: no text size. Its one option is its form, at its default.
+    expect(api!.optionsOf('radioLine').map((o) => [o.key, o.value])).toEqual([['form', 'full']])
     act(() => api!.setOption(id, 'textScale', 1.3))
     expect(own()[0].settings).toEqual({ [id]: { textScale: 1.3 } })
     expect(api!.optionsOf(id)[0].value).toBe(1.3)

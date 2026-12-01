@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { layoutKey, useLayout, type Layout } from './features/layout'
 import { surfaceGet, surfaceSet, surfaceId, surfacePanel } from './features/windowScope'
 
 /** Global UI scale (percent). Applied as the `--ui-zoom` factor on <html>; CSS
@@ -17,6 +18,8 @@ export type ScaleMode = 'auto' | Scale
 // existing user gets the new auto-fit default).
 // PER-SURFACE: 'auto' vs a pinned step is a statement about THIS window's size — a pin
 // that fits a 4K main window is wrong on a 1080p second monitor.
+// PER LAYOUT TOO (features/layout): Full and Simple each keep their own choice, so a pin made for one is not
+// the other's and a switch of layout writes nothing here. Full's is this key as it always was.
 const MODE_KEY = 'nexus-ui-scale-mode'
 // SHARED (stays app-global): the cap is an eyesight preference set once in Settings
 // ("never shrink below this"), not a measurement of any one window.
@@ -287,6 +290,20 @@ export function readShrink(): boolean {
   }
 }
 
+/**
+ * THE SIMPLE LAYOUT NEVER DRAWS THE MAIN WINDOW BELOW 100 % (features/layout): Simple fits a small window by
+ * showing less, not by shrinking. This is the LAST floor, over whatever Auto or a pin answered, so a pin below
+ * 100 % carried in Simple's own record (or a "shrink to fit" choice made for Full) is clamped when it is read,
+ * not only when it is picked. Full is not touched by it, and neither is a pop-out, whose window the app sized
+ * for its content. The window's minimum size and the ceiling (`scaleCeiling`) are as they were.
+ */
+export const SIMPLE_FLOOR: Scale = 100
+
+/** A scale as a layout may apply it in the main window (see `SIMPLE_FLOOR`). */
+export function layoutFloor(z: Scale, layout: Layout, mainSurface: boolean): Scale {
+  return mainSurface && layout === 'simple' && z < SIMPLE_FLOOR ? SIMPLE_FLOOR : z
+}
+
 /** `z` as the main window may apply it (see `scaleCeiling`); a pop-out keeps its own fit. */
 function underCeiling(z: Scale, mainSurface: boolean, innerW: number, innerH: number): Scale {
   if (!mainSurface) return z
@@ -441,8 +458,8 @@ export function pickInitialZoom(
   return fitScale(w, h, DEFAULT_CAP, undefined, nat)
 }
 
-function readMode(): ScaleMode {
-  const raw = surfaceGet(MODE_KEY)
+function readMode(layout: Layout): ScaleMode {
+  const raw = surfaceGet(layoutKey(MODE_KEY, layout))
   if (raw === 'auto' || raw == null) return 'auto'
   const n = Number(raw)
   return (SCALE_STEPS as number[]).includes(n) ? (n as Scale) : 'auto'
@@ -533,7 +550,10 @@ export interface ScaleControl {
 }
 
 export function useScale(field = false): ScaleControl {
-  const [mode, setModeState] = useState<ScaleMode>(readMode)
+  // Each layout's own choice (see `MODE_KEY`): both are read once, and the one on screen is the mode.
+  const layout = useLayout()
+  const [modes, setModes] = useState<Record<Layout, ScaleMode>>(() => ({ full: readMode('full'), simple: readMode('simple') }))
+  const mode = modes[layout]
   const [cap, setCapState] = useState<Scale>(readCap)
   const [shrink, setShrinkState] = useState<boolean>(readShrink)
   const [fitRule, setFitRuleState] = useState<FitRule | null>(readFitRule)
@@ -558,7 +578,7 @@ export function useScale(field = false): ScaleControl {
           window.innerWidth,
         )
       : capPinnedScale(mode, surfaceId() === 'main', window.innerWidth, window.innerHeight, nat)
-    return underCeiling(z, surfaceId() === 'main', window.innerWidth, window.innerHeight)
+    return underCeiling(layoutFloor(z, layout, surfaceId() === 'main'), surfaceId() === 'main', window.innerWidth, window.innerHeight)
   })
   // Latest applied scale, for hysteresis — read inside the resize handler without
   // making it an effect dependency (that would re-subscribe every fit).
@@ -582,7 +602,7 @@ export function useScale(field = false): ScaleControl {
       const applyPin = () => {
         const w = window.innerWidth
         const h = window.innerHeight
-        setScaleState(underCeiling(capPinnedScale(mode, main, w, h, nat), main, w, h))
+        setScaleState(underCeiling(layoutFloor(capPinnedScale(mode, main, w, h, nat), layout, main), main, w, h))
       }
       applyPin()
       // Both caps depend on the window box: a POP-OUT's fit ceiling and the MAIN window's
@@ -624,11 +644,14 @@ export function useScale(field = false): ScaleControl {
         w,
         h,
       )
-      if (z !== scaleRef.current) setScaleState(z)
+      // Simple's floor is the last word (`layoutFloor`); the ceiling is never under 100, so the order is free.
+      const applied = layoutFloor(z, layout, main)
+      if (applied !== scaleRef.current) setScaleState(applied)
       // Never asked, and the scaled rule moved us off the classic size: offer the choice. Not
       // sticky — a window resized to where both rules agree has nothing to ask about.
       const classic = underCeiling(autoFloor(fitScale(w, h, cap, undefined, nat), main, shrink, w), main, w, h)
-      const offer = scaled && fitRule === null && z !== classic ? { scaled: z, classic } : null
+      // (Asked in Full only: Simple holds 100 % whatever either rule answers.)
+      const offer = layout === 'full' && scaled && fitRule === null && z !== classic ? { scaled: z, classic } : null
       setFitOffer((o) => (o?.scaled === offer?.scaled && o?.classic === offer?.classic ? o : offer))
     }
     const onResize = () => {
@@ -660,12 +683,16 @@ export function useScale(field = false): ScaleControl {
       dprQuery?.removeEventListener('change', onDpr)
       cancelAnimationFrame(raf)
     }
-  }, [mode, cap, field, fitRule, shrink])
+  }, [mode, cap, field, fitRule, shrink, layout])
 
-  const setMode = useCallback((m: ScaleMode) => {
-    setModeState(m)
-    surfaceSet(MODE_KEY, String(m))
-  }, [])
+  // The choice is the layout's on screen: the other layout's is neither read nor written by it.
+  const setMode = useCallback(
+    (m: ScaleMode) => {
+      setModes((prev) => ({ ...prev, [layout]: m }))
+      surfaceSet(layoutKey(MODE_KEY, layout), String(m))
+    },
+    [layout],
+  )
 
   const setCap = useCallback((c: Scale) => {
     setCapState(c)

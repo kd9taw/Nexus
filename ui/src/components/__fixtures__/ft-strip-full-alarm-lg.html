@@ -1,0 +1,79 @@
+<main>
+<section class="cockpit-qso cockpit-ftstrip panel rx" data-strip-form="shared">
+<div class="ftstrip-line">
+<div data-cell="arm" class="ftstrip-cell ftstrip-arm op-controls cq-txctl" role="group" aria-label="Transmit controls">
+<button type="button" class="op-btn monitor on" aria-pressed="true" aria-label="TX On" title="Transmit ENABLED — your queued message will go out. Click to disable: an FT over already in flight finishes, then TX stays off (Stop TX is the immediate halt). Receive keeps decoding either way.">
+<span class="ftstrip-faces">
+<span class="ftstrip-face" data-shown="">TX On</span>
+<span class="ftstrip-face" aria-hidden="true">TX Off</span>
+</span>
+</button>
+<button type="button" class="op-btn tune" aria-pressed="false" title="Key a tune carrier">Tune</button>
+<button type="button" class="op-btn atu on" aria-pressed="true" aria-label="ATU ON" title="Run the radio's built-in antenna tuner (it transmits its own carrier for a second or two). The tuner is switched in.">
+<span class="ftstrip-faces">
+<span class="ftstrip-face" aria-hidden="true">ATU</span>
+<span class="ftstrip-face" data-shown="">ATU ON</span>
+</span>
+</button>
+<button type="button" class="op-btn stop" data-stop-control="stop-tx" title="Stop transmitting immediately — cuts even an over already in flight">Stop TX</button>
+<button type="button" class="op-btn hold" aria-pressed="false" title="Hold Tx Freq: keep your TX offset where you put it when you double-click a station to work them. Off, your TX moves onto theirs (WSJT-X's behaviour). A plain waterfall click never moves TX either way.">Hold Tx</button>
+</div>
+<div data-cell="role" class="ftstrip-cell ftstrip-role cq-roles" role="group" aria-label="Sequencer role">
+<button type="button" class="cq-role cq-call" aria-pressed="false" title="Auto CQ — call CQ continuously, work each station that answers with the normal FT8/FT4 sequence, then return to CQ automatically. In an FT8 or FT4 contest it stops after each contact: press it again to call CQ">Call CQ</button>
+<button type="button" class="cq-role active" aria-pressed="true" title="Search &amp; pounce — listens; double-click a CQ to call that station">S&amp;P</button>
+</div>
+<div data-cell="rotor" class="ftstrip-cell ftstrip-rotor">
+<div class="rotor-strip">rotor</div>
+</div>
+<div data-cell="state" class="ftstrip-cell ftstrip-state">
+<span class="ftstrip-state-words">
+<span class="ftstrip-state-row">
+<span class="cq-statecap rx">▼ Receiving</span>
+</span>
+<span class="ftstrip-state-row">
+<span class="cq-state" role="status" title="Idle">Idle</span>
+</span>
+</span>
+<button type="button" class="cq-resend" disabled="" title="Re-arm and re-send this message">↻</button>
+</div>
+<div data-cell="msgnote" class="ftstrip-cell ftstrip-note ftstrip-msgnote" data-level="alarm" data-note="alarm-7" role="group" aria-label="Alarms and notes">
+<span class="ftstrip-note-words" role="alert" title="Transmitter alarm, IC-7300, 12:00:00 UTC: High SWR">
+<span aria-hidden="true">▲ </span>Transmitter alarm, IC-7300, 12:00:00 UTC: High SWR</span>
+<button type="button" class="ftstrip-note-dismiss" aria-label="Dismiss" title="Clear this alarm once you have checked the radio. An alarm raised since stays on screen.">✕</button>
+</div>
+<form data-cell="free" class="ftstrip-cell ftstrip-free cq-free">
+<input type="text" maxlength="13" placeholder="Free text (Tx5)" aria-label="In-QSO free text" value="">
+<button type="submit" disabled="" title="Send on the next over">Send</button>
+</form>
+<div data-cell="period" class="ftstrip-cell ftstrip-period">
+<button type="button" class="cq-period is-auto" aria-label="TX AUTO / 1st" title="Transmit cycle — click to cycle Auto → Tx 1st → Tx 2nd. Auto picks the opposite cycle of the station you answer; the station you work must be on the OPPOSITE period.">
+<span class="ftstrip-faces">
+<span class="ftstrip-face" data-shown="">TX AUTO / 1st</span>
+<span class="ftstrip-face" aria-hidden="true">TX AUTO / 2nd</span>
+<span class="ftstrip-face" aria-hidden="true">TX 1st / even</span>
+<span class="ftstrip-face" aria-hidden="true">TX 2nd / odd</span>
+</span>
+</button>
+<button type="button" class="cq-skiptx1" aria-pressed="false" title="Skip Tx1 — when you answer a CQ, open with your signal report (Tx2) instead of your grid (Tx1), saving a cycle. Standard callsigns only (a compound call still sends its grid). Resets each launch, like WSJT-X.">Skip Tx1</button>
+<span class="cq-next" title="Time to the next slot">
+<span class="ftstrip-faces">
+<span class="ftstrip-face" data-shown="">next 7s</span>
+<span class="ftstrip-face" aria-hidden="true">next 88s</span>
+</span>
+</span>
+</div>
+</div>
+<div class="ftstrip-ruler" aria-hidden="true">
+<span data-w="state">
+</span>
+<span data-w="stateShort">
+</span>
+<span data-w="msg">
+</span>
+<span data-w="note">
+</span>
+<span data-w="noteTight">
+</span>
+</div>
+</section>
+</main>

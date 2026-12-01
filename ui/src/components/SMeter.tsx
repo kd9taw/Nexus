@@ -139,3 +139,26 @@ export function SMeter({ radio }: SMeterProps) {
     </div>
   )
 }
+
+/** THE S METER AS ONE BAR ROW (the one-line radio head of a Simple board): the letter, one bar, the reading. The
+ *  same mapping, the same pause while keyed and the same '—' for a rig that reports none as the meter above. */
+export function SMeterRow({ radio }: SMeterProps) {
+  const db = radio.smeterDb
+  const keyed = isOnAir(radio)
+  const live = db != null && !keyed
+  const frac = live ? sFrac(db) : 0
+  return (
+    <div
+      className="smeter-row"
+      role="group"
+      aria-label={t('scope.smeter.aria')}
+      title={live ? t('scope.smeter.title', { reading: sLabel(db), db: Math.round(db) }) : keyed ? t('scope.smeter.title.tx') : t('scope.smeter.title.none')}
+    >
+      <span className="smeter-row-label">{PLATE_S}</span>
+      <div className="smeter-row-track well">
+        <div className="smeter-row-fill" data-hot={frac > S9_FRAC ? '' : undefined} style={{ width: `${Math.round(frac * 100)}%` }} />
+      </div>
+      <span className="smeter-row-value mono">{live ? sLabel(db) : '—'}</span>
+    </div>
+  )
+}

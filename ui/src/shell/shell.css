@@ -465,6 +465,35 @@
   border-radius: var(--radius-pill, 6px);
 }
 
+/* THE LAYOUT SWITCH (shell/LayoutSwitch), the bar's last thing from the md width class up (below it the bar does not
+   draw it at all: shell/ShellBars): rigid and 28 px like the Dashboard switch, and
+   like it an icon alone in a square cell where the bar is tight. Pressed is Simple on. While the layout cannot
+   switch (on the air, a contest's lock) it reads as unavailable and still takes the press, which says why. */
+.shell-bar > .shell-layout {
+  flex: none;
+  box-sizing: border-box;
+  min-height: 28px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.shell-bar > .shell-layout[aria-pressed='true'] {
+  border-color: var(--sel-border);
+  color: var(--sel-ink);
+  background: var(--sel-bg);
+  box-shadow: var(--sel-mark);
+}
+.shell-bar > .shell-layout[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.shell-bar > .shell-layout.shell-layout-compact {
+  justify-content: center;
+  min-width: 28px;
+  padding-left: 6px;
+  padding-right: 6px;
+  border-radius: var(--radius-pill, 6px);
+}
+
 /* ── the bars on the narrowest window (xs) ───────────────────────────────────────────────────── */
 /* xs is a window dragged smaller than any supported screen (about 510 to 770 px wide; under the app's
    175 % it is laid out under 460). Nothing leaves the bars there either, but every px of their height

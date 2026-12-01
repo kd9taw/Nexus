@@ -47,6 +47,8 @@ import { memoriesStore } from '../features/memories'
 import { TCI_DEFAULT_HOST, TCI_DEFAULT_PORT, TCI_RIG_MODEL, TCI_RIG_MODEL_NAME, tciProbeMessage, tciServerName } from '../tci'
 import { upperTyped } from '../typedInput'
 import { showHiddenSpaces } from '../features/audioDeviceTwin'
+import type { Layout } from '../features/layout'
+import { WizardLayoutStep } from './WizardLayoutStep'
 
 /** What the wizard collects beyond the goal profiles: station identity + rig.
  * Only the fields the operator actually touched are set — App merges this into
@@ -112,6 +114,14 @@ interface Props {
   /** Re-opened from Settings: Finish keeps the screens the operator has on (App applies no
    * feature preset), so its button promises no change of screens. */
   rerun?: boolean
+  /**
+   * The layout step, Full or Simple (features/layout; components/WizardLayoutStep): asked where the host hands
+   * this over (the main window's wizard), between the log and the finish. `suggested` is what a NEW install's
+   * screen is offered (Simple on a small one) and is what the step opens on at the first run; a re-run opens on
+   * `current`. `onPick` is called on Finish, and only where the pick differs from `current`. Omitted ⇒ no step,
+   * and the four steps are exactly as they were.
+   */
+  layoutChoice?: { current: Layout; suggested: Layout; onPick: (layout: Layout) => void }
   /** Save the draft so far and probe CAT against it (Settings' test, wizard-reachable). */
   onTestCat: (draft: WizardDraft) => Promise<CatTestResult>
   /** Key a bounded tune carrier to prove CAT→PTT→RF (the strip's Prove TX; confirm-gated). */
@@ -220,8 +230,12 @@ const gridOk = isValidGrid
  * Settings ▸ re-open path acts as an editor. Built on the Radix [`Dialog`].
  * See feature-modularity.md §4.6.
  */
-export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, onSkip, onOpenGuide, onOpenWalk, onOpenServices, askExperience = false, rerun = false }: Props) {
-  const [step, setStep] = useState(0) // 0 station · 1 rig · 2 log · 3 goals
+export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, onSkip, onOpenGuide, onOpenWalk, onOpenServices, askExperience = false, rerun = false, layoutChoice }: Props) {
+  const [step, setStep] = useState(0) // 0 station · 1 rig · 2 log · (3 layout, where asked) · the last: finish
+  // THE LAYOUT STEP stands before the finish where it is asked, so the finish is the last step either way.
+  const LAYOUT_STEP = layoutChoice ? 3 : -1
+  const FINISH_STEP = layoutChoice ? 4 : 3
+  const [layoutPick, setLayoutPick] = useState<Layout>(() => (layoutChoice ? (rerun ? layoutChoice.current : layoutChoice.suggested) : 'full'))
   // The About-you step sits BEFORE step 0 and only when asked, so the four steps keep their
   // numbers (and every gate written against them) whether or not it is shown.
   const [onAbout, setOnAbout] = useState(askExperience)
@@ -674,6 +688,8 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
    * guide if it was asked for. Both finish buttons go through here so they can
    * never drift apart. */
   const finish = (profileIds: ProfileId[], view: View, modeIds: FeatureId[]) => {
+    // The layout picked on its step: applied on Finish, and only where it is a change.
+    if (layoutChoice && layoutPick !== layoutChoice.current) layoutChoice.onPick(layoutPick)
     seedPacks()
     onApply(profileIds, view, modeIds, license === heldLicense ? null : license, draft(), experience)
     if (wantGuide) onOpenGuide?.()
@@ -860,10 +876,12 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
 
   // The four steps in order. One key per step, read by the dot, its tooltip AND the progress
   // label, so a reworded step cannot end up saying two different things in one dialog.
+  const layoutStep: { titleKey: MessageKey } = { titleKey: 'setup.steps.layout' }
   const steps: { titleKey: MessageKey }[] = [
     { titleKey: 'setup.steps.station' },
     { titleKey: 'setup.steps.rig' },
     { titleKey: 'setup.steps.log' },
+    ...(layoutChoice ? [layoutStep] : []),
     { titleKey: 'setup.steps.finish' },
   ]
 
@@ -1585,7 +1603,11 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
         </>
       )}
 
-      {!onAbout && step === 3 && (
+      {!onAbout && step === LAYOUT_STEP && layoutChoice && (
+        <WizardLayoutStep pick={layoutPick} suggested={layoutChoice.suggested} onPick={setLayoutPick} />
+      )}
+
+      {!onAbout && step === FINISH_STEP && (
         <>
           <h2 className="wizard-title">{t('setup.finish.title')}</h2>
           <p className="wizard-sub">{t('setup.finish.sub')}</p>
@@ -1684,7 +1706,7 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
           <button type="button" className="wizard-skip" onClick={onSkip}>
             {t('setup.nav.skip')}
           </button>
-          {onAbout || step < 3 ? (
+          {onAbout || step < FINISH_STEP ? (
             <button
               type="button"
               className="wizard-go"

@@ -45,6 +45,9 @@ import { useFtFrame } from './ftFrame'
 import { useFrameInfo } from '../../boards/BoardFrame'
 import { toolHomes } from './toolHomes'
 import { DecodeTools } from './RadioLine'
+import { boardFormOf, formOf } from '../formOption'
+import { useFrameSheets } from '../../boards/frameSheets'
+import { SheetButton, useSheetDomId, useSheetOwner } from '../../../components/FrameSheet'
 import type { QsoStatus } from '../../../types'
 
 // ── The decode windows' rolling histories, one pair per window ─────────────────────────────────────
@@ -90,7 +93,7 @@ function useDecodeShared() {
 }
 
 /** Band Activity: every decode of the band, newest period first or last as the operator sorts it. */
-export function BandActivityWidget(_: CockpitWidgetProps) {
+export function BandActivityWidget({ settings }: CockpitWidgetProps) {
   const { d, shared } = useDecodeShared()
   const frame = useFtFrame()
   const [sort, setSort] = useState<DecodeSort>('time')
@@ -117,12 +120,13 @@ export function BandActivityWidget(_: CockpitWidgetProps) {
       {...shared}
       onErase={() => notifyErase(0)}
       clearTick={d.clearTick}
+      oneLine={formOf('bandActivity', settings) === 'compact'}
     />
   )
 }
 
 /** Rx Frequency: the decodes on the RX offset, the QSO's own window. */
-export function RxFrequencyWidget(_: CockpitWidgetProps) {
+export function RxFrequencyWidget({ settings }: CockpitWidgetProps) {
   const { d, shared } = useDecodeShared()
   const frame = useFtFrame()
   if (!d) return null
@@ -146,6 +150,7 @@ export function RxFrequencyWidget(_: CockpitWidgetProps) {
       lockedFilter="rx"
       hideExcludedCountries={false}
       compact
+      oneLine={formOf('rxfreq', settings) === 'compact'}
       title={t('operate.decodes.rxFreq.title', { hz: Math.round(d.rxOffsetHz) })}
     />
   )
@@ -319,20 +324,31 @@ export function TxMetersWidget(_: CockpitWidgetProps) {
 
 /** Whether the waterfall labels its signals with their calls, per window (the cockpit's own key). */
 const WF_CALLS_KEY = 'nexus.operate.waterfallCalls'
+/** …and the compact waterfall's own answer, kept apart (a hyphen, never a dot: the dot is the window scope's separator): there the labels are OFF until the operator turns them on
+ *  (about forty controls fewer on a small picture), and its choice never changes the full waterfall's. */
+const WF_CALLS_COMPACT_KEY = 'nexus.operate.waterfallCalls-compact'
+/** The face of the compact waterfall's tools button: a gear, named by its label. */
+const TOOLS_FACE = '⚙'
 /** How many lanes the call labels stack in (the cockpit's). */
 const WF_CALL_LANES = 3
 
 /** The waterfall (MSK144's Fast Graph in its place, as in the cockpit). */
-export function WaterfallWidget(_: CockpitWidgetProps) {
+export function WaterfallWidget({ settings }: CockpitWidgetProps) {
   const radio = useFtRadio()
   const d = useFtDecodes()
   const wf = useFtWaterfall()
   const frame = useFtFrame()
-  const [calls, setCalls] = useState(() => surfaceGet(WF_CALLS_KEY) !== '0')
+  // COMPACT (the placement's form): the picture only, its title bar behind ⚙ (components/Waterfall `tools`).
+  const compact = formOf('waterfall', settings) === 'compact'
+  const [calls, setCalls] = useState(() => (compact ? surfaceGet(WF_CALLS_COMPACT_KEY) === '1' : surfaceGet(WF_CALLS_KEY) !== '0'))
+  const sheets = useFrameSheets()
+  const toolsId = useSheetDomId()
+  useSheetOwner('scope')
   // The radio line's decode tools stand in this title bar where the line has no room for them (toolHomes);
-  // a board with no radio line has none to give.
+  // a board with no radio line has none to give. A compact line always hands them here (its own row has none).
   const info = useFrameInfo()
-  const decodeHere = info.widgets.has('radioLine') && toolHomes(info.tier, info.widgets, false).decode === 'waterfall'
+  const lineCompact = boardFormOf(info, 'radioLine') === 'compact'
+  const decodeHere = info.widgets.has('radioLine') && toolHomes(info.tier, info.widgets, false, lineCompact).decode === 'waterfall'
   const overlay = useMemo(
     () => (radio && d ? ftOverlay(d.decodes ?? [], radio.rxOffsetHz, radio.txOffsetHz, radio.sideband) : null),
     [d, radio],
@@ -395,7 +411,8 @@ export function WaterfallWidget(_: CockpitWidgetProps) {
           aria-pressed={calls}
           onClick={() => {
             const next = !calls
-            surfaceSet(WF_CALLS_KEY, next ? '1' : '0')
+            if (compact) surfaceSet(WF_CALLS_COMPACT_KEY, next ? '1' : '0')
+            else surfaceSet(WF_CALLS_KEY, next ? '1' : '0')
             setCalls(next)
           }}
           title={t('waterfall.tags.toggle.title')}
@@ -405,6 +422,20 @@ export function WaterfallWidget(_: CockpitWidgetProps) {
         </>
       }
       txBlanks
+      tools={
+        compact
+          ? {
+              open: sheets.open === 'scope',
+              id: toolsId,
+              label: t('simple.tools.aria'),
+              button: (
+                <SheetButton sheet="scope" controls={toolsId} className="panel-tools-btn" aria-label={t('simple.tools.aria')} title={t('simple.tools.title')}>
+                  {TOOLS_FACE}
+                </SheetButton>
+              ),
+            }
+          : undefined
+      }
     />
   )
 }
