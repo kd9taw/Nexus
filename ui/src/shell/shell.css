@@ -1039,6 +1039,15 @@
 .shell-row .board-tools .board-menu-btn {
   position: relative;
 }
+/* ARRANGE JOINS THE ROW FROM lg UP (components/BoardControl `.board-arrange-btn`). Up to md the row has no room to
+   give: with one more button on it, FT's row took a second line at the smallest window in German, Spanish, French
+   and Japanese, and a second line moves Stop TX (boardedit probe, the nine languages). There the way in is the
+   menu's own entry and a double-click on a panel's title bar, and nothing of the row is other than it was. */
+[data-viewport='xs'] .shell-row .board-tools .board-arrange-btn,
+[data-viewport='sm'] .shell-row .board-tools .board-arrange-btn,
+[data-viewport='md'] .shell-row .board-tools .board-arrange-btn {
+  display: none;
+}
 /* …and the row's last fold (ShellBars `data-boards-folded`): the factory boards' segments leave the line for the
    control's menu, which lists every board with its tick. */
 .shell-row[data-boards-folded] .board-tools .cockpit-layout-toggle {

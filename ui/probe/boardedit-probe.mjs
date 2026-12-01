@@ -285,6 +285,7 @@ const HELPERS = (frame) => `(() => {
         for (const b of [...frames].reverse()) { if (b === a) continue; const to = middle(b); if (to) return { from, to, a: a.dataset.item, b: b.dataset.item } } }
       return null },
     hoverPoint: (key) => { const w = [...fr().querySelectorAll('.board-canvas .board-widget')].find((x) => x.dataset.item === key); if (!w) return null; const q = w.getBoundingClientRect(); for (const f of [0.5, 0.6, 0.4, 0.7]) { const pt = [q.left + q.width / 2, q.top + q.height * f]; const t = document.elementFromPoint(pt[0], pt[1]); if (t && w.contains(t)) return pt } return null },
+    clearToasts: () => { const xs = [...document.querySelectorAll('.ui-toast button')].filter((b) => !b.classList.contains('ui-toast-action')); for (const b of xs) b.click(); return xs.length },
     undoToast: () => { const b = [...document.querySelectorAll('.ui-toast-action')].reverse().find((x) => (x.textContent ?? '').trim().startsWith('Undo')); return b ? box(b) : null },
     // The canvas after a resize: it does not scroll sideways, and no cell holds content wider than itself.
     squeezed: () => { const c = fr().querySelector(':scope > .board-canvas'); const wide = [...c.querySelectorAll(':scope > .board-cell')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.dataset.cell); return { sideways: c.scrollWidth > c.clientWidth + 1, wide } },
@@ -552,7 +553,8 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
       const m = (type, [mx, my], buttons, modifiers = 0) => p.call('Input.dispatchMouseEvent', { type, x: mx, y: my, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse', modifiers })
       let moved = 0
       let drawn = 0
-      for (const key of keys.slice(0, 3)) {
+      // (Two panels a screen: every handle of each, both ways. A third adds a third of the probe's time and no new case.)
+      for (const key of keys.slice(0, 2)) {
         if ((await p.evaluate(`window.__be.focusCap(${JSON.stringify(key)})`)) !== key) continue
         await sleep(150)
         const hs = await p.evaluate('window.__be.handles()')
@@ -909,6 +911,10 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
           }
         }
         // A panel carried by its title bar across Stop TX and the dock, let go on the dock, then dropped on a panel.
+        // (The lines the handle's drags left are put away first: on the smallest window a line with Undo lies over a
+        // good part of the canvas, and a point under it is the line's, not a panel's.)
+        await p.evaluate('window.__be.clearToasts()')
+        await sleep(250)
         const pr = (await p.evaluate('window.__be.livePair()')) ?? pair
         const c = await p.evaluate('window.__be.centres()')
         const carry = async (to) => { await m('mouseMoved', to, 1); await sleep(60); await m('mouseMoved', [to[0] + 2, to[1] + 1], 1); await sleep(60) }

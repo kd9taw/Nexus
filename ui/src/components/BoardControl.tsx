@@ -388,7 +388,8 @@ export function BoardControl({
       )}
       {/* ARRANGE: edit mode in one click, beside the menu that also holds it. Shown wherever the menu's own entry is;
           while the boards are locked it says why and stays reachable, and it is gone while the board is edited (the
-          edit bar's Done is then the way out). */}
+          edit bar's Done is then the way out). In the shell's second row it is drawn from lg up only (shell.css): the
+          row stands over the transmit strip and has no room for it on a laptop-sized window. */}
       {editable && !editing && (isOperatingFrame(current.frame) || ownOnScreen != null || editFactory) ? (
         <button
           type="button"

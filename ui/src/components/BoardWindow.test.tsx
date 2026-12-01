@@ -145,7 +145,7 @@ describe('a free board in its own window', () => {
     expect(container.querySelector('.board-window-head .shell-edit')).not.toBeNull()
     expect(container.querySelectorAll('.board-edit-cap').length).toBe(2)
     // What it changes is the library's board.
-    act(() => void fireEvent.click(container.querySelector<HTMLButtonElement>('.board-edit-cap[data-edit-item="recall"] button')!))
+    act(() => void fireEvent.click(container.querySelector<HTMLButtonElement>('.board-edit-cap[data-edit-item="recall"] button.be-x:not(.be-gear)')!))
     expect((boardLibraryState().library.homes.free?.boards ?? []).find((b) => b.id === id)!.layouts.lg!.cells.flatMap((c) => c.items.map((i) => i.widget))).toEqual(['clock'])
     act(() => void fireEvent.click(screen.getByRole('button', { name: 'Done' })))
     expect([boardEditPlace(), container.querySelector('.board-edit-cap')]).toEqual([null, null])
