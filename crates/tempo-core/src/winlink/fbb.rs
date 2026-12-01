@@ -392,6 +392,126 @@ const EOT: u8 = 0x04;
 /// The largest payload one block can carry — and the size a `0x00` length byte means.
 const MAX_BLOCK: usize = 256;
 
+/// The data-block size this station sends, in bytes. Well under [`MAX_BLOCK`] so a transfer also
+/// fits a link with a small packet length; on TCP the block size costs nothing.
+const OUTBOUND_BLOCK: usize = 125;
+
+/// The longest title this station writes into an SOH header, in bytes. The length byte has to
+/// carry the title, the offset and two NULs, and a title is a label rather than the message.
+const MAX_TITLE: usize = 80;
+
+/// What a peer's `FS` line says about one of this station's proposals.
+///
+/// Three outcomes, because the mail has three fates: it crosses now, it is finished with, or it
+/// stays queued for a later session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FsAnswer {
+    /// Send it, from this byte of the compressed body. `0` is the whole message.
+    Accept {
+        /// Where in the compressed body to start.
+        offset: u32,
+    },
+    /// Do not send it: `-`, FBB's "I don't want" this one, which is what a peer says about a MID it
+    /// already holds. What that means for the mail depends on whether we ever sent it, which only
+    /// the caller knows.
+    AlreadyHeld,
+    /// `R`: the peer refuses this message. It has been told about it and will not take it.
+    Refused,
+    /// Not now. The message stays queued for another session.
+    Defer,
+}
+
+/// Parses the characters of an `FS` line, the part after `FS `, into one answer per proposal.
+///
+/// The answers from f6fbb.org/fbbdoc/docfwpro.htm: `+` accepts, `-` says it is not wanted, `=`
+/// defers, and the protocol's later `R` (rejected), `H` (held) and `E` (format error). `Y`, `N`, `L` and `A` are
+/// the older letters for `+`, `-`, `=` and `!`. `H` and `E` defer rather than decline because a
+/// held or malformed message has not been finished with, and deferring keeps it in the outbox.
+///
+/// `!n` and `An` are one answer spanning several bytes. An offset past the six digits the field
+/// can carry reads as `0`, the rule [`fs_answer`] applies from the other side. `None` for an
+/// unknown character or an offset with no digits: a line that cannot be read says nothing about
+/// any message on it.
+pub fn parse_fs_answers(body: &[u8]) -> Option<Vec<FsAnswer>> {
+    let mut answers = Vec::new();
+    let mut i = 0;
+    while i < body.len() {
+        let code = body[i].to_ascii_uppercase();
+        i += 1;
+        answers.push(match code {
+            b'+' | b'Y' => FsAnswer::Accept { offset: 0 },
+            b'-' | b'N' => FsAnswer::AlreadyHeld,
+            b'R' => FsAnswer::Refused,
+            b'=' | b'L' | b'H' | b'E' => FsAnswer::Defer,
+            b'!' | b'A' => {
+                let from = i;
+                while i < body.len() && body[i].is_ascii_digit() {
+                    i += 1;
+                }
+                if from == i {
+                    return None;
+                }
+                let offset = parse_decimal(&body[from..i])
+                    .ok()
+                    .filter(|offset| *offset <= MAX_FS_OFFSET)
+                    .unwrap_or(0);
+                FsAnswer::Accept { offset }
+            }
+            _ => return None,
+        });
+    }
+    Some(answers)
+}
+
+/// One `FC` proposal line of this station's, CR included, as [`fb_checksum`] has to sum it.
+///
+/// `EM` is B2F's type for an encapsulated message. The trailing `0` is the offset field a proposal
+/// carries; a resume is asked for by the answer, not offered here.
+pub fn proposal_line(mid: &[u8], u_size: u32, c_size: u32) -> Vec<u8> {
+    let mut line = Vec::from(&b"FC EM "[..]);
+    line.extend_from_slice(mid);
+    line.extend_from_slice(format!(" {u_size} {c_size} 0\r").as_bytes());
+    line
+}
+
+/// Frames one compressed body for the wire, the inverse of [`Framer`]: one `SOH` header, its
+/// `STX` blocks and the `EOT` with its checksum.
+///
+/// `image` is the whole compressed body and `offset` where the peer asked to start. Only the bytes
+/// actually sent are summed, which is what a receiver resuming from `offset` can check. The caller
+/// has checked `offset` against the image. The title is cleaned here because this is where it
+/// becomes a length byte: printable ASCII only, cut to [`MAX_TITLE`], never empty.
+pub fn frame_transfer(title: &[u8], offset: u32, image: &[u8]) -> Vec<u8> {
+    let offset_text = offset.to_string();
+    let mut clean: Vec<u8> = title
+        .iter()
+        .take(MAX_TITLE)
+        .map(|&b| if (0x20..0x7f).contains(&b) { b } else { b'?' })
+        .collect();
+    if clean.is_empty() {
+        clean.extend_from_slice(b"No title");
+    }
+    let data = &image[offset as usize..];
+    let mut wire = Vec::with_capacity(data.len() + data.len() / OUTBOUND_BLOCK + MAX_TITLE + 16);
+    wire.push(SOH);
+    // At most 80 + 6 + 2, so the cast cannot truncate.
+    wire.push((clean.len() + offset_text.len() + 2) as u8);
+    wire.extend_from_slice(&clean);
+    wire.push(0);
+    wire.extend_from_slice(offset_text.as_bytes());
+    wire.push(0);
+    let mut sum = 0u8;
+    for block in data.chunks(OUTBOUND_BLOCK) {
+        wire.push(STX);
+        wire.push(block.len() as u8);
+        wire.extend_from_slice(block);
+        sum = block.iter().fold(sum, |acc, &b| acc.wrapping_add(b));
+    }
+    wire.push(EOT);
+    wire.push(0u8.wrapping_sub(sum));
+    wire
+}
+
 /// One complete record off the SOH/STX/EOT wire.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Frame {
@@ -870,6 +990,112 @@ mod tests {
     #[test]
     fn an_empty_block_answers_with_no_characters() {
         assert_eq!(fs_answer(&[], |_| HaveState::No), b"FS \r".to_vec());
+    }
+}
+
+#[cfg(test)]
+mod outbound_tests {
+    use super::*;
+
+    #[test]
+    fn every_documented_answer_reads_as_its_fate() {
+        let accept = FsAnswer::Accept { offset: 0 };
+        assert_eq!(
+            parse_fs_answers(b"+Y-NR=LHE"),
+            Some(vec![
+                accept,
+                accept,
+                FsAnswer::AlreadyHeld,
+                FsAnswer::AlreadyHeld,
+                FsAnswer::Refused,
+                FsAnswer::Defer,
+                FsAnswer::Defer,
+                FsAnswer::Defer,
+                FsAnswer::Defer,
+            ])
+        );
+    }
+
+    #[test]
+    fn an_offset_answer_is_one_answer_however_many_bytes_it_spans() {
+        assert_eq!(
+            parse_fs_answers(b"!1234+A7"),
+            Some(vec![
+                FsAnswer::Accept { offset: 1234 },
+                FsAnswer::Accept { offset: 0 },
+                FsAnswer::Accept { offset: 7 },
+            ])
+        );
+    }
+
+    #[test]
+    fn an_offset_the_field_cannot_carry_starts_over() {
+        assert_eq!(
+            parse_fs_answers(b"!1000000"),
+            Some(vec![FsAnswer::Accept { offset: 0 }])
+        );
+    }
+
+    #[test]
+    fn a_line_that_cannot_be_read_says_nothing() {
+        assert_eq!(parse_fs_answers(b"+?"), None);
+        assert_eq!(parse_fs_answers(b"!"), None);
+    }
+
+    #[test]
+    fn a_proposal_line_parses_back_and_sums_as_the_wire_does() {
+        let line = proposal_line(b"ABCDEFGHIJKL", 1234, 900);
+        assert_eq!(line, b"FC EM ABCDEFGHIJKL 1234 900 0\r");
+        let parsed = parse_proposal(&line).unwrap();
+        assert_eq!((parsed.u_size, parsed.c_size), (1234, 900));
+    }
+
+    /// The framer is the independent half of this: it enforces the checksum and block rules that
+    /// `frame_transfer` has to satisfy, and it was written long before it.
+    #[test]
+    fn a_framed_transfer_is_read_back_whole_by_the_framer() {
+        let image: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
+        let frames = Framer::new()
+            .feed(&frame_transfer(b"A subject", 0, &image))
+            .unwrap();
+        assert_eq!(frames[0], Frame::Header(b"A subject\x000\x00".to_vec()));
+        let mut data = Vec::new();
+        for frame in &frames[1..frames.len() - 1] {
+            let Frame::Data(block) = frame else {
+                panic!("not a data block: {frame:?}")
+            };
+            data.extend_from_slice(block);
+        }
+        assert_eq!(data, image);
+        assert_eq!(frames.last(), Some(&Frame::Eot));
+    }
+
+    #[test]
+    fn a_resumed_transfer_sends_and_sums_only_what_is_left() {
+        let image = b"0123456789".to_vec();
+        let frames = Framer::new()
+            .feed(&frame_transfer(b"T", 4, &image))
+            .unwrap();
+        assert_eq!(frames[0], Frame::Header(b"T\x004\x00".to_vec()));
+        assert_eq!(frames[1], Frame::Data(b"456789".to_vec()));
+        assert_eq!(frames[2], Frame::Eot);
+    }
+
+    #[test]
+    fn a_title_is_made_safe_for_its_length_byte() {
+        let frames = Framer::new()
+            .feed(&frame_transfer(&[b'x'; 300], 0, b"z"))
+            .unwrap();
+        let Frame::Header(header) = &frames[0] else {
+            panic!()
+        };
+        assert_eq!(header.len(), 80 + 3, "title, NUL, offset, NUL");
+        let frames = Framer::new().feed(&frame_transfer(b"", 0, b"z")).unwrap();
+        assert_eq!(frames[0], Frame::Header(b"No title\x000\x00".to_vec()));
+        let frames = Framer::new()
+            .feed(&frame_transfer(b"a\x00b\xff", 0, b"z"))
+            .unwrap();
+        assert_eq!(frames[0], Frame::Header(b"a?b?\x000\x00".to_vec()));
     }
 }
 

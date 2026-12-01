@@ -7,7 +7,7 @@
 // transmit-path batch so the pair cannot be reworded apart. Everything else is in the
 // catalog under `phone.keyer.*` — F-key names, a slot's own label is the operator's words, and
 // both stay in the code.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { VoiceMessage } from '../types'
 import {
   cancelVoiceRecording,
@@ -185,6 +185,44 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
     document.addEventListener('pointerdown', outside, true)
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [toolsOpen])
+  // THE OPEN BOX NEVER STANDS OVER THE LOG FORM. The dock's open log form (a contest pins it) rises over the dock's top
+  // edge from the log's cell, wider than the cell at 1366 and 1280, so the box above the last slots stood on its foot
+  // (AGN's over QRZ Clear). There the box opens to the LEFT of the form's left edge, at its own height, and a bridge
+  // (radioScreen.css `.vk-tools-pop::after`) joins it to ⋯ through the gap between the form's foot and the slot's top,
+  // where nothing is clickable: the pointer goes from ⋯ to a tool without leaving the tools. Measured, because CSS
+  // cannot read a sibling's box; again when the form changes size (opened, closed) or the window does.
+  const vkRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const root = vkRef.current
+    if (!root || (toolsOpen === null && recording === null)) return
+    const place = () => {
+      const dock = root.closest('.cockpit-txdock')
+      const form = dock?.querySelector<HTMLElement>('.radio-dock-log[data-form="open"] > .radio-dock-form')
+      for (const pop of root.querySelectorAll<HTMLElement>(':is(.vk-tools.open, .vk-slot.rec .vk-tools) .vk-tools-pop')) {
+        pop.style.removeProperty('--vk-pop-shift')
+        pop.style.removeProperty('--vk-pop-bridge')
+        const b = pop.getBoundingClientRect()
+        if (!form || b.width === 0 || getComputedStyle(pop).position !== 'absolute') continue
+        const f = form.getBoundingClientRect()
+        const over = Math.min(b.right, f.right) - Math.max(b.left, f.left) > 0 && Math.min(b.bottom, f.bottom) - Math.max(b.top, f.top) > 0
+        if (!over) continue
+        // Screen px to layout px: the app may be zoomed, and the lengths are used inside it.
+        const k = pop.offsetWidth / b.width
+        const gap = 2
+        pop.style.setProperty('--vk-pop-shift', `${Math.ceil((b.right - f.left + gap) * k)}px`)
+        pop.style.setProperty('--vk-pop-bridge', `${Math.max(0, Math.floor((b.bottom - Math.max(b.top, f.bottom + gap)) * k))}px`)
+      }
+    }
+    place()
+    const form = root.closest('.cockpit-txdock')?.querySelector('.radio-dock-form')
+    const ro = typeof ResizeObserver === 'undefined' || !form ? null : new ResizeObserver(place)
+    if (form) ro?.observe(form)
+    window.addEventListener('resize', place)
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', place)
+    }
+  }, [toolsOpen, recording])
   const [daxNote, setDaxNote] = useState(false)
   const flexDaxNoteRef = useRef(flexDaxNote)
   flexDaxNoteRef.current = flexDaxNote
@@ -413,7 +451,7 @@ export function VoiceKeyer({ txEnabled, keyed, voicePlaying, fdExchange, esm, fl
   }, [msgs, txEnabled, keyed, recording])
 
   return (
-    <div className="vk">
+    <div className="vk" ref={vkRef}>
       {/* No title of its own: the keyer renders inside a CockpitPaneFrame whose head
           already says "Voice keyer" — the old <h2> here would double it. */}
       <div className="vk-head">

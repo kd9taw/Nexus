@@ -44,6 +44,7 @@ export type View =
   | 'logbook'
   | 'awards'
   | 'stats'
+  | 'mail'
   | 'pota'
   | 'memories'
   | 'program'
@@ -496,6 +497,20 @@ export const FEATURES: FeatureDef[] = [
     // + Journey (gamified goals) with a plain "here's my log, sliced" dashboard.
     revealOn: 'qso-1',
     oneLineKey: 'features.stats.oneLine',
+  }),
+  feature({
+    id: 'mail',
+    labelKey: 'features.mail.label',
+    kind: 'section',
+    category: 'System',
+    core: false,
+    dependsOn: [],
+    intents: [],
+    view: 'mail',
+    // Global (no workspace). Off until an operator turns it on: it has not yet run against a live
+    // Winlink server, and that is the gate this flag is for.
+    defaultOff: true,
+    oneLineKey: 'features.mail.oneLine',
   }),
   {
     id: 'pota',

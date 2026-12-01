@@ -108,4 +108,9 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'uiStateSave', 'undoHistoryRun', 'undoQsoChange', 'undoableHistoryRuns', 'updateInstallBlock',
   'updateRoute', 'uploadBacklog', 'uploadLotwReport', 'uploadLotwReportByIds',
   'useSingleRadio', 'workSpot', 'workSpotRecall', 'wrlPushQso',
+  // Winlink mail over the internet: TCP to the Winlink server, no radio, no audio device, no transmit path. The
+  // connect opens a mail session over the network; a radio (modem) session is not in the api module.
+  'clearWinlinkPassword', 'setWinlinkPassword', 'winlinkCancel', 'winlinkCompose', 'winlinkConnect',
+  'winlinkDisconnect', 'winlinkFolder', 'winlinkFolderMessage', 'winlinkInbox', 'winlinkMarkRead', 'winlinkMessage',
+  'winlinkSessionStatus',
 ]

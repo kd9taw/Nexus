@@ -27,7 +27,7 @@ interface Props {
   tx6: string
   onTx6: (v: string) => void
   /** A Tx6 edit finished (Enter, or the box left): WSJT-X's `on_tx6_editingFinished`, which tells the engine the CQ
-   * word typed (useFtTxMachine `finishTx6Edit`). */
+   * word typed, and while the run calls CQ the row itself, keyed as typed (useFtTxMachine `finishTx6Edit`). */
   onTx6Done?: () => void
   /** While a contest runs, the CQ its Running calls (`snap.contestCq`): the row shows it, read-only,
    * in place of `tx6`, and Tx 6 calls the contest's Running. Absent or null: the row is `tx6`. */

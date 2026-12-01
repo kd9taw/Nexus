@@ -145,6 +145,7 @@ import { SstvView as SstvViewScreen } from './components/SstvView'
 import { AprsCockpit as AprsCockpitView } from './components/AprsCockpit'
 import { keepAlivePropsEqual, operatePropsEqual } from './keepAliveProps'
 import { OTA_TITLE, PotaSotaView, type OtaSpotClickArg } from './components/PotaSotaView'
+import { MailView } from './components/MailView'
 import { StatsView } from './components/StatsView'
 import { DxpeditionsView } from './components/DxpeditionsView'
 import { SatellitesView } from './components/SatellitesView'
@@ -4062,6 +4063,9 @@ function App() {
     case 'stats':
       // Descriptive logbook analytics — the log sliced by band/mode/year/hour/entity.
       workspace = <StatsView />
+      break
+    case 'mail':
+      workspace = <MailView />
       break
     case 'cw':
       workspace = cwWorkspace

@@ -330,6 +330,8 @@ const SHELLS: Array<[string, Array<Set<string>>]> = [
   ['.layout.single.psk-cockpit', shellChain('psk-cockpit')],
   // JTTY (WSJT-X's keyboard mode, 2026-10) takes CW's REGION shell rule too — JS8's block in styles.css.
   ['.layout.single.jtty-cockpit', shellChain('jtty-cockpit')],
+  // The Mail screen: a region of panes and no TX of any kind, on JTTY's shell rule.
+  ['.layout.single.mail-view', shellChain('mail-view')],
   // JS8 (2026-09) takes CW's REGION shell rule — its own block in styles.css, computed here.
   ['.layout.single.js8-cockpit', shellChain('js8-cockpit')],
   ['.layout.single.sstv-view', shellChain('sstv-view')],

@@ -4124,6 +4124,52 @@ export interface CallHistoryFile {
   entries: Record<string, Record<string, string>>
 }
 
+/** One row of a mail folder (`WinlinkRow` in dto.rs). */
+export interface WinlinkRow {
+  mid: string
+  from: string
+  to: string[]
+  subject: string
+  /** The `Date:` header verbatim: the sender's clock. */
+  date: string
+  bodyLen: number
+  attachments: string[]
+  blobLen: number
+  /** False: the file on disk is not a readable message. It is still listed. */
+  parsed: boolean
+  /** When it reached this folder here, or null when that cannot be accounted for. */
+  arrivedUnix: number | null
+  unread: boolean
+}
+
+/** One message for the reader (`WinlinkMessage` in dto.rs). */
+export interface WinlinkMessage {
+  mid: string
+  headers: [string, string][]
+  body: string
+  attachments: { name: string; len: number }[]
+}
+
+/** The mail session (`WinlinkSession` in dto.rs). */
+export interface WinlinkSession {
+  /** A session has been started and has not ended. */
+  running: boolean
+  connected: boolean
+  loggedIn: boolean
+  bytesIn: number
+  bytesOut: number
+  lastByteUnix: number
+  received: string[]
+  sent: number
+  declined: number
+  /** Started crossing this session, and nothing has confirmed them. */
+  unconfirmed: number
+  /** The protocol's own log lines, shown as they are. */
+  traces: string[]
+  outcome: 'complete' | 'stopped' | 'peerClosed' | 'io' | null
+  failed: string | null
+}
+
 /** Per-connector status: whether a credential is stored, and — the part the dot is painted
  *  from — what happened the last time Nexus actually talked to the service. The displayed
  *  state is derived in `settings/connHealth.ts`, not sent as a string, so the derivation is

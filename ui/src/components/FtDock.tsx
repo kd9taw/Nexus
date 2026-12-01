@@ -18,7 +18,8 @@
 //     its full width, not parked. Never by state.
 //   · THE TX 6 ROW CARRIES THE CQ CHIP (CqWordPicker) between its fire button and its box: the word the CQ carries, picked
 //     from a list (it sends nothing; it is a Tx6 edit of the word). A TX control, so the dock's only; one width always.
-//     A Tx6 edit finished (Enter, or the box left) tells the engine the word typed (`finishTx6Edit`), as the chip does.
+//     A Tx6 edit finished (Enter, or the box left) tells the engine the word typed (`finishTx6Edit`), as the chip does;
+//     while the run calls CQ it hands over the row itself, keyed as typed at the next over, as WSJT-X keys its box.
 //   · THE ROW ARMED TO GO NEXT is marked (`data-next`, the warning colour's underline): the same `nextIndex` as TxPanel's dot.
 import type { ReactNode } from 'react'
 import { t } from '../i18n'

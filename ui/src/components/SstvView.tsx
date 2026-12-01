@@ -49,6 +49,7 @@ import {
 } from '../sstvCrop'
 import { halvingChain } from '../sstvResample'
 import { drawIdPlate, normalizeCall } from '../sstvIdOverlay'
+import { DEFAULT_INSET_CORNER, drawInset, type InsetCorner } from '../sstvInset'
 import {
   OVERLAY_COLORS,
   colorCss,
@@ -182,6 +183,12 @@ function rgbToBase64(data: Uint8ClampedArray, pixels: number): string {
     bin += String.fromCharCode.apply(null, rgb.subarray(i, i + CHUNK) as unknown as number[])
   }
   return btoa(bin)
+}
+
+/** Give back a decoded picture let go of: an ImageBitmap holds its pixels until closed. The `<img>`
+ *  fallback decode has nothing to close. */
+function closeImage(img: CanvasImageSource): void {
+  if (typeof (img as { close?: unknown }).close === 'function') (img as ImageBitmap).close()
 }
 
 /** "1:52" from a seconds count (m:ss). */
@@ -1140,6 +1147,17 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
   const txCanvasRef = useRef<HTMLCanvasElement>(null)
   // The composer's body, for ✎ Edit & resend to bring into view.
   const composeRef = useRef<HTMLElement>(null)
+  // THE REPLY INSET: a received picture drawn small in a corner of the reply (sstvInset.ts). The
+  // decoded picture lives in the ref renderTx reads; the state is what the composer row shows. It
+  // survives a change of background picture on purpose, like the text overlays: replying is
+  // "their picture, in mine", and the order the two are picked in is the operator's business.
+  const insetRef = useRef<{ img: CanvasImageSource; w: number; h: number } | null>(null)
+  /** The newest ⧉ or Remove; an older inset decode that finishes later commits nothing (insetFrom). */
+  const insetGenRef = useRef(0)
+  const [inset, setInset] = useState<{ call: string | null; mode: string; when: string } | null>(null)
+  const [insetCorner, setInsetCorner] = useState<InsetCorner>(DEFAULT_INSET_CORNER)
+  const insetCornerRef = useRef<InsetCorner>(DEFAULT_INSET_CORNER)
+  insetCornerRef.current = insetCorner
   const [imageName, setImageName] = useState<string | null>(null)
   const [srcSize, setSrcSize] = useState<{ w: number; h: number } | null>(null)
   const [notice, setNotice] = useState<{ kind: 'error' | 'warn'; text: string } | null>(null)
@@ -1196,6 +1214,17 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
     overlaysRef.current.some((it) => normalizeOverlayText(it.text).includes(callsignRef.current))
 
   /**
+   * Whether the picture carries the ident without our plate: the operator's text spelling out the
+   * call, or their word that the artwork shows it (#50). That word does NOT stand while a reply
+   * inset is in the picture: the call lives somewhere in the artwork, where only the operator knows,
+   * and the inset is drawn over the artwork, so it could be the thing covering it. Then the plate is
+   * drawn anyway, after the inset. renderTx and sendImage both ask this, from the refs at call time,
+   * so the backend (which re-burns the plate unless told the picture carries the ident) burns the same
+   * plate the preview shows.
+   */
+  const idCarriedWithoutPlate = () => (idInImageRef.current && !insetRef.current) || overlayCarriesId()
+
+  /**
    * Draw the picture the operator will transmit, and optionally pack it.
    *
    * THE ORDER IS THE WHOLE DESIGN: orient (done at load) → crop → resample → burn in
@@ -1241,6 +1270,10 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
     ctx.imageSmoothingEnabled = true
     ctx.clearRect(0, 0, m.width, m.height)
     ctx.drawImage(cur, sx, sy, sw, sh, 0, 0, m.width, m.height)
+    // The reply inset (the other station's picture in a corner): over the background, under the
+    // text and the plate, so neither the operator's words nor the ident can be covered by it.
+    const inset = insetRef.current
+    if (inset) drawInset(ctx, m.width, m.height, inset, insetCornerRef.current)
     // Operator text overlays — BEFORE the plate, so the ident always draws over them:
     // an overlay can cover artwork (the operator's call), never the identification.
     drawOverlays(ctx, m.width, m.height, overlaysRef.current)
@@ -1248,7 +1281,8 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
     // picture already carries it: the operator's word that their artwork shows it (#50),
     // or their own overlay text spelling it out. Either way drawing ours would cover the
     // artwork that identifies them, to repeat what the image already says.
-    if (!idInImageRef.current && !overlayCarriesId()) {
+    // An inset in the picture overrides the word, as idCarriedWithoutPlate says.
+    if (!idCarriedWithoutPlate()) {
       drawIdPlate(ctx, m.width, m.height, callsignRef.current)
     }
 
@@ -1505,6 +1539,51 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
     renderTx(modeSlugRef.current, true)
   }
 
+  /** Gallery → the reply's inset. The same fetch bridge as ✎ Edit & resend, then the ordinary
+   *  decoder; the picture is the background of nothing, so no crop, no orientation (our own
+   *  gallery files carry no EXIF) and no ident question arise. */
+  const insetFrom = async (g: SstvGalleryEntry) => {
+    const driving = drivesAnotherStation()
+    const src = assetUrl(g.path)
+    if (!src && !driving) return
+    // THIS CLICK'S GENERATION, as loadImage keeps one: a Remove or another ⧉ while this picture is
+    // fetched and decoded supersedes it, and a superseded decode commits nothing (and is closed).
+    const gen = ++insetGenRef.current
+    await withErrorToast(async () => {
+      const buf = driving ? await stationPictureBytes(g.path) : await (await fetch(src!)).arrayBuffer()
+      if (gen !== insetGenRef.current) return
+      const name = g.path.split(/[\\/]/).pop() ?? 'received-image'
+      const decoded = await decodeImage(new File([buf], name))
+      if (gen !== insetGenRef.current) {
+        if (decoded) closeImage(decoded.img)
+        return
+      }
+      if (!decoded || decoded.w <= 0 || decoded.h <= 0) {
+        if (decoded) closeImage(decoded.img)
+        pushToast(t('sstv.tx.inset.failed'), 'error')
+        return
+      }
+      if (insetRef.current) closeImage(insetRef.current.img)
+      insetRef.current = decoded
+      setInset({ call: g.fskId ?? null, mode: g.mode, when: fmtUtc(g.finishedUtc) })
+      renderTx(modeSlugRef.current, true)
+      announce(t('sstv.tx.inset.added'))
+      requestAnimationFrame(() => composeRef.current?.scrollIntoView({ block: 'nearest' }))
+    }, t('sstv.tx.inset.failed'))
+  }
+  const removeInset = () => {
+    insetGenRef.current++
+    if (insetRef.current) closeImage(insetRef.current.img)
+    insetRef.current = null
+    setInset(null)
+    renderTx(modeSlugRef.current, true)
+  }
+  const pickInsetCorner = (c: InsetCorner) => {
+    insetCornerRef.current = c
+    setInsetCorner(c)
+    renderTx(modeSlugRef.current, true)
+  }
+
   // ---------------------------------------------------------------------------
   // DRAG TO ADJUST. The destination frame is fixed and the SOURCE moves behind it —
   // the preview IS the output raster, so the frame can never move or resize. Pointer
@@ -1667,7 +1746,7 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
     // that travels with it (below) and the preset calls it carries must be the same click's, not
     // whatever a picture loaded during the awaits below has set since — a remembered card landing
     // while the mode switch is pending would otherwise send THESE pixels with ITS tick.
-    const idCarried = idInImageRef.current || overlayCarriesId()
+    const idCarried = idCarriedWithoutPlate()
     const overlayCalls = overlaysRef.current.flatMap((o) => (o.call ? [o.call] : []))
     // ⚠️ NO CALLSIGN, NO TRANSMISSION. The picture IS the identification here, so an
     // empty call is not a cosmetic gap. The backend refuses the same way and is the
@@ -2162,6 +2241,21 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
                   >
                     ✎
                   </button>
+                  {/* Inset in reply: this picture, small, in a corner of the picture you send
+                      back (picture-in-picture). */}
+                  <button
+                    type="button"
+                    className="sstv-thumb-inset"
+                    aria-label={
+                      g.fskId
+                        ? t('sstv.gallery.inset.aria.call', { call: g.fskId })
+                        : t('sstv.gallery.inset.aria', { mode: g.mode, when: fmtUtc(g.finishedUtc) })
+                    }
+                    title={t('sstv.gallery.inset.title')}
+                    onClick={() => void insetFrom(g)}
+                  >
+                    ⧉
+                  </button>
                   <figcaption className="sstv-thumb-caption">
                     <span className="sstv-thumb-mode">{g.mode}</span>
                     {g.fskId && <span className="sstv-thumb-call">{g.fskId}</span>}
@@ -2248,8 +2342,35 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
               />
             </label>
             </div>
-            {(packed != null || imageName != null || notice != null) && (
+            {(packed != null || imageName != null || notice != null || inset != null) && (
             <div className="sstv-compose-opts">
+            {/* THE REPLY INSET (picture-in-picture): which received picture rides in the corner,
+                the corner, and the way out. Shown before a background is loaded too, so the
+                operator who starts from the gallery sees where it went. */}
+            {inset && (
+              <div className="sstv-inset-row">
+                <span className="sstv-inset-label">
+                  {inset.call
+                    ? t('sstv.tx.inset.label.call', { call: inset.call })
+                    : t('sstv.tx.inset.label', { mode: inset.mode, when: inset.when })}
+                </span>
+                <select
+                  className="settings-input"
+                  value={insetCorner}
+                  aria-label={t('sstv.tx.inset.corner.aria')}
+                  onChange={(e) => pickInsetCorner(e.target.value as InsetCorner)}
+                >
+                  <option value="tl">{t('sstv.tx.inset.corner.tl')}</option>
+                  <option value="tr">{t('sstv.tx.inset.corner.tr')}</option>
+                  <option value="bl">{t('sstv.tx.inset.corner.bl')}</option>
+                  <option value="br">{t('sstv.tx.inset.corner.br')}</option>
+                </select>
+                <button type="button" onClick={removeInset}>
+                  {t('sstv.tx.inset.remove')}
+                </button>
+                {!packed && <span className="sstv-inset-hint">{t('sstv.tx.inset.needPicture')}</span>}
+              </div>
+            )}
             {/* TEXT OVERLAYS — text composed onto the picture. One-click presets that work
                 with nothing configured (the Reply pulls the other station's call from
                 the newest FSK ID heard), plus free text. Items draw UNDER the ID plate
@@ -2406,7 +2527,10 @@ export function SstvView({ snap, theme = 'default', onSnap, active = true, onSet
             {packed && (
               <span className={`sstv-tx-id${callsign ? '' : ' missing'}`}>
                 {callsign ? (
-                  idInImage ? (
+                  idInImage && inset ? (
+                    // The word stands aside while an inset could cover the call it vouches for.
+                    t('sstv.tx.id.plateInset', { call: callsign })
+                  ) : idInImage ? (
                     t('sstv.tx.id.inPicture', { call: callsign })
                   ) : overlayCarriesId() ? (
                     t('sstv.tx.id.inText', { call: callsign })

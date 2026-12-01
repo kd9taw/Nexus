@@ -11,9 +11,10 @@
 //      when it shows), and the Send/Stop bar is below the composer.
 //   2. NO STOP CONTROL MOVES. Stop TX (the strip) and Stop (the bar) stand where they stood, to the pixel, after the
 //      large meters pane is ticked (from the strip at md and up, from ⊞ Panels below), after a picture is loaded
-//      into the composer, and after a warning appears in the composer.
+//      into the composer, after a warning appears in the composer, and after a received picture is inset in the
+//      reply (the gallery's ⧉, which adds the inset row to the composer).
 //   3. NO CONTROL IS UNREACHABLE. Every button, select and input of the header, the strip, the panes and the bar,
-//      with a picture loaded and the meters pane showing, is the topmost thing at its centre once scrolled to
+//      with a picture loaded, a received picture inset in it and the meters pane showing, is the topmost thing at its centre once scrolled to
 //      (scrollIntoView, every scroller between), or at some position of the shell's own scroll.
 //   4. NO HIDDEN ALARM. The composer's warning (an upscaled picture) and the bar's alert (a picture the engine
 //      dropped) are on screen and topmost once scrolled to, and the bar's alert stays on screen and topmost at the
@@ -148,9 +149,13 @@ const REACH_SETUP = `(() => {
   const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   const vis = (e) => e.closest('[hidden]') == null && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0 && getComputedStyle(e).visibility !== 'hidden'
   const name = (e) => (e.getAttribute('aria-label') || e.textContent || e.title || e.type || e.tagName).replace(/\\s+/g, ' ').trim().slice(0, 28)
-  const topmost = (e) => { const q = e.getBoundingClientRect(); const x = q.left + q.width / 2, y = q.top + Math.min(q.height / 2, 8)
-    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false
-    const t = document.elementFromPoint(x, y); return t != null && (t === e || e.contains(t) || (e.labels && [...e.labels].some((l) => l.contains(t)))) }
+  // Near the top (a control the parked chrome half-covers shows its top first), or at its centre, the point check 3
+  // names: a tall control (a gallery picture) can show its centre in the band the parked strip and bar leave when its top
+  // never gets there.
+  const topmost = (e) => { const q = e.getBoundingClientRect(); const x = q.left + q.width / 2
+    return [q.top + Math.min(q.height / 2, 8), q.top + q.height / 2].some((y) => {
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false
+      const t = document.elementFromPoint(x, y); return t != null && (t === e || e.contains(t) || (e.labels && [...e.labels].some((l) => l.contains(t)))) }) }
   // A box that clips (overflow hidden or clip) is no scroller to the operator, though a script can scroll it: a
   // control reached only by scrolling one is not reached.
   const clipScrolled = (e) => { for (let a = e.parentElement; a && a !== s.parentElement; a = a.parentElement) { const c = getComputedStyle(a)
@@ -240,6 +245,27 @@ const DROP = `(async () => {
   return false
 })()`
 
+/** The gallery's received picture (a 320×256 PNG). The browser has no Tauri asset protocol, so every page answers
+ *  the convertFileSrc the app asks with this picture, set before the app loads: the card draws at its real size,
+ *  and ⧉ can inset it. */
+const PICTURE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAEACAIAAABNqjiRAAACL0lEQVR42u3TAQkAAAgEse9kJ8OZ0hzKYAkOLlMNHBUJwMCAgQEDg4EBAwMGBgwMBgYMDBgYDAwYGDAwYGAwMGBgwMCAgcHAgIEBA4OBAQMDBgYMDAYGDAwYGDAwGBgwMGBgMDBgYMDAgIHBwICBAQODgVUAAwMGBgwMBgYMDBgYMDAYGDAwYGAwMGBgwMCAgcHAgIEBAwMGBgMDBgYMDAYGDAwYGDAwGBgwMGBgwMBgYMDAgIHBwICBAQMDBgYDAwYGDAwGBgwMGBgwMBgYMDBgYMDAYGDAwICBwcCAgQEDAwYGAwMGBgwMGBgMDBgYMDAYGDAwYGDAwGBgwMCAgQEDg4EBAwMGBgMDBgYMDBgYDAwYGDAwGBgwMGBgwMBgYMDAgIEBA4OBAQMDBgYDAwYGDAwYGAwMGBgwMGBgMDBgYMDAYGDAwICBAQODgQEDAwYGA6sABgYMDBgYDAwYGDAwYGAwMGBgwMBgYMDAgIEBA4OBAQMDBgYMDAYGDAwYGAwMGBgwMGBgMDBgYMDAgIHBwICBAQODgQEDAwYGDAwGBgwMGBgMDBgYMDBgYDAwYGDAwICBwcCAgQEDg4EBAwMGBgwMBgYMDBgYMDAYGDAwYGAwMGBgwMCAgcHAgIEBAwMGBgMDBgYMDAYGDAwYGDAwGBgwMGBgMDBgYMDAgIHBwICBAQMDBgYDAwYGDAwGBgwMGBgwMBgYMDBgYMDAYGDAwICBwcCAgQEDAwaGjxasfteeIRYN/wAAAABJRU5ErkJggg=='
+// Served as a blob: URL, as the app's own pictures are once read.
+const ASSETS = `(() => {
+  const bin = atob(${JSON.stringify(PICTURE.split(',')[1])}); const b = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i)
+  const url = URL.createObjectURL(new Blob([b], { type: 'image/png' }))
+  window.__TAURI__ = { core: { convertFileSrc: () => url } }
+})()`
+
+/** Inset the gallery's received picture in the reply, the operator's way (its ⧉). */
+const INSET = `(async () => {
+  const b = document.querySelector(${JSON.stringify(SEL)} + ' .sstv-thumb-inset')
+  if (!b) return false
+  b.click()
+  for (let i = 0; i < 60; i++) { await new Promise((r) => setTimeout(r, 100)); if (document.querySelector(${JSON.stringify(SEL)} + ' .sstv-inset-row select')) return true }
+  return false
+})()`
+
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-sstvlayout-probe-'))
 const server = await createServer({
   root: UI, configFile: join(UI, 'vite.config.ts'), cacheDir, logLevel: 'warn', plugins: [swap],
@@ -267,6 +293,9 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
   }
   try {
     await call('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: D, mobile: false })
+    // The Page domain on first: without it the script never runs (alarmcell-probe.mjs found the same).
+    await call('Page.enable', {})
+    await call('Page.addScriptToEvaluateOnNewDocument', { source: ASSETS })
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
     const ls = { 'nexus.workspace': 'dx', 'nexus.features.v1': FEATURES, 'tempo-theme': 'dark', 'nexus-ui-scale-mode': scale, 'nexus.locale': lang }
@@ -313,6 +342,8 @@ async function run([cls, W, H, scale, D = 1], lang, plant = null) {
     m.metersWhole = await evaluate(METERS_WHOLE)
     m.dropped = await evaluate(DROP)
     after.push(['a picture loaded, with its warning', await settle()])
+    m.inset = await evaluate(INSET)
+    after.push(['a received picture inset in the reply', await settle()])
     for (const [what, now] of after) for (const k of ['stopTx', 'stop']) if (now?.[k] !== base?.[k]) m.moved.push(`${k === 'stop' ? 'Stop' : 'Stop TX'} moved after ${what} (${base?.[k]} → ${now?.[k]})`)
     m.order = await evaluate(ORDER)
     const n = await evaluate(REACH_SETUP)
@@ -357,12 +388,14 @@ function reds(name, m, best = false) {
   // layout itself (the composer's place, the meters pane whole, the divider, nothing sideways) is best effort.
   if (best) {
     const r = [...m.moved, ...m.reach.alarms]
+    if (!m.inset) r.push('the received picture never went into the reply (no inset row)')
     if (m.reach.page > 0) r.push(`the page scrolls ${m.reach.page} px`)
     if (m.reach.unreached.length) r.push(`never on screen and topmost: ${m.reach.unreached.join(', ')}`)
     return r.map((x) => `${name}: ${x}`)
   }
   if (m.metersVia === 'none' || !m.meters) out.push(`${name}: the large meters pane could not be ticked (${m.metersVia})`)
   if (!m.dropped) out.push(`${name}: the picture never loaded into the composer`)
+  if (!m.inset) out.push(`${name}: the received picture never went into the reply (no inset row)`)
   for (const r of m.moved) out.push(`${name}: ${r}`)
   for (const r of m.order.out) out.push(`${name}: ${r}`)
   if (m.reach.page > 0) out.push(`${name}: the page scrolls ${m.reach.page} px`)

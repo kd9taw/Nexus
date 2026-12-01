@@ -87,6 +87,8 @@ const MIGRATED = [
   'lan/LanApp.tsx',
   // Settings' one Connect to my station… entry — born migrated: its label, button, hint and failure line.
   'lan/ConnectEntry.tsx',
+  // The Mail screen — born migrated.
+  'components/MailView.tsx',
   'components/SettingsStation.tsx',
   'components/StationProfiles.tsx',
   // A profile's display name, apart from the editor so a panel that names a profile does not import the editor.

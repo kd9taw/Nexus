@@ -33185,9 +33185,14 @@ contact yourself."
             cq @ Msg::Cq { .. } => cq,
             _ => Msg::Other(on_air),
         };
-        // `m_CQtype`: a row of one word leaves it as it was (`t.indexOf(" ")>0`, 10078).
-        if words.len() > 1 {
-            self.cq_dir = Some(words[1].clone()).filter(|t| is_cq_dir(t));
+        // `m_CQtype` (`on_tx6_editingFinished`, 10075-10087): a space after the first character
+        // (`t.indexOf(" ")>0`), then the second `split(" ")` field, which is empty when spaces are
+        // doubled or one trails, so a plain CQ; a row of one word or a leading space keeps it. Read
+        // from the text as typed, not the collapsed words, so the cockpit's word is the same.
+        let up = text.to_uppercase();
+        if up.find(' ').is_some_and(|i| i > 0) {
+            let t1 = up.split(' ').nth(1).unwrap_or("");
+            self.cq_dir = Some(t1.to_string()).filter(|t| is_cq_dir(t));
         }
         Ok(msg)
     }

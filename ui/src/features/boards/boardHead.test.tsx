@@ -398,6 +398,16 @@ describe('Tempo’s head may be dragged tall, and yields to the canvas’s floor
     expect(headFillRange({ em: 11, fontPx: font, cap: 0.65, vh: 1080, room: 40 })).toEqual({ min: 80, max: 80, value: 80 })
   })
 
+  it('a measured picture floor (`floor`) is the range’s least: the divider never announces under the row it stands on', () => {
+    const font = 16
+    // A waterfall's two-line header and 40 px of picture need a 112 px row; the stored 6em (96 px) is drawn at 112.
+    expect(headFillRange({ em: 6, fontPx: font, cap: 0.22, vh: 614, room: null, floor: 112 })).toEqual({ min: 112, max: 135.08, value: 112 })
+    // Over the cap's share the floor still wins, as the sheet's max() lets it.
+    expect(headFillRange({ em: 6, fontPx: font, cap: 0.22, vh: 300, room: null, floor: 112 })).toEqual({ min: 112, max: 112, value: 112 })
+    // Under the 5em floor, 5em stands, as before.
+    expect(headFillRange({ em: 6, fontPx: font, cap: 0.22, vh: 614, room: null, floor: 50 }).min).toBe(80)
+  })
+
   it('the stored range reaches Tempo’s 65 % on the tallest windows, and the divider never announces past it', () => {
     // 65 % of a 4K window at 100 % (2160 px) in the head's 14 px is 100.29 em; of a 5K one (2880 px), 133.71 em. The
     // gate keeps either whole, so the waterfall reaches the cap there instead of stopping at a fixed em.
@@ -457,5 +467,78 @@ describe('the frame’s own width class and its fold', () => {
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100)
     const free = render(<BoardFrame frame="free" board={board({ frame: 'free', head: undefined })} catalog={CATALOG} renderWidget={renderWidget} />)
     expect(free.container.querySelector('.board-frame')!.getAttribute('data-fold')).toBeNull()
+  })
+})
+
+// THE PICTURE'S FLOOR IN A HEAD ROW (BoardCanvas `useHeadFloor`, cockpit-panes.css `.board-head`). The old RTTY cockpit's
+// waterfall row floored at its header's measured height plus 40 px of picture (styles.css `.rtty-wf-row`); the board
+// engine's fill row is a stored em clamped to the window, so at sm, where the app hides the divider and the waterfall's
+// header wraps to two lines, the factory 6em left an 11.5 px picture. A widget marks its picture `data-board-picture`;
+// the head measures what of its cell is not picture and writes the fill row's least height, `--board-head-floor`, so
+// the picture is never under 40 px. jsdom lays nothing out: the boxes are stubbed as Chrome would draw them.
+describe('a head row keeps 40 px of picture under a widget’s header', () => {
+  const box = (top: number, height: number) => ({ x: 0, y: top, left: 0, right: 100, top, bottom: top + height, width: 100, height, toJSON() {} }) as DOMRect
+  const pictureWidget = ({ item }: BoardItemContext) =>
+    item.widget === F2 ? (
+      <div className="pic-wrap">
+        <div className="panel-header">a header on two lines</div>
+        <div className="pic" data-board-picture="" />
+      </div>
+    ) : (
+      <p>{item.widget}</p>
+    )
+  /** The fill row's cell 100 px (rendered `z` times that), its picture's top `picTop` px under the cell's top. */
+  const stub = (picTop: number, z = 1) => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('board-cell') && this.querySelector('[data-board-picture]')) return box(200 * z, 100 * z)
+      if (this.classList.contains('pic-wrap')) return box(200 * z, 98 * z)
+      if (this.classList.contains('pic')) return box((200 + picTop) * z, Math.max(0, 98 - picTop) * z)
+      return box(0, 0)
+    })
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('board-cell') && this.querySelector('[data-board-picture]') ? 100 : 0
+    })
+  }
+  const floorOf = (c: HTMLElement) => c.querySelector<HTMLElement>('.board-head')!.style.getPropertyValue('--board-head-floor')
+
+  it('a picture of 18 px (its header took 80 of the 98) asks the row for the 22 px more it needs: 122 px', () => {
+    windowClass('sm')
+    stub(80)
+    const { container } = render(<BoardFrame frame="ft" strip={stripEl} dock={dockEl} board={board()} catalog={CATALOG} renderWidget={pictureWidget} />)
+    expect(floorOf(container), 'the row is drawn at its stored height whatever is left of the picture').toBe('122px')
+  })
+
+  it('in layout px at a UI zoom: drawn at 150 %, the same row asks the same 122', () => {
+    windowClass('sm')
+    stub(80, 1.5)
+    const { container } = render(<BoardFrame frame="ft" strip={stripEl} dock={dockEl} board={board()} catalog={CATALOG} renderWidget={pictureWidget} />)
+    expect(floorOf(container)).toBe('122px')
+  })
+
+  it('a header taller than its box (the picture pushed out of it) asks for all of the header and the 40', () => {
+    windowClass('sm')
+    stub(130)
+    const { container } = render(<BoardFrame frame="ft" strip={stripEl} dock={dockEl} board={board()} catalog={CATALOG} renderWidget={pictureWidget} />)
+    expect(floorOf(container)).toBe('172px')
+  })
+
+  it('a picture handed over after the head mounted (a digital cockpit hands its panes in later) is measured when it lands', async () => {
+    windowClass('sm')
+    stub(80)
+    const late = ({ item }: BoardItemContext) => (item.widget === F2 ? <div className="late-host" /> : <p>{item.widget}</p>)
+    const { container } = render(<BoardFrame frame="ft" strip={stripEl} dock={dockEl} board={board()} catalog={CATALOG} renderWidget={late} />)
+    expect(floorOf(container), 'nothing to measure yet').toBe('')
+    await act(async () => {
+      container.querySelector('.late-host')!.innerHTML = '<div class="pic-wrap"><div class="panel-header">h</div><div class="pic" data-board-picture=""></div></div>'
+      await new Promise((r) => setTimeout(r, 0))
+    })
+    expect(floorOf(container), 'the picture that landed late was never measured').toBe('122px')
+  })
+
+  it('the control: a head with no picture writes no floor', () => {
+    windowClass('sm')
+    stub(80)
+    const { container } = render(<BoardFrame frame="ft" strip={stripEl} dock={dockEl} board={board()} catalog={CATALOG} renderWidget={renderWidget} />)
+    expect(floorOf(container)).toBe('')
   })
 })

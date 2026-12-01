@@ -56,17 +56,21 @@
 //
 //   (k) A SLOT'S OPEN TOOLS COVER NO PLAY: each slot's tools, opened by a real click on its ⋯ (a box above the slot) or
 //       standing beside Play (stacked or folded), cover no slot's Play, no PTT, Lock, Stop TX, ■ Stop or ESM switch and
-//       not the keyer's line, and no control of the parked strip or keep row (Split, its steps, every one), and each tool
-//       is topmost; a recording slot's ■ Stop & save covers no Play and no ⋯. At the floor screen and Full HD in five row
-//       states, and at 514×342, 400×457, 731×411 and 910×512. Stacked or folded with a contest running, a real click at
-//       CQ's ● records CQ and writes no Split and no PTT: the frame's scroll padding counts the strip at both edges, a
-//       188 px frame at 514×342 left a slot's reveal 5 px, CQ brought into view stood under the strip parked at the top, and the
-//       click at ● toggled Split (a CAT write).
+//       not the keyer's line, no control of the parked strip or keep row (Split, its steps, every one), nor the open log
+//       form or any control of the log's cell, and each tool is whole and topmost; a recording slot's ■ Stop & save
+//       covers no Play and no ⋯. At the floor screen, Full HD and 1280×720 in five row states, and at 514×342, 400×457,
+//       731×411 and 910×512. Stacked or folded with a contest running, a real click at CQ's ● records CQ and writes no
+//       Split and no PTT: the frame's scroll padding counts the strip at both edges, a 188 px frame at 514×342 left a
+//       slot's reveal 5 px, CQ brought into view stood under the strip parked at the top, and the click at ● toggled
+//       Split (a CAT write). During a contest (the log form pinned open over the dock's top edge) at the floor screen,
+//       Full HD and 1280×720, real mouse moves from each slot's ⋯ to each tool keep the tools open all the way. Above
+//       the last slots the box stood over the form (AGN's over QRZ Clear); it opens left of the form there, joined to
+//       ⋯ by a bridge through the gap under the form's foot.
 //
 //   (l) A HEAD CONTROL REVEALED WITHOUT TAB STANDS CLEAR OF THE STRIP: every head control, brought into view by a native
 //       focus() and by the contract's reveal from the frame's top and end, has its centre under neither the strip nor the
 //       keep row (Phone and CW, plain and in a contest, at 514×342, 400×457, 731×411, 910×512 and 780×438 at 175 %).
-//       What already failed on 8052f0b22 is printed as KNOWN and not counted.
+//       Every page is clean: the frame re-centres a head control after any focus but a window regain.
 //
 //   (l) ON THE AIR, THE BAND ACTIVITY TICK MOVES NOTHING (part `stage`, the screen it runs): at the floor screen and
 //       Full HD, a transmission pushed in the snapshot, the ⊞ Panels Band Activity entry unticked with a real click
@@ -106,10 +110,13 @@
 //   · Phone at the floor screen with an exchange-sized box first in the keys cell must lose Lock (h);
 //   · Phone at the floor screen with the ESM plate given no room must red (i);
 //   · Phone at the floor screen with the slot's tools opened on hover again must miss a slide's Play (j);
-//   · Phone at the floor screen with the open tools in the slot's row again must cover a Play (k); and at 514×342 with
+//   · Phone at the floor screen with the open tools in the slot's row again must cover a Play (k);
+//   · Phone at the floor screen during a contest with the bridge from the box to ⋯ taken away must close the tools on
+//     the way from ⋯ to a tool (k); and at 514×342 with
 //     a folded slot's reveal counting the strip at the foot again (no scroll margin), CQ's tools must cover a strip
 //     control, be buried, and a click at ● must not record (k);
-//   · Phone at 400×457 with the frame's foot padding not counting the strip must leave head controls under it (l).
+//   · Phone at 514×342 with the frame's re-centre after a head control's focus switched off must leave head controls
+//     under the strip (l); and at 400×457 with that and the frame's foot padding not counting the strip, too (l).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -851,7 +858,8 @@ try {
   if (!slideControl) reds.push("the tools opened on hover left every slide's click on its Play: check (j) cannot fail")
   // (k) A SLOT'S OPEN TOOLS COVER NO PLAY: every slot's tools opened by a real click on its ⋯ (in the dock's row; stacked
   // or folded they stand beside Play, always open) stand clear of every slot's Play, of PTT, Lock, Stop TX, the keyer's
-  // ■ Stop, the ESM switch and the keyer's line (its hint and notes), and each tool is the topmost thing at its centre;
+  // ■ Stop, the ESM switch, the keyer's line (its hint and notes), the open log form and the log cell's controls (the
+  // box's bridge to ⋯ counted with it), and each tool is whole in the window and the topmost thing at its centre;
   // and while a slot records, its open ■ Stop & save covers no Play and no other slot's ⋯. At the floor screen and
   // Full HD in the five row states, and stacked or folded at 514×342, 400×457, 731×411 and 910×512. Open beside the
   // slot, the tools reached over two Plays, and each path that left them open ate a click. The control: the tools
@@ -867,7 +875,22 @@ try {
     const tools = [...s.querySelectorAll('.vk-tool')].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden')
     const pop = s.querySelector('.vk-tools-pop')
     const box = pop && getComputedStyle(pop).position === 'absolute' && pop.getClientRects().length ? r(pop) : null
-    const shapes = box ? [box] : tools.map(r)
+    // The bridge to ⋯ (the box's ::after, drawn when the box opens left of the log form) takes the pointer too.
+    const ba = pop && getComputedStyle(pop, '::after')
+    const bw = ba && ba.content !== 'none' ? parseFloat(ba.width) || 0 : 0, bh = ba && ba.content !== 'none' ? parseFloat(ba.height) || 0 : 0
+    const k = box && pop.offsetWidth ? box.w / pop.offsetWidth : 1
+    // Placed by its right offset from the box's padding edge (it reaches into the box under the corner).
+    const bR = box && ba ? box.r - ((parseFloat(getComputedStyle(pop).borderRightWidth) || 0) + (parseFloat(ba.right) || 0)) * k : 0
+    const bridge = box && bw > 0.5 && bh > 0.5 && bR > box.r + 0.5 ? { l: bR - bw * k, t: box.b - bh * k, r: bR, b: box.b } : null
+    const shapes = box ? [box, ...(bridge ? [bridge] : [])] : tools.map(r)
+    // The log form, open over the dock's top edge (a contest pins it), and every control of the log's cell: what of it
+    // can be seen (a control in the form is cut at the form's edge, which scrolls the rest).
+    const logCell = fr.querySelector(':scope > .cockpit-txdock .radio-dock-log')
+    const form = logCell?.getAttribute('data-form') === 'open' ? logCell.querySelector(':scope > .radio-dock-form') : null
+    const fb = form && getComputedStyle(form).position === 'absolute' && form.getClientRects().length ? r(form) : null
+    const cut = (e) => { const q = r(e); if (!fb || !form.contains(e)) return q; const c = { l: Math.max(q.l, fb.l), t: Math.max(q.t, fb.t), r: Math.min(q.r, fb.r), b: Math.min(q.b, fb.b) }; return c.r - c.l > 0.5 && c.b - c.t > 0.5 ? c : null }
+    const logCtl = [...(logCell?.querySelectorAll('button, input, select, textarea, [role="button"]') ?? [])].filter((e) => e.getClientRects().length > 0 && !e.closest('[hidden]'))
+      .map((e) => ["the log's " + (e.getAttribute('aria-label') || e.textContent || e.getAttribute('placeholder') || e.className.split(' ')[0]).trim().slice(0, 24), e, cut(e)]).filter(([, , q]) => q)
     const guard = [...slots.map((x, j) => ['Play ' + (x.querySelector('.vk-label')?.textContent.trim() ?? j), x.querySelector('.vk-play')]),
       ...slots.filter((x) => x !== s).map((x, j) => ['⋯ of ' + (x.querySelector('.vk-label')?.textContent.trim() ?? j), x.querySelector('.vk-tools-handle')]),
       ['PTT', fr.querySelector('.ph-ptt')], ['Lock', fr.querySelector('.ph-lock')], ['Stop TX', fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop')],
@@ -876,14 +899,17 @@ try {
       ...[...fr.querySelectorAll(':scope > .cockpit-txstrip, :scope > .cockpit-txdock .cockpit-txdock-keep')].flatMap((q) => [...q.querySelectorAll('button, input, select, textarea, [role="button"]')])
         .filter((e) => !e.closest('.vk-slot')).map((e) => ["the strip's " + (e.getAttribute('aria-label') || e.textContent || e.className).trim().replace(/\s+/g, ' ').slice(0, 24) + ' (' + e.className.split(' ')[0] + ')', e])]
       .filter(([, e]) => e && e.getClientRects().length > 0)
-    const hits = guard.filter(([, e]) => shapes.some((sh) => meet(sh, r(e)))).map(([n]) => n)
+    const hits = [...guard.filter(([, e]) => shapes.some((sh) => meet(sh, r(e)))).map(([n]) => n),
+      ...(fb && shapes.some((sh) => meet(sh, fb)) ? ['the open log form'] : []),
+      ...logCtl.filter(([, , q]) => shapes.some((sh) => meet(sh, q))).map(([n]) => n)]
+    const outWin = shapes.some((sh) => sh.l < -0.5 || sh.t < -0.5 || sh.r > innerWidth + 0.5 || sh.b > innerHeight + 0.5)
     const buried = tools.filter((e) => { const b = e.getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !(t && (t === e || e.contains(t))) }).map((e) => e.textContent.trim())
     const h = s.querySelector('.vk-tools-handle')
     const hb = h && h.getClientRects().length ? r(h) : null
-    return { label: s.querySelector('.vk-label')?.textContent.trim(), n: slots.length, open: !!box, tools: tools.length, hits, buried, handle: hb && [hb.l + hb.w / 2, hb.t + hb.h / 2] }
+    return { label: s.querySelector('.vk-label')?.textContent.trim(), n: slots.length, open: !!box, tools: tools.length, hits, buried, outWin, shifted: !!bridge, form: !!fb, handle: hb && [hb.l + hb.w / 2, hb.t + hb.h / 2] }
   })()`
   const toolsGeo = async (p, at, withRec, clickRec) => {
-    const out = []
+    const out = [], shifted = []
     const n = (await p.evaluate(OPEN_GEO(0)))?.n ?? 0
     if (!n) return [`${at}: no slots in the dock's keyer: check (k) proves nothing here`]
     let opened = 0
@@ -896,6 +922,8 @@ try {
       if (!g.tools) out.push(`${at}: ${g.label}: no tool shown: check (k) proves nothing here`)
       if (g.hits.length) out.push(`${at}: ${g.label}'s open tools cover ${g.hits.join(', ')}`)
       if (g.buried.length) out.push(`${at}: ${g.label}'s open tools ${g.buried.join(' ')} are not the topmost thing at their centre`)
+      if (g.outWin) out.push(`${at}: ${g.label}'s open tools are not whole in the window`)
+      if (g.shifted) shifted.push(g.label)
       if (g0.handle && g.open) { await click(p, g0.handle[0], g0.handle[1]); await sleep(120) }
     }
     let rec = ''
@@ -932,7 +960,56 @@ try {
         if (stop) { await click(p, stop[0], stop[1]); await sleep(300) }
       }
     }
-    console.log(`radioframe: ${at}: ${n} slots' tools ${opened ? `opened by ⋯ (${opened})` : 'beside Play'}; ${out.length ? out.length + ' problems: ' + out.slice(0, 2).map((o) => o.slice(at.length + 2)).join(' · ') : 'none covers a Play, a transmit control or the keyer line'}${rec ? '; ' + rec : ''}`)
+    console.log(`radioframe: ${at}: ${n} slots' tools ${opened ? `opened by ⋯ (${opened})` : 'beside Play'}; ${out.length ? out.length + ' problems: ' + out.slice(0, 2).map((o) => o.slice(at.length + 2)).join(' · ') : 'none covers a Play, a transmit control, the keyer line or the log form'}${shifted.length ? `; left of the log form: ${shifted.join(', ')}` : ''}${rec ? '; ' + rec : ''}`)
+    return out
+  }
+  // The pointer's way from a slot's ⋯ to each of its open tools (●, ⤓, ✕), with real mouse moves 3 px a step: up from
+  // ⋯ to just under the slot's top, along it to the tool, up onto the tool. The tools must stay open all the way (a
+  // mouse leaving them closes them) and the tool must be what the pointer is on at the end. Where the box opens left
+  // of the log form, the way runs through the bridge in the gap under the form's foot.
+  const PATH_AT = (i) => `(() => {
+    const s = [...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})].filter((x) => x.getClientRects().length > 0)[${i}]
+    if (!s) return null
+    const h = s.querySelector('.vk-tools-handle').getBoundingClientRect(), sl = s.getBoundingClientRect()
+    return { label: s.querySelector('.vk-label')?.textContent.trim(), hx: h.left + h.width / 2, hy: h.top + h.height / 2, top: sl.top,
+      tools: [...s.querySelectorAll('.vk-tool')].filter((e) => e.getClientRects().length > 0).map((e) => { const b = e.getBoundingClientRect(); return [e.textContent.trim(), b.left + b.width / 2, b.top + b.height / 2] }) }
+  })()`
+  const pathCheck = async (p, at) => {
+    const out = []
+    const move = (x, y) => p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    const isOpen = (i) => p.evaluate(`!![...document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')})].filter((x) => x.getClientRects().length > 0)[${i}]?.querySelector('.vk-tools.open')`)
+    const n = await p.evaluate(`document.querySelectorAll(${JSON.stringify(KEYER + ' .vk-slot')}).length`)
+    let walked = 0
+    for (let i = 0; i < n; i++) {
+      const g0 = await p.evaluate(PATH_AT(i))
+      if (!g0) continue
+      await click(p, g0.hx, g0.hy); await sleep(150)
+      if (!(await isOpen(i))) { out.push(`${at}: ${g0.label}'s ⋯ did not open its tools: the path check proves nothing here`); continue }
+      const g = await p.evaluate(PATH_AT(i))
+      for (const [name, tx, ty] of g.tools) {
+        const way = [[g.hx, g.hy]]
+        const yl = g.top - 3
+        for (let y = g.hy; y > yl; y -= 3) way.push([g.hx, y])
+        way.push([g.hx, yl])
+        for (let x = g.hx; Math.abs(x - tx) > 3; x += tx < x ? -3 : 3) way.push([x, yl])
+        way.push([tx, yl])
+        for (let y = yl; Math.abs(y - ty) > 3; y += ty < y ? -3 : 3) way.push([tx, y])
+        way.push([tx, ty])
+        let lost = null
+        for (const [x, y] of way) {
+          await move(x, y)
+          if (!(await isOpen(i))) { lost = [Math.round(x), Math.round(y)]; break }
+        }
+        const on = lost ? false : await p.evaluate(`(() => { const t = document.elementFromPoint(${tx}, ${ty}); return !!t?.closest('.vk-tool') && t.closest('.vk-tool').textContent.trim() === ${JSON.stringify(name)} })()`)
+        if (lost) out.push(`${at}: on the way from ${g.label}'s ⋯ to ${name} the tools closed at ${lost.join(',')}`)
+        else if (!on) out.push(`${at}: at the end of the way from ${g.label}'s ⋯ the pointer is not on ${name}`)
+        else walked++
+        if (lost) { await click(p, g.hx, g.hy); await sleep(150) }
+        else for (const [x, y] of way.slice().reverse()) await move(x, y)
+      }
+      if (await isOpen(i)) { await click(p, g.hx, g.hy); await sleep(120) }
+    }
+    console.log(`radioframe: ${at}: the way from ⋯ to each tool: ${walked} walked open${out.length ? `, ${out.length} problems: ${out.slice(0, 2).map((o) => o.slice(at.length + 2)).join(' · ')}` : ''}`)
     return out
   }
   let geoControl = !KEYER_CHECKS, stripControl = !KEYER_CHECKS
@@ -941,7 +1018,8 @@ try {
   // for the head (the strip stands at one edge at a time), which left a slot brought into view under the strip parked at
   // the top at 514×342 (radioScreen.css, the folded slots' scroll margin).
   const STRIP_CONTROL_CSS = `main.board-frame[data-frame="phone"] .ph-keyer-dock :is(.vk-slot, .vk-slot button) { scroll-margin-bottom: 0 !important }`
-  for (const [sz, css] of !KEYER_CHECKS ? [] : [[FLOOR, null], [FHD, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS], [SIZES[0][0], STRIP_CONTROL_CSS]]) {
+  const W1280 = offMatrix(1280, 720)
+  for (const [sz, css] of !KEYER_CHECKS ? [] : [[FLOOR, null], [FHD, null], [W1280, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS], [SIZES[0][0], STRIP_CONTROL_CSS]]) {
     const base = `Phone ${sz.name} 100${css === GEO_CONTROL_CSS ? ' (CONTROL: the tools open in the slot row)' : css ? ' (CONTROL: a slot reveal counts the strip at the foot)' : ''}`
     const p = await openPage('phone', '.ph-ptt', [sz, '100'], css, SLOT_MESSAGES, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false, contestEsmPhone: true }) })
     if (!p.ok) { drew = false; console.log(`radioframe: ${base}: the screen never drew its frame`); await p.close(); continue }
@@ -960,6 +1038,7 @@ try {
       if (enter) await enter()
       await sleep(800)
       local.push(...(await toolsGeo(p, `${base}${row ? '' : ' (stacked or folded)'}, ${state}`, row && !css && state === 'a contest running', !row && state === 'a contest running')))
+      if (row && !css && state === 'a contest running' && [FLOOR, FHD, W1280].includes(sz)) local.push(...(await pathCheck(p, `${base}, ${state}`)))
     }
     if (css === GEO_CONTROL_CSS) geoControl = local.some((r) => /cover/.test(r))
     else if (css) stripControl = ['cover the strip', 'not the topmost', 'did not record'].every((w) => local.some((r) => r.includes(w)))
@@ -970,29 +1049,31 @@ try {
   if (!geoControl) reds.push("the tools opened in the slot's row covered no Play: check (k) cannot fail")
   console.log(`radioframe: CONTROL — the slot's reveal counting the strip at the foot: ${!KEYER_CHECKS ? 'skipped in this part' : stripControl ? 'CQ under the strip, its tools buried and ● not recording (caught)' : 'NOT caught'}`)
   if (!stripControl) reds.push("the slot's reveal counting the strip at the foot left CQ's tools clear: check (k)'s strip and click rows cannot fail")
+  // The way's control: the box left of the log form with no bridge to ⋯ must close on the way from ⋯ to a tool.
+  if (KEYER_CHECKS) {
+    const p = await openPage('phone', '.ph-ptt', [FLOOR, '100'], `${KEYER} .vk-tools-pop::after { content: none !important }`, SLOT_MESSAGES)
+    let pathControl = false
+    if (p.ok) {
+      await p.evaluate(`(window.__push({ txEnabled: true, txAllowed: true }, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`)
+      await sleep(800)
+      pathControl = (await pathCheck(p, `Phone ${FLOOR.name} 100 (CONTROL: no bridge to ⋯)`)).some((r) => /closed/.test(r))
+    }
+    await p.close()
+    console.log(`radioframe: CONTROL — the box left of the log form with no bridge: ${pathControl ? 'the tools closed on the way (caught)' : 'NOT caught'}`)
+    if (!pathControl) reds.push("the box with no bridge to ⋯ kept the tools open on the way: the way check in (k) cannot fail")
+  }
   // (l) A HEAD CONTROL REVEALED WITHOUT TAB STANDS CLEAR OF THE STRIP: every focusable control of the head (before the
   // strip: the radio line's mode, VFO, RIT, tune, the scope), from the frame's top and from its end, brought into view by a
-  // native focus() and by the layout contract's reveal (focus with preventScroll, then scrollIntoView nearest): the centre
-  // of what can be seen of it is never under the strip or the keep row. Phone and CW, plain and with a contest running, at
-  // 514×342, 400×457, 731×411, 910×512 and 780×438 at 175 %. Each is a CAT write on Enter or Space. Real Tab is (d)'s
-  // and centreInFrame's; this is every other path, which dropping the strip from the frame's foot padding (to clear the
-  // keyer's slots) left under the strip resting at the foot (76 of Phone's at 514×342). KNOWN, as on 8052f0b22 before any
-  // keyer fix: where the frame is too short for its paddings the contract reveal (and on CW at 514×342 with a contest,
-  // native focus too) leaves head controls under the strip; exactly those are printed and not counted, any other is a red. The control: the foot padding
-  // without the strip (`--cockpit-txdock-keep-h` alone) must leave Phone's head controls covered at 400×457.
-  // Exactly what each KNOWN page left covered on 8052f0b22 (measured; the same with this fix): a control not listed, or a
-  // page not listed, is a red.
-  const HEAD_KNOWN = {
-    "contract CW 514×342 (off-matrix)": ["from the top: A", "from the top: B", "from the top: Di play  etting ", "from the top: Filter", "from the top: Full", "from the top: HiDef", "from the top: Hide Scope", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scroll  down", "from the top: Std", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
-    "contract CW 514×342 (off-matrix) contest": ["from the end: 14.0740MHz", "from the end: A", "from the end: B", "from the end: Di play  etting ", "from the end: Filter", "from the end: Full", "from the end: HiDef", "from the end: Hide Scope", "from the end: Legend", "from the end: RIT", "from the end: RIT down", "from the end: RIT up", "from the end: Record QSO audio", "from the end: Scope vi ual gain", "from the end: Scope vi ual zero (floor)", "from the end: Scroll  down", "from the end: Std", "from the end: Swap VFO A and B", "from the end: Tune down 100 Hz", "from the end: Tune down 1000 Hz", "from the end: Tune up 100 Hz", "from the end: Tune up 1000 Hz", "from the end: Tuning  tep", "from the end: Waterfall color palette (Phone", "from the end: XIT", "from the end: XIT down", "from the end: XIT up", "from the end: ≡", "from the end: ⏸", "from the end: ◭", "from the end: ⧉ Band map", "from the end: ＋", "from the top: 14.0740MHz", "from the top: A", "from the top: B", "from the top: Di play  etting ", "from the top: Filter", "from the top: Full", "from the top: HiDef", "from the top: Hide Scope", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Std", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
-    "contract Phone 1366×768 @175 %": ["from the top: 1.5k", "from the top: 14.0740MHz", "from the top: 800", "from the top: A", "from the top: AM", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Voice", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ＋"],
-    "contract Phone 1366×768 @175 % contest": ["from the top: 1.5k", "from the top: 14.0740MHz", "from the top: 800", "from the top: A", "from the top: AM", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Voice", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ＋"],
-    "contract Phone 400×457 (off-matrix) contest": ["from the top: AUTO·USB", "from the top: LSB", "from the top: USB"],
-    "contract Phone 514×342 (off-matrix)": ["from the top: 1.5k", "from the top: 800", "from the top: A", "from the top: AM", "from the top: AUTO·USB", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: LSB", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: USB", "from the top: Voice", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
-    "contract Phone 514×342 (off-matrix) contest": ["from the top: 1.5k", "from the top: 800", "from the top: A", "from the top: AM", "from the top: AUTO·USB", "from the top: Auto", "from the top: B", "from the top: Di play  etting ", "from the top: FM", "from the top: Full", "from the top: Hide Scope", "from the top: LSB", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Spot a call ign to the DX clu ", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: USB", "from the top: Voice", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
-    "native CW 514×342 (off-matrix) contest": ["from the end: 14.0740MHz", "from the end: A", "from the end: B", "from the end: Di play  etting ", "from the end: Filter", "from the end: Full", "from the end: HiDef", "from the end: Hide Scope", "from the end: Legend", "from the end: RIT", "from the end: RIT down", "from the end: RIT up", "from the end: Record QSO audio", "from the end: Scope vi ual gain", "from the end: Scope vi ual zero (floor)", "from the end: Scroll  down", "from the end: Std", "from the end: Swap VFO A and B", "from the end: Tune down 100 Hz", "from the end: Tune down 1000 Hz", "from the end: Tune up 100 Hz", "from the end: Tune up 1000 Hz", "from the end: Tuning  tep", "from the end: Waterfall color palette (Phone", "from the end: XIT", "from the end: XIT down", "from the end: XIT up", "from the end: ≡", "from the end: ⏸", "from the end: ◭", "from the end: ⧉ Band map", "from the end: ＋", "from the top: 14.0740MHz", "from the top: A", "from the top: B", "from the top: Di play  etting ", "from the top: Filter", "from the top: Full", "from the top: HiDef", "from the top: Hide Scope", "from the top: Legend", "from the top: RIT", "from the top: RIT down", "from the top: RIT up", "from the top: Record QSO audio", "from the top: Scope vi ual gain", "from the top: Scope vi ual zero (floor)", "from the top: Scroll  down", "from the top: Std", "from the top: Swap VFO A and B", "from the top: Tune down 100 Hz", "from the top: Tune down 1000 Hz", "from the top: Tune up 100 Hz", "from the top: Tune up 1000 Hz", "from the top: Tuning  tep", "from the top: Waterfall color palette (Phone", "from the top: XIT", "from the top: XIT down", "from the top: XIT up", "from the top: ≡", "from the top: ⏸", "from the top: ◭", "from the top: ⧉ Band map", "from the top: ＋"],
-  }
-  const known = (how, at) => HEAD_KNOWN[`${how} ${at}`] != null
+  // native focus() and by the layout contract's reveal (focus with preventScroll, then scrollIntoView nearest): two frames
+  // later the centre of what can be seen of it is never under the strip or the keep row. Phone and CW, plain and with a
+  // contest running, at 514×342, 400×457, 731×411, 910×512 and 780×438 at 175 %. Each is a CAT write on Enter or Space.
+  // Real Tab is (d)'s; this is every other path. Where the frame is too short for its paddings the browser's own reveal
+  // left head controls under the strip resting at the foot (Phone's contract reveal at 514×342 and at 780×438 at 175 %,
+  // CW's at 514×342 and its native focus there in a contest, measured), so the frame re-centres a head control after any
+  // focus as it does after Tab (CockpitTxStrip onFocus, centreInFrame). Every page must be clean: there is no known list.
+  // The controls, each with that re-centre switched off (the frame's own scroll writes dropped, the probe's kept):
+  // Phone at 514×342 must leave head controls under the strip, and the foot padding without the strip
+  // (`--cockpit-txdock-keep-h` alone) must leave Phone's covered at 400×457.
   const HEAD_FOCUSABLES = (route) => `(() => { const fr = document.querySelector('main.board-frame[data-frame="${route}"]'); const strip = fr.querySelector(':scope > .cockpit-txstrip'); window.__rfHead = [...fr.querySelectorAll('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')].filter((e) => e.getClientRects().length > 0 && !e.disabled && (strip.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING) !== 0); return window.__rfHead.length })()`
   const HEAD_COVERED = (route) => `(() => {
     const fr = document.querySelector('main.board-frame[data-frame="${route}"]')
@@ -1010,7 +1091,14 @@ try {
     }
     if (r.right - r.left < 1 || r.bottom - r.top < 1) return null
     const t = document.elementFromPoint(Math.min(Math.max((r.left + r.right) / 2, 0), innerWidth - 1), Math.min(Math.max((r.top + r.bottom) / 2, 0), innerHeight - 1))
-    return t && parked.some((p) => p.contains(t)) ? (el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || el.className || el.tagName).trim().replace(/\s+/g, ' ').slice(0, 30) : ''
+    return t && parked.some((p) => p.contains(t)) ? (el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || el.className || el.tagName).trim().replace(/\\s+/g, ' ').slice(0, 30) : ''
+  })()`
+  // The controls' switch: the frame's own scroll writes (the re-centre's) dropped; the probe's own, under a flag, kept.
+  const NO_RECENTRE = (route) => `(() => {
+    const fr = document.querySelector('main.board-frame[data-frame="${route}"]')
+    const d = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+    Object.defineProperty(fr, 'scrollTop', { configurable: true, get() { return d.get.call(this) }, set(v) { if (window.__rfProbeScroll) d.set.call(this, v) } })
+    return 1
   })()`
   const headReveals = async (p, route) => {
     const n = await p.evaluate(HEAD_FOCUSABLES(route))
@@ -1018,10 +1106,12 @@ try {
     for (let i = 0; i < n; i++) {
       for (const end of [0, 1]) {
         for (const [how, js] of [['native', 'el.focus()'], ['contract', "el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' })"]]) {
-          await p.evaluate(`(() => { document.activeElement?.blur?.(); const fr = document.querySelector('main.board-frame[data-frame="${route}"]'); fr.scrollTop = ${end} ? fr.scrollHeight : 0; return 1 })()`)
+          await p.evaluate(`(() => { document.activeElement?.blur?.(); const fr = document.querySelector('main.board-frame[data-frame="${route}"]'); window.__rfProbeScroll = 1; fr.scrollTop = ${end} ? fr.scrollHeight : 0; window.__rfProbeScroll = 0; return 1 })()`)
           await sleep(20)
           await p.evaluate(`(() => { const el = window.__rfHead[${i}]; if (!el?.isConnected) return 0; ${js}; return 1 })()`)
-          await sleep(40)
+          // The re-centre runs a frame after the focus (after the contract's scrollIntoView): two frames, then read.
+          await p.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))`)
+          await sleep(20)
           const h = await p.evaluate(HEAD_COVERED(route))
           if (h) hit[how].add((end ? 'from the end: ' : 'from the top: ') + h)
         }
@@ -1031,26 +1121,30 @@ try {
   }
   const HEAD_SIZES = [[offMatrix(514, 342), '100'], [offMatrix(400, 457), '100'], [offMatrix(731, 411), '100'], [FLOOR_150, '100'], [SAFETY_CORE[0], '100']]
   const HEAD_CONTROL_CSS = `main.board-frame[data-frame] { scroll-padding-bottom: var(--cockpit-txdock-keep-h, 0px) !important }`
-  let headControl = false
-  for (const [name, route, keySel, entry, state, css] of !runs('scroll') ? [] : [
-    ...VIEWS.flatMap(([name, route, keySel]) => HEAD_SIZES.flatMap((e) => ['plain', 'a contest running'].map((st) => [name, route, keySel, e, st, null]))),
-    ['Phone', 'phone', '.ph-ptt', HEAD_SIZES[1], 'plain', HEAD_CONTROL_CSS],
+  let headControl = false, recentreControl = false
+  for (const [name, route, keySel, entry, state, css, control] of !runs('scroll') ? [] : [
+    ...VIEWS.flatMap(([name, route, keySel]) => HEAD_SIZES.flatMap((e) => ['plain', 'a contest running'].map((st) => [name, route, keySel, e, st, null, null]))),
+    ['Phone', 'phone', '.ph-ptt', HEAD_SIZES[0], 'plain', null, 'recentre'],
+    ['Phone', 'phone', '.ph-ptt', HEAD_SIZES[1], 'plain', HEAD_CONTROL_CSS, 'padding'],
   ]) {
     const at = `${name} ${entry[0].name}${state === 'plain' ? '' : ' contest'}`
     const p = await openPage(route, keySel, entry, css, null, { 'probe.settingsPatch': JSON.stringify({ rigModel: 2036, rigConn: 'serial', flexNativeCat: false }) })
     if (!p.ok) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame`); await p.close(); continue }
     if (state !== 'plain') { await p.evaluate(`(window.__push({}, { fieldDay: ${JSON.stringify(FD_STATUS)} }), 1)`); await sleep(900) }
+    if (control) await p.evaluate(NO_RECENTRE(route))
     const { n, hit } = await headReveals(p, route)
     await p.close()
-    const line = (how) => `${how} ${hit[how].size}${known(how, at) ? ' (KNOWN, not counted)' : ''}`
-    console.log(`radioframe: (l) ${at}${css ? ' (CONTROL: the foot padding without the strip)' : ''}: ${n} head controls; centre under the strip or keep row: ${line('native')}, ${line('contract')}${[...hit.native, ...hit.contract].length ? ' · e.g. ' + [...hit.native, ...hit.contract].slice(0, 3).join(' · ') : ''}`)
-    for (const how of ['native', 'contract']) for (const h of [...hit[how]].sort()) console.log(`radioframe: (l)   ${how} ${at}: ${h}`)
+    const label = control === 'padding' ? ' (CONTROL: the foot padding without the strip, no re-centre)' : control ? ' (CONTROL: no re-centre)' : ''
+    console.log(`radioframe: (l) ${at}${label}: ${n} head controls; centre under the strip or keep row: native ${hit.native.size}, contract ${hit.contract.size}${[...hit.native, ...hit.contract].length ? ' · e.g. ' + [...hit.native, ...hit.contract].slice(0, 3).join(' · ') : ''}`)
+    for (const how of ['native', 'contract']) for (const h of [...hit[how]].sort()) console.log(`radioframe: (l)   ${how} ${at}${label}: ${h}`)
     if (!n) { reds.push(`${at}: no head control found: check (l) proves nothing here`); continue }
-    if (css) { headControl = hit.native.size > 0; continue }
-    for (const how of ['native', 'contract']) for (const h of known(how, at) ? [...hit[how]].filter((x) => !HEAD_KNOWN[`${how} ${at}`].includes(x)) : []) reds.push(`${at}: ${h} revealed by ${how === 'native' ? 'a native focus()' : "the contract's reveal"} stands with its centre under the strip or the keep row, which it did not on 8052f0b22`)
-    for (const how of ['native', 'contract']) if (hit[how].size && !known(how, at)) reds.push(`${at}: ${hit[how].size} head controls revealed by ${how === 'native' ? 'a native focus()' : "the contract's reveal"} stand with their centre under the strip or the keep row: ${[...hit[how]].slice(0, 4).join(' · ')}`)
+    if (control === 'padding') { headControl = hit.native.size > 0; continue }
+    if (control) { recentreControl = hit.native.size + hit.contract.size > 0; continue }
+    for (const how of ['native', 'contract']) if (hit[how].size) reds.push(`${at}: ${hit[how].size} head controls revealed by ${how === 'native' ? 'a native focus()' : "the contract's reveal"} stand with their centre under the strip or the keep row: ${[...hit[how]].slice(0, 4).join(' · ')}`)
   }
   if (runs('scroll')) {
+    console.log(`radioframe: CONTROL — no re-centre after a head control's focus: ${recentreControl ? "Phone's head controls left under the strip at 514×342 (caught)" : 'NOT caught'}`)
+    if (!recentreControl) reds.push("with no re-centre every head control stood clear: check (l) cannot fail")
     console.log(`radioframe: CONTROL — the foot padding without the strip: ${headControl ? "Phone's head controls left under the strip at the foot (caught)" : 'NOT caught'}`)
     if (!headControl) reds.push("the foot padding without the strip left every head control clear: check (l) cannot fail")
   }

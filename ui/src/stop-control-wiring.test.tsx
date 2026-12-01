@@ -312,6 +312,7 @@ function respond(cmd: string, args?: Record<string, unknown>): unknown {
   // A computer running its own station: the backend answers None, and the banner asks once. The
   // catch-all's `{}` would read as driving a remote station, asked every half second.
   if (cmd === 'client_status') return null
+  if (cmd === 'get_credentials_status' || cmd === 'winlink_mailbox_list') return []
   return {}
 }
 
@@ -1260,11 +1261,11 @@ describe('every command this file sends exists in the Rust command surface', () 
 
 // ── the second row's Stop TX, where it is the only one ─────────────────────────────────────────
 //
-// Twelve screens have no cockpit and so no TX strip: Connect, Needed, Spots, DXped, Logbook,
-// Awards, Stats, Field Day, POTA/SOTA, Memories, Program and Settings. On the eleven that are not
+// Thirteen screens have no cockpit and so no TX strip: Connect, Needed, Spots, DXped, Logbook,
+// Awards, Stats, Field Day, POTA/SOTA, Memories, Program, Mail and Settings. On the twelve that are not
 // Conditions the Stop TX is the shell's: the four transmit buttons at the right end of the bar's
 // second row (shell/ShellBars `chromeFor`), the same four the top bar carried, with the same
-// handlers. Here, with the real App: each of the eleven draws the row's Stop TX, enabled, and the
+// handlers. Here, with the real App: each of the twelve draws the row's Stop TX, enabled, and the
 // press sends halt_tx, and its row is not marked an FT screen; Operate and Tempo, the two that are,
 // carry the mark and no transmit button in the chrome. The CSS half (no rule in any sheet hides the
 // four at any size) is shell/ShellBars.small.test.tsx; the geometry is the real-browser sweep's.
@@ -1273,12 +1274,12 @@ describe("the second row's Stop TX on every screen without a cockpit", () => {
   const BAR_STOP = sectionFeatures()
     .map((f) => f.id as View)
     // Conditions (code id 'connect') draws no top bar since 2026-10-01 — the operator's ruled exception, held in "Connect — no radio
-    // controls, and Esc stops" above: its stop is Esc. So the bar's Stop TX is on the other eleven.
+    // controls, and Esc stops" above: its stop is Esc. So the bar's Stop TX is on the other twelve.
     .filter((v) => !COCKPITS.includes(v) && v !== 'connect')
 
-  it('control: the census is the eleven screens without a cockpit but Conditions, Field Day among them', () => {
+  it('control: the census is the twelve screens without a cockpit but Conditions, Field Day and Mail among them', () => {
     expect([...BAR_STOP].sort()).toEqual([
-      'awards', 'dxped', 'fieldDay', 'logbook', 'memories', 'needed', 'pota', 'program', 'settings', 'spots', 'stats',
+      'awards', 'dxped', 'fieldDay', 'logbook', 'mail', 'memories', 'needed', 'pota', 'program', 'settings', 'spots', 'stats',
     ])
   })
 
@@ -1314,6 +1315,26 @@ describe("the second row's Stop TX on every screen without a cockpit", () => {
     const before = bridgeCalls.length
     await press(/^hold tx$/i)
     expect(bridgeCalls.slice(before).filter((c) => c.cmd === 'set_hold_tx_freq').map((c) => c.args)).toEqual([{ on: true }])
+  })
+
+  // Mail is the one screen in this census where an operator sits typing for minutes, with a rig
+  // that something else may be keying. Its own content is drawn (a crash inside it would leave the
+  // bar standing and pass the sweep above), and the bar's stop works from inside its text box.
+  it('mail: the screen itself is drawn, and Stop TX halts from the middle of a message', async () => {
+    everySectionOn()
+    await mountOn('mail')
+    await waitFor(() => expect(shown('main.mail-view'), 'control: Mail drew its own content').not.toBeNull())
+    const main = shown('main.mail-view')!
+    expect(main.querySelector('.cockpit-txdock'), 'Mail has no TX controls of its own').toBeNull()
+    fireEvent.click(within(main).getByRole('button', { name: EN['mail.compose.new'] }))
+    const box = main.querySelector('textarea')!
+    box.focus()
+    fireEvent.change(box, { target: { value: 'half a message' } })
+    const row = document.querySelector<HTMLElement>('.shell-row')!
+    const stop = within(row).getByRole('button', { name: STOP_TX }) as HTMLButtonElement
+    expect(stop.disabled).toBe(false)
+    expect(await fire(() => fireEvent.click(stop))).toEqual(['halt_tx'])
+    expect(box.value, 'the stop costs the operator nothing they typed').toBe('half a message')
   })
 
   it.each([

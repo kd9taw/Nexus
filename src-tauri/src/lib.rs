@@ -57927,6 +57927,10 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         all_txt_location,
         winlink_mailbox_list,
         winlink_message,
+        winlink_folder_list,
+        winlink_folder_message,
+        winlink_compose,
+        winlink_outbox_cancel,
         winlink_mailbox_rebuild,
         winlink_mark_read,
         winlink_mailbox_location,
@@ -58975,8 +58979,13 @@ fn winlink_mailbox_list() -> Result<Vec<WinlinkRow>, String> {
 /// One message, parsed for display. Errors if the MID is not filename-safe or the blob is gone.
 #[tauri::command(async)]
 fn winlink_message(mid: String) -> Result<WinlinkMessage, String> {
-    let mid = winlink_mid_bytes(&mid)?;
-    let mb = tempo_core::winlink::mailbox::open(&winlink_dir());
+    winlink_read_message(&winlink_dir(), &mid)
+}
+
+/// One message from the mailbox rooted at `root`, parsed for display.
+fn winlink_read_message(root: &Path, mid: &str) -> Result<WinlinkMessage, String> {
+    let mid = winlink_mid_bytes(mid)?;
+    let mb = tempo_core::winlink::mailbox::open(root);
     let blob = mb
         .read(&mid)
         .map_err(|e| format!("could not read that message: {e}"))?;
@@ -58999,6 +59008,118 @@ fn winlink_message(mid: String) -> Result<WinlinkMessage, String> {
             })
             .collect(),
     })
+}
+
+/// The root of one of the folders outbound mail lives in. Anything else is refused before a path
+/// is built: `folder` comes from the front end, and this is a filesystem path.
+fn winlink_folder_root(folder: &str) -> Result<PathBuf, String> {
+    use tempo_core::winlink::outbox::{DECLINED_DIR, OUTBOX_DIR, SENT_DIR, UNCONFIRMED_DIR};
+    match folder {
+        OUTBOX_DIR | UNCONFIRMED_DIR | SENT_DIR | DECLINED_DIR => Ok(winlink_dir().join(folder)),
+        _ => Err("that is not a Winlink folder".into()),
+    }
+}
+
+/// The outbox, unconfirmed, sent or declined list, newest first, in the inbox list's own shape.
+#[tauri::command(async)]
+fn winlink_folder_list(folder: String) -> Result<Vec<WinlinkRow>, String> {
+    let state = tempo_core::winlink::restore::restore(&winlink_folder_root(&folder)?)
+        .map_err(|e| format!("could not read the Winlink mailbox: {e}"))?;
+    Ok(winlink_rows_from(&state))
+}
+
+/// One message from the outbox, unconfirmed, sent or declined folder.
+#[tauri::command(async)]
+fn winlink_folder_message(folder: String, mid: String) -> Result<WinlinkMessage, String> {
+    winlink_read_message(&winlink_folder_root(&folder)?, &mid)
+}
+
+/// Queues a composed message in the outbox and returns its MID. Nothing crosses the network here:
+/// the message goes when the operator next connects.
+///
+/// An `Err` that is one of `tempo_core::winlink::compose::COMPOSE_ERROR_TOKENS` is a token the UI
+/// turns into a sentence; `outboxWrite` is a disk that refused it.
+#[tauri::command(async)]
+fn winlink_compose(
+    callsign: String,
+    to: Vec<String>,
+    cc: Vec<String>,
+    subject: String,
+    body: String,
+) -> Result<String, String> {
+    winlink_compose_at(
+        &winlink_dir(),
+        tempo_core::winlink::compose::Draft {
+            from: callsign,
+            to,
+            cc,
+            subject,
+            body,
+        },
+        now_unix(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    )
+}
+
+/// [`winlink_compose`] with its folder and clock in hand, so a test uses neither the operator's
+/// mailbox nor the time.
+fn winlink_compose_at(
+    root: &Path,
+    draft: tempo_core::winlink::compose::Draft,
+    now: i64,
+    nanos: u128,
+) -> Result<String, String> {
+    use tempo_core::winlink::compose;
+    let outbox = tempo_core::winlink::outbox::open(root);
+    // A collision needs two 48-bit hashes to meet; a handful of tries is more than it can ask for.
+    let mid = (0..8)
+        .map(|attempt| compose::new_mid(draft.from.trim(), nanos, attempt))
+        .find(|mid| !outbox.knows(mid))
+        .ok_or("outboxWrite")?;
+    let msg = compose::build(&draft, mid, now).map_err(|e| e.token().to_string())?;
+    outbox.queue(&msg, now).map_err(|_| "outboxWrite")?;
+    Ok(wl_text(&msg.mid))
+}
+
+/// Takes a message back out of the outbox before it has gone.
+///
+/// ⚠️ **Refused with the token `sessionRunning` while a session runs.** The session read the
+/// outbox when it started and offers what it read, so a message taken back mid-session still
+/// crosses, and then lands in no folder, because the blob its bookkeeping would move is gone. The
+/// UI also withholds the button while a session runs, but this refusal is the real guard: a remote
+/// client reaches this command without that button.
+#[tauri::command(async)]
+fn winlink_outbox_cancel(mid: String) -> Result<(), String> {
+    winlink_outbox_cancel_in(&WINLINK_SESSION, &winlink_dir(), &mid)
+}
+
+/// [`winlink_outbox_cancel`] with its session slot and folder in hand, so a test uses neither the
+/// process-global slot nor the operator's mailbox.
+///
+/// The slot stays locked across the check and the removal, for the reason [`winlink_claim`] gives:
+/// a connect that claimed the slot between the two would read the outbox with the message still in
+/// it. Held this way, a connect waits until the message is gone, and its session never sees it.
+fn winlink_outbox_cancel_in(
+    slot: &Mutex<Option<WinlinkFeed>>,
+    root: &Path,
+    mid: &str,
+) -> Result<(), String> {
+    let mid = winlink_mid_bytes(mid)?;
+    let slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(f) = slot.as_ref() {
+        if f.outcome
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none()
+        {
+            return Err("sessionRunning".into());
+        }
+    }
+    tempo_core::winlink::outbox::open(root)
+        .cancel(&mid)
+        .map_err(|e| format!("could not take that message back: {e}"))
 }
 
 /// Re-derives `index.json` from the blobs and returns the fresh list. The recovery path the
@@ -59289,6 +59410,7 @@ fn winlink_start(
                 inner: driver,
                 log: t_log.clone(),
             };
+            let mut capture = winlink_capture_tap(std::env::var_os(WINLINK_CAPTURE_ENV));
             let result = tempo_net::wl2k::run(
                 tempo_net::wl2k::CMS_HOST,
                 tempo_net::wl2k::CMS_PORT,
@@ -59298,7 +59420,7 @@ fn winlink_start(
                 &t_state,
                 // No capture tap by default: a capture is a diagnostic an operator asks for, and
                 // writing session bytes to disk unasked is the wrong default.
-                None,
+                capture.as_mut().map(|t| t as &mut dyn tempo_net::wl2k::Tap),
             );
             sess.inner
                 .log()
@@ -59315,12 +59437,47 @@ fn winlink_start(
                 // `stored()`, not `received().len()`: the MID list is bounded and the count is
                 // not, so this stays true about mail on disk even for a session whose log filled.
                 let stored = t_log.lock().unwrap_or_else(|e| e.into_inner()).stored();
-                format!("session ended ({token}); {stored} message(s) stored")
+                let log = t_log.lock().unwrap_or_else(|e| e.into_inner());
+                format!(
+                    "session ended ({token}); {stored} message(s) stored, {} sent, {} declined, \
+                     {} unconfirmed",
+                    log.sent(),
+                    log.declined(),
+                    log.unconfirmed()
+                )
             });
             *t_outcome.lock().unwrap_or_else(|e| e.into_inner()) = Some(token.to_string());
         })
         .map_err(|e| format!("could not start the Winlink session thread: {e}"))?;
     Ok(())
+}
+
+/// Names the file one session's bytes are captured to. Unset, nothing is written.
+///
+/// An environment variable and not a setting: a capture is something an operator does on purpose to
+/// settle a wire question, and it holds their mail. `TraceTap` records only from the B2F handover
+/// and redacts the `;PR:` response, and those two rules are what make the file possible to share.
+const WINLINK_CAPTURE_ENV: &str = "NEXUS_WINLINK_CAPTURE";
+
+/// The capture tap the operator asked for, if any. A capture that cannot be opened is reported and
+/// the session goes on: the session is their mail, the capture a diagnostic.
+fn winlink_capture_tap(path: Option<std::ffi::OsString>) -> Option<tempo_net::wl2k::TraceTap> {
+    let path = PathBuf::from(path?);
+    let header = format!(
+        "# Nexus Winlink capture, B2F implementation {}. ;PR: is redacted. Holds message text.\n",
+        String::from_utf8_lossy(tempo_core::winlink::b2f::SID_VERSION)
+    );
+    match tempo_net::wl2k::TraceTap::create(&path, &header) {
+        Ok(tap) => Some(tap),
+        Err(e) => {
+            conn_log(
+                "Winlink",
+                "err",
+                format!("could not open the capture file: {e}"),
+            );
+            None
+        }
+    }
 }
 
 /// Live state of the running session, or the last one's outcome.
@@ -59333,6 +59490,7 @@ fn winlink_session_status() -> Result<WinlinkSession, String> {
     let log = f.log.lock().unwrap_or_else(|e| e.into_inner());
     let outcome = f.outcome.lock().unwrap_or_else(|e| e.into_inner()).clone();
     Ok(WinlinkSession {
+        running: outcome.is_none(),
         connected: f.state.connected.load(std::sync::atomic::Ordering::Relaxed),
         logged_in: f.state.logged_in.load(std::sync::atomic::Ordering::Relaxed),
         bytes_in: f.state.bytes_in.load(std::sync::atomic::Ordering::Relaxed),
@@ -59346,6 +59504,9 @@ fn winlink_session_status() -> Result<WinlinkSession, String> {
             .iter()
             .map(|m| String::from_utf8_lossy(m).into_owned())
             .collect(),
+        sent: log.sent(),
+        declined: log.declined(),
+        unconfirmed: log.unconfirmed(),
         traces: log.traces().to_vec(),
         outcome,
         failed: log.failed().map(str::to_owned),
@@ -59441,6 +59602,175 @@ mod tests {
             after.join().unwrap(),
             "CONTROL: the guard gone, a panic waits again"
         );
+    }
+
+    /// `folder` comes from the front end and becomes a path, so only the four names are a folder.
+    #[test]
+    fn a_winlink_folder_is_one_of_four_names_and_never_a_path() {
+        for name in ["outbox", "unconfirmed", "sent", "declined"] {
+            assert!(super::winlink_folder_root(name).is_ok(), "{name}");
+        }
+        for name in [
+            "",
+            "messages",
+            "..",
+            "../outbox",
+            "outbox/..",
+            "sent/../..",
+            "OUTBOX",
+        ] {
+            assert!(super::winlink_folder_root(name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn composing_queues_in_the_outbox_and_a_refusal_is_a_token_the_ui_can_translate() {
+        let root = std::env::temp_dir().join(format!("wl-compose-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let draft = tempo_core::winlink::compose::Draft {
+            from: "N0CALL".into(),
+            to: vec!["W1AW".into()],
+            cc: Vec::new(),
+            subject: "Hi".into(),
+            body: "Hello".into(),
+        };
+        let mid = super::winlink_compose_at(&root, draft.clone(), 1_700_000_000, 7).unwrap();
+        let outbox = tempo_core::winlink::outbox::open(&root);
+        let (pending, _) = outbox.pending().unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].mid, mid.as_bytes());
+
+        // The same instant again must not overwrite the first message.
+        let second = super::winlink_compose_at(&root, draft.clone(), 1_700_000_000, 7).unwrap();
+        assert_ne!(second, mid);
+        assert_eq!(outbox.pending().unwrap().0.len(), 2);
+
+        let refused = tempo_core::winlink::compose::Draft {
+            body: "caf\u{e9}".into(),
+            ..draft
+        };
+        assert_eq!(
+            super::winlink_compose_at(&root, refused, 0, 8),
+            Err("bodyNotAscii".to_string())
+        );
+        assert_eq!(
+            outbox.pending().unwrap().0.len(),
+            2,
+            "a refused draft is not queued"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Taking a message back while a session runs must be refused, because the session already
+    /// read the outbox when it started and will offer the message anyway. Allowed, the mail
+    /// crosses and then lands in no folder at all: not Sent, not Unconfirmed, only one failed line
+    /// in the log. Once the session has ended, taking back works again.
+    #[test]
+    fn a_message_cannot_be_taken_back_while_a_session_runs() {
+        use std::sync::{Arc, Mutex};
+        use tempo_core::winlink::outbox::{DECLINED_DIR, OUTBOX_DIR, SENT_DIR, UNCONFIRMED_DIR};
+        use tempo_net::wl2k::ByteSession;
+
+        let root = std::env::temp_dir().join(format!("wl-cancel-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let now = || 1_700_000_000;
+        let draft = |subject: &str| tempo_core::winlink::compose::Draft {
+            from: "N0CALL".into(),
+            to: vec!["W1AW".into()],
+            cc: Vec::new(),
+            subject: subject.into(),
+            body: "x".into(),
+        };
+        let outbox = tempo_core::winlink::outbox::open(&root);
+        let msg = tempo_core::winlink::compose::build(
+            &draft("take me back"),
+            b"CANCELME0001".to_vec(),
+            now(),
+        )
+        .unwrap();
+        outbox.queue(&msg, now()).unwrap();
+
+        // A running session, as `winlink_connect` leaves the slot: claimed, no outcome yet.
+        let outcome = Arc::new(Mutex::new(None));
+        let slot = Mutex::new(Some(super::WinlinkFeed {
+            stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            state: Arc::new(tempo_net::wl2k::SessionState::default()),
+            log: Arc::new(Mutex::new(tempo_app::winlink::SessionLog::default())),
+            outcome: outcome.clone(),
+        }));
+        let mut d = tempo_app::winlink::Driver::new(
+            &tempo_core::winlink::ClientConfig {
+                callsign: "N0CALL".into(),
+                password: "pw".into(),
+            },
+            &root,
+            now,
+        )
+        .unwrap();
+
+        assert_eq!(
+            super::winlink_outbox_cancel_in(&slot, &root, "CANCELME0001"),
+            Err("sessionRunning".to_string()),
+            "Take back went through while a session that had read the outbox was running"
+        );
+
+        let mut wire = Vec::new();
+        for chunk in [
+            &b"[WL2K-5.0-B2FWIHJM$]\r;PQ: 41913235\r"[..],
+            b"FS +\r",
+            b"FF\r",
+        ] {
+            for c in d.feed(chunk) {
+                wire.extend(c);
+            }
+        }
+        let text = String::from_utf8_lossy(&wire);
+        let crossed = text.contains("CANCELME0001") || text.contains("take me back");
+        let anywhere = [OUTBOX_DIR, UNCONFIRMED_DIR, SENT_DIR, DECLINED_DIR]
+            .iter()
+            .any(|f| {
+                tempo_core::winlink::restore::restore(&root.join(f))
+                    .map(|s| !s.index.entries.is_empty())
+                    .unwrap_or(false)
+            });
+        assert!(
+            !crossed || anywhere,
+            "a message crossed and no folder records it (failed: {:?})",
+            d.log().failed()
+        );
+
+        // The session has ended: taking back reaches the outbox again.
+        let later =
+            tempo_core::winlink::compose::build(&draft("later"), b"CANCELME0002".to_vec(), now())
+                .unwrap();
+        outbox.queue(&later, now()).unwrap();
+        *outcome.lock().unwrap() = Some("complete".to_string());
+        assert_eq!(
+            super::winlink_outbox_cancel_in(&slot, &root, "CANCELME0002"),
+            Ok(())
+        );
+        assert!(!outbox.knows(b"CANCELME0002"));
+        // And with no session at all.
+        outbox.queue(&later, now()).unwrap();
+        assert_eq!(
+            super::winlink_outbox_cancel_in(&Mutex::new(None), &root, "CANCELME0002"),
+            Ok(())
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A capture holds mail, so nothing is written unless the operator asked.
+    #[test]
+    fn no_capture_file_is_opened_unless_one_was_asked_for() {
+        assert!(super::winlink_capture_tap(None).is_none());
+        let path = std::env::temp_dir().join(format!("wl-capture-{}.trace", std::process::id()));
+        let tap = super::winlink_capture_tap(Some(path.clone().into()));
+        assert!(tap.is_some());
+        drop(tap);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with('#'), "the provenance is a comment: {text}");
+        let _ = std::fs::remove_file(&path);
     }
 
     /// The AI decoder's provisional tail is for the eye only. The copilot's callsign chips and the

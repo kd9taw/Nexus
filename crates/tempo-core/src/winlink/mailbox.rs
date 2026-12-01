@@ -104,9 +104,9 @@
 //!
 //! # What this module does not do
 //!
-//! No clock, no socket, no deletion. Nothing here removes a blob: `rebuild_index` skipping a file
-//! never means the file went away, and there is no prune path in this batch. The journal and the
-//! ordered startup restore are Batch 3's (spec §6), and they layer over this store rather than
+//! No clock, no socket, no pruning. `rebuild_index` skipping a file never means the file went away.
+//! [`Mailbox::remove`] exists for one caller, [`super::outbox`], and it never touches received mail
+//! or a sent copy. The journal and the ordered startup restore layer over this store rather than
 //! replacing it.
 
 use std::io;
@@ -290,6 +290,28 @@ impl Mailbox {
             }
             // Missing or unreadable cache: derive the whole thing from the blobs, which now
             // include the one just written.
+            Err(_) => self.rebuild_index_locked().map(|_| ()),
+        }
+    }
+
+    /// Removes a message's blob and its index row. See the module header for who may call this.
+    ///
+    /// The blob goes first because it is the record: a crash after that leaves an index row the
+    /// next rebuild drops, and never a blob the index has forgotten. A MID with no blob is not an
+    /// error, so a second removal after a crash is the same as the first.
+    pub fn remove(&self, mid: &[u8]) -> io::Result<()> {
+        let path = self.blob_path(mid)?;
+        let _guard = lock_index();
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        match self.load_index() {
+            Ok(mut index) => {
+                index.entries.retain(|e| e.mid != mid);
+                self.write_index_locked(&mut index)
+            }
             Err(_) => self.rebuild_index_locked().map(|_| ()),
         }
     }

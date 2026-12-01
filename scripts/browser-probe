@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|freeboard|freestage
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|freeboard|freestage|mail
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -144,6 +144,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         ATU ON is lit, a click tunes, and the right-click and long-press menu
                         switches the tuner out clear of Stop TX, with a planted overflow and a
                         cover that must be caught (ui/probe/atu-probe.mjs)
+  --desktop mail        the Mail screen at the CORE screens and small windows:
+                        its folders, reader, account and session controls on screen, in
+                        each state, and a covered control seen as covered
+                        (ui/probe/mail-probe.mjs)
   --desktop jtty        the JTTY screen (the real cockpit) at the CORE screens:
                         the dock's Messages box, Edit keys and the eight
                         F-keys (and, while editing, the eight key boxes and Defaults)
@@ -562,13 +566,14 @@ USAGE
 #   9 1471 s: radioframe 492, boardedit 469, txmeterspane 286, seamdrag 124, freeboard 56, activation 44
 # boardeditwide is an ESTIMATE: both attempts were cancelled while it ran (at least 404 s), so it is counted as 600 s;
 # re-cut its shard from its first complete CI time. A new probe goes at the END (it changes no other probe's shard)
-# until the next re-cut.
+# until the next re-cut. `mail` is APPENDED.
 DESKTOP_ALL=(shell stopvisible radioframestage menustop toastcorner digishell boardeditwide boardsafety overlaystop radioframe
   txmeters header alarmcell satstop waterfalls radioframestagecw ftdock topbar ftline boardedit rosterdbl logbook
   journeys areamenu opchip stopabove rttyfit settings sstvlayout txmeterspane perf besttimes radiosetup
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
-  headheight contactcard satblur radioswitch activation spots rotor callcard)
+  headheight contactcard satblur radioswitch activation spots rotor callcard
+  mail)
 
 SCENARIO='stream'
 SHARD=''
@@ -665,6 +670,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = contactcard ] && exec node "$ROOT/ui/probe/contactcard-probe.mjs"
   [ "$DESKTOP" = atu ] && exec node "$ROOT/ui/probe/atu-probe.mjs"
   [ "$DESKTOP" = jtty ] && exec node "$ROOT/ui/probe/jtty-probe.mjs"
+  [ "$DESKTOP" = mail ] && exec node "$ROOT/ui/probe/mail-probe.mjs"
   [ "$DESKTOP" = waterfalls ] && exec node "$ROOT/ui/probe/waterfalls-probe.mjs"
   [ "$DESKTOP" = txmeters ] && exec node "$ROOT/ui/probe/txmeters-probe.mjs"
   [ "$DESKTOP" = txmeterspane ] && exec node "$ROOT/ui/probe/txmeterspane-probe.mjs"
