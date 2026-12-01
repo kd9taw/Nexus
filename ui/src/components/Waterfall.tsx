@@ -272,6 +272,12 @@ interface Props {
    *  which opens its waterfall controls). Display and receive only: it hosts no stop control and
    *  no sender. Omitted ⇒ the header as before. */
   headerExtra?: ReactNode
+  /** THE COMPACT FORM (a placement's `form: 'compact'`, features/widgets/formOption): the picture only, with `button`
+   *  (the ⚙ that toggles the tools) at its right end, and this title bar, whole, as the sheet the ⚙ opens over the
+   *  top of the picture (components/FrameSheet `.panel-sheet`: out of the flow, inside this panel's own box). Closed,
+   *  the bar is not drawn; every control in it is the one Full draws, with its own handler. Absent: the title bar
+   *  stands over the picture as ever. */
+  tools?: { open: boolean; id: string; label: string; button: ReactNode }
   /** Span BUTTONS in place of the zoom select (RTTY's `RTTY_WATERFALL_SPANS`). Each value must be
    *  one of `WATERFALL_ZOOMS`: the buttons set and persist the same span the select does. Omitted ⇒
    *  the select. */
@@ -405,6 +411,7 @@ export function Waterfall({
   stripRef,
   onViewChange,
   headerExtra,
+  tools,
   spanChoices,
   zoomKey = FT_ZOOM_KEY,
   contrastCurve,
@@ -1307,8 +1314,11 @@ export function Waterfall({
   }
 
   return (
-    <div className="waterfall-wrap" ref={stripRef}>
-      <div className="panel-header">
+    <div className="waterfall-wrap" ref={stripRef} data-form={tools ? 'compact' : undefined}>
+      <div
+        className={tools ? (tools.open ? 'panel-header panel-sheet sheet-face wf-tools' : 'panel-header panel-sheet panel-sheet-closed') : 'panel-header'}
+        {...(tools ? { id: tools.id, role: 'dialog', 'aria-label': tools.label, hidden: !tools.open, 'data-frame-sheet': 'scope' } : {})}
+      >
         {/* The title: RTTY's head lets it ellipsise beside the tuning scope (styles.css), so it names itself. */}
         <h2 title={t('waterfall.title')}>{t('waterfall.title')}</h2>
         {/* MOD_LABEL: advertising "Ctrl" on a Mac names the OS right-click gesture — ⌘ there. */}
@@ -1507,6 +1517,7 @@ export function Waterfall({
           painted in, so they read the same on it in either theme. */}
       {/* The picture a board head keeps 40 px of under the header (BoardCanvas `useHeadFloor`). */}
       <div className="wf-stage well" data-board-picture="">
+        {tools?.button}
         <canvas
           ref={canvasRef}
           className="waterfall-canvas"

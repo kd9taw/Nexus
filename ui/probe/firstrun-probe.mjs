@@ -376,7 +376,8 @@ async function run(size, control) {
     if (control) {
       const stop = await evaluate(STOP(true))
       const look = await evaluate(LOOK(true))
-      for (let i = 0; i < 4; i++) { await evaluate(CLICK('/^Next/')); await sleep(250) }
+      // Look and feel → station → rig → log → layout → Finish (the Layout step, Full or Simple).
+      for (let i = 0; i < 5; i++) { await evaluate(CLICK('/^Next/')); await sleep(250) }
       await evaluate(CLICK('/^Finish/'))
       await until(`!!document.querySelector('.gsg-dialog')`)
       await sleep(500)
@@ -400,7 +401,8 @@ async function run(size, control) {
     for (const name of ['Lagoon', 'Amber LCD', 'Paper']) picks.push([name, await evaluate(PICK(name))])
     const lookLight = await evaluate(LOOK(false))
     const backToDark = await evaluate(PICK('Dark'))
-    for (let i = 0; i < 4; i++) { await evaluate(CLICK('/^Next/')); await sleep(250) }
+    // Look and feel → station → rig → log → layout → Finish (the Layout step, Full or Simple).
+    for (let i = 0; i < 5; i++) { await evaluate(CLICK('/^Next/')); await sleep(250) }
     const finish = await until(FINISH)
     await evaluate(`window.__errs = []; addEventListener('error', (e) => __errs.push('E ' + e.message + ' ' + String(e.error?.stack).slice(0, 600))); addEventListener('unhandledrejection', (e) => __errs.push('R ' + String(e.reason))); const ce = console.error; console.error = (...a) => { __errs.push('C ' + a.map(String).join(' ').slice(0, 300)); ce(...a) }; 1`)
     await evaluate(CLICK('/^Finish/'))

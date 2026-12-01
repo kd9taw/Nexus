@@ -113,6 +113,10 @@ export interface BoardWidgetSpec {
    *  behind a tab or stacked under another panel, and it gets no edit cap, so everything in it stays live while the
    *  board is edited (a section's table carries controls of its own, the Satellites tracking stop among them). */
   readonly fixed?: boolean
+  /** NEVER OFFERED: no Add-panel list names it, and the edit engine never adds it or puts it in another's place. It
+   *  stands only where a factory board puts it (the Simple layout's one-line radio head on Phone's and CW's Simple
+   *  boards), and a board that holds it, stored or imported, keeps it. */
+  readonly unlisted?: boolean
   /** The per-placement options it declares. Where it declares a list (even an empty one), what a board stores for a
    *  placement of it is held to that list wherever the board is read: a key not on it is dropped, a value is brought
    *  into its range, and a value at its default is not stored. Absent (a catalogue that says nothing): the stored

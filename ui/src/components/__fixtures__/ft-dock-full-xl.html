@@ -1,0 +1,72 @@
+<main>
+<section class="cockpit-txdock ft-dock" data-dock-form="one" aria-label="Transmit dock: keys, Tx1–Tx6 and the log">
+<div class="ftdock-keys">
+<button type="button" class="ftdock-key" title="Generate the six standard messages from DX Call / Grid / report (WSJT-X Generate Std Msgs) · Alt+G" aria-keyshortcuts="Alt+G">Generate Std Msgs</button>
+<button type="button" class="ftdock-key" title="Clear DX Call + Grid (F4)">Clear</button>
+</div>
+<div class="ftdock-rows" role="group" aria-label="Tx message rows">
+<div class="ftdock-row">
+<button type="button" class="ftdock-fire" title="Send this as the next transmission (Alt+1)" aria-keyshortcuts="Control+1 Alt+1">Tx 1</button>
+<span class="ftdock-text mono" title="JA1XYZ KD9TAW EN52">JA1XYZ KD9TAW EN52</span>
+</div>
+<div class="ftdock-row">
+<button type="button" class="ftdock-fire" title="Send this as the next transmission (Alt+2)" aria-keyshortcuts="Control+2 Alt+2">Tx 2</button>
+<span class="ftdock-text mono" title="JA1XYZ KD9TAW -12">JA1XYZ KD9TAW -12</span>
+</div>
+<div class="ftdock-row" data-next="" title="Queued as the next transmission">
+<button type="button" class="ftdock-fire" title="Send this as the next transmission (Alt+3)" aria-keyshortcuts="Control+3 Alt+3">Tx 3</button>
+<span class="ftdock-text mono" title="JA1XYZ KD9TAW R-12">JA1XYZ KD9TAW R-12</span>
+</div>
+<div class="ftdock-row">
+<button type="button" class="ftdock-fire" title="Send this as the next transmission (Alt+4)" aria-keyshortcuts="Control+4 Alt+4">Tx 4</button>
+<span class="ftdock-text mono" title="JA1XYZ KD9TAW RR73">JA1XYZ KD9TAW RR73</span>
+</div>
+<div class="ftdock-row">
+<button type="button" class="ftdock-fire" title="Send this as the next transmission (Alt+5)" aria-keyshortcuts="Control+5 Alt+5">Tx 5</button>
+<input type="text" class="ftdock-text ftdock-edit mono" maxlength="13" spellcheck="false" list="ftdock-tx5-macros" placeholder="Free text" aria-label="Tx5 free text" value="73">
+<datalist id="ftdock-tx5-macros">
+<option value="73">
+</option>
+<option value="RR73">
+</option>
+<option value="TU 73">
+</option>
+</datalist>
+</div>
+<div class="ftdock-row">
+<button type="button" class="ftdock-fire ftdock-cq" title="Call CQ (Alt+6)" aria-keyshortcuts="Control+6 Alt+6">Tx 6</button>
+<button type="button" class="ftdock-cqword mono" title="The word your CQ carries: CQ. Pick another and Tx 6 is written again with it (a grid or text typed there is replaced). It sends nothing by itself." aria-label="CQ word: CQ" id="ID" aria-haspopup="menu" aria-expanded="false" data-state="closed">
+<span class="ftdock-cqword-word">CQ</span>
+<span aria-hidden="true">▾</span>
+</button>
+<input type="text" class="ftdock-text ftdock-edit ftdock-tx6 mono" maxlength="22" spellcheck="false" placeholder="CQ call" aria-label="Tx6 Call CQ (edit for a directed CQ)" title="Edit for a directed CQ — CQ DX / CQ NA / CQ POTA / CQ TEST" value="CQ KD9TAW EN52">
+</div>
+</div>
+<div class="ftdock-log">
+<div class="ftdock-log-line">
+<input type="text" class="ftdock-call mono" maxlength="11" spellcheck="false" autocapitalize="characters" placeholder="—" aria-label="DX callsign" value="JA1XYZ">
+<input type="text" class="ftdock-grid mono" maxlength="6" spellcheck="false" autocapitalize="characters" placeholder="—" aria-label="DX grid locator" value="PM95">
+<span class="ftdock-rpt">
+<span class="ftdock-rpt-label">Sent</span>
+<span class="mono">-12</span>
+</span>
+<span class="ftdock-rpt">
+<span class="ftdock-rpt-label">Rcvd</span>
+<span class="mono">-12</span>
+</span>
+<span class="ftdock-logq">
+<button type="button" class="ftdock-logbtn" title="Log this QSO now. Waiting for Log: 2 · Alt+Q" aria-label="Log, 2 waiting">Log</button>
+<span class="ftdock-waiting" aria-hidden="true">2</span>
+</span>
+</div>
+<div class="ftdock-log-line">
+<span class="ftdock-log-label">LOG</span>
+<span class="ftdock-lookup">
+<span>W9XYZ · WI</span>
+</span>
+<button type="button" class="ftdock-qrz" title="Open the DX station’s QRZ page · Ctrl+L" aria-keyshortcuts="Control+L">QRZ</button>
+<button type="button" class="ftdock-form" disabled="" title="The full log form opens from the Logbook here">Form ▴</button>
+</div>
+</div>
+</section>
+</main>

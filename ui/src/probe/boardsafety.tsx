@@ -29,6 +29,7 @@
 //   · `dockover`: the dock drawn 20 px up, over FT's parked strip line when the frame scrolls;
 //   · `underpark`: FT's strip reporting a parked height of 10 px.
 import '../styles.css'
+import { setLayout } from '../features/layout'
 import '../cockpit-panes.css'
 import { useEffect, useState, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
@@ -72,6 +73,12 @@ if (zoom !== 1) document.documentElement.style.setProperty('--ui-zoom', String(z
 document.documentElement.setAttribute('data-theme', 'dark')
 localStorage.clear()
 sessionStorage.clear()
+// `&layout=simple`: the Simple layout (features/layout), so the strip and the dock are drawn in the forms it gives
+// them at this width; absent, the page is Full as it always was. SET THROUGH THE LAYOUT'S OWN SETTER, in both cases:
+// a module may have read the layout as it was imported, before the clear above, and the pages of one probe run share
+// one origin's storage, so the page before this one decides what such a read found. The setter tells every reader.
+setLayout(params.get('layout') === 'simple' ? 'simple' : 'full')
+if (params.get('layout') !== 'simple') localStorage.removeItem('nexus-layout')
 
 // The backend: settings, and what the station card and the Best times card ask, answer (so both cards
 // open from a call on the board); everything else is refused, as the other desktop probes refuse it.

@@ -29,6 +29,21 @@ describe('toolHomes', () => {
     expect(toolHomes('xl', NO_WF, false)).toEqual({ decode: 'line', station: 'line', clarifiers: 'line' })
   })
 
+  it('a compact line keeps neither group on its row, at any width: decode to the waterfall’s ⚙ (else the drawer), station to the drawer, the clarifiers with the step', () => {
+    for (const tier of [...BOARD_TIERS, null]) for (const slot of [true, false]) {
+      expect(toolHomes(tier, WF, slot, true), `${tier} ${slot}`).toEqual({ decode: 'waterfall', station: 'drawer', clarifiers: 'line' })
+      expect(toolHomes(tier, NO_WF, slot, true), `${tier} ${slot}`).toEqual({ decode: 'drawer', station: 'drawer', clarifiers: 'line' })
+    }
+  })
+
+  it('one home per tool still holds: not compact, the answer is what it always was (the drawer is never a home)', () => {
+    for (const tier of BOARD_TIERS) for (const wf of [WF, NO_WF]) for (const slot of [true, false]) {
+      const full = toolHomes(tier, wf, slot)
+      expect(toolHomes(tier, wf, slot, false)).toEqual(full)
+      expect(Object.values(full)).not.toContain('drawer')
+    }
+  })
+
   it('an unknown width class places nothing on the line', () => {
     expect(toolHomes(null, WF, true)).toEqual({ decode: 'waterfall', station: 'more', clarifiers: 'line' })
   })

@@ -1,0 +1,66 @@
+/* HOW A SIMPLE-LAYOUT SHEET LOOKS (components/FrameSheet, which imports it). Faces only: where a sheet stands, how
+   tall it may be and what it may cover are cockpit-panes.css's (THE SIMPLE LAYOUT'S SHEETS), and nothing here sizes
+   or places one. Opaque in both themes (`--bg-elev`): a sheet stands over the canvas's feeds. Tokens only. */
+.sheet-face {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--bg) 60%, transparent);
+}
+/* The toggle of a sheet: the control floor, a calm chip; lit while its sheet is open. */
+.sheet-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: var(--ctl-min, 32px);
+  min-width: var(--ctl-min, 32px);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.sheet-btn[aria-expanded='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* A group of a sheet: its own row of controls with its short name over or before it. */
+.sheet-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.sheet-group-label {
+  color: var(--text-dim);
+  font-size: var(--fs-label);
+  font-weight: 700;
+}
+/* A compact panel's tools button (the waterfall's and the scope's ⚙): at the picture's right end, over it, out of
+   the flow, the control floor square. Opaque, as it stands on a picture. */
+.panel-tools-btn {
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 4px;
+  /* OVER ITS OWN SHEET (cockpit-panes.css `.panel-sheet`, 3, in the same widget frame): the button that opened the
+     tools is where it was, on top, and closes them. Under the sheet, a press at its place landed on whatever tool
+     stood there (the pane's own ✕, measured: the waterfall was closed by the press meant to close its tools). */
+  z-index: 4;
+  padding: 0;
+  font-size: 1rem;
+  background: var(--bg-elev);
+}
+/* …and the tools leave the button's corner clear, so no tool is ever under it. */
+.panel-sheet.sheet-face {
+  padding-inline-end: calc(var(--ctl-min, 32px) + 12px);
+}

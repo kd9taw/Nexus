@@ -1411,7 +1411,7 @@ principal third-party components, not a substitute for that gate:
   GTK on Linux, the Win32 common item dialog on Windows, NSOpenPanel on macOS) — MIT.
   tauri-plugin-fs is a dependency of the dialog plugin only; it is not registered as a plugin,
   so the webview is granted no filesystem permission.
-- **cpal** (sound-card audio transport) — MIT OR Apache-2.0.
+- **cpal** (sound-card audio transport) — Apache-2.0.
 - **opus** / **opusic-sys** (the Opus codec for Nexus Remote's station audio; `opusic-sys`
   carries and statically links the libopus C source) — MIT OR Apache-2.0, and BSD-3-Clause.
   The **cmake** build-script crate (MIT OR Apache-2.0) arrives with them. libopus itself is

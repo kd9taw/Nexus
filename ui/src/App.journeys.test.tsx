@@ -200,7 +200,7 @@ describe('an untouched wizard writes nothing', () => {
   it('re-run from Settings and finished without a change: the stored file is exactly as it was', async () => {
     const before = JSON.stringify(backend.stored)
     await rerun()
-    for (let i = 0; i < 3; i++) next()
+    for (let i = 0; i < 4; i++) next()
     fireEvent.click(screen.getByRole('button', { name: /^Finish/ }))
     await waitFor(() => expect(screen.queryByRole('heading', { name: EN['setup.finish.title'] })).toBeNull())
     await settle()
@@ -222,8 +222,8 @@ describe('an untouched wizard writes nothing', () => {
     const before = { ...structuredClone(backend.stored), setupWizardSeen: true }
     await mount()
     await screen.findByRole('heading', { name: EN['setup.about.title'] })
-    // About you → Look and feel → station → rig → log → the last step.
-    for (let i = 0; i < 5; i++) next()
+    // About you → Look and feel → station → rig → log → layout → the last step.
+    for (let i = 0; i < 6; i++) next()
     fireEvent.click(screen.getByRole('button', { name: /^Finish/ }))
     await waitFor(() => expect(backend.writes).toEqual(['markSetupWizardSeen']))
     await settle()
@@ -242,7 +242,7 @@ describe('a wizard that changes things writes them in order', () => {
     next()
     next()
     fireEvent.change(screen.getByRole('textbox', { name: EN['setup.station.callsign.label'] }), { target: { value: 'k1ab' } })
-    for (let i = 0; i < 3; i++) next()
+    for (let i = 0; i < 4; i++) next()
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${EN['setup.finish.license.technician']}`) }))
     fireEvent.click(screen.getByRole('button', { name: /^Finish/ }))
     await waitFor(() => expect(backend.writes.filter((w) => w !== 'markSetupWizardSeen')).toEqual(['setSettings', 'setLicenseClass', 'setExperienceLevel']))

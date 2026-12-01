@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { renderHook } from '@testing-library/react'
+import { cleanup, renderHook } from '@testing-library/react'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, join } from 'node:path'
-import { autoFloor, fitScale, fieldFitScale, naturalFor } from './useScale'
+import { autoFloor, fitScale, fieldFitScale, naturalFor, scaleCeiling, useScale } from './useScale'
+import { __resetLayoutForTests, currentLayout } from './features/layout'
 import { useTextSize } from './useTextSize'
 import { useDensity } from './useDensity'
 import { useTheme } from './useTheme'
@@ -594,5 +595,75 @@ describe('index.html preseed: the built-in themes', () => {
       }
     }
     reset()
+  })
+})
+
+// THE LAYOUT, Full or Simple (features/layout): the seed sets the attribute, reads SIMPLE'S OWN scale choice and
+// applies Simple's floor, so a Simple launch never paints one frame of the shrunk Full window. The seed's copy is
+// held to the hook's first answer (`useScale`'s initial state), window by window and choice by choice.
+describe('index.html preseed — the layout', () => {
+  const zoom = () => Number(document.documentElement.style.getPropertyValue('--ui-zoom'))
+  const layoutAttr = () => document.documentElement.getAttribute('data-layout')
+  const WINDOWS: [number, number][] = [[900, 600], [1024, 600], [1280, 720], [1366, 768], [1536, 864], [1920, 1080], [2560, 1440], [3440, 1440]]
+
+  afterEach(() => {
+    cleanup()
+    __resetLayoutForTests()
+    document.documentElement.removeAttribute('data-layout')
+  })
+
+  it.each([
+    [null, 'full'],
+    ['full', 'full'],
+    ['simple', 'simple'],
+    ['Simple', 'full'],
+    ['compact', 'full'],
+  ] as const)('stored %s paints data-layout=%s, as features/layout reads it', (stored, want) => {
+    if (stored !== null) localStorage.setItem('nexus-layout', stored)
+    __resetLayoutForTests()
+    runPreseed()
+    expect(layoutAttr()).toBe(want)
+    expect(currentLayout()).toBe(want)
+  })
+
+  for (const [w, h] of WINDOWS) {
+    for (const simpleMode of [null, 'auto', '65', '80', '100', '125', '175'] as const) {
+      it(`Simple at ${w}×${h}, Simple's choice ${simpleMode ?? 'none'}: the seed is the hook's first scale, and never below 100 %`, () => {
+        localStorage.setItem('nexus-layout', 'simple')
+        // Full's own pin must not be what Simple paints.
+        localStorage.setItem('nexus-ui-scale-mode', '70')
+        if (simpleMode !== null) localStorage.setItem('nexus-ui-scale-mode-simple', simpleMode)
+        __resetLayoutForTests()
+        setWin(w, h)
+        runPreseed()
+        const seeded = zoom()
+        const { result } = renderHook(() => useScale())
+        // The seed applies a pin verbatim and leaves the comfort ceiling to the hook (as it always did for Full),
+        // so the two are compared under that ceiling.
+        expect(Math.min(seeded * 100, scaleCeiling(w, h)), 'seed vs hook').toBe(result.current.scale)
+        expect(seeded).toBeGreaterThanOrEqual(1)
+      })
+    }
+  }
+
+  it('Full is not floored by it: a laptop window still seeds what it seeded before there were layouts', () => {
+    setWin(1366, 768)
+    runPreseed()
+    const before = zoom()
+    localStorage.setItem('nexus-layout', 'full')
+    runPreseed()
+    expect(zoom()).toBe(before)
+    localStorage.setItem('nexus-ui-scale-mode-simple', '175')
+    runPreseed()
+    expect(zoom(), 'Simple’s choice is never read in Full').toBe(before)
+  })
+
+  it('a pop-out is not floored in Simple: its window is sized for its content', () => {
+    localStorage.setItem('nexus-layout', 'simple')
+    window.history.replaceState(null, '', '/?panel=waterfall')
+    setWin(380, 180)
+    runPreseed()
+    expect(zoom()).toBe(0.65)
+    expect(layoutAttr()).toBe('simple')
   })
 })

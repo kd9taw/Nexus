@@ -218,9 +218,9 @@ async function mountStation() {
   localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'everything', enabled: {} }))
   await mount('#settings')
 }
-/** Station → rig → log → the licence step. */
+/** Station → rig → log → layout → the licence step. */
 const toLicenceStep = () => {
-  for (let i = 0; i < 3; i++) next()
+  for (let i = 0; i < 4; i++) next()
 }
 
 describe('re-running setup keeps the licence class', () => {
@@ -315,8 +315,8 @@ describe('the first run on a new install', () => {
   async function firstRunToLicenceStep() {
     await mount('#operate')
     await screen.findByRole('heading', { name: EN['setup.about.title'] })
-    // About you → Look and feel → station → rig → log → the licence step.
-    for (let i = 0; i < 5; i++) next()
+    // About you → Look and feel → station → rig → log → layout → the licence step.
+    for (let i = 0; i < 6; i++) next()
   }
 
   it('left alone, the station holds Outside the US', async () => {

@@ -215,11 +215,11 @@ async function wizard(screen, locale, control) {
     await sleep(800)
     if (control) await p.css(FLOW)
     const steps = []
-    // About you, Look and feel, Station, Radio, Log, Finish: measured at the top and at the foot of each step.
-    for (let i = 0; i < 6; i++) {
+    // About you, Look and feel, Station, Radio, Log, Layout, Finish: measured at the top and at the foot of each step.
+    for (let i = 0; i < 7; i++) {
       await sleep(250)
       steps.push([await p.evaluate(WIZ('top')), await p.evaluate(WIZ('foot'))])
-      if (i === 5) break
+      if (i === 6) break
       const moved = await p.evaluate(`(() => { const d = document.querySelector('.ui-dialog'); const b = d?.querySelector('.wizard-actions .wizard-go'); if (!b || b.disabled) return false; b.click(); return true })()`)
       if (!moved) break
     }

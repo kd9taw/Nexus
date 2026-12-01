@@ -833,6 +833,8 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'pane', 'layout', 'clock', 'local time', 'time zone', 'utc',
       // #554: the date format beside Language.
       'date format', 'date', 'dd-mm-yyyy', 'mm-dd-yyyy', 'yyyy-mm-dd', 'iso date',
+      // The layout, Full or Simple (features/layout): the words for a screen that shows too much.
+      'simple layout', 'full layout', 'simple', 'small screen', 'laptop',
       // #343: the TX meters' look, Bars or Needle.
       'needle', 'needle meter', 'analog meter', 'analogue meter', 'peak hold', 'meter style'],
   },
