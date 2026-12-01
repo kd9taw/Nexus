@@ -987,7 +987,28 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
         </>
       )}
 
-      {onLook && <WizardLook {...look} />}
+      {onLook && (
+        <WizardLook
+          {...look}
+          // RE-RUN ONLY: the way on to Settings ▸ Appearance closes the wizard, so it KEEPS what was
+          // edited on the station, rig and log steps: the same write Finish makes (the draft and the
+          // licence class), without the last step's offers (packs, the guide, the walk), which this
+          // press never showed. Where Finish could not be pressed (a malformed grid, a radio with no
+          // keying picked) nothing is written and nothing is lost: the press goes to that step.
+          onOpenAppearance={
+            look.onOpenAppearance &&
+            (() => {
+              if (gridState === 'bad' || keyingMissing) {
+                setLead(null)
+                setStep(gridState === 'bad' ? 0 : 1)
+                return
+              }
+              onApply(preset.profiles, 'operate', preset.extraOn, license === heldLicense ? null : license, draft(), experience)
+              look.onOpenAppearance?.()
+            })
+          }
+        />
+      )}
 
       {lead === null && step === 0 && (
         <>

@@ -18,11 +18,13 @@
 //     dial in a display well, a scope trace, three decodes, the mode keys), so it follows the pick,
 //     Text size and every readability mode with the rest of the window. It is a picture: nothing in
 //     it can be pressed, a screen reader is not shown it, and it holds no transmit control.
-//   · THE COLUMN ON THE LEFT IS WORDS AND THE PICTURE; THE CARDS ARE ON THE RIGHT. Stop TX stays
-//     clickable above every dialog, at its own place (components/StopLayer.tsx), and over the FT
-//     screen a first run opens on, that place is this box's left side. So what stands there is the
-//     picture, not a card: Stop TX may lie over part of a picture, never over a choice. (Where the box
-//     is too narrow for two columns the cards go under the column, and the layer is the layer.)
+//   · THE COLUMN ON THE LEFT IS WORDS AND THE PICTURE, AND NOTHING THERE CAN BE PRESSED; EVERY CHOICE
+//     (Text size, the cards, the way to Settings) IS ON THE RIGHT. Stop TX stays clickable above every
+//     dialog, at its own place (components/StopLayer.tsx), and over the FT screen a first run opens
+//     on, that place is this box's left side. The left column is at least as wide as it takes for the
+//     right one to begin past Stop TX (styles.css .wizard-look-side), and the two never wrap, so at
+//     every scroll position Stop TX may lie over the words or the picture, never over a choice. The
+//     first-run probe scrolls the step end to end and holds it.
 //   · THE FINER OPTIONS STAY IN SETTINGS (motion, contrast, Night, the colour roles): this step says
 //     where, and on a re-run from Settings its last line is the way there.
 import { t } from '../i18n'
@@ -103,6 +105,8 @@ export function WizardLook({ theme, skin, onTheme, onSkin, textSize, onTextSize,
         <h2 className="wizard-title">{t('setup.look.title')}</h2>
         <p className="wizard-sub">{t('setup.look.sub')}</p>
         <LookPreview />
+      </div>
+      <div className="wizard-look-main">
         <div className="wizard-look-size">
           <span className="wizard-look-size-label" id="wizard-look-size">
             {t('settings.workspace.textSize.label')}
@@ -121,6 +125,7 @@ export function WizardLook({ theme, skin, onTheme, onSkin, textSize, onTextSize,
             ))}
           </div>
         </div>
+        <ThemeSwitcher theme={theme} skin={skin} onChange={onTheme} onSkinChange={onSkin} preview idBase="wizard-look" />
         <p className="wizard-license-sub wizard-look-more">
           {t('setup.look.more.hint')}{' '}
           {onOpenAppearance ? (
@@ -132,7 +137,6 @@ export function WizardLook({ theme, skin, onTheme, onSkin, textSize, onTextSize,
           )}
         </p>
       </div>
-      <ThemeSwitcher theme={theme} skin={skin} onChange={onTheme} onSkinChange={onSkin} preview idBase="wizard-look" />
     </div>
   )
 }

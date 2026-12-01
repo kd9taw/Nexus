@@ -14,6 +14,11 @@
 //      cannot check: the pictures are painted by the stylesheet, not by the component. PICKING REPAINTS: a
 //      card pressed changes the dialog's own background to that theme's panel colour, at once. Its control:
 //      a picture stripped of its theme must stop matching, or the comparison proves nothing;
+//   1c. STOP TX NEVER LIES OVER A CHOICE ON LOOK AND FEEL: Stop TX stays clickable above every dialog at its
+//      own place (StopLayer's mirror), and over the FT screen a first run opens on, that place is the box's
+//      left side. At every scroll position of the step, the mirror's box meets no theme card, no Text size
+//      chip and no wizard button. Its control: the side column's floor taken away
+//      (`.wizard-look-side { flex-basis: 0 }`) must put a card under the mirror;
 //   2. FINISH: after "New to the hobby" and Next through the steps, the guide and walk offers are ticked and
 //      Finish is reachable; Finish writes the answer (newToHobby) through its writer;
 //   3. GUIDE, THEN WALK: the Getting started guide opens first; closed, the first-contact walk opens, its
@@ -89,8 +94,8 @@ const ABOUT = (control) => `(() => { ${HELPERS}
 // The colour a CSS colour string paints, as "r,g,b" (the page's own parser: a canvas pixel).
 const LOOK_HELPERS = `
   const rgb = (c) => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = '#000'; x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3).join(',') }
-  // Any point of the control its own: Stop TX stays clickable above a dialog at its own place (StopLayer), so it
-  // may lie over part of a card; a card is lost only when none of it can be pressed.
+  // Any point of the control its own (a card is lost only when none of it can be pressed). That Stop TX lies over
+  // no part of a choice is its own, stricter check: STOP below.
   const pressable = (el) => {
     if (!el) return false
     el.scrollIntoView({ block: 'nearest' })
@@ -167,6 +172,48 @@ const CARD = (control) => `(() => { ${HELPERS}
     page: wider(document.scrollingElement),
   }
 })()`
+
+// Every scroll position of the Look and feel step, from the top to the end, 4 px at a time: the choices
+// under a Stop TX mirror at any of them. With `control`, the side column's floor is taken away first.
+const STOP = (control) => `(async () => {
+  const d = document.querySelector('.ui-dialog.setup-wizard-look')
+  if (!d) return null
+  const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+  const planted = document.createElement('style')
+  if (${control}) { planted.textContent = '.wizard-look-side { flex-basis: 0 !important }'; document.head.appendChild(planted); await frame() }
+  const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+  const name = (e) => (e.querySelector('.theme-card-name')?.textContent ?? e.textContent).trim()
+  const under = new Set()
+  let mirrors = 0
+  // Whether a mirror stands over the box at all: on a wide window the box is clear of Stop TX by its place alone.
+  const box = d.getBoundingClientRect()
+  let overBox = false
+  const max = Math.max(0, d.scrollHeight - d.clientHeight)
+  for (let y = 0; ; y = Math.min(max, y + 4)) {
+    d.scrollTop = y
+    await frame()
+    const stops = [...document.querySelectorAll('.stop-layer [data-stop-mirror]')].map((m) => m.getBoundingClientRect()).filter((q) => q.width > 0)
+    mirrors = Math.max(mirrors, stops.length)
+    overBox ||= stops.some((m) => meets(m, box))
+    for (const c of d.querySelectorAll('.theme-card, .wizard-look-size .theme-chip, .wizard-actions button')) {
+      const q = c.getBoundingClientRect()
+      if (q.width > 0 && stops.some((m) => meets(q, m))) under.add(name(c) + ' at scroll ' + Math.round(d.scrollTop))
+    }
+    if (y >= max) break
+  }
+  d.scrollTop = 0
+  planted.remove()
+  await frame()
+  return { mirrors, overBox, under: [...under] }
+})()`
+function stopFaults(m) {
+  if (!m) return ['Look and feel was not on screen for the Stop TX check']
+  const f = []
+  // No mirror at all would pass the check by measuring nothing: over the FT screen there is always one.
+  if (m.mirrors < 1) f.push('no Stop TX mirror stands over Look and feel, so nothing was measured')
+  for (const u of m.under) f.push(`Stop TX lies over the choice "${u}"`)
+  return f
+}
 
 const CLICK = (re) => `(() => { ${HELPERS}
   const d = document.querySelector('.ui-dialog'); const b = buttonNamed(d, ${re}); if (!b) return false; b.click(); return true })()`
@@ -327,6 +374,7 @@ async function run(size, control) {
     if (!(await until(LOOK(false)))) return { error: 'the wizard never showed Look and feel after About you' }
     await sleep(500)
     if (control) {
+      const stop = await evaluate(STOP(true))
       const look = await evaluate(LOOK(true))
       for (let i = 0; i < 4; i++) { await evaluate(CLICK('/^Next/')); await sleep(250) }
       await evaluate(CLICK('/^Finish/'))
@@ -342,11 +390,12 @@ async function run(size, control) {
       await until(CARD(false))
       await sleep(500)
       const card = await evaluate(CARD(true))
-      return { about, look, walk, card }
+      return { about, look, stop, walk, card }
     }
     // The pictures on a dark page, then a pick of each kind, then the pictures again on a light page. It ends
     // on Dark, the theme the rest of this probe is measured in.
     const look = await evaluate(LOOK(false))
+    const stop = await evaluate(STOP(false))
     const picks = []
     for (const name of ['Lagoon', 'Amber LCD', 'Paper']) picks.push([name, await evaluate(PICK(name))])
     const lookLight = await evaluate(LOOK(false))
@@ -398,13 +447,14 @@ async function run(size, control) {
       await sleep(1200)
       cardAgain = await evaluate(`!!document.querySelector('.ui-dialog.shell-look')`)
     }
-    return { about, look, picks, lookLight, backToDark, finish, written, guide, errs, walk, walkWhy, walkGone, fold, foldWhy, opened, card, chose, cardAgain }
+    return { about, look, stop, picks, lookLight, backToDark, finish, written, guide, errs, walk, walkWhy, walkGone, fold, foldWhy, opened, card, chose, cardAgain }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
 }
 
 let code = 0
+let stopControls = 0
 try {
   for (const size of SIZES) {
     const tag = size.name
@@ -415,7 +465,7 @@ try {
       code = 2
       continue
     }
-    const red = [...aboutFaults(r.about), ...lookFaults(r.look), ...lookFaults(r.lookLight)]
+    const red = [...aboutFaults(r.about), ...lookFaults(r.look), ...lookFaults(r.lookLight), ...stopFaults(r.stop)]
     if (r.look.pageTheme !== 'dark' || r.lookLight.pageTheme !== 'light') red.push(`the pictures were read on a ${r.look.pageTheme} page and a ${r.lookLight.pageTheme} one, not dark and light`)
     for (const [name, p] of r.picks) {
       if (!p) red.push(`no card named ${name}`)
@@ -463,7 +513,16 @@ try {
     const caughtLook = lookSeen.filter((s) => s.includes('sideways'))
     const caughtPaint = lookSeen.filter((s) => s.includes('does not paint'))
     const caughtCard = c.card ? cardFaults(c.card).filter((s) => s.includes('sideways')) : []
-    console.log(`firstrun-probe: CONTROL ${tag}: about ${JSON.stringify(caughtAbout)} look ${JSON.stringify(caughtLook)} paint ${JSON.stringify(caughtPaint)} walk ${JSON.stringify(caughtWalk)} card ${JSON.stringify(caughtCard)}`)
+    const caughtStop = c.stop ? stopFaults(c.stop).filter((s) => s.startsWith('Stop TX lies over')) : []
+    console.log(`firstrun-probe: CONTROL ${tag}: about ${JSON.stringify(caughtAbout)} look ${JSON.stringify(caughtLook)} paint ${JSON.stringify(caughtPaint)} walk ${JSON.stringify(caughtWalk)} card ${JSON.stringify(caughtCard)} stop ${c.stop?.overBox ? JSON.stringify(caughtStop.slice(0, 2)) : '(Stop TX is clear of the box here)'}`)
+    // The floor's control can only fail where Stop TX stands over the box; it must, at least at the smallest window.
+    if (c.stop?.overBox) {
+      stopControls++
+      if (!caughtStop.length) {
+        console.error(`firstrun-probe: CONTROL FAILED at ${tag} — the side column's floor taken away put no choice under Stop TX; the check cannot fail`)
+        code = code || 1
+      }
+    }
     if (!caughtAbout.length || !caughtWalk.length || !caughtLook.length || !caughtCard.length) {
       console.error(`firstrun-probe: CONTROL FAILED at ${tag} — a planted overflow was not seen; the check cannot fail`)
       code = code || 1
@@ -473,7 +532,11 @@ try {
       code = code || 1
     }
   }
-  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the "Make Nexus yours" card once with both buttons on screen and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}; each control caught`)
+  if (!stopControls) {
+    console.error('firstrun-probe: CONTROL FAILED — Stop TX stood over the Look and feel box at no size, so its floor was never tested')
+    code = code || 1
+  }
+  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable and Stop TX over no card, chip or button at any scroll, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the "Make Nexus yours" card once with both buttons on screen and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

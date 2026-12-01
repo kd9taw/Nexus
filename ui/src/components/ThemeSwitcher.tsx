@@ -34,9 +34,9 @@ const THUMB_DIAL = '14.074'
  *  styles.css select on, on any element, so every colour in the picture is the cascade's own value
  *  for that theme by day and none is written here. It reads nothing from the document, so it is the
  *  only place outside <html> that carries them (useTheme and useSkin stay the page's one writer). */
-export function ThemeThumb({ base, skin }: { base: Theme; skin?: SkinId }) {
+export function ThemeThumb({ base, skin, title }: { base: Theme; skin?: SkinId; title?: string }) {
   return (
-    <span className="theme-thumb" data-theme={base} data-skin={skin} aria-hidden="true">
+    <span className="theme-thumb" data-theme={base} data-skin={skin} title={title} aria-hidden="true">
       <span className="theme-thumb-dial">{THUMB_DIAL}</span>
       <span className="theme-thumb-panel">
         <span className="theme-thumb-text" />
@@ -80,6 +80,12 @@ interface CardProps {
   onPick: () => void
 }
 
+/** A look's name, read from its table entry: the card's name, and the hover title of its picture in the
+ *  "Make Nexus yours" strip (shell/MakeYours.tsx), so both read one key in one place. */
+export function lookName(labelKey: MessageKey): string {
+  return t(labelKey)
+}
+
 /** One card: the name, and under it a one-line personality. A card's accessible name is the name
  *  alone and its line is its description, so a screen reader says "Dark, toggle button, pressed"
  *  and then the line, not one run-on string. A built-in theme's card also shows a swatch of its
@@ -97,7 +103,7 @@ function Card({ uid, labelKey, lineKey, titleKey, swatch, thumb, pressed, onPick
     >
       {thumb}
       <span className="theme-card-name" id={`${uid}-name`}>
-        {t(labelKey)}
+        {lookName(labelKey)}
       </span>
       <span className="theme-card-line" id={`${uid}-line`}>
         {t(lineKey)}

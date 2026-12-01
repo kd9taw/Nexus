@@ -82,6 +82,12 @@ describe('the card, in the app shell', () => {
     // Light, Dark and every built-in theme, each a picture painted by its own theme.
     const looks = [...c.querySelectorAll('.theme-thumb')].map((t) => t.getAttribute('data-skin') ?? t.getAttribute('data-theme'))
     expect(looks).toEqual(['light', 'dark', ...SKINS.map((s) => s.id)])
+    // Each picture names its theme on hover: at this size several dark looks are alike.
+    expect([...c.querySelectorAll('.theme-thumb')].map((t) => t.getAttribute('title'))).toEqual([
+      EN['theme.light.label'],
+      EN['theme.dark.label'],
+      ...SKINS.map((s) => EN[s.labelKey]),
+    ])
     fireEvent.click(screen.getByRole('button', { name: EN['frame.look.open'] }))
     expect(openLook).toHaveBeenCalledTimes(1)
     expect(card()).toBeNull()

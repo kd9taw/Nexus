@@ -3,7 +3,7 @@
 // using Nexus before the setup wizard had its Look and feel step; never from a menu, because the
 // gallery it points at is always in Settings ▸ Appearance.
 import { Dialog } from '../components/ui/Dialog'
-import { ThemeThumb } from '../components/ThemeSwitcher'
+import { ThemeThumb, lookName } from '../components/ThemeSwitcher'
 import { SKINS } from '../features/skins'
 import { t } from '../i18n'
 
@@ -27,12 +27,13 @@ export function MakeYours({ open, onChoose, onDismiss }: Props) {
       className="shell-look"
     >
       {/* Every look as a small picture of itself, painted by the sheet (ThemeThumb): Light and Dark,
-          then each built-in theme in the gallery's order. Pictures only; the gallery has the cards. */}
+          then each built-in theme in the gallery's order. Pictures only; the gallery has the cards. At
+          this size Dark, Midnight, Console and Blue VFD look alike, so each names its theme on hover. */}
       <div className="shell-look-strip" aria-hidden="true">
-        <ThemeThumb base="light" />
-        <ThemeThumb base="dark" />
+        <ThemeThumb base="light" title={t('theme.light.label')} />
+        <ThemeThumb base="dark" title={t('theme.dark.label')} />
         {SKINS.map((s) => (
-          <ThemeThumb key={s.id} base={s.base} skin={s.id} />
+          <ThemeThumb key={s.id} base={s.base} skin={s.id} title={lookName(s.labelKey)} />
         ))}
       </div>
       <p className="shell-look-later">{t('frame.look.later')}</p>

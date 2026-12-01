@@ -48,16 +48,17 @@ interface HostProps {
   firstRun?: boolean
   onSkip?: () => void
   onOpenAppearance?: () => void
+  onApply?: (...args: unknown[]) => void
 }
 /** The wizard as App mounts it: App's three hooks, handed down. */
-function Host({ firstRun = true, onSkip = () => {}, onOpenAppearance }: HostProps) {
+function Host({ firstRun = true, onSkip = () => {}, onOpenAppearance, onApply = () => {} }: HostProps) {
   const [theme, setTheme, choice] = useTheme()
   const [skin, setSkin] = useSkin(theme)
   const [textSize, setTextSize] = useTextSize()
   return (
     <SetupWizard
       settings={null}
-      onApply={() => {}}
+      onApply={onApply}
       onTestCat={() => Promise.resolve({} as never)}
       onSkip={onSkip}
       askExperience={firstRun}
@@ -202,6 +203,32 @@ describe('the Look and feel step: what it offers', () => {
     fireEvent.click(screen.getByRole('button', { name: EN['setup.nav.back'] }))
     fireEvent.click(screen.getByRole('button', { name: EN['setup.look.more'] }))
     expect(open).toHaveBeenCalledTimes(1)
+  })
+
+  it('on a re-run the link keeps the station edits: they are applied as Finish applies them, then Appearance opens', () => {
+    const order: string[] = []
+    const apply = vi.fn((..._a: unknown[]) => order.push('apply'))
+    const open = vi.fn(() => order.push('open'))
+    render(<Host firstRun={false} onApply={apply} onOpenAppearance={open} />)
+    fireEvent.change(screen.getByRole('textbox', { name: EN['setup.station.callsign.label'] }), { target: { value: 'W1AW' } })
+    fireEvent.change(screen.getByRole('textbox', { name: new RegExp('^' + EN['setup.station.grid.label']) }), { target: { value: 'FN31' } })
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.nav.back'] }))
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.look.more'] }))
+    expect(order).toEqual(['apply', 'open'])
+    expect(apply.mock.calls[0][4]).toMatchObject({ mycall: 'W1AW', mygrid: 'FN31' })
+  })
+
+  it('on a re-run with a malformed grid the link writes nothing and goes to the station, where the grid is', () => {
+    const apply = vi.fn()
+    const open = vi.fn()
+    render(<Host firstRun={false} onApply={apply} onOpenAppearance={open} />)
+    fireEvent.change(screen.getByRole('textbox', { name: new RegExp('^' + EN['setup.station.grid.label']) }), { target: { value: 'ZZ99zz9' } })
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.nav.back'] }))
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.look.more'] }))
+    expect(apply).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    expect(screen.getByRole('heading', { name: EN['setup.station.title'] })).toBeTruthy()
+    expect((screen.getByRole('textbox', { name: new RegExp('^' + EN['setup.station.grid.label']) }) as HTMLInputElement).value).toBe('ZZ99zz9')
   })
 })
 

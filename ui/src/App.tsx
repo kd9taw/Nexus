@@ -4652,7 +4652,8 @@ function App() {
               rerun={!wizardAsks}
               // Look and feel: App's own picks and setters, so a card pressed there is a pick here.
               // Its way on to Settings is given on a re-run only (it closes the wizard, which a first
-              // run must not do by a stray click).
+              // run must not do by a stray click). The wizard applies the run's edits first, through
+              // onApply, which closes it; this only opens the page.
               look={{
                 theme: themeChoice,
                 skin,
@@ -4662,10 +4663,7 @@ function App() {
                 onTextSize: setTextSize,
                 onOpenAppearance: wizardAsks
                   ? undefined
-                  : () => {
-                      handleWizardSkip()
-                      openSettingsAt('theme')
-                    },
+                  : () => openSettingsAt('theme'),
               }}
             />
           )}
