@@ -10,7 +10,8 @@
 //   3  every NOW chip is behind the "Now" button
 //   4  the dial readout is shortened
 //   5  the bar's spacing is tightened
-//   6  the brand word is gone (the last thing that is not a reading or a control)
+//   6  the brand word is gone (the last thing that is not a reading or a control), and the UTC
+//      clock's unit word with it (its tooltip keeps it)
 // The callsign, the areas, the TX lamp, CAT, UTC and the Dashboard switch are never part of it: the
 // switch stays in the line at every level, as its icon from level 2. If level 6 still does not
 // fit (a small window, a long language, two radios and a second clock), the bar wraps onto another
