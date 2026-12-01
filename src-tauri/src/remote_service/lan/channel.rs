@@ -683,9 +683,15 @@ where
             // verifier admits both lists, and this is where the log list alone is read.
             let book = &shared.desk.as_ref().ok_or(())?.book;
             let Some(device) = book.logs(&pin).filter(|d| identifier(d)) else {
-                // Told, and NOT counted against its address: TLS already proved a key this station
-                // knows, so a role it no longer holds is the shack's word, not brute force, and must
-                // never lock the same computer's Remote out of this address.
+                // ⛔ A key neither list holds (TLS took it only for a pairing or an enrolment
+                // window): a failed handshake like any other, counted against its address.
+                if book.paired(&pin).is_none() {
+                    refused(peer, "its key is not paired here");
+                    return Err(());
+                }
+                // Told, and NOT counted against its address: a computer paired here to operate,
+                // whose logging is no longer, holds a role the shack took away, not brute force,
+                // and must never lock its own Remote out of this address.
                 refused(peer, "its key may not log here, or no longer");
                 return told(socket, "notLogging").await;
             };

@@ -807,3 +807,63 @@ async fn with_remote_off_a_hello_is_told_and_never_locks_out_the_log() {
     ));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// ★ A KEY NEITHER LIST HOLDS, AT THE LOG: with the pairing window open, TLS takes an unknown key
+/// for the pairing; its log open is refused and COUNTED against its address, as any failed
+/// handshake. CONTROL: a computer that may operate but no longer log is told, and not counted.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unknown_keys_log_open_is_counted() {
+    let s = shack(home());
+    let dir = home_on(&s);
+    let book = s.shared.desk.as_ref().unwrap().book.clone();
+    book.open(Instant::now(), 0).unwrap();
+    let stranger = Computer::new();
+    let (_stop, stop) = watch::channel(false);
+    for i in 0..FAILURES_BEFORE_IGNORED {
+        let (task, socket) = dial(
+            &s,
+            &stranger.key,
+            &format!("192.168.1.41:{}", 50000 + i),
+            stop.clone(),
+        )
+        .await;
+        if let Ok(mut socket) = socket {
+            send(&mut socket, log_open()).await;
+            let _ = tokio::time::timeout(Duration::from_secs(2), socket.next()).await;
+        }
+        let _ = tokio::time::timeout(Duration::from_secs(3), task).await;
+    }
+    assert!(
+        s.shared
+            .gate
+            .admit("192.168.1.41".parse().unwrap(), Instant::now())
+            .is_err(),
+        "an unknown key's log opens were never counted"
+    );
+    // CONTROL: operate, not log: told, and its address still admitted after as many.
+    let c = logger(&s);
+    book.grant(&c.device, Role::Operate).unwrap();
+    assert!(book.drop_role(&c.device, Role::Log));
+    for i in 0..FAILURES_BEFORE_IGNORED {
+        let (task, socket) = dial(
+            &s,
+            &c.key,
+            &format!("192.168.1.42:{}", 50000 + i),
+            stop.clone(),
+        )
+        .await;
+        let mut socket = socket.unwrap();
+        send(&mut socket, log_open()).await;
+        assert_eq!(
+            next(&mut socket).await,
+            json!({"type":"refused","reason":"notLogging"})
+        );
+        let _ = tokio::time::timeout(Duration::from_secs(3), task).await;
+    }
+    assert!(s
+        .shared
+        .gate
+        .admit("192.168.1.42".parse().unwrap(), Instant::now())
+        .is_ok());
+    let _ = std::fs::remove_dir_all(dir);
+}
