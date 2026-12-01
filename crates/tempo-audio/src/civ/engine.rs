@@ -843,6 +843,9 @@ pub(crate) mod tests_support {
         /// Fault injection — the next N Sub selects (`07 D1`) TAKE (the band is selected) but
         /// get no answer: the one fault in which a select reads as failed and has landed.
         pub drop_sub_select: u32,
+        /// Fault injection — the next N Main selects (`07 D0`) get no answer and do not take: a
+        /// radio gone dead inside a Sub window, its hand-back unanswered.
+        pub drop_main_select: u32,
         /// THE `1A 05` MENU, item → its one data byte. A read of an item held here is answered
         /// `1A 05 <item> <value>`; a read of any other item is refused (`FA`), the way a radio
         /// answers an item its menu does not have. A write is stored, so a test that must see
@@ -1024,6 +1027,10 @@ pub(crate) mod tests_support {
             }
             // [MAIN/SUB] band selection; the A/B forms just ack.
             (0x07, Some(0xD0)) => {
+                if r.drop_main_select > 0 {
+                    r.drop_main_select -= 1;
+                    return Some((SILENT, Vec::new()));
+                }
                 if r.nak_main_select > 0 {
                     r.nak_main_select -= 1;
                     Some((0xFA, Vec::new()))
@@ -1465,6 +1472,7 @@ pub(crate) mod tests_support {
                         drop_filter_width_writes: 0,
                         drop_sub_reads: 0,
                         drop_sub_select: 0,
+                        drop_main_select: 0,
                         menus: std::collections::BTreeMap::new(),
                         acted: Vec::new(),
                         wire: Vec::new(),

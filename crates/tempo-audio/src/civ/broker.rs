@@ -46,7 +46,9 @@
 //! ([`CivBackend::selection_stranded`]): a new key (`T 1`, `b`) is then REFUSED, nothing sent,
 //! never repaired in front of the carrier. An IC-9700 backend starts that way, since a Sub window
 //! cut short leaves the radio on Sub where a new backend cannot see it; its first dial poll puts
-//! Main back.
+//! Main back. Every Sub window counts that way too, from just before its select until Main is
+//! back, so another client's key cannot land inside one. The radio loop's `Rig` reads the same
+//! flag ([`CivDaemon::stranded_flag`]) and refuses a key on a line this daemon never sees.
 //!
 //! ## Whether this daemon may key at all
 //!
@@ -72,7 +74,7 @@
 //! tries once per 2.5 s there. A real COM port keeps the serial bus's 300 ms and one try.
 
 use std::net::{SocketAddr, TcpListener};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -327,8 +329,15 @@ pub struct CivBackend {
     keys_written: std::sync::atomic::AtomicU64,
     /// [`SatSplit::sel_stray`], readable without the band lock: the keying path takes no lock,
     /// and it refuses a new key while the selection may stand on Sub
-    /// ([`RigBackend::try_set_ptt`]). Written only beside `sel_stray`, by [`Self::mark_stray`].
-    stranded: AtomicBool,
+    /// ([`RigBackend::try_set_ptt`]). Written beside `sel_stray` by [`Self::mark_stray`], and
+    /// set alone for the length of a Sub window ([`Self::on_receiver`]), whose own hand-back
+    /// clears it. Shared ([`CivDaemon::stranded_flag`]) so the radio loop's `Rig` refuses a key
+    /// on a line CAT does not carry (serial RTS/DTR, VOX) on the same word.
+    stranded: Arc<AtomicBool>,
+    /// The last Sub window's hand-back went unanswered (no reply at all, as opposed to a
+    /// refusal): [`Self::read_sub`] then skips its immediate second try, which a radio that has
+    /// gone quiet would only hold the loop for one more deadline over.
+    restore_unanswered: AtomicBool,
 }
 
 /// The operator's filter memories a mode change can land in, for [`CivBackend::fil_memory`]: an
@@ -401,7 +410,8 @@ impl CivBackend {
             keying: KeyingPolicy::Allowed,
             retry_unkey: false,
             keys_written: std::sync::atomic::AtomicU64::new(0),
-            stranded: AtomicBool::new(held),
+            stranded: Arc::new(AtomicBool::new(held)),
+            restore_unanswered: AtomicBool::new(false),
         }
     }
 
@@ -921,6 +931,14 @@ impl CivBackend {
                 // back at once, so a quiet radio holds Sub — and the loop, with a key or Stop
                 // that arrives meanwhile — for one deadline, not one per frame. A refusal is an
                 // answer: the window carries on past it.
+                //
+                // ⛔ THE WINDOW COUNTS AS STRANDED FROM JUST BEFORE THE SUB SELECT UNTIL MAIN IS
+                // BACK. `try_set_ptt` takes no band lock, so a key from another client of this
+                // daemon (WSJT-X or a logger on Nexus's CAT port) could land between `07 D1` and
+                // `07 D0` and go out with Sub selected. Marked here, it is refused with nothing
+                // sent, as any key on a stranded selection is; an unkey and Stop still pass. The
+                // hand-back below clears it (`restore_main`), or keeps it on a refused one.
+                self.stranded.store(true, Ordering::SeqCst);
                 let out = self.select("Sub").then(|| {
                     let mut quiet = false;
                     frames
@@ -953,7 +971,12 @@ impl CivBackend {
     /// dial so the engine's state cache holds Main's frequency again, in case a transceive
     /// push during the Sub window folded the Sub's in. Callers hold the band lock.
     fn restore_main(&self, g: &mut SatSplit) -> bool {
-        let restored = self.select("Main");
+        let back = commands::select_vfo(self.addr, "Main").map(|f| self.h.transact(f, Expect::Ack));
+        let restored = matches!(back, Some(Ok(_)));
+        self.restore_unanswered.store(
+            matches!(back, Some(Err(CivError::Timeout | CivError::Gone))),
+            Ordering::SeqCst,
+        );
         self.mark_stray(g, !restored);
         if restored {
             let _ = self.read(commands::read_freq(self.addr), 0x03, None);
@@ -1149,7 +1172,18 @@ impl CivBackend {
                     return Some(reading);
                 }
                 let frames = items.iter().map(|i| plain(*i)).collect();
+                self.restore_unanswered.store(false, Ordering::SeqCst);
                 let Some(out) = self.on_receiver(ReceiverId::Sub, frames) else {
+                    // A hand-back the radio did not answer at all: the radio has gone quiet, and
+                    // a second try now would only hold the loop (and a Stop) one more deadline.
+                    // The selection stays stranded, so keys stay refused, and the next verb that
+                    // depends on it tries again.
+                    if self.restore_unanswered.load(Ordering::SeqCst) {
+                        super::diag::note(
+                            "Sub read-back: the hand-back to Main went unanswered; no second try now",
+                        );
+                        return None;
+                    }
                     // The hand-back was refused (or the selection was already stranded): try
                     // it once more NOW rather than leave Main's commands — and a key the
                     // operator presses — to the next verb that happens to repair it.
@@ -2181,6 +2215,8 @@ pub struct CivDaemon {
     /// The backend every TCP client is served by, kept for the daemon's own verbs that the
     /// rigctld protocol deliberately does not carry (the IF filter width).
     civ: Arc<CivBackend>,
+    /// The rigctld connections being served right now ([`Self::clients`]).
+    clients: Arc<AtomicUsize>,
 }
 
 /// The rate [`CivDaemon::start`] opens a port at: the operator's baud, or none (0) on a virtual
@@ -2236,8 +2272,10 @@ impl CivDaemon {
         );
         let backend: Arc<dyn RigBackend> = civ.clone();
         let tcp_stop = Arc::new(AtomicBool::new(false));
+        let clients = Arc::new(AtomicUsize::new(0));
         let tcp_thread = {
             let stop = tcp_stop.clone();
+            let clients = Arc::clone(&clients);
             std::thread::Builder::new()
                 .name("civ-daemon-tcp".into())
                 .spawn(move || {
@@ -2257,7 +2295,12 @@ impl CivDaemon {
                                 let _ = stream.set_nonblocking(false);
                                 let _ = stream.set_nodelay(true);
                                 let b = Arc::clone(&backend);
-                                std::thread::spawn(move || serve_connection(stream, b));
+                                let served = Arc::clone(&clients);
+                                served.fetch_add(1, Ordering::SeqCst);
+                                std::thread::spawn(move || {
+                                    serve_connection(stream, b);
+                                    served.fetch_sub(1, Ordering::SeqCst);
+                                });
                             }
                             // Transient accept errors (an aborted pending connection —
                             // WSAECONNRESET on Windows) must NOT kill the listener: a
@@ -2289,6 +2332,7 @@ impl CivDaemon {
             tx_intent,
             names_receivers: RxAddressing::for_model(model) != RxAddressing::Single,
             civ,
+            clients,
         })
     }
 
@@ -2401,6 +2445,21 @@ impl CivDaemon {
     /// daemon refuses every new key — see `CivBackend::selection_stranded`.
     pub fn selection_stranded(&self) -> bool {
         self.civ.selection_stranded()
+    }
+
+    /// The flag behind [`Self::selection_stranded`], for the radio loop's `Rig` to refuse a key
+    /// on a line this daemon never sees (serial RTS/DTR, VOX) while the selection may stand on
+    /// Sub (`Rig::set_selection_stranded`).
+    pub fn stranded_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.civ.stranded)
+    }
+
+    /// How many rigctld clients are connected to this daemon right now: Nexus's own `Rig`, and
+    /// any other program on Nexus's CAT port (WSJT-X, a logger). The radio loop opens no Sub
+    /// window it was not asked for while another one is connected, since that program may key
+    /// at any moment and a key inside a window is refused.
+    pub fn clients(&self) -> usize {
+        self.clients.load(Ordering::SeqCst)
     }
 
     /// Main's IF filter width in `mode` — the name the `m` read just reported. See
@@ -6464,6 +6523,143 @@ mod tests {
         let main = after.iter().position(|f| *f == (0x07, vec![0xD0]));
         assert!(up.is_some() && main.is_some() && up < main, "{after:02x?}");
         assert!(!r.sel_sub, "Main is selected");
+    }
+
+    /// ⛔ A KEY FROM ANOTHER CLIENT OF THE DAEMON INSIDE A SUB WINDOW IS REFUSED, NOTHING SENT.
+    /// WSJT-X or a logger on Nexus's CAT port keys on its own thread, which takes no band lock;
+    /// the window counts as a stranded selection from just before `07 D1` until Main is back.
+    /// An unkey still goes out inside it, and keys go again once the window has handed back.
+    #[test]
+    fn a_key_from_another_client_inside_a_sub_window_is_refused_and_an_unkey_still_passes() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz(); // settled on Main
+        regs.lock().unwrap().ack_ptt = true;
+        // One unanswered read holds the window open for a deadline.
+        regs.lock().unwrap().drop_sub_reads = 1;
+        let n = regs.lock().unwrap().log.len();
+        let reader = {
+            let b = Arc::clone(&b);
+            std::thread::spawn(move || b.read_sub(&SubItem::ALL))
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !regs.lock().unwrap().log[n..].contains(&(0x07, vec![0xD1])) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the window never opened"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(
+            regs.lock().unwrap().sel_sub,
+            "scene: Sub selected, the window open"
+        );
+        assert!(!b.set_ptt(true), "a key inside the window is refused");
+        assert!(b.set_ptt(false), "an unkey inside the window still passes");
+        let _ = reader.join().unwrap();
+        {
+            let r = regs.lock().unwrap();
+            let after = &r.log[n..];
+            assert!(
+                !after.contains(&(0x1C, vec![0x00, 0x01])),
+                "no key on the wire with Sub selected: {after:02x?}"
+            );
+            assert!(
+                after.contains(&(0x1C, vec![0x00, 0x00])),
+                "the unkey went out: {after:02x?}"
+            );
+            assert!(!r.sel_sub, "Main handed back");
+        }
+        assert!(!b.selection_stranded(), "Main back, nothing stranded");
+        assert!(b.set_ptt(true), "keys go again once Main is back");
+    }
+
+    /// ⛔ A FRESH IC-9700 BACKEND REFUSES A KEY BEFORE ITS FIRST POLL, nothing on the wire: a
+    /// window cut short may have left the radio on Sub, and only the first selection-dependent
+    /// verb puts Main back. An unkey still goes out.
+    #[test]
+    fn a_fresh_ic9700_backend_refuses_a_key_before_its_first_poll_with_nothing_sent() {
+        let (_e, b, regs) = fresh_backend_on(0xA2, Some(IcomModel::Ic9700));
+        regs.lock().unwrap().sel_sub = true; // the radio as a cut window left it
+        regs.lock().unwrap().ack_ptt = true;
+        let n = regs.lock().unwrap().log.len();
+        assert!(!b.set_ptt(true), "the key is refused");
+        assert_eq!(b.send_morse("CQ"), Some(false), "CAT CW is refused");
+        assert_eq!(
+            regs.lock().unwrap().log[n..].to_vec(),
+            Vec::<(u8, Vec<u8>)>::new(),
+            "nothing sent for either"
+        );
+        assert!(b.set_ptt(false), "an unkey is never refused");
+        assert!(regs.lock().unwrap().sel_sub, "nothing moved the selection");
+    }
+
+    /// A hand-back the radio does not answer at all (a radio gone dead inside the window) is not
+    /// tried again at once: that would only hold the loop, and a Stop behind it, one more
+    /// deadline. The selection stays stranded, so keys stay refused. A REFUSED hand-back is still
+    /// tried again at once.
+    #[test]
+    fn a_hand_back_the_radio_does_not_answer_is_not_tried_again_at_once() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz();
+        regs.lock().unwrap().drop_sub_reads = 4;
+        regs.lock().unwrap().drop_main_select = 1;
+        let n = regs.lock().unwrap().log.len();
+        assert_eq!(b.read_sub(&SubItem::ALL), None);
+        assert_eq!(
+            regs.lock().unwrap().log[n..]
+                .iter()
+                .filter(|f| **f == (0x07, vec![0xD0]))
+                .count(),
+            1,
+            "only the window's own hand-back"
+        );
+        assert!(b.selection_stranded(), "still stranded: keys stay refused");
+        assert!(!b.set_ptt(true));
+        // The next verb puts Main back; then a refused hand-back gets its second try at once.
+        let _ = b.freq_hz();
+        assert!(!b.selection_stranded());
+        regs.lock().unwrap().drop_sub_reads = 0;
+        regs.lock().unwrap().nak_main_select = 1;
+        let n = regs.lock().unwrap().log.len();
+        let _ = b.read_sub(&SubItem::ALL);
+        assert_eq!(
+            regs.lock().unwrap().log[n..]
+                .iter()
+                .filter(|f| **f == (0x07, vec![0xD0]))
+                .count(),
+            2,
+            "a refused hand-back is tried again"
+        );
+        assert!(!regs.lock().unwrap().sel_sub, "Main back");
+    }
+
+    /// The daemon counts the rigctld clients it serves (`CivDaemon::clients`): the radio loop
+    /// opens no unasked Sub window while a program besides Nexus's own `Rig` is connected.
+    #[test]
+    fn the_daemon_counts_the_clients_it_serves() {
+        let (radio, _push) = FakeRadio::new(0xA2);
+        let d =
+            CivDaemon::start_with_io(Box::new(radio), 0xA2, 0, 1, Some(IcomModel::Ic9700)).unwrap();
+        let port = d.local_addr().port();
+        let until = |want: usize| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            while d.clients() != want {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{} clients, wanted {want}",
+                    d.clients()
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        until(0);
+        let a = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let b = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        until(2);
+        drop(b);
+        until(1);
+        drop(a);
+        until(0);
     }
 
     /// ⛔ A HAND-BACK THE RADIO KEEPS REFUSING: the read reports nothing, and while the selection

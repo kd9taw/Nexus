@@ -763,6 +763,10 @@ pub struct Rig {
     /// True when this link's daemon sends an unanswered unkey once more before it answers
     /// ([`Self::set_unkey_retried`]): a release then waits [`RETRIED_RELEASE_DEADLINE_MS`].
     unkey_retried: bool,
+    /// Whether the radio's selection may stand on its Sub band, as the CI-V daemon this rig
+    /// keys through sees it ([`Self::set_selection_stranded`]). `None` = a link with no such
+    /// state (every daemon but Nexus's own CI-V one).
+    selection_stranded: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// When a release last waited [`RETRIED_RELEASE_DEADLINE_MS`] ([`Self::unkey_deciding_halt`]).
     last_long_release: Option<std::time::Instant>,
     /// When a release last went out on a CAT line ([`Self::released_within`]).
@@ -969,6 +973,28 @@ impl std::fmt::Display for KeyRefused {
 
 impl std::error::Error for KeyRefused {}
 
+/// What a key-down refused by [`Rig`] itself carries while the radio's selection may stand on its
+/// Sub band ([`Rig::set_selection_stranded`]): nothing was sent on any line.
+#[derive(Debug)]
+struct SubSelectionStranded;
+
+impl std::fmt::Display for SubSelectionStranded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "not keyed: the radio may still be on its Sub band after a Sub read, and Main is not \
+             back yet",
+        )
+    }
+}
+
+impl std::error::Error for SubSelectionStranded {}
+
+/// Whether `e` is a key-down [`Rig`] refused, nothing sent, while the selection may stand on Sub.
+pub fn refused_for_a_stranded_selection(e: &std::io::Error) -> bool {
+    e.get_ref()
+        .is_some_and(|inner| inner.is::<SubSelectionStranded>())
+}
+
 /// The `RPRT` code rigctld refused a PTT line with, if `e` is that refusal ([`KeyRefused`]).
 pub fn key_refusal_code(e: &std::io::Error) -> Option<i32> {
     e.get_ref()
@@ -1074,6 +1100,7 @@ impl Rig {
             slow_transport: false,
             network_chain: false,
             unkey_retried: false,
+            selection_stranded: None,
             last_long_release: None,
             last_release: None,
             owed_replies: 0,
@@ -1129,6 +1156,27 @@ impl Rig {
     #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
     pub(crate) fn unkey_retried(&self) -> bool {
         self.unkey_retried
+    }
+    /// Hand this rig the CI-V daemon's "the selection may stand on Sub" flag
+    /// (`CivDaemon::stranded_flag`), or `None` for any other link. Set wherever a keying `Rig`
+    /// is put on a daemon, beside [`Self::set_unkey_retried`].
+    ///
+    /// ⛔ WHILE IT STANDS, EVERY KEY-DOWN IS REFUSED, WHATEVER KEYS THE RADIO. The daemon refuses
+    /// its own `T 1`, but a serial RTS/DTR line and VOX key without it, and on an IC-9700 with
+    /// its Sub band selected that carrier is not on the band the licence check judged. A
+    /// release is never refused.
+    pub fn set_selection_stranded(
+        &mut self,
+        flag: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    ) {
+        self.selection_stranded = flag;
+    }
+    /// Whether the radio's selection may stand on Sub right now ([`Self::set_selection_stranded`]):
+    /// a key-down is then refused with nothing sent.
+    pub fn selection_stranded(&self) -> bool {
+        self.selection_stranded
+            .as_ref()
+            .is_some_and(|f| f.load(std::sync::atomic::Ordering::SeqCst))
     }
     /// Whether a release went out on this CAT line less than `within` ago: the radio loop's idle
     /// self-heal sends none sooner than [`RETRIED_RELEASE_DEADLINE_MS`] after another on a link whose
@@ -1192,6 +1240,9 @@ impl Rig {
     /// unkeyed (no answer in time, a lost connection, a line write a port that is open refused)
     /// and answers `false`, so a caller holding receive for a key holds it for those. Reads only.
     pub fn key_definitely_refused(&self, e: &std::io::Error) -> bool {
+        if refused_for_a_stranded_selection(e) {
+            return true; // refused before any line moved
+        }
         match &self.ptt_mode {
             PttMode::Cat | PttMode::CatData => key_refusal_code(e).is_some_and(rprt_keyed_nothing),
             #[cfg(feature = "serial")]
@@ -2128,6 +2179,11 @@ impl Rig {
                     }
                 ),
             );
+        }
+        // ⛔ No key-down at all while the selection may stand on Sub ([`Self::set_selection_stranded`]):
+        // nothing is sent on any line, and `keyed` is not set. A release always goes on.
+        if on && self.selection_stranded() {
+            return Err(std::io::Error::other(SubSelectionStranded));
         }
         if on {
             self.keyed = true;
@@ -3202,6 +3258,52 @@ impl Drop for Rig {
 
 #[cfg(test)]
 mod tests {
+    /// ⛔ WHILE THE CI-V DAEMON'S SELECTION MAY STAND ON SUB, NO KEY-DOWN GOES OUT ON ANY LINE:
+    /// not VOX (whose key is the audio that follows), not a serial RTS/DTR line (not even opened),
+    /// not CAT. The refusal is a definite one, `keyed` stays down, and a release is never refused.
+    #[test]
+    fn a_stranded_selection_refuses_every_key_down_whatever_keys_the_radio() {
+        use super::{PttMode, Rig, SerialLine};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let flag = Arc::new(AtomicBool::new(true));
+        for mode in [
+            PttMode::Vox,
+            PttMode::Serial {
+                port: "NEXUS-TEST-NO-SUCH-PORT".into(),
+                line: SerialLine::Rts,
+            },
+            PttMode::Cat,
+        ] {
+            let control = (mode == PttMode::Cat).then(|| "127.0.0.1:1".to_string());
+            let mut rig = Rig::with_control(control, mode.clone());
+            rig.set_selection_stranded(Some(Arc::clone(&flag)));
+            flag.store(true, Ordering::SeqCst);
+            for key in [
+                rig.ptt(true),
+                rig.ptt_plain(true),
+                rig.key_awaiting_answer(false),
+            ] {
+                let e = key.expect_err("refused");
+                assert!(super::refused_for_a_stranded_selection(&e), "{mode:?}: {e}");
+                assert!(rig.key_definitely_refused(&e), "{mode:?}: nothing keyed");
+            }
+            assert!(!rig.keyed, "{mode:?}: not keyed");
+            #[cfg(feature = "serial")]
+            assert!(rig.serial.is_none(), "{mode:?}: no serial line opened");
+            if mode == PttMode::Vox {
+                assert!(rig.ptt(false).is_ok(), "a release is never refused");
+                flag.store(false, Ordering::SeqCst);
+                assert!(rig.ptt(true).is_ok(), "Main back: VOX keys again");
+                assert!(rig.keyed);
+            }
+        }
+        // No flag (every link but the CI-V daemon): nothing changes.
+        let mut rig = Rig::with_control(None, PttMode::Vox);
+        assert!(!rig.selection_stranded());
+        assert!(rig.ptt(true).is_ok());
+    }
+
     /// A powered-off rig answers `RPRT -5`; the radio loop must see a LINK fault, not a
     /// refusal — that misread is what latched the band give-up on a radio that was only off.
     #[test]

@@ -446,6 +446,17 @@ fn unkey_retried_by(proc: Option<&CatDaemon>) -> bool {
     matches!(proc, Some(CatDaemon::Native(d)) if d.retries_unkey())
 }
 
+/// The CI-V daemon's "the selection may stand on Sub" flag for a keying `Rig` on `proc`
+/// ([`Rig::set_selection_stranded`]), so a key on a line the daemon never sees (serial RTS/DTR,
+/// VOX) is refused while it stands, as the daemon refuses its own `T 1`. Set beside
+/// [`unkey_retried_by`], at the same two places.
+fn selection_stranded_of(
+    proc: Option<&CatDaemon>,
+) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+    proc.and_then(CatDaemon::native)
+        .map(crate::civ::broker::CivDaemon::stranded_flag)
+}
+
 fn spawn_cat_daemon(
     t: &Transport,
     target: &str,
@@ -9048,6 +9059,12 @@ impl RadioLoop {
     /// `Err` keys nothing: the release is owed, a Fake It write-back the radio refused is owed, or
     /// VFO B's write was refused, unanswered or late.
     /// The refusal goes on the PTT line and in the log as `what`'s; the caller drops its key.
+    ///
+    /// ⛔ AND NO NEW KEY AT ALL WHILE THE RADIO'S SELECTION MAY STAND ON ITS SUB BAND
+    /// ([`Rig::selection_stranded`]), whatever keys it: CAT, a serial RTS/DTR line, VOX, a
+    /// WinKeyer or a keyline. Every key that is not a slot over comes through here first, the CW
+    /// keyers' among them (which never reach `Rig`'s own refusal); a slot over meets that refusal
+    /// at its key. The PTT line says why ([`PTT_SUB_STRANDED`]), and nothing is written or sent.
     fn split_ready_for_a_non_slot_key(
         &mut self,
         engine: &Arc<Mutex<Engine>>,
@@ -9056,6 +9073,17 @@ impl RadioLoop {
     ) -> Result<(), String> {
         if rig.keyed {
             return Ok(());
+        }
+        if rig.selection_stranded() {
+            tempo_core::applog::info(
+                "tx",
+                &format!(
+                    "{what} not keyed: the radio may still be on its Sub band after a Sub read \
+                     (dropped)"
+                ),
+            );
+            self.report_ptt_as(engine, Some(PTT_SUB_STRANDED));
+            return Err("the radio may still be on its Sub band".to_string());
         }
         // A Fake It write-back still waiting out its 100 ms goes now, ahead of this key, as it does
         // for a tune and a slot over: the CW ID after 73 lands in exactly that wait. One the radio
@@ -10241,6 +10269,7 @@ impl RadioLoop {
         self.rigctld_proc = conn.rigctld_proc;
         // The monitor opened its daemon as the active open would; its release now keys.
         rig.set_unkey_retried(unkey_retried_by(self.rigctld_proc.as_ref()));
+        rig.set_selection_stranded(selection_stranded_of(self.rigctld_proc.as_ref()));
         self.applied.broker_self_port = want_active.broker_self_port;
         self.applied.ptt_serial_port = want_active.ptt_serial_port.clone();
         self.reset_for_handoff();
@@ -14398,8 +14427,15 @@ impl RadioLoop {
                 // The slow read never takes a Sub the operator selected by hand away from them;
                 // their Read still does.
                 let hand_held = selection_moves && !ask.requested && self.sub_hand.selected();
+                // ⛔ Nor while another program is on Nexus's CAT port (WSJT-X, a logger): it may
+                // key at any moment, and a key inside a window is refused (the daemon counts the
+                // window as a stranded selection), which that program reports as a rig error.
+                // One client is Nexus's own `Rig`. The operator's Read still reads.
+                let port_shared =
+                    selection_moves && !ask.requested && native.is_some_and(|d| d.clients() > 1);
                 let read = quiet
                     && !hand_held
+                    && !port_shared
                     && (next > 0
                         || sub_read_due(
                             ask.route,
@@ -23511,6 +23547,7 @@ fn open_cat(
             ); // network chains + the native daemon + the TCI client (a write waits for the SDR program's report) + slow serial links (Xiegu / vintage Kenwood / any rig ≤ 19200 baud) get the long deadline
             rig.set_network_chain(network); // a key-down waits the network window
             rig.set_unkey_retried(unkey_retried_by(Some(&proc)));
+            rig.set_selection_stranded(selection_stranded_of(Some(&proc)));
             let mut probe = finish_cat_open(&mut rig, t);
             // Say WHICH backend this result came from — a native-CI-V radio silently
             // falling back to rigctld otherwise reads as "native was tested and failed".
@@ -49306,6 +49343,103 @@ mod tests {
             assert!(
                 engine.lock().unwrap().sub_read_pending(),
                 "{what}: the press waits for receive time"
+            );
+        }
+    }
+
+    /// ⛔ NO SUB WINDOW UNDER A PTT THE ENGINE HOLDS THAT THE LOOP HAS NOT APPLIED: the press is
+    /// held (here masked, TX having gone off after it), so the engine says the transmitter is
+    /// owned, and the loop's own key terms all read idle. Only the engine's terms see it.
+    #[test]
+    fn the_loop_opens_no_sub_window_under_an_engine_ptt_not_yet_applied() {
+        use crate::civ::commands::IcomModel;
+        let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
+        let engine = engine_on(3081);
+        {
+            let mut eng = engine.lock().unwrap();
+            eng.set_tx_enabled(true);
+            eng.set_ptt(true);
+            eng.set_tx_enabled(false);
+            assert!(!eng.manual_ptt(), "premise: the loop will not key it");
+            assert!(eng.tx_owner().is_some(), "premise: the engine holds it");
+            eng.sub_read_ask(Some(
+                tempo_app::engine::sub_readback::SubReadRoute::OnRequest,
+            ));
+            eng.request_sub_read().expect("routed");
+        }
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 400, |_| {}); // 8 s
+        assert_eq!(count_frames(&regs, (0x07, &[0xD1])), 0, "no Sub window");
+        assert!(
+            engine.lock().unwrap().sub_read_pending(),
+            "the press waits for receive time"
+        );
+    }
+
+    /// ⛔ NO UNASKED SUB WINDOW WHILE ANOTHER PROGRAM IS ON NEXUS'S CAT PORT. WSJT-X or a logger
+    /// may key at any moment, and a key inside a window is refused, which that program reports
+    /// as a rig error. The operator's Read still reads.
+    #[test]
+    fn the_slow_read_stands_down_while_another_program_shares_the_cat_port() {
+        use crate::civ::commands::IcomModel;
+        let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
+        let wsjtx = std::net::TcpStream::connect(d.local_addr()).unwrap();
+        let engine = engine_on(3081);
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 750, |_| {}); // 15 s, dial still
+        assert_eq!(
+            count_frames(&regs, (0x07, &[0xD1])),
+            0,
+            "no slow read while the port is shared"
+        );
+        // The operator's Read, with the port still shared: one window.
+        let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
+        let wsjtx2 = std::net::TcpStream::connect(d.local_addr()).unwrap();
+        let engine = engine_on(3081);
+        engine.lock().unwrap().sub_read_ask(Some(
+            tempo_app::engine::sub_readback::SubReadRoute::OnRequest,
+        ));
+        engine.lock().unwrap().request_sub_read().expect("routed");
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 50, |_| {}); // 1 s
+        assert_eq!(count_frames(&regs, (0x07, &[0xD1])), 1, "the Read reads");
+        drop((wsjtx, wsjtx2));
+    }
+
+    /// ⛔ WHILE THE SELECTION MAY STAND ON SUB, NO KEY GOES OUT ON A LINE THE CI-V DAEMON NEVER
+    /// SEES: the operator's PTT on a serial RTS/DTR line, or on VOX, is refused at the loop's key
+    /// chokepoint with the stranded line on screen, as a CAT key is refused by the daemon.
+    #[test]
+    fn a_serial_or_vox_key_is_refused_while_the_selection_is_stranded() {
+        use crate::civ::commands::IcomModel;
+        for mode in [
+            PttMode::Serial {
+                port: "NEXUS-TEST-NO-SUCH-PORT".into(),
+                line: crate::rig::SerialLine::Rts,
+            },
+            PttMode::Vox,
+        ] {
+            let (radio, _push) = FakeRadio::new(0xA2);
+            let regs = radio.regs();
+            // Main will not come back: a fresh IC-9700 daemon starts stranded and stays so.
+            regs.lock().unwrap().nak_main_select = u32::MAX;
+            let d = CivDaemon::start_with_io(Box::new(radio), 0xA2, 0, 1, Some(IcomModel::Ic9700))
+                .unwrap();
+            assert!(d.selection_stranded(), "premise: stranded");
+            let port = d.local_addr().port();
+            let mut rig = Rig::with_control(Some(format!("127.0.0.1:{port}")), mode.clone());
+            let proc = CatDaemon::Native(d);
+            rig.set_selection_stranded(selection_stranded_of(Some(&proc)));
+            let engine = engine_on(3081);
+            {
+                let mut eng = engine.lock().unwrap();
+                eng.set_tx_enabled(true);
+                eng.set_ptt(true);
+                assert!(eng.manual_ptt(), "premise: the operator holds the PTT");
+            }
+            ticks_20ms(&engine, rig, Some(proc), 10, |_| {});
+            let line = engine.lock().unwrap().snapshot().radio.audio_error.clone();
+            assert_eq!(
+                line.as_deref(),
+                Some(PTT_SUB_STRANDED.1),
+                "{mode:?}: the stranded line, not another"
             );
         }
     }

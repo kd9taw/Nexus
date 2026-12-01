@@ -1563,6 +1563,31 @@ mod tests {
         }
     }
 
+    /// ⛔ A SLOT OVER ON A SERIAL PTT LINE KEYS NOTHING WHILE THE CI-V DAEMON'S SELECTION MAY
+    /// STAND ON SUB: the line is never raised (the CI-V daemon, which refuses its own `T 1`, never
+    /// sees it), nothing plays, and TX halts as for any key the radio refused.
+    #[test]
+    fn a_slot_over_on_serial_ptt_keys_nothing_while_the_selection_is_stranded() {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::Arc;
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_tx_enabled(true);
+        assert!(e.tx_enabled(), "premise: TX on");
+        let mut rig = Rig::with_control(
+            None,
+            crate::rig::PttMode::Serial {
+                port: "NEXUS-TEST-NO-SUCH-PORT".into(),
+                line: crate::rig::SerialLine::Rts,
+            },
+        );
+        rig.set_selection_stranded(Some(Arc::new(AtomicBool::new(true))));
+        let mut backend = MockBackend::new();
+        assert!(!key_slot_transmitter(&mut e, &mut rig, &mut backend, false));
+        assert!(!rig.keyed, "the line was not raised");
+        assert!(backend.played.is_empty(), "nothing played");
+        assert!(!e.tx_enabled(), "TX halted, as for a refused key");
+    }
+
     /// The clock instant a keyed [`SlotAction`]'s PTT-hold deadline was built from:
     /// strip the played audio's duration and the fixed tail back off. That basis is
     /// the whole subject of the three tests below.
