@@ -3305,6 +3305,44 @@ same logbook produce a *conflicted copy*, not a merged log. Nexus warns when the
 folder looks synced — it is a guess from the folder's name, so it can miss a
 renamed one. Run one, or keep one machine's Nexus closed.
 
+### Shared station log
+
+Log from several computers into one station log: Field Day, a club station, a
+contest with more than one operator. One computer holds the log; the others log
+into it and each keeps a full copy, so worked-before, needed marks, dupes, awards
+and the Logbook read the same on every computer. A contact logged on any of them
+reaches the others within about a second. This is the safe way to share a log
+between computers, where a synced folder is not (see **One Nexus at a time**
+above).
+
+- **Share this log with my other computers** — on the computer that will hold the
+  log. It holds the station log and makes every upload from then on. Nothing
+  changes until you pair a computer for logging: at this computer, Remote over this
+  network ▸ **Pair a computer for logging** shows a code.
+- **The station's address** and **Code** — on each other computer, type the
+  station's address on this network as Remote over this network shows it there, and
+  the code it shows, then press **Log to that computer's log**. This computer's own
+  log is kept aside exactly as it was, then merged into the station log once.
+- **Stop sharing this log** — at the station. Its log stays exactly as it is; the
+  other computers keep their copies and stop receiving changes.
+- **Stop logging to the station log** — on another computer. It keeps every
+  contact, and says first if any change has not been sent yet.
+
+If the station log can't be reached, the other computers keep logging, and their
+contacts go to it in order when it is back, with nothing lost or doubled. The top
+bar shows where this computer stands (**Shared** at the station, **Station log** on
+the others, with how many changes are waiting), and so does a line in the Logbook.
+A change the station log didn't take, because it was edited or deleted on another
+computer first, is listed here, with the station's version kept.
+
+Only the computer holding the log uploads to QRZ, Club Log, eQSL and the other
+services; in contest mode it holds a computer's uploads until that computer leaves
+contest mode. DXKeeper and N3FJP stay with the computer that made the contact.
+Sharing works with Remote over this network off, and a computer paired only to log
+can never operate the station or transmit. A log whose data folder is on a network
+drive can't be shared; move it to a drive inside the computer in **Data & log
+folder** first.
+
 ### Backup & reset
 
 ![The Backup & reset group: an explanation, "Back up" and "Restore…" links, a note that the file holds no passwords or API keys, and a red "Reset all settings…" link under a Start over heading.](../img/manual/settings-backup-reset.webp)
