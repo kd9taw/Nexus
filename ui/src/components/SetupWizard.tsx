@@ -34,6 +34,7 @@ import { RadioSetupWizard } from './RadioSetupWizard'
 import { ImportPreview } from './ImportPreview'
 import { LocaleBetaNote } from './LocaleBetaNote'
 import { WizardServices } from './WizardServices'
+import { WizardLook, type WizardLookProps } from './WizardLook'
 import { importTooLarge } from '../features/logImport'
 import { handsOffToRadioSetup, RADIO_COUNTS, showsServices, type RadioCount } from '../settings/journeys'
 import { KIT_FIELDS, type FinishPlan, type RadioKit } from '../settings/radioSetup'
@@ -112,6 +113,10 @@ interface Props {
   /** Re-opened from Settings: Finish keeps the screens the operator has on (App applies no
    * feature preset), so its button promises no change of screens. */
   rerun?: boolean
+  /** The Look and feel step (WizardLook.tsx): the app's own theme, built-in theme and text-size
+   * picks and their setters, so a pick here repaints the window at once and is stored as a pick in
+   * Settings is. Omitted ⇒ the step is not shown. */
+  look?: WizardLookProps
   /** Save the draft so far and probe CAT against it (Settings' test, wizard-reachable). */
   onTestCat: (draft: WizardDraft) => Promise<CatTestResult>
   /** Key a bounded tune carrier to prove CAT→PTT→RF (the strip's Prove TX; confirm-gated). */
@@ -206,10 +211,16 @@ const WIZARD_EXAMPLES = {
  * something the lenient distance parser happens to swallow. */
 const gridOk = isValidGrid
 
+/** The steps that lead the four: About you, then Look and feel. */
+type Lead = 'about' | 'look'
+
 /**
- * First-run setup wizard — four short, individually skippable steps, after the About-you
- * question on a fresh install's first run (`askExperience`: "How much have you done?", whose
- * answer picks the starting features, packs, guide and walk; `settings/experience.ts`):
+ * First-run setup wizard — four short, individually skippable steps, after two that lead them:
+ * the About-you question on a fresh install's first run (`askExperience`: "How much have you
+ * done?", whose answer picks the starting features, packs, guide and walk;
+ * `settings/experience.ts`), then LOOK AND FEEL (`look`; WizardLook.tsx), early on purpose so a new
+ * operator chooses how Nexus looks before anything else is asked. Re-opened from Settings the wizard
+ * still opens on the station, its four steps numbered as they were, with Look and feel one step back.
  * 1. STATION (callsign + grid — the locator every feature computes from),
  * 2. RIG & AUDIO (auto-detect / Serial-vs-Network with Find-my-Flex + DAX / audio),
  * 3. LOG (optional ADIF import — seeds worked-before / needs / awards from your history),
@@ -220,11 +231,26 @@ const gridOk = isValidGrid
  * Settings ▸ re-open path acts as an editor. Built on the Radix [`Dialog`].
  * See feature-modularity.md §4.6.
  */
-export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, onSkip, onOpenGuide, onOpenWalk, onOpenServices, askExperience = false, rerun = false }: Props) {
+export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, onSkip, onOpenGuide, onOpenWalk, onOpenServices, askExperience = false, rerun = false, look }: Props) {
   const [step, setStep] = useState(0) // 0 station · 1 rig · 2 log · 3 goals
-  // The About-you step sits BEFORE step 0 and only when asked, so the four steps keep their
-  // numbers (and every gate written against them) whether or not it is shown.
-  const [onAbout, setOnAbout] = useState(askExperience)
+  // The leading steps, About you and then Look and feel, sit BEFORE step 0 and only when asked for,
+  // so the four steps keep their numbers (and every gate written against them) whether or not either
+  // is shown. `lead` is the leading step on screen, or null once the four have begun. The first run
+  // opens on About you; a re-run from Settings opens on the station, as it always did.
+  const leads: Lead[] = [...(askExperience ? (['about'] as const) : []), ...(look ? (['look'] as const) : [])]
+  const [lead, setLead] = useState<Lead | null>(askExperience ? 'about' : null)
+  const onAbout = lead === 'about'
+  const onLook = lead === 'look' && look != null
+  /** The leading step after `lead` (null: the station), and the one before the place we are. */
+  const leadAfter = (l: Lead): Lead | null => leads[leads.indexOf(l) + 1] ?? null
+  const leadBefore = (): Lead | null => (lead ? (leads[leads.indexOf(lead) - 1] ?? null) : (leads[leads.length - 1] ?? null))
+  // Each a literal `t()` call, so the catalog scanners can read it.
+  const leadTitle = (l: Lead) => (l === 'about' ? t('setup.steps.about') : t('setup.steps.look'))
+  // THE NUMBERS. A first run is one sequence from About you on, so its leading steps are numbered with
+  // the rest (1 About you, 2 Look and feel, 3 Your station…). A re-run from Settings is the four steps
+  // it always was, 1 to 4, opening on the first; Look and feel stands before them without a number, an
+  // extra page a press or Back away, so "step 2: Your rig" still means what it meant.
+  const counted = askExperience ? leads.length : 0
   // The answer given in this run. Unanswered keeps whatever the station already holds.
   const [experience, setExperience] = useState<ExperienceLevel | null>(null)
   const level = experience ?? settings?.experienceLevel ?? null
@@ -876,42 +902,48 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
       }}
       title={t('setup.title')}
       hideTitle
-      className="setup-wizard"
+      // The gallery wants more room than a form does: the box is wider on that step (styles.css).
+      className={onLook ? 'setup-wizard setup-wizard-look' : 'setup-wizard'}
       onCloseAutoFocus={returnFocus}
     >
       <div
         className="wizard-dots"
-        aria-label={t('setup.steps.aria', {
-          n: (onAbout ? 0 : step + 1) + (askExperience ? 1 : 0),
-          total: steps.length + (askExperience ? 1 : 0),
-          title: t(onAbout ? 'setup.steps.about' : steps[step].titleKey),
-        })}
+        aria-label={
+          lead && !counted
+            ? leadTitle(lead)
+            : t('setup.steps.aria', {
+                n: lead ? leads.indexOf(lead) + 1 : step + 1 + counted,
+                total: steps.length + counted,
+                title: lead ? leadTitle(lead) : t(steps[step].titleKey),
+              })
+        }
       >
-        {askExperience && (
+        {leads.map((l, i) => (
           <button
+            key={l}
             type="button"
-            className={`wizard-dot${onAbout ? ' cur' : ' done'}`}
-            onClick={() => setOnAbout(true)}
-            title={t('setup.steps.about')}
+            className={`wizard-dot${lead === l ? ' cur' : ''}${lead === null || leads.indexOf(lead) > i ? ' done' : ''}`}
+            onClick={() => setLead(l)}
+            title={leadTitle(l)}
           >
-            <span className="wizard-dot-n">1</span> {t('setup.steps.about')}
+            {counted > 0 && <span className="wizard-dot-n">{i + 1}</span>} {leadTitle(l)}
           </button>
-        )}
+        ))}
         {steps.map((s, i) => (
           <button
             key={s.titleKey}
             type="button"
-            className={`wizard-dot${!onAbout && i === step ? ' cur' : ''}${!onAbout && i < step ? ' done' : ''}`}
+            className={`wizard-dot${lead === null && i === step ? ' cur' : ''}${lead === null && i < step ? ' done' : ''}`}
             // Same gates as Next: a malformed grid can't be walked past via the dots, and nor can
             // an unanswered keying choice, from any step.
             disabled={(step === 0 && gridState === 'bad' && i !== 0) || (keyingMissing && i > 1)}
             onClick={() => {
-              setOnAbout(false)
+              setLead(null)
               setStep(i)
             }}
             title={t(s.titleKey)}
           >
-            <span className="wizard-dot-n">{i + 1 + (askExperience ? 1 : 0)}</span> {t(s.titleKey)}
+            <span className="wizard-dot-n">{i + 1 + counted}</span> {t(s.titleKey)}
           </button>
         ))}
       </div>
@@ -955,7 +987,9 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
         </>
       )}
 
-      {!onAbout && step === 0 && (
+      {onLook && <WizardLook {...look} />}
+
+      {lead === null && step === 0 && (
         <>
           <h2 className="wizard-title">{t('setup.station.title')}</h2>
           <p className="wizard-sub">{t('setup.station.sub')}</p>
@@ -1002,7 +1036,7 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
         </>
       )}
 
-      {!onAbout && step === 1 && (
+      {lead === null && step === 1 && (
         <>
           <h2 className="wizard-title">{t('setup.rig.title')}</h2>
           <p className="wizard-sub">{t('setup.rig.sub')}</p>
@@ -1513,7 +1547,7 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
         </>
       )}
 
-      {!onAbout && step === 2 && (
+      {lead === null && step === 2 && (
         <>
           <h2 className="wizard-title">{t('setup.log.title')}</h2>
           <p className="wizard-sub">
@@ -1585,7 +1619,7 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
         </>
       )}
 
-      {!onAbout && step === 3 && (
+      {lead === null && step === 3 && (
         <>
           <h2 className="wizard-title">{t('setup.finish.title')}</h2>
           <p className="wizard-sub">{t('setup.finish.sub')}</p>
@@ -1672,11 +1706,11 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
       <div className="wizard-actions">
         <span />
         <div className="wizard-actions-right">
-          {(step > 0 || (askExperience && !onAbout)) && (
+          {((lead === null && step > 0) || leadBefore() !== null) && (
             <button
               type="button"
               className="wizard-skip"
-              onClick={() => (step > 0 ? setStep(step - 1) : setOnAbout(true))}
+              onClick={() => (lead === null && step > 0 ? setStep(step - 1) : setLead(leadBefore()))}
             >
               {t('setup.nav.back')}
             </button>
@@ -1684,15 +1718,15 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
           <button type="button" className="wizard-skip" onClick={onSkip}>
             {t('setup.nav.skip')}
           </button>
-          {onAbout || step < 3 ? (
+          {lead !== null || step < 3 ? (
             <button
               type="button"
               className="wizard-go"
               // A malformed grid must not ride into settings; empty is fine (skip). Nor does the
               // rig step let go of a radio whose keying nobody has picked. The About-you answer
-              // is optional, like every step.
-              disabled={!onAbout && ((step === 0 && gridState === 'bad') || (step === 1 && keyingMissing))}
-              onClick={() => (onAbout ? setOnAbout(false) : setStep(step + 1))}
+              // is optional, like every step, and so is a look.
+              disabled={lead === null && ((step === 0 && gridState === 'bad') || (step === 1 && keyingMissing))}
+              onClick={() => (lead ? setLead(leadAfter(lead)) : setStep(step + 1))}
             >
               {t('setup.nav.next')}
             </button>

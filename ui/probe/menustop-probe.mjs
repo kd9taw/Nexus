@@ -153,7 +153,7 @@ async function run([win], screen, [, trigger], plant) {
     await call('Emulation.setDeviceMetricsOverride', metrics(win))
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
-    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })); 1`)
+    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus.shell.lookSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })); 1`)
     await call('Page.navigate', { url: `${origin}/#${screen}` })
     if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
     await sleep(800)
@@ -277,7 +277,7 @@ async function cover(win, k, plant, screen = 'operate') {
     await call('Emulation.setDeviceMetricsOverride', metrics(win))
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
-    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })); 1`)
+    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus.shell.lookSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })); 1`)
     await call('Page.navigate', { url: `${origin}/#${screen}` })
     if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
     await sleep(800)

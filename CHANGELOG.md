@@ -5,6 +5,15 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Choose how Nexus looks during setup.** The setup wizard has a new second step, **Look and feel**, right after About you. Every theme is a card with a small picture of itself: Light, Dark and System, the three rig looks and the eight modern themes, with **Text size** beside them. Press a card and the whole window changes at once, so you can try a few before going on. The pick is saved the moment you make it, and it is the same setting as Settings ▸ Appearance ▸ Theme. Night colours, contrast, motion and the finer options stay in Settings ▸ Appearance. Running the setup again from Settings still opens on your station, with Look and feel one step back.
+- **"Make Nexus yours", once, if you set Nexus up before this version.** After updating, a card shows the themes Nexus has and offers **Choose a theme**, which opens the theme gallery in Settings ▸ Appearance. Closing it either way closes it for good. It never opens while you are transmitting or while a contest is running; it waits for the next launch instead.
+
+### Changed
+- **An install that has not chosen a theme is Dark.** Until now, on Windows, Nexus followed the computer's light or dark setting until you picked a theme, so an operator on a light computer saw only the light look and could not tell there were others. Now nothing chosen is Dark on every platform, and **System** is one of the picks. A theme you chose is kept exactly, System included. If you never chose one on Windows and your computer is set to light, Nexus opens Dark after this update: pick **Light** or **System** in Settings ▸ Appearance ▸ Theme to put it back.
+
 ## [1.26.0] — 2026-11-29
 
 ### Added

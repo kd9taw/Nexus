@@ -1,0 +1,290 @@
+// @vitest-environment jsdom
+//
+// LOOK AND FEEL in the setup wizard (operator, 2026-11-30): a clear step, right after About you, where a
+// new operator chooses how Nexus looks. Every look is a card (Light, Dark, System and each built-in
+// theme) with Text size beside them, a pick repaints the window at once and is stored as a pick in
+// Settings is, and the finer options stay in Settings ▸ Appearance.
+//
+// The host below is App's own wiring, with the REAL hooks: useTheme, useSkin and useTextSize own the
+// attributes on <html> and the stored keys, and the wizard is handed their values and setters. So
+// "repaints" is read where the stylesheet reads it (data-theme, data-skin, data-text-size), and
+// "persists" where the next launch reads it (localStorage), not from a spy.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { SetupWizard } from './SetupWizard'
+import { EN, t } from '../i18n'
+import { SKINS } from '../features/skins'
+import { useTheme } from '../useTheme'
+import { useSkin } from '../useSkin'
+import { useTextSize } from '../useTextSize'
+
+vi.mock('../api', () => ({
+  detectRigs: vi.fn(() => Promise.resolve([])),
+  discoverFlex: vi.fn(() => Promise.resolve([])),
+  tciProbe: vi.fn(() => Promise.resolve({ host: '127.0.0.1', resolved: true, tried: [], found: null })),
+  getAudioDevices: vi.fn(() => Promise.resolve({ input: [], output: [] })),
+  getRigModels: vi.fn(() => Promise.resolve([])),
+  getAllRigModels: vi.fn(() => Promise.resolve([])),
+  probeCatPorts: vi.fn(() => Promise.resolve({ found: false, detail: '' })),
+  addRadio: vi.fn(() => Promise.resolve(null)),
+  getSettings: vi.fn(() => Promise.resolve({ radios: [] })),
+  updateRadioProfile: vi.fn(() => Promise.resolve(null)),
+  setTitleBarTheme: vi.fn(() => Promise.resolve()),
+}))
+
+const root = document.documentElement
+const painted = () => ({
+  theme: root.getAttribute('data-theme'),
+  skin: root.getAttribute('data-skin'),
+  text: root.getAttribute('data-text-size'),
+})
+const stored = () => ({
+  theme: localStorage.getItem('tempo-theme'),
+  skin: localStorage.getItem('nexus-skin'),
+  text: localStorage.getItem('nexus-text-size'),
+})
+
+interface HostProps {
+  firstRun?: boolean
+  onSkip?: () => void
+  onOpenAppearance?: () => void
+}
+/** The wizard as App mounts it: App's three hooks, handed down. */
+function Host({ firstRun = true, onSkip = () => {}, onOpenAppearance }: HostProps) {
+  const [theme, setTheme, choice] = useTheme()
+  const [skin, setSkin] = useSkin(theme)
+  const [textSize, setTextSize] = useTextSize()
+  return (
+    <SetupWizard
+      settings={null}
+      onApply={() => {}}
+      onTestCat={() => Promise.resolve({} as never)}
+      onSkip={onSkip}
+      askExperience={firstRun}
+      rerun={!firstRun}
+      look={{ theme: choice, skin, onTheme: setTheme, onSkin: setSkin, textSize, onTextSize: setTextSize, onOpenAppearance }}
+    />
+  )
+}
+
+const dots = () => [...document.querySelectorAll('.wizard-dot')].map((d) => d.textContent?.replace(/\s+/g, ' ').trim())
+const next = () => fireEvent.click(screen.getByRole('button', { name: /^Next/ }))
+const lookHeading = () => screen.queryByRole('heading', { name: EN['setup.look.title'] })
+const card = (name: string) => screen.getByRole('button', { name })
+const pressedCards = () =>
+  [...document.querySelectorAll('.theme-card[aria-pressed="true"]')].map((b) => b.querySelector('.theme-card-name')?.textContent)
+
+beforeEach(() => {
+  localStorage.clear()
+  for (const a of ['data-theme', 'data-skin', 'data-text-size']) root.removeAttribute(a)
+})
+afterEach(cleanup)
+
+describe('the Look and feel step: where it is', () => {
+  it('is the second step of a first run, right after About you', () => {
+    render(<Host />)
+    expect(dots()).toEqual([
+      `1 ${EN['setup.steps.about']}`,
+      `2 ${EN['setup.steps.look']}`,
+      `3 ${EN['setup.steps.station']}`,
+      `4 ${EN['setup.steps.rig']}`,
+      `5 ${EN['setup.steps.log']}`,
+      `6 ${EN['setup.steps.finish']}`,
+    ])
+    // It opens on About you, and one Next is Look and feel: before the station, the rig or the log.
+    expect(screen.getByRole('heading', { name: EN['setup.about.title'] })).toBeTruthy()
+    expect(lookHeading()).toBeNull()
+    next()
+    expect(lookHeading()).toBeTruthy()
+    expect(document.querySelector('.wizard-dots')?.getAttribute('aria-label')).toBe(
+      EN['setup.steps.aria'].replace('{{n}}', '2').replace('{{total}}', '6').replace('{{title}}', EN['setup.steps.look']),
+    )
+    expect(document.querySelector('.wizard-dot.cur')?.textContent).toContain(EN['setup.steps.look'])
+    // Next goes on to the station, and Back from there returns here, then to About you.
+    next()
+    expect(screen.getByRole('heading', { name: EN['setup.station.title'] })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.nav.back'] }))
+    expect(lookHeading()).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.nav.back'] }))
+    expect(screen.getByRole('heading', { name: EN['setup.about.title'] })).toBeTruthy()
+  })
+
+  it('re-run from Settings, the wizard still opens on the station, with Look and feel one step back', () => {
+    render(<Host firstRun={false} />)
+    // The four steps keep the numbers a re-run always gave them; Look and feel stands before them,
+    // an extra page with no number of its own.
+    expect(dots()).toEqual([
+      EN['setup.steps.look'],
+      `1 ${EN['setup.steps.station']}`,
+      `2 ${EN['setup.steps.rig']}`,
+      `3 ${EN['setup.steps.log']}`,
+      `4 ${EN['setup.steps.finish']}`,
+    ])
+    expect(screen.getByRole('heading', { name: EN['setup.station.title'] })).toBeTruthy()
+    const stepAria = (n: string, title: string) => EN['setup.steps.aria'].replace('{{n}}', n).replace('{{total}}', '4').replace('{{title}}', title)
+    expect(document.querySelector('.wizard-dots')?.getAttribute('aria-label')).toBe(stepAria('1', EN['setup.steps.station']))
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.nav.back'] }))
+    expect(lookHeading()).toBeTruthy()
+    expect(document.querySelector('.wizard-dots')?.getAttribute('aria-label')).toBe(EN['setup.steps.look'])
+    expect(document.querySelector('.wizard-dot.cur')?.textContent?.trim()).toBe(EN['setup.steps.look'])
+    // Next goes on to step 1, and its dot goes straight back.
+    next()
+    expect(document.querySelector('.wizard-dots')?.getAttribute('aria-label')).toBe(stepAria('1', EN['setup.steps.station']))
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.steps.look'] }))
+    expect(lookHeading()).toBeTruthy()
+    // The first step of this run: nothing is before it.
+    expect(screen.queryByRole('button', { name: EN['setup.nav.back'] })).toBeNull()
+  })
+
+  it('a wizard handed no look shows no such step (control)', () => {
+    render(<SetupWizard settings={null} onApply={() => {}} onTestCat={() => Promise.resolve({} as never)} onSkip={() => {}} askExperience />)
+    expect(dots().some((d) => d?.includes(EN['setup.steps.look']))).toBe(false)
+    next()
+    expect(screen.getByRole('heading', { name: EN['setup.station.title'] })).toBeTruthy()
+  })
+})
+
+describe('the Look and feel step: what it offers', () => {
+  it('every look is a card with its name, its line and a picture painted by that theme', () => {
+    render(<Host />)
+    next()
+    const want: [string, string, string, string | null][] = [
+      [EN['theme.light.label'], EN['theme.light.line'], 'light', null],
+      [EN['theme.dark.label'], EN['theme.dark.line'], 'dark', null],
+      // A built-in theme's name and line, by the keys its table row names (English here).
+      ...SKINS.map((s): [string, string, string, string | null] => [t(s.labelKey), t(s.lineKey), s.base, s.id]),
+    ]
+    expect(document.querySelectorAll('.theme-card').length).toBe(3 + SKINS.length)
+    for (const [name, line, base, skin] of want) {
+      const c = card(name)
+      expect(c.textContent, name).toContain(line)
+      const thumbs = c.querySelectorAll('.theme-thumb')
+      expect(thumbs.length, `${name}: one picture`).toBe(1)
+      // The picture carries the theme's own attributes: the palette blocks paint it, not this code.
+      expect(thumbs[0].getAttribute('data-theme'), name).toBe(base)
+      expect(thumbs[0].getAttribute('data-skin'), name).toBe(skin)
+      expect(thumbs[0].getAttribute('style'), `${name}: a colour written inline`).toBeNull()
+    }
+    // The cards' ids are the same on every mount (a generated id is not), and none is used twice.
+    const ids = [...document.querySelectorAll('.theme-card [id]')].map((e) => e.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids).toContain('wizard-look-dark-name')
+    // System is the two it chooses between.
+    const system = [...card(EN['theme.system.label']).querySelectorAll('.theme-thumb')].map((t) => t.getAttribute('data-theme'))
+    expect(system).toEqual(['light', 'dark'])
+    // Three named groups, and Text size with its three sizes.
+    for (const g of [EN['theme.family.standard'], EN['theme.family.rig'], EN['theme.family.modern']]) expect(screen.getByText(g)).toBeTruthy()
+    const sizes = within(screen.getByRole('group', { name: EN['settings.workspace.textSize.label'] })).getAllByRole('button')
+    expect(sizes.map((b) => b.textContent)).toEqual([
+      EN['settings.workspace.textSize.normal'],
+      EN['settings.workspace.textSize.large'],
+      EN['settings.workspace.textSize.larger'],
+    ])
+  })
+
+  it('the picture of the look on screen is a picture: no control in it, and a screen reader is not shown it', () => {
+    render(<Host />)
+    next()
+    const preview = document.querySelector('.look-preview') as HTMLElement
+    expect(preview).toBeTruthy()
+    expect(preview.getAttribute('aria-hidden')).toBe('true')
+    expect(preview.querySelectorAll('button, a, input, select, [tabindex], [role="button"]').length).toBe(0)
+  })
+
+  it('on a first run the way to Settings is words, not a link; on a re-run it is a link that leaves for Appearance', () => {
+    const first = render(<Host />)
+    next()
+    expect(screen.getByText(EN['setup.look.more']).tagName).toBe('SPAN')
+    expect(screen.queryByRole('button', { name: EN['setup.look.more'] })).toBeNull()
+    first.unmount()
+    const open = vi.fn()
+    render(<Host firstRun={false} onOpenAppearance={open} />)
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.nav.back'] }))
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.look.more'] }))
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the Look and feel step: a pick is live, and is the pick', () => {
+  it('a fresh install that has not chosen is Dark, and Dark is the pressed card', () => {
+    render(<Host />)
+    next()
+    expect(painted()).toEqual({ theme: 'dark', skin: null, text: 'normal' })
+    expect(pressedCards()).toEqual([EN['theme.dark.label']])
+    // Looking is not choosing: nothing is stored until a card is pressed.
+    expect(stored().theme).toBeNull()
+    expect(stored().skin).toBeNull()
+  })
+
+  it('picking a card repaints the window at once: a built-in theme, then Light, then a light theme', () => {
+    render(<Host />)
+    next()
+    fireEvent.click(card(EN['theme.lagoon.label']))
+    expect(painted()).toMatchObject({ theme: 'dark', skin: 'lagoon' })
+    expect(pressedCards()).toEqual([EN['theme.lagoon.label']])
+    fireEvent.click(card(EN['theme.light.label']))
+    expect(painted()).toMatchObject({ theme: 'light', skin: null })
+    expect(pressedCards()).toEqual([EN['theme.light.label']])
+    fireEvent.click(card(EN['theme.paper.label']))
+    expect(painted()).toMatchObject({ theme: 'light', skin: 'paper' })
+    // A dark theme from the light page takes the page to its base with it.
+    fireEvent.click(card(EN['theme.amberLcd.label']))
+    expect(painted()).toMatchObject({ theme: 'dark', skin: 'amber-lcd' })
+    expect(pressedCards()).toEqual([EN['theme.amberLcd.label']])
+  })
+
+  it('every card repaints to its own theme (the whole gallery, not three of it)', () => {
+    render(<Host />)
+    next()
+    for (const s of SKINS) {
+      fireEvent.click(card(t(s.labelKey)))
+      expect(painted(), s.id).toMatchObject({ theme: s.base, skin: s.id })
+    }
+    fireEvent.click(card(EN['theme.dark.label']))
+    expect(painted()).toMatchObject({ theme: 'dark', skin: null })
+  })
+
+  it('Text size repaints at once too', () => {
+    render(<Host />)
+    next()
+    fireEvent.click(screen.getByRole('button', { name: EN['settings.workspace.textSize.larger'] }))
+    expect(painted().text).toBe('larger')
+    fireEvent.click(screen.getByRole('button', { name: EN['settings.workspace.textSize.large'] }))
+    expect(painted().text).toBe('large')
+  })
+
+  it('the pick is stored as a pick in Settings is, and the next launch opens on it', () => {
+    const first = render(<Host />)
+    next()
+    fireEvent.click(card(EN['theme.slate.label']))
+    fireEvent.click(screen.getByRole('button', { name: EN['settings.workspace.textSize.large'] }))
+    expect(stored()).toEqual({ theme: 'dark', skin: 'slate', text: 'large' })
+    // The next launch: a new document, the same storage.
+    first.unmount()
+    for (const a of ['data-theme', 'data-skin', 'data-text-size']) root.removeAttribute(a)
+    render(<Host firstRun={false} />)
+    expect(painted()).toEqual({ theme: 'dark', skin: 'slate', text: 'large' })
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.nav.back'] }))
+    expect(pressedCards()).toEqual([EN['theme.slate.label']])
+    expect(screen.getByRole('button', { name: EN['settings.workspace.textSize.large'] }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('System is a pick here like any other, stored as System', () => {
+    render(<Host />)
+    next()
+    fireEvent.click(card(EN['theme.system.label']))
+    expect(stored().theme).toBe('system')
+    expect(pressedCards()).toEqual([EN['theme.system.label']])
+  })
+
+  it('skipping the wizard after a pick keeps the pick: there is nothing to apply and nothing to undo', () => {
+    const onSkip = vi.fn()
+    render(<Host onSkip={onSkip} />)
+    next()
+    fireEvent.click(card(EN['theme.nebula.label']))
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.nav.skip'] }))
+    expect(onSkip).toHaveBeenCalledTimes(1)
+    expect(painted()).toMatchObject({ theme: 'dark', skin: 'nebula' })
+    expect(stored()).toMatchObject({ theme: 'dark', skin: 'nebula' })
+  })
+})

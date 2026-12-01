@@ -672,6 +672,11 @@ const MIGRATED = [
   'shell/AreaMenu.tsx',
   'shell/WhatMoved.tsx',
   'shell/whatMovedRows.ts',
+  // Look and feel (2026-11-30) — born migrated: the wizard's step, and the one-time card that points
+  // an existing install at the same gallery.
+  'components/WizardLook.tsx',
+  'shell/MakeYours.tsx',
+  'shell/makeYoursRule.ts',
   'components/NowBar.tsx',
   'components/TempoHeader.tsx',
   // CockpitHeader.tsx (graduated 2026-10-02). It sat on PARTIAL for the four

@@ -188,6 +188,7 @@ async function rerun() {
   localStorage.setItem('nexus.features.wizardSeen', '1')
   // …and has read the "what moved" guide, so no dialog stands over the screen under test.
   localStorage.setItem('nexus.shell.movedSeen', '1')
+  localStorage.setItem('nexus.shell.lookSeen', '1')
   localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'everything', enabled: {} }))
   await mount('#settings')
   fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.app'] }))
@@ -221,7 +222,8 @@ describe('an untouched wizard writes nothing', () => {
     const before = { ...structuredClone(backend.stored), setupWizardSeen: true }
     await mount()
     await screen.findByRole('heading', { name: EN['setup.about.title'] })
-    for (let i = 0; i < 4; i++) next()
+    // About you → Look and feel → station → rig → log → the last step.
+    for (let i = 0; i < 5; i++) next()
     fireEvent.click(screen.getByRole('button', { name: /^Finish/ }))
     await waitFor(() => expect(backend.writes).toEqual(['markSetupWizardSeen']))
     await settle()
@@ -236,6 +238,8 @@ describe('a wizard that changes things writes them in order', () => {
     await mount()
     await screen.findByRole('heading', { name: EN['setup.about.title'] })
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${EN['setup.about.newToHobby']}`) }))
+    // Past Look and feel, untouched: a look is this computer's, never the station file's.
+    next()
     next()
     fireEvent.change(screen.getByRole('textbox', { name: EN['setup.station.callsign.label'] }), { target: { value: 'k1ab' } })
     for (let i = 0; i < 3; i++) next()
@@ -260,6 +264,7 @@ describe('an updating station', () => {
     localStorage.setItem('nexus.features.wizardSeen', '1')
     // …and has read the "what moved" guide, so no dialog stands over the screen under test.
     localStorage.setItem('nexus.shell.movedSeen', '1')
+    localStorage.setItem('nexus.shell.lookSeen', '1')
     await mount()
     await settle()
     expect(screen.queryByRole('dialog')).toBeNull()

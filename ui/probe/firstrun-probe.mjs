@@ -1,5 +1,5 @@
-// The first-run wizard's About-you question, the first-contact walk and Settings' folding in real Chrome,
-// for what jsdom cannot see: `scripts/browser-probe --desktop firstrun`.
+// The first-run wizard's About-you question and its Look and feel step, the first-contact walk, Settings'
+// folding and the "Make Nexus yours" card in real Chrome, for what jsdom cannot see: `scripts/browser-probe --desktop firstrun`.
 //
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/firstrun-api.ts: a fresh install, so the wizard opens by itself. At the
@@ -7,10 +7,20 @@
 // theme, it asserts:
 //   1. ABOUT YOU: the wizard opens on "How much have you done?", inside the window, with the three answers
 //      and Next each the topmost thing where they stand, and nothing in the dialog or page sideways;
+//   1b. LOOK AND FEEL: one Next on, the wizard shows the looks, inside the window: every card (Light, Dark,
+//      System and each built-in theme) reachable, Next the topmost thing where it stands, nothing sideways.
+//      EVERY PICTURE PAINTS ITS OWN THEME: each card's picture has the page colour of the theme it shows
+//      (features/skins.ts, read in the page) on a dark page and on a light one, which is the claim jsdom
+//      cannot check: the pictures are painted by the stylesheet, not by the component. PICKING REPAINTS: a
+//      card pressed changes the dialog's own background to that theme's panel colour, at once. Its control:
+//      a picture stripped of its theme must stop matching, or the comparison proves nothing;
 //   2. FINISH: after "New to the hobby" and Next through the steps, the guide and walk offers are ticked and
 //      Finish is reachable; Finish writes the answer (newToHobby) through its writer;
 //   3. GUIDE, THEN WALK: the Getting started guide opens first; closed, the first-contact walk opens, its
 //      four lines and Got it on screen, nothing sideways;
+//   5. THE CARD: an install set up before Look and feel existed (the mark of having seen the card removed)
+//      opens on "Make Nexus yours", inside the window, both buttons reachable, nothing sideways; "Choose a
+//      theme" lands on the theme gallery in Settings and the card does not come back;
 //   4. SETTINGS FOLDED: reopened (as a station reloads), Settings ▸ Appearance shows the fold note with
 //      Show all reachable and its sections folded to their headings; Show all opens them.
 // THE CONTROL, run at every size: the same pages with a 2400 px unbreakable line planted in an About-you
@@ -76,6 +86,88 @@ const ABOUT = (control) => `(() => { ${HELPERS}
   }
 })()`
 
+// The colour a CSS colour string paints, as "r,g,b" (the page's own parser: a canvas pixel).
+const LOOK_HELPERS = `
+  const rgb = (c) => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = '#000'; x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3).join(',') }
+  // Any point of the control its own: Stop TX stays clickable above a dialog at its own place (StopLayer), so it
+  // may lie over part of a card; a card is lost only when none of it can be pressed.
+  const pressable = (el) => {
+    if (!el) return false
+    el.scrollIntoView({ block: 'nearest' })
+    const q = el.getBoundingClientRect()
+    if (q.width < 1 || q.height < 1) return false
+    for (const fx of [0.5, 0.15, 0.85]) for (const fy of [0.5, 0.15, 0.85]) {
+      const x = q.left + q.width * fx, y = q.top + q.height * fy
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue
+      const t = document.elementFromPoint(x, y)
+      if (t != null && (t === el || el.contains(t))) return true
+    }
+    return false
+  }
+`
+const LOOK = (control) => `(async () => { ${HELPERS} ${LOOK_HELPERS}
+  const d = document.querySelector('.ui-dialog.setup-wizard-look')
+  if (!d || !d.querySelector('.theme-gallery-big')) return null
+  const { SKINS } = await import('/src/features/skins.ts')
+  const cards = [...d.querySelectorAll('.theme-card')]
+  if (${control}) plant(cards[0]?.querySelector('.theme-card-line'))
+  const r = d.getBoundingClientRect()
+  // Each built-in theme's picture against the table: its page colour, and its dial's digits (the readout).
+  const wrong = []
+  for (const s of SKINS) {
+    const t = d.querySelector('.theme-thumb[data-skin="' + s.id + '"]')
+    if (!t) { wrong.push(s.id + ': no picture'); continue }
+    if (${control} && s.id === SKINS[0].id) { t.removeAttribute('data-skin'); t.removeAttribute('data-theme') }
+    const bg = rgb(getComputedStyle(t).backgroundColor), ink = rgb(getComputedStyle(t.querySelector('.theme-thumb-dial')).color)
+    if (bg !== rgb(s.day['--bg'])) wrong.push(s.id + ': page ' + bg + ', not ' + rgb(s.day['--bg']))
+    if (ink !== rgb(s.day['--readout'])) wrong.push(s.id + ': digits ' + ink + ', not ' + rgb(s.day['--readout']))
+  }
+  return {
+    inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+    box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+    cards: cards.map((b) => [b.querySelector('.theme-card-name')?.textContent, pressable(b)]),
+    builtIn: SKINS.length,
+    wrong,
+    sizes: [...d.querySelectorAll('.wizard-look-size .theme-chip')].map((b) => pressable(b)),
+    next: (d.scrollTo(0, 0), reach(buttonNamed(d, /^Next/))),
+    pageTheme: document.documentElement.getAttribute('data-theme'),
+    dialog: Math.max(wider(d) ?? 0, ...[...d.querySelectorAll('*:not(.sr-only)')].map((e) => (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible' ? e.scrollWidth - e.clientWidth : 0))),
+    page: wider(document.scrollingElement),
+  }
+})()`
+// Press a card by its theme's name; what the page and the dialog paint afterwards, against the table.
+const PICK = (name) => `(async () => { ${LOOK_HELPERS}
+  const d = document.querySelector('.ui-dialog.setup-wizard-look')
+  const b = [...d.querySelectorAll('.theme-card')].find((c) => c.querySelector('.theme-card-name')?.textContent === ${JSON.stringify(name)})
+  if (!b) return null
+  b.click()
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+  const { SKINS } = await import('/src/features/skins.ts')
+  const s = SKINS.find((x) => x.id === document.documentElement.getAttribute('data-skin'))
+  return {
+    theme: document.documentElement.getAttribute('data-theme'),
+    skin: document.documentElement.getAttribute('data-skin'),
+    panel: rgb(getComputedStyle(d).backgroundColor),
+    want: s ? rgb(s.day['--panel']) : null,
+    pressed: [...d.querySelectorAll('.theme-card[aria-pressed="true"]')].map((c) => c.querySelector('.theme-card-name')?.textContent),
+  }
+})()`
+const CARD = (control) => `(() => { ${HELPERS}
+  const d = document.querySelector('.ui-dialog.shell-look')
+  if (!d) return null
+  if (${control}) plant(d.querySelector('.shell-look-later'))
+  const r = d.getBoundingClientRect()
+  return {
+    inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+    box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+    looks: d.querySelectorAll('.theme-thumb').length,
+    choose: reach(buttonNamed(d, /^Choose a theme/)),
+    keep: reach(buttonNamed(d, /^Keep it as it is/)),
+    dialog: Math.max(wider(d) ?? 0, ...[...d.querySelectorAll('*:not(.sr-only)')].map((e) => (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible' ? e.scrollWidth - e.clientWidth : 0))),
+    page: wider(document.scrollingElement),
+  }
+})()`
+
 const CLICK = (re) => `(() => { ${HELPERS}
   const d = document.querySelector('.ui-dialog'); const b = buttonNamed(d, ${re}); if (!b) return false; b.click(); return true })()`
 
@@ -124,6 +216,28 @@ function aboutFaults(m) {
   for (const [label, on] of m.answers) if (!on) f.push(`the answer "${label}" is not reachable`)
   if (!m.next) f.push('Next is not reachable')
   if (m.dialog > 0) f.push(`the wizard scrolls sideways by ${m.dialog} px`)
+  if (m.page > 0) f.push(`the page scrolls sideways by ${m.page} px`)
+  return f
+}
+function lookFaults(m) {
+  const f = []
+  if (!m.inside) f.push(`Look and feel is not inside the window (${m.box})`)
+  if (m.cards.length !== 3 + m.builtIn) f.push(`${m.cards.length} cards, not ${3 + m.builtIn}`)
+  for (const [name, on] of m.cards) if (!on) f.push(`the card "${name}" cannot be pressed`)
+  if (m.sizes.length !== 3 || m.sizes.some((on) => !on)) f.push(`Text size: ${JSON.stringify(m.sizes)}`)
+  if (!m.next) f.push('Look and feel: Next is not reachable')
+  for (const w of m.wrong) f.push(`a picture does not paint its theme on a ${m.pageTheme} page (${w})`)
+  if (m.dialog > 0) f.push(`Look and feel scrolls sideways by ${m.dialog} px`)
+  if (m.page > 0) f.push(`the page scrolls sideways by ${m.page} px`)
+  return f
+}
+function cardFaults(m) {
+  const f = []
+  if (!m.inside) f.push(`the card is not inside the window (${m.box})`)
+  if (m.looks < 13) f.push(`the card shows ${m.looks} looks`)
+  if (!m.choose) f.push('Choose a theme is not reachable')
+  if (!m.keep) f.push('Keep it as it is is not reachable')
+  if (m.dialog > 0) f.push(`the card scrolls sideways by ${m.dialog} px`)
   if (m.page > 0) f.push(`the page scrolls sideways by ${m.page} px`)
   return f
 }
@@ -207,17 +321,36 @@ async function run(size, control) {
     // Measured once the dialog's open animation has settled.
     await sleep(800)
     const about = await evaluate(ABOUT(control))
+    await evaluate(CLICK('/^New to the hobby/'))
+    // One Next on: Look and feel. Measured once the wider box has settled.
+    await evaluate(CLICK('/^Next/'))
+    if (!(await until(LOOK(false)))) return { error: 'the wizard never showed Look and feel after About you' }
+    await sleep(500)
     if (control) {
-      await evaluate(CLICK('/^New to the hobby/'))
+      const look = await evaluate(LOOK(true))
       for (let i = 0; i < 4; i++) { await evaluate(CLICK('/^Next/')); await sleep(250) }
       await evaluate(CLICK('/^Finish/'))
       await until(`!!document.querySelector('.gsg-dialog')`)
       await sleep(500)
       await escape()
       const walk = await until(WALK(true))
-      return { about, walk }
+      // The card, with an unbreakable line planted in it.
+      await evaluate(`localStorage.removeItem('nexus.shell.lookSeen'); 1`)
+      await call('Page.navigate', { url: `${origin}/probe-blank` })
+      await sleep(200)
+      await call('Page.navigate', { url: `${origin}/#operate` })
+      await until(CARD(false))
+      await sleep(500)
+      const card = await evaluate(CARD(true))
+      return { about, look, walk, card }
     }
-    await evaluate(CLICK('/^New to the hobby/'))
+    // The pictures on a dark page, then a pick of each kind, then the pictures again on a light page. It ends
+    // on Dark, the theme the rest of this probe is measured in.
+    const look = await evaluate(LOOK(false))
+    const picks = []
+    for (const name of ['Lagoon', 'Amber LCD', 'Paper']) picks.push([name, await evaluate(PICK(name))])
+    const lookLight = await evaluate(LOOK(false))
+    const backToDark = await evaluate(PICK('Dark'))
     for (let i = 0; i < 4; i++) { await evaluate(CLICK('/^Next/')); await sleep(250) }
     const finish = await until(FINISH)
     await evaluate(`window.__errs = []; addEventListener('error', (e) => __errs.push('E ' + e.message + ' ' + String(e.error?.stack).slice(0, 600))); addEventListener('unhandledrejection', (e) => __errs.push('R ' + String(e.reason))); const ce = console.error; console.error = (...a) => { __errs.push('C ' + a.map(String).join(' ').slice(0, 300)); ce(...a) }; 1`)
@@ -245,7 +378,27 @@ async function run(size, control) {
       await evaluate(`(() => { const n = document.querySelector('.settings-fold-note'); [...n.querySelectorAll('button')].find((b) => /^Show all/.test(b.textContent.trim()))?.click(); return 1 })()`)
       opened = await until(`(() => document.querySelector('.settings-fold-note') ? null : { folded: document.querySelectorAll('.settings-section[data-folded]').length, theme: Math.round(document.getElementById('settings-theme')?.getBoundingClientRect().height ?? 0) })()`, 20)
     }
-    return { about, finish, written, guide, errs, walk, walkWhy, walkGone, fold, foldWhy, opened }
+    // An install set up before Look and feel existed: the same station, without the mark that it saw the card.
+    await evaluate(`localStorage.removeItem('nexus.shell.lookSeen'); 1`)
+    await call('Page.navigate', { url: `${origin}/probe-blank` })
+    await sleep(200)
+    await call('Page.navigate', { url: `${origin}/#operate` })
+    let card = await until(CARD(false), 60)
+    let chose = null
+    let cardAgain = null
+    if (card) {
+      await sleep(600)
+      card = await evaluate(CARD(false))
+      await evaluate(`(() => { ${HELPERS} buttonNamed(document.querySelector('.ui-dialog.shell-look'), /^Choose a theme/)?.click(); return 1 })()`)
+      chose = await until(`(() => { const g = document.querySelector('#settings-theme .theme-gallery'); return g && !document.querySelector('.ui-dialog.shell-look') ? { cards: g.querySelectorAll('.theme-card').length, tab: document.querySelector('.settings-tab.active')?.textContent.trim() ?? null, seen: localStorage.getItem('nexus.shell.lookSeen') } : null })()`, 60)
+      await call('Page.navigate', { url: `${origin}/probe-blank` })
+      await sleep(200)
+      await call('Page.navigate', { url: `${origin}/#operate` })
+      await until(`document.querySelector('.app') != null && !document.querySelector('.app.loading')`, 100)
+      await sleep(1200)
+      cardAgain = await evaluate(`!!document.querySelector('.ui-dialog.shell-look')`)
+    }
+    return { about, look, picks, lookLight, backToDark, finish, written, guide, errs, walk, walkWhy, walkGone, fold, foldWhy, opened, card, chose, cardAgain }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -262,7 +415,23 @@ try {
       code = 2
       continue
     }
-    const red = [...aboutFaults(r.about)]
+    const red = [...aboutFaults(r.about), ...lookFaults(r.look), ...lookFaults(r.lookLight)]
+    if (r.look.pageTheme !== 'dark' || r.lookLight.pageTheme !== 'light') red.push(`the pictures were read on a ${r.look.pageTheme} page and a ${r.lookLight.pageTheme} one, not dark and light`)
+    for (const [name, p] of r.picks) {
+      if (!p) red.push(`no card named ${name}`)
+      else {
+        if (p.pressed.join() !== name) red.push(`after ${name} the pressed card is ${JSON.stringify(p.pressed)}`)
+        if (!p.want || p.panel !== p.want) red.push(`picking ${name} did not repaint: the dialog is ${p.panel}, the theme's panel ${p.want} (page ${p.theme}/${p.skin})`)
+      }
+    }
+    if (!r.backToDark || r.backToDark.theme !== 'dark' || r.backToDark.skin !== null) red.push(`Dark did not put the standard dark page back: ${JSON.stringify(r.backToDark)}`)
+    if (!r.card) red.push('the "Make Nexus yours" card did not open for an install set up before Look and feel')
+    else {
+      red.push(...cardFaults(r.card))
+      if (!r.chose) red.push('Choose a theme did not land on the theme gallery in Settings')
+      else if (r.chose.cards < 14 || r.chose.tab !== 'Appearance' || r.chose.seen !== '1') red.push(`after Choose a theme: ${JSON.stringify(r.chose)}`)
+      if (r.cardAgain) red.push('the card came back on the next launch')
+    }
     if (!r.finish?.finish) red.push('Finish is not reachable')
     if (r.finish && (r.finish.guide !== 'true' || r.finish.walk !== 'true')) red.push(`the guide/walk offers read ${r.finish.guide}/${r.finish.walk}, not ticked`)
     if (JSON.stringify(r.written) !== '["newToHobby"]') red.push(`the answer written was ${JSON.stringify(r.written)}`)
@@ -290,13 +459,21 @@ try {
     const c = await run(size, true)
     const caughtAbout = c.about ? aboutFaults(c.about).filter((s) => s.includes('sideways')) : []
     const caughtWalk = c.walk ? walkFaults(c.walk).filter((s) => s.includes('sideways')) : []
-    console.log(`firstrun-probe: CONTROL ${tag}: about ${JSON.stringify(caughtAbout)} walk ${JSON.stringify(caughtWalk)}`)
-    if (!caughtAbout.length || !caughtWalk.length) {
+    const lookSeen = c.look ? lookFaults(c.look) : []
+    const caughtLook = lookSeen.filter((s) => s.includes('sideways'))
+    const caughtPaint = lookSeen.filter((s) => s.includes('does not paint'))
+    const caughtCard = c.card ? cardFaults(c.card).filter((s) => s.includes('sideways')) : []
+    console.log(`firstrun-probe: CONTROL ${tag}: about ${JSON.stringify(caughtAbout)} look ${JSON.stringify(caughtLook)} paint ${JSON.stringify(caughtPaint)} walk ${JSON.stringify(caughtWalk)} card ${JSON.stringify(caughtCard)}`)
+    if (!caughtAbout.length || !caughtWalk.length || !caughtLook.length || !caughtCard.length) {
       console.error(`firstrun-probe: CONTROL FAILED at ${tag} — a planted overflow was not seen; the check cannot fail`)
       code = code || 1
     }
+    if (!caughtPaint.length) {
+      console.error(`firstrun-probe: CONTROL FAILED at ${tag} — a picture stripped of its theme still matched the table; the paint check cannot fail`)
+      code = code || 1
+    }
   }
-  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}; each control caught`)
+  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the "Make Nexus yours" card once with both buttons on screen and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

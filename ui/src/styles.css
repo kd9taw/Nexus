@@ -8271,6 +8271,101 @@ select optgroup {
   background: var(--chip);
   box-shadow: inset 0 0 0 1px var(--border);
 }
+/* A PICTURE OF A THEME (ThemeSwitcher.tsx ThemeThumb) — a little screen that carries the theme's own
+   `data-theme` (and `data-skin`), so the palette blocks above declare that theme's tokens ON IT and
+   every colour here is the cascade's own value for the theme by day: the page, the dial's digits in
+   the readout colour, a panel with two lines of text and one lit key. Only tokens a palette block
+   declares directly are read here (never one derived at <html>, which would carry the page's value
+   in), and no `.well` (a well's rules follow the page's theme, not the picture's). */
+.theme-thumb {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+}
+.theme-thumb-dial {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: var(--readout);
+}
+.theme-thumb-panel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 3px;
+  border: 1px solid var(--border-soft);
+  border-radius: 3px;
+  background: var(--panel);
+}
+.theme-thumb-text {
+  flex: 2 1 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--text);
+}
+.theme-thumb-text.dim {
+  flex: 1 1 0;
+  background: var(--text-dim);
+}
+.theme-thumb-key {
+  flex: none;
+  width: 1.3em;
+  height: 0.6em;
+  border-radius: 2px;
+  background: var(--accent);
+}
+/* System's picture: Light and Dark side by side. */
+.theme-thumb-pair {
+  display: flex;
+  gap: 2px;
+}
+.theme-thumb-pair > .theme-thumb {
+  flex: 1 1 0;
+}
+/* THE WIZARD'S GALLERY (ThemeSwitcher `preview`; the setup wizard's Look and feel step) — the same
+   cards in the same three named groups, each card led by its picture. One column rule for all three
+   groups, so the cards line up and a row holds as many as fit: `--look-card` is the narrowest a card
+   may be, in rem so Larger text gets fewer, wider cards and never a clipped line. The picked card
+   takes the wizard's own pressed look (.wizard-mode.sel), not the filled chip. */
+.theme-gallery-big {
+  --look-card: 8rem;
+  gap: var(--space-2);
+}
+.theme-gallery-big .theme-cards {
+  grid-template-columns: repeat(auto-fill, minmax(var(--look-card), 1fr));
+}
+.theme-gallery-big .theme-card {
+  align-items: stretch;
+  gap: 2px;
+  min-height: 0;
+  padding: 6px;
+  background: var(--bg);
+}
+.theme-gallery-big .theme-card > .theme-thumb,
+.theme-gallery-big .theme-card > .theme-thumb-pair {
+  margin-bottom: 2px;
+}
+.theme-gallery-big .theme-card-line {
+  line-height: 1.25;
+}
+.theme-gallery-big .theme-card.active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  color: var(--text);
+}
+.theme-gallery-big .theme-card.active .theme-card-line {
+  color: var(--text-dim);
+}
 /* Settings ▸ Appearance ▸ Colours: a role's name with its Reset beside it, so the preset chips
    below always get the whole width (a Reset after four chips wrapped on its own at 1920). */
 .palette-head {
@@ -34796,6 +34891,146 @@ tr.sel .aprs-sym {
   bottom: 0;
   background: var(--panel);
   padding-top: var(--space-2);
+}
+/* ── LOOK AND FEEL (WizardLook.tsx), the wizard's second step. The gallery wants more room than a form
+   does, so the box is wider and taller on this step alone (a dialog box measures the real window: the
+   sanctioned raw units). Two columns that wrap: on the left the title, the line under it, a picture of
+   the look on screen now, Text size and where the finer options are; on the right the cards. The
+   picture is drawn with the page's own tokens, the dial and the scope in display wells as they are in
+   a cockpit, so it follows a pick with everything else. The cards take every spare pixel (their grow
+   is the column's a thousand times over); where two columns do not fit, the cards go underneath. ── */
+.ui-dialog.setup-wizard-look {
+  top: 4vh;
+  width: min(900px, calc(100vw - 2 * var(--space-4)));
+  max-height: 93vh;
+}
+.wizard-look {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4) var(--space-5);
+  margin-bottom: var(--space-2);
+}
+.wizard-look-side {
+  /* A length, not rem: with Larger text the column keeps its width and its words wrap, so the two
+     columns hold and pressing Larger here does not throw the cards under the fold. */
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.wizard-look-side .wizard-title,
+.wizard-look-side .wizard-sub,
+.wizard-look-side .wizard-look-more {
+  margin: 0;
+}
+.wizard-look > .theme-gallery-big {
+  flex: 999 1 26rem;
+  min-width: 0;
+}
+.wizard-look-size {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.wizard-look-size-label {
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--text-dim);
+}
+.look-preview {
+  max-width: 26em;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.look-preview-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+}
+.look-preview-dial {
+  padding: 1px var(--space-2);
+  border: 1px solid var(--well-grid);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: calc(17px * var(--text-scale));
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--readout);
+}
+.look-preview-modes {
+  display: flex;
+  gap: 2px;
+}
+.look-preview-scope {
+  height: 1.7em;
+  border: 1px solid var(--well-grid);
+  border-radius: 4px;
+}
+.look-preview-scope svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.look-preview-scope polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.3;
+  vector-effect: non-scaling-stroke;
+}
+.look-preview-rows {
+  display: flex;
+  flex-direction: column;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  background: var(--panel);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.4;
+}
+.look-preview-row {
+  display: flex;
+  gap: var(--space-2);
+}
+.look-preview-snr.strong {
+  color: var(--snr-strong);
+}
+.look-preview-snr.marginal {
+  color: var(--snr-marginal);
+}
+.look-preview-snr.weak {
+  color: var(--snr-weak);
+}
+/* A decode wraps where the column is too narrow for it (Larger text on a small window): nothing in the
+   picture clips, so nothing in it can hide a line or scroll sideways. */
+.look-preview-msg {
+  min-width: 0;
+  color: var(--text);
+}
+.wizard-look-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.wizard-look-where {
+  font-weight: 700;
+  color: var(--text-dim);
 }
 /* ── The radio setup (RadioSetupWizard.tsx). The dialog box is its one scroll owner (.ui-dialog);
    the band grid scrolls sideways inside its own wrapper only when a station has many radios, and

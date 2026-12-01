@@ -10,11 +10,8 @@
           var d = document.documentElement
           var t = localStorage.getItem('tempo-theme')
           // System follows the computer's light/dark setting (useTheme.ts systemTheme): dark when
-          // the platform cannot say. Nothing stored is System in the desktop app on Windows, where a
-          // computer that never chose follows the computer (useTheme.ts isWindowsDesktop), and the
-          // page's own Dark everywhere else; the removed Amber is Dark, as the hook migrates it.
-          if (t === 'amber') t = 'dark'
-          if (t !== 'light' && t !== 'dark' && t !== 'system') t = navigator.userAgent.indexOf('Windows NT') !== -1 && window.__TAURI_INTERNALS__ !== undefined ? 'system' : 'dark'
+          // the platform cannot say. Nothing stored is Dark on every platform (useTheme.ts readInitial).
+          if (t !== 'light' && t !== 'dark' && t !== 'system') t = 'dark'
           if (t === 'system') t = window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark'
           d.setAttribute('data-theme', t)
           // Density and text size (#215): the first-paint copies of useDensity and useTextSize,

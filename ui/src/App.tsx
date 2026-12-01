@@ -118,6 +118,7 @@ import { stageRadio } from './features/selfFed/radio'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markMovedSeen } from './shell/whatMovedRows'
+import { markLookSeen } from './shell/makeYoursRule'
 import { StationList, type StationFilter } from './components/StationList'
 import { TempoFrame } from './components/TempoFrame'
 import { CockpitTxStrip } from './components/CockpitTxStrip'
@@ -322,6 +323,8 @@ function markWizardSeen(): void {
   }
   // Set up in this layout: there is no earlier one for the "what moved" guide to explain.
   markMovedSeen()
+  // …and this wizard has the Look and feel step, so the card that points at the looks has nothing to add.
+  markLookSeen()
 }
 // Read-only storage (e.g. Safari private mode): writes throw while reads succeed,
 // so "seen" can't persist. Suppress the wizard there so it can't re-nag on every
@@ -4541,6 +4544,7 @@ function App() {
       }}
       dashRail={railShown}
       stage={stageBoard}
+      onOpenLook={() => openSettingsAt('theme')}
       top={
         <>
           <ClientBanner />
@@ -4642,6 +4646,23 @@ function App() {
               onOpenServices={() => openSettingsAt('confirmations')}
               askExperience={wizardAsks}
               rerun={!wizardAsks}
+              // Look and feel: App's own picks and setters, so a card pressed there is a pick here.
+              // Its way on to Settings is given on a re-run only (it closes the wizard, which a first
+              // run must not do by a stray click).
+              look={{
+                theme: themeChoice,
+                skin,
+                onTheme: setTheme,
+                onSkin: setSkin,
+                textSize,
+                onTextSize: setTextSize,
+                onOpenAppearance: wizardAsks
+                  ? undefined
+                  : () => {
+                      handleWizardSkip()
+                      openSettingsAt('theme')
+                    },
+              }}
             />
           )}
 

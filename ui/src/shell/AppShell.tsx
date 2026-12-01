@@ -22,6 +22,8 @@ import { GlobalBar, SectionRow, type ShellTx } from './ShellBars'
 import { SideStage } from './SideStage'
 import { WhatMoved } from './WhatMoved'
 import { markMovedSeen, readMovedState, shouldOfferWhatMoved } from './whatMovedRows'
+import { MakeYours } from './MakeYours'
+import { markLookSeen, readLookState, shouldOfferMakeYours } from './makeYoursRule'
 
 interface Props {
   /** The transmit handlers of the chrome, straight from App. */
@@ -38,13 +40,19 @@ interface Props {
   stage?: ReactNode
   /** Over everything: toasts, prompts and dialogs. */
   overlays?: ReactNode
+  /** Open the theme gallery (Settings ▸ Appearance ▸ Theme): the "Make Nexus yours" card's way on. */
+  onOpenLook?: () => void
 }
 
-export function AppShell({ tx, top, notices, dashRail = false, children, stage, overlays }: Props) {
+export function AppShell({ tx, top, notices, dashRail = false, children, stage, overlays, onOpenLook }: Props) {
   const c = useShellChrome()
   // THE "WHAT MOVED" GUIDE: by itself once, at launch, for an operator who used Nexus before; never
   // over a running contest or a transmission (it waits for the next launch). From Help at any time.
   const [moved, setMoved] = useState(false)
+  // THE "MAKE NEXUS YOURS" CARD (makeYoursRule.ts): once, at launch, for the same operator, on the same
+  // terms. `look` is "due this launch"; it is drawn only once the guide above is put away, so the two
+  // never stand on each other.
+  const [look, setLook] = useState(false)
   const [asked, setAsked] = useState(false)
   const ready = c != null
   const contestRunning = c?.mode === 'fieldDay'
@@ -53,7 +61,19 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     if (!ready || asked) return
     setAsked(true)
     if (shouldOfferWhatMoved({ ...readMovedState(), contestRunning, onAir })) setMoved(true)
+    if (shouldOfferMakeYours({ ...readLookState(), contestRunning, onAir })) setLook(true)
   }, [ready, asked, contestRunning, onAir])
+  // Operating that begins while the card waits its turn, or while it is open, takes it away at once,
+  // unmarked: a dialog must not stand over a transmission or a running contest, and the next launch
+  // offers it again.
+  useEffect(() => {
+    if (look && (contestRunning || onAir)) setLook(false)
+  }, [look, contestRunning, onAir])
+  const closeLook = (choose: boolean) => {
+    markLookSeen()
+    setLook(false)
+    if (choose) onOpenLook?.()
+  }
   const closeMoved = () => {
     markMovedSeen()
     setMoved(false)
@@ -72,6 +92,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
       </div>
       {overlays}
       <WhatMoved open={moved} onClose={closeMoved} />
+      <MakeYours open={look && !moved} onChoose={() => closeLook(true)} onDismiss={() => closeLook(false)} />
     </div>
   )
 }

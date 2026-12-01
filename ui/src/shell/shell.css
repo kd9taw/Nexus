@@ -962,6 +962,26 @@
   justify-content: flex-end;
   margin-top: var(--space-3);
 }
+/* ── the "Make Nexus yours" card (MakeYours.tsx) ──────────────────────────────────────────────────
+   Every look as a small picture of itself (styles.css .theme-thumb), in a row that wraps. */
+.shell-look-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.shell-look-later {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.shell-look-actions {
+  display: flex;
+  flex-flow: row-reverse wrap;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
 /* The FT screen's slots in the row (shell/shellSlots): the radio line's station tools and FT's board tools. Each is
    one rigid group on the line, its controls side by side; as a block it shrank and stacked its own controls. */
 .shell-row .mode-tools,
