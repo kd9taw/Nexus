@@ -9146,6 +9146,10 @@ export const EN = {
   // the input is not a DAX device. The <link> opens the switch it names.
   'settings.audio.flexDax.note':
     "Nexus's Flex client is on, but its native DAX audio is off and this input is not a DAX device, so the waterfall hears this sound card, not the radio. Turn on <link>Flex native DAX audio (Beta) in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced</link>, or pick a DAX Audio RX device here.",
+  // #582: in Audio, on the TCI connection with Audio over TCI on. The <link> opens Rig & CAT, where the switch is.
+  'settings.audio.tci.note':
+    "Audio comes over TCI from your SDR program, so the sound cards below are not in use. <link>Audio over TCI in Settings ▸ Radio ▸ Rig & CAT</link> turns this off.",
+  'settings.audio.tci.notInUse': "Not in use: audio comes over TCI.",
   'settings.audio.refresh.action': 'Refresh',
   'settings.audio.refresh.title': 'Re-scan audio devices',
   'settings.audio.output.label': 'Output Device (TX)',
@@ -11537,6 +11541,10 @@ export const EN = {
   'settings.workspace.textSize.larger': 'Larger',
   'settings.workspace.textSize.hint':
     'Makes all the text bigger, including the decode and log lists. UI scale above zooms the whole screen instead.',
+  // #586: one factor on the frequency scale's digits under every waterfall and scope (features/scaleDigits.ts).
+  'settings.workspace.scaleDigits.label': 'Scale digits size',
+  'settings.workspace.scaleDigits.hint':
+    'How big the numbers on the frequency scale under every waterfall and scope are, on top of UI scale. The rest of the screen stays at its size.',
   'settings.workspace.density.label': 'Density',
   'settings.workspace.density.aria': 'Information density',
   // `guided` is the roomy density (it had no Settings chip before Touch arrived); `standard`

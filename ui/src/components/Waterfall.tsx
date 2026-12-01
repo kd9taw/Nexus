@@ -49,6 +49,7 @@ import { PaneCloseButton } from './panes/PaneCloseButton'
 import { usePaletteKey } from '../usePaletteRoles'
 import { useNightActive } from '../useNight'
 import { useSkinActive } from '../useSkin'
+import { useScaleDigitsFactor } from '../features/scaleDigits'
 
 /** The legend's unit — relative dB, the scale WSJT-X uses. A unit, not a word. */
 const DBR = 'dBr'
@@ -589,6 +590,11 @@ export function Waterfall({
   /** Restarts the draw loop, which stops while the waterfall is hidden (`active` false); owned by
    *  the canvas effect (null until mounted). A no-op while the loop runs. */
   const wakeRef = useRef<(() => void) | null>(null)
+  /** Settings ▸ Appearance ▸ Scale digits size (#586): multiplies the frequency scale's text scale
+   *  only — its digits, their spacing and the strip's height. 1 as it ships. */
+  const scaleDigits = useScaleDigitsFactor()
+  const scaleDigitsRef = useRef(scaleDigits)
+  scaleDigitsRef.current = scaleDigits
 
   txRef.current = transmitting
   txBlanksRef.current = txBlanks
@@ -635,6 +641,14 @@ export function Waterfall({
   useLayoutEffect(() => {
     rebuildRef.current?.()
   }, [view.lo, view.hi])
+  // The scale digits' size moved: the strip's height moved with it, so the picture above it is drawn
+  // again at once (the overlay follows on the next frame, its key carrying the size), and the legend's
+  // height cap moved too (below), so whether its bar is squeezed is read again.
+  useLayoutEffect(() => {
+    rebuildRef.current?.()
+    const bar = legendBarRef.current
+    if (bar) bar.parentElement?.toggleAttribute('data-squeezed', bar.clientHeight < LEGEND_BAR_MIN_PX)
+  }, [scaleDigits])
 
   // Legend gradient (weak→strong, bottom→top) for the active colormap.
   const legendGradient = useMemo(() => {
@@ -757,7 +771,10 @@ export function Waterfall({
     // scale. Refreshed in resize() from the canvas box — see `overlayTextScale` for why the
     // transform alone does not carry the zoom on Chromium.
     let textScale = 1
-    const axisHFor = (h: number) => scaleStripHeight(h, textScale)
+    // The scale strip's own text scale: the UI scale's, times the scale digits' size (#586). At
+    // 100 % that is `textScale` itself, so the strip is drawn exactly as before the setting.
+    const stripScale = () => textScale * scaleDigitsRef.current
+    const axisHFor = (h: number) => scaleStripHeight(h, stripScale())
     /** What the renderer draws, read off the refs. No trace: the waterfall fills the canvas above the
      *  frequency-axis strip, which stays the palette floor under the overlay's axis. */
     const scene = (): SpectrumScene => ({
@@ -1046,16 +1063,17 @@ export function Waterfall({
       // a narrow pane or a large text size.
       const vlo = viewLoRef.current
       const vhi = viewHiRef.current
+      const st = stripScale()
       drawScaleStrip(octx, {
         w: W,
         top: wfH,
         h: AXIS_H,
-        marks: scaleTicks(vlo, vhi, W, SCALE_MIN_GAP_PX * textScale).map((f) => ({ x: freqToX(f, W, vlo, vhi), label: `${f}` })),
+        marks: scaleTicks(vlo, vhi, W, SCALE_MIN_GAP_PX * st).map((f) => ({ x: freqToX(f, W, vlo, vhi), label: `${f}` })),
         ground: ink.ground,
         ink: ink.scale,
-        fontPx: 10 * textScale,
+        fontPx: 10 * st,
         gfx: 1,
-        text: textScale,
+        text: st,
       })
 
       // (No per-decode callsign labels on the waterfall — WSJT-X keeps the
@@ -1211,7 +1229,7 @@ export function Waterfall({
       const filter = shadeRef.current
       const pb = passbandRef.current
       const held = pausedRef.current ? pausedLabels(cssH - axisHFor(cssH)).join('\n') : '-'
-      return `${cssW}|${cssH}|${scaleX}|${scaleY}|${textScale}|${viewLoRef.current}|${viewHiRef.current}|${txOffRef.current}|${rxOffRef.current}|${markerWidthRef.current}|${txRef.current}|${named}|${shade}|${filter ? `${filter.loHz}-${filter.hiHz}` : '-'}|${pb ? `${pb.loHz}-${pb.hiHz}` : '-'}|${held}`
+      return `${cssW}|${cssH}|${scaleX}|${scaleY}|${textScale}|${scaleDigitsRef.current}|${viewLoRef.current}|${viewHiRef.current}|${txOffRef.current}|${rxOffRef.current}|${markerWidthRef.current}|${txRef.current}|${named}|${shade}|${filter ? `${filter.loHz}-${filter.hiHz}` : '-'}|${pb ? `${pb.loHz}-${pb.hiHz}` : '-'}|${held}`
     }
 
     const loop = (now: number) => {
@@ -1602,6 +1620,9 @@ export function Waterfall({
           className="wf-legend"
           aria-hidden="true"
           title={t('waterfall.legend.title')}
+          // Held off the scale as styles.css holds it (6 px inset, the 18 px strip, 6 px gap), with the
+          // strip as tall as the scale digits' size makes it (#586). At 100 % the sheet's own cap stands.
+          style={scaleDigits !== 1 ? { maxHeight: `calc(100% - ${12 + Math.round(18 * scaleDigits)}px)` } : undefined}
         >
           <span className="wf-legend-tick">0</span>
           <div ref={legendBarRef} className="wf-legend-bar" style={{ background: legendGradient }} />

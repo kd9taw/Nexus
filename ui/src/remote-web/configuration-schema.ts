@@ -280,6 +280,7 @@ export const SETTINGS_KEYS = [
   'soundCwTurn',
   'soundLogPrompt',
   'dateFormat',
+  'scaleDigitsPct',
   'bestCaller',
   'bestCallerMinSnr',
   'blockedCalls',
@@ -400,6 +401,8 @@ export const NEWER_SETTINGS = {
   soundLogPrompt: false,
   // …and one that predates the date format setting shows every date as it always did: Automatic.
   dateFormat: '',
+  // …and one that predates the scale digits' size draws them at the size UI scale gives: 100 %.
+  scaleDigitsPct: 100,
   // A station that predates the Needed board's WPX and WAE chips shows neither: both settings off.
   showWpxNeeds: false,
   showWaeNeeds: false,
@@ -734,6 +737,7 @@ export const SETTINGS_SHAPES = {
   "soundCwTurn": "boolean",
   "soundLogPrompt": "boolean",
   "dateFormat": "string",
+  "scaleDigitsPct": "number",
   "bestCaller": "string",
   "bestCallerMinSnr": "nullable-number",
   "blockedCalls": "array",

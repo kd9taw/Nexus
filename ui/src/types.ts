@@ -6587,6 +6587,9 @@ export interface Settings {
    *  it always showed it, 'iso' = YYYY-MM-DD, 'dmy' = DD-MM-YYYY, 'mdy' = MM-DD-YYYY. Display
    *  only; the log, ADIF and file names keep their own formats. */
   dateFormat?: string
+  /** How big the frequency scale's digits under every waterfall and scope are, in percent of the
+   *  size UI scale gives them (`features/scaleDigits.ts`, #586): 80-160, 100 as it ships. */
+  scaleDigitsPct?: number
   // --- Auto-CQ caller selection (W1.4) ---
   /** When several stations answer your CQ, which to work first:
    *  'first' (stock), 'strongest', 'farthest', or 'cq_first'. */

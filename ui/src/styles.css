@@ -17136,6 +17136,11 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* #582: a sound-card picker that is not in use (Audio over TCI is on): dimmed, still usable, its
+   reason in a hint under it. */
+.settings-field[data-not-in-use] .settings-input {
+  opacity: 0.5;
+}
 .settings-input-row {
   display: flex;
   gap: var(--space-2);

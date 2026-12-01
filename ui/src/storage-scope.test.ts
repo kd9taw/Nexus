@@ -298,6 +298,8 @@ const SHARED = [
   // The date format (features/dateFormat): mirrored from settings exactly as units are, one
   // preference every window shares.
   'nexus.dateFormat',
+  // The scale digits' size (features/scaleDigits, #586): mirrored from settings as the date format is.
+  'nexus.scaleDigitsPct',
   // Logbook globe on/off (D#278): how this operator wants the Logbook to look, not a window
   // property — the same classification as units (features/logbookGlobe).
   'nexus.logbook.globe',
