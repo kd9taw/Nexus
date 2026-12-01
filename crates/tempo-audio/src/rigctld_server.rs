@@ -1020,6 +1020,11 @@ pub fn serve_connection(stream: TcpStream, backend: Arc<dyn RigBackend>) {
     // transient reconnect of that connection must not unkey the active over. Nexus's own TX
     // safety (idle self-heal + daemon-Drop key-up) still recovers a genuinely stuck rig once
     // Nexus stops wanting TX. This is the native-CI-V PTT-flicker fix.
+    // On the CI-V daemon the connection's key claim ends with this thread either way; Nexus's
+    // own key is held off Sub windows by its Rig's claim (`TxGate::RIG_KEY`), which a reconnect
+    // keeps. ⚠️ Residual: the skip applies to ANY client that drops keyed while Nexus means to
+    // transmit, so if another program is keyed then while Nexus's Rig is not (a tune, a manual
+    // PTT), its claim ends here with no unkey sent, and a Sub window could open over its carrier.
     if asserted_ptt {
         if backend.owner_transmitting() {
             crate::civ::diag::note(

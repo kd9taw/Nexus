@@ -446,10 +446,10 @@ fn unkey_retried_by(proc: Option<&CatDaemon>) -> bool {
     matches!(proc, Some(CatDaemon::Native(d)) if d.retries_unkey())
 }
 
-/// The CI-V daemon's key-and-window word for a keying `Rig` on `proc` ([`Rig::set_tx_gate`]), so a
-/// key on a line the daemon never sees (serial RTS/DTR, VOX) is refused while the selection may
-/// stand on Sub, as the daemon refuses its own `T 1`, and holds every Sub window off while it is
-/// up. Set beside [`unkey_retried_by`], at the same two places.
+/// The CI-V daemon's key-and-window word for a keying `Rig` on `proc` ([`Rig::set_tx_gate`]), so
+/// every key the `Rig` makes, on any line (CAT, serial RTS/DTR, VOX), is refused while the
+/// selection may stand on Sub, as the daemon refuses its own `T 1`, and holds every Sub window off
+/// until the `Rig`'s own unkey is confirmed, across a reconnect. Set beside [`unkey_retried_by`], at the same two places.
 fn tx_gate_of(proc: Option<&CatDaemon>) -> Option<std::sync::Arc<crate::civ::broker::TxGate>> {
     proc.and_then(CatDaemon::native)
         .map(crate::civ::broker::CivDaemon::tx_gate)
@@ -59687,5 +59687,80 @@ mod tests {
             state.may_key(),
             "the next radio is refused for the last one's write"
         );
+    }
+
+    /// ⛔ NEXUS'S OWN KEY IS THE RIG'S CLAIM, NOT ITS CONNECTION'S. Nexus keys over CAT on the
+    /// IC-9700's native daemon and its connection drops mid-over: the daemon skips the fail-safe
+    /// unkey (Nexus is still transmitting) and that connection's claim ends with it. Another
+    /// program's Sub-named verb must still find a key held, so no `07 D1` goes out over the
+    /// carrier; Nexus's own confirmed unkey, on the new connection, lets the window open.
+    #[test]
+    fn a_rig_reconnect_mid_over_keeps_sub_windows_off_its_carrier() {
+        use crate::civ::commands::IcomModel;
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpStream;
+        let (d, mut rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
+        regs.lock().unwrap().ack_ptt = true;
+        rig.set_tx_gate(Some(d.tx_gate()));
+        assert!(rig.read_freq().is_ok(), "f puts Main back");
+        let mut w = TcpStream::connect(d.local_addr()).unwrap();
+        let mut wr = BufReader::new(w.try_clone().unwrap());
+        let mut rt = |s: &str| {
+            w.write_all(s.as_bytes()).unwrap();
+            let mut l = String::new();
+            wr.read_line(&mut l).unwrap();
+            l
+        };
+        let _ = rt("f\n");
+        rig.ptt(true).expect("Nexus keys");
+        d.set_tx_intent(true);
+        let before = rt("L Sub AF 0.50\n");
+        rig.reconnect_for_test(); // the Rig's connection drops mid-over
+        let t = std::time::Instant::now();
+        while d.clients() > 1 && t.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        let held = d.key_held();
+        let during = rt("L Sub AF 0.50\n");
+        let d1_during = count_frames(&regs, (0x07, &[0xD1]));
+        // the over goes on, on the new connection; then Nexus unkeys
+        let last_ptt = regs
+            .lock()
+            .unwrap()
+            .log
+            .iter()
+            .rev()
+            .find(|f| f.0 == 0x1C)
+            .cloned();
+        assert_eq!(
+            last_ptt.map(|f| f.1),
+            Some(vec![0x00, 0x01]),
+            "the radio is still keyed"
+        );
+        rig.ptt(false).expect("Nexus unkeys on a new connection");
+        d.set_tx_intent(false);
+        let after = rt("L Sub AF 0.50\n");
+        assert_eq!(
+            before.trim(),
+            "RPRT -1",
+            "refused while Nexus's connection holds"
+        );
+        assert!(
+            held,
+            "the key is still held once the Rig's connection is gone"
+        );
+        assert_eq!(
+            during.trim(),
+            "RPRT -1",
+            "refused after the Rig's connection drops"
+        );
+        assert_eq!(d1_during, 0, "a Sub window opened over Nexus's carrier");
+        assert_eq!(
+            after.trim(),
+            "RPRT 0",
+            "the way back: Nexus's own confirmed unkey"
+        );
+        assert!(!d.key_held(), "balanced");
     }
 }

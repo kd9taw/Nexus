@@ -49,8 +49,8 @@
 //! Main back. Every Sub window counts that way too, from just before its select until Main is
 //! back, and a window does not open at all while any client holds a key: the key and the window
 //! claim one word ([`TxGate`]), each in one step, so they never overlap whichever comes first. The
-//! radio loop's `Rig` keys a line this daemon never sees (serial RTS/DTR, VOX) through the same
-//! word ([`CivDaemon::tx_gate`]). The satellite split's own Sub legs (`try_set_split_freq`,
+//! radio loop's `Rig` claims the same word for every key it makes, on any line
+//! ([`CivDaemon::tx_gate`]), so its key outlives a reconnect of its own connection. The satellite split's own Sub legs (`try_set_split_freq`,
 //! `try_set_split_mode`) are deliberately not gated: in satellite mode the radio transmits on the
 //! uplink whatever the selection, and a Doppler write must not refuse a key or wait for an unkey.
 //!
@@ -110,16 +110,32 @@ use tempo_app::engine::sub_readback::{SubItem, SubReadRoute, SubReading};
 /// windows; it never refuses a key, an unkey or a Stop. A connection that ends lets go of its
 /// claim, so a client that vanished keyed stops no Sub read past its own connection.
 ///
+/// ⛔ NEXUS'S OWN KEY IS ITS `Rig`'S CLAIM, NOT ITS CONNECTION'S ([`TxGate::RIG_KEY`]). The radio
+/// loop's `Rig` claims the word for every key it makes, on any line: CAT, a serial RTS/DTR line
+/// or VOX. Its CAT key is also counted on its daemon connection, but that connection can drop
+/// mid-over (a missed deadline, an IC-9700 flicker); the daemon then skips the fail-safe unkey,
+/// as Nexus is still transmitting, and the connection's claim ends. The `Rig`'s claim stays until
+/// the `Rig`'s own unkey is confirmed (or its key-down is definitely refused, or the `Rig` is
+/// dropped), so a reconnect mid-over does not let a Sub window open over Nexus's carrier.
+///
+/// ⚠️ The residual: the daemon skips the fail-safe for ANY connection that drops while Nexus means
+/// to transmit (`owner_transmitting`), not only for Nexus's own. If another program is keyed when
+/// its connection drops while Nexus's intent is set but its `Rig` is not actually keyed (a tune,
+/// a manual PTT, the tail of an over), that program's claim ends with its connection and a Sub
+/// verb could open a window over its carrier. It needs two programs on the air at once.
+///
 /// Shared between the daemon ([`CivBackend`]) and the radio loop's `Rig`
-/// ([`CivDaemon::tx_gate`]), which keys lines the daemon never sees (serial RTS/DTR, VOX).
+/// ([`CivDaemon::tx_gate`]).
 #[derive(Debug, Default)]
 pub struct TxGate(std::sync::atomic::AtomicU32);
 
 impl TxGate {
     /// The selection may stand on Sub: a Sub window is open, or a hand-back to Main did not land.
     const STRANDED: u32 = 1;
-    /// The radio loop's `Rig` holds a key on a line the daemon never sees (serial RTS/DTR, VOX).
-    pub(crate) const LINE_KEY: u32 = 1 << 2;
+    /// The radio loop's `Rig` holds a key, on any line (CAT, serial RTS/DTR, VOX): set by its
+    /// key-down, cleared only by its own confirmed unkey, a definitely refused key-down, or its
+    /// drop. A reconnect of its daemon connection keeps it.
+    pub(crate) const RIG_KEY: u32 = 1 << 2;
     /// One daemon connection that keyed with `T 1` and has had no confirmed `T 0` of its own since;
     /// counted from this bit up ([`Self::try_cat_key`]).
     const CAT_ONE: u32 = 1 << 3;
@@ -156,19 +172,24 @@ impl TxGate {
         }
     }
 
-    /// Claim the word for `add` unless the selection may stand on Sub. One read-modify-write.
-    fn claim_for_a_key(&self, add: impl Fn(u32) -> u32) -> bool {
+    /// Claim the word for `add` unless the selection may stand on Sub. One read-modify-write. A
+    /// count that would overflow the word (`add` gives `None`) refuses the key rather than wrap.
+    fn claim_for_a_key(&self, add: impl Fn(u32) -> Option<u32>) -> bool {
         self.0
             .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |s| {
-                (s & Self::STRANDED == 0).then(|| add(s))
+                if s & Self::STRANDED == 0 {
+                    add(s)
+                } else {
+                    None
+                }
             })
             .is_ok()
     }
 
-    /// Take key bit `bit` ([`Self::LINE_KEY`]), refused while the selection may stand on Sub. The
+    /// Take key bit `bit` ([`Self::RIG_KEY`]), refused while the selection may stand on Sub. The
     /// caller sends its key only on `true`.
     pub(crate) fn try_key(&self, bit: u32) -> bool {
-        self.claim_for_a_key(|s| s | bit)
+        self.claim_for_a_key(|s| Some(s | bit))
     }
 
     /// Let go of key bit `bit`: a confirmed release. Never refused, never waits.
@@ -188,9 +209,9 @@ impl TxGate {
             .try_with(|h| {
                 let mut h = h.0.borrow_mut();
                 if h.iter().any(|g| Arc::ptr_eq(g, self)) {
-                    return self.claim_for_a_key(|s| s);
+                    return self.claim_for_a_key(Some);
                 }
-                let claimed = self.claim_for_a_key(|s| s + Self::CAT_ONE);
+                let claimed = self.claim_for_a_key(|s| s.checked_add(Self::CAT_ONE));
                 if claimed {
                     h.push(Arc::clone(self));
                 }
@@ -216,7 +237,7 @@ impl TxGate {
     /// A CAT CW send starts; refused while the selection may stand on Sub. End it with
     /// [`Self::cw_done`].
     fn try_cw(&self) -> bool {
-        self.claim_for_a_key(|s| s + Self::CW_ONE)
+        self.claim_for_a_key(|s| s.checked_add(Self::CW_ONE))
     }
 
     fn cw_done(&self) {
@@ -2642,9 +2663,8 @@ impl CivDaemon {
     }
 
     /// The word behind [`Self::selection_stranded`] and [`Self::key_held`], for the radio loop's
-    /// `Rig` to key a line this daemon never sees (serial RTS/DTR, VOX) through it
-    /// (`Rig::set_tx_gate`): refused while the selection may stand on Sub, and holding every Sub
-    /// window off while keyed.
+    /// `Rig` to claim each of its keys on, on any line (`Rig::set_tx_gate`): refused while the
+    /// selection may stand on Sub, and holding every Sub window off while keyed.
     pub fn tx_gate(&self) -> Arc<TxGate> {
         Arc::clone(&self.civ.gate)
     }
@@ -6952,7 +6972,7 @@ mod tests {
         assert!(!g.try_open_window(), "keyed: no window");
         g.release_cat_key();
         assert!(g.try_open_window(), "released: the window opens");
-        assert!(!g.try_cat_key() && !g.try_key(TxGate::LINE_KEY) && !g.try_cw());
+        assert!(!g.try_cat_key() && !g.try_key(TxGate::RIG_KEY) && !g.try_cw());
         g.release_cat_key(); // an unkey inside a window: never refused, changes nothing
         assert!(g.stranded());
         g.set_stranded(false);
@@ -7004,7 +7024,7 @@ mod tests {
                 }
             })
         };
-        let threads = [side(true, 0), side(false, 0), side(false, TxGate::LINE_KEY)];
+        let threads = [side(true, 0), side(false, 0), side(false, TxGate::RIG_KEY)];
         std::thread::sleep(Duration::from_secs(1));
         stop.store(true, Ordering::SeqCst);
         for t in threads {
@@ -7252,13 +7272,13 @@ mod tests {
                             nap(&mut s, 20000);
                         }
                         7 => {
-                            if b.gate.try_key(TxGate::LINE_KEY) {
+                            if b.gate.try_key(TxGate::RIG_KEY) {
                                 count(4, true);
                                 for _ in 0..(rng(&mut s) % 6) {
                                     count(5, regs.lock().unwrap().sel_sub);
                                     nap(&mut s, 400);
                                 }
-                                b.gate.release(TxGate::LINE_KEY);
+                                b.gate.release(TxGate::RIG_KEY);
                             }
                             nap(&mut s, 3000);
                         }
