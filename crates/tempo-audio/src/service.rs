@@ -14380,17 +14380,20 @@ impl RadioLoop {
                     || eng.tx_owner().is_some();
                 (ask, slot_keys, eng.settings().rig_model, keyed)
             };
-            // …and a key ANOTHER client of the CI-V daemon holds (WSJT-X or a logger on Nexus's
-            // CAT port), which the rig's PTT poll would see only up to a second late. The daemon
-            // refuses the window then anyway; waiting here keeps an asked Read for after the
-            // unkey, and its settling moment, instead of spending it on a refusal.
+            // …and, on a radio whose reads move the selection, a key ANOTHER client of the CI-V
+            // daemon holds (WSJT-X or a logger on Nexus's CAT port), which the rig's PTT poll
+            // would see only up to a second late. The daemon refuses the window then anyway;
+            // waiting here keeps an asked Read for after the unkey, and its settling moment,
+            // instead of spending it on a refusal. A read named on the wire (the IC-7610's) moves
+            // nothing and reads on as it always has.
             let keyed = keyed
                 || self.tx_until_ms.is_some()
                 || self.tuning_keyed
                 || self.manual_ptt_applied
                 || self.operator_keyed()
                 || cw_keying
-                || native.is_some_and(crate::civ::broker::CivDaemon::key_held);
+                || (route == Some(tempo_app::engine::sub_readback::SubReadRoute::OnRequest)
+                    && native.is_some_and(crate::civ::broker::CivDaemon::key_held));
             if keyed {
                 self.sub_keyed_at = Some(now);
             }
@@ -49506,6 +49509,30 @@ mod tests {
             1,
             "the Read reads after the unkey"
         );
+    }
+
+    /// A key another program on Nexus's CAT port is counted as holding does not pause an
+    /// IC-7610's SUB row: its reads name the receiver on the wire and move nothing. The scene is
+    /// the case with no way back but that program's own unkey: a `T 1` the radio refused, which
+    /// the daemon keeps counting, since it cannot tell it from a live key.
+    #[test]
+    fn another_programs_key_does_not_pause_a_sub_read_named_on_the_wire() {
+        use crate::civ::commands::IcomModel;
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpStream;
+        let (d, rig, regs) = civ_daemon_rig_at(0x98, IcomModel::Ic7610);
+        let mut out = TcpStream::connect(d.local_addr()).unwrap();
+        let mut answers = BufReader::new(out.try_clone().unwrap());
+        let mut reply = String::new();
+        out.write_all(b"T 1\n").unwrap();
+        answers.read_line(&mut reply).unwrap();
+        assert_ne!(reply, "RPRT 0\n", "scene: the radio refused the key");
+        assert!(d.key_held(), "scene: the daemon still counts it");
+        let engine = engine_on(3078);
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 150, |_| {}); // 3 s
+        let reads = count_frames(&regs, (0x25, &[0x01]));
+        assert!(reads >= 2, "the SUB row read on: {reads} in 3 s");
+        drop((out, answers));
     }
 
     /// A Read waits [`SUB_AFTER_UNKEY_MS`](tempo_app::engine::sub_readback::SUB_AFTER_UNKEY_MS)

@@ -810,6 +810,9 @@ pub(crate) mod tests_support {
         pub drop_ptt_writes: u32,
         /// Ack PTT writes (`1C 00 <on>`) instead of answering them NG: a radio that keys.
         pub ack_ptt: bool,
+        /// Fault injection — the next N CAT CW text frames (`17 <text>`, not the `17 FF` stop) are
+        /// answered NG (`FA`): a radio that refused the send.
+        pub nak_cw_writes: u32,
         /// Fault injection — the next N `26` READS are answered NG (`FA`). The IC-9700 answers
         /// every `26` that way in satellite mode ("In the satellite mode, 'FA' (NG) is returned",
         /// A7508-3EX-4, command 26).
@@ -942,6 +945,11 @@ pub(crate) mod tests_support {
         }
         if cmd == 0x1C && data.first() == Some(&0x00) && data.len() > 1 && r.ack_ptt {
             return None;
+        }
+        // See `Regs::nak_cw_writes`.
+        if cmd == 0x17 && data != [0xFF] && r.nak_cw_writes > 0 {
+            r.nak_cw_writes -= 1;
+            return Some((0xFA, Vec::new()));
         }
         // See `Regs::drop_split_writes` and `Regs::nak_split_writes`.
         let split_write = match cmd {
@@ -1463,6 +1471,7 @@ pub(crate) mod tests_support {
                         nak_split_writes: 0,
                         drop_ptt_writes: 0,
                         ack_ptt: false,
+                        nak_cw_writes: 0,
                         nak_band_mode_reads: 0,
                         band_mode_main_only: false,
                         off: false,

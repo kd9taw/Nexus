@@ -767,6 +767,9 @@ pub struct Rig {
     /// ([`Self::set_tx_gate`]). `None` = a link with no such state (every daemon but Nexus's own
     /// CI-V one).
     tx_gate: Option<std::sync::Arc<crate::civ::broker::TxGate>>,
+    /// The word this rig took the line key on, while it holds it ([`Self::keys_off_the_daemon`]):
+    /// a release lets go of only a claim this rig made.
+    line_claim: Option<std::sync::Arc<crate::civ::broker::TxGate>>,
     /// When a release last waited [`RETRIED_RELEASE_DEADLINE_MS`] ([`Self::unkey_deciding_halt`]).
     last_long_release: Option<std::time::Instant>,
     /// When a release last went out on a CAT line ([`Self::released_within`]).
@@ -1101,6 +1104,7 @@ impl Rig {
             network_chain: false,
             unkey_retried: false,
             tx_gate: None,
+            line_claim: None,
             last_long_release: None,
             last_release: None,
             owed_replies: 0,
@@ -2193,7 +2197,13 @@ impl Rig {
         let line_bit = crate::civ::broker::TxGate::LINE_KEY;
         if on {
             let refused = match &self.tx_gate {
-                Some(g) if self.keys_off_the_daemon() => !g.try_key(line_bit),
+                Some(g) if self.keys_off_the_daemon() => {
+                    let claimed = g.try_key(line_bit);
+                    if claimed {
+                        self.line_claim = Some(std::sync::Arc::clone(g));
+                    }
+                    !claimed
+                }
                 Some(g) => g.stranded(),
                 None => false,
             };
@@ -2256,15 +2266,17 @@ impl Rig {
         };
         if !on && result.is_ok() {
             self.keyed = false;
-            if let Some(g) = &self.tx_gate {
+            if let Some(g) = self.line_claim.take() {
                 g.release(line_bit);
             }
         }
         // A line that never went up (a serial port that would not open) holds no Sub window off.
-        if on && self.keys_off_the_daemon() {
-            if let (Err(e), Some(g)) = (&result, &self.tx_gate) {
+        if on {
+            if let Err(e) = &result {
                 if self.key_definitely_refused(e) {
-                    g.release(line_bit);
+                    if let Some(g) = self.line_claim.take() {
+                        g.release(line_bit);
+                    }
                 }
             }
         }

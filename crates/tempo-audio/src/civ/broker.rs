@@ -97,10 +97,18 @@ use tempo_app::engine::sub_readback::{SubItem, SubReadRoute, SubReading};
 /// land), and a window is refused while any key is held. Two separate flags, each checked and
 /// then set, leave a gap in which both pass; this cannot.
 ///
-/// A release (an unkey, a Stop, the end of a CAT CW send) only clears its own bit. It is one
-/// atomic store, never refused, and never waits on a window or a lock. An unkey the radio did not
-/// answer leaves the key bit set: the radio may still be keyed, so windows stay refused until a
-/// release is confirmed.
+/// A release (an unkey, the end of a CAT CW send) only lets go of its own claim. It is one atomic
+/// step, never refused, and never waits on a window or a lock. An unkey the radio did not answer
+/// keeps the claim: the radio may still be keyed, so windows stay refused until a release is
+/// confirmed.
+///
+/// ⛔ EACH DAEMON CONNECTION HOLDS ITS OWN CAT KEY ([`TxGate::try_cat_key`]). The radio has one
+/// PTT, so any client's `T 0` unkeys it, but a confirmed unkey lets go of only the claim of the
+/// connection that sent it. Another client's `T 1` can reach the wire after that unkey and before
+/// its release, and one shared bit then let the release take that live key's claim with it, and
+/// a Sub window opened over the carrier. A claim that outlives the radio's key only holds off Sub
+/// windows; it never refuses a key, an unkey or a Stop. A connection that ends lets go of its
+/// claim, so a client that vanished keyed stops no Sub read past its own connection.
 ///
 /// Shared between the daemon ([`CivBackend`]) and the radio loop's `Rig`
 /// ([`CivDaemon::tx_gate`]), which keys lines the daemon never sees (serial RTS/DTR, VOX).
@@ -110,10 +118,11 @@ pub struct TxGate(std::sync::atomic::AtomicU32);
 impl TxGate {
     /// The selection may stand on Sub: a Sub window is open, or a hand-back to Main did not land.
     const STRANDED: u32 = 1;
-    /// A client of the daemon keyed with `T 1` and no confirmed `T 0` has followed.
-    pub(crate) const CAT_KEY: u32 = 1 << 1;
     /// The radio loop's `Rig` holds a key on a line the daemon never sees (serial RTS/DTR, VOX).
     pub(crate) const LINE_KEY: u32 = 1 << 2;
+    /// One daemon connection that keyed with `T 1` and has had no confirmed `T 0` of its own since;
+    /// counted from this bit up ([`Self::try_cat_key`]).
+    const CAT_ONE: u32 = 1 << 3;
     /// One CAT CW (`b`) send whose frames are still going out; counted from this bit up.
     const CW_ONE: u32 = 1 << 8;
     /// Every bit that means "a key is held or going out".
@@ -156,8 +165,8 @@ impl TxGate {
             .is_ok()
     }
 
-    /// Take key bit `bit` ([`Self::CAT_KEY`] or [`Self::LINE_KEY`]), refused while the selection
-    /// may stand on Sub. The caller sends its key only on `true`.
+    /// Take key bit `bit` ([`Self::LINE_KEY`]), refused while the selection may stand on Sub. The
+    /// caller sends its key only on `true`.
     pub(crate) fn try_key(&self, bit: u32) -> bool {
         self.claim_for_a_key(|s| s | bit)
     }
@@ -165,6 +174,43 @@ impl TxGate {
     /// Let go of key bit `bit`: a confirmed release. Never refused, never waits.
     pub(crate) fn release(&self, bit: u32) {
         self.0.fetch_and(!bit, Ordering::SeqCst);
+    }
+
+    /// The calling daemon connection keys (`T 1`): refused while the selection may stand on Sub.
+    /// A connection that holds no claim yet adds one to the count in the same step; one that
+    /// already holds only checks. The caller sends its key only on `true`.
+    ///
+    /// The claim is the calling thread's: the daemon serves each connection on a thread of its
+    /// own, so it is that connection's, released by its own confirmed unkey
+    /// ([`Self::release_cat_key`]) or when the thread ends.
+    pub(crate) fn try_cat_key(self: &Arc<Self>) -> bool {
+        CAT_HOLDS
+            .try_with(|h| {
+                let mut h = h.0.borrow_mut();
+                if h.iter().any(|g| Arc::ptr_eq(g, self)) {
+                    return self.claim_for_a_key(|s| s);
+                }
+                let claimed = self.claim_for_a_key(|s| s + Self::CAT_ONE);
+                if claimed {
+                    h.push(Arc::clone(self));
+                }
+                claimed
+            })
+            // A thread already tearing down cannot record a claim, so it may not key.
+            .unwrap_or(false)
+    }
+
+    /// The calling daemon connection's unkey was confirmed: let go of its own claim, if it holds
+    /// one, and nobody else's. Never refused, never waits.
+    pub(crate) fn release_cat_key(self: &Arc<Self>) {
+        let _ = CAT_HOLDS.try_with(|h| {
+            let mut h = h.0.borrow_mut();
+            if let Some(i) = h.iter().position(|g| Arc::ptr_eq(g, self)) {
+                h.swap_remove(i)
+                    .0
+                    .fetch_sub(Self::CAT_ONE, Ordering::SeqCst);
+            }
+        });
     }
 
     /// A CAT CW send starts; refused while the selection may stand on Sub. End it with
@@ -186,6 +232,25 @@ impl TxGate {
             })
             .is_ok()
     }
+}
+
+/// The gates on which THIS thread holds a CAT key ([`TxGate::try_cat_key`]). Each daemon
+/// connection is served on a thread of its own, so this is that connection's set.
+struct CatHolds(std::cell::RefCell<Vec<Arc<TxGate>>>);
+
+impl Drop for CatHolds {
+    /// The connection's thread ends (its client hung up, or its line loop ended any other way):
+    /// every claim it still holds goes with it. Nothing is sent to the radio here; the line
+    /// loop's own fail-safe unkey has already gone out, if it was due.
+    fn drop(&mut self) {
+        for g in self.0.get_mut().drain(..) {
+            g.0.fetch_sub(TxGate::CAT_ONE, Ordering::SeqCst);
+        }
+    }
+}
+
+thread_local! {
+    static CAT_HOLDS: CatHolds = const { CatHolds(std::cell::RefCell::new(Vec::new())) };
 }
 
 /// How THIS radio lets a command name the receiver it is for — decided once, from the model,
@@ -1970,7 +2035,7 @@ impl RigBackend for CivBackend {
         }
         // The key claims the gate in one step, so a Sub window cannot open between this and the
         // frame going out, nor this pass while one is open.
-        if on && self.stranded_refuses("T 1", self.gate.try_key(TxGate::CAT_KEY)) {
+        if on && self.stranded_refuses("T 1", self.gate.try_cat_key()) {
             return Err(SetFault::Refused);
         }
         if on {
@@ -1987,9 +2052,12 @@ impl RigBackend for CivBackend {
             answered = self.answer(commands::set_ptt(self.addr, false));
         }
         // Only a release the radio confirmed lets go of the key: one it did not answer may have
-        // left the radio keyed, and no Sub window may open over that.
+        // left the radio keyed, and no Sub window may open over that. It lets go of THIS
+        // connection's claim only: another client may have keyed since this unkey went out.
         if !on && answered.is_ok() {
-            self.gate.release(TxGate::CAT_KEY);
+            #[cfg(test)]
+            tests::before_cat_release();
+            self.gate.release_cat_key();
         }
         answered
     }
@@ -6878,13 +6946,14 @@ mod tests {
     #[test]
     fn a_key_and_a_sub_window_never_both_hold_the_gate() {
         use std::sync::atomic::AtomicUsize;
-        let g = TxGate::new(false);
-        assert!(g.try_key(TxGate::CAT_KEY));
+        let g = Arc::new(TxGate::new(false));
+        assert!(g.try_cat_key());
+        assert!(g.try_cat_key(), "a second T 1 on the same connection");
         assert!(!g.try_open_window(), "keyed: no window");
-        g.release(TxGate::CAT_KEY);
+        g.release_cat_key();
         assert!(g.try_open_window(), "released: the window opens");
-        assert!(!g.try_key(TxGate::CAT_KEY) && !g.try_key(TxGate::LINE_KEY) && !g.try_cw());
-        g.release(TxGate::CAT_KEY); // an unkey inside a window: never refused, changes nothing
+        assert!(!g.try_cat_key() && !g.try_key(TxGate::LINE_KEY) && !g.try_cw());
+        g.release_cat_key(); // an unkey inside a window: never refused, changes nothing
         assert!(g.stranded());
         g.set_stranded(false);
         assert!(g.try_cw());
@@ -6897,6 +6966,7 @@ mod tests {
         let overlaps = Arc::new(AtomicUsize::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let claims = Arc::new(AtomicUsize::new(0));
+        // `bit` 0 on a key side is a daemon connection's CAT key.
         let side = |is_window: bool, bit: u32| {
             let (g, inside, overlaps, stop, claims) = (
                 Arc::clone(&g),
@@ -6910,6 +6980,8 @@ mod tests {
                 while !stop.load(Ordering::SeqCst) {
                     let got = if is_window {
                         g.try_open_window()
+                    } else if bit == 0 {
+                        g.try_cat_key()
                     } else {
                         g.try_key(bit)
                     };
@@ -6924,17 +6996,15 @@ mod tests {
                     inside[mine].fetch_sub(1, Ordering::SeqCst);
                     if is_window {
                         g.set_stranded(false);
+                    } else if bit == 0 {
+                        g.release_cat_key();
                     } else {
                         g.release(bit);
                     }
                 }
             })
         };
-        let threads = [
-            side(true, 0),
-            side(false, TxGate::CAT_KEY),
-            side(false, TxGate::LINE_KEY),
-        ];
+        let threads = [side(true, 0), side(false, 0), side(false, TxGate::LINE_KEY)];
         std::thread::sleep(Duration::from_secs(1));
         stop.store(true, Ordering::SeqCst);
         for t in threads {
@@ -6946,6 +7016,311 @@ mod tests {
             0,
             "a key and a window overlapped"
         );
+    }
+
+    thread_local! {
+        /// A step a test runs inside `try_set_ptt`, on the unkeying connection's own thread,
+        /// between the radio's answer and the release: where another connection's key can land on
+        /// a real bus.
+        static BEFORE_CAT_RELEASE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    pub(super) fn before_cat_release() {
+        if let Some(step) = BEFORE_CAT_RELEASE.with(|s| s.borrow_mut().take()) {
+            step();
+        }
+    }
+
+    type ConnJob = Box<dyn FnOnce() -> bool + Send>;
+
+    /// One daemon connection: a thread of its own, as `serve_connection` runs each client, that
+    /// runs what it is told in order. Dropping it ends the thread, as a client that hangs up.
+    struct Conn {
+        jobs: Option<std::sync::mpsc::Sender<(ConnJob, std::sync::mpsc::Sender<bool>)>>,
+        thread: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl Conn {
+        fn new() -> Self {
+            let (jobs, rx) = std::sync::mpsc::channel::<(ConnJob, std::sync::mpsc::Sender<bool>)>();
+            let thread = std::thread::spawn(move || {
+                for (job, answer) in rx {
+                    let _ = answer.send(job());
+                }
+            });
+            Conn {
+                jobs: Some(jobs),
+                thread: Some(thread),
+            }
+        }
+
+        fn run(&self, job: impl FnOnce() -> bool + Send + 'static) -> bool {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.jobs
+                .as_ref()
+                .unwrap()
+                .send((Box::new(job), tx))
+                .unwrap();
+            rx.recv().unwrap()
+        }
+
+        fn ptt(&self, b: &Arc<CivBackend>, on: bool) -> bool {
+            let b = Arc::clone(b);
+            self.run(move || b.set_ptt(on))
+        }
+    }
+
+    impl Drop for Conn {
+        fn drop(&mut self) {
+            drop(self.jobs.take());
+            if let Some(t) = self.thread.take() {
+                let _ = t.join();
+            }
+        }
+    }
+
+    /// ⛔ ONE CLIENT'S UNKEY NEVER OPENS A WINDOW OVER ANOTHER CLIENT'S KEY. The radio has one PTT,
+    /// but each connection holds its own claim on the gate, and a confirmed unkey lets go of only
+    /// its own. The second half is the order a real bus allowed: A keys, A's unkey is answered, X
+    /// keys before A's release lands, and a Read must then be refused, since X is on the air.
+    #[test]
+    fn one_clients_unkey_never_opens_a_window_over_another_clients_key() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz();
+        regs.lock().unwrap().ack_ptt = true;
+        let (a, x) = (Conn::new(), Arc::new(Conn::new()));
+        assert!(a.ptt(&b, true) && x.ptt(&b, true), "both key");
+        assert!(a.ptt(&b, false), "A's unkey is confirmed");
+        assert_eq!(b.read_sub(&SubItem::ALL), None, "X still holds: refused");
+        assert!(x.ptt(&b, false), "X unkeys");
+        assert!(
+            b.read_sub(&SubItem::ALL).is_some(),
+            "nobody holds: it opens"
+        );
+
+        assert!(a.ptt(&b, true), "A keys");
+        let n = regs.lock().unwrap().log.len();
+        let (ba, bx, xx) = (Arc::clone(&b), Arc::clone(&b), Arc::clone(&x));
+        let unkeyed = a.run(move || {
+            BEFORE_CAT_RELEASE.with(|s| {
+                *s.borrow_mut() = Some(Box::new(move || assert!(xx.ptt(&bx, true), "X keys")))
+            });
+            ba.set_ptt(false)
+        });
+        assert!(unkeyed, "A's unkey is confirmed");
+        assert_eq!(
+            regs.lock().unwrap().log[n..].to_vec(),
+            vec![(0x1C, vec![0x00, 0x00]), (0x1C, vec![0x00, 0x01])],
+            "scene: X's key went out after A's unkey"
+        );
+        assert_eq!(b.read_sub(&SubItem::ALL), None, "X is on the air: refused");
+        assert!(!regs.lock().unwrap().sel_sub, "the selection never moved");
+        assert!(x.ptt(&b, false), "X unkeys");
+        assert!(
+            b.read_sub(&SubItem::ALL).is_some(),
+            "nobody holds: it opens"
+        );
+        assert_eq!(keys_and_windows_overlapping(&regs), (0, 0));
+    }
+
+    /// ⛔ A CONNECTION THAT ENDS LETS GO OF ITS KEY. Each connection runs on its own thread, and a
+    /// thread that ends holding a key claim drops it: no stale claim outlives its client, so Sub
+    /// reads come back without a reconnect. Another client's claim is not touched.
+    #[test]
+    fn a_connection_that_ends_lets_go_of_its_key() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz();
+        regs.lock().unwrap().ack_ptt = true;
+        let (a, x) = (Conn::new(), Conn::new());
+        assert!(a.ptt(&b, true) && x.ptt(&b, true), "both key");
+        drop(a);
+        assert_eq!(b.read_sub(&SubItem::ALL), None, "X still holds");
+        // A key the radio may still hold (its unkey went unanswered) is dropped with its client.
+        regs.lock().unwrap().drop_ptt_writes = 1;
+        assert!(!x.ptt(&b, false), "scene: X's unkey went unanswered");
+        assert_eq!(b.read_sub(&SubItem::ALL), None, "X may still be keyed");
+        drop(x);
+        assert!(!b.gate.key_held(), "both gone: nobody holds");
+        assert!(b.read_sub(&SubItem::ALL).is_some(), "the window opens");
+    }
+
+    /// ⛔ THROUGH THE DAEMON: a client that disconnects while keyed is sent the fail-safe unkey, and
+    /// even when the radio never answers it, the client's claim goes with its connection. Nothing
+    /// else is sent for it, and Sub reads are not stopped until a reconnect.
+    #[test]
+    fn a_daemon_client_that_disconnects_keyed_lets_go_of_its_key() {
+        let (radio, _push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        regs.lock().unwrap().ack_ptt = true;
+        let d =
+            CivDaemon::start_with_io(Box::new(radio), 0xA2, 0, 1, Some(IcomModel::Ic9700)).unwrap();
+        let mut c = TcpStream::connect(("127.0.0.1", d.local_addr().port())).unwrap();
+        let mut r = BufReader::new(c.try_clone().unwrap());
+        let mut line = String::new();
+        c.write_all(b"f\n").unwrap();
+        r.read_line(&mut line).unwrap();
+        line.clear();
+        c.write_all(b"T 1\n").unwrap();
+        r.read_line(&mut line).unwrap();
+        assert_eq!(line.trim(), "RPRT 0", "keyed");
+        assert!(d.key_held());
+        regs.lock().unwrap().drop_ptt_writes = 2;
+        drop((c, r));
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while d.key_held() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the claim outlived its connection"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            regs.lock().unwrap().log.contains(&(0x1C, vec![0x00, 0x00])),
+            "the fail-safe unkey was sent"
+        );
+        assert!(d.read_sub(&SubItem::ALL).is_some(), "Sub reads run again");
+    }
+
+    /// ⛔ MANY CLIENTS KEYING AT RANDOM, WINDOWS, SUB-LEVEL WRITES, CAT CW, A LINE KEY, STOPS AND
+    /// MAIN VERBS, ALL AT ONCE. Three connections key and unkey with random gaps (now and then an
+    /// unkey goes unanswered), so one's unkey keeps landing inside another's over. No key or CW
+    /// frame may go out with Sub selected and no Sub select while keyed; the gate is balanced at
+    /// the end. Bounded at a few seconds; proves every side got through.
+    #[test]
+    fn many_keying_clients_and_sub_windows_never_overlap() {
+        use std::sync::atomic::AtomicUsize;
+        fn rng(s: &mut u64) -> u64 {
+            *s ^= *s << 13;
+            *s ^= *s >> 7;
+            *s ^= *s << 17;
+            *s
+        }
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz();
+        regs.lock().unwrap().ack_ptt = true;
+        let stop = Arc::new(AtomicBool::new(false));
+        // [windows, levels, keys, cw, lines, a line key that saw Sub selected]
+        let c: Arc<Vec<AtomicUsize>> = Arc::new((0..6).map(|_| AtomicUsize::new(0)).collect());
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos() as u64
+            | 1;
+        let mut threads = Vec::new();
+        for kind in 0..9u64 {
+            let (b, regs, stop, c) = (
+                Arc::clone(&b),
+                Arc::clone(&regs),
+                Arc::clone(&stop),
+                Arc::clone(&c),
+            );
+            threads.push(std::thread::spawn(move || {
+                let mut s = seed.wrapping_mul(kind + 7) | 1;
+                let nap =
+                    |s: &mut u64, max: u64| std::thread::sleep(Duration::from_micros(rng(s) % max));
+                let count =
+                    |i: usize, yes: bool| c[i].fetch_add(usize::from(yes), Ordering::SeqCst);
+                while !stop.load(Ordering::SeqCst) {
+                    match kind {
+                        0 => {
+                            count(0, b.read_sub(&[SubItem::Dial]).is_some());
+                            nap(&mut s, 3000);
+                        }
+                        1 => {
+                            count(
+                                1,
+                                b.set_level_on(ReceiverId::Sub, "AF", "0.50") == Some(true),
+                            );
+                            nap(&mut s, 3000);
+                        }
+                        2..=4 => {
+                            count(2, b.set_ptt(true));
+                            nap(&mut s, 3000);
+                            if rng(&mut s).is_multiple_of(200) {
+                                regs.lock().unwrap().drop_ptt_writes += 1;
+                            }
+                            let _ = b.set_ptt(false);
+                            nap(&mut s, 4000);
+                        }
+                        5 => {
+                            count(3, b.send_morse("CQ TEST DE TEST TEST") == Some(true));
+                            nap(&mut s, 5000);
+                        }
+                        6 => {
+                            assert_eq!(b.stop_morse(), Some(true), "Stop is never refused");
+                            nap(&mut s, 20000);
+                        }
+                        7 => {
+                            if b.gate.try_key(TxGate::LINE_KEY) {
+                                count(4, true);
+                                for _ in 0..(rng(&mut s) % 6) {
+                                    count(5, regs.lock().unwrap().sel_sub);
+                                    nap(&mut s, 400);
+                                }
+                                b.gate.release(TxGate::LINE_KEY);
+                            }
+                            nap(&mut s, 3000);
+                        }
+                        _ => {
+                            let _ = b.freq_hz();
+                            nap(&mut s, 2000);
+                        }
+                    }
+                }
+            }));
+        }
+        std::thread::sleep(Duration::from_secs(4));
+        stop.store(true, Ordering::SeqCst);
+        for t in threads {
+            t.join().unwrap();
+        }
+        let n: Vec<usize> = c.iter().map(|a| a.load(Ordering::SeqCst)).collect();
+        let (mut sub, mut keyed) = (false, false);
+        let (mut keys_on_sub, mut selects_keyed, mut cw_on_sub) = (0, 0, 0);
+        for f in &regs.lock().unwrap().log {
+            match (f.0, f.1.as_slice()) {
+                (0x07, [0xD1]) => {
+                    selects_keyed += usize::from(keyed);
+                    sub = true;
+                }
+                (0x07, [0xD0]) => sub = false,
+                (0x1C, [0x00, 0x01]) => {
+                    keys_on_sub += usize::from(sub);
+                    keyed = true;
+                }
+                (0x1C, [0x00, 0x00]) => keyed = false,
+                // CW text; `17 FF` is the Stop, which is never held back.
+                (0x17, d) if d != [0xFF] => cw_on_sub += usize::from(sub),
+                _ => {}
+            }
+        }
+        assert!(
+            n[0] > 0 && n[1] > 0 && n[2] > 0 && n[3] > 0 && n[4] > 0,
+            "every side got through: {n:?}"
+        );
+        assert_eq!(
+            (keys_on_sub, selects_keyed, cw_on_sub),
+            (0, 0, 0),
+            "(keys on Sub, Sub selects while keyed, CW on Sub) over {n:?} (seed {seed})"
+        );
+        assert_eq!(n[5], 0, "a line key saw Sub selected");
+        assert!(!b.gate.key_held(), "every claim let go");
+        assert!(!regs.lock().unwrap().sel_sub, "Main at the end");
+    }
+
+    /// ⛔ EVERY CAT CW SEND LETS GO OF THE GATE: one the radio takes, one it refuses, and one with
+    /// no text at all. A send that kept its count would stop every Sub window for good.
+    #[test]
+    fn every_cat_cw_send_lets_go_of_the_gate() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz();
+        assert_eq!(b.send_morse("CQ TEST"), Some(true), "taken");
+        regs.lock().unwrap().nak_cw_writes = 1;
+        assert_eq!(b.send_morse("CQ TEST"), Some(false), "refused");
+        assert_eq!(b.send_morse(""), Some(false), "no text");
+        assert!(!b.gate.key_held(), "nothing held");
+        assert!(b.read_sub(&SubItem::ALL).is_some(), "the window opens");
     }
 
     /// The daemon counts the rigctld clients it serves (`CivDaemon::clients`): the radio loop
