@@ -1,24 +1,27 @@
 // @vitest-environment jsdom
 //
-// THE ONE-TIME ZOOM RESET (useZoomResetNotice.ts). The redesigned layout is made for the window at
-// 100 %, so a UI scale chosen on the previous layout now draws everything too big. Once, on the first
-// launch of this layout, an install that was in use before and has a stored scale other than 100 % is
-// put back to the default, with a notice that says so and one button that gives the old scale back.
+// THE ONE-TIME ZOOM RESET (useZoomResetNotice.tsx). The redesigned layout is made for the window at
+// 100 %, so UI scale settings chosen on the previous layout now draw everything the wrong size. Once, on
+// the first launch of this layout, an install that was in use before and has any setting of the UI
+// scale group (Manual pin, Auto maximum, Shrink to fit, the scaled-display rule) that is not a new
+// install's gets the whole group put back to a new install's, with a notice that names what changed and
+// one button that gives every setting back.
 //
-// Held here, with the real `useScale` and the real toast column: the reset and the notice happen once;
-// Keep restores the old scale at once; neither button, nor closing the notice, nor a relaunch brings it
-// back; it waits for the next launch (without resetting) while on the air or in a running contest; and
-// an install at 100 % or a fresh one is never touched.
+// Held here, with the real `useScale` and the notice as App draws it: the defaults are the code's own; each
+// field alone brings the reset on, is named, is reset, and is restored by Keep; the reset and the notice
+// happen once; neither button, nor closing the notice, nor a relaunch brings it back; it waits for the
+// next launch (without resetting) while on the air or in a running contest; and an install at the
+// defaults or a fresh one is never touched.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useScale } from './useScale'
-import { useZoomResetNotice, zoomResetPlan } from './useZoomResetNotice'
-import { Toasts } from './components/Toasts'
-import { dismissToast, subscribeToasts, type Toast } from './toast'
+import { FRESH_SCALE_GROUP, scaleChanges, useZoomResetNotice, zoomResetPlan } from './useZoomResetNotice'
 import { EN } from './i18n'
 
 const MODE_KEY = 'nexus-ui-scale-mode'
 const CAP_KEY = 'nexus-ui-scale-cap'
+const SHRINK_KEY = 'nexus-ui-scale-shrink'
+const FIT_KEY = 'nexus-ui-scale-fit-rule'
 const DONE_KEY = 'nexus.shell.zoomResetDone'
 const USED_KEY = 'nexus.features.wizardSeen'
 
@@ -32,16 +35,30 @@ interface Station {
   onAir?: boolean
   contestRunning?: boolean
 }
-/** The app's own wiring: the scale, the notice, and the toast column. */
+/** The app's own wiring: the scale, and the notice among the overlays. */
 function Harness({ ready = true, onAir = false, contestRunning = false }: Station) {
   const s = useScale()
-  useZoomResetNotice({ ready, onAir, contestRunning, mode: s.mode, cap: s.cap, setMode: s.setMode, setCap: s.setCap })
+  const notice = useZoomResetNotice({
+    ready,
+    onAir,
+    contestRunning,
+    mode: s.mode,
+    cap: s.cap,
+    shrink: s.shrink,
+    fitRule: s.fitRule,
+    setMode: s.setMode,
+    setCap: s.setCap,
+    setShrink: s.setShrink,
+    setFitRule: s.setFitRule,
+  })
   return (
     <>
       <output data-testid="scale">{s.scale}</output>
       <output data-testid="mode">{String(s.mode)}</output>
       <output data-testid="cap">{s.cap}</output>
-      <Toasts />
+      <output data-testid="shrink">{String(s.shrink)}</output>
+      <output data-testid="fit">{String(s.fitRule)}</output>
+      {notice}
     </>
   )
 }
@@ -56,14 +73,29 @@ async function launch(station: Station = {}) {
 const scale = () => Number(screen.getByTestId('scale').textContent)
 const mode = () => screen.getByTestId('mode').textContent
 const cap = () => Number(screen.getByTestId('cap').textContent)
+const shrink = () => screen.getByTestId('shrink').textContent
+const fit = () => screen.getByTestId('fit').textContent
 
-let toasts: Toast[] = []
-let unsub = () => {}
-const NOTICE = (from: number) => EN['settings.workspace.scale.reset.notice'].replace('{{from}}', String(from))
-const notices = () => toasts.filter((t) => /zoom was reset/.test(t.message))
-function quit() {
-  for (const t of toasts) dismissToast(t.id)
-  cleanup()
+const INTRO = EN['settings.workspace.scale.reset.intro']
+const PIN = (from: number) => `Manual ${from}% is now Auto`
+const CAP = (from: number) => `Max scale ${from}% is now 100%`
+const SHRINK = 'Shrink to fit is now Off'
+const FIT = 'On a scaled display is now Auto'
+const KEEP = { name: 'Keep my old settings' }
+const OK = { name: 'OK' }
+/** The notice on screen: null, or the lines of what changed. */
+function noticed(): string[] | null {
+  const d = screen.queryByRole('dialog', { name: EN['settings.workspace.scale.reset.title'] })
+  if (!d) return null
+  expect(d.textContent).toContain(INTRO)
+  return [...d.querySelectorAll('li')].map((li) => li.textContent ?? '')
+}
+const quit = () => cleanup()
+/** The desktop app, where the scaled-display rule exists (useScale.ts `scaledRuleApplies`). */
+function desktop(on: boolean) {
+  const w = window as unknown as { __TAURI_INTERNALS__?: unknown }
+  if (on) w.__TAURI_INTERNALS__ = { invoke: () => Promise.resolve(null) }
+  else delete w.__TAURI_INTERNALS__
 }
 
 beforeEach(() => {
@@ -71,60 +103,80 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/')
   // A 1080p window: its comfort ceiling is 125 %, so a 110 % pin is applied as stored.
   setWin(1920, 1080)
-  unsub = subscribeToasts((ts) => (toasts = ts))
 })
 afterEach(() => {
   quit()
-  unsub()
+  desktop(false)
   setWin(1024, 768)
 })
 
 /** An install that was set up under the previous layout, with this stored scale. */
-function usedBefore(stored: { mode?: string; cap?: string } = {}) {
+function usedBefore(stored: { mode?: string; cap?: string; shrink?: string; fit?: string } = {}) {
   localStorage.setItem(USED_KEY, '1')
   if (stored.mode != null) localStorage.setItem(MODE_KEY, stored.mode)
   if (stored.cap != null) localStorage.setItem(CAP_KEY, stored.cap)
+  if (stored.shrink != null) localStorage.setItem(SHRINK_KEY, stored.shrink)
+  if (stored.fit != null) localStorage.setItem(FIT_KEY, stored.fit)
 }
 
 describe('the rule', () => {
-  const base = { done: false, usedBefore: true, mode: 110 as const, cap: 100 as const, contestRunning: false, onAir: false }
-  it('resets a stored scale other than 100 %, pinned or as the Auto maximum, and names it', () => {
-    expect(zoomResetPlan(base)).toEqual({ from: 110 })
-    expect(zoomResetPlan({ ...base, mode: 85 })).toEqual({ from: 85 })
-    expect(zoomResetPlan({ ...base, mode: 'auto', cap: 125 })).toEqual({ from: 125 })
+  const fresh = { done: false, usedBefore: true, contestRunning: false, onAir: false, ...FRESH_SCALE_GROUP }
+  const base = { ...fresh, mode: 110 as const }
+
+  it('a new install is Auto, maximum 100 %, Shrink to fit off, scaled display Auto: what an empty store reads as', async () => {
+    expect(FRESH_SCALE_GROUP).toEqual({ mode: 'auto', cap: 100, shrink: false, fitRule: 'scaled' })
+    desktop(true)
+    await launch()
+    expect({ mode: mode(), cap: cap(), shrink: shrink(), fitRule: fit() }).toEqual({ mode: 'auto', cap: 100, shrink: 'false', fitRule: 'scaled' })
+    expect(scaleChanges(FRESH_SCALE_GROUP)).toEqual([])
   })
-  it('leaves 100 % alone, pinned or Auto, and a fresh install, and marks each as done', () => {
-    expect(zoomResetPlan({ ...base, mode: 100 })).toBe('mark')
-    expect(zoomResetPlan({ ...base, mode: 'auto', cap: 100 })).toBe('mark')
-    // A pin is what applies: the Auto maximum behind a 100 % pin is not in use.
-    expect(zoomResetPlan({ ...base, mode: 100, cap: 150 })).toBe('mark')
-    expect(zoomResetPlan({ ...base, usedBefore: false })).toBe('mark')
+
+  it('each setting of the group brings the reset on by itself, and is named', () => {
+    expect(zoomResetPlan(base)).toEqual({ changes: [{ field: 'pin', from: 110 }] })
+    expect(zoomResetPlan({ ...fresh, mode: 85 })).toEqual({ changes: [{ field: 'pin', from: 85 }] })
+    expect(zoomResetPlan({ ...fresh, cap: 125 })).toEqual({ changes: [{ field: 'cap', from: 125 }] })
+    expect(zoomResetPlan({ ...fresh, shrink: true })).toEqual({ changes: [{ field: 'shrink' }] })
+    expect(zoomResetPlan({ ...fresh, fitRule: 'classic' })).toEqual({ changes: [{ field: 'fit' }] })
   })
+
+  it('names every setting that differs, in the order Settings shows them', () => {
+    expect(zoomResetPlan({ ...fresh, mode: 110, cap: 150, shrink: true, fitRule: 'classic' })).toEqual({
+      changes: [{ field: 'pin', from: 110 }, { field: 'cap', from: 150 }, { field: 'shrink' }, { field: 'fit' }],
+    })
+    // A maximum behind a pin is still a setting that is not a new install's.
+    expect(zoomResetPlan({ ...fresh, mode: 100, cap: 150 })).toEqual({ changes: [{ field: 'cap', from: 150 }] })
+  })
+
+  it('leaves the defaults alone, a lone 100 % pin, a browser with no scaled-display rule, and a fresh install: each marked done', () => {
+    expect(zoomResetPlan(fresh)).toBe('mark')
+    expect(zoomResetPlan({ ...fresh, mode: 100 })).toBe('mark')
+    expect(zoomResetPlan({ ...fresh, fitRule: undefined })).toBe('mark')
+    expect(zoomResetPlan({ ...base, cap: 150, shrink: true, usedBefore: false })).toBe('mark')
+  })
+
   it('waits while on the air or in a running contest, and does nothing once done', () => {
-    expect(zoomResetPlan({ ...base, onAir: true })).toBe('wait')
-    expect(zoomResetPlan({ ...base, contestRunning: true })).toBe('wait')
-    expect(zoomResetPlan({ ...base, done: true })).toBe('skip')
-    // At 100 % there is nothing to wait for.
-    expect(zoomResetPlan({ ...base, mode: 100, onAir: true })).toBe('mark')
+    for (const differs of [{ mode: 110 as const }, { cap: 125 as const }, { shrink: true }, { fitRule: 'classic' as const }]) {
+      expect(zoomResetPlan({ ...fresh, ...differs, onAir: true })).toBe('wait')
+      expect(zoomResetPlan({ ...fresh, ...differs, contestRunning: true })).toBe('wait')
+      expect(zoomResetPlan({ ...fresh, ...differs, done: true })).toBe('skip')
+    }
+    // At the defaults there is nothing to wait for.
+    expect(zoomResetPlan({ ...fresh, onAir: true })).toBe('mark')
   })
 })
 
 describe('the first launch of the new layout', () => {
-  it('resets a 110 % pin to 100 % and says so, once, with Keep and OK', async () => {
+  it('resets a 110 % pin to Auto at 100 % and says so, once, with Keep and OK', async () => {
     usedBefore({ mode: '110' })
     await launch()
     expect(scale()).toBe(100)
     expect(mode()).toBe('auto')
     expect(localStorage.getItem(MODE_KEY)).toBe('auto')
-    expect(notices().map((t) => t.message)).toEqual([NOTICE(110)])
-    expect(NOTICE(110)).toBe('The new layout fits your screen at 100% — your zoom was reset from 110%.')
-    expect(screen.getByRole('button', { name: /Keep 110%/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /^OK/ })).toBeTruthy()
-    // The notice stays until it is answered.
-    await act(async () => {
-      await new Promise((res) => setTimeout(res, 50))
-    })
-    expect(notices()).toHaveLength(1)
+    expect(noticed()).toEqual([PIN(110)])
+    expect(INTRO).toBe('The new layout fits your screen at 100%, so your UI scale settings were put back to the defaults:')
+    expect(screen.getByRole('button', KEEP)).toBeTruthy()
+    // The keyboard starts on OK, so Enter leaves the reset in place.
+    expect(document.activeElement).toBe(screen.getByRole('button', OK))
   })
 
   it('resets a raised Auto maximum the same way, and leaves no pin behind', async () => {
@@ -133,21 +185,21 @@ describe('the first launch of the new layout', () => {
     expect(scale()).toBe(100)
     expect(cap()).toBe(100)
     expect(localStorage.getItem(CAP_KEY)).toBe('100')
-    expect(notices().map((t) => t.message)).toEqual([NOTICE(125)])
+    expect(noticed()).toEqual([CAP(125)])
   })
 
   it('Keep restores the old scale at once, and it is not asked again', async () => {
     usedBefore({ mode: '110' })
     await launch()
-    fireEvent.click(screen.getByRole('button', { name: /Keep 110%/ }))
+    fireEvent.click(screen.getByRole('button', KEEP))
     expect(scale()).toBe(110)
     expect(mode()).toBe('110')
     expect(localStorage.getItem(MODE_KEY)).toBe('110')
-    expect(notices()).toHaveLength(0)
+    expect(noticed()).toBeNull()
     quit()
     await launch()
     expect(scale()).toBe(110)
-    expect(notices()).toHaveLength(0)
+    expect(noticed()).toBeNull()
   })
 
   it('Keep restores a raised Auto maximum too', async () => {
@@ -155,7 +207,7 @@ describe('the first launch of the new layout', () => {
     setWin(2560, 1440)
     usedBefore({ mode: 'auto', cap: '125' })
     await launch()
-    fireEvent.click(screen.getByRole('button', { name: /Keep 125%/ }))
+    fireEvent.click(screen.getByRole('button', KEEP))
     // Auto fits on the next frame.
     await act(async () => {
       await new Promise((res) => requestAnimationFrame(() => res(null)))
@@ -165,12 +217,64 @@ describe('the first launch of the new layout', () => {
     expect(scale()).toBe(125)
   })
 
+  it('resets Shrink to fit alone, names it, and Keep turns it back on', async () => {
+    usedBefore({ shrink: 'on' })
+    await launch()
+    expect(shrink()).toBe('false')
+    expect(localStorage.getItem(SHRINK_KEY)).toBe('off')
+    expect(noticed()).toEqual([SHRINK])
+    // Nothing else was written: the maximum was never chosen and stays so.
+    expect(localStorage.getItem(CAP_KEY)).toBeNull()
+    fireEvent.click(screen.getByRole('button', KEEP))
+    expect(shrink()).toBe('true')
+    expect(localStorage.getItem(SHRINK_KEY)).toBe('on')
+  })
+
+  it('resets the scaled-display rule alone, names it, and Keep turns it back off', async () => {
+    desktop(true)
+    usedBefore({ fit: 'classic' })
+    await launch()
+    expect(fit()).toBe('scaled')
+    expect(localStorage.getItem(FIT_KEY)).toBe('scaled')
+    expect(noticed()).toEqual([FIT])
+    fireEvent.click(screen.getByRole('button', KEEP))
+    expect(fit()).toBe('classic')
+    expect(localStorage.getItem(FIT_KEY)).toBe('classic')
+  })
+
+  it('resets the whole group together, names all four, and Keep restores every one exactly', async () => {
+    desktop(true)
+    setWin(2560, 1440)
+    usedBefore({ mode: '110', cap: '150', shrink: 'on', fit: 'classic' })
+    await launch()
+    expect({ mode: mode(), cap: cap(), shrink: shrink(), fit: fit(), scale: scale() }).toEqual({ mode: 'auto', cap: 100, shrink: 'false', fit: 'scaled', scale: 100 })
+    expect(noticed()).toEqual([PIN(110), CAP(150), SHRINK, FIT])
+    fireEvent.click(screen.getByRole('button', KEEP))
+    expect({ mode: mode(), cap: cap(), shrink: shrink(), fit: fit(), scale: scale() }).toEqual({ mode: '110', cap: 150, shrink: 'true', fit: 'classic', scale: 110 })
+    expect([MODE_KEY, CAP_KEY, SHRINK_KEY, FIT_KEY].map((k) => localStorage.getItem(k))).toEqual(['110', '150', 'on', 'classic'])
+    quit()
+    await launch()
+    expect(noticed()).toBeNull()
+    expect({ mode: mode(), cap: cap(), shrink: shrink(), fit: fit() }).toEqual({ mode: '110', cap: 150, shrink: 'true', fit: 'classic' })
+  })
+
+  it('a 100 % pin goes back to Auto with the rest when another setting differs, and comes back with Keep', async () => {
+    usedBefore({ mode: '100', shrink: 'on' })
+    await launch()
+    expect(mode()).toBe('auto')
+    expect(noticed()).toEqual([SHRINK])
+    fireEvent.click(screen.getByRole('button', KEEP))
+    expect(mode()).toBe('100')
+    expect(shrink()).toBe('true')
+  })
+
   for (const how of ['OK', 'closing the notice', 'quitting with it still up'] as const) {
     it(`never runs twice: after ${how}, a later scale of the operator's own is left alone`, async () => {
       usedBefore({ mode: '110' })
       await launch()
-      if (how === 'OK') fireEvent.click(screen.getByRole('button', { name: /^OK/ }))
-      if (how === 'closing the notice') fireEvent.click(screen.getByRole('button', { name: EN['toast.dismiss'] }))
+      if (how === 'OK') fireEvent.click(screen.getByRole('button', OK))
+      if (how === 'closing the notice') fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+      if (how !== 'quitting with it still up') expect(noticed()).toBeNull()
       expect(localStorage.getItem(DONE_KEY)).toBe('1')
       expect(scale()).toBe(100)
       quit()
@@ -178,7 +282,7 @@ describe('the first launch of the new layout', () => {
       localStorage.setItem(MODE_KEY, '125')
       await launch()
       expect(scale()).toBe(125)
-      expect(notices()).toHaveLength(0)
+      expect(noticed()).toBeNull()
     })
   }
 
@@ -187,16 +291,16 @@ describe('the first launch of the new layout', () => {
       usedBefore({ mode: '110' })
       const r = await launch(station)
       expect(scale()).toBe(110)
-      expect(notices()).toHaveLength(0)
+      expect(noticed()).toBeNull()
       expect(localStorage.getItem(DONE_KEY)).toBeNull()
       // The over ends: still nothing in this launch.
       r.rerender(<Harness />)
       expect(scale()).toBe(110)
-      expect(notices()).toHaveLength(0)
+      expect(noticed()).toBeNull()
       quit()
       await launch()
       expect(scale()).toBe(100)
-      expect(notices().map((t) => t.message)).toEqual([NOTICE(110)])
+      expect(noticed()).toEqual([PIN(110)])
     })
   }
 
@@ -204,7 +308,7 @@ describe('the first launch of the new layout', () => {
     usedBefore({ mode: '110' })
     const r = await launch({ ready: false })
     expect(scale()).toBe(110)
-    expect(notices()).toHaveLength(0)
+    expect(noticed()).toBeNull()
     r.rerender(<Harness ready onAir />)
     expect(scale()).toBe(110)
     expect(localStorage.getItem(DONE_KEY)).toBeNull()
@@ -214,7 +318,7 @@ describe('the first launch of the new layout', () => {
     usedBefore({ mode: '100' })
     await launch()
     expect(mode()).toBe('100')
-    expect(notices()).toHaveLength(0)
+    expect(noticed()).toBeNull()
     expect(localStorage.getItem(DONE_KEY)).toBe('1')
     quit()
     localStorage.clear()
@@ -222,13 +326,13 @@ describe('the first launch of the new layout', () => {
     await launch()
     expect(mode()).toBe('auto')
     expect(localStorage.getItem(CAP_KEY)).toBeNull()
-    expect(notices()).toHaveLength(0)
+    expect(noticed()).toBeNull()
     expect(localStorage.getItem(DONE_KEY)).toBe('1')
   })
 
   it('leaves a fresh install untouched, and a scale it picks later too', async () => {
     await launch()
-    expect(notices()).toHaveLength(0)
+    expect(noticed()).toBeNull()
     expect(localStorage.getItem(DONE_KEY)).toBe('1')
     expect(localStorage.getItem(MODE_KEY)).toBeNull()
     expect(localStorage.getItem(CAP_KEY)).toBeNull()
@@ -237,7 +341,7 @@ describe('the first launch of the new layout', () => {
     usedBefore({ mode: '110' })
     await launch()
     expect(scale()).toBe(110)
-    expect(notices()).toHaveLength(0)
+    expect(noticed()).toBeNull()
   })
 
   it('is the main window\'s: a pop-out neither resets nor marks', async () => {
@@ -246,7 +350,7 @@ describe('the first launch of the new layout', () => {
     await launch()
     expect(localStorage.getItem(MODE_KEY)).toBe('110')
     expect(localStorage.getItem(DONE_KEY)).toBeNull()
-    expect(notices()).toHaveLength(0)
+    expect(noticed()).toBeNull()
   })
 
   it('does nothing where the done mark cannot be stored, rather than reset on every launch', async () => {
@@ -260,7 +364,7 @@ describe('the first launch of the new layout', () => {
     try {
       await launch()
       expect(scale()).toBe(110)
-      expect(notices()).toHaveLength(0)
+      expect(noticed()).toBeNull()
     } finally {
       proto.setItem = real
     }

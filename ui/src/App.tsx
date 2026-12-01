@@ -497,17 +497,21 @@ function App() {
   // `scale` so the rail clamps re-run on zoom change (ceilings are zoom-relative).
   const { resetWidths } = usePaneWidths()
   const [snap, setSnap] = useState<AppSnapshot | null>(null)
-  // The redesigned layout is made for 100 %: once, on its first launch, a UI scale carried over from
-  // the previous layout is put back, with a notice that can give it back. Never over an over or a
-  // running contest. See useZoomResetNotice.ts.
-  useZoomResetNotice({
+  // The redesigned layout is made for 100 %: once, on its first launch, UI scale settings carried over
+  // from the previous layout are put back to a new install's, with a notice that can give them back. Never over an over or a
+  // running contest. See useZoomResetNotice.tsx.
+  const zoomResetNotice = useZoomResetNotice({
     ready: snap != null,
     contestRunning: snap?.mode === 'fieldDay',
     onAir: snap != null && isOnAir(snap.radio),
     mode: scaleMode,
     cap: scaleCap,
+    shrink: scaleShrink,
+    fitRule: scaleFitRule,
     setMode: setScaleMode,
     setCap: setScaleCap,
+    setShrink: setScaleShrink,
+    setFitRule: setScaleFitRule,
   })
   // The card a call menu opens starts on the mode the radio is in (features/bestTimesAsk). Here, with
   // the snapshot and ahead of every early return, so the hook order never changes.
@@ -4609,6 +4613,7 @@ function App() {
       overlays={
         <>
           <Toasts />
+          {zoomResetNotice}
           {/* Destructive actions confirm through this, not window.confirm — which is inert in the
               macOS webview and silently answered "no" to every one of them. See src/confirm.tsx. */}
           <ConfirmHost />
