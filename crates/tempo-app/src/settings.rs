@@ -4021,7 +4021,10 @@ pub struct Settings {
     /// of the size UI scale gives them (#586): 80 to 160, 100 as it ships. Only that scale's text
     /// and the strip that holds it change; the rest of the screen stays at its size. The engine
     /// never reads it; it is stored here so the choice follows the station, and a stored value out
-    /// of range is brought back inside it on load.
+    /// of range is brought back inside it on load, and any other stored value (a fraction, a
+    /// negative, a string) loads leniently rather than failing the file
+    /// ([`lenient_scale_digits_pct`]).
+    #[serde(deserialize_with = "lenient_scale_digits_pct")]
     pub scale_digits_pct: u16,
 
     // --- Auto-CQ caller selection (W1.4) ---
@@ -5044,6 +5047,24 @@ fn lenient_macro_count<'de, D: serde::Deserializer<'de>>(de: D) -> Result<u8, D:
         .and_then(|n| u8::try_from(n).ok())
         .filter(|n| MACRO_COUNTS.contains(n))
         .unwrap_or_else(default_macro_count))
+}
+
+/// The scale digits' size read LENIENTLY ([`lenient_list`]'s WHY): any JSON number is rounded
+/// and clamped to [`SCALE_DIGITS_PCT_MIN`]..=[`SCALE_DIGITS_PCT_MAX`]; anything else (a string,
+/// null, a bool) is [`SCALE_DIGITS_PCT_DEFAULT`]. A hand edit gone wrong costs this size, never
+/// the file around it.
+fn lenient_scale_digits_pct<'de, D: serde::Deserializer<'de>>(de: D) -> Result<u16, D::Error> {
+    Ok(serde_json::Value::deserialize(de)?
+        .as_f64()
+        .filter(|n| n.is_finite())
+        .map(|n| {
+            // In range after the clamp, so the cast is exact.
+            n.round().clamp(
+                f64::from(SCALE_DIGITS_PCT_MIN),
+                f64::from(SCALE_DIGITS_PCT_MAX),
+            ) as u16
+        })
+        .unwrap_or(SCALE_DIGITS_PCT_DEFAULT))
 }
 
 /// One customizable CW F-key macro.
@@ -14870,6 +14891,30 @@ mod tests {
                 Settings::load_at(&path, 0).scale_digits_pct,
                 loaded,
                 "stored {stored}"
+            );
+        }
+        // A value no u16 holds, or no number at all, costs only this field: the rest of the
+        // file (here the date format) loads as written.
+        for (stored, loaded) in [
+            (serde_json::json!(-5), 80u16),
+            (serde_json::json!(70000), 160),
+            (serde_json::json!(120.5), 121),
+            (serde_json::json!(119.4), 119),
+            (serde_json::json!(1e300), 160),
+            (serde_json::json!("140"), 100),
+            (serde_json::json!(null), 100),
+            (serde_json::json!(true), 100),
+            (serde_json::json!([140]), 100),
+        ] {
+            let mut doc: serde_json::Value = serde_json::from_str(&json).unwrap();
+            doc["dateFormat"] = serde_json::json!("dmy");
+            doc["scaleDigitsPct"] = stored.clone();
+            std::fs::write(&path, doc.to_string()).unwrap();
+            let back = Settings::load_at(&path, 0);
+            assert_eq!(back.scale_digits_pct, loaded, "stored {stored}");
+            assert_eq!(
+                back.date_format, "dmy",
+                "stored {stored}: the rest of the file loads"
             );
         }
         let _ = std::fs::remove_dir_all(&dir);

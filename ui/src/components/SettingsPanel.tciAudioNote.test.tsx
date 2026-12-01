@@ -4,11 +4,11 @@
 //
 // Receive and transmit audio travel in the TCI session then, so the two sound cards in Audio are not
 // in use, and nothing there said it: a tester went looking for a switch that was already on. Pinned
-// here: the note shows only on TCI with Audio over TCI on, with a way to the switch; the two pickers
+// here: the note shows only on TCI with Audio over TCI on and a server to dial, with a way to the switch; the two pickers
 // are marked not in use (dimmed, with the reason) but stay on screen and usable; on TCI with the
 // switch off, and on any other connection, the section is as it was.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -131,6 +131,8 @@ beforeEach(() => {
   api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.6.1'))
+  // jsdom has no scrollIntoView; the spy records which element a link scrolls to.
+  Element.prototype.scrollIntoView = vi.fn()
 })
 afterEach(() => {
   cleanup()
@@ -166,7 +168,20 @@ describe('#582 Audio says when audio comes over TCI', () => {
     const link = note()!.querySelector('button.settings-linkbtn')
     expect(link, 'a way to the switch').toBeTruthy()
     expect(link!.textContent).toContain('Audio over TCI')
+    // The link goes to Rig control, the section that holds the Audio over TCI switch.
+    const rigControl = document.getElementById('settings-rig-control')
+    expect(rigControl, 'precondition: Rig control is on the tab').toBeTruthy()
+    const scroll = vi.mocked(Element.prototype.scrollIntoView)
+    scroll.mockClear()
     fireEvent.click(link!)
+    await waitFor(() => expect(scroll.mock.contexts, 'the link scrolls to Rig control').toContain(rigControl))
+    expect(rigControl!.hasAttribute('data-folded'), 'Rig control is open').toBe(false)
+    expect(
+      Array.from(rigControl!.querySelectorAll('.settings-label')).some(
+        (l) => l.textContent === t('settings.rigControl.tci.audio.label'),
+      ),
+      'the Audio over TCI switch is in the section the link opens',
+    ).toBe(true)
     for (const field of pickers()) {
       expect(field.hasAttribute('data-not-in-use'), 'marked not in use').toBe(true)
       expect(field.textContent).toContain(NOT_IN_USE())
@@ -188,6 +203,17 @@ describe('#582 Audio says when audio comes over TCI', () => {
     for (const field of pickers()) {
       expect(field.hasAttribute('data-not-in-use')).toBe(false)
       expect(field.textContent).not.toContain(NOT_IN_USE())
+    }
+  })
+  it('on TCI with no server to dial (no host, port 0, or model None): no note, as the engine uses the sound cards', async () => {
+    for (const radio of [
+      { ...TCI, tciHost: '  ' },
+      { ...TCI, tciPort: 0 },
+      { ...TCI, rigModel: 0 },
+    ]) {
+      await openRadio(radio)
+      expect(note(), JSON.stringify(radio)).toBeNull()
+      cleanup()
     }
   })
   it('on any other connection: no note, and the pickers are as they were', async () => {

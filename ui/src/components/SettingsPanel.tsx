@@ -2225,7 +2225,15 @@ export function SettingsPanel({
   const [tciFindNote, setTciFindNote] = useState('')
   const onTci = form?.rigConn === 'tci'
   // #582: Audio over TCI is on (it ships on): the Audio section says the sound cards are not in use.
-  const tciAudioOn = onTci && (form?.tciAudio ?? true)
+  // Only when the engine would really open TCI — the backend's `tci_reachable`: a model that is not
+  // 0 (None / VOX), a host, and a port. Without one of them the sound cards ARE in use. A missing
+  // host or port is the backend's serde default (a host and a port), so only a blank or 0 hides it.
+  const tciAudioOn =
+    onTci &&
+    form?.rigModel !== 0 &&
+    (form?.tciHost ?? '127.0.0.1').trim() !== '' &&
+    form?.tciPort !== 0 &&
+    (form?.tciAudio ?? true)
   // The scope source as the backend reads it (`ScopeSource::from_setting`): any word but
   // `sdrconnect` is the radio's own.
   const scopeFromSdrconnect = (form?.scopeSource ?? '').trim().toLowerCase() === 'sdrconnect'
