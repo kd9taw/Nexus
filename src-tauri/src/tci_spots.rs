@@ -181,6 +181,7 @@ mod tests {
             licensed: true,
             wpx_need: None,
             wae_need: None,
+            county_need: None,
             iota: None,
         }
     }

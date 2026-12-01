@@ -8,14 +8,15 @@
 // any knob makes the preset Custom. Keen and Ludicrous say, plainly, how many cores they may take
 // against how many this computer has.
 import { t } from '../i18n'
-import type { JtdxKnobs, JtdxPreset, Settings } from '../types'
+import type { DecodeLoad, JtdxKnobs, JtdxPreset, Settings } from '../types'
+import { DecodeLoadReadout } from './DecodeLoadReadout'
 
 /** ft8var's thread ceiling (WSJT-X `decoder.f90`: 1..12). */
 export const JTDX_MAX_THREADS = 12
 
 /** What each preset runs: the engine's `JtdxPreset::knobs`. */
 export const PRESET_KNOBS: Record<Exclude<JtdxPreset, 'custom'>, JtdxKnobs> = {
-  easy: { cycles: 2, sensitivity: 2, rxFreqSensitivity: 3, threads: 1, wideDxSearch: true, candThin: 100, swl: false },
+  easy: { cycles: 2, sensitivity: 2, rxFreqSensitivity: 3, threads: 0, wideDxSearch: true, candThin: 100, swl: false },
   keen: { cycles: 3, sensitivity: 3, rxFreqSensitivity: 3, threads: 0, wideDxSearch: true, candThin: 100, swl: false },
   ludicrous: { cycles: 3, sensitivity: 3, rxFreqSensitivity: 3, threads: 12, wideDxSearch: true, candThin: 100, swl: true },
 }
@@ -34,10 +35,11 @@ export function autoThreads(cores: number): number {
   return JTDX_MAX_THREADS
 }
 
-/** The threads an explicit count (Ludicrous's, a Custom count) takes on `cores` logical cores: one under them,
- *  never none, as the decoder holds it (ft8 `leave_a_core`). 0 (automatic) is passed on as it is. */
-export function leaveACore(requested: number, cores: number): number {
-  return requested <= 0 ? requested : Math.max(1, Math.min(requested, cores - 1))
+/** The threads Ludicrous runs on, `cores` logical cores: all but the cores kept free (one up to 8 cores, two
+ *  above), up to 12, never none. The engine's room budget (`adaptive::budgets`, automatic cores free). */
+export function ludicrousThreads(cores: number): number {
+  const keptFree = cores <= 8 ? 1 : 2
+  return Math.max(1, Math.min(JTDX_MAX_THREADS, cores - keptFree))
 }
 
 /** The logical cores this computer reports (what WSJT-X's thread count is measured against). */
@@ -53,9 +55,12 @@ export interface JtdxDecoderFieldsProps {
   locked: (key: keyof Settings) => boolean
   /** The computer's logical cores; tests pass their own. */
   cores?: number
+  /** What the current FT mode's full decode pass costs this computer (`snap.decodeLoad`), for the
+   *  read-only readout under the presets. Absent before a pass, from tests and the wizard. */
+  decodeLoad?: DecodeLoad | null
 }
 
-export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores }: JtdxDecoderFieldsProps) {
+export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores, decodeLoad }: JtdxDecoderFieldsProps) {
   const style = form.ft8Decoder ?? 'jtdx'
   const ft4Style = form.ft4Decoder ?? 'jtdx'
   // The preset and its knobs apply while either mode's decoder is JTDX-style.
@@ -173,13 +178,15 @@ export function JtdxDecoderFields({ form, setForm, markDirty, locked, cores }: J
           {preset === 'ludicrous' && (
             <span className="settings-hint settings-warn" role="note" data-cpu-warning="ludicrous" data-ludicrous-warning>
               {t('settings.digital.jtdxPreset.ludicrousWarning', {
-                cores: leaveACore(Math.min(JTDX_MAX_THREADS, PRESET_KNOBS.ludicrous.threads), have),
+                cores: ludicrousThreads(have),
                 have,
               })}
             </span>
           )}
         </div>
       )}
+
+      {decodeLoad && <DecodeLoadReadout load={decodeLoad} />}
 
       {anyJtdx && (
         <details className="settings-field" data-field="jtdx-advanced" open={preset === 'custom'}>

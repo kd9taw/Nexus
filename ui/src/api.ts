@@ -725,8 +725,9 @@ export interface CustomContestDef {
   /** An RST + serial exchange: the operator asked for WSJT-X's RTTY Roundup messages. Default no. */
   ft_roundup?: boolean
   dupe: 'once' | 'band' | 'band_mode'
-  /** Points per contact by mode class, 0-100; an absent one is 1. */
-  points?: { CW?: number; PH?: number; DIG?: number }
+  /** Points per contact by mode class, 0-100; an absent one is 1. `per_km`: score one point per km
+   *  between the two locators plus one instead (IARU Region 1's VHF rule); needs a grid6 field. */
+  points?: { CW?: number; PH?: number; DIG?: number; per_km?: boolean }
 }
 export type CustomContestMode = 'CW' | 'SSB' | 'FM' | 'RTTY' | 'PSK' | 'FT8' | 'FT4'
 export type CustomContestWindow =
@@ -3125,6 +3126,13 @@ export async function diagLogLocation(): Promise<string> {
 /** Reveal `nexus-diag.log` in the file manager (falls back to opening its folder). */
 export async function revealDiagLog(): Promise<void> {
   return invoke<void>('reveal_diag_log')
+}
+
+/** The decoder readout's webview probe: this window's own timer lateness and long tasks around a
+ *  decode pass, as [milliseconds since the Unix epoch, ms late or long], for the diagnostic log
+ *  only (`useWebviewProbe`). */
+export async function webviewProbe(readings: [number, number][]): Promise<void> {
+  return invoke<void>('webview_probe', { readings })
 }
 
 /** The absolute folder where per-QSO recordings land (to show in Settings). Per-PROFILE: a second

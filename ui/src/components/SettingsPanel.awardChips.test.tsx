@@ -137,4 +137,15 @@ describe('Settings ▸ Spots & Alerts: the WPX and WAE need switches', () => {
     expect([saved.showWpxNeeds, saved.showWaeNeeds]).toEqual([false, true])
     expect(kept(saved)).toEqual(original)
   })
+
+  it('the county switch sits with them, is off for an older file, and writes only its own key', async () => {
+    renderPanel()
+    fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+    const county = await screen.findByRole('switch', { name: 'Show US county needs' })
+    expect(county.getAttribute('aria-checked')).toBe('false')
+    expect(county.closest('fieldset')).toBe(wae().closest('fieldset'))
+    fireEvent.click(county)
+    const saved = await save()
+    expect([saved.showCountyNeeds, saved.showWpxNeeds ?? false, saved.showWaeNeeds ?? false]).toEqual([true, false, false])
+  })
 })

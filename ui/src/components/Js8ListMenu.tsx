@@ -9,7 +9,7 @@
 // ⚠️ Migrated from birth (i18n/hardcoded-strings.test.ts): `⋯`, `▸` and `●`/`✓` are glyphs; every word
 // arrives from the caller's catalog keys.
 import * as RM from '@radix-ui/react-dropdown-menu'
-import { MenuContent, MenuRoot } from './ui/MenuParts'
+import { MenuContent, MenuRoot, MenuSubContent } from './ui/MenuParts'
 import type { ReactNode } from 'react'
 
 export type Js8MenuEntry =
@@ -73,11 +73,11 @@ export function Entries({ entries }: { entries: readonly Js8MenuEntry[] }) {
                   </span>
                 </RM.SubTrigger>
                 <RM.Portal>
-                  <RM.SubContent className="ui-menu box-menu" sideOffset={2} collisionPadding={8}>
+                  <MenuSubContent className="ui-menu box-menu" sideOffset={2} collisionPadding={8}>
                     <div style={{ zoom: 'var(--ui-zoom, 1)' }}>
                       <Entries entries={e.entries} />
                     </div>
-                  </RM.SubContent>
+                  </MenuSubContent>
                 </RM.Portal>
               </RM.Sub>
             )

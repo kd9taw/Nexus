@@ -155,6 +155,12 @@ pub struct CustomPoints {
     pub ph: u32,
     #[serde(rename = "DIG", default = "one")]
     pub dig: u32,
+    /// ⭐ Score by distance instead: one point per kilometre between the two locators, plus one
+    /// (IARU Region 1's VHF rule, [`crate::contest::qrb`]). The mode-class points above are then
+    /// not used. Needs a 6-character locator (`grid6`) in the exchange. Absent is `false`, and `false` is not written,
+    /// so a definition that does not use it is the same file as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub per_km: bool,
 }
 
 fn one() -> u32 {
@@ -167,6 +173,7 @@ impl Default for CustomPoints {
             cw: 1,
             ph: 1,
             dig: 1,
+            per_km: false,
         }
     }
 }
@@ -653,6 +660,11 @@ fn check(def: &CustomDef, now_unix: u64) -> Result<(), String> {
     if [p.cw, p.ph, p.dig].iter().any(|&x| x > MAX_POINTS) {
         return Err(format!("points above {MAX_POINTS} per contact"));
     }
+    // IARU Region 1 measures between the centres of 6-character squares (§1.10.1); a grid4
+    // exchange would score both ends at `..MM` centres, so it is not enough.
+    if p.per_km && !def.exchange.iter().any(|f| f.field == "grid6") {
+        return Err("points by distance need a 6-character locator (grid6) in the exchange".into());
+    }
     Ok(())
 }
 
@@ -724,7 +736,13 @@ fn spec_of(def: &CustomDef) -> Result<(RulesetSpec, Option<EventWindow>), String
         "window": window,
         "scoring": {
             "model": "none",
-            "points_by_mode_class": {"CW": def.points.cw, "PH": def.points.ph, "DIG": def.points.dig},
+            // One point table: by distance, or by mode class.
+            "points_by_mode_class": if def.points.per_km {
+                json!({})
+            } else {
+                json!({"CW": def.points.cw, "PH": def.points.ph, "DIG": def.points.dig})
+            },
+            "points_per_km": def.points.per_km,
             "power_tiers": [],
             "multipliers": [],
             "relation_points": [],

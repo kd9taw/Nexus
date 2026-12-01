@@ -1958,6 +1958,12 @@ a new one is genuinely an event.
   station is a new prefix, so with it on most rows carry the chip. A chip only: no sound, no
   pop-up, and the row's headline and order stay as they were.
 - **Show WAE country needs** — the same for a new Worked All Europe country. Off by default.
+- **Show US county needs** — adds a USA-CA chip to a Needed-board station in a US county you
+  have not worked (any band or mode, as the US Counties award counts). The county comes from a
+  callbook lookup you already made for that call; the board never looks a call up. A mobile
+  or portable call (W9ABC/M, /P, KL7/W9ABC) gets no chip, because the callbook gives the
+  licence address, not where the station is now. Off by default. A chip only, like the two
+  above.
 - **New DXCC and grid alerts** — the sound and the pop-up when you decode a new
   DXCC, a new grid or a rare grid 💎 on a band its menu allows. On by default. Off
   silences those alerts and changes nothing else: the three menus keep their

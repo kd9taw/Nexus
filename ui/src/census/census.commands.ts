@@ -461,6 +461,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   uploadLotwReport: 'outward',
   uploadLotwReportByIds: 'outward',
   useSingleRadio: 'outward',
+  webviewProbe: 'outward', // the window's own timings around a decode pass, to the diagnostic log
   winlinkCancel: 'outward', // takes a message back out of the Winlink outbox
   winlinkCompose: 'outward', // queues a message in the Winlink outbox
   winlinkConnect: 'outward', // opens a mail session to the Winlink server over the internet; keys nothing

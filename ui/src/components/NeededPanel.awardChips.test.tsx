@@ -71,4 +71,19 @@ describe("the Needed board's opt-in WPX and WAE chips", () => {
     const on = board([row('DL2XX', { wpxNeed: 'DL2' }), row('DL3YY', { tags: ['NewEntity'], priority: 100 })])
     expect(on.html).not.toBe(before.html)
   })
+
+  it('shows a USA-CA chip on a row whose station is in an unworked county, the county in the tooltip', () => {
+    const { rows } = board([row('W9ABC', { entity: 'United States', countyNeed: 'IN,Marion' }), row('K1XYZ', { entity: 'United States' })])
+    const marked = rowOf(rows, 'W9ABC')
+    expect(chipsOf(marked)).toEqual([t('need.chip.newBand.label'), 'USA-CA'])
+    expect(chipsOf(rowOf(rows, 'K1XYZ'))).toEqual([t('need.chip.newBand.label')])
+    expect(within(marked).getByText('USA-CA').getAttribute('title')).toBe(t('need.chip.county.title', { county: 'Marion, IN' }))
+    expect(marked.getAttribute('aria-label')).toMatch(/NewBand USA-CA$/)
+  })
+
+  it('with the county switch off (no field, or null) the board is byte-identical', () => {
+    const before = board([row('W9ABC')])
+    expect(board([row('W9ABC', { countyNeed: null })]).html).toBe(before.html)
+    expect(board([row('W9ABC', { countyNeed: 'IN,Marion' })]).html).not.toBe(before.html)
+  })
 })

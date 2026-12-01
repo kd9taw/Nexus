@@ -737,7 +737,8 @@ fn mode_points_of(s: &tempo_core::contest::Scoring) -> tempo_core::contest::Mode
     match s.qso_points {
         tempo_core::contest::PointsRule::ByModeClass(points) => points,
         tempo_core::contest::PointsRule::ByRelation(_)
-        | tempo_core::contest::PointsRule::ByBandGroup(_) => tempo_core::contest::ModePoints {
+        | tempo_core::contest::PointsRule::ByBandGroup(_)
+        | tempo_core::contest::PointsRule::ByDistance => tempo_core::contest::ModePoints {
             ph: 0,
             cw: 0,
             dig: 0,

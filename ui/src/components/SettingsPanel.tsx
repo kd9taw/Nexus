@@ -275,7 +275,7 @@ import { ShackFilesSave } from './ShackFilesSave'
 import { getCloudlogStations, type CloudlogStation } from '../api'
 import { findDaxDevices, flexDaxAudioMissing, isDaxPaired } from '../features/dax'
 import { sayExportLacks } from '../features/exportLacks'
-import type { AssistanceEvent, ClubFirewall, ClubLink, ConnEvent, CredStatus, FieldDayStatus, FreedvState, ParsecPresence } from '../types'
+import type { AssistanceEvent, ClubFirewall, ClubLink, ConnEvent, CredStatus, DecodeLoad, FieldDayStatus, FreedvState, ParsecPresence } from '../types'
 import { parsecStatusText, parsecSwitchPlacement } from '../features/parsecPresence'
 import { connState, dotClass, stateLabel, whenText } from '../settings/connHealth'
 import { cloudlogLocationMismatch } from '../settings/cloudlogLocation'
@@ -415,6 +415,9 @@ interface Props {
   /** FreeDV's listeners as the station reports them (`snap.freedv`), for the readout under their
    *  switches. Absent while neither listens, from tests and from an older station. */
   freedv?: FreedvState | null
+  /** What the current FT mode's full decode pass costs this computer (`snap.decodeLoad`), for the
+   *  readout under the decoder presets. Absent before a pass, from tests and the wizard. */
+  decodeLoad?: DecodeLoad | null
   /** The live active radio id (dual-radio). The form reloads when this changes so a switch made from
    * the always-visible TopBar pills while Settings is open can't leave the Rig form stale. */
   activeRadioId?: number
@@ -1299,6 +1302,7 @@ export function SettingsPanel({
   stationProfileLocked,
   activeStationProfile,
   freedv,
+  decodeLoad,
   activeRadioId,
   onProveTx,
   scale,
@@ -10050,7 +10054,7 @@ export function SettingsPanel({
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.digital.decoder.title')}</span>
               <div className="settings-grid">
-                <JtdxDecoderFields form={form} setForm={setForm} markDirty={markDirty} locked={locked} />
+                <JtdxDecoderFields form={form} setForm={setForm} markDirty={markDirty} locked={locked} decodeLoad={decodeLoad} />
                 <div className="settings-field">
                   <span className="settings-label">{t('settings.digital.decodeDepth.label')}</span>
                   {/* The chip row is a radio group whose accessible name IS the field label —
@@ -12598,6 +12602,24 @@ export function SettingsPanel({
                   </button>
                 </label>
                 <span className="settings-hint">{t('settings.alerts.waeNeeds.hint')}</span>
+              </div>
+
+              {/* The county chip (USA-CA), off as it ships: where a station is comes from the callbook
+                  answers already kept, never a lookup made for the board. Chip only, no alert. */}
+              <div className="settings-field">
+                <label className="settings-toggle">
+                  <span className="settings-label">{t('settings.alerts.countyNeeds.label')}</span>
+                  <button disabled={locked('showCountyNeeds')}
+                    type="button"
+                    role="switch"
+                    aria-checked={form.showCountyNeeds === true}
+                    className={`toggle${form.showCountyNeeds === true ? ' on' : ''}`}
+                    onClick={() => updateBool('showCountyNeeds', form.showCountyNeeds !== true)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <span className="settings-hint">{t('settings.alerts.countyNeeds.hint')}</span>
               </div>
 
               <div className="settings-field">

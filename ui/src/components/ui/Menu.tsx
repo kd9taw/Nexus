@@ -11,7 +11,7 @@
 // menu's button when it closes (focusReturn.ts). A dialog without a trap would lose the keyboard
 // to the closing menu, behind it.
 import * as RM from '@radix-ui/react-dropdown-menu'
-import { MenuContent, MenuRoot } from './MenuParts'
+import { MenuContent, MenuRoot, MenuSubContent } from './MenuParts'
 import { useState, type ReactNode } from 'react'
 
 export interface MenuItem {
@@ -74,11 +74,11 @@ function Items({ items, className }: { items: MenuEntry[]; className?: string })
             </span>
           </RM.SubTrigger>
           <RM.Portal>
-            <RM.SubContent className={['ui-menu', className].filter(Boolean).join(' ')} sideOffset={2} collisionPadding={8}>
+            <MenuSubContent className={['ui-menu', className].filter(Boolean).join(' ')} sideOffset={2} collisionPadding={8}>
               <div style={{ zoom: 'var(--ui-zoom, 1)' }}>
                 <Items items={it.items} className={className} />
               </div>
-            </RM.SubContent>
+            </MenuSubContent>
           </RM.Portal>
         </RM.Sub>
       ) : it.disabled && it.focusableWhenDisabled ? (

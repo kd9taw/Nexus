@@ -3837,6 +3837,10 @@ export interface NeedAlert {
   /** The WAE country this station would be new in on this band in this mode class. Sent only
    *  while "Show WAE country needs" is on (off as it ships); the board shows a WAE chip for it. */
   waeNeed?: string | null
+  /** The US county (`ST,County`) this station is in and the log has not worked. Sent only while
+   *  "Show US county needs" is on (off as it ships), from callbook answers already kept; the board
+   *  shows a USA-CA chip for it. */
+  countyNeed?: string | null
   /** The IOTA island group the station is on, when its spot's comment or a callbook answer named
    * one — present on a NewIota row, and on a Confirm row the group raised. */
   iota?: string | null
@@ -5414,6 +5418,35 @@ export interface Ft8StepDown {
   budgetMs: number
 }
 
+/** How much room the typical full decode pass leaves against its budget (engine `DecodeHeadroom`):
+ *  up to 45 % of the budget, up to 75 %, up to 100 %, past it. */
+export type DecodeHeadroom = 'roomToSpare' | 'comfortable' | 'tight' | 'runningLate'
+
+/** What the current FT mode's full decode pass costs this computer (engine `DecodeLoad`), for the
+ *  readout in Settings ▸ Digital ▸ Decoder. Measured and shown, never acted on. */
+export interface DecodeLoad {
+  tier: Tier
+  /** The JTDX-style preset the last pass ran; absent for the standard decoder. */
+  preset?: JtdxPreset
+  /** The CPU guard had stepped that preset down from the one chosen. */
+  steppedDown?: boolean
+  /** Decoder threads the last pass ran on, and the computer's logical cores. */
+  threads: number
+  cores: number
+  /** The typical pass (median of the last few) and the last one, ms. */
+  medianMs: number
+  lastMs: number
+  /** The budget and the headroom against it: FT8 only (FT4 and FT2 show the time alone). */
+  budgetMs?: number
+  passes: number
+  headroom?: DecodeHeadroom
+  /** Passes over budget and periods dropped since this mode began. */
+  lateCount: number
+  droppedCount: number
+  /** A period was dropped in the last ten minutes. */
+  droppedRecently?: boolean
+}
+
 export interface Settings {
   mycall: string
   mygrid: string
@@ -6449,6 +6482,8 @@ export interface Settings {
   showWpxNeeds?: boolean
   /** The same for a new WAE country. Off as it ships; a chip only. */
   showWaeNeeds?: boolean
+  /** The same for a US county not yet worked (USA-CA). Off as it ships; a chip only. */
+  showCountyNeeds?: boolean
   /** WSJT-X's "dB reports to comments": the logged QSO's COMMENT carries
    *  "<mode>  Sent: <rpt>  Rcvd: <rpt>". Opt-in, exactly as WSJT-X ships it. */
   logReportsToComments?: boolean
@@ -6940,6 +6975,9 @@ export interface AppSnapshot {
   /** The JTDX-style FT8 decoder's last CPU-guard step this session (engine `Ft8StepDown`), for
    *  its notice. Absent until one happens. */
   ft8StepDown?: Ft8StepDown
+  /** What the current FT mode's full decode pass costs this computer (engine `DecodeLoad`), for
+   *  the decoder readout. Absent until a pass of this mode has been measured. */
+  decodeLoad?: DecodeLoad
   /** Mirror of Settings b4MatchMode — the B4/Dupe scope every surface applies. */
   b4MatchMode?: boolean
   /** AI CW decoder (beta): toggle state, status line, rolling stitched transcript. */

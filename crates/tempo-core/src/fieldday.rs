@@ -578,6 +578,7 @@ impl SpotMults {
             entity: placed.map(|p| p.entity),
             prefix: prefix.as_deref(),
             relation: None,
+            qrb_km: None,
         };
         self.ruleset.scoring.new_mults_of(&self.worked, &row)
     }
@@ -629,6 +630,7 @@ impl SpotMults {
                 entity: placed.map(|p| p.entity),
                 prefix: prefix.as_deref(),
                 relation: None,
+                qrb_km: None,
             };
             for m in self.ruleset.scoring.new_mults_of(&self.worked, &row) {
                 if !confirmed.contains(&m) && !out.contains(&m) {
@@ -638,6 +640,14 @@ impl SpotMults {
         }
         out
     }
+}
+
+/// The `GRID` value of an exchange (sent or received), for a distance-priced contest's QRB.
+fn grid_of(fields: &[crate::contest::FieldValue]) -> Option<&str> {
+    fields
+        .iter()
+        .find(|f| f.key == "GRID")
+        .map(|f| f.raw.as_str())
 }
 
 /// What [`FieldDayLog::merge_adif`] found in a journal.
@@ -2252,6 +2262,10 @@ impl FieldDayLog {
     /// keeps "what a dupe is worth" a single statement in one place.
     pub fn score_rows(&self) -> impl Iterator<Item = crate::contest::ScoreRow<'_>> + Clone {
         let mine = self.session.my_call_location;
+        let by_km = matches!(
+            self.ruleset().scoring.qso_points,
+            crate::contest::PointsRule::ByDistance
+        );
         self.counting().map(move |q| crate::contest::ScoreRow {
             mode_class: &q.mode,
             band: &q.band,
@@ -2267,6 +2281,15 @@ impl FieldDayLog {
                 mine.as_ref().map(|l| l.as_pair()),
                 q.entity.as_deref().zip(q.continent.as_deref()),
             ),
+            // The same reason as the relation: the row holds both locators, the locator I SENT
+            // on this contact and the one I received, and only a distance-priced contest reads it.
+            qrb_km: if by_km {
+                grid_of(&q.tx)
+                    .zip(grid_of(&q.rx))
+                    .and_then(|(mine, theirs)| crate::contest::qrb::qrb_km(mine, theirs))
+            } else {
+                None
+            },
         })
     }
 

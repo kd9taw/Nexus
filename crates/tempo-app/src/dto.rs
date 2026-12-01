@@ -5363,6 +5363,52 @@ pub struct Ft8StepDown {
     pub budget_ms: u32,
 }
 
+/// How much room the typical full pass leaves against its budget ([`DecodeLoad::headroom`]): the
+/// adaptive spec's zones, up to 45 % of the budget, up to 75 %, up to 100 %, past it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DecodeHeadroom {
+    RoomToSpare,
+    Comfortable,
+    Tight,
+    RunningLate,
+}
+
+/// What the current FT tier's full decode pass costs this computer
+/// ([`AppSnapshot::decode_load`], [`crate::decode_load`]): measured and shown, never acted on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecodeLoad {
+    pub tier: Tier,
+    /// The JTDX-style preset the last pass ran, `None` for the standard decoder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<crate::settings::JtdxPreset>,
+    /// The CPU guard had stepped that preset down from the one chosen in Settings.
+    #[serde(default)]
+    pub stepped_down: bool,
+    /// The decoder threads the last pass ran on, and the computer's logical cores.
+    pub threads: u32,
+    pub cores: u32,
+    /// The typical pass (the median of the last few) and the last one, milliseconds.
+    pub median_ms: u32,
+    pub last_ms: u32,
+    /// The budget, and the typical pass's headroom against it: FT8 only (FT4 and FT2 have no
+    /// budget yet, and show the time alone).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_ms: Option<u32>,
+    /// How many passes the median is of.
+    pub passes: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headroom: Option<DecodeHeadroom>,
+    /// Passes over budget, and periods dropped (the worker still busy at the boundary), since this
+    /// mode began.
+    pub late_count: u32,
+    pub dropped_count: u32,
+    /// A period was dropped in the last ten minutes.
+    #[serde(default)]
+    pub dropped_recently: bool,
+}
+
 /// One "My station" profile as the top bar offers it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -5412,6 +5458,10 @@ pub struct AppSnapshot {
     /// until one happens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ft8_step_down: Option<Ft8StepDown>,
+    /// What the current FT tier's full decode pass costs this computer, for the readout in
+    /// Settings ▸ FT8 / FT4 ▸ Decoder. Absent until a pass of this mode has been measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decode_load: Option<DecodeLoad>,
     /// Mirror of `Settings::b4_match_mode` so display surfaces (the recall Dupe badge) apply
     /// the same B4/Dupe scope the engine's worked-band sets were built with — two readers of
     /// one setting must never disagree about what "worked before" means.

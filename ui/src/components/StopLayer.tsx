@@ -117,7 +117,7 @@ function overlayMeets(box: Box): boolean {
 }
 
 /** The part of `el` the operator can see: its box cut to the window and to every ancestor that clips. Null if none. */
-function visibleBox(el: HTMLElement): Box | null {
+export function visibleBox(el: HTMLElement): Box | null {
   const r = el.getBoundingClientRect()
   if (r.width <= 0 || r.height <= 0) return null
   const box: Box = { left: Math.max(r.left, 0), top: Math.max(r.top, 0), right: Math.min(r.right, innerWidth), bottom: Math.min(r.bottom, innerHeight) }
