@@ -298,6 +298,7 @@ fn shack_with(network: Network, station_key: String, computer: Computer, store: 
         handshake: channel::HANDSHAKE,
         silence: channel::SILENCE,
         log_liveness: (super::log_lane::PING, super::log_lane::DROP_AFTER),
+        operating: true,
         dispatcher,
         commands: super::commands::Commands::default(),
         build: (super::wire::APP, super::wire::contract()),

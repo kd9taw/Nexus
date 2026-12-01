@@ -118,6 +118,9 @@ pub(super) struct Shared {
     /// The log lane's ping and the silence that drops it (`super::log_lane::PING`, `DROP_AFTER`);
     /// a test's own, shorter.
     pub log_liveness: (Duration, Duration),
+    /// Whether anyone may operate here: false while the listener runs for the shared log alone
+    /// (Remote's switch off), when a paired computer's hello is told so and not counted.
+    pub operating: bool,
     /// The command lane's dispatcher: one for the station, so a computer that reconnects finds the
     /// journal of its calls.
     pub dispatcher: Dispatcher<ShackStores>,
@@ -654,6 +657,13 @@ where
             // Asked again here, after the verifier: a computer revoked during its own handshake
             // is out, and a key the verifier took only for the pairing window is no paired one.
             let Some(device) = shared.roster.paired(&pin).filter(|d| identifier(d)) else {
+                // Remote's switch is off here: the listener runs for the shared log alone, and TLS
+                // took only a key that may log. Told so, and NOT counted: a computer that operates
+                // and logs, trying Remote, must never lock its own log lane out of this address.
+                if !shared.operating {
+                    refused(peer, "Remote over this network is off");
+                    return told(socket, "remoteOff").await;
+                }
                 refused(peer, "its key is not paired here, or no longer");
                 return Err(());
             };

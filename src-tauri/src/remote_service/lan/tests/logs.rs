@@ -450,8 +450,9 @@ async fn the_clients_road_reaches_the_log_on_the_listener() {
     lan.turn_on(None, Some(port)).unwrap();
     lan.turn_off();
     lan.serve_log(true);
+    // The log's own listener, not Remote's on the way to it (the switch passes through both).
     eventually(&lan, "the log never ran the listener", |st| {
-        st.listening.as_deref() == Some(at.to_string().as_str())
+        !st.on && st.log && st.listening.as_deref() == Some(at.to_string().as_str())
     })
     .await;
     let record = crate::remote_service::vault::PairedStation {
@@ -588,7 +589,7 @@ async fn the_clients_road_finds_home_at_its_new_address() {
     let first = SocketAddr::new(address.into(), closed_port(address));
     listen(first.port());
     eventually(&lan, "the log never ran the listener", |st| {
-        st.listening.as_deref() == Some(first.to_string().as_str())
+        !st.on && st.log && st.listening.as_deref() == Some(first.to_string().as_str())
     })
     .await;
     let record = crate::remote_service::vault::PairedStation {
@@ -627,7 +628,7 @@ async fn the_clients_road_finds_home_at_its_new_address() {
     let moved = SocketAddr::new(address.into(), closed_port(address));
     listen(moved.port());
     eventually(&lan, "the listener never moved", |st| {
-        st.listening.as_deref() == Some(moved.to_string().as_str())
+        !st.on && st.log && st.listening.as_deref() == Some(moved.to_string().as_str())
     })
     .await;
     *now_at.lock().unwrap() = Some(moved);
@@ -700,8 +701,9 @@ async fn another_station_at_the_address_or_behind_a_forged_advert_is_refused_by_
     lan.turn_on(None, Some(at.port())).unwrap();
     lan.turn_off();
     lan.serve_log(true);
+    // The log's own listener, not Remote's on the way to it (the switch passes through both).
     eventually(&lan, "the log never ran the listener", |st| {
-        st.listening.as_deref() == Some(at.to_string().as_str())
+        !st.on && st.log && st.listening.as_deref() == Some(at.to_string().as_str())
     })
     .await;
     // The station this computer paired with: another key than the one listening here.
@@ -757,5 +759,51 @@ async fn another_station_at_the_address_or_behind_a_forged_advert_is_refused_by_
     .await
     .unwrap();
     out.expect("CONTROL: the pinned station, found by name, is welcomed");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// This shack as its listener runs for the shared log alone (Remote's switch off): nobody operates,
+/// as `Listener::start` builds it.
+fn log_alone(s: &mut Shack) {
+    s.shared.operating = false;
+    s.shared.roster.paired = Arc::new(|_: &[u8; 32]| None);
+}
+
+/// ★ REMOTE OFF, A DUAL-ROLE COMPUTER'S HELLOS: with the listener running for the shared log alone,
+/// a computer that may operate and log, trying Remote from habit, is told Remote is off, and never
+/// counted against its address: its log lane from the same address is still served after more
+/// hellos than the gate forgives.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_remote_off_a_hello_is_told_and_never_locks_out_the_log() {
+    let mut s = shack(home());
+    let dir = home_on(&s);
+    let c = logger(&s);
+    let book = s.shared.desk.as_ref().unwrap().book.clone();
+    book.grant(&c.device, Role::Operate).unwrap();
+    log_alone(&mut s);
+    let (_stop, stop) = watch::channel(false);
+    for i in 0..=FAILURES_BEFORE_IGNORED {
+        let (task, socket) = dial(
+            &s,
+            &c.key,
+            &format!("192.168.1.40:{}", 50000 + i),
+            stop.clone(),
+        )
+        .await;
+        let mut socket = socket.expect("a key that may log gets through TLS");
+        assert_eq!(
+            hello(&mut socket, VERSIONS).await,
+            json!({"type":"refused","reason":"remoteOff"})
+        );
+        let _ = tokio::time::timeout(Duration::from_secs(3), task).await;
+    }
+    let (_task, socket) = dial(&s, &c.key, "192.168.1.40:50100", stop).await;
+    let mut socket = socket.expect("the address was ignored after the computer's own hellos");
+    send(&mut socket, log_open()).await;
+    say(&mut socket, &lane_open()).await;
+    assert!(matches!(
+        decode_to_client(&heard(&mut socket).await.unwrap()),
+        Ok(ToClient::Welcome { .. })
+    ));
     let _ = std::fs::remove_dir_all(dir);
 }
