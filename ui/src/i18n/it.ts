@@ -510,7 +510,6 @@ export const IT: PartialCatalog = {
   "settings.workspace.scale.reset.intro": "Il nuovo layout si adatta al tuo schermo al 100%, quindi le impostazioni di scala dell'interfaccia sono tornate ai valori predefiniti:",
   "settings.workspace.scale.reset.change.pin": "Manuale {{from}}% ora è Auto",
   "settings.workspace.scale.reset.change.cap": "La scala massima {{from}}% ora è 100%",
-  "settings.workspace.scale.reset.change.shrink": "«Riduci per adattare» ora è Disattivato",
   "settings.workspace.scale.reset.change.fit": "«Su uno schermo scalato» ora è Auto",
   "settings.workspace.scale.reset.keep": "Mantieni le mie impostazioni",
   "settings.workspace.scale.reset.ok": "OK",

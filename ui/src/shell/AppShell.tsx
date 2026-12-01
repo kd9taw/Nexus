@@ -38,9 +38,11 @@ interface Props {
   stage?: ReactNode
   /** Over everything: toasts, prompts and dialogs. */
   overlays?: ReactNode
+  /** The "what moved" guide was closed (a notice that waits for it can open now). */
+  onMovedClose?: () => void
 }
 
-export function AppShell({ tx, top, notices, dashRail = false, children, stage, overlays }: Props) {
+export function AppShell({ tx, top, notices, dashRail = false, children, stage, overlays, onMovedClose }: Props) {
   const c = useShellChrome()
   // THE "WHAT MOVED" GUIDE: by itself once, at launch, for an operator who used Nexus before; never
   // over a running contest or a transmission (it waits for the next launch). From Help at any time.
@@ -57,6 +59,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   const closeMoved = () => {
     markMovedSeen()
     setMoved(false)
+    onMovedClose?.()
   }
   return (
     <div className="app">

@@ -513,18 +513,18 @@ function App() {
   const [snap, setSnap] = useState<AppSnapshot | null>(null)
   // The redesigned layout is made for 100 %: once, on its first launch, UI scale settings carried over
   // from the previous layout are put back to a new install's, with a notice that can give them back. Never over an over or a
-  // running contest. See useZoomResetNotice.tsx.
+  // running contest, and its notice never over the "what moved" guide. See useZoomResetNotice.tsx.
+  const [whatMovedClosed, setWhatMovedClosed] = useState(false)
   const zoomResetNotice = useZoomResetNotice({
     ready: snap != null,
     contestRunning: snap?.mode === 'fieldDay',
     onAir: snap != null && isOnAir(snap.radio),
+    whatMovedClosed,
     mode: scaleMode,
     cap: scaleCap,
-    shrink: scaleShrink,
     fitRule: scaleFitRule,
     setMode: setScaleMode,
     setCap: setScaleCap,
-    setShrink: setScaleShrink,
     setFitRule: setScaleFitRule,
   })
   // The card a call menu opens starts on the mode the radio is in (features/bestTimesAsk). Here, with
@@ -4587,6 +4587,7 @@ function App() {
       }}
       dashRail={railShown}
       stage={stageBoard}
+      onMovedClose={() => setWhatMovedClosed(true)}
       top={
         <>
           <ClientBanner />

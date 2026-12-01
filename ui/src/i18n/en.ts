@@ -11479,7 +11479,6 @@ export const EN = {
     'The new layout fits your screen at 100%, so your UI scale settings were put back to the defaults:',
   'settings.workspace.scale.reset.change.pin': 'Manual {{from}}% is now Auto',
   'settings.workspace.scale.reset.change.cap': 'Max scale {{from}}% is now 100%',
-  'settings.workspace.scale.reset.change.shrink': 'Shrink to fit is now Off',
   'settings.workspace.scale.reset.change.fit': 'On a scaled display is now Auto',
   'settings.workspace.scale.reset.keep': 'Keep my old settings',
   'settings.workspace.scale.reset.ok': 'OK',

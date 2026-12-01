@@ -541,7 +541,6 @@ export const RU: PartialCatalog = {
   "settings.workspace.scale.reset.intro": "Новый макет помещается на экране при 100%, поэтому настройки масштаба интерфейса возвращены к значениям по умолчанию:",
   "settings.workspace.scale.reset.change.pin": "«Вручную» {{from}}% теперь «Авто»",
   "settings.workspace.scale.reset.change.cap": "Макс. масштаб {{from}}% теперь 100%",
-  "settings.workspace.scale.reset.change.shrink": "«Уменьшать по размеру» теперь «Выкл.»",
   "settings.workspace.scale.reset.change.fit": "«На масштабированном экране» теперь «Авто»",
   "settings.workspace.scale.reset.keep": "Оставить мои прежние настройки",
   "settings.workspace.scale.reset.ok": "ОК",

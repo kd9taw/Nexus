@@ -5,17 +5,26 @@
 // stored, and now draws everything too big (a tester: "Everything just seemed too big. I went back in
 // and reset from 110 … to 100% and voila!"). So, once:
 //
-//   · WHAT IS RESET: THE WHOLE UI SCALE GROUP (Settings ▸ Appearance ▸ UI scale), not one number. What
-//     made the new layout "look much better" for that tester was the group as a new install has it,
-//     so the four settings are judged, and reset, together: Manual with a pinned step other than
-//     100 %; the maximum Auto may reach, other than 100 %; Shrink to fit, on; and the scaled-display
-//     rule, off. If any one of them is so, all four go back to what a new install has (Auto, maximum
-//     100 %, Shrink to fit off, scaled display Auto), and a notice (a dialog: it is a list and two
-//     worded buttons, more than the pop-up column's 340 px holds) names each one that changed, in
-//     plain words. A Manual pin of exactly 100 % with nothing else changed is already at 100 %: left.
+//   · WHAT IS RESET: THE UI SCALE GROUP (Settings ▸ Appearance ▸ UI scale), not one number. What made
+//     the new layout "look much better" for that tester was Auto with a maximum of 100 % and the
+//     scaled-display rule on Auto, so these are judged, and reset, together: Manual with a pinned step
+//     other than 100 %; the maximum Auto may reach, other than a new install's on this display; and
+//     the scaled-display rule, off. Each one that is so goes back to what a new install has, and a
+//     notice (a dialog: it is a list and two worded buttons, more than the pop-up column's 340 px
+//     holds) names each one, in plain words. Left alone, never counted and never reset:
+//       - SHRINK TO FIT. It can only make the UI smaller, so it cannot be why it is too big, and it was
+//         on in that tester's working setup.
+//       - A MANUAL PIN OF EXACTLY 100 %. It already draws at 100 %.
+//       - A MAXIMUM THE DISPLAY SEEDED. On a dense Linux panel a new install's maximum is not 100 but
+//         the first launch's seed for this display (useDpiSeed.ts, `dpiSeedCap`); putting it back to
+//         100 would draw the app at about half its size, the bug the seed exists to fix. In the desktop
+//         app nothing is decided until the display has answered; Windows, macOS and a display with no
+//         answer seed nothing, so there it is 100.
 //   · KEEP GIVES ALL OF IT BACK AT ONCE: the notice's "Keep my old settings" restores exactly what
-//     was stored, every field. OK, or closing the notice, leaves the defaults. Either way Settings can
-//     change any of it afterwards as always.
+//     was stored, every field it changed. OK, or closing the notice, leaves the defaults. Either way
+//     Settings can change any of it afterwards as always.
+//   · ONE DIALOG AT A TIME. Where the "what moved" guide opens at this launch (the same first
+//     snapshot, the same rule), the reset is made at once but its notice waits until the guide closes.
 //   · IT NEVER RUNS AGAIN. The done mark is stored before the scale is touched and before the notice
 //     is raised, so no button, no dismissal and no crash can bring it back; and where the mark cannot
 //     be stored nothing is reset at all, rather than on every launch.
@@ -30,10 +39,12 @@
 // `useScale` owns the scale; this only calls its setters, the same ones Settings calls. It returns the
 // notice for App to draw with its other overlays.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { getDisplayMetrics, isTauri } from './api'
 import { Dialog } from './components/ui/Dialog'
 import { t } from './i18n'
 import { surfaceId } from './features/windowScope'
-import type { FitRule, Scale, ScaleMode } from './useScale'
+import { readMovedState, shouldOfferWhatMoved } from './shell/whatMovedRows'
+import { dpiSeedCap, type FitRule, type Scale, type ScaleMode } from './useScale'
 
 // SHARED: the reset was decided on this install (done, or never needed).
 const DONE_KEY = 'nexus.shell.zoomResetDone'
@@ -41,28 +52,29 @@ const DONE_KEY = 'nexus.shell.zoomResetDone'
 // before this launch (the "what moved" guide reads the same mark).
 const USED_BEFORE_KEY = 'nexus.features.wizardSeen'
 
-/** The UI scale group as stored: Auto or a pinned step, the maximum Auto may reach, Shrink to fit,
- *  and the scaled-display rule ('classic' is Off; undefined where the rule does not exist, a browser). */
+/** The UI scale group as the reset judges it: Auto or a pinned step, the maximum Auto may reach, and
+ *  the scaled-display rule ('classic' is Off; undefined where the rule does not exist, a browser).
+ *  Shrink to fit is not in it: the reset never counts or touches it. */
 export interface ScaleGroup {
   mode: ScaleMode
   cap: Scale
-  shrink: boolean
   fitRule: FitRule | undefined
 }
 
-/** What a new install has (useScale.ts: `readMode`, `DEFAULT_CAP`, `readShrink`, `readFitRule`). */
-export const FRESH_SCALE_GROUP: ScaleGroup = { mode: 'auto', cap: 100, shrink: false, fitRule: 'scaled' }
+/** What a new install has (useScale.ts: `readMode`, `DEFAULT_CAP`, `readFitRule`), on a display with no
+ *  DPI seed. */
+export const FRESH_SCALE_GROUP: ScaleGroup = { mode: 'auto', cap: 100, fitRule: 'scaled' }
 
 /** One setting of the group that is not a new install's, with the stored value the notice names. */
-export type ScaleChange = { field: 'pin'; from: Scale } | { field: 'cap'; from: Scale } | { field: 'shrink' } | { field: 'fit' }
+export type ScaleChange = { field: 'pin'; from: Scale } | { field: 'cap'; from: Scale } | { field: 'fit' }
 
-/** The settings of `g` that differ from a new install's, in the order Settings shows them. Pure. */
-export function scaleChanges(g: ScaleGroup): ScaleChange[] {
+/** The settings of `g` that differ from a new install's, in the order Settings shows them. `seedCap` is
+ *  the maximum a new install gets on this display (`dpiSeedCap`), null where it seeds none. Pure. */
+export function scaleChanges(g: ScaleGroup, seedCap: Scale | null = null): ScaleChange[] {
   const out: ScaleChange[] = []
-  // A pin of exactly 100 % draws what the default draws: already at 100 %, not a change by itself.
+  // A pin of exactly 100 % draws what the default draws: already at 100 %, not a change.
   if (g.mode !== 'auto' && g.mode !== FRESH_SCALE_GROUP.cap) out.push({ field: 'pin', from: g.mode })
-  if (g.cap !== FRESH_SCALE_GROUP.cap) out.push({ field: 'cap', from: g.cap })
-  if (g.shrink) out.push({ field: 'shrink' })
+  if (g.cap !== FRESH_SCALE_GROUP.cap && g.cap !== seedCap) out.push({ field: 'cap', from: g.cap })
   if (g.fitRule === 'classic') out.push({ field: 'fit' })
   return out
 }
@@ -72,11 +84,11 @@ export function scaleChanges(g: ScaleGroup): ScaleChange[] {
 export type ZoomResetPlan = 'skip' | 'mark' | 'wait' | { changes: ScaleChange[] }
 
 export function zoomResetPlan(
-  s: { done: boolean; usedBefore: boolean; contestRunning: boolean; onAir: boolean } & ScaleGroup,
+  s: { done: boolean; usedBefore: boolean; contestRunning: boolean; onAir: boolean; seedCap?: Scale | null } & ScaleGroup,
 ): ZoomResetPlan {
   if (s.done) return 'skip'
   if (!s.usedBefore) return 'mark'
-  const changes = scaleChanges(s)
+  const changes = scaleChanges(s, s.seedCap ?? null)
   if (changes.length === 0) return 'mark'
   if (s.contestRunning || s.onAir) return 'wait'
   return { changes }
@@ -86,7 +98,6 @@ export function zoomResetPlan(
 function changeWords(c: ScaleChange): string {
   if (c.field === 'pin') return t('settings.workspace.scale.reset.change.pin', { from: c.from })
   if (c.field === 'cap') return t('settings.workspace.scale.reset.change.cap', { from: c.from })
-  if (c.field === 'shrink') return t('settings.workspace.scale.reset.change.shrink')
   return t('settings.workspace.scale.reset.change.fit')
 }
 
@@ -115,40 +126,65 @@ export function useZoomResetNotice(
     ready: boolean
     contestRunning: boolean
     onAir: boolean
+    /** The "what moved" guide was closed in this launch (AppShell). */
+    whatMovedClosed: boolean
     /** The group's setters (`useScale`), the ones Settings calls. */
     setMode: (m: ScaleMode) => void
     setCap: (c: Scale) => void
-    setShrink: (on: boolean) => void
     setFitRule: (r: FitRule) => void
   } & ScaleGroup,
 ): ReactNode {
-  const { ready, contestRunning, onAir, mode, cap, shrink, fitRule, setMode, setCap, setShrink, setFitRule } = o
+  const { ready, contestRunning, onAir, whatMovedClosed, mode, cap, fitRule, setMode, setCap, setFitRule } = o
   // Once per launch, when the station is first known: an over that ends later in this launch does not
   // bring the reset on (the window would change size mid-session); the next launch does.
   const asked = useRef(false)
-  // The notice on screen: what changed, and what was stored, for Keep.
-  const [shown, setShown] = useState<{ changes: ScaleChange[]; was: ScaleGroup } | null>(null)
-  // Each field is written only where it differed: an install that never chose a maximum, or was never
+  // The maximum a new install gets on this display: null for none (100 stands), undefined while the
+  // desktop app is still asking the display. Asked only where the reset can still be decided.
+  const [seedCap, setSeedCap] = useState<Scale | null | undefined>(() =>
+    isTauri() && surfaceId() === 'main' && !readState().done ? undefined : null,
+  )
+  useEffect(() => {
+    if (seedCap !== undefined) return
+    let live = true
+    getDisplayMetrics()
+      // The same arithmetic, with the same divisor, as the seed itself (useDpiSeed.ts).
+      .then((m) => dpiSeedCap(m.physicalDpi, window.devicePixelRatio || m.scaleFactor || 1))
+      // No answer: no seed, as useDpiSeed.ts then writes none.
+      .catch(() => null)
+      .then((s) => {
+        if (live) setSeedCap(s)
+      })
+    return () => {
+      live = false
+    }
+    // Asked once, at mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // The notice: what changed, what was stored (for Keep), and whether it waits for the guide to close.
+  const [shown, setShown] = useState<{ changes: ScaleChange[]; was: ScaleGroup; afterGuide: boolean } | null>(null)
+  // Only the fields that changed are written: an install that never chose a maximum, or was never
   // asked about a scaled display, keeps that fact (useScale.ts `capNeverChosen`, `readFitRule`).
-  const apply = (was: ScaleGroup, to: ScaleGroup) => {
-    if (was.mode !== FRESH_SCALE_GROUP.mode) setMode(to.mode)
-    if (was.cap !== FRESH_SCALE_GROUP.cap) setCap(to.cap)
-    if (was.shrink !== FRESH_SCALE_GROUP.shrink) setShrink(to.shrink)
-    if (was.fitRule === 'classic' && to.fitRule) setFitRule(to.fitRule)
+  const apply = (changes: ScaleChange[], to: ScaleGroup) => {
+    for (const c of changes) {
+      if (c.field === 'pin') setMode(to.mode)
+      if (c.field === 'cap') setCap(to.cap)
+      if (c.field === 'fit' && to.fitRule) setFitRule(to.fitRule)
+    }
   }
   useEffect(() => {
-    if (!ready || asked.current || surfaceId() !== 'main') return
+    if (!ready || seedCap === undefined || asked.current || surfaceId() !== 'main') return
     asked.current = true
-    const was: ScaleGroup = { mode, cap, shrink, fitRule }
-    const plan = zoomResetPlan({ ...readState(), ...was, contestRunning, onAir })
+    const was: ScaleGroup = { mode, cap, fitRule }
+    const plan = zoomResetPlan({ ...readState(), ...was, seedCap, contestRunning, onAir })
     if (plan === 'skip' || plan === 'wait') return
     if (!markDone() || plan === 'mark') return
-    apply(was, FRESH_SCALE_GROUP)
-    setShown({ changes: plan.changes, was })
+    apply(plan.changes, FRESH_SCALE_GROUP)
+    // AppShell offers the guide on the same rule; here the over and the contest are already ruled out.
+    setShown({ changes: plan.changes, was, afterGuide: shouldOfferWhatMoved({ ...readMovedState(), contestRunning, onAir }) })
     // `apply` calls the setters only, and `asked` lets this run once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, contestRunning, onAir, mode, cap, shrink, fitRule])
-  if (!shown) return null
+  }, [ready, seedCap, contestRunning, onAir, mode, cap, fitRule])
+  if (!shown || (shown.afterGuide && !whatMovedClosed)) return null
   const close = () => setShown(null)
   return (
     <Dialog
@@ -170,7 +206,7 @@ export function useZoomResetNotice(
           type="button"
           className="btn"
           onClick={() => {
-            apply(shown.was, shown.was)
+            apply(shown.changes, shown.was)
             close()
           }}
         >

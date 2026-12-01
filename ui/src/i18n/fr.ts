@@ -9432,7 +9432,6 @@ export const FR: PartialCatalog = {
   "settings.workspace.scale.reset.intro": "La nouvelle disposition s'adapte à votre écran à 100%, vos réglages d'échelle de l'interface sont donc revenus aux valeurs par défaut :",
   "settings.workspace.scale.reset.change.pin": "Manuel {{from}}% est maintenant Auto",
   "settings.workspace.scale.reset.change.cap": "L'échelle max {{from}}% est maintenant 100%",
-  "settings.workspace.scale.reset.change.shrink": "« Réduire pour ajuster » est maintenant Désactivé",
   "settings.workspace.scale.reset.change.fit": "« Sur un écran mis à l'échelle » est maintenant Auto",
   "settings.workspace.scale.reset.keep": "Garder mes anciens réglages",
   "settings.workspace.scale.reset.ok": "OK",

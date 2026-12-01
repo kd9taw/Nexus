@@ -7198,7 +7198,6 @@ export const JA: PartialCatalog = {
   "settings.workspace.scale.reset.intro": "新しいレイアウトは100%で画面に合うため、UIの拡大率の設定を既定値に戻しました：",
   "settings.workspace.scale.reset.change.pin": "手動 {{from}}% を自動に変更",
   "settings.workspace.scale.reset.change.cap": "最大拡大率 {{from}}% を100%に変更",
-  "settings.workspace.scale.reset.change.shrink": "「縮小して合わせる」をオフに変更",
   "settings.workspace.scale.reset.change.fit": "「スケーリングされた画面」を自動に変更",
   "settings.workspace.scale.reset.keep": "以前の設定に戻す",
   "settings.workspace.scale.reset.ok": "OK",

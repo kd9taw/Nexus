@@ -10765,7 +10765,6 @@ export const ZH: PartialCatalog = {
   "settings.workspace.scale.reset.intro": "新布局在 100% 下正好适合你的屏幕，因此界面缩放设置已恢复为默认值：",
   "settings.workspace.scale.reset.change.pin": "手动 {{from}}% 现为自动",
   "settings.workspace.scale.reset.change.cap": "最大缩放 {{from}}% 现为 100%",
-  "settings.workspace.scale.reset.change.shrink": "“缩小以适应”现为关",
   "settings.workspace.scale.reset.change.fit": "“在缩放的显示器上”现为自动",
   "settings.workspace.scale.reset.keep": "保留我原来的设置",
   "settings.workspace.scale.reset.ok": "确定",
