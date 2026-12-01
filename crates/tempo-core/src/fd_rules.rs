@@ -1986,6 +1986,14 @@ struct ScoringSpec {
     /// written.
     #[serde(default = "satellite_credit_default")]
     satellite_credit: bool,
+    /// ⭐ **One point per kilometre** — IARU Region 1's VHF-and-up rule
+    /// ([`contest::qrb`](crate::contest::qrb) quotes it), the fourth way a contact is priced.
+    ///
+    /// Defaulted like [`satellite_credit`](Self::satellite_credit), and for the same reason: absent
+    /// is `false`, which is exactly what every file before the key meant. When `true` it IS the
+    /// point table, so the other three must all be empty (one point table per contest).
+    #[serde(default)]
+    points_per_km: bool,
 }
 
 fn satellite_credit_default() -> bool {
@@ -2364,6 +2372,7 @@ fn validate_ruleset(r: &RulesetSpec, custom: bool) -> Result<(), String> {
         (!r.scoring.relation_points.is_empty()).then_some("relation_points"),
         (!r.scoring.points_by_mode_class.is_empty()).then_some("points_by_mode_class"),
         (!r.scoring.band_points.is_empty()).then_some("band_points"),
+        r.scoring.points_per_km.then_some("points_per_km"),
     ]
     .into_iter()
     .flatten()
@@ -2377,7 +2386,10 @@ fn validate_ruleset(r: &RulesetSpec, custom: bool) -> Result<(), String> {
             "{tag}: {named} are populated (a contest has ONE point table)"
         ));
     }
-    if r.scoring.relation_points.is_empty() && r.scoring.band_points.is_empty() {
+    if r.scoring.relation_points.is_empty()
+        && r.scoring.band_points.is_empty()
+        && !r.scoring.points_per_km
+    {
         for k in ["PH", "CW", "DIG"] {
             if !r.scoring.points_by_mode_class.contains_key(k) {
                 return Err(format!("{tag}: points_by_mode_class misses {k}"));
@@ -3581,7 +3593,9 @@ fn build_ruleset(r: RulesetSpec, reserved: &Reserved) -> FdRuleset {
     // exclusive: a populated `band_points` is the band-group-priced contest, a
     // populated `relation_points` the relation-priced one, and neither is the
     // per-mode-class map every earlier contest writes.
-    let qso_points = if !r.scoring.band_points.is_empty() {
+    let qso_points = if r.scoring.points_per_km {
+        PointsRule::ByDistance
+    } else if !r.scoring.band_points.is_empty() {
         PointsRule::ByBandGroup(Box::leak(
             r.scoring
                 .band_points

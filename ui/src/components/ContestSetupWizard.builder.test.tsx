@@ -190,6 +190,46 @@ describe('build your own contest', () => {
     expect(contestName('custom_club_sprint')).toBe('Club Sprint')
   })
 
+  it('⭐ a contest with a locator in the exchange can score one point per km (IARU Region 1 VHF rule)', async () => {
+    await startBuilding()
+    fireEvent.click(nextButton()) // → Exchange
+    fireEvent.click(button('Add a field'))
+    fireEvent.change(screen.getAllByRole('combobox', { name: /^Field \d$/ })[2], { target: { value: 'grid6' } })
+    fireEvent.click(nextButton()) // → Rules
+    const perKm = screen.getByRole('checkbox', { name: /one point per km/i }) as HTMLInputElement
+    expect(perKm.disabled).toBe(false)
+    expect(perKm.checked).toBe(false)
+    fireEvent.click(perKm)
+    // The mode-class points are not used while the distance scores.
+    expect(screen.queryByLabelText('Phone')).toBeNull()
+    fireEvent.click(nextButton()) // → Check
+    await screen.findByText(/^You send:/)
+    fireEvent.click(button('Save contest'))
+    await screen.findByRole('radiogroup', { name: 'Your contests' })
+    expect(saved()[0].points).toEqual({ CW: 1, PH: 1, DIG: 1, per_km: true })
+  })
+
+  it('without a locator in the exchange, scoring by distance is not offered', async () => {
+    await startBuilding()
+    fireEvent.click(nextButton()) // → Exchange: RST and serial
+    fireEvent.click(nextButton()) // → Rules
+    const perKm = screen.getByRole('checkbox', { name: /one point per km/i }) as HTMLInputElement
+    expect(perKm.disabled).toBe(true)
+    expect(screen.getByLabelText('Phone')).toBeTruthy()
+  })
+
+  it('a four-character grid is not enough to score by distance, and says why', async () => {
+    await startBuilding()
+    fireEvent.click(nextButton()) // → Exchange
+    fireEvent.click(button('Add a field'))
+    fireEvent.change(screen.getAllByRole('combobox', { name: /^Field \d$/ })[2], { target: { value: 'grid4' } })
+    fireEvent.click(nextButton()) // → Rules
+    const perKm = screen.getByRole('checkbox', { name: /one point per km/i }) as HTMLInputElement
+    expect(perKm.disabled).toBe(true)
+    expect(screen.getByText(/6 characters/)).toBeTruthy()
+    expect(screen.getByLabelText('Phone')).toBeTruthy()
+  })
+
   it('refuses Next with the reason while a required box is empty', async () => {
     await open()
     fireEvent.click(button('Build your own…'))
