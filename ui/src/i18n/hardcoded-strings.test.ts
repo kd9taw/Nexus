@@ -174,6 +174,8 @@ const MIGRATED = [
   // notice (2026-11-14), born migrated.
   'components/JtdxDecoderFields.tsx',
   'useFt8StepDownNotice.ts',
+  // Its decoding readout (2026-11-20), born migrated.
+  'components/DecodeLoadReadout.tsx',
   'features/clientWords.ts',
   // The words for a restore refused while the radio is keyed (2026-10-29), born migrated.
   'features/restoreWords.ts',

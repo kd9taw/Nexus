@@ -298,6 +298,7 @@ fn all_txt_names_each_js8_frames_speed_with_js8calls_letter() {
         failed: false,
         logged_adif: Vec::new(),
         jtdx_took: None,
+        measured: None,
     });
     assert!(
         matches!(applied, DecodeApplied::Early { n: 5 }),

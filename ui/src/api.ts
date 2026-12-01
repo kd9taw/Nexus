@@ -3128,6 +3128,13 @@ export async function revealDiagLog(): Promise<void> {
   return invoke<void>('reveal_diag_log')
 }
 
+/** The decoder readout's webview probe: this window's own timer lateness and long tasks around a
+ *  decode pass, as [milliseconds since the Unix epoch, ms late or long], for the diagnostic log
+ *  only (`useWebviewProbe`). */
+export async function webviewProbe(readings: [number, number][]): Promise<void> {
+  return invoke<void>('webview_probe', { readings })
+}
+
 /** The absolute folder where per-QSO recordings land (to show in Settings). Per-PROFILE: a second
  * radio records under its own config dir, which is the whole of why "it is not writing the file"
  * gets reported when nothing has failed. */

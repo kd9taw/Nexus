@@ -138,6 +138,15 @@ fn normalize(v: &mut Value) {
                     || k == "clockServers"
                     || k == "clockGrossMs"
                     || k == "qsoStartUnix"
+                    // The decoder readout (`decodeLoad`): a full pass's wall-clock time, and what
+                    // it says against the budget, and this machine's core count. Measured, so they
+                    // differ run to run and machine to machine; what ran (tier, preset, threads),
+                    // the budget and the counts stay pinned.
+                    || k == "medianMs"
+                    || k == "lastMs"
+                    || k == "headroom"
+                    || k == "lateCount"
+                    || k == "cores"
                     || k.ends_with("Tick")
                 {
                     *val = Value::Null;

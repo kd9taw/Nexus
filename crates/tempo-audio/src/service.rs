@@ -19712,12 +19712,18 @@ impl RadioLoop {
                             | tempo_app::dto::Tier::Ft4
                             | tempo_app::dto::Tier::Ft2
                     );
-                    if !has_early_pass || self.early_done_slot == Some(slot.wrapping_sub(1)) {
+                    let keyed_first =
+                        !has_early_pass || self.early_done_slot == Some(slot.wrapping_sub(1));
+                    if keyed_first {
                         let lead = js8_lead_waves.take();
                         let _ = self
                             .key_boundary_tx(&mut eng, rig, backend, now, slot, false, None, lead);
                     }
+                    // Marked for the decoder readout's log only (`path=deferred`) when the TX
+                    // decision waits behind this pass, as it does unless it was taken just above.
+                    // Nothing about the job changes.
                     let job = eng.build_decode_job(frame, slot, DecodePass::Boundary);
+                    let job = if keyed_first { job } else { job.deferred() };
                     self.decode.dispatch(WorkerJob::Slot(Box::new(job)));
                     self.decode_in_flight = true;
                     // TX decision (when not already keyed above) deferred until this
@@ -19758,6 +19764,8 @@ impl RadioLoop {
                     // And to the diagnostic log: a Windows build has no console, so stderr
                     // alone never told the operator that a period's decode was lost.
                     tempo_core::applog::warn("decode", &dropped);
+                    // And to the decoder readout (Settings ▸ FT8 / FT4 ▸ Decoder): display only.
+                    eng.note_dropped_decode();
                     // ⭐ BUILD THIS OVER WITH THE ENGINE MUTEX RELEASED.
                     //
                     // This is the ONE branch where the modem is contended: we are
@@ -19851,6 +19859,10 @@ impl RadioLoop {
             // air, and its boundary decode must land stale, not populate the new
             // band's roster (#103).
             eng.begin_slot_capture();
+            // The decoder readout's screen probes split the full pass at this moment, from this
+            // slot clock, and note whether this window is transmitting after its TX decision.
+            // An observation only.
+            tempo_app::screen_probe::note_boundary(self.tx_until_ms.is_some());
         }
         drop(eng); // release before the PSK flush re-locks the engine
 

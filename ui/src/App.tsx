@@ -301,6 +301,7 @@ import { noteRadioMode } from './features/bestTimesAsk'
 import { radioModeOf } from './features/bestTimes'
 import { useRadioSwitchNotice } from './useRadioSwitchNotice'
 import { useFt8StepDownNotice } from './useFt8StepDownNotice'
+import { useWebviewProbe } from './useWebviewProbe'
 
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). It is the shell: it
 // renders no cockpit control of its own, so what moved is its OWN prose — the loading line,
@@ -3011,6 +3012,8 @@ function App() {
 
   // When the JTDX-style FT8 decoder's CPU guard steps its preset down: one line saying why.
   useFt8StepDownNotice(snap)
+  // The decoder readout's webview probe: logs this window's script timing around each FT pass.
+  useWebviewProbe(snap?.decodeLoad?.tier)
 
   // When Nexus switches radio by itself and the station asked to be told: one line with Undo
   // (the operator's own radio pick, back to the radio it left) and Why? (the routing rules).
@@ -4123,6 +4126,7 @@ function App() {
             stationProfileLocked={snap.stationProfileLocked}
             activeStationProfile={snap.activeStationProfile}
             freedv={snap.freedv}
+            decodeLoad={snap.decodeLoad}
             activeRadioId={snap.activeRadioId}
             onProveTx={handleProveTx}
             scale={scale}

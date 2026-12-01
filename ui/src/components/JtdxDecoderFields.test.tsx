@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { useState } from 'react'
 import { render, screen, fireEvent, within } from '@testing-library/react'
-import { JTDX_MAX_THREADS, JtdxDecoderFields, PRESET_KNOBS, autoThreads, leaveACore } from './JtdxDecoderFields'
+import { JtdxDecoderFields, PRESET_KNOBS, autoThreads, ludicrousThreads } from './JtdxDecoderFields'
 import type { Settings } from '../types'
 
 /** The fields over a live form, the way SettingsPanel holds it; `seen` gets every form. */
@@ -48,9 +48,9 @@ describe('Settings ▸ FT8 decoder', () => {
     )
   })
 
-  it('counts Ludicrous’s cores as the decoder takes them: one under this computer’s, up to 12, never none', () => {
-    // The decoder holds an explicit count one under the logical cores (ft8 `leave_a_core`).
-    expect([1, 2, 4, 8, 12, 13, 32].map((c) => leaveACore(JTDX_MAX_THREADS, c))).toEqual([1, 1, 3, 7, 11, 12, 12])
+  it('counts Ludicrous’s cores as the decoder takes them: one kept free up to 8 cores, two above, up to 12, never none', () => {
+    // The engine's room budget with cores free automatic (`adaptive::budgets`).
+    expect([1, 2, 4, 8, 9, 12, 13, 14, 32].map(ludicrousThreads)).toEqual([1, 1, 3, 7, 7, 10, 11, 12, 12])
     const { container } = render(<Harness start={{ jtdxPreset: 'ludicrous' }} seen={[]} cores={32} />)
     expect(container.querySelector('[data-ludicrous-warning]')?.textContent).toMatch(/^Ludicrous decodes on up to 12 cores; this computer has 32\./)
   })

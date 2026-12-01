@@ -9609,6 +9609,15 @@ fn diag_log_location() -> String {
     diag_log_path().to_string_lossy().into_owned()
 }
 
+/// The decoder readout's webview probe: the window's own readings around a decode pass, as
+/// (milliseconds since the Unix epoch, ms late or long), for the diagnostic log only
+/// (`tempo_app::screen_probe::note_webview`). Bounded, so a misbehaving page cannot flood it.
+#[tauri::command]
+async fn webview_probe(readings: Vec<(f64, f64)>) {
+    let n = readings.len().min(64);
+    tempo_app::screen_probe::note_webview(&readings[..n]);
+}
+
 /// Reveal `nexus-diag.log` in the operator's file manager.
 ///
 /// Mirrors `reveal_all_txt`, including its fallback: if the file is somehow absent, open the
@@ -58067,6 +58076,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         clear_winlink_password,
         diag_log_location,
         reveal_diag_log,
+        webview_probe,
         recordings_location,
         sstv_delete_image,
         sstv_delete_images,
@@ -58771,6 +58781,13 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
             }
             // The TV page's asset + RPC closures read this at call time (see TV_APP).
             let _ = TV_APP.set(app.handle().clone());
+            // The decoder readout's screen probe (`tempo_app::screen_probe`): during each measured
+            // decode pass, a no-op posted to this main thread every 50 ms and timed, because this
+            // is the thread that handles window move and resize. It only watches and logs.
+            let probe_app = app.handle().clone();
+            tempo_app::screen_probe::set_main_thread_poster(Box::new(move |f| {
+                probe_app.run_on_main_thread(f).is_ok()
+            }));
             // The IOTA list tells the windows when a background download changes it.
             iota_list::set_app(app.handle().clone());
             // Probe the display's physical density HERE, on the main thread, where GDK is safe
@@ -58832,6 +58849,14 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // The decoder readout's screen probes count window moves and resizes per segment of a
+            // decode pass, so a drag test's log says when the window was being handled.
+            if matches!(
+                event,
+                tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)
+            ) {
+                tempo_app::screen_probe::note_window_event();
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
                 // Remember the band-map window's size+position so it reopens where it was.
