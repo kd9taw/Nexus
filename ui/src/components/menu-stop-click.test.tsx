@@ -287,4 +287,13 @@ describe('every Radix menu in ui/src opens through MenuParts', () => {
     })
     expect(own).toEqual([])
   })
+
+  it("renders no DropdownMenu SubContent of its own: MenuParts' keeps clear of the stop controls", () => {
+    const own = files
+      .filter(({ p, src }) => p !== PARTS && /<\w+\.SubContent\b|\bDropdownMenuSubContent\b/.test(src))
+      .map(({ p }) => relative(SRC, p))
+    expect(own).toEqual([])
+    // …and the four submenus it was written against are MenuParts': a broken file walk cannot pass it empty.
+    expect(files.filter(({ p, src }) => p !== PARTS && src.includes('<MenuSubContent')).length).toBeGreaterThanOrEqual(4)
+  })
 })

@@ -37,6 +37,14 @@
 //      and one real click on a covered point stops once and leaves the menu open.
 // THE CONTROL: the same plant with the stop layer taken away must come out covered, or check 5 could not fail.
 //
+// MENUS KEEP CLEAR OF STOP TX (the operator's ruling). Stop TX on top of a menu is still Stop TX standing on a row of
+// that menu: on FT at 1366×768 the band menu opened over the TX strip and Stop TX hid its "15 m" row. So, on Phone, CW,
+// FT and the digital screens at the same windows, and on FT at 1366×768 (the size it was reported at):
+//   6. NO ITEM OF AN OPEN MENU OR POPOVER STANDS UNDER A STOP CONTROL'S BOX: every item and control the overlay draws
+//      (the part of it in sight, inside whatever clips it) against the box of every stop control on screen. One that
+//      meets a stop's box is a red, named with the stop.
+// THE CONTROL: the menu planted over part of Stop TX (check 5's plant) must be caught by check 6, or it could not fail.
+//
 // exit: 0 every case clear · 1 a red, or a control that could not fail · 2 a page never drew Stop TX
 import { createServer } from 'vite'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -44,7 +52,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { BELOW_FLOOR, FHD, QHD, metrics, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, QHD, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -62,7 +70,7 @@ const MENUS = [['Help', `button.theme-chip[title="Help"]`], ['band', 'button.fre
 // (stopabove-probe.mjs proves that half), and the control would prove nothing about this probe's checks.
 const NO_LAYER = ' .stop-layer { display: none !important }'
 const LOCK = 'body { pointer-events: none !important } [data-radix-popper-content-wrapper] { pointer-events: auto !important }' + NO_LAYER
-const OVER_ALL = '[data-radix-popper-content-wrapper] { position: fixed !important; inset: 0 !important; transform: none !important } [data-radix-popper-content-wrapper] > [role="menu"] { width: 100vw; height: 100vh; max-height: none !important }' + NO_LAYER
+const OVER_ALL = '[data-radix-popper-content-wrapper] { position: fixed !important; inset: 0 !important; transform: none !important; translate: none !important } [data-radix-popper-content-wrapper] > [role="menu"] { width: 100vw; height: 100vh; max-height: none !important }' + NO_LAYER
 const STOP = '.op-btn.stop'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -205,7 +213,48 @@ async function run([win], screen, [, trigger], plant) {
 
 /** COVERAGE: the sizes and the screen of checks 4 and 5. */
 const COVER_SIZES = [BELOW_FLOOR, FHD, QHD]
-const COVER_SCREENS = ['operate', 'rtty', 'psk', 'jtty', 'sstv', 'js8']
+const ALL_COVER_SCREENS = ['operate', 'phone', 'cw', 'rtty', 'psk', 'jtty', 'sstv', 'js8']
+/** MENUSTOP_COVER=operate,cw runs checks 4 to 6 on those screens alone, for working on one: such a run never says PASS. */
+const PART = process.env.MENUSTOP_COVER ? process.env.MENUSTOP_COVER.split(',') : null
+const COVER_SCREENS = PART ? ALL_COVER_SCREENS.filter((s) => PART.includes(s)) : ALL_COVER_SCREENS
+/** FT at 1366×768 too: where the band menu was reported standing under Stop TX. */
+const sizesOf = (screen) => (screen === 'operate' ? [BELOW_FLOOR, FLOOR, FHD, QHD] : COVER_SIZES)
+/** What an operator can open over a screen: a menu, a popover, the ⊞ Panels sheet. */
+const OVERLAYS = '[role="menu"], [role="dialog"], [role="group"].panels-menu-pop'
+/** CHECK 6: the items of every open overlay that stand under a stop control's box. An item is anything the overlay
+ *  offers (a menu's rows, a popover's controls), taken as the part of it in sight: cut to the window and to every
+ *  ancestor that clips it, so a row scrolled out of a capped menu is not one. Half a px of tolerance: boxes that only
+ *  touch do not meet. */
+const UNDER = `(() => {
+  const ITEM = '[role^="menuitem"], [role="option"], button, input, select, textarea, a[href], label'
+  const seen = (el) => {
+    const q = el.getBoundingClientRect()
+    if (q.width <= 0 || q.height <= 0) return null
+    const b = { l: Math.max(q.left, 0), t: Math.max(q.top, 0), r: Math.min(q.right, innerWidth), b: Math.min(q.bottom, innerHeight) }
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const cs = getComputedStyle(p)
+      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue
+      const c = p.getBoundingClientRect()
+      b.l = Math.max(b.l, c.left); b.t = Math.max(b.t, c.top); b.r = Math.min(b.r, c.right); b.b = Math.min(b.b, c.bottom)
+    }
+    return b.r - b.l > 0.5 && b.b - b.t > 0.5 ? b : null
+  }
+  const stops = [...document.querySelectorAll('[data-stop-control]')].filter((e) => e.closest('[hidden]') == null).map((e) => [e, seen(e)]).filter(([, b]) => b)
+  const out = []
+  for (const o of document.querySelectorAll(${JSON.stringify(OVERLAYS)})) {
+    if (o.closest('[hidden]') != null || o.closest('.stop-layer') != null) continue
+    for (const it of o.querySelectorAll(ITEM)) {
+      const b = seen(it)
+      if (!b) continue
+      for (const [s, q] of stops) {
+        if (o.contains(s)) continue
+        if (b.l < q.r - 0.5 && b.r > q.l + 0.5 && b.t < q.b - 0.5 && b.b > q.t + 0.5)
+          out.push({ item: (it.getAttribute('aria-label') || it.textContent || it.className || it.tagName).trim().replace(/\s+/g, ' ').slice(0, 40), stop: s.getAttribute('data-stop-control'), box: [b.l, b.t, b.r - b.l, b.b - b.t].map(Math.round), stopBox: [q.l, q.t, q.r - q.l, q.b - q.t].map(Math.round) })
+      }
+    }
+  }
+  return out
+})()`
 /** Every visible stop control against the 90 % rule: the share of a 9 × 5 grid across its visible part that is
  *  its own, under the overlay alone (`raw`, the stop layer's mirrors looked through) and as a click would find it
  *  (`eff`, a mirror counting as the button), and whether its centre is its own each way. */
@@ -282,7 +331,8 @@ async function cover(win, k, plant, screen = 'operate') {
     if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
     await sleep(800)
     const names = await evaluate(`${TRIGGERS}.map((e) => (e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent || e.className).trim().slice(0, 40))`)
-    const sel = plant ? `[...document.querySelectorAll('button.freq-channel')].filter((e) => e.getBoundingClientRect().width > 0)` : TRIGGERS
+    // The plant's menu is the screen's band menu: FT's and the digital screens' pill, Phone's and CW's band picker.
+    const sel = plant ? `[...document.querySelectorAll('button.band-menu-trigger')].filter((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null && !e.disabled)` : TRIGGERS
     // The trigger is brought into sight first, the way the operator does it: by scrolling, not by scrollIntoView or
     // focus(). FT's TX strip is sticky (only its first line, with Stop TX, is parked at the window's foot), so a
     // scrollIntoView from the top measures the parked strip and lands short. Each scroll container the trigger sits in,
@@ -317,21 +367,22 @@ async function cover(win, k, plant, screen = 'operate') {
     if (!at.onTop) return { names, name: names[k], unreachable: true }
     await click(at.point)
     await sleep(500)
-    const opened = await evaluate(`document.querySelector('[role="menu"], [role="dialog"], [role="group"].panels-menu-pop') != null`)
+    const opened = await evaluate(`document.querySelector(${JSON.stringify(OVERLAYS)}) != null`)
     if (plant) {
       if (!opened) return { names, error: 'the band menu did not open' }
       // The open menu, moved over the left 40 % of Stop TX (and 4 px round it), its centre left free.
       const box = await evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(STOP)})].find((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null); const q = b.getBoundingClientRect(); return [q.left, q.top, q.width, q.height] })()`)
       const [l, t, w, h] = box
-      await evaluate(style(`[data-radix-popper-content-wrapper] { position: fixed !important; left: ${l - 4}px !important; top: ${t - 4}px !important; width: ${w * 0.4 + 4}px !important; height: ${h + 8}px !important; min-width: 0 !important; transform: none !important; overflow: hidden !important } [data-radix-popper-content-wrapper] > [role="menu"] { width: 100% !important; height: 100% !important; min-width: 0 !important; max-height: none !important; overflow: hidden !important }` + (plant === 'part-nolayer' ? NO_LAYER : '')))
+      await evaluate(style(`[data-radix-popper-content-wrapper] { position: fixed !important; left: ${l - 4}px !important; top: ${t - 4}px !important; width: ${w * 0.4 + 4}px !important; height: ${h + 8}px !important; min-width: 0 !important; transform: none !important; translate: none !important; overflow: hidden !important } [data-radix-popper-content-wrapper] > [role="menu"] { width: 100% !important; height: 100% !important; min-width: 0 !important; max-height: none !important; overflow: hidden !important; translate: none !important }` + (plant === 'part-nolayer' ? NO_LAYER : '')))
       await sleep(400)
       const stops = await evaluate(COVERAGE)
+      const under = await evaluate(UNDER)
       const before = await evaluate('window.__probeHalts()')
       await click([l + w * 0.15, t + h / 2])
       await sleep(500)
-      return { names, stops, halts: (await evaluate('window.__probeHalts()')) - before, open: await evaluate(`document.querySelector('[role="menu"]') != null`) }
+      return { names, stops, under, halts: (await evaluate('window.__probeHalts()')) - before, open: await evaluate(`document.querySelector('[role="menu"]') != null`) }
     }
-    return { names, name: names[k], opened, stops: await evaluate(COVERAGE) }
+    return { names, name: names[k], opened, stops: await evaluate(COVERAGE), under: await evaluate(UNDER) }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -340,7 +391,7 @@ async function cover(win, k, plant, screen = 'operate') {
 let code = 0
 let ran = 0
 try {
-  for (const size of SIZES) {
+  for (const size of PART ? [] : SIZES) {
     for (const screen of SCREENS) {
       for (const menu of MENUS) {
         const tag = `${size[0].name} ${screen} ${menu[0]}`
@@ -391,9 +442,10 @@ try {
   }
   // Checks 4 and 5, and check 5's control (see the header).
   let covered = 0
+  let under = 0
   const skipped = []
   // FT, and the four digital screens in their board frames: every overlay each offers, with every stop control clear.
-  for (const screen of COVER_SCREENS) for (const win of COVER_SIZES) {
+  for (const screen of COVER_SCREENS) for (const win of sizesOf(screen)) {
     const first = await cover(win, 0, null, screen)
     if (first.error) {
       console.error(`menustop-probe: coverage at ${screen} ${win.name}: ${first.error}`)
@@ -427,6 +479,11 @@ try {
         console.error(`menustop-probe: RED at ${screen} ${win.name} with "${r.name}" open — ${bad.map((s) => `${s.stop} ${s.eff} % its own, centre ${s.centreEff ? 'its own' : 'lost'}`).join('; ')}`)
         code = code || 1
       }
+      if (r.under.length) {
+        under += 1
+        console.error(`menustop-probe: RED at ${screen} ${win.name} with "${r.name}" open — ${r.under.length} of its items under a stop control: ${r.under.slice(0, 4).map((u) => `"${u.item}" ${JSON.stringify(u.box)} under ${u.stop} ${JSON.stringify(u.stopBox)}`).join('; ')}`)
+        code = code || 1
+      }
     }
     const p = await cover(win, 0, 'part', screen)
     console.log(`menustop-probe: PLANT part ${screen} ${win.name}: ${JSON.stringify(p)}`)
@@ -444,6 +501,10 @@ try {
         code = code || 1
       }
     }
+    if (!p.error && !p.under?.length) {
+      console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — a menu planted over part of Stop TX has no item under it by check 6; check 6 cannot fail`)
+      code = code || 1
+    }
     const c = await cover(win, 0, 'part-nolayer', screen)
     console.log(`menustop-probe: CONTROL part-nolayer ${screen} ${win.name}: ${JSON.stringify(c)}`)
     const ctx = c.stops?.find((s) => s.stop === 'stop-tx' && s.raw < 90)
@@ -454,11 +515,14 @@ try {
   }
   // Every case must run: a band pill the probe cannot find (a renamed trigger) would otherwise shrink it to Help.
   const all = SIZES.length * SCREENS.length * MENUS.length
-  if (ran !== all) {
+  if (PART) {
+    console.log(`menustop-probe: PARTIAL (MENUSTOP_COVER=${PART.join(',')}) — ${covered} overlays opened, ${under} with an item under a stop control; exit ${code || 3}`)
+    code = code || 3
+  } else if (ran !== all) {
     console.error(`menustop-probe: ${ran} of ${all} cases ran`)
     code = code || 1
   }
-  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} left every stop control clear (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), and a menu over part of Stop TX was mirrored at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
+  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT at ${FLOOR.name} too) left every stop control clear and no item under one (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), and a menu over part of Stop TX was mirrored at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

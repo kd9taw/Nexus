@@ -27,8 +27,15 @@ export async function clientStatus(): Promise<any> { return null }
 export async function askLog(): Promise<any> { throw new Error('no log') }
 export async function getAwards(): Promise<any> { return { achievements: [] } }
 export async function getJourney(): Promise<any> { return { firsts: [], feats: [], ladders: [] } }
-export async function getBandPlan(): Promise<any> { return [] }
-export async function getLicensedBandPlan(): Promise<any> { return [] }
+// The FT8 band plan as the app ships it (16 channels, 160 m to 70 cm): the band menu at the height an operator opens
+// it at. With an empty plan the menu was one line and never reached the TX strip, so the probe could not see it stand
+// under Stop TX.
+const PLAN: [string, number, string][] = [['160m', 1.84, 'HF'], ['80m', 3.573, 'HF'], ['60m', 5.3715, 'HF'], ['40m', 7.074, 'HF'],
+  ['30m', 10.136, 'HF'], ['20m', 14.074, 'HF'], ['17m', 18.1, 'HF'], ['15m', 21.074, 'HF'], ['12m', 24.915, 'HF'], ['10m', 28.074, 'HF'],
+  ['6m', 50.313, 'VHF'], ['4m', 70.154, 'VHF'], ['2m', 144.174, 'VHF'], ['70cm', 432.065, 'UHF'], ['33cm', 902.065, 'UHF'], ['23cm', 1296.174, 'UHF']]
+const bandPlan = PLAN.map(([band, dialMhz, group]) => ({ band, label: `${band.replace(/(c?m)$/, ' $1')} · FT8`, dialMhz, mode: 'USB', group, note: '' }))
+export async function getBandPlan(): Promise<any> { return bandPlan }
+export async function getLicensedBandPlan(): Promise<any> { return bandPlan }
 export async function getFdRuleset(): Promise<any> { return null }
 export async function logOperators(): Promise<any> { return [] }
 export async function logActivations(): Promise<any> { return [] }
@@ -69,6 +76,11 @@ export async function jttyArm(): Promise<any> { return jtty }
 export async function jttySetBand(lo: number, hi: number): Promise<any> { return { ...jtty, lowHz: lo, highHz: hi } }
 export async function getSstvState(): Promise<any> { return { ...sstv, ...(globalThis as any).__sstvOver } }
 export async function getMeters(): Promise<any> { return { rxLevel: 0, smeterDb: null, cwToneHz: null } }
+// CW's decoder state, whole (its cockpit reads it on every poll; a generated `[]` drew no cockpit and no Stop TX).
+export async function cwDecode(): Promise<any> {
+  return { text: '', pending: '', wpm: null, sent: [], keyerError: null, paddleTookOver: false, unassisted: false, candidates: [],
+    workedCall: null, rst: null, name: null, turn: null }
+}
 // …and their stops, which answer with the screen's state as the engine does (a generated `[]` would be read as the
 // screen's state after a click on Stop TX, which also calls the screen's own stop).
 export async function rttyStop(): Promise<any> { return rtty }
