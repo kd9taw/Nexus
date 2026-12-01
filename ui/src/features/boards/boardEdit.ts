@@ -13,17 +13,21 @@
 //     mode's pane, a sender on a free board), one bound to another home, a second copy of a widget that stands
 //     once, a strip above the transmit strip that does not say it may stand there: each is REFUSED with its
 //     reason before anything is changed, never placed and silently dropped.
-//   · ADD AND REMOVE APPLY AT EVERY SIZE. A widget is added to every size the board is arranged at, at its
-//     default place there (a strip at the top of the last column, a feed at its foot, in a tabbed cell as one
-//     more tab), and removed from every size and both regions; its cell closes up where it stood alone.
+//   · ADD AND REMOVE APPLY AT EVERY SIZE. A widget is added to every size the board is arranged at, where the
+//     home's factory board had it there (`EditContext.factory`: beside the same neighbour, in its stack or its row,
+//     where that neighbour is on the board), else at its default place (a strip at the top of the last column, a
+//     feed at its foot, in a tabbed cell as one more tab); and removed from every size and both regions, its cell
+//     closing up where it stood alone.
 //   · MOVE AND RESIZE APPLY TO ONE SIZE, the one on screen (`tier`). A size the board has no arrangement for yet
 //     gets a copy of the one it draws there (boardGrid `layoutForTier`) the moment it is first arranged, so a
 //     board arranged on the desktop keeps what it showed on the laptop until it is arranged there.
-//   · THE CANVAS STAYS TILED. A cell that can grow (a feed's) takes the room under it when what stood there
-//     goes, so no edit leaves a hole a feed could fill; a column or a row emptied closes up (the gate's own
-//     normalising). A dropped widget takes half of the column it is dropped beside (`split`), or a place in a
-//     stack. Top and bottom of a panel are places in its stack: a cell is a stack, and stacks are how a column
-//     is divided.
+//   · THE CANVAS AND THE HEAD STAY TILED. A cell that can grow (a feed's) takes the room under it when what stood
+//     there goes, so no edit leaves a hole a feed could fill; a column or a row emptied closes up (the gate's own
+//     normalising); what is left empty at a size the edit changed is taken by the cell beside it in its row, or its
+//     track goes where every cell crossing it spans past it (`closeHoles`), so no slot is left that nothing can
+//     use, and a hole an older version stored closes at that size's next edit. A dropped widget takes half of the
+//     column it is dropped beside (`split`), or a place in a stack. Top and bottom of a panel are places in its
+//     stack: a cell is a stack, and stacks are how a column is divided.
 //   · WIDTHS SNAP TO A 24-UNIT GUIDE AND ARE STORED AS THE ENGINE'S OWN WEIGHTS (a weight is units ÷ 3, inside
 //     the engine's range), so the narrow-window reflow and every reader of a layout keep working, and a board
 //     that was never dragged holds exactly the weights it had. Heights are shared in twelfths of what two
@@ -85,6 +89,9 @@ export interface EditContext {
   /** The canvas the edit is made on, where the caller measured it: its width and font size in CSS px. An edit
    *  that would squeeze a panel under its minimum there is refused. */
   canvas?: { widthPx: number; fontPx: number }
+  /** The factory boards of the board's home (features/widgets/factoryBoards `factoryPlaces`): a widget put back on a
+   *  board goes where they had it, beside the same neighbour, where that neighbour is on the board. */
+  factory?: readonly Board[]
 }
 
 const regionOf = (board: Board, region: BoardRegion) => (region === 'head' ? (board.head ?? {}) : board.layouts)
@@ -148,6 +155,70 @@ function compactTracks(layout: BoardLayout): BoardLayout {
   return out
 }
 
+/** A layout with no grid slot that no cell covers, where a cell can take it (see the header). A slot left empty (a
+ *  panel taken off where nothing grows into its room: a strip's, or one beside a cell that spans the rows above or
+ *  below it) is taken by the cell on its left, else the one on its right, where every slot that cell would then
+ *  cover is empty. A track no cell beside it can fill, where every cell crossing it spans past it (the scope's row
+ *  under columns the head's whole height), goes, and those cells are one track shorter. The tracks are then
+ *  compacted (`compactTracks`), so a column only the slot used goes, its share with it. Sideways and by tracks only:
+ *  a cell of strips is one row (boardGrid `settle`), and a feed already takes the room under it (`closeGaps`). A
+ *  layout with no empty slot is answered as it is. */
+function closeHoles(layout: BoardLayout): BoardLayout {
+  const cells = layout.cells.map((c) => ({ ...c }))
+  let cols = layout.cols
+  let rows = rowCount(layout)
+  const at = (x: number, y: number) => cells.find((c) => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h)
+  const empty = (x: number, c: BoardCell) => Array.from({ length: c.h }, (_, i) => c.y + i).every((y) => !at(x, y))
+  if (Array.from({ length: rows * cols }, (_, i) => at(i % cols, Math.floor(i / cols))).every(Boolean)) return layout
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      if (at(x, y)) continue
+      const left = x > 0 ? at(x - 1, y) : undefined
+      if (left && left.x + left.w === x && empty(x, left)) {
+        left.w++
+        continue
+      }
+      // The first cell to the right of the empty run, taking every slot of it.
+      let r = x + 1
+      while (r < cols && !at(r, y)) r++
+      const right = r < cols ? at(r, y) : undefined
+      if (right && right.x === r && Array.from({ length: r - x }, (_, i) => x + i).every((xx) => empty(xx, right))) {
+        right.w += right.x - x
+        right.x = x
+      }
+    }
+  }
+  let colWeights = layout.colWeights && Array.from({ length: cols }, (_, i) => layout.colWeights![i] ?? 1)
+  let rowWeights = layout.rowWeights && Array.from({ length: rows }, (_, i) => layout.rowWeights![i] ?? 1)
+  for (const row of [true, false]) {
+    for (let k = (row ? rows : cols) - 1; k >= 0; k--) {
+      const start = (c: BoardCell) => (row ? c.y : c.x)
+      const span = (c: BoardCell) => (row ? c.h : c.w)
+      const crossing = cells.filter((c) => start(c) <= k && k < start(c) + span(c))
+      const covered = crossing.reduce((m, c) => m + (row ? c.w : c.h), 0)
+      if (covered === (row ? cols : rows) || crossing.some((c) => span(c) < 2)) continue
+      for (const c of cells) {
+        const by = start(c) > k ? 'move' : start(c) + span(c) > k ? 'shrink' : null
+        if (by === 'move' && row) c.y--
+        else if (by === 'move') c.x--
+        else if (by === 'shrink' && row) c.h--
+        else if (by === 'shrink') c.w--
+      }
+      if (row) {
+        rows--
+        rowWeights = rowWeights?.filter((_, i) => i !== k)
+      } else {
+        cols--
+        colWeights = colWeights?.filter((_, i) => i !== k)
+      }
+    }
+  }
+  const out: BoardLayout = { ...layout, cols, cells }
+  if (colWeights) out.colWeights = colWeights
+  if (rowWeights) out.rowWeights = rowWeights
+  return compactTracks(out)
+}
+
 /** The column tracks the browser would stand on their floor on this canvas, wider than their share: a track a
  *  drag has taken under its panel's minimum. */
 function pinnedTracks(layout: BoardLayout, canvas: { widthPx: number; fontPx: number }, catalog: BoardCatalog): number[] {
@@ -164,22 +235,29 @@ const TIDY_PASSES = 3
 
 function gated(board: Board, ctx: EditContext, before: Board): EditResult {
   const led = new Set<string>()
-  const tidy = (r: Partial<Record<BoardTier, BoardLayout>> | undefined, grow: boolean) => {
+  const tidy = (r: Partial<Record<BoardTier, BoardLayout>> | undefined, was: Partial<Record<BoardTier, BoardLayout>> | undefined, head: boolean) => {
     if (!r) return r
     const out: Partial<Record<BoardTier, BoardLayout>> = {}
     for (const t of BOARD_TIERS) {
       const l = r[t]
       if (!l) continue
       // Normalised first (the gate will do the same): a cell rises into the room over it, and only then is the
-      // room left UNDER a feed its own to take.
+      // room left UNDER a feed its own to take. The head as the canvas: the scope under a row taken off takes it.
       const lead = withLeads(l, ctx.catalog, led)
-      out[t] = grow ? closeGaps(normalizeLayout(lead, sizingOf(ctx.catalog)), ctx.catalog) : lead
+      // What is left empty after that (beside a strip, beside a cell spanning the rows) is closed up, at a size this
+      // edit changed: every other size stays as it was (see the header), and a hole stored there closes at its edit.
+      const changed = JSON.stringify(l) !== JSON.stringify(was?.[t])
+      if (head && !changed) out[t] = lead
+      else {
+        const grown = closeGaps(normalizeLayout(lead, sizingOf(ctx.catalog)), ctx.catalog)
+        out[t] = changed ? closeHoles(grown) : grown
+      }
     }
     return out
   }
   const tidyBoard = (from: Board): Board => {
-    const out: Board = { ...from, layouts: tidy(from.layouts, true)! }
-    if (from.head) out.head = tidy(from.head, false)
+    const out: Board = { ...from, layouts: tidy(from.layouts, before.layouts, false)! }
+    if (from.head) out.head = tidy(from.head, before.head, true)
     return out
   }
   let res = coerceBoard(tidyBoard(board), ctx.catalog, { home: ctx.home, factoryIds: ctx.factoryIds })
@@ -238,6 +316,63 @@ function placed(layout: BoardLayout | undefined, item: BoardItem, strip: boolean
   return { ...layout, cells }
 }
 
+/** How alike a board's arrangement and a factory arrangement are, the widget being put back left out of both: for
+ *  each cell of the board, one for a cell of the factory's holding the same widgets, one more where the cells on
+ *  its left hold the same widgets too. */
+function likeness(layout: BoardLayout, ref: BoardLayout, widget: string): number {
+  const sig = (l: BoardLayout) => {
+    const cells = l.cells.map((c) => ({ c, ws: c.items.map((i) => i.widget).filter((w) => w !== widget).sort().join('+') })).filter((e) => e.ws !== '')
+    const leftOf = (c: BoardCell) => cells.filter((e) => e.c.x + e.c.w === c.x && e.c.y < c.y + c.h && c.y < e.c.y + e.c.h).map((e) => e.ws).sort().join('|')
+    return new Map(cells.map((e) => [e.ws, leftOf(e.c)]))
+  }
+  const mine = sig(layout)
+  const theirs = sig(ref)
+  let n = 0
+  for (const [ws, left] of mine) if (theirs.has(ws)) n += theirs.get(ws) === left ? 2 : 1
+  return n
+}
+
+/** A widget put back where the factory boards had it at a size (`EditContext.factory`), or null where none of them
+ *  says: in each factory arrangement of the region at that size that holds it, beside the neighbour it had there,
+ *  where that neighbour is in `layout`. A neighbour in its stack first (the one above it, else below; in a tabbed
+ *  cell, as its tab), else the cell beside it in its row (on its left, else its right; one of the same rows first),
+ *  whose column it then halves. Nothing is stacked or tabbed into a cell `fixed` says nothing is put into. */
+function putBack(board: Board, layout: BoardLayout | undefined, item: BoardItem, region: BoardRegion, tier: BoardTier, ctx: EditContext, fixed: (c: BoardCell) => boolean): BoardLayout | null {
+  if (!layout || layout.cells.length === 0) return null
+  // The factory arrangements that hold it here, the one most like the board first (`likeness`); the order given
+  // breaks a tie.
+  const refs = (ctx.factory ?? [])
+    .filter((ref) => ref.frame === board.frame)
+    .map((ref) => layoutForTier(regionOf(ref, region), tier))
+    .filter((f): f is BoardLayout => f != null && f.cells.some((c) => c.items.some((i) => i.widget === item.widget)))
+    .map((f, n) => ({ f, n, score: likeness(layout, f, item.widget) }))
+    .sort((a, b) => b.score - a.score || a.n - b.n)
+  for (const { f } of refs) {
+    const cell = f.cells.find((c) => c.items.some((i) => i.widget === item.widget))!
+    const n = cell.items.findIndex((i) => i.widget === item.widget)
+    const places: Array<{ anchor: string; target: (key: string) => Exclude<MoveTarget, { to: 'edge' }> }> = []
+    if (cell.items.length > 1) {
+      if (n > 0) places.push({ anchor: cell.items[n - 1].widget, target: (key) => (cell.tabs ? { to: 'tab', anchor: key } : { to: 'stack', anchor: key, where: 'after' }) })
+      if (n < cell.items.length - 1) places.push({ anchor: cell.items[n + 1].widget, target: (key) => (cell.tabs ? { to: 'tab', anchor: key } : { to: 'stack', anchor: key, where: 'before' }) })
+    } else {
+      const inRow = (c: BoardCell) => c.y <= cell.y && cell.y < c.y + c.h
+      const same = (c: BoardCell) => (c.y === cell.y && c.h === cell.h ? 0 : 1)
+      const beside = (edge: (c: BoardCell) => boolean) => f.cells.filter((c) => edge(c) && inRow(c)).sort((a, b) => same(a) - same(b))
+      for (const c of beside((c) => c.x + c.w === cell.x)) places.push({ anchor: c.items[0].widget, target: (key) => ({ to: 'split', anchor: key, side: 'right' }) })
+      for (const c of beside((c) => c.x === cell.x + cell.w)) places.push({ anchor: c.items[0].widget, target: (key) => ({ to: 'split', anchor: key, side: 'left' }) })
+    }
+    for (const p of places) {
+      const host = layout.cells.find((c) => c.items.some((i) => i.widget === p.anchor))
+      if (!host) continue
+      const target = p.target(host.items.find((i) => i.widget === p.anchor)!.key)
+      if (target.to !== 'split' && fixed(host)) continue
+      const put = putBeside(layout, item, target)
+      if (typeof put !== 'string') return put
+    }
+  }
+  return null
+}
+
 /**
  * Put a widget on a board, at every size it is arranged at (see the header). `region`: the canvas, or the head of
  * an operating frame for a widget that may stand above the transmit strip. `key`: its key on the board, for a
@@ -262,7 +397,7 @@ export function addWidget(board: Board, widget: string, ctx: EditContext, region
   const next: Partial<Record<BoardTier, BoardLayout>> = { ...src }
   // A cell nothing is put into: the screen's own table's, and the cell of what every board must hold (see `moveWidget`).
   const holdsFixed = (c: BoardCell) => c.items.some((i) => ctx.catalog.get(i.widget)?.fixed || ctx.catalog.get(i.widget)?.required)
-  for (const t of at) next[t] = placed(src[t], { key, widget }, spec.role === 'content', holdsFixed)
+  for (const t of at) next[t] = putBack(board, src[t], { key, widget }, region, t, ctx, holdsFixed) ?? placed(src[t], { key, widget }, spec.role === 'content', holdsFixed)
   return gated(region === 'head' ? { ...board, head: next } : { ...board, layouts: next }, ctx, board)
 }
 
@@ -396,6 +531,28 @@ function splitColumn(layout: BoardLayout, donor: number, side: 'left' | 'right',
   return { layout: { ...layout, cols: layout.cols + 1, cells, colWeights: weights }, x }
 }
 
+/** A layout with an item put beside an anchor already in it (see `MoveTarget`): in its stack, as its tab, or in half
+ *  of its column. What a move and a panel put back both do. */
+function putBeside(base: BoardLayout, item: BoardItem, target: Exclude<MoveTarget, { to: 'edge' }>): BoardLayout | 'missing' | 'limit' {
+  const at = locate(base, target.anchor)
+  if (!at) return 'missing'
+  if (target.to === 'split') {
+    if (base.cols >= MAX_COLS) return 'limit'
+    const donor = target.side === 'left' ? at.cell.x : at.cell.x + at.cell.w - 1
+    const split = splitColumn(base, donor, target.side, at.cell)
+    return { ...split.layout, cells: [...split.layout.cells, { x: split.x, y: at.cell.y, w: 1, h: at.cell.h, items: [item] }] }
+  }
+  const index = target.to === 'tab' || target.where === 'after' ? at.index + 1 : at.index
+  return {
+    ...base,
+    cells: base.cells.map((c) => {
+      if (c !== at.cell) return c
+      const items = [...c.items.slice(0, index), item, ...c.items.slice(index)]
+      return target.to === 'tab' ? { ...c, items, tabs: true as const } : { ...c, items }
+    }),
+  }
+}
+
 /**
  * Move a widget at one size (see the header): out of where it stands and to `target`, in `region` (the canvas,
  * or the head for a widget that may stand above the transmit strip). At every other size it stays where it is.
@@ -440,24 +597,9 @@ export function moveWidget(board: Board, key: string, target: MoveTarget, ctx: E
       layout = { ...base, ...(weights ? { rowWeights: weights } : {}), cells: [...base.cells.map((c) => (top ? { ...c, y: c.y + 1 } : c)), { x: 0, y: top ? 0 : rows, w: base.cols, h: 1, items: [item] }] }
     }
   } else {
-    const at = locate(base, target.anchor)
-    if (!at) return { ok: false, reason: 'missing' }
-    if (target.to === 'split') {
-      if (base.cols >= MAX_COLS) return { ok: false, reason: 'limit' }
-      const donor = target.side === 'left' ? at.cell.x : at.cell.x + at.cell.w - 1
-      const split = splitColumn(base, donor, target.side, at.cell)
-      layout = { ...split.layout, cells: [...split.layout.cells, { x: split.x, y: at.cell.y, w: 1, h: at.cell.h, items: [item] }] }
-    } else {
-      const index = target.to === 'tab' || target.where === 'after' ? at.index + 1 : at.index
-      layout = {
-        ...base,
-        cells: base.cells.map((c) => {
-          if (c !== at.cell) return c
-          const items = [...c.items.slice(0, index), item, ...c.items.slice(index)]
-          return target.to === 'tab' ? { ...c, items, tabs: true as const } : { ...c, items }
-        }),
-      }
-    }
+    const put = putBeside(base, item, target)
+    if (typeof put === 'string') return { ok: false, reason: put }
+    layout = put
   }
   next = withArrangement(next, region, tier, layout)
   return gated(next, ctx, board)
