@@ -11326,6 +11326,7 @@
     {"section":"settings","state":"capable › tab: Radio","role":"combobox","name":"Input Device (RX) Refresh Sound card carrying receive audio.","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Radio","role":"combobox","name":"Output Device (TX)Sound card feeding the rig (transmit).","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Radio","role":"combobox","name":"PTT MethodHow transmit is keyed.","shortcut":"","count":1},
+    {"section":"settings","state":"capable › tab: Radio","role":"combobox","name":"Read the sub receiverFor a radio with a second receiver. On request only (the default): an IC-<n>'s sub receiver is read only when you press Read on its SUB row, because each read briefly switches the radio to the sub band and back. Slowly: it is also read every few seconds while the dial is still, and the front panel flicks to the sub band and back each time. Off: Nexus never reads the sub receiver. A radio that reads its sub receiver without switching to it, such as the IC-<n>, is read continuously unless this is Off.","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Radio","role":"combobox","name":"Rig Model","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Radio","role":"combobox","name":"Rotator model","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Radio","role":"combobox","name":"Saved profiles Load Delete Switch a whole rig / antenna / CAT / band setup in one move.","shortcut":"","count":1},

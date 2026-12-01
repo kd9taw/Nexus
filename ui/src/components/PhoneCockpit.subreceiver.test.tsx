@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { PhoneCockpit } from './PhoneCockpit'
 import type { AppSnapshot, ReceiversStatus, ReceiverStatus } from '../types'
-import { readSubReceiver, setAfGain, setSubLevel } from '../api'
+import { readSubReceiver, setAfGain, setSettings, setSubLevel } from '../api'
 
 vi.mock('../api', async original => {
   const actual = await original<Record<string, unknown>>()
@@ -316,6 +316,68 @@ describe('the Sub as the radio reports it', () => {
     fireEvent.click(subStrip()!.querySelector('[data-sub-read]')!)
     await vi.waitFor(() => expect(pushToast).toHaveBeenCalled())
     expect(vi.mocked(pushToast).mock.calls).toEqual([['Nexus could not read the sub receiver.', 'error']])
+  })
+})
+
+// ── "READ THE SUB RECEIVER" — the operator's choice on the row (ruling 2026-12-01) ─────────────
+describe('the Sub read choice on the SUB row', () => {
+  const mockRead = readSubReceiver as unknown as ReturnType<typeof vi.fn>
+  const mockSave = setSettings as unknown as ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    mockRead.mockClear()
+    mockSave.mockClear()
+  })
+  const choice = () => subStrip()!.querySelector('[data-sub-read-mode]') as HTMLSelectElement | null
+
+  it('⭐ On request only: Read reads, the row says it reads only on Read, and the choice shows it', () => {
+    mountDual({ ...dual(SUB_9700, true), subReadRoute: 'onRequest', subReadPending: false, subReadMode: 'onRequest' })
+    const strip = subStrip()!
+    expect(choice()?.value).toBe('onRequest')
+    expect(choice()?.getAttribute('aria-label')).toBe('Read the sub receiver')
+    expect(strip.textContent).toContain('Read from the radio only when you press Read.')
+    expect(strip.textContent).not.toContain('every few seconds')
+    fireEvent.click(strip.querySelector('[data-sub-read]')!)
+    expect(mockRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('Slowly says the slow read, as before the choice', () => {
+    mountDual({ ...dual(SUB_9700, true), subReadRoute: 'onRequest', subReadPending: false, subReadMode: 'slowly' })
+    expect(choice()?.value).toBe('slowly')
+    expect(subStrip()!.textContent).toContain('every few seconds while the dial is still')
+    expect(subStrip()!.querySelector('[data-sub-read]')).not.toBeNull()
+  })
+
+  it('⭐ Off: no Read, a line saying nothing is read and how to turn it on', () => {
+    mountDual({ ...dual(SUB_9700, true), subReadRoute: 'onRequest', subReadPending: false, subReadMode: 'off' })
+    const strip = subStrip()!
+    expect(strip.querySelector('[data-sub-read]'), 'nothing to press').toBeNull()
+    expect(choice()?.value).toBe('off')
+    const note = strip.querySelector('[data-sub-read-off]')
+    expect(note?.textContent).toContain('reading it is Off')
+    expect(note?.textContent).toContain('Settings ▸ Radio ▸ Rig & CAT')
+    expect(strip.querySelector('[data-sub-dial]')?.getAttribute('title')).toBe('Reading the sub receiver is off.')
+    // An IC-7610 read live shows the same, with no Read either way.
+    cleanup()
+    mountDual({ ...dual(SUB_7610, true), subReadRoute: 'live', subReadPending: false, subReadMode: 'off' })
+    expect(subStrip()!.querySelector('[data-sub-read-off]')).not.toBeNull()
+    expect(subStrip()!.querySelector('[data-sub-read]')).toBeNull()
+  })
+
+  it('a choice on the row saves that one setting over the station’s, and changes nothing else', async () => {
+    mountDual({ ...dual(SUB_9700, true), subReadRoute: 'onRequest', subReadPending: false, subReadMode: 'onRequest' })
+    fireEvent.change(choice()!, { target: { value: 'off' } })
+    await vi.waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1))
+    expect(mockSave.mock.calls[0][0]).toEqual({ subReadMode: 'off' })
+    expect(mockRead, 'a choice reads nothing').not.toHaveBeenCalled()
+    expect(mockSetSubLevel, 'a choice sets nothing on the radio').not.toHaveBeenCalled()
+  })
+
+  it('no choice where nothing reads the Sub, or from a station older than it', () => {
+    mountDual(dual(SUB_7610, true))
+    expect(choice()).toBeNull()
+    cleanup()
+    mountDual({ ...dual(SUB_9700, true), subReadRoute: 'onRequest', subReadPending: false })
+    expect(choice()).toBeNull()
   })
 })
 

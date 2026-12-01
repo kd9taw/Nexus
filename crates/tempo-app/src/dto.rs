@@ -1172,6 +1172,11 @@ pub struct ReceiversDto {
     /// The operator pressed Read and the radio loop has not answered yet. Absent with no route.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sub_read_pending: Option<bool>,
+    /// The operator's "Read the sub receiver" choice (`Settings::sub_read_mode`): `"off"`,
+    /// `"onRequest"` or `"slowly"`, so the Sub row can show it and say when reads are off.
+    /// Absent with no route, like the two above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_read_mode: Option<crate::settings::SubReadMode>,
     /// The receivers the radio numbers itself — a FlexRadio's slices, ours and other clients',
     /// in the radio's order, each with `id: "slice"` and its `index`. Only Nexus's own Flex client
     /// reports them. ABSENT, not empty, on every other radio, so a Main/Sub radio's snapshot is
@@ -1496,6 +1501,7 @@ impl From<&crate::engine::receivers::Receivers> for ReceiversDto {
             sub_commandable: None,
             sub_read_route: None,
             sub_read_pending: None,
+            sub_read_mode: None,
             set: rs.set.iter().map(ReceiverDto::from).collect(),
         }
     }
@@ -6710,6 +6716,7 @@ mod receivers_dto_tests {
         dto.sub_commandable = Some(true);
         dto.sub_read_route = Some(SubReadRouteDto::OnRequest);
         dto.sub_read_pending = Some(false);
+        dto.sub_read_mode = Some(crate::settings::SubReadMode::OnRequest);
         dto.set = vec![ReceiverDto::from(&slice())];
         let wire = serde_json::to_value(&dto).unwrap();
         let keys = |v: &serde_json::Value| -> Vec<String> {

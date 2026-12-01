@@ -14334,9 +14334,10 @@ impl RadioLoop {
             // Every tick tells the engine how the daemon serving this radio reads the Sub — only
             // Nexus's own CI-V daemon, on a radio it addresses per receiver — and `sub_read_due`
             // says when: an IC-7610 every second (named on the wire, nothing moves); an IC-9700
-            // only on the operator's Read or slowly with Main's dial still, because each of its
-            // reads SELECTS the Sub band and hands it back, and a MAIN DIAL turn inside that
-            // window would tune the Sub.
+            // only on the operator's Read — or slowly with Main's dial still, when the operator
+            // chose "Slowly" (`Settings::sub_read_mode`) — because each of its reads SELECTS the
+            // Sub band and hands it back, and a MAIN DIAL turn inside that window would tune the
+            // Sub. With reads "Off" the engine offers no ask at all: nothing is read.
             //
             // ⛔ RECEIVE TIME ONLY — the fast S-meter's gates, plus `operator_keyed` (an inferred
             // key too) and no CW sending: no selection may move while anything is on the air, and
@@ -14448,6 +14449,7 @@ impl RadioLoop {
                     && (next > 0
                         || sub_read_due(
                             ask.route,
+                            ask.mode,
                             ask.requested,
                             now,
                             self.sub_last_read,
@@ -49061,6 +49063,29 @@ mod tests {
         engine
     }
 
+    /// [`engine_on`], with the operator's "Read the sub receiver" choice.
+    fn engine_reading(model: u32, mode: tempo_app::settings::SubReadMode) -> Arc<Mutex<Engine>> {
+        let engine = engine_on(model);
+        {
+            let mut eng = engine.lock().unwrap();
+            let mut s = eng.settings().clone();
+            s.sub_read_mode = mode;
+            eng.apply_settings(s);
+            assert_eq!(
+                eng.settings().sub_read_mode,
+                mode,
+                "premise: the choice is held"
+            );
+        }
+        engine
+    }
+
+    /// The two choices under which the operator's Read reads (Off reads nothing).
+    const READING_MODES: [tempo_app::settings::SubReadMode; 2] = [
+        tempo_app::settings::SubReadMode::OnRequest,
+        tempo_app::settings::SubReadMode::Slowly,
+    ];
+
     /// Receive-time loop ticks, each with the heavy read-back poll forced due, on one loop state
     /// that keeps its rig and daemon between ticks. `before` runs ahead of every tick (a test
     /// uses it to key the rig), and the whole run is under a watchdog: a tick that wedges on
@@ -49307,9 +49332,9 @@ mod tests {
             assert_eq!(eng.receivers().sub.unwrap().dial_mhz, Some(435.0));
         }
 
-        // A long still dial: slow reads, seconds apart — never the poll rate.
+        // "Slowly": a long still dial gives slow reads, seconds apart — never the poll rate.
         let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
-        let engine = engine_on(3081);
+        let engine = engine_reading(3081, tempo_app::settings::SubReadMode::Slowly);
         ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 750, |_| {}); // 15 s
         let windows = count_frames(&regs, (0x07, &[0xD1]));
         assert!(
@@ -49322,6 +49347,126 @@ mod tests {
             "every window handed back, after the connect's own hand-back"
         );
         assert!(!regs.lock().unwrap().sel_sub);
+    }
+
+    /// ⭐ "ON REQUEST ONLY", THE DEFAULT (operator ruling 2026-12-01): over a long idle stretch
+    /// with Main's dial still, an IC-9700's selection never moves on its own — no front-panel
+    /// flicker, no hand-selected Sub taken back — and the operator's Read still reads, once.
+    #[test]
+    fn on_request_only_opens_no_unasked_sub_window_and_a_read_still_reads() {
+        use crate::civ::commands::IcomModel;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static TICK: AtomicUsize = AtomicUsize::new(0);
+        static ENGINE: Mutex<Option<Arc<Mutex<Engine>>>> = Mutex::new(None);
+        /// The radio's registers, and how many Sub selects it had seen at the press.
+        type Seen = (Arc<Mutex<Regs>>, Option<usize>);
+        static AT_PRESS: Mutex<Option<Seen>> = Mutex::new(None);
+        TICK.store(0, Ordering::SeqCst);
+        let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
+        let engine = engine_on(3081); // a fresh station's choice: nothing set
+        assert_eq!(
+            engine.lock().unwrap().settings().sub_read_mode,
+            tempo_app::settings::SubReadMode::OnRequest,
+            "premise: the default"
+        );
+        *ENGINE.lock().unwrap() = Some(engine.clone());
+        *AT_PRESS.lock().unwrap() = Some((regs.clone(), None));
+        // 60 s with the dial still; the operator presses Read at 50 s.
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 3_000, |_| {
+            if TICK.fetch_add(1, Ordering::SeqCst) == 2_500 {
+                let mut at = AT_PRESS.lock().unwrap();
+                let (regs, before) = at.as_mut().unwrap();
+                *before = Some(count_frames(regs, (0x07, &[0xD1])));
+                drop(at);
+                let e = ENGINE.lock().unwrap().clone().unwrap();
+                e.lock().unwrap().request_sub_read().expect("routed");
+            }
+        });
+        *ENGINE.lock().unwrap() = None;
+        let before = AT_PRESS.lock().unwrap().take().unwrap().1;
+        assert_eq!(
+            before,
+            Some(0),
+            "no unasked Sub window in 50 s of a still dial"
+        );
+        assert_eq!(
+            count_frames(&regs, (0x07, &[0xD1])),
+            1,
+            "the Read reads, once"
+        );
+        assert_eq!(
+            count_frames(&regs, (0x07, &[0xD0])),
+            2,
+            "the connect's hand-back and the Read's, nothing else"
+        );
+        assert!(!regs.lock().unwrap().sel_sub, "Main handed back");
+        let eng = engine.lock().unwrap();
+        assert!(!eng.sub_read_pending(), "the press is answered");
+        assert_eq!(eng.receivers().sub.unwrap().dial_mhz, Some(435.0));
+    }
+
+    /// ⭐ "OFF": nothing reads the Sub — not the slow read, not a Read press (refused, with its
+    /// reason), not an IC-7610's live read — and the snapshot still says there is a Sub and that
+    /// reads are off, so the row can say how to turn them on.
+    #[test]
+    fn off_reads_no_sub_even_on_read_and_the_row_says_off() {
+        use crate::civ::commands::IcomModel;
+        use tempo_app::engine::sub_readback::{SubReadRefusal, SubReadRoute};
+        use tempo_app::settings::SubReadMode;
+        let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
+        let engine = engine_reading(3081, SubReadMode::Off);
+        engine
+            .lock()
+            .unwrap()
+            .sub_read_ask(Some(SubReadRoute::OnRequest));
+        assert_eq!(
+            engine.lock().unwrap().request_sub_read(),
+            Err(SubReadRefusal::Off),
+            "Read is refused, and says why"
+        );
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 1_000, |_| {}); // 20 s, still
+        assert_eq!(count_frames(&regs, (0x07, &[0xD1])), 0, "no Sub window");
+        assert_eq!(
+            engine.lock().unwrap().request_sub_read(),
+            Err(SubReadRefusal::Off),
+            "still refused once the loop has said the route"
+        );
+        {
+            let eng = engine.lock().unwrap();
+            let dto = eng.receivers_dto();
+            assert_eq!(
+                dto.sub_read_route,
+                Some(tempo_app::dto::SubReadRouteDto::OnRequest)
+            );
+            assert_eq!(
+                dto.sub_read_mode,
+                Some(SubReadMode::Off),
+                "the row says off"
+            );
+            assert!(eng.sub_reading().is_none());
+        }
+        // An IC-7610's Sub, named on the wire, is not read either.
+        let (d, rig, regs) = civ_daemon_rig_at(0x98, IcomModel::Ic7610);
+        let engine = engine_reading(3078, SubReadMode::Off);
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 150, |_| {}); // 3 s
+        assert_eq!(count_frames(&regs, (0x25, &[0x01])), 0, "no Sub dial read");
+        assert_eq!(
+            count_frames(&regs, (0x29, &[0x01, 0x15, 0x02])),
+            0,
+            "no Sub S-meter read"
+        );
+        assert_eq!(
+            engine.lock().unwrap().receivers_dto().sub_read_mode,
+            Some(SubReadMode::Off)
+        );
+        // "On request only" leaves the IC-7610's live read alone: it moves nothing.
+        let (d, rig, regs) = civ_daemon_rig_at(0x98, IcomModel::Ic7610);
+        let engine = engine_reading(3078, SubReadMode::OnRequest);
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 150, |_| {}); // 3 s
+        assert!(
+            count_frames(&regs, (0x25, &[0x01])) >= 2,
+            "the live read reads on"
+        );
     }
 
     /// ⛔ NO SUB WINDOW UNDER ANY KEY NEXUS HOLDS — the Remote microphone's over (how a Remote
@@ -49337,22 +49482,24 @@ mod tests {
             ("a program's over", |s| s.program_over_keyed = true),
         ];
         for (what, hook) in hooks {
-            let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
-            let engine = engine_on(3081);
-            engine.lock().unwrap().sub_read_ask(Some(
-                tempo_app::engine::sub_readback::SubReadRoute::OnRequest,
-            ));
-            engine.lock().unwrap().request_sub_read().expect("routed");
-            ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 400, hook); // 8 s
-            assert_eq!(
-                count_frames(&regs, (0x07, &[0xD1])),
-                0,
-                "{what}: no Sub window"
-            );
-            assert!(
-                engine.lock().unwrap().sub_read_pending(),
-                "{what}: the press waits for receive time"
-            );
+            for mode in READING_MODES {
+                let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
+                let engine = engine_reading(3081, mode);
+                engine.lock().unwrap().sub_read_ask(Some(
+                    tempo_app::engine::sub_readback::SubReadRoute::OnRequest,
+                ));
+                engine.lock().unwrap().request_sub_read().expect("routed");
+                ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 400, hook); // 8 s
+                assert_eq!(
+                    count_frames(&regs, (0x07, &[0xD1])),
+                    0,
+                    "{what}, {mode:?}: no Sub window"
+                );
+                assert!(
+                    engine.lock().unwrap().sub_read_pending(),
+                    "{what}, {mode:?}: the press waits for receive time"
+                );
+            }
         }
     }
 
@@ -49362,26 +49509,32 @@ mod tests {
     #[test]
     fn the_loop_opens_no_sub_window_under_an_engine_ptt_not_yet_applied() {
         use crate::civ::commands::IcomModel;
-        let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
-        let engine = engine_on(3081);
-        {
-            let mut eng = engine.lock().unwrap();
-            eng.set_tx_enabled(true);
-            eng.set_ptt(true);
-            eng.set_tx_enabled(false);
-            assert!(!eng.manual_ptt(), "premise: the loop will not key it");
-            assert!(eng.tx_owner().is_some(), "premise: the engine holds it");
-            eng.sub_read_ask(Some(
-                tempo_app::engine::sub_readback::SubReadRoute::OnRequest,
-            ));
-            eng.request_sub_read().expect("routed");
+        for mode in READING_MODES {
+            let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
+            let engine = engine_reading(3081, mode);
+            {
+                let mut eng = engine.lock().unwrap();
+                eng.set_tx_enabled(true);
+                eng.set_ptt(true);
+                eng.set_tx_enabled(false);
+                assert!(!eng.manual_ptt(), "premise: the loop will not key it");
+                assert!(eng.tx_owner().is_some(), "premise: the engine holds it");
+                eng.sub_read_ask(Some(
+                    tempo_app::engine::sub_readback::SubReadRoute::OnRequest,
+                ));
+                eng.request_sub_read().expect("routed");
+            }
+            ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 400, |_| {}); // 8 s
+            assert_eq!(
+                count_frames(&regs, (0x07, &[0xD1])),
+                0,
+                "{mode:?}: no Sub window"
+            );
+            assert!(
+                engine.lock().unwrap().sub_read_pending(),
+                "{mode:?}: the press waits for receive time"
+            );
         }
-        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 400, |_| {}); // 8 s
-        assert_eq!(count_frames(&regs, (0x07, &[0xD1])), 0, "no Sub window");
-        assert!(
-            engine.lock().unwrap().sub_read_pending(),
-            "the press waits for receive time"
-        );
     }
 
     /// ⛔ NO UNASKED SUB WINDOW WHILE ANOTHER PROGRAM IS ON NEXUS'S CAT PORT. WSJT-X or a logger
@@ -49392,7 +49545,8 @@ mod tests {
         use crate::civ::commands::IcomModel;
         let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
         let wsjtx = std::net::TcpStream::connect(d.local_addr()).unwrap();
-        let engine = engine_on(3081);
+        // "Slowly", the one choice with a slow read to stand down.
+        let engine = engine_reading(3081, tempo_app::settings::SubReadMode::Slowly);
         ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 750, |_| {}); // 15 s, dial still
         assert_eq!(
             count_frames(&regs, (0x07, &[0xD1])),
@@ -49477,38 +49631,44 @@ mod tests {
             answers.read_line(&mut reply).unwrap();
             reply
         }
-        let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
-        regs.lock().unwrap().ack_ptt = true;
-        let out = TcpStream::connect(d.local_addr()).unwrap();
-        let answers = BufReader::new(out.try_clone().unwrap());
-        *WSJTX.lock().unwrap() = Some((out, answers));
-        *SEEN.lock().unwrap() = Some((regs.clone(), None));
-        TICK.store(0, Ordering::SeqCst);
-        let _ = say("f\n"); // WSJT-X's first poll puts Main back on a fresh IC-9700 daemon
-        assert_eq!(say("T 1\n"), "RPRT 0\n", "scene: WSJT-X keyed");
-        let engine = engine_on(3081);
-        engine.lock().unwrap().sub_read_ask(Some(
-            tempo_app::engine::sub_readback::SubReadRoute::OnRequest,
-        ));
-        engine.lock().unwrap().request_sub_read().expect("routed");
-        // 1 s of WSJT-X's over, then its unkey, then 3 s.
-        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 200, |_| {
-            if TICK.fetch_add(1, Ordering::SeqCst) == 50 {
-                let mut seen = SEEN.lock().unwrap();
-                let (regs, during) = seen.as_mut().unwrap();
-                *during = Some(count_frames(regs, (0x07, &[0xD1])));
-                drop(seen);
-                assert_eq!(say("T 0\n"), "RPRT 0\n");
-            }
-        });
-        let during = SEEN.lock().unwrap().take().unwrap().1;
-        *WSJTX.lock().unwrap() = None;
-        assert_eq!(during, Some(0), "no window over another program's carrier");
-        assert_eq!(
-            count_frames(&regs, (0x07, &[0xD1])),
-            1,
-            "the Read reads after the unkey"
-        );
+        for mode in READING_MODES {
+            let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
+            regs.lock().unwrap().ack_ptt = true;
+            let out = TcpStream::connect(d.local_addr()).unwrap();
+            let answers = BufReader::new(out.try_clone().unwrap());
+            *WSJTX.lock().unwrap() = Some((out, answers));
+            *SEEN.lock().unwrap() = Some((regs.clone(), None));
+            TICK.store(0, Ordering::SeqCst);
+            let _ = say("f\n"); // WSJT-X's first poll puts Main back on a fresh IC-9700 daemon
+            assert_eq!(say("T 1\n"), "RPRT 0\n", "scene: WSJT-X keyed");
+            let engine = engine_reading(3081, mode);
+            engine.lock().unwrap().sub_read_ask(Some(
+                tempo_app::engine::sub_readback::SubReadRoute::OnRequest,
+            ));
+            engine.lock().unwrap().request_sub_read().expect("routed");
+            // 1 s of WSJT-X's over, then its unkey, then 3 s.
+            ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 200, |_| {
+                if TICK.fetch_add(1, Ordering::SeqCst) == 50 {
+                    let mut seen = SEEN.lock().unwrap();
+                    let (regs, during) = seen.as_mut().unwrap();
+                    *during = Some(count_frames(regs, (0x07, &[0xD1])));
+                    drop(seen);
+                    assert_eq!(say("T 0\n"), "RPRT 0\n");
+                }
+            });
+            let during = SEEN.lock().unwrap().take().unwrap().1;
+            *WSJTX.lock().unwrap() = None;
+            assert_eq!(
+                during,
+                Some(0),
+                "{mode:?}: no window over another program's carrier"
+            );
+            assert_eq!(
+                count_frames(&regs, (0x07, &[0xD1])),
+                1,
+                "{mode:?}: the Read reads after the unkey"
+            );
+        }
     }
 
     /// A key another program on Nexus's CAT port is counted as holding does not pause an
@@ -49542,10 +49702,13 @@ mod tests {
         use crate::civ::commands::IcomModel;
         use std::sync::atomic::{AtomicUsize, Ordering};
         static TICK: AtomicUsize = AtomicUsize::new(0);
-        for (ticks, windows) in [(50 + 60, 0), (50 + 100, 1)] {
+        for ((ticks, windows), mode) in [(50 + 60, 0), (50 + 100, 1)]
+            .into_iter()
+            .flat_map(|r| READING_MODES.map(|m| (r, m)))
+        {
             TICK.store(0, Ordering::SeqCst);
             let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
-            let engine = engine_on(3081);
+            let engine = engine_reading(3081, mode);
             engine.lock().unwrap().sub_read_ask(Some(
                 tempo_app::engine::sub_readback::SubReadRoute::OnRequest,
             ));
@@ -49557,7 +49720,7 @@ mod tests {
             assert_eq!(
                 count_frames(&regs, (0x07, &[0xD1])),
                 windows,
-                "{} ms after the unkey",
+                "{mode:?}: {} ms after the unkey",
                 (ticks - 50) * 20
             );
         }
@@ -49575,7 +49738,8 @@ mod tests {
         TICK.store(0, Ordering::SeqCst);
         let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
         *REGS.lock().unwrap() = Some(regs.clone());
-        let engine = engine_on(3081);
+        // "Slowly", the one choice with a slow read that could take the Sub back.
+        let engine = engine_reading(3081, tempo_app::settings::SubReadMode::Slowly);
         engine.lock().unwrap().sub_read_ask(Some(
             tempo_app::engine::sub_readback::SubReadRoute::OnRequest,
         ));
@@ -49630,12 +49794,15 @@ mod tests {
     #[test]
     fn the_loop_never_reads_the_sub_while_keyed() {
         use crate::civ::commands::IcomModel;
-        for (addr, icom, model) in [
+        for ((addr, icom, model), mode) in [
             (0xA2u8, IcomModel::Ic9700, 3081u32),
             (0x98, IcomModel::Ic7610, 3078),
-        ] {
+        ]
+        .into_iter()
+        .flat_map(|r| READING_MODES.map(|m| (r, m)))
+        {
             let (d, rig, regs) = civ_daemon_rig_at(addr, icom);
-            let engine = engine_on(model);
+            let engine = engine_reading(model, mode);
             {
                 let mut eng = engine.lock().unwrap();
                 let route = if addr == 0xA2 {
@@ -49652,21 +49819,21 @@ mod tests {
             assert_eq!(
                 count_frames(&regs, (0x07, &[0xD1])),
                 0,
-                "{icom:?}: no select"
+                "{icom:?}, {mode:?}: no select"
             );
             assert_eq!(
                 count_frames(&regs, (0x25, &[0x01])),
                 0,
-                "{icom:?}: no Sub dial read"
+                "{icom:?}, {mode:?}: no Sub dial read"
             );
             assert_eq!(
                 count_frames(&regs, (0x29, &[0x01, 0x15, 0x02])),
                 0,
-                "{icom:?}: no Sub S-meter read"
+                "{icom:?}, {mode:?}: no Sub S-meter read"
             );
             assert!(
                 engine.lock().unwrap().sub_read_pending(),
-                "{icom:?}: the press waits for receive time"
+                "{icom:?}, {mode:?}: the press waits for receive time"
             );
         }
     }

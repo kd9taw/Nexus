@@ -219,7 +219,10 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       // The TCI connection (Beta), under the protocol's name and the programs and radios that
       // serve it: an SDR owner searches for the program they run, or for the box in its settings.
       'tci', 'tci server', 'find tci server', 'expertsdr', 'expertsdr3', 'sunsdr', 'thetis',
-      'pihpsdr', 'anan', 'hermes lite', 'sdr program', 'websocket', '50001', '40001'],
+      'pihpsdr', 'anan', 'hermes lite', 'sdr program', 'websocket', '50001', '40001',
+      // "Read the sub receiver", under what an IC-9700 owner sees: the panel flicking to Sub.
+      'sub receiver', 'read the sub receiver', 'second receiver', 'dual receiver', 'sub band',
+      'flicker', 'ic-9700'],
   },
   {
     id: 'rig-advanced',

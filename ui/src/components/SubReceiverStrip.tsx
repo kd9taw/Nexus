@@ -26,14 +26,18 @@
 //     keeps meters per host);
 //   · a Read button where each read moves the radio's selection (`onRequest`), so the operator
 //     decides when it does;
+//   · the operator's "Read the sub receiver" choice (`receivers.subReadMode`: Off / On request
+//     only / Slowly, operator ruling 2026-12-01), the same setting as Settings ▸ Rig & CAT's,
+//     and with Off a line saying nothing is read and how to turn it on — and no Read;
 //   · the Sub's rows the table offers (`subChainControls`): RF, AF and squelch where the vendor
 //     table credits the Sub with the stage (D7) and the CAT path can name the Sub — each one
 //     showing what the radio last REPORTED or ACCEPTED, whichever is newer;
 //   · one line for each honest "no": a level NOT CONFIRMED for the Sub (never "not on this
 //     radio"), and how the values are known: set and not read back, or read on request.
 import { useEffect, useRef, useState } from 'react'
-import type { AppSnapshot, RadioStatus, ReceiverStatus } from '../types'
+import type { AppSnapshot, RadioStatus, ReceiverStatus, SubReadMode } from '../types'
 import { readSubReceiver, setSubLevel } from '../api'
+import { patchSettings } from '../settings/patch'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
 import { formatDialMhz } from './FrequencyReadout'
@@ -94,12 +98,21 @@ export function SubReceiverStrip({
   const unconfirmed = subUnconfirmedPlates(state)
   const dial = sub.dialMhz
   const route = receivers.subReadRoute ?? null
+  // The operator's choice; absent from a station older than it, which read as Slowly does.
+  const mode = receivers.subReadMode ?? null
+  const off = mode === 'off'
   // The commanded sideband while a split rides the Sub; otherwise the mode the radio reports.
   const modeTag = sub.sideband ?? sub.rigMode ?? null
   const read = () => {
     void readSubReceiver()
       .then((s) => onSnap?.(s))
       .catch(() => pushToast(t('phone.sub.read.failed'), 'error'))
+  }
+  // That one setting, over the settings the station holds when it is saved (`patchSettings`).
+  const choose = (next: SubReadMode) => {
+    void patchSettings(() => ({ subReadMode: next }))
+      .then((s) => onSnap?.(s))
+      .catch(() => pushToast(t('settings.save.failed'), 'error'))
   }
   return (
     <div className="ph-chain ph-subrx" role="group" aria-label={t('phone.sub.aria')} data-receiver="sub">
@@ -108,7 +121,15 @@ export function SubReceiverStrip({
         <span
           className="ph-subrx-dial mono"
           data-sub-dial
-          title={dial != null ? undefined : route ? t('phone.sub.dial.notYet') : t('phone.sub.dial.unread')}
+          title={
+            dial != null
+              ? undefined
+              : off
+                ? t('phone.sub.dial.off')
+                : route
+                  ? t('phone.sub.dial.notYet')
+                  : t('phone.sub.dial.unread')
+          }
         >
           {dial == null ? DASH : formatDialMhz(dial)}
         </span>
@@ -119,7 +140,7 @@ export function SubReceiverStrip({
             {sLabel(sub.smeterDb)}
           </span>
         ) : null}
-        {route === 'onRequest' ? (
+        {route === 'onRequest' && !off ? (
           <button
             type="button"
             className="settings-linkbtn"
@@ -130,6 +151,20 @@ export function SubReceiverStrip({
           >
             {t('phone.sub.read')}
           </button>
+        ) : null}
+        {route != null && mode != null ? (
+          <select
+            className="theme-chip"
+            data-sub-read-mode
+            aria-label={t('phone.sub.readMode.aria')}
+            title={t('phone.sub.readMode.title')}
+            value={mode}
+            onChange={(e) => choose(e.target.value as SubReadMode)}
+          >
+            <option value="off">{t('phone.sub.readMode.off')}</option>
+            <option value="onRequest">{t('phone.sub.readMode.onRequest')}</option>
+            <option value="slowly">{t('phone.sub.readMode.slowly')}</option>
+          </select>
         ) : null}
       </span>
       {rows.map((c) => (
@@ -148,9 +183,13 @@ export function SubReceiverStrip({
           {t('phone.sub.unconfirmed', { plates: unconfirmed.join(' · ') })}
         </p>
       )}
-      {route === 'onRequest' ? (
+      {off ? (
+        <p className="ph-chain-absent" role="note" data-sub-read-off>
+          {t('phone.sub.readOff')}
+        </p>
+      ) : route === 'onRequest' ? (
         <p className="ph-chain-absent" role="note">
-          {t('phone.sub.readOnRequest')}
+          {mode === 'onRequest' ? t('phone.sub.readOnRequestOnly') : t('phone.sub.readOnRequest')}
         </p>
       ) : route == null && rows.length > 0 ? (
         <p className="ph-chain-absent" role="note">

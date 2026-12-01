@@ -15,10 +15,20 @@
 //! - **[`SubReadRoute::OnRequest`]** — every read SELECTS the Sub band, reads it and hands the
 //!   selection back (the IC-9700, which has no band-directed form: A7508-3EX-4 stops at `28`).
 //!   Operator ruling (2026-11-30): "On request, or slowly while the dial is still". So it runs
-//!   when the operator presses Read, or every [`SUB_STILL_READ_MS`] once Main's dial has not
-//!   moved for [`SUB_DIAL_STILL_MS`] — never at the normal poll rate, and never while the
-//!   operator is tuning, because a MAIN DIAL turn that lands inside the Sub window tunes the
-//!   Sub.
+//!   when the operator presses Read, or — only when the operator chose
+//!   [`SubReadMode::Slowly`] — every [`SUB_STILL_READ_MS`] once Main's dial has not moved for
+//!   [`SUB_DIAL_STILL_MS`]: never at the normal poll rate, and never while the operator is
+//!   tuning, because a MAIN DIAL turn that lands inside the Sub window tunes the Sub.
+//!
+//! ## The operator's choice ([`SubReadMode`], `Settings::sub_read_mode`)
+//! Operator ruling (2026-12-01): "Add a choice, default 'On request only'". Each mode only turns
+//! reads DOWN; none adds a command, and none touches a transmit path or the daemon's key gate:
+//! - **Off** — nothing reads the Sub, on either route, not even Read ([`SubReadRefusal::Off`]).
+//!   [`Engine::sub_read_ask`] still records the route, so the Sub row can say reads are off,
+//!   and drops the last reading, which nothing refreshes any more.
+//! - **On request only** (the default) — a read that moves the selection runs only on Read. A
+//!   Live Sub moves nothing and reads on as before.
+//! - **Slowly** — the slow read as well (the behaviour before the choice).
 //!
 //! [`sub_read_due`] is that rule, pure, so it is tested without a clock.
 //!
@@ -41,6 +51,7 @@
 
 use super::Engine;
 use crate::dualrx;
+pub use crate::settings::SubReadMode;
 
 /// How often a [`SubReadRoute::Live`] Sub's read cycle starts, ms. The Sub row is a monitor, not
 /// a tuning aid: once a second keeps its S-meter alive without adding a meter's worth of CAT
@@ -170,6 +181,9 @@ impl SubReading {
 
 /// Is a Sub read due now? Pure — the radio loop passes its clock.
 ///
+/// - `mode`: the operator's choice. A selecting read runs on its own only under
+///   [`SubReadMode::Slowly`]; [`SubReadMode::Off`] reads nothing, asked or not (the engine
+///   offers no ask then, and this says the same).
 /// - `requested`: the operator pressed Read. Due at once on either route.
 /// - `last_read_ms`: when the last read went out, `None` before the first.
 /// - `dial_still_ms`: how long Main's dial has not moved.
@@ -178,18 +192,26 @@ impl SubReading {
 /// keyed, no over is running and the CAT link is healthy; a request waits for those.
 pub fn sub_read_due(
     route: SubReadRoute,
+    mode: SubReadMode,
     requested: bool,
     now_ms: f64,
     last_read_ms: Option<f64>,
     dial_still_ms: f64,
 ) -> bool {
+    if mode == SubReadMode::Off {
+        return false;
+    }
     if requested {
         return true;
     }
     let since = last_read_ms.map_or(f64::INFINITY, |t| now_ms - t);
     match route {
         SubReadRoute::Live => since >= SUB_LIVE_READ_MS,
-        SubReadRoute::OnRequest => dial_still_ms >= SUB_DIAL_STILL_MS && since >= SUB_STILL_READ_MS,
+        SubReadRoute::OnRequest => {
+            mode == SubReadMode::Slowly
+                && dial_still_ms >= SUB_DIAL_STILL_MS
+                && since >= SUB_STILL_READ_MS
+        }
     }
 }
 
@@ -200,6 +222,8 @@ pub enum SubReadRefusal {
     NoSub,
     /// The CAT path serving the radio cannot read the Sub, or the radio loop has not said yet.
     NoRoute,
+    /// The operator turned Sub reads off ([`SubReadMode::Off`]).
+    Off,
 }
 
 impl std::fmt::Display for SubReadRefusal {
@@ -207,6 +231,9 @@ impl std::fmt::Display for SubReadRefusal {
         match self {
             SubReadRefusal::NoSub => f.write_str("this radio has no sub receiver Nexus can read"),
             SubReadRefusal::NoRoute => f.write_str("this connection cannot read the sub receiver"),
+            SubReadRefusal::Off => f.write_str(
+                "reading the sub receiver is turned off (Settings, Rig & CAT, Read the sub receiver)",
+            ),
         }
     }
 }
@@ -219,6 +246,8 @@ pub struct SubReadAsk {
     pub requested: bool,
     /// How this path reaches the Sub.
     pub route: SubReadRoute,
+    /// The operator's choice ([`SubReadMode`]); never [`SubReadMode::Off`], which offers no ask.
+    pub mode: SubReadMode,
 }
 
 /// The Sub's read-back state for one (radio id, Hamlib model).
@@ -293,9 +322,13 @@ impl Engine {
         if !self.sub_offered() {
             return Err(SubReadRefusal::NoSub);
         }
+        let off = self.settings.sub_read_mode == SubReadMode::Off;
         let rb = self.sub_readback.for_owner(owner);
         if rb.route.is_none() {
             return Err(SubReadRefusal::NoRoute);
+        }
+        if off {
+            return Err(SubReadRefusal::Off);
         }
         rb.requested = true;
         Ok(())
@@ -303,22 +336,29 @@ impl Engine {
 
     /// The radio loop's side, every poll: record how the CAT path serving the radio reads the
     /// Sub (`None` = it cannot), and say what a read now would be for. `None` back = nothing to
-    /// read: no Sub offered, or no route. A path that cannot read forgets the last reading, so a
-    /// value nothing can refresh is never shown as the radio's.
+    /// read: no Sub offered, no route, or the operator turned Sub reads off
+    /// ([`SubReadMode::Off`], whose route is still recorded so the Sub row can say so). A path
+    /// that cannot read, or may not, forgets the last reading, so a value nothing can refresh is
+    /// never shown as the radio's.
     pub fn sub_read_ask(&mut self, route: Option<SubReadRoute>) -> Option<SubReadAsk> {
         let owner = self.sub_read_owner();
         let offered = self.sub_offered();
+        let mode = self.settings.sub_read_mode;
         let rb = self.sub_readback.for_owner(owner);
         let route = route.filter(|_| offered);
         rb.route = route;
-        if route.is_none() {
+        if route.is_none() || mode == SubReadMode::Off {
             rb.reading = None;
             rb.requested = false;
+        }
+        if mode == SubReadMode::Off {
+            return None;
         }
         Some(SubReadAsk {
             owner,
             requested: rb.requested,
             route: route?,
+            mode,
         })
     }
 
@@ -416,24 +456,26 @@ mod tests {
     /// slowly with the dial still — never while the knob is moving, whatever the clock says.
     #[test]
     fn a_selecting_sub_is_read_only_on_request_or_slowly_while_the_dial_is_still() {
+        use SubReadMode::Slowly;
         use SubReadRoute::*;
         // Live: the first read at once, then once a second.
-        assert!(sub_read_due(Live, false, 0.0, None, 0.0));
-        assert!(!sub_read_due(Live, false, 999.0, Some(0.0), 0.0));
-        assert!(sub_read_due(Live, false, 1_000.0, Some(0.0), 0.0));
+        assert!(sub_read_due(Live, Slowly, false, 0.0, None, 0.0));
+        assert!(!sub_read_due(Live, Slowly, false, 999.0, Some(0.0), 0.0));
+        assert!(sub_read_due(Live, Slowly, false, 1_000.0, Some(0.0), 0.0));
         // On request: a press is due at once, dial moving or not.
-        assert!(sub_read_due(OnRequest, true, 10.0, Some(0.0), 0.0));
+        assert!(sub_read_due(OnRequest, Slowly, true, 10.0, Some(0.0), 0.0));
         // …and nothing else is due while the dial moves, however long since the last read.
         for still in [0.0, 1_000.0, 2_999.0] {
             assert!(
-                !sub_read_due(OnRequest, false, 1e9, Some(0.0), still),
+                !sub_read_due(OnRequest, Slowly, false, 1e9, Some(0.0), still),
                 "dial still only {still} ms"
             );
         }
         // Still: slowly — once per SUB_STILL_READ_MS, never at the Live cadence.
-        assert!(sub_read_due(OnRequest, false, 0.0, None, 3_000.0));
+        assert!(sub_read_due(OnRequest, Slowly, false, 0.0, None, 3_000.0));
         assert!(!sub_read_due(
             OnRequest,
+            Slowly,
             false,
             1_000.0,
             Some(0.0),
@@ -441,12 +483,102 @@ mod tests {
         ));
         assert!(!sub_read_due(
             OnRequest,
+            Slowly,
             false,
             4_999.0,
             Some(0.0),
             60_000.0
         ));
-        assert!(sub_read_due(OnRequest, false, 5_000.0, Some(0.0), 60_000.0));
+        assert!(sub_read_due(
+            OnRequest,
+            Slowly,
+            false,
+            5_000.0,
+            Some(0.0),
+            60_000.0
+        ));
+    }
+
+    /// ⭐ THE OPERATOR'S CHOICE (ruling 2026-12-01). "On request only", the default: an IC-9700's
+    /// Sub is read on Read and never on its own, however long the dial sits still; a Live Sub
+    /// moves nothing and reads on. "Off": nothing is due, a Read included, on either route.
+    #[test]
+    fn the_choice_turns_the_slow_read_off_by_default_and_every_read_off_when_off() {
+        use SubReadRoute::*;
+        assert_eq!(SubReadMode::default(), SubReadMode::OnRequest);
+        let on_request = SubReadMode::OnRequest;
+        // On request only: a press is due at once…
+        assert!(sub_read_due(
+            OnRequest,
+            on_request,
+            true,
+            10.0,
+            Some(0.0),
+            0.0
+        ));
+        // …and nothing else, however still the dial and however long since the last read.
+        for (now, last, still) in [
+            (0.0, None, 3_000.0),
+            (5_000.0, Some(0.0), 60_000.0),
+            (1e9, Some(0.0), 1e9),
+        ] {
+            assert!(
+                !sub_read_due(OnRequest, on_request, false, now, last, still),
+                "an unasked selecting read at {now} ms"
+            );
+        }
+        // A Live Sub moves nothing: it reads on its cadence as before.
+        assert!(sub_read_due(Live, on_request, false, 0.0, None, 0.0));
+        assert!(sub_read_due(
+            Live,
+            on_request,
+            false,
+            1_000.0,
+            Some(0.0),
+            0.0
+        ));
+        // Off: nothing, asked or not, on either route.
+        for route in [Live, OnRequest] {
+            for requested in [false, true] {
+                assert!(!sub_read_due(
+                    route,
+                    SubReadMode::Off,
+                    requested,
+                    1e9,
+                    None,
+                    1e9
+                ));
+            }
+        }
+    }
+
+    /// Off in the engine: Read is refused with its own reason, the loop is offered no ask, the
+    /// last reading is dropped (nothing refreshes it), and the route is still recorded so the Sub
+    /// row can say reads are off. Turned back on, Read works again.
+    #[test]
+    fn off_refuses_read_offers_no_ask_and_drops_the_reading() {
+        let mut e = station(3081, "general", "phone", 145.500, "2m", "FM"); // IC-9700
+        let ask = e
+            .sub_read_ask(Some(SubReadRoute::OnRequest))
+            .expect("offered");
+        assert_eq!(ask.mode, SubReadMode::OnRequest, "the default");
+        e.observe_sub_reading(ask, Some(reading(435_100_000)));
+        assert_eq!(e.request_sub_read(), Ok(()));
+        e.settings.sub_read_mode = SubReadMode::Off;
+        assert!(e.sub_read_ask(Some(SubReadRoute::OnRequest)).is_none());
+        assert!(!e.sub_read_pending(), "a pending press is dropped too");
+        assert_eq!(e.request_sub_read(), Err(SubReadRefusal::Off));
+        assert!(e.sub_reading().is_none(), "nothing refreshes it any more");
+        assert_eq!(e.sub_read_route(), Some(SubReadRoute::OnRequest));
+        let dto = e.receivers_dto();
+        assert_eq!(dto.sub_read_mode, Some(SubReadMode::Off));
+        assert!(e.receivers().sub.expect("Sub").dial_mhz.is_none());
+        e.settings.sub_read_mode = SubReadMode::Slowly;
+        let ask = e
+            .sub_read_ask(Some(SubReadRoute::OnRequest))
+            .expect("on again");
+        assert_eq!(ask.mode, SubReadMode::Slowly);
+        assert_eq!(e.request_sub_read(), Ok(()));
     }
 
     /// ⭐ A READING FILLS THE SUB — dial, band, mode, S-meter and levels — and Main is untouched.

@@ -251,6 +251,7 @@ impl Engine {
             // Only where a route exists, so a Sub nothing can read keeps the snapshot it had.
             dto.sub_read_route = self.sub_read_route().map(crate::dto::SubReadRouteDto::from);
             dto.sub_read_pending = dto.sub_read_route.map(|_| self.sub_read_pending());
+            dto.sub_read_mode = dto.sub_read_route.map(|_| self.settings.sub_read_mode);
         }
         dto
     }
