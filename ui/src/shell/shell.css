@@ -64,6 +64,13 @@
 .shell-bar[data-fit='6'] > .utc-clock .utc-time {
   font-size: calc(15px * var(--text-scale));
 }
+/* …and at the last level, with the brand word, the UTC clock's unit word: its tooltip still says UTC, and the
+   narrowest window (xs, below) drops it the same way. It is what makes room for the layout switch on the Logbook in
+   French and Russian at 1366 px with Satellites an area of its own (shell-probe, promise 2). A second clock (local
+   time) keeps its word, so the two are never told apart by place alone. */
+.shell-bar[data-fit='6'] > .utc-clock:not(.local-clock) .utc-label {
+  display: none;
+}
 .shell-bar > .shell-brand,
 .shell-bar > .mycall,
 .shell-bar > .radio-switcher,
