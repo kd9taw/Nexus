@@ -205,7 +205,7 @@ async function measure([size, scale], extra = {}, css = null, after = null, init
       if (last && JSON.stringify(m) === JSON.stringify(last)) break
       last = m
     }
-    let outside, editing
+    let outside, editing, boards
     if (edit) {
       // The head's divider is a control only while the board is edited: read its box first, then begin edit mode as an
       // operator does (Boards ▸ Edit this board…), with the real mouse.
@@ -217,6 +217,17 @@ async function measure([size, scale], extra = {}, css = null, after = null, init
       if (menu) await click(menu)
       let item = null
       for (let i = 0; i < 20 && !item; i++) { await sleep(100); item = await centre('[role="menuitem"]', 'Edit this board') }
+      // A capped menu (menuClear.ts) scrolls inside itself: as an operator does, the wheel over it until the row is in
+      // sight, and the click where the row then is.
+      const view = () => evaluate(`(() => { const i = [...document.querySelectorAll('[role="menuitem"]')].find((e) => (e.textContent ?? '').includes('Edit this board')); const m = i?.closest('[role="menu"]'); if (!i || !m) return null; const a = i.getBoundingClientRect(), b = m.getBoundingClientRect(); return { down: a.top > b.top, menu: [b.left + b.width / 2, b.top + b.height / 2], inside: a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5, whole: m.scrollHeight <= m.clientHeight + 1 } })()`)
+      // Whether the menu opened whole (nothing capped, nothing to scroll) and how many turns of the wheel the row took.
+      boards = item ? { whole: (await view())?.whole ?? null, wheels: 0 } : null
+      for (let i = 0, v = item && (await view()); v && !v.inside && i < 20; i++, v = await view()) {
+        boards.wheels++
+        await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: v.menu[0], y: v.menu[1], deltaX: 0, deltaY: v.down ? 60 : -60, pointerType: 'mouse' })
+        await sleep(100)
+      }
+      if (item) item = await centre('[role="menuitem"]', 'Edit this board')
       if (item) await click(item)
       editing = false
       for (let i = 0; i < 30 && !editing; i++) { await sleep(100); editing = await evaluate(`document.querySelector('main.board-frame[data-frame="rtty"][data-board-editing]') != null`) }
@@ -235,7 +246,7 @@ async function measure([size, scale], extra = {}, css = null, after = null, init
     }
     if (after) m.after = await evaluate(after)
     // Read before the resize re-measured the page.
-    if (edit) Object.assign(m, { outside, editing })
+    if (edit) Object.assign(m, { outside, editing, boards })
     return m
   } finally {
     await browser.call('Target.closeTarget', { targetId })
@@ -388,6 +399,7 @@ try {
     const r = dividerRed(tagOf(size), d)
     if (r) red(r)
     else console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} outside edit mode the divider's box is inert (${JSON.stringify(m.outside)}); in edit mode, after a resize, it announces ${d.now} (${d.min}–${d.max}) for a ${d.row} px row`)
+    console.log(`rttyfit-probe: ${tagOf(size).padEnd(22)} Boards menu ${m.boards?.whole ? 'opened whole' : 'opened capped'}; Edit this board… took ${m.boards?.wheels ?? '?'} turns of the wheel`)
     liveInEdit ??= await measure(size, {}, null, SEAM, null, false, true).then((e) => e?.after ?? null)
   }
   // THE DIVIDER'S CONTROLS: the waterfall's cell planted 30 px tall, which its divider does not announce; and the box read
