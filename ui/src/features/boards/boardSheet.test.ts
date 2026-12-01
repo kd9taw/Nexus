@@ -82,7 +82,7 @@ function winner(block: Array<[string, string]>, prop: string): string | null {
 
 const BOARD = ['board-frame', 'board-head', 'board-canvas', 'board-cell', 'board-widget', 'board-pane'] as const
 /** The edit layer's three (cockpit-panes.css, THE EDIT LAYER): one rule each too. */
-const EDIT = ['board-edit-cap', 'board-edit-tag', 'board-edit-guide', 'board-palette', 'board-edit-bar', 'board-edit-ghost'] as const
+const EDIT = ['board-edit-cap', 'board-edit-tag', 'board-edit-guide', 'board-palette', 'board-edit-handle', 'board-edit-ghost'] as const
 const of = (cls: string, prop: string, css = SHEET) => winner(block(css, cls), prop)
 
 /** A sheet with one declaration of one board rule changed: what a control runs a guard against. */
@@ -155,12 +155,12 @@ describe('the edit layer: six classes, one rule each, none of them in flow', () 
     expect(drawer(broken('board-palette', 'width: var(--board-palette-width, min(22em, 100%))', 'width: 22em'))).toBe(false)
   })
 
-  it('a divider is out of flow in the canvas, placed by data alone, and takes the touch itself', () => {
-    expect(of('board-edit-bar', 'position')).toBe('absolute')
+  it('a handle is out of flow in its region, placed by data alone, and takes the touch itself', () => {
+    expect(of('board-edit-handle', 'position')).toBe('absolute')
     // Its place is inline (measured): the rule gives it none, so no rule can put it anywhere.
-    for (const side of ['top', 'right', 'bottom', 'left', 'width', 'height']) expect(of('board-edit-bar', side), side).toBeNull()
-    expect(of('board-edit-bar', 'touch-action')).toBe('none')
-    expect(Number(of('board-edit-bar', 'z-index'))).toBeLessThan(4)
+    for (const side of ['top', 'right', 'bottom', 'left', 'width', 'height']) expect(of('board-edit-handle', side), side).toBeNull()
+    expect(of('board-edit-handle', 'touch-action')).toBe('none')
+    expect(Number(of('board-edit-handle', 'z-index'))).toBeLessThan(4)
   })
 
   it('the ghost of a drag is out of flow, placed by data alone, and takes no pointer', () => {

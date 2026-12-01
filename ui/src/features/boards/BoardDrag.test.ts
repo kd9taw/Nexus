@@ -10,13 +10,13 @@ import { setBoardEditApi, type BoardEditApi } from './boardEditMode'
 const R = { left: 100, top: 200, width: 400, height: 200 }
 
 describe('the zones of a panel', () => {
-  it('its left and right quarters split its column, its top and bottom are places in its stack, its centre makes a tab pair', () => {
+  it('its left and right quarters split its column, its top and bottom are places in its stack, its middle swaps the two, its title bar makes a tab pair', () => {
     expect(zoneOf(R, 110, 300).zone).toBe('left')
     expect(zoneOf(R, 490, 300).zone).toBe('right')
     expect(zoneOf(R, 300, 210).zone).toBe('top')
     expect(zoneOf(R, 300, 390).zone).toBe('bottom')
     expect(zoneOf(R, 300, 300).zone).toBe('centre')
-    // The ghost shows the half the panel would take, or the whole panel for a tab.
+    // The ghost shows the half the panel would take, or the whole panel for a swap.
     expect(zoneOf(R, 110, 300).box).toEqual({ left: 100, top: 200, width: 200, height: 200 })
     expect(zoneOf(R, 490, 300).box).toEqual({ left: 300, top: 200, width: 200, height: 200 })
     expect(zoneOf(R, 300, 390).box).toEqual({ left: 100, top: 300, width: 400, height: 100 })
@@ -25,7 +25,8 @@ describe('the zones of a panel', () => {
     expect(targetOf('right', 'k')).toEqual({ to: 'split', anchor: 'k', side: 'right' })
     expect(targetOf('top', 'k')).toEqual({ to: 'stack', anchor: 'k', where: 'before' })
     expect(targetOf('bottom', 'k')).toEqual({ to: 'stack', anchor: 'k', where: 'after' })
-    expect(targetOf('centre', 'k')).toEqual({ to: 'tab', anchor: 'k' })
+    expect(targetOf('centre', 'k')).toEqual({ to: 'swap', anchor: 'k' })
+    expect(targetOf('title', 'k')).toEqual({ to: 'tab', anchor: 'k' })
   })
 
   it('the canvas’s own edge is a few pixels wide, and nothing outside the canvas is an edge', () => {
@@ -43,11 +44,11 @@ describe('the zones of a panel', () => {
 function frame(parked = false) {
   document.body.innerHTML = `
     <main class="board-frame">
-      <div class="board-head" data-edit-tier="lg"><div class="board-widget"><div class="board-edit-cap" data-edit-item="headItem"></div></div></div>
+      <div class="board-head" data-edit-tier="lg"><div class="board-widget" data-item="headItem" data-widget="headItem"><div class="board-edit-cap" data-edit-item="headItem"></div></div></div>
       <div class="cockpit-txstrip"><button>Stop TX</button></div>
       <div class="board-canvas" data-edit-tier="lg">
-        <div class="board-widget"><div class="board-edit-cap" data-edit-item="a"></div></div>
-        <div class="board-widget"><div class="board-edit-cap" data-edit-item="b"></div></div>
+        <div class="board-widget" data-item="a" data-widget="a"><div class="board-edit-cap" data-edit-item="a"><div class="board-edit-tag"></div></div></div>
+        <div class="board-widget" data-item="b" data-widget="b"><div class="board-edit-cap" data-edit-item="b"><div class="board-edit-tag"></div></div></div>
         <aside class="board-palette"></aside>
       </div>
       <div class="cockpit-txdock"><button>Tx1</button></div>
@@ -56,6 +57,8 @@ function frame(parked = false) {
   const q = (sel: string) => main.querySelector<HTMLElement>(sel)!
   const rect = (el: HTMLElement, left: number, top: number, width: number, height: number) => {
     el.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) })
+    // A cap covers its widget frame: the frame is the same box.
+    if (el.classList.contains('board-edit-cap') && el.parentElement) el.parentElement.getBoundingClientRect = el.getBoundingClientRect
   }
   rect(q('.board-head'), 0, 0, 1000, 100)
   rect(q('[data-edit-item="headItem"]'), 0, 0, 1000, 100)
@@ -80,14 +83,53 @@ function frame(parked = false) {
 describe('the place under the pointer', () => {
   it('a zone of a panel in the canvas or the head, an edge of the canvas; nothing over the strip, the dock or the panel carried', () => {
     const { main } = frame()
-    expect(placeAt(main, 250, 360, null)).toMatchObject({ target: { to: 'tab', anchor: 'a' }, at: { region: 'canvas', tier: 'lg' } })
+    expect(placeAt(main, 250, 360, null)).toMatchObject({ target: { to: 'swap', anchor: 'a' }, at: { region: 'canvas', tier: 'lg' } })
     expect(placeAt(main, 960, 360, null)?.target).toEqual({ to: 'split', anchor: 'b', side: 'right' })
     expect(placeAt(main, 5, 360, null)?.target).toEqual({ to: 'edge', side: 'left' })
-    expect(placeAt(main, 500, 50, null)).toMatchObject({ target: { to: 'tab', anchor: 'headItem' }, at: { region: 'head', tier: 'lg' } })
+    expect(placeAt(main, 500, 50, null)).toMatchObject({ target: { to: 'swap', anchor: 'headItem' }, at: { region: 'head', tier: 'lg' } })
     expect(placeAt(main, 500, 130, null), 'the transmit strip is a place').toBeNull()
     expect(placeAt(main, 500, 600, null), 'the dock is a place').toBeNull()
     expect(placeAt(main, 250, 360, 'a'), 'a panel is a place for itself').toBeNull()
     expect(placeAt(main, 2000, 2000, null)).toBeNull()
+  })
+})
+
+describe('a panel’s title bar, and a board outside edit mode', () => {
+  it('a drop on a panel’s title bar is a tab with it, wherever on the bar; the rest of the panel keeps its zones', () => {
+    const { main, q } = frame()
+    const tag = q('[data-edit-item="a"] .board-edit-tag')
+    const under = document.elementFromPoint
+    // The pointer on the title bar of `a`, near its left end (which would be the left quarter of the panel).
+    document.elementFromPoint = (x: number, y: number) => (y < 200 && x < 480 && x > 20 ? tag : under.call(document, x, y))
+    expect(placeAt(main, 30, 190, null)).toMatchObject({ target: { to: 'tab', anchor: 'a' }, box: { left: 20, top: 180, width: 460, height: 360 } })
+    expect(placeAt(main, 250, 190, null)?.target).toEqual({ to: 'tab', anchor: 'a' })
+    expect(placeAt(main, 250, 360, null)?.target).toEqual({ to: 'swap', anchor: 'a' })
+  })
+
+  it('outside edit mode a panel is a place by its own frame (it has no cap), and ONLY in the canvas: the head says nothing of where it is, so it is no place', () => {
+    const { main, q } = frame()
+    for (const cap of main.querySelectorAll('.board-edit-cap')) {
+      const frameEl = cap.parentElement!
+      const r = cap.getBoundingClientRect()
+      frameEl.getBoundingClientRect = () => r
+      cap.remove()
+    }
+    document.elementsFromPoint = (x: number, y: number) =>
+      ['.cockpit-txstrip', '.cockpit-txdock', '[data-item="headItem"]', '.board-head', '[data-item="a"]', '[data-item="b"]', '.board-canvas'].map(q).filter((el) => {
+        const r = el.getBoundingClientRect()
+        return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+      })
+    document.elementFromPoint = (x: number, y: number) => document.elementsFromPoint(x, y)[0] ?? null
+    // With no cap and no word that the board takes gestures, nothing is a place (a stock board outside edit mode).
+    expect(placeAt(main, 250, 360, null)).toBeNull()
+    // The canvas of a board of the operator's own says so; its head does not say where it is at all.
+    q('.board-canvas').setAttribute('data-board-live', '')
+    q('.board-head').removeAttribute('data-edit-tier')
+    expect(placeAt(main, 250, 360, null)?.target).toEqual({ to: 'swap', anchor: 'a' })
+    expect(placeAt(main, 960, 360, null)?.target).toEqual({ to: 'split', anchor: 'b', side: 'right' })
+    expect(placeAt(main, 500, 50, null), 'the head is a place outside edit mode').toBeNull()
+    expect(placeAt(main, 500, 130, null), 'the transmit strip is a place').toBeNull()
+    expect(placeAt(main, 500, 600, null), 'the dock is a place').toBeNull()
   })
 })
 
@@ -102,12 +144,12 @@ describe('a strip or a dock parked over the canvas', () => {
     // The canvas's own edge under the dock is no edge either.
     expect(placeAt(main, 5, 600, null)).toBeNull()
     // Clear of both, the same panel is a place.
-    expect(placeAt(main, 250, 360, null)?.target).toEqual({ to: 'tab', anchor: 'a' })
+    expect(placeAt(main, 250, 360, null)?.target).toEqual({ to: 'swap', anchor: 'a' })
   })
 
   it('a panel carried onto the parked dock and let go there drops nothing and draws no ghost', () => {
     const move = vi.fn(() => true)
-    setBoardEditApi({ frame: 'ft', paused: false, move } as unknown as BoardEditApi)
+    setBoardEditApi({ frame: 'ft', place: 'ft', paused: false, nameOf: (w: string) => w, move } as unknown as BoardEditApi)
     const { main } = frame(true)
     const pointer = (type: string, x: number, y: number) => window.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: y, pointerId: 1 }))
     watchBoardDrag({ button: 0, clientX: 750, clientY: 130 + 60, currentTarget: null }, { kind: 'panel', key: 'b' }, main)
@@ -123,7 +165,7 @@ describe('a strip or a dock parked over the canvas', () => {
 
 describe('a drag, from press to release', () => {
   const move = vi.fn((_source: unknown, _target: unknown, _at: unknown, _dry?: boolean) => true)
-  const api = (over: Partial<BoardEditApi> = {}) => ({ frame: 'ft', paused: false, move, ...over }) as unknown as BoardEditApi
+  const api = (over: Partial<BoardEditApi> = {}) => ({ frame: 'ft', place: 'ft', paused: false, nameOf: (w: string) => `<${w}>`, move, ...over }) as unknown as BoardEditApi
   const pointer = (type: string, x: number, y: number) => window.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: y, pointerId: 1 }))
   const applied = () => move.mock.calls.filter((c) => c[3] !== true)
   beforeEach(() => {
@@ -160,7 +202,7 @@ describe('a drag, from press to release', () => {
     // The drawer is tucked away for the drag.
     expect(q('.board-palette').style.visibility).toBe('hidden')
     pointer('pointerup', 750, 360)
-    expect(applied().map((c) => [c[0], c[1]])).toEqual([[{ kind: 'panel', key: 'a' }, { to: 'tab', anchor: 'b' }]])
+    expect(applied().map((c) => [c[0], c[1]])).toEqual([[{ kind: 'panel', key: 'a' }, { to: 'swap', anchor: 'b' }]])
     expect(main.querySelector('.board-edit-ghost')).toBeNull()
     expect([q('.board-palette').style.visibility, main.hasAttribute('data-board-dragging'), document.body.classList.contains('resizing')]).toEqual(['', false, false])
   })

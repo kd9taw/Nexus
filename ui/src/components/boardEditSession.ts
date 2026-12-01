@@ -28,14 +28,15 @@ import { t } from '../i18n'
 import { pushToast } from '../toast'
 import {
   addWidget,
+  arrangeForSize,
   moveWidget,
+  panelAcross,
+  panelSize,
   pushEdit,
   redoEdit,
   removeWidget,
-  resizeColumnOf,
-  resizeColumns,
-  resizeRows,
-  resizeStack,
+  resizeEdge,
+  resizePanel,
   restoreBoard,
   revertEdits,
   setHeadFill,
@@ -49,7 +50,7 @@ import {
   type EditResult,
   type MoveTarget,
 } from '../features/boards/boardEdit'
-import { setBoardEditApi, type BoardEditApi, type BoardEditAt, type DividerRef, type DragSource, type OptionView, type PaletteEntry } from '../features/boards/boardEditMode'
+import { onArrangeRequest, setBoardEditApi, type BoardEditApi, type BoardEditAt, type DragSource, type EdgeSteps, type OptionView, type PaletteEntry, type ResizeOutcome } from '../features/boards/boardEditMode'
 import { CELL_MIN_EM, type BoardTier } from '../features/boards/boardGrid'
 import { clampOption, isFactoryBoardId, widgetAllowed, type Board, settingsOf } from '../features/boards/boardSchema'
 import { isOperatingFrame, type FrameId } from '../features/boards/frames'
@@ -96,6 +97,9 @@ export interface BoardEditSession {
   palette: boolean
   /** The panel the layer is asked to bring into view and focus (see `BoardEditApi.reveal`). */
   reveal: { key: string; n: number } | null
+  /** Where the canvas draws the arrangement merged, the window being too narrow for its own columns; null where it
+   *  draws them as they are. The bar then offers to keep what is shown as this size's arrangement. */
+  narrowed: BoardEditAt | null
 }
 
 let session: BoardEditSession | null = null
@@ -120,16 +124,22 @@ function publish(): void {
         nameOf,
         select: selectInBoardEdit,
         remove: removeInBoardEdit,
-        widen: (key, units, at) => void change((b, ctx) => resizeColumnOf(b, key, units, ctx, at.tier, at.region), at, () => (units > 0 ? t('boardEdit.said.wider', { name: nameOfKey(s, key) }) : t('boardEdit.said.narrower', { name: nameOfKey(s, key) }))),
-        heighten: (key, steps, at) => void change((b, ctx) => resizeStack(b, key, steps, ctx, at.tier, at.region), at, () => (steps > 0 ? t('boardEdit.said.taller', { name: nameOfKey(s, key) }) : t('boardEdit.said.shorter', { name: nameOfKey(s, key) }))),
+        // The keyboard's width and height steps are the panel's own edges: its right edge (its left where the right is
+        // the canvas's), its bottom edge (its top where nothing below it can give way).
+        widen: (key, units, at) => void change((b, ctx) => stepEdge(b, key, ['right', 'left'], units, ctx, at), at, () => (units > 0 ? t('boardEdit.said.wider', { name: nameOfKey(s, key) }) : t('boardEdit.said.narrower', { name: nameOfKey(s, key) }))),
+        heighten: (key, steps, at) => void change((b, ctx) => stepEdge(b, key, ['bottom', 'top'], steps, ctx, at), at, () => (steps > 0 ? t('boardEdit.said.taller', { name: nameOfKey(s, key) }) : t('boardEdit.said.shorter', { name: nameOfKey(s, key) }))),
         announce: say,
         move: (source, target, at, dry) => moveInBoardEdit(source, target, at, dry === true),
-        divide: (bar, steps, at, dry) => divideInBoardEdit(bar, steps, at, dry === true),
+        resize: (key, by, at, opts) => resizeInBoardEdit(key, by, at, opts?.line === true, opts?.dry === true),
+        sizeOf: (key, at) => {
+          const b = editable(s)
+          return b ? panelSize(b, key, boardEditContext(s.home), at.tier, at.region) : null
+        },
         headFill: (tier, em) => void change((b, ctx) => setHeadFill(b, tier, em, ctx), undefined, () => t('boardEdit.said.head')),
         undo: undoBoardEdit,
         redo: redoBoardEdit,
-        arranging: (tier) => {
-          if (session && session.tier !== tier) set({ ...session, tier })
+        arranging: (tier, narrowed = null) => {
+          if (session && (session.tier !== tier || JSON.stringify(session.narrowed) !== JSON.stringify(narrowed))) set({ ...session, tier, narrowed })
         },
         palette: { open: s.palette, entries: paletteEntries(s), close: () => setBoardPalette(false), add: addInBoardEdit, find: (widget) => revealInBoardEdit(keyOfWidget(s, widget)) },
         optionsOf: (key) => optionsOf(s, key),
@@ -138,6 +148,23 @@ function publish(): void {
     : null
   setBoardEditApi(api)
   for (const l of [...listeners]) l()
+}
+
+/** One step of the keyboard's resize: the first of `edges` that can move takes it (a step wider on the left edge is a
+ *  step to the left). */
+function stepEdge(board: Board, key: string, edges: readonly ['right', 'left'] | readonly ['bottom', 'top'], steps: number, ctx: EditContext, at: BoardEditAt): EditResult {
+  const first = resizeEdge(board, key, edges[0], steps, ctx, at.tier, at.region)
+  if (first.ok || (first.reason !== 'limit' && first.reason !== 'rigid')) return first
+  const second = resizeEdge(board, key, edges[1], -steps, ctx, at.tier, at.region)
+  return second.ok ? second : first
+}
+
+/** What a resize left of a panel (see `ResizeOutcome`), read off the board it answered. */
+function outcomeOf(board: Board, key: string, by: EdgeSteps, at: BoardEditAt, home: HomeId): ResizeOutcome | null {
+  const size = panelSize(board, key, boardEditContext(home), at.tier, at.region)
+  if (!size) return null
+  const edge = by.right ? 'right' : by.left ? 'left' : null
+  return { size, across: edge ? panelAcross(board, key, edge, at.tier, at.region) : null }
 }
 
 function set(next: BoardEditSession | null): void {
@@ -189,6 +216,8 @@ function refusalLine(reason: EditRefusal): string {
       return t('boardEdit.refused.noRoom')
     case 'limit':
       return t('boardEdit.refused.limit')
+    case 'tracks':
+      return t('boardEdit.refused.tracks')
     case 'rigid':
       return t('boardEdit.refused.rigid')
     case 'permanent':
@@ -261,19 +290,37 @@ function editable(s: BoardEditSession): Board | undefined {
   return boardLibraryState().library.homes[s.home]?.boards.find((b) => b.id === cur.id) ?? cur
 }
 
-/** A divider moved by whole steps (see `BoardEditApi.divide`). A dry run asks the engine and changes nothing: no
- *  lock is read for it and nothing is said, because nothing is applied; the release that follows goes through the
- *  one way a board changes here, which reads the lock then. */
-function divideInBoardEdit(bar: DividerRef, steps: number, at: BoardEditAt, dry: boolean): boolean {
+/** Edges of one panel dragged by whole steps (see `PanelGestures.resize`). A dry run asks the engine and changes
+ *  nothing: no lock is read for it and nothing is said, because nothing is applied; the release that follows goes
+ *  through the one way a board changes here, which reads the lock then. */
+function resizeInBoardEdit(key: string, by: EdgeSteps, at: BoardEditAt, line: boolean, dry: boolean): ResizeOutcome | null {
   const s = session
-  if (!s || steps === 0) return false
-  const edit = (b: Board, ctx: EditContext): EditResult =>
-    bar.kind === 'col' ? resizeColumns(b, bar.index, steps, ctx, at.tier, at.region) : bar.kind === 'row' ? resizeRows(b, bar.index, steps, ctx, at.tier, at.region) : resizeStack(b, bar.key, steps, ctx, at.tier, at.region)
+  if (!s) return null
+  const edit = (b: Board, ctx: EditContext): EditResult => resizePanel(b, key, by, ctx, at.tier, at.region, line)
   if (dry) {
     const b = editable(s)
-    return b != null && s.lock == null && edit(b, { ...boardEditContext(s.home), ...(at.canvas ? { canvas: at.canvas } : {}) }).ok
+    if (!b || s.lock != null) return null
+    const res = edit(b, { ...boardEditContext(s.home), ...(at.canvas ? { canvas: at.canvas } : {}) })
+    return res.ok ? outcomeOf(res.board, key, by, at, s.home) : null
   }
-  return change(edit, at, () => t('boardEdit.said.resized')) != null
+  // Said with the width it left, where a width was asked for: "VFO B, 14 of 24 wide".
+  let left: EditResult | null = null
+  const done = change(
+    (b, ctx) => (left = edit(b, ctx)),
+    at,
+    () => {
+      const now = left?.ok && (by.left || by.right) ? panelSize(left.board, key, boardEditContext(s.home), at.tier, at.region) : null
+      return now ? t('boardEdit.said.sized', { name: nameOfKey(s, key), units: now.units, of: now.of }) : t('boardEdit.said.resized')
+    },
+  )
+  return done ? outcomeOf(done, key, by, at, s.home) : null
+}
+
+/** "Arrange for this size": what the narrow window shows becomes this size's own arrangement (the bar's button). */
+export function arrangeForThisSize(): void {
+  const at = session?.narrowed
+  if (!at) return
+  change((b, ctx) => arrangeForSize(b, ctx, at.tier), at, () => t('boardEdit.said.arranged'))
 }
 
 /** What a pointer carries put at a place (see `BoardEditApi.move`): a panel of the board moved there at the size on
@@ -301,7 +348,7 @@ function moveInBoardEdit(source: DragSource, target: MoveTarget, at: BoardEditAt
     return b != null && s.lock == null && edit(b, { ...boardEditContext(s.home), ...(at.canvas ? { canvas: at.canvas } : {}) }).ok
   }
   const name = source.kind === 'panel' ? nameOfKey(s, source.key) : nameOf(source.widget)
-  const done = change(edit, at, () => (source.kind === 'panel' ? t('boardEdit.said.moved', { name }) : t('boardEdit.said.added', { name })))
+  const done = change(edit, at, () => (source.kind !== 'panel' ? t('boardEdit.said.added', { name }) : target.to === 'swap' ? t('boardEdit.said.swapped', { name, other: nameOfKey(s, target.anchor) }) : t('boardEdit.said.moved', { name })))
   if (done && moved) revealInBoardEdit(moved)
   return done != null
 }
@@ -492,7 +539,7 @@ export function enterBoardEdit(place: string, from?: HTMLElement | null): boolea
     return false
   }
   returnTo = from ?? null
-  set({ place, home: host.home, frame: host.current.frame, boardId: host.current.id, name: host.current.name, history: startHistory(host.current), selected: null, tier: null, lock: null, said: { text: t('boardEdit.said.entered'), n: 1 }, palette: false, reveal: null })
+  set({ place, home: host.home, frame: host.current.frame, boardId: host.current.id, name: host.current.name, history: startHistory(host.current), selected: null, tier: null, lock: null, said: { text: t('boardEdit.said.entered'), n: 1 }, palette: false, reveal: null, narrowed: null })
   return true
 }
 
@@ -504,6 +551,10 @@ export function leaveBoardEdit(): void {
   returnTo = null
   if (el?.isConnected) el.focus({ preventScroll: true })
 }
+
+// A double-click on a panel's title bar asks for edit mode (features/boards/BoardCanvas): begun here, where it is
+// refused on the air and under a contest's lock like the menu's own entry.
+onArrangeRequest((place) => void enterBoardEdit(place))
 
 export function __resetBoardEditForTests(): void {
   session = null

@@ -263,7 +263,7 @@ describe('resizeEdge: a panel’s own left or right edge', () => {
       },
     })
     expect(columnUnits(twelve.layouts.lg!)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 13])
-    expect(reason(edge(twelve, 'callRoster', 'right', 3))).toBe('limit')
+    expect(reason(edge(twelve, 'callRoster', 'right', 3))).toBe('tracks')
   })
 
   it('applies to the size on screen and to nothing else', () => {

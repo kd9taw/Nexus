@@ -133,6 +133,7 @@ export function BoardControl({
   // What this place shows, for edit mode (see the header): told on every render, taken away when the control goes.
   const editable = useCanEditBoards()
   const editing = useBoardEditSession()?.place === place
+  const arrangeBtn = useRef<HTMLButtonElement>(null)
   const menuBtn = useRef<HTMLButtonElement>(null)
   const host = useRef<BoardEditHost | null>(null)
   useEffect(() => {
@@ -374,6 +375,22 @@ export function BoardControl({
         )}
       </div>
       )}
+      {/* ARRANGE: edit mode in one click, beside the menu that also holds it. Shown wherever the menu's own entry is;
+          while the boards are locked it says why and stays reachable, and it is gone while the board is edited (the
+          edit bar's Done is then the way out). */}
+      {editable && !editing && (isOperatingFrame(current.frame) || ownOnScreen != null || editFactory) ? (
+        <button
+          type="button"
+          ref={arrangeBtn}
+          className="cockpit-map-btn board-arrange-btn"
+          aria-label={t('boards.arrange')}
+          aria-disabled={locked != null || undefined}
+          title={lockHint ?? t('boards.arrange.title')}
+          onClick={() => void enterBoardEdit(place, arrangeBtn.current)}
+        >
+          <span aria-hidden="true">⠿</span> <span className="board-menu-word">{t('boards.arrange')}</span>
+        </button>
+      ) : null}
       <Menu
         trigger={
           <button type="button" ref={menuBtn} className="cockpit-map-btn board-menu-btn" title={ownOnScreen ? t('boards.own.title', { name: ownOnScreen.name }) : t('boards.menu.button.title')}>

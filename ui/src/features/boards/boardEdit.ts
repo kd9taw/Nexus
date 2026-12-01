@@ -33,7 +33,7 @@
 //     the panel and the panels directly across it, in the rows they cover together; the other rows keep theirs (the
 //     track line is split there). The panel across gives way down to its useful minimum, then the one beyond it, to
 //     the canvas's edge, which never moves. An edge lands on a line that is already there within one unit, so edges
-//     line up; a thirteenth line is refused. A top or bottom edge trades height with the next feed that way.
+//     line up; a thirteenth line is refused (`tracks`). A top or bottom edge trades height with the next feed that way.
 //   · A SWAP EXCHANGES TWO PANELS AND NOTHING ELSE (`swap`): each stands in the other's cell, at the other's place in
 //     its stack, with the other's share; refused where either may not stand where the other does.
 //   · A HEAVY WIDGET LEADS ITS STACK (`BoardWidgetSpec.leads`: a map, a waterfall, a scope): after every edit it
@@ -75,6 +75,8 @@ export type EditRefusal =
   | 'no-room'
   /** A limit of the guide or of the engine is reached (a column at one unit, twelve tracks, a share at its end). */
   | 'limit'
+  /** One more line would be needed than a layout has tracks for: the edge must line up with one that is there. */
+  | 'tracks'
   /** Its height is its own (a strip, a row of strips): there is no share to drag. */
   | 'rigid'
   /** It is part of the screen (the radio line): it moves and resizes, and is never taken off a board. */
@@ -699,7 +701,7 @@ function edgeMoved(layout: BoardLayout, cell: BoardCell, edge: 'left' | 'right',
       const boxes = fresh()
       if (!pushRight(boxes, p, [boxes.find((b) => b.cell === cell)!], to, whole, minOf)) return 'limit'
       const out = fromUnitBoxes(layout, flip ? boxes.map((b) => ({ cell: b.cell, x0: m(b.x1), x1: m(b.x0) })) : boxes)
-      if (!out) return 'limit'
+      if (!out) return 'tracks'
       if (!ctx.canvas) return out
       const unitPx = Math.max(0, ctx.canvas.widthPx - (out.cols - 1) * BOARD_GAP_PX) / GUIDE_UNITS
       const tight = boxes.find((b) => {
@@ -852,6 +854,19 @@ export function panelSize(board: Board, key: string, ctx: EditContext, tier: Boa
     share = Math.min(11, Math.max(1, Math.round((w[trade.own] / (w[trade.own] + w[trade.others[0]])) * 12)))
   }
   return { units, of: GUIDE_UNITS, strip, left: at.cell.x > 0, right: at.cell.x + at.cell.w < layout.cols, top: typeof top !== 'string', bottom: typeof bottom !== 'string', twelfths: share }
+}
+
+/** The first panel across a panel's left or right edge at one size (the one highest on the edge), with its cell's
+ *  width in guide units; null at the canvas's own edge. What a handle's readout names beside the panel itself. */
+export function panelAcross(board: Board, key: string, edge: 'left' | 'right', tier: BoardTier, region: BoardRegion = 'canvas'): { key: string; units: number } | null {
+  const layout = arrangementAt(board, region, tier)
+  const at = layout ? locate(layout, key) : null
+  if (!layout || !at) return null
+  const line = edge === 'right' ? at.cell.x + at.cell.w : at.cell.x
+  const other = layout.cells.filter((c) => c !== at.cell && rowsMeet(c, at.cell) && (edge === 'right' ? c.x === line : c.x + c.w === line)).sort((a, b) => a.y - b.y)[0]
+  if (!other) return null
+  const u = columnUnits(layout)
+  return { key: other.items[0].key, units: u.slice(other.x, other.x + other.w).reduce((a, b) => a + b, 0) }
 }
 
 /**

@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|freeboard|freestage|mail|simplestop
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -357,6 +357,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop boardeditwide   the same probe as boardedit at its last two sizes, 3440×1440 and the smallest window
   --desktop boardeditlangs  the same probe's nine-language block alone: on FT at 1366×768 and the smallest window the
                         edit bar's buttons and the Add panel list fit in every language
+  --desktop boardedit4k     the same probe on FT, Phone and CW at 3840×2160 at 175 % (a low-vision set-up: 2194×1234
+                        to lay out in), where a board's handles have to be big enough and its columns arrangeable
   --desktop boardedit   (run as three: this one is the first two sizes, 1366×768 and 1920×1080; see boardeditwide
                         and boardeditlangs) edit mode on every operating screen in the real app, at 1366×768, 1920×1080, 3440×1440 and
                         the smallest window (1366×768 at 175 %, where the strip and the dock park over the canvas:
@@ -370,7 +372,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         a removal and its undo in the canvas move none of them; the palette opens inside the
                         canvas, adds a panel and closes on Esc (which still halts) without moving them, and is
                         shut on the air; the head's divider dragged over the strip covers nothing of it; every
-                        divider dragged far past both limits leaves no cell squeezed and moves nothing of them;
+                        handle of a selected panel (edges and corners, each at least 24 px to hit on screen) dragged
+                        far past both limits leaves no cell squeezed, no two cells overlapping, and moves nothing of
+                        them; VFO B taken off, put back and resized leaves no slot uncovered (#587);
                         a panel carried across the strip and the dock draws no ghost over them and drops
                         nothing there; a panel's gear menu leaves Stop TX on top; on the
                         air no cap offers a ✕,
@@ -588,7 +592,7 @@ DESKTOP_ALL=(shell stopvisible radioframestage menustop toastcorner digishell bo
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop)
+  mail simplestop boardedit4k)
 
 SCENARIO='stream'
 SHARD=''
@@ -723,6 +727,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = boardedit ] && BOARDEDIT_SIZES=0,1 exec node "$ROOT/ui/probe/boardedit-probe.mjs"
   [ "$DESKTOP" = boardeditwide ] && BOARDEDIT_SIZES=2,3 exec node "$ROOT/ui/probe/boardedit-probe.mjs"
   [ "$DESKTOP" = boardeditlangs ] && BOARDEDIT_VIEWS=NONE BOARDEDIT_LANGS=all exec node "$ROOT/ui/probe/boardedit-probe.mjs"
+  [ "$DESKTOP" = boardedit4k ] && BOARDEDIT_VIEWS=FT,Phone,CW BOARDEDIT_SIZES=4 exec node "$ROOT/ui/probe/boardedit-probe.mjs"
   [ "$DESKTOP" = freeboard ] && exec node "$ROOT/ui/probe/freeboard-probe.mjs"
   [ "$DESKTOP" = freestage ] && exec node "$ROOT/ui/probe/freestage-probe.mjs"
   [ "$DESKTOP" = headheight ] && exec node "$ROOT/ui/probe/headheight-probe.mjs"

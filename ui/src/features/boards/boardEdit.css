@@ -41,7 +41,8 @@
   color: var(--text-dim);
   white-space: nowrap;
 }
-.be-x {
+.be-x,
+.be-more {
   margin-left: auto;
   flex: none;
   min-width: 28px;
@@ -53,7 +54,9 @@
   cursor: pointer;
 }
 .be-x:hover,
-.be-x:focus-visible {
+.be-x:focus-visible,
+.be-more:hover,
+.be-more:focus-visible {
   background: var(--bg-elev-2);
 }
 .be-guide {
@@ -155,31 +158,69 @@
   max-width: 100%;
   white-space: normal;
 }
-.be-bar::before {
+/* A PANEL'S HANDLES (features/boards/BoardHandles). The box is the hit area; what is seen is a 4 px bar along its
+   middle (a corner: a bracket), in the accent over a line of the page's own colour, so it reads over a waterfall or a
+   map in both themes. A handle at its limit is hatched as well as said; one that cannot move is hollow and says so. */
+.be-handle::before {
   content: '';
   position: absolute;
-  inset: 4px;
   border-radius: 2px;
-  background: var(--border);
-}
-.be-bar:hover::before,
-.be-bar[data-dragging]::before {
   background: var(--accent);
+  box-shadow: 0 0 0 1px var(--bg);
 }
-.be-bar[data-limit]::before {
-  background: repeating-linear-gradient(45deg, var(--state-warn) 0 4px, transparent 4px 8px);
+.be-handle[data-axis='x']::before {
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 2px);
+  width: 4px;
+}
+.be-handle[data-axis='y']::before {
+  left: 0;
+  right: 0;
+  top: calc(50% - 2px);
+  height: 4px;
+}
+.be-handle[data-axis='xy']::before {
+  inset: calc(50% - 5px);
+  border-radius: 50%;
+}
+.be-handle[data-live]::before {
+  opacity: 0.55;
+}
+.be-handle:hover::before,
+.be-handle[data-dragging]::before {
+  opacity: 1;
+  box-shadow:
+    0 0 0 1px var(--bg),
+    0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.be-handle[data-limit]::before {
+  background: repeating-linear-gradient(45deg, var(--state-warn) 0 4px, var(--bg) 4px 8px);
+}
+.be-handle[data-fixed]::before {
+  background: transparent;
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    0 0 0 1px var(--bg);
+}
+.be-bubble-fixed {
+  visibility: hidden;
+}
+.be-handle:hover .be-bubble-fixed {
+  visibility: visible;
 }
 .be-bubble {
   position: absolute;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill, 999px);
-  background: var(--bg-elev);
-  color: var(--text);
-  font-size: calc(12px * var(--text-scale, 1));
+  padding: 3px 9px;
+  border: 1px solid var(--bg);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--accent);
+  color: var(--accent-ink, var(--bg));
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 700;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -189,10 +230,15 @@
 .be-ghost {
   border: 2px solid var(--accent);
   border-radius: var(--radius-sm, 6px);
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg) 40%);
   color: var(--text);
-  font-size: calc(12px * var(--text-scale, 1));
+  font-size: calc(13px * var(--text-scale, 1));
+  font-weight: 700;
   padding: 4px 8px;
+  /* The words in the middle of the place they describe. */
+  display: grid;
+  place-items: center;
+  text-align: center;
 }
 .be-ghost[data-refused] {
   border-style: dashed;
@@ -208,4 +254,47 @@
 [data-board-dragging] * {
   cursor: grabbing;
   user-select: none;
+}
+/* THE SIZE DIALOG (features/boards/BoardSizeDialog): two rows of a label, a − and a + of 28 px at least, and the value
+   in words. */
+.be-size-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 2px;
+}
+.be-size-label {
+  min-width: 5em;
+  font-weight: 600;
+}
+.be-size-step {
+  min-width: 32px;
+  min-height: 32px;
+  font-weight: 700;
+}
+.be-size-step[aria-disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+.be-size-input {
+  width: 5em;
+  min-height: 32px;
+}
+.be-size-now {
+  color: var(--text);
+}
+.be-size-note {
+  margin: 2px 0 0;
+  color: var(--text-dim);
+}
+.be-size-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+/* The ⋯ of a cap sits between its ⚙ and its ✕. */
+.be-gear + .be-more,
+.be-more + .be-x {
+  margin-left: 0;
 }
