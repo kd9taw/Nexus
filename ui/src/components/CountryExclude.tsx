@@ -13,7 +13,7 @@
 // arrives from `features/countryExclude.ts` and the backend's entity table. Continent CODES
 // (EU, NA…) are cty.dat tokens; only the continent NAMES beside them are prose.
 import * as RM from '@radix-ui/react-dropdown-menu'
-import { MenuContent, MenuRoot } from './ui/MenuParts'
+import { MenuContent, MenuRoot, MenuSubContent } from './ui/MenuParts'
 import { useState } from 'react'
 import { CONTINENT_CODES, EXCLUDABLE_COUNTRIES, countryLabel } from '../features/countryExclude'
 import { getDxccEntityNames } from '../api'
@@ -149,7 +149,7 @@ export function CountryExcludePicker({
                   {`${t('hideCountries.continents.head')} ▸`}
                 </RM.SubTrigger>
                 <RM.Portal>
-                  <RM.SubContent className="ui-menu country-menu" sideOffset={2} collisionPadding={8}>
+                  <MenuSubContent className="ui-menu country-menu" sideOffset={2} collisionPadding={8}>
                     <div style={{ zoom: 'var(--ui-zoom, 1)' }}>
                       {CONTINENT_CODES.map((code) => (
                         <RM.CheckboxItem
@@ -163,7 +163,7 @@ export function CountryExcludePicker({
                         </RM.CheckboxItem>
                       ))}
                     </div>
-                  </RM.SubContent>
+                  </MenuSubContent>
                 </RM.Portal>
               </RM.Sub>
             )}

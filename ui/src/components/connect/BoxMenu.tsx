@@ -28,7 +28,7 @@
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). `A−`, `A+` and `⋯` are the
 // controls' glyphs — symbols of one letter or none, like ✕ — and every word is in the catalog.
 import * as RM from '@radix-ui/react-dropdown-menu'
-import { MenuContent, MenuRoot } from '../ui/MenuParts'
+import { MenuContent, MenuRoot, MenuSubContent } from '../ui/MenuParts'
 import { t } from '../../i18n'
 import { BOX_SCALE_MAX, BOX_SCALE_MIN, BOX_SCALE_STEP } from '../../features/panelState'
 import { ROTATE_CHOICES, type PaneId } from '../../features/connectConfig'
@@ -129,7 +129,7 @@ export function BoxMenu({
                   </span>
                 </RM.SubTrigger>
                 <RM.Portal>
-                  <RM.SubContent className="ui-menu box-menu box-menu-panes" sideOffset={2} collisionPadding={8}>
+                  <MenuSubContent className="ui-menu box-menu box-menu-panes" sideOffset={2} collisionPadding={8}>
                     <div style={{ zoom: 'var(--ui-zoom, 1)' }}>
                       {PANE_CATEGORIES.map((cat) => {
                         const items = PANES.filter((p) => p.category === cat && addable?.includes(p.id))
@@ -145,7 +145,7 @@ export function BoxMenu({
                         ) : null
                       })}
                     </div>
-                  </RM.SubContent>
+                  </MenuSubContent>
                 </RM.Portal>
               </RM.Sub>
             )}

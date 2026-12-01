@@ -28,13 +28,39 @@
 // What this does NOT settle: a click reaches Stop TX only where no menu is DRAWN over it. That is stacking, not
 // modality, and Stop TX standing above every overlay (menus and dialogs alike) is its own change; the menu-stop
 // probe names the one case it found (the band pill's menu over the top bar's Stop TX at xs on the Logbook).
+//
+// AND EVERY MENU KEEPS CLEAR OF THE STOP CONTROLS: `MenuContent` and `MenuSubContent` lay themselves out round every
+// stop control's box (menuClear.ts), so Stop TX is never drawn on a menu's row. `menu-stop-click.test.tsx` holds every
+// submenu in ui/src to `MenuSubContent` too.
 import * as RM from '@radix-ui/react-dropdown-menu'
-import { forwardRef, useRef } from 'react'
+import { forwardRef, useCallback, useRef, type MutableRefObject, type Ref } from 'react'
+import { keepClearOfStops } from './menuClear'
 
 /** A Radix DropdownMenu root that is never modal. */
 export function MenuRoot(props: Omit<RM.DropdownMenuProps, 'modal'>) {
   return <RM.Root {...props} modal={false} />
 }
+
+/** The ref of a menu's content that keeps it clear of the stop controls while it is open (menuClear.ts), handing the
+ *  node on to the caller's own ref. */
+function useClearOfStops(ref: Ref<HTMLDivElement>) {
+  const release = useRef<(() => void) | null>(null)
+  // The content's node arrives as the menu opens and goes as it closes.
+  return useCallback(
+    (el: HTMLDivElement | null) => {
+      release.current?.()
+      release.current = el ? keepClearOfStops(el) : null
+      if (typeof ref === 'function') ref(el)
+      else if (ref) (ref as MutableRefObject<HTMLDivElement | null>).current = el
+    },
+    [ref],
+  )
+}
+
+/** A Radix DropdownMenu submenu's content, kept clear of the stop controls like every menu's. */
+export const MenuSubContent = forwardRef<HTMLDivElement, RM.DropdownMenuSubContentProps>(function MenuSubContent(props, ref) {
+  return <RM.SubContent ref={useClearOfStops(ref)} {...props} />
+})
 
 /** A Radix DropdownMenu content whose close gives the keyboard back without scrolling anything. */
 export const MenuContent = forwardRef<HTMLDivElement, RM.DropdownMenuContentProps>(function MenuContent(
@@ -43,9 +69,10 @@ export const MenuContent = forwardRef<HTMLDivElement, RM.DropdownMenuContentProp
 ) {
   // Fresh per opening: the content unmounts when the menu closes.
   const outside = useRef(false)
+  const clearRef = useClearOfStops(ref)
   return (
     <RM.Content
-      ref={ref}
+      ref={clearRef}
       {...props}
       onInteractOutside={(e) => {
         onInteractOutside?.(e)

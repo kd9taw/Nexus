@@ -239,8 +239,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         2560×1440, every menu and popover opened in turn leaves every stop control
                         clear (its centre and 90 % of a 9 × 5 grid its own or its mirror's), and a
                         menu planted over a third of Stop TX gets a mirror that stops once, with the
-                        same plant minus the stop layer as the control (ui/probe/menustop-probe.mjs;
-                        it builds nothing)
+                        same plant minus the stop layer as the control; and on Phone, CW, FT and the
+                        digital screens at those windows (FT at 1366×768 too), no item of an open
+                        menu or popover stands under a stop control's box, with the planted menu as
+                        the control that must be caught (ui/probe/menustop-probe.mjs; it builds
+                        nothing)
   --desktop topbar      the shell's bars on the FT screen and on CW at the common full-screen sizes
                         and 125/150 % on a 1080p screen, without and with a status-lane message,
                         asserting the message changes neither the bar's height nor the line any
