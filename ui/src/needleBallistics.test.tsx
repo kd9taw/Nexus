@@ -5,8 +5,9 @@
 //
 // Held here: a jittery stream of readings is drawn without a jump and without leaving the readings'
 // own range; a step up is 90 % covered inside the attack time and a step down inside the decay time;
-// with reduced motion (the system's, or the app's own setting) nothing is animated; and both needle
-// faces (the S / PO face and the TX needles) are drawn through it.
+// with reduced motion (the system's, or the app's own setting) nothing is animated; a needle unmounted
+// mid-glide asks for no more frames; the S / PO face never glides across its change of scale; and both
+// needle faces (the S / PO face and the TX needles) are drawn through it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { NEEDLE_ATTACK_MS, NEEDLE_DECAY_MS, needleStep, useNeedleBallistics } from './needleBallistics'
@@ -171,6 +172,41 @@ describe('useNeedleBallistics: drawn once a frame', () => {
     }
   })
 
+  it('unmounted in the middle of a glide, it cancels its frame and draws no more', () => {
+    const drawn: number[] = []
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame')
+    const r = render(<Probe target={0.8} drawn={drawn} />)
+    r.rerender(<Probe target={0.2} drawn={drawn} />)
+    frames(50)
+    expect(drawn.length).toBeGreaterThan(0)
+    expect(last(drawn)).toBeGreaterThan(0.2)
+    const before = drawn.length
+    r.unmount()
+    expect(cancel).toHaveBeenCalled()
+    frames(2000)
+    expect(drawn).toHaveLength(before)
+    cancel.mockRestore()
+  })
+
+  it('a change of scale is not a glide: the needle stands on the new scale’s reading at once', () => {
+    const drawn: number[] = []
+    function Scaled({ target, scale }: { target: number; scale: string }) {
+      useNeedleBallistics(target, (pos) => drawn.push(pos), scale)
+      return null
+    }
+    const r = render(<Scaled target={0.9} scale="S" />)
+    r.rerender(<Scaled target={0.1} scale="PO" />)
+    // Drawn once, on the reading, in the same commit; no frame follows.
+    expect(drawn).toEqual([0.1])
+    frames(1000)
+    expect(drawn).toEqual([0.1])
+    // On the new scale it glides as ever.
+    r.rerender(<Scaled target={0.5} scale="PO" />)
+    frames(1000)
+    expect(drawn.length).toBeGreaterThan(1)
+    expect(last(drawn)).toBe(0.5)
+  })
+
   it('a needle with no reading rests, and stands on the next reading at once', () => {
     const drawn: number[] = []
     const r = render(<Probe target={0.8} drawn={drawn} />)
@@ -204,6 +240,40 @@ describe('the faces are drawn through it', () => {
     expect(handAngle(r.container)).toBeGreaterThan(0)
     frames(5000)
     expect(handAngle(r.container)).toBeCloseTo(-33, 3)
+  })
+
+  it('the S / PO face: going on or off the air, the hand stands on the new scale at once, never glides across it', () => {
+    // A strong signal on S, then on the air with no power reading yet: the hand rests at zero.
+    const r = render(<NeedleMeter sDb={60} poW={null} onAir={false} ratedW={100} setW={80} />)
+    expect(handAngle(r.container)).toBeCloseTo(33, 1)
+    r.rerender(<NeedleMeter sDb={60} poW={null} onAir ratedW={100} setW={80} />)
+    expect(handAngle(r.container)).toBeCloseTo(-33, 3)
+    frames(FRAME_MS * 3)
+    expect(handAngle(r.container)).toBeCloseTo(-33, 3)
+    // Full power on PO, then back to receive on a weak signal: the hand is on S0 at once.
+    r.rerender(<NeedleMeter sDb={60} poW={100} onAir ratedW={100} setW={80} />)
+    frames(1000)
+    expect(handAngle(r.container)).toBeCloseTo(33, 1)
+    r.rerender(<NeedleMeter sDb={-54} poW={100} onAir={false} ratedW={100} setW={80} />)
+    expect(handAngle(r.container)).toBeCloseTo(-33, 3)
+    frames(FRAME_MS * 3)
+    expect(handAngle(r.container)).toBeCloseTo(-33, 3)
+  })
+
+  it('the S / PO face hides the peak mark while the drawn hand stands above it', () => {
+    const r = render(<NeedleMeter sDb={60} poW={null} onAir={false} ratedW={100} setW={80} />)
+    r.rerender(<NeedleMeter sDb={0} poW={null} onAir={false} ratedW={100} setW={80} />)
+    // The peak's clock (Date) runs on past its hold and the mark falls, while the hand has drawn no
+    // frame yet and still stands at the top: the mark is under the hand, so it is not drawn.
+    vi.setSystemTime(Date.now() + 1500)
+    r.rerender(<NeedleMeter sDb={0} poW={null} onAir={false} ratedW={100} setW={81} />)
+    expect(handAngle(r.container)).toBeCloseTo(33, 1)
+    expect(r.container.querySelector('.rw-needle-peak')).toBeNull()
+    // Once the hand has fallen below it, the mark shows.
+    frames(2000)
+    vi.setSystemTime(Date.now() - 1900)
+    r.rerender(<NeedleMeter sDb={0} poW={null} onAir={false} ratedW={100} setW={82} />)
+    expect(r.container.querySelector('.rw-needle-peak')).not.toBeNull()
   })
 
   it('the S / PO face keeps the glide through a re-render in the middle of it', () => {

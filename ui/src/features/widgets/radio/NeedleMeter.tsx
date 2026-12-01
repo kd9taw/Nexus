@@ -12,6 +12,7 @@
 //     It belongs to the scale it was read on: going on or off the air drops it.
 //   · THE NEEDLE MOVES AS A METER'S DOES (needleBallistics.ts): up to a reading fast, back down slowly,
 //     drawn once a display frame. Only the hand: the readout, the name and the peak mark are the reading.
+//     Going on or off the air changes the scale, so the hand stands on the new scale at once, no glide.
 //   · ACCESSIBLE THROUGH THE BARS. A needle cannot be read by a screen reader, so the face is one image
 //     with its reading as its name; the bar stack beside it carries every value.
 //   · A READOUT, NOT A CONTROL. It sizes to the width it is given (its viewBox), never to the window.
@@ -135,9 +136,11 @@ export function NeedleMeter({ sDb, poW, onAir, ratedW, setW }: NeedleProps) {
     el.setAttribute('y1', String(y1))
     el.setAttribute('x2', String(x2))
     el.setAttribute('y2', String(y2))
-  })
+  }, onAir ? PO : S)
   const needle = handAt == null ? null : hand(handAt)
-  const peak = peakFrac == null || frac == null || peakFrac <= frac ? null : [pt(at(peakFrac), R - 3), pt(at(peakFrac), R + 5)]
+  // The peak mark is hidden at or below the reading, and below the drawn hand (a falling hand passes
+  // it); level with the hand, just after a drop, it is drawn.
+  const peak = peakFrac == null || frac == null || peakFrac <= frac || (handAt != null && peakFrac < handAt) ? null : [pt(at(peakFrac), R - 3), pt(at(peakFrac), R + 5)]
   return (
     <div className="rw-needle" data-on-air={onAir ? '' : undefined}>
       <svg viewBox={`0 0 ${VB_W} ${VB_H}`} role="img" aria-label={name}>

@@ -17,6 +17,8 @@
 //   · REDUCED MOTION IS NO ANIMATION: with the system's prefers-reduced-motion, or the app's own
 //     Motion setting on Reduce (`data-motion`, useMotion.ts), the needle stands on each reading at once.
 //   · THE FIRST READING IS NOT A SWEEP: a needle that had no reading stands on the first one at once.
+//     Nor is a change of scale (`scale`, the S / PO face going on or off the air): a position on the
+//     old scale means nothing on the new one, so the needle stands on the new scale's reading at once.
 //
 // The caller draws: the hook returns where the needle stands for this render, and calls `draw` with
 // each frame's position, which the caller writes to the same attributes its render writes. Frames
@@ -40,18 +42,27 @@ export function needleStep(pos: number, target: number, dtMs: number): number {
   return Math.abs(next - target) < ARRIVED ? target : next
 }
 
+// The system's preference, asked once (it is read every frame); asked again only where `matchMedia`
+// itself was replaced (a test's stub).
+let reduceQuery: { of: typeof window.matchMedia; list: MediaQueryList } | null = null
+
 /** Whether motion is reduced: the system's preference, or the app's Motion setting (useMotion.ts). */
 export function motionReduced(): boolean {
   if (document.documentElement.getAttribute('data-motion') === 'reduce') return true
-  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (typeof window.matchMedia !== 'function') return false
+  if (reduceQuery?.of !== window.matchMedia) reduceQuery = { of: window.matchMedia, list: window.matchMedia('(prefers-reduced-motion: reduce)') }
+  return reduceQuery.list.matches
 }
 
 /**
  * Draw a needle toward `target` (a scale fraction, or null for no reading) with the ballistics above.
  * Returns where the needle stands in this render; `draw` is called with each later frame's position.
+ * `scale` names the scale `target` is read on, where a face has more than one: when it changes the
+ * needle does not glide, it stands on the new reading at once.
  */
-export function useNeedleBallistics(target: number | null, draw: (pos: number) => void): number | null {
+export function useNeedleBallistics(target: number | null, draw: (pos: number) => void, scale?: string): number | null {
   const pos = useRef<number | null>(null)
+  const onScale = useRef(scale)
   const goal = useRef(target)
   const drawRef = useRef(draw)
   drawRef.current = draw
@@ -75,6 +86,16 @@ export function useNeedleBallistics(target: number | null, draw: (pos: number) =
 
   useLayoutEffect(() => {
     goal.current = target
+    if (onScale.current !== scale) {
+      // A new scale: the glide on the old one ends and the needle stands on the reading. Drawn here
+      // too, not only by this render: where a frame moved the needle since the last render, a render
+      // that returns the last render's position writes nothing.
+      onScale.current = scale
+      stop()
+      pos.current = target
+      if (target != null) drawRef.current(target)
+      return
+    }
     if (target == null) {
       pos.current = null
       stop()
@@ -92,9 +113,9 @@ export function useNeedleBallistics(target: number | null, draw: (pos: number) =
     }
     // `tick` and `stop` read refs only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target])
+  }, [target, scale])
   useEffect(() => stop, [])
 
   if (target == null) return null
-  return pos.current == null || motionReduced() ? target : pos.current
+  return pos.current == null || onScale.current !== scale || motionReduced() ? target : pos.current
 }
