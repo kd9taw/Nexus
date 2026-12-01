@@ -378,7 +378,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         a panel carried across the strip and the dock draws no ghost over them and drops
                         nothing there; a panel's gear menu leaves Stop TX on top; on the
                         air no cap offers a ✕,
-                        the head's divider is not one, and Delete changes no board. Caps
+                        the head's divider is not one, and Delete changes no board. OUTSIDE EDIT MODE, on the
+                        operator's own board those edits made: only the canvas takes gestures; the panel under the
+                        pointer gets thin handles inside the canvas; a panel carried by its title bar across Stop TX
+                        and the dock draws nothing over them, and dropped on a panel changes the board with a line
+                        whose Undo puts it back; on the air no handle is drawn and nothing moves; with the layout
+                        locked the canvas takes nothing. Caps
                         put in the flow, and a cap let out over the window, must each be caught (controls)
                         (ui/probe/boardedit-probe.mjs; it builds nothing)
   --desktop freeboard   the operator's own free boards on Conditions in the real app, at 1366×768 and 1920×1080:

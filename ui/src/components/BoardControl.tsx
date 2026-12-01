@@ -46,7 +46,7 @@ import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse, useBoa
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { placeLock, type BoardLock } from '../features/widgets/boardLocks'
 import { isOperatingFrame } from '../features/boards/frames'
-import { clearBoardEditHost, enterBoardEdit, setBoardEditHost, useBoardEditSession, useCanEditBoards, type BoardEditHost } from './boardEditSession'
+import { clearBoardEditHost, enterBoardEdit, setBoardEditHost, setLayoutLocked, useBoardEditSession, useCanEditBoards, useLayoutLocked, type BoardEditHost } from './boardEditSession'
 import { useFocusReturn } from '../focusReturn'
 import { Dialog } from './ui/Dialog'
 import { Menu, type MenuEntry } from './ui/Menu'
@@ -133,6 +133,9 @@ export function BoardControl({
   // What this place shows, for edit mode (see the header): told on every render, taken away when the control goes.
   const editable = useCanEditBoards()
   const editing = useBoardEditSession()?.place === place
+  // LOCK LAYOUT: this window's tick that a board of the operator's own takes no move and no edge drag outside edit
+  // mode (components/boardEditSession). A preference, so it is never refused; a stock board has nothing to lock.
+  const layoutIsLocked = useLayoutLocked(place)
   const arrangeBtn = useRef<HTMLButtonElement>(null)
   const menuBtn = useRef<HTMLButtonElement>(null)
   const host = useRef<BoardEditHost | null>(null)
@@ -325,6 +328,14 @@ export function BoardControl({
             hint: lockHint ?? (editing ? t('boards.menu.edit.on') : t('boards.menu.edit.hint')),
             focusableWhenDisabled: true,
             separatorBefore: true,
+          } satisfies MenuEntry,
+          {
+            label: t('boards.menu.lockLayout'),
+            icon: ownOnScreen && layoutIsLocked ? '✓' : undefined,
+            onSelect: () => setLayoutLocked(place, !layoutIsLocked),
+            disabled: !ownOnScreen,
+            hint: ownOnScreen ? t('boards.menu.lockLayout.hint') : t('boards.menu.lockLayout.stock'),
+            focusableWhenDisabled: true,
           } satisfies MenuEntry,
         ]
       : []),

@@ -39,6 +39,12 @@
 //   (s) THE GAP A REMOVED PANEL LEAVES IS CLOSED (#587), on Phone and CW: with VFO B taken off its board, added back
 //       and its edges dragged to both limits, no slot of the head or the canvas is left uncovered that was covered
 //       before, at any step;
+//   (r) OUTSIDE EDIT MODE, ON THE BOARD OF THE OPERATOR'S OWN THE EDITS ABOVE MADE: only the canvas says it takes
+//       gestures (the head does not); the panel under the pointer gets thin handles, all inside the canvas, none over
+//       the strip or the dock; a panel carried by its title bar across Stop TX and the dock draws nothing over them and
+//       drops nothing there, and dropped on another panel changes the board with one line whose Undo puts it back; a
+//       handle dragged far both ways moves nothing of the strip, the dock or the row; ON THE AIR no handle is drawn
+//       and a title bar pressed and carried moves nothing; with the layout locked the canvas takes nothing;
 //   (q) IN EVERY ONE OF THE NINE LANGUAGES, on FT at the floor and at the smallest window: every button of the edit
 //       bar is whole and reachable, the row is no taller and Stop TX stands where it stood; the palette's title, close
 //       button, search box and every row fit inside the drawer;
@@ -379,6 +385,8 @@ const t0 = Date.now()
 let rows = 0
 let gearRows = 0
 let handlesDragged = 0
+let liveRows = 0
+let liveDrops = 0
 let holeRows = 0
 let carried = 0
 let parkedRows = 0
@@ -855,6 +863,134 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     if (await p.evaluate('window.__be.editing()')) red(`${at}: Done did not leave edit mode`)
     const after = await p.evaluate('window.__be.boxes()')
     for (const part of ['stop', 'strip', 'dock', 'row', 'frame']) if (!same(before[part], after[part])) red(`${at}: after edit mode the ${part} stands elsewhere: ${fmt(before[part])} → ${fmt(after[part])}`)
+    // (r) Outside edit mode, on the board of the operator's own that the edits above made.
+    {
+      const m = (type, [mx, my], buttons) => p.call('Input.dispatchMouseEvent', { type, x: mx, y: my, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
+      const lv = await p.evaluate('window.__be.live()')
+      if (!lv.canvas) red(`${at}: outside edit mode the operator's own board takes no gesture on its canvas`)
+      if (lv.head) red(`${at}: outside edit mode the HEAD says it takes gestures (it stands over the transmit strip)`)
+      if (lv.caps) red(`${at}: ${lv.caps} caps are left outside edit mode`)
+      const pair = lv.canvas ? await p.evaluate('window.__be.livePair()') : null
+      if (lv.canvas && !pair) console.log(`${at}: note: no two canvas panels with a title bar to carry between, outside edit mode`)
+      if (pair) {
+        liveRows++
+        const was = await p.evaluate('window.__be.boxes()')
+        // The panel under the pointer gets thin handles, all in the canvas.
+        const hover = await p.evaluate(`window.__be.hoverPoint(${JSON.stringify(pair.b)})`)
+        if (hover) { await m('mouseMoved', hover, 0); await sleep(200) }
+        const hs = await p.evaluate('window.__be.handles()')
+        if (hover && hs.length === 0) console.log(`${at}: note: "${pair.b}" has no edge that can move outside edit mode`)
+        if (process.env.BOARDEDIT_SHOTS) await shoot(p, `live-hover-${name}-${size.w}x${size.h}`)
+        for (const h of hs) {
+          if (h.region !== 'canvas') red(`${at}: outside edit mode a handle is drawn in the ${h.region}`)
+          if (!h.live || h.fixed) red(`${at}: outside edit mode the ${h.id} handle of "${h.of}" is not the thin, movable one`)
+          if (Math.min(h.box.w, h.box.h) > 12.5) red(`${at}: outside edit mode the ${h.id} handle of "${h.of}" is ${fmt(h.box)}: it covers more of a panel than the gap and a few pixels`)
+          if (h.over) red(`${at}: outside edit mode the ${h.id} handle of "${h.of}" is painted over the strip or the dock`)
+        }
+        // One of them dragged far both ways: nothing of the transmit chrome moves, before the drop or after it.
+        const h0 = hs[0]
+        if (h0) {
+          for (const dir of [1, -1]) {
+            const pt = await p.evaluate(`window.__be.handlePoint(${JSON.stringify(h0.of)}, ${JSON.stringify(h0.id)})`)
+            if (!pt) continue
+            const far = (k) => inWindow(h0.axis === 'y' ? [pt[0], pt[1] + dir * k] : [pt[0] + dir * k, pt[1]], size)
+            await m('mouseMoved', pt, 0); await m('mousePressed', pt, 1)
+            for (const k of [40, 400, 3000]) { await m('mouseMoved', far(k), 1); await sleep(40) }
+            const held = await p.evaluate('window.__be.boxes()')
+            for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], held[part])) red(`${at}: outside edit mode, with a handle of "${h0.of}" held, the ${part} moved`)
+            if (!(await p.evaluate('window.__be.stop()')).top) red(`${at}: outside edit mode, with a handle of "${h0.of}" held, Stop TX is covered`)
+            await m('mouseReleased', far(3000), 0)
+            await sleep(350)
+            const now = await p.evaluate('window.__be.boxes()')
+            for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: outside edit mode, a handle of "${h0.of}" dragged to its limit moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
+            const ov = await p.evaluate('window.__be.overlaps()')
+            if (ov.length) red(`${at}: outside edit mode, after a handle of "${h0.of}", cells overlap: ${ov.join(', ')}`)
+            await m('mouseMoved', hover ?? pt, 0); await sleep(150)
+          }
+        }
+        // A panel carried by its title bar across Stop TX and the dock, let go on the dock, then dropped on a panel.
+        const pr = (await p.evaluate('window.__be.livePair()')) ?? pair
+        const c = await p.evaluate('window.__be.centres()')
+        const carry = async (to) => { await m('mouseMoved', to, 1); await sleep(60); await m('mouseMoved', [to[0] + 2, to[1] + 1], 1); await sleep(60) }
+        const over = async (what) => {
+          const g = await p.evaluate('window.__be.ghosts()')
+          const cc = await p.evaluate('window.__be.centres()')
+          if (g.outside) red(`${at}: outside edit mode a ghost is drawn outside the canvas with a panel carried over ${what}`)
+          if (g.n && g.meets) red(`${at}: outside edit mode the ghost meets the strip or the dock with a panel carried over ${what}`)
+          if (!cc.stopTop) red(`${at}: outside edit mode, with a panel carried over ${what}, Stop TX is not topmost at its own centre`)
+          if (!cc.dockTop) red(`${at}: outside edit mode, with a panel carried over ${what}, the dock is not topmost at its own place`)
+          const now = await p.evaluate('window.__be.boxes()')
+          for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], now[part])) red(`${at}: outside edit mode, carrying a panel over ${what} moved the ${part}`)
+          return g
+        }
+        const b0 = await p.evaluate('window.__be.arrangement()')
+        // A press and a slip of two pixels is no move.
+        await m('mouseMoved', pr.from, 0); await m('mousePressed', pr.from, 1); await m('mouseMoved', [pr.from[0] + 2, pr.from[1] + 1], 1); await sleep(60)
+        if ((await p.evaluate('window.__be.live()')).dragging) red(`${at}: outside edit mode a two-pixel slip on a title bar began a move`)
+        await m('mouseReleased', [pr.from[0] + 2, pr.from[1] + 1], 0); await sleep(120)
+        await m('mouseMoved', pr.from, 0); await m('mousePressed', pr.from, 1)
+        await carry(c.stop)
+        if (!(await p.evaluate('window.__be.live()')).dragging) red(`${at}: the case is vacuous: outside edit mode the title bar of "${pr.a}" did not carry its panel`)
+        if ((await over('Stop TX')).n) red(`${at}: outside edit mode a ghost is shown with the pointer on Stop TX`)
+        await carry(c.dock)
+        if ((await over('the dock')).n) red(`${at}: outside edit mode a ghost is shown with the pointer on the dock`)
+        await m('mouseReleased', c.dock, 0)
+        await sleep(300)
+        if ((await p.evaluate('window.__be.arrangement()')) !== b0) red(`${at}: outside edit mode a panel let go over the dock changed the board`)
+        await m('mouseMoved', pr.from, 0); await m('mousePressed', pr.from, 1)
+        await carry(c.stop)
+        await carry(pr.to)
+        const gp = await over(`the panel "${pr.b}"`)
+        if (gp.n !== 1) red(`${at}: outside edit mode ${gp.n} ghosts with "${pr.a}" carried onto "${pr.b}"`)
+        if (process.env.BOARDEDIT_SHOTS) await shoot(p, `live-carry-${name}-${size.w}x${size.h}`)
+        await m('mouseReleased', pr.to, 0)
+        await sleep(500)
+        const changed = (await p.evaluate('window.__be.arrangement()')) !== b0
+        if (!changed) console.log(`${at}: note: outside edit mode the drop of "${pr.a}" on "${pr.b}" was refused by the engine (no change)`)
+        else {
+          liveDrops++
+          const now = await p.evaluate('window.__be.boxes()')
+          for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: outside edit mode, dropping "${pr.a}" on "${pr.b}" moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
+          if ((await p.evaluate('window.__be.live()')).caps) red(`${at}: a move outside edit mode began edit mode`)
+          // Its one line has Undo, and Undo puts the board back.
+          if (process.env.BOARDEDIT_SHOTS) await shoot(p, `live-dropped-${name}-${size.w}x${size.h}`)
+          const undo = await p.evaluate('window.__be.undoToast()')
+          if (!undo) red(`${at}: outside edit mode a move left no line with Undo (lines on screen: ${JSON.stringify(await p.evaluate(`[...document.querySelectorAll('.ui-toast')].map((x) => x.textContent)`))})`)
+          else { await p.click(undo); await sleep(450); if ((await p.evaluate('window.__be.arrangement()')) !== b0) red(`${at}: outside edit mode, Undo did not put the board back`) }
+        }
+        if ((await p.evaluate('window.__be.ghosts()')).n) red(`${at}: outside edit mode a ghost is left after the drop`)
+        // On the air: no handle, and a title bar carried moves nothing.
+        const b1 = await p.evaluate('window.__be.arrangement()')
+        await p.evaluate('globalThis.__push({ transmitting: true, txEnabled: true })')
+        await sleep(500)
+        if (hover) { await m('mouseMoved', [hover[0] + 3, hover[1] + 3], 0); await sleep(200) }
+        const airHandles = (await p.evaluate('window.__be.handles()')).length
+        if (airHandles) red(`${at}: on the air ${airHandles} handles are drawn outside edit mode`)
+        const pa = (await p.evaluate('window.__be.livePair()')) ?? pr
+        await m('mouseMoved', pa.from, 0); await m('mousePressed', pa.from, 1)
+        await carry(pa.to)
+        const airLive = await p.evaluate('window.__be.live()')
+        const airGhosts = (await p.evaluate('window.__be.ghosts()')).n
+        if (airLive.dragging || airGhosts) red(`${at}: on the air a title bar carried its panel (${airLive.dragging ? 'the frame says a panel is carried' : ''}${airGhosts ? ' a ghost is drawn' : ''})`)
+        await m('mouseReleased', pa.to, 0)
+        await sleep(300)
+        if ((await p.evaluate('window.__be.arrangement()')) !== b1) red(`${at}: ON THE AIR a panel was moved outside edit mode`)
+        const airStop = await p.evaluate('window.__be.stop()')
+        if (!airStop.whole || !airStop.top) red(`${at}: on the air, after a refused move, Stop TX is ${!airStop.whole ? 'not whole in the window' : 'covered'}`)
+        await p.evaluate('globalThis.__push({ transmitting: false })')
+        await sleep(400)
+        // Lock layout: the canvas takes nothing.
+        await p.evaluate(`import('/src/components/boardEditSession.ts').then((mod) => (mod.setLayoutLocked(${JSON.stringify(frame)}, true), 1))`)
+        await sleep(250)
+        if ((await p.evaluate('window.__be.live()')).canvas) red(`${at}: with the layout locked the canvas still takes gestures`)
+        if (hover) { await m('mouseMoved', [hover[0] - 3, hover[1] - 3], 0); await sleep(150) }
+        if ((await p.evaluate('window.__be.handles()')).length) red(`${at}: with the layout locked a handle is drawn`)
+        await p.evaluate(`import('/src/components/boardEditSession.ts').then((mod) => (mod.setLayoutLocked(${JSON.stringify(frame)}, false), 1))`)
+        await sleep(150)
+        const end = await p.evaluate('window.__be.boxes()')
+        for (const part of ['stop', 'strip', 'dock', 'row', 'frame']) if (!same(before[part], end[part])) red(`${at}: after the gestures outside edit mode the ${part} stands elsewhere: ${fmt(before[part])} → ${fmt(end[part])}`)
+      }
+    }
     console.log(`${at}: ${caps.n} caps; Stop TX ${fmt(inEdit.stop)}; Done ${fmt(done.box)}; Esc asks [${editEsc}], on the air on "${airKey}" [${airEsc}]`)
   } finally {
     await p.close()
@@ -943,7 +1079,8 @@ await rm(STUB_API, { force: true })
 
 console.log(`handles: ${handlesDragged} drags to a limit, ${handleMoves} of them changed the board`)
 if (rows > 0 && handleMoves === 0) { reds.push('the case is vacuous: no handle was dragged anywhere'); console.log('RED ' + reds.at(-1)) }
-console.log(`VFO B's gap closed on ${holeRows} rows`)
+console.log(`outside edit mode: gestures read on ${liveRows} rows, ${liveDrops} drops changed the board (each undone by its line); VFO B's gap closed on ${holeRows} rows`)
+if (rows > 0 && (liveRows === 0 || liveDrops === 0)) { reds.push('the case is vacuous: no panel was carried and dropped outside edit mode anywhere'); console.log('RED ' + reds.at(-1)) }
 console.log(`drags: a panel carried across the strip and the dock on ${carried} rows, ${drops} drops changed the board`)
 if (rows > 0 && (carried === 0 || drops === 0)) { reds.push('the case is vacuous: no panel was carried and dropped anywhere'); console.log('RED ' + reds.at(-1)) }
 console.log(`parked: a panel carried onto a strip or dock parked over the canvas on ${parkedRows} rows; Enter in the dock asked the radio for something on ${enterAsks} controls (${enterTx} of them on the transmit path)`)

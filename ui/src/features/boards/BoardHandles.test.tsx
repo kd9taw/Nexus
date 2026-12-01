@@ -1,16 +1,23 @@
 // @vitest-environment jsdom
 //
-// A PANEL'S HANDLES (features/boards/BoardHandles) and the Size dialog (BoardSizeDialog). jsdom lays nothing out, so boxes are given here; that a handle is where its panel's
+// A PANEL'S HANDLES (features/boards/BoardHandles), the Size dialog (BoardSizeDialog) and a board's gestures outside
+// edit mode (BoardCanvas `live`). jsdom lays nothing out, so boxes are given here; that a handle is where its panel's
 // edge is in a real window, big enough to hit and never over the strip or the dock, is Chrome's to hold (the boardedit
-// probe).
+// and boardlive probes).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { BoardFrame } from './BoardFrame'
 import { CORNER_HIT_EDIT_PX, HANDLE_HIT_EDIT_PX, HANDLE_HIT_LIVE_PX, PanelHandle, handlesOf, readoutOf, type Handle } from './BoardHandles'
 import { BoardSizeDialog, widthRange } from './BoardSizeDialog'
-import { setBoardEditApi, type BoardEditApi, type BoardEditAt, type PanelGestures, type ResizeOutcome } from './boardEditMode'
+import { __resetLiveGesturesForTests, onArrangeRequest, setBoardEditApi, setLiveGestures, type BoardEditApi, type BoardEditAt, type PanelGestures, type ResizeOutcome } from './boardEditMode'
 import type { PanelSize } from './boardEdit'
 import { BOARD_GAP_PX } from './boardGrid'
+import { boardCatalog, coerceBoard, type Board } from './boardSchema'
+import { BoardPane } from './BoardCanvas'
+import { FILL_IDS, SENDER_SPECS, SHARED_SPECS, STRIP_IDS } from './boards.testkit'
 
+const [F1, F2, F3] = FILL_IDS
+const [S1] = STRIP_IDS
 const AT: BoardEditAt = { region: 'canvas', tier: 'lg', canvas: { widthPx: 1200, fontPx: 13 } }
 const size = (over: Partial<PanelSize> = {}): PanelSize => ({ units: 8, of: 24, strip: false, left: true, right: true, top: true, bottom: true, twelfths: 6, ...over })
 const PANEL = { x: 300, y: 100, w: 400, h: 300 }
@@ -19,6 +26,8 @@ const ids = (hs: Handle[]) => hs.map((h) => h.id).sort()
 
 afterEach(() => {
   setBoardEditApi(null)
+  __resetLiveGesturesForTests()
+  onArrangeRequest(null)
   delete document.documentElement.dataset.viewport
   document.body.className = ''
   cleanup()
@@ -282,6 +291,207 @@ describe('the Size dialog: a panel’s size with numbers', () => {
     expect(screen.getByRole('button', { name: 'Wider' }).getAttribute('aria-disabled')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'Wider' }))
     expect(end.widen).not.toHaveBeenCalled()
+  })
+})
+
+// ── OUTSIDE EDIT MODE ────────────────────────────────────────────────────────────────────────────────────────────
+
+const CATALOG = boardCatalog([...SHARED_SPECS, ...SENDER_SPECS, { id: 'line', role: 'content', frames: ['ft', 'cw'], transmits: 'never', head: true, permanent: true }])
+const board = (): Board => {
+  const res = coerceBoard(
+    {
+      v: 1,
+      id: 'mine',
+      name: 'Mine',
+      frame: 'ft',
+      head: { xs: { cols: 1, cells: [{ x: 0, y: 0, items: [{ widget: 'line' }] }] } },
+      layouts: { xs: { cols: 2, cells: [{ x: 0, y: 0, items: [{ widget: F1 }] }, { x: 1, y: 0, items: [{ widget: F2 }, { widget: S1 }] }] } },
+    },
+    CATALOG,
+    { home: 'ft' },
+  )
+  if (!res.ok) throw new Error(res.reason)
+  return res.board
+}
+const strip = (
+  <div className="cockpit-txstrip" data-testid="strip">
+    <button type="button">Stop TX</button>
+  </div>
+)
+const dock = (
+  <div className="cockpit-txdock" data-testid="dock">
+    <button type="button">Tx1</button>
+  </div>
+)
+const frame = () => (
+  <BoardFrame
+    frame="ft"
+    strip={strip}
+    dock={dock}
+    board={board()}
+    catalog={CATALOG}
+    renderWidget={({ item }) => (
+      <BoardPane item={item} title={`T-${item.key}`} actions={<button type="button">act-{item.key}</button>}>
+        <button type="button">row of {item.key}</button>
+      </BoardPane>
+    )}
+  />
+)
+
+describe('a board of the operator’s own, outside edit mode', () => {
+  function live(over: Partial<PanelGestures> = {}) {
+    const move = vi.fn((_s: unknown, _t: unknown, _a: unknown, _dry?: boolean) => true)
+    const sayPaused = vi.fn()
+    const g: PanelGestures = { place: 'ft', paused: false, nameOf: (w) => `<${w}>`, move, resize: () => null, sizeOf: () => size(), sayPaused, ...over }
+    return { g, move, sayPaused, applied: () => move.mock.calls.filter((c) => c[3] !== true) }
+  }
+  const canvas = (c: HTMLElement) => c.querySelector<HTMLElement>('.board-canvas')!
+  const head = (c: HTMLElement) => c.querySelector<HTMLElement>('.board-head')!
+  const title = (c: HTMLElement, key: string) => c.querySelector<HTMLElement>(`.board-widget[data-item="${key}"] .pane-head`)!
+  const pointer = (type: string, x: number, y: number) => act(() => void window.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: y, pointerId: 1, buttons: 1 })))
+
+  it('a stock board, and any board with nothing offered, is drawn exactly as ever: no mark, no handler’s trace, no handle', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container } = render(frame())
+    const plain = container.innerHTML
+    expect(canvas(container).hasAttribute('data-board-live') || canvas(container).hasAttribute('data-edit-tier')).toBe(false)
+    const { g } = live()
+    act(() => setLiveGestures('ft', g))
+    expect(canvas(container).hasAttribute('data-board-live')).toBe(true)
+    act(() => setLiveGestures('ft', null))
+    expect(container.innerHTML).toBe(plain)
+    // Another place's gestures are not this frame's.
+    act(() => setLiveGestures('cw', g))
+    expect(container.innerHTML).toBe(plain)
+  })
+
+  it('offered, the CANVAS says where it is and the head does not; nothing of the strip or the dock changes, no cap is drawn, and no widget is inert', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container, getByTestId } = render(frame())
+    const [stripWas, dockWas] = [getByTestId('strip').outerHTML, getByTestId('dock').outerHTML]
+    act(() => setLiveGestures('ft', live().g))
+    expect([canvas(container).dataset.editTier, canvas(container).hasAttribute('data-board-live')]).toEqual(['lg', true])
+    expect([head(container).hasAttribute('data-edit-tier'), head(container).hasAttribute('data-board-live')]).toEqual([false, false])
+    expect([getByTestId('strip').outerHTML, getByTestId('dock').outerHTML]).toEqual([stripWas, dockWas])
+    expect(container.querySelector('.board-edit-cap, .board-edit-guide, [inert]')).toBeNull()
+    expect(container.querySelector('.board-frame')!.hasAttribute('data-board-editing')).toBe(false)
+  })
+
+  it('a move begins from a panel’s title bar past a few pixels, and from nothing else: not a control in the bar, not the panel’s content, not the head', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container } = render(frame())
+    const { g, move } = live()
+    act(() => setLiveGestures('ft', g))
+    const main = container.querySelector<HTMLElement>('.board-frame')!
+    const drags = () => main.hasAttribute('data-board-dragging')
+    // The title bar: a press alone is a click, and a slip under the threshold is nothing.
+    fireEvent.pointerDown(title(container, F1), { button: 0, clientX: 100, clientY: 100 })
+    pointer('pointermove', 103, 100)
+    expect(drags()).toBe(false)
+    pointer('pointermove', 140, 100)
+    expect(drags()).toBe(true)
+    pointer('pointerup', 140, 100)
+    expect(drags()).toBe(false)
+    // A control in the bar is that control's.
+    fireEvent.pointerDown(title(container, F1).querySelector('button')!, { button: 0, clientX: 100, clientY: 100 })
+    pointer('pointermove', 160, 100)
+    expect(drags(), 'a press on a title bar’s button carried the panel').toBe(false)
+    pointer('pointerup', 160, 100)
+    // The panel's own content is the panel's.
+    fireEvent.pointerDown(container.querySelector(`.board-widget[data-item="${F1}"] .pane-body button`)!, { button: 0, clientX: 100, clientY: 100 })
+    pointer('pointermove', 160, 100)
+    expect(drags(), 'a press in a panel’s content carried the panel').toBe(false)
+    pointer('pointerup', 160, 100)
+    // Not the right button.
+    fireEvent.pointerDown(title(container, F1), { button: 2, clientX: 100, clientY: 100 })
+    pointer('pointermove', 160, 100)
+    expect(drags()).toBe(false)
+    pointer('pointerup', 160, 100)
+    expect(move.mock.calls.filter((c) => c[3] !== true), 'something was asked of the board').toEqual([])
+  })
+
+  it('on the air a press on a title bar carries nothing and says why', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container } = render(frame())
+    const { g, sayPaused } = live({ paused: true })
+    act(() => setLiveGestures('ft', g))
+    fireEvent.pointerDown(title(container, F1), { button: 0, clientX: 100, clientY: 100 })
+    pointer('pointermove', 160, 100)
+    expect([container.querySelector('.board-frame')!.hasAttribute('data-board-dragging'), sayPaused.mock.calls.length]).toEqual([false, 1])
+    pointer('pointerup', 160, 100)
+  })
+
+  it('a transmission that begins under a carried panel ends the drag at once', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container } = render(frame())
+    const { g, applied } = live()
+    act(() => setLiveGestures('ft', g))
+    const main = container.querySelector<HTMLElement>('.board-frame')!
+    fireEvent.pointerDown(title(container, F1), { button: 0, clientX: 100, clientY: 100 })
+    pointer('pointermove', 160, 100)
+    expect(main.hasAttribute('data-board-dragging')).toBe(true)
+    act(() => setLiveGestures('ft', { ...g, paused: true }))
+    expect(main.hasAttribute('data-board-dragging')).toBe(false)
+    pointer('pointerup', 160, 100)
+    expect(applied()).toEqual([])
+  })
+
+  it('the panel under the pointer or the keyboard gets thin handles in the canvas; the head’s panels get none; they go when the pointer leaves', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const was = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return { x: 0, y: 0, left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300, toJSON: () => ({}) }
+    }
+    try {
+      const { container } = render(frame())
+      act(() => setLiveGestures('ft', live().g))
+      const handles = () => [...container.querySelectorAll<HTMLElement>('.board-edit-handle')]
+      expect(handles()).toEqual([])
+      fireEvent.pointerOver(container.querySelector(`.board-widget[data-item="${F2}"] .pane-body`)!)
+      expect(handles().length).toBeGreaterThanOrEqual(4)
+      expect(handles().every((h) => h.dataset.handleOf === F2 && h.hasAttribute('data-live') && h.parentElement === canvas(container))).toBe(true)
+      fireEvent.pointerOver(container.querySelector(`.board-widget[data-item="line"]`)!)
+      expect(container.querySelector('.board-head .board-edit-handle'), 'a handle above the transmit strip, outside edit mode').toBeNull()
+      fireEvent.pointerLeave(canvas(container))
+      expect(handles()).toEqual([])
+      fireEvent.focus(container.querySelector(`.board-widget[data-item="${F1}"] .pane-body button`)!)
+      expect(handles().every((h) => h.dataset.handleOf === F1) && handles().length > 0).toBe(true)
+      // Paused: quiet.
+      act(() => setLiveGestures('ft', live({ paused: true }).g))
+      expect(handles()).toEqual([])
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = was
+    }
+  })
+
+  it('a double-click on a title bar’s empty space asks for edit mode, of this place; on a control in it, or in a panel’s content, it asks for nothing', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const asked = vi.fn()
+    onArrangeRequest(asked)
+    const { container } = render(frame())
+    fireEvent.doubleClick(title(container, F1).querySelector('button')!)
+    fireEvent.doubleClick(container.querySelector(`.board-widget[data-item="${F1}"] .pane-body button`)!)
+    expect(asked).not.toHaveBeenCalled()
+    fireEvent.doubleClick(title(container, F1))
+    expect(asked.mock.calls).toEqual([['ft']])
+    // While the board is edited the caps are the title bars: no second request.
+    act(() => setBoardEditApi({ frame: 'ft', place: 'ft', paused: false, selected: null, reveal: null, nameOf: (w: string) => w, select: () => {}, remove: () => {}, widen: () => {}, heighten: () => {}, headFill: () => {}, undo: () => {}, redo: () => {}, arranging: () => {}, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, resize: () => null, sizeOf: () => null, move: () => false, announce: () => {} }))
+    fireEvent.doubleClick(title(container, F1))
+    expect(asked.mock.calls.length).toBe(1)
+  })
+
+  it('while a board is edited the gestures outside edit mode are gone: edit mode’s requests are the only ones', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const { container } = render(frame())
+    act(() => setLiveGestures('ft', live().g))
+    expect(canvas(container).hasAttribute('data-board-live')).toBe(true)
+    act(() => setBoardEditApi({ frame: 'ft', place: 'ft', paused: false, selected: null, reveal: null, nameOf: (w: string) => w, select: () => {}, remove: () => {}, widen: () => {}, heighten: () => {}, headFill: () => {}, undo: () => {}, redo: () => {}, arranging: () => {}, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, resize: () => null, sizeOf: () => null, move: () => false, announce: () => {} }))
+    expect(canvas(container).hasAttribute('data-board-live')).toBe(false)
+    expect(container.querySelectorAll('.board-edit-cap').length).toBeGreaterThan(0)
+  })
+
+  it('F3 is not on this board (the fixture is what the tests above read)', () => {
+    expect(JSON.stringify(board())).not.toContain(F3)
   })
 })
 

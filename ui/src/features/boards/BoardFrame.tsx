@@ -54,7 +54,7 @@ import type { BoardTier, ResolvedItem } from './boardGrid'
 import { FRAMES, type OperatingFrameId } from './frames'
 import { useDockPark } from './useDockPark'
 import { useBoardWindow } from './useBoardWindow'
-import { useBoardEdit } from './boardEditMode'
+import { useBoardEdit, useLiveGestures } from './boardEditMode'
 import { FrameSheetsProvider, useFrameSheetsState } from './frameSheets'
 import { classifyViewport } from '../../useViewport'
 
@@ -182,6 +182,9 @@ export function BoardFrame(props: BoardFrameProps) {
   // a free frame's the place it was given (none: never edited).
   const place = props.frame === 'free' ? (props.place ?? null) : props.frame
   const edit = useBoardEdit(place)
+  // Outside edit mode, on a board of the operator's own: what its CANVAS takes (a panel moved by its title bar, an edge
+  // dragged). The head is handed none of it, and the strip and the dock are never anyone's subject.
+  const live = useLiveGestures(place)
   // The Simple layout's sheets (see the header): state only.
   const sheets = useFrameSheetsState(ref)
   const info = useMemo<FrameInfo>(() => {
@@ -189,7 +192,7 @@ export function BoardFrame(props: BoardFrameProps) {
     return { tier, width: win.width, widgets: new Set(ids), fold, settings: board.settings }
   }, [board, tier, win.width, fold])
   const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel, windowTier: props.windowTier === true }
-  const canvas = <BoardCanvas {...region} onTier={props.onCanvasTier} edit={edit} place={place} />
+  const canvas = <BoardCanvas {...region} onTier={props.onCanvasTier} edit={edit} live={live} place={place} />
   if (props.frame === 'free') {
     const attrs = { className: 'board-frame', 'data-frame': spec.id, 'data-frame-kind': spec.kind, 'data-frame-tier': tier ?? undefined, 'data-highlight': props.highlight, 'data-board-editing': edit ? '' : undefined }
     const body = <FrameCtx.Provider value={info}>{canvas}</FrameCtx.Provider>

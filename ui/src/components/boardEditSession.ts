@@ -22,6 +22,13 @@
 //     through the same one way a board changes here: on the air it is refused, and the palette closes with a lock.
 //   · IT ENDS WHEN THE SCREEN GOES. The board control that hosts it leaving the screen (an area click, a rig mode
 //     change) ends edit mode; the keyboard goes back to the control that started it on Done.
+//   · OUTSIDE EDIT MODE, A BOARD OF THE OPERATOR'S OWN TAKES THE SAME MOVES AND EDGE DRAGS ON ITS CANVAS (`publishLive`,
+//     features/boards/boardEditMode `PanelGestures`). Each one reads the place's lock WHEN IT IS MADE and is refused
+//     on the air and under a contest's lock, exactly as in edit mode; each is the engine's edit through the gate; and
+//     each says what it did in one line with Undo, whose press reads the lock again. A stock board offers none (it
+//     changes in edit mode alone, where the first change makes the operator's copy), nor does a place whose layout the
+//     operator has locked (`setLayoutLocked`, kept per window), nor any place while a board is being edited. The head
+//     is never offered them: what stands over the transmit strip changes in edit mode only.
 //   · IT KEYS NOTHING. No import here reaches a transmit command.
 import { useSyncExternalStore } from 'react'
 import { t } from '../i18n'
@@ -50,7 +57,7 @@ import {
   type EditResult,
   type MoveTarget,
 } from '../features/boards/boardEdit'
-import { onArrangeRequest, setBoardEditApi, type BoardEditApi, type BoardEditAt, type DragSource, type EdgeSteps, type OptionView, type PaletteEntry, type ResizeOutcome } from '../features/boards/boardEditMode'
+import { onArrangeRequest, setBoardEditApi, setLiveGestures, type BoardEditApi, type BoardEditAt, type DragSource, type EdgeSteps, type OptionView, type PaletteEntry, type PanelGestures, type ResizeOutcome } from '../features/boards/boardEditMode'
 import { CELL_MIN_EM, type BoardTier } from '../features/boards/boardGrid'
 import { clampOption, isFactoryBoardId, widgetAllowed, type Board, settingsOf } from '../features/boards/boardSchema'
 import { isOperatingFrame, type FrameId } from '../features/boards/frames'
@@ -59,6 +66,7 @@ import { boardLibraryState } from '../features/widgets/boardHost'
 import { placeLock, subscribePlaceLocks, type BoardLock } from '../features/widgets/boardLocks'
 import { WIDGET_GROUPS, WIDGET_GROUP_LABEL } from '../features/widgets/palette'
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../features/widgets/registry'
+import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { BOARD_UNDO_MS, boardEditContext, editOwnBoard, lockedReason, makeOwnBoard, refuseLocked } from './boardActions'
 
 /** What the screen that draws a place tells edit mode about it (the board control's own props). */
@@ -463,12 +471,150 @@ export function removeInBoardEdit(key: string): void {
   })
 }
 
+// ── OUTSIDE EDIT MODE: A BOARD OF THE OPERATOR'S OWN (see the header) ──────────────────────────────────────────
+
+const LOCKED_KEY = 'nexus.boards.layoutLocked'
+
+/** The places whose layout the operator has locked, as this window keeps them. A record that is not a list of
+ *  names is no record. */
+function lockedPlaces(): string[] {
+  try {
+    const raw = JSON.parse(surfaceGet(LOCKED_KEY) ?? '[]') as unknown
+    return Array.isArray(raw) ? raw.filter((p): p is string => typeof p === 'string' && p.length > 0 && p.length <= 64).slice(0, 64) : []
+  } catch {
+    return []
+  }
+}
+
+/** Whether a place's layout is locked: its panels then move and resize in edit mode only. */
+export function layoutLocked(place: string): boolean {
+  return lockedPlaces().includes(place)
+}
+
+/** Lock or unlock a place's layout, in this window. A preference, not a change of any board: it is never refused. */
+export function setLayoutLocked(place: string, locked: boolean): void {
+  const was = lockedPlaces()
+  if (was.includes(place) === locked) return
+  surfaceSet(LOCKED_KEY, JSON.stringify(locked ? [...was, place] : was.filter((p) => p !== place)))
+  publishLive(place)
+  for (const l of [...listeners]) l()
+}
+
+/** Whether a place's layout is locked, for what draws the tick. */
+export function useLayoutLocked(place: string): boolean {
+  return useSyncExternalStore(subscribe, () => layoutLocked(place), () => false)
+}
+
+/** THE ONE WAY A BOARD CHANGES OUTSIDE EDIT MODE. Reads the lock now; applies an engine edit to the operator's own
+ *  board as the library holds it; says what it did with Undo. Returns the board as it now is, or null where nothing
+ *  changed, having said why where the operator asked for something that was refused. */
+function liveChange(place: string, edit: (board: Board, ctx: EditContext) => EditResult, at: BoardEditAt, said: () => string): Board | null {
+  const host = hosts.get(place)
+  if (!host || session || isFactoryBoardId(host.current.id) || at.region !== 'canvas' || layoutLocked(place)) return null
+  const lock = placeLock(place)
+  if (lock) {
+    refuseLocked(lock)
+    return null
+  }
+  let before: Board | null = null
+  let out: EditResult | null = null
+  const saved = editOwnBoard(host.home, host.current.id, (b, ctx) => {
+    before = b
+    return (out = edit(b, at.canvas ? { ...ctx, canvas: at.canvas } : ctx))
+  })
+  const res = out as EditResult | null
+  if (!res || !before) return null
+  if (!res.ok) {
+    if (res.reason !== 'unchanged') pushToast(refusalLine(res.reason), 'info')
+    return null
+  }
+  if (!saved) return null
+  const snapshot: Board = before
+  const { home } = host
+  const id = res.board.id
+  pushToast(said(), 'info', BOARD_UNDO_MS, {
+    actionLabel: t('boards.toast.undo'),
+    action: () => {
+      // The lock is read when Undo is pressed, as for every line's Undo.
+      const now = placeLock(place)
+      if (now) return refuseLocked(now)
+      editOwnBoard(home, id, (b, ctx) => restoreBoard(b, snapshot, ctx))
+    },
+  })
+  return res.board
+}
+
+/** A dry run outside edit mode: the engine asked, nothing changed and nothing said. */
+function liveDry(place: string, edit: (board: Board, ctx: EditContext) => EditResult, at: BoardEditAt): EditResult | null {
+  const host = hosts.get(place)
+  if (!host || session || isFactoryBoardId(host.current.id) || at.region !== 'canvas' || layoutLocked(place) || placeLock(place)) return null
+  const b = boardLibraryState().library.homes[host.home]?.boards.find((x) => x.id === host.current.id) ?? host.current
+  return edit(b, { ...boardEditContext(host.home), ...(at.canvas ? { canvas: at.canvas } : {}) })
+}
+
+function liveGestures(place: string, home: HomeId, paused: boolean): PanelGestures {
+  const nameAt = (key: string) => nameOf(itemsOf(hosts.get(place)?.current).find((i) => i.key === key)?.widget ?? key)
+  return {
+    place,
+    paused,
+    nameOf,
+    // Only a panel of the board is carried outside edit mode: nothing is added there (the palette is edit mode's).
+    move: (source, target, at, dry) => {
+      if (source.kind !== 'panel') return false
+      const edit = (b: Board, ctx: EditContext) => moveWidget(b, source.key, target, ctx, at.tier, at.region)
+      if (dry) return liveDry(place, edit, at)?.ok === true
+      return liveChange(place, edit, at, () => (target.to === 'swap' ? t('boardEdit.said.swapped', { name: nameAt(source.key), other: nameAt(target.anchor) }) : t('boardEdit.said.moved', { name: nameAt(source.key) }))) != null
+    },
+    resize: (key, by, at, opts) => {
+      const edit = (b: Board, ctx: EditContext) => resizePanel(b, key, by, ctx, at.tier, at.region, opts?.line === true)
+      if (opts?.dry) {
+        const res = liveDry(place, edit, at)
+        return res?.ok ? outcomeOf(res.board, key, by, at, home) : null
+      }
+      const done = liveChange(place, edit, at, () => t('boardEdit.live.resized', { name: nameAt(key) }))
+      return done ? outcomeOf(done, key, by, at, home) : null
+    },
+    sizeOf: (key, at) => {
+      const b = hosts.get(place)?.current
+      return b ? panelSize(b, key, boardEditContext(home), at.tier, at.region) : null
+    },
+    sayPaused: () => {
+      const lock = placeLock(place)
+      if (lock) refuseLocked(lock)
+    },
+  }
+}
+
+const liveNow = new Map<string, { paused: boolean; home: HomeId; gestures: PanelGestures }>()
+
+/** Say what a place offers outside edit mode now (see the header): the same object while nothing about it changed. */
+function publishLive(place: string): void {
+  const host = hosts.get(place)
+  const offered = host != null && !isFactoryBoardId(host.current.id) && !layoutLocked(place)
+  if (!offered) {
+    liveNow.delete(place)
+    return setLiveGestures(place, null)
+  }
+  const paused = placeLock(place) != null
+  const was = liveNow.get(place)
+  if (was && was.paused === paused && was.home === host.home) return setLiveGestures(place, was.gestures)
+  const next = { paused, home: host.home, gestures: liveGestures(place, host.home, paused) }
+  liveNow.set(place, next)
+  setLiveGestures(place, next.gestures)
+}
+
+// A transmission beginning or ending, a contest's lock: what every place offers is said again.
+subscribePlaceLocks(() => {
+  for (const place of hosts.keys()) publishLive(place)
+})
+
 // ── THE SCREEN'S SIDE ──────────────────────────────────────────────────────────────────────────────────────────
 
 /** The board control's side: what its place shows now. Told on every render of it. */
 export function setBoardEditHost(host: BoardEditHost): void {
   const was = hosts.get(host.place)?.current
   hosts.set(host.place, host)
+  publishLive(host.place)
   const s = session
   if (!s || s.place !== host.place) return
   // What the layer is told of the board (what the palette marks as on it, a placement's options) is read off the
@@ -484,6 +630,7 @@ export function setBoardEditHost(host: BoardEditHost): void {
 export function clearBoardEditHost(place: string, host?: BoardEditHost): void {
   if (host && hosts.get(place) !== host) return
   hosts.delete(place)
+  publishLive(place)
   queueMicrotask(() => {
     if (!hosts.has(place) && session?.place === place) set(null)
   })
@@ -560,6 +707,8 @@ export function __resetBoardEditForTests(): void {
   session = null
   returnTo = null
   bars = 0
+  for (const place of [...hosts.keys(), ...liveNow.keys()]) setLiveGestures(place, null)
   hosts.clear()
+  liveNow.clear()
   setBoardEditApi(null)
 }
