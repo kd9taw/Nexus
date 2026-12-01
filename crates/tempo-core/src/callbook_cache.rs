@@ -106,6 +106,24 @@ impl CallbookCache {
         )
     }
 
+    /// The stored answer for `call`, at any age, WITHOUT marking it used: a read for a display
+    /// that asks about many calls on a timer (the Needed board's county chip), which must not
+    /// reorder what the cache keeps.
+    pub fn peek(&self, call: &str) -> rusqlite::Result<Option<CachedAnswer>> {
+        self.conn
+            .query_row(
+                "SELECT answer, fetched_at FROM callbook_answer WHERE call = ?1",
+                params![Self::key(call)],
+                |r| {
+                    Ok(CachedAnswer {
+                        answer: r.get(0)?,
+                        fetched_at: r.get(1)?,
+                    })
+                },
+            )
+            .optional()
+    }
+
     /// The stored answer for `call`, at any age, marking it used.
     pub fn get(&self, call: &str) -> rusqlite::Result<Option<CachedAnswer>> {
         let key = Self::key(call);
@@ -348,6 +366,24 @@ mod tests {
         c.put("E1E", "e", 0).unwrap();
         assert!(c.get("E1E").unwrap().is_some());
         assert_eq!(c.len().unwrap(), 3);
+    }
+
+    /// A peek reads the answer and leaves the use order alone: the Needed board's county chip
+    /// peeks every row's call on every poll, and that must not keep a stranger's answer in the
+    /// cache ahead of the calls the operator actually looked up.
+    #[test]
+    fn a_peek_answers_without_marking_the_call_used() {
+        let c = CallbookCache::open_in_memory(3).unwrap();
+        c.put("A1A", "a", 1).unwrap();
+        c.put("B1B", "b", 2).unwrap();
+        c.put("C1C", "c", 3).unwrap();
+        assert_eq!(c.peek(" a1a ").unwrap().unwrap().answer, "a");
+        assert_eq!(c.peek("Z9Z").unwrap(), None);
+        c.put("D1D", "d", 4).unwrap();
+        assert!(
+            c.peek("A1A").unwrap().is_none(),
+            "A was still least recently used"
+        );
     }
 
     #[test]

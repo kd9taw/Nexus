@@ -1524,6 +1524,12 @@ impl Awards {
         self.more.slots_worked.clone()
     }
 
+    /// The US counties worked (indices into [`crate::us_counties::counties`]), for the Needed
+    /// board's opt-in county chip ([`crate::us_counties::mark_county_needs`]).
+    pub fn counties_worked(&self) -> HashSet<usize> {
+        self.worked_county.clone()
+    }
+
     /// The whole-log DXCC chart: every current entity × every DXCC band, by mode class
     /// ([`DxccChart`]), from the same slots the DXCC counts above are made of.
     pub fn dxcc_chart(&self) -> DxccChart {

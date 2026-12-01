@@ -12600,6 +12600,24 @@ export function SettingsPanel({
                 <span className="settings-hint">{t('settings.alerts.waeNeeds.hint')}</span>
               </div>
 
+              {/* The county chip (USA-CA), off as it ships: where a station is comes from the callbook
+                  answers already kept, never a lookup made for the board. Chip only, no alert. */}
+              <div className="settings-field">
+                <label className="settings-toggle">
+                  <span className="settings-label">{t('settings.alerts.countyNeeds.label')}</span>
+                  <button disabled={locked('showCountyNeeds')}
+                    type="button"
+                    role="switch"
+                    aria-checked={form.showCountyNeeds === true}
+                    className={`toggle${form.showCountyNeeds === true ? ' on' : ''}`}
+                    onClick={() => updateBool('showCountyNeeds', form.showCountyNeeds !== true)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <span className="settings-hint">{t('settings.alerts.countyNeeds.hint')}</span>
+              </div>
+
               <div className="settings-field">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.alerts.cq.label')}</span>

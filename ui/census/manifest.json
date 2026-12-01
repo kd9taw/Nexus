@@ -11902,6 +11902,7 @@
     {"section":"settings","state":"capable › tab: Spots & Alerts","role":"switch","name":"New DXCC and grid alerts","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Spots & Alerts","role":"switch","name":"New POTA activation","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Spots & Alerts","role":"switch","name":"Pop-up notifications","shortcut":"","count":1},
+    {"section":"settings","state":"capable › tab: Spots & Alerts","role":"switch","name":"Show US county needs","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Spots & Alerts","role":"switch","name":"Show WAE country needs","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Spots & Alerts","role":"switch","name":"Show WPX prefix needs","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Spots & Alerts","role":"textbox","name":"Add a country","shortcut":"","count":1},

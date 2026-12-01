@@ -223,6 +223,8 @@ const WWFF_PROGRAM = 'WWFF'
 /** The awards' own names, the same three letters in every language. */
 const WPX_AWARD = 'WPX'
 const WAE_AWARD = 'WAE'
+/** CQ's US Counties award by its own name, the same in every language. */
+const USACA_AWARD = 'USA-CA'
 
 /** The opt-in WPX and WAE chips (Settings ▸ Spots & Alerts ▸ Alerts, both off as they ship). The
  *  station sends `wpxNeed` / `waeNeed` only while its setting is on, so a board with them off renders
@@ -240,6 +242,11 @@ function awardChips(a: NeedAlert): { label: string; title: string }[] {
       label: WAE_AWARD,
       title: t('need.chip.wae.title', { country: a.waeNeed, band: a.band, mode: a.mode }),
     })
+  }
+  if (a.countyNeed) {
+    // `IN,Marion` on the wire (ADIF's CNTY form); `Marion, IN` to read.
+    const [st, ...name] = a.countyNeed.split(',')
+    chips.push({ label: USACA_AWARD, title: t('need.chip.county.title', { county: name.length ? `${name.join(',')}, ${st}` : st }) })
   }
   return chips
 }

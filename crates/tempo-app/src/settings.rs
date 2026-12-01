@@ -3918,6 +3918,11 @@ pub struct Settings {
     /// The same for a new WAE country (DARC's Worked All Europe): off by default, a chip only.
     #[serde(default)]
     pub show_wae_needs: bool,
+    /// The same for a US county not yet worked (CQ's USA-CA, any band or mode): off by default, a
+    /// chip only. Where the station is comes from the callbook answers already kept on this
+    /// station (`propagation::mark_county_needs`); the board never looks a call up for it.
+    #[serde(default)]
+    pub show_county_needs: bool,
     /// Band scope for new-DXCC alerts: "off" | "hf" | "vhf" | "all". `alert_new`
     /// stays the master gate (backward compat); these scopes refine it per type.
     #[serde(default = "default_alert_scope_all")]
@@ -7816,6 +7821,7 @@ impl Default for Settings {
             alert_confirm_tier: true, // the tier ships lit; the setting is the opt-out
             show_wpx_needs: false,
             show_wae_needs: false,
+            show_county_needs: false,
             log_reports_to_comments: false, // WSJT-X parity: dBtoComments defaults false
             log_prop_mode: String::new(),
             best_caller: default_best_caller(),
@@ -14717,6 +14723,29 @@ mod tests {
             back.show_wpx_needs && back.show_wae_needs,
             "on survives a save and a load"
         );
+    }
+
+    /// The Needed board's county chip ships off, on the exact wire key the UI writes, a settings
+    /// file from before it loads it off, and a choice of on survives a save.
+    #[test]
+    fn the_county_need_chip_ships_off_on_its_wire_key_and_round_trips() {
+        let s = Settings::default();
+        assert!(!s.show_county_needs, "ships off");
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(
+            json.contains("\"showCountyNeeds\":false"),
+            "the wire key the UI writes"
+        );
+        let mut older: serde_json::Value = serde_json::from_str(&json).unwrap();
+        older.as_object_mut().unwrap().remove("showCountyNeeds");
+        let older: Settings = serde_json::from_value(older).unwrap();
+        assert!(!older.show_county_needs, "a file from before it: off");
+        let on = Settings {
+            show_county_needs: true,
+            ..Settings::default()
+        };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(back.show_county_needs, "on survives a save and a load");
     }
 
     /// The CW turn cue's sound ships off, on the exact wire key the UI writes (`soundCwTurn`), a

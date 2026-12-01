@@ -266,6 +266,7 @@ export const SETTINGS_KEYS = [
   'alertConfirmTier',
   'showWpxNeeds',
   'showWaeNeeds',
+  'showCountyNeeds',
   'alertDxccBands',
   'alertGridBands',
   'b4MatchMode',
@@ -402,6 +403,8 @@ export const NEWER_SETTINGS = {
   // A station that predates the Needed board's WPX and WAE chips shows neither: both settings off.
   showWpxNeeds: false,
   showWaeNeeds: false,
+  // …and one that predates the county chip shows none: that setting off.
+  showCountyNeeds: false,
   // …and one that predates JS8Call's startup reset keeps its lists from one run to the next: off.
   js8ResetActivity: false,
   // …and one that predates JS8Call's colours and fonts draws every JS8 pane in the theme's.
@@ -717,6 +720,7 @@ export const SETTINGS_SHAPES = {
   "alertConfirmTier": "boolean",
   "showWpxNeeds": "boolean",
   "showWaeNeeds": "boolean",
+  "showCountyNeeds": "boolean",
   "alertDxccBands": "string",
   "alertGridBands": "string",
   "b4MatchMode": "boolean",

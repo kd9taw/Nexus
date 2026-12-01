@@ -290,9 +290,78 @@ pub fn level(confirmed: usize) -> (Option<usize>, Option<usize>) {
     (reached, next)
 }
 
+/// ⭐ **The Needed board's opt-in US county chip** (Settings ▸ Spots & Alerts, off as it ships).
+/// With it on, a row whose station is in a county the log has not WORKED (`worked`, indices into
+/// [`counties`], from the award fold) names that county ([`crate::NeedAlert::county_need`]).
+///
+/// USA-CA is a mixed award (any band, any mode), so worked means worked anywhere — not on this
+/// band. A decode or a spot never carries a county, so where the station is comes from
+/// `county_of` (state, county) — in the app, the callbook's own answer for the call, already on
+/// hand. A station it knows nothing about, or a county the list cannot place, gets no chip: never
+/// a guess. Nothing else on a row moves — its tags, headline and priority, and so every alert,
+/// stay as they were.
+pub fn mark_county_needs(
+    alerts: &mut [crate::NeedAlert],
+    worked: &std::collections::HashSet<usize>,
+    county_of: impl Fn(&str) -> Option<(String, String)>,
+) {
+    for a in alerts {
+        a.county_need = county_of(&a.call)
+            .and_then(|(state, cnty)| county_for(&cnty, Some(&state)))
+            .filter(|i| !worked.contains(i))
+            .and_then(county)
+            .map(|c| c.label());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Needed-board row for `call`, needed as a new band.
+    fn board_row(call: &str) -> crate::NeedAlert {
+        serde_json::from_value(serde_json::json!({
+            "call": call, "entity": "United States", "band": "20m", "zone": 4, "tags": ["NewBand"],
+            "priority": 50, "headline": "New band", "mode": "Digital",
+        }))
+        .unwrap()
+    }
+
+    /// The opt-in county chip: a row whose station's county (from the callbook, as the lookup
+    /// knows it) is not worked names that county; a worked county, a station with no county known
+    /// and a county the list cannot place get nothing; and nothing else on a row moves.
+    #[test]
+    fn the_county_chip_names_an_unworked_county_and_nothing_else() {
+        let hartford = county_for("CT,Hartford", None).unwrap();
+        let worked: std::collections::HashSet<usize> = [hartford].into_iter().collect();
+        let county_of = |call: &str| -> Option<(String, String)> {
+            match call {
+                "W9ABC" => Some(("IN".into(), "Marion".into())),
+                "K1XYZ" => Some(("CT".into(), "Hartford".into())),
+                "N4QQQ" => Some(("VA".into(), "Norfolk".into())), // an independent city: unplaced
+                _ => None,
+            }
+        };
+        let before: Vec<_> = ["W9ABC", "K1XYZ", "N4QQQ", "N0ZZZ"]
+            .iter()
+            .map(|c| board_row(c))
+            .collect();
+        let mut rows = before.clone();
+        mark_county_needs(&mut rows, &worked, county_of);
+        let chips: Vec<Option<&str>> = rows.iter().map(|r| r.county_need.as_deref()).collect();
+        assert_eq!(chips, vec![Some("IN,Marion"), None, None, None]);
+        for (a, b) in rows.iter().zip(&before) {
+            let mut stripped = a.clone();
+            stripped.county_need = None;
+            assert_eq!(&stripped, b, "the chip touches nothing else");
+        }
+        // Absent from the wire when not set, so a board without it is unchanged.
+        let wire = serde_json::to_string(&before).unwrap();
+        assert!(!wire.contains("countyNeed"));
+        assert!(serde_json::to_string(&rows)
+            .unwrap()
+            .contains("\"countyNeed\":\"IN,Marion\""));
+    }
 
     fn named(cnty: &str, state: Option<&str>) -> Option<String> {
         county_for(cnty, state).and_then(county).map(|c| c.label())

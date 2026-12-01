@@ -338,6 +338,7 @@
     "serialPort": "",
     "setRigMode": true,
     "showWaeNeeds": false,
+    "showCountyNeeds": false,
     "showWpxNeeds": false,
     "sideband": "USB",
     "simultaneousRadios": false,
