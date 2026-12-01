@@ -79,8 +79,39 @@ pub const WINDOW: usize = 16;
 /// change made on this computer, on a quiet lane.
 pub const POLL: Duration = Duration::from_millis(50);
 
-/// How long the lane waits after a session ends before it tries Home again.
+/// How long the lane waits after a session ends before it tries Home again, the first time.
 pub const RETRY: Duration = Duration::from_secs(3);
+
+/// The longest the lane waits between tries while sessions keep failing: each failure doubles the
+/// wait from [`RETRY`] up to this, so a Home that is down, full or refusing is asked about once a
+/// minute, well under the gate's ten arrivals a minute from one address.
+pub const MAX_WAIT: Duration = Duration::from_secs(60);
+
+/// How long the lane waits after Home refused it by name (this computer may not log there, Home does
+/// not share its log, the versions differ): the shack's word, which only a press at the shack or an
+/// update changes, so it is not asked again for five minutes.
+pub const REFUSED_WAIT: Duration = Duration::from_secs(300);
+
+/// How long to wait before the next try, after `failures` sessions in a row that were never
+/// welcomed (`0` after one that was), `refused` when Home refused the last by name; `jitter` in
+/// `[0.75, 1.25)` spreads Clients that went down together.
+pub fn wait_after(failures: u32, refused: bool, jitter: f64) -> Duration {
+    let base = if refused {
+        REFUSED_WAIT
+    } else {
+        RETRY.saturating_mul(1u32 << failures.min(10)).min(MAX_WAIT)
+    };
+    base.mul_f64(jitter.clamp(0.75, 1.25))
+}
+
+/// A spread in `[0.75, 1.25)`, from the clock: no two Clients restarted together retry in step.
+fn jitter() -> f64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    0.75 + f64::from(nanos % 1000) / 2000.0
+}
 
 /// The OS lock that makes this process the one running the lane for its data folder. Let go when
 /// dropped, or by the OS when the process dies.
@@ -130,6 +161,8 @@ pub struct Status {
     pub refused: Option<LaneRefusal>,
     /// Contacts sent back after Home's log was replaced, in the session that did it.
     pub sent_back: u64,
+    /// How many sessions Home has welcomed: the lane's backoff starts over after one.
+    pub welcomed: u64,
     /// How the last session ended, when it ended other than by a stop: for the log, never shown.
     pub ended: Option<String>,
 }
@@ -309,6 +342,7 @@ fn run_session(
     {
         let mut s = status.lock().unwrap_or_else(|p| p.into_inner());
         s.connected = true;
+        s.welcomed += 1;
         s.refused = None;
         s.copying = (again && head > 0).then_some((0, head));
     }
@@ -552,9 +586,11 @@ impl Pump<'_> {
 }
 
 /// ★ This computer's lane, held by `lock`, until `stop`: a session over each channel `road` gives,
-/// and after one ends, another after [`RETRY`] (`retry` in tests). A Home that cannot be reached
-/// costs nothing but the wait: the outbox keeps every change, and every session sends what the
-/// last did not get answered. ⚠️ Run it on a thread of its own.
+/// and after one ends, another after a wait ([`wait_after`]: [`RETRY`] — `retry` in tests — doubling
+/// while sessions keep failing, up to [`MAX_WAIT`]; [`REFUSED_WAIT`] after Home refused it by name;
+/// back to the start after a welcomed session). A Home that cannot be reached costs nothing but the
+/// wait: the outbox keeps every change, and every session sends what the last did not get answered.
+/// ⚠️ Run it on a thread of its own.
 pub fn run(
     engine: Arc<Mutex<Engine>>,
     mut road: Box<dyn Road>,
@@ -564,17 +600,30 @@ pub fn run(
     retry: Duration,
 ) {
     let _held = lock;
+    let mut failures: u32 = 0;
     while !stop.load(Ordering::Relaxed) {
-        let again_at = Instant::now() + retry;
+        let welcomed_before = status.lock().unwrap_or_else(|p| p.into_inner()).welcomed;
+        let mut refused = false;
         if let Ok(mut frames) = road.connect() {
             match session(&mut *frames, &engine, &stop, &status) {
                 Ended::Stopped => return,
                 other => {
+                    refused = matches!(other, Ended::Refused(_));
                     status.lock().unwrap_or_else(|p| p.into_inner()).ended =
                         Some(format!("{other:?}"));
                 }
             }
         }
+        let welcomed = status.lock().unwrap_or_else(|p| p.into_inner()).welcomed > welcomed_before;
+        failures = if welcomed {
+            0
+        } else {
+            failures.saturating_add(1)
+        };
+        // The test's own `retry` stands for RETRY; the doubling and the cap follow it.
+        let wait = wait_after(failures.saturating_sub(1), refused, jitter())
+            .mul_f64(retry.as_secs_f64() / RETRY.as_secs_f64());
+        let again_at = Instant::now() + wait;
         while !stop.load(Ordering::Relaxed) && Instant::now() < again_at {
             std::thread::sleep(POLL);
         }

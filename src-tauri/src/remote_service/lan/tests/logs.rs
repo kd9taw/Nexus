@@ -478,3 +478,40 @@ async fn the_clients_road_reaches_the_log_on_the_listener() {
     ));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// ★ ONE LOG SESSION PER COMPUTER: a computer that opens its log again (its old connection not yet
+/// dead) replaces its older session, which ends; it never holds two places.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computer_holds_one_log_session() {
+    let s = shack(home());
+    let dir = home_on(&s);
+    let c = logger(&s);
+    let (_stop, stop) = watch::channel(false);
+    let (_t1, first) = dial(&s, &c.key, "192.168.1.40:50000", stop.clone()).await;
+    let mut first = first.unwrap();
+    send(&mut first, log_open()).await;
+    say(&mut first, &lane_open()).await;
+    assert!(heard(&mut first).await.is_some());
+    let (_t2, second) = dial(&s, &c.key, "192.168.1.40:50001", stop).await;
+    let mut second = second.unwrap();
+    send(&mut second, log_open()).await;
+    say(&mut second, &lane_open()).await;
+    assert!(
+        heard(&mut second).await.is_some(),
+        "the newer session is served"
+    );
+    assert!(
+        ends(&mut first).await,
+        "the older session outlived the newer"
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while s.shared.gate.sessions().1 != 1 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "two places held: {:?}",
+            s.shared.gate.sessions()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

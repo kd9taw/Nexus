@@ -122,6 +122,10 @@ const LAN_DEVICES: &str = "lan-devices";
 /// an operator under that build, and lose the role on the way back. This entry an older Nexus never
 /// reads, and [`LAN_DEVICES`] keeps exactly its meaning: the computers that may OPERATE.
 const LAN_LOGGERS: &str = "lan-loggers";
+/// The keys taken out of the shared log's roles entry, kept in an entry of their own: so a removal
+/// the roles entry would not take (its write and its delete both refused) still never lets that key
+/// log again after a restart.
+const LAN_LOGGERS_REMOVED: &str = "lan-loggers-removed";
 const PAIRED_STATIONS: &str = "lan-stations";
 /// One paired station's entry: this, then its LAN station id.
 const PAIRED_STATION: &str = "lan-station-";
@@ -260,6 +264,15 @@ pub struct LanDevice {
     pub pin: String,
     #[serde(rename = "n")]
     pub name: String,
+}
+
+/// The keys taken out of the shared log's roles entry under the LAN key whose station id this is
+/// (`lan-loggers-removed`): each pin as lowercase hex. Read past a field it does not know.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoggersRemoved {
+    pub station_id: String,
+    pub pins: Vec<String>,
 }
 
 /// A station this computer is paired with over its network (`crate::lan_client`), as the client
@@ -405,6 +418,14 @@ pub trait LanVault: Send + Sync {
         Err("credentialStoreUnavailable")
     }
     fn remove_lan_loggers(&self) -> Result<(), &'static str> {
+        Err("credentialStoreUnavailable")
+    }
+    /// The keys taken out of the log ([`LoggersRemoved`]). ⛔ Fail-safe by default: a store that does
+    /// not keep it admits nobody to the log.
+    fn lan_loggers_removed(&self) -> Result<Option<LoggersRemoved>, &'static str> {
+        Err("credentialStoreUnavailable")
+    }
+    fn save_lan_loggers_removed(&self, _removed: &LoggersRemoved) -> Result<(), &'static str> {
         Err("credentialStoreUnavailable")
     }
 }
@@ -788,6 +809,19 @@ impl LanVault for SystemVault {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err("credentialStoreUnavailable"),
         }
+    }
+    fn lan_loggers_removed(&self) -> Result<Option<LoggersRemoved>, &'static str> {
+        match entry(LAN_LOGGERS_REMOVED)?.get_password() {
+            Ok(value) => lan_entry(&value),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(_) => Err("credentialStoreUnavailable"),
+        }
+    }
+    fn save_lan_loggers_removed(&self, removed: &LoggersRemoved) -> Result<(), &'static str> {
+        let value = serde_json::to_string(removed).map_err(|_| "credentialStoreUnavailable")?;
+        entry(LAN_LOGGERS_REMOVED)?
+            .set_password(&value)
+            .map_err(|_| "credentialStoreUnavailable")
     }
 }
 /// One paired station's entry, by its LAN station id: only an id names an entry, so nothing else a

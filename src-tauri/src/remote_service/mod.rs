@@ -1793,9 +1793,19 @@ impl Service {
                     // spared, and there only its operating goes: its logging stays.
                     let mut roads = self.roads(Road::Lan(device_id))?;
                     let on_lan = std::mem::take(&mut roads.lan);
-                    let ended = self.end_roads(&roads).await;
+                    // In Remove's order: its keys kept as removed first, so no proof signed before
+                    // brings it back; then its control on this network released at once, before
+                    // anything waits on the service; then its other roads, and the service told.
+                    let (enrolment, keys) = (
+                        self.control
+                            .lock()
+                            .map_err(|_| "serviceUnavailable")?
+                            .enrolment
+                            .clone(),
+                        roads.keys.iter().cloned().collect::<Vec<String>>(),
+                    );
                     let out = tokio::task::spawn_blocking(move || {
-                        let mut out = Ok(());
+                        let mut out = enrolment.remove(&keys);
                         for id in &on_lan {
                             out = out.and(lan.revoke_role(id, lan::Role::Operate));
                         }
@@ -1804,8 +1814,9 @@ impl Service {
                     .await
                     .map_err(|_| "serviceUnavailable")
                     .and_then(|out| out);
-                    ended?;
+                    let ended = self.end_roads(&roads).await;
                     out?;
+                    ended?;
                     return self.status();
                 }
                 let (id, role, give) = (device_id.clone(), *role, *give);

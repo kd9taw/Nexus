@@ -212,7 +212,8 @@ impl Joiner {
     /// Take one piece: the whole message once its last piece is in, `None` while more are to come.
     pub fn take(&mut self, piece: &[u8]) -> Result<Option<Vec<u8>>, BadPiece> {
         let (&head, body) = piece.split_first().ok_or(BadPiece)?;
-        if head > 1 || self.held.len() + body.len() > tempo_core::logbook::share_wire::MESSAGE_BYTES {
+        if head > 1 || self.held.len() + body.len() > tempo_core::logbook::share_wire::MESSAGE_BYTES
+        {
             return Err(BadPiece);
         }
         self.held.extend_from_slice(body);

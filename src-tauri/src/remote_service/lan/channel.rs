@@ -673,8 +673,11 @@ where
             // verifier admits both lists, and this is where the log list alone is read.
             let book = &shared.desk.as_ref().ok_or(())?.book;
             let Some(device) = book.logs(&pin).filter(|d| identifier(d)) else {
+                // Told, and NOT counted against its address: TLS already proved a key this station
+                // knows, so a role it no longer holds is the shack's word, not brute force, and must
+                // never lock the same computer's Remote out of this address.
                 refused(peer, "its key may not log here, or no longer");
-                return Err(());
+                return told(socket, "notLogging").await;
             };
             match refusal((protocol, stream, operation)) {
                 Some(reason) => told(socket, reason).await,

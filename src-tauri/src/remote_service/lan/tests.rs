@@ -26,6 +26,7 @@ mod identity;
 mod link;
 mod logs;
 mod roles;
+mod lane_safety;
 /// A computer signing in with the station's account (`crate::lan_client::account`).
 mod signing;
 mod stop_road;
@@ -99,6 +100,10 @@ pub(crate) struct LanStore {
     pub(crate) devices: Arc<Mutex<Option<String>>>,
     /// The shared station log's roles entry: who may log.
     pub(crate) loggers: Arc<Mutex<Option<String>>>,
+    /// While set, the roles entry alone will neither be written nor deleted.
+    pub(crate) loggers_locked: Arc<AtomicBool>,
+    /// The keys taken out of the log.
+    pub(crate) loggers_removed: Arc<Mutex<Option<String>>>,
     pub(crate) locked: Arc<AtomicBool>,
     pub(crate) writes: Arc<AtomicUsize>,
 }
@@ -179,10 +184,27 @@ impl LanVault for LanStore {
         self.get(&self.loggers)
     }
     fn save_lan_loggers(&self, loggers: &LanDevices) -> Result<(), &'static str> {
+        if self.loggers_locked.load(Ordering::SeqCst) {
+            return Err("credentialStoreUnavailable");
+        }
         self.put(&self.loggers, serde_json::to_string(loggers).unwrap())
     }
+    fn lan_loggers_removed(
+        &self,
+    ) -> Result<Option<super::super::vault::LoggersRemoved>, &'static str> {
+        self.get(&self.loggers_removed)
+    }
+    fn save_lan_loggers_removed(
+        &self,
+        removed: &super::super::vault::LoggersRemoved,
+    ) -> Result<(), &'static str> {
+        self.put(
+            &self.loggers_removed,
+            serde_json::to_string(removed).unwrap(),
+        )
+    }
     fn remove_lan_loggers(&self) -> Result<(), &'static str> {
-        if self.locked.load(Ordering::SeqCst) {
+        if self.locked.load(Ordering::SeqCst) || self.loggers_locked.load(Ordering::SeqCst) {
             return Err("credentialStoreUnavailable");
         }
         self.writes.fetch_add(1, Ordering::SeqCst);

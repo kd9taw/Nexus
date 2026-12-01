@@ -24,8 +24,12 @@ use crate::remote_service::vault::PairedStation;
 
 /// How often the station is pinged.
 const PING: Duration = Duration::from_secs(15);
-/// How long the connection may hear nothing before it is closed.
+/// How long the connection may hear nothing before it is closed, and the longest one message may
+/// take to write.
 const DROP_AFTER: Duration = Duration::from_secs(45);
+/// The most whole messages that may wait either way: the lane's sends wait while the station is
+/// behind, and the station's wait (unread) while the lane is.
+const WAITING: usize = 64;
 
 /// The road to one station: its record, and a runtime of its own for the connection's pump.
 pub(crate) struct LogRoad {
@@ -52,13 +56,13 @@ impl LogRoad {
 /// The lane's side of the connection: whole messages each way.
 struct Pumped {
     from_station: std::sync::mpsc::Receiver<Vec<u8>>,
-    to_station: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    to_station: tokio::sync::mpsc::Sender<Vec<u8>>,
 }
 
 impl Frames for Pumped {
     fn send(&mut self, message: &[u8]) -> std::io::Result<()> {
         self.to_station
-            .send(message.to_vec())
+            .blocking_send(message.to_vec())
             .map_err(|_| std::io::ErrorKind::BrokenPipe.into())
     }
     fn recv(&mut self, wait: Duration) -> std::io::Result<Option<Vec<u8>>> {
@@ -97,8 +101,8 @@ impl tempo_app::sharelog::client::Road for LogRoad {
             Err(std::io::ErrorKind::NotConnected)
         });
         let mut socket = opened.map_err(std::io::Error::from)?;
-        let (to_lane, from_station) = std::sync::mpsc::channel::<Vec<u8>>();
-        let (to_station, mut from_lane) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let (to_lane, from_station) = std::sync::mpsc::sync_channel::<Vec<u8>>(WAITING);
+        let (to_station, mut from_lane) = tokio::sync::mpsc::channel::<Vec<u8>>(WAITING);
         self.runtime.spawn(async move {
             let mut joiner = Joiner::default();
             let mut heard = Instant::now();
@@ -112,7 +116,13 @@ impl tempo_app::sharelog::client::Road for LogRoad {
                         match message {
                             Message::Binary(piece) => match joiner.take(&piece) {
                                 Ok(Some(whole)) => {
-                                    if to_lane.send(whole).is_err() {
+                                    // The lane takes Home's feed at the pace its disk writes it:
+                                    // while it is behind, the socket is not read, and TCP slows
+                                    // the station to match. A lane gone ends the connection.
+                                    let lane = to_lane.clone();
+                                    let taken = tokio::task::spawn_blocking(move || lane.send(whole))
+                                        .await;
+                                    if !matches!(taken, Ok(Ok(()))) {
                                         break;
                                     }
                                 }
@@ -127,21 +137,24 @@ impl tempo_app::sharelog::client::Road for LogRoad {
                     }
                     outgoing = from_lane.recv() => {
                         let Some(message) = outgoing else { break };
-                        let mut sent = true;
-                        for piece in pieces(&message) {
-                            if socket.send(Message::Binary(piece.into())).await.is_err() {
-                                sent = false;
-                                break;
+                        let sent = tokio::time::timeout(DROP_AFTER, async {
+                            for piece in pieces(&message) {
+                                socket.send(Message::Binary(piece.into())).await?;
                             }
-                        }
-                        if !sent {
+                            Ok::<(), tokio_tungstenite::tungstenite::Error>(())
+                        })
+                        .await;
+                        if !matches!(sent, Ok(Ok(()))) {
                             break;
                         }
                     }
                     _ = ticker.tick() => {
-                        if heard.elapsed() >= DROP_AFTER
-                            || socket.send(Message::Ping(Vec::new().into())).await.is_err()
-                        {
+                        let pinged = tokio::time::timeout(
+                            DROP_AFTER,
+                            socket.send(Message::Ping(Vec::new().into())),
+                        )
+                        .await;
+                        if heard.elapsed() >= DROP_AFTER || !matches!(pinged, Ok(Ok(()))) {
                             break;
                         }
                     }

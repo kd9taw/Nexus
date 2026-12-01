@@ -758,11 +758,18 @@ async fn supervise(state: Arc<State>, deps: Deps) {
     expire(&deps.book, &deps.authority, &deps.enrolment);
     let mut running: Option<Listener> = None;
     let mut looks: u32 = 0;
+    // Whether this computer is the shared log's Home, as last read. ⛔ Read without waiting: this
+    // runtime carries every LAN session and Stop on the command link, and never waits on the engine;
+    // while the engine is held, the last answer stands.
+    let mut home = false;
     while !state.closed.load(Ordering::SeqCst) {
         let want = state.switch();
         // The shared log's Home wants the listener: said by a press here, or read off the engine
         // (the store says at each launch whether this computer is Home).
-        let log = state.log.load(Ordering::SeqCst) || tempo_app::sharelog::is_home(&deps.engine);
+        if let Some(now) = tempo_app::sharelog::is_home_now(&deps.engine) {
+            home = now;
+        }
+        let log = state.log.load(Ordering::SeqCst) || home;
         if !want.on && !log {
             if let Some(listener) = running.take() {
                 listener.stop().await;
@@ -1087,6 +1094,12 @@ impl Listener {
         // An unknown key is taken for a pairing-only or an enrol-only connection: while the pairing
         // window is open, or while the station can check an enrolment.
         let unknown = deps.enrolment.or_pairing(pairing);
+        // ⛔ For the shared log alone, an unknown key is taken for nothing: no pairing, no sign-in
+        // enrolment. Only a key that may log gets through TLS.
+        let unknown: tls::Pairing = match operating {
+            true => unknown,
+            false => Arc::new(|| false),
+        };
         // ⛔ TLS admits the computers that may operate OR log; which one a connection is, the first
         // message decides, each against its own list (`channel`): Remote's hello the operate list
         // alone, the log's open the log list alone. The log list is not held to a sign-in's age: it

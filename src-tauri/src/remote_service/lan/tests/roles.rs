@@ -442,3 +442,54 @@ async fn an_unknown_role_never_pairs() {
     }
     assert!(book.pairing(Instant::now()), "window not burnt");
 }
+
+/// ★ A REMOVAL FROM THE LOG HOLDS EVEN WHEN THE ROLES ENTRY WILL NOT TAKE IT: Remove (and taking the
+/// log role away) write a marker of their own first, so a roles entry whose write and delete are both
+/// refused does not bring the computer's logging back after a restart. Pairing it for logging again
+/// at the shack lifts the marker.
+#[test]
+fn a_removal_from_the_log_holds_when_the_roles_entry_will_not_take_it() {
+    let station_key = fixture_key();
+    let operator = Computer::new();
+    let store = LanStore::holding(&station_key, STATION, &[(&operator.pin, "Shack laptop")]);
+    let book = book_on(&store);
+    let logger = Computer::new();
+    book.add_as(logger.pin, "Op PC 2", STATION, Role::Log)
+        .unwrap();
+    store.loggers_locked.store(true, Ordering::SeqCst);
+    assert!(book.forget(&logger.device));
+    let _ = book.keep();
+    assert_eq!(book.logs(&logger.pin), None, "in this run");
+    let restarted = book_on(&store);
+    assert_eq!(
+        restarted.logs(&logger.pin),
+        None,
+        "the roles entry still lists it, and it is refused"
+    );
+    assert_eq!(
+        restarted.paired(&operator.pin),
+        Some(operator.device.clone()),
+        "operating untouched"
+    );
+    // The same for taking the log role away.
+    store.loggers_locked.store(false, Ordering::SeqCst);
+    let other = Computer::new();
+    restarted
+        .add_as(other.pin, "Op PC 3", STATION, Role::Log)
+        .unwrap();
+    store.loggers_locked.store(true, Ordering::SeqCst);
+    assert!(restarted.drop_role(&other.device, Role::Log));
+    let _ = restarted.keep();
+    assert_eq!(book_on(&store).logs(&other.pin), None);
+    // Paired for logging again at the shack: the shack's word lifts it.
+    store.loggers_locked.store(false, Ordering::SeqCst);
+    let again = book_on(&store);
+    again
+        .add_as(logger.pin, "Op PC 2", STATION, Role::Log)
+        .unwrap();
+    assert_eq!(again.logs(&logger.pin), Some(logger.device.clone()));
+    assert_eq!(
+        book_on(&store).logs(&logger.pin),
+        Some(logger.device.clone())
+    );
+}

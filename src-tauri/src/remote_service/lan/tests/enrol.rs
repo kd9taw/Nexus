@@ -2023,6 +2023,12 @@ async fn giving_operating_back_lifts_the_removal() {
     enrolment.load();
     enrolling(&mut s, enrolment.clone());
     let lan = super::ceremony::lan_on(&s, &scratch);
+    // The switch's own first pass (the store read and its sweep) is done before anything is
+    // pressed here: the case is then the presses alone, every run.
+    eventually(&lan, "the switch's first pass", |st| {
+        st.reason == Some("chooseAddress")
+    })
+    .await;
     let book = s.shared.desk.as_ref().unwrap().book.clone();
     book.grant(&s.device, Role::Log).unwrap();
     // Stop its operating, as the shack's press does: its key kept as removed, then operate taken.

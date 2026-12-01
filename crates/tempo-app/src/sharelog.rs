@@ -291,10 +291,18 @@ pub fn stop_home(engine: &Mutex<Engine>) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether this computer is the shared station log's Home now: what Remote's listener reads to run
-/// for the log. A lock held for a read of one field, no I/O.
-pub fn is_home(engine: &Mutex<Engine>) -> bool {
-    engine_lock(engine).station().share == Role::Home
+/// Whether this computer is the shared station log's Home now, WITHOUT waiting for the engine:
+/// `None` while another thread holds it. What Remote's listener reads to run for the log, on the
+/// runtime that carries every LAN session and Stop on the command link, which must never wait on the
+/// engine.
+pub fn is_home_now(engine: &Mutex<Engine>) -> Option<bool> {
+    match crate::engine::engine_try_lock(engine) {
+        Ok(e) => Some(e.station().share == Role::Home),
+        Err(std::sync::TryLockError::Poisoned(p)) => {
+            Some(p.into_inner().station().share == Role::Home)
+        }
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
 }
 
 /// Why a Home press was refused: this computer does not hold a shared log.

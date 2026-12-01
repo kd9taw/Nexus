@@ -66,7 +66,7 @@ use tokio::sync::watch;
 
 use super::super::station_key::Signer;
 use super::super::transport::identifier;
-use super::super::vault::{LanDevice, LanDevices, LanKey, LanVault};
+use super::super::vault::{LanDevice, LanDevices, LanKey, LanVault, LoggersRemoved};
 use super::pairing;
 use super::tls;
 
@@ -206,7 +206,14 @@ struct Kept {
     /// The computers that may log (the roles entry), by the same rule: `None` admits nobody to
     /// the log and adds nobody to it.
     loggers: Option<Vec<Device>>,
+    /// The keys taken out of the log (`lan-loggers-removed`): refused the log whatever the roles
+    /// entry says, so a removal that entry would not take never comes back after a restart. `None`
+    /// while it will not read: nobody logs then.
+    log_removed: Option<Vec<[u8; 32]>>,
 }
+
+/// The most keys the log-removal marker keeps: the newest, past any real station's list.
+const LOG_REMOVED: usize = 64;
 
 /// The pairing window while it is open.
 struct Window {
@@ -343,10 +350,24 @@ impl Book {
             Key::Absent => Some(Vec::new()),
             Key::Unread | Key::Locked => None,
         };
+        let log_removed = match &key {
+            Key::Kept { key, .. } => match self.vault.lan_loggers_removed() {
+                Ok(Some(list)) if list.station_id == key.station_id => list
+                    .pins
+                    .iter()
+                    .map(|p| tempo_stream::protocol::hex_bytes(p).and_then(|b| b.try_into().ok()))
+                    .collect::<Option<Vec<[u8; 32]>>>(),
+                Ok(_) => Some(Vec::new()),
+                Err(_) => None,
+            },
+            Key::Absent => Some(Vec::new()),
+            Key::Unread | Key::Locked => None,
+        };
         if let Ok(mut kept) = self.kept.lock() {
             kept.key = key;
             kept.devices = devices;
             kept.loggers = loggers;
+            kept.log_removed = log_removed;
             kept.generation = kept.generation.wrapping_add(1);
         }
         self.revised();
@@ -412,6 +433,7 @@ impl Book {
             kept.key = made;
             kept.devices = Some(Vec::new());
             kept.loggers = Some(Vec::new());
+            kept.log_removed = Some(Vec::new());
             kept.generation = kept.generation.wrapping_add(1);
         }
         self.revised();
@@ -438,6 +460,11 @@ impl Book {
     /// by it (`super::log_lane`).
     pub fn logs(&self, pin: &[u8; 32]) -> Option<String> {
         let kept = self.kept.lock().ok()?;
+        // ⛔ A key taken out of the log, whatever the roles entry still says; and nobody while the
+        // marker will not read.
+        if kept.log_removed.as_ref()?.contains(pin) {
+            return None;
+        }
         kept.loggers
             .as_ref()?
             .iter()
@@ -669,11 +696,19 @@ impl Book {
                 devices.retain(|d| d.id != device);
                 devices.len() != before
             });
+            let gone: Vec<[u8; 32]> = kept
+                .loggers
+                .iter()
+                .flatten()
+                .filter(|d| d.id == device)
+                .map(|d| d.pin)
+                .collect();
             let logged = kept.loggers.as_mut().is_some_and(|loggers| {
                 let before = loggers.len();
                 loggers.retain(|d| d.id != device);
                 loggers.len() != before
             });
+            mark_log_removed(&mut kept, &gone);
             operated || logged
         });
         if removed {
@@ -715,9 +750,11 @@ impl Book {
             .writing
             .lock()
             .map_err(|_| "credentialStoreUnavailable")?;
-        // The roles entry first and on its own: an operate entry that does not read must not keep
-        // a log role taken away from being written.
-        let loggers = self.keep_loggers();
+        // The log-removal marker first: whatever happens to the roles entry after, a key taken out
+        // of the log stays out. Then the roles entry, on its own: an operate entry that does not
+        // read must not keep a log role taken away from being written.
+        let marked = self.keep_log_removed();
+        let loggers = marked.and(self.keep_loggers());
         let record = {
             let kept = self.kept.lock().map_err(|_| "credentialStoreUnavailable")?;
             match (&kept.key, &kept.devices) {
@@ -756,6 +793,21 @@ impl Book {
             return Ok(());
         }
         self.vault.remove_lan_loggers()
+    }
+
+    /// Write the log-removal marker as it stands in memory. A marker never read is not written over.
+    fn keep_log_removed(&self) -> Result<(), &'static str> {
+        let record = {
+            let kept = self.kept.lock().map_err(|_| "credentialStoreUnavailable")?;
+            match (&kept.key, &kept.log_removed) {
+                (Key::Kept { key, .. }, Some(pins)) => LoggersRemoved {
+                    station_id: key.station_id.clone(),
+                    pins: pins.iter().map(|p| hex(p)).collect(),
+                },
+                _ => return Ok(()),
+            }
+        };
+        self.vault.save_lan_loggers_removed(&record)
     }
 
     /// How many computers the two lists hold together with one of pin `pin` added.
@@ -840,6 +892,19 @@ impl Book {
         if !fits(&record) {
             return Err("pairingFull");
         }
+        // Paired or given the log at the shack: the shack's word, which lifts an earlier removal
+        // from the log. Kept before the roles entry, and refused while the marker will not read.
+        let lifted = self
+            .kept
+            .lock()
+            .map_err(|_| "unavailable")
+            .and_then(|mut kept| {
+                let removed = kept.log_removed.as_mut().ok_or("unavailable")?;
+                removed.retain(|p| *p != pin);
+                Ok(())
+            });
+        lifted?;
+        self.keep_log_removed().map_err(|_| "unavailable")?;
         self.vault
             .save_lan_loggers(&record)
             .map_err(|_| "unavailable")?;
@@ -898,6 +963,16 @@ impl Book {
     /// anything that must not wait on it — the station control a computer loses with *operate*.
     pub fn drop_role(&self, device: &str, role: Role) -> bool {
         let removed = self.kept.lock().is_ok_and(|mut kept| {
+            if role == Role::Log {
+                let gone: Vec<[u8; 32]> = kept
+                    .loggers
+                    .iter()
+                    .flatten()
+                    .filter(|d| d.id == device)
+                    .map(|d| d.pin)
+                    .collect();
+                mark_log_removed(&mut kept, &gone);
+            }
             let list = match role {
                 Role::Operate => kept.devices.as_mut(),
                 Role::Log => kept.loggers.as_mut(),
@@ -969,6 +1044,19 @@ fn kept(key: LanKey) -> Option<Key> {
         fingerprint: hex(digest(&SHA256, &spki).as_ref()),
         key,
     })
+}
+
+/// Write `pins` down as taken out of the log, the newest last, within [`LOG_REMOVED`]. Nothing while
+/// the marker never read (its `None` already admits nobody to the log).
+fn mark_log_removed(kept: &mut Kept, pins: &[[u8; 32]]) {
+    if let Some(removed) = kept.log_removed.as_mut() {
+        for pin in pins {
+            removed.retain(|p| p != pin);
+            removed.push(*pin);
+        }
+        let over = removed.len().saturating_sub(LOG_REMOVED);
+        removed.drain(..over);
+    }
 }
 
 /// How many computers two lists hold together, one per key.
