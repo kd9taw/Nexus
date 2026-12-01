@@ -166,6 +166,9 @@ const HELPERS = (frame) => `(() => {
     stop: () => seen(stop()),
     menu: () => box(document.querySelector('.board-menu-btn')),
     item: () => box([...document.querySelectorAll('[role="menuitem"]')].find((i) => /Edit this board/.test(i.textContent ?? ''))),
+    // The item and the part of its menu in sight: a capped menu (menuClear.ts) scrolls inside itself, and a row
+    // below its cap is not one the operator can see, nor click.
+    itemView: () => { const i = [...document.querySelectorAll('[role="menuitem"]')].find((x) => /Edit this board/.test(x.textContent ?? '')); const m = i?.closest('[role="menu"]'); return i && m ? { item: box(i), menu: box(m), inside: inside(box(i), box(m)) } : null },
     itemOff: () => [...document.querySelectorAll('[role="menuitem"]')].find((i) => /Edit this board/.test(i.textContent ?? ''))?.getAttribute('aria-disabled') === 'true',
     editing: () => !!document.querySelector('.shell-edit') && !!fr()?.hasAttribute('data-board-editing'),
     done: () => { const b = [...document.querySelectorAll('.shell-edit button')].find((x) => x.classList.contains('shell-edit-done')); return { box: box(b), ...seen(b), chip: box(document.querySelector('.shell-tools .theme-chip'))?.h ?? null } },
@@ -297,6 +300,15 @@ async function enterEdit(p) {
   await p.click(menu)
   let item = null
   for (let i = 0; i < 20 && !item; i++) { await sleep(100); item = await p.evaluate('window.__be.item()') }
+  if (!item) return false
+  // As an operator does with a capped menu: the wheel over it until the row is in sight, then a click where it is.
+  for (let i = 0; i < 20; i++) {
+    const v = await p.evaluate('window.__be.itemView()')
+    if (!v || v.inside) break
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: v.menu.x + v.menu.w / 2, y: v.menu.y + v.menu.h / 2, deltaX: 0, deltaY: v.item.y > v.menu.y ? 60 : -60 })
+    await sleep(100)
+  }
+  item = await p.evaluate('window.__be.item()')
   if (!item) return false
   await p.click(item)
   for (let i = 0; i < 12; i++) { if (await p.evaluate('window.__be.editing()')) break; await sleep(100) }

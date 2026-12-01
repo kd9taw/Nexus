@@ -217,6 +217,14 @@ async function measure([size, scale], extra = {}, css = null, after = null, init
       if (menu) await click(menu)
       let item = null
       for (let i = 0; i < 20 && !item; i++) { await sleep(100); item = await centre('[role="menuitem"]', 'Edit this board') }
+      // A capped menu (menuClear.ts) scrolls inside itself: as an operator does, the wheel over it until the row is in
+      // sight, and the click where the row then is.
+      const view = () => evaluate(`(() => { const i = [...document.querySelectorAll('[role="menuitem"]')].find((e) => (e.textContent ?? '').includes('Edit this board')); const m = i?.closest('[role="menu"]'); if (!i || !m) return null; const a = i.getBoundingClientRect(), b = m.getBoundingClientRect(); return { down: a.top > b.top, menu: [b.left + b.width / 2, b.top + b.height / 2], inside: a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5 } })()`)
+      for (let i = 0, v = item && (await view()); v && !v.inside && i < 20; i++, v = await view()) {
+        await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: v.menu[0], y: v.menu[1], deltaX: 0, deltaY: v.down ? 60 : -60, pointerType: 'mouse' })
+        await sleep(100)
+      }
+      if (item) item = await centre('[role="menuitem"]', 'Edit this board')
       if (item) await click(item)
       editing = false
       for (let i = 0; i < 30 && !editing; i++) { await sleep(100); editing = await evaluate(`document.querySelector('main.board-frame[data-frame="rtty"][data-board-editing]') != null`) }
