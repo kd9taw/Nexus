@@ -450,6 +450,8 @@ const MIGRATED = [
   'useScaleFitNotice.ts',
   // The under-the-comfort-floor hint (a window too small even at the smallest scale): born migrated.
   'useBelowFloorHint.ts',
+  // The one-time zoom reset on the redesigned layout's first launch: born migrated. The percentage is data.
+  'useZoomResetNotice.ts',
   // The first-contact walk-through and the experience answers (2026-10-27): born migrated. The TX
   // buttons' names in the walk are the strip's own untranslated labels, quoted as data.
   'components/FirstContactWalk.tsx',

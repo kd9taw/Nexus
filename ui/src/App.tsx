@@ -87,6 +87,7 @@ import { useNight } from './useNight'
 import { useScale } from './useScale'
 import { useDpiScaleSeed } from './useDpiSeed'
 import { useScaleFitNotice } from './useScaleFitNotice'
+import { useZoomResetNotice } from './useZoomResetNotice'
 import { useBelowFloorHint } from './useBelowFloorHint'
 import { useViewport, useViewportClass, viewportAtLeast } from './useViewport'
 import { useDensity } from './useDensity'
@@ -496,6 +497,18 @@ function App() {
   // `scale` so the rail clamps re-run on zoom change (ceilings are zoom-relative).
   const { resetWidths } = usePaneWidths()
   const [snap, setSnap] = useState<AppSnapshot | null>(null)
+  // The redesigned layout is made for 100 %: once, on its first launch, a UI scale carried over from
+  // the previous layout is put back, with a notice that can give it back. Never over an over or a
+  // running contest. See useZoomResetNotice.ts.
+  useZoomResetNotice({
+    ready: snap != null,
+    contestRunning: snap?.mode === 'fieldDay',
+    onAir: snap != null && isOnAir(snap.radio),
+    mode: scaleMode,
+    cap: scaleCap,
+    setMode: setScaleMode,
+    setCap: setScaleCap,
+  })
   // The card a call menu opens starts on the mode the radio is in (features/bestTimesAsk). Here, with
   // the snapshot and ahead of every early return, so the hook order never changes.
   const radioModeForBestTimes = radioModeOf(snap)
