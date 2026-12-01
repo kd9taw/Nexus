@@ -69,6 +69,7 @@ import { useActivationNotices } from './useActivationNotices'
 import { t } from './i18n'
 import { resolveUnits, setUnitsMirror } from './units'
 import { setDateFormatMirror, useDateFormat } from './features/dateFormat'
+import { setScaleDigitsMirror } from './features/scaleDigits'
 import { setSwrCutoffMirror } from './swrCutoff'
 import { doubleBeep, processDecodes, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
@@ -1728,6 +1729,10 @@ function App() {
   useEffect(() => {
     if (settingsLoaded) setDateFormatMirror(settings?.dateFormat)
   }, [settingsLoaded, settings?.dateFormat])
+  // …and the scale digits' size (features/scaleDigits.ts, #586), which every waterfall and scope reads.
+  useEffect(() => {
+    if (settingsLoaded) setScaleDigitsMirror(settings?.scaleDigitsPct)
+  }, [settingsLoaded, settings?.scaleDigitsPct])
 
   // #476: the high-SWR cutoff, for the TX meters' tooltip (swrCutoff.ts). Not before the first
   // load, so a window opening does not blank the value every other window is showing.

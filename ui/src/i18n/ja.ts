@@ -7225,6 +7225,8 @@ export const JA: PartialCatalog = {
   "settings.workspace.textSize.large": "大",
   "settings.workspace.textSize.larger": "特大",
   "settings.workspace.textSize.hint": "デコード一覧やログブックも含め、すべての文字を大きくします。上のUI拡大率は画面全体を拡大します。",
+  "settings.workspace.scaleDigits.label": "目盛り数字のサイズ",
+  "settings.workspace.scaleDigits.hint": "すべてのウォーターフォールとスコープの下にある周波数目盛りの数字の大きさです（UI拡大率に加えて）。画面のほかの部分は変わりません。",
   "settings.workspace.density.label": "表示密度",
   "settings.workspace.density.aria": "情報密度",
   "settings.workspace.density.guided": "ゆったり",

@@ -856,6 +856,11 @@ pub fn tx_audio_on_sound_card(r: &TxAudioRoute) -> bool {
     !(icom_lan || tci || flex)
 }
 
+/// The range and default of [`Settings::scale_digits_pct`], in percent (#586).
+pub const SCALE_DIGITS_PCT_MIN: u16 = 80;
+pub const SCALE_DIGITS_PCT_MAX: u16 = 160;
+pub const SCALE_DIGITS_PCT_DEFAULT: u16 = 100;
+
 /// The port Nexus's own TCI server listens on unless the operator moves it
 /// ([`Settings::tci_server_port`]): 40001, where WSJT-X, JTDX, MacLoggerDX and the Go TCI tools
 /// look by default, and clear of 50001, where Thetis (and, by a user's report, ExpertSDR3) serves
@@ -4012,6 +4017,12 @@ pub struct Settings {
     /// The engine never reads it; it is stored here so the choice follows the station.
     #[serde(default)]
     pub date_format: String,
+    /// How big the digits on the frequency scale under every waterfall and scope are, in percent
+    /// of the size UI scale gives them (#586): 80 to 160, 100 as it ships. Only that scale's text
+    /// and the strip that holds it change; the rest of the screen stays at its size. The engine
+    /// never reads it; it is stored here so the choice follows the station, and a stored value out
+    /// of range is brought back inside it on load.
+    pub scale_digits_pct: u16,
 
     // --- Auto-CQ caller selection (W1.4) ---
     /// When running CQ and several stations answer, which one to work first:
@@ -7852,6 +7863,7 @@ impl Default for Settings {
             sound_cw_turn: false,
             sound_log_prompt: false,
             date_format: String::new(),
+            scale_digits_pct: SCALE_DIGITS_PCT_DEFAULT,
             lotw_username: String::new(),
             lotw_last_qsl: String::new(),
             lotw_cursor_every_call: false,
@@ -9407,6 +9419,10 @@ impl Settings {
         // call (`Settings::repair_active_station_profile`).
         s.repair_active_station_profile();
         s.settle_qrz_sync_books(u64::try_from(now_unix).unwrap_or(0));
+        // The scale digits' size, back inside its range (a hand edit, a newer build's wider one).
+        s.scale_digits_pct = s
+            .scale_digits_pct
+            .clamp(SCALE_DIGITS_PCT_MIN, SCALE_DIGITS_PCT_MAX);
         s
     }
 
@@ -14821,6 +14837,42 @@ mod tests {
             back.date_format, "dmy",
             "a choice survives a save and a load"
         );
+    }
+
+    /// The scale digits' size (#586) ships at 100 % on the wire key the UI writes
+    /// (`scaleDigitsPct`), a file from before it loads 100 %, a choice survives a save, and a
+    /// stored value outside 80-160 is clamped on load.
+    #[test]
+    fn the_scale_digits_size_ships_at_100_and_is_clamped_on_load() {
+        let s = Settings::default();
+        assert_eq!(
+            s.scale_digits_pct, 100,
+            "nothing changes until the operator picks"
+        );
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(
+            json.contains("\"scaleDigitsPct\":100"),
+            "the wire key the UI writes"
+        );
+        let mut older: serde_json::Value = serde_json::from_str(&json).unwrap();
+        older.as_object_mut().unwrap().remove("scaleDigitsPct");
+        let older: Settings = serde_json::from_value(older).unwrap();
+        assert_eq!(older.scale_digits_pct, 100, "a file from before it: 100 %");
+        let dir = scratch_dir("scale_digits");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        for (stored, loaded) in [(140u16, 140u16), (30, 80), (900, 160), (80, 80), (160, 160)] {
+            let mut doc: serde_json::Value = serde_json::from_str(&json).unwrap();
+            doc["scaleDigitsPct"] = serde_json::json!(stored);
+            std::fs::write(&path, doc.to_string()).unwrap();
+            assert_eq!(
+                Settings::load_at(&path, 0).scale_digits_pct,
+                loaded,
+                "stored {stored}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The SSTV section's four fields, on the exact wire keys the UI hand-writes.

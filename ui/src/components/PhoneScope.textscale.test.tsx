@@ -22,6 +22,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 import { PhoneScope } from './PhoneScope'
+import { setScaleDigitsMirror } from '../features/scaleDigits'
 
 // THE BUDGET (2026-10-09). The slowest case here, "the DIAL plate is drawn 1.5× larger when the UI is…", takes 0.64 s
 // and 0.64 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than one
@@ -247,5 +248,34 @@ describe('#215 the scope’s overlay text follows the UI scale', () => {
     )
     expect(await dialPlatePx(), 'an unmeasured canvas must draw exactly what it did before')
       .toBe(10)
+  })
+})
+
+describe('#586 the scale digits size grows the scope’s frequency scale, and only it', () => {
+  afterEach(() => setScaleDigitsMirror(100))
+  /** The width scale's digits (audio hertz: bare numbers) and the DIAL plate, as drawn. */
+  async function drawn(): Promise<{ digits: number; plate: number }> {
+    const plate = await dialPlatePx()
+    const digits = texts.filter((o) => /^\d+$/.test(o.text))
+    expect(digits.length, 'control: no scale digits were drawn at all').toBeGreaterThan(0)
+    const sizes = new Set(digits.map((o) => px(o.font)))
+    expect(sizes.size, 'every scale digit in one size').toBe(1)
+    return { digits: [...sizes][0], plate }
+  }
+  it('100 % draws the sizes that shipped; 150 % grows the scale digits 1.5× and leaves the DIAL plate', async () => {
+    stubGeometry(1)
+    render(<PhoneScope transmitting={false} theme="dark" viewLoHz={0} viewHiHz={4000} carrierCentered />)
+    expect(await drawn()).toEqual({ digits: 10, plate: 10 })
+
+    cleanup()
+    vi.restoreAllMocks()
+    const rec = recordingCtx()
+    texts = rec.ops
+    rowsServed = 0
+    paintOn(rec.ctx)
+    stubGeometry(1)
+    setScaleDigitsMirror(150)
+    render(<PhoneScope transmitting={false} theme="dark" viewLoHz={0} viewHiHz={4000} carrierCentered />)
+    expect(await drawn()).toEqual({ digits: 15, plate: 10 })
   })
 })

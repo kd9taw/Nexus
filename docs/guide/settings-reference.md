@@ -2959,7 +2959,11 @@ UI-only preferences (applied live, not via Save) and the section toggles.
   (Large by 12%, Larger by 25%), the decode lists, the Call Roster and the Logbook
   included, and leaves the rest of the layout at its size. UI scale above zooms
   the whole screen instead; the two combine. The numbers drawn on the waterfall
-  and scope follow UI scale only. Remembered per computer.
+  and scope follow UI scale, and Scale digits size below. Remembered per computer.
+- **Scale digits size** — 80% to 160%, 100% to start. Makes the numbers on the
+  frequency scale under every waterfall and scope bigger or smaller, on top of
+  UI scale, and the strip they sit in grows with them. Nothing else on the
+  screen changes size. Kept with your settings, and applied when you save.
 - **Density** — Comfortable, Standard, Compact or Touch. How tightly rows and
   controls pack: Compact fits more on screen, Comfortable spaces the rows a little
   further apart than Standard. **Touch** is Comfortable with bigger places to tap

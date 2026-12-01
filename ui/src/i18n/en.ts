@@ -11513,6 +11513,10 @@ export const EN = {
   'settings.workspace.textSize.larger': 'Larger',
   'settings.workspace.textSize.hint':
     'Makes all the text bigger, including the decode and log lists. UI scale above zooms the whole screen instead.',
+  // #586: one factor on the frequency scale's digits under every waterfall and scope (features/scaleDigits.ts).
+  'settings.workspace.scaleDigits.label': 'Scale digits size',
+  'settings.workspace.scaleDigits.hint':
+    'How big the numbers on the frequency scale under every waterfall and scope are, on top of UI scale. The rest of the screen stays at its size.',
   'settings.workspace.density.label': 'Density',
   'settings.workspace.density.aria': 'Information density',
   // `guided` is the roomy density (it had no Settings chip before Touch arrived); `standard`

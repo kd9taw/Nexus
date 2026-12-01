@@ -521,6 +521,8 @@ export const IT: PartialCatalog = {
   "settings.workspace.textSize.large": "Grande",
   "settings.workspace.textSize.larger": "Più grande",
   "settings.workspace.textSize.hint": "Ingrandisce tutto il testo, comprese le liste delle decodifiche e del log. La scala dell'interfaccia qui sopra invece ingrandisce l'intero schermo.",
+  "settings.workspace.scaleDigits.label": "Dimensione delle cifre della scala",
+  "settings.workspace.scaleDigits.hint": "Quanto sono grandi i numeri della scala delle frequenze sotto ogni waterfall e scope, oltre alla scala dell'interfaccia. Il resto dello schermo resta com'è.",
   "settings.workspace.density.label": "Densità",
   "settings.workspace.density.aria": "Densità delle informazioni",
   "settings.workspace.density.guided": "Ampia",

@@ -359,6 +359,7 @@ import { setTxMeterStyle, useTxMeterStyle } from '../txMeterStyle'
 import { SLIDER_MAX, levelText, levelToSlider, sliderToLevel } from './listeningLevel'
 import { rr73Refused } from './tx4Final'
 import { displayLocalDateTime, displayUtcDay } from '../features/dateFormat'
+import { SCALE_DIGITS_STEPS, asScaleDigitsPct } from '../features/scaleDigits'
 import { SettingsDateFormat } from './SettingsDateFormat'
 
 /** The call a running contest entry is operated under, when saving `form` over `saved` would
@@ -5190,6 +5191,31 @@ export function SettingsPanel({
                   <span className="settings-hint">{t('settings.workspace.textSize.hint')}</span>
                 </div>
               )}
+
+              {/* #586: SCALE DIGITS SIZE, beside the other two size controls: only the numbers on the
+                  frequency scale under every waterfall and scope grow (features/scaleDigits.ts),
+                  on top of what UI scale gives them. Stored with the station; 100 % as it ships. */}
+              <div className="settings-field">
+                <span className="settings-label">{t('settings.workspace.scaleDigits.label')}</span>
+                <div
+                  className="theme-switcher"
+                  role="group"
+                  aria-label={t('settings.workspace.scaleDigits.label')}
+                >
+                  {SCALE_DIGITS_STEPS.map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      className={`theme-chip${asScaleDigitsPct(form.scaleDigitsPct) === pct ? ' active' : ''}`}
+                      aria-pressed={asScaleDigitsPct(form.scaleDigitsPct) === pct}
+                      onClick={() => updateNum('scaleDigitsPct', pct)}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                </div>
+                <span className="settings-hint">{t('settings.workspace.scaleDigits.hint')}</span>
+              </div>
 
               {/* Four densities, each chip pressed for its OWN id: `guided` is Comfortable (it had
                   no writer before this row), Touch is Comfortable plus finger-sized targets. */}

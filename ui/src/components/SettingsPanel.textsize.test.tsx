@@ -145,7 +145,7 @@ describe('#215 Settings ▸ Workspace ▸ Text size', () => {
     expect(changed).toHaveBeenLastCalledWith('large')
   })
 
-  it('sits in Workspace directly under UI scale, above Density', async () => {
+  it('sits in Workspace directly under UI scale, then Scale digits size (#586), then Density', async () => {
     // Beside the other size control on purpose: UI scale makes EVERYTHING bigger, this makes
     // the words bigger — an operator who came for one should find the other.
     renderPanel({ textSize: 'normal', onTextSizeChange: () => {} })
@@ -156,7 +156,9 @@ describe('#215 Settings ▸ Workspace ▸ Text size', () => {
     const at = labels.indexOf(TEXT)
     expect(at, 'Text size is not a row of the Workspace section').toBeGreaterThanOrEqual(0)
     expect(labels[at - 1], 'Text size does not follow UI scale').toBe(EN['settings.workspace.scale.label'])
-    expect(labels[at + 1], 'Density does not follow Text size').toBe(EN['settings.workspace.density.label'])
+    // #586: the third size control, the frequency scale's digits, follows it; Density after that.
+    expect(labels[at + 1], 'Scale digits size does not follow Text size').toBe(EN['settings.workspace.scaleDigits.label'])
+    expect(labels[at + 2], 'Density does not follow Scale digits size').toBe(EN['settings.workspace.density.label'])
   })
 
   it('is not offered by a host that does not wire it', async () => {

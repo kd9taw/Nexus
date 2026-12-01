@@ -2204,6 +2204,8 @@ export const DE: PartialCatalog = {
   "settings.workspace.textSize.large": "Groß",
   "settings.workspace.textSize.larger": "Größer",
   "settings.workspace.textSize.hint": "Macht den gesamten Text größer, auch in den Decodier- und Logbuchlisten. Die UI-Skalierung oben vergrößert stattdessen den ganzen Bildschirm.",
+  "settings.workspace.scaleDigits.label": "Größe der Skalenziffern",
+  "settings.workspace.scaleDigits.hint": "Wie groß die Zahlen auf der Frequenzskala unter jedem Wasserfall und Scope sind, zusätzlich zur UI-Skalierung. Der Rest des Bildschirms bleibt, wie er ist.",
   "settings.workspace.density.label": "Dichte",
   "settings.workspace.density.aria": "Informationsdichte",
   "settings.workspace.density.guided": "Komfortabel",

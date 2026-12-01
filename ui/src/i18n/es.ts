@@ -9456,6 +9456,8 @@ export const ES: PartialCatalog = {
   "settings.workspace.scale.auto.hint.noShrink": "Desde 1280 px de ancho, Nexus se mantiene en 100% y organiza la interfaz para el tamaño de la ventana; una ventana más estrecha se reduce para encajar (ahora {{scale}}%). Sube el máximo para agrandarla en un monitor grande (esta ventana permite hasta {{fits}}%).",
   "settings.workspace.scale.mode.aria": "Modo de escala de la interfaz",
   "settings.workspace.textSize.hint": "Agranda todo el texto, también las listas de decodificaciones y del log. La escala de la interfaz, arriba, amplía toda la pantalla.",
+  "settings.workspace.scaleDigits.label": "Tamaño de los dígitos de la escala",
+  "settings.workspace.scaleDigits.hint": "El tamaño de los números de la escala de frecuencia bajo cada cascada y cada espectro, además de la escala de la interfaz. El resto de la pantalla no cambia.",
   "settings.workspace.textSize.label": "Tamaño del texto",
   "settings.workspace.textSize.large": "Grande",
   "settings.workspace.textSize.larger": "Más grande",

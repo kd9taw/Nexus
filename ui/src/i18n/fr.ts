@@ -9456,6 +9456,8 @@ export const FR: PartialCatalog = {
   "settings.workspace.scale.auto.hint.noShrink": "À partir de 1280 px de large, Nexus reste à 100% et dispose l'interface pour la taille de la fenêtre ; une fenêtre plus étroite est réduite pour tenir (actuellement {{scale}}%). Augmentez le maximum pour l'agrandir sur un grand écran (cette fenêtre permet jusqu'à {{fits}}%).",
   "settings.workspace.scale.mode.aria": "Mode d'échelle de l'interface",
   "settings.workspace.textSize.hint": "Agrandit tout le texte, y compris les listes de décodage et le journal. L'échelle de l'interface, au-dessus, agrandit tout l'écran.",
+  "settings.workspace.scaleDigits.label": "Taille des chiffres de l'échelle",
+  "settings.workspace.scaleDigits.hint": "La taille des nombres de l'échelle de fréquence sous chaque cascade et chaque spectre, en plus de l'échelle de l'interface. Le reste de l'écran garde sa taille.",
   "settings.workspace.textSize.label": "Taille du texte",
   "settings.workspace.textSize.large": "Grande",
   "settings.workspace.textSize.larger": "Plus grande",

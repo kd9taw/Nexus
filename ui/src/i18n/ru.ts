@@ -552,6 +552,8 @@ export const RU: PartialCatalog = {
   "settings.workspace.textSize.large": "Большой",
   "settings.workspace.textSize.larger": "Больше",
   "settings.workspace.textSize.hint": "Увеличивает весь текст, включая списки декодов и журнала. «Масштаб интерфейса» выше, напротив, увеличивает весь экран.",
+  "settings.workspace.scaleDigits.label": "Размер цифр шкалы",
+  "settings.workspace.scaleDigits.hint": "Размер чисел на шкале частот под каждым водопадом и спектроскопом, сверх масштаба интерфейса. Остальной экран не меняется.",
   "settings.workspace.density.label": "Плотность",
   "settings.workspace.density.aria": "Плотность информации",
   "settings.workspace.density.guided": "Свободная",

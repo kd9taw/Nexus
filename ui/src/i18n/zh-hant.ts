@@ -477,6 +477,8 @@ export const ZH_HANT: PartialCatalog = {
   "settings.workspace.textSize.large": "大",
   "settings.workspace.textSize.larger": "更大",
   "settings.workspace.textSize.hint": "放大所有文字，包括譯碼清單與日誌清單。上方的 UI 縮放則是縮放整個螢幕。",
+  "settings.workspace.scaleDigits.label": "刻度數字大小",
+  "settings.workspace.scaleDigits.hint": "每個瀑布圖和頻譜下方頻率刻度上數字的大小，在 UI 縮放之外另行放大。螢幕其餘部分保持不變。",
   "settings.workspace.density.label": "密度",
   "settings.workspace.density.aria": "資訊密度",
   "settings.workspace.density.guided": "寬鬆",

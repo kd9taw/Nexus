@@ -838,7 +838,10 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       // The layout, Full or Simple (features/layout): the words for a screen that shows too much.
       'simple layout', 'full layout', 'simple', 'small screen', 'laptop',
       // #343: the TX meters' look, Bars or Needle.
-      'needle', 'needle meter', 'analog meter', 'analogue meter', 'peak hold', 'meter style'],
+      'needle', 'needle meter', 'analog meter', 'analogue meter', 'peak hold', 'meter style',
+      // #586: the frequency scale's digits under the waterfalls and scopes.
+      'scale digits', 'scale digits size', 'frequency scale', 'waterfall numbers', 'waterfall digits',
+      'scope numbers', 'bigger numbers'],
   },
   {
     // The theme cards and the rows that change how the theme paints: High contrast, Night and
