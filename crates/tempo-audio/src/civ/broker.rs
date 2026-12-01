@@ -47,8 +47,12 @@
 //! never repaired in front of the carrier. An IC-9700 backend starts that way, since a Sub window
 //! cut short leaves the radio on Sub where a new backend cannot see it; its first dial poll puts
 //! Main back. Every Sub window counts that way too, from just before its select until Main is
-//! back, so another client's key cannot land inside one. The radio loop's `Rig` reads the same
-//! flag ([`CivDaemon::stranded_flag`]) and refuses a key on a line this daemon never sees.
+//! back, and a window does not open at all while any client holds a key: the key and the window
+//! claim one word ([`TxGate`]), each in one step, so they never overlap whichever comes first. The
+//! radio loop's `Rig` keys a line this daemon never sees (serial RTS/DTR, VOX) through the same
+//! word ([`CivDaemon::tx_gate`]). The satellite split's own Sub legs (`try_set_split_freq`,
+//! `try_set_split_mode`) are deliberately not gated: in satellite mode the radio transmits on the
+//! uplink whatever the selection, and a Doppler write must not refuse a key or wait for an unkey.
 //!
 //! ## Whether this daemon may key at all
 //!
@@ -86,6 +90,103 @@ use super::scope::ScopeSweep;
 use crate::dualrx::ReceiverId;
 use crate::rigctld_server::{serve_connection, RigBackend, SetFault};
 use tempo_app::engine::sub_readback::{SubItem, SubReadRoute, SubReading};
+
+/// ⛔ A KEY AND A SUB WINDOW NEVER OVERLAP, WHICHEVER COMES FIRST. One word holds both sides, and
+/// each side claims it in ONE read-modify-write that looks at the other side's bits: a key is
+/// refused while the selection may stand on Sub (a window open, or a hand-back that did not
+/// land), and a window is refused while any key is held. Two separate flags, each checked and
+/// then set, leave a gap in which both pass; this cannot.
+///
+/// A release (an unkey, a Stop, the end of a CAT CW send) only clears its own bit. It is one
+/// atomic store, never refused, and never waits on a window or a lock. An unkey the radio did not
+/// answer leaves the key bit set: the radio may still be keyed, so windows stay refused until a
+/// release is confirmed.
+///
+/// Shared between the daemon ([`CivBackend`]) and the radio loop's `Rig`
+/// ([`CivDaemon::tx_gate`]), which keys lines the daemon never sees (serial RTS/DTR, VOX).
+#[derive(Debug, Default)]
+pub struct TxGate(std::sync::atomic::AtomicU32);
+
+impl TxGate {
+    /// The selection may stand on Sub: a Sub window is open, or a hand-back to Main did not land.
+    const STRANDED: u32 = 1;
+    /// A client of the daemon keyed with `T 1` and no confirmed `T 0` has followed.
+    pub(crate) const CAT_KEY: u32 = 1 << 1;
+    /// The radio loop's `Rig` holds a key on a line the daemon never sees (serial RTS/DTR, VOX).
+    pub(crate) const LINE_KEY: u32 = 1 << 2;
+    /// One CAT CW (`b`) send whose frames are still going out; counted from this bit up.
+    const CW_ONE: u32 = 1 << 8;
+    /// Every bit that means "a key is held or going out".
+    const KEYS: u32 = !Self::STRANDED;
+
+    pub(crate) fn new(stranded: bool) -> Self {
+        TxGate(std::sync::atomic::AtomicU32::new(if stranded {
+            Self::STRANDED
+        } else {
+            0
+        }))
+    }
+
+    /// May the selection stand on Sub right now? While it does, every new key is refused.
+    pub fn stranded(&self) -> bool {
+        self.0.load(Ordering::SeqCst) & Self::STRANDED != 0
+    }
+
+    /// Is any key held or going out, from any client or line? While one is, no window opens.
+    pub fn key_held(&self) -> bool {
+        self.0.load(Ordering::SeqCst) & Self::KEYS != 0
+    }
+
+    /// Record that the selection may (or no longer may) stand on Sub, as a hand-back reports it.
+    /// No key is consulted: this states where the radio is, it does not move it.
+    pub(crate) fn set_stranded(&self, stranded: bool) {
+        if stranded {
+            self.0.fetch_or(Self::STRANDED, Ordering::SeqCst);
+        } else {
+            self.0.fetch_and(!Self::STRANDED, Ordering::SeqCst);
+        }
+    }
+
+    /// Claim the word for `add` unless the selection may stand on Sub. One read-modify-write.
+    fn claim_for_a_key(&self, add: impl Fn(u32) -> u32) -> bool {
+        self.0
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |s| {
+                (s & Self::STRANDED == 0).then(|| add(s))
+            })
+            .is_ok()
+    }
+
+    /// Take key bit `bit` ([`Self::CAT_KEY`] or [`Self::LINE_KEY`]), refused while the selection
+    /// may stand on Sub. The caller sends its key only on `true`.
+    pub(crate) fn try_key(&self, bit: u32) -> bool {
+        self.claim_for_a_key(|s| s | bit)
+    }
+
+    /// Let go of key bit `bit`: a confirmed release. Never refused, never waits.
+    pub(crate) fn release(&self, bit: u32) {
+        self.0.fetch_and(!bit, Ordering::SeqCst);
+    }
+
+    /// A CAT CW send starts; refused while the selection may stand on Sub. End it with
+    /// [`Self::cw_done`].
+    fn try_cw(&self) -> bool {
+        self.claim_for_a_key(|s| s + Self::CW_ONE)
+    }
+
+    fn cw_done(&self) {
+        self.0.fetch_sub(Self::CW_ONE, Ordering::SeqCst);
+    }
+
+    /// Open a Sub window: mark the selection stranded unless a key is held. The caller selects Sub
+    /// only on `true`; its hand-back ([`Self::set_stranded`]) closes the window.
+    fn try_open_window(&self) -> bool {
+        self.0
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |s| {
+                (s & Self::KEYS == 0).then_some(s | Self::STRANDED)
+            })
+            .is_ok()
+    }
+}
 
 /// How THIS radio lets a command name the receiver it is for — decided once, from the model,
 /// never from the bus. See the module note.
@@ -327,13 +428,13 @@ pub struct CivBackend {
     /// How many keys (`1C 00 01`) this backend has sent, from every connection: an unkey's retry
     /// is skipped when one went out since its first try ([`RigBackend::try_set_ptt`]).
     keys_written: std::sync::atomic::AtomicU64,
-    /// [`SatSplit::sel_stray`], readable without the band lock: the keying path takes no lock,
-    /// and it refuses a new key while the selection may stand on Sub
-    /// ([`RigBackend::try_set_ptt`]). Written beside `sel_stray` by [`Self::mark_stray`], and
-    /// set alone for the length of a Sub window ([`Self::on_receiver`]), whose own hand-back
-    /// clears it. Shared ([`CivDaemon::stranded_flag`]) so the radio loop's `Rig` refuses a key
-    /// on a line CAT does not carry (serial RTS/DTR, VOX) on the same word.
-    stranded: Arc<AtomicBool>,
+    /// [`SatSplit::sel_stray`], readable without the band lock, and every key held, in one word
+    /// ([`TxGate`]): the keying path takes no lock, and it refuses a new key while the selection
+    /// may stand on Sub ([`RigBackend::try_set_ptt`]), as a Sub window ([`Self::on_receiver`])
+    /// refuses to open while a key is held. Written beside `sel_stray` by [`Self::mark_stray`].
+    /// Shared ([`CivDaemon::tx_gate`]) so the radio loop's `Rig` keys a line CAT does not carry
+    /// (serial RTS/DTR, VOX) through the same word.
+    gate: Arc<TxGate>,
     /// The last Sub window's hand-back went unanswered (no reply at all, as opposed to a
     /// refusal): [`Self::read_sub`] then skips its immediate second try, which a radio that has
     /// gone quiet would only hold the loop for one more deadline over.
@@ -410,7 +511,7 @@ impl CivBackend {
             keying: KeyingPolicy::Allowed,
             retry_unkey: false,
             keys_written: std::sync::atomic::AtomicU64::new(0),
-            stranded: Arc::new(AtomicBool::new(held)),
+            gate: Arc::new(TxGate::new(held)),
             restore_unanswered: AtomicBool::new(false),
         }
     }
@@ -419,25 +520,25 @@ impl CivBackend {
     /// mirror [`Self::stranded`], together. Callers hold the band lock.
     fn mark_stray(&self, g: &mut SatSplit, stray: bool) {
         g.sel_stray = stray;
-        self.stranded.store(stray, Ordering::SeqCst);
+        self.gate.set_stranded(stray);
     }
 
     /// May the selection stand on Sub right now ([`SatSplit::sel_stray`])? While it does, a new
     /// key is refused ([`RigBackend::try_set_ptt`]) until a verb puts Main back.
     pub(crate) fn selection_stranded(&self) -> bool {
-        self.stranded.load(Ordering::SeqCst)
+        self.gate.stranded()
     }
 
-    /// Refuse the keying verb `verb` (PTT on, CAT CW) while the selection may stand on Sub,
-    /// noting why. One atomic load: nothing goes on the wire either way.
-    fn stranded_refuses(&self, verb: &str) -> bool {
-        let stranded = self.selection_stranded();
-        if stranded {
+    /// Whether the keying verb `verb` (PTT on, CAT CW) is refused because its claim on the
+    /// [`TxGate`] failed (`claimed` false: the selection may stand on Sub), noting why. Nothing
+    /// goes on the wire for a refused one.
+    fn stranded_refuses(&self, verb: &str, claimed: bool) -> bool {
+        if !claimed {
             super::diag::note(&format!(
                 "{verb} refused, nothing sent: the selection may stand on Sub and Main is not back yet"
             ));
         }
-        stranded
+        !claimed
     }
 
     /// The same backend sending an unanswered unkey once more (`retry`).
@@ -932,13 +1033,17 @@ impl CivBackend {
                 // that arrives meanwhile — for one deadline, not one per frame. A refusal is an
                 // answer: the window carries on past it.
                 //
-                // ⛔ THE WINDOW COUNTS AS STRANDED FROM JUST BEFORE THE SUB SELECT UNTIL MAIN IS
-                // BACK. `try_set_ptt` takes no band lock, so a key from another client of this
-                // daemon (WSJT-X or a logger on Nexus's CAT port) could land between `07 D1` and
-                // `07 D0` and go out with Sub selected. Marked here, it is refused with nothing
-                // sent, as any key on a stranded selection is; an unkey and Stop still pass. The
-                // hand-back below clears it (`restore_main`), or keeps it on a refused one.
-                self.stranded.store(true, Ordering::SeqCst);
+                // ⛔ A KEY AND THE WINDOW NEVER OVERLAP ([`TxGate`]). `try_set_ptt` takes no band
+                // lock, so another client of this daemon (WSJT-X or a logger on Nexus's CAT port)
+                // keys on its own thread. The window claims the gate in one step before `07 D1`:
+                // while any key is held it does not open at all, nothing sent; once open, it
+                // counts as a stranded selection until Main is back, and a key is refused with
+                // nothing sent. An unkey and Stop pass either way. The hand-back below closes it
+                // (`restore_main`), or keeps it stranded on a refused one.
+                if !self.gate.try_open_window() {
+                    super::diag::note("Sub window not opened, nothing sent: a key is held");
+                    return None;
+                }
                 let out = self.select("Sub").then(|| {
                     let mut quiet = false;
                     frames
@@ -1863,21 +1968,28 @@ impl RigBackend for CivBackend {
         if on && self.keying_refused("T 1").is_some() {
             return Err(SetFault::Refused);
         }
-        if on && self.stranded_refuses("T 1") {
+        // The key claims the gate in one step, so a Sub window cannot open between this and the
+        // frame going out, nor this pass while one is open.
+        if on && self.stranded_refuses("T 1", self.gate.try_key(TxGate::CAT_KEY)) {
             return Err(SetFault::Refused);
         }
         if on {
             self.keys_written.fetch_add(1, Ordering::SeqCst);
         }
         let keys_before = self.keys_written.load(Ordering::SeqCst);
-        let answered = self.answer(commands::set_ptt(self.addr, on));
+        let mut answered = self.answer(commands::set_ptt(self.addr, on));
         if !on
             && self.retry_unkey
             && answered == Err(SetFault::NoAnswer)
             && self.keys_written.load(Ordering::SeqCst) == keys_before
         {
             super::diag::note("CivBackend: the unkey was not answered, sending it once more");
-            return self.answer(commands::set_ptt(self.addr, false));
+            answered = self.answer(commands::set_ptt(self.addr, false));
+        }
+        // Only a release the radio confirmed lets go of the key: one it did not answer may have
+        // left the radio keyed, and no Sub window may open over that.
+        if !on && answered.is_ok() {
+            self.gate.release(TxGate::CAT_KEY);
         }
         answered
     }
@@ -1947,7 +2059,7 @@ impl RigBackend for CivBackend {
     /// transmits, and a selection round trip in front of the first chunk would delay key-on.
     /// Exactly the bytes it always sent — as is `stop_morse`, an unkey that must never wait.
     fn send_morse(&self, text: &str) -> Option<bool> {
-        if self.keying_refused("b").is_some() || self.stranded_refuses("b") {
+        if self.keying_refused("b").is_some() {
             return Some(false);
         }
         // Chunk to the rig's per-frame CW text limit; all chunks must ack.
@@ -1955,10 +2067,18 @@ impl RigBackend for CivBackend {
         if bytes.is_empty() {
             return Some(false);
         }
+        // The send holds the gate while its frames go out, so no Sub window opens between its
+        // chunks or in front of the first. ⚠️ The radio sends the text after the last chunk is
+        // acked, for as long as it takes, and that tail is not held: Nexus's own keyers open no
+        // window while CW is keying, but another program's Sub verb could.
+        if self.stranded_refuses("b", self.gate.try_cw()) {
+            return Some(false);
+        }
         let ok = bytes.chunks(commands::MORSE_CHUNK).all(|c| {
             let chunk = String::from_utf8_lossy(c);
             self.ack(commands::send_morse(self.addr, &chunk))
         });
+        self.gate.cw_done();
         Some(ok)
     }
 
@@ -2447,11 +2567,18 @@ impl CivDaemon {
         self.civ.selection_stranded()
     }
 
-    /// The flag behind [`Self::selection_stranded`], for the radio loop's `Rig` to refuse a key
-    /// on a line this daemon never sees (serial RTS/DTR, VOX) while the selection may stand on
-    /// Sub (`Rig::set_selection_stranded`).
-    pub fn stranded_flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.civ.stranded)
+    /// Whether any key is held or going out through this daemon or the `Rig` keyed through its
+    /// [`Self::tx_gate`]: while one is, no Sub window opens. The radio loop waits a Read for it.
+    pub fn key_held(&self) -> bool {
+        self.civ.gate.key_held()
+    }
+
+    /// The word behind [`Self::selection_stranded`] and [`Self::key_held`], for the radio loop's
+    /// `Rig` to key a line this daemon never sees (serial RTS/DTR, VOX) through it
+    /// (`Rig::set_tx_gate`): refused while the selection may stand on Sub, and holding every Sub
+    /// window off while keyed.
+    pub fn tx_gate(&self) -> Arc<TxGate> {
+        Arc::clone(&self.civ.gate)
     }
 
     /// How many rigctld clients are connected to this daemon right now: Nexus's own `Rig`, and
@@ -6631,6 +6758,194 @@ mod tests {
             "a refused hand-back is tried again"
         );
         assert!(!regs.lock().unwrap().sel_sub, "Main back");
+    }
+
+    /// Scan the wire as the radio received it: (keys that went out with Sub selected, Sub selects
+    /// that went out while the radio was keyed).
+    fn keys_and_windows_overlapping(regs: &Arc<Mutex<Regs>>) -> (usize, usize) {
+        let (mut sub, mut keyed) = (false, false);
+        let (mut keys_on_sub, mut selects_keyed) = (0, 0);
+        for f in &regs.lock().unwrap().log {
+            match (f.0, f.1.as_slice()) {
+                (0x07, [0xD1]) => {
+                    selects_keyed += usize::from(keyed);
+                    sub = true;
+                }
+                (0x07, [0xD0]) => sub = false,
+                (0x1C, [0x00, 0x01]) => {
+                    keys_on_sub += usize::from(sub);
+                    keyed = true;
+                }
+                (0x1C, [0x00, 0x00]) => keyed = false,
+                _ => {}
+            }
+        }
+        (keys_on_sub, selects_keyed)
+    }
+
+    /// ⛔ NO SUB WINDOW OPENS WHILE ANOTHER CLIENT OF THE DAEMON HOLDS A KEY. WSJT-X or a logger on
+    /// Nexus's CAT port keys on its own thread; a Read (or a Sub-level write) pressed during its
+    /// over must not move the selection under the carrier. Nothing is sent for the refused
+    /// window, and once the key is released the window opens as before.
+    #[test]
+    fn no_sub_window_opens_while_another_client_holds_a_key() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz(); // settled on Main
+        regs.lock().unwrap().ack_ptt = true;
+        assert!(b.set_ptt(true), "another client keys");
+        let n = regs.lock().unwrap().log.len();
+        assert_eq!(b.read_sub(&SubItem::ALL), None, "the window is refused");
+        assert_ne!(
+            b.set_level_on(ReceiverId::Sub, "AF", "0.50"),
+            Some(true),
+            "a Sub-level write is refused too"
+        );
+        {
+            let r = regs.lock().unwrap();
+            assert_eq!(
+                r.log[n..].to_vec(),
+                Vec::<(u8, Vec<u8>)>::new(),
+                "nothing sent for either"
+            );
+            assert!(!r.sel_sub, "the selection never moved");
+        }
+        assert!(b.set_ptt(false), "the unkey is never held up");
+        assert!(
+            b.read_sub(&SubItem::ALL).is_some(),
+            "keys up: the window opens"
+        );
+        assert_eq!(keys_and_windows_overlapping(&regs), (0, 0));
+        // An unkey the radio never answered may have left it keyed: no window until one lands.
+        assert!(b.set_ptt(true));
+        regs.lock().unwrap().drop_ptt_writes = 1;
+        assert!(!b.set_ptt(false), "scene: the unkey went unanswered");
+        let n = regs.lock().unwrap().log.len();
+        assert_eq!(b.read_sub(&SubItem::ALL), None, "still refused");
+        assert!(!regs.lock().unwrap().log[n..].contains(&(0x07, vec![0xD1])));
+        assert!(b.set_ptt(false), "a confirmed unkey…");
+        assert!(b.read_sub(&SubItem::ALL).is_some(), "…lets the window open");
+    }
+
+    /// ⛔ A KEY AND A SUB WINDOW NEVER OVERLAP ON THE WIRE, WHICHEVER COMES FIRST: one thread opens
+    /// windows back to back while another keys and unkeys as fast as the radio answers. No key
+    /// may go out between `07 D1` and `07 D0`, and no `07 D1` while keyed. Bounded: it stops
+    /// after a fixed time, and proves both sides got through.
+    #[test]
+    fn a_key_and_a_sub_window_never_overlap_under_load() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz();
+        regs.lock().unwrap().ack_ptt = true;
+        let stop = Arc::new(AtomicBool::new(false));
+        let windows = {
+            let (b, stop) = (Arc::clone(&b), Arc::clone(&stop));
+            std::thread::spawn(move || {
+                let mut n = 0usize;
+                while !stop.load(Ordering::SeqCst) {
+                    n += usize::from(b.read_sub(&[SubItem::Dial]).is_some());
+                }
+                n
+            })
+        };
+        let keys = {
+            let (b, stop) = (Arc::clone(&b), Arc::clone(&stop));
+            std::thread::spawn(move || {
+                let mut n = 0usize;
+                while !stop.load(Ordering::SeqCst) {
+                    n += usize::from(b.set_ptt(true));
+                    assert!(b.set_ptt(false), "an unkey always goes");
+                }
+                n
+            })
+        };
+        std::thread::sleep(Duration::from_secs(3));
+        stop.store(true, Ordering::SeqCst);
+        let (windows, keys) = (windows.join().unwrap(), keys.join().unwrap());
+        assert!(
+            windows > 0 && keys > 0,
+            "both sides ran: {windows} windows, {keys} keys"
+        );
+        assert_eq!(
+            keys_and_windows_overlapping(&regs),
+            (0, 0),
+            "(keys with Sub selected, selects while keyed) over {windows} windows, {keys} keys"
+        );
+        assert!(!regs.lock().unwrap().sel_sub, "Main at the end");
+    }
+
+    /// ⛔ THE GATE ITSELF: a key (CAT, a line, a CAT CW send) and a Sub window never hold it at
+    /// once, whichever claims first, and a release is never refused. The concurrent half hammers
+    /// it from three threads and watches for any moment both sides are inside.
+    #[test]
+    fn a_key_and_a_sub_window_never_both_hold_the_gate() {
+        use std::sync::atomic::AtomicUsize;
+        let g = TxGate::new(false);
+        assert!(g.try_key(TxGate::CAT_KEY));
+        assert!(!g.try_open_window(), "keyed: no window");
+        g.release(TxGate::CAT_KEY);
+        assert!(g.try_open_window(), "released: the window opens");
+        assert!(!g.try_key(TxGate::CAT_KEY) && !g.try_key(TxGate::LINE_KEY) && !g.try_cw());
+        g.release(TxGate::CAT_KEY); // an unkey inside a window: never refused, changes nothing
+        assert!(g.stranded());
+        g.set_stranded(false);
+        assert!(g.try_cw());
+        assert!(!g.try_open_window(), "a CW send under way: no window");
+        g.cw_done();
+        assert!(!g.key_held() && !g.stranded(), "all let go");
+
+        let g = Arc::new(TxGate::new(false));
+        let inside = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]); // [keys, windows]
+        let overlaps = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let claims = Arc::new(AtomicUsize::new(0));
+        let side = |is_window: bool, bit: u32| {
+            let (g, inside, overlaps, stop, claims) = (
+                Arc::clone(&g),
+                Arc::clone(&inside),
+                Arc::clone(&overlaps),
+                Arc::clone(&stop),
+                Arc::clone(&claims),
+            );
+            std::thread::spawn(move || {
+                let (mine, theirs) = if is_window { (1, 0) } else { (0, 1) };
+                while !stop.load(Ordering::SeqCst) {
+                    let got = if is_window {
+                        g.try_open_window()
+                    } else {
+                        g.try_key(bit)
+                    };
+                    if !got {
+                        continue;
+                    }
+                    claims.fetch_add(1, Ordering::SeqCst);
+                    inside[mine].fetch_add(1, Ordering::SeqCst);
+                    if inside[theirs].load(Ordering::SeqCst) > 0 {
+                        overlaps.fetch_add(1, Ordering::SeqCst);
+                    }
+                    inside[mine].fetch_sub(1, Ordering::SeqCst);
+                    if is_window {
+                        g.set_stranded(false);
+                    } else {
+                        g.release(bit);
+                    }
+                }
+            })
+        };
+        let threads = [
+            side(true, 0),
+            side(false, TxGate::CAT_KEY),
+            side(false, TxGate::LINE_KEY),
+        ];
+        std::thread::sleep(Duration::from_secs(1));
+        stop.store(true, Ordering::SeqCst);
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert!(claims.load(Ordering::SeqCst) > 0, "the gate was claimed");
+        assert_eq!(
+            overlaps.load(Ordering::SeqCst),
+            0,
+            "a key and a window overlapped"
+        );
     }
 
     /// The daemon counts the rigctld clients it serves (`CivDaemon::clients`): the radio loop

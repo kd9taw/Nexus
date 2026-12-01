@@ -446,15 +446,13 @@ fn unkey_retried_by(proc: Option<&CatDaemon>) -> bool {
     matches!(proc, Some(CatDaemon::Native(d)) if d.retries_unkey())
 }
 
-/// The CI-V daemon's "the selection may stand on Sub" flag for a keying `Rig` on `proc`
-/// ([`Rig::set_selection_stranded`]), so a key on a line the daemon never sees (serial RTS/DTR,
-/// VOX) is refused while it stands, as the daemon refuses its own `T 1`. Set beside
-/// [`unkey_retried_by`], at the same two places.
-fn selection_stranded_of(
-    proc: Option<&CatDaemon>,
-) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+/// The CI-V daemon's key-and-window word for a keying `Rig` on `proc` ([`Rig::set_tx_gate`]), so a
+/// key on a line the daemon never sees (serial RTS/DTR, VOX) is refused while the selection may
+/// stand on Sub, as the daemon refuses its own `T 1`, and holds every Sub window off while it is
+/// up. Set beside [`unkey_retried_by`], at the same two places.
+fn tx_gate_of(proc: Option<&CatDaemon>) -> Option<std::sync::Arc<crate::civ::broker::TxGate>> {
     proc.and_then(CatDaemon::native)
-        .map(crate::civ::broker::CivDaemon::stranded_flag)
+        .map(crate::civ::broker::CivDaemon::tx_gate)
 }
 
 fn spawn_cat_daemon(
@@ -9065,6 +9063,9 @@ impl RadioLoop {
     /// WinKeyer or a keyline. Every key that is not a slot over comes through here first, the CW
     /// keyers' among them (which never reach `Rig`'s own refusal); a slot over meets that refusal
     /// at its key. The PTT line says why ([`PTT_SUB_STRANDED`]), and nothing is written or sent.
+    /// A CW message is checked here at its first word only. That is enough for Nexus's own keyers:
+    /// the loop, the one thread that opens Sub windows for them, opens none while CW is keying,
+    /// and the CAT keyer's daemon checks every word again.
     fn split_ready_for_a_non_slot_key(
         &mut self,
         engine: &Arc<Mutex<Engine>>,
@@ -10269,7 +10270,7 @@ impl RadioLoop {
         self.rigctld_proc = conn.rigctld_proc;
         // The monitor opened its daemon as the active open would; its release now keys.
         rig.set_unkey_retried(unkey_retried_by(self.rigctld_proc.as_ref()));
-        rig.set_selection_stranded(selection_stranded_of(self.rigctld_proc.as_ref()));
+        rig.set_tx_gate(tx_gate_of(self.rigctld_proc.as_ref()));
         self.applied.broker_self_port = want_active.broker_self_port;
         self.applied.ptt_serial_port = want_active.ptt_serial_port.clone();
         self.reset_for_handoff();
@@ -14379,12 +14380,17 @@ impl RadioLoop {
                     || eng.tx_owner().is_some();
                 (ask, slot_keys, eng.settings().rig_model, keyed)
             };
+            // …and a key ANOTHER client of the CI-V daemon holds (WSJT-X or a logger on Nexus's
+            // CAT port), which the rig's PTT poll would see only up to a second late. The daemon
+            // refuses the window then anyway; waiting here keeps an asked Read for after the
+            // unkey, and its settling moment, instead of spending it on a refusal.
             let keyed = keyed
                 || self.tx_until_ms.is_some()
                 || self.tuning_keyed
                 || self.manual_ptt_applied
                 || self.operator_keyed()
-                || cw_keying;
+                || cw_keying
+                || native.is_some_and(crate::civ::broker::CivDaemon::key_held);
             if keyed {
                 self.sub_keyed_at = Some(now);
             }
@@ -23547,7 +23553,7 @@ fn open_cat(
             ); // network chains + the native daemon + the TCI client (a write waits for the SDR program's report) + slow serial links (Xiegu / vintage Kenwood / any rig ≤ 19200 baud) get the long deadline
             rig.set_network_chain(network); // a key-down waits the network window
             rig.set_unkey_retried(unkey_retried_by(Some(&proc)));
-            rig.set_selection_stranded(selection_stranded_of(Some(&proc)));
+            rig.set_tx_gate(tx_gate_of(Some(&proc)));
             let mut probe = finish_cat_open(&mut rig, t);
             // Say WHICH backend this result came from — a native-CI-V radio silently
             // falling back to rigctld otherwise reads as "native was tested and failed".
@@ -49426,7 +49432,7 @@ mod tests {
             let port = d.local_addr().port();
             let mut rig = Rig::with_control(Some(format!("127.0.0.1:{port}")), mode.clone());
             let proc = CatDaemon::Native(d);
-            rig.set_selection_stranded(selection_stranded_of(Some(&proc)));
+            rig.set_tx_gate(tx_gate_of(Some(&proc)));
             let engine = engine_on(3081);
             {
                 let mut eng = engine.lock().unwrap();
@@ -49442,6 +49448,64 @@ mod tests {
                 "{mode:?}: the stranded line, not another"
             );
         }
+    }
+
+    /// ⛔ A READ PRESSED WHILE ANOTHER PROGRAM ON NEXUS'S CAT PORT HOLDS A KEY WAITS FOR ITS UNKEY.
+    /// WSJT-X keys on the daemon's rigctld port; the loop sees that key at once (not a second
+    /// later through the rig's PTT poll), opens no window over the carrier, and reads once the
+    /// key is released.
+    #[test]
+    fn a_read_waits_for_another_programs_key_to_be_released() {
+        use crate::civ::commands::IcomModel;
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpStream;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        type Client = (TcpStream, BufReader<TcpStream>);
+        /// The radio's registers, and how many Sub selects it had seen at WSJT-X's unkey.
+        type Seen = (Arc<Mutex<Regs>>, Option<usize>);
+        static TICK: AtomicUsize = AtomicUsize::new(0);
+        static WSJTX: Mutex<Option<Client>> = Mutex::new(None);
+        static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+        fn say(line: &str) -> String {
+            let mut g = WSJTX.lock().unwrap();
+            let (out, answers) = g.as_mut().unwrap();
+            out.write_all(line.as_bytes()).unwrap();
+            let mut reply = String::new();
+            answers.read_line(&mut reply).unwrap();
+            reply
+        }
+        let (d, rig, regs) = civ_daemon_rig_at(0xA2, IcomModel::Ic9700);
+        regs.lock().unwrap().ack_ptt = true;
+        let out = TcpStream::connect(d.local_addr()).unwrap();
+        let answers = BufReader::new(out.try_clone().unwrap());
+        *WSJTX.lock().unwrap() = Some((out, answers));
+        *SEEN.lock().unwrap() = Some((regs.clone(), None));
+        TICK.store(0, Ordering::SeqCst);
+        let _ = say("f\n"); // WSJT-X's first poll puts Main back on a fresh IC-9700 daemon
+        assert_eq!(say("T 1\n"), "RPRT 0\n", "scene: WSJT-X keyed");
+        let engine = engine_on(3081);
+        engine.lock().unwrap().sub_read_ask(Some(
+            tempo_app::engine::sub_readback::SubReadRoute::OnRequest,
+        ));
+        engine.lock().unwrap().request_sub_read().expect("routed");
+        // 1 s of WSJT-X's over, then its unkey, then 3 s.
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 200, |_| {
+            if TICK.fetch_add(1, Ordering::SeqCst) == 50 {
+                let mut seen = SEEN.lock().unwrap();
+                let (regs, during) = seen.as_mut().unwrap();
+                *during = Some(count_frames(regs, (0x07, &[0xD1])));
+                drop(seen);
+                assert_eq!(say("T 0\n"), "RPRT 0\n");
+            }
+        });
+        let during = SEEN.lock().unwrap().take().unwrap().1;
+        *WSJTX.lock().unwrap() = None;
+        assert_eq!(during, Some(0), "no window over another program's carrier");
+        assert_eq!(
+            count_frames(&regs, (0x07, &[0xD1])),
+            1,
+            "the Read reads after the unkey"
+        );
     }
 
     /// A Read waits [`SUB_AFTER_UNKEY_MS`](tempo_app::engine::sub_readback::SUB_AFTER_UNKEY_MS)

@@ -1568,7 +1568,6 @@ mod tests {
     /// sees it), nothing plays, and TX halts as for any key the radio refused.
     #[test]
     fn a_slot_over_on_serial_ptt_keys_nothing_while_the_selection_is_stranded() {
-        use std::sync::atomic::AtomicBool;
         use std::sync::Arc;
         let mut e = Engine::new("KD9TAW", "EN52", 0);
         e.set_tx_enabled(true);
@@ -1580,7 +1579,7 @@ mod tests {
                 line: crate::rig::SerialLine::Rts,
             },
         );
-        rig.set_selection_stranded(Some(Arc::new(AtomicBool::new(true))));
+        rig.set_tx_gate(Some(Arc::new(crate::civ::broker::TxGate::new(true))));
         let mut backend = MockBackend::new();
         assert!(!key_slot_transmitter(&mut e, &mut rig, &mut backend, false));
         assert!(!rig.keyed, "the line was not raised");

@@ -763,10 +763,10 @@ pub struct Rig {
     /// True when this link's daemon sends an unanswered unkey once more before it answers
     /// ([`Self::set_unkey_retried`]): a release then waits [`RETRIED_RELEASE_DEADLINE_MS`].
     unkey_retried: bool,
-    /// Whether the radio's selection may stand on its Sub band, as the CI-V daemon this rig
-    /// keys through sees it ([`Self::set_selection_stranded`]). `None` = a link with no such
-    /// state (every daemon but Nexus's own CI-V one).
-    selection_stranded: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// The CI-V daemon's word for "the selection may stand on Sub" and "a key is held"
+    /// ([`Self::set_tx_gate`]). `None` = a link with no such state (every daemon but Nexus's own
+    /// CI-V one).
+    tx_gate: Option<std::sync::Arc<crate::civ::broker::TxGate>>,
     /// When a release last waited [`RETRIED_RELEASE_DEADLINE_MS`] ([`Self::unkey_deciding_halt`]).
     last_long_release: Option<std::time::Instant>,
     /// When a release last went out on a CAT line ([`Self::released_within`]).
@@ -974,7 +974,7 @@ impl std::fmt::Display for KeyRefused {
 impl std::error::Error for KeyRefused {}
 
 /// What a key-down refused by [`Rig`] itself carries while the radio's selection may stand on its
-/// Sub band ([`Rig::set_selection_stranded`]): nothing was sent on any line.
+/// Sub band ([`Rig::set_tx_gate`]): nothing was sent on any line.
 #[derive(Debug)]
 struct SubSelectionStranded;
 
@@ -1100,7 +1100,7 @@ impl Rig {
             slow_transport: false,
             network_chain: false,
             unkey_retried: false,
-            selection_stranded: None,
+            tx_gate: None,
             last_long_release: None,
             last_release: None,
             owed_replies: 0,
@@ -1157,26 +1157,32 @@ impl Rig {
     pub(crate) fn unkey_retried(&self) -> bool {
         self.unkey_retried
     }
-    /// Hand this rig the CI-V daemon's "the selection may stand on Sub" flag
-    /// (`CivDaemon::stranded_flag`), or `None` for any other link. Set wherever a keying `Rig`
-    /// is put on a daemon, beside [`Self::set_unkey_retried`].
+    /// Hand this rig the CI-V daemon's key-and-window word (`CivDaemon::tx_gate`), or `None` for
+    /// any other link. Set wherever a keying `Rig` is put on a daemon, beside
+    /// [`Self::set_unkey_retried`].
     ///
-    /// ⛔ WHILE IT STANDS, EVERY KEY-DOWN IS REFUSED, WHATEVER KEYS THE RADIO. The daemon refuses
-    /// its own `T 1`, but a serial RTS/DTR line and VOX key without it, and on an IC-9700 with
-    /// its Sub band selected that carrier is not on the band the licence check judged. A
-    /// release is never refused.
-    pub fn set_selection_stranded(
-        &mut self,
-        flag: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    ) {
-        self.selection_stranded = flag;
+    /// ⛔ WHILE THE SELECTION MAY STAND ON SUB, EVERY KEY-DOWN IS REFUSED, WHATEVER KEYS THE RADIO.
+    /// The daemon refuses its own `T 1`, but a serial RTS/DTR line and VOX key without it, and on
+    /// an IC-9700 with its Sub band selected that carrier is not on the band the licence check
+    /// judged. Such a line's key claims the word in the same step it is checked, so no Sub window
+    /// opens while it is held; a CAT key is claimed by the daemon itself. A release is never
+    /// refused.
+    pub fn set_tx_gate(&mut self, gate: Option<std::sync::Arc<crate::civ::broker::TxGate>>) {
+        self.tx_gate = gate;
     }
-    /// Whether the radio's selection may stand on Sub right now ([`Self::set_selection_stranded`]):
-    /// a key-down is then refused with nothing sent.
+    /// Whether the radio's selection may stand on Sub right now ([`Self::set_tx_gate`]): a
+    /// key-down is then refused with nothing sent.
     pub fn selection_stranded(&self) -> bool {
-        self.selection_stranded
-            .as_ref()
-            .is_some_and(|f| f.load(std::sync::atomic::Ordering::SeqCst))
+        self.tx_gate.as_ref().is_some_and(|g| g.stranded())
+    }
+    /// Whether this rig keys on a line the CI-V daemon never sees: a serial RTS/DTR line, VOX, or
+    /// CAT keying with no CAT channel (the VOX fallback). Such a key claims [`Self::set_tx_gate`]'s
+    /// word itself.
+    fn keys_off_the_daemon(&self) -> bool {
+        match &self.ptt_mode {
+            PttMode::Vox | PttMode::Serial { .. } => true,
+            PttMode::Cat | PttMode::CatData => self.control.is_none(),
+        }
     }
     /// Whether a release went out on this CAT line less than `within` ago: the radio loop's idle
     /// self-heal sends none sooner than [`RETRIED_RELEASE_DEADLINE_MS`] after another on a link whose
@@ -2180,10 +2186,20 @@ impl Rig {
                 ),
             );
         }
-        // ⛔ No key-down at all while the selection may stand on Sub ([`Self::set_selection_stranded`]):
-        // nothing is sent on any line, and `keyed` is not set. A release always goes on.
-        if on && self.selection_stranded() {
-            return Err(std::io::Error::other(SubSelectionStranded));
+        // ⛔ No key-down at all while the selection may stand on Sub ([`Self::set_tx_gate`]):
+        // nothing is sent on any line, and `keyed` is not set. A release always goes on. A key on
+        // a line the daemon never sees claims the word here, in the same step as the check, and
+        // holds it until a release goes through; a CAT key is claimed by the daemon.
+        let line_bit = crate::civ::broker::TxGate::LINE_KEY;
+        if on {
+            let refused = match &self.tx_gate {
+                Some(g) if self.keys_off_the_daemon() => !g.try_key(line_bit),
+                Some(g) => g.stranded(),
+                None => false,
+            };
+            if refused {
+                return Err(std::io::Error::other(SubSelectionStranded));
+            }
         }
         if on {
             self.keyed = true;
@@ -2240,6 +2256,17 @@ impl Rig {
         };
         if !on && result.is_ok() {
             self.keyed = false;
+            if let Some(g) = &self.tx_gate {
+                g.release(line_bit);
+            }
+        }
+        // A line that never went up (a serial port that would not open) holds no Sub window off.
+        if on && self.keys_off_the_daemon() {
+            if let (Err(e), Some(g)) = (&result, &self.tx_gate) {
+                if self.key_definitely_refused(e) {
+                    g.release(line_bit);
+                }
+            }
         }
         // A keying edge with no CAT command for the trace to see, recorded once it is done.
         if crate::cat_trace::is_on() {
@@ -3264,9 +3291,9 @@ mod tests {
     #[test]
     fn a_stranded_selection_refuses_every_key_down_whatever_keys_the_radio() {
         use super::{PttMode, Rig, SerialLine};
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use crate::civ::broker::TxGate;
         use std::sync::Arc;
-        let flag = Arc::new(AtomicBool::new(true));
+        let flag = Arc::new(TxGate::new(true));
         for mode in [
             PttMode::Vox,
             PttMode::Serial {
@@ -3277,8 +3304,8 @@ mod tests {
         ] {
             let control = (mode == PttMode::Cat).then(|| "127.0.0.1:1".to_string());
             let mut rig = Rig::with_control(control, mode.clone());
-            rig.set_selection_stranded(Some(Arc::clone(&flag)));
-            flag.store(true, Ordering::SeqCst);
+            rig.set_tx_gate(Some(Arc::clone(&flag)));
+            flag.set_stranded(true);
             for key in [
                 rig.ptt(true),
                 rig.ptt_plain(true),
@@ -3291,11 +3318,15 @@ mod tests {
             assert!(!rig.keyed, "{mode:?}: not keyed");
             #[cfg(feature = "serial")]
             assert!(rig.serial.is_none(), "{mode:?}: no serial line opened");
+            assert!(!flag.key_held(), "{mode:?}: a refused key holds nothing");
             if mode == PttMode::Vox {
                 assert!(rig.ptt(false).is_ok(), "a release is never refused");
-                flag.store(false, Ordering::SeqCst);
+                flag.set_stranded(false);
                 assert!(rig.ptt(true).is_ok(), "Main back: VOX keys again");
                 assert!(rig.keyed);
+                assert!(flag.key_held(), "the VOX key holds every Sub window off");
+                assert!(rig.ptt(false).is_ok());
+                assert!(!flag.key_held(), "…until it is released");
             }
         }
         // No flag (every link but the CI-V daemon): nothing changes.
