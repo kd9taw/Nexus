@@ -281,6 +281,7 @@ export const SETTINGS_KEYS = [
   'soundLogPrompt',
   'dateFormat',
   'scaleDigitsPct',
+  'hiddenBands',
   'bestCaller',
   'bestCallerMinSnr',
   'blockedCalls',
@@ -403,6 +404,8 @@ export const NEWER_SETTINGS = {
   dateFormat: '',
   // …and one that predates the scale digits' size draws them at the size UI scale gives: 100 %.
   scaleDigitsPct: 100,
+  // …and one that predates "my bands" hides no band.
+  hiddenBands: [],
   // A station that predates the Needed board's WPX and WAE chips shows neither: both settings off.
   showWpxNeeds: false,
   showWaeNeeds: false,
@@ -738,6 +741,7 @@ export const SETTINGS_SHAPES = {
   "soundLogPrompt": "boolean",
   "dateFormat": "string",
   "scaleDigitsPct": "number",
+  "hiddenBands": "array",
   "bestCaller": "string",
   "bestCallerMinSnr": "nullable-number",
   "blockedCalls": "array",

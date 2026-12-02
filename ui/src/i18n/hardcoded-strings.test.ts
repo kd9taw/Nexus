@@ -956,6 +956,11 @@ const MIGRATED = [
   'features/voiceDelete.ts',
   // The ATU button's menu, "Switch tuner out" (#344) — migrated from birth.
   'components/AtuSwitchOutMenu.tsx',
+  // "My bands" (#588): the band's own menu, the boards' band chips and the Settings ▸ Station row —
+  // migrated from birth. Band names are invariant tokens.
+  'components/BandHideMenu.tsx',
+  'components/BandFilterChips.tsx',
+  'components/SettingsMyBands.tsx',
   // Settings ▸ Digital ▸ JS8's colours and fonts (JS8Call's UI tab) — migrated from birth. The samples'
   // calls, offsets and reports are data.
   'components/Js8PaneStyleSettings.tsx',

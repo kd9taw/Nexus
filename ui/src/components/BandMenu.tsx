@@ -14,12 +14,16 @@
 // — the same cell the Band conditions strip draws. A dot alone would be a colour-only signal; the
 // word is what makes it readable to a colour-blind operator and to a screen reader.
 //
+// MY BANDS (#588). A row whose band the station has hidden (features/myBands) is left out; the
+// checked row and the rows of the band the radio is on never are.
+//
 // Nothing on this surface keys, unkeys or stops a transmission: a pick is a band QSY exactly as
 // the select it replaces sent (BandPicker → `pickBand`, FrequencyControl → `onSet`).
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { MenuContent, MenuRoot } from './ui/MenuParts'
 import { Fragment, useState, type CSSProperties, type ReactNode } from 'react'
 import { useBandConditions } from '../bandConditions'
+import { useMyBands } from '../features/myBands'
 
 export interface BandMenuItem {
   /** The value handed back on pick (a band id or a channel key). */
@@ -50,9 +54,11 @@ interface Props {
 export function BandMenu({ items, value, onPick, disabled = false, triggerLabel, triggerClassName, triggerStyle, ariaLabel, title, note }: Props) {
   const [open, setOpen] = useState(false)
   const condition = useBandConditions()
+  const my = useMyBands()
 
   const groups: { group?: string; items: BandMenuItem[] }[] = []
   for (const it of items) {
+    if (it.value !== value && !my.shows(it.conditionBand)) continue
     const last = groups[groups.length - 1]
     if (last && last.group === it.group) last.items.push(it)
     else groups.push({ group: it.group, items: [it] })

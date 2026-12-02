@@ -43,13 +43,14 @@ import {
 import { pointRotator, readRotator, openQrzPage } from '../api'
 import { stopSteeringTracker } from './rotorPointAt'
 import { t } from '../i18n'
+import { countByBand } from '../features/myBands'
+import { BandFilterChips } from './BandFilterChips'
 import { T } from '../i18n/T'
 import { pushToast, withErrorToast } from '../toast'
 import { pollSingleFlight } from '../singleFlight'
 import { RarityChip } from './RarityChip'
 import { NEED_CHIP, stateChipTitle } from '../features/needVisuals'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
-import { bandRangeForLabel } from '../band'
 import { azimuthLabel, azimuthTitle, azimuthTo } from '../grid'
 import { useEntityCentroids } from '../features/entityCentroids'
 import { fmtKmTokens, useUnits } from '../units'
@@ -189,10 +190,6 @@ function openingFilters(modes: readonly ModeClass[]): NeededFilters {
 function saveFilters(key: string, f: NeededFilters): void {
   surfaceSet(key, JSON.stringify(f))
 }
-
-// Band list shown in the filter bar: common HF + VHF bands (always present).
-// In the rendered bar these are augmented with bands from current alerts.
-const COMMON_BANDS = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m']
 
 /** The need-type chips, in the order they are shown. Each VALUE is a persisted token. */
 const NEED_TYPE_OPTS: NeedTypeFilter[] = [
@@ -443,13 +440,9 @@ export function NeededPanel({
   // Entity centres — the only geometry a need alert can offer, since it carries no grid.
   const centroids = useEntityCentroids()
 
-  // All distinct bands present in the current alerts, merged with the common list.
-  const availableBands = useMemo(() => {
-    // #506: one list in band order, low to high — an alert's band (60 m, 2 m, 70 cm) used to be
-    // appended after 6 m in the order it arrived. A label with no known edges goes last.
-    const low = (b: string) => bandRangeForLabel(b)?.lo ?? Infinity
-    return [...new Set([...COMMON_BANDS, ...alerts.map((a) => a.band)])].sort((a, b) => low(a) - low(b))
-  }, [alerts])
+  // How many alerts the board holds on each band, for the band chips (BandFilterChips): one list
+  // in band order, low to high (#506), 160 m to 6 m always there.
+  const bandCounts = useMemo(() => countByBand(alerts, (a) => a.band), [alerts])
 
   const toggleNeedType = useCallback((value: NeedTypeFilter) => {
     setFilters((prev) => {
@@ -747,16 +740,13 @@ export function NeededPanel({
 
           {/* Band multi-select chips */}
           <div className="np-filter-group np-filter-bands">
-            {availableBands.map((band) => (
-              <button
-                key={band}
-                type="button"
-                className={`np-chip${filters.bands.includes(band) ? ' active' : ''}`}
-                onClick={() => toggleBand(band)}
-              >
-                {band}
-              </button>
-            ))}
+            <BandFilterChips
+              counts={bandCounts}
+              keep={filters.bands}
+              chipClass="np-chip"
+              active={(band) => filters.bands.includes(band)}
+              onToggle={toggleBand}
+            />
           </div>
 
           <div className="np-filter-sep" aria-hidden="true" />

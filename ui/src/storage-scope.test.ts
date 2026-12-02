@@ -300,6 +300,8 @@ const SHARED = [
   'nexus.dateFormat',
   // The scale digits' size (features/scaleDigits, #586): mirrored from settings as the date format is.
   'nexus.scaleDigitsPct',
+  // "My bands" (features/myBands, #588): the station's hidden-bands list, mirrored from settings the same way.
+  'nexus.hiddenBands',
   // Logbook globe on/off (D#278): how this operator wants the Logbook to look, not a window
   // property — the same classification as units (features/logbookGlobe).
   'nexus.logbook.globe',

@@ -42,6 +42,8 @@ import {
   type ActivationSpotReport,
 } from '../selfSpot'
 import { bandFromKhz, spotModeClass, type ObservedOta } from '../otaHunt'
+import { countByBand } from '../features/myBands'
+import { BandFilterChips } from './BandFilterChips'
 import { bandLabelForMhz } from '../band'
 import { hearVerdict, useReach } from '../features/conditions/useReach'
 import { placeCode, placeLabel, placeName } from '../features/otaStates'
@@ -395,20 +397,16 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     )
   }, [logTick, program, observed, fetched])
 
-  // Derive the set of distinct bands in the current spot list (for filter chips).
-  const availableBands = (() => {
-    const seen = new Set<string>()
-    for (const s of spots) {
+  // How many the board holds on each band, for the band chips (BandFilterChips): every band from
+  // 160 m to 6 m always has one, dimmed while nobody is on it. Of the chosen programme only, so a
+  // stale spot of the last one (see `inScope`) is not counted on this one's chips.
+  const bandCounts = countByBand(
+    spots.filter((s) => program === 'Both' || s.program === program),
+    (s) => {
       const b = bandFromKhz(s.freqKhz)
-      if (b !== '?') seen.add(b)
-    }
-    // A picked band always has its chip, lit, whether or not anyone is on it now: the filter is
-    // remembered, and one with no chip empties the board with no way to see why or undo it.
-    for (const b of bandFilter) seen.add(b)
-    // Order by HF → VHF
-    const ORDER = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m']
-    return [...ORDER.filter((b) => seen.has(b)), ...bandFilter.filter((b) => !ORDER.includes(b))]
-  })()
+      return b === '?' ? null : b
+    },
+  )
 
   // Derive the set of distinct modes in the current spot list.
   const availableModes = (() => {
@@ -1140,32 +1138,26 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
 
         {(!pane || filtersOpen) && <>
         {/* Band filter chips */}
-        {availableBands.length > 0 && (
-          <div className="pota-filter-row" role="group" aria-label={t('ota.filter.band.aria')}>
-            <span className="pota-filter-label">{t('ota.filter.band.label')}</span>
-            <button
-              type="button"
-              className={`filter-chip${bandFilter.length === 0 ? ' active' : ''}`}
-              onClick={() => setBandFilter([])}
-            >
-              {t('ota.filter.all')}
-            </button>
-            {availableBands.map((b) => (
-              <button
-                key={b}
-                type="button"
-                className={`filter-chip${bandFilter.includes(b) ? ' active' : ''}`}
-                onClick={() =>
-                  setBandFilter((prev) =>
-                    prev.includes(b) ? prev.filter((x) => x !== b) : [...prev, b],
-                  )
-                }
-              >
-                {b}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="pota-filter-row" role="group" aria-label={t('ota.filter.band.aria')}>
+          <span className="pota-filter-label">{t('ota.filter.band.label')}</span>
+          <button
+            type="button"
+            className={`filter-chip${bandFilter.length === 0 ? ' active' : ''}`}
+            onClick={() => setBandFilter([])}
+          >
+            {t('ota.filter.all')}
+          </button>
+          {/* A picked band always has its chip, lit, whether or not anyone is on it now or the
+              station has hidden it: the filter is remembered, and one with no chip empties the
+              board with no way to see why or undo it. */}
+          <BandFilterChips
+            counts={bandCounts}
+            keep={bandFilter}
+            chipClass="filter-chip"
+            active={(b) => bandFilter.includes(b)}
+            onToggle={(b) => setBandFilter((prev) => (prev.includes(b) ? prev.filter((x) => x !== b) : [...prev, b]))}
+          />
+        </div>
 
         {/* Mode filter chips */}
         {availableModes.length > 0 && (

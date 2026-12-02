@@ -20,6 +20,7 @@ import { listenForHandoff, noteRadioMode } from './features/bestTimesAsk'
 import { radioModeOf } from './features/bestTimes'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { t } from './i18n'
+import { setRigBand } from './features/myBands'
 import { useEscStop } from './useEscStop'
 import { publishBandConditions } from './bandConditions'
 import { confirmDialog, ConfirmHost } from './confirm'
@@ -343,6 +344,10 @@ function DetachedPanelBody({ panel }: { panel: string }) {
 
   // Live snapshot (decodes, stations, radio) — same 300 ms cadence as the main window.
   useEffect(() => subscribeSnapshot(setSnap), [])
+  // "My bands" (features/myBands.ts, #588): the band the radio is on always shows on this window's
+  // band surfaces too. The hidden list itself reaches this window through its localStorage mirror.
+  const rigBandNow = snap?.radio.band
+  useEffect(() => setRigBand(rigBandNow), [rigBandNow])
 
   // Band-map pop-out: which of the calls ON THE MAP are in the log — asked of `LogSource`, which
   // follows this window's own snapshot `logTick`, instead of holding the whole log to answer it.

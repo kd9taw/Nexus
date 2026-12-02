@@ -46,4 +46,20 @@ describe('#506 the Needed band chips run in band order', () => {
     const chips = bandChips([alert('W1AW', 'QO-100')])
     expect(chips[chips.length - 1]).toBe('QO-100')
   })
+
+  it('each chip says how many alerts the board holds on its band, and a band with none is dimmed but still a button', () => {
+    const { container } = render(
+      <NeededPanel alerts={[alert('W1AW', '20m'), alert('K2ABC', '20m'), alert('JA1AA', '40m')]} bandPlan={[]} selectedCall={null} onQsy={() => {}} onSelect={() => {}} onWork={() => {}} />,
+    )
+    fireEvent.click(container.querySelector('.np-filter-toggle')!)
+    const chip = (band: string) => container.querySelector<HTMLButtonElement>(`.np-filter-bands .np-chip[data-band="${band}"]`)!
+    expect(chip('20m').dataset.count).toBe('2')
+    expect(chip('40m').dataset.count).toBe('1')
+    expect(chip('20m').dataset.empty).toBeUndefined()
+    expect(chip('12m').dataset.count).toBe('0')
+    expect(chip('12m').dataset.empty).toBe('')
+    expect(chip('12m').disabled).toBe(false)
+    fireEvent.click(chip('12m'))
+    expect(chip('12m').className).toContain('active')
+  })
 })

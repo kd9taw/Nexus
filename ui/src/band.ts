@@ -56,6 +56,9 @@ const BAND_RANGES: BandRange[] = [
   { lo: 24000.0, hi: 24250.0, label: '1.25cm' },
 ]
 
+/** Every band this table names, low to high (the backend's `bandplan::BAND_NAMES`). */
+export const BAND_LABELS: readonly string[] = BAND_RANGES.map((r) => r.label)
+
 /**
  * Conventional band label for a dial frequency in MHz, or "" if it falls
  * outside the known amateur bands.

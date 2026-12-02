@@ -155,7 +155,9 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'experience', 'new to the hobby', 'new ham', 'beginner', 'new to digital', 'experienced',
       // "My station" profiles: named setups switched from the top bar.
       'station profile', 'my station', 'portable', 'home', 'club call', 'county', 'cq zone',
-      'itu zone', 'iota', 'antenna', 'rig', 'tqsl station location', 'lotw location'],
+      'itu zone', 'iota', 'antenna', 'rig', 'tqsl station location', 'lotw location',
+      // #588: "my bands", the bands hidden from the band buttons, menus and filters.
+      'my bands', 'hide band', 'hidden bands', 'show all bands', 'band buttons', 'unused bands'],
   },
 
   // ---- Remote ------------------------------------------------------------------

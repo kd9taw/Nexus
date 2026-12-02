@@ -21,6 +21,8 @@ import { CONTINENT_CODES } from '../features/dxccGeo'
 import { bandOk, presentStates, privilegeOk, searchMatcher, stateOk } from '../spotFilters'
 import { FilterSearch, PrivilegesChip, StateChips } from './SharedFilterChips'
 import { t } from '../i18n'
+import { countByBand } from '../features/myBands'
+import { BandFilterChips } from './BandFilterChips'
 import { spotMarkWords, spotMultTag, useContestSpotMarker } from '../features/contestSpotMarks'
 import { useWatchMatch } from '../watchlist'
 import { WatchTile } from './WatchTile'
@@ -32,9 +34,6 @@ import { surfaceGet, surfaceSet } from '../features/windowScope'
 
 type SortKey = 'age' | 'call' | 'entity' | 'state' | 'band' | 'freq' | 'mode'
 
-// Common HF + 6m bands always offered in the filter bar; augmented with any band present
-// in the current spots.
-const COMMON_BANDS = ['160m', '80m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m']
 /** cty.dat's continent codes, in the order the spotted-from chips show them (#174). Tokens,
  * not prose: the same two letters in every language. The shared list — Band Activity's
  * hide-by-continent and the decode alert scope read the same one. */
@@ -328,15 +327,11 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
     [isPane, followBand, rigBand, bands],
   )
 
-  const availableBands = useMemo(() => {
-    const result = [...COMMON_BANDS]
-    for (const s of spots) if (s.band && !result.includes(s.band)) result.push(s.band)
-    // The band a pane follows always has a chip — it is the one way to stop following it.
-    if (rigBand && !result.includes(rigBand)) result.push(rigBand)
-    // A picked band always has one too: a filter with no chip empties the board and cannot say why.
-    for (const b of bands) if (!result.includes(b)) result.push(b)
-    return result
-  }, [spots, rigBand, bands])
+  // How many spots the feed holds on each band, for the band chips (BandFilterChips).
+  const bandCounts = useMemo(() => countByBand(spots, (s) => s.band), [spots])
+  // The band a pane follows always has a chip (it is the one way to stop following it), and so
+  // does a picked band: a filter with no chip empties the board and cannot say why.
+  const keptBands = useMemo(() => (rigBand ? [...bands, rigBand] : bands), [bands, rigBand])
   // The SPECIFIC modes present in the firehose (skimmer submode, else the class label), in a
   // natural operating order (CW, Phone, then the digital submodes), unknowns trailing alpha.
   const availableModes = useMemo(() => {
@@ -559,17 +554,14 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
           {compact && searchBox}
           {compact && spotMe && <SpotsSpotMe {...spotMe} />}
           <div className="np-filter-group np-filter-bands">
-            {availableBands.map((band) => (
-              <button
-                key={band}
-                type="button"
-                className={`np-chip${shownBands.includes(band) ? ' active' : ''}`}
-                onClick={() => toggleBand(band)}
-                title={pane && band === rigBand ? t('spots.filter.band.follow.title', { band }) : undefined}
-              >
-                {band}
-              </button>
-            ))}
+            <BandFilterChips
+              counts={bandCounts}
+              keep={keptBands}
+              chipClass="np-chip"
+              active={(band) => shownBands.includes(band)}
+              onToggle={toggleBand}
+              title={(band) => (pane && band === rigBand ? t('spots.filter.band.follow.title', { band }) : undefined)}
+            />
           </div>
           {(availableModes.length > 1 || hiddenModes.length > 0) && (
             <>
