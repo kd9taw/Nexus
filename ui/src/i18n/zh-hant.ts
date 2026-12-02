@@ -11482,6 +11482,7 @@ export const ZH_HANT: PartialCatalog = {
   "boardWindow.edit": "編輯佈局",
   "boards.menu.factoryOnly": "只有自己的佈局才能重新命名或刪除",
   "boards.lock.air": "發射中：發射結束後才能切換佈局",
+  "boards.lock.armed": "TX 已開啟：關閉 TX 後才能移動面板",
   "boards.lock.contest": "比賽進行中：佈局已鎖定",
   "boards.lock.contest.unlock": "為本次比賽解鎖佈局",
   "boards.name.my": "我的 {{name}}",

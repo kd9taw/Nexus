@@ -99,6 +99,7 @@ import App from './App'
 import { getSettings } from './api'
 import { announce } from './announce'
 import { txEarcon } from './alerts'
+import { gestureLock, placeLock } from './features/widgets/boardLocks'
 
 // THE BUDGET (2026-10-04). The App this file mounts is real work, and it scales with the CPU a test gets: the
 // slowest test takes 0.54 s on a quiet box, 2.4–3.9 s with a fifth of a CPU and 5.1–5.6 s with a tenth, against
@@ -184,5 +185,20 @@ describe('the eyes-free TX state follows every over', () => {
     await deliver({ txBusyReason: 'A voice message is transmitting — stop it first' })
     await waitFor(() => expect(cues().said).toEqual([ON()]))
     expect(cues().tones).toEqual([])
+  })
+})
+
+// THE WINDOW'S ROOT SAYS WHEN TRANSMIT IS ARMED (features/widgets/boardLocks `useRadioArmed`): a panel of a board is
+// not moved by a gesture while TX is on, keyed or not, and a board's own lock stays the air's.
+describe('transmit armed reaches the board gestures from the real snapshot', () => {
+  it('TX On alone locks the gestures and not the boards; TX Off frees them', async () => {
+    await openApp()
+    expect(gestureLock('ft')).toBeNull()
+    await deliver({ txEnabled: true })
+    expect([gestureLock('ft'), placeLock('ft')]).toEqual(['armed', null])
+    await deliver({ txEnabled: true, transmitting: true })
+    expect(gestureLock('ft')).toBe('air')
+    await deliver({})
+    expect(gestureLock('ft')).toBeNull()
   })
 })

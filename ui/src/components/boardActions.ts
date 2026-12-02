@@ -24,18 +24,20 @@ import type { HomeId } from '../features/boards/homes'
 import { boardLibraryState, changeBoardLibrary, showBoard } from '../features/widgets/boardHost'
 import { factoryBoards, factoryIdsOf, factoryPlaces } from '../features/widgets/factoryBoards'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
+import type { GestureLock } from '../features/widgets/boardLocks'
 import type { BoardLock } from './BoardControl'
 
 /** How long a board just made, or just deleted, can be undone from its line. */
 export const BOARD_UNDO_MS = 10_000
 
-/** Why boards cannot be switched or changed now, in the operator's words. */
-export function lockedReason(lock: Exclude<BoardLock, null>): string {
-  return lock === 'air' ? t('boards.lock.air') : t('boards.lock.contest')
+/** Why boards cannot be switched or changed now, or (TX armed) why a gesture cannot move a panel, in the operator's
+ *  words. */
+export function lockedReason(lock: Exclude<GestureLock, null>): string {
+  return lock === 'air' ? t('boards.lock.air') : lock === 'armed' ? t('boards.lock.armed') : t('boards.lock.contest')
 }
 
 /** Say that a change was refused because the boards are locked. */
-export function refuseLocked(lock: Exclude<BoardLock, null>): void {
+export function refuseLocked(lock: Exclude<GestureLock, null>): void {
   pushToast(lockedReason(lock), 'info')
 }
 

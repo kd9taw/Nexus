@@ -11526,6 +11526,7 @@ export const FR: PartialCatalog = {
   "boardWindow.edit": "Modifier le tableau",
   "boards.menu.factoryOnly": "Seul un tableau à vous peut être renommé ou supprimé",
   "boards.lock.air": "En émission : les tableaux changent à la fin de l’émission",
+  "boards.lock.armed": "TX activé : les panneaux se déplacent quand TX est désactivé",
   "boards.lock.contest": "Un concours est en cours : les tableaux sont verrouillés",
   "boards.lock.contest.unlock": "Déverrouiller les tableaux pour ce concours",
   "boards.name.my": "Mon {{name}}",

@@ -33,6 +33,7 @@ import {
   type BoardEditSession,
 } from './boardEditSession'
 import { resetBoards } from './ownBoard.testkit'
+import { watchBoardDrag } from '../features/boards/BoardDrag'
 import { useBoardEdit, useLiveGestures, type BoardEditApi, type BoardEditAt, type PanelGestures } from '../features/boards/boardEditMode'
 import { resolveLayout } from '../features/boards/boardGrid'
 import { sizingOf } from '../features/boards/boardSchema'
@@ -45,7 +46,7 @@ import { WIDGET_GROUPS } from '../features/widgets/palette'
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../features/widgets/registry'
 import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse, useOwnBoardAt } from '../features/widgets/boardHost'
 import { replaceBoard } from '../features/boards/boardLibrary'
-import { __resetPlaceLocksForTests, placeLock, setRadioOnAir, usePlaceLock, usePlaceLockOf, type BoardLock } from '../features/widgets/boardLocks'
+import { __resetPlaceLocksForTests, placeLock, setRadioArmed, setRadioOnAir, usePlaceLock, usePlaceLockOf, type BoardLock } from '../features/widgets/boardLocks'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { dismissToast, subscribeToasts, type Toast } from '../toast'
 
@@ -841,6 +842,65 @@ describe('a board of the operator’s own, outside edit mode', () => {
     }
     act(() => setLock(null))
     expect(live!.paused).toBe(false)
+  })
+
+  it('REFUSED WHILE TRANSMIT IS ARMED AND NOT KEYED (TX On, waiting for its slot): a drag, an edge, a corner and a swap are refused with the armed line; disarmed they are taken', () => {
+    const { before, keys } = ownOnScreen()
+    const [a, b] = keys
+    const line = 'TX is on: panels move when you turn TX off'
+    act(() => setRadioArmed(true))
+    // Edit mode's own lock is the air's and the contest's, as it was: armed is a lock of the gestures alone.
+    expect([placeLock('ft'), live!.paused]).toEqual([null, true])
+    expect(live!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT, true), 'a dry swap').toBe(false)
+    expect(live!.move({ kind: 'panel', key: a }, { to: 'edge', side: 'right' }, AT, true), 'a dry drag').toBe(false)
+    expect(live!.resize(a, { right: 1 }, AT, { dry: true }), 'a dry edge').toBeNull()
+    expect(live!.resize(a, { right: 1, bottom: 1 }, AT, { dry: true }), 'a dry corner').toBeNull()
+    for (const [what, go] of [
+      ['a swap', () => live!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT)],
+      ['a drag', () => live!.move({ kind: 'panel', key: a }, { to: 'edge', side: 'right' }, AT)],
+      ['an edge', () => live!.resize(a, { right: 1 }, AT)],
+      ['a corner', () => live!.resize(a, { right: 1, bottom: 1 }, AT)],
+    ] as const) {
+      for (const t of [...toasts]) dismissToast(t.id)
+      let out: unknown = 1
+      act(() => void (out = go()))
+      expect([out === false || out === null, library()], what).toEqual([true, before])
+      expect(lastToast()?.message, what).toBe(line)
+    }
+    for (const t of [...toasts]) dismissToast(t.id)
+    act(() => live!.sayPaused!())
+    expect(lastToast().message).toBe(line)
+    // Keyed as well, the air's line is the one said.
+    act(() => setRadioOnAir(true))
+    act(() => live!.sayPaused!())
+    expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
+    act(() => setRadioOnAir(false))
+    act(() => setRadioArmed(false))
+    expect(live!.paused).toBe(false)
+    let moved = false
+    act(() => void (moved = live!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT)))
+    expect(moved).toBe(true)
+    expect(library()).not.toBe(before)
+  })
+
+  it('a carried panel is dropped AT ONCE when transmit is armed under it: no mark stays, and the release changes nothing', () => {
+    const { before, keys } = ownOnScreen()
+    const main = document.createElement('main')
+    main.className = 'board-frame'
+    document.body.appendChild(main)
+    const pointer = (type: string, x: number, y: number) => act(() => void window.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: y, pointerId: 1, buttons: 1 })))
+    try {
+      watchBoardDrag({ button: 0, clientX: 100, clientY: 100, currentTarget: null }, { kind: 'panel', key: keys[0] }, main, 'ft')
+      pointer('pointermove', 160, 100)
+      expect(main.hasAttribute('data-board-dragging'), 'the case is vacuous: no drag began').toBe(true)
+      act(() => setRadioArmed(true))
+      expect(main.hasAttribute('data-board-dragging'), 'the drag outlived TX being armed').toBe(false)
+      pointer('pointerup', 160, 100)
+      expect(library()).toBe(before)
+    } finally {
+      act(() => setRadioArmed(false))
+      main.remove()
+    }
   })
 
   it('the lock is read again when Undo is pressed: a line left over from before a transmission undoes nothing during it', () => {

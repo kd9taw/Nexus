@@ -11526,6 +11526,7 @@ export const ES: PartialCatalog = {
   "boardWindow.edit": "Editar tablero",
   "boards.menu.factoryOnly": "Solo se puede cambiar el nombre o eliminar un tablero propio",
   "boards.lock.air": "En el aire: los tableros cambian cuando termina la transmisión",
+  "boards.lock.armed": "TX activado: los paneles se mueven cuando TX está desactivado",
   "boards.lock.contest": "Hay un concurso en curso: los tableros están bloqueados",
   "boards.lock.contest.unlock": "Desbloquear los tableros para este concurso",
   "boards.name.my": "Mi {{name}}",

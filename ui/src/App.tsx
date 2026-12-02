@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useEscStop } from './useEscStop'
 import { publishBandConditions } from './bandConditions'
 import type { AppSnapshot, ArrivalOutlook, BandChannel, ExperienceLevel, KpForecast, LoggedQso, ModeRequest, Settings, SourceKind, Tier } from './types'
-import { useRadioOnAir } from './features/widgets/boardLocks'
+import { useRadioArmed, useRadioOnAir } from './features/widgets/boardLocks'
 import { isOnAir } from './types'
 import { rigModeTransition, RIG_MODE_BY_VIEW, type RigMode } from './rigModeForView'
 import {
@@ -3427,6 +3427,8 @@ function App() {
   const txNow = snap ? isOnAir(snap.radio) : false
   // No board of any place changes under a transmission, whichever screen this window draws (features/widgets/boardLocks).
   useRadioOnAir(txNow)
+  // …and no panel is moved by a gesture while TX is armed, keyed or not.
+  useRadioArmed(snap?.radio.txEnabled === true)
   // A BOARD THAT IS GONE LEAVES NO WINDOW PLACE BEHIND: once, when the main window opens, the shell is told which
   // boards' windows to keep and forgets the rest. The board library and the window records are both this computer's
   // (the library is not one of the keys a driven station holds), so this is the same whether or not this computer

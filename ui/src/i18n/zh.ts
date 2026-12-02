@@ -11480,6 +11480,7 @@ export const ZH: PartialCatalog = {
   "boardWindow.edit": "编辑布局",
   "boards.menu.factoryOnly": "只有自己的布局才能重命名或删除",
   "boards.lock.air": "正在发射：发射结束后才能切换布局",
+  "boards.lock.armed": "TX 已开启：关闭 TX 后才能移动面板",
   "boards.lock.contest": "比赛进行中：布局已锁定",
   "boards.lock.contest.unlock": "为本次比赛解锁布局",
   "boards.name.my": "我的 {{name}}",

@@ -17071,6 +17071,7 @@ export const EN = {
   'boardWindow.edit': 'Edit board',
   'boards.menu.factoryOnly': 'Only a board of your own can be renamed or deleted',
   'boards.lock.air': 'On the air: boards switch when the transmission ends',
+  'boards.lock.armed': 'TX is on: panels move when you turn TX off',
   'boards.lock.contest': 'A contest is running: boards are locked',
   'boards.lock.contest.unlock': 'Unlock boards for this contest',
   'boards.name.my': 'My {{name}}',

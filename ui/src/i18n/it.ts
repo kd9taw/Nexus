@@ -11415,6 +11415,7 @@ export const IT: PartialCatalog = {
   "boardWindow.edit": "Modifica scheda",
   "boards.menu.factoryOnly": "Solo una scheda tua può essere rinominata o eliminata",
   "boards.lock.air": "In trasmissione: le schede cambiano al termine della trasmissione",
+  "boards.lock.armed": "TX attivo: i pannelli si spostano quando TX è disattivato",
   "boards.lock.contest": "È in corso un contest: le schede sono bloccate",
   "boards.lock.contest.unlock": "Sblocca le schede per questo contest",
   "boards.name.my": "{{name}} personale",

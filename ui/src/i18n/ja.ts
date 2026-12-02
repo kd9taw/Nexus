@@ -11509,6 +11509,7 @@ export const JA: PartialCatalog = {
   "boardWindow.edit": "ボードを編集",
   "boards.menu.factoryOnly": "名前の変更と削除は自分のボードだけです",
   "boards.lock.air": "送信中：送信が終わるとボードを切り替えられます",
+  "boards.lock.armed": "TX オン：TX をオフにするとパネルを動かせます",
   "boards.lock.contest": "コンテスト実行中：ボードはロックされています",
   "boards.lock.contest.unlock": "このコンテストの間ボードのロックを解除",
   "boards.name.my": "マイ {{name}}",

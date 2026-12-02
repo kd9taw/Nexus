@@ -24,7 +24,9 @@
 //     change) ends edit mode; the keyboard goes back to the control that started it on Done.
 //   · OUTSIDE EDIT MODE, A BOARD OF THE OPERATOR'S OWN TAKES THE SAME MOVES AND EDGE DRAGS ON ITS CANVAS (`publishLive`,
 //     features/boards/boardEditMode `PanelGestures`). Each one reads the place's lock WHEN IT IS MADE and is refused
-//     on the air and under a contest's lock, exactly as in edit mode; each is the engine's edit through the gate; and
+//     on the air and under a contest's lock, exactly as in edit mode, and also while TX is armed and nothing is keyed
+//     (features/widgets/boardLocks `gestureLock`: edit mode itself does not read that); a drag in flight ends when any
+//     of them begins; each is the engine's edit through the gate; and
 //     each says what it did in one line with Undo, whose press reads the lock again. A stock board offers none (it
 //     changes in edit mode alone, where the first change makes the operator's copy), nor does a place whose layout the
 //     operator has locked (`setLayoutLocked`, kept per window), nor any place while a board is being edited. The head
@@ -63,7 +65,7 @@ import { clampOption, isFactoryBoardId, widgetAllowed, type Board, settingsOf } 
 import { isOperatingFrame, type FrameId } from '../features/boards/frames'
 import type { HomeId } from '../features/boards/homes'
 import { boardLibraryState } from '../features/widgets/boardHost'
-import { placeLock, subscribePlaceLocks, type BoardLock } from '../features/widgets/boardLocks'
+import { gestureLock, placeLock, subscribePlaceLocks, type BoardLock } from '../features/widgets/boardLocks'
 import { WIDGET_GROUPS, WIDGET_GROUP_LABEL } from '../features/widgets/palette'
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../features/widgets/registry'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
@@ -511,7 +513,7 @@ export function useLayoutLocked(place: string): boolean {
 function liveChange(place: string, edit: (board: Board, ctx: EditContext) => EditResult, at: BoardEditAt, said: () => string): Board | null {
   const host = hosts.get(place)
   if (!host || session || isFactoryBoardId(host.current.id) || at.region !== 'canvas' || layoutLocked(place)) return null
-  const lock = placeLock(place)
+  const lock = gestureLock(place)
   if (lock) {
     refuseLocked(lock)
     return null
@@ -547,7 +549,7 @@ function liveChange(place: string, edit: (board: Board, ctx: EditContext) => Edi
 /** A dry run outside edit mode: the engine asked, nothing changed and nothing said. */
 function liveDry(place: string, edit: (board: Board, ctx: EditContext) => EditResult, at: BoardEditAt): EditResult | null {
   const host = hosts.get(place)
-  if (!host || session || isFactoryBoardId(host.current.id) || at.region !== 'canvas' || layoutLocked(place) || placeLock(place)) return null
+  if (!host || session || isFactoryBoardId(host.current.id) || at.region !== 'canvas' || layoutLocked(place) || gestureLock(place)) return null
   const b = boardLibraryState().library.homes[host.home]?.boards.find((x) => x.id === host.current.id) ?? host.current
   return edit(b, { ...boardEditContext(host.home), ...(at.canvas ? { canvas: at.canvas } : {}) })
 }
@@ -579,7 +581,7 @@ function liveGestures(place: string, home: HomeId, paused: boolean): PanelGestur
       return b ? panelSize(b, key, boardEditContext(home), at.tier, at.region) : null
     },
     sayPaused: () => {
-      const lock = placeLock(place)
+      const lock = gestureLock(place)
       if (lock) refuseLocked(lock)
     },
   }
@@ -595,7 +597,7 @@ function publishLive(place: string): void {
     liveNow.delete(place)
     return setLiveGestures(place, null)
   }
-  const paused = placeLock(place) != null
+  const paused = gestureLock(place) != null
   const was = liveNow.get(place)
   if (was && was.paused === paused && was.home === host.home) return setLiveGestures(place, was.gestures)
   const next = { paused, home: host.home, gestures: liveGestures(place, host.home, paused) }
@@ -603,7 +605,7 @@ function publishLive(place: string): void {
   setLiveGestures(place, next.gestures)
 }
 
-// A transmission beginning or ending, a contest's lock: what every place offers is said again.
+// A transmission beginning or ending, TX armed or not, a contest's lock: what every place offers is said again.
 subscribePlaceLocks(() => {
   for (const place of hosts.keys()) publishLive(place)
 })
