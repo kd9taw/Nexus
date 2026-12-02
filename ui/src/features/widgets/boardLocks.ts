@@ -13,15 +13,17 @@
 //     snapshot each already holds). Off the air, a place no screen of this window draws has no lock of its own
 //     (a contest's lock is the screen's own reading, and its Unlock is on that screen).
 //   · TRANSMIT ARMED LOCKS THE GESTURES, NOT THE BOARDS. While TX is on but nothing is keyed (FT's Enable TX waiting
-//     for its slot, any mode's TX On), a panel is not moved or resized by a gesture outside edit mode
-//     (`gestureLock`); a board still switches, and edit mode's own lock stays the air's and the contest's
-//     (`placeLock`). The window's root says when TX is armed (`useRadioArmed`), beside `useRadioOnAir`.
+//     for its slot, any mode's TX On), no panel is moved, resized, added or removed, by a gesture outside edit mode
+//     or in edit mode (Arrange), and no line's Undo rearranges them (`gestureLock`); a board still switches
+//     (`placeLock` stays the air's and the contest's). The window's root says when TX is armed (`useRadioArmed`),
+//     beside `useRadioOnAir`.
 import { useLayoutEffect, useSyncExternalStore } from 'react'
 
 /** Why boards cannot be switched or changed now, or null. */
 export type BoardLock = 'air' | 'contest' | null
 
-/** Why a panel cannot be moved or resized by a gesture outside edit mode now, or null: a board's lock, or TX armed. */
+/** Why a panel cannot be moved, resized, added or removed now (a gesture, edit mode, a line's Undo), or null: a
+ *  board's lock, or TX armed. */
 export type GestureLock = BoardLock | 'armed'
 
 const locks = new Map<string, Exclude<BoardLock, null>>()
@@ -57,7 +59,8 @@ export function useRadioOnAir(on: boolean): void {
   }, [on])
 }
 
-/** What a gesture outside edit mode reads when it is made (see the header): the place's lock first, then TX armed. */
+/** What a gesture, edit mode and a line's Undo read when they are made (see the header): the place's lock first, then
+ *  TX armed. */
 export function gestureLock(place: string): GestureLock {
   return placeLock(place) ?? (radioArmed ? 'armed' : null)
 }

@@ -891,6 +891,15 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: on the air, Esc left edit mode`)
     await p.evaluate('globalThis.__push({ transmitting: false })')
     await sleep(400)
+    // TX ARMED AND NOT KEYED, still in edit mode: the bar says why the handles are paused, and Delete on the cap
+    // removes nothing. (TX stays armed: (r) begins with it.)
+    const armedWhy = await p.evaluate(`document.querySelector('.shell-edit-paused')?.textContent ?? ''`)
+    if (!armedWhy.includes('TX is on: panels move when you turn TX off')) red(`${at}: in edit mode with TX armed and not keyed the bar does not say why nothing is applied ("${armedWhy}")`)
+    if (airKey && (await p.evaluate(`window.__be.focusCap(${JSON.stringify(airKey)})`)) === airKey) {
+      await p.key('Delete', 'Delete', 46)
+      await sleep(200)
+      if ((await p.evaluate('window.__be.board()')) !== board) red(`${at}: WITH TX ARMED, Delete on the cap of "${airKey}" changed the board in edit mode`)
+    }
     // Done: everything where it was.
     const d = await p.evaluate('window.__be.done()')
     if (d.box) await p.click(d.box)
@@ -1047,8 +1056,15 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
         if ((await p.evaluate('window.__be.arrangement()')) !== b1) red(`${at}: ON THE AIR a panel was moved outside edit mode`)
         const airStop = await p.evaluate('window.__be.stop()')
         if (!airStop.whole || !airStop.top) red(`${at}: on the air, after a refused move, Stop TX is ${!airStop.whole ? 'not whole in the window' : 'covered'}`)
-        await p.evaluate('globalThis.__push({ transmitting: false })')
+        // Off the air AND disarmed, so the Lock layout check below is its own: armed alone already draws no handle.
+        // (BOARDEDIT_PLANT=armed keeps TX armed here, as the flow once did: the check that handles are back must catch it.)
+        await p.evaluate(process.env.BOARDEDIT_PLANT === 'armed' ? 'globalThis.__push({ transmitting: false })' : 'globalThis.__push({ transmitting: false, txEnabled: false })')
         await sleep(400)
+        if (hover && hs.length) {
+          await m('mouseMoved', [hover[0] - 3, hover[1] - 3], 0); await sleep(150)
+          if (!(await p.evaluate('window.__be.handles()')).length) red(`${at}: the case is vacuous: off the air, disarmed and unlocked, no handle is drawn before Lock layout`)
+          await m('mouseMoved', [hover[0] + 3, hover[1] + 3], 0); await sleep(150)
+        }
         // Lock layout: the canvas takes nothing.
         await p.evaluate(`import('/src/components/boardEditSession.ts').then((mod) => (mod.setLayoutLocked(${JSON.stringify(frame)}, true), 1))`)
         await sleep(250)

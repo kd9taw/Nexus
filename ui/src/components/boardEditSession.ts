@@ -4,11 +4,13 @@
 // (features/boards/BoardEditLayer, through features/boards/boardEditMode) ask it for changes.
 //
 // WHAT IT GUARANTEES
-//   · NOTHING IS APPLIED ON THE AIR, OR WHILE A CONTEST HOLDS THE BOARDS, AND THE LOCK IS READ WHEN THE BUTTON IS
-//     PRESSED. Every change here, the layer's (remove, a width or a height step, the head's height), the bar's
-//     (Undo, Redo, Revert, one arrangement for every size) and a removal's Undo line, goes through one function
-//     that reads the place's lock at that moment (features/widgets/boardLocks) and refuses with the lock's own
-//     line. Edit mode cannot begin under a lock; one that begins during it pauses the handles and ends nothing.
+//   · NOTHING IS APPLIED ON THE AIR, WHILE A CONTEST HOLDS THE BOARDS, OR WHILE TX IS ARMED, AND THE LOCK IS READ
+//     WHEN THE BUTTON IS PRESSED. Every change here, the layer's (remove, a width or a height step, the head's
+//     height), the bar's (Undo, Redo, Revert, one arrangement for every size) and a removal's Undo line, goes
+//     through one function that reads the gestures' lock at that moment (features/widgets/boardLocks `gestureLock`:
+//     the place's lock, then TX armed) and refuses with the lock's own line. Edit mode cannot begin under a lock; one
+//     that begins during it pauses the handles and ends nothing. A line's Undo refused while TX is armed stays up,
+//     saying why, to be pressed again once TX is off (`heldWhileArmed`).
 //     So no head changes above a transmit strip under a transmission, by any route out of edit mode.
 //   · EVERY CHANGE IS THE EDIT ENGINE'S, THROUGH THE GATE (features/boards/boardEdit). Nothing here builds a board
 //     by hand, so nothing here can name the transmit strip or the dock, put a sender on a free board, or take the
@@ -24,8 +26,8 @@
 //     change) ends edit mode; the keyboard goes back to the control that started it on Done.
 //   · OUTSIDE EDIT MODE, A BOARD OF THE OPERATOR'S OWN TAKES THE SAME MOVES AND EDGE DRAGS ON ITS CANVAS (`publishLive`,
 //     features/boards/boardEditMode `PanelGestures`). Each one reads the place's lock WHEN IT IS MADE and is refused
-//     on the air and under a contest's lock, exactly as in edit mode, and also while TX is armed and nothing is keyed
-//     (features/widgets/boardLocks `gestureLock`: edit mode itself does not read that); a drag in flight ends when any
+//     on the air, under a contest's lock and while TX is armed and nothing is keyed, exactly as in edit mode
+//     (features/widgets/boardLocks `gestureLock`); a drag in flight ends when any
 //     of them begins; each is the engine's edit through the gate; and
 //     each says what it did in one line with Undo, whose press reads the lock again. A stock board offers none (it
 //     changes in edit mode alone, where the first change makes the operator's copy), nor does a place whose layout the
@@ -65,7 +67,7 @@ import { clampOption, isFactoryBoardId, widgetAllowed, type Board, settingsOf } 
 import { isOperatingFrame, type FrameId } from '../features/boards/frames'
 import type { HomeId } from '../features/boards/homes'
 import { boardLibraryState } from '../features/widgets/boardHost'
-import { gestureLock, placeLock, subscribePlaceLocks, type BoardLock } from '../features/widgets/boardLocks'
+import { gestureLock, placeLock, subscribePlaceLocks, type GestureLock } from '../features/widgets/boardLocks'
 import { WIDGET_GROUPS, WIDGET_GROUP_LABEL } from '../features/widgets/palette'
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../features/widgets/registry'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
@@ -100,7 +102,7 @@ export interface BoardEditSession {
   /** The size class the canvas draws. */
   tier: BoardTier | null
   /** Why nothing is applied now, or null. */
-  lock: BoardLock
+  lock: GestureLock
   /** The live region's line, and a count that makes a repeated line a new one. */
   said: { text: string; n: number }
   /** The palette (＋ Add panel) is open. */
@@ -245,10 +247,10 @@ function refusalLine(reason: EditRefusal): string {
   }
 }
 
-// The place's lock, as the screen writes it: the handles pause and resume with it.
+// The gestures' lock (the place's, as the screen writes it, then TX armed): the handles pause and resume with it.
 subscribePlaceLocks(() => {
   if (!session) return
-  const lock = placeLock(session.place)
+  const lock = gestureLock(session.place)
   // (The palette closes with a lock: nothing it offers could be applied.)
   if (lock !== session.lock) set({ ...session, lock, palette: lock ? false : session.palette, said: lock ? { text: lock === 'air' ? t('boardEdit.paused.air') : lockedReason(lock), n: session.said.n + 1 } : session.said })
 })
@@ -262,7 +264,7 @@ function change(edit: (board: Board, ctx: EditContext) => EditResult, at?: Board
   const s = session
   const host = s ? hosts.get(s.place) : undefined
   if (!s || !host) return null
-  const lock = placeLock(s.place)
+  const lock = gestureLock(s.place)
   if (lock) {
     refuseLocked(lock)
     say(lockedReason(lock))
@@ -409,12 +411,12 @@ export function useArrangementEverywhere(): void {
   change((b, ctx) => useEverywhere(b, tier, ctx), undefined, () => t('boardEdit.said.everySize'))
 }
 
-/** Open or close the palette. Not opened while nothing can be applied (on the air, a contest's lock). */
+/** Open or close the palette. Not opened while nothing can be applied (on the air, a contest's lock, TX armed). */
 export function setBoardPalette(open: boolean): void {
   const s = session
   if (!s || s.palette === open) return
   if (open) {
-    const lock = placeLock(s.place)
+    const lock = gestureLock(s.place)
     if (lock) return refuseLocked(lock)
   }
   set({ ...s, palette: open })
@@ -436,6 +438,12 @@ export function revealInBoardEdit(key: string | null): void {
 
 export function selectInBoardEdit(key: string | null): void {
   if (session && session.selected !== key) set({ ...session, selected: key })
+}
+
+/** A line's Undo pressed while TX is armed: refused, and the line stays up saying why (components/Toasts keeps a
+ *  toast whose action rejects), so it can be pressed again once TX is off. */
+function heldWhileArmed(): Promise<never> {
+  return Promise.reject(new Error(lockedReason('armed')))
 }
 
 /** Take a widget off the board being edited, with a line that puts it back. */
@@ -463,10 +471,11 @@ export function removeInBoardEdit(key: string): void {
   pushToast(t('boardEdit.said.removed', { name }), 'info', BOARD_UNDO_MS, {
     actionLabel: t('boards.toast.undo'),
     action: () => {
+      const lock = gestureLock(place)
+      if (lock === 'armed') return heldWhileArmed()
       // Still in edit mode on this board: one more step, through the one way a board changes here.
       if (session?.place === place && session.boardId === after.id) return void change((b, ctx) => restoreBoard(b, snapshot, ctx), undefined, () => t('boardEdit.said.undone'))
       // Edit mode has ended: the lock is read now, as for every line's Undo.
-      const lock = placeLock(place)
       if (lock) return refuseLocked(lock)
       editOwnBoard(home, after.id, (b, ctx) => restoreBoard(b, snapshot, ctx))
     },
@@ -538,7 +547,8 @@ function liveChange(place: string, edit: (board: Board, ctx: EditContext) => Edi
     actionLabel: t('boards.toast.undo'),
     action: () => {
       // The lock is read when Undo is pressed, as for every line's Undo.
-      const now = placeLock(place)
+      const now = gestureLock(place)
+      if (now === 'armed') return heldWhileArmed()
       if (now) return refuseLocked(now)
       editOwnBoard(home, id, (b, ctx) => restoreBoard(b, snapshot, ctx))
     },
@@ -674,7 +684,8 @@ export function boardEditPlace(): string | null {
 }
 
 /**
- * Begin editing the board a place shows. Refused, with the lock's line, on the air and under a contest's lock.
+ * Begin editing the board a place shows. Refused, with the lock's line, on the air, under a contest's lock and while
+ * TX is armed.
  * `from`: the control that asked, which gets the keyboard back on Done.
  */
 export function enterBoardEdit(place: string, from?: HTMLElement | null): boolean {
@@ -682,7 +693,7 @@ export function enterBoardEdit(place: string, from?: HTMLElement | null): boolea
   // An operating screen's board, factory or the operator's own; on a free place only a board of the operator's own
   // (a free place's stock boards are its screen's, with rules of their own).
   if (!host || bars === 0 || (!isOperatingFrame(host.current.frame) && isFactoryBoardId(host.current.id) && !host.factoryEditable)) return false
-  const lock = placeLock(place)
+  const lock = gestureLock(place)
   if (lock) {
     refuseLocked(lock)
     return false

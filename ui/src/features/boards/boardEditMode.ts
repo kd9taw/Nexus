@@ -69,7 +69,7 @@ export interface PanelGestures {
    *  its frame's own id; a free board's is the place that shows it (Conditions, the side stage, a board's window).
    *  Several free frames can be on screen at once, and only the one at this place is in edit mode. */
   place: string
-  /** Nothing is applied now (on the air, a contest's lock): the handles are quiet. */
+  /** Nothing is applied now (on the air, a contest's lock, TX armed): the handles are quiet. */
   paused: boolean
   /** A widget's name in the operator's words. */
   nameOf: (widget: string) => string
