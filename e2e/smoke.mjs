@@ -112,8 +112,9 @@ try {
 
   // Flow 2 — a fresh profile gets the first-run wizard (release-critical:
   // this is the first thing every new operator sees). Walk it the way a new
-  // operator does: answer the experience question, then Next through Station
-  // and Rig to the Log step, asserting each step's title on the way.
+  // operator does: answer the experience question, then Next through Look and
+  // feel (leaving the look as it is), Station and Rig to the Log step,
+  // asserting each step's title on the way.
   const wizardTitle = await waitFor(
     'the setup wizard',
     `return document.querySelector('.wizard-title')?.textContent ?? ''`,
@@ -142,6 +143,7 @@ try {
   // Next, then wait for the NEXT step's own title (the old title is still in
   // the DOM until React re-renders, so a bare title read would race).
   for (const [label, re] of [
+    ['Look and feel', /choose your theme/i],
     ['Station', /who.s on the air/i],
     ['Rig', /how does the radio connect/i],
     ['Log', /existing log/i],
