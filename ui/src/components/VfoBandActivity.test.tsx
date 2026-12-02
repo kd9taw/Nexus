@@ -293,4 +293,35 @@ describe('the list of a marker of several stations, and the colour key', () => {
     expect(document.querySelector('.spot-legend')).toBeNull()
     expect(btn.getAttribute('aria-pressed')).toBe('false')
   })
+
+  it('the colour key stands whole beside Stop TX, never over it, like every menu', () => {
+    // jsdom lays nothing out: the key's button, the key and a Stop TX under the button are given their boxes.
+    const boxOf = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, right: left + width, bottom: top + height, width, height, x: left, y: top, toJSON: () => ({}) }) as DOMRect
+    const real = HTMLElement.prototype.getBoundingClientRect
+    const stop = document.createElement('button')
+    stop.setAttribute('data-stop-control', 'stop-tx')
+    document.body.append(stop)
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this === stop) return boxOf(700, 300, 96, 32)
+      if (this.classList.contains('bandstrip-legend-toggle')) return boxOf(760, 200, 28, 24)
+      if (this.classList.contains('vfo-act-legend')) return boxOf(0, 0, 240, 180)
+      return real.call(this)
+    }
+    try {
+      const { container } = render(<VfoBandActivity {...base} radio={radio()} spots={[spot({})]} />)
+      fireEvent.click(container.querySelector<HTMLButtonElement>('.bandstrip-legend-toggle')!)
+      const key = document.querySelector<HTMLElement>('.vfo-act-legend')!
+      const top = parseFloat(key.style.top)
+      const right = window.innerWidth - parseFloat(key.style.right)
+      const left = right - 240
+      expect(key.style.visibility, 'placed, and shown').toBe('')
+      const meets = left < 796 && right > 700 && top < 332 && top + 180 > 300
+      expect(meets, `the key at ${left},${top} stands over Stop TX`).toBe(false)
+      expect(key.style.maxHeight, 'whole: it has no scroll, so it is never capped').toBe('')
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = real
+      stop.remove()
+    }
+  })
 })
