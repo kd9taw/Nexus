@@ -146,10 +146,13 @@ export const PANEL_NATURAL = new Map<string, Natural>([
   // filter bar scrolls, so height is elastic past the first rows. Measured in Chrome at 100%
   // (`browser-probe --desktop spots`): the columns, the row's Spot button with them, fit from 735 px,
   // and at 740 a busy day's filter bar (81 chips, forty of them spotted-from countries, with the
-  // scrollbar gutter it keeps), the head, the column headings and three rows fit from 455 px. A
-  // filter bar taller than that scrolls inside itself rather than squeezing the list.
-  // `panel_min_inner` gained a `spots` arm to keep it under the 65%-floor ceiling.
-  ['spots', { w: 740, h: 460 }],
+  // scrollbar gutter it keeps), the head, the column headings and three rows fit from 478 px (455
+  // before every band chip carried its count and 60 m joined the row: the band chips now take one
+  // more line). A filter bar taller than that scrolls inside itself rather than squeezing the list.
+  // `panel_min_inner` gained a `spots` arm to keep it under the 65%-floor ceiling: its 360 px floor
+  // shows a 553 px box at 65%, so this height stays inside it, and width is still the axis that
+  // sets the fit at the default and the smallest window.
+  ['spots', { w: 740, h: 485 }],
 ])
 
 /** This surface's natural footprint. No panel (the main window) → the cockpit box. */

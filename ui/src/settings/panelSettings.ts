@@ -18,13 +18,15 @@
  *     transmit safety; panelSettings.test.ts holds the list apart from the transmit path's keys by name.
  *
  * What is on the list today: the satellite Doppler switch, which the Satellites view's readiness rail turns
- * back ON in place (it steers the rig for a pass; it keys nothing).
+ * back ON in place (it steers the rig for a pass; it keys nothing); and "my bands", the list of bands the
+ * station has hidden from its band buttons, band menus and band filters (features/myBands: display only,
+ * nothing the licence gate or the transmit path reads).
  */
 import { patchSettings } from './patch'
 import type { AppSnapshot, Settings } from '../types'
 
 /** The settings keys a panel may write (see the header). */
-export const PANEL_SETTINGS_KEYS = ['satDopplerOff'] as const satisfies readonly (keyof Settings)[]
+export const PANEL_SETTINGS_KEYS = ['satDopplerOff', 'hiddenBands'] as const satisfies readonly (keyof Settings)[]
 export type PanelSettingsKey = (typeof PANEL_SETTINGS_KEYS)[number]
 export type PanelSettingsPatch = Partial<Pick<Settings, PanelSettingsKey>>
 

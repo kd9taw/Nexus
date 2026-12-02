@@ -6590,6 +6590,10 @@ export interface Settings {
   /** How big the frequency scale's digits under every waterfall and scope are, in percent of the
    *  size UI scale gives them (`features/scaleDigits.ts`, #586): 80-160, 100 as it ships. */
   scaleDigitsPct?: number
+  /** "My bands" (`features/myBands.ts`, #588): the bands this station does not use, left out of the
+   *  band buttons, the band menus and the band filter rows. Empty or absent shows every band; the
+   *  band the radio is on always shows. */
+  hiddenBands?: string[]
   // --- Auto-CQ caller selection (W1.4) ---
   /** When several stations answer your CQ, which to work first:
    *  'first' (stock), 'strongest', 'farthest', or 'cq_first'. */

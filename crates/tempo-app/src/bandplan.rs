@@ -978,6 +978,13 @@ pub fn band_for_dial(dial_mhz: f64) -> Option<&'static str> {
     Some(b)
 }
 
+/// Every band [`band_for_dial`] names, low to high: the names a stored list of bands may hold
+/// ([`crate::settings::Settings::hidden_bands`]). A test walks the table against this list.
+pub const BAND_NAMES: [&str; 26] = [
+    "2200m", "630m", "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "8m",
+    "6m", "5m", "4m", "2m", "1.25m", "70cm", "33cm", "23cm", "13cm", "9cm", "6cm", "3cm", "1.25cm",
+];
+
 /// Is phone on the LOWER sideband at this dial? The convention is LSB below 10 MHz and USB
 /// from 10 MHz up, with 60 m the exception: it is USB. 47 CFR 97.303(h) sets the J3E carrier
 /// 1.5 kHz below each channel centre with the emission held to 2.8 kHz, which only upper
@@ -1148,6 +1155,28 @@ mod tests {
             .iter()
             .any(|c| c.band == "23cm" && (c.dial_mhz - 1296.174).abs() < 1e-6);
         assert!(has_ft8_23, "23cm FT8 channel at 1296.174");
+    }
+
+    /// The list of band names is the table's own: a sweep of the dial from 100 kHz to 25 GHz
+    /// meets exactly these names, in this order. A band added to one and not the other fails here.
+    #[test]
+    fn the_band_names_list_is_the_dial_tables_own() {
+        let mut met: Vec<&str> = Vec::new();
+        let mut see = |mhz: f64| {
+            if let Some(b) = band_for_dial(mhz) {
+                if met.last() != Some(&b) {
+                    met.push(b);
+                }
+            }
+        };
+        // 1 kHz steps below 100 MHz (2200 m is 2.1 kHz wide), 0.5 MHz steps above it.
+        for khz in 100..100_000 {
+            see(f64::from(khz) / 1000.0);
+        }
+        for half_mhz in 200..50_000 {
+            see(f64::from(half_mhz) / 2.0);
+        }
+        assert_eq!(met, BAND_NAMES);
     }
 
     /// 33 cm (902–928 MHz) and 23 cm (1240–1300 MHz) both ways: every dial inside the US

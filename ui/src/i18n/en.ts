@@ -11545,6 +11545,18 @@ export const EN = {
   'settings.workspace.scaleDigits.label': 'Scale digits size',
   'settings.workspace.scaleDigits.hint':
     'How big the numbers on the frequency scale under every waterfall and scope are, on top of UI scale. The rest of the screen stays at its size.',
+  // #588 "my bands" (features/myBands.ts): the band chips' counts, the band's own menu (BandHideMenu) and the
+  // Settings ▸ Station row. {{band}} is a band name, an invariant token ('20m'); {{count}} is a whole number.
+  'myBands.chip.count': '{{count}} on {{band}} right now',
+  'myBands.chip.empty': 'Nothing on {{band}} right now',
+  'myBands.menu.aria': 'Band {{band}}',
+  'myBands.menu.hide': 'Hide {{band}}',
+  'myBands.menu.onIt': 'The radio is on {{band}}, so it always shows',
+  'myBands.menu.showAll': 'Show all bands',
+  'myBands.menu.last': '{{band}} is the last band shown here, so it stays',
+  'myBands.allHidden': 'All bands hidden',
+  'settings.station.myBands.label': 'My bands',
+  'settings.station.myBands.hint': 'Untick a band you never use: it leaves the band buttons, menus and filters. Right-clicking a band hides it too. The radio’s band always shows.',
   'settings.workspace.density.label': 'Density',
   'settings.workspace.density.aria': 'Information density',
   // `guided` is the roomy density (it had no Settings chip before Touch arrived); `standard`

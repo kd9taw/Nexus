@@ -8176,6 +8176,27 @@ select optgroup {
   opacity: 0.4;
   cursor: not-allowed;
 }
+/* MY BANDS — Settings ▸ Station (SettingsMyBands.tsx): a chip per band, wrapping over several lines, so the
+   group's ground is a card's corner, not a pill's. The band the radio is on cannot be unticked (it always
+   shows): its chip is disabled but stays LIT at full strength, or it would read as a hidden band. */
+.settings-my-bands .theme-switcher {
+  border-radius: var(--radius-sm, 8px);
+}
+.settings-my-bands-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.settings-my-bands-head > .settings-linkbtn:disabled {
+  color: var(--text-faint);
+  text-decoration: none;
+  cursor: default;
+}
+.settings-my-bands .theme-chip[data-on-it]:disabled {
+  opacity: 1;
+  cursor: default;
+}
 /* THE ONE-TAP LOOKS — Settings ▸ Appearance ▸ Workspace ▸ Look (SettingsLooks.tsx): the six chips
    and, after a tap, its Undo, on one line that wraps. The row, like the theme cards below, stands
    above its section's grid at the section's full width, so neither squeezes into one grid column. */
@@ -23835,6 +23856,31 @@ button.cq-skiptx1.on {
   background: var(--sel-bg);
   color: var(--sel-ink);
   box-shadow: var(--sel-mark);
+}
+/* THE BAND CHIPS OF A BOARD'S FILTER ROW (components/BandFilterChips.tsx: the POTA/SOTA, Spots and Needed
+   boards). Every band from 160 m to 6 m is always there with how many the board holds on it; a band with
+   none is DIMMED and still a button: faint ink and a dashed outline with no fill, so "empty" is a shape as
+   well as a shade. A picked band keeps the selection's look whatever it holds. Both chip classes, one rule. */
+.band-chip-counted::after {
+  content: attr(data-count);
+  margin-inline-start: 0.4em;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.filter-chip.band-chip-counted[data-empty]:not(.active),
+.np-chip.band-chip-counted[data-empty]:not(.active) {
+  color: var(--text-faint);
+  background: transparent;
+  border-style: dashed;
+}
+/* A band grid or chip row the station has hidden every band of (BandHideMenu `AllBandsHidden`): one
+   line and its Show all bands button, wrapping like the chips it stands in for. */
+.band-all-hidden {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--text-faint);
 }
 /* A chip that states a rule the board always applies (the Needed board's "Heard on my continent"):
    not a control, and never drawn like a lit toggle — a dashed outline with no fill, no pointer,

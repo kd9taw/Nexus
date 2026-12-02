@@ -4033,6 +4033,15 @@ pub struct Settings {
     /// ([`lenient_scale_digits_pct`]).
     #[serde(deserialize_with = "lenient_scale_digits_pct")]
     pub scale_digits_pct: u16,
+    /// "My bands" (#588): the bands this station does not use, taken out of the band buttons, the
+    /// band menus and the band filter rows. Empty, as it ships, shows every band. Only names
+    /// [`crate::bandplan::BAND_NAMES`] holds are kept, once each, low to high. The band the radio
+    /// is on is always shown, whatever this list says: that is the UI's rule, so the list may
+    /// name it. Hidden is not "not licensed": the licence gate reads nothing here, and the engine
+    /// never reads this list at all; it is stored here so the choice follows the station.
+    /// Read leniently ([`lenient_hidden_bands`]): a wrong entry costs that entry, never the file.
+    #[serde(default, deserialize_with = "lenient_hidden_bands")]
+    pub hidden_bands: Vec<String>,
 
     // --- Auto-CQ caller selection (W1.4) ---
     /// When running CQ and several stations answer, which one to work first:
@@ -5054,6 +5063,20 @@ fn lenient_macro_count<'de, D: serde::Deserializer<'de>>(de: D) -> Result<u8, D:
         .and_then(|n| u8::try_from(n).ok())
         .filter(|n| MACRO_COUNTS.contains(n))
         .unwrap_or_else(default_macro_count))
+}
+
+/// The hidden bands read LENIENTLY ([`lenient_list`]'s WHY): the names in the stored list that
+/// [`crate::bandplan::BAND_NAMES`] holds, once each and low to high. An entry that is not a
+/// string, or names no band this build knows (a typo, a different case, a later build's band), is
+/// dropped; a value that is not a list at all is no hidden band. Every reader of the struct goes
+/// through here, so the list is in this shape whether it came from the file or from the UI.
+fn lenient_hidden_bands<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
+    let stored: Vec<String> = lenient_list(de)?;
+    Ok(crate::bandplan::BAND_NAMES
+        .iter()
+        .filter(|name| stored.iter().any(|s| s.trim() == **name))
+        .map(|name| (*name).to_string())
+        .collect())
 }
 
 /// The scale digits' size read LENIENTLY ([`lenient_list`]'s WHY): any JSON number is rounded
@@ -7915,6 +7938,7 @@ impl Default for Settings {
             sound_log_prompt: false,
             date_format: String::new(),
             scale_digits_pct: SCALE_DIGITS_PCT_DEFAULT,
+            hidden_bands: Vec::new(),
             lotw_username: String::new(),
             lotw_last_qsl: String::new(),
             lotw_cursor_every_call: false,
@@ -14991,6 +15015,77 @@ mod tests {
             std::fs::write(&path, doc.to_string()).unwrap();
             let back = Settings::load_at(&path, 0);
             assert_eq!(back.scale_digits_pct, loaded, "stored {stored}");
+            assert_eq!(
+                back.date_format, "dmy",
+                "stored {stored}: the rest of the file loads"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "My bands" (#588): no band is hidden as it ships, on the wire key the UI writes
+    /// (`hiddenBands`); a file from before it loads none; a choice survives a save and a load.
+    #[test]
+    fn no_band_is_hidden_as_it_ships_and_a_choice_round_trips() {
+        let s = Settings::default();
+        assert!(s.hidden_bands.is_empty(), "every band shows by default");
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(
+            json.contains("\"hiddenBands\":[]"),
+            "the wire key the UI writes"
+        );
+        let mut older: serde_json::Value = serde_json::from_str(&json).unwrap();
+        older.as_object_mut().unwrap().remove("hiddenBands");
+        let older: Settings = serde_json::from_value(older).unwrap();
+        assert!(older.hidden_bands.is_empty(), "a file from before it: none");
+        let dir = scratch_dir("hidden_bands_round_trip");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let mut doc: serde_json::Value = serde_json::from_str(&json).unwrap();
+        doc["hiddenBands"] = serde_json::json!(["60m", "12m", "2m"]);
+        std::fs::write(&path, doc.to_string()).unwrap();
+        let back = Settings::load_at(&path, 0);
+        assert_eq!(back.hidden_bands, ["60m", "12m", "2m"]);
+        // What the UI sends back (`set_settings` deserialises a whole struct) reads the same.
+        let again: Settings = serde_json::from_str(&serde_json::to_string(&back).unwrap()).unwrap();
+        assert_eq!(again.hidden_bands, ["60m", "12m", "2m"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A hand-edited hidden-bands list costs only what is wrong in it: an unknown band, a
+    /// non-string entry or a repeat is dropped, the kept names come back low to high, and a value
+    /// that is not a list at all loads as none. The rest of the file (here the date format) loads
+    /// as written every time.
+    #[test]
+    fn a_bad_hidden_bands_value_costs_only_itself() {
+        let json = serde_json::to_string(&Settings::default()).unwrap();
+        let dir = scratch_dir("hidden_bands_bad");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let none: [&str; 0] = [];
+        for (stored, loaded) in [
+            (serde_json::json!(["11m", "20m"]), &["20m"][..]),
+            (serde_json::json!(["20M", " 40m "]), &["40m"][..]),
+            (serde_json::json!(["6m", "160m", "6m"]), &["160m", "6m"][..]),
+            (
+                serde_json::json!(["20m", 40, null, ["80m"], {"band": "15m"}]),
+                &["20m"][..],
+            ),
+            (serde_json::json!(["2m-fm", "", "banana"]), &none[..]),
+            (serde_json::json!("20m"), &none[..]),
+            (serde_json::json!(20), &none[..]),
+            (serde_json::json!(null), &none[..]),
+            (serde_json::json!(true), &none[..]),
+            (serde_json::json!({"20m": true}), &none[..]),
+        ] {
+            let mut doc: serde_json::Value = serde_json::from_str(&json).unwrap();
+            doc["dateFormat"] = serde_json::json!("dmy");
+            doc["hiddenBands"] = stored.clone();
+            std::fs::write(&path, doc.to_string()).unwrap();
+            let back = Settings::load_at(&path, 0);
+            assert_eq!(back.hidden_bands, loaded, "stored {stored}");
             assert_eq!(
                 back.date_format, "dmy",
                 "stored {stored}: the rest of the file loads"

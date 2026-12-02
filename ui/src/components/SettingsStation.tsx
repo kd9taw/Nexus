@@ -19,6 +19,7 @@ import { EXPERIENCE_LEVELS } from '../settings/experience'
 import { FrequencyControl } from './FrequencyControl'
 import { StationProfiles } from './StationProfiles'
 import { drivesAnotherStation } from '../features/durableStore'
+import { SettingsMyBands } from './SettingsMyBands'
 
 type FieldKey = keyof Settings
 
@@ -217,6 +218,11 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
           <span className="settings-hint">{t('settings.digital.units.hint')}</span>
         </div>
       </div>
+      {/* #588: "my bands". Saved on change by its own writer (SettingsMyBands.tsx), the one the
+          band's right-click menu uses, so it sits outside the form's disabled groups and takes
+          `readOnly` itself; from a computer driving the station it is shown, and set at the
+          station only, as the profiles above are. */}
+      <SettingsMyBands readOnly={readOnly || drivesAnotherStation()} />
       <fieldset disabled={readOnly} className="settings-fieldgroup">
       <div className="settings-freq">
         <span className="settings-label">{t('settings.station.frequency.label')}</span>

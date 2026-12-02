@@ -21,6 +21,7 @@ import { CONTINENT_CODES } from '../features/dxccGeo'
 import { bandOk, presentStates, privilegeOk, searchMatcher, stateOk } from '../spotFilters'
 import { FilterSearch, PrivilegesChip, StateChips } from './SharedFilterChips'
 import { t } from '../i18n'
+import { BandFilterChips } from './BandFilterChips'
 import { spotMarkWords, spotMultTag, useContestSpotMarker } from '../features/contestSpotMarks'
 import { useWatchMatch } from '../watchlist'
 import { WatchTile } from './WatchTile'
@@ -32,9 +33,6 @@ import { surfaceGet, surfaceSet } from '../features/windowScope'
 
 type SortKey = 'age' | 'call' | 'entity' | 'state' | 'band' | 'freq' | 'mode'
 
-// Common HF + 6m bands always offered in the filter bar; augmented with any band present
-// in the current spots.
-const COMMON_BANDS = ['160m', '80m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m']
 /** cty.dat's continent codes, in the order the spotted-from chips show them (#174). Tokens,
  * not prose: the same two letters in every language. The shared list — Band Activity's
  * hide-by-continent and the decode alert scope read the same one. */
@@ -328,15 +326,9 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
     [isPane, followBand, rigBand, bands],
   )
 
-  const availableBands = useMemo(() => {
-    const result = [...COMMON_BANDS]
-    for (const s of spots) if (s.band && !result.includes(s.band)) result.push(s.band)
-    // The band a pane follows always has a chip — it is the one way to stop following it.
-    if (rigBand && !result.includes(rigBand)) result.push(rigBand)
-    // A picked band always has one too: a filter with no chip empties the board and cannot say why.
-    for (const b of bands) if (!result.includes(b)) result.push(b)
-    return result
-  }, [spots, rigBand, bands])
+  // The band a pane follows always has a chip (it is the one way to stop following it), and so
+  // does a picked band: a filter with no chip empties the board and cannot say why.
+  const keptBands = useMemo(() => (rigBand ? [...bands, rigBand] : bands), [bands, rigBand])
   // The SPECIFIC modes present in the firehose (skimmer submode, else the class label), in a
   // natural operating order (CW, Phone, then the digital submodes), unknowns trailing alpha.
   const availableModes = useMemo(() => {
@@ -404,7 +396,7 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
   // The Needed board's alerts by call, for the rescue in `neededHere`.
   const needsByCall = useMemo(() => alertsByCall(needAlerts ?? []), [needAlerts])
 
-  const { rows, workedHidden } = useMemo(() => {
+  const { rows, workedHidden, bandCounts } = useMemo(() => {
     // Terms still narrow (AND), which is right here: a spot row is call + entity + spotter
     // + mode + band + frequency flattened together, so "20m ft8" means both. What changed is
     // that a term may now carry `*`/`?` and be matched as a whole-word pattern — `PA*` finds
@@ -414,13 +406,16 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
     // How many rows Hide worked is holding back RIGHT NOW — counted LAST, after everything else
     // the operator asked for, so the number on the chip is exactly what one click brings back.
     let worked = 0
+    // The band chips' counts (BandFilterChips), FACETED: every filter here but the band one, so a
+    // click on a chip shows exactly as many rows as it says.
+    const facet = new Map<string, number>()
     const filtered = spots.filter((s) => {
       // The privilege, band, state and search rules are the Needed board's too (spotFilters.ts).
       if (!privilegeOk(licensedOnly, s.licensed)) return false
       if (localOnly && s.spotterLocal === false) return false
       const mode = s.submode ?? s.mode
       if (allowModes ? !shownModes.includes(mode) : hiddenModes.includes(mode)) return false
-      if (!bandOk(shownBands, s.band)) return false
+      const bandIn = bandOk(shownBands, s.band)
       // A state filter hides spots whose state is unknown (cluster spots of unheard stations).
       if (!stateOk(states, s.state)) return false
       // Spotted-from (#174): ANY voice on a chosen continent / in a chosen country keeps the
@@ -438,10 +433,11 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
         !neededHere(needsByCall.get(s.call.toUpperCase()), s.band, s.submode ?? s.mode) &&
         !watchOf({ call: s.call, entity: s.entity, grid: s.grid })
       ) {
-        worked++
+        if (bandIn) worked++
         return false
       }
-      return true
+      if (s.band) facet.set(s.band, (facet.get(s.band) ?? 0) + 1)
+      return bandIn
     })
     const dir = sort.dir === 'asc' ? 1 : -1
     filtered.sort((a, b) => {
@@ -473,7 +469,7 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
       if (c === 0) c = a.ageSecs - b.ageSecs // tiebreak: newest first
       return c * dir
     })
-    return { rows: filtered, workedHidden: worked }
+    return { rows: filtered, workedHidden: worked, bandCounts: facet }
   }, [spots, allowModes, hiddenModes, shownModes, shownBands, states, spotterConts, spotterEntities, sort, query, licensedOnly, localOnly, hideWorked, workedWindow, needsByCall, watchOf])
 
   // How many rows the locality filter is holding back RIGHT NOW — the honest half of a filter
@@ -559,17 +555,14 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
           {compact && searchBox}
           {compact && spotMe && <SpotsSpotMe {...spotMe} />}
           <div className="np-filter-group np-filter-bands">
-            {availableBands.map((band) => (
-              <button
-                key={band}
-                type="button"
-                className={`np-chip${shownBands.includes(band) ? ' active' : ''}`}
-                onClick={() => toggleBand(band)}
-                title={pane && band === rigBand ? t('spots.filter.band.follow.title', { band }) : undefined}
-              >
-                {band}
-              </button>
-            ))}
+            <BandFilterChips
+              counts={bandCounts}
+              keep={keptBands}
+              chipClass="np-chip"
+              active={(band) => shownBands.includes(band)}
+              onToggle={toggleBand}
+              title={(band) => (pane && band === rigBand ? t('spots.filter.band.follow.title', { band }) : undefined)}
+            />
           </div>
           {(availableModes.length > 1 || hiddenModes.length > 0) && (
             <>

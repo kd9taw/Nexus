@@ -42,6 +42,8 @@ import {
   type ActivationSpotReport,
 } from '../selfSpot'
 import { bandFromKhz, spotModeClass, type ObservedOta } from '../otaHunt'
+import { countByBand } from '../features/myBands'
+import { BandFilterChips } from './BandFilterChips'
 import { bandLabelForMhz } from '../band'
 import { hearVerdict, useReach } from '../features/conditions/useReach'
 import { placeCode, placeLabel, placeName } from '../features/otaStates'
@@ -395,21 +397,6 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     )
   }, [logTick, program, observed, fetched])
 
-  // Derive the set of distinct bands in the current spot list (for filter chips).
-  const availableBands = (() => {
-    const seen = new Set<string>()
-    for (const s of spots) {
-      const b = bandFromKhz(s.freqKhz)
-      if (b !== '?') seen.add(b)
-    }
-    // A picked band always has its chip, lit, whether or not anyone is on it now: the filter is
-    // remembered, and one with no chip empties the board with no way to see why or undo it.
-    for (const b of bandFilter) seen.add(b)
-    // Order by HF → VHF
-    const ORDER = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m']
-    return [...ORDER.filter((b) => seen.has(b)), ...bandFilter.filter((b) => !ORDER.includes(b))]
-  })()
-
   // Derive the set of distinct modes in the current spot list.
   const availableModes = (() => {
     const seen = new Set<string>()
@@ -449,17 +436,18 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     setCountryFilter('All')
   }
 
-  // Filter + sort
-  const inScope = spots.filter((s) => {
+  // Filter + sort. `unbanded` is every filter of these but the band one, for the band chips' counts.
+  const unbanded = spots.filter((s) => {
     // Always honor the selected program — guards against stale spots lingering from the
     // previous program during an in-flight re-fetch (the "I'm on SOTA but still see POTA"
     // bug), and any mixed array. 'Both' shows everything.
     if (program !== 'Both' && s.program !== program) return false
-    if (bandFilter.length > 0 && !bandFilter.includes(bandFromKhz(s.freqKhz))) return false
     if (modeFilter !== 'All' && spotDisplayMode(s.mode) !== modeFilter) return false
     if (!atPlace(s)) return false
     return true
   })
+  const inScope =
+    bandFilter.length > 0 ? unbanded.filter((s) => bandFilter.includes(bandFromKhz(s.freqKhz))) : unbanded
   // The chip renders only when the rows can ANSWER: an observed station's feed carries no flag,
   // and a board that cannot tell hides nothing rather than guessing.
   const canHideWorked = spots.some((s) => typeof s.huntedToday === 'boolean')
@@ -478,6 +466,17 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     applyOnlyNew ? unworked.filter((s) => s.newPark !== false) : unworked,
     sortKey,
     sortAsc,
+  )
+  // How many each band holds for the band chips (BandFilterChips): every band from 160 m to 6 m
+  // always has one, dimmed while nobody is on it. FACETED: every filter above but the band one
+  // (programme, mode, place, Hide worked, Only new), so a click on a chip shows exactly as many
+  // rows as it says.
+  const bandCounts = countByBand(
+    unbanded.filter((s) => !(hideWorked && s.huntedToday === true) && !(applyOnlyNew && s.newPark === false)),
+    (s) => {
+      const b = bandFromKhz(s.freqKhz)
+      return b === '?' ? null : b
+    },
   )
 
   const hunt = (observation ? observation.hunt : snap.hunt) ?? null
@@ -1140,32 +1139,26 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
 
         {(!pane || filtersOpen) && <>
         {/* Band filter chips */}
-        {availableBands.length > 0 && (
-          <div className="pota-filter-row" role="group" aria-label={t('ota.filter.band.aria')}>
-            <span className="pota-filter-label">{t('ota.filter.band.label')}</span>
-            <button
-              type="button"
-              className={`filter-chip${bandFilter.length === 0 ? ' active' : ''}`}
-              onClick={() => setBandFilter([])}
-            >
-              {t('ota.filter.all')}
-            </button>
-            {availableBands.map((b) => (
-              <button
-                key={b}
-                type="button"
-                className={`filter-chip${bandFilter.includes(b) ? ' active' : ''}`}
-                onClick={() =>
-                  setBandFilter((prev) =>
-                    prev.includes(b) ? prev.filter((x) => x !== b) : [...prev, b],
-                  )
-                }
-              >
-                {b}
-              </button>
-            ))}
-          </div>
-        )}
+        <div className="pota-filter-row" role="group" aria-label={t('ota.filter.band.aria')}>
+          <span className="pota-filter-label">{t('ota.filter.band.label')}</span>
+          <button
+            type="button"
+            className={`filter-chip${bandFilter.length === 0 ? ' active' : ''}`}
+            onClick={() => setBandFilter([])}
+          >
+            {t('ota.filter.all')}
+          </button>
+          {/* A picked band always has its chip, lit, whether or not anyone is on it now or the
+              station has hidden it: the filter is remembered, and one with no chip empties the
+              board with no way to see why or undo it. */}
+          <BandFilterChips
+            counts={bandCounts}
+            keep={bandFilter}
+            chipClass="filter-chip"
+            active={(b) => bandFilter.includes(b)}
+            onToggle={(b) => setBandFilter((prev) => (prev.includes(b) ? prev.filter((x) => x !== b) : [...prev, b]))}
+          />
+        </div>
 
         {/* Mode filter chips */}
         {availableModes.length > 0 && (
