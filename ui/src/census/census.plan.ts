@@ -41,32 +41,35 @@ export function allJobs(): Job[] {
   for (const fixture of FIXTURE_IDS) for (const section of PLAN[fixture]) jobs.push({ section, fixture })
   return jobs
 }
-/** The census runs in shards (one test file each) so vitest spreads it across workers. Sixteen, because
- *  the census's ~4100 s of work then splits into shards no longer than its dearest single job
- *  (settings|capable, ~270 s). Measured with all sixteen at once (machine load ~10), the shards ran
- *  255-371 s against the 900 s timeout each shard file sets, so a gate on a loaded machine still has
- *  room. With ten shards the same work ran 268-521 s on a quiet machine and up to 884 s under load,
- *  and timed out. More shards buy nothing past this: the dearest job is the floor. */
+/** The census runs in shards (one test file each) so vitest spreads it across workers. Sixteen: the
+ *  census's ~2500 s of work (all sixteen at once, machine load ~10) then splits into shards no longer
+ *  than its dearest single job (logbook|capable, ~200 s), and more shards buy nothing past that floor.
+ *  CI is the tighter budget: there the census shares a four-core runner with half the UI suite, and a
+ *  shard has run up to 2.1 times its local time, so the slowest shard is held near 200 s locally to
+ *  stay under half of the 900 s timeout each shard file sets. (On 2026-12-02 the dearest job, Settings,
+ *  had grown to ~470 s alone, ~900 s on CI, and timed out; reading the controls was made cheaper rather
+ *  than the timeout raised: see `controls` in census.testkit.tsx.) */
 export const SHARDS = 16
 
-/** Each job's cost in seconds, as one census run measured it on the real clock (ten shards at once on a
- *  quiet machine). It decides only which shard runs a job, never what a job reads, so a stale figure
- *  costs balance, not correctness; a job it does not list (a new section) counts as JOB_COST_UNKNOWN.
- *  Re-measure (wall-clock time around each censusJob in runShard; the census fakes the clock, so read
- *  it through vi.getRealSystemTime) when the slowest shard drifts well past the dearest job. */
+/** Each job's cost in seconds, as one census run measured it on the real clock (`npm run census`, all
+ *  sixteen shards at once, machine load ~10). It decides only which shard runs a job, never what a job
+ *  reads, so a stale figure costs balance, not correctness; a job it does not list (a new section)
+ *  counts as JOB_COST_UNKNOWN. Re-measure (wall-clock time around each censusJob in runShard; the
+ *  census fakes the clock, so read it through vi.getRealSystemTime) when the slowest shard drifts well
+ *  past the dearest job. */
 const JOB_COST: Readonly<Record<string, number>> = {
-  'settings|capable': 268, 'logbook|capable': 262, 'operate|contest': 218, 'operate|transmitting': 218,
-  'operate|capable': 180, 'cw|contest': 167, 'fieldDay|contest': 164, 'connect|capable': 163,
-  'cw|capable': 153, 'cw|transmitting': 149, 'phone|transmitting': 135, 'operate|bare': 134,
-  'phone|contest': 131, 'cw|bare': 116, 'rtty|capable': 115, 'phone|capable': 108, 'rtty|contest': 95,
-  'psk|capable': 92, 'rtty|bare': 83, 'js8|capable': 80, 'phone|bare': 79, 'sats|satpass': 70,
-  'memories|capable': 68, 'fieldDay|capable': 64, 'psk|bare': 62, 'js8|bare': 61, 'spots|capable': 60,
-  'jtty|capable': 57, 'program|capable': 52, 'pota|activation': 46, 'sats|capable': 42,
-  'needed|capable': 40, 'jtty|bare': 38, 'pota|capable': 36, 'chat|bare': 35, 'awards|capable': 34,
-  'sstv|capable': 34, 'chat|capable': 34, 'sstv|bare': 30, 'aprs|issPath': 27, 'aprs|capable': 24,
-  'dxped|capable': 22, 'stats|capable': 21, 'aprs|bare': 17,
+  'logbook|capable': 200, 'settings|capable': 183, 'operate|capable': 139, 'fieldDay|contest': 120,
+  'operate|contest': 115, 'operate|transmitting': 109, 'operate|bare': 105, 'connect|capable': 92,
+  'cw|transmitting': 86, 'cw|capable': 83, 'cw|contest': 77, 'phone|contest': 64,
+  'phone|transmitting': 63, 'phone|bare': 59, 'cw|bare': 59, 'phone|capable': 54, 'rtty|contest': 53,
+  'rtty|capable': 49, 'jtty|capable': 47, 'rtty|bare': 46, 'js8|capable': 46, 'fieldDay|capable': 44,
+  'js8|bare': 44, 'psk|capable': 43, 'psk|bare': 36, 'memories|capable': 35, 'pota|capable': 33,
+  'sats|satpass': 33, 'jtty|bare': 29, 'spots|capable': 28, 'pota|activation': 28, 'program|capable': 27,
+  'sstv|capable': 24, 'needed|capable': 24, 'sats|capable': 24, 'aprs|issPath': 22, 'sstv|bare': 21,
+  'chat|capable': 21, 'aprs|capable': 21, 'aprs|bare': 20, 'chat|bare': 19, 'awards|capable': 17,
+  'dxped|capable': 17, 'stats|capable': 17, 'mail|capable': 16,
 }
-const JOB_COST_UNKNOWN = 30
+const JOB_COST_UNKNOWN = 15
 
 /** The jobs of one shard: every job, dearest first, goes to the shard with the least cost so far (the
  *  lowest-numbered on a tie), so the shards finish close together. Fixed by the plan and JOB_COST, so
