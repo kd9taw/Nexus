@@ -3287,6 +3287,41 @@ export async function revealRecordings(): Promise<void> {
   await invoke('reveal_recordings')
 }
 
+/** The shared station log as this computer stands in it. */
+export async function sharedLogOverview(): Promise<import('./types').SharedLogOverview> {
+  return invoke<import('./types').SharedLogOverview>('shared_log_overview')
+}
+
+/** The changes the shared log's Home did not take, oldest first. */
+export async function sharedLogNotTaken(): Promise<import('./types').SharedLogNotTaken[]> {
+  return invoke<import('./types').SharedLogNotTaken[]>('shared_log_not_taken')
+}
+
+/** Log to another computer's log: pair this computer for logging with the station at `address`
+ *  with the code its shack shows, merge this computer's log in once (kept aside first), and start
+ *  logging there. How many contacts the join queued. Refusals come back by name (`badAddress`,
+ *  `badCode`, `codeForOperating`, `wrongCode`, `pairingClosed`, `unreachable`, …). */
+export async function logToStation(address: string, code: string): Promise<number> {
+  return invoke<number>('log_to_station', { address, code })
+}
+
+/** Share this computer's log with the computers paired to log here: it becomes the station
+ *  log's Home. */
+export async function shareStationLog(): Promise<void> {
+  await invoke('share_station_log')
+}
+
+/** Stop sharing this computer's log: it is its own log again, untouched. */
+export async function stopSharingStationLog(): Promise<void> {
+  await invoke('stop_sharing_station_log')
+}
+
+/** Stop logging to another computer's log: the copy becomes this computer's own. Refused while
+ *  changes wait unless `keepUnsent`; answers how many wait (0: done). */
+export async function stopLoggingToHome(keepUnsent: boolean): Promise<number> {
+  return invoke<number>('stop_logging_to_home', { keepUnsent })
+}
+
 /** Where the station's data + log folder is (#289). */
 export async function getDataFolder(): Promise<import('./types').DataFolderInfo> {
   return invoke<import('./types').DataFolderInfo>('get_data_folder')
@@ -3789,6 +3824,13 @@ export async function setRfGain(gain: number): Promise<AppSnapshot> {
  * `subReceiverLevels`), refused for the same reasons by the same engine verb. */
 export async function setSubLevel(level: 'rf' | 'af' | 'sql', value: number): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_sub_level', { level, value })
+}
+
+/** Read the SUB receiver back now (the SUB row's Read). The radio loop reads it at receive time;
+ *  a later snapshot carries the reading in `radio.receivers.sub`. REJECTS, with the reason, where
+ *  no read can reach the Sub. */
+export async function readSubReceiver(): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('read_sub_receiver')
 }
 
 /** Ask for a change to one of a FlexRadio's slices through Nexus's own Flex client — a slice of

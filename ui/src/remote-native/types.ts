@@ -60,9 +60,11 @@ export type LanStatus = {
   key?: string
   /** The pairing window while it is open: its code (sixteen lowercase hex characters) and when it
    *  closes, in milliseconds since 1970. */
-  pairing?: { code: string; closesAt: number }
-  /** Each paired computer: its device id, the name it gave, and its key's fingerprint. */
-  devices: { id: string; name: string; key: string }[]
+  pairing?: { code: string; closesAt: number; role?: 'operate' | 'log' }
+  /** Each paired computer: its device id, the name it gave, its key's fingerprint, and what it may do:
+   *  operate the station, log to its shared station log, or both. A station of before roles says neither,
+   *  and every computer it lists operates. */
+  devices: { id: string; name: string; key: string; operate?: boolean; log?: boolean }[]
 }
 /** A device's kind and a native device's platform, as the station lists them (the service's own values). */
 export type AccountRole = 'operate' | 'listen'
@@ -118,7 +120,9 @@ export type RemoteStationAction =
   | { type: 'lanOn'; address?: string; port?: number }
   /** Where it listens: one of `networks`' addresses, or none to let the station choose. */
   | { type: 'lanAddress'; address?: string }
-  | { type: 'lanOff' | 'lanPair' | 'lanCancel' | 'lanReset' }
+  | { type: 'lanOff' | 'lanPair' | 'lanPairLog' | 'lanCancel' | 'lanReset' }
+  /** Give or take one role of a computer paired on this network, at the shack, with no code. */
+  | { type: 'lanRole'; deviceId: string; role: 'operate' | 'log'; give: boolean }
   | { type: 'lanRevoke'; deviceId: string }
   /** Sign in to Nexus Remote at the shack: binds the station named `name` to the account, with no code. */
   | { type: 'signIn'; name: string }

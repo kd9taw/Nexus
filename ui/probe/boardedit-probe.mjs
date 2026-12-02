@@ -166,6 +166,9 @@ const HELPERS = (frame) => `(() => {
     stop: () => seen(stop()),
     menu: () => box(document.querySelector('.board-menu-btn')),
     item: () => box([...document.querySelectorAll('[role="menuitem"]')].find((i) => /Edit this board/.test(i.textContent ?? ''))),
+    // The item and the part of its menu in sight: a capped menu (menuClear.ts) scrolls inside itself, and a row
+    // below its cap is not one the operator can see, nor click.
+    itemView: () => { const i = [...document.querySelectorAll('[role="menuitem"]')].find((x) => /Edit this board/.test(x.textContent ?? '')); const m = i?.closest('[role="menu"]'); return i && m ? { item: box(i), menu: box(m), inside: inside(box(i), box(m)) } : null },
     itemOff: () => [...document.querySelectorAll('[role="menuitem"]')].find((i) => /Edit this board/.test(i.textContent ?? ''))?.getAttribute('aria-disabled') === 'true',
     editing: () => !!document.querySelector('.shell-edit') && !!fr()?.hasAttribute('data-board-editing'),
     done: () => { const b = [...document.querySelectorAll('.shell-edit button')].find((x) => x.classList.contains('shell-edit-done')); return { box: box(b), ...seen(b), chip: box(document.querySelector('.shell-tools .theme-chip'))?.h ?? null } },
@@ -290,13 +293,27 @@ async function openPage(route, frame, size, css = null, locale = 'en') {
 /** Open the Boards menu and press "Edit this board…", as an operator does. False where edit mode did not begin. */
 /** What stood over the menu's item where a click on it did not begin edit mode, or null. */
 let coveredItem = null
+/** How the Boards menu opened for the last enterEdit: whole (nothing capped) or not, and the wheel turns its row took. */
+let boardsMenu = null
 async function enterEdit(p) {
   coveredItem = null
+  boardsMenu = null
   const menu = await p.evaluate('window.__be.menu()')
   if (!menu) return false
   await p.click(menu)
   let item = null
   for (let i = 0; i < 20 && !item; i++) { await sleep(100); item = await p.evaluate('window.__be.item()') }
+  if (!item) return false
+  boardsMenu = { whole: await p.evaluate(`(() => { const m = document.querySelector('[role="menu"]'); return m ? m.scrollHeight <= m.clientHeight + 1 : null })()`), wheels: 0 }
+  // As an operator does with a capped menu: the wheel over it until the row is in sight, then a click where it is.
+  for (let i = 0; i < 20; i++) {
+    const v = await p.evaluate('window.__be.itemView()')
+    if (!v || v.inside) break
+    boardsMenu.wheels++
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: v.menu.x + v.menu.w / 2, y: v.menu.y + v.menu.h / 2, deltaX: 0, deltaY: v.item.y > v.menu.y ? 60 : -60 })
+    await sleep(100)
+  }
+  item = await p.evaluate('window.__be.item()')
   if (!item) return false
   await p.click(item)
   for (let i = 0; i < 12; i++) { if (await p.evaluate('window.__be.editing()')) break; await sleep(100) }
@@ -313,15 +330,24 @@ async function enterEdit(p) {
   return p.evaluate('window.__be.editing()')
 }
 
+/** Every command's class, from the census's registry (src/census/census.commands.ts, which a test holds complete
+ *  against api.ts): 'transmit', 'hardware', 'outward' or 'read'. */
+const COMMAND_CLASS = Object.fromEntries([...(await readFile(join(UI, 'src', 'census', 'census.commands.ts'), 'utf8')).matchAll(/^\s+(\w+): '(transmit|hardware|outward|read)',/gm)].map((m) => [m[1], m[2]]))
+const callName = (c) => c.replace(/×\d+$/, '')
 /** A list of calls ("name×n name×n") with the app's background reads taken out: what is left is what a key asked the
- *  radio for. A read is a call whose name says so (get…, read…, list…, fetch…, load…, poll…). */
-const BACKGROUND_READ = /^(get|read|list|fetch|load|poll)[A-Z]/
+ *  radio for. A background read is a command the registry classes 'read' (asks and changes nothing), whatever its name
+ *  and however long its period: a status poll slower than the quiet window below is not something a key asked for. */
+const BACKGROUND_READ = (c) => COMMAND_CLASS[callName(c)] === 'read'
 /** A CALL THAT KEYS, ARMS, TUNES, SENDS OR STOPS IS NEVER LEFT OUT, whatever its name begins with and however often the
- *  screen makes it by itself: a periodic call on the transmit path must not be able to hide one a key made. */
+ *  screen makes it by itself: a periodic call on the transmit path must not be able to hide one a key made. Nor is a
+ *  call the registry classes 'transmit'. */
 const TX_PATH = /ptt|^setTx|halt|^send|^stop|^start|abort|tune|power|^key|cq/i
-const keyDriven = (calls) => calls.split(' ').filter((c) => c && (TX_PATH.test(c) || !BACKGROUND_READ.test(c))).join(' ')
-// ITS CONTROL, pure: two polls in the window change nothing, and one more call the key made still does.
-const talkKeyControl = keyDriven('getTxPower×1 getSatTransponder×1') === 'getTxPower×1' && keyDriven('getSatTransponder×1 readRotator×2 setTxEnabled×1') === 'setTxEnabled×1' && keyDriven('readRotator×1 setPtt×1 setTxEnabled×1') !== keyDriven('setTxEnabled×1') && keyDriven('setPtt×2') === 'setPtt×2'
+const onTxPath = (c) => TX_PATH.test(c) || COMMAND_CLASS[callName(c)] === 'transmit'
+const keyDriven = (calls) => calls.split(' ').filter((c) => c && (onTxPath(c) || !BACKGROUND_READ(c))).join(' ')
+// ITS CONTROL, pure: two polls in the window change nothing, and one more call the key made still does; the shared
+// log's status poll (read) is left out, and beside it a CQ (transmit) and a Sub read (hardware, a read in name only)
+// are not; the registry was read (an empty table would leave everything in, or nothing).
+const talkKeyControl = keyDriven('getTxPower×1 getSatTransponder×1') === 'getTxPower×1' && keyDriven('getSatTransponder×1 readRotator×2 setTxEnabled×1') === 'setTxEnabled×1' && keyDriven('readRotator×1 setPtt×1 setTxEnabled×1') !== keyDriven('setTxEnabled×1') && keyDriven('setPtt×2') === 'setPtt×2' && keyDriven('sharedLogOverview×1') === '' && keyDriven('sharedLogOverview×1 callCq×1 readSubReceiver×1') === 'callCq×1 readSubReceiver×1' && Object.keys(COMMAND_CLASS).length > 500
 
 const reds = []
 let never = 0
@@ -354,7 +380,7 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     const quiet0 = await p.evaluate('globalThis.__calls()')
     await sleep(1600)
     const quiet1 = await p.evaluate('globalThis.__calls()')
-    const idle = new Set(Object.keys(quiet1).filter((k) => quiet1[k] !== (quiet0[k] ?? 0) && !TX_PATH.test(k)))
+    const idle = new Set(Object.keys(quiet1).filter((k) => quiet1[k] !== (quiet0[k] ?? 0) && !onTxPath(k)))
     const byKey = (calls) => keyDriven(calls).split(' ').filter((c) => c && !idle.has(c.replace(/×\d+$/, ''))).join(' ')
     const s0 = await stops()
     await p.key('Escape', 'Escape', 27)
@@ -390,6 +416,7 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     await enterOn()
     const enterPlain = await enterOn()
     if (!(await enterEdit(p))) { red(`${at}: edit mode did not begin from Boards ▸ Edit this board…` + (process.env.BOARDEDIT_DEBUG === '1' ? ' ' + JSON.stringify(await p.evaluate(`({ menu: window.__be.menu(), item: window.__be.item(), off: window.__be.itemOff(), items: [...document.querySelectorAll('[role="menuitem"]')].length, top: (() => { const b = window.__be.menu(); if (!b) return null; const t = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2); return t?.className })(), vw: innerWidth, vh: innerHeight })`)) : '')); continue }
+    console.log(`${at}: Boards menu ${boardsMenu?.whole ? 'opened whole' : 'opened capped'}; Edit this board… took ${boardsMenu?.wheels ?? '?'} turns of the wheel`)
     if (coveredItem) {
       if (!coveredItem.mirror) red(`${at}: a click on "Edit this board…" did not begin edit mode, and what stood over it is no stop control: ${JSON.stringify(coveredItem)}`)
       else console.log(`${at}: note: "Edit this board…" stands under ${coveredItem.text}'s place in the stop layer (a stop control is on top of every menu); edit mode was begun from the keyboard`)

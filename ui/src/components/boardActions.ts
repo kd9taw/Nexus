@@ -22,7 +22,7 @@ import { copyOf, removeBoard, replaceBoard } from '../features/boards/boardLibra
 import type { Board } from '../features/boards/boardSchema'
 import type { HomeId } from '../features/boards/homes'
 import { boardLibraryState, changeBoardLibrary, showBoard } from '../features/widgets/boardHost'
-import { factoryBoards, factoryIdsOf } from '../features/widgets/factoryBoards'
+import { factoryBoards, factoryIdsOf, factoryPlaces } from '../features/widgets/factoryBoards'
 import { WIDGET_CATALOG } from '../features/widgets/registry'
 import type { BoardLock } from './BoardControl'
 
@@ -39,9 +39,10 @@ export function refuseLocked(lock: Exclude<BoardLock, null>): void {
   pushToast(lockedReason(lock), 'info')
 }
 
-/** What an edit of a home's board is read with: the real catalogue, the home, the factory boards a `base` may name. */
+/** What an edit of a home's board is read with: the real catalogue, the home, the factory boards a `base` may name,
+ *  and the factory boards that say where a panel put back goes. */
 export function boardEditContext(home: HomeId): EditContext {
-  return { catalog: WIDGET_CATALOG, home, factoryIds: factoryIdsOf }
+  return { catalog: WIDGET_CATALOG, home, factoryIds: factoryIdsOf, factory: factoryPlaces(home) }
 }
 
 /** Whether two boards have the same head: the same widgets in the same cells at every size, and the same heights.

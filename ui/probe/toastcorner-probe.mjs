@@ -230,6 +230,7 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
       'nexus.features.wizardSeen': '1',
       // …and has read the "what moved" guide: no dialog over the screens under test.
       'nexus.shell.movedSeen': '1',
+      'nexus.shell.lookSeen': '1',
       'probe.settings': JSON.stringify({ popupCorner: corner }),
       'nexus-ui-scale-mode': scale,
       ...(rtty ? { 'probe.rtty': JSON.stringify(rtty) } : {}),

@@ -810,6 +810,9 @@ pub(crate) mod tests_support {
         pub drop_ptt_writes: u32,
         /// Ack PTT writes (`1C 00 <on>`) instead of answering them NG: a radio that keys.
         pub ack_ptt: bool,
+        /// Fault injection — the next N CAT CW text frames (`17 <text>`, not the `17 FF` stop) are
+        /// answered NG (`FA`): a radio that refused the send.
+        pub nak_cw_writes: u32,
         /// Fault injection — the next N `26` READS are answered NG (`FA`). The IC-9700 answers
         /// every `26` that way in satellite mode ("In the satellite mode, 'FA' (NG) is returned",
         /// A7508-3EX-4, command 26).
@@ -836,6 +839,16 @@ pub(crate) mod tests_support {
         /// width stays as it was; a read of it is answered as ever. A radio that answers reads but
         /// not that write, which is not a refusal.
         pub drop_filter_width_writes: u32,
+        /// Fault injection — the next N READS that act on the Sub band (`03`, `04`, `14 …`,
+        /// `15 02` with no value, plain with the Sub selected or named by `29 01`) get no
+        /// answer: a radio gone quiet inside a Sub read. Selection commands answer as ever.
+        pub drop_sub_reads: u32,
+        /// Fault injection — the next N Sub selects (`07 D1`) TAKE (the band is selected) but
+        /// get no answer: the one fault in which a select reads as failed and has landed.
+        pub drop_sub_select: u32,
+        /// Fault injection — the next N Main selects (`07 D0`) get no answer and do not take: a
+        /// radio gone dead inside a Sub window, its hand-back unanswered.
+        pub drop_main_select: u32,
         /// THE `1A 05` MENU, item → its one data byte. A read of an item held here is answered
         /// `1A 05 <item> <value>`; a read of any other item is refused (`FA`), the way a radio
         /// answers an item its menu does not have. A write is stored, so a test that must see
@@ -933,6 +946,11 @@ pub(crate) mod tests_support {
         if cmd == 0x1C && data.first() == Some(&0x00) && data.len() > 1 && r.ack_ptt {
             return None;
         }
+        // See `Regs::nak_cw_writes`.
+        if cmd == 0x17 && data != [0xFF] && r.nak_cw_writes > 0 {
+            r.nak_cw_writes -= 1;
+            return Some((0xFA, Vec::new()));
+        }
         // See `Regs::drop_split_writes` and `Regs::nak_split_writes`.
         let split_write = match cmd {
             0x0F => matches!(data, [0x00 | 0x01]),
@@ -961,6 +979,17 @@ pub(crate) mod tests_support {
         if mode_write && r.nak_mode_writes > 0 {
             r.nak_mode_writes -= 1;
             return Some((0xFA, Vec::new()));
+        }
+        // See `Regs::drop_sub_reads`.
+        let plain_read = match cmd {
+            0x03 | 0x04 => data.is_empty(),
+            0x14 => data.len() == 1,
+            0x15 => data == [0x02],
+            _ => false,
+        };
+        if plain_read && on_sub && r.drop_sub_reads > 0 {
+            r.drop_sub_reads -= 1;
+            return Some((SILENT, Vec::new()));
         }
         // See `Regs::nak_band_mode_reads`.
         if cmd == 0x26 && data.len() == 1 && r.nak_band_mode_reads > 0 {
@@ -1006,6 +1035,10 @@ pub(crate) mod tests_support {
             }
             // [MAIN/SUB] band selection; the A/B forms just ack.
             (0x07, Some(0xD0)) => {
+                if r.drop_main_select > 0 {
+                    r.drop_main_select -= 1;
+                    return Some((SILENT, Vec::new()));
+                }
                 if r.nak_main_select > 0 {
                     r.nak_main_select -= 1;
                     Some((0xFA, Vec::new()))
@@ -1016,6 +1049,10 @@ pub(crate) mod tests_support {
             }
             (0x07, Some(0xD1)) => {
                 r.sel_sub = true;
+                if r.drop_sub_select > 0 {
+                    r.drop_sub_select -= 1;
+                    return Some((SILENT, Vec::new()));
+                }
                 None
             }
             (0x07, Some(0x00 | 0x01)) => None,
@@ -1434,6 +1471,7 @@ pub(crate) mod tests_support {
                         nak_split_writes: 0,
                         drop_ptt_writes: 0,
                         ack_ptt: false,
+                        nak_cw_writes: 0,
                         nak_band_mode_reads: 0,
                         band_mode_main_only: false,
                         off: false,
@@ -1441,6 +1479,9 @@ pub(crate) mod tests_support {
                         sub_filter_raw: 0x15, // code 15: 1.1 kHz — another number, on purpose
                         nak_filter_width: 0,
                         drop_filter_width_writes: 0,
+                        drop_sub_reads: 0,
+                        drop_sub_select: 0,
+                        drop_main_select: 0,
                         menus: std::collections::BTreeMap::new(),
                         acted: Vec::new(),
                         wire: Vec::new(),

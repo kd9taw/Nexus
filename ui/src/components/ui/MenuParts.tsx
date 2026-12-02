@@ -42,14 +42,34 @@ export function MenuRoot(props: Omit<RM.DropdownMenuProps, 'modal'>) {
 }
 
 /** The ref of a menu's content that keeps it clear of the stop controls while it is open (menuClear.ts), handing the
- *  node on to the caller's own ref. */
+ *  node on to the caller's own ref.
+ *
+ *  ONE FIT PER NODE, for as long as the node is on screen. Radix's popper composes the content's ref afresh on every
+ *  render, so React calls this ref with null and then with the SAME node each time an open menu re-renders (a busy
+ *  screen re-renders several times a second). A fit started again on a menu it has already moved would take that
+ *  place for Radix's, write its translate away and drop the menu back over Stop TX until the next frame. So a null
+ *  only lets the fit go once the commit is over and the node has not come back (a microtask: React detaches and
+ *  re-attaches refs in one synchronous commit); the same node back keeps the fit it has, a new node gets a new one. */
 function useClearOfStops(ref: Ref<HTMLDivElement>) {
-  const release = useRef<(() => void) | null>(null)
-  // The content's node arrives as the menu opens and goes as it closes.
+  const held = useRef<{ el: HTMLDivElement; release: () => void; gone: boolean } | null>(null)
   return useCallback(
     (el: HTMLDivElement | null) => {
-      release.current?.()
-      release.current = el ? keepClearOfStops(el) : null
+      const had = held.current
+      if (el == null) {
+        if (had) {
+          had.gone = true
+          queueMicrotask(() => {
+            if (!had.gone || held.current !== had) return
+            held.current = null
+            had.release()
+          })
+        }
+      } else if (had?.el === el) {
+        had.gone = false
+      } else {
+        had?.release()
+        held.current = { el, release: keepClearOfStops(el), gone: false }
+      }
       if (typeof ref === 'function') ref(el)
       else if (ref) (ref as MutableRefObject<HTMLDivElement | null>).current = el
     },

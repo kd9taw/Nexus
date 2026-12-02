@@ -758,6 +758,7 @@ impl LogStore {
         }
         self.collect(Instant::now());
         let change = self.inherited(change);
+        let change = self.outbox_carried(change);
         self.supersede(&change);
         let ticket = self.send_as(change, 0, to_file);
         if let Some(c) = &mut self.collector {
@@ -912,6 +913,28 @@ impl LogStore {
                 None => false,
             }
         });
+        change
+    }
+
+    /// `change` carrying, ahead of its own, the outbox entries of every change the writer gave up
+    /// on that wrote a row it writes: a Client's entries for one contact then reach the outbox in
+    /// the order the changes were made, as the rows do (the writer's rule), and never after an
+    /// entry made later. Taken from the change given up on, which is sent again without them.
+    fn outbox_carried(&mut self, mut change: Change) -> Change {
+        let Touched::Rows(ids) = Touched::of(&change) else {
+            return change;
+        };
+        let ids: std::collections::HashSet<RecordId> = ids.into_iter().collect();
+        let mut carried = Vec::new();
+        for d in &mut self.dropped {
+            if !d.held.share.outbox.is_empty() && d.held.touches(&ids) {
+                carried.append(&mut Arc::make_mut(&mut d.held).share.outbox);
+            }
+        }
+        if !carried.is_empty() {
+            carried.append(&mut change.share.outbox);
+            change.share.outbox = carried;
+        }
         change
     }
 
@@ -1756,6 +1779,9 @@ pub(crate) struct Held {
     history: Option<Arc<tempo_core::logbook::history::Note>>,
     /// Written in one transaction ([`Change::whole`]), sent again as it was sent first.
     whole: bool,
+    /// What it carried for the shared log ([`Change::share`]), sent again with it: a Client's
+    /// outbox entries above all, which exist nowhere else until the store takes them.
+    share: tempo_core::logbook::share::ShareTag,
 }
 
 impl Held {
@@ -1767,6 +1793,7 @@ impl Held {
             expect: change.expect.iter().cloned().collect(),
             history: change.history.clone(),
             whole: change.whole,
+            share: change.share.clone(),
             ..Held::default()
         }
     }
@@ -1842,6 +1869,7 @@ impl Held {
             expect: self.expect.iter().map(|(id, e)| (*id, e.clone())).collect(),
             history: self.history.clone(),
             whole: self.whole,
+            share: self.share.clone(),
         }
     }
 

@@ -76,6 +76,9 @@ pub mod flex;
 #[cfg(feature = "device")]
 pub mod flexspectrum;
 pub mod frames;
+/// The Sub receiver of a dual-receiver radio on the Hamlib path (the FTDX101 and the TS-990S),
+/// through `rigctld`'s raw CAT pass-through.
+pub mod hamlib_sub;
 /// This computer's headset for a shack it drives over its own network: the shack's audio and a
 /// tone out through a fixed cushion, the microphone in, on wait-free rings; the devices behind the
 /// `device` feature.

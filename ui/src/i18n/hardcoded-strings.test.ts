@@ -458,6 +458,8 @@ const MIGRATED = [
   'useScaleFitNotice.ts',
   // The under-the-comfort-floor hint (a window too small even at the smallest scale): born migrated.
   'useBelowFloorHint.ts',
+  // The one-time zoom reset on the redesigned layout's first launch: born migrated. The percentage is data.
+  'useZoomResetNotice.tsx',
   // The first-contact walk-through and the experience answers (2026-10-27): born migrated. The TX
   // buttons' names in the walk are the strip's own untranslated labels, quoted as data.
   'components/FirstContactWalk.tsx',
@@ -468,6 +470,11 @@ const MIGRATED = [
   // The Settings section list (2026-11-25): born migrated; its rows are the panel's own legends and
   // titles, read from the page as drawn.
   'components/SettingsSectionList.tsx',
+  // Settings ▸ App ▸ Shared station log (2026-11-30): born migrated. The contact line's call, band
+  // and UTC time are data.
+  'components/SharedLogSettings.tsx',
+  // The shared log's pill among the NOW chips and its line in the Logbook (2026-11-30): born migrated.
+  'features/sharedLogStatus.tsx',
   'components/ContestView.tsx',
   'components/ContestOperators.tsx',
   // The activator's pane and its Stop checklist (2026-10-25): born migrated.
@@ -682,6 +689,11 @@ const MIGRATED = [
   'shell/AreaMenu.tsx',
   'shell/WhatMoved.tsx',
   'shell/whatMovedRows.ts',
+  // Look and feel (2026-11-30) — born migrated: the wizard's step, and the one-time card that points
+  // an existing install at the same gallery.
+  'components/WizardLook.tsx',
+  'shell/MakeYours.tsx',
+  'shell/makeYoursRule.ts',
   'components/NowBar.tsx',
   'components/TempoHeader.tsx',
   // CockpitHeader.tsx (graduated 2026-10-02). It sat on PARTIAL for the four

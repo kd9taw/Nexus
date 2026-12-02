@@ -22,6 +22,9 @@ use tokio::sync::Notify;
 
 /// Sessions open at once, from everywhere: connections whose handshake has finished.
 pub(super) const MAX_OPEN: usize = 4;
+/// Log sessions open at once (the shared station log's lane): places of their own, one per computer
+/// that may log, never counted against [`MAX_OPEN`], nor Remote's sessions against these.
+pub(super) const MAX_LOG: usize = super::book::MAX_PAIRED;
 /// Connections open at once from one address, handshakes and sessions alike.
 pub(super) const MAX_OPEN_PER_SOURCE: usize = 2;
 /// Handshakes under way at once, from everywhere. One more cuts the oldest.
@@ -88,6 +91,8 @@ struct State {
     numbered: u64,
     /// Sessions open, under [`MAX_OPEN`].
     sessions: usize,
+    /// Log sessions open, under [`MAX_LOG`].
+    logs: usize,
 }
 
 #[derive(Default)]
@@ -107,6 +112,8 @@ enum Place {
     /// Handshake number `.0`, cut by `.1`.
     Handshake(u64, Arc<Notify>),
     Session,
+    /// A log session's place ([`Ticket::opened_log`]).
+    Log,
 }
 
 impl Drop for Ticket {
@@ -118,6 +125,7 @@ impl Drop for Ticket {
             match &self.place {
                 Place::Handshake(number, _) => state.handshakes.retain(|(n, _)| n != number),
                 Place::Session => state.sessions = state.sessions.saturating_sub(1),
+                Place::Log => state.logs = state.logs.saturating_sub(1),
             }
         }
     }
@@ -128,7 +136,7 @@ impl Ticket {
     pub async fn cut(&self) {
         match &self.place {
             Place::Handshake(_, cut) => cut.notified().await,
-            Place::Session => std::future::pending().await,
+            Place::Session | Place::Log => std::future::pending().await,
         }
     }
 
@@ -149,7 +157,32 @@ impl Ticket {
     }
 }
 
+impl Ticket {
+    /// The handshake opened a LOG session: its place goes to the next handshake, and the
+    /// connection takes one of the [`MAX_LOG`] log places, never one of Remote's [`MAX_OPEN`]; or is
+    /// refused [`Refused::Full`] while every log place is taken.
+    pub fn opened_log(&mut self) -> Result<(), Refused> {
+        let mut state = self.gate.state.lock().map_err(|_| Refused::Full)?;
+        if let Place::Handshake(number, _) = &self.place {
+            let number = *number;
+            state.handshakes.retain(|(n, _)| *n != number);
+            if state.logs >= MAX_LOG {
+                return Err(Refused::Full);
+            }
+            state.logs += 1;
+            self.place = Place::Log;
+        }
+        Ok(())
+    }
+}
+
 impl Gate {
+    /// Remote sessions and log sessions open now.
+    #[cfg(test)]
+    pub fn sessions(&self) -> (usize, usize) {
+        self.state.lock().map_or((0, 0), |s| (s.sessions, s.logs))
+    }
+
     /// May `source` start a handshake now? Every arrival counts toward its rate, a refused one
     /// included, so a source that hammers the port stays refused. Only the newest
     /// [`ARRIVALS_PER_MINUTE`] + 1 are kept, all the rule ever reads, so a flood costs one address

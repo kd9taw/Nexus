@@ -157,8 +157,8 @@ describe('the first-run experience question in the app', () => {
     await mount()
     await screen.findByRole('heading', { name: EN['setup.about.title'] })
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${EN['setup.about.newToHobby']}`) }))
-    // About you → station → rig → log → layout → finish.
-    for (let i = 0; i < 5; i++) fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+    // About you → Look and feel → station → rig → log → layout → the last step.
+    for (let i = 0; i < 6; i++) fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Finish/ }))
     await waitFor(() => expect(calls(setExperienceLevel)).toEqual([['newToHobby']]))
     // The class was left as the station holds it (Outside the US), so there is none to write
@@ -209,6 +209,7 @@ describe('the first-run experience question in the app', () => {
     localStorage.setItem('nexus.features.wizardSeen', '1')
     // …and has read the "what moved" guide, so no dialog stands over the screen under test.
     localStorage.setItem('nexus.shell.movedSeen', '1')
+    localStorage.setItem('nexus.shell.lookSeen', '1')
     Element.prototype.scrollIntoView = () => {}
     Element.prototype.scrollTo = () => {}
     await mount('#settings')
@@ -239,6 +240,7 @@ describe('the first-run experience question in the app', () => {
     localStorage.setItem('nexus.features.wizardSeen', '1')
     // …and has read the "what moved" guide, so no dialog stands over the screen under test.
     localStorage.setItem('nexus.shell.movedSeen', '1')
+    localStorage.setItem('nexus.shell.lookSeen', '1')
     // "Double-click arms TX" off: the walk must not promise that a double-click turns TX on.
     settingsAnswer = { ...defaultSettings, setupWizardSeen: true, doubleClickSetsTx: false }
     await mount()
@@ -260,11 +262,110 @@ describe('the first-run experience question in the app', () => {
     localStorage.setItem('nexus.features.wizardSeen', '1')
     // …and has read the "what moved" guide, so no dialog stands over the screen under test.
     localStorage.setItem('nexus.shell.movedSeen', '1')
+    localStorage.setItem('nexus.shell.lookSeen', '1')
     await mount()
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.queryByText(EN['setup.about.title'])).toBeNull()
     expect(calls(setExperienceLevel)).toEqual([])
     expect(calls(setSettings)).toEqual([])
     expect(localStorage.getItem('nexus.features.v1')).toBe(before)
+  })
+})
+
+// LOOK AND FEEL, through the real App (operator, 2026-11-30): the wizard's second step is App's own
+// theme, built-in theme and text-size hooks, so a card pressed there repaints the document and is
+// stored; and a station that finished the wizard before the step existed is shown the "Make Nexus
+// yours" card once, whose button opens the theme gallery in Settings.
+describe('Look and feel in the app', () => {
+  const root = document.documentElement
+  beforeEach(() => {
+    for (const a of ['data-theme', 'data-skin', 'data-text-size']) root.removeAttribute(a)
+    Element.prototype.scrollIntoView = () => {}
+    Element.prototype.scrollTo = () => {}
+  })
+  const card = () => screen.queryByRole('dialog', { name: EN['frame.look.title'] })
+
+  it('a fresh install opens Dark, and the wizard\'s second step repaints the app as a card is pressed', async () => {
+    await mount()
+    await screen.findByRole('heading', { name: EN['setup.about.title'] })
+    expect(root.getAttribute('data-theme')).toBe('dark')
+    expect(localStorage.getItem('tempo-theme')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^Next/ }))
+    await screen.findByRole('heading', { name: EN['setup.look.title'] })
+    expect(document.querySelector('.wizard-dot.cur')?.textContent).toContain(`2 ${EN['setup.steps.look']}`)
+    fireEvent.click(screen.getByRole('button', { name: EN['theme.lagoon.label'] }))
+    await waitFor(() => expect(root.getAttribute('data-skin')).toBe('lagoon'))
+    expect(localStorage.getItem('nexus-skin')).toBe('lagoon')
+    fireEvent.click(screen.getByRole('button', { name: EN['theme.light.label'] }))
+    await waitFor(() => expect(root.getAttribute('data-theme')).toBe('light'))
+    expect(root.getAttribute('data-skin')).toBeNull()
+    expect(localStorage.getItem('tempo-theme')).toBe('light')
+    fireEvent.click(screen.getByRole('button', { name: EN['settings.workspace.textSize.larger'] }))
+    await waitFor(() => expect(root.getAttribute('data-text-size')).toBe('larger'))
+    // The first run offers no link out of the setup, and goes on to the station.
+    expect(screen.queryByRole('button', { name: EN['setup.look.more'] })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^Next/ }))
+    await screen.findByRole('heading', { name: EN['setup.station.title'] })
+  })
+
+  it('an install set up in this version is never shown the card: skipping the wizard marks it seen', async () => {
+    await mount()
+    await screen.findByRole('heading', { name: EN['setup.about.title'] })
+    expect(localStorage.getItem('nexus.shell.lookSeen')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /set it up myself/ }))
+    await waitFor(() => expect(calls(markSetupWizardSeen).length).toBe(1))
+    expect(localStorage.getItem('nexus.shell.lookSeen')).toBe('1')
+    expect(card()).toBeNull()
+    cleanup()
+    // The next launch of that install: no card.
+    settingsAnswer = { ...defaultSettings, setupWizardSeen: true }
+    await mount()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('a station set up before the step is shown the card once, and its button opens the theme gallery', async () => {
+    settingsAnswer = { ...defaultSettings, setupWizardSeen: true }
+    localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: {} }))
+    localStorage.setItem('nexus.features.wizardSeen', '1')
+    localStorage.setItem('nexus.shell.movedSeen', '1')
+    // It chose Light long ago: the card changes nothing by itself.
+    localStorage.setItem('tempo-theme', 'light')
+    await mount()
+    await waitFor(() => expect(card()).toBeTruthy())
+    expect(root.getAttribute('data-theme')).toBe('light')
+    fireEvent.click(screen.getByRole('button', { name: EN['frame.look.open'] }))
+    await waitFor(() => expect(card()).toBeNull())
+    // Settings ▸ Appearance ▸ Theme: the gallery's own cards, Light pressed.
+    await waitFor(() => expect(document.querySelector('#settings-theme .theme-gallery')).toBeTruthy())
+    const gallery = document.querySelector('#settings-theme .theme-gallery') as HTMLElement
+    const pressed = [...gallery.querySelectorAll('.theme-card[aria-pressed="true"]')].map((c) => c.querySelector('.theme-card-name')?.textContent)
+    expect(pressed).toEqual([EN['theme.light.label']])
+    expect(screen.getByRole('tab', { name: EN['settings.tabs.appearance'] }).getAttribute('aria-selected')).toBe('true')
+    expect(localStorage.getItem('nexus.shell.lookSeen')).toBe('1')
+    expect(localStorage.getItem('tempo-theme')).toBe('light')
+    cleanup()
+    await mount()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('re-run from Settings, Look and feel is one step back and its link leaves for Appearance', async () => {
+    settingsAnswer = { ...defaultSettings, setupWizardSeen: true }
+    localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: {} }))
+    localStorage.setItem('nexus.features.wizardSeen', '1')
+    localStorage.setItem('nexus.shell.movedSeen', '1')
+    localStorage.setItem('nexus.shell.lookSeen', '1')
+    await mount('#settings')
+    fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.app'] }))
+    fireEvent.click(await screen.findByRole('button', { name: EN['settings.features.rerunWizard'] }))
+    await screen.findByRole('heading', { name: EN['setup.station.title'] })
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.nav.back'] }))
+    await screen.findByRole('heading', { name: EN['setup.look.title'] })
+    fireEvent.click(screen.getByRole('button', { name: EN['setup.look.more'] }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.querySelector('#settings-theme .theme-gallery')).toBeTruthy())
+    expect(screen.getByRole('tab', { name: EN['settings.tabs.appearance'] }).getAttribute('aria-selected')).toBe('true')
+    // Leaving that way writes nothing to the station.
+    expect(calls(setSettings)).toEqual([])
+    expect(calls(markSetupWizardSeen)).toEqual([])
   })
 })

@@ -135,6 +135,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setSplit: 'hardware',
   setSquelch: 'hardware',
   setSubLevel: 'hardware',
+  // Asks the radio for its Sub: on an IC-9700 that moves the radio's selection and back.
+  readSubReceiver: 'hardware',
   setTxBw: 'hardware',
   setTxLevel: 'hardware',
   setVfo: 'hardware',
@@ -386,6 +388,10 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setCwRstSent: 'outward',
   setCwSpeedMatch: 'outward',
   setDataFolder: 'outward',
+  logToStation: 'outward', // pairs for logging with another computer and merges this log into its log
+  shareStationLog: 'outward', // makes this log a shared station log's Home
+  stopLoggingToHome: 'outward', // the copy becomes this computer's own log
+  stopSharingStationLog: 'outward', // this log stops being shared
   setDecodeDepth: 'outward',
   setDefaultRadio: 'outward',
   setDxBox: 'outward',
@@ -544,6 +550,8 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getCtyStatus: 'read',
   getCustomAwards: 'read',
   getDataFolder: 'read',
+  sharedLogNotTaken: 'read',
+  sharedLogOverview: 'read',
   getDeclination: 'read',
   getDecodeRefill: 'read',
   getDisplayMetrics: 'read',

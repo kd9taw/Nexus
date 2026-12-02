@@ -227,6 +227,7 @@ import {
 } from '../api'
 import { forgetLegacyMoreColumns } from '../features/logColumns'
 import { AssistanceNote } from './AssistanceNote'
+import { SharedLogSettings } from './SharedLogSettings'
 import { clearCallHistory, getCallHistoryStatus, getScpStatus, importCallHistory, scpEnsure } from '../api'
 import type { CallHistoryStatus, ScpStatus } from '../types'
 import { CONTEST_LISTS_CHANGED } from '../features/contestLists'
@@ -359,6 +360,7 @@ import { setTxMeterStyle, useTxMeterStyle } from '../txMeterStyle'
 import { SLIDER_MAX, levelText, levelToSlider, sliderToLevel } from './listeningLevel'
 import { rr73Refused } from './tx4Final'
 import { displayLocalDateTime, displayUtcDay } from '../features/dateFormat'
+import { SCALE_DIGITS_STEPS, asScaleDigitsPct } from '../features/scaleDigits'
 import { SettingsDateFormat } from './SettingsDateFormat'
 
 /** The call a running contest entry is operated under, when saving `form` over `saved` would
@@ -2223,6 +2225,16 @@ export function SettingsPanel({
   const [tciFinding, setTciFinding] = useState(false)
   const [tciFindNote, setTciFindNote] = useState('')
   const onTci = form?.rigConn === 'tci'
+  // #582: Audio over TCI is on (it ships on): the Audio section says the sound cards are not in use.
+  // Only when the engine would really open TCI — the backend's `tci_reachable`: a model that is not
+  // 0 (None / VOX), a host, and a port. Without one of them the sound cards ARE in use. A missing
+  // host or port is the backend's serde default (a host and a port), so only a blank or 0 hides it.
+  const tciAudioOn =
+    onTci &&
+    form?.rigModel !== 0 &&
+    (form?.tciHost ?? '127.0.0.1').trim() !== '' &&
+    form?.tciPort !== 0 &&
+    (form?.tciAudio ?? true)
   // The scope source as the backend reads it (`ScopeSource::from_setting`): any word but
   // `sdrconnect` is the radio's own.
   const scopeFromSdrconnect = (form?.scopeSource ?? '').trim().toLowerCase() === 'sdrconnect'
@@ -5191,6 +5203,31 @@ export function SettingsPanel({
                 </div>
               )}
 
+              {/* #586: SCALE DIGITS SIZE, beside the other two size controls: only the numbers on the
+                  frequency scale under every waterfall and scope grow (features/scaleDigits.ts),
+                  on top of what UI scale gives them. Stored with the station; 100 % as it ships. */}
+              <div className="settings-field">
+                <span className="settings-label">{t('settings.workspace.scaleDigits.label')}</span>
+                <div
+                  className="theme-switcher"
+                  role="group"
+                  aria-label={t('settings.workspace.scaleDigits.label')}
+                >
+                  {SCALE_DIGITS_STEPS.map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      className={`theme-chip${asScaleDigitsPct(form.scaleDigitsPct) === pct ? ' active' : ''}`}
+                      aria-pressed={asScaleDigitsPct(form.scaleDigitsPct) === pct}
+                      onClick={() => updateNum('scaleDigitsPct', pct)}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                </div>
+                <span className="settings-hint">{t('settings.workspace.scaleDigits.hint')}</span>
+              </div>
+
               {/* Four densities, each chip pressed for its OWN id: `guided` is Comfortable (it had
                   no writer before this row), Touch is Comfortable plus finger-sized targets. */}
               <div className="settings-field">
@@ -5907,6 +5944,13 @@ export function SettingsPanel({
                   <span className="settings-hint" role="status">{dataFolderNote}</span>
                 )}
               </div>
+            </fieldset>
+          )}
+
+          {tab === 'app' && (
+            <fieldset className="settings-section" id="settings-shared-log" {...fold('shared-log')}>
+              <legend>{t('settings.sharedLog.legend')}</legend>
+              <SharedLogSettings />
             </fieldset>
           )}
 
@@ -7500,6 +7544,24 @@ export function SettingsPanel({
                 {thisRadio()}
               </div>
 
+              {/* "Read the sub receiver" (operator ruling 2026-12-01, default On request only).
+                  Station-wide, and also on the SUB row itself. It only turns Sub reads down,
+                  so it is not a station-only setting: an unknown value loads as On request only
+                  on the station's side. */}
+              <label className="settings-field">
+                <span className="settings-label">{t('settings.rigControl.subRead.label')}</span>
+                <select
+                  className="settings-input"
+                  value={form.subReadMode ?? 'onRequest'}
+                  onChange={(e) => update('subReadMode', e.target.value as never)}
+                >
+                  <option value="off">{t('phone.sub.readMode.off')}</option>
+                  <option value="onRequest">{t('phone.sub.readMode.onRequest')}</option>
+                  <option value="slowly">{t('phone.sub.readMode.slowly')}</option>
+                </select>
+                <span className="settings-hint">{t('settings.rigControl.subRead.hint')}</span>
+              </label>
+
               <label className="settings-field">
                 <span className="settings-label">
                   {t('settings.rigControl.wheel.label')}{' '}
@@ -8085,7 +8147,24 @@ export function SettingsPanel({
           <fieldset className="settings-section" id="settings-audio" {...fold('audio')} {...cards('audio')}>
             <legend>{t('settings.audio.legend')}</legend>
             <div className="settings-grid">
-              <label className="settings-field">
+              {/* #582: on the TCI connection with Audio over TCI on (as it ships), receive and transmit
+                  audio travel in the TCI session, so the two sound cards below are not in use. Said
+                  here, where the operator looks for audio, with a way to the switch; the pickers stay,
+                  dimmed with the reason, so a choice is kept for when the switch goes off. Nothing
+                  about the routing changes here. */}
+              {tciAudioOn && (
+                <p className="settings-note" data-tci-audio-note>
+                  <T
+                    k="settings.audio.tci.note"
+                    tags={{
+                      link: (
+                        <button type="button" className="settings-linkbtn" onClick={() => setOpenTarget('rig-control')} />
+                      ),
+                    }}
+                  />
+                </p>
+              )}
+              <label className="settings-field" data-not-in-use={tciAudioOn || undefined}>
                 <span className="settings-label">{t('settings.audio.input.label')}</span>
                 <div className="settings-input-row">
                   <select
@@ -8111,6 +8190,7 @@ export function SettingsPanel({
                   </button>
                 </div>
                 {useInstead('audioIn', 'input')}
+                {tciAudioOn && <span className="settings-hint">{t('settings.audio.tci.notInUse')}</span>}
                 <span className="settings-hint">{t('settings.audio.input.hint')}</span>
                 {/* #522: with Nexus's own Flex client on, the radio's native DAX audio is a separate
                     switch, off as it ships, so the waterfall hears this input. Said here, where the
@@ -8133,7 +8213,7 @@ export function SettingsPanel({
                 )}
               </label>
 
-              <label className="settings-field">
+              <label className="settings-field" data-not-in-use={tciAudioOn || undefined}>
                 <span className="settings-label">{t('settings.audio.output.label')}</span>
                 <select
                   className="settings-input"
@@ -8148,6 +8228,7 @@ export function SettingsPanel({
                   ))}
                 </select>
                 {useInstead('audioOut', 'output')}
+                {tciAudioOn && <span className="settings-hint">{t('settings.audio.tci.notInUse')}</span>}
                 <span className="settings-hint">{t('settings.audio.output.hint')}</span>
               </label>
 

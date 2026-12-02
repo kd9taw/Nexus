@@ -437,7 +437,8 @@ the rig that ends up active.
 Most controls here are **per radio**: they belong to whichever card you pressed
 **Edit** on, not to the station. These are **station-wide** instead, one setting
 for all your radios: **Interface keys RTS on the CAT port**, **Split operation**,
-**Follow the radio's split** and **Wheel tuning sensitivity**, and under
+**Follow the radio's split**, **Read the sub receiver** and **Wheel tuning
+sensitivity**, and under
 Advanced, **Sharing port**, **Serial handshake** and **Keying line at startup**.
 Changing one while you edit another radio changes it for the radio you are
 operating too.
@@ -532,6 +533,16 @@ Baud continue across to the right.*
   transmits, Nexus will not transmit. Nexus first asks each radio whether its
   split can be read without moving it, and never asks one that cannot. Station-wide,
   like Split operation.
+- **Read the sub receiver** — for a radio with a second receiver: **On request
+  only** (the default), **Slowly** or **Off**. An IC-9700 has no way to read its
+  sub receiver without switching to it, so each read briefly selects the sub band
+  and hands it back; you see the front panel flick to Sub and back. On request
+  only reads it when you press **Read** on the SUB row and at no other time.
+  Slowly also reads it every few seconds while the dial is still (and flicks the
+  panel each time). Off never reads it, not even on Read; the SUB row says so and
+  how to turn it back on. A radio that reads its sub receiver without switching to
+  it, such as the IC-7610, is read continuously unless this is Off. The same choice
+  sits on the SUB row itself. It never changes how Nexus transmits.
 - **Wheel tuning sensitivity** — how far the dial moves per mouse-wheel notch.
   Lower it if a free-spin mouse tunes too far per flick. Applies to the frequency
   readout and the Phone/CW scope wheel.
@@ -616,6 +627,11 @@ target to copy.*
 - **Input Device (RX)** — "Sound card carrying receive audio." **Refresh**
   re-scans.
 - **Output Device (TX)** — "Sound card feeding the rig (transmit)."
+- On the **TCI** connection with **Audio over TCI** on (as it ships), a note at
+  the top of Audio says the audio comes over TCI from your SDR program, with a
+  link to that switch in Rig & CAT, and both device pickers are dimmed with "Not
+  in use: audio comes over TCI." They stay, so a choice is kept for when the
+  switch is off.
 - **Live input spectrum** — what the selected input hears, live. "Band noise
   should show as a moving floor. Confirms the RIGHT device before you leave
   Settings." Flat means no audio on that input.
@@ -2959,7 +2975,11 @@ UI-only preferences (applied live, not via Save) and the section toggles.
   (Large by 12%, Larger by 25%), the decode lists, the Call Roster and the Logbook
   included, and leaves the rest of the layout at its size. UI scale above zooms
   the whole screen instead; the two combine. The numbers drawn on the waterfall
-  and scope follow UI scale only. Remembered per computer.
+  and scope follow UI scale, and Scale digits size below. Remembered per computer.
+- **Scale digits size** — 80% to 160%, 100% to start. Makes the numbers on the
+  frequency scale under every waterfall and scope bigger or smaller, on top of
+  UI scale, and the strip they sit in grows with them. Nothing else on the
+  screen changes size. Kept with your settings, and applied when you save.
 - **Density** — Comfortable, Standard, Compact or Touch. How tightly rows and
   controls pack: Compact fits more on screen, Comfortable spaces the rows a little
   further apart than Standard. **Touch** is Comfortable with bigger places to tap
@@ -3304,6 +3324,44 @@ Drive lets another computer reach your log, but two copies of Nexus writing the
 same logbook produce a *conflicted copy*, not a merged log. Nexus warns when the
 folder looks synced — it is a guess from the folder's name, so it can miss a
 renamed one. Run one, or keep one machine's Nexus closed.
+
+### Shared station log
+
+Log from several computers into one station log: Field Day, a club station, a
+contest with more than one operator. One computer holds the log; the others log
+into it and each keeps a full copy, so worked-before, needed marks, dupes, awards
+and the Logbook read the same on every computer. A contact logged on any of them
+reaches the others within about a second. This is the safe way to share a log
+between computers, where a synced folder is not (see **One Nexus at a time**
+above).
+
+- **Share this log with my other computers** — on the computer that will hold the
+  log. It holds the station log and makes every upload from then on. Nothing
+  changes until you pair a computer for logging: at this computer, Remote over this
+  network ▸ **Pair a computer for logging** shows a code.
+- **The station's address** and **Code** — on each other computer, type the
+  station's address on this network as Remote over this network shows it there, and
+  the code it shows, then press **Log to that computer's log**. This computer's own
+  log is kept aside exactly as it was, then merged into the station log once.
+- **Stop sharing this log** — at the station. Its log stays exactly as it is; the
+  other computers keep their copies and stop receiving changes.
+- **Stop logging to the station log** — on another computer. It keeps every
+  contact, and says first if any change has not been sent yet.
+
+If the station log can't be reached, the other computers keep logging, and their
+contacts go to it in order when it is back, with nothing lost or doubled. The top
+bar shows where this computer stands (**Shared** at the station, **Station log** on
+the others, with how many changes are waiting), and so does a line in the Logbook.
+A change the station log didn't take, because it was edited or deleted on another
+computer first, is listed here, with the station's version kept.
+
+Only the computer holding the log uploads to QRZ, Club Log, eQSL and the other
+services; in contest mode it holds a computer's uploads until that computer leaves
+contest mode. DXKeeper and N3FJP stay with the computer that made the contact.
+Sharing works with Remote over this network off, and a computer paired only to log
+can never operate the station or transmit. A log whose data folder is on a network
+drive can't be shared; move it to a drive inside the computer in **Data & log
+folder** first.
 
 ### Backup & reset
 

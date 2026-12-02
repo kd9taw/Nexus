@@ -298,6 +298,8 @@ const SHARED = [
   // The date format (features/dateFormat): mirrored from settings exactly as units are, one
   // preference every window shares.
   'nexus.dateFormat',
+  // The scale digits' size (features/scaleDigits, #586): mirrored from settings as the date format is.
+  'nexus.scaleDigitsPct',
   // Logbook globe on/off (D#278): how this operator wants the Logbook to look, not a window
   // property — the same classification as units (features/logbookGlobe).
   'nexus.logbook.globe',
@@ -406,6 +408,11 @@ const SHARED = [
   'nexus.features.wizardSeen',
   // The "what moved" guide has been read (shell/whatMoved): once per person, like the wizard's mark.
   'nexus.shell.movedSeen',
+  // The one-time zoom reset on the redesigned layout's first launch was decided (useZoomResetNotice):
+  // once per install, the main window's to write. Not durable: a lost mark could only ask once more.
+  'nexus.shell.zoomResetDone',
+  // The "Make Nexus yours" card has been shown and closed (shell/makeYoursRule): once per person too.
+  'nexus.shell.lookSeen',
   // ★-pinned JS8 calls. SHARED, and NOT durable: which calls this operator is holding at the
   // top of the roster is a fact about the operator rather than a window, but it is about who is
   // on the band right now — one click to remake, meaningless tomorrow — so it does not join the
