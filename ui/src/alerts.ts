@@ -273,6 +273,12 @@ export interface NeededAlert {
   work: { message: string; snr: number; freqHz: number; tier: Tier } | null
 }
 
+/** A decode's SNR as the pop-ups print it: rounded, `+7`, `0`, `−12` (U+2212). */
+function signedDb(db: number): string {
+  const v = Math.round(db)
+  return v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0'
+}
+
 /**
  * Show one needed-station alert: its sound and its toast, with a button that works the station
  * (identical to double-clicking its decode row) when `onWork` is given and the station is known.
@@ -284,12 +290,6 @@ export interface NeededAlert {
  * still there when you look; a plain new grid is a quiet info toast with no beep (the "too chatty"
  * fix); an opted-in CQ is a beep and a short info toast.
  */
-/** A decode's SNR as the pop-ups print it: rounded, `+7`, `0`, `−12` (U+2212). */
-function signedDb(db: number): string {
-  const v = Math.round(db)
-  return v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0'
-}
-
 export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => void): void {
   const who = a.call ?? t('alerts.station')
   const where = a.entity ? t('alerts.where', { entity: a.entity }) : ''

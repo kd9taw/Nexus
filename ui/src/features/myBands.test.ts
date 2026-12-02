@@ -2,8 +2,8 @@
 //
 // MY BANDS (features/myBands.ts, #588): the station's hidden-bands list, the one row rule of the
 // boards' band filters, and the writer the Settings row and the band's own menu share.
-//   · every board’s row is 160 m to 6 m and 2 m ALWAYS, in band order, each with its count; a band with
-//     none is still there (count 0), and a band above 6 m joins the row only while it holds something;
+//   · every board's row is 160 m to 6 m and 2 m ALWAYS, in band order, each with its count; a band with
+//     none is still there (count 0), and a band outside the always-on row joins it only while it holds something;
 //   · a hidden band leaves the row, and the radio's band and a picked band never do;
 //   · hide and show round-trip through the station's settings, edited against the list it holds NOW;
 //   · the band the radio is on is never hidden;
