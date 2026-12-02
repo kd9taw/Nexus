@@ -34,7 +34,7 @@ function bandChips(alerts: NeedAlert[]): string[] {
 
 describe('#506 the Needed band chips run in band order', () => {
   it('60 m is always offered, between 80 m and 40 m', () => {
-    expect(bandChips([])).toEqual(['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m'])
+    expect(bandChips([])).toEqual(['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m'])
   })
 
   it('a band from a live alert takes its place by frequency, not the order it arrived in', () => {

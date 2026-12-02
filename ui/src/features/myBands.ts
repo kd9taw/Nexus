@@ -22,7 +22,7 @@
 //     panel-side allow-list (settings/panelSettings) and is display only.
 //   · ANY stored value reads as a clean list: only the band names `band.ts` knows, once each, low
 //     to high; an unknown name is ignored and anything that is not a list is no hidden band.
-//   · ONE ROW RULE for the three boards' band filters (`bandChipRow`): 160 m to 6 m always, in
+//   · ONE ROW RULE for the three boards' band filters (`bandChipRow`): 160 m to 6 m and 2 m always, in
 //     band order, each with how many rows the board's OTHER filters let through on it (faceted: the
 //     host counts with every filter but the band one, so a click on a chip shows exactly that many
 //     rows); a band with none is still there (the chip dims it) and still pickable.
@@ -30,8 +30,8 @@ import { useSyncExternalStore } from 'react'
 import { BAND_LABELS, bandRangeForLabel } from '../band'
 import { patchPanelSettings } from '../settings/panelSettings'
 
-/** The bands a board's filter row always offers: 160 m to 6 m. */
-export const CHIP_BANDS: readonly string[] = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m']
+/** The bands a board's filter row always offers: 160 m to 6 m, and 2 m (#594). */
+export const CHIP_BANDS: readonly string[] = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m']
 
 /** localStorage key the setting is mirrored to (App writes it on load/save). */
 export const HIDDEN_BANDS_KEY = 'nexus.hiddenBands'
@@ -188,7 +188,7 @@ export interface BandChip {
 const low = (band: string) => bandRangeForLabel(band)?.lo ?? Infinity
 
 /**
- * A board's band filter row: 160 m to 6 m always, then any other band the board holds something on,
+ * A board's band filter row: 160 m to 6 m and 2 m always, then any other band the board holds something on,
  * all in band order, each with its count. `keep` are the bands that have a chip whatever else is
  * true (a picked band, the band a pane follows): a filter with no chip empties a board that cannot
  * say why. A hidden band leaves the row unless it is the radio's band or one of `keep`.

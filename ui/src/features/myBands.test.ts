@@ -2,7 +2,7 @@
 //
 // MY BANDS (features/myBands.ts, #588): the station's hidden-bands list, the one row rule of the
 // boards' band filters, and the writer the Settings row and the band's own menu share.
-//   · every board's row is 160 m to 6 m ALWAYS, in band order, each with its count; a band with
+//   · every board’s row is 160 m to 6 m and 2 m ALWAYS, in band order, each with its count; a band with
 //     none is still there (count 0), and a band above 6 m joins the row only while it holds something;
 //   · a hidden band leaves the row, and the radio's band and a picked band never do;
 //   · hide and show round-trip through the station's settings, edited against the list it holds NOW;
@@ -54,20 +54,21 @@ beforeEach(() => {
 })
 
 describe('a board’s band filter row', () => {
-  it('shows every band from 160 m to 6 m, in order, each with its count, empty ones included', () => {
+  it('shows every band from 160 m to 6 m and 2 m, in order, each with its count, empty ones included', () => {
     // A night-time board: nobody above 20 m.
     const counts = countByBand(['40m', '40m', '20m', '80m', '40m'], (b) => b)
     const row = bandChipRow(counts, [], shows([]))
-    expect(row.map((c) => c.band)).toEqual(['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m'])
+    expect(row.map((c) => c.band)).toEqual(['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m'])
     expect(row.map((c) => c.band)).toEqual([...CHIP_BANDS])
     expect(Object.fromEntries(row.map((c) => [c.band, c.count]))).toEqual({
-      '160m': 0, '80m': 1, '60m': 0, '40m': 3, '30m': 0, '20m': 1, '17m': 0, '15m': 0, '12m': 0, '10m': 0, '6m': 0,
+      '160m': 0, '80m': 1, '60m': 0, '40m': 3, '30m': 0, '20m': 1, '17m': 0, '15m': 0, '12m': 0, '10m': 0, '6m': 0, '2m': 0,
     })
   })
 
-  it('a band outside 160 m to 6 m joins the row, in band order, only while the board holds something on it', () => {
+  it('a band outside the always-on row joins it, in band order, only while the board holds something on it', () => {
     const row = bandChipRow(countByBand(['2m', '70cm', '2200m'], (b) => b), [], shows([]))
-    expect(row.map((c) => c.band)).toEqual(['2200m', ...CHIP_BANDS, '2m', '70cm'])
+    expect(row.map((c) => c.band)).toEqual(['2200m', ...CHIP_BANDS, '70cm'])
+    expect(row.find((c) => c.band === '2m')).toEqual({ band: '2m', count: 1 })
     expect(bandChipRow(new Map(), [], shows([])).map((c) => c.band)).toEqual([...CHIP_BANDS])
   })
 
@@ -78,10 +79,12 @@ describe('a board’s band filter row', () => {
 
   it('a hidden band leaves the row even with spots on it; the radio’s band and a picked band never do', () => {
     const counts = countByBand(['12m', '20m'], (b) => b)
-    const hidden = ['60m', '12m', '10m', '6m']
+    const hidden = ['60m', '12m', '10m', '6m', '2m']
     expect(bandChipRow(counts, [], shows(hidden)).map((c) => c.band)).toEqual(['160m', '80m', '40m', '30m', '20m', '17m', '15m'])
     // The radio is on 10 m: it shows, in its place.
     expect(bandChipRow(counts, [], shows(hidden, '10m')).map((c) => c.band)).toEqual(['160m', '80m', '40m', '30m', '20m', '17m', '15m', '10m'])
+    // 2 m hides like any other always-on band.
+    expect(bandChipRow(counts, [], shows(['60m'])).map((c) => c.band)).toContain('2m')
     // 6 m is picked on this board: its chip stays, or the filter could not be seen or undone.
     expect(bandChipRow(counts, ['6m'], shows(hidden)).map((c) => c.band)).toEqual(['160m', '80m', '40m', '30m', '20m', '17m', '15m', '6m'])
   })
