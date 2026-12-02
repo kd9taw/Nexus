@@ -177,6 +177,30 @@ describe('the pointer as the fit draws it', () => {
     expect(wrapper.querySelector('.ui-menu-pointer'), 'the pointer goes with the fit').toBeNull()
   })
 
+  it('is not drawn where it would come within the gap of a stop control: the fit hands the pointer every stop', () => {
+    const { wrapper, menu, pill } = mount()
+    const release = keepClearOfStops(menu)
+    const ptr = wrapper.querySelector<HTMLElement>('.ui-menu-pointer')!
+    const drawn = pointerBox(read(wrapper, ptr), parseFloat(ptr.style.width), parseFloat(ptr.style.height) / 2)
+    // A second stop control, level with the pointer and GAP-close to it on the pill's side, wholly off the moved
+    // menu's column: the menu stands where it stood, and only the pointer's own stop guard can see this stop.
+    const near = box(drawn.left - GAP + 1 - 20, drawn.top, 20, drawn.bottom - drawn.top)
+    expect(near.right + GAP, 'the stop leaves the moved menu where it was').toBeLessThanOrEqual(390)
+    expect(meets(near, pill.getBoundingClientRect()), 'the stop is not on the pill').toBe(false)
+    const second = document.createElement('button')
+    second.setAttribute('data-stop-control', 'stop-tx-2')
+    at(second, () => near)
+    document.body.append(second)
+    window.dispatchEvent(new Event('resize'))
+    expect(menu.getBoundingClientRect().left, 'the menu still stands beside its button').toBe(390)
+    expect(wrapper.querySelector('.ui-menu-pointer'), 'no pointer within the gap of a stop').toBeNull()
+    // Taken away again, the pointer comes back: the stop, nothing else, removed it.
+    second.remove()
+    window.dispatchEvent(new Event('resize'))
+    expect(wrapper.querySelectorAll('.ui-menu-pointer').length).toBe(1)
+    release()
+  })
+
   it('never moves on its own: no animation and no transition, whatever the motion setting', () => {
     const { wrapper, menu } = mount()
     for (const motion of ['', 'reduce']) {

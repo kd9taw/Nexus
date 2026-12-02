@@ -46,6 +46,12 @@
 //      (the part of it in sight, inside whatever clips it) against the box of every stop control on screen. One that
 //      meets a stop's box is a red, named with the stop.
 // THE CONTROL: the menu planted over part of Stop TX (check 5's plant) must be caught by check 6, or it could not fail.
+//   6b. NO MENU'S POINTER STANDS WITHIN GAP OF A STOP CONTROL: a menu the fit moved off its button's column carries a
+//      small arrow back at its button (ui/src/components/ui/menuClear.ts), drawn beside the menu, not in it, and not
+//      an item, so check 6 never sees it. Every `.ui-menu-pointer` drawn, as the triangle it is (its box, its turn about
+//      its foot), against every stop control's box grown by GAP. One that meets it is a red; the pointers measured are
+//      counted in the result.
+// THE CONTROL: a pointer planted over the left of Stop TX, beside the open band menu, must be caught by check 6b.
 //
 // exit: 0 every case clear · 1 a red, or a control that could not fail · 2 a page never drew Stop TX
 import { createServer } from 'vite'
@@ -231,9 +237,7 @@ const OVERLAYS = '[role="menu"], [role="dialog"], [role="group"].panels-menu-pop
  *  offers (a menu's rows, a popover's controls), taken as the part of it in sight: cut to the window and to every
  *  ancestor that clips it, so a row scrolled out of a capped menu is not one. Half a px of tolerance: boxes that only
  *  touch do not meet. */
-const UNDER = `(() => {
-  const ITEM = '[role^="menuitem"], [role="option"], button, input, select, textarea, a[href], label'
-  const seen = (el) => {
+const SEEN = `const seen = (el) => {
     const q = el.getBoundingClientRect()
     if (q.width <= 0 || q.height <= 0) return null
     const b = { l: Math.max(q.left, 0), t: Math.max(q.top, 0), r: Math.min(q.right, innerWidth), b: Math.min(q.bottom, innerHeight) }
@@ -245,7 +249,10 @@ const UNDER = `(() => {
     }
     return b.r - b.l > 0.5 && b.b - b.t > 0.5 ? b : null
   }
-  const stops = [...document.querySelectorAll('[data-stop-control]')].filter((e) => e.closest('[hidden]') == null).map((e) => [e, seen(e)]).filter(([, b]) => b)
+  const stops = [...document.querySelectorAll('[data-stop-control]')].filter((e) => e.closest('[hidden]') == null).map((e) => [e, seen(e)]).filter(([, b]) => b)`
+const UNDER = `(() => {
+  const ITEM = '[role^="menuitem"], [role="option"], button, input, select, textarea, a[href], label'
+  ${SEEN}
   const out = []
   for (const o of document.querySelectorAll(${JSON.stringify(OVERLAYS)})) {
     if (o.closest('[hidden]') != null || o.closest('.stop-layer') != null) continue
@@ -257,6 +264,40 @@ const UNDER = `(() => {
         if (b.l < q.r - 0.5 && b.r > q.l + 0.5 && b.t < q.b - 0.5 && b.b > q.t + 0.5)
           out.push({ item: (it.getAttribute('aria-label') || it.textContent || it.className || it.tagName).trim().replace(/\s+/g, ' ').slice(0, 40), stop: s.getAttribute('data-stop-control'), box: [b.l, b.t, b.r - b.l, b.b - b.t].map(Math.round), stopBox: [q.l, q.t, q.r - q.l, q.b - q.t].map(Math.round) })
       }
+    }
+  }
+  return out
+})()`
+/** The fit's GAP (ui/src/components/ui/menuClear.ts): the clear space a menu and its pointer keep from a stop control. */
+const GAP = 4
+/** CHECK 6b: every menu pointer drawn, against every stop control's box grown by GAP. The pointer is a span turned
+ *  about the middle of its left edge (its foot) and clipped to the triangle foot-top, tip, foot-bottom (styles.css):
+ *  that triangle is rebuilt from the span's laid-out box and computed turn, and its box is what is measured. The
+ *  triangle must lie inside the span's own window box, or it was read wrong: that is a red too. Half a px of
+ *  tolerance, as check 6. */
+const POINTERS = `(() => {
+  ${SEEN}
+  const turn = (v) => {
+    const m = /^(-?[0-9.e+-]+)(deg|rad|grad|turn)$/.exec(String(v).trim())
+    if (!m) return 0
+    const n = parseFloat(m[1])
+    return m[2] === 'deg' ? (n * Math.PI) / 180 : m[2] === 'grad' ? (n * Math.PI) / 200 : m[2] === 'turn' ? n * 2 * Math.PI : n
+  }
+  const out = { pointers: 0, near: [], misread: [] }
+  for (const p of document.querySelectorAll('.ui-menu-pointer')) {
+    if (p.closest('[hidden]') != null || !p.offsetParent || p.offsetWidth <= 0) continue
+    out.pointers += 1
+    const home = p.offsetParent.getBoundingClientRect()
+    const w = p.offsetWidth, h = p.offsetHeight, a = turn(getComputedStyle(p).rotate)
+    const fx = home.left + p.offsetParent.clientLeft + p.offsetLeft, fy = home.top + p.offsetParent.clientTop + p.offsetTop + h / 2
+    const pt = ([x, y]) => [fx + x * Math.cos(a) - y * Math.sin(a), fy + x * Math.sin(a) + y * Math.cos(a)]
+    const tri = [pt([0, -h / 2]), pt([w, 0]), pt([0, h / 2])]
+    const b = { l: Math.min(...tri.map((v) => v[0])), t: Math.min(...tri.map((v) => v[1])), r: Math.max(...tri.map((v) => v[0])), b: Math.max(...tri.map((v) => v[1])) }
+    const q = p.getBoundingClientRect()
+    if (b.l < q.left - 1 || b.t < q.top - 1 || b.r > q.right + 1 || b.b > q.bottom + 1) out.misread.push({ tri: [b.l, b.t, b.r, b.b].map(Math.round), box: [q.left, q.top, q.right, q.bottom].map(Math.round) })
+    for (const [s, k] of stops) {
+      if (b.l < k.r + ${GAP} - 0.5 && b.r > k.l - ${GAP} + 0.5 && b.t < k.b + ${GAP} - 0.5 && b.b > k.t - ${GAP} + 0.5)
+        out.near.push({ stop: s.getAttribute('data-stop-control'), box: [b.l, b.t, b.r - b.l, b.b - b.t].map(Math.round), stopBox: [k.l, k.t, k.r - k.l, k.b - k.t].map(Math.round) })
     }
   }
   return out
@@ -304,7 +345,8 @@ const TRIGGERS = `[...document.querySelectorAll('[aria-haspopup]:not([aria-haspo
 const clear = (s) => s.centreEff && s.eff >= 90
 
 /** One coverage case on Operate at `win`: open trigger number `k` (or, with `plant`, the band menu and plant it over
- *  the left 40 % of Stop TX) and measure. `plant` is null, 'part' or 'part-nolayer' (the control). */
+ *  the left 40 % of Stop TX) and measure. `plant` is null, 'part' or 'part-nolayer' (the control), or 'pointer':
+ *  the band menu left where it stands and a pointer planted beside it over the left of Stop TX (check 6b's control). */
 async function cover(win, k, plant, screen = 'operate', simple = false) {
   const style = (css) => `(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
@@ -375,6 +417,26 @@ async function cover(win, k, plant, screen = 'operate', simple = false) {
     await click(at.point)
     await sleep(500)
     const opened = await evaluate(`document.querySelector(${JSON.stringify(OVERLAYS)}) != null`)
+    if (plant === 'pointer') {
+      if (!opened) return { names, error: 'the band menu did not open' }
+      // A pointer of the fit's size, its foot 2 px inside Stop TX's left edge at its middle, pointing right: a span of
+      // its own in the menu's wrapper, which the fit never touches.
+      const planted = await evaluate(`(() => {
+        const b = [...document.querySelectorAll(${JSON.stringify(STOP)})].find((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null)
+        const w = document.querySelector('[data-radix-popper-content-wrapper]')
+        if (!b || !w) return false
+        const q = b.getBoundingClientRect(), home = w.getBoundingClientRect()
+        const p = document.createElement('span')
+        p.className = 'ui-menu-pointer'
+        p.setAttribute('aria-hidden', 'true')
+        p.style.cssText = 'left: ' + (q.left + 2 - home.left) + 'px; top: ' + (q.top + q.height / 2 - 8 - home.top) + 'px; width: 12px; height: 16px; rotate: 0rad'
+        w.appendChild(p)
+        return true
+      })()`)
+      if (!planted) return { names, error: 'no Stop TX or no menu wrapper to plant a pointer in' }
+      await sleep(400)
+      return { names, pointers: await evaluate(POINTERS) }
+    }
     if (plant) {
       if (!opened) return { names, error: 'the band menu did not open' }
       // The open menu, moved over the left 40 % of Stop TX (and 4 px round it), its centre left free.
@@ -389,7 +451,7 @@ async function cover(win, k, plant, screen = 'operate', simple = false) {
       await sleep(500)
       return { names, stops, under, halts: (await evaluate('window.__probeHalts()')) - before, open: await evaluate(`document.querySelector('[role="menu"]') != null`) }
     }
-    return { names, name: names[k], opened, stops: await evaluate(COVERAGE), under: await evaluate(UNDER) }
+    return { names, name: names[k], opened, stops: await evaluate(COVERAGE), under: await evaluate(UNDER), pointers: await evaluate(POINTERS) }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -450,6 +512,7 @@ try {
   // Checks 4 and 5, and check 5's control (see the header).
   let covered = 0
   let under = 0
+  let pointers = 0
   const skipped = []
   // FT, and the four digital screens in their board frames: every overlay each offers, with every stop control clear.
   for (const [screen, win] of [...COVER_SCREENS.flatMap((sc) => sizesOf(sc).map((w) => [sc, w])), ...SIMPLE_COVER_SCREENS.flatMap((sc) => SIMPLE_COVER_SIZES.map((w) => [sc, { ...w, simple: true }]))]) {
@@ -491,6 +554,12 @@ try {
         console.error(`menustop-probe: RED at ${screen} ${win.name} with "${r.name}" open — ${r.under.length} of its items under a stop control: ${r.under.slice(0, 4).map((u) => `"${u.item}" ${JSON.stringify(u.box)} under ${u.stop} ${JSON.stringify(u.stopBox)}`).join('; ')}`)
         code = code || 1
       }
+      pointers += r.pointers.pointers
+      if (r.pointers.pointers) console.log(`menustop-probe: POINTER ${screen} ${win.name} "${r.name}": ${JSON.stringify(r.pointers)}`)
+      if (r.pointers.near.length || r.pointers.misread.length) {
+        console.error(`menustop-probe: RED at ${screen} ${win.name} with "${r.name}" open — its pointer ${r.pointers.misread.length ? `could not be read (${JSON.stringify(r.pointers.misread)})` : `within ${GAP} px of a stop control: ${r.pointers.near.map((u) => `${JSON.stringify(u.box)} near ${u.stop} ${JSON.stringify(u.stopBox)}`).join('; ')}`}`)
+        code = code || 1
+      }
     }
     if (win.simple) continue
     const p = await cover(win, 0, 'part', screen)
@@ -513,6 +582,12 @@ try {
       console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — a menu planted over part of Stop TX has no item under it by check 6; check 6 cannot fail`)
       code = code || 1
     }
+    const pp = await cover(win, 0, 'pointer', screen)
+    console.log(`menustop-probe: CONTROL pointer ${screen} ${win.name}: ${JSON.stringify(pp)}`)
+    if (pp.error || !pp.pointers.near.some((u) => u.stop === 'stop-tx') || pp.pointers.misread.length) {
+      console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — a pointer planted over Stop TX was not caught by check 6b (${pp.error ?? JSON.stringify(pp.pointers)}); check 6b cannot fail`)
+      code = code || 1
+    }
     const c = await cover(win, 0, 'part-nolayer', screen)
     console.log(`menustop-probe: CONTROL part-nolayer ${screen} ${win.name}: ${JSON.stringify(c)}`)
     const ctx = c.stops?.find((s) => s.stop === 'stop-tx' && s.raw < 90)
@@ -524,13 +599,13 @@ try {
   // Every case must run: a band pill the probe cannot find (a renamed trigger) would otherwise shrink it to Help.
   const all = SIZES.length * SCREENS.length * MENUS.length
   if (PART) {
-    console.log(`menustop-probe: PARTIAL (MENUSTOP_COVER=${PART.join(',')}) — ${covered} overlays opened, ${under} with an item under a stop control; exit ${code || 3}`)
+    console.log(`menustop-probe: PARTIAL (MENUSTOP_COVER=${PART.join(',')}) — ${covered} overlays opened, ${under} with an item under a stop control, ${pointers} menu pointers measured; exit ${code || 3}`)
     code = code || 3
   } else if (ran !== all) {
     console.error(`menustop-probe: ${ran} of ${all} cases ran`)
     code = code || 1
   }
-  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT at ${FLOOR.name} too) left every stop control clear and no item under one, the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), and a menu over part of Stop TX was mirrored at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
+  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT at ${FLOOR.name} too) left every stop control clear and no item under one (${pointers} menu pointers drawn, none within ${GAP} px of a stop control), the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), and a menu over part of Stop TX was mirrored at each, and a pointer planted over Stop TX caught at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

@@ -242,8 +242,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         same plant minus the stop layer as the control; and on Phone, CW, FT and the
                         digital screens at those windows (FT at 1366×768 too), no item of an open
                         menu or popover stands under a stop control's box, with the planted menu as
-                        the control that must be caught (ui/probe/menustop-probe.mjs; it builds
-                        nothing)
+                        the control that must be caught, and no menu's pointer stands within the gap
+                        of one, with a pointer planted over Stop TX as the control
+                        (ui/probe/menustop-probe.mjs; it builds nothing)
   --desktop topbar      the shell's bars on the FT screen and on CW at the common full-screen sizes
                         and 125/150 % on a 1080p screen, without and with a status-lane message,
                         asserting the message changes neither the bar's height nor the line any
