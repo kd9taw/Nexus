@@ -355,8 +355,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         not parked and a box over the dock must each be caught (controls)
                         (ui/probe/radioframe-probe.mjs; it builds nothing)
   --desktop boardeditwide   the same probe as boardedit at its last two sizes, 3440×1440 and the smallest window
-  --desktop boardeditlangs  the same probe's nine-language block alone: on FT at 1366×768 and the smallest window the
-                        edit bar's buttons and the Add panel list fit in every language
+  --desktop boardeditlangs  the same probe's nine-language block alone: on FT at 1366×768, the smallest window,
+                        1600×900 and 3840×2160 at 175 % the edit bar's buttons and the Add panel list fit in every
+                        language; at the last two (where Arrange is drawn) the row is one line with Arrange whole
   --desktop boardedit4k     the same probe on FT, Phone and CW at 3840×2160 at 175 % (a low-vision set-up: 2194×1234
                         to lay out in), where a board's handles have to be big enough and its columns arrangeable
   --desktop boardedit   (run as three: this one is the first two sizes, 1366×768 and 1920×1080; see boardeditwide

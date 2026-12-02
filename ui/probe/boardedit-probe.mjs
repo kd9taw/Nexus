@@ -1082,17 +1082,37 @@ let coverControl = null
 // the nine languages: in edit mode every button of the edit bar is whole inside the bar and the window (a longer word
 // may not push Done out of reach), the second row is no taller and Stop TX stands where it stood; and with the palette
 // open, its title, its close button and its search box are inside the drawer and no row of it is cut sideways.
+// ALSO AT TWO SIZES WHERE ARRANGE IS DRAWN (1600×900, and the tester's 4K at 175 %: both lg, where the row gains the
+// Arrange button the two sizes above hide): before edit mode the row is ONE line, is not cut sideways, nothing in it
+// stands outside the window, and Arrange is drawn, whole, uncut and topmost. (The one-line check is held only there:
+// at the smallest window FT's row in Italian and Russian takes two lines, as it did before boards could be edited.)
 const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 let languageRows = 0
 // A run of its own (`--desktop boardeditlangs` sets BOARDEDIT_LANGS=all with no screens): the screens' rows alone take
 // most of a CI shard's time for one probe, and eighteen more pages put the whole past it.
 const LANGS = process.env.BOARDEDIT_LANGS
+const ARRANGE_SIZES = [screenAt(1600, 900, 100), UHD_175]
+const LANG_SIZES = [FLOOR, BELOW_FLOOR, ...ARRANGE_SIZES]
+let arrangeRows = 0
 if (LANGS) {
-  for (const loc of LOCALES.filter((l) => LANGS === 'all' || LANGS.split(',').includes(l))) for (const size of [FLOOR, BELOW_FLOOR]) {
+  for (const loc of LOCALES.filter((l) => LANGS === 'all' || LANGS.split(',').includes(l))) for (const size of LANG_SIZES) {
     const at = `FT ${size.name} [${loc}]`
     const p = await openPage('operate', 'ft', size, null, loc)
     try {
       if (!p.ok) { never++; console.log(`NEVER DREW ${at}`); continue }
+      if (ARRANGE_SIZES.includes(size)) {
+        // One line: no visible child of the row stands wholly below another (the top of one at or under the other's foot).
+        const row = await p.evaluate(`(() => { const r = document.querySelector('.shell-row'); if (!r) return null; const kids = [...r.children].filter((k) => { const b = k.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(k).display !== 'none' }).map((k) => ({ k, b: k.getBoundingClientRect() })); const below = kids.some((a) => kids.some((c) => c.b.top >= a.b.bottom - 1)); const out = kids.filter(({ b }) => b.left < -0.5 || b.right > innerWidth + 0.5).map(({ k }) => k.className); const a = r.querySelector('.board-arrange-btn'); const ab = a && getComputedStyle(a).display !== 'none' ? a.getBoundingClientRect() : null; const t = ab ? document.elementFromPoint(ab.left + ab.width / 2, ab.top + ab.height / 2) : null; return { below, sideways: r.scrollWidth > r.clientWidth + 1, out, arrange: ab && ab.width > 0 ? { whole: ab.left >= -0.5 && ab.right <= innerWidth + 0.5, cut: a.scrollWidth > a.clientWidth + 1, top: t === a || a.contains(t) } : null } })()`)
+        if (!row) red(`${at}: no shell row`)
+        else {
+          if (row.below) red(`${at}: the shell row takes more than one line`)
+          if (row.sideways) red(`${at}: the shell row is cut sideways`)
+          if (row.out.length) red(`${at}: in the shell row ${row.out.join(', ')} stands outside the window`)
+          if (!row.arrange) red(`${at}: the case is vacuous: Arrange is not drawn at a size where it is offered`)
+          else if (!row.arrange.whole || row.arrange.cut || !row.arrange.top) red(`${at}: Arrange is ${!row.arrange.whole ? 'not whole in the window' : row.arrange.cut ? 'cut short' : 'covered'}`)
+          else arrangeRows++
+        }
+      }
       const before = await p.evaluate('window.__be.boxes()')
       const began = await p.evaluate(`import('/src/components/boardEditSession.ts').then((m) => m.enterBoardEdit('ft'))`)
       await sleep(600)
@@ -1115,8 +1135,8 @@ if (LANGS) {
       await p.close()
     }
   }
-  console.log(`languages: the edit bar and the palette read in ${languageRows} of ${LOCALES.length * 2} language-and-size rows`)
-  if (LANGS === 'all' && languageRows < LOCALES.length * 2) { reds.push('the case is vacuous or short: not every language was read at both sizes'); console.log('RED ' + reds.at(-1)) }
+  console.log(`languages: the edit bar and the palette read in ${languageRows} of ${LOCALES.length * LANG_SIZES.length} language-and-size rows; the row one line with Arrange whole in ${arrangeRows} of ${LOCALES.length * ARRANGE_SIZES.length}`)
+  if (LANGS === 'all' && (languageRows < LOCALES.length * LANG_SIZES.length || arrangeRows < LOCALES.length * ARRANGE_SIZES.length)) { reds.push('the case is vacuous or short: not every language was read at every size'); console.log('RED ' + reds.at(-1)) }
 }
 
 await browser.stop?.()
