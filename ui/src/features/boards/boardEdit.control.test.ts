@@ -359,6 +359,8 @@ describe('every factory board, every arrangement, every panel (generated)', () =
     expect(cases.length).toBeGreaterThan(8)
   })
 
+  // Thousands of engine edits, each through the gate: 3.6 s on an idle box, 5.8 s on a CI runner, past the 5 s
+  // default. The bound is for a sweep that has stopped, not for one that is working.
   it('swap and edge resize: every answer passes the gate, round-trips, leaves no slot uncovered that was covered, and touches one size', () => {
     let swaps = 0
     let edges = 0
@@ -395,7 +397,7 @@ describe('every factory board, every arrangement, every panel (generated)', () =
     }
     expect(swaps).toBeGreaterThan(100)
     expect(edges).toBeGreaterThan(100)
-  })
+  }, 30_000)
 })
 
 describe('arrange for this size over the factory boards (generated)', () => {
