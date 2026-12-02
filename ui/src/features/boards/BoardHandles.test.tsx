@@ -483,6 +483,35 @@ describe('a board of the operator’s own, outside edit mode', () => {
     }
   })
 
+  it('an edge dragged INTO the neighbour keeps its handle: the pointer passing over the next panel does not take the drag away, and the release changes the board', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const was = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return { x: 0, y: 0, left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300, toJSON: () => ({}) }
+    }
+    try {
+      const { container } = render(frame())
+      const resize = vi.fn((_k: string, by: Record<string, number>, _at: BoardEditAt, _opts?: { line?: boolean; dry?: boolean }): ResizeOutcome | null => ({ size: size({ units: 8 + (by.right ?? 0) }), across: null }))
+      act(() => setLiveGestures('ft', live({ resize }).g))
+      fireEvent.pointerOver(container.querySelector(`.board-widget[data-item="${F1}"] .pane-body`)!)
+      const right = container.querySelector<HTMLElement>(`.board-edit-handle[data-handle-of="${F1}"][data-handle="right"]`)!
+      expect(right, 'the case is vacuous: no right handle').not.toBeNull()
+      fireEvent.pointerDown(right, { button: 0, clientX: 100, clientY: 100 })
+      pointer('pointermove', 400, 100)
+      // Every "make this panel bigger" drag passes over the neighbour on its way.
+      fireEvent.pointerOver(container.querySelector(`.board-widget[data-item="${F2}"] .pane-body`)!)
+      expect(right.isConnected, 'the handle in flight went when the pointer passed over the neighbour').toBe(true)
+      expect(container.querySelector(`.board-edit-handle[data-handle-of="${F2}"]`), 'the neighbour took the handles mid-drag').toBeNull()
+      pointer('pointerup', 400, 100)
+      expect(resize.mock.calls.filter((c) => c[3]?.dry !== true).map((c) => c[0]), 'the release changed nothing').toEqual([F1])
+      // Once it is let go the pointer's panel takes the handles again.
+      fireEvent.pointerOver(container.querySelector(`.board-widget[data-item="${F2}"] .pane-body`)!)
+      expect(container.querySelector(`.board-edit-handle[data-handle-of="${F2}"]`)).not.toBeNull()
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = was
+    }
+  })
+
   it('a double-click on a title bar’s empty space asks for edit mode, of this place; on a control in it, or in a panel’s content, it asks for nothing', () => {
     document.documentElement.dataset.viewport = 'lg'
     const asked = vi.fn()

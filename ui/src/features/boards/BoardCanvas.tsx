@@ -316,8 +316,10 @@ export function BoardCanvas({
   // the keyboard is on, whose handles are drawn.
   const liveAt = useMemo<BoardEditAt | null>(() => (!edit && live && resolved.tier ? { region: 'canvas', tier: resolved.tier, ...(win.width != null ? { canvas: { widthPx: win.width, fontPx: win.fontPx } } : {}) } : null), [edit, live, resolved.tier, win.width, win.fontPx])
   const [hot, setHot] = useState<string | null>(null)
+  // A handle's drag in flight keeps its panel hot: the pointer passes over the neighbour on every "make this panel
+  // bigger" drag, and a new hot panel would take the handle, and the drag with it, away (as `onPointerLeave` below).
   const onHot = (e: SyntheticEvent) => {
-    if (!liveAt || !(e.target instanceof Element) || e.target.closest('.board-edit-handle')) return
+    if (!liveAt || !(e.target instanceof Element) || e.target.closest('.board-edit-handle') || document.body.classList.contains('resizing')) return
     const w = e.target.closest<HTMLElement>('.board-widget')
     const key = w && catalog.get(w.dataset.widget ?? '')?.fixed !== true ? (w.dataset.item ?? null) : null
     setHot((was) => (was === key ? was : key))

@@ -43,7 +43,8 @@
 //       gestures (the head does not); the panel under the pointer gets thin handles, all inside the canvas, none over
 //       the strip or the dock; a panel carried by its title bar across Stop TX and the dock draws nothing over them and
 //       drops nothing there, and dropped on another panel changes the board with one line whose Undo puts it back; a
-//       handle dragged far both ways moves nothing of the strip, the dock or the row; ON THE AIR no handle is drawn
+//       handle dragged far both ways moves nothing of the strip, the dock or the row, keeps its drag while the pointer
+//       crosses the next panel, and its release after a step changes the board; ON THE AIR no handle is drawn
 //       and a title bar pressed and carried moves nothing; with the layout locked the canvas takes nothing;
 //   (q) IN EVERY ONE OF THE NINE LANGUAGES, on FT at the floor and at the smallest window: every button of the edit
 //       bar is whole and reachable, the row is no taller and Stop TX stands where it stood; the palette's title, close
@@ -417,6 +418,7 @@ let gearRows = 0
 let handlesDragged = 0
 let liveRows = 0
 let liveDrops = 0
+let liveResizes = 0
 let holeRows = 0
 let carried = 0
 let parkedRows = 0
@@ -931,8 +933,17 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
             const held = await p.evaluate('window.__be.boxes()')
             for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], held[part])) red(`${at}: outside edit mode, with a handle of "${h0.of}" held, the ${part} moved`)
             if (!(await p.evaluate('window.__be.stop()')).top) red(`${at}: outside edit mode, with a handle of "${h0.of}" held, Stop TX is covered`)
+            // The drag is still the handle's (the pointer passing over the neighbour must not take it away), and where it
+            // moved a step the release changes the board.
+            const inFlight = await p.evaluate(`(() => { const h = document.querySelector('.board-edit-handle[data-dragging][data-handle-of=${JSON.stringify(h0.of)}]'); return h ? { moved: !!h.style.transform } : null })()`)
+            if (!inFlight) red(`${at}: outside edit mode the ${h0.id} handle of "${h0.of}" dragged ${dir > 0 ? 'forwards' : 'backwards'} went in flight: the drag died`)
+            const a0 = await p.evaluate('window.__be.arrangement()')
             await m('mouseReleased', far(3000), 0)
             await sleep(350)
+            if (inFlight?.moved) {
+              if ((await p.evaluate('window.__be.arrangement()')) === a0) red(`${at}: outside edit mode the ${h0.id} handle of "${h0.of}" dragged ${dir > 0 ? 'forwards' : 'backwards'} showed a step and its release changed nothing`)
+              else liveResizes++
+            }
             const now = await p.evaluate('window.__be.boxes()')
             for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: outside edit mode, a handle of "${h0.of}" dragged to its limit moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
             const ov = await p.evaluate('window.__be.overlaps()')
@@ -1115,7 +1126,8 @@ await rm(STUB_API, { force: true })
 
 console.log(`handles: ${handlesDragged} drags to a limit, ${handleMoves} of them changed the board`)
 if (rows > 0 && handleMoves === 0) { reds.push('the case is vacuous: no handle was dragged anywhere'); console.log('RED ' + reds.at(-1)) }
-console.log(`outside edit mode: gestures read on ${liveRows} rows, ${liveDrops} drops changed the board (each undone by its line); VFO B's gap closed on ${holeRows} rows`)
+console.log(`outside edit mode: gestures read on ${liveRows} rows, ${liveResizes} handle drags and ${liveDrops} drops changed the board (each undone by its line); VFO B's gap closed on ${holeRows} rows`)
+if (rows > 0 && liveRows > 0 && liveResizes === 0) { reds.push('the case is vacuous: no handle dragged outside edit mode changed the board anywhere'); console.log('RED ' + reds.at(-1)) }
 if (rows > 0 && (liveRows === 0 || liveDrops === 0)) { reds.push('the case is vacuous: no panel was carried and dropped outside edit mode anywhere'); console.log('RED ' + reds.at(-1)) }
 console.log(`drags: a panel carried across the strip and the dock on ${carried} rows, ${drops} drops changed the board`)
 if (rows > 0 && (carried === 0 || drops === 0)) { reds.push('the case is vacuous: no panel was carried and dropped anywhere'); console.log('RED ' + reds.at(-1)) }
