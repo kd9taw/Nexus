@@ -189,6 +189,7 @@ export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: R
       onSelect: () =>
         void setTimeout(() => {
           ref.current?.focus({ preventScroll: true })
+          ref.current?.scrollIntoView?.({ block: 'nearest' })
           pickUp()
         }, 0),
     },

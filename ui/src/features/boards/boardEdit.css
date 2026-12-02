@@ -160,7 +160,9 @@
 }
 /* A PANEL'S HANDLES (features/boards/BoardHandles). The box is the hit area; what is seen is a 4 px bar along its
    middle (a corner: a bracket), in the accent over a line of the page's own colour, so it reads over a waterfall or a
-   map in both themes. A handle at its limit is hatched as well as said; one that cannot move is hollow and says so. */
+   map in both themes. A handle at its limit is hatched as well as said; one that cannot move is hollow and says so.
+   Outside Arrange the bar is the same full-strength accent: drawn fainter it fell under the 3:1 a control needs in the
+   light theme (about 2.3:1). It stays thin there by its hit area (BoardHandles `HANDLE_HIT_LIVE_PX`), not its paint. */
 .be-handle::before {
   content: '';
   position: absolute;
@@ -183,9 +185,6 @@
 .be-handle[data-axis='xy']::before {
   inset: calc(50% - 5px);
   border-radius: 50%;
-}
-.be-handle[data-live]::before {
-  opacity: 0.55;
 }
 .be-handle:hover::before,
 .be-handle[data-dragging]::before {
