@@ -110,3 +110,41 @@ describe('the band row shows every band', () => {
     expect(screen.queryByText('K1ABC')).not.toBeNull()
   })
 })
+
+// FACETED COUNTS: a chip counts with every filter but the band one applied, so clicking it shows
+// exactly that many rows. Hide worked (on by default) used to leave "20m 2" over 1 row.
+describe('a band chip counts what the other filters let through', () => {
+  const spotOn = (freqKhz: number, activator: string, huntedToday: boolean): OtaSpot => ({ ...spot20m, freqKhz, activator, huntedToday })
+  const calls = ['K1ABC', 'K2DEF', 'K3GHI', 'K4JKL', 'K5MNO']
+  const rows = () => calls.filter((c) => screen.queryByText(c) !== null).length
+
+  beforeEach(() => {
+    localStorage.removeItem('nexus.ota.bandFilter')
+    localStorage.removeItem('nexus.hiddenBands')
+  })
+
+  it('Hide worked holds rows back, and each chip says what one click on it shows', async () => {
+    api.getOtaSpots.mockImplementation(async (program: string) =>
+      program === 'POTA'
+        ? [
+            spotOn(14_244, 'K1ABC', false),
+            spotOn(14_300, 'K2DEF', true),
+            spotOn(7_180, 'K3GHI', false),
+            spotOn(7_190, 'K4JKL', true),
+            spotOn(7_200, 'K5MNO', false),
+          ]
+        : [],
+    )
+    render(<PotaSotaView snap={snap} onHunt={vi.fn()} onSnap={vi.fn()} />)
+    await waitFor(() => expect(screen.queryByText('K1ABC')).not.toBeNull())
+    const count = (band: string) => chip(band)!.dataset.count
+    expect(count('20m')).toBe('1')
+    expect(count('40m')).toBe('2')
+    for (const band of ['20m', '40m']) {
+      const says = Number(count(band))
+      fireEvent.click(chip(band)!)
+      expect(rows(), `${band} said ${says}`).toBe(says)
+      fireEvent.click(chip(band)!)
+    }
+  })
+})

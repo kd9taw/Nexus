@@ -7249,6 +7249,8 @@ export const JA: PartialCatalog = {
   "myBands.menu.hide": "{{band}} を隠す",
   "myBands.menu.onIt": "無線機が {{band}} にあるため、常に表示されます",
   "myBands.menu.showAll": "すべてのバンドを表示",
+  "myBands.menu.last": "{{band}} はここに表示される最後のバンドなので残ります",
+  "myBands.allHidden": "すべてのバンドが非表示です",
   "settings.station.myBands.label": "使うバンド",
   "settings.station.myBands.hint": "使わないバンドのチェックを外すと、バンドボタン、メニュー、フィルターから消えます。バンドを右クリックしても隠せます。無線機のバンドは常に表示されます。",
   "settings.workspace.density.label": "表示密度",

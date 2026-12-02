@@ -440,9 +440,6 @@ export function NeededPanel({
   // Entity centres — the only geometry a need alert can offer, since it carries no grid.
   const centroids = useEntityCentroids()
 
-  // How many alerts the board holds on each band, for the band chips (BandFilterChips): one list
-  // in band order, low to high (#506), 160 m to 6 m always there.
-  const bandCounts = useMemo(() => countByBand(alerts, (a) => a.band), [alerts])
 
   const toggleNeedType = useCallback((value: NeedTypeFilter) => {
     setFilters((prev) => {
@@ -515,6 +512,14 @@ export function NeededPanel({
     MODE_CLASSES.some((c) => !filters.modes[c]) ||
     filters.licensedOnly ||
     filters.states.length > 0
+
+  // How many alerts each band holds for the band chips (BandFilterChips): one list in band order,
+  // low to high (#506), 160 m to 6 m always there. FACETED: every filter but the band one, so a
+  // click on a chip shows exactly as many rows as it says.
+  const bandCounts = useMemo(
+    () => countByBand(filterAlerts(alerts, { ...filters, bands: [] }, query), (a) => a.band),
+    [alerts, filters, query],
+  )
 
   const rows = useMemo(() => {
     const filtered = filterAlerts(alerts, filters, query)

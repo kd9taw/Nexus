@@ -2,25 +2,28 @@
 //
 // A row used to offer only the bands with a spot on them right now (POTA/SOTA), so at night 12 m,
 // 10 m and 6 m vanished and the row looked broken. Now every board's row is the same
-// (features/myBands `bandChipRow`): 160 m to 6 m ALWAYS, in band order, each chip with how many the
-// board holds on that band; a band with none is DIMMED (a dashed outline and faint ink, so it is not
-// colour alone) and still pickable. A picked band always has its chip.
+// (features/myBands `bandChipRow`): 160 m to 6 m ALWAYS, in band order, each chip with how many rows
+// the board's other filters let through on that band (faceted, so a click shows exactly that many);
+// a band with none is DIMMED (a dashed outline and faint ink, so it is not colour alone) and still
+// pickable. A picked band always has its chip.
 //
 // The host keeps what is its own: the row's wrapper and label, what "picked" means, and what a click
 // does. This draws the chips, and gives each the band's menu (BandHideMenu: Hide / Show all bands, on
 // a right-click, a long press, the Menu key or Shift+F10). A band the station has hidden leaves the
-// row unless it is the radio's band or one of `keep`.
+// row unless it is the radio's band or one of `keep`; a row left with no band says "All bands
+// hidden" with a Show all bands button (BandHideMenu `AllBandsHidden`).
 //
 // A chip's accessible NAME and its text are the band alone, as they always were; the count is
 // `data-count`, drawn after the band by the sheet (`.band-chip-counted::after`) and said by the title.
 //
 // ⚠️ Born migrated (i18n/hardcoded-strings.test.ts): band names are invariant tokens.
 import { bandChipRow, useMyBands } from '../features/myBands'
-import { useBandHideMenu } from './BandHideMenu'
+import { AllBandsHidden, useBandHideMenu } from './BandHideMenu'
 import { t } from '../i18n'
 
 interface Props {
-  /** How many the board holds on each band (features/myBands `countByBand`). */
+  /** How many rows each band holds with every filter of the board's but the band one applied
+   *  (features/myBands `countByBand`): a click on a chip then shows exactly that many. */
   counts: ReadonlyMap<string, number>
   /** Bands that have a chip whatever else is true: the picked ones, the band a pane follows. */
   keep: readonly string[]
@@ -34,10 +37,12 @@ interface Props {
 
 export function BandFilterChips({ counts, keep, chipClass, active, onToggle, title }: Props) {
   const my = useMyBands()
-  const menu = useBandHideMenu()
+  const row = bandChipRow(counts, keep, my)
+  const menu = useBandHideMenu(row.map((c) => c.band))
+  if (row.length === 0) return <AllBandsHidden />
   return (
     <>
-      {bandChipRow(counts, keep, my).map(({ band, count }) => {
+      {row.map(({ band, count }) => {
         const lit = active(band)
         const says = count > 0 ? t('myBands.chip.count', { band, count }) : t('myBands.chip.empty', { band })
         const own = title?.(band)

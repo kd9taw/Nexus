@@ -11553,6 +11553,8 @@ export const EN = {
   'myBands.menu.hide': 'Hide {{band}}',
   'myBands.menu.onIt': 'The radio is on {{band}}, so it always shows',
   'myBands.menu.showAll': 'Show all bands',
+  'myBands.menu.last': '{{band}} is the last band shown here, so it stays',
+  'myBands.allHidden': 'All bands hidden',
   'settings.station.myBands.label': 'My bands',
   'settings.station.myBands.hint': 'Untick a band you never use: it leaves the band buttons, menus and filters. Right-clicking a band hides it too. The radio’s band always shows.',
   'settings.workspace.density.label': 'Density',

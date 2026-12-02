@@ -35,7 +35,10 @@ import {
   showAllBands,
   showBand,
 } from './myBands'
+import { BAND_LABELS } from '../band'
 
+/** A surface that shows every band: only the band itself is in question. */
+const ALL = BAND_LABELS
 const shows = (hidden: string[], rig = '') => ({ shows: (b: string) => bandShows(b, hidden, rig) })
 
 beforeEach(() => {
@@ -112,8 +115,8 @@ describe('the hidden list reads clean whatever was stored', () => {
 
 describe('hiding and showing a band', () => {
   it('round-trips through the station’s settings, and nothing else in them changes', async () => {
-    expect(await hideBand('12m')).toBe(true)
-    expect(await hideBand('60m')).toBe(true)
+    expect(await hideBand('12m', ALL)).toBe(true)
+    expect(await hideBand('60m', ALL)).toBe(true)
     expect(api.current).toEqual({ hiddenBands: ['60m', '12m'], licenseClass: 'general', mycall: 'KD9TAW' })
     expect(getHiddenBands()).toEqual(['60m', '12m'])
     expect(JSON.parse(localStorage.getItem(HIDDEN_BANDS_KEY)!)).toEqual(['60m', '12m'])
@@ -128,30 +131,39 @@ describe('hiding and showing a band', () => {
   it('edits the list the station holds now, not this window’s copy', async () => {
     // Another window hid 10 m since this one last heard.
     api.current = { ...api.current, hiddenBands: ['10m'] }
-    await hideBand('6m')
+    await hideBand('6m', ALL)
     expect(api.current.hiddenBands).toEqual(['10m', '6m'])
   })
 
   it('never hides the band the radio is on: nothing is written', async () => {
     setRigBand('20m')
-    expect(await hideBand('20m')).toBe(false)
+    expect(await hideBand('20m', ALL)).toBe(false)
     expect(api.setSettings).not.toHaveBeenCalled()
     expect(getHiddenBands()).toEqual([])
     // A band hidden first and tuned to later still shows while the radio is there.
     setRigBand('')
-    await hideBand('20m')
+    await hideBand('20m', ALL)
     expect(bandShows('20m', getHiddenBands(), '')).toBe(false)
     expect(bandShows('20m', getHiddenBands(), '20m')).toBe(true)
   })
 
+  it('never hides the last band a surface still shows: nothing is written', async () => {
+    // A grid that shows only 12 m now (the rest hidden, the radio's band unknown).
+    expect(await hideBand('12m', ['12m'])).toBe(false)
+    expect(api.setSettings).not.toHaveBeenCalled()
+    expect(getHiddenBands()).toEqual([])
+    // CONTROL: with another band still shown there, it hides.
+    expect(await hideBand('12m', ['12m', '10m'])).toBe(true)
+  })
+
   it('refuses a band name it does not know', async () => {
-    expect(await hideBand('11m')).toBe(false)
+    expect(await hideBand('11m', ALL)).toBe(false)
     expect(api.setSettings).not.toHaveBeenCalled()
   })
 
   it('a save that fails puts the band back and rejects', async () => {
     api.setSettings.mockRejectedValueOnce(new Error('disk full'))
-    await expect(hideBand('12m')).rejects.toThrow('disk full')
+    await expect(hideBand('12m', ALL)).rejects.toThrow('disk full')
     expect(getHiddenBands()).toEqual([])
   })
 })

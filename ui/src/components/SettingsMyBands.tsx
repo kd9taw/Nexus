@@ -18,6 +18,7 @@ const failed = () => pushToast(t('settings.save.failed'), 'error')
 
 export function SettingsMyBands({ readOnly = false }: { readOnly?: boolean }) {
   const my = useMyBands()
+  const shownHere = BAND_LABELS.filter((b) => my.shows(b))
   return (
     <div className="settings-field settings-my-bands">
       {/* Show all bands rides on the label's line, not one of its own: the Station tab is already
@@ -39,6 +40,8 @@ export function SettingsMyBands({ readOnly = false }: { readOnly?: boolean }) {
         {BAND_LABELS.map((band) => {
           const listed = my.hidden.includes(band)
           const onIt = band === my.rigBand
+          // The last band still ticked stays: a station with no band left has nothing to offer.
+          const last = !listed && shownHere.every((b) => b === band)
           return (
             <button
               key={band}
@@ -48,9 +51,9 @@ export function SettingsMyBands({ readOnly = false }: { readOnly?: boolean }) {
               data-band={band}
               data-on-it={onIt && !listed ? '' : undefined}
               // The radio's band cannot be unticked; one already on the list can be ticked back.
-              disabled={readOnly || (onIt && !listed)}
-              title={onIt ? t('myBands.menu.onIt', { band }) : undefined}
-              onClick={() => void (listed ? showBand(band) : hideBand(band)).catch(failed)}
+              disabled={readOnly || (onIt && !listed) || last}
+              title={onIt ? t('myBands.menu.onIt', { band }) : last ? t('myBands.menu.last', { band }) : undefined}
+              onClick={() => void (listed ? showBand(band) : hideBand(band, shownHere)).catch(failed)}
             >
               {band}
             </button>
@@ -58,6 +61,7 @@ export function SettingsMyBands({ readOnly = false }: { readOnly?: boolean }) {
         })}
       </div>
       <span className="settings-hint">{t('settings.station.myBands.hint')}</span>
+      {readOnly && <span className="settings-hint">{t('settings.stationProfiles.atStation')}</span>}
     </div>
   )
 }

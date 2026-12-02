@@ -397,17 +397,6 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     )
   }, [logTick, program, observed, fetched])
 
-  // How many the board holds on each band, for the band chips (BandFilterChips): every band from
-  // 160 m to 6 m always has one, dimmed while nobody is on it. Of the chosen programme only, so a
-  // stale spot of the last one (see `inScope`) is not counted on this one's chips.
-  const bandCounts = countByBand(
-    spots.filter((s) => program === 'Both' || s.program === program),
-    (s) => {
-      const b = bandFromKhz(s.freqKhz)
-      return b === '?' ? null : b
-    },
-  )
-
   // Derive the set of distinct modes in the current spot list.
   const availableModes = (() => {
     const seen = new Set<string>()
@@ -447,17 +436,18 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     setCountryFilter('All')
   }
 
-  // Filter + sort
-  const inScope = spots.filter((s) => {
+  // Filter + sort. `unbanded` is every filter of these but the band one, for the band chips' counts.
+  const unbanded = spots.filter((s) => {
     // Always honor the selected program — guards against stale spots lingering from the
     // previous program during an in-flight re-fetch (the "I'm on SOTA but still see POTA"
     // bug), and any mixed array. 'Both' shows everything.
     if (program !== 'Both' && s.program !== program) return false
-    if (bandFilter.length > 0 && !bandFilter.includes(bandFromKhz(s.freqKhz))) return false
     if (modeFilter !== 'All' && spotDisplayMode(s.mode) !== modeFilter) return false
     if (!atPlace(s)) return false
     return true
   })
+  const inScope =
+    bandFilter.length > 0 ? unbanded.filter((s) => bandFilter.includes(bandFromKhz(s.freqKhz))) : unbanded
   // The chip renders only when the rows can ANSWER: an observed station's feed carries no flag,
   // and a board that cannot tell hides nothing rather than guessing.
   const canHideWorked = spots.some((s) => typeof s.huntedToday === 'boolean')
@@ -476,6 +466,17 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     applyOnlyNew ? unworked.filter((s) => s.newPark !== false) : unworked,
     sortKey,
     sortAsc,
+  )
+  // How many each band holds for the band chips (BandFilterChips): every band from 160 m to 6 m
+  // always has one, dimmed while nobody is on it. FACETED: every filter above but the band one
+  // (programme, mode, place, Hide worked, Only new), so a click on a chip shows exactly as many
+  // rows as it says.
+  const bandCounts = countByBand(
+    unbanded.filter((s) => !(hideWorked && s.huntedToday === true) && !(applyOnlyNew && s.newPark === false)),
+    (s) => {
+      const b = bandFromKhz(s.freqKhz)
+      return b === '?' ? null : b
+    },
   )
 
   const hunt = (observation ? observation.hunt : snap.hunt) ?? null

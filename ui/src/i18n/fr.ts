@@ -9555,6 +9555,8 @@ export const FR: PartialCatalog = {
   "myBands.menu.hide": "Masquer {{band}}",
   "myBands.menu.onIt": "La radio est sur {{band}}, elle reste donc toujours affichée",
   "myBands.menu.showAll": "Afficher toutes les bandes",
+  "myBands.menu.last": "{{band}} est la dernière bande affichée ici, elle reste donc",
+  "myBands.allHidden": "Toutes les bandes sont masquées",
   "settings.station.myBands.label": "Mes bandes",
   "settings.station.myBands.hint": "Décochez une bande que vous n’utilisez jamais : elle quitte les boutons, menus et filtres de bande. Un clic droit sur une bande la masque aussi. La bande de la radio reste toujours affichée.",
   "settings.workspace.textSize.label": "Taille du texte",

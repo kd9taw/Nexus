@@ -14,14 +14,18 @@
 //   · THE BAND THE RADIO IS ON ALWAYS SHOWS, whatever the list says (`bandShows`), and `hideBand`
 //     refuses it. The list may still name it (hidden first, tuned to later): it shows while the
 //     radio is there and hides again when the radio leaves.
+//   · NEVER LOCKED OUT. `hideBand` refuses the last band a surface still shows; a surface left
+//     empty anyway (Settings can hide every band a board offers) says "All bands hidden" with a
+//     Show all bands button (components/BandHideMenu `AllBandsHidden`).
 //   · HIDDEN IS NOT "NOT LICENSED". Nothing here reads or changes the licence gate, and nothing
 //     the transmit path reads is written: the one settings key this module writes is on the
 //     panel-side allow-list (settings/panelSettings) and is display only.
 //   · ANY stored value reads as a clean list: only the band names `band.ts` knows, once each, low
 //     to high; an unknown name is ignored and anything that is not a list is no hidden band.
 //   · ONE ROW RULE for the three boards' band filters (`bandChipRow`): 160 m to 6 m always, in
-//     band order, each with how many the board holds on it; a band with none is still there (the
-//     chip dims it) and still pickable.
+//     band order, each with how many rows the board's OTHER filters let through on it (faceted: the
+//     host counts with every filter but the band one, so a click on a chip shows exactly that many
+//     rows); a band with none is still there (the chip dims it) and still pickable.
 import { useSyncExternalStore } from 'react'
 import { BAND_LABELS, bandRangeForLabel } from '../band'
 import { patchPanelSettings } from '../settings/panelSettings'
@@ -155,9 +159,11 @@ function save(edit: (live: readonly string[]) => string[]): Promise<void> {
   )
 }
 
-/** Hide a band. The band the radio is on is never hidden: resolves false and writes nothing. */
-export function hideBand(band: string): Promise<boolean> {
-  if (band === rigBand || !BAND_LABELS.includes(band)) return Promise.resolve(false)
+/** Hide a band. `shownHere` are the bands the surface it is hidden from shows now. The band the radio
+ *  is on is never hidden, nor the last band a surface still shows (a grid, a row or a menu with no
+ *  band left has nothing to right-click for Show all bands): either resolves false and writes nothing. */
+export function hideBand(band: string, shownHere: readonly string[]): Promise<boolean> {
+  if (band === rigBand || !BAND_LABELS.includes(band) || !shownHere.some((b) => b !== band)) return Promise.resolve(false)
   return save((live) => [...live, band]).then(() => true)
 }
 
@@ -174,7 +180,7 @@ export function showAllBands(): Promise<void> {
 // ── The filter rows ──────────────────────────────────────────────────────────────────────────────
 export interface BandChip {
   band: string
-  /** How many the board holds on the band. */
+  /** How many rows the board's filters other than the band one let through on the band. */
   count: number
 }
 

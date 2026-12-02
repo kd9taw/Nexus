@@ -536,6 +536,8 @@ export const IT: PartialCatalog = {
   "myBands.menu.hide": "Nascondi {{band}}",
   "myBands.menu.onIt": "La radio è su {{band}}, quindi resta sempre visibile",
   "myBands.menu.showAll": "Mostra tutte le bande",
+  "myBands.menu.last": "{{band}} è l’ultima banda mostrata qui, quindi resta",
+  "myBands.allHidden": "Tutte le bande nascoste",
   "settings.station.myBands.label": "Le mie bande",
   "settings.station.myBands.hint": "Deseleziona una banda che non usi mai: sparisce da pulsanti, menu e filtri di banda. Anche un clic destro su una banda la nasconde. La banda della radio resta sempre visibile.",
   "settings.workspace.density.label": "Densità",

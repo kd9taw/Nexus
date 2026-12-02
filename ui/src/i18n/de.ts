@@ -2223,6 +2223,8 @@ export const DE: PartialCatalog = {
   "myBands.menu.hide": "{{band}} ausblenden",
   "myBands.menu.onIt": "Das Funkgerät ist auf {{band}}, daher wird es immer angezeigt",
   "myBands.menu.showAll": "Alle Bänder anzeigen",
+  "myBands.menu.last": "{{band}} ist das letzte hier angezeigte Band und bleibt daher",
+  "myBands.allHidden": "Alle Bänder ausgeblendet",
   "settings.station.myBands.label": "Meine Bänder",
   "settings.station.myBands.hint": "Ein Band abwählen, das du nie nutzt: Es verschwindet aus Bandtasten, Menüs und Filtern. Ein Rechtsklick auf ein Band blendet es ebenfalls aus. Das Band des Funkgeräts wird immer angezeigt.",
   "settings.workspace.density.label": "Dichte",

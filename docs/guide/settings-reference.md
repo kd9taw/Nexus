@@ -80,10 +80,12 @@ Your operator identity, license privileges, and default frequency.
   buttons, the band menus, and the band filters on the POTA / SOTA, Spots and Needed
   boards. The band the radio is on always shows, so you can never lose the band you
   are standing on, and its chip here cannot be unticked while the radio is there.
-  You can do the same from anywhere a band is shown: right-click a band button or
-  a band chip (press and hold on a touch screen, or press the Menu key or Shift+F10
-  on it) and choose **Hide**, or **Show all bands** to bring every band back. It
-  saves when you change it. This is not your licence class: a band your licence
+  You can do the same from any band button or band chip: right-click it (press and
+  hold on a touch screen, or press the Menu key or Shift+F10 on it) and choose
+  **Hide**, or **Show all bands** to bring every band back. The last band left in
+  a place cannot be hidden, and a place where every band is hidden says
+  **All bands hidden** with a **Show all bands** button. From a computer driving
+  the station this row is set at the station. It saves when you change it. This is not your licence class: a band your licence
   does not cover is still shown dimmed, and hiding a band changes nothing about
   transmitting.
 - **Units** — Automatic (from your system), Metric (km, °C) or Imperial (mi, °F).

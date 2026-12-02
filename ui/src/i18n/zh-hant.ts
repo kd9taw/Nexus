@@ -485,6 +485,8 @@ export const ZH_HANT: PartialCatalog = {
   "myBands.menu.hide": "隱藏 {{band}}",
   "myBands.menu.onIt": "電台正在 {{band}} 上，因此它一律顯示",
   "myBands.menu.showAll": "顯示所有波段",
+  "myBands.menu.last": "{{band}} 是此處顯示的最後一個波段，因此保留",
+  "myBands.allHidden": "所有波段均已隱藏",
   "settings.station.myBands.label": "我的波段",
   "settings.station.myBands.hint": "取消勾選從不使用的波段，它就會從波段按鈕、選單和篩選中消失。在波段上按右鍵也可以隱藏它。電台所在的波段一律顯示。",
   "settings.workspace.density.label": "密度",

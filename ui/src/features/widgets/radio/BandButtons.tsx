@@ -16,11 +16,12 @@
 //   · MY BANDS (#588). A band the station has hidden (features/myBands) leaves the grid; the band the radio is
 //     on never does. Hidden is not "not licensed": a band outside the licence's plan stays, dimmed, as above.
 //     Every cell opens the band's own menu (components/BandHideMenu: Hide / Show all bands) on a right-click, a
-//     long press, or the Menu key or Shift+F10 on a button.
+//     long press, or the Menu key or Shift+F10 on a button. Its Hide refuses the last band the grid shows, and a
+//     grid left with none (hidden from Settings) says "All bands hidden" with a Show all bands button.
 import { t } from '../../../i18n'
 import type { BandCondition } from '../../../bandConditions'
 import { useMyBands } from '../../myBands'
-import { useBandHideMenu } from '../../../components/BandHideMenu'
+import { AllBandsHidden, useBandHideMenu } from '../../../components/BandHideMenu'
 import './radio.css'
 
 /** The bands on the grid, low to high. */
@@ -42,10 +43,12 @@ export interface BandButtonsProps {
 
 export function BandButtons({ current, condition, onPick, canPick }: BandButtonsProps) {
   const my = useMyBands()
-  const menu = useBandHideMenu()
+  const shown = BAND_BUTTONS.filter((band) => band === current || my.shows(band))
+  const menu = useBandHideMenu(shown)
   return (
     <div className="rw-bands" role="group" aria-label={t('radioWidgets.bands.aria')}>
-      {BAND_BUTTONS.filter((band) => band === current || my.shows(band)).map((band) => {
+      {shown.length === 0 && <AllBandsHidden />}
+      {shown.map((band) => {
         const c = condition(band)
         const pickable = onPick != null && (canPick?.(band) ?? true)
         const props = {

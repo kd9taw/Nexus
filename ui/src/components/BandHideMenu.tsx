@@ -3,7 +3,7 @@
 // The list they edit is the station's (features/myBands.ts); Settings ▸ Station ▸ My bands edits the
 // same one.
 //
-//     const bandMenu = useBandHideMenu()
+//     const bandMenu = useBandHideMenu(shownBands)   // the bands this surface shows now
 //     <button data-band={band} {...bandMenu.on(band, () => pick(band))}>{band}{bandMenu.at(band)}</button>
 //
 // `on` gives the element its right-click, long press and menu keys, and wraps its own click so that
@@ -12,7 +12,10 @@
 // menu, which React would otherwise bubble out of the portal into the element's own click.
 //
 // What it guarantees:
-//   · THE BAND THE RADIO IS ON IS NEVER HIDDEN: its Hide is disabled and says why.
+//   · THE BAND THE RADIO IS ON IS NEVER HIDDEN: its Hide is disabled and says why. Nor is the LAST
+//     band the surface still shows: a grid or a row with no band left has nothing to right-click.
+//     A surface left empty anyway (Settings can hide every band it offers) draws `AllBandsHidden`:
+//     one line and a Show all bands button.
 //   · OPENING IT PICKS NOTHING. The right-click, the long press and the menu keys are the menu's
 //     alone. Nothing here tunes, keys or stops anything; a choice writes one display setting.
 //   · THE KEYBOARD KEEPS ITS PLACE. On close it goes back to the element; when Hide took that
@@ -52,7 +55,8 @@ export interface BandHideMenu {
   at: (band: string) => ReactNode
 }
 
-export function useBandHideMenu(): BandHideMenu {
+/** `shownHere`: the bands the surface shows now, so its last one is never hidden from it. */
+export function useBandHideMenu(shownHere: readonly string[]): BandHideMenu {
   const [open, setOpen] = useState<string | null>(null)
   const focus = useMenuFocusReturn('[data-band]')
   const timer = useRef<number | null>(null)
@@ -122,13 +126,15 @@ export function useBandHideMenu(): BandHideMenu {
       click?.()
     },
   })
-  const at = (band: string) => (open === band ? <BandHideMenuCard band={band} onClose={close} /> : null)
+  const at = (band: string) => (open === band ? <BandHideMenuCard band={band} shownHere={shownHere} onClose={close} /> : null)
   return { on, at }
 }
 
-function BandHideMenuCard({ band, onClose }: { band: string; onClose: () => void }) {
+function BandHideMenuCard({ band, shownHere, onClose }: { band: string; shownHere: readonly string[]; onClose: () => void }) {
   const my = useMyBands()
   const onIt = band === my.rigBand
+  const last = !shownHere.some((b) => b !== band)
+  const why = onIt ? t('myBands.menu.onIt', { band }) : last ? t('myBands.menu.last', { band }) : undefined
   return (
     <span className="call-row-menu-anchor" onClick={stop} onDoubleClick={stop} onKeyDown={stop} onContextMenu={stop}>
       <MenuRoot open onOpenChange={(o) => !o && onClose()}>
@@ -151,11 +157,11 @@ function BandHideMenuCard({ band, onClose }: { band: string; onClose: () => void
             <div style={{ zoom: 'var(--ui-zoom, 1)' }}>
               <RM.Item
                 className="ui-menu-item"
-                disabled={onIt}
-                title={onIt ? t('myBands.menu.onIt', { band }) : undefined}
-                onSelect={() => void hideBand(band).catch(failed)}
+                disabled={why !== undefined}
+                title={why}
+                onSelect={() => void hideBand(band, shownHere).catch(failed)}
               >
-                {onIt ? t('myBands.menu.onIt', { band }) : t('myBands.menu.hide', { band })}
+                {why ?? t('myBands.menu.hide', { band })}
               </RM.Item>
               <RM.Item className="ui-menu-item" disabled={my.hidden.length === 0} onSelect={() => void showAllBands().catch(failed)}>
                 {t('myBands.menu.showAll')}
@@ -164,6 +170,19 @@ function BandHideMenuCard({ band, onClose }: { band: string; onClose: () => void
           </MenuContent>
         </RM.Portal>
       </MenuRoot>
+    </span>
+  )
+}
+
+/** What a band grid or chip row draws when the station has hidden every band it offers: one line,
+ *  and a Show all bands button (a real <button>, so the keyboard presses it as the mouse does). */
+export function AllBandsHidden() {
+  return (
+    <span className="band-all-hidden">
+      <span>{t('myBands.allHidden')}</span>
+      <button type="button" className="settings-linkbtn" onClick={() => void showAllBands().catch(failed)}>
+        {t('myBands.menu.showAll')}
+      </button>
     </span>
   )
 }

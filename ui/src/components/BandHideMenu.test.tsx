@@ -27,7 +27,7 @@ import { BandMenu } from './BandMenu'
 import { BandFilterChips } from './BandFilterChips'
 import { SettingsMyBands } from './SettingsMyBands'
 import { BAND_LONG_PRESS_MS } from './BandHideMenu'
-import { getHiddenBands, setHiddenBandsMirror, setRigBand } from '../features/myBands'
+import { CHIP_BANDS, getHiddenBands, setHiddenBandsMirror, setRigBand } from '../features/myBands'
 import { BAND_LABELS } from '../band'
 import type { BandCondition } from '../bandConditions'
 
@@ -275,5 +275,86 @@ describe('Settings ▸ Station ▸ My bands', () => {
   it('read-only where the Station section is (a Remote browser)', () => {
     render(<SettingsMyBands readOnly />)
     expect((band('12m') as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+// NEVER LOCKED OUT (a review finding). With no CAT the radio's band is unknown, and every band could
+// be hidden from the chips or the grid, leaving a grid of 0 cells, a chip row of 0 chips and an empty
+// band menu with no way back in place. Now Hide refuses the last band a surface still shows; and a
+// surface that is empty anyway (Settings hid every band it offers) says "All bands hidden" with a
+// Show all bands button, by mouse and by keyboard.
+describe('never locked out of the bands', () => {
+  const allHidden = () => screen.queryByText(t('myBands.allHidden'))
+  const showAllButton = () => screen.getByRole('button', { name: t('myBands.menu.showAll') }) as HTMLButtonElement
+
+  it('Hide is refused for the last band the grid still shows, and says why', async () => {
+    setHiddenBandsMirror(BAND_BUTTONS.filter((b) => b !== '12m'))
+    render(<BandButtons current="" condition={cond} onPick={() => {}} />)
+    expect(cells()).toEqual(['12m'])
+    fireEvent.contextMenu(cell('12m'))
+    const last = await screen.findByRole('menuitem', { name: t('myBands.menu.last', { band: '12m' }) })
+    expect(last.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(last)
+    await settle()
+    expect(api.setSettings).not.toHaveBeenCalled()
+    expect(cells()).toEqual(['12m'])
+  })
+
+  it('Hide is refused for the last chip a board’s row still shows', async () => {
+    setHiddenBandsMirror(CHIP_BANDS.filter((b) => b !== '6m'))
+    render(<BandFilterChips counts={new Map()} keep={[]} chipClass="np-chip" active={() => false} onToggle={() => {}} />)
+    const six = document.querySelector<HTMLElement>('.np-chip[data-band="6m"]')!
+    fireEvent.contextMenu(six)
+    const last = await screen.findByRole('menuitem', { name: t('myBands.menu.last', { band: '6m' }) })
+    expect(last.getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('a grid with every band hidden says so, and Show all bands brings them back', async () => {
+    setHiddenBandsMirror([...BAND_BUTTONS])
+    render(<BandButtons current="" condition={cond} onPick={() => {}} />)
+    expect(cells()).toEqual([])
+    expect(allHidden()).not.toBeNull()
+    // A real, enabled, focusable <button>: Enter and Space press it as a click does.
+    const button = showAllButton()
+    expect(button.tagName).toBe('BUTTON')
+    expect(button.disabled).toBe(false)
+    button.focus()
+    expect(document.activeElement).toBe(button)
+    fireEvent.click(button)
+    await waitFor(() => expect(api.current.hiddenBands).toEqual([]))
+    expect(cells()).toEqual([...BAND_BUTTONS])
+    expect(allHidden()).toBeNull()
+  })
+
+  it('a chip row with every band hidden says so, and Show all bands brings them back', async () => {
+    setHiddenBandsMirror([...CHIP_BANDS])
+    render(<BandFilterChips counts={new Map()} keep={[]} chipClass="np-chip" active={() => false} onToggle={() => {}} />)
+    expect(document.querySelectorAll('.np-chip').length).toBe(0)
+    expect(allHidden()).not.toBeNull()
+    fireEvent.click(showAllButton())
+    await waitFor(() => expect(document.querySelectorAll('.np-chip').length).toBe(CHIP_BANDS.length))
+  })
+
+  it('a band menu with every row hidden says so, and Show all bands is a menu item the keyboard can choose', async () => {
+    const items = ['40m', '20m'].map((band) => ({ value: band, label: band, conditionBand: band }))
+    setHiddenBandsMirror(['40m', '20m'])
+    render(<BandMenu items={items} value={null} onPick={() => {}} triggerLabel="—" triggerClassName="x" ariaLabel="Band" />)
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Band' }), { key: 'Enter' })
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).queryAllByRole('menuitemradio')).toEqual([])
+    expect(within(menu).getByText(t('myBands.allHidden'))).not.toBeNull()
+    const showAll = within(menu).getByRole('menuitem', { name: t('myBands.menu.showAll') })
+    showAll.focus()
+    fireEvent.keyDown(showAll, { key: 'Enter' })
+    await waitFor(() => expect(api.current.hiddenBands).toEqual([]))
+  })
+
+  it('Settings: the last band still ticked cannot be unticked', () => {
+    const last = BAND_LABELS[BAND_LABELS.length - 1]
+    setHiddenBandsMirror(BAND_LABELS.filter((b) => b !== last))
+    render(<SettingsMyBands />)
+    const button = screen.getByRole('button', { name: last }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(button.title).toBe(t('myBands.menu.last', { band: last }))
   })
 })

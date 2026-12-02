@@ -249,6 +249,10 @@
   gap: 0.3em;
   min-width: 0;
 }
+/* Every band hidden (BandHideMenu `AllBandsHidden`): the line spans the grid, not one cell. */
+.rw-bands > .band-all-hidden {
+  grid-column: 1 / -1;
+}
 .rw-band {
   display: flex;
   align-items: center;

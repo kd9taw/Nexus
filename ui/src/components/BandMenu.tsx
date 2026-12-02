@@ -15,7 +15,8 @@
 // word is what makes it readable to a colour-blind operator and to a screen reader.
 //
 // MY BANDS (#588). A row whose band the station has hidden (features/myBands) is left out; the
-// checked row and the rows of the band the radio is on never are.
+// checked row and the rows of the band the radio is on never are. A menu left with no row says
+// "All bands hidden" and offers Show all bands as its one item.
 //
 // Nothing on this surface keys, unkeys or stops a transmission: a pick is a band QSY exactly as
 // the select it replaces sent (BandPicker → `pickBand`, FrequencyControl → `onSet`).
@@ -23,7 +24,9 @@ import * as RM from '@radix-ui/react-dropdown-menu'
 import { MenuContent, MenuRoot } from './ui/MenuParts'
 import { Fragment, useState, type CSSProperties, type ReactNode } from 'react'
 import { useBandConditions } from '../bandConditions'
-import { useMyBands } from '../features/myBands'
+import { showAllBands, useMyBands } from '../features/myBands'
+import { pushToast } from '../toast'
+import { t } from '../i18n'
 
 export interface BandMenuItem {
   /** The value handed back on pick (a band id or a channel key). */
@@ -77,6 +80,14 @@ export function BandMenu({ items, value, onPick, disabled = false, triggerLabel,
           {/* The portal escapes `.app`'s zoom; re-apply it (Menu.tsx / Tooltip.tsx). */}
           <div style={{ zoom: 'var(--ui-zoom, 1)' }}>
             {note && <RM.Label className="band-menu-note">{note}</RM.Label>}
+            {groups.length === 0 && items.length > 0 && (
+              <>
+                <RM.Label className="band-menu-note">{t('myBands.allHidden')}</RM.Label>
+                <RM.Item className="ui-menu-item" onSelect={() => void showAllBands().catch(() => pushToast(t('settings.save.failed'), 'error'))}>
+                  {t('myBands.menu.showAll')}
+                </RM.Item>
+              </>
+            )}
             <RM.RadioGroup value={value ?? ''}>
               {groups.map((g, gi) => (
                 <Fragment key={`${g.group ?? ''}-${gi}`}>

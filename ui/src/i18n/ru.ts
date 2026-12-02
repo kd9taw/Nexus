@@ -567,6 +567,8 @@ export const RU: PartialCatalog = {
   "myBands.menu.hide": "Скрыть {{band}}",
   "myBands.menu.onIt": "Трансивер сейчас на {{band}}, поэтому он всегда показан",
   "myBands.menu.showAll": "Показать все диапазоны",
+  "myBands.menu.last": "{{band}} — последний показанный здесь диапазон, поэтому он остаётся",
+  "myBands.allHidden": "Все диапазоны скрыты",
   "settings.station.myBands.label": "Мои диапазоны",
   "settings.station.myBands.hint": "Снимите отметку с диапазона, которым не пользуетесь: он исчезнет из кнопок, меню и фильтров диапазонов. Скрыть диапазон можно и правым щелчком по нему. Диапазон трансивера показан всегда.",
   "settings.workspace.density.label": "Плотность",
