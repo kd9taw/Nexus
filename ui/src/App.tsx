@@ -4522,6 +4522,7 @@ function App() {
     radio: snap.radio,
     link: snap.link,
     tier,
+    cwReverse: settings?.cwReverse,
     bandPlan,
     radios: snap.radios,
     radioPegged: snap.radioPegged,

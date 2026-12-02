@@ -147,3 +147,65 @@ describe('TopBar mode readout', () => {
     expect(screen.queryByText(/^rig:/)).toBeNull()
   })
 })
+
+// #593: on the CW screen the bar printed the PHONE sideband (USB/LSB) beside the dial and flagged
+// the rig's correct CW as "rig: CW" in red. The CW screen's mode is what the CW section commands:
+// the rig's CW (CW-R with reverse CW on) for the keyers the rig keys itself, and the data side,
+// LSB below 10 MHz, for the soundcard keyer, which keys a tone through the rig's DATA mode.
+describe('the CW screen’s mode readout (#593)', () => {
+  function renderCw(over: Partial<RadioStatus>, cwReverse = false) {
+    return render(<TopBar view="cw" cwReverse={cwReverse} radio={radio({ dialMhz: 14.03, band: '20m', sideband: 'USB', rigConfirmed: true, ...over })} />)
+  }
+  const dialMode = (c: HTMLElement) => c.querySelector('.shell-dial-mode')?.textContent
+
+  it('says CW, not the phone sideband, and the rig in CW is no mismatch', () => {
+    const { container } = renderCw({ rigMode: 'CW', cwKeyer: 'cat' })
+    expect(dialMode(container)).toBe('CW')
+    expect(screen.queryByText(/^rig:/)).toBeNull()
+  })
+
+  it('a rig that names its normal CW CW-U agrees with CW', () => {
+    const { container } = renderCw({ rigMode: 'CW-U', cwKeyer: 'cat' })
+    expect(dialMode(container)).toBe('CW')
+    expect(screen.queryByText(/^rig:/)).toBeNull()
+  })
+
+  it('with reverse CW on it says CW-R, and a rig in CW-R (or CWR) agrees', () => {
+    const { container } = renderCw({ rigMode: 'CW-R', cwKeyer: 'winkeyer' }, true)
+    expect(dialMode(container)).toBe('CW-R')
+    expect(screen.queryByText(/^rig:/)).toBeNull()
+    cleanup()
+    renderCw({ rigMode: 'CWR', cwKeyer: 'serial' }, true)
+    expect(screen.queryByText(/^rig:/)).toBeNull()
+  })
+
+  it('still flags a real mismatch: the rig in CW-R with reverse CW off, or in USB', () => {
+    renderCw({ rigMode: 'CW-R', cwKeyer: 'cat' })
+    expect(screen.getByText('rig: CW-R')).toBeTruthy()
+    cleanup()
+    renderCw({ rigMode: 'CW', cwKeyer: 'cat' }, true)
+    expect(screen.getByText('rig: CW')).toBeTruthy()
+    cleanup()
+    renderCw({ rigMode: 'USB', cwKeyer: 'cat' })
+    expect(screen.getByText('rig: USB')).toBeTruthy()
+  })
+
+  it('the soundcard keyer’s rig sits in the data side: LSB below 10 MHz, USB above, whatever the phone side', () => {
+    const { container } = renderCw({ dialMhz: 7.03, band: '40m', sideband: 'LSB', rigMode: 'PKTLSB', cwKeyer: 'soundcard' })
+    expect(dialMode(container)).toBe('LSB')
+    expect(screen.queryByText(/^rig:/)).toBeNull()
+    cleanup()
+    // 60 m: phone is USB there, the soundcard keyer's side is still LSB (below 10 MHz).
+    renderCw({ dialMhz: 5.3515, band: '60m', sideband: 'USB', rigMode: 'PKTLSB', cwKeyer: 'soundcard' })
+    expect(screen.queryByText(/^rig:/)).toBeNull()
+    cleanup()
+    renderCw({ dialMhz: 14.03, rigMode: 'CW', cwKeyer: 'soundcard' })
+    expect(screen.getByText('rig: CW')).toBeTruthy()
+  })
+
+  it('the Phone screen is unchanged: the rig in CW there is a mismatch against the sideband', () => {
+    const { container } = render(<TopBar view="phone" radio={radio({ sideband: 'USB', rigMode: 'CW', rigConfirmed: true })} />)
+    expect(dialMode(container) ?? 'USB').toBe('USB')
+    expect(screen.getByText('rig: CW')).toBeTruthy()
+  })
+})

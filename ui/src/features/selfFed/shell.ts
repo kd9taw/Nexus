@@ -54,6 +54,8 @@ export interface ShellChrome {
   radio: RadioStatus
   link: LinkState
   tier: Tier
+  /** Settings ▸ CW ▸ reverse CW: the CW screen's mode readout says CW-R, and judges the rig by it (#593). */
+  cwReverse?: boolean
   bandPlan: BandChannel[]
   radios?: RadioSummary[]
   radioPegged?: boolean
