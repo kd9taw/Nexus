@@ -38,13 +38,18 @@ import { startApp, pool, sleep } from './realapp.mjs'
 import { MATRIX, FLOOR, BELOW_FLOOR, FHD } from './sizes.mjs'
 
 const STUB = `
+// The pass's AOS and LOS are frozen when the stub loads, as the station freezes them for the pass it tracks: an AOS
+// that slid with the clock was a new pass at every 2 s poll, each raising its own half-minute pass alert, so a stack of
+// them stood over the board's lower right all the time (where a panel's More menu is), whatever the probe closed.
+// The LOS is far enough off that the pass outlasts a page's whole run.
+const PASS_T0 = Math.floor(Date.now() / 1000)
 export async function getSatTrackStatus(): Promise<any> {
   const now = Math.floor(Date.now() / 1000)
   return { name: 'ISS (ZARYA)', state: 'tracking', mode: 'rotor+doppler', dopplerDownlink: true, dopplerUplink: true, uplinkOffer: 'none',
     uplinkOfferMap: null, uplinkRadio: 'IC-9700', uplinkRadioId: 1, azDeg: 182, elDeg: 58, aosAzDeg: 100, maxElDeg: 62, satAzDeg: 183,
     satElDeg: 58, rangeKm: 812, rangeRateKmS: -5.4, downlinkHz: 437800000, uplinkHz: 145990000, downlinkShiftHz: -2310, uplinkShiftHz: 770,
     transponder: null, transponderIndex: null, inverting: false, offsetHz: 0, halfWidthHz: 0, elementAgeDays: 1.2,
-    elementEpochUnix: now - 100000, aosUnix: now - 300, losUnix: now + 300 }
+    elementEpochUnix: now - 100000, aosUnix: PASS_T0 - 300, losUnix: PASS_T0 + 1200 }
 }
 // One pass still to come, of a second bird the station chases: the schedule row whose Track button arms a pass (the
 // arm confirm's way in). The tracked bird's own pass is the one running.
