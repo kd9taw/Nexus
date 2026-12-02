@@ -423,6 +423,39 @@ describe('the keyboard’s pick-up', () => {
   })
 })
 
+describe('a press on a cap’s own button never carries the panel', () => {
+  it('⋯, ✕ and ⚙ pressed and moved far past the threshold carry nothing; the cap line’s own empty space does', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const move = vi.fn((_s: unknown, _t: MoveTarget, _at: unknown, _dry?: boolean) => true)
+    // A panel with options, so its cap has a ⚙ as well as ⋯ and ✕.
+    const size = { key: 'textScale', kind: 'scale' as const, default: 1, min: 0.8, max: 1.6, step: 0.1, portable: true, label: 'Text size', value: 1.2 }
+    const optionsOf = (key: string) => (key === F2 ? [size] : [])
+    const { container } = render(frame())
+    act(() => setBoardEditApi(editApi(calls(), { move, optionsOf })))
+    const main = container.querySelector<HTMLElement>('.board-frame')!
+    const drags = () => main.hasAttribute('data-board-dragging')
+    const pointer = (type: string, x: number, y: number) => act(() => void window.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: y, pointerId: 1, buttons: type === 'pointerup' ? 0 : 1 })))
+    const c = cap(container, F2)
+    const buttons = [...c.querySelectorAll<HTMLElement>('.board-edit-tag button')]
+    expect(buttons.length, 'the case is vacuous: the cap has no buttons').toBeGreaterThanOrEqual(2)
+    expect(c.querySelector('.be-gear'), 'the case is vacuous: no ⚙').not.toBeNull()
+    for (const b of buttons) {
+      fireEvent.pointerDown(b, { button: 0, clientX: 100, clientY: 100 })
+      pointer('pointermove', 160, 140)
+      expect(drags(), `a press on ${b.className} carried the panel`).toBe(false)
+      pointer('pointerup', 160, 140)
+      // (A menu the press opened is shut again: Esc, as a person would.)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    }
+    expect(move.mock.calls.filter((call) => call[3] !== true), 'a press on a cap’s button moved the panel').toEqual([])
+    // The control: the same press and move on the cap line's own empty space does carry the panel.
+    fireEvent.pointerDown(c.querySelector('.be-name')!, { button: 0, clientX: 100, clientY: 100 })
+    pointer('pointermove', 160, 140)
+    expect(drags(), 'the case is vacuous: the cap line itself does not carry either').toBe(true)
+    pointer('pointerup', 160, 140)
+  })
+})
+
 describe('what a pause takes away, and what the editor never takes', () => {
   /** jsdom lays nothing out: every box is given a size, so the canvas has cells to stand bars between. */
   const sized = () => {
