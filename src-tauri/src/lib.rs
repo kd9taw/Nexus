@@ -9962,7 +9962,8 @@ pub(crate) fn delete_sstv_gallery_image(
 /// whose file is gone leaves, whoever deleted it, and every picture on disk is listed. For a
 /// picture both hold, this window's record is kept, with an FSK ID the other window found filled
 /// in. A picture this window's decoder adds while the folder is read is kept as the decoder left
-/// it. An index that cannot be read or parsed (mid-replace on a network folder) changes nothing.
+/// it. An index that cannot be read or parsed (mid-replace on a network folder) changes nothing, and is
+/// not marked as seen, so the next poll reads it again.
 ///
 /// ⛔ Lock order as the delete's: the gallery delete lock first, then the Engine lock, briefly.
 fn refresh_sstv_gallery_from_disk(
@@ -9975,22 +9976,27 @@ fn refresh_sstv_gallery_from_disk(
     let Ok(stamp) = std::fs::metadata(&json).and_then(|m| Ok((m.modified()?, m.len()))) else {
         return false;
     };
-    {
-        let mut seen = SEEN
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match seen.iter_mut().find(|(d, _)| d == dir) {
-            Some((_, last)) if *last == stamp => return false,
-            Some((_, last)) => *last = stamp,
-            None => seen.push((dir.to_path_buf(), stamp)),
-        }
+    let seen = || {
+        SEEN.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    if seen().iter().any(|(d, last)| d == dir && *last == stamp) {
+        return false;
     }
     let Some(on_disk) = std::fs::read_to_string(&json)
         .ok()
         .and_then(|text| serde_json::from_str::<Vec<tempo_app::dto::SstvGalleryEntry>>(&text).ok())
     else {
+        // Not marked as seen: a half-written index is read again on the next poll.
         return false;
     };
+    {
+        let mut seen = seen();
+        match seen.iter_mut().find(|(d, _)| d == dir) {
+            Some((_, last)) => *last = stamp,
+            None => seen.push((dir.to_path_buf(), stamp)),
+        }
+    }
     let _deleting = sstv_gallery_delete_lock();
     let listed = engine_lock(engine).sstv_gallery().to_vec();
     let mut merged = listed.clone();
@@ -66114,6 +66120,75 @@ mod tests {
         );
         assert_eq!(got[1].freq_mhz, 14.23);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An index caught mid-replace (a network folder) that cannot be parsed is not marked as seen:
+    /// the next poll reads it again, even when the finished file has the same modification time
+    /// and length, so the other window's change is not missed.
+    #[test]
+    fn a_gallery_json_that_failed_to_parse_is_read_again_on_the_next_poll() {
+        let names = [
+            "20261030T100000Z_scottie1.png",
+            "20261030T100100Z_robot36.png",
+        ];
+        let (dir, eng) = batch_gallery("sstv-follow-retry", &names);
+        let a = dir.join(names[0]);
+        let engine = std::sync::Mutex::new(eng);
+        super::refresh_sstv_gallery_from_disk(&engine, &dir);
+
+        // The other window deletes `b`; its index is first seen half written, then whole, with
+        // the same length and modification time both times.
+        std::fs::remove_file(dir.join(names[1])).unwrap();
+        let whole = serde_json::to_string(&vec![entry(&a, "2026-10-30T10:00:00Z")]).unwrap();
+        let torn = format!("x{}", &whole[1..]);
+        let json = dir.join("gallery.json");
+        let stamp = std::fs::metadata(&json).unwrap().modified().unwrap()
+            + std::time::Duration::from_secs(5);
+        let write = |text: &str| {
+            std::fs::write(&json, text).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&json)
+                .unwrap()
+                .set_modified(stamp)
+                .unwrap();
+        };
+
+        write(&torn);
+        assert!(
+            !super::refresh_sstv_gallery_from_disk(&engine, &dir),
+            "an index that cannot be parsed changes nothing"
+        );
+        write(&whole);
+        assert!(
+            super::refresh_sstv_gallery_from_disk(&engine, &dir),
+            "and is read again on the next poll"
+        );
+        let paths: Vec<String> = engine
+            .lock()
+            .unwrap()
+            .sstv_gallery()
+            .iter()
+            .map(|e| e.path.clone())
+            .collect();
+        assert_eq!(paths, vec![a.to_string_lossy().into_owned()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The poll is what runs the refresh: the SSTV view's state command takes in the other
+    /// window's changes before it answers. Read from the source, as the Tauri command needs a
+    /// running app.
+    #[test]
+    fn the_sstv_state_poll_runs_the_gallery_refresh() {
+        let src = include_str!("lib.rs");
+        let start = src
+            .find("\nasync fn get_sstv_state(")
+            .expect("get_sstv_state");
+        let len = src[start..].find("\n}\n").expect("its end");
+        assert!(
+            src[start..start + len].contains("refresh_sstv_gallery_from_disk(&engine"),
+            "get_sstv_state must run the gallery refresh"
+        );
     }
 
     /// ⛔ Inside the folder is not enough: only a picture the gallery lists can be deleted. An
