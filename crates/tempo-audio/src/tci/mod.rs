@@ -607,6 +607,43 @@ impl TciDaemon {
         self.conn().snapshot()
     }
 
+    /// THE SDR PROGRAM'S OTHER TRANSCEIVER — the Sub on the SUB row — as the server reports it:
+    /// `None` until the server says it has two or more (`trx_count`, TCI 2.0 §4.1), and while it
+    /// says it has one. `Some` with every value `None` is a second transceiver the server has not
+    /// reported anything about yet.
+    ///
+    /// Read from the session's model only: nothing is sent to the server for it, so it costs no
+    /// traffic and can never key, tune or select anything. The other transceiver is the first one
+    /// that is not this daemon's (trx 1 beside trx 0, trx 0 beside any other). Its dial and S
+    /// reading are channel A's (`vfo:<trx>,0`, `rx_smeter`/`rx_sensors`), its mode the
+    /// `modulation:` word in the names the rest of Nexus speaks. Whether a server reports the
+    /// other transceiver's S-meter without being asked is per server, and unverified.
+    pub fn second_receiver(&self) -> Option<tempo_app::engine::sub_readback::SubReading> {
+        use tempo_net::tci::Channel;
+        let own = self.trx;
+        self.conn().read(|s| {
+            if *s.model.trx_count.known()? < 2 {
+                return None;
+            }
+            let other = Trx::new(u32::from(own.get() == 0))?;
+            let t = s.model.trx(other);
+            let dial = t.vfo[Channel::A.index()]
+                .known()
+                .and_then(|hz| u64::try_from(hz.get()).ok());
+            Some(tempo_app::engine::sub_readback::SubReading {
+                dial_hz: dial,
+                mode: t.modulation.known().map(|w| shim::rigctld_mode(w.as_str())),
+                smeter_db: t.rx_dbm[Channel::A.index()].known().map(|dbm| {
+                    crate::flexspectrum::smeter_dbm_to_rel_s9(
+                        dbm.to_f64() as f32,
+                        dial.unwrap_or(0),
+                    )
+                }),
+                ..Default::default()
+            })
+        })
+    }
+
     /// The radio the server named (`device:`), once it has: what a contact made on this radio
     /// logs as its rig (`MY_RIG`), where the radio's model only says "TCI".
     pub fn device(&self) -> Option<String> {

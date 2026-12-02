@@ -9,6 +9,8 @@ import type { AppSnapshot, FeedHealth, FeedStatus, PropagationSnapshot } from '.
 import type { View } from '../features/registry'
 import { azimuthLabel, backendAzimuth } from '../grid'
 import { useBandConditions } from '../bandConditions'
+import { SharedLogPill } from '../features/sharedLogStatus'
+import { isOnAir } from '../types'
 
 interface Props {
   snap: AppSnapshot
@@ -313,6 +315,9 @@ export function NowBar({ snap, prop, feedHealth, connectEnabled, dxpedEnabled, o
           <FeedPill name="PSKR" status={feedHealth.pskr} />
         </>
       )}
+
+      {/* The shared station log's state, held while on the air (nothing above the strip moves). */}
+      {show !== 'verdicts' && <SharedLogPill onAir={isOnAir(snap.radio)} />}
 
       {/* The bar's last chip, so it sits over the column it opens. */}
       {show !== 'verdicts' && rail && <DashboardSwitch rail={rail} />}

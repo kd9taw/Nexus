@@ -1981,6 +1981,9 @@ export interface ReceiverStatus {
  *  ⚠️ ABSENT on a station older than this field — which a relay deploy makes routine, since it
  *  puts the hosted page ahead of every station. Absent means "this station does not say",
  *  NEVER "one receiver". */
+/** How Nexus reads a dual-receiver radio's Sub back — `Settings.subReadMode`. */
+export type SubReadMode = 'off' | 'onRequest' | 'slowly'
+
 export interface ReceiversStatus {
   main: ReceiverStatus
   /** Present only where this build offers a Sub for the active radio (a confirmed independent
@@ -1994,6 +1997,16 @@ export interface ReceiversStatus {
   /** Can Nexus command the Sub's controls on the CAT path serving this radio. null = not
    *  known, which offers nothing. */
   subCommandable?: boolean | null
+  /** How the Sub is READ BACK on this CAT path: `live` (named on the wire, read every second —
+   *  the IC-7610) or `onRequest` (each read selects the Sub band and hands it back — the IC-9700:
+   *  read on Read, or slowly while the dial is still). Absent where nothing reads the Sub. */
+  subReadRoute?: 'live' | 'onRequest' | null
+  /** The operator pressed Read and the station has not answered yet. */
+  subReadPending?: boolean | null
+  /** The operator's "Read the sub receiver" choice (`Settings.subReadMode`), sent with
+   *  `subReadRoute`: `off` reads nothing (the row says so), `onRequest` reads a selecting Sub only
+   *  on Read, `slowly` also reads it slowly while the dial is still. */
+  subReadMode?: SubReadMode | null
   /** The receivers the radio numbers itself — a Flex's slices, ours and other clients', in
    *  the radio's order. Absent on every radio whose receivers are Main and the Sub. */
   set?: ReceiverStatus[]
@@ -3156,6 +3169,45 @@ export interface SstvState {
 }
 
 /** Where the station's data + log folder is, and where it came from (#289). */
+/** The shared station log as this computer stands in it (`shared_log_overview`). */
+export interface SharedLogOverview {
+  /** Its own log, the log's Home, or a Client logging to another computer's log. */
+  role: 'own' | 'home' | 'client'
+  /** On a Client, the Home it logs to (its LAN station id). */
+  station: string | null
+  /** On a Client, the changes still to send. */
+  waiting: number
+  /** On a Client, the changes Home did not take. */
+  refused: number
+  /** This session's log cannot be shared (it is on the 1.13 path): why, in words. */
+  unavailable: string | null
+  /** On a Client: its lane runs in this window's process. */
+  lane?: boolean
+  /** Its session with the station is open. */
+  connected?: boolean
+  /** While the copy is taken from the start: feed numbers taken, of the station's head. */
+  copying?: [number, number] | null
+  /** When the copy last took in the station's changes, Unix seconds. */
+  fedUnix?: number | null
+  /** Contacts sent back after the station's log was replaced. */
+  sentBack?: number
+  /** The station refused this computer. */
+  refusedBy?: 'notLogging' | 'notHome' | 'version' | 'malformed' | null
+}
+
+/** One change the shared log's Home did not take (`shared_log_not_taken`). */
+export interface SharedLogNotTaken {
+  n: number
+  /** Home's reason. */
+  why: 'changed' | 'gone' | 'notAllowed' | 'unreadable'
+  /** The contact it named; empty when nothing says. */
+  call: string
+  band: string
+  whenUnix: number
+  /** When Home's answer came, Unix seconds. */
+  atUnix: number
+}
+
 export interface DataFolderInfo {
   /** The folder in use for THIS run. A change applies at the next launch. */
   current: string
@@ -6535,6 +6587,9 @@ export interface Settings {
    *  it always showed it, 'iso' = YYYY-MM-DD, 'dmy' = DD-MM-YYYY, 'mdy' = MM-DD-YYYY. Display
    *  only; the log, ADIF and file names keep their own formats. */
   dateFormat?: string
+  /** How big the frequency scale's digits under every waterfall and scope are, in percent of the
+   *  size UI scale gives them (`features/scaleDigits.ts`, #586): 80-160, 100 as it ships. */
+  scaleDigitsPct?: number
   // --- Auto-CQ caller selection (W1.4) ---
   /** When several stations answer your CQ, which to work first:
    *  'first' (stock), 'strongest', 'farthest', or 'cq_first'. */
@@ -6555,6 +6610,11 @@ export interface Settings {
   wantedCalls: string[]
   /** Pounce — how rare a spot must be before Nexus interrupts you the moment it appears. */
   pounceThreshold?: 'off' | 'atno' | 'atnoOrZone' | 'atnoZoneOrState'
+  /** "Read the sub receiver" (Settings ▸ Rig & CAT, and the SUB row): `off` = never;
+   *  `onRequest` (the default; absent reads the same) = a read that moves the radio's selection
+   *  (the IC-9700's) only on Read; `slowly` = also slowly while the dial is still. A Sub named on
+   *  the wire (the IC-7610's) is read live unless `off`. */
+  subReadMode?: SubReadMode
   // --- confirmations (LoTW) ---
   /** LoTW account username (often, but not always, the callsign). The password is
    *  NOT here — it lives in the OS keychain (set via setLotwPassword). */

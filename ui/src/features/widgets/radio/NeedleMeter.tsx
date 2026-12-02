@@ -10,11 +10,15 @@
 //     reading; on the air with no power reading yet the needle rests at zero, never on a stale S.
 //   · THE PEAK MARK is the S-meter's and the TX needles' own: it holds the highest reading, then falls.
 //     It belongs to the scale it was read on: going on or off the air drops it.
+//   · THE NEEDLE MOVES AS A METER'S DOES (needleBallistics.ts): up to a reading fast, back down slowly,
+//     drawn once a display frame. Only the hand: the readout, the name and the peak mark are the reading.
+//     Going on or off the air changes the scale, so the hand stands on the new scale at once, no glide.
 //   · ACCESSIBLE THROUGH THE BARS. A needle cannot be read by a screen reader, so the face is one image
 //     with its reading as its name; the bar stack beside it carries every value.
 //   · A READOUT, NOT A CONTROL. It sizes to the width it is given (its viewBox), never to the window.
 import { useId, useRef } from 'react'
 import { t } from '../../../i18n'
+import { useNeedleBallistics } from '../../../needleBallistics'
 import { poBar } from '../../../components/TxMeters'
 import { peakAt, peakStep, type Peak } from '../../../components/TxNeedles'
 import { PO_TOLERANCE, S9_AT, S_MARKS, sFraction, sLabel, ZONE_TOKEN } from './meterZones'
@@ -121,8 +125,22 @@ export function NeedleMeter({ sDb, poW, onAir, ratedW, setW }: NeedleProps) {
   )
   const name =
     reading == null ? t('radioWidgets.needle.none') : onAir ? t('radioWidgets.needle.aria.tx', { value: reading }) : t('radioWidgets.needle.aria.rx', { value: reading })
-  const needle = frac == null ? null : [pt(at(frac), R - 120), pt(at(frac), R + 4)]
-  const peak = peakFrac == null || frac == null || peakFrac <= frac ? null : [pt(at(peakFrac), R - 3), pt(at(peakFrac), R + 5)]
+  // The hand, drawn on its way to the reading: this render's position, and each later frame's.
+  const hand = (pos: number) => [pt(at(pos), R - 120), pt(at(pos), R + 4)]
+  const handRef = useRef<SVGLineElement>(null)
+  const handAt = useNeedleBallistics(frac, (pos) => {
+    const [[x1, y1], [x2, y2]] = hand(pos)
+    const el = handRef.current
+    if (!el) return
+    el.setAttribute('x1', String(x1))
+    el.setAttribute('y1', String(y1))
+    el.setAttribute('x2', String(x2))
+    el.setAttribute('y2', String(y2))
+  }, onAir ? PO : S)
+  const needle = handAt == null ? null : hand(handAt)
+  // The peak mark is hidden at or below the reading, and below the drawn hand (a falling hand passes
+  // it); level with the hand, just after a drop, it is drawn.
+  const peak = peakFrac == null || frac == null || peakFrac <= frac || (handAt != null && peakFrac < handAt) ? null : [pt(at(peakFrac), R - 3), pt(at(peakFrac), R + 5)]
   return (
     <div className="rw-needle" data-on-air={onAir ? '' : undefined}>
       <svg viewBox={`0 0 ${VB_W} ${VB_H}`} role="img" aria-label={name}>
@@ -160,7 +178,7 @@ export function NeedleMeter({ sDb, poW, onAir, ratedW, setW }: NeedleProps) {
           {PO}
         </text>
         {peak && <line className="rw-needle-peak" x1={peak[0][0]} y1={peak[0][1]} x2={peak[1][0]} y2={peak[1][1]} />}
-        {needle && <line className="rw-needle-hand" x1={needle[0][0]} y1={needle[0][1]} x2={needle[1][0]} y2={needle[1][1]} />}
+        {needle && <line ref={handRef} className="rw-needle-hand" x1={needle[0][0]} y1={needle[0][1]} x2={needle[1][0]} y2={needle[1][1]} />}
         <text className="rw-needle-reading" x={8} y={19}>
           {reading ?? '—'}
         </text>

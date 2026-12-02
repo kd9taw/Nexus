@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 //
-// THE REAL APP ON A COMPUTER THAT NEVER CHOSE A THEME (operator, 2026-10-13): in the desktop app on
-// Windows Nexus follows the computer's light or dark setting, so the page paints light on a light
-// computer and dark on a dark one; on Linux, the Raspberry Pi and macOS it opens Dark until a pick, as
-// it always did. Opening the app stores no choice — only a pick does. A stored pick is kept whatever
-// the computer says, System included, on every platform (the controls). useTheme.test.ts holds the
-// hook; this mounts App, the hook's owner, so a second writer or a default set somewhere else in the
-// tree would show here.
+// THE REAL APP ON A COMPUTER THAT NEVER CHOSE A THEME (operator, 2026-11-30): Nexus opens Dark on every
+// platform, the Windows desktop app included, on a light computer too. Opening the app stores no choice —
+// only a pick does. A stored pick is kept whatever the computer says, System included, on every platform:
+// that is the migration for an install that chose before the default changed. useTheme.test.ts holds the
+// hook; this mounts App, the hook's owner, so a second writer or a default set somewhere else in the tree
+// would show here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { EN } from './i18n'
@@ -83,21 +82,7 @@ afterEach(() => {
 })
 
 describe('the app on a computer that never chose a theme', () => {
-  it('on Windows paints light on a light computer, and stores no choice', async () => {
-    onPlatform('windows')
-    computerPrefers('light')
-    expect(await mounted()).toBe('light')
-    expect(localStorage.getItem('tempo-theme')).toBeNull()
-  })
-
-  it('on Windows paints dark on a dark computer, and stores no choice', async () => {
-    onPlatform('windows')
-    computerPrefers('dark')
-    expect(await mounted()).toBe('dark')
-    expect(localStorage.getItem('tempo-theme')).toBeNull()
-  })
-
-  it.each(['linux', 'pi', 'mac'] as const)('on %s paints Dark on a light computer, and stores no choice', async (platform) => {
+  it.each(['windows', 'linux', 'pi', 'mac'] as const)('on %s paints Dark on a light computer, and stores no choice', async (platform) => {
     onPlatform(platform)
     computerPrefers('light')
     expect(await mounted()).toBe('dark')
@@ -105,7 +90,7 @@ describe('the app on a computer that never chose a theme', () => {
   })
 })
 
-describe('a stored pick is kept, whatever the computer says (controls)', () => {
+describe('THE MIGRATION: a stored pick is kept, whatever the computer says', () => {
   it('Dark on a light Windows computer', async () => {
     onPlatform('windows')
     computerPrefers('light')
@@ -122,6 +107,14 @@ describe('a stored pick is kept, whatever the computer says (controls)', () => {
     expect(localStorage.getItem('tempo-theme')).toBe('light')
   })
 
+  it('System on a light Windows computer: an install that followed the computer by its own pick still does', async () => {
+    onPlatform('windows')
+    computerPrefers('light')
+    localStorage.setItem('tempo-theme', 'system')
+    expect(await mounted()).toBe('light')
+    expect(localStorage.getItem('tempo-theme')).toBe('system')
+  })
+
   it('System on a light Mac: System is a pick on every platform', async () => {
     onPlatform('mac')
     computerPrefers('light')
@@ -133,15 +126,17 @@ describe('a stored pick is kept, whatever the computer says (controls)', () => {
 
 describe('Settings ▸ Colours names the colours the page paints (the seam App → Settings → Colours)', () => {
   // The standard Light's accent is its own steel blue now, not cyan, so the Accent row's default says
-  // "Theme's own" there; on a dark computer the same install shows the standard Cyan. On Windows, where
-  // a computer that never chose follows the computer.
+  // "Theme's own" there; on a dark computer the same install shows the standard Cyan. An install that
+  // picked System, so the page follows the computer.
   beforeEach(() => {
     onPlatform('windows')
+    localStorage.setItem('tempo-theme', 'system')
     // A station past the first-run wizard, so nothing covers Settings; jsdom cannot scroll.
     localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: {} }))
     localStorage.setItem('nexus.features.wizardSeen', '1')
     // …and has read the "what moved" guide, so no dialog stands over the screen under test.
     localStorage.setItem('nexus.shell.movedSeen', '1')
+    localStorage.setItem('nexus.shell.lookSeen', '1')
     Element.prototype.scrollIntoView = () => {}
     Element.prototype.scrollTo = () => {}
   })

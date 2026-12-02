@@ -2387,6 +2387,42 @@ pub(crate) fn plan_import(
     })
 }
 
+/// Every upload leg.
+fn upload_legs_all() -> u8 {
+    crate::engine::upload_legs::ALL
+}
+
+/// A Client's new contacts at Home planned ([`crate::sharelog`]): each record whose id the log does
+/// not hold appended under that id; one whose id it holds left exactly as it is (a resend of what
+/// Home took before the link dropped). **By id only**: never the import's same-contact rule, which
+/// would fold two operators' real contacts of one station, logged on two computers in the same
+/// second, into one — two ids are two contacts, as the shared log's conflict rules say. A record
+/// with no id, or an id twice in one text, is not added. `(added, skipped, 0)`, and the plan.
+///
+/// ⚠️ It reads the store: never under the Engine lock.
+pub(crate) fn plan_append_by_id(
+    plan: &LogPlan,
+    text: &str,
+) -> Result<((usize, usize, usize), Planned), String> {
+    let rows = tempo_core::logbook::parse_adif(text);
+    let ids: Vec<RecordId> = rows.iter().filter_map(|r| r.id).collect();
+    let held = plan.rows(&ids)?;
+    plan_on_candidates(plan, Vec::<String>::new(), &ids, OpClass::Append, |log| {
+        let (mut added, mut skipped) = (0, 0);
+        let mut taken = HashSet::new();
+        for rec in rows {
+            match rec.id {
+                Some(id) if !held.contains_key(&id) && taken.insert(id) => {
+                    log.add(rec);
+                    added += 1;
+                }
+                _ => skipped += 1,
+            }
+        }
+        (added, skipped, 0)
+    })
+}
+
 /// [`plan_import`] with "Import new only" (`Logbook::import_adif_new_only`): the contacts the log
 /// lacks appended, and the ones it holds left exactly as they are.
 ///
@@ -2656,6 +2692,10 @@ pub struct StationCore {
     /// that makes it — an undo, a job's run, the contest merge ([`crate::loghistory::Origin`]).
     /// Taken by that change; otherwise the change's own context names its source.
     pub(crate) origin: Option<crate::loghistory::Origin>,
+    /// This computer's part in a shared station log ([`crate::sharelog`]): its own log (the
+    /// default, and all there is unless the operator turns sharing on), the Home that holds the
+    /// log, or a Client whose every change also goes to its outbox, in the change's transaction.
+    pub(crate) share: crate::sharelog::Role,
     /// The store that owns the log — see [`crate::logstore`]: the operator's database, or on the
     /// 1.13 path a store in memory that `log.adi` is kept from. A new station holds an empty one in
     /// memory ([`LogStore::in_memory`]) until the launch gives it the operator's
@@ -2938,6 +2978,7 @@ impl StationCore {
             minter: Minter::new(0, &HashSet::new()),
             recent: Recent::default(),
             origin: None,
+            share: crate::sharelog::Role::Own,
             store: empty_store(),
             store_problem: None,
             pending_take_in: None,
@@ -3347,6 +3388,9 @@ impl StationCore {
         c.meta = change.meta;
         c.history = Some(note);
         c.whole = whole;
+        // A Client's change goes to its outbox in the same transaction; Home's apply of a Client's
+        // change carries its acknowledgement; a Client's take of Home's feed, its cursor.
+        c.share = crate::sharelog::share_tag(self.share, &change.pairs);
         // A stamp on held rows, and nothing else, moves nothing a hot index reads: it costs
         // another window sharing the store no rebuild (SPEC-2 v3 C19, D4-A).
         c.stamp_only = change.class == OpClass::Stamp
@@ -3720,9 +3764,10 @@ impl StationCore {
             tempo_core::logbook::canonical::contact(r);
         }
         let rows: Vec<Arc<QsoRecord>> = recs.iter().cloned().map(Arc::new).collect();
+        let pairs: Vec<RowPair> = rows.iter().map(|r| (None, Some(Arc::clone(r)))).collect();
         let (marks, _) = self.make(&RowChange {
             class: OpClass::Append,
-            pairs: rows.iter().map(|r| (None, Some(Arc::clone(r)))).collect(),
+            pairs: pairs.clone(),
             purged: false,
             bulk: false,
             meta: Vec::new(),
@@ -3744,6 +3789,8 @@ impl StationCore {
         let store = &mut self.store;
         let mut change = Change::appended(&rows, marks, store.resolved());
         change.history = Some(note);
+        // The door every logged contact passes: a Client's goes to its outbox with it.
+        change.share = crate::sharelog::share_tag(self.share, &pairs);
         let ticket = store.submit_appended(change);
         let receipts = match (ticket, receipt) {
             // Redeemed once the change is safe: committed, and on the 1.13 path in `log.adi` too.
@@ -4289,7 +4336,34 @@ impl StationCore {
     /// Called by the shell's upload worker; empty when nothing was logged.
     pub fn take_pending_uploads(&mut self) -> Vec<PendingUpload> {
         self.purged_since_drain = false;
-        self.pending_uploads.drain(..).collect()
+        let here = self.legs_here(upload_legs_all());
+        self.pending_uploads
+            .drain(..)
+            .filter_map(|mut u| {
+                u.legs &= here;
+                (u.legs != 0).then_some(u)
+            })
+            .collect()
+    }
+
+    /// ★ Whether this computer uploads to the services at all: not on a Client of a shared
+    /// station log, where Home holds the log and the logins and is the only one that uploads
+    /// (`crate::sharelog`). Every service timer — the LoTW batch, the QRZ sync — asks this.
+    pub fn uploads_here(&self) -> bool {
+        !matches!(self.share, crate::sharelog::Role::Client { .. })
+    }
+
+    /// Of `legs`, the ones this computer may run: all of them, or on a Client only the local
+    /// programs beside it (DXKeeper, N3FJP), which are the computer's that made the contact.
+    /// The upload queue's door, its drain and the catch-up sweep all pass through it, so a
+    /// Client's service settings stay as they are and simply do nothing while it is a Client.
+    pub(crate) fn legs_here(&self, legs: u8) -> u8 {
+        use crate::engine::upload_legs::{DXKEEPER, N3FJP};
+        if self.uploads_here() {
+            legs
+        } else {
+            legs & (DXKEEPER | N3FJP)
+        }
     }
 
     /// THE QUEUE'S ONE DOOR (#290). Every upload enters here — a live contact from
@@ -4303,7 +4377,11 @@ impl StationCore {
     ///
     /// What is dropped waits in [`Self::take_dropped_uploads`] for the connector worker to
     /// name it in the Connections log.
-    pub(crate) fn enqueue_upload(&mut self, upload: PendingUpload) {
+    pub(crate) fn enqueue_upload(&mut self, mut upload: PendingUpload) {
+        upload.legs = self.legs_here(upload.legs);
+        if upload.legs == 0 {
+            return;
+        }
         self.pending_uploads.push_back(upload);
         if self.pending_uploads.len() <= UPLOAD_QUEUE_CAP {
             return;
@@ -4423,9 +4501,14 @@ impl StationCore {
     /// Each record carries only what it is actually short of, so a contact that reached QRZ
     /// but not eQSL is re-pushed to eQSL alone rather than duplicated at QRZ.
     pub fn requeue_catch_up(&mut self, stale: Vec<(QsoRecord, u8)>) -> usize {
-        let n = stale.len();
+        let mut n = 0;
         for (rec, owed) in stale {
+            let owed = self.legs_here(owed);
+            if owed == 0 {
+                continue;
+            }
             self.requeue_upload_at(rec, owed, 0, 0, crate::engine::UploadOrigin::CatchUp);
+            n += 1;
         }
         n
     }

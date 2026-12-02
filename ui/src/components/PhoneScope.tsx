@@ -100,6 +100,7 @@ import { scopeAnalysis, useScaleSettings } from '../spectrum/scaleSettings'
 import { ScaleStrip } from '../spectrum/ScaleStrip'
 import { SweepRate } from '../spectrum/sweepRate'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
+import { useScaleDigitsFactor } from '../features/scaleDigits'
 import { t } from '../i18n'
 import { WheelRange } from './WheelRange'
 
@@ -511,6 +512,11 @@ export function PhoneScope({
   const overlayRef = useRef<(() => void) | null>(null)
   /** Read the display well's inks again and redraw the overlays and the marks (the theme's tokens moved). */
   const repaintInksRef = useRef<(() => void) | null>(null)
+  /** Settings ▸ Appearance ▸ Scale digits size (#586): multiplies the frequency scale's text scale
+   *  only — its digits, their spacing and the strip's height. 1 as it ships. */
+  const scaleDigits = useScaleDigitsFactor()
+  const scaleDigitsRef = useRef(scaleDigits)
+  scaleDigitsRef.current = scaleDigits
   const pitchRef = useRef(pitchHz)
   const cwPitchRefRef = useRef(cwPitchRefDial)
   const interactiveRef = useRef(interactive)
@@ -643,6 +649,10 @@ export function PhoneScope({
   useEffect(() => {
     rebuildRef.current?.()
   }, [scale.detector])
+  // …and so does a new scale digits' size: the strip at the foot, and the picture above it, moved.
+  useEffect(() => {
+    rebuildRef.current?.()
+  }, [scaleDigits])
 
   // Unmount safety: a mid-drag nav away must not leave the edge-scan rAF running.
   useEffect(
@@ -764,11 +774,14 @@ export function PhoneScope({
     // while the scope around it grows. `overlayTextScale` recovers the zoom from rect ÷ layout
     // width, and reads 1 on an engine that already carries it (see its own doc comment).
     let textScale = 1
+    /** The scale strip's own text scale: the UI scale's, times the scale digits' size (#586). At
+     *  100 % that is `textScale` itself, so the strip is drawn exactly as before the setting. */
+    const stripScale = () => textScale * scaleDigitsRef.current
     /** The width scale's strip at the foot of the picture, device px (`freqScale.ts`): the FT
      *  waterfall's 18 px (14 on a short scope), following the text size. None on a canvas under two
      *  strips tall, which has no picture to spare for it (and a box not laid out yet measures 1 px). */
     const stripDevH = () => {
-      const css = scaleStripHeight(cssH, textScale)
+      const css = scaleStripHeight(cssH, stripScale())
       return cssH >= 2 * css ? Math.round(css * scaleY) : 0
     }
 
@@ -1017,7 +1030,7 @@ export function PhoneScope({
      *  where it was drawn has nothing to draw (`poll`). */
     const sceneKeyOf = () =>
       [view.loHz, view.hiHz, view.mirrored, newestAtTopRef.current, dssRef.current, scaleRef.current.detector,
-        devW, devH, scaleY, textScale].join('|')
+        devW, devH, scaleY, textScale, scaleDigitsRef.current].join('|')
     let drawnScene = ''
     let drawnLut: Uint8ClampedArray | null = null
 
@@ -1129,7 +1142,7 @@ export function PhoneScope({
      *  way to the rig's own when it expires. */
     const syncMarks = () => {
       const sub = subRef.current
-      const key = [devW, devH, scaleY, textScale, dssRef.current, newest?.src ?? null, view.loHz, view.hiHz,
+      const key = [devW, devH, scaleY, textScale, scaleDigitsRef.current, dssRef.current, newest?.src ?? null, view.loHz, view.hiHz,
         view.markerAtHz, carrierCenteredRef.current, sidebandRef.current, dialRef.current, pitchRef.current,
         cwPitchRefRef.current, sub ? `${sub.dialHz}/${sub.sideband}/${sub.widthHz}` : '-', shownWidth(),
         canEditPassband(), notchRef.current, `${themeRef.current}|${nightRef.current}|${skinRef.current}`].join('|')
@@ -1370,19 +1383,22 @@ export function PhoneScope({
       const sh = stripDevH()
       if (sh > 0) {
         const wellInks = overlays ? readOverlayInks(overlays) : null
+        // The strip's text unit: the plates' `textPx` times the scale digits' size (#586).
+        const st = stripScale()
+        const stripTextPx = scaleY * st
         drawScaleStrip(ctx, {
           w: Wd,
           top: devH - sh,
           h: sh,
-          marks: scopeScaleTicks(axis, lo, hi, Wd / scaleY, SCALE_MIN_GAP_PX * textScale).map((t) => ({
+          marks: scopeScaleTicks(axis, lo, hi, Wd / scaleY, SCALE_MIN_GAP_PX * st).map((t) => ({
             x: Math.round(xOf(t.at)),
             label: t.label,
           })),
           ground: wellInks?.ground || '#000000',
           ink: wellInks?.ink || '#ffffff',
-          fontPx: Math.max(8, Math.round(10 * textPx)),
+          fontPx: Math.max(8, Math.round(10 * stripTextPx)),
           gfx: Math.max(1, scaleY),
-          text: textPx,
+          text: stripTextPx,
         })
       }
     }

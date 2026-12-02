@@ -21,6 +21,13 @@
 // while transmitting). There transmitting must move the cockpit; if it does not, the check cannot fail and the probe says
 // so instead of passing.
 //
+// THE SHARED LOG'S PILL: a third NOW-chip content adds a Client's lane (two contacts waiting) to the three feeds, so the
+// pill is drawn and held to everything above. Wherever the chips are in the line, the pill must be drawn whole and never
+// over a transmit control or Stop TX. And it must not change on the air: on each view, at the first size, while
+// transmitting, the lane's answer changes (seven waiting) and the pill must still say two after the overview has been
+// asked again; back on receive it must catch up. Its CONTROLS: the same change without transmitting must reach the pill
+// (the check can see a change), and the pill moved over Stop TX must be caught as over it.
+//
 // TOPBARNOW_SIZES ("1920x1080@150,1366x768@100") and TOPBARNOW_VIEWS ("operate,cw") narrow a local run.
 //
 // exit: 0 every case holds · 1 a red, or a control that could not fail · 2 a page never drew
@@ -61,10 +68,18 @@ const STEPS = [
 ]
 const FEED = (state, lastEventSecs) => ({ enabled: true, state, lastEventSecs })
 /** The now-bar's two contents: no feeds (the stub's), and the three feed pills up, one of them retrying. */
+const THREE_FEEDS = { cluster: FEED('live', 12), phoneCluster: FEED('reconnecting', 245), pskr: FEED('live', 3), phoneClusterHost: 'dxc.example.net +2', phoneSpotsSeen: 4, clusterViaOtherWindow: false }
+/** A Client's lane, connected, with `waiting` contacts not yet at the station. */
+const LANE = (waiting) => ({ role: 'client', station: 'probe', waiting, refused: 0, unavailable: null, lane: true, connected: true, sentBack: 0 })
+/** The now-bar's contents: no feeds (the stub's), the three feed pills up with one retrying, and those with the shared
+ *  log's pill. Each is [name, feed health, shared-log overview]. */
 const NOWBARS = [
-  ['empty', null],
-  ['three feeds', { cluster: FEED('live', 12), phoneCluster: FEED('reconnecting', 245), pskr: FEED('live', 3), phoneClusterHost: 'dxc.example.net +2', phoneSpotsSeen: 4, clusterViaOtherWindow: false }],
+  ['empty', null, null],
+  ['three feeds', THREE_FEEDS, null],
+  ['shared log', THREE_FEEDS, LANE(2)],
 ]
+/** How long the pill takes to ask again (features/sharedLogStatus.tsx EVERY_MS), with room. */
+const ASK_AGAIN_MS = 6500
 // The control: a bar whose height follows the radio — the TX lamp takes a whole line of the bar while transmitting.
 const STATE_SIZED = '.shell-bar > .txrx-indicator.tx{flex:0 0 100%!important}'
 
@@ -76,6 +91,7 @@ stubSrc = stubSrc.replace('export function subscribeSnapshot(_fn: unknown): () =
 export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }`)
   .replace('export async function getFeedHealth(): Promise<any> { return null }', 'export async function getFeedHealth(): Promise<any> { return (globalThis as any).__feed ?? null }')
 if (!stubSrc.includes('__push') || !stubSrc.includes('__feed')) throw new Error('topbarnow-probe: the stub no longer has the snapshot subscriber or the feed health to patch')
+stubSrc += "\nexport async function sharedLogOverview(): Promise<any> { return (globalThis as any).__sharedLog ?? {} }"
 stubSrc += "\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\nexport async function getVoiceMessages(): Promise<any> { return [] }\n"
 const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
 const own = new Set([...stubSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1]))
@@ -122,7 +138,19 @@ const MEASURE = `(() => {
     }).map((e) => '"' + e.textContent.trim().slice(0, 30) + '"')
   }
   return { vp: d.getAttribute('data-viewport'), zoom: z, fit: bar.dataset.fit, bar: r1(b.height + (row ? row.getBoundingClientRect().height : 0)), main: main ? r1(main.getBoundingClientRect().top) : null,
-    stops, now: !!slot, line, cut, ind: bar.querySelector('.txrx-indicator')?.textContent ?? null }
+    stops, now: !!slot, line, cut, ind: bar.querySelector('.txrx-indicator')?.textContent ?? null, pill: pill() }
+  // The shared log's pill where it is drawn in the line: its words, whether it is whole, and every transmit control or
+  // Stop TX it overlaps. Null where it is not in the line (folded behind the Now button, or no shared log).
+  function pill() {
+    const e = slot && slot.querySelector(':scope > .now-bar > .nb-sharedlog')
+    if (!e || !vis(e)) return null
+    const r = e.getBoundingClientRect()
+    const tx = [...document.querySelectorAll('.shell-tx button, .op-btn.stop, button')].filter((x) => vis(x) &&
+      (x.closest('.shell-tx') || /^stop tx$/i.test(x.textContent.trim())))
+    const over = tx.filter((x) => { const q = x.getBoundingClientRect(); return r.left < q.right - 0.5 && r.right > q.left + 0.5 && r.top < q.bottom - 0.5 && r.bottom > q.top + 0.5 })
+      .map((x) => x.textContent.trim().slice(0, 20))
+    return { text: e.textContent.trim(), whole: e.scrollWidth <= e.clientWidth + 1, over }
+  }
 })()`
 
 await writeFile(STUB_API, '// generated by ui/probe/topbarnow-probe.mjs; deleted on exit\n')
@@ -133,7 +161,7 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function openPage(route, feed, first) {
+async function openPage(route, feed, first, sharedLog = null) {
   // A window of its own: the only tab of its window is the visible one, so its animation frames run.
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
@@ -150,7 +178,7 @@ async function openPage(route, feed, first) {
   const ls = { 'nexus.workspace': 'dx', 'tempo-theme': 'dark', 'nexus-ui-scale-mode': 'auto', 'nexus.locale': 'en' }
   await evaluate(`localStorage.clear(); ${Object.entries(ls).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
   await call('Page.enable', {})
-  await call('Page.addScriptToEvaluateOnNewDocument', { source: `globalThis.__feed = ${JSON.stringify(feed)}` })
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: `globalThis.__feed = ${JSON.stringify(feed)}; globalThis.__sharedLog = ${JSON.stringify(sharedLog)}` })
   await call('Page.navigate', { url: `${origin}/#${route}` })
   return { evaluate, size, close: () => browser.call('Target.closeTarget', { targetId }) }
 }
@@ -169,9 +197,9 @@ async function settle(p) {
 const fmt = (m) => `chrome ${m.bar}, fit ${m.fit}, cockpit ${m.main}, Stop TX ${JSON.stringify(m.stops)}, NOW at +${m.line} [${m.ind}]`
 
 /** One view with one now-bar content: every size, every radio state. Rows: [size name, step, measure]. */
-async function sweep(route, [nbName, feed], sizes, css) {
+async function sweep(route, [nbName, feed, sharedLog], sizes, css) {
   const wins = sizes.map(win)
-  const p = await openPage(route, feed, wins[0])
+  const p = await openPage(route, feed, wins[0], sharedLog)
   const rows = []
   try {
     if (!(await settle(p))) return [{ route, nbName, error: 'the global bar never drew' }]
@@ -189,11 +217,41 @@ async function sweep(route, [nbName, feed], sizes, css) {
   } finally { await p.close() }
   return rows
 }
+
+/** The pill's words at three moments on one page: before, after the lane's answer changed while `keyed` (transmitting
+ *  or not), and after the radio is back on receive. A window where the pill is in the line (the widest screen). */
+async function pillWords(route, keyed, css) {
+  const s = win([3440, 1440, 100])
+  const p = await openPage(route, THREE_FEEDS, s, LANE(2))
+  const words = async () => (await settle(p))?.pill?.text ?? null
+  try {
+    if (!(await settle(p))) return { error: 'the global bar never drew' }
+    await p.evaluate(`globalThis.__push(${JSON.stringify(IDLE)})`)
+    if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    await sleep(ASK_AGAIN_MS)
+    const before = await words()
+    const m = await settle(p)
+    if (keyed) await p.evaluate(`globalThis.__push(${JSON.stringify({ transmitting: true, rigKeyed: true })})`)
+    await p.evaluate(`globalThis.__sharedLog = ${JSON.stringify(LANE(7))}; 1`)
+    await sleep(ASK_AGAIN_MS * 2)
+    const during = await words()
+    await p.evaluate(`globalThis.__push(${JSON.stringify({ transmitting: false, rigKeyed: false })})`)
+    await sleep(ASK_AGAIN_MS)
+    const after = await words()
+    return { before, during, after, over: m?.pill?.over ?? null }
+  } finally { await p.close() }
+}
 const moved = (a, b) => Math.max(Math.abs(a.bar - b.bar), Math.abs((a.main ?? 0) - (b.main ?? 0)),
   a.stops.length !== b.stops.length ? Infinity : 0, ...a.stops.map((s, i) => Math.max(Math.abs(s[0] - b.stops[i][0]), Math.abs(s[1] - b.stops[i][1]))))
 
 let code = 0
 try {
+  // One page first, given up to a minute: the dev server compiles the app on its first request, and under load that
+  // outlasts a page's settle, so the four workers' first pages all said "never drew" while every later one drew.
+  {
+    const p = await openPage(VIEWS[0], null, win(SIZES[0]))
+    try { for (let i = 0; i < 6 && !(await settle(p)); i++); } finally { await p.close() }
+  }
   const jobs = VIEWS.flatMap((v) => NOWBARS.map((n) => [v, n]))
   const all = []
   const worker = async () => { for (let j = jobs.shift(); j; j = jobs.shift()) all.push(...await sweep(j[0], j[1], SIZES)) }
@@ -213,8 +271,33 @@ try {
         const at = `${route} at ${s.name}, now-bar ${r.nbName}, ${r.step}`
         if (d > 0.5) { console.error(`topbarnow-probe: RED ${at} — moved ${Number.isFinite(d) ? Math.round(d * 10) / 10 : 'a Stop TX appeared/vanished'} px from ${base.nbName}/${base.step}: ${fmt(base.m)} → ${fmt(r.m)}`); reds++ }
         if (r.m.cut?.length) { console.error(`topbarnow-probe: RED ${at} — now-bar words cut: ${r.m.cut.join(', ')}`); reds++ }
+        if (r.m.pill && !r.m.pill.whole) { console.error(`topbarnow-probe: RED ${at} — the shared log's pill is cut: "${r.m.pill.text}"`); reds++ }
+        if (r.m.pill?.over.length) { console.error(`topbarnow-probe: RED ${at} — the shared log's pill is over ${r.m.pill.over.join(', ')}`); reds++ }
       }
     }
+  }
+  // The pill must be in the line somewhere, or none of its checks could fail.
+  const drawn = all.filter((r) => !r.error && r.nbName === 'shared log' && r.m.pill).length
+  console.log(`topbarnow-probe: the shared log's pill in the line in ${drawn} rows`)
+  if (!drawn) { console.error('topbarnow-probe: RED the shared log\'s pill was never in the line: its checks cannot fail'); reds++ }
+  // On the air the pill keeps its words; on receive it catches up.
+  for (const route of VIEWS) {
+    const w = await pillWords(route, true)
+    console.log(`topbarnow-probe: ${route}, the shared log's pill through an over: ${JSON.stringify(w)}`)
+    if (w.error) { console.error(`topbarnow-probe: ${route} pill: ${w.error}`); code = 2; continue }
+    if (!w.before || w.during !== w.before) { console.error(`topbarnow-probe: RED ${route} — the shared log's pill changed on the air: "${w.before}" → "${w.during}"`); reds++ }
+    if (!w.after || w.after === w.before) { console.error(`topbarnow-probe: RED ${route} — the shared log's pill never caught up after the over: "${w.after}"`); reds++ }
+  }
+  {
+    // CONTROLS: the same change on receive reaches the pill; the pill moved over Stop TX is caught over it.
+    const route = VIEWS.includes('logbook') ? 'logbook' : VIEWS[0]
+    const c = await pillWords(route, false)
+    const changed = c.before && c.during && c.during !== c.before
+    console.log(`topbarnow-probe: CONTROL ${route}, the lane's answer changed on receive: ${JSON.stringify(c)}${changed ? ' (caught)' : ''}`)
+    if (!changed) { console.error('topbarnow-probe: CONTROL FAILED — a change on receive never reached the pill; the on-air check cannot fail'); code = code || 1 }
+    const onStop = await pillWords(route, false, '.nb-sharedlog{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;z-index:99999!important}')
+    console.log(`topbarnow-probe: CONTROL ${route}, the pill planted over the whole window: over ${JSON.stringify(onStop.over)}${onStop.over?.length ? ' (caught)' : ''}`)
+    if (!onStop.over?.length) { console.error('topbarnow-probe: CONTROL FAILED — a pill over Stop TX was not seen over it; the check cannot fail'); code = code || 1 }
   }
   if (reds) code = code || 1
   const n = all.filter((r) => !r.error).length

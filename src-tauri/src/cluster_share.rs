@@ -15,8 +15,8 @@
 //! it log in itself. The holder runs every cluster feed, human nodes and RBN alike, under ITS
 //! settings: its node list and its SSID. The lock is keyed by the bare callsign, so windows set up
 //! for different calls stay independent. It lives in the base config dir, never in the shared data
-//! dir: that one can be a network folder for a multi-PC shack, and each computer there logs in for
-//! itself.
+//! dir: that one can be a network folder (`NEXUS_DATA_DIR` on a NAS, as some shacks still run), and
+//! each computer there logs in for itself.
 //!
 //! **The relay.** The holder listens on `127.0.0.1:<ephemeral>` and writes the port and a fresh
 //! secret to `cluster-<CALL>.relay` beside the lock: owner-only on unix, the per-user config dir

@@ -86,7 +86,7 @@ import { SECTIONS, entryKey, fixtureOf, normalise, readManifest, sortEntries, ty
 
 // ── reading the controls ─────────────────────────────────────────────────────────────────────────
 
-const INTERACTIVE = [
+export const INTERACTIVE = [
   'button',
   'a[href]',
   'input:not([type=hidden])',
@@ -126,9 +126,56 @@ const SURFACE = '[role=dialog], [role=alertdialog], [role=menu], dialog[open]'
  *  screen reader. Anything else inside aria-hidden is still counted: a control a mouse can use is
  *  one the operator can lose, whatever a screen reader is told. Exported for its own test. */
 export function controls(root: ParentNode = document.body): Element[] {
-  return [...root.querySelectorAll(INTERACTIVE)].filter(
-    (el) => !el.parentElement?.closest('select') && !inertSample(el) && shown(el),
-  )
+  const shownHere = shownIn()
+  const found: Element[] = []
+  const walk = document.createTreeWalker(root as Node, NodeFilter.SHOW_ELEMENT)
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) if (interactive(n as Element)) found.push(n as Element)
+  return found.filter((el) => !el.parentElement?.closest('select') && !inertSample(el) && shownHere(el))
+}
+/** INTERACTIVE, tested by hand on one element: `querySelectorAll(INTERACTIVE)` (jsdom's selector
+ *  engine, 23 selectors against every element) was most of what reading the controls cost, and the
+ *  census reads them after every press. census.testkit.test.ts holds the two to the same answer. */
+const INTERACTIVE_ROLES = new Set(['button', 'link', 'tab', 'radio', 'checkbox', 'switch', 'slider', 'spinbutton', 'combobox', 'textbox', 'searchbox', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option'])
+export function interactive(el: Element): boolean {
+  switch (el.localName) {
+    case 'button':
+    case 'select':
+    case 'textarea':
+    case 'summary':
+      return true
+    case 'a':
+      if (el.hasAttribute('href')) return true
+      break
+    case 'input':
+      if (el.getAttribute('type')?.toLowerCase() !== 'hidden') return true
+      break
+  }
+  if (el.getAttribute('contenteditable') === 'true') return true
+  const role = el.getAttribute('role')
+  if (role !== null && INTERACTIVE_ROLES.has(role)) return true
+  const tabindex = el.getAttribute('tabindex')
+  return tabindex !== null && tabindex !== '-1'
+}
+/** `shown`, for the elements of one reading of the tree: each ancestor's answer is worked out once and
+ *  remembered, where `closest(HIDDEN)` matched five attribute selectors against every ancestor of
+ *  every control (over half of a census job's time, profiled). The same test as HIDDEN, by hand; the
+ *  tree does not change during one reading. */
+function shownIn(): (el: Element) => boolean {
+  const memo = new Map<Element, boolean>()
+  const hiddenHere = (e: Element) => {
+    if (e.hasAttribute('hidden')) return true
+    const style = e.getAttribute('style')
+    return style != null && /display: ?none|visibility: ?hidden/.test(style)
+  }
+  const check = (el: Element): boolean => {
+    const known = memo.get(el)
+    if (known !== undefined) return known
+    const parent = el.parentElement
+    const r = !hiddenHere(el) && (parent == null || check(parent))
+    memo.set(el, r)
+    return r
+  }
+  return check
 }
 const inertSample = (el: Element) =>
   el.closest('[aria-hidden="true"]') != null && (el as HTMLInputElement).disabled === true

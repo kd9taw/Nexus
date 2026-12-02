@@ -485,6 +485,14 @@ describe('⛔ WHETHER A SUB ROW IS DRAWN AT ALL (operator ruling 2026-09-23: "Hi
     expect(subRowShown(sub(undefined))).toBe(false)
   })
 
+  it('a Sub the station READS back is drawn even where it cannot be commanded (the TS-990S on Hamlib) — with no controls', () => {
+    const ts990s: ReceiversStatus = { ...receivers(SUB_7610, false), subReadRoute: 'live' }
+    expect(subRowShown(sub(ts990s))).toBe(true)
+    expect(subChainControls(sub(ts990s)), 'no Sub-named write: no controls').toEqual([])
+    // A route nobody reported and no command route: still nothing.
+    expect(subRowShown(sub({ ...receivers(SUB_7610, false), subReadRoute: null }))).toBe(false)
+  })
+
   it('a dead CAT link does not take a commandable Sub’s row away — its rows stay, dead', () => {
     expect(subRowShown(sub(receivers(SUB_7610, true), false))).toBe(true)
   })

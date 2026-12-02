@@ -19,9 +19,10 @@
 //! is here: no vendor statement credits a DSP to the Sub of a radio this build can address.
 //!
 //! ## What the snapshot says about them
-//! The value the RADIO ACCEPTED from Nexus (`RPRT 0`) — never a read-back, because nothing reads
-//! the Sub back in this build. A refused value is not shown; the last accepted one stays, so a
-//! control the radio would not take springs back to what it did take.
+//! The value the RADIO ACCEPTED from Nexus (`RPRT 0`), or what the radio last REPORTED where its
+//! Sub is read back (`engine::sub_readback`), whichever is newer. A refused value is not shown;
+//! the last accepted one stays, so a control the radio would not take springs back to what it
+//! did take.
 //!
 //! ## Whose Sub
 //! Everything here belongs to ONE (radio, model). A value, a request or a route learned for one
@@ -224,6 +225,7 @@ impl Engine {
             && self.sub_controls.owner == Some(write.owner)
         {
             self.sub_controls.accepted[write.level.index()] = Some(write.value);
+            self.note_sub_level_accepted(write.level.token(), write.value);
         }
     }
 
@@ -246,6 +248,10 @@ impl Engine {
         let mut dto = crate::dto::ReceiversDto::from(&self.receivers());
         if dto.sub.is_some() {
             dto.sub_commandable = self.sub_commandable();
+            // Only where a route exists, so a Sub nothing can read keeps the snapshot it had.
+            dto.sub_read_route = self.sub_read_route().map(crate::dto::SubReadRouteDto::from);
+            dto.sub_read_pending = dto.sub_read_route.map(|_| self.sub_read_pending());
+            dto.sub_read_mode = dto.sub_read_route.map(|_| self.settings.sub_read_mode);
         }
         dto
     }

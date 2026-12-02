@@ -33,16 +33,12 @@ export function useSystemTheme(active: boolean): Theme {
   return os
 }
 
-/** The desktop app on Windows: the one place a computer that never chose a theme follows its own
- *  light/dark setting (operator, 2026-10-13). Linux, the Raspberry Pi and macOS open Dark until a
- *  pick, as they always did, and System is a pick on every platform. Windows is what the webview's
- *  user agent says: WebView2's is Edge's, "(Windows NT 10.0; Win64; x64)" on Windows 10 and 11 alike,
- *  where WebKitGTK says "(X11; …Linux …)" and WKWebView "(Macintosh; Intel Mac OS X 10_15_7)". Not
- *  navigator.userAgentData: WebKitGTK and WKWebView have none, and Chromium offers it only in a secure
- *  context. The desktop app is Tauri's bridge, which Tauri puts in each of its webviews before the
- *  page's first script; a browser on the hosted Remote page has none, so the page keeps Dark there on
- *  Windows too. index.html's preseed carries the first-paint copy (index-preseed.test.ts holds the two
- *  together, platform by platform). */
+/** The desktop app on Windows, the one place Nexus sets the native title bar (below). Windows is what
+ *  the webview's user agent says: WebView2's is Edge's, "(Windows NT 10.0; Win64; x64)" on Windows 10
+ *  and 11 alike, where WebKitGTK says "(X11; …Linux …)" and WKWebView "(Macintosh; Intel Mac OS X
+ *  10_15_7)". Not navigator.userAgentData: WebKitGTK and WKWebView have none, and Chromium offers it only
+ *  in a secure context. The desktop app is Tauri's bridge, which Tauri puts in each of its webviews
+ *  before the page's first script; a browser on the hosted Remote page has none. */
 function isWindowsDesktop(): boolean {
   return navigator.userAgent.includes('Windows NT') && window.__TAURI_INTERNALS__ !== undefined
 }
@@ -55,11 +51,13 @@ function readInitial(): ThemeChoice {
     localStorage.setItem(STORAGE_KEY, 'dark')
     return 'dark'
   }
-  // Nothing chosen follows the computer in the desktop app on Windows (operator, 2026-10-13,
-  // reversing 2026-09-26's "System is a choice, not the default" there); everywhere else it is the
-  // page's own Dark, as before. A saved Dark stays Dark: this hook stored its old Dark default on
-  // every launch, so a saved one cannot be told from a pick, and only a pick writes one now.
-  return isWindowsDesktop() ? 'system' : 'dark'
+  // NOTHING CHOSEN IS DARK, on every platform (operator, 2026-11-30, reversing 2026-10-13's "follow
+  // the computer on Windows": a new operator on a light computer saw the light look and could not know
+  // there were others). The setup wizard's Look and feel step offers every look, System among them, and
+  // System is a pick everywhere. This is the whole migration too: a stored choice was returned above,
+  // exactly as stored, and an install with none paints Dark from this launch on. index.html's preseed
+  // carries the first-paint copy (index-preseed.test.ts holds the two together, platform by platform).
+  return 'dark'
 }
 
 /** [the painted theme, set the choice, the choice itself (for the Settings chips)]. */
@@ -73,8 +71,8 @@ export function useTheme(): [Theme, (t: ThemeChoice) => void, ThemeChoice] {
   }, [theme])
 
   // The native title bar follows the pick in the desktop app on Windows, where it otherwise
-  // follows the computer whatever was picked: Light or Dark, or the computer's own setting for
-  // System (and for nothing stored, which is System there). Never on Linux, the Raspberry Pi or
+  // follows the computer whatever was picked: Light or Dark (nothing stored is Dark), or the
+  // computer's own setting for System. Never on Linux, the Raspberry Pi or
   // macOS: Tauri's "follow the computer" forces GTK light on Linux whatever the desktop says, and
   // macOS follows the system by itself. A title bar that cannot be set is cosmetic, so a failure
   // is dropped.

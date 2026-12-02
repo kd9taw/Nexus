@@ -412,6 +412,7 @@ describe('an edit made in any section of Settings is saved', () => {
     'start-at-sign-in': 'setLaunchAtLogin, the login entry’s one writer',
     'this-computer': 'setClientAudio, kept in this computer’s own file and never sent to the station',
     'data-folder': 'setDataFolder',
+    'shared-log': 'the share, stop-sharing and stop-logging verbs, each asked first',
     configurations: 'the backup, restore and reset verbs',
     // Contest mode, the one field it saved through the form, is on the Contesting tab now.
     features: 'which sections show and the goal profile, kept on this computer (useFeatures)',

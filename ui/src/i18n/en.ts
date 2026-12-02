@@ -8689,7 +8689,7 @@ export const EN = {
   'settings.radios.bands.hint': 'Covers bands (for auto band-routing; none = covers all):',
   'settings.radios.add.action': '+ Add radio',
   'settings.radios.hint.multi':
-    "The Rig / CAT + Audio settings below edit “{{name}}”. Each radio has its OWN CAT + audio — click “Edit” on any radio to configure it WITHOUT changing the one you're operating on; “Make active” swaps your operating radio. These Rig / CAT controls are station-wide instead, so changing one changes every radio: “Interface keys RTS on the CAT port”, “Split operation”, “Follow the radio's split”, “Wheel tuning sensitivity”, and under Advanced, “Sharing port”, “Serial handshake” and “Keying line at startup”.",
+    "The Rig / CAT + Audio settings below edit “{{name}}”. Each radio has its OWN CAT + audio — click “Edit” on any radio to configure it WITHOUT changing the one you're operating on; “Make active” swaps your operating radio. These Rig / CAT controls are station-wide instead, so changing one changes every radio: “Interface keys RTS on the CAT port”, “Split operation”, “Follow the radio's split”, “Read the sub receiver”, “Wheel tuning sensitivity”, and under Advanced, “Sharing port”, “Serial handshake” and “Keying line at startup”.",
   'settings.radios.hint.single':
     'Run two rigs at once — e.g. an HF radio plus a VHF/UHF radio on a different antenna? Add a second radio; you can then Edit either one without interrupting the one you are operating on. Newcomers can ignore this.',
   // The accessible name is its own entry, not a slice of the hint below it: a hint is a whole
@@ -9038,6 +9038,9 @@ export const EN = {
   'settings.rigControl.pttLineState.high': 'Hold it high',
   'settings.rigControl.pttLineState.hint':
     "For the one fault this exists to fix: a rig that keys at launch, before you have touched anything. Leave it on Auto unless that is happening to you — Auto changes nothing about how your station works today. If you change it and CAT stops working, put it back on Auto. Only you can see whether the rig unkeys; nobody can test this from our end, so treat it as something to try on a rig you are watching.",
+  'settings.rigControl.subRead.label': 'Read the sub receiver',
+  'settings.rigControl.subRead.hint':
+    "For a radio with a second receiver. On request only (the default): an IC-9700's sub receiver is read only when you press Read on its SUB row, because each read briefly switches the radio to the sub band and back. Slowly: it is also read every few seconds while the dial is still, and the front panel flicks to the sub band and back each time. Off: Nexus never reads the sub receiver. A radio that reads its sub receiver without switching to it, such as the IC-7610, is read continuously unless this is Off.",
   'settings.digital.tunePower.label': 'Tune power (%)',
   'settings.digital.tunePower.hint':
     "The power a tune-up keys at — leave it empty and Nexus never touches your power, which is what it does today. It can only turn the rig DOWN, never up: it keys at whichever is lower, this or the power you are already running, so 50 % here while you run 25 % still tunes at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind to a loop.",
@@ -9143,6 +9146,10 @@ export const EN = {
   // the input is not a DAX device. The <link> opens the switch it names.
   'settings.audio.flexDax.note':
     "Nexus's Flex client is on, but its native DAX audio is off and this input is not a DAX device, so the waterfall hears this sound card, not the radio. Turn on <link>Flex native DAX audio (Beta) in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced</link>, or pick a DAX Audio RX device here.",
+  // #582: in Audio, on the TCI connection with Audio over TCI on. The <link> opens Rig & CAT, where the switch is.
+  'settings.audio.tci.note':
+    "Audio comes over TCI from your SDR program, so the sound cards below are not in use. <link>Audio over TCI in Settings ▸ Radio ▸ Rig & CAT</link> turns this off.",
+  'settings.audio.tci.notInUse': "Not in use: audio comes over TCI.",
   'settings.audio.refresh.action': 'Refresh',
   'settings.audio.refresh.title': 'Re-scan audio devices',
   'settings.audio.output.label': 'Output Device (TX)',
@@ -9480,6 +9487,14 @@ export const EN = {
   'setup.title': 'Set up Nexus',
   'setup.steps.station': 'Your station',
   'setup.steps.about': 'About you',
+  // Look and feel (WizardLook.tsx): the step after About you. Its cards are the theme cards below
+  // (`theme.*`) and its Text size chips are Settings ▸ Appearance ▸ Workspace's own words. The last two
+  // read as one line: the hint, then where (a link on a re-run from Settings, plain words on a first run).
+  'setup.steps.look': 'Look and feel',
+  'setup.look.title': 'Choose your theme',
+  'setup.look.sub': 'Nexus comes in many themes. Press a card and the whole window changes at once, so try a few and keep the one you like.',
+  'setup.look.more.hint': 'Night colours, contrast, motion and the finer options stay in Settings.',
+  'setup.look.more': 'More in Settings ▸ Appearance',
   'setup.about.title': 'How much have you done?',
   'setup.about.sub': 'Your answer sets which screens start on, how much of Settings opens at first and what the last step offers. Change it any time in Settings ▸ Station. Every feature stays in Settings and its search, whatever you pick.',
   'setup.about.newToHobby': 'New to the hobby',
@@ -11488,6 +11503,19 @@ export const EN = {
     'Your display is scaled up, so Nexus now fits this screen at {{scaled}}%, where everything shows without crowding. Keep it?',
   'settings.workspace.scale.fit.keep': 'Keep {{scaled}}%',
   'settings.workspace.scale.fit.classic': 'Use {{classic}}%',
+  // The one-time notice on the first launch of the redesigned layout (useZoomResetNotice.tsx), a small
+  // dialog: the UI scale settings chosen on the previous layout were put back to a new install's. Under
+  // the intro it lists what changed, one `change.*` line each; every line names a setting of Settings ▸
+  // Appearance ▸ UI scale by its own label there, and {{from}} is a percent number. Keep gives every
+  // setting back; OK closes the notice.
+  'settings.workspace.scale.reset.title': 'UI scale reset',
+  'settings.workspace.scale.reset.intro':
+    'The new layout fits your screen at 100%, so your UI scale settings were put back to the defaults:',
+  'settings.workspace.scale.reset.change.pin': 'Manual {{from}}% is now Auto',
+  'settings.workspace.scale.reset.change.cap': 'Max scale {{from}}% is now {{to}}%',
+  'settings.workspace.scale.reset.change.fit': 'On a scaled display is now Auto',
+  'settings.workspace.scale.reset.keep': 'Keep my old settings',
+  'settings.workspace.scale.reset.ok': 'OK',
   // The answer to that prompt, shown and changed later under UI scale ▸ Auto (SettingsPanel.tsx).
   // Auto = the smaller fit on a scaled display; Off = the size Nexus used before.
   'settings.workspace.scale.fit.label': 'On a scaled display',
@@ -11513,6 +11541,10 @@ export const EN = {
   'settings.workspace.textSize.larger': 'Larger',
   'settings.workspace.textSize.hint':
     'Makes all the text bigger, including the decode and log lists. UI scale above zooms the whole screen instead.',
+  // #586: one factor on the frequency scale's digits under every waterfall and scope (features/scaleDigits.ts).
+  'settings.workspace.scaleDigits.label': 'Scale digits size',
+  'settings.workspace.scaleDigits.hint':
+    'How big the numbers on the frequency scale under every waterfall and scope are, on top of UI scale. The rest of the screen stays at its size.',
   'settings.workspace.density.label': 'Density',
   'settings.workspace.density.aria': 'Information density',
   // `guided` is the roomy density (it had no Settings chip before Touch arrived); `standard`
@@ -11587,6 +11619,72 @@ export const EN = {
   'settings.performance.motion.reduce': 'Reduce',
   'settings.performance.motion.hint':
     'Reduce turns off the animations and fades, which also helps a slow computer keep up. Alerts still show; they just stop pulsing. Follow the computer uses your system’s own reduce-motion setting.',
+  'remote.lan.role.log': 'Logs here',
+  'remote.lan.role.operate': 'Operates this station',
+  'remote.lan.role.both': 'Logs here and operates this station',
+  'remote.devices.state.logsOnly': 'Logs to this station’s log only. It cannot operate this station.',
+  'remote.lan.giveLog': 'Let it log here',
+  'remote.lan.takeLog': 'Stop its logging here',
+  'remote.lan.giveOperate': 'Let it operate',
+  'remote.lan.takeOperate': 'Stop its operating',
+  'remote.lan.pairLog': 'Pair a computer for logging',
+  'remote.lan.codeForLog': 'This code pairs a computer to log to this station’s shared log. It gives no operating.',
+  'nowbar.sharedLog.home': 'Shared',
+  'nowbar.sharedLog.home.title': 'This computer holds the shared station log.',
+  'nowbar.sharedLog.client': 'Station log',
+  'nowbar.sharedLog.client.waiting': { one: 'Station log · {{count}} waiting', other: 'Station log · {{count}} waiting' },
+  'nowbar.sharedLog.client.title': 'This computer logs to the shared station log.',
+  'settings.sharedLog.legend': 'Shared station log',
+  'settings.sharedLog.own': 'Keep this computer’s own log. Share it, and the computers you pair for logging log into it: one station log, with the same worked-before and needed marks on every computer.',
+  'settings.sharedLog.share': 'Share this log with my other computers',
+  'settings.sharedLog.share.confirm.title': 'Share this log with your other computers?',
+  'settings.sharedLog.share.confirm.body': 'This computer will hold the station log and make every upload. Nothing changes until you pair a computer for logging in Remote over this network.',
+  'settings.sharedLog.share.confirm.yes': 'Share this log',
+  'settings.sharedLog.join.address': 'The station’s address',
+  'settings.sharedLog.join.addressHint': 'Its address on this network, as Remote over this network shows it at the station (for example {{example}}).',
+  'settings.sharedLog.join.code': 'Code',
+  'settings.sharedLog.join.codeHint': 'At the station, press Pair a computer for logging and type the code it shows.',
+  'settings.sharedLog.join': 'Log to that computer’s log',
+  'settings.sharedLog.join.confirm.title': 'Log to that computer’s log?',
+  'settings.sharedLog.join.confirm.body': 'This computer’s log is kept aside exactly as it is, then merged into the station log once. From then on every contact made here goes to the station log, and only that computer uploads.',
+  'settings.sharedLog.join.confirm.yes': 'Log to that computer’s log',
+  'settings.sharedLog.join.error.badAddress': 'That isn’t an address on this network. Type it as the station shows it, for example {{example}}.',
+  'settings.sharedLog.join.error.badCode': 'The code is sixteen letters and digits, as the station shows it.',
+  'settings.sharedLog.join.error.codeForOperating': 'This code was made for Remote, not for logging. At the station, press Pair a computer for logging.',
+  'settings.sharedLog.join.error.wrongCode': 'That code isn’t the one the station shows.',
+  'settings.sharedLog.join.error.pairingClosed': 'The station isn’t pairing now. At the station, press Pair a computer for logging.',
+  'settings.sharedLog.join.error.unreachable': 'The station didn’t answer at that address.',
+  'settings.sharedLog.join.error.other': 'This computer couldn’t join the station log.',
+  'settings.sharedLog.state.connected': 'Connected to the station log.',
+  'settings.sharedLog.state.copying': 'Copying the station log: {{done}} of {{of}}.',
+  'settings.sharedLog.state.away': 'The station log isn’t reachable. Your contacts are safe here and go to it when it is back.',
+  'settings.sharedLog.state.asOf': 'Worked-before as of {{time}}.',
+  'settings.sharedLog.state.notLogging': 'The station stopped this computer’s logging. Your contacts are still here. Ask at the station to let it log again.',
+  'settings.sharedLog.state.version': 'The station runs another version of Nexus. Update the older one.',
+  'settings.sharedLog.state.notHome': 'That computer doesn’t share its log now.',
+  'settings.sharedLog.state.sentBack': { one: 'The station log was restored from a backup. This computer sent back the {{count}} contact it logged since then.', other: 'The station log was restored from a backup. This computer sent back the {{count}} contacts it logged since then.' },
+  'settings.sharedLog.home': 'This computer holds the station log.',
+  'settings.sharedLog.homeHint': 'Pair each computer that will log here in Remote over this network, with Pair a computer for logging.',
+  'settings.sharedLog.stop': 'Stop sharing this log',
+  'settings.sharedLog.stop.confirm.title': 'Stop sharing this log?',
+  'settings.sharedLog.stop.confirm.body': 'This log stays exactly as it is. The other computers keep their copies and stop receiving changes.',
+  'settings.sharedLog.stop.confirm.yes': 'Stop sharing this log',
+  'settings.sharedLog.client': 'This computer logs to another computer’s log.',
+  'settings.sharedLog.waiting': { one: '{{count}} change waiting to be sent', other: '{{count}} changes waiting to be sent' },
+  'settings.sharedLog.notTaken': { one: '{{count}} change the station log didn’t take', other: '{{count}} changes the station log didn’t take' },
+  'settings.sharedLog.leave': 'Stop logging to the station log',
+  'settings.sharedLog.leave.waiting.title': { one: '{{count}} change has not been sent yet', other: '{{count}} changes have not been sent yet' },
+  'settings.sharedLog.leave.waiting.body': 'Send them first by keeping this computer connected, or leave now and keep them only in this computer’s log. Either way this computer keeps every contact.',
+  'settings.sharedLog.leave.keepHere': 'Leave and keep them here',
+  'settings.sharedLog.unavailable': 'This session’s log is not in its database (its data folder is on a network drive, or the database would not open), so it cannot be shared. Move the data folder to a drive inside this computer in Data & log folder.',
+  'settings.sharedLog.notTaken.title': 'Changes the station log didn’t take',
+  'settings.sharedLog.notTaken.changed': 'Changed on another computer before this change arrived',
+  'settings.sharedLog.notTaken.gone': 'Deleted on another computer before this change arrived',
+  'settings.sharedLog.notTaken.notAllowed': 'Not a change this computer may make',
+  'settings.sharedLog.notTaken.unreadable': 'The station log couldn’t read it',
+  'settings.sharedLog.notTaken.none': 'No contact named',
+  'settings.sharedLog.notTaken.close': 'Close',
+  'settings.sharedLog.error': 'The shared station log couldn’t be changed.',
   'settings.dataFolder.legend': 'Data & log folder',
   'settings.dataFolder.note': 'Your logbook, the data tables Nexus downloads and the Winlink mailbox live in one folder. Keep it on a drive inside this computer. Nexus keeps your logbook in a database, and a database on a network drive can be damaged by the way file locking works across a network, so a network drive is refused. A synced folder (Dropbox, OneDrive, iCloud, Google Drive) is allowed, but only ONE Nexus may use it at a time: two computers writing one logbook through a sync client make a conflicted copy, not a merged log.',
   'settings.dataFolder.onNetwork': 'This folder is on a network drive. Nexus keeps your logbook in a database, and a database on network storage can be damaged by the way file locking works across a network — the worst case is a logbook that will not open. Copy the folder to a drive inside this computer and point Nexus at the copy.',
@@ -14614,17 +14712,31 @@ export const EN = {
   'phone.sub.aria': 'Sub receiver',
   'phone.sub.dial.unread': 'Nexus does not read the sub receiver’s frequency back from the radio.',
   'phone.sub.rf.aria': 'Sub receiver RF gain',
-  'phone.sub.rf.title':
-    'RF gain of the sub receiver — its own front end. Set from Nexus; the radio does not report it back.',
+  'phone.sub.rf.title': 'RF gain of the sub receiver — its own front end.',
   'phone.sub.af.aria': 'Sub receiver AF gain',
-  'phone.sub.af.title':
-    'AF gain of the sub receiver — how loud it plays. Set from Nexus; the radio does not report it back.',
+  'phone.sub.af.title': 'AF gain of the sub receiver — how loud it plays.',
   'phone.sub.sql.aria': 'Sub receiver squelch',
-  'phone.sub.sql.title': 'Squelch of the sub receiver. Set from Nexus; the radio does not report it back.',
+  'phone.sub.sql.title': 'Squelch of the sub receiver.',
   'phone.sub.level.unknown': 'not known',
   'phone.sub.unconfirmed': 'Not confirmed for the sub receiver: {{plates}}',
   'phone.sub.setNotRead': 'Set from Nexus — the radio does not report the sub receiver’s levels back.',
   'phone.sub.failed': 'Nexus could not set the sub receiver’s {{plate}}.',
+  'phone.sub.dial.notYet': 'Not read from the radio yet.',
+  'phone.sub.smeter.aria': 'Sub receiver S-meter',
+  'phone.sub.read': 'Read',
+  'phone.sub.read.title': 'Read the sub receiver from the radio now. Each read briefly selects the sub band.',
+  'phone.sub.read.failed': 'Nexus could not read the sub receiver.',
+  'phone.sub.readOnRequest': 'Read from the radio when you press Read, and every few seconds while the dial is still.',
+  'phone.sub.readOnRequestOnly': 'Read from the radio only when you press Read.',
+  'phone.sub.readOff':
+    'Nexus does not read the sub receiver: reading it is Off. To turn it on, choose On request only or Slowly here, or in Settings ▸ Radio ▸ Rig & CAT.',
+  'phone.sub.dial.off': 'Reading the sub receiver is off.',
+  'phone.sub.readMode.aria': 'Read the sub receiver',
+  'phone.sub.readMode.title':
+    'How Nexus reads the sub receiver. On an IC-9700 each read briefly selects the sub band, so the front panel flicks to it and back.',
+  'phone.sub.readMode.off': 'Off',
+  'phone.sub.readMode.onRequest': 'On request only',
+  'phone.sub.readMode.slowly': 'Slowly',
   'phone.chain.failed': 'Nexus could not set {{plate}}.',
   'phone.monitor.failed': 'Nexus could not set the monitor level.',
   'phone.chain.receiver.aria': 'Receiver chain — what you are hearing',
@@ -15664,8 +15776,8 @@ export const EN = {
   'theme.dark.label': 'Dark',
   'theme.dark.title': 'Dark (shack)',
   'theme.dark.line': 'Dark panel, lit dials and meters',
-  // System: follow the computer's own light/dark setting (useTheme.ts). The default for a
-  // computer that never chose a theme in the desktop app on Windows; Dark stays the default elsewhere.
+  // System: follow the computer's own light/dark setting (useTheme.ts). A pick on every platform;
+  // a computer that never chose a theme opens Dark.
   'theme.system.label': 'System',
   'theme.system.title': 'System (follows your computer’s light or dark setting)',
   'theme.system.line': 'Follows your computer, light or dark',
@@ -15674,6 +15786,8 @@ export const EN = {
   // these names"); the ids are invariant tokens. LCD, VFD and OLED are display types.
   'theme.family.rig': 'Rig looks',
   'theme.family.modern': 'Modern',
+  // The wizard's gallery names Light, Dark and System as a group too.
+  'theme.family.standard': 'Standard',
   'theme.amberLcd.label': 'Amber LCD',
   'theme.amberLcd.line': 'Black chassis, amber digits, warm-white lit keys',
   'theme.greenLcd.label': 'Green LCD',
@@ -16674,6 +16788,14 @@ export const EN = {
   'frame.moved.col.from': 'Where it was',
   'frame.moved.col.to': 'Where it is now',
   'frame.moved.close': 'Got it',
+  // The "Make Nexus yours" card (shell/MakeYours.tsx): shown once to an operator who set Nexus up
+  // before the wizard had its Look and feel step. Its first button opens the theme gallery; either
+  // button, Escape or a click outside closes it for good.
+  'frame.look.title': 'Make Nexus yours',
+  'frame.look.intro': 'Nexus comes in many themes: light, dark, the displays of classic rigs and more. Pick the one you like; it takes a moment.',
+  'frame.look.later': 'They are always in Settings ▸ Appearance.',
+  'frame.look.open': 'Choose a theme',
+  'frame.look.dismiss': 'Keep it as it is',
   'frame.moved.nav.what': 'The sections',
   'frame.moved.nav.from': 'The rail down the left side',
   'frame.moved.nav.to': 'Eight areas in the top bar. Each area lists its sections in the row below and reopens where you left it.',

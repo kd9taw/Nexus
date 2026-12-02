@@ -8,7 +8,7 @@
 // from the manifest unnoticed.
 import { computeAccessibleName } from 'dom-accessibility-api'
 import { afterEach, describe, expect, it } from 'vitest'
-import { controls, newControls, pressKey, readsWhatItShows, snapshot } from './census.testkit'
+import { INTERACTIVE, controls, interactive, newControls, pressKey, readsWhatItShows, snapshot } from './census.testkit'
 
 const names = (els: Element[]) => els.map((el) => computeAccessibleName(el))
 
@@ -209,6 +209,30 @@ describe('controls', () => {
     hidden.append(button)
     document.body.append(hidden)
     expect(controls()).toEqual([button])
+  })
+
+  it('finds what the INTERACTIVE selector finds, element for element, in document order', () => {
+    // `interactive` tests the selector by hand for speed; it must never read another set of controls.
+    document.body.innerHTML = `
+      <button>b</button><a>no href</a><a href="#x">link</a><input><input type="hidden"><input type="HIDDEN">
+      <input type="text"><select><option>o</option></select><textarea></textarea><details><summary>s</summary></details>
+      <div contenteditable="true">e</div><div contenteditable="false">f</div><div contenteditable="">g</div>
+      <div role="button">r</div><div role="Button">R</div><div role="menuitemradio">m</div><div role="dialog">d</div>
+      <div role="button link">two</div><div tabindex="0">t</div><div tabindex="-1">n</div><div tabindex="">blank</div>
+      <svg><a href="#s"><text>svg link</text></a><g tabindex="0"></g></svg><span>plain</span>`
+    const all = [...document.body.querySelectorAll('*')]
+    expect(all.filter(interactive)).toEqual([...document.body.querySelectorAll(INTERACTIVE)])
+    expect(all.filter(interactive).length).toBeGreaterThan(10)
+  })
+
+  it('leaves out a control under a hidden ancestor (the attribute or an inline style), at any depth', () => {
+    document.body.innerHTML = `
+      <div hidden><span><button>a</button></span></div>
+      <div style="display: none"><button>b</button></div><div style="display:none"><button>c</button></div>
+      <div style="color: red; visibility: hidden"><p><button>d</button></p></div>
+      <div style="visibility:hidden"><button>e</button></div><button hidden>f</button>
+      <div style="display: block"><button>shown</button></div>`
+    expect(controls().map((el) => el.textContent)).toEqual(['shown'])
   })
 })
 

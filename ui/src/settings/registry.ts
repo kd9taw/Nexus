@@ -219,7 +219,10 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       // The TCI connection (Beta), under the protocol's name and the programs and radios that
       // serve it: an SDR owner searches for the program they run, or for the box in its settings.
       'tci', 'tci server', 'find tci server', 'expertsdr', 'expertsdr3', 'sunsdr', 'thetis',
-      'pihpsdr', 'anan', 'hermes lite', 'sdr program', 'websocket', '50001', '40001'],
+      'pihpsdr', 'anan', 'hermes lite', 'sdr program', 'websocket', '50001', '40001',
+      // "Read the sub receiver", under what an IC-9700 owner sees: the panel flicking to Sub.
+      'sub receiver', 'read the sub receiver', 'second receiver', 'dual receiver', 'sub band',
+      'flicker', 'ic-9700'],
   },
   {
     id: 'rig-advanced',
@@ -838,7 +841,10 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       // The layout, Full or Simple (features/layout): the words for a screen that shows too much.
       'simple layout', 'full layout', 'simple', 'small screen', 'laptop',
       // #343: the TX meters' look, Bars or Needle.
-      'needle', 'needle meter', 'analog meter', 'analogue meter', 'peak hold', 'meter style'],
+      'needle', 'needle meter', 'analog meter', 'analogue meter', 'peak hold', 'meter style',
+      // #586: the frequency scale's digits under the waterfalls and scopes.
+      'scale digits', 'scale digits size', 'frequency scale', 'waterfall numbers', 'waterfall digits',
+      'scope numbers', 'bigger numbers'],
   },
   {
     // The theme cards and the rows that change how the theme paints: High contrast, Night and
@@ -976,6 +982,17 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     keywords: ['data folder', 'log folder', 'logbook location', 'log.adi', 'where is my log',
       'move my log', 'nas', 'network drive', 'dropbox', 'onedrive', 'google drive', 'synced folder',
       'shared log', 'two computers', 'storage', 'path', 'folder'],
+  },
+  {
+    // The shared station log: several computers logging into one log, one of them holding it. Beside
+    // the data folder, because the operators who look for "a log on two computers" land there, and
+    // its keywords send them here.
+    id: 'shared-log',
+    label: 'Shared station log',
+    tab: 'app',
+    keywords: ['shared log', 'shared station log', 'two computers', 'several computers', 'multi op',
+      'multi-op', 'one log', 'log from another computer', 'home', 'client', 'sync my log', 'second pc',
+      'laptop', 'outbox'],
   },
   {
     id: 'configurations',

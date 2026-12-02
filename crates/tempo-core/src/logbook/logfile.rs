@@ -21,8 +21,9 @@
 //!
 //! # A file another machine changed
 //!
-//! A data folder can be shared — `NEXUS_DATA_DIR` on a NAS is the documented two-computer setup
-//! — and then another Nexus appends to this `log.adi`. 1.13 took such appends in before every
+//! A data folder can be shared — `NEXUS_DATA_DIR` on a NAS, the two-computer setup of before the
+//! shared station log (`super::share`), which is how several computers share one log now — and
+//! then another Nexus appends to this `log.adi`. 1.13 took such appends in before every
 //! rewrite (the station's recovery, under the engine lock, straight before the change and its
 //! save), so its window for losing one was the width of that lock hold. The station still takes
 //! the file in before a change; but the rewrite now happens later, on this lane. So right before

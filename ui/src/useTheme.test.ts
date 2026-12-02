@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 //
-// THE THEME — Light / Dark / System. A computer that never chose FOLLOWS THE COMPUTER in the desktop
-// app on Windows (the operator's pick of 2026-10-13, reversing 2026-09-26's "System is a choice, not
-// the default", narrowed the same day to Windows): the default there is System for a new install and
-// for any webview that has no stored choice. On Linux, the Raspberry Pi and macOS, and on the hosted
-// Remote page in any browser, it opens Dark until a pick, as it always did; System is a pick on every
-// platform. A stored choice is kept exactly — Dark and Light alike — and only a PICK writes one: Nexus
-// saved its old Dark default on every launch since the first release, which is why a saved Dark cannot
-// be told from a picked one, and storing nothing until the operator picks is what keeps "never chose"
-// readable from now on.
+// THE THEME — Light / Dark / System. A computer that never chose OPENS DARK, on every platform
+// (operator, 2026-11-30: a new operator on a light Windows computer saw the light look and could not
+// know there were others; the wizard's Look and feel step now offers them all, and Dark is what an
+// install that has not chosen paints). That reverses 2026-10-13's "follow the computer on Windows":
+// System is a pick on every platform, never the default. THE MIGRATION is the same rule read once more:
+// an install with a stored choice keeps it exactly, System included, and one with none is Dark. Only a
+// PICK writes a choice: Nexus saved its old Dark default on every launch since the first release, which
+// is why a saved Dark cannot be told from a picked one, and storing nothing until the operator picks is
+// what keeps "never chose" readable.
 //
 // The shape that keeps every [data-theme] selector and every theme-keyed canvas cache as it is:
 // the operator's CHOICE ('system' included) is what is stored in `tempo-theme`, and the theme
@@ -54,28 +54,11 @@ afterEach(() => {
   offPlatform()
 })
 
-/** Every webview but the Windows desktop app's: Linux, the Pi and macOS, and the hosted page's browsers. */
-const OPENS_DARK = PLATFORM_NAMES.filter((p) => p !== 'windows')
-
 describe('useTheme: a computer that never chose a theme', () => {
-  it('the desktop app on Windows paints what the computer prefers, light or dark, and the choice is System', () => {
-    onPlatform('windows')
-    for (const os of ['light', 'dark'] as const) {
-      osPrefers(os)
-      const { result, unmount } = renderHook(() => useTheme())
-      expect(result.current[0], `OS ${os}`).toBe(os)
-      expect(result.current[2], `OS ${os}`).toBe('system')
-      expect(attr(), `OS ${os}`).toBe(os)
-      unmount()
-    }
-  })
-
-  it('Linux, the Raspberry Pi, macOS and the hosted Remote page in any browser open Dark, on a light computer too', () => {
-    // Follow the computer on Windows only, and let operators elsewhere pick (System is one of the
-    // picks). A browser on Windows is the hosted page, not the desktop app: its "Windows NT" alone
-    // does not make it follow.
-    expect(OPENS_DARK).toEqual(['linux', 'pi', 'mac', 'windowsBrowser', 'iphoneBrowser'])
-    for (const platform of OPENS_DARK) {
+  it('opens Dark on every platform, on a light computer too, and the choice is Dark', () => {
+    // The Windows desktop app included: it followed the computer until 2026-11-30.
+    expect(PLATFORM_NAMES).toEqual(['windows', 'linux', 'pi', 'mac', 'windowsBrowser', 'iphoneBrowser'])
+    for (const platform of PLATFORM_NAMES) {
       onPlatform(platform)
       for (const os of ['light', 'dark'] as const) {
         osPrefers(os)
@@ -107,41 +90,35 @@ describe('useTheme: a computer that never chose a theme', () => {
     set.mockRestore()
   })
 
-  it('on Windows the default follows a change of the computer\'s setting, as a picked System does', () => {
-    onPlatform('windows')
-    const os = osPrefers('light')
-    const { result } = renderHook(() => useTheme())
-    expect(attr()).toBe('light')
-    os.flip('dark')
-    expect(attr(), 'the OS went dark and the page did not follow').toBe('dark')
-    expect(result.current[0]).toBe('dark')
-    expect(localStorage.getItem('tempo-theme')).toBeNull()
+  it('the default Dark holds when the computer changes, and nothing listens to it, on Windows too', () => {
+    for (const platform of ['windows', 'linux'] as const) {
+      onPlatform(platform)
+      const os = osPrefers('dark')
+      const { unmount } = renderHook(() => useTheme())
+      expect(attr(), platform).toBe('dark')
+      expect(os.listeners.size, `${platform}: a default Dark listens to the computer`).toBe(0)
+      os.flip('light')
+      expect(attr(), `${platform}: a default Dark followed the computer going light`).toBe('dark')
+      unmount()
+    }
   })
 
-  it('elsewhere the default Dark holds when the computer changes, and nothing listens to it', () => {
-    onPlatform('linux')
-    const os = osPrefers('dark')
-    renderHook(() => useTheme())
-    expect(attr()).toBe('dark')
-    expect(os.listeners.size, 'a default Dark listens to the computer').toBe(0)
-    os.flip('light')
-    expect(attr(), 'a default Dark followed the computer going light').toBe('dark')
-  })
-
-  it('a stored value this build does not know is nothing stored: System on Windows, Dark elsewhere', () => {
-    for (const [platform, theme, choice] of [['windows', 'light', 'system'], ['linux', 'dark', 'dark'], ['mac', 'dark', 'dark']] as const) {
+  it('a stored value this build does not know is nothing stored: Dark on every platform', () => {
+    for (const platform of ['windows', 'linux', 'mac'] as const) {
       onPlatform(platform)
       osPrefers('light')
       localStorage.setItem('tempo-theme', 'sepia')
       const { result, unmount } = renderHook(() => useTheme())
-      expect(result.current[0], platform).toBe(theme)
-      expect(result.current[2], platform).toBe(choice)
+      expect(result.current[0], platform).toBe('dark')
+      expect(result.current[2], platform).toBe('dark')
       unmount()
       localStorage.clear()
     }
   })
 
-  it('a saved Light, Dark or System is kept exactly on every platform, whatever the computer prefers (controls)', () => {
+  it('THE MIGRATION: a saved Light, Dark or System is kept exactly on every platform, whatever the computer prefers', () => {
+    // An install that chose before the default changed keeps its choice: a saved System still follows
+    // the computer, and a saved Light stays light. Only an install with nothing stored is Dark (above).
     for (const platform of PLATFORM_NAMES) {
       onPlatform(platform)
       for (const saved of ['light', 'dark', 'system'] as const) {
@@ -228,8 +205,7 @@ describe('useTheme: System follows the computer', () => {
     expect(localStorage.getItem('tempo-theme')).toBe('dark')
   })
 
-  it('a platform that cannot say resolves System to Dark, picked or by default', () => {
-    // By default is the Windows desktop app's System; picked is System anywhere.
+  it('a platform that cannot say resolves a picked System to Dark, and nothing stored is Dark anyway', () => {
     onPlatform('windows')
     for (const stored of ['system', null]) {
       if (stored) localStorage.setItem('tempo-theme', stored)
@@ -250,16 +226,16 @@ describe('useTheme: the native title bar', () => {
     return () => invoke.mock.calls.filter(([cmd]) => cmd === 'set_title_bar_theme').map(([, args]) => args)
   }
 
-  it('on Windows follows the pick: Light, Dark, and the computer for System and for nothing stored', () => {
+  it('on Windows follows the pick: Light, Dark, the computer for System, and Dark for nothing stored', () => {
     onPlatform('windows')
     osPrefers('light')
     const calls = bridgeCalls()
     const { result } = renderHook(() => useTheme())
-    expect(calls(), 'nothing stored is System').toEqual([{ theme: null }])
-    act(() => result.current[1]('dark'))
+    expect(calls(), 'nothing stored is Dark, and so is its title bar').toEqual([{ theme: 'dark' }])
     act(() => result.current[1]('light'))
     act(() => result.current[1]('system'))
-    expect(calls()).toEqual([{ theme: null }, { theme: 'dark' }, { theme: 'light' }, { theme: null }])
+    act(() => result.current[1]('dark'))
+    expect(calls()).toEqual([{ theme: 'dark' }, { theme: 'light' }, { theme: null }, { theme: 'dark' }])
   })
 
   it('on Windows a stored pick sets the bar at launch', () => {

@@ -4933,13 +4933,15 @@ mod picker_radio_hold_tests {
 /// The SHARED data directory that holds the ONE unified logbook across all instances.
 /// Default = `<base>/tempo` (the default profile's dir — i.e. the pre-profile location, so an
 /// existing `log.adi` stays put and simply becomes the shared one, no migration). Override
-/// with `NEXUS_DATA_DIR` to place the shared log on a NAS/Drive-synced folder (a multi-PC shack).
+/// with `NEXUS_DATA_DIR` to place the log on a NAS/Drive-synced folder. That folder is refused as a
+/// database's (`data_folder_location`) and runs on the 1.13 `log.adi` path; several computers
+/// sharing one log is the shared station log's job now (`tempo_app::sharelog`).
 #[cfg(not(test))]
 fn shared_data_dir() -> PathBuf {
     // ⚠️ RESOLVED ONCE PER PROCESS (#289). The operator can choose this folder in Settings, and a
     // change must reach the app at the NEXT launch only: the logbook handle is opened from this
     // path at startup while Winlink asks again per call, so a mid-session change would split the
-    // station's data across two folders. `NEXUS_DATA_DIR` still wins, for the multi-PC shack.
+    // station's data across two folders. `NEXUS_DATA_DIR` still wins, for a shack that set it.
     static RESOLVED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     RESOLVED
         .get_or_init(
@@ -5263,6 +5265,240 @@ struct DataFolderInfo {
     /// The folder in use LOOKS like a consumer sync folder. A guess about an ordinary local
     /// filesystem — it warns and never refuses, here or anywhere else.
     sync_suspected: bool,
+}
+
+/// The Client lane running in this process, when one is: what stops it, and its thread.
+static SHARED_LOG_LANE: std::sync::Mutex<Option<SharedLogLane>> = std::sync::Mutex::new(None);
+
+struct SharedLogLane {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
+    status: Arc<std::sync::Mutex<tempo_app::sharelog::client::Status>>,
+}
+
+/// ★ The shared station log's Client lane, when this computer logs to another computer's log: one
+/// per data folder (the lock file decides which window runs it; another window takes the feed in
+/// through the store), over Remote's road to the station it logs to, with this computer's own key for
+/// that station. None in Remote's client mode, which drives the shack and keeps no log of its own.
+/// Nothing for its own log or for Home, whose sessions Remote's listener serves.
+fn start_shared_log_lane(engine: &SharedEngine) {
+    if client_mode::requested().is_some() {
+        return;
+    }
+    let station = match tempo_app::sharelog::overview(engine) {
+        Ok(o) if o.role == "client" => o.station,
+        _ => None,
+    };
+    let Some(station) = station else {
+        return;
+    };
+    let lock = match tempo_app::sharelog::client::LaneLock::take(&shared_data_dir()) {
+        Ok(Some(lock)) => lock,
+        // Another window on this data folder runs it.
+        Ok(None) => return,
+        Err(why) => {
+            tempo_core::applog::warn("logbook", &format!("the shared log's lane: {why}"));
+            return;
+        }
+    };
+    let stations = lan_client::Stations::new(Arc::new(remote_service::vault::SystemVault));
+    let road = match stations.get(&station) {
+        Ok(Some(record)) => {
+            let id = record.station_id.clone();
+            lan_client::log_road::LogRoad::new(
+                record,
+                Arc::new(tempo_stream::lan::dnssd::find),
+                Arc::new(move |at| {
+                    let _ = stations.worked(&id, at);
+                }),
+            )
+        }
+        _ => {
+            tempo_core::applog::warn(
+                "logbook",
+                "the shared log's lane: this computer is not paired with the station it logs to; \
+                 pair it again for logging",
+            );
+            return;
+        }
+    };
+    let Some(road) = road else {
+        return;
+    };
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let status = Arc::new(std::sync::Mutex::new(Default::default()));
+    let (e, s, st) = (engine.clone(), stop.clone(), status.clone());
+    let spawned = std::thread::Builder::new()
+        .name("nexus-shared-log-lane".into())
+        .spawn(move || {
+            tempo_app::sharelog::client::run(
+                e,
+                Box::new(road),
+                lock,
+                s,
+                st,
+                tempo_app::sharelog::client::RETRY,
+            )
+        });
+    match spawned {
+        Ok(thread) => {
+            if let Ok(mut held) = SHARED_LOG_LANE.lock() {
+                *held = Some(SharedLogLane {
+                    stop,
+                    thread,
+                    status,
+                });
+            }
+        }
+        Err(e) => tempo_core::applog::warn("logbook", &format!("the shared log's lane: {e}")),
+    }
+}
+
+/// Stop this process's Client lane, if it runs one, and wait for its thread: before leaving the
+/// shared log, which must not race a lane still sending.
+fn stop_shared_log_lane() {
+    let lane = SHARED_LOG_LANE.lock().ok().and_then(|mut held| held.take());
+    if let Some(lane) = lane {
+        lane.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = lane.thread.join();
+        drop(lane.status);
+    }
+}
+
+/// The shared station log as Settings shows it: the part this computer plays and, on a Client
+/// whose lane runs in this process, how the lane stands.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedLogView {
+    #[serde(flatten)]
+    overview: tempo_app::sharelog::Overview,
+    /// The lane runs in this process.
+    lane: bool,
+    /// Its session with the station is open.
+    connected: bool,
+    /// While the copy is taken from the start: feed numbers taken, of the station's head.
+    copying: Option<(u64, u64)>,
+    /// When the copy last took in the station's changes, Unix seconds.
+    fed_unix: Option<u64>,
+    /// Contacts sent back after the station's log was replaced.
+    sent_back: u64,
+    /// The station refused this computer: `notLogging`, `notHome`, `version` or `malformed`.
+    refused_by: Option<&'static str>,
+}
+
+#[tauri::command(async)]
+fn shared_log_overview(state: State<'_, SharedEngine>) -> Result<SharedLogView, String> {
+    let overview = tempo_app::sharelog::overview(state.inner())?;
+    let lane = SHARED_LOG_LANE
+        .lock()
+        .ok()
+        .and_then(|held| held.as_ref().map(|lane| lane.status.clone()));
+    let status = lane
+        .as_ref()
+        .and_then(|status| status.lock().ok().map(|s| s.clone()))
+        .unwrap_or_default();
+    use tempo_core::logbook::share_wire::LaneRefusal;
+    Ok(SharedLogView {
+        overview,
+        lane: lane.is_some(),
+        connected: status.connected,
+        copying: status.copying,
+        fed_unix: status.fed_unix,
+        sent_back: status.sent_back,
+        refused_by: status.refused.map(|r| match r {
+            LaneRefusal::NotLogging => "notLogging",
+            LaneRefusal::NotHome => "notHome",
+            LaneRefusal::Version { .. } => "version",
+            LaneRefusal::Malformed => "malformed",
+        }),
+    })
+}
+
+/// Log to another computer's log: pair this computer FOR LOGGING with the station at `address`
+/// with the `code` its shack shows (a code made for logging; one made for operating is refused by
+/// name), keep the station's record, join its shared log (this computer's log kept aside and merged
+/// in once), and start the lane. How many contacts the join queued. On the blocking pool: the
+/// pairing waits on the network and the join on the store.
+#[tauri::command]
+async fn log_to_station(
+    state: State<'_, SharedEngine>,
+    address: String,
+    code: String,
+) -> Result<usize, String> {
+    let at: std::net::SocketAddrV4 = address
+        .trim()
+        .parse()
+        .or_else(|_| format!("{}:{}", address.trim(), tempo_stream::lan::PORT).parse())
+        .map_err(|_| "badAddress".to_string())?;
+    let code = lan_client::code(&code).ok_or_else(|| "badCode".to_string())?;
+    let stations = lan_client::Stations::new(Arc::new(remote_service::vault::SystemVault));
+    let known = stations.records().map_err(str::to_string)?;
+    let record = lan_client::pairing::pair_for(
+        remote_service::lan::Role::Log,
+        at,
+        code,
+        &lan_client::computer_name(),
+        &known,
+    )
+    .await
+    .map_err(str::to_string)?;
+    stations.keep(&record).map_err(str::to_string)?;
+    let engine = state.inner().clone();
+    let station = record.station_id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let joined = tempo_app::sharelog::join::join(&engine, &station)?;
+        start_shared_log_lane(&engine);
+        Ok(joined.contacts)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The changes the shared log's Home did not take, for the list the operator opens.
+#[tauri::command(async)]
+fn shared_log_not_taken(
+    state: State<'_, SharedEngine>,
+) -> Result<Vec<tempo_app::sharelog::NotTaken>, String> {
+    tempo_app::sharelog::not_taken(state.inner())
+}
+
+/// Share this computer's log with the computers paired to log here: it becomes the station log's
+/// Home. On the blocking pool: it fills the change feed, which reads the whole log.
+#[tauri::command]
+async fn share_station_log(state: State<'_, SharedEngine>) -> Result<(), String> {
+    let engine = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || tempo_app::sharelog::start_home(&engine))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Stop sharing this computer's log: it is its own log again, untouched.
+#[tauri::command]
+async fn stop_sharing_station_log(state: State<'_, SharedEngine>) -> Result<(), String> {
+    let engine = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || tempo_app::sharelog::stop_home(&engine))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Stop logging to another computer's log: the copy becomes this computer's own log. `keepUnsent`:
+/// leave with changes not yet sent, keeping them only here. Answers how many still wait when it is
+/// refused for them (`0`: done).
+#[tauri::command]
+async fn stop_logging_to_home(
+    state: State<'_, SharedEngine>,
+    keep_unsent: bool,
+) -> Result<u64, String> {
+    let engine = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        stop_shared_log_lane();
+        match tempo_app::sharelog::join::leave(&engine, keep_unsent)? {
+            tempo_app::sharelog::join::Left::Done => Ok(0),
+            tempo_app::sharelog::join::Left::Waiting(n) => Ok(n),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Read the data folder for Settings.
@@ -8602,7 +8838,7 @@ fn snap_bandmap_to_edge(
 /// Where the ADIF logbook is persisted: the SHARED data dir (NOT the per-profile config
 /// dir), so every instance reads and writes the ONE unified log. Default
 /// `%APPDATA%\tempo\log.adi` / `~/.config/tempo/log.adi` (unchanged for a single instance);
-/// `NEXUS_DATA_DIR` relocates it (multi-PC shack). See [`shared_data_dir`].
+/// `NEXUS_DATA_DIR` relocates it. See [`shared_data_dir`].
 fn logbook_path() -> PathBuf {
     shared_data_dir().join(LOG_FILE_NAME)
 }
@@ -33664,6 +33900,22 @@ fn set_sub_level(
     Ok(eng.snapshot())
 }
 
+/// Read the SUB receiver of a dual-receiver radio back now — the operator's Read. The radio loop
+/// makes the read at receive time (never while anything is keyed) and the next snapshot carries
+/// the Sub's dial, mode, S-meter and levels in `radio.receivers.sub`. On an IC-9700 this is the
+/// one way besides the slow read while the dial is still, because each read selects the Sub band
+/// and hands the selection back.
+///
+/// REFUSED with the reason where no read could reach the Sub: no Sub offered for this radio, or a
+/// connection that cannot read it.
+#[tauri::command(async)]
+fn read_sub_receiver(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(&state);
+    eng.request_sub_read()
+        .map_err(|refusal| refusal.to_string())?;
+    Ok(eng.snapshot())
+}
+
 /// Ask for a change to one of a FlexRadio's slices — a slice of ours that is not the transmit
 /// slice — through Nexus's own Flex client. `index` is the radio's slice number (0 is slice A);
 /// `intent` is a typed request (`{"kind":"tune","mhz":7.0355}`, `{"kind":"mute","muted":true}`,
@@ -56567,6 +56819,16 @@ fn start_on_the_logbook(
     }
     // Field Day, if the operator left it on — after the attach, and before the radio loop starts.
     resume_field_day(&engine);
+    // The shared station log's part this computer played, read back off the store — after the
+    // attach and before anything that logs starts, so a Client's first contact of this run already
+    // goes to its outbox. Off the engine lock: it waits for the store.
+    if let Err(why) = tempo_app::sharelog::resume(&engine) {
+        tempo_core::applog::warn(
+            "logbook",
+            &format!("could not read whether this log is shared: {why}"),
+        );
+    }
+    start_shared_log_lane(&engine);
 
     // Parsec presence mode — reads Parsec's log off the engine lock and passes only a verdict in.
     // A no-op off Windows, and idle until the operator switches the mode on.
@@ -56606,11 +56868,13 @@ fn start_on_the_logbook(
         let sync_engine = engine.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(300));
+            // On a Client of a shared station log the sync is Home's: its confirmations reach
+            // this computer on Home's feed.
             let (on, hours, last) = {
                 let eng = engine_lock(&sync_engine);
                 let s = eng.settings();
                 (
-                    s.qrz_auto_sync,
+                    s.qrz_auto_sync && eng.uploads_here(),
                     s.qrz_sync_hours.max(1),
                     s.qrz_last_sync_unix,
                 )
@@ -56668,11 +56932,13 @@ fn start_on_the_logbook(
         let auto_engine = engine.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(300));
+            // On a Client of a shared station log only Home uploads: the batch is Home's.
             let (settings, suspended) = {
                 let eng = engine_lock(&auto_engine);
                 (
                     eng.settings().clone(),
-                    LOTW_AUTO_SUSPENDED.load(std::sync::atomic::Ordering::Relaxed),
+                    LOTW_AUTO_SUSPENDED.load(std::sync::atomic::Ordering::Relaxed)
+                        || !eng.uploads_here(),
                 )
             };
             let now = now_unix().max(0) as u64;
@@ -58087,6 +58353,12 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         shack_files::shack_file_save,
         shack_files::shack_gallery_image,
         get_data_folder,
+        shared_log_overview,
+        shared_log_not_taken,
+        log_to_station,
+        share_station_log,
+        stop_sharing_station_log,
+        stop_logging_to_home,
         set_data_folder,
         clear_data_folder,
         pick_data_folder,
@@ -58296,6 +58568,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_rf_gain,
         set_squelch,
         set_sub_level,
+        read_sub_receiver,
         set_slice,
         set_agc,
         set_split,

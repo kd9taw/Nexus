@@ -81,6 +81,7 @@ describe('only at the shack: a press through the stream changes nothing', () => 
   const presses: [string, LanStatus, () => Element, unknown][] = [
     ['the switch', listening, () => screen.getByRole('switch'), { type: 'lanOff' }],
     ['Pair a computer', listening, () => screen.getByRole('button', { name: 'Pair a computer' }), { type: 'lanPair' }],
+    ['Pair a computer for logging', listening, () => screen.getByRole('button', { name: 'Pair a computer for logging' }), { type: 'lanPairLog' }],
     ['Cancel pairing', pairing, () => screen.getByRole('button', { name: 'Cancel pairing' }), { type: 'lanCancel' }],
     ['Reset network identity', listening, () => screen.getByRole('button', { name: 'Reset network identity' }), { type: 'lanReset' }],
   ]
@@ -375,5 +376,15 @@ describe('the pairing code leads the card while a window is open', () => {
     await second(LAN_POLL_MS)
     expect(screen.getByText('0123 4567 89ab cdef')).toBeTruthy()
     expect(scrolled).not.toHaveBeenCalled()
+  })
+})
+
+describe('a pairing window for logging', () => {
+  it('says the code pairs a computer to log here and gives no operating; a window for operating says nothing of it', async () => {
+    await showing({ ...listening, pairing: { code: '0123456789abcdef', closesAt: 0, role: 'log' } })
+    expect(screen.getByText(EN['remote.lan.codeForLog'] as string)).toBeTruthy()
+    cleanup()
+    await showing(pairing)
+    expect(screen.queryByText(EN['remote.lan.codeForLog'] as string)).toBeNull()
   })
 })

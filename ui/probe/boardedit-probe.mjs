@@ -380,15 +380,24 @@ async function enterEdit(p) {
   return p.evaluate('window.__be.editing()')
 }
 
+/** Every command's class, from the census's registry (src/census/census.commands.ts, which a test holds complete
+ *  against api.ts): 'transmit', 'hardware', 'outward' or 'read'. */
+const COMMAND_CLASS = Object.fromEntries([...(await readFile(join(UI, 'src', 'census', 'census.commands.ts'), 'utf8')).matchAll(/^\s+(\w+): '(transmit|hardware|outward|read)',/gm)].map((m) => [m[1], m[2]]))
+const callName = (c) => c.replace(/×\d+$/, '')
 /** A list of calls ("name×n name×n") with the app's background reads taken out: what is left is what a key asked the
- *  radio for. A read is a call whose name says so (get…, read…, list…, fetch…, load…, poll…). */
-const BACKGROUND_READ = /^(get|read|list|fetch|load|poll)[A-Z]/
+ *  radio for. A background read is a command the registry classes 'read' (asks and changes nothing), whatever its name
+ *  and however long its period: a status poll slower than the quiet window below is not something a key asked for. */
+const BACKGROUND_READ = (c) => COMMAND_CLASS[callName(c)] === 'read'
 /** A CALL THAT KEYS, ARMS, TUNES, SENDS OR STOPS IS NEVER LEFT OUT, whatever its name begins with and however often the
- *  screen makes it by itself: a periodic call on the transmit path must not be able to hide one a key made. */
+ *  screen makes it by itself: a periodic call on the transmit path must not be able to hide one a key made. Nor is a
+ *  call the registry classes 'transmit'. */
 const TX_PATH = /ptt|^setTx|halt|^send|^stop|^start|abort|tune|power|^key|cq/i
-const keyDriven = (calls) => calls.split(' ').filter((c) => c && (TX_PATH.test(c) || !BACKGROUND_READ.test(c))).join(' ')
-// ITS CONTROL, pure: two polls in the window change nothing, and one more call the key made still does.
-const talkKeyControl = keyDriven('getTxPower×1 getSatTransponder×1') === 'getTxPower×1' && keyDriven('getSatTransponder×1 readRotator×2 setTxEnabled×1') === 'setTxEnabled×1' && keyDriven('readRotator×1 setPtt×1 setTxEnabled×1') !== keyDriven('setTxEnabled×1') && keyDriven('setPtt×2') === 'setPtt×2'
+const onTxPath = (c) => TX_PATH.test(c) || COMMAND_CLASS[callName(c)] === 'transmit'
+const keyDriven = (calls) => calls.split(' ').filter((c) => c && (onTxPath(c) || !BACKGROUND_READ(c))).join(' ')
+// ITS CONTROL, pure: two polls in the window change nothing, and one more call the key made still does; the shared
+// log's status poll (read) is left out, and beside it a CQ (transmit) and a Sub read (hardware, a read in name only)
+// are not; the registry was read (an empty table would leave everything in, or nothing).
+const talkKeyControl = keyDriven('getTxPower×1 getSatTransponder×1') === 'getTxPower×1' && keyDriven('getSatTransponder×1 readRotator×2 setTxEnabled×1') === 'setTxEnabled×1' && keyDriven('readRotator×1 setPtt×1 setTxEnabled×1') !== keyDriven('setTxEnabled×1') && keyDriven('setPtt×2') === 'setPtt×2' && keyDriven('sharedLogOverview×1') === '' && keyDriven('sharedLogOverview×1 callCq×1 readSubReceiver×1') === 'callCq×1 readSubReceiver×1' && Object.keys(COMMAND_CLASS).length > 500
 
 /** A point held inside the window, three pixels clear of its edge. */
 const inWindow = ([x, y], size) => [Math.min(size.w - 3, Math.max(3, x)), Math.min(size.h - 3, Math.max(3, y))]
@@ -433,7 +442,7 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     const quiet0 = await p.evaluate('globalThis.__calls()')
     await sleep(1600)
     const quiet1 = await p.evaluate('globalThis.__calls()')
-    const idle = new Set(Object.keys(quiet1).filter((k) => quiet1[k] !== (quiet0[k] ?? 0) && !TX_PATH.test(k)))
+    const idle = new Set(Object.keys(quiet1).filter((k) => quiet1[k] !== (quiet0[k] ?? 0) && !onTxPath(k)))
     const byKey = (calls) => keyDriven(calls).split(' ').filter((c) => c && !idle.has(c.replace(/×\d+$/, ''))).join(' ')
     const s0 = await stops()
     await p.key('Escape', 'Escape', 27)

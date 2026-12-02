@@ -112,8 +112,9 @@ try {
 
   // Flow 2 — a fresh profile gets the first-run wizard (release-critical:
   // this is the first thing every new operator sees). Walk it the way a new
-  // operator does: answer the experience question, then Next through Station
-  // and Rig to the Log step, asserting each step's title on the way.
+  // operator does: answer the experience question, then Next through Look and
+  // feel (leaving the look as it is), Station and Rig to the Log step,
+  // asserting each step's title on the way.
   const wizardTitle = await waitFor(
     'the setup wizard',
     `return document.querySelector('.wizard-title')?.textContent ?? ''`,
@@ -142,6 +143,7 @@ try {
   // Next, then wait for the NEXT step's own title (the old title is still in
   // the DOM until React re-renders, so a bare title read would race).
   for (const [label, re] of [
+    ['Look and feel', /choose your theme/i],
     ['Station', /who.s on the air/i],
     ['Rig', /how does the radio connect/i],
     ['Log', /existing log/i],
@@ -206,6 +208,26 @@ try {
   await waitFor('the What-moved guide to close', `return !document.querySelector('.ui-dialog.shell-moved')`, 5_000)
   console.log(`PASS 3b: What-moved guide shown once (${JSON.stringify(movedTitle.trim())}) and dismissed with "Got it"`)
 
+  // The "Make Nexus yours" card follows it, once, for the same install (one set up
+  // before the wizard had its Look and feel step), and never while the guide is
+  // still open. Put it away with its second button, which leaves the look alone.
+  const lookTitle = await waitFor(
+    'the Make-Nexus-yours card',
+    `return document.querySelectorAll('.ui-dialog.shell-look').length === 1
+       ? document.querySelector('.ui-dialog.shell-look .ui-dialog-title')?.textContent ?? 'untitled'
+       : ''`,
+    15_000,
+  )
+  const kept = await exec(
+    `const b = document.querySelector('.ui-dialog.shell-look .shell-look-actions .wizard-skip')
+     if (!b) return ''
+     b.click()
+     return b.textContent`,
+  )
+  if (!/keep it as it is/i.test(kept ?? '')) throw new Error(`Make-Nexus-yours "Keep it as it is" button not found (got ${JSON.stringify(kept)})`)
+  await waitFor('the Make-Nexus-yours card to close', `return !document.querySelector('.ui-dialog.shell-look')`, 5_000)
+  console.log(`PASS 3b2: Make-Nexus-yours card shown once (${JSON.stringify(lookTitle.trim())}) and dismissed`)
+
   await exec(`document.querySelector('${SETTINGS}').click()`)
   await waitFor(
     'the Settings panel',
@@ -215,6 +237,9 @@ try {
   // Once means once: the guide is marked read and does not come back over Settings.
   if (await exec(`return !!document.querySelector('.ui-dialog.shell-moved')`)) {
     throw new Error('What-moved guide reopened after "Got it"')
+  }
+  if (await exec(`return !!document.querySelector('.ui-dialog.shell-look')`)) {
+    throw new Error('Make-Nexus-yours card reopened after it was dismissed')
   }
   console.log('PASS 3c: Settings opened without killing the app')
 

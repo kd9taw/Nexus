@@ -214,6 +214,7 @@ async function mountStation() {
   localStorage.setItem('nexus.features.wizardSeen', '1')
   // …and has read the "what moved" guide, so no dialog stands over the screen under test.
   localStorage.setItem('nexus.shell.movedSeen', '1')
+  localStorage.setItem('nexus.shell.lookSeen', '1')
   localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'everything', enabled: {} }))
   await mount('#settings')
 }
@@ -314,7 +315,8 @@ describe('the first run on a new install', () => {
   async function firstRunToLicenceStep() {
     await mount('#operate')
     await screen.findByRole('heading', { name: EN['setup.about.title'] })
-    for (let i = 0; i < 5; i++) next()
+    // About you → Look and feel → station → rig → log → layout → the licence step.
+    for (let i = 0; i < 6; i++) next()
   }
 
   it('left alone, the station holds Outside the US', async () => {
