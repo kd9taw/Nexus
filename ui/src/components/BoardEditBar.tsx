@@ -22,6 +22,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { t } from '../i18n'
 import { isOperatingFrame } from '../features/boards/frames'
 import { arrangeForThisSize, leaveBoardEdit, redoBoardEdit, revertBoardEdits, setBoardPalette, undoBoardEdit, useArrangementEverywhere, useBoardEditSession } from './boardEditSession'
+import { lockedReason } from './boardActions'
 
 /** `inline`: drawn in the flow of a bar of its own (Conditions' board bar, the side stage's head), not over the shell's
  *  section tabs: a free place has no transmit strip under it whose place the bar could move. `place`: drawn only while
@@ -45,7 +46,7 @@ export function BoardEditBar({ inline = false, place }: { inline?: boolean; plac
   }, [open])
   if (!s) return null
   const paused = s.lock != null
-  const why = paused ? (s.lock === 'air' ? t('boardEdit.paused.air') : t('boards.lock.contest')) : undefined
+  const why = s.lock ? (s.lock === 'air' ? t('boardEdit.paused.air') : lockedReason(s.lock)) : undefined
   const canUndo = s.history.past.length > 0
   const canRedo = s.history.future.length > 0
   const changed = canUndo && JSON.stringify(s.history.present) !== JSON.stringify(s.history.entry)

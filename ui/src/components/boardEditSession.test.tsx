@@ -33,6 +33,7 @@ import {
   type BoardEditSession,
 } from './boardEditSession'
 import { resetBoards } from './ownBoard.testkit'
+import { watchBoardDrag } from '../features/boards/BoardDrag'
 import { useBoardEdit, useLiveGestures, type BoardEditApi, type BoardEditAt, type PanelGestures } from '../features/boards/boardEditMode'
 import { resolveLayout } from '../features/boards/boardGrid'
 import { sizingOf } from '../features/boards/boardSchema'
@@ -45,7 +46,7 @@ import { WIDGET_GROUPS } from '../features/widgets/palette'
 import { WIDGETS, WIDGET_CATALOG, widgetById } from '../features/widgets/registry'
 import { boardLibraryState, changeBoardLibrary, showBoard, useBoardInUse, useOwnBoardAt } from '../features/widgets/boardHost'
 import { replaceBoard } from '../features/boards/boardLibrary'
-import { __resetPlaceLocksForTests, placeLock, setRadioOnAir, usePlaceLock, usePlaceLockOf, type BoardLock } from '../features/widgets/boardLocks'
+import { __resetPlaceLocksForTests, placeLock, setRadioArmed, setRadioOnAir, usePlaceLock, usePlaceLockOf, type BoardLock } from '../features/widgets/boardLocks'
 import { factoryBoards } from '../features/widgets/factoryBoards'
 import { dismissToast, subscribeToasts, type Toast } from '../toast'
 
@@ -751,6 +752,79 @@ describe('where edit mode ends', () => {
 
 // ── OUTSIDE EDIT MODE: A BOARD OF THE OPERATOR'S OWN ─────────────────────────────────────────────────────────────
 
+describe('TX armed holds edit mode as it holds the gestures', () => {
+  const ARMED = 'TX is on: panels move when you turn TX off'
+
+  it('armed: Arrange does not begin, with the armed line; disarmed it does', () => {
+    render(<Screen />)
+    act(() => setRadioArmed(true))
+    let began = true
+    act(() => void (began = enterBoardEdit('ft')))
+    expect([began, session]).toEqual([false, null])
+    expect(lastToast().message).toBe(ARMED)
+    act(() => setRadioArmed(false))
+    act(() => void (began = enterBoardEdit('ft')))
+    expect([began, session?.lock]).toEqual([true, null])
+  })
+
+  it('armed during edit mode: the handles pause, the palette closes and does not open, the bar says why, and every move, edge, add and remove is refused; disarmed they go through', () => {
+    const { before } = editingOwn()
+    act(() => setBoardPalette(true))
+    expect(api!.palette.open).toBe(true)
+    act(() => setRadioArmed(true))
+    expect([session!.lock, api!.paused, api!.palette.open]).toEqual(['armed', true, false])
+    expect(document.querySelector('.shell-edit-paused')?.textContent).toBe(ARMED)
+    act(() => setBoardPalette(true))
+    expect(api!.palette.open, 'the palette opened while armed').toBe(false)
+    expect(lastToast().message).toBe(ARMED)
+    const canvas = widgetsOf({ layouts: { lg: own()[0].layouts.lg! } })
+    expect(api!.move({ kind: 'panel', key: canvas[0] }, { to: 'swap', anchor: canvas[1] }, AT, true), 'a dry move while armed').toBe(false)
+    const asks: Array<[string, () => unknown]> = [
+      ['move', () => api!.move({ kind: 'panel', key: canvas[0] }, { to: 'swap', anchor: canvas[1] }, AT)],
+      ['wider', () => api!.widen(canvas[0], 1, AT)],
+      ['edge', () => api!.resize(canvas[0], { right: 1 }, AT)],
+      ['add', () => api!.palette.add(paletteFor('ft', 'ft', current).find((e) => !e.on && WIDGETS.find((w) => w.id === e.id)!.source === 'box')!.id)],
+      ['remove', () => removeInBoardEdit(canvas[1])],
+      ['undo', () => undoBoardEdit()],
+      ['revert', () => revertBoardEdits()],
+    ]
+    for (const [name, ask] of asks) {
+      for (const t of [...toasts]) dismissToast(t.id)
+      const steps = session!.history
+      act(() => void ask())
+      expect(library(), `${name} changed a board while armed`).toBe(before)
+      expect(session!.history, `${name} moved the steps while armed`).toBe(steps)
+      expect(lastToast()?.message, name).toBe(ARMED)
+    }
+    // A board still switches while armed: the place's own lock is not the gestures'.
+    expect(placeLock('ft')).toBeNull()
+    act(() => setRadioArmed(false))
+    expect([session!.lock, api!.paused]).toEqual([null, false])
+    let moved = false
+    act(() => void (moved = api!.move({ kind: 'panel', key: canvas[0] }, { to: 'swap', anchor: canvas[1] }, AT)))
+    expect(moved).toBe(true)
+    expect(library()).not.toBe(before)
+  })
+
+  it('a removal’s Undo line pressed while armed is refused and STAYS, saying why; pressed again once TX is off it puts the panel back', async () => {
+    const { before } = editingOwn()
+    const victim = widgetsOf({ layouts: own()[0].layouts })[1]
+    act(() => removeInBoardEdit(victim))
+    const line = lastToast()
+    const removed = library()
+    expect(removed).not.toBe(before)
+    act(() => leaveBoardEdit())
+    act(() => setRadioArmed(true))
+    let out: unknown
+    act(() => void (out = line.action!()))
+    await expect(out, 'a refused Undo must reject, so its line stays up').rejects.toThrow(ARMED)
+    expect(library(), 'the line’s Undo changed a board while armed').toBe(removed)
+    act(() => setRadioArmed(false))
+    act(() => void line.action!())
+    expect(widgetsOf(own()[0])).toContain(victim)
+  })
+})
+
 describe('a board of the operator’s own, outside edit mode', () => {
   let live: PanelGestures | null = null
   function LiveProbe() {
@@ -843,6 +917,65 @@ describe('a board of the operator’s own, outside edit mode', () => {
     expect(live!.paused).toBe(false)
   })
 
+  it('REFUSED WHILE TRANSMIT IS ARMED AND NOT KEYED (TX On, waiting for its slot): a drag, an edge, a corner and a swap are refused with the armed line; disarmed they are taken', () => {
+    const { before, keys } = ownOnScreen()
+    const [a, b] = keys
+    const line = 'TX is on: panels move when you turn TX off'
+    act(() => setRadioArmed(true))
+    // The place's own lock (what a board switch reads) is the air's and the contest's: armed holds the gestures and edit mode.
+    expect([placeLock('ft'), live!.paused]).toEqual([null, true])
+    expect(live!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT, true), 'a dry swap').toBe(false)
+    expect(live!.move({ kind: 'panel', key: a }, { to: 'edge', side: 'right' }, AT, true), 'a dry drag').toBe(false)
+    expect(live!.resize(a, { right: 1 }, AT, { dry: true }), 'a dry edge').toBeNull()
+    expect(live!.resize(a, { right: 1, bottom: 1 }, AT, { dry: true }), 'a dry corner').toBeNull()
+    for (const [what, go] of [
+      ['a swap', () => live!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT)],
+      ['a drag', () => live!.move({ kind: 'panel', key: a }, { to: 'edge', side: 'right' }, AT)],
+      ['an edge', () => live!.resize(a, { right: 1 }, AT)],
+      ['a corner', () => live!.resize(a, { right: 1, bottom: 1 }, AT)],
+    ] as const) {
+      for (const t of [...toasts]) dismissToast(t.id)
+      let out: unknown = 1
+      act(() => void (out = go()))
+      expect([out === false || out === null, library()], what).toEqual([true, before])
+      expect(lastToast()?.message, what).toBe(line)
+    }
+    for (const t of [...toasts]) dismissToast(t.id)
+    act(() => live!.sayPaused!())
+    expect(lastToast().message).toBe(line)
+    // Keyed as well, the air's line is the one said.
+    act(() => setRadioOnAir(true))
+    act(() => live!.sayPaused!())
+    expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
+    act(() => setRadioOnAir(false))
+    act(() => setRadioArmed(false))
+    expect(live!.paused).toBe(false)
+    let moved = false
+    act(() => void (moved = live!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT)))
+    expect(moved).toBe(true)
+    expect(library()).not.toBe(before)
+  })
+
+  it('a carried panel is dropped AT ONCE when transmit is armed under it: no mark stays, and the release changes nothing', () => {
+    const { before, keys } = ownOnScreen()
+    const main = document.createElement('main')
+    main.className = 'board-frame'
+    document.body.appendChild(main)
+    const pointer = (type: string, x: number, y: number) => act(() => void window.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: y, pointerId: 1, buttons: 1 })))
+    try {
+      watchBoardDrag({ button: 0, clientX: 100, clientY: 100, currentTarget: null }, { kind: 'panel', key: keys[0] }, main, 'ft')
+      pointer('pointermove', 160, 100)
+      expect(main.hasAttribute('data-board-dragging'), 'the case is vacuous: no drag began').toBe(true)
+      act(() => setRadioArmed(true))
+      expect(main.hasAttribute('data-board-dragging'), 'the drag outlived TX being armed').toBe(false)
+      pointer('pointerup', 160, 100)
+      expect(library()).toBe(before)
+    } finally {
+      act(() => setRadioArmed(false))
+      main.remove()
+    }
+  })
+
   it('the lock is read again when Undo is pressed: a line left over from before a transmission undoes nothing during it', () => {
     const { keys } = ownOnScreen()
     act(() => void live!.move({ kind: 'panel', key: keys[0] }, { to: 'swap', anchor: keys[1] }, AT))
@@ -852,6 +985,22 @@ describe('a board of the operator’s own, outside edit mode', () => {
     act(() => undo())
     expect(library(), 'an Undo was applied on the air').toBe(moved)
     expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
+  })
+
+  it('Undo of a gesture pressed while TX is armed is refused and its line STAYS, saying why; pressed again once TX is off it puts the panels back', async () => {
+    const { before, keys } = ownOnScreen()
+    act(() => void live!.move({ kind: 'panel', key: keys[0] }, { to: 'swap', anchor: keys[1] }, AT))
+    const moved = library()
+    expect(moved).not.toBe(before)
+    const undo = lastToast().action!
+    act(() => setRadioArmed(true))
+    let out: unknown
+    act(() => void (out = undo()))
+    await expect(out, 'a refused Undo must reject, so its line stays up').rejects.toThrow('TX is on: panels move when you turn TX off')
+    expect(library(), 'an Undo rearranged the panels while armed').toBe(moved)
+    act(() => setRadioArmed(false))
+    act(() => void undo())
+    expect(library()).toBe(before)
   })
 
   it('THE HEAD IS NEVER CHANGED OUTSIDE EDIT MODE: a request that names it is refused, dry or not, whatever it asks', () => {

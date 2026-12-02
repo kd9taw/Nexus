@@ -44,8 +44,9 @@
 //       the strip or the dock; a panel carried by its title bar across Stop TX and the dock draws nothing over them and
 //       drops nothing there, and dropped on another panel changes the board with one line whose Undo puts it back; a
 //       handle dragged far both ways moves nothing of the strip, the dock or the row, keeps its drag while the pointer
-//       crosses the next panel, and its release after a step changes the board; ON THE AIR no handle is drawn
-//       and a title bar pressed and carried moves nothing; with the layout locked the canvas takes nothing;
+//       crosses the next panel, and its release after a step changes the board; ON THE AIR, and WITH TX ARMED AND
+//       NOT KEYED, no handle is drawn and a title bar pressed and carried moves nothing (armed, it says why); with
+//       the layout locked the canvas takes nothing;
 //   (q) IN EVERY ONE OF THE NINE LANGUAGES, on FT at the floor and at the smallest window: every button of the edit
 //       bar is whole and reachable, the row is no taller and Stop TX stands where it stood; the palette's title, close
 //       button, search box and every row fit inside the drawer;
@@ -890,6 +891,15 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: on the air, Esc left edit mode`)
     await p.evaluate('globalThis.__push({ transmitting: false })')
     await sleep(400)
+    // TX ARMED AND NOT KEYED, still in edit mode: the bar says why the handles are paused, and Delete on the cap
+    // removes nothing. (TX stays armed: (r) begins with it.)
+    const armedWhy = await p.evaluate(`document.querySelector('.shell-edit-paused')?.textContent ?? ''`)
+    if (!armedWhy.includes('TX is on: panels move when you turn TX off')) red(`${at}: in edit mode with TX armed and not keyed the bar does not say why nothing is applied ("${armedWhy}")`)
+    if (airKey && (await p.evaluate(`window.__be.focusCap(${JSON.stringify(airKey)})`)) === airKey) {
+      await p.key('Delete', 'Delete', 46)
+      await sleep(200)
+      if ((await p.evaluate('window.__be.board()')) !== board) red(`${at}: WITH TX ARMED, Delete on the cap of "${airKey}" changed the board in edit mode`)
+    }
     // Done: everything where it was.
     const d = await p.evaluate('window.__be.done()')
     if (d.box) await p.click(d.box)
@@ -908,6 +918,28 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
       if (lv.canvas && !pair) console.log(`${at}: note: no two canvas panels with a title bar to carry between, outside edit mode`)
       if (pair) {
         liveRows++
+        // TX ARMED AND NOT KEYED ((f) left it on): no handle is drawn, a title bar carries nothing and says why, and the
+        // board is unchanged. Then TX off, for every gesture below.
+        await p.evaluate('globalThis.__push({ transmitting: false, txEnabled: true })')
+        await sleep(400)
+        {
+          const ah = await p.evaluate(`window.__be.hoverPoint(${JSON.stringify(pair.b)})`)
+          if (ah) { await m('mouseMoved', ah, 0); await sleep(200) }
+          const armedHandles = (await p.evaluate('window.__be.handles()')).length
+          if (armedHandles) red(`${at}: with TX armed and not keyed ${armedHandles} handles are drawn outside edit mode`)
+          const a0 = await p.evaluate('window.__be.arrangement()')
+          await p.evaluate('window.__be.clearToasts()')
+          await m('mouseMoved', pair.from, 0); await m('mousePressed', pair.from, 1)
+          await m('mouseMoved', pair.to, 1); await sleep(60); await m('mouseMoved', [pair.to[0] + 2, pair.to[1] + 1], 1); await sleep(60)
+          if ((await p.evaluate('window.__be.live()')).dragging || (await p.evaluate('window.__be.ghosts()')).n) red(`${at}: with TX armed and not keyed a title bar carried its panel`)
+          await m('mouseReleased', pair.to, 0)
+          await sleep(300)
+          if ((await p.evaluate('window.__be.arrangement()')) !== a0) red(`${at}: WITH TX ARMED a panel was moved outside edit mode`)
+          if (!(await p.evaluate(`[...document.querySelectorAll('.ui-toast')].some((x) => x.textContent.includes('TX is on: panels move when you turn TX off'))`))) red(`${at}: with TX armed a refused carry did not say why`)
+          await p.evaluate('window.__be.clearToasts()')
+        }
+        await p.evaluate('globalThis.__push({ txEnabled: false })')
+        await sleep(400)
         const was = await p.evaluate('window.__be.boxes()')
         // The panel under the pointer gets thin handles, all in the canvas.
         const hover = await p.evaluate(`window.__be.hoverPoint(${JSON.stringify(pair.b)})`)
@@ -1024,8 +1056,15 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
         if ((await p.evaluate('window.__be.arrangement()')) !== b1) red(`${at}: ON THE AIR a panel was moved outside edit mode`)
         const airStop = await p.evaluate('window.__be.stop()')
         if (!airStop.whole || !airStop.top) red(`${at}: on the air, after a refused move, Stop TX is ${!airStop.whole ? 'not whole in the window' : 'covered'}`)
-        await p.evaluate('globalThis.__push({ transmitting: false })')
+        // Off the air AND disarmed, so the Lock layout check below is its own: armed alone already draws no handle.
+        // (BOARDEDIT_PLANT=armed keeps TX armed here, as the flow once did: the check that handles are back must catch it.)
+        await p.evaluate(process.env.BOARDEDIT_PLANT === 'armed' ? 'globalThis.__push({ transmitting: false })' : 'globalThis.__push({ transmitting: false, txEnabled: false })')
         await sleep(400)
+        if (hover && hs.length) {
+          await m('mouseMoved', [hover[0] - 3, hover[1] - 3], 0); await sleep(150)
+          if (!(await p.evaluate('window.__be.handles()')).length) red(`${at}: the case is vacuous: off the air, disarmed and unlocked, no handle is drawn before Lock layout`)
+          await m('mouseMoved', [hover[0] + 3, hover[1] + 3], 0); await sleep(150)
+        }
         // Lock layout: the canvas takes nothing.
         await p.evaluate(`import('/src/components/boardEditSession.ts').then((mod) => (mod.setLayoutLocked(${JSON.stringify(frame)}, true), 1))`)
         await sleep(250)

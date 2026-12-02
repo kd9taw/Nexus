@@ -12,15 +12,25 @@
 //     draws. The window's root says when the radio is (`useRadioOnAir`: App and a pop-out's own window, from the
 //     snapshot each already holds). Off the air, a place no screen of this window draws has no lock of its own
 //     (a contest's lock is the screen's own reading, and its Unlock is on that screen).
+//   · TRANSMIT ARMED LOCKS THE GESTURES, NOT THE BOARDS. While TX is on but nothing is keyed (FT's Enable TX waiting
+//     for its slot, any mode's TX On), no panel is moved, resized, added or removed, by a gesture outside edit mode
+//     or in edit mode (Arrange), and no line's Undo rearranges them (`gestureLock`); a board still switches
+//     (`placeLock` stays the air's and the contest's). The window's root says when TX is armed (`useRadioArmed`),
+//     beside `useRadioOnAir`.
 import { useLayoutEffect, useSyncExternalStore } from 'react'
 
 /** Why boards cannot be switched or changed now, or null. */
 export type BoardLock = 'air' | 'contest' | null
 
+/** Why a panel cannot be moved, resized, added or removed now (a gesture, edit mode, a line's Undo), or null: a
+ *  board's lock, or TX armed. */
+export type GestureLock = BoardLock | 'armed'
+
 const locks = new Map<string, Exclude<BoardLock, null>>()
 const listeners = new Set<() => void>()
 
 let radioOnAir = false
+let radioArmed = false
 
 /** The place's lock now (see the header): the air's first, then the screen's own. */
 export function placeLock(place: string): BoardLock {
@@ -46,6 +56,26 @@ export function setRadioOnAir(on: boolean): void {
 export function useRadioOnAir(on: boolean): void {
   useLayoutEffect(() => {
     setRadioOnAir(on)
+  }, [on])
+}
+
+/** What a gesture, edit mode and a line's Undo read when they are made (see the header): the place's lock first, then
+ *  TX armed. */
+export function gestureLock(place: string): GestureLock {
+  return placeLock(place) ?? (radioArmed ? 'armed' : null)
+}
+
+/** Whether transmit is armed (TX On), as the window's root reads it. */
+export function setRadioArmed(on: boolean): void {
+  if (radioArmed === on) return
+  radioArmed = on
+  for (const l of [...listeners]) l()
+}
+
+/** The window root's side: transmit armed, for as long as the window lives. */
+export function useRadioArmed(on: boolean): void {
+  useLayoutEffect(() => {
+    setRadioArmed(on)
   }, [on])
 }
 
@@ -87,4 +117,5 @@ export function __setPlaceLockForTests(place: string, lock: BoardLock): void {
 export function __resetPlaceLocksForTests(): void {
   locks.clear()
   radioOnAir = false
+  radioArmed = false
 }

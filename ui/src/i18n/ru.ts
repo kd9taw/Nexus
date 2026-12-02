@@ -11499,6 +11499,7 @@ export const RU: PartialCatalog = {
   "boardWindow.edit": "Изменить доску",
   "boards.menu.factoryOnly": "Переименовать или удалить можно только свою доску",
   "boards.lock.air": "В эфире: доски переключаются после окончания передачи",
+  "boards.lock.armed": "TX включён: панели перемещаются после выключения TX",
   "boards.lock.contest": "Идёт контест: доски заблокированы",
   "boards.lock.contest.unlock": "Разблокировать доски на этот контест",
   "boards.name.my": "Моя {{name}}",

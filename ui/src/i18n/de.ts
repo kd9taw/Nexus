@@ -11526,6 +11526,7 @@ export const DE: PartialCatalog = {
   "boardWindow.edit": "Board bearbeiten",
   "boards.menu.factoryOnly": "Nur ein eigenes Board kann umbenannt oder gelöscht werden",
   "boards.lock.air": "Auf Sendung: Boards wechseln, wenn die Aussendung endet",
+  "boards.lock.armed": "TX ist an: Panels lassen sich verschieben, wenn TX aus ist",
   "boards.lock.contest": "Ein Contest läuft: Boards sind gesperrt",
   "boards.lock.contest.unlock": "Boards für diesen Contest entsperren",
   "boards.name.my": "Mein {{name}}",
