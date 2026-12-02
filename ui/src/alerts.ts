@@ -284,15 +284,24 @@ export interface NeededAlert {
  * still there when you look; a plain new grid is a quiet info toast with no beep (the "too chatty"
  * fix); an opted-in CQ is a beep and a short info toast.
  */
+/** A decode's SNR as the pop-ups print it: rounded, `+7`, `0`, `−12` (U+2212). */
+function signedDb(db: number): string {
+  const v = Math.round(db)
+  return v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0'
+}
+
 export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => void): void {
   const who = a.call ?? t('alerts.station')
   const where = a.entity ? t('alerts.where', { entity: a.entity }) : ''
+  // How strong the station is (#589), a whole optional clause like `where`: there only when the
+  // alert carries the decode, signed with a real minus as the decode list writes it.
+  const snr = a.work ? t('alerts.snr', { snr: signedDb(a.work.snr) }) : ''
   const action = onWork && a.call ? () => onWork(a) : undefined
   const work = t('alerts.action.work')
   switch (a.kind) {
     case 'watch':
       doubleBeep(BEEP_HZ.newdxcc)
-      pushToast(t('alerts.watch', { what: a.watch ?? '', call: who, where }), 'success', 15000, {
+      pushToast(t('alerts.watch', { what: a.watch ?? '', call: who, where, snr }), 'success', 15000, {
         alert: true,
         prominent: true,
         action,
@@ -301,7 +310,7 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       return
     case 'newDxcc':
       doubleBeep(BEEP_HZ.newdxcc)
-      pushToast(t('alerts.newDxcc', { call: who, where }), 'success', 15000, {
+      pushToast(t('alerts.newDxcc', { call: who, where, snr }), 'success', 15000, {
         alert: true,
         prominent: true,
         action,
@@ -312,7 +321,7 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       const tier = a.tier === 'ultraRare' ? t('alerts.tier.ultraRare') : t('alerts.tier.rare')
       doubleBeep(BEEP_HZ.newgrid)
       pushToast(
-        t('alerts.rareGrid', { tier, grid: a.grid ? ` ${a.grid}` : '', call: who, where }),
+        t('alerts.rareGrid', { tier, grid: a.grid ? ` ${a.grid}` : '', call: who, where, snr }),
         'success',
         15000,
         { alert: true, prominent: true, action, actionLabel: work },
@@ -320,7 +329,7 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       return
     }
     case 'newGrid':
-      pushToast(t('alerts.newGrid', { call: who, where }), 'info', 6000, {
+      pushToast(t('alerts.newGrid', { call: who, where, snr }), 'info', 6000, {
         alert: true,
         action,
         actionLabel: work,
@@ -337,7 +346,7 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       return
     case 'cq':
       beep(BEEP_HZ.cq)
-      pushToast(t('alerts.cq', { call: who, where }), 'info', 6000, {
+      pushToast(t('alerts.cq', { call: who, where, snr }), 'info', 6000, {
         alert: true,
         action,
         actionLabel: t('alerts.action.answer'),

@@ -5096,20 +5096,22 @@ export const EN = {
   // (the `map.hover.aprs` pattern), because a toast with no entity must not leave a dangling
   // separator behind.
   'alerts.where': ' — {{entity}}',
+  // The SNR clause (#589), assembled like `where`: absent when the alert carries no decode.
+  'alerts.snr': ' · {{snr}} dB',
   // Who the alert is about when the decode carried no callsign.
   'alerts.station': 'station',
-  'alerts.watch': '⭐ Watch {{what}}: {{call}}{{where}}',
-  'alerts.newDxcc': '🎯 NEW DXCC: {{call}}{{where}}',
+  'alerts.watch': '⭐ Watch {{what}}: {{call}}{{where}}{{snr}}',
+  'alerts.newDxcc': '🎯 NEW DXCC: {{call}}{{where}}{{snr}}',
   'alerts.myCall': '📢 {{call}} is calling you',
-  'alerts.newGrid': 'New grid: {{call}}{{where}}',
-  'alerts.rareGrid': '💎 {{tier}} grid{{grid}}: {{call}}{{where}}',
+  'alerts.newGrid': 'New grid: {{call}}{{where}}{{snr}}',
+  'alerts.rareGrid': '💎 {{tier}} grid{{grid}}: {{call}}{{where}}{{snr}}',
   'alerts.tier.rare': 'RARE',
   'alerts.tier.ultraRare': 'ULTRA-RARE',
   // The toast's own button. Answering someone who called you and working a station you found
   // are different acts, which is why they are different words.
   'alerts.action.work': 'Work',
   'alerts.action.answer': 'Answer',
-  'alerts.cq': 'CQ from {{call}}{{where}}',
+  'alerts.cq': 'CQ from {{call}}{{where}}{{snr}}',
   // The spoken batch summary. Two statements: the count, then the CQ callers — `{{calls}}`
   // is a comma-joined list of callsigns with their entities, built by the call site.
   'alerts.batch.decodes': {
