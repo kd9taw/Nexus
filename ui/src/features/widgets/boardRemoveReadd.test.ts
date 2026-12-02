@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { BOARD_TIERS, rowCount, type BoardLayout, type BoardTier } from '../boards/boardGrid'
-import { coerceBoard, mayStandInHead, namesTxControl, widgetsOf, type Board } from '../boards/boardSchema'
-import { addWidget, moveWidget, removeWidget, resizeColumnOf, type EditContext, type EditResult } from '../boards/boardEdit'
+import { BOARD_GAP_PX, BOARD_TIERS, cellMinEm, rowCount, type BoardLayout, type BoardTier } from '../boards/boardGrid'
+import { coerceBoard, mayStandInHead, namesTxControl, sizingOf, widgetsOf, type Board } from '../boards/boardSchema'
+import { GUIDE_UNITS, addWidget, columnUnits, moveWidget, removeWidget, resizeColumnOf, resizeEdge, type EditContext, type EditResult } from '../boards/boardEdit'
 import { OPERATING_FRAME_IDS } from '../boards/frames'
 import { factoryIdsOf, factoryPlaces } from './factoryBoards'
 import { PHONE_BOARD, radioBoardArranged } from './radio/radioBoards'
@@ -64,19 +64,87 @@ describe('#587: VFO B off and back on, on My board', () => {
     expect(lg.cells.find((c) => c.items.some((i) => i.key === 'levels'))!.items.map((i) => i.key)).toEqual(['levels'])
   })
 
-  it('a stored board that already has the hole is healed by its next edit', () => {
+  it('a stored board that already has the hole is whole as soon as it is read, and VFO B still goes back beside VFO A', () => {
     const b = own(radioBoardArranged(PHONE_BOARD, 'strip'))
     // What 1.26.0-beta.2 stored: VFO B gone and its slot left empty.
     const head = Object.fromEntries(Object.entries(b.head!).map(([t, l]) => [t, { ...l, cells: l.cells.filter((c) => c.items[0].key !== 'vfoB') }]))
     const holed = coerceBoard({ ...b, head }, WIDGET_CATALOG, { home: 'phone', factoryIds: factoryIdsOf })
     if (!holed.ok) throw new Error(holed.reason)
-    expect(holesOf(holed.board)).toEqual(['head.md 3,0', 'head.lg 3,0', 'head.xl 4,0'])
+    // The record as written had a slot nobody covered at three sizes (the control: this is the hole the issue saw)…
+    const written = (t: 'md' | 'lg' | 'xl') => head[t].cells.reduce((n, c) => n + c.w * c.h, 0)
+    expect((['md', 'lg', 'xl'] as const).map((t) => written(t) < b.head![t]!.cells.reduce((n, c) => n + c.w * c.h, 0))).toEqual([true, true, true])
+    // …and the gate closes it on the way in: the panel beside the slot takes it (boardGrid `normalizeLayout`).
+    expect(holesOf(holed.board)).toEqual([])
     const on = ok(addWidget(holed.board, 'vfoB', phone, 'head'))
     expect(holesOf(on)).toEqual([])
     const xl = on.head!.xl!
     const vfoA = xl.cells.find((c) => c.items.some((i) => i.key === 'vfoA'))!
     const vfoB = xl.cells.find((c) => c.items.some((i) => i.key === 'vfoB'))!
     expect([vfoB.x, vfoB.y]).toEqual([vfoA.x + vfoA.w, 0])
+  })
+})
+
+describe('#587 at its limit: VFO B widened beside VFO A in the head never pushes a panel under its minimum', () => {
+  // The tester's window: 4K at 175 %, the head 2194 CSS px wide. VFO B carried to the right of VFO A, then widened
+  // as far as it goes, by its left edge's handle and by the keyboard's width step.
+  const WINDOW = { widthPx: 2194, fontPx: 17 }
+  const inHand: EditContext = { ...phone, canvas: WINDOW }
+  /** Each head cell at lg whose stored share (its units on the guide, as the engine reads it) is narrower than its
+   *  catalogue minimum on the window: what the browser would draw clipped or pinned. */
+  function squeezed(b: Board): string[] {
+    const l = b.head!.lg!
+    const u = columnUnits(l)
+    const unitPx = (WINDOW.widthPx - (l.cols - 1) * BOARD_GAP_PX) / GUIDE_UNITS
+    return l.cells.flatMap((c) => {
+      const px = u.slice(c.x, c.x + c.w).reduce((a, n) => a + n, 0) * unitPx + (c.w - 1) * BOARD_GAP_PX
+      const min = cellMinEm(c, sizingOf(WIDGET_CATALOG)) * WINDOW.fontPx
+      return px + 0.5 < min ? [`${c.items.map((i) => i.key).join('+')} ${Math.round(px)} px < ${min} px`] : []
+    })
+  }
+  const besideVfoA = (): Board => {
+    const off = ok(removeWidget(own(PHONE_BOARD), 'vfoB', phone))
+    const back = ok(addWidget(off, 'vfoB', phone, regionHolding(own(PHONE_BOARD), 'vfoB')))
+    const moved = moveWidget(back, 'vfoB', { to: 'split', anchor: 'vfoA', side: 'right' }, inHand, 'lg', 'head')
+    const b = moved.ok ? moved.board : back
+    const l = b.head!.lg!
+    const a = l.cells.find((c) => c.items.some((i) => i.key === 'vfoA'))!
+    const v = l.cells.find((c) => c.items.some((i) => i.key === 'vfoB'))!
+    expect([v.x, v.y], 'the case is vacuous: VFO B is not right of VFO A').toEqual([a.x + a.w, a.y])
+    expect(squeezed(b), 'squeezed before the drag').toEqual([])
+    return b
+  }
+  const toLimit = (b: Board, step: (cur: Board) => EditResult): { board: Board; steps: number } => {
+    let cur = b
+    let n = 0
+    for (; n < GUIDE_UNITS; n++) {
+      const r = step(cur)
+      if (!r.ok) break
+      cur = r.board
+    }
+    return { board: cur, steps: n }
+  }
+
+  it('by its left edge’s handle: the push stops where VFO A, and every panel past it, reaches its minimum', () => {
+    const b = besideVfoA()
+    const { board, steps } = toLimit(b, (cur) => resizeEdge(cur, 'vfoB', 'left', -1, inHand, 'lg', 'head'))
+    expect(steps, 'the case is vacuous: VFO B could not widen at all').toBeGreaterThan(0)
+    expect(squeezed(board)).toEqual([])
+    // The control: with no window in hand the same drag reaches the guide's last unit and squeezes VFO A (what the
+    // head did while it was edited without its width).
+    expect(squeezed(toLimit(b, (cur) => resizeEdge(cur, 'vfoB', 'left', -1, phone, 'lg', 'head')).board).length).toBeGreaterThan(0)
+  })
+
+  it('by the keyboard’s width step (Shift with an arrow, the Size dialog), VFO A and VFO B each way: the same minimums hold', () => {
+    const b = besideVfoA()
+    let moved = 0
+    for (const key of ['vfoA', 'vfoB']) {
+      for (const dir of [1, -1]) {
+        const { board, steps } = toLimit(b, (cur) => resizeColumnOf(cur, key, dir, inHand, 'lg', 'head'))
+        moved += steps
+        expect(squeezed(board), `${key} ${dir > 0 ? 'wider' : 'narrower'} to its limit`).toEqual([])
+      }
+    }
+    expect(moved, 'the case is vacuous: no width step was taken').toBeGreaterThan(0)
   })
 })
 

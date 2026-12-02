@@ -11,7 +11,7 @@
 import { PALETTE_BESIDE } from './BoardCanvas'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useEffect } from 'react'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { BoardFrame } from './BoardFrame'
 import { neighbourOf, optionItems, placeWords, placesFor } from './BoardEditLayer'
 import type { MoveTarget } from './boardEdit'
@@ -43,7 +43,7 @@ function board(): Board {
 }
 
 const calls = () => ({ select: vi.fn(), remove: vi.fn(), widen: vi.fn(), heighten: vi.fn(), headFill: vi.fn(), undo: vi.fn(), redo: vi.fn(), arranging: vi.fn() })
-const editApi = (fns: ReturnType<typeof calls>, over: Partial<BoardEditApi> = {}): BoardEditApi => ({ frame: 'ft', place: 'ft', paused: false, selected: null, reveal: null, nameOf: (w) => `<${w}>`, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, divide: () => false, move: () => false, announce: () => {}, ...fns, ...over })
+const editApi = (fns: ReturnType<typeof calls>, over: Partial<BoardEditApi> = {}): BoardEditApi => ({ frame: 'ft', place: 'ft', paused: false, selected: null, reveal: null, nameOf: (w) => `<${w}>`, palette: { open: false, entries: [], close: () => {}, add: () => {}, find: () => {} }, optionsOf: () => [], setOption: () => {}, resize: () => null, sizeOf: () => null, move: () => false, announce: () => {}, ...fns, ...over })
 
 let mounts = 0
 const Counted = ({ id }: { id: string }) => {
@@ -248,6 +248,19 @@ describe('the cap’s keys', () => {
     expect(fns.widen).toHaveBeenLastCalledWith(F4, 1, { region: 'head', tier: 'lg', canvas: undefined })
   })
 
+  it('a step asked for in the head carries the HEAD’S OWN measured width, as the canvas’s carries its own: the engine holds a panel at its minimum there only on the window in hand (#587 at its limit)', () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(2194)
+    try {
+      const { container, fns } = setup()
+      fireEvent.keyDown(cap(container, F4), { key: 'ArrowRight', shiftKey: true })
+      expect(fns.widen).toHaveBeenLastCalledWith(expect.anything(), 1, expect.objectContaining({ region: 'head', tier: 'lg', canvas: expect.objectContaining({ widthPx: 2194 }) }))
+      fireEvent.keyDown(cap(container, F1), { key: 'ArrowRight', shiftKey: true })
+      expect(fns.widen).toHaveBeenLastCalledWith(expect.anything(), 1, expect.objectContaining({ region: 'canvas', tier: 'lg', canvas: expect.objectContaining({ widthPx: 2194 }) }))
+    } finally {
+      width.mockRestore()
+    }
+  })
+
   it('a plain arrow moves the keyboard to the widget that way, by position, and asks for no edit', () => {
     const { container, fns } = setup()
     cap(container, 'callRoster').focus()
@@ -299,11 +312,13 @@ describe('the cap’s keys', () => {
 
   it('what is part of the screen has no ✕, and Delete does nothing on it; every other widget has a ✕ that asks to remove it', () => {
     const { container, fns } = setup()
-    expect(cap(container, 'line').querySelector('button')).toBeNull()
+    // (Its ⋯ is there, with no Remove in it: the ✕ is the button that is not.)
+    expect(cap(container, 'line').querySelector('.be-x')).toBeNull()
+    expect(cap(container, 'line').querySelector('.be-more')).not.toBeNull()
     fireEvent.keyDown(cap(container, 'line'), { key: 'Delete' })
     fireEvent.keyDown(cap(container, 'line'), { key: 'Backspace' })
     expect(fns.remove).not.toHaveBeenCalled()
-    const x = cap(container, F2).querySelector<HTMLButtonElement>('button')!
+    const x = cap(container, F2).querySelector<HTMLButtonElement>('button.be-x')!
     expect(x.getAttribute('aria-label')).toBe(`Remove <${F2}>`)
     fireEvent.click(x)
     expect(fns.remove.mock.calls).toEqual([[F2]])
@@ -334,8 +349,8 @@ describe('the keyboard’s pick-up', () => {
     const cells = resolveLayout(board().layouts, { tier: 'lg', width: null, fontPx: 13 }, sizingOf(CATALOG)).cells
     const places = placesFor(cells, F3, 'canvas')
     expect(places.filter((p) => 'anchor' in p && p.anchor === F3)).toEqual([])
-    expect(places.length).toBe(4 * 5 + 4)
-    expect(places.slice(0, 5)).toEqual([{ to: 'stack', anchor: 'callRoster', where: 'before' }, { to: 'stack', anchor: 'callRoster', where: 'after' }, { to: 'tab', anchor: 'callRoster' }, { to: 'split', anchor: 'callRoster', side: 'left' }, { to: 'split', anchor: 'callRoster', side: 'right' }])
+    expect(places.length).toBe(4 * 6 + 4)
+    expect(places.slice(0, 6)).toEqual([{ to: 'stack', anchor: 'callRoster', where: 'before' }, { to: 'stack', anchor: 'callRoster', where: 'after' }, { to: 'swap', anchor: 'callRoster' }, { to: 'tab', anchor: 'callRoster' }, { to: 'split', anchor: 'callRoster', side: 'left' }, { to: 'split', anchor: 'callRoster', side: 'right' }])
     expect(places.slice(-4).map((p) => p.to)).toEqual(['edge', 'edge', 'edge', 'edge'])
     expect(placesFor(cells, F3, 'head').some((p) => p.to === 'edge')).toBe(false)
     expect(placeWords({ to: 'stack', anchor: 'x', where: 'before' }, () => 'Roster')).toBe('Above Roster')
@@ -408,6 +423,39 @@ describe('the keyboard’s pick-up', () => {
   })
 })
 
+describe('a press on a cap’s own button never carries the panel', () => {
+  it('⋯, ✕ and ⚙ pressed and moved far past the threshold carry nothing; the cap line’s own empty space does', () => {
+    document.documentElement.dataset.viewport = 'lg'
+    const move = vi.fn((_s: unknown, _t: MoveTarget, _at: unknown, _dry?: boolean) => true)
+    // A panel with options, so its cap has a ⚙ as well as ⋯ and ✕.
+    const size = { key: 'textScale', kind: 'scale' as const, default: 1, min: 0.8, max: 1.6, step: 0.1, portable: true, label: 'Text size', value: 1.2 }
+    const optionsOf = (key: string) => (key === F2 ? [size] : [])
+    const { container } = render(frame())
+    act(() => setBoardEditApi(editApi(calls(), { move, optionsOf })))
+    const main = container.querySelector<HTMLElement>('.board-frame')!
+    const drags = () => main.hasAttribute('data-board-dragging')
+    const pointer = (type: string, x: number, y: number) => act(() => void window.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: y, pointerId: 1, buttons: type === 'pointerup' ? 0 : 1 })))
+    const c = cap(container, F2)
+    const buttons = [...c.querySelectorAll<HTMLElement>('.board-edit-tag button')]
+    expect(buttons.length, 'the case is vacuous: the cap has no buttons').toBeGreaterThanOrEqual(2)
+    expect(c.querySelector('.be-gear'), 'the case is vacuous: no ⚙').not.toBeNull()
+    for (const b of buttons) {
+      fireEvent.pointerDown(b, { button: 0, clientX: 100, clientY: 100 })
+      pointer('pointermove', 160, 140)
+      expect(drags(), `a press on ${b.className} carried the panel`).toBe(false)
+      pointer('pointerup', 160, 140)
+      // (A menu the press opened is shut again: Esc, as a person would.)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    }
+    expect(move.mock.calls.filter((call) => call[3] !== true), 'a press on a cap’s button moved the panel').toEqual([])
+    // The control: the same press and move on the cap line's own empty space does carry the panel.
+    fireEvent.pointerDown(c.querySelector('.be-name')!, { button: 0, clientX: 100, clientY: 100 })
+    pointer('pointermove', 160, 140)
+    expect(drags(), 'the case is vacuous: the cap line itself does not carry either').toBe(true)
+    pointer('pointerup', 160, 140)
+  })
+})
+
 describe('what a pause takes away, and what the editor never takes', () => {
   /** jsdom lays nothing out: every box is given a size, so the canvas has cells to stand bars between. */
   const sized = () => {
@@ -418,22 +466,28 @@ describe('what a pause takes away, and what the editor never takes', () => {
     return () => void (HTMLElement.prototype.getBoundingClientRect = was)
   }
 
-  it('the dividers are drawn while a board is edited, and not while editing is paused (on the air) or over', () => {
+  it('the selected panel’s handles are drawn while a board is edited, and not while editing is paused (on the air) or over', () => {
     const restore = sized()
     try {
       document.documentElement.dataset.viewport = 'lg'
       const { container } = render(frame())
-      const bars = () => container.querySelectorAll('.board-canvas > .board-edit-bar').length
-      expect(bars()).toBe(0)
-      act(() => setBoardEditApi(editApi(calls())))
-      expect(bars(), 'the case is vacuous: no divider is drawn in edit mode').toBeGreaterThan(0)
-      act(() => setBoardEditApi(editApi(calls(), { paused: true })))
-      expect(bars(), 'a divider is drawn while editing is paused').toBe(0)
-      act(() => setBoardEditApi(editApi(calls())))
-      expect(bars()).toBeGreaterThan(0)
+      const handles = () => container.querySelectorAll('.board-canvas > .board-edit-handle').length
+      // A feed with a panel on each side of it and one under it: every edge can move.
+      const size = { units: 8, of: 24, strip: false, left: true, right: true, top: true, bottom: true, twelfths: 6 }
+      const editing = (over: Partial<BoardEditApi> = {}) => editApi(calls(), { selected: F1, sizeOf: () => size, ...over })
+      expect(handles()).toBe(0)
+      act(() => setBoardEditApi(editApi(calls(), { sizeOf: () => size })))
+      expect(handles(), 'a handle is drawn with no panel selected').toBe(0)
+      act(() => setBoardEditApi(editing()))
+      expect(handles(), 'the case is vacuous: no handle is drawn for the selected panel').toBeGreaterThanOrEqual(4)
+      expect([...container.querySelectorAll<HTMLElement>('.board-edit-handle')].every((h) => h.dataset.handleOf === F1)).toBe(true)
+      act(() => setBoardEditApi(editing({ paused: true })))
+      expect(handles(), 'a handle is drawn while editing is paused').toBe(0)
+      act(() => setBoardEditApi(editing()))
+      expect(handles()).toBeGreaterThanOrEqual(4)
       act(() => setBoardEditApi(null))
-      expect(bars()).toBe(0)
-      expect(container.querySelector('.cockpit-txstrip .board-edit-bar, .cockpit-txdock .board-edit-bar')).toBeNull()
+      expect(handles()).toBe(0)
+      expect(container.querySelector('.cockpit-txstrip .board-edit-handle, .cockpit-txdock .board-edit-handle')).toBeNull()
     } finally {
       restore()
     }
@@ -717,5 +771,67 @@ describe('neighbourOf', () => {
     expect(neighbourOf(cells, 'callRoster', 'right')).toBe(S1)
     expect(neighbourOf(cells, 'callRoster', 'up')).toBeNull()
     expect(neighbourOf(cells, 'nope', 'up')).toBeNull()
+  })
+})
+
+describe('a cap’s ⋯: every pointer gesture has a menu twin', () => {
+  const setup = (over: Partial<BoardEditApi> = {}) => {
+    document.documentElement.dataset.viewport = 'lg'
+    const fns = calls()
+    const move = vi.fn((_s: unknown, _t: MoveTarget, _at: unknown, _dry?: boolean) => true)
+    const announce = vi.fn()
+    const r = render(frame())
+    act(() => setBoardEditApi(editApi(fns, { move, announce, sizeOf: () => ({ units: 8, of: 24, strip: false, left: true, right: true, top: false, bottom: true, twelfths: 6 }), ...over })))
+    const open = (key: string) => fireEvent.pointerDown(cap(r.container, key).querySelector('.be-more')!, { button: 0, pointerType: 'mouse' })
+    return { ...r, fns, move, announce, open }
+  }
+  const names = () => screen.getAllByRole('menuitem').map((i) => i.textContent ?? '')
+
+  it('lists Move…, Swap with, Size… and Remove; what is part of the screen has no Remove; paused, there is no ⋯', () => {
+    const { container, open, fns } = setup()
+    expect(cap(container, F2).querySelector('.be-more')!.getAttribute('aria-label')).toBe(`More for <${F2}>`)
+    open(F2)
+    expect(names()).toEqual(['Move…Enter', 'Swap with▸', 'Size…', 'RemoveDel'])
+    act(() => void fireEvent.click(screen.getByRole('menuitem', { name: /^Remove/ })))
+    expect(fns.remove.mock.calls).toEqual([[F2]])
+    open('line')
+    expect(names().some((n) => n.startsWith('Remove')), 'the radio line can be removed from its menu').toBe(false)
+    cleanup()
+    const paused = setup({ paused: true })
+    expect(paused.container.querySelector('.be-more')).toBeNull()
+  })
+
+  it('Move… is the keyboard’s pick-up: the cap takes the keyboard and the first place is said and shown', () => {
+    vi.useFakeTimers()
+    try {
+      const { container, open, announce } = setup()
+      open(F2)
+      act(() => void fireEvent.click(screen.getByRole('menuitem', { name: /^Move/ })))
+      act(() => void vi.runAllTimers())
+      expect(cap(container, F2).hasAttribute('data-picked')).toBe(true)
+      expect(document.activeElement).toBe(cap(container, F2))
+      expect(announce).toHaveBeenCalled()
+      // The pick-up's places include the swap, said in words.
+      fireEvent.keyDown(cap(container, F2), { key: 'ArrowRight' })
+      fireEvent.keyDown(cap(container, F2), { key: 'ArrowRight' })
+      expect(String(announce.mock.calls[announce.mock.calls.length - 1][0])).toContain('Swap with <callRoster>')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('Size… opens the dialog with numbers for that panel; Swap with lists the other panels of the region by name, never the panel itself', () => {
+    const { open, move } = setup()
+    open(F2)
+    act(() => void fireEvent.click(screen.getByRole('menuitem', { name: /^Size/ })))
+    expect(screen.getByRole('dialog').textContent).toContain(`Size of <${F2}>`)
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    open(F2)
+    const sub = screen.getByRole('menuitem', { name: /^Swap with/ })
+    act(() => void fireEvent.keyDown(sub, { key: 'ArrowRight' }))
+    const others = screen.getAllByRole('menuitem').map((i) => i.textContent ?? '').filter((n) => n.startsWith('<'))
+    expect(others.sort()).toEqual(['callRoster', S1, F1, F3].map((k) => `<${k}>`).sort())
+    act(() => void fireEvent.click(screen.getByRole('menuitem', { name: `<${F3}>` })))
+    expect(move.mock.calls.filter((c) => c[3] !== true).map((c) => [c[0], c[1]])).toEqual([[{ kind: 'panel', key: F2 }, { to: 'swap', anchor: F3 }]])
   })
 })

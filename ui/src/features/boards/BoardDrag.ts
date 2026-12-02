@@ -1,12 +1,15 @@
-// MOVING A PANEL WITH THE POINTER IN EDIT MODE — a drag from a panel's cap, or from a row of the palette, to where
-// the panel is dropped: onto another panel (its left or right splits that panel's column, its top or bottom is a
-// place in its stack, its centre makes a tab pair) or at an edge of the canvas (a column or a row of its own).
-// Imperative on purpose: one drag owns the pointer until it ends, and draws one box, the ghost.
+// MOVING A PANEL WITH THE POINTER — a drag from a panel's cap in edit mode, from a row of the palette, or (on a board
+// of the operator's own, outside edit mode) from a panel's own title bar, to where the panel is dropped: onto another
+// panel (its left or right splits that panel's column, its top or bottom is a place in its stack, its MIDDLE SWAPS
+// the two, its title bar or its tab strip makes a tab pair) or at an edge of the canvas (a column or a row of its
+// own). Imperative on purpose: one drag owns the pointer until it ends, and draws one box, the ghost.
 //
 // WHAT IT GUARANTEES
 //   · A DRAG MOVES NOTHING UNTIL THE DROP. While it is in flight the only thing drawn is the ghost, a box that shows
-//     where the panel would go; the board changes once, on the release, through the owner
-//     (features/boards/boardEditMode `move`), which reads the on-air and contest lock at that moment.
+//     where the panel would go, with the result in words; the board changes once, on the release, through the owner
+//     (features/boards/boardEditMode `PanelGestures.move`), which reads the on-air and contest lock at that moment.
+//   · OUTSIDE EDIT MODE ONLY THE CANVAS IS A PLACE. The head stands over the transmit strip; it says where it is
+//     (`data-edit-tier`) in edit mode alone, so a panel carried over it there has no place and drops nothing.
 //   · THE GHOST IS INSIDE THE HEAD OR THE CANVAS. It is a child of the region the pointer is over, out of flow, taking
 //     no pointer; both regions clip what they hold and stand under the transmit strip and the dock in the frame's
 //     stacking, so a drag carried across the strip or the dock draws nothing over them. THE STRIP AND THE DOCK ARE NO
@@ -19,10 +22,10 @@
 //     or pauses (a transmission began), when the window loses the keyboard, and when the pointer is found with no
 //     button held: nothing is left armed, and the release then asks for nothing.
 //   · A PRESS THAT DOES NOT MOVE IS A CLICK: the drag begins only past a few pixels, so a palette row's click and Enter
-//     still add, and a cap still takes the focus.
+//     still add, a cap still takes the focus, and a title bar's own buttons and a slip of the hand move nothing.
 import { t } from '../../i18n'
 import type { MoveTarget } from './boardEdit'
-import { currentBoardEdit, subscribeBoardEdit, type BoardEditAt, type DragSource } from './boardEditMode'
+import { currentBoardEdit, currentGestures, subscribeGestures, type BoardEditAt, type DragSource } from './boardEditMode'
 import type { BoardTier } from './boardGrid'
 
 /** How far the pointer goes before a press is a drag, in px. */
@@ -48,11 +51,31 @@ export function zoneOf(r: Box, x: number, y: number): { zone: 'left' | 'right' |
   return { zone: 'centre', box: r }
 }
 
-/** The move a zone of a panel means (see the header). */
-export function targetOf(zone: 'left' | 'right' | 'top' | 'bottom' | 'centre', anchor: string): MoveTarget {
+/** The move a zone of a panel means (see the header): its middle swaps, and its title bar (`title`) is a tab. */
+export function targetOf(zone: 'left' | 'right' | 'top' | 'bottom' | 'centre' | 'title', anchor: string): MoveTarget {
   if (zone === 'left' || zone === 'right') return { to: 'split', anchor, side: zone }
-  if (zone === 'centre') return { to: 'tab', anchor }
+  if (zone === 'title') return { to: 'tab', anchor }
+  if (zone === 'centre') return { to: 'swap', anchor }
   return { to: 'stack', anchor, where: zone === 'top' ? 'before' : 'after' }
+}
+
+/** A PANEL'S OWN TITLE BAR, as its pane draws it: the pane frame's head, and the heads the operating screens' own
+ *  panes draw (a list's title row, the roster's and the recall line's heads). What a panel is carried by outside
+ *  edit mode, and never the rows of filters and controls under a title. */
+export const PANE_TITLE_BARS = '.pane-head, .panel-header, .od-titlerow, .recall-head'
+
+/** A panel's title bar, in edit mode (its cap's line) and outside it (the pane's own), and a tabbed cell's tabs:
+ *  where a drop makes a tab. */
+export const TITLE_BARS = `.board-edit-tag, ${PANE_TITLE_BARS}, .pane-tabs`
+
+/** A place in the operator's words. */
+export function placeWords(target: MoveTarget, nameOfKey: (key: string) => string): string {
+  if (target.to === 'edge') return target.side === 'left' ? t('boardEdit.place.edgeLeft') : target.side === 'right' ? t('boardEdit.place.edgeRight') : target.side === 'top' ? t('boardEdit.place.edgeTop') : t('boardEdit.place.edgeBottom')
+  const name = nameOfKey(target.anchor)
+  if (target.to === 'tab') return t('boardEdit.place.tab', { name })
+  if (target.to === 'swap') return t('boardEdit.place.swap', { name })
+  if (target.to === 'split') return target.side === 'left' ? t('boardEdit.place.left', { name }) : t('boardEdit.place.right', { name })
+  return target.where === 'before' ? t('boardEdit.place.above', { name }) : t('boardEdit.place.below', { name })
 }
 
 /** The canvas's own edge under the pointer, where it is within the band, and the ghost's box for it. */
@@ -99,13 +122,22 @@ export function placeAt(frame: HTMLElement, x: number, y: number, own: string | 
     const edge = edgeOf(region.getBoundingClientRect(), x, y)
     if (edge) return { region, target: { to: 'edge', side: edge.side }, at, box: edge.box }
   }
-  // The panel the pointer is on: its cap, or (the pointer on a divider's bar or the guide) the cap under it there.
-  const cap =
-    top!.closest<HTMLElement>('.board-edit-cap') ??
-    (document.elementsFromPoint?.(x, y) ?? []).find((el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains('board-edit-cap') && region.contains(el))
-  const anchor = cap?.dataset.editItem
-  if (!cap || !anchor || anchor === own) return null
-  const { zone, box } = zoneOf(cap.getBoundingClientRect(), x, y)
+  // The panel the pointer is on: its widget frame, or (the pointer on a handle or the guide) the frame under it
+  // there; over a tabbed cell's tabs, the tab that is shown. In edit mode only a panel with a cap is a place (the
+  // screen's own table has none and stays where it is).
+  const tabs = top!.closest<HTMLElement>('.pane-tabs')
+  const frameOf = (el: Element | null) => (el instanceof HTMLElement && el.classList.contains('board-widget') && region.contains(el) ? el : null)
+  const widget =
+    (tabs ? frameOf(tabs.closest('.board-cell')?.querySelector(':scope > .board-widget:not([hidden])') ?? null) : null) ??
+    frameOf(top!.closest('.board-widget')) ??
+    (document.elementsFromPoint?.(x, y) ?? []).map(frameOf).find((el) => el != null) ??
+    null
+  const anchor = widget?.dataset.item
+  if (!widget || !anchor || anchor === own) return null
+  if (!region.hasAttribute('data-board-live') && !widget.querySelector(':scope > .board-edit-cap')) return null
+  const r = widget.getBoundingClientRect()
+  if (top!.closest(TITLE_BARS) && region.contains(top!.closest(TITLE_BARS))) return { region, target: targetOf('title', anchor), at, box: { left: r.left, top: r.top, width: r.width, height: r.height } }
+  const { zone, box } = zoneOf(r, x, y)
   return { region, target: targetOf(zone, anchor), at, box }
 }
 
@@ -122,13 +154,14 @@ function boxOf(region: HTMLElement, target: MoveTarget): Box | null {
   if (!cap) return null
   const r = cap.getBoundingClientRect()
   const whole = { left: r.left, top: r.top, width: r.width, height: r.height }
-  if (target.to === 'tab') return whole
+  if (target.to === 'tab' || target.to === 'swap') return whole
   if (target.to === 'split') return target.side === 'left' ? { ...whole, width: r.width / 2 } : { ...whole, left: r.left + r.width / 2, width: r.width / 2 }
   return target.where === 'before' ? { ...whole, height: r.height / 2 } : { ...whole, top: r.top + r.height / 2, height: r.height / 2 }
 }
 
-/** Draw a region's ghost over a box on screen (in the region's own px), or take it away (null). One ghost a region. */
-function drawGhost(region: HTMLElement, box: Box | null, refused = false): void {
+/** Draw a region's ghost over a box on screen (in the region's own px), or take it away (null). One ghost a region.
+ *  `words`: what the drop would do, said on the ghost; a refused place says that it is refused instead. */
+function drawGhost(region: HTMLElement, box: Box | null, refused = false, words = ''): void {
   let ghost = region.querySelector<HTMLElement>(':scope > .board-edit-ghost')
   if (!box) return void ghost?.remove()
   if (!ghost) {
@@ -145,13 +178,18 @@ function drawGhost(region: HTMLElement, box: Box | null, refused = false): void 
   ghost.style.width = px(box.width / z)
   ghost.style.height = px(box.height / z)
   ghost.toggleAttribute('data-refused', refused)
-  ghost.textContent = refused ? t('boardEdit.drop.refused') : ''
+  ghost.textContent = refused ? t('boardEdit.drop.refused') : words
+}
+
+/** A panel's name by its key, read off the board as it is drawn (its widget frame says which widget it is). */
+function nameIn(frame: HTMLElement, nameOf: (widget: string) => string): (key: string) => string {
+  return (key) => nameOf([...frame.querySelectorAll<HTMLElement>('.board-widget')].find((w) => w.dataset.item === key)?.dataset.widget ?? key)
 }
 
 /** THE KEYBOARD'S PLACES: show where a picked-up panel would go (the same ghost a pointer's drag draws, in the same
  *  region), or show nothing (null). */
-export function showPlace(region: HTMLElement | null, target: MoveTarget | null): void {
-  if (region) drawGhost(region, target ? boxOf(region, target) : null)
+export function showPlace(region: HTMLElement | null, target: MoveTarget | null, words = ''): void {
+  if (region) drawGhost(region, target ? boxOf(region, target) : null, false, words)
 }
 
 /** The pointer and what begins a drag: a React or a DOM pointer-down. */
@@ -163,11 +201,13 @@ interface Press {
 }
 
 /**
- * Begin watching a press for a drag (see the header). `frame`: the board frame the source is in. Returns a function
- * that says whether the press became a drag, for a click handler that must then do nothing.
+ * Begin watching a press for a drag (see the header). `frame`: the board frame the source is in. `owner`: the place
+ * whose panels are asked (features/boards/boardEditMode `currentGestures`); absent, the place being edited. Returns a
+ * function that says whether the press became a drag, for a click handler that must then do nothing.
  */
-export function watchBoardDrag(e: Press, source: DragSource, frame: HTMLElement | null): () => boolean {
-  if (e.button !== 0 || !frame) return () => false
+export function watchBoardDrag(e: Press, source: DragSource, frame: HTMLElement | null, owner: string | null = currentBoardEdit()?.place ?? null): () => boolean {
+  if (e.button !== 0 || !frame || owner == null) return () => false
+  const now = () => currentGestures(owner)
   const x0 = e.clientX
   const y0 = e.clientY
   let dragging = false
@@ -183,10 +223,10 @@ export function watchBoardDrag(e: Press, source: DragSource, frame: HTMLElement 
     allowed = false
   }
   const end = () => {
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', up)
-    window.removeEventListener('pointercancel', cancel)
-    window.removeEventListener('keydown', esc)
+    window.removeEventListener('pointermove', move, true)
+    window.removeEventListener('pointerup', up, true)
+    window.removeEventListener('pointercancel', cancel, true)
+    window.removeEventListener('keydown', esc, true)
     window.removeEventListener('blur', cancel)
     unsubscribe()
     clear()
@@ -197,7 +237,7 @@ export function watchBoardDrag(e: Press, source: DragSource, frame: HTMLElement 
     }
   }
   const move = (ev: PointerEvent) => {
-    const api = currentBoardEdit()
+    const api = now()
     // Edit mode ended or paused under the drag: it is over, and the release asks for nothing.
     if (!api || api.paused) return cancel()
     // The button is no longer held (it was let go outside the window, or the window lost the pointer): the drag is
@@ -216,28 +256,31 @@ export function watchBoardDrag(e: Press, source: DragSource, frame: HTMLElement 
     place = next
     allowed = api.move(source, next.target, next.at, true)
     if (ghost && ghost.parentElement !== next.region) ghost.remove()
-    drawGhost(next.region, next.box, !allowed)
+    drawGhost(next.region, next.box, !allowed, placeWords(next.target, nameIn(frame, api.nameOf)))
     ghost = next.region.querySelector<HTMLElement>(':scope > .board-edit-ghost')
   }
   const up = () => {
     const [was, to, ok] = [dragging, place, allowed]
     end()
-    if (was && to && ok) currentBoardEdit()?.move(source, to.target, to.at)
+    if (was && to && ok) now()?.move(source, to.target, to.at)
   }
   const cancel = () => end()
   const esc = (ev: KeyboardEvent) => {
     if (ev.key === 'Escape') cancel()
   }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', up)
-  window.addEventListener('pointercancel', cancel)
-  window.addEventListener('keydown', esc)
+  // HEARD FIRST, ON THE WAY DOWN (capture): outside edit mode a panel's own content is live under the pointer, and a
+  // list that keeps its pointer moves to itself (a table's own drag) must not be able to hide the carry from the
+  // window. Nothing is stopped or prevented here: every other handler still has each event.
+  window.addEventListener('pointermove', move, true)
+  window.addEventListener('pointerup', up, true)
+  window.addEventListener('pointercancel', cancel, true)
+  window.addEventListener('keydown', esc, true)
   // The window losing the keyboard (alt-tab) ends a drag: it must not stay armed for a release that never comes.
   window.addEventListener('blur', cancel)
   // EDIT MODE PAUSING OR ENDING ENDS THE DRAG AT ONCE (a transmission began): the ghost, the frame's mark and the
   // tucked-away drawer do not stay up on the air waiting for the pointer to move.
-  const unsubscribe = subscribeBoardEdit(() => {
-    const api = currentBoardEdit()
+  const unsubscribe = subscribeGestures(() => {
+    const api = now()
     if (!api || api.paused) cancel()
   })
   return () => dragging

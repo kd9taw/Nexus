@@ -902,7 +902,7 @@ describe('edit mode on the FT screen: the strip and the dock are as while operat
     await act(async () => {})
     await act(async () => void enterBoardEdit('ft'))
     // A step off the air, so there is a board of the operator's own and something to undo.
-    await act(async () => void fireEvent.click(document.querySelector<HTMLButtonElement>('.board-edit-cap[data-edit-item="callRoster"] button')!))
+    await act(async () => void fireEvent.click(document.querySelector<HTMLButtonElement>('.board-edit-cap[data-edit-item="callRoster"] button.be-x:not(.be-gear)')!))
     expect(widgetsOf(boardLibraryState().library.homes.ft!.boards[0])).not.toContain('callRoster')
     expect(screen.queryByRole('separator', { name: t('board.head.seam.label') }), 'the head’s divider is not live in edit mode').not.toBeNull()
     const kids = [...frame().children].map((k) => k.className.split(' ')[0])

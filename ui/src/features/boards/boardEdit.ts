@@ -1,9 +1,10 @@
 // WHAT AN EDIT DOES TO A BOARD — pure operations, each taking a board and answering a NEW board that has passed
 // the gate (features/boards/boardSchema `coerceBoard`), or a refusal with its reason: put a widget on a board,
 // take one off, put another in its place (what a tick in ⊞ Panels and a box's picker do); move one (stack it,
-// tab it, split a column for it, give it a column or a row of its own at an edge); resize a column, a row or a
-// share of a stack; set the head's height; use one size's arrangement at every size; set a placement's options; and
-// an undo history.
+// tab it, split a column for it, give it a column or a row of its own at an edge, swap it with another); resize a
+// column, a row or a share of a stack, or a panel by its own edge (its neighbours giving way in order); set the
+// head's height; use one size's arrangement at every size, or keep what a narrow window shows as that size's own;
+// set a placement's options; and an undo history.
 //
 // WHAT THIS MODULE GUARANTEES
 //   · THE REGION IS TYPED `'head' | 'canvas'`. No operation has a parameter that could name the transmit strip
@@ -33,16 +34,23 @@
 //     the engine's range), so the narrow-window reflow and every reader of a layout keep working, and a board
 //     that was never dragged holds exactly the weights it had. Heights are shared in twelfths of what two
 //     neighbours have together. A strip is its own height and has no share to drag.
+//   · A PANEL'S OWN EDGE MOVES ONLY WHAT TOUCHES IT (`resizeEdge`). A left or right edge moves the boundary between
+//     the panel and the panels directly across it, in the rows they cover together; the other rows keep theirs (the
+//     track line is split there). The panel across gives way down to its useful minimum, then the one beyond it, to
+//     the canvas's edge, which never moves. An edge lands on a line that is already there within one unit, so edges
+//     line up; a thirteenth line is refused (`tracks`). A top or bottom edge trades height with the next feed that way.
+//   · A SWAP EXCHANGES TWO PANELS AND NOTHING ELSE (`swap`): each stands in the other's cell, at the other's place in
+//     its stack, with the other's share; refused where either may not stand where the other does.
 //   · A HEAVY WIDGET LEADS ITS STACK (`BoardWidgetSpec.leads`: a map, a waterfall, a scope): after every edit it
 //     is first in its cell, so a change of window size never remounts it; an edit that put it elsewhere is
 //     corrected and says so (`led`).
-//   · NO EDIT SQUEEZES A PANEL UNDER ITS MINIMUM ON THE WINDOW IN HAND. Where the caller says how wide the canvas
-//     is (`canvas`), an edit that would leave a cell narrower than its widgets' useful minimum is refused
-//     (`no-room`), unless the board was already too tight there.
+//   · NO EDIT SQUEEZES A PANEL UNDER ITS MINIMUM ON THE WINDOW IN HAND. Where the caller says how wide the region
+//     is (`canvas`: the canvas's, or the head's own), an edit that would leave a cell narrower than its widgets'
+//     useful minimum is refused (`no-room`), unless the board was already too tight there.
 //   · WHAT IS PART OF THE SCREEN STAYS ON ITS BOARD (`BoardWidgetSpec.permanent`: the radio line, Phone's and CW's
 //     radio head). It moves and resizes like any widget; remove and replace refuse it (`permanent`).
 //   · THE BOARD HANDED IN IS NEVER CHANGED, and an edit that changes nothing answers `unchanged`.
-import { BOARD_GAP_PX, BOARD_TIERS, MAX_COLS, MAX_ITEMS, MAX_SPAN, TRACK_WEIGHT_MAX, TRACK_WEIGHT_MIN, cellRole, layoutFits, layoutForTier, normalizeLayout, rowCount, rowKinds, trackWidthsPx, type BoardCell, type BoardItem, type BoardLayout, type BoardTier } from './boardGrid'
+import { BOARD_GAP_PX, BOARD_TIERS, MAX_COLS, MAX_ITEMS, MAX_SPAN, TRACK_WEIGHT_MAX, TRACK_WEIGHT_MIN, cellMinEm, cellRole, layoutFits, layoutForTier, normalizeLayout, resolveLayout, rowCount, rowKinds, trackWidthsPx, type BoardCell, type BoardItem, type BoardLayout, type BoardTier } from './boardGrid'
 import { clampOption, clampOptions, coerceBoard, headFillValue, mayStandInHead, sizingOf, widgetAllowed, type Board, type BoardCatalog, type CoerceOptions, settingsOf } from './boardSchema'
 import { isOperatingFrame } from './frames'
 
@@ -72,6 +80,8 @@ export type EditRefusal =
   | 'no-room'
   /** A limit of the guide or of the engine is reached (a column at one unit, twelve tracks, a share at its end). */
   | 'limit'
+  /** One more line would be needed than a layout has tracks for: the edge must line up with one that is there. */
+  | 'tracks'
   /** Its height is its own (a strip, a row of strips): there is no share to drag. */
   | 'rigid'
   /** It is part of the screen (the radio line): it moves and resizes, and is never taken off a board. */
@@ -87,8 +97,8 @@ export interface EditContext {
   /** The home the board is kept in (features/boards/homes): a widget bound to another is refused. */
   home?: string
   factoryIds?: CoerceOptions['factoryIds']
-  /** The canvas the edit is made on, where the caller measured it: its width and font size in CSS px. An edit
-   *  that would squeeze a panel under its minimum there is refused. */
+  /** The region the edit is made on (the canvas, or the head over the transmit strip), where the caller measured
+   *  it: its width and font size in CSS px. An edit that would squeeze a panel under its minimum there is refused. */
   canvas?: { widthPx: number; fontPx: number }
   /** The factory boards of the board's home (features/widgets/factoryBoards `factoryPlaces`): a widget put back on a
    *  board goes where they had it, beside the same neighbour, where that neighbour is on the board. */
@@ -352,7 +362,7 @@ function putBack(board: Board, layout: BoardLayout | undefined, item: BoardItem,
     .filter((f): f is BoardLayout => f != null && f.cells.some((c) => c.items.some((i) => i.widget === item.widget)))
     .map((f, n) => ({ f, n, score: likeness(layout, f, item.widget) }))
     .sort((a, b) => b.score - a.score || a.n - b.n)
-  type Place = { anchor: string; target: (key: string) => Exclude<MoveTarget, { to: 'edge' }> | { to: 'row'; anchor: string; side: 'above' | 'below' }; fits?: (host: BoardCell) => boolean }
+  type Place = { anchor: string; target: (key: string) => Exclude<MoveTarget, { to: 'edge' } | { to: 'swap' }> | { to: 'row'; anchor: string; side: 'above' | 'below' }; fits?: (host: BoardCell) => boolean }
   for (const { f } of refs) {
     const cell = f.cells.find((c) => c.items.some((i) => i.widget === item.widget))!
     const n = cell.items.findIndex((i) => i.widget === item.widget)
@@ -547,6 +557,8 @@ export type MoveTarget =
   | { to: 'split'; anchor: string; side: 'left' | 'right' }
   /** A column of its own at the left or right edge, or a row of its own across the top or the foot. */
   | { to: 'edge'; side: 'left' | 'right' | 'top' | 'bottom' }
+  /** The anchor's own place, and the anchor to where the moved widget stood (a panel's middle). */
+  | { to: 'swap'; anchor: string }
 
 /** A layout with one more column track at `at`, taking half of track `donor`'s share. Every cell over the donor
  *  spans the new track too, but for `keep`, which stays the width it was beside it. */
@@ -563,9 +575,34 @@ function splitColumn(layout: BoardLayout, donor: number, side: 'left' | 'right',
   return { layout: { ...layout, cols: layout.cols + 1, cells, colWeights: weights }, x }
 }
 
+/** Two widgets exchange places at one size (see the header). `from`: the region the first stands in; `region`: the
+ *  anchor's. The place keeps its share and its tab; the two items change over. */
+function swapWidgets(board: Board, key: string, anchor: string, ctx: EditContext, tier: BoardTier, from: BoardRegion, region: BoardRegion): EditResult {
+  const mine = locate(arrangementAt(board, from, tier)!, key)!
+  const there = arrangementAt(board, region, tier)
+  const other = there ? locate(there, anchor) : null
+  if (!other) return { ok: false, reason: 'missing' }
+  const [a, b] = [mine.cell.items[mine.index], other.cell.items[other.index]]
+  const [sa, sb] = [ctx.catalog.get(a.widget), ctx.catalog.get(b.widget)]
+  if (!sa || !sb) return { ok: false, reason: 'unknown' }
+  if (sa.fixed || sb.fixed) return { ok: false, reason: 'permanent' }
+  // What every board holds is never in a stack or a tab (see `moveWidget`): it takes only a place that stands alone.
+  if ((sa.required && other.cell.items.length > 1) || (sb.required && mine.cell.items.length > 1)) return { ok: false, reason: 'permanent' }
+  if (from !== region) {
+    const up = region === 'head' ? sa : sb
+    if (!isOperatingFrame(board.frame) || !mayStandInHead(up)) return { ok: false, reason: 'head' }
+  }
+  // The place keeps what is the place's (its share of the stack); the widget and its key change over.
+  const stand = (at: BoardItem, it: BoardItem): BoardItem => (at.weight != null ? { key: it.key, widget: it.widget, weight: at.weight } : { key: it.key, widget: it.widget })
+  const over = (layout: BoardLayout): BoardLayout => ({ ...layout, cells: layout.cells.map((c) => (c === mine.cell || c === other.cell ? { ...c, items: c.items.map((i) => (i === a ? stand(a, b) : i === b ? stand(b, a) : i)) } : c)) })
+  let next = withArrangement(board, from, tier, over(arrangementAt(board, from, tier)!))
+  if (from !== region) next = withArrangement(next, region, tier, over(there!))
+  return gated(next, ctx, board)
+}
+
 /** A layout with an item put beside an anchor already in it (see `MoveTarget`): in its stack, as its tab, or in half
  *  of its column. What a move and a panel put back both do. */
-function putBeside(base: BoardLayout, item: BoardItem, target: Exclude<MoveTarget, { to: 'edge' }>): BoardLayout | 'missing' | 'limit' {
+function putBeside(base: BoardLayout, item: BoardItem, target: Exclude<MoveTarget, { to: 'edge' } | { to: 'swap' }>): BoardLayout | 'missing' | 'limit' {
   const at = locate(base, target.anchor)
   if (!at) return 'missing'
   if (target.to === 'split') {
@@ -600,6 +637,7 @@ export function moveWidget(board: Board, key: string, target: MoveTarget, ctx: E
   // The screen's own table stays where it is, and nothing is stacked into its cell or tabbed with it (see `fixed`):
   // a panel beside it takes a column of its own.
   if (spec.fixed) return { ok: false, reason: 'permanent' }
+  if (target.to === 'swap') return swapWidgets(board, key, target.anchor, ctx, tier, from, region)
   // What every board of the screen holds (`required`: the radio line) moves and resizes, and is never put in a tab or a
   // stack, nor is anything tabbed or stacked onto it: in a tab stack only one panel is drawn, and a feed leads its
   // stack, so the line behind a waterfall's tab would be on the board and not on the screen. Beside it is a place.
@@ -673,10 +711,11 @@ export function resizeColumns(board: Board, divider: number, units: number, ctx:
   if (u[divider] < 1 || u[divider + 1] < 1) return { ok: false, reason: 'limit' }
   const res = gated(withArrangement(board, region, tier, { ...layout, colWeights: u.map((x) => x / UNIT_WEIGHT) }), ctx, board)
   // The window in hand: a track dragged under its panel's minimum would stand on its floor, wider than it was
-  // dragged to. That is where the drag stops.
-  if (res.ok && ctx.canvas && region === 'canvas') {
+  // dragged to. That is where the drag stops, in the head as on the canvas (its width is the head's own).
+  const after = res.ok ? arrangementAt(res.board, region, tier) : null
+  if (after && ctx.canvas) {
     const was = new Set(pinnedTracks(layout, ctx.canvas, ctx.catalog))
-    if (pinnedTracks(res.board.layouts[tier]!, ctx.canvas, ctx.catalog).some((x) => !was.has(x))) return { ok: false, reason: 'no-room' }
+    if (pinnedTracks(after, ctx.canvas, ctx.catalog).some((x) => !was.has(x))) return { ok: false, reason: 'no-room' }
   }
   return res
 }
@@ -746,6 +785,278 @@ export function resizeStack(board: Board, key: string, steps: number, ctx: EditC
   if (!next) return { ok: false, reason: 'limit' }
   const items = at.cell.items.map((i, n) => (n === first ? { ...i, weight: next[0] } : n === second ? { ...i, weight: next[1] } : i))
   return gated(withArrangement(board, region, tier, { ...layout, cells: layout.cells.map((c) => (c === at.cell ? { ...c, items } : c)) }), ctx, board)
+}
+
+// ── A PANEL'S OWN EDGES ────────────────────────────────────────────────────────────────────────────────────────
+
+/** One of a panel's four edges. */
+export type PanelEdge = 'left' | 'right' | 'top' | 'bottom'
+
+/** A cell as the edge arithmetic sees it: its left and right lines in guide units, and its rows. */
+interface UnitBox {
+  cell: BoardCell
+  x0: number
+  x1: number
+}
+
+const rowsMeet = (a: BoardCell, b: BoardCell) => a.y < b.y + b.h && b.y < a.y + a.h
+
+/** The cells that share the boundary at line `p` with `seeds`: those ending at it and those beginning at it, joined
+ *  wherever one of each stand in a common row (so a panel that spans rows joins its neighbours' boundaries). */
+function segmentAt(boxes: UnitBox[], p: number, seeds: UnitBox[], whole: boolean): { ends: UnitBox[]; begins: UnitBox[] } {
+  const ends = boxes.filter((b) => b.x1 === p)
+  const begins = boxes.filter((b) => b.x0 === p)
+  if (whole) return { ends, begins }
+  const inSeg = new Set<UnitBox>(seeds)
+  for (let grew = true; grew; ) {
+    grew = false
+    for (const e of ends) {
+      for (const b of begins) {
+        if (!rowsMeet(e.cell, b.cell) || inSeg.has(e) === inSeg.has(b)) continue
+        inSeg.add(e)
+        inSeg.add(b)
+        grew = true
+      }
+    }
+  }
+  return { ends: ends.filter((b) => inSeg.has(b)), begins: begins.filter((b) => inSeg.has(b)) }
+}
+
+/** Move the boundary at line `p` that `seeds` share to `to`, further right. What begins at it shrinks, down to its
+ *  minimum (`minOf`, units); past that its own right edge is pushed on, and so on. False where the push reaches the
+ *  canvas's right edge, which does not move. Changes `boxes`. */
+function pushRight(boxes: UnitBox[], p: number, seeds: UnitBox[], to: number, whole: boolean, minOf: (b: UnitBox) => number): boolean {
+  const seg = segmentAt(boxes, p, seeds, whole)
+  // Room first, furthest first: while a boundary is still where it was, no cell is ever no width, and two boundaries
+  // are never read as one.
+  for (const b of seg.begins) {
+    const need = to + minOf(b)
+    if (b.x1 >= need) continue
+    if (b.x1 >= GUIDE_UNITS) return false
+    if (!pushRight(boxes, b.x1, [b], need, false, minOf)) return false
+  }
+  for (const b of seg.ends) b.x1 = to
+  for (const b of seg.begins) b.x0 = to
+  return true
+}
+
+/** A layout from cells placed in guide units: one track between each two lines that anything begins or ends at.
+ *  Null where that is more tracks than a layout may have. */
+function fromUnitBoxes(layout: BoardLayout, boxes: UnitBox[]): BoardLayout | null {
+  const lines = [...new Set([0, GUIDE_UNITS, ...boxes.flatMap((b) => [b.x0, b.x1])])].sort((a, b) => a - b)
+  if (lines.length - 1 > MAX_COLS) return null
+  const index = new Map(lines.map((l, i) => [l, i]))
+  return {
+    ...layout,
+    cols: lines.length - 1,
+    colWeights: lines.slice(1).map((l, i) => (l - lines[i]) / UNIT_WEIGHT),
+    cells: boxes.map((b) => ({ ...b.cell, x: index.get(b.x0)!, w: index.get(b.x1)! - index.get(b.x0)! })),
+  }
+}
+
+/** A left or right edge moved by whole units (see `resizeEdge`): the layout, or why not. */
+function edgeMoved(layout: BoardLayout, cell: BoardCell, edge: 'left' | 'right', units: number, whole: boolean, ctx: EditContext): BoardLayout | EditRefusal {
+  const u = columnUnits(layout)
+  const line = (x: number) => u.slice(0, x).reduce((a, b) => a + b, 0)
+  const sizing = sizingOf(ctx.catalog)
+  // Leftwards is rightwards in a mirror: one arithmetic for both.
+  const flip = units < 0
+  const m = (v: number) => (flip ? GUIDE_UNITS - v : v)
+  const fresh = (): UnitBox[] => layout.cells.map((c) => (flip ? { cell: c, x0: m(line(c.x + c.w)), x1: m(line(c.x)) } : { cell: c, x0: line(c.x), x1: line(c.x + c.w) }))
+  const start = fresh()
+  const p = m(edge === 'left' ? line(cell.x) : line(cell.x + cell.w))
+  if (p <= 0 || p >= GUIDE_UNITS) return 'limit'
+  const widthOf = new Map(start.map((b) => [b.cell, b.x1 - b.x0]))
+  // What a cell may be squeezed to, in units: one, or more where the window in hand says its panel needs it (below).
+  const floor = new Map<BoardCell, number>()
+  const minOf = (b: UnitBox) => Math.min(widthOf.get(b.cell)!, floor.get(b.cell) ?? 1)
+  const attempt = (to: number): BoardLayout | EditRefusal => {
+    // On the window in hand: a cell found under its panel's minimum is given one more unit and the push is made again.
+    for (let pass = 0; pass <= GUIDE_UNITS * layout.cells.length; pass++) {
+      const boxes = fresh()
+      if (!pushRight(boxes, p, [boxes.find((b) => b.cell === cell)!], to, whole, minOf)) return 'limit'
+      const out = fromUnitBoxes(layout, flip ? boxes.map((b) => ({ cell: b.cell, x0: m(b.x1), x1: m(b.x0) })) : boxes)
+      if (!out) return 'tracks'
+      if (!ctx.canvas) return out
+      const unitPx = Math.max(0, ctx.canvas.widthPx - (out.cols - 1) * BOARD_GAP_PX) / GUIDE_UNITS
+      const tight = boxes.find((b) => {
+        const now = b.x1 - b.x0
+        const was = widthOf.get(b.cell)!
+        const tracks = out.cells.find((c) => c.items === b.cell.items)!.w
+        return now < was && now * unitPx + (tracks - 1) * BOARD_GAP_PX + 0.5 < cellMinEm(b.cell, sizing) * ctx.canvas!.fontPx
+      })
+      if (!tight) return out
+      floor.set(tight.cell, tight.x1 - tight.x0 + 1)
+    }
+    return 'limit'
+  }
+  const want = p + Math.abs(units)
+  const plain = attempt(want)
+  if (typeof plain === 'string') return plain
+  // A line that is already there within one unit (never the one it left, never the canvas's edge): the edge lands on
+  // it, the one ahead first.
+  const lines = new Set(start.flatMap((b) => [b.x0, b.x1]))
+  if (lines.has(want)) return plain
+  for (const near of [want + 1, want - 1]) {
+    if (near <= p || near >= GUIDE_UNITS || !lines.has(near)) continue
+    floor.clear()
+    const snapped = attempt(near)
+    if (typeof snapped !== 'string') return snapped
+  }
+  floor.clear()
+  return attempt(want)
+}
+
+/** The two feeds, or the two sharing rows, a top or bottom edge trades between: the panel's side and, in order, the
+ *  ones beyond that give way. */
+function edgePartners(layout: BoardLayout, at: { cell: BoardCell; index: number }, edge: 'top' | 'bottom', ctx: EditContext): { kind: 'stack'; own: number; others: number[] } | { kind: 'rows'; own: number; others: number[] } | EditRefusal {
+  const feed = (i: BoardItem) => ctx.catalog.get(i.widget)?.role === 'fill'
+  const down = edge === 'bottom'
+  if (!feed(at.cell.items[at.index])) return 'rigid'
+  if (!at.cell.tabs) {
+    const beyond = at.cell.items.map((_, n) => n).filter((n) => (down ? n > at.index : n < at.index) && feed(at.cell.items[n]))
+    if (beyond.length > 0) return { kind: 'stack', own: at.index, others: down ? beyond : beyond.reverse() }
+  }
+  // The last feed that way in its cell: the cell's own edge, which is a row's.
+  const rows = rowCount(layout)
+  const own = down ? at.cell.y + at.cell.h - 1 : at.cell.y
+  const { kinds } = rowKinds(layout, sizingOf(ctx.catalog))
+  const all = Array.from({ length: rows }, (_, y) => y).filter((y) => (down ? y > own : y < own))
+  if (all.length === 0) return 'limit'
+  if (kinds[own] !== 'fr') return 'rigid'
+  const others = all.filter((y) => kinds[y] === 'fr')
+  if (others.length === 0) return 'rigid'
+  return { kind: 'rows', own, others: down ? others : others.reverse() }
+}
+
+/** A top or bottom edge moved by whole twelfths (see `resizeEdge`): the layout, or why not. Each twelfth is taken
+ *  from the nearest neighbour that still has one to give. */
+function edgeShared(layout: BoardLayout, at: { cell: BoardCell; index: number }, edge: 'top' | 'bottom', steps: number, ctx: EditContext): BoardLayout | EditRefusal {
+  const who = edgePartners(layout, at, edge, ctx)
+  if (typeof who === 'string') return who
+  const w = who.kind === 'stack' ? at.cell.items.map((i) => i.weight ?? 1) : Array.from({ length: rowCount(layout) }, (_, i) => layout.rowWeights?.[i] ?? 1)
+  const one = Math.sign(steps)
+  for (let n = 0; n < Math.abs(steps); n++) {
+    let done = false
+    for (const other of who.others) {
+      const [upper, lower] = other > who.own ? [who.own, other] : [other, who.own]
+      const next = twelfths(w[upper], w[lower], one)
+      if (!next) continue
+      ;[w[upper], w[lower]] = next
+      done = true
+      break
+    }
+    if (!done) return 'limit'
+  }
+  if (who.kind === 'rows') return { ...layout, rowWeights: w }
+  return { ...layout, cells: layout.cells.map((c) => (c === at.cell ? { ...c, items: c.items.map((i, n) => (w[n] === (i.weight ?? 1) ? i : { ...i, weight: w[n] })) } : c)) }
+}
+
+/**
+ * Drag one edge of a panel at one size (see the header). `steps`: whole guide units for a left or right edge, whole
+ * twelfths for a top or bottom one; right and down are positive, so a right edge dragged by +2 is two units wider and
+ * a left edge dragged by +2 two units narrower. `line`: move the whole line the edge is on (every panel on it, on
+ * every row), not only what this panel touches. Refused at the canvas's own edge and where nothing is left to give
+ * (`limit`), for a strip's height (`rigid`), and where a panel would be under its minimum on the canvas in hand
+ * (`no-room`).
+ */
+export function resizeEdge(board: Board, key: string, edge: PanelEdge, steps: number, ctx: EditContext, tier: BoardTier, region: BoardRegion = 'canvas', line = false): EditResult {
+  const layout = arrangementAt(board, region, tier)
+  const at = layout ? locate(layout, key) : null
+  if (!layout || !at) return { ok: false, reason: 'missing' }
+  if (!Number.isInteger(steps) || steps === 0) return { ok: false, reason: 'unchanged' }
+  const next = edge === 'left' || edge === 'right' ? edgeMoved(layout, at.cell, edge, steps, line, ctx) : edgeShared(layout, at, edge, steps, ctx)
+  if (typeof next === 'string') return { ok: false, reason: next }
+  const res = gated(withArrangement(board, region, tier, next), ctx, board)
+  // The window in hand: no track left standing on its floor that was not (see `resizeColumns`), in either region.
+  const after = res.ok && (edge === 'left' || edge === 'right') ? arrangementAt(res.board, region, tier) : null
+  if (after && ctx.canvas) {
+    const was = pinnedTracks(layout, ctx.canvas, ctx.catalog).length
+    if (pinnedTracks(after, ctx.canvas, ctx.catalog).length > was) return { ok: false, reason: 'no-room' }
+  }
+  return res
+}
+
+/**
+ * Several edges of one panel in one step (a corner's drag, the Size dialog): each edge as `resizeEdge` moves it, the
+ * left and right first. Refused whole where any one is refused.
+ */
+export function resizePanel(board: Board, key: string, by: Partial<Record<PanelEdge, number>>, ctx: EditContext, tier: BoardTier, region: BoardRegion = 'canvas', line = false): EditResult {
+  let cur = board
+  const led = new Set<string>()
+  for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+    const steps = by[edge] ?? 0
+    if (steps === 0) continue
+    const res = resizeEdge(cur, key, edge, steps, ctx, tier, region, line)
+    if (!res.ok) return res
+    for (const k of res.led ?? []) led.add(k)
+    cur = res.board
+  }
+  if (cur === board) return { ok: false, reason: 'unchanged' }
+  return led.size > 0 ? { ok: true, board: cur, led: [...led].sort() } : { ok: true, board: cur }
+}
+
+/** A panel's size at one size, as its handles and the Size dialog say it. */
+export interface PanelSize {
+  /** Its cell's width in guide units, of `of`. */
+  units: number
+  of: number
+  /** Its height is its own (a strip): no top or bottom edge moves. */
+  strip: boolean
+  /** Which of its edges is a boundary with something that can give way (never the canvas's own edge). */
+  left: boolean
+  right: boolean
+  top: boolean
+  bottom: boolean
+  /** Its share of the height it trades with its nearest neighbour below (else above), in twelfths; null for a strip
+   *  and for a feed with nothing to trade with. */
+  twelfths: number | null
+}
+
+/** A panel's size at one size (see `PanelSize`), or null where it is not on the board there. */
+export function panelSize(board: Board, key: string, ctx: EditContext, tier: BoardTier, region: BoardRegion = 'canvas'): PanelSize | null {
+  const layout = arrangementAt(board, region, tier)
+  const at = layout ? locate(layout, key) : null
+  if (!layout || !at) return null
+  const u = columnUnits(layout)
+  const units = u.slice(at.cell.x, at.cell.x + at.cell.w).reduce((a, b) => a + b, 0)
+  const strip = ctx.catalog.get(at.cell.items[at.index].widget)?.role !== 'fill'
+  const partners = (edge: 'top' | 'bottom') => edgePartners(layout, at, edge, ctx)
+  const [top, bottom] = [partners('top'), partners('bottom')]
+  const trade = typeof bottom !== 'string' ? bottom : typeof top !== 'string' ? top : null
+  let share: number | null = null
+  if (trade) {
+    const w = trade.kind === 'stack' ? at.cell.items.map((i) => i.weight ?? 1) : Array.from({ length: rowCount(layout) }, (_, i) => layout.rowWeights?.[i] ?? 1)
+    share = Math.min(11, Math.max(1, Math.round((w[trade.own] / (w[trade.own] + w[trade.others[0]])) * 12)))
+  }
+  return { units, of: GUIDE_UNITS, strip, left: at.cell.x > 0, right: at.cell.x + at.cell.w < layout.cols, top: typeof top !== 'string', bottom: typeof bottom !== 'string', twelfths: share }
+}
+
+/** The first panel across a panel's left or right edge at one size (the one highest on the edge), with its cell's
+ *  width in guide units; null at the canvas's own edge. What a handle's readout names beside the panel itself. */
+export function panelAcross(board: Board, key: string, edge: 'left' | 'right', tier: BoardTier, region: BoardRegion = 'canvas'): { key: string; units: number } | null {
+  const layout = arrangementAt(board, region, tier)
+  const at = layout ? locate(layout, key) : null
+  if (!layout || !at) return null
+  const line = edge === 'right' ? at.cell.x + at.cell.w : at.cell.x
+  const other = layout.cells.filter((c) => c !== at.cell && rowsMeet(c, at.cell) && (edge === 'right' ? c.x === line : c.x + c.w === line)).sort((a, b) => a.y - b.y)[0]
+  if (!other) return null
+  const u = columnUnits(layout)
+  return { key: other.items[0].key, units: u.slice(other.x, other.x + other.w).reduce((a, b) => a + b, 0) }
+}
+
+/**
+ * KEEP WHAT A NARROW WINDOW SHOWS AS THAT SIZE'S OWN ARRANGEMENT. A canvas too narrow for the arrangement's columns
+ * draws them merged (boardGrid `resolveLayout`), and a merged track is not one an edge could move. This stores the
+ * arrangement as drawn on the canvas in hand (`ctx.canvas`) at the size on screen, so every handle then works on what
+ * the operator sees; every other size is as it was. `unchanged` where the canvas already draws the arrangement's own
+ * tracks; `missing` with no canvas in hand.
+ */
+export function arrangeForSize(board: Board, ctx: EditContext, tier: BoardTier): EditResult {
+  if (!ctx.canvas) return { ok: false, reason: 'missing' }
+  const shown = resolveLayout(board.layouts, { tier, width: ctx.canvas.widthPx, fontPx: ctx.canvas.fontPx }, sizingOf(ctx.catalog))
+  if (!shown.reflowed) return { ok: false, reason: 'unchanged' }
+  return gated(withArrangement(board, 'canvas', shown.tier ?? tier, shown.layout), ctx, board)
 }
 
 /** The head's height at one size, in em, as the gate keeps it (hundredths, inside its range: a divider let go stays

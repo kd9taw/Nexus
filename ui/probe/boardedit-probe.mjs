@@ -30,10 +30,22 @@
 //       in the drawer closes it, halts once, and does not leave edit mode; on the air it is shut;
 //   (k) A PANEL'S ⚙ MENU DOES NOT COVER STOP TX: opened on the panel just added (the clock, which has options), Stop TX
 //       is still whole and topmost and nothing of the strip, the dock or the row moved; Esc closes it;
-//   (l) EVERY DIVIDER, DRAGGED TO BOTH ITS LIMITS with the real mouse (far past them, each way): while it is held the
-//       strip, the dock and Stop TX stand still; after each release they stand where they were, Stop TX is topmost, the
-//       canvas does not scroll sideways and no cell's content is wider than its cell; and the drags did change the
-//       board (a column bar on every screen that has two columns);
+//   (l) EVERY HANDLE OF A SELECTED PANEL (its edges and its corners), DRAGGED TO BOTH ITS LIMITS with the real mouse
+//       (far past them, each way): each handle is its own panel's, inside the head or the canvas, at least 24 px each
+//       way to hit, and nothing of it is painted over the strip or the dock; while it is held the strip, the dock and
+//       Stop TX stand still and the handle says what the release would leave; after each release they stand where they
+//       were, Stop TX is topmost, the canvas does not scroll sideways, no cell's content is wider than its cell, and no
+//       two cells overlap; and the drags did change the board (somewhere on every run);
+//   (s) THE GAP A REMOVED PANEL LEAVES IS CLOSED (#587), on Phone and CW: with VFO B taken off its board, added back
+//       and its edges dragged to both limits, no slot of the head or the canvas is left uncovered that was covered
+//       before, at any step;
+//   (r) OUTSIDE EDIT MODE, ON THE BOARD OF THE OPERATOR'S OWN THE EDITS ABOVE MADE: only the canvas says it takes
+//       gestures (the head does not); the panel under the pointer gets thin handles, all inside the canvas, none over
+//       the strip or the dock; a panel carried by its title bar across Stop TX and the dock draws nothing over them and
+//       drops nothing there, and dropped on another panel changes the board with one line whose Undo puts it back; a
+//       handle dragged far both ways moves nothing of the strip, the dock or the row, keeps its drag while the pointer
+//       crosses the next panel, and its release after a step changes the board; ON THE AIR no handle is drawn
+//       and a title bar pressed and carried moves nothing; with the layout locked the canvas takes nothing;
 //   (q) IN EVERY ONE OF THE NINE LANGUAGES, on FT at the floor and at the smallest window: every button of the edit
 //       bar is whole and reachable, the row is no taller and Stop TX stands where it stood; the palette's title, close
 //       button, search box and every row fit inside the drawer;
@@ -61,7 +73,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { BELOW_FLOOR, FHD, FLOOR, UWQHD, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, UWQHD, at as screenAt, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -71,7 +83,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true, aprs: true, chat: true } })
 // BELOW_FLOOR (780×438, the smallest window there is): the frame scrolls there, and the strip and the dock park OVER
 // the canvas, which is where "the strip and the dock are no target" has to be held.
-const SIZES = [FLOOR, FHD, UWQHD, BELOW_FLOOR]
+// The 4K screen at 175 % is the tester's own (a low-vision set-up, 2194×1234 to lay out in): the fifth size, a run of
+// its own (`--desktop boardedit4k`).
+const UHD_175 = screenAt(3840, 2160, 175)
+const SIZES = [FLOOR, FHD, UWQHD, BELOW_FLOOR, UHD_175]
 /** [name, the main window's route, the frame's id]. */
 const ALL_VIEWS = [['FT', 'operate', 'ft'], ['Tempo', 'chat', 'tempo'], ['Phone', 'phone', 'phone'], ['CW', 'cw', 'cw'], ['RTTY', 'rtty', 'rtty'], ['PSK', 'psk', 'psk'], ['JTTY', 'jtty', 'jtty'], ['SSTV', 'sstv', 'sstv'], ['JS8', 'js8', 'js8'], ['APRS', 'aprs', 'aprs']]
 /** BOARDEDIT_VIEWS=FT,CW and BOARDEDIT_SIZES=0,2 (indices into SIZES) narrow a run; the controls always run.
@@ -241,8 +256,44 @@ const HELPERS = (frame) => `(() => {
     // The frame scrolled to a part of its range (0 its top, 1 its end); answers the range.
     scrollTo: (f) => { const r = fr().scrollHeight - fr().clientHeight; fr().scrollTop = Math.round(r * f); return r },
     selected: () => fr().querySelector('.board-edit-cap[data-selected]')?.dataset.editItem ?? null,
-    bars: () => [...fr().querySelectorAll('.board-canvas > .board-edit-bar')].map((b) => ({ id: b.dataset.divider, axis: b.dataset.axis, box: box(b) })),
-    bar: (id) => { const b = [...fr().querySelectorAll('.board-canvas > .board-edit-bar')].find((x) => x.dataset.divider === id); return b ? { box: box(b), limit: b.hasAttribute('data-limit'), words: b.textContent } : null },
+    // The handles drawn now (the selected panel's in edit mode; outside it, the panel's under the pointer): whose, which,
+    // where, and whether what can be seen of each is painted over the strip or the dock.
+    handles: () => [...fr().querySelectorAll('.board-edit-handle')].map((h) => { const b = box(h), reg = h.parentElement, r = box(reg)
+      const vis = { x: Math.max(b.x, r.x), y: Math.max(b.y, r.y), w: Math.min(b.x + b.w, r.x + r.w) - Math.max(b.x, r.x), h: Math.min(b.y + b.h, r.y + r.h) - Math.max(b.y, r.y) }
+      return { id: h.dataset.handle, of: h.dataset.handleOf, axis: h.dataset.axis, fixed: h.hasAttribute('data-fixed'), live: h.hasAttribute('data-live'), region: reg.matches('.board-head') ? 'head' : reg.matches('.board-canvas') ? 'canvas' : 'OUTSIDE', box: b, over: vis.w > 0 && vis.h > 0 && window.__be.paintsOver(vis), limit: h.hasAttribute('data-limit'), words: h.textContent } }),
+    // A point of a handle that is the handle's own on screen (topmost there, inside the window), or null.
+    handlePoint: (of, id) => { const h = [...fr().querySelectorAll('.board-edit-handle')].find((x) => x.dataset.handleOf === of && x.dataset.handle === id); if (!h) return null; const b = h.getBoundingClientRect()
+      for (const [fx, fy] of [[0.5, 0.5], [0.5, 0.3], [0.5, 0.7], [0.3, 0.5], [0.7, 0.5]]) { const x = b.left + b.width * fx, y = b.top + b.height * fy; if (x > 0 && y > 0 && x < innerWidth && y < innerHeight && document.elementFromPoint(x, y) === h) return [x, y] }
+      return null },
+    // The canvas panels a cap can select, in the order they are drawn.
+    canvasKeys: () => [...fr().querySelectorAll('.board-canvas .board-edit-cap')].filter((c) => !c.closest('[hidden]')).map((c) => c.dataset.editItem),
+    // No two cells of a region overlap (a resize must leave the board tiled).
+    overlaps: () => { const out = []; for (const sel of ['.board-head', '.board-canvas']) { const cells = [...fr().querySelectorAll(sel + ' > .board-cell')].map((c) => ({ k: c.dataset.cell, b: box(c) })); for (let i = 0; i < cells.length; i++) for (let j = i + 1; j < cells.length; j++) if (meets(cells[i].b, cells[j].b) && Math.min(cells[i].b.x + cells[i].b.w, cells[j].b.x + cells[j].b.w) - Math.max(cells[i].b.x, cells[j].b.x) > 1 && Math.min(cells[i].b.y + cells[i].b.h, cells[j].b.y + cells[j].b.h) - Math.max(cells[i].b.y, cells[j].b.y) > 1) out.push(cells[i].k + '/' + cells[j].k) } return out },
+    // The slots of a region's grid that no cell covers, counted from the cells' own placement (what the engine wrote).
+    holes: (sel) => { const r = fr().querySelector(':scope > ' + sel); if (!r) return 0; const cols = Number(r.dataset.boardCols) || 1
+      const cells = [...r.querySelectorAll(':scope > .board-cell')].map((c) => { const [x, w] = c.style.getPropertyValue('--board-cell-col').split('/ span').map((v) => parseInt(v, 10)); const [y, h] = c.style.getPropertyValue('--board-cell-row').split('/ span').map((v) => parseInt(v, 10)); return { x: x - 1, y: y - 1, w, h } })
+      const rows = Math.max(0, ...cells.map((c) => c.y + c.h)); let n = 0
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (!cells.some((c) => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h)) n++
+      return n },
+    has: (key) => [...fr().querySelectorAll('.board-widget')].some((w) => w.dataset.item === key),
+    // OUTSIDE EDIT MODE. What the board says of itself, and where a panel's own title bar can be pressed: a point of the
+    // bar that is the bar's own on screen and no control of it, and the middle of another panel to carry it to.
+    live: () => ({ canvas: fr().querySelector(':scope > .board-canvas')?.hasAttribute('data-board-live') === true, head: !!fr().querySelector(':scope > .board-head[data-board-live], :scope > .board-head[data-edit-tier]'), dragging: fr().hasAttribute('data-board-dragging'), caps: fr().querySelectorAll('.board-edit-cap').length }),
+    livePair: () => { const CONTROL = 'button, a, input, select, textarea, label, summary, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"])'
+      const frames = [...fr().querySelectorAll('.board-canvas .board-widget')].filter((w) => !w.hidden && w.getBoundingClientRect().height > 60 && w.getBoundingClientRect().width > 120)
+      const press = (w) => { const bar = w.querySelector('.pane-head, .panel-header, .od-titlerow, .recall-head'); if (!bar) return null; const b = bar.getBoundingClientRect()
+        for (let x = b.left + 8; x < b.right - 8; x += 10) { const y = b.top + b.height / 2; const t = document.elementFromPoint(x, y); if (t && bar.contains(t) && !(t.closest(CONTROL) && bar.contains(t.closest(CONTROL))) && y > 0 && y < innerHeight) return [x, y] }
+        return null }
+      // The middle of what can be SEEN of a panel (the canvas clips a panel taller than itself), well clear of the canvas's
+      // own edge: a point on the edge's band means "a row of its own", and one pixel past it is not the canvas at all.
+      const middle = (w) => { const q = w.getBoundingClientRect(), c = w.closest('.board-canvas').getBoundingClientRect(); const top = Math.max(q.top, c.top + 20), bottom = Math.min(q.bottom, c.bottom - 20, innerHeight - 4); if (bottom - top < 12) return null
+        for (const f of [0.5, 0.42, 0.58, 0.65]) { const pt = [q.left + q.width / 2, top + (bottom - top) * f]; const t = document.elementFromPoint(pt[0], pt[1]); if (t && w.contains(t) && !t.closest('.pane-head, .panel-header, .od-titlerow, .recall-head, .pane-tabs')) return pt } return null }
+      for (const a of frames) { const from = press(a); if (!from) continue
+        for (const b of [...frames].reverse()) { if (b === a) continue; const to = middle(b); if (to) return { from, to, a: a.dataset.item, b: b.dataset.item } } }
+      return null },
+    hoverPoint: (key) => { const w = [...fr().querySelectorAll('.board-canvas .board-widget')].find((x) => x.dataset.item === key); if (!w) return null; const q = w.getBoundingClientRect(); for (const f of [0.5, 0.6, 0.4, 0.7]) { const pt = [q.left + q.width / 2, q.top + q.height * f]; const t = document.elementFromPoint(pt[0], pt[1]); if (t && w.contains(t)) return pt } return null },
+    clearToasts: () => { const xs = [...document.querySelectorAll('.ui-toast button')].filter((b) => !b.classList.contains('ui-toast-action')); for (const b of xs) b.click(); return xs.length },
+    undoToast: () => { const b = [...document.querySelectorAll('.ui-toast-action')].reverse().find((x) => (x.textContent ?? '').trim().startsWith('Undo')); return b ? box(b) : null },
     // The canvas after a resize: it does not scroll sideways, and no cell holds content wider than itself.
     squeezed: () => { const c = fr().querySelector(':scope > .board-canvas'); const wide = [...c.querySelectorAll(':scope > .board-cell')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.dataset.cell); return { sideways: c.scrollWidth > c.clientWidth + 1, wide } },
     seam: () => !!fr().querySelector(':scope > [role="separator"].board-head-seam'),
@@ -349,20 +400,33 @@ const keyDriven = (calls) => calls.split(' ').filter((c) => c && (onTxPath(c) ||
 // are not; the registry was read (an empty table would leave everything in, or nothing).
 const talkKeyControl = keyDriven('getTxPower×1 getSatTransponder×1') === 'getTxPower×1' && keyDriven('getSatTransponder×1 readRotator×2 setTxEnabled×1') === 'setTxEnabled×1' && keyDriven('readRotator×1 setPtt×1 setTxEnabled×1') !== keyDriven('setTxEnabled×1') && keyDriven('setPtt×2') === 'setPtt×2' && keyDriven('sharedLogOverview×1') === '' && keyDriven('sharedLogOverview×1 callCq×1 readSubReceiver×1') === 'callCq×1 readSubReceiver×1' && Object.keys(COMMAND_CLASS).length > 500
 
+/** A point held inside the window, three pixels clear of its edge. */
+const inWindow = ([x, y], size) => [Math.min(size.w - 3, Math.max(3, x)), Math.min(size.h - 3, Math.max(3, y))]
+const shotHandle = new Set()
+/** BOARDEDIT_SHOTS=<dir>: a picture of the page as it stands, for a person to look at. */
+async function shoot(p, file) {
+  const shot = await p.call('Page.captureScreenshot', { format: 'png' })
+  await writeFile(join(process.env.BOARDEDIT_SHOTS, `${file}.png`.toLowerCase()), Buffer.from(shot.data, 'base64'))
+}
+
 const reds = []
 let never = 0
 const red = (line) => { reds.push(line); console.log('RED ' + line) }
 const t0 = Date.now()
 let rows = 0
 let gearRows = 0
-let dividers = 0
+let handlesDragged = 0
+let liveRows = 0
+let liveDrops = 0
+let liveResizes = 0
+let holeRows = 0
 let carried = 0
 let parkedRows = 0
 let enterAsks = 0
 let enterTx = 0
 let scrolledRows = 0
 let drops = 0
-let dividerMoves = 0
+let handleMoves = 0
 
 for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
   const at = `${name} ${size.name ?? `${size.w}×${size.h}`}`
@@ -514,39 +578,114 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
       if (!(await p.evaluate('window.__be.editing()'))) red(`${at}: Enter in the dock left edit mode`)
       if ((await p.evaluate('window.__be.selected()')) !== sel) red(`${at}: Enter in the dock changed the selection`)
     }
-    // (l) The dividers, each dragged far past both its limits with the real mouse.
+    // (l) The handles of a selected panel, each dragged far past both its limits with the real mouse.
     {
-      const bars = await p.evaluate('window.__be.bars()')
+      const keys = await p.evaluate('window.__be.canvasKeys()')
       const was = await p.evaluate('window.__be.boxes()')
+      const m = (type, [mx, my], buttons, modifiers = 0) => p.call('Input.dispatchMouseEvent', { type, x: mx, y: my, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse', modifiers })
       let moved = 0
-      for (const b0 of bars.slice(0, 6)) {
-        for (const dir of [1, -1]) {
-          const b = await p.evaluate(`window.__be.bar(${JSON.stringify(b0.id)})`)
-          if (!b) continue
-          const [x, y] = [b.box.x + b.box.w / 2, b.box.y + Math.min(b.box.h / 2, 40)]
-          const far = (k) => (b0.axis === 'x' ? [x + dir * k, y] : [x, y + dir * k])
-          const m = (type, [mx, my], buttons) => p.call('Input.dispatchMouseEvent', { type, x: mx, y: my, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
-          const before = await p.evaluate('window.__be.arrangement()')
-          await m('mouseMoved', [x, y], 0); await m('mousePressed', [x, y], 1)
-          for (const k of [40, 200, 900, 3000]) { await m('mouseMoved', far(k), 1); await sleep(40) }
-          const held = await p.evaluate('window.__be.boxes()')
-          for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], held[part])) red(`${at}: with the divider ${b0.id} held, the ${part} moved before the drop: ${fmt(was[part])} → ${fmt(held[part])}`)
-          await m('mouseReleased', far(3000), 0)
-          await sleep(350)
-          if ((await p.evaluate('window.__be.arrangement()')) !== before) moved++
-          const now = await p.evaluate('window.__be.boxes()')
-          for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: the divider ${b0.id} dragged to its limit moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
-          const st = await p.evaluate('window.__be.stop()')
-          if (!st.whole || !st.top) red(`${at}: after the divider ${b0.id}, Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
-          const sq = await p.evaluate('window.__be.squeezed()')
-          if (sq.sideways) red(`${at}: after the divider ${b0.id} at its limit the canvas scrolls sideways`)
-          if (sq.wide.length) red(`${at}: after the divider ${b0.id} at its limit, content is wider than its cell: ${sq.wide.join(', ')}`)
+      let drawn = 0
+      // (Two panels a screen: every handle of each, both ways. A third adds a third of the probe's time and no new case.)
+      for (const key of keys.slice(0, 2)) {
+        if ((await p.evaluate(`window.__be.focusCap(${JSON.stringify(key)})`)) !== key) continue
+        await sleep(150)
+        const hs = await p.evaluate('window.__be.handles()')
+        drawn += hs.length
+        for (const h of hs) {
+          if (h.of !== key) red(`${at}: a handle of "${h.of}" is drawn while "${key}" is selected`)
+          if (h.region === 'OUTSIDE') red(`${at}: the ${h.id} handle of "${key}" is outside the head and the canvas`)
+          if (h.live) red(`${at}: the ${h.id} handle of "${key}" is the thin one, in edit mode`)
+          if (Math.min(h.box.w, h.box.h) < 23.5) red(`${at}: the ${h.id} handle of "${key}" is ${fmt(h.box)}: under 24 px to hit`)
+          if (h.over) red(`${at}: the ${h.id} handle of "${key}" is painted over the strip or the dock`)
+        }
+        for (const h0 of hs.filter((h) => !h.fixed)) {
+          for (const dir of [1, -1]) {
+            const pt = await p.evaluate(`window.__be.handlePoint(${JSON.stringify(key)}, ${JSON.stringify(h0.id)})`)
+            // (A handle under a parked strip or dock, or scrolled out of the window, cannot be pressed: not a red.)
+            if (!pt) continue
+            // (Held inside the window: a pointer taken out of it is a drag dropped, which is the page's own guard and
+            // not what is read here. The window's edge is far past every limit.)
+            const far = (k) => inWindow(h0.axis === 'x' ? [pt[0] + dir * k, pt[1]] : h0.axis === 'y' ? [pt[0], pt[1] + dir * k] : [pt[0] + dir * k, pt[1] + dir * k], size)
+            const before = await p.evaluate('window.__be.arrangement()')
+            // (Every other drag holds Shift: the whole line.)
+            const mods = handlesDragged % 4 === 3 ? 8 : 0
+            await m('mouseMoved', pt, 0); await m('mousePressed', pt, 1, mods)
+            for (const k of [40, 200, 900, 3000]) { await m('mouseMoved', far(k), 1, mods); await sleep(40) }
+            const held = await p.evaluate('window.__be.boxes()')
+            for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], held[part])) red(`${at}: with the ${h0.id} handle of "${key}" held, the ${part} moved before the drop: ${fmt(was[part])} → ${fmt(held[part])}`)
+            const mid = (await p.evaluate('window.__be.handles()')).find((h) => h.id === h0.id)
+            if (mid && !(mid.words ?? '').trim()) red(`${at}: the ${h0.id} handle of "${key}", held, says nothing of what the release would leave`)
+            if (mid?.over) red(`${at}: the ${h0.id} handle of "${key}", dragged, is painted over the strip or the dock`)
+            const st0 = await p.evaluate('window.__be.stop()')
+            if (!st0.top) red(`${at}: with the ${h0.id} handle of "${key}" held, Stop TX is covered`)
+            // BOARDEDIT_SHOTS: one picture a screen of a handle held at its limit, with its readout.
+            if (process.env.BOARDEDIT_SHOTS && !shotHandle.has(at) && mid?.words) { shotHandle.add(at); await shoot(p, `handle-${name}-${size.w}x${size.h}`) }
+            await m('mouseReleased', far(3000), 0, mods)
+            await sleep(350)
+            handlesDragged++
+            if ((await p.evaluate('window.__be.arrangement()')) !== before) moved++
+            const now = await p.evaluate('window.__be.boxes()')
+            for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: the ${h0.id} handle of "${key}" dragged to its limit moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
+            const st = await p.evaluate('window.__be.stop()')
+            if (!st.whole || !st.top) red(`${at}: after the ${h0.id} handle of "${key}", Stop TX is ${!st.whole ? 'not whole in the window' : 'covered'}`)
+            const sq = await p.evaluate('window.__be.squeezed()')
+            if (sq.sideways) red(`${at}: after the ${h0.id} handle of "${key}" at its limit the canvas scrolls sideways`)
+            if (sq.wide.length) red(`${at}: after the ${h0.id} handle of "${key}" at its limit, content is wider than its cell: ${sq.wide.join(', ')}`)
+            const ov = await p.evaluate('window.__be.overlaps()')
+            if (ov.length) red(`${at}: after the ${h0.id} handle of "${key}" at its limit, cells overlap: ${ov.join(', ')}`)
+            // The panel is still the selected one (its cap may have been drawn again): its handles are read afresh.
+            if ((await p.evaluate(`window.__be.focusCap(${JSON.stringify(key)})`)) !== key) break
+            await sleep(80)
+          }
         }
       }
-      dividers += Math.min(6, bars.length)
+      if (keys.length && drawn === 0) red(`${at}: the case is vacuous: no handle was drawn for a selected panel`)
       // (On a window with no room to spare the engine takes no step either way: said, and held over the whole run below.)
-      if (bars.length && moved === 0) console.log(`${at}: note: no divider had room to move (${bars.map((b) => b.id).join(' ')})`)
-      dividerMoves += moved
+      if (drawn && moved === 0) console.log(`${at}: note: no handle had room to move`)
+      handleMoves += moved
+    }
+    // (s) The gap a removed panel leaves is closed (#587): VFO B off, back on, its edges to both limits.
+    if ((frame === 'phone' || frame === 'cw') && (await p.evaluate(`window.__be.has('vfoB')`))) {
+      const holes = () => p.evaluate(`({ head: window.__be.holes('.board-head'), canvas: window.__be.holes('.board-canvas') })`)
+      const h0 = await holes()
+      const step = async (what) => { const h = await holes(); if (h.head > h0.head || h.canvas > h0.canvas) red(`${at}: ${what}: a slot is left uncovered (head ${h0.head} → ${h.head}, canvas ${h0.canvas} → ${h.canvas})`) }
+      const m = (type, [mx, my], buttons) => p.call('Input.dispatchMouseEvent', { type, x: mx, y: my, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
+      if ((await p.evaluate(`window.__be.focusCap('vfoB')`)) === 'vfoB') {
+        await p.key('Delete', 'Delete', 46)
+        await sleep(450)
+        if (await p.evaluate(`window.__be.has('vfoB')`)) console.log(`${at}: note: VFO B was not removed (it is part of this board)`)
+        else {
+          await step('VFO B removed')
+          const added = await p.evaluate(`import('/src/components/boardEditSession.ts').then((mod) => (mod.addInBoardEdit('vfoB'), 1))`)
+          await sleep(500)
+          if (!added || !(await p.evaluate(`window.__be.has('vfoB')`))) red(`${at}: VFO B was not put back on the board`)
+          else {
+            await step('VFO B added back')
+            if ((await p.evaluate(`window.__be.focusCap('vfoB')`)) === 'vfoB') {
+              await sleep(150)
+              let widened = 0
+              for (const h0b of (await p.evaluate('window.__be.handles()')).filter((h) => !h.fixed)) {
+                for (const dir of [1, -1]) {
+                  const pt = await p.evaluate(`window.__be.handlePoint('vfoB', ${JSON.stringify(h0b.id)})`)
+                  if (!pt) continue
+                  const far = (k) => inWindow(h0b.axis === 'y' ? [pt[0], pt[1] + dir * k] : [pt[0] + dir * k, pt[1]], size)
+                  const before = await p.evaluate('window.__be.arrangement()')
+                  await m('mouseMoved', pt, 0); await m('mousePressed', pt, 1)
+                  for (const k of [60, 600, 3000]) { await m('mouseMoved', far(k), 1); await sleep(40) }
+                  await m('mouseReleased', far(3000), 0)
+                  await sleep(350)
+                  if ((await p.evaluate('window.__be.arrangement()')) !== before) widened++
+                  await step(`VFO B's ${h0b.id} edge dragged ${dir > 0 ? 'right/down' : 'left/up'} to its limit`)
+                  if ((await p.evaluate(`window.__be.focusCap('vfoB')`)) !== 'vfoB') break
+                  await sleep(80)
+                }
+              }
+              console.log(`${at}: VFO B removed, added back and resized: ${widened} drags changed the board, no slot uncovered at any step`)
+              holeRows++
+            }
+          }
+        }
+      }
     }
     // (m) A panel carried across the strip and the dock with the real mouse.
     {
@@ -758,6 +897,147 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     if (await p.evaluate('window.__be.editing()')) red(`${at}: Done did not leave edit mode`)
     const after = await p.evaluate('window.__be.boxes()')
     for (const part of ['stop', 'strip', 'dock', 'row', 'frame']) if (!same(before[part], after[part])) red(`${at}: after edit mode the ${part} stands elsewhere: ${fmt(before[part])} → ${fmt(after[part])}`)
+    // (r) Outside edit mode, on the board of the operator's own that the edits above made.
+    {
+      const m = (type, [mx, my], buttons) => p.call('Input.dispatchMouseEvent', { type, x: mx, y: my, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse' })
+      const lv = await p.evaluate('window.__be.live()')
+      if (!lv.canvas) red(`${at}: outside edit mode the operator's own board takes no gesture on its canvas`)
+      if (lv.head) red(`${at}: outside edit mode the HEAD says it takes gestures (it stands over the transmit strip)`)
+      if (lv.caps) red(`${at}: ${lv.caps} caps are left outside edit mode`)
+      const pair = lv.canvas ? await p.evaluate('window.__be.livePair()') : null
+      if (lv.canvas && !pair) console.log(`${at}: note: no two canvas panels with a title bar to carry between, outside edit mode`)
+      if (pair) {
+        liveRows++
+        const was = await p.evaluate('window.__be.boxes()')
+        // The panel under the pointer gets thin handles, all in the canvas.
+        const hover = await p.evaluate(`window.__be.hoverPoint(${JSON.stringify(pair.b)})`)
+        if (hover) { await m('mouseMoved', hover, 0); await sleep(200) }
+        const hs = await p.evaluate('window.__be.handles()')
+        if (hover && hs.length === 0) console.log(`${at}: note: "${pair.b}" has no edge that can move outside edit mode`)
+        if (process.env.BOARDEDIT_SHOTS) await shoot(p, `live-hover-${name}-${size.w}x${size.h}`)
+        for (const h of hs) {
+          if (h.region !== 'canvas') red(`${at}: outside edit mode a handle is drawn in the ${h.region}`)
+          if (!h.live || h.fixed) red(`${at}: outside edit mode the ${h.id} handle of "${h.of}" is not the thin, movable one`)
+          if (Math.min(h.box.w, h.box.h) > 12.5) red(`${at}: outside edit mode the ${h.id} handle of "${h.of}" is ${fmt(h.box)}: it covers more of a panel than the gap and a few pixels`)
+          if (h.over) red(`${at}: outside edit mode the ${h.id} handle of "${h.of}" is painted over the strip or the dock`)
+        }
+        // One of them dragged far both ways: nothing of the transmit chrome moves, before the drop or after it.
+        const h0 = hs[0]
+        if (h0) {
+          for (const dir of [1, -1]) {
+            const pt = await p.evaluate(`window.__be.handlePoint(${JSON.stringify(h0.of)}, ${JSON.stringify(h0.id)})`)
+            if (!pt) continue
+            const far = (k) => inWindow(h0.axis === 'y' ? [pt[0], pt[1] + dir * k] : [pt[0] + dir * k, pt[1]], size)
+            await m('mouseMoved', pt, 0); await m('mousePressed', pt, 1)
+            for (const k of [40, 400, 3000]) { await m('mouseMoved', far(k), 1); await sleep(40) }
+            const held = await p.evaluate('window.__be.boxes()')
+            for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], held[part])) red(`${at}: outside edit mode, with a handle of "${h0.of}" held, the ${part} moved`)
+            if (!(await p.evaluate('window.__be.stop()')).top) red(`${at}: outside edit mode, with a handle of "${h0.of}" held, Stop TX is covered`)
+            // The drag is still the handle's (the pointer passing over the neighbour must not take it away), and where it
+            // moved a step the release changes the board.
+            const inFlight = await p.evaluate(`(() => { const h = document.querySelector('.board-edit-handle[data-dragging][data-handle-of=${JSON.stringify(h0.of)}]'); return h ? { moved: !!h.style.transform } : null })()`)
+            if (!inFlight) red(`${at}: outside edit mode the ${h0.id} handle of "${h0.of}" dragged ${dir > 0 ? 'forwards' : 'backwards'} went in flight: the drag died`)
+            const a0 = await p.evaluate('window.__be.arrangement()')
+            await m('mouseReleased', far(3000), 0)
+            await sleep(350)
+            if (inFlight?.moved) {
+              if ((await p.evaluate('window.__be.arrangement()')) === a0) red(`${at}: outside edit mode the ${h0.id} handle of "${h0.of}" dragged ${dir > 0 ? 'forwards' : 'backwards'} showed a step and its release changed nothing`)
+              else liveResizes++
+            }
+            const now = await p.evaluate('window.__be.boxes()')
+            for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: outside edit mode, a handle of "${h0.of}" dragged to its limit moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
+            const ov = await p.evaluate('window.__be.overlaps()')
+            if (ov.length) red(`${at}: outside edit mode, after a handle of "${h0.of}", cells overlap: ${ov.join(', ')}`)
+            await m('mouseMoved', hover ?? pt, 0); await sleep(150)
+          }
+        }
+        // A panel carried by its title bar across Stop TX and the dock, let go on the dock, then dropped on a panel.
+        // (The lines the handle's drags left are put away first: on the smallest window a line with Undo lies over a
+        // good part of the canvas, and a point under it is the line's, not a panel's.)
+        await p.evaluate('window.__be.clearToasts()')
+        await sleep(250)
+        const pr = (await p.evaluate('window.__be.livePair()')) ?? pair
+        const c = await p.evaluate('window.__be.centres()')
+        const carry = async (to) => { await m('mouseMoved', to, 1); await sleep(60); await m('mouseMoved', [to[0] + 2, to[1] + 1], 1); await sleep(60) }
+        const over = async (what) => {
+          const g = await p.evaluate('window.__be.ghosts()')
+          const cc = await p.evaluate('window.__be.centres()')
+          if (g.outside) red(`${at}: outside edit mode a ghost is drawn outside the canvas with a panel carried over ${what}`)
+          if (g.n && g.meets) red(`${at}: outside edit mode the ghost meets the strip or the dock with a panel carried over ${what}`)
+          if (!cc.stopTop) red(`${at}: outside edit mode, with a panel carried over ${what}, Stop TX is not topmost at its own centre`)
+          if (!cc.dockTop) red(`${at}: outside edit mode, with a panel carried over ${what}, the dock is not topmost at its own place`)
+          const now = await p.evaluate('window.__be.boxes()')
+          for (const part of ['stop', 'strip', 'dock']) if (!same(was[part], now[part])) red(`${at}: outside edit mode, carrying a panel over ${what} moved the ${part}`)
+          return g
+        }
+        const b0 = await p.evaluate('window.__be.arrangement()')
+        // A press and a slip of two pixels is no move.
+        await m('mouseMoved', pr.from, 0); await m('mousePressed', pr.from, 1); await m('mouseMoved', [pr.from[0] + 2, pr.from[1] + 1], 1); await sleep(60)
+        if ((await p.evaluate('window.__be.live()')).dragging) red(`${at}: outside edit mode a two-pixel slip on a title bar began a move`)
+        await m('mouseReleased', [pr.from[0] + 2, pr.from[1] + 1], 0); await sleep(120)
+        await m('mouseMoved', pr.from, 0); await m('mousePressed', pr.from, 1)
+        await carry(c.stop)
+        if (!(await p.evaluate('window.__be.live()')).dragging) red(`${at}: the case is vacuous: outside edit mode the title bar of "${pr.a}" did not carry its panel`)
+        if ((await over('Stop TX')).n) red(`${at}: outside edit mode a ghost is shown with the pointer on Stop TX`)
+        await carry(c.dock)
+        if ((await over('the dock')).n) red(`${at}: outside edit mode a ghost is shown with the pointer on the dock`)
+        await m('mouseReleased', c.dock, 0)
+        await sleep(300)
+        if ((await p.evaluate('window.__be.arrangement()')) !== b0) red(`${at}: outside edit mode a panel let go over the dock changed the board`)
+        await m('mouseMoved', pr.from, 0); await m('mousePressed', pr.from, 1)
+        await carry(c.stop)
+        await carry(pr.to)
+        const gp = await over(`the panel "${pr.b}"`)
+        if (gp.n !== 1) red(`${at}: outside edit mode ${gp.n} ghosts with "${pr.a}" carried onto "${pr.b}"`)
+        if (process.env.BOARDEDIT_SHOTS) await shoot(p, `live-carry-${name}-${size.w}x${size.h}`)
+        await m('mouseReleased', pr.to, 0)
+        await sleep(500)
+        const changed = (await p.evaluate('window.__be.arrangement()')) !== b0
+        if (!changed) console.log(`${at}: note: outside edit mode the drop of "${pr.a}" on "${pr.b}" was refused by the engine (no change)`)
+        else {
+          liveDrops++
+          const now = await p.evaluate('window.__be.boxes()')
+          for (const part of ['stop', 'strip', 'dock', 'row']) if (!same(was[part], now[part])) red(`${at}: outside edit mode, dropping "${pr.a}" on "${pr.b}" moved the ${part}: ${fmt(was[part])} → ${fmt(now[part])}`)
+          if ((await p.evaluate('window.__be.live()')).caps) red(`${at}: a move outside edit mode began edit mode`)
+          // Its one line has Undo, and Undo puts the board back.
+          if (process.env.BOARDEDIT_SHOTS) await shoot(p, `live-dropped-${name}-${size.w}x${size.h}`)
+          const undo = await p.evaluate('window.__be.undoToast()')
+          if (!undo) red(`${at}: outside edit mode a move left no line with Undo (lines on screen: ${JSON.stringify(await p.evaluate(`[...document.querySelectorAll('.ui-toast')].map((x) => x.textContent)`))})`)
+          else { await p.click(undo); await sleep(450); if ((await p.evaluate('window.__be.arrangement()')) !== b0) red(`${at}: outside edit mode, Undo did not put the board back`) }
+        }
+        if ((await p.evaluate('window.__be.ghosts()')).n) red(`${at}: outside edit mode a ghost is left after the drop`)
+        // On the air: no handle, and a title bar carried moves nothing.
+        const b1 = await p.evaluate('window.__be.arrangement()')
+        await p.evaluate('globalThis.__push({ transmitting: true, txEnabled: true })')
+        await sleep(500)
+        if (hover) { await m('mouseMoved', [hover[0] + 3, hover[1] + 3], 0); await sleep(200) }
+        const airHandles = (await p.evaluate('window.__be.handles()')).length
+        if (airHandles) red(`${at}: on the air ${airHandles} handles are drawn outside edit mode`)
+        const pa = (await p.evaluate('window.__be.livePair()')) ?? pr
+        await m('mouseMoved', pa.from, 0); await m('mousePressed', pa.from, 1)
+        await carry(pa.to)
+        const airLive = await p.evaluate('window.__be.live()')
+        const airGhosts = (await p.evaluate('window.__be.ghosts()')).n
+        if (airLive.dragging || airGhosts) red(`${at}: on the air a title bar carried its panel (${airLive.dragging ? 'the frame says a panel is carried' : ''}${airGhosts ? ' a ghost is drawn' : ''})`)
+        await m('mouseReleased', pa.to, 0)
+        await sleep(300)
+        if ((await p.evaluate('window.__be.arrangement()')) !== b1) red(`${at}: ON THE AIR a panel was moved outside edit mode`)
+        const airStop = await p.evaluate('window.__be.stop()')
+        if (!airStop.whole || !airStop.top) red(`${at}: on the air, after a refused move, Stop TX is ${!airStop.whole ? 'not whole in the window' : 'covered'}`)
+        await p.evaluate('globalThis.__push({ transmitting: false })')
+        await sleep(400)
+        // Lock layout: the canvas takes nothing.
+        await p.evaluate(`import('/src/components/boardEditSession.ts').then((mod) => (mod.setLayoutLocked(${JSON.stringify(frame)}, true), 1))`)
+        await sleep(250)
+        if ((await p.evaluate('window.__be.live()')).canvas) red(`${at}: with the layout locked the canvas still takes gestures`)
+        if (hover) { await m('mouseMoved', [hover[0] - 3, hover[1] - 3], 0); await sleep(150) }
+        if ((await p.evaluate('window.__be.handles()')).length) red(`${at}: with the layout locked a handle is drawn`)
+        await p.evaluate(`import('/src/components/boardEditSession.ts').then((mod) => (mod.setLayoutLocked(${JSON.stringify(frame)}, false), 1))`)
+        await sleep(150)
+        const end = await p.evaluate('window.__be.boxes()')
+        for (const part of ['stop', 'strip', 'dock', 'row', 'frame']) if (!same(before[part], end[part])) red(`${at}: after the gestures outside edit mode the ${part} stands elsewhere: ${fmt(before[part])} → ${fmt(end[part])}`)
+      }
+    }
     console.log(`${at}: ${caps.n} caps; Stop TX ${fmt(inEdit.stop)}; Done ${fmt(done.box)}; Esc asks [${editEsc}], on the air on "${airKey}" [${airEsc}]`)
   } finally {
     await p.close()
@@ -802,17 +1082,37 @@ let coverControl = null
 // the nine languages: in edit mode every button of the edit bar is whole inside the bar and the window (a longer word
 // may not push Done out of reach), the second row is no taller and Stop TX stands where it stood; and with the palette
 // open, its title, its close button and its search box are inside the drawer and no row of it is cut sideways.
+// ALSO AT TWO SIZES WHERE ARRANGE IS DRAWN (1600×900, and the tester's 4K at 175 %: both lg, where the row gains the
+// Arrange button the two sizes above hide): before edit mode the row is ONE line, is not cut sideways, nothing in it
+// stands outside the window, and Arrange is drawn, whole, uncut and topmost. (The one-line check is held only there:
+// at the smallest window FT's row in Italian and Russian takes two lines, as it did before boards could be edited.)
 const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 let languageRows = 0
 // A run of its own (`--desktop boardeditlangs` sets BOARDEDIT_LANGS=all with no screens): the screens' rows alone take
 // most of a CI shard's time for one probe, and eighteen more pages put the whole past it.
 const LANGS = process.env.BOARDEDIT_LANGS
+const ARRANGE_SIZES = [screenAt(1600, 900, 100), UHD_175]
+const LANG_SIZES = [FLOOR, BELOW_FLOOR, ...ARRANGE_SIZES]
+let arrangeRows = 0
 if (LANGS) {
-  for (const loc of LOCALES.filter((l) => LANGS === 'all' || LANGS.split(',').includes(l))) for (const size of [FLOOR, BELOW_FLOOR]) {
+  for (const loc of LOCALES.filter((l) => LANGS === 'all' || LANGS.split(',').includes(l))) for (const size of LANG_SIZES) {
     const at = `FT ${size.name} [${loc}]`
     const p = await openPage('operate', 'ft', size, null, loc)
     try {
       if (!p.ok) { never++; console.log(`NEVER DREW ${at}`); continue }
+      if (ARRANGE_SIZES.includes(size)) {
+        // One line: no visible child of the row stands wholly below another (the top of one at or under the other's foot).
+        const row = await p.evaluate(`(() => { const r = document.querySelector('.shell-row'); if (!r) return null; const kids = [...r.children].filter((k) => { const b = k.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(k).display !== 'none' }).map((k) => ({ k, b: k.getBoundingClientRect() })); const below = kids.some((a) => kids.some((c) => c.b.top >= a.b.bottom - 1)); const out = kids.filter(({ b }) => b.left < -0.5 || b.right > innerWidth + 0.5).map(({ k }) => k.className); const a = r.querySelector('.board-arrange-btn'); const ab = a && getComputedStyle(a).display !== 'none' ? a.getBoundingClientRect() : null; const t = ab ? document.elementFromPoint(ab.left + ab.width / 2, ab.top + ab.height / 2) : null; return { below, sideways: r.scrollWidth > r.clientWidth + 1, out, arrange: ab && ab.width > 0 ? { whole: ab.left >= -0.5 && ab.right <= innerWidth + 0.5, cut: a.scrollWidth > a.clientWidth + 1, top: t === a || a.contains(t) } : null } })()`)
+        if (!row) red(`${at}: no shell row`)
+        else {
+          if (row.below) red(`${at}: the shell row takes more than one line`)
+          if (row.sideways) red(`${at}: the shell row is cut sideways`)
+          if (row.out.length) red(`${at}: in the shell row ${row.out.join(', ')} stands outside the window`)
+          if (!row.arrange) red(`${at}: the case is vacuous: Arrange is not drawn at a size where it is offered`)
+          else if (!row.arrange.whole || row.arrange.cut || !row.arrange.top) red(`${at}: Arrange is ${!row.arrange.whole ? 'not whole in the window' : row.arrange.cut ? 'cut short' : 'covered'}`)
+          else arrangeRows++
+        }
+      }
       const before = await p.evaluate('window.__be.boxes()')
       const began = await p.evaluate(`import('/src/components/boardEditSession.ts').then((m) => m.enterBoardEdit('ft'))`)
       await sleep(600)
@@ -835,8 +1135,8 @@ if (LANGS) {
       await p.close()
     }
   }
-  console.log(`languages: the edit bar and the palette read in ${languageRows} of ${LOCALES.length * 2} language-and-size rows`)
-  if (LANGS === 'all' && languageRows < LOCALES.length * 2) { reds.push('the case is vacuous or short: not every language was read at both sizes'); console.log('RED ' + reds.at(-1)) }
+  console.log(`languages: the edit bar and the palette read in ${languageRows} of ${LOCALES.length * LANG_SIZES.length} language-and-size rows; the row one line with Arrange whole in ${arrangeRows} of ${LOCALES.length * ARRANGE_SIZES.length}`)
+  if (LANGS === 'all' && (languageRows < LOCALES.length * LANG_SIZES.length || arrangeRows < LOCALES.length * ARRANGE_SIZES.length)) { reds.push('the case is vacuous or short: not every language was read at every size'); console.log('RED ' + reds.at(-1)) }
 }
 
 await browser.stop?.()
@@ -844,8 +1144,11 @@ await server.close()
 await rm(cacheDir, { recursive: true, force: true })
 await rm(STUB_API, { force: true })
 
-console.log(`dividers: ${dividers} dragged to both limits, ${dividerMoves} drags changed the board`)
-if (rows > 0 && dividerMoves === 0) { reds.push('the case is vacuous: no divider was dragged anywhere'); console.log('RED ' + reds.at(-1)) }
+console.log(`handles: ${handlesDragged} drags to a limit, ${handleMoves} of them changed the board`)
+if (rows > 0 && handleMoves === 0) { reds.push('the case is vacuous: no handle was dragged anywhere'); console.log('RED ' + reds.at(-1)) }
+console.log(`outside edit mode: gestures read on ${liveRows} rows, ${liveResizes} handle drags and ${liveDrops} drops changed the board (each undone by its line); VFO B's gap closed on ${holeRows} rows`)
+if (rows > 0 && liveRows > 0 && liveResizes === 0) { reds.push('the case is vacuous: no handle dragged outside edit mode changed the board anywhere'); console.log('RED ' + reds.at(-1)) }
+if (rows > 0 && (liveRows === 0 || liveDrops === 0)) { reds.push('the case is vacuous: no panel was carried and dropped outside edit mode anywhere'); console.log('RED ' + reds.at(-1)) }
 console.log(`drags: a panel carried across the strip and the dock on ${carried} rows, ${drops} drops changed the board`)
 if (rows > 0 && (carried === 0 || drops === 0)) { reds.push('the case is vacuous: no panel was carried and dropped anywhere'); console.log('RED ' + reds.at(-1)) }
 console.log(`parked: a panel carried onto a strip or dock parked over the canvas on ${parkedRows} rows; Enter in the dock asked the radio for something on ${enterAsks} controls (${enterTx} of them on the transmit path)`)

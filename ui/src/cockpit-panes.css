@@ -1887,7 +1887,8 @@
   padding: 6px 10px;
 }
 /* ══ THE EDIT LAYER (features/boards/BoardEditLayer) ═════════════════════════════════════════════════
-   What edit mode draws over a board. SIX CLASSES, ONE RULE EACH, no state variants, and styles.css names none.
+   What edit mode draws over a board (and, of them, the handle and the ghost outside edit mode on a board of the
+   operator's own). SIX CLASSES, ONE RULE EACH, no state variants, and styles.css names none.
    THE CAP (`.board-edit-cap`) covers its widget's own box and nothing else: absolutely placed in the widget frame,
    which is its containing block and its stacking context (`.board-widget` above), so a cap is as much inside the
    canvas or the head as its widget is and cannot reach the transmit strip or the dock. It is a column: its tag,
@@ -1939,12 +1940,13 @@
   overflow-x: hidden;
   overflow-y: auto;
   box-sizing: border-box;
-}/* A DIVIDER (`.board-edit-bar`, features/boards/BoardDividers) is a bar a pointer drags in edit mode: a child of the
-   canvas, out of flow, placed inline from the cells' measured boxes (its left, top, width and height are data). It
-   takes the touch itself, so a drag on it never scrolls the canvas. */
-.board-edit-bar {
+}/* A HANDLE (`.board-edit-handle`, features/boards/BoardHandles) is an edge or a corner of one panel that a pointer
+   drags: a child of the head or of the canvas, out of flow, placed inline from the panel's measured box (its left,
+   top, width and height are data). It takes the touch itself, so a drag on it never scrolls its region. Its box is
+   its hit area; what is seen of it is painted inside that box (boardEdit.css). */
+.board-edit-handle {
   position: absolute;
-  z-index: 2;
+  z-index: 3;
   touch-action: none;
   box-sizing: border-box;
 }/* THE GHOST (`.board-edit-ghost`, features/boards/BoardDrag) is the one box a drag draws: where the panel carried

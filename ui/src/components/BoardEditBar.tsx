@@ -9,6 +9,10 @@
 //     are at the same pixels in both states, so the transmit strip under the row does not move when edit mode begins
 //     or ends. What does not fit the box is cut from the words' part (the size first, then the
 //     one-arrangement button, then the name); Undo, Redo, Revert and Done are always there.
+//   · WHERE THE WINDOW IS TOO NARROW FOR THE ARRANGEMENT'S OWN COLUMNS it says so, in the size's place, and offers
+//     "Arrange for this size": what is on screen becomes this size's own arrangement, so every handle then works on
+//     what the operator sees (at a high zoom this is the usual state). The button stands with Undo and Done, outside
+//     the part that is cut, because without it nothing on a merged board can be widened.
 //   · IT TRANSMITS NOTHING AND STOPS NOTHING, and it is not in the row's transmit cluster.
 //   · EVERY BUTTON ASKS THE SESSION (components/boardEditSession), which reads the lock when the button is pressed.
 //     While editing is paused the change buttons say why and stay reachable; Done always leaves.
@@ -17,7 +21,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import { t } from '../i18n'
 import { isOperatingFrame } from '../features/boards/frames'
-import { leaveBoardEdit, redoBoardEdit, revertBoardEdits, setBoardPalette, undoBoardEdit, useArrangementEverywhere, useBoardEditSession } from './boardEditSession'
+import { arrangeForThisSize, leaveBoardEdit, redoBoardEdit, revertBoardEdits, setBoardPalette, undoBoardEdit, useArrangementEverywhere, useBoardEditSession } from './boardEditSession'
 
 /** `inline`: drawn in the flow of a bar of its own (Conditions' board bar, the side stage's head), not over the shell's
  *  section tabs: a free place has no transmit strip under it whose place the bar could move. `place`: drawn only while
@@ -53,12 +57,17 @@ export function BoardEditBar({ inline = false, place }: { inline?: boolean; plac
         <span className="shell-edit-name" title={s.name}>
           {s.name}
         </span>
-        {paused ? <span className="shell-edit-paused">{why}</span> : s.tier ? <span className="shell-edit-size">{t('boardEdit.bar.size')}</span> : null}
+        {paused ? <span className="shell-edit-paused">{why}</span> : s.narrowed ? <span className="shell-edit-size shell-edit-narrow">{t('boardEdit.bar.narrow')}</span> : s.tier ? <span className="shell-edit-size">{t('boardEdit.bar.size')}</span> : null}
         {/* With the words, so it gives way with them: on a full row it is cut before Undo, Revert or Done are. */}
         <button type="button" className="theme-chip shell-edit-every" {...off(s.tier == null)} title={why ?? t('boardEdit.bar.everySize.title')} onClick={useArrangementEverywhere}>
           {t('boardEdit.bar.everySize')}
         </button>
       </div>
+      {s.narrowed ? (
+        <button type="button" className="theme-chip shell-edit-arrange" {...off(false)} title={why ?? t('boardEdit.bar.arrangeHere.title')} onClick={arrangeForThisSize}>
+          {t('boardEdit.bar.arrangeHere')}
+        </button>
+      ) : null}
       <button type="button" ref={add} className="theme-chip shell-edit-add" {...off(false)} aria-expanded={s.palette} title={why ?? t('boardEdit.bar.add.title')} onClick={() => setBoardPalette(!s.palette)}>
         {t('boardEdit.bar.add')}
       </button>

@@ -18,6 +18,7 @@ import { BoardEditBar } from './BoardEditBar'
 import {
   __resetBoardEditForTests,
   enterBoardEdit,
+  layoutLocked,
   leaveBoardEdit,
   mountBoardEditBar,
   redoBoardEdit,
@@ -25,13 +26,17 @@ import {
   removeInBoardEdit,
   revertBoardEdits,
   setBoardPalette,
+  setLayoutLocked,
   undoBoardEdit,
   useArrangementEverywhere,
   useBoardEditSession,
   type BoardEditSession,
 } from './boardEditSession'
 import { resetBoards } from './ownBoard.testkit'
-import { useBoardEdit, type BoardEditApi, type BoardEditAt } from '../features/boards/boardEditMode'
+import { useBoardEdit, useLiveGestures, type BoardEditApi, type BoardEditAt, type PanelGestures } from '../features/boards/boardEditMode'
+import { resolveLayout } from '../features/boards/boardGrid'
+import { sizingOf } from '../features/boards/boardSchema'
+import { surfaceSet } from '../features/windowScope'
 import { copyOf } from '../features/boards/boardLibrary'
 import { addWidget } from '../features/boards/boardEdit'
 import { isFactoryBoardId, mayStandInHead, widgetAllowed, widgetsOf, type Board } from '../features/boards/boardSchema'
@@ -554,30 +559,57 @@ describe('a panel carried to a place', () => {
   })
 })
 
-describe('a divider dragged', () => {
-  it('a dry run says whether the engine would take the step and changes nothing; the release changes the board once, as a step that can be undone', () => {
+describe('a panel’s edge dragged', () => {
+  const first = () => widgetsOf({ layouts: { lg: own()[0].layouts.lg! } })[0]
+
+  it('a dry run says what the engine would leave and changes nothing; the release changes the board once, as a step that can be undone', () => {
     const { before } = editingOwn()
     const steps = session!.history
-    expect(api!.divide({ kind: 'col', index: 0 }, 1, AT, true)).toBe(true)
-    expect(api!.divide({ kind: 'col', index: 0 }, 99, AT, true)).toBe(false)
-    expect(api!.divide({ kind: 'col', index: 42 }, 1, AT, true)).toBe(false)
+    const key = first()
+    const now = api!.sizeOf(key, AT)!
+    expect(now.right, 'the case is vacuous: the first panel has no panel on its right').toBe(true)
+    const dry = api!.resize(key, { right: 1 }, AT, { dry: true })
+    // The readout's numbers: the panel one unit wider, the panel across it by name and one unit narrower.
+    expect(dry?.size.units).toBe(now.units + 1)
+    expect(dry?.across && typeof dry.across.key === 'string' && dry.across.units > 0).toBe(true)
+    expect(api!.resize(key, { right: 99 }, AT, { dry: true })).toBeNull()
+    expect(api!.resize(key, { left: 1 }, AT, { dry: true }), 'the canvas’s own edge moved').toBeNull()
+    expect(api!.resize('nope', { right: 1 }, AT, { dry: true })).toBeNull()
     expect([library(), session!.history]).toEqual([before, steps])
-    let done = false
-    act(() => void (done = api!.divide({ kind: 'col', index: 0 }, 1, AT)))
-    expect(done).toBe(true)
+    let done: unknown = null
+    act(() => void (done = api!.resize(key, { right: 1 }, AT)))
+    expect(done).toEqual(dry)
     expect(library()).not.toBe(before)
+    expect(api!.sizeOf(key, AT)!.units).toBe(now.units + 1)
     act(() => undoBoardEdit())
     expect(library()).toBe(before)
   })
 
   it('on the air a dry run says no and a release changes nothing', () => {
     const { before } = editingOwn()
+    const key = first()
     act(() => setLock('air'))
-    expect(api!.divide({ kind: 'col', index: 0 }, 1, AT, true)).toBe(false)
-    let done = true
-    act(() => void (done = api!.divide({ kind: 'col', index: 0 }, 1, AT)))
-    expect([done, library()]).toEqual([false, before])
+    expect(api!.resize(key, { right: 1 }, AT, { dry: true })).toBeNull()
+    let done: unknown = 1
+    act(() => void (done = api!.resize(key, { right: 1 }, AT)))
+    expect([done, library()]).toEqual([null, before])
     expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
+  })
+
+  it('a swap is a move like any other: dry first, then one step that says both names, refused on the air', () => {
+    const { before } = editingOwn()
+    const [a, b] = widgetsOf({ layouts: { lg: own()[0].layouts.lg! } })
+    expect(api!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT, true)).toBe(true)
+    expect(library()).toBe(before)
+    act(() => setLock('air'))
+    let done = true
+    act(() => void (done = api!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT)))
+    expect([done, library()]).toEqual([false, before])
+    act(() => setLock(null))
+    act(() => void (done = api!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT)))
+    expect(done).toBe(true)
+    expect(session!.said.text).toMatch(/^Swapped .+ and .+$/)
+    expect(widgetsOf({ layouts: { lg: own()[0].layouts.lg! } }).slice(0, 2)).toEqual([b, a])
   })
 })
 
@@ -714,5 +746,202 @@ describe('where edit mode ends', () => {
     expect(bar.textContent).toContain('Transmitting: editing resumes after')
     // Done is never off.
     expect(screen.getByRole('button', { name: 'Done' }).getAttribute('aria-disabled')).toBeNull()
+  })
+})
+
+// ── OUTSIDE EDIT MODE: A BOARD OF THE OPERATOR'S OWN ─────────────────────────────────────────────────────────────
+
+describe('a board of the operator’s own, outside edit mode', () => {
+  let live: PanelGestures | null = null
+  function LiveProbe() {
+    live = useLiveGestures('ft')
+    return null
+  }
+  /** The operator's own board on screen, not in edit mode. */
+  function ownOnScreen(): { before: string; keys: string[] } {
+    render(
+      <>
+        <Screen />
+        <LiveProbe />
+      </>,
+    )
+    enter()
+    act(() => removeInBoardEdit('rxfreq'))
+    act(() => leaveBoardEdit())
+    for (const t of [...toasts]) dismissToast(t.id)
+    expect([session, isFactoryBoardId(current.id)], 'the case is vacuous: the board on screen is not the operator’s own, out of edit mode').toEqual([null, false])
+    return { before: library(), keys: widgetsOf({ layouts: { lg: own()[0].layouts.lg! } }) }
+  }
+
+  it('a stock board offers nothing; a board of the operator’s own does; while it is edited, edit mode’s requests are the only ones', () => {
+    render(
+      <>
+        <Screen />
+        <LiveProbe />
+      </>,
+    )
+    expect([isFactoryBoardId(current.id), live]).toEqual([true, null])
+    enter()
+    act(() => removeInBoardEdit('rxfreq'))
+    expect([isFactoryBoardId(current.id), live], 'offered while the board is being edited').toEqual([false, null])
+    act(() => leaveBoardEdit())
+    expect(live?.place).toBe('ft')
+  })
+
+  it('a panel moved: the board changes once, through the engine, with one line that says so and an Undo that puts it back', () => {
+    const { before, keys } = ownOnScreen()
+    const [a, b] = keys
+    expect(live!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT, true)).toBe(true)
+    expect(library(), 'a dry run changed the board').toBe(before)
+    let done = false
+    act(() => void (done = live!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT)))
+    expect(done).toBe(true)
+    expect(widgetsOf({ layouts: { lg: own()[0].layouts.lg! } }).slice(0, 2)).toEqual([b, a])
+    expect(lastToast().message).toMatch(/^Swapped .+ and .+$/)
+    expect(lastToast().actionLabel).toBe('Undo')
+    act(() => lastToast().action!())
+    expect(library()).toBe(before)
+    // Nothing is added outside edit mode: the palette is edit mode's.
+    expect(live!.move({ kind: 'new', widget: 'clock' }, { to: 'edge', side: 'right' }, AT, true)).toBe(false)
+    act(() => void live!.move({ kind: 'new', widget: 'clock' }, { to: 'edge', side: 'right' }, AT))
+    expect(library()).toBe(before)
+  })
+
+  it('an edge dragged: the same engine edit as in edit mode, said in one line with Undo', () => {
+    const { before, keys } = ownOnScreen()
+    const now = live!.sizeOf(keys[0], AT)!
+    const dry = live!.resize(keys[0], { right: 1 }, AT, { dry: true })
+    expect(dry?.size.units).toBe(now.units + 1)
+    expect(library()).toBe(before)
+    act(() => void live!.resize(keys[0], { right: 1 }, AT))
+    expect(live!.sizeOf(keys[0], AT)!.units).toBe(now.units + 1)
+    expect(lastToast().message).toMatch(/^Resized /)
+    act(() => lastToast().action!())
+    expect(library()).toBe(before)
+  })
+
+  it('REFUSED ON THE AIR AND UNDER A CONTEST’S LOCK, read when the gesture is made: a dry run says no, a release changes nothing and says the lock’s own line', () => {
+    const { before, keys } = ownOnScreen()
+    const [a, b] = keys
+    for (const [lock, line] of [['air', 'On the air: boards switch when the transmission ends'], ['contest', 'A contest is running: boards are locked']] as const) {
+      act(() => setLock(lock))
+      expect(live!.paused, lock).toBe(true)
+      expect(live!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT, true), lock).toBe(false)
+      expect(live!.resize(a, { right: 1 }, AT, { dry: true }), lock).toBeNull()
+      let moved = true
+      act(() => void (moved = live!.move({ kind: 'panel', key: a }, { to: 'swap', anchor: b }, AT)))
+      expect([moved, library()], lock).toEqual([false, before])
+      expect(lastToast().message).toBe(line)
+      let sized: unknown = 1
+      act(() => void (sized = live!.resize(a, { right: 1 }, AT)))
+      expect([sized, library()], lock).toEqual([null, before])
+      for (const t of [...toasts]) dismissToast(t.id)
+      act(() => live!.sayPaused!())
+      expect(lastToast().message).toBe(line)
+    }
+    act(() => setLock(null))
+    expect(live!.paused).toBe(false)
+  })
+
+  it('the lock is read again when Undo is pressed: a line left over from before a transmission undoes nothing during it', () => {
+    const { keys } = ownOnScreen()
+    act(() => void live!.move({ kind: 'panel', key: keys[0] }, { to: 'swap', anchor: keys[1] }, AT))
+    const moved = library()
+    const undo = lastToast().action!
+    act(() => setLock('air'))
+    act(() => undo())
+    expect(library(), 'an Undo was applied on the air').toBe(moved)
+    expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
+  })
+
+  it('THE HEAD IS NEVER CHANGED OUTSIDE EDIT MODE: a request that names it is refused, dry or not, whatever it asks', () => {
+    const { before, keys } = ownOnScreen()
+    const head: BoardEditAt = { region: 'head', tier: 'lg' }
+    const inHead = widgetsOf({ layouts: {}, head: { lg: own()[0].head!.lg ?? Object.values(own()[0].head!)[0]! } })
+    expect(inHead.length, 'the case is vacuous: the board has no head').toBeGreaterThan(0)
+    const feed = keys.find((w) => mayStandInHead(WIDGET_CATALOG.get(w)!))!
+    expect(live!.move({ kind: 'panel', key: feed }, { to: 'split', anchor: inHead[0], side: 'right' }, head, true)).toBe(false)
+    expect(live!.resize(inHead[0], { right: 1 }, head, { dry: true })).toBeNull()
+    act(() => void live!.move({ kind: 'panel', key: feed }, { to: 'split', anchor: inHead[0], side: 'right' }, head))
+    act(() => void live!.resize(inHead[0], { right: 1 }, head))
+    expect(library()).toBe(before)
+  })
+
+  it('LOCK LAYOUT takes the gestures away, in this window, and gives them back; it is a tick in the Boards menu, off for a stock board', () => {
+    const { before, keys } = ownOnScreen()
+    expect(layoutLocked('ft')).toBe(false)
+    fireEvent.pointerDown(screen.getByRole('button', { name: /Boards/ }), { button: 0, pointerType: 'mouse' })
+    act(() => void fireEvent.click(screen.getByRole('menuitem', { name: /^Lock layout/ })))
+    expect([layoutLocked('ft'), live]).toEqual([true, null])
+    fireEvent.pointerDown(screen.getByRole('button', { name: /Boards/ }), { button: 0, pointerType: 'mouse' })
+    expect(screen.getByRole('menuitem', { name: /Lock layout/ }).textContent).toContain('✓')
+    act(() => void fireEvent.click(screen.getByRole('menuitem', { name: /Lock layout/ })))
+    expect(layoutLocked('ft')).toBe(false)
+    expect(live?.place).toBe('ft')
+    act(() => setLayoutLocked('ft', true))
+    expect(live).toBeNull()
+    expect(library()).toBe(before)
+    expect(keys.length).toBeGreaterThan(1)
+    act(() => setLayoutLocked('ft', false))
+  })
+
+  it('a stored lock that is not a list of names is no lock', () => {
+    surfaceSet('nexus.boards.layoutLocked', '{"ft":true}')
+    expect(layoutLocked('ft')).toBe(false)
+    surfaceSet('nexus.boards.layoutLocked', '["ft", 7, ""]')
+    expect(layoutLocked('ft')).toBe(true)
+    surfaceSet('nexus.boards.layoutLocked', 'junk')
+    expect(layoutLocked('ft')).toBe(false)
+  })
+})
+
+describe('Arrange: edit mode in one click, and the narrow window’s own arrangement', () => {
+  it('the Arrange button begins edit mode, is gone while the board is edited, and is refused under a lock with the lock’s line', () => {
+    render(<Screen />)
+    const btn = () => screen.queryByRole('button', { name: 'Arrange' })
+    expect(btn()).not.toBeNull()
+    act(() => setLock('air'))
+    expect(btn()!.getAttribute('aria-disabled')).toBe('true')
+    act(() => void fireEvent.click(btn()!))
+    expect(session).toBeNull()
+    expect(lastToast().message).toBe('On the air: boards switch when the transmission ends')
+    act(() => setLock(null))
+    act(() => void fireEvent.click(btn()!))
+    expect(session?.place).toBe('ft')
+    expect(btn(), 'Arrange is offered while the board is being arranged').toBeNull()
+    act(() => leaveBoardEdit())
+    expect(btn()).not.toBeNull()
+  })
+
+  it('where the canvas draws the arrangement merged the bar says so and offers "Arrange for this size", which stores what is shown as this size’s own', () => {
+    editingOwn()
+    expect(screen.queryByRole('button', { name: 'Arrange for this size' })).toBeNull()
+    // A canvas far too narrow for the lg arrangement's columns: the board is drawn merged at xs.
+    const narrow: BoardEditAt = { region: 'canvas', tier: 'xs', canvas: { widthPx: 420, fontPx: 13 } }
+    const hadXs = own()[0].layouts.xs
+    act(() => api!.arranging('xs', narrow))
+    expect(session!.narrowed).toEqual(narrow)
+    expect(screen.getByRole('toolbar').textContent).toContain('This window is showing a narrower arrangement')
+    const before = library()
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Arrange for this size' })))
+    const stored = own()[0].layouts.xs
+    if (JSON.stringify(stored) === JSON.stringify(hadXs)) {
+      // The board already had this size's arrangement and draws its own tracks: nothing to store, and it says so.
+      expect(library()).toBe(before)
+    } else {
+      expect(resolveLayout(own()[0].layouts, { tier: 'xs', width: 420, fontPx: 13 }, sizingOf(WIDGET_CATALOG)).reflowed).toBe(false)
+      expect(session!.said.text).toBe('This window size now has its own arrangement')
+      act(() => undoBoardEdit())
+      expect(library()).toBe(before)
+    }
+    // On the air the button says why and changes nothing.
+    act(() => setLock('air'))
+    const locked = library()
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Arrange for this size' })))
+    expect(library()).toBe(locked)
+    // The canvas drawing its own tracks again takes the offer away.
+    act(() => setLock(null))
+    act(() => api!.arranging('lg', null))
+    expect(screen.queryByRole('button', { name: 'Arrange for this size' })).toBeNull()
   })
 })

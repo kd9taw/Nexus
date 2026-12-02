@@ -18,6 +18,9 @@
 //     of the window still has it (Esc still halts).
 //   · A CAP'S LINE IS THE PANEL'S HANDLE: pressed and moved, it carries the panel to another place (features/boards/
 //     BoardDrag, which draws the one box of a drag and holds it inside the head or the canvas).
+//   · EVERY POINTER GESTURE HAS A MENU TWIN. A cap's ⋯ lists Move… (the keyboard's pick-up), Swap with ▸ (the other
+//     panels of its region by name), Size… (a dialog with numbers: features/boards/BoardSizeDialog) and Remove. Each
+//     is the same request the pointer makes, so each is refused on the air where it is made.
 //   · A PLACEMENT'S ⚙ IS GENERATED from the options its widget declares (the owner hands them over with their values)
 //     and is not drawn for a widget that declares none. It is a menu of the app's own (components/ui/Menu), which
 //     stands in the stop layer's order like every menu: Stop TX is on top of it.
@@ -25,11 +28,13 @@
 //   · IT ASKS, THE OWNER DECIDES (features/boards/boardEditMode). On the air the caps are quiet and every request is
 //     refused where it is made.
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { BoardSizeDialog } from './BoardSizeDialog'
 import { t } from '../../i18n'
 import { columnUnits, GUIDE_UNITS, type MoveTarget } from './boardEdit'
 import type { BoardEditApi, BoardEditAt, OptionView } from './boardEditMode'
 import { Menu, type MenuEntry } from '../../components/ui/Menu'
-import { showPlace, watchBoardDrag } from './BoardDrag'
+import { placeWords, showPlace, watchBoardDrag } from './BoardDrag'
+export { placeWords } from './BoardDrag'
 import type { ResolvedCell, ResolvedItem, ResolvedLayout } from './boardGrid'
 import './boardEdit.css'
 
@@ -97,26 +102,18 @@ export function optionItems(options: readonly OptionView[], set: (option: string
 }
 
 /** The places a picked-up panel may be asked to go, in reading order: around every other panel of its region (above
- *  and below it in its stack, a tab with it, left and right of it) and, in the canvas, the four edges. */
+ *  and below it in its stack, its own place in a swap, a tab with it, left and right of it) and, in the canvas, the
+ *  four edges. */
 export function placesFor(cells: readonly ResolvedCell[], key: string, region: 'head' | 'canvas'): MoveTarget[] {
   const out: MoveTarget[] = []
   for (const c of [...cells].sort((a, b) => a.x - b.x || a.y - b.y)) {
     for (const i of c.items) {
       if (i.key === key) continue
-      out.push({ to: 'stack', anchor: i.key, where: 'before' }, { to: 'stack', anchor: i.key, where: 'after' }, { to: 'tab', anchor: i.key }, { to: 'split', anchor: i.key, side: 'left' }, { to: 'split', anchor: i.key, side: 'right' })
+      out.push({ to: 'stack', anchor: i.key, where: 'before' }, { to: 'stack', anchor: i.key, where: 'after' }, { to: 'swap', anchor: i.key }, { to: 'tab', anchor: i.key }, { to: 'split', anchor: i.key, side: 'left' }, { to: 'split', anchor: i.key, side: 'right' })
     }
   }
   if (region === 'canvas') for (const side of ['left', 'right', 'top', 'bottom'] as const) out.push({ to: 'edge', side })
   return out
-}
-
-/** A place in the operator's words. */
-export function placeWords(target: MoveTarget, nameOfKey: (key: string) => string): string {
-  if (target.to === 'edge') return target.side === 'left' ? t('boardEdit.place.edgeLeft') : target.side === 'right' ? t('boardEdit.place.edgeRight') : target.side === 'top' ? t('boardEdit.place.edgeTop') : t('boardEdit.place.edgeBottom')
-  const name = nameOfKey(target.anchor)
-  if (target.to === 'tab') return t('boardEdit.place.tab', { name })
-  if (target.to === 'split') return target.side === 'left' ? t('boardEdit.place.left', { name }) : t('boardEdit.place.right', { name })
-  return target.where === 'before' ? t('boardEdit.place.above', { name }) : t('boardEdit.place.below', { name })
 }
 
 /** One widget's cap (see the header). The last child of its widget frame. */
@@ -172,6 +169,43 @@ export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: R
   useLayoutEffect(() => {
     if (api.paused && picked) putBack(false)
   }, [api.paused])
+  const pickUp = () => {
+    if (api.paused) return
+    const places = placesFor(resolved.cells, item.key, at.region).filter((p) => api.move({ kind: 'panel', key: item.key }, p, at, true))
+    if (places.length === 0) return api.announce(t('boardEdit.pick.none', { name }))
+    setPicked({ places, at: 0 })
+    showPlace(regionEl(), places[0], placeWords(places[0], nameOfKey))
+    api.announce(t('boardEdit.pick.up', { name, place: placeWords(places[0], nameOfKey), of: places.length }))
+  }
+  // The ⋯ menu: every pointer gesture's twin (see the header). Swap lists the other panels of this region by name.
+  const [sizing, setSizing] = useState(false)
+  const others = resolved.cells.flatMap((c) => c.items).filter((i) => i.key !== item.key && !edit.fixed(i.widget))
+  const more: MenuEntry[] = [
+    {
+      label: t('boardEdit.menu.move'),
+      hint: t('boardEdit.menu.move.hint'),
+      // The menu gives the keyboard back to its button, which is inside the cap: the pick-up is the cap's own, so the
+      // cap takes the keyboard first.
+      onSelect: () =>
+        void setTimeout(() => {
+          ref.current?.focus({ preventScroll: true })
+          ref.current?.scrollIntoView?.({ block: 'nearest' })
+          pickUp()
+        }, 0),
+    },
+    ...(others.length > 0
+      ? [
+          {
+            label: t('boardEdit.menu.swap'),
+            // (Every other panel is listed, always the same list: one the engine will not swap with says why when it is
+            // picked, in the bar's one line, as every refused edit does.)
+            items: others.map((o): MenuEntry => ({ label: api.nameOf(o.widget), onSelect: () => void api.move({ kind: 'panel', key: item.key }, { to: 'swap', anchor: o.key }, at) })),
+          } satisfies MenuEntry,
+        ]
+      : []),
+    { label: t('boardEdit.menu.size'), onSelect: () => setSizing(true) },
+    ...(permanent ? [] : [{ label: t('boardEdit.menu.remove'), hint: t('boardEdit.menu.remove.hint'), onSelect: () => api.remove(item.key), separatorBefore: true } satisfies MenuEntry]),
+  ]
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // The cap's own keys only: a key pressed on its ✕ is the button's.
     if (e.target !== e.currentTarget || e.altKey) return
@@ -184,7 +218,7 @@ export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: R
         e.preventDefault()
         const next = (picked.at + step + picked.places.length) % picked.places.length
         setPicked({ ...picked, at: next })
-        showPlace(regionEl(), picked.places[next])
+        showPlace(regionEl(), picked.places[next], placeWords(picked.places[next], nameOfKey))
         api.announce(t('boardEdit.pick.place', { place: placeWords(picked.places[next], nameOfKey), n: next + 1, of: picked.places.length }))
         return
       }
@@ -199,12 +233,7 @@ export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: R
       putBack(false)
     } else if (e.key === 'Enter' && plain) {
       e.preventDefault()
-      if (api.paused) return
-      const places = placesFor(resolved.cells, item.key, at.region).filter((p) => api.move({ kind: 'panel', key: item.key }, p, at, true))
-      if (places.length === 0) return api.announce(t('boardEdit.pick.none', { name }))
-      setPicked({ places, at: 0 })
-      showPlace(regionEl(), places[0])
-      api.announce(t('boardEdit.pick.up', { name, place: placeWords(places[0], nameOfKey), of: places.length }))
+      pickUp()
       return
     }
     const arrow: Dir | null = e.key === 'ArrowLeft' ? 'left' : e.key === 'ArrowRight' ? 'right' : e.key === 'ArrowUp' ? 'up' : e.key === 'ArrowDown' ? 'down' : null
@@ -256,7 +285,7 @@ export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: R
         className="board-edit-tag be-tag"
         // The cap's line is the panel's handle: a press that moves carries the panel (BoardDrag). Not from its buttons.
         onPointerDown={(e) => {
-          if (!api.paused && !(e.target as HTMLElement).closest('button')) watchBoardDrag(e, { kind: 'panel', key: item.key }, e.currentTarget.closest<HTMLElement>('.board-frame'))
+          if (!api.paused && !(e.target as HTMLElement).closest('button')) watchBoardDrag(e, { kind: 'panel', key: item.key }, e.currentTarget.closest<HTMLElement>('.board-frame'), api.place)
         }}
       >
         <span className="be-grip" aria-hidden="true">
@@ -275,12 +304,23 @@ export function BoardEditCap({ item, cell, edit }: { item: ResolvedItem; cell: R
             items={optionItems(options, (option, value) => api.setOption(item.key, option, value))}
           />
         )}
+        {!api.paused && (
+          <Menu
+            trigger={
+              <button type="button" className="be-more" aria-label={t('boardEdit.menu', { name })} title={t('boardEdit.menu', { name })}>
+                ⋯
+              </button>
+            }
+            items={more}
+          />
+        )}
         {!permanent && !api.paused && (
           <button type="button" className="be-x" aria-label={t('boardEdit.remove', { name })} title={t('boardEdit.remove', { name })} onClick={() => api.remove(item.key)}>
             ✕
           </button>
         )}
       </div>
+      {sizing ? <BoardSizeDialog api={api} at={at} panel={item.key} name={name} gear={options.some((o) => o.kind === 'scale' || o.kind === 'int')} onClose={() => setSizing(false)} /> : null}
     </div>
   )
 }

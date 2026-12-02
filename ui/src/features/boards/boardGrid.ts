@@ -12,8 +12,10 @@
 // WHAT THIS MODULE GUARANTEES
 //   · A LAYOUT IS ALWAYS VALID. `normalizeLayout` takes any cells and returns a layout in which
 //     every cell lies inside the grid, no two cells overlap, there is no empty column or row, no
-//     cell is empty, a cell of strips is one row tall, and the cells stand in reading order. It is
-//     idempotent, so a layout written back and read again is the layout that was written.
+//     cell is empty, a cell of strips is one row tall, and the cells stand in reading order. A slot
+//     no cell covers goes to a neighbour that can take it whole (`heal`), so a board stored with a
+//     hole is drawn whole the first time it is read. It is idempotent, so a layout written back and
+//     read again is the layout that was written.
 //   · THE TWO SIZING ROLES ARE THE PANE FRAME'S (components/panes/CockpitPaneFrame). A widget is
 //     `content` (a strip: its own height, it cannot use surplus) or `fill` (a feed: it shares the
 //     surplus). The role is the WIDGET'S, read from the catalogue, never stored in a board, so a
@@ -220,16 +222,69 @@ function settle(layout: BoardLayout, sizing: SizingOf): BoardLayout {
 }
 
 /**
- * A valid layout from any cells (see the header): clamped, overlap-free, compact, in reading order,
- * weights in range. Idempotent. The items' `key`s and `widget`s are the caller's to vouch for
- * (features/boards/boardSchema checks them against the catalogue first).
+ * A HOLE IS HEALED: a slot of the grid no cell covers goes to a neighbour that can take it WHOLE, and
+ * nothing else moves. In this order, until nothing changes:
+ *   · a feed's cell takes the row under it, where every slot under it is empty (the lowest first, so
+ *     a cell grows into the room left under it);
+ *   · else the cell that ends at the slot's left takes the column, where every row it stands in is
+ *     empty there; else the cell that begins at its right does.
+ * A strip is one row tall, so a slot under a strip beside a taller cell has no taker and stays: the
+ * layout is drawn as it always was. A layout with no hole is answered as it came. Growing a cell
+ * into empty slots moves no cell and empties no track, so a settled layout stays settled.
+ */
+function heal(layout: BoardLayout, sizing: SizingOf): BoardLayout {
+  const rows = rowCount(layout)
+  const cols = layout.cols
+  let covered = 0
+  for (const c of layout.cells) covered += c.w * c.h
+  if (covered >= cols * rows) return layout
+  const cells = layout.cells.map((c) => ({ ...c }))
+  const at = (x: number, y: number) => cells.find((c) => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h)
+  const span = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i)
+  for (let pass = 0; pass < cols * rows; pass++) {
+    let grew = false
+    for (const c of [...cells].sort((a, b) => b.y - a.y)) {
+      if (cellRole(c, sizing) !== 'fill') continue
+      while (c.y + c.h < rows && c.h < MAX_SPAN && span(c.x, c.w).every((x) => !at(x, c.y + c.h))) {
+        c.h++
+        grew = true
+      }
+    }
+    side: for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        if (at(x, y)) continue
+        const left = x > 0 ? at(x - 1, y) : undefined
+        if (left && span(left.y, left.h).every((r) => !at(x, r))) {
+          left.w++
+          grew = true
+          break side
+        }
+        const right = x < cols - 1 ? at(x + 1, y) : undefined
+        if (right && span(right.y, right.h).every((r) => !at(x, r))) {
+          right.x--
+          right.w++
+          grew = true
+          break side
+        }
+      }
+    }
+    if (!grew) break
+  }
+  return { ...layout, cells: cells.sort(readingOrder) }
+}
+
+/**
+ * A valid layout from any cells (see the header): clamped, overlap-free, compact, whole where a
+ * neighbour can take a hole (`heal`), in reading order, weights in range. Idempotent. The items'
+ * `key`s and `widget`s are the caller's to vouch for (features/boards/boardSchema checks them
+ * against the catalogue first).
  */
 export function normalizeLayout(layout: BoardLayout, sizing: SizingOf): BoardLayout {
-  let cur = settle(layout, sizing)
+  let cur = heal(settle(layout, sizing), sizing)
   // Dropping a column can open room for a cell to rise, which can empty another column: settle
-  // until nothing moves. Each pass only ever lowers a `y` or the column count, so it ends.
+  // until nothing moves. Each pass only ever lowers a `y` or the column count, or fills a hole, so it ends.
   for (let i = 0; i < MAX_ITEMS; i++) {
-    const next = settle(cur, sizing)
+    const next = heal(settle(cur, sizing), sizing)
     if (JSON.stringify(next) === JSON.stringify(cur)) break
     cur = next
   }
@@ -340,7 +395,7 @@ export interface BoardWindow {
 }
 
 /** A cell's useful minimum width in em: the widest minimum among its widgets. */
-function cellMinEm(cell: BoardCell, sizing: SizingOf): number {
+export function cellMinEm(cell: BoardCell, sizing: SizingOf): number {
   return cell.items.reduce((m, i) => Math.max(m, sizing(i.widget).minWidthEm ?? CELL_MIN_EM), 0)
 }
 

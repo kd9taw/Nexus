@@ -24,6 +24,14 @@
 //     tabindex), arrows move and wrap, Home and End jump, and the shown tab follows the focus. A cell
 //     tabbed at one width class and stacked at another is the same tree with the tab list's place held
 //     empty, so the switch between the two remounts none of its widgets.
+//   · OUTSIDE EDIT MODE, A BOARD OF THE OPERATOR'S OWN TAKES A PANEL'S MOVE AND ITS EDGES' DRAGS ON THE CANVAS (`live`,
+//     features/boards/boardEditMode `PanelGestures`), and nothing of the board is drawn differently for it: no cap, no
+//     veil, the panels' own content live as ever. THE GUARDS AGAINST A SLIP OF THE HAND: a move begins only from a
+//     panel's own title bar, never from a control in it, and only past a few pixels (BoardDrag); the handles are the
+//     gap between two panels and a few pixels of each; a press on the air or under a contest's lock is refused where
+//     it is made, with the lock's own line; and the owner says every change in one line with Undo. The HEAD is never
+//     offered them: `BoardHead` takes no `live`, so what stands over the transmit strip changes in edit mode alone.
+//     A double-click on a title bar's empty space asks for edit mode (the owner decides).
 //   · EDIT MODE ADDS A CAP TO EACH WIDGET FRAME AND REMOUNTS NOTHING (`edit`, features/boards/BoardEditLayer): the
 //     cap is one more child after the widget, so the widget is the same element in the same place in both states.
 //   · THE HEAD'S HEIGHT CHANGES ONLY IN EDIT MODE, ON THE DROP, AND NEVER ON THE AIR. The divider under the head is
@@ -35,7 +43,7 @@
 //     factory board keeps the drag it had before boards could be edited, outside edit mode, off the air. It is the
 //     same divider in the same box, previewed the same way and applied once on release, so the strip still stands
 //     still through the drag; the height is the window's record (components/ftScreen `useHeadFill`), not the board's.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
 import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem } from './boardGrid'
@@ -45,9 +53,10 @@ import type { FrameId } from './frames'
 import { useBoardWindow } from './useBoardWindow'
 import { useShownTab } from './boardTabs'
 import { BoardEditCap, BoardEditGuide, type RegionEdit } from './BoardEditLayer'
-import type { BoardEditApi } from './boardEditMode'
+import { requestArrange, type BoardEditApi, type BoardEditAt, type PanelGestures } from './boardEditMode'
 import { BoardPalette } from './BoardPalette'
-import { BoardDividers } from './BoardDividers'
+import { BoardHandles } from './BoardHandles'
+import { PANE_TITLE_BARS, watchBoardDrag } from './BoardDrag'
 
 /** What a widget is handed: itself in its stack, the cell it stands in, and its own settings. Never
  *  a size. */
@@ -156,8 +165,21 @@ function CellStack({
   )
 }
 
+/** What in a title bar is a control of its own: a press on one is that control's, never the start of a move. */
+const LIVE_CONTROL = 'button, a, input, select, textarea, label, summary, [role="button"], [role="tab"], [role="menuitem"], [role="slider"], [role="switch"], [role="checkbox"], [role="combobox"], [contenteditable=""], [contenteditable="true"], [tabindex]:not([tabindex="-1"])'
+
+/** The panel a title bar belongs to, where the event began on the bar's own empty space (not on a control in it). */
+function titleBarOf(target: EventTarget | null, canvas: HTMLElement | null): string | null {
+  if (!(target instanceof Element) || !canvas) return null
+  const bar = target.closest(PANE_TITLE_BARS)
+  if (!bar || !canvas.contains(bar)) return null
+  const control = target.closest(LIVE_CONTROL)
+  if (control && bar.contains(control)) return null
+  return bar.closest<HTMLElement>('.board-widget')?.dataset.item ?? null
+}
+
 /** Where the screen's own table stands in the canvas's stacking order while the board is edited: above every layer the
- *  editor draws there (cockpit-panes.css, THE EDIT LAYER: the guide, the dividers, the ghost, the palette). The canvas
+ *  editor draws there (cockpit-panes.css, THE EDIT LAYER: the guide, the handles, the ghost, the palette). The canvas
  *  is a stacking context of its own, so this lifts the table over the editor and over nothing outside the canvas. A
  *  test holds it above the sheet's highest layer (boardSheet.test). */
 export const ABOVE_THE_EDITOR = 4
@@ -224,7 +246,9 @@ const defaultTabLabel = (item: ResolvedItem) => item.key
 function useRegionEdit(edit: BoardEditApi | null | undefined, region: 'head' | 'canvas', resolved: ReturnType<typeof resolveLayout>, win: BoardWindow, catalog: BoardCatalog): RegionEdit | null {
   return useMemo(() => {
     if (!edit || !resolved.tier) return null
-    const canvas = region === 'canvas' && win.width != null ? { widthPx: win.width, fontPx: win.fontPx } : undefined
+    // The region's own measured width, the head's as the canvas's: the engine holds every panel a push reaches at its
+    // minimum only on the window in hand, and the head (VFO B widened beside VFO A, #587) is pushed like the canvas.
+    const canvas = win.width != null ? { widthPx: win.width, fontPx: win.fontPx } : undefined
     return { api: edit, at: { region, tier: resolved.tier, canvas }, resolved, permanent: (w: string) => catalog.get(w)?.permanent === true, fixed: (w: string) => catalog.get(w)?.fixed === true }
   }, [edit, region, resolved, win.width, win.fontPx, catalog])
 }
@@ -244,9 +268,15 @@ export function BoardCanvas({
   onTier,
   windowTier = false,
   edit = null,
+  live = null,
+  place = null,
 }: {
   /** The board is being edited (features/boards/boardEditMode): each widget gets its cap, the canvas its guide. */
   edit?: BoardEditApi | null
+  /** What the board's panels take outside edit mode (see the header): a board of the operator's own. Null: nothing. */
+  live?: PanelGestures | null
+  /** The place this canvas shows a board of, where it has one: what a title bar's double-click asks edit mode for. */
+  place?: string | null
   /** The frame this canvas stands in. A board made for another frame is not drawn: the canvas is
    *  empty, so a sender's board can never be shown where its senders may not stand. */
   frame: FrameId
@@ -275,23 +305,69 @@ export function BoardCanvas({
   useEffect(() => {
     onTier?.(resolved.tier)
   }, [onTier, resolved.tier])
-  const arranging = edit?.arranging
-  useEffect(() => {
-    arranging?.(resolved.tier)
-  }, [arranging, resolved.tier])
   const region = useRegionEdit(edit, 'canvas', resolved, win, catalog)
+  // The owner is told which size is drawn, and where the window draws it merged (it then offers to keep what is shown).
+  const arranging = edit?.arranging
+  const narrowed = resolved.reflowed && region ? region.at : null
+  const narrowedKey = JSON.stringify(narrowed)
+  useEffect(() => {
+    arranging?.(resolved.tier, narrowed)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arranging, resolved.tier, narrowedKey])
+  // OUTSIDE EDIT MODE (see the header): where the canvas is, for the requests made there, and the panel the pointer or
+  // the keyboard is on, whose handles are drawn.
+  const liveAt = useMemo<BoardEditAt | null>(() => (!edit && live && resolved.tier ? { region: 'canvas', tier: resolved.tier, ...(win.width != null ? { canvas: { widthPx: win.width, fontPx: win.fontPx } } : {}) } : null), [edit, live, resolved.tier, win.width, win.fontPx])
+  const [hot, setHot] = useState<string | null>(null)
+  // A handle's drag in flight keeps its panel hot: the pointer passes over the neighbour on every "make this panel
+  // bigger" drag, and a new hot panel would take the handle, and the drag with it, away (as `onPointerLeave` below).
+  const onHot = (e: SyntheticEvent) => {
+    if (!liveAt || !(e.target instanceof Element) || e.target.closest('.board-edit-handle') || document.body.classList.contains('resizing')) return
+    const w = e.target.closest<HTMLElement>('.board-widget')
+    const key = w && catalog.get(w.dataset.widget ?? '')?.fixed !== true ? (w.dataset.item ?? null) : null
+    setHot((was) => (was === key ? was : key))
+  }
+  const onLivePress = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!liveAt || !live) return
+    const key = titleBarOf(e.target, ref.current)
+    if (key == null) return
+    if (live.paused) return void live.sayPaused?.()
+    watchBoardDrag(e, { kind: 'panel', key }, ref.current?.closest<HTMLElement>('.board-frame') ?? null, live.place)
+  }
   // The open palette stands beside a board that holds its screen's own table, never over it (PALETTE_BESIDE).
   const beside = edit?.palette.open === true && region != null && resolved.cells.some((c) => c.items.some((i) => region.fixed(i.widget)))
   const style = beside ? ({ ...gridStyle(resolved), '--board-cols': `${resolved.colTemplate} ${PALETTE_BESIDE}`, '--board-palette-width': PALETTE_BESIDE } as CSSProperties) : gridStyle(resolved)
   return (
-    <div className="board-canvas" ref={ref} role="group" aria-label={safe?.name || undefined} data-board={safe?.id} data-board-cols={resolved.cols} data-edit-tier={region?.at.tier} style={style}>
+    <div
+      className="board-canvas"
+      ref={ref}
+      role="group"
+      aria-label={safe?.name || undefined}
+      data-board={safe?.id}
+      data-board-cols={resolved.cols}
+      data-edit-tier={region?.at.tier ?? liveAt?.tier}
+      data-board-live={liveAt ? '' : undefined}
+      style={style}
+      onPointerDown={liveAt ? onLivePress : undefined}
+      onPointerOver={liveAt ? onHot : undefined}
+      onFocus={liveAt ? onHot : undefined}
+      // (A handle's drag holds the pointer: the pointer leaving the canvas under it does not take the handle away.)
+      onPointerLeave={liveAt ? () => !document.body.classList.contains('resizing') && setHot(null) : undefined}
+      // A double-click on a title bar's empty space asks for edit mode (see the header); never while it is on.
+      onDoubleClick={!edit && place != null ? (e) => titleBarOf(e.target, ref.current) != null && requestArrange(place) : undefined}
+    >
       <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
       {/* The guide's 24 units are the canvas's whole width, which the columns are not while the palette stands beside them. */}
       {region && !beside ? <BoardEditGuide /> : null}
-      {region && edit && !edit.paused ? <BoardDividers canvas={ref} edit={edit} at={region.at} resolved={resolved} sizing={sizing} /> : null}
+      {region && edit ? <BoardHandles region={ref} gestures={edit} at={region.at} active={selectedIn(resolved, edit.selected)} /> : null}
+      {liveAt && live ? <BoardHandles region={ref} gestures={live} at={liveAt} active={selectedIn(resolved, hot)} live /> : null}
       {edit?.palette.open ? <BoardPalette palette={edit.palette} unitEm={win.width != null && win.fontPx > 0 ? win.width / 24 / win.fontPx : null} /> : null}
     </div>
   )
+}
+
+/** A key, where a panel of that key is drawn in this region (the selection is one for the whole board). */
+function selectedIn(resolved: ReturnType<typeof resolveLayout>, key: string | null): string | null {
+  return key != null && resolved.cells.some((c) => c.items.some((i) => i.key === key)) ? key : null
 }
 
 /** Frames whose head may be dragged TALL: Tempo, whose waterfall the three-pane screen let take 65 % of the window
@@ -397,6 +473,8 @@ export function BoardHead({
     <>
       <div className="board-head" ref={ref} role="group" aria-label={t('board.head.aria')} data-board-cols={resolved.cols} data-edit-tier={region?.at.tier} style={style}>
         <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
+        {/* A panel's handles, in edit mode only: the head changes in no other state (see the header). */}
+        {region && edit ? <BoardHandles region={ref} gestures={edit} at={region.at} active={selectedIn(resolved, edit.selected)} /> : null}
       </div>
       {divider && fills && tier ? (
         edit && !edit.paused ? (
