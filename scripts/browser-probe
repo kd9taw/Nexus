@@ -591,6 +591,12 @@ USAGE
 # 1500 s cap at about 1540 s (1032 s before), making shard 1 about 34 minutes and shard 0 21. From that run's times,
 # stopvisible counted at 1545 s, the shards are now (s): 0 1445, 1 1774, 2 1693, 3 1460, 4 1724, 5 1548, 6 1361,
 # 7 1540, 8 1498, 9 1644. No other probe changes shard.
+# GROWN 2026-12-01: boardedit and boardeditwide now drag every handle of two panels a screen to both limits, walk
+# VFO B off and back on, and read the gestures a board takes outside edit mode; boardedit4k is new, at the list's end
+# (so no other probe changes shard). ONE local run each on the build box, beside a full UI suite (seconds): boardedit
+# 709, boardeditwide 664 (it was 465 there before this, against the 600 counted above), boardedit4k 124. By the same
+# ratio CI's shards 6 and 9 grow by some four to five minutes each, inside the 40-minute cap; re-cut from CI's own
+# times when this has a run there.
 DESKTOP_ALL=(shell stopvisible radioframestage menustop toastcorner digishell boardeditwide boardsafety overlaystop radioframe
   header txmeters alarmcell satstop waterfalls radioframestagecw ftdock topbar ftline boardedit logbook rosterdbl
   journeys areamenu opchip stopabove rttyfit settings sstvlayout txmeterspane perf besttimes radiosetup
