@@ -44,9 +44,9 @@
 //   · A HEAVY WIDGET LEADS ITS STACK (`BoardWidgetSpec.leads`: a map, a waterfall, a scope): after every edit it
 //     is first in its cell, so a change of window size never remounts it; an edit that put it elsewhere is
 //     corrected and says so (`led`).
-//   · NO EDIT SQUEEZES A PANEL UNDER ITS MINIMUM ON THE WINDOW IN HAND. Where the caller says how wide the canvas
-//     is (`canvas`), an edit that would leave a cell narrower than its widgets' useful minimum is refused
-//     (`no-room`), unless the board was already too tight there.
+//   · NO EDIT SQUEEZES A PANEL UNDER ITS MINIMUM ON THE WINDOW IN HAND. Where the caller says how wide the region
+//     is (`canvas`: the canvas's, or the head's own), an edit that would leave a cell narrower than its widgets'
+//     useful minimum is refused (`no-room`), unless the board was already too tight there.
 //   · WHAT IS PART OF THE SCREEN STAYS ON ITS BOARD (`BoardWidgetSpec.permanent`: the radio line, Phone's and CW's
 //     radio head). It moves and resizes like any widget; remove and replace refuse it (`permanent`).
 //   · THE BOARD HANDED IN IS NEVER CHANGED, and an edit that changes nothing answers `unchanged`.
@@ -97,8 +97,8 @@ export interface EditContext {
   /** The home the board is kept in (features/boards/homes): a widget bound to another is refused. */
   home?: string
   factoryIds?: CoerceOptions['factoryIds']
-  /** The canvas the edit is made on, where the caller measured it: its width and font size in CSS px. An edit
-   *  that would squeeze a panel under its minimum there is refused. */
+  /** The region the edit is made on (the canvas, or the head over the transmit strip), where the caller measured
+   *  it: its width and font size in CSS px. An edit that would squeeze a panel under its minimum there is refused. */
   canvas?: { widthPx: number; fontPx: number }
   /** The factory boards of the board's home (features/widgets/factoryBoards `factoryPlaces`): a widget put back on a
    *  board goes where they had it, beside the same neighbour, where that neighbour is on the board. */
@@ -711,10 +711,11 @@ export function resizeColumns(board: Board, divider: number, units: number, ctx:
   if (u[divider] < 1 || u[divider + 1] < 1) return { ok: false, reason: 'limit' }
   const res = gated(withArrangement(board, region, tier, { ...layout, colWeights: u.map((x) => x / UNIT_WEIGHT) }), ctx, board)
   // The window in hand: a track dragged under its panel's minimum would stand on its floor, wider than it was
-  // dragged to. That is where the drag stops.
-  if (res.ok && ctx.canvas && region === 'canvas') {
+  // dragged to. That is where the drag stops, in the head as on the canvas (its width is the head's own).
+  const after = res.ok ? arrangementAt(res.board, region, tier) : null
+  if (after && ctx.canvas) {
     const was = new Set(pinnedTracks(layout, ctx.canvas, ctx.catalog))
-    if (pinnedTracks(res.board.layouts[tier]!, ctx.canvas, ctx.catalog).some((x) => !was.has(x))) return { ok: false, reason: 'no-room' }
+    if (pinnedTracks(after, ctx.canvas, ctx.catalog).some((x) => !was.has(x))) return { ok: false, reason: 'no-room' }
   }
   return res
 }
@@ -967,10 +968,11 @@ export function resizeEdge(board: Board, key: string, edge: PanelEdge, steps: nu
   const next = edge === 'left' || edge === 'right' ? edgeMoved(layout, at.cell, edge, steps, line, ctx) : edgeShared(layout, at, edge, steps, ctx)
   if (typeof next === 'string') return { ok: false, reason: next }
   const res = gated(withArrangement(board, region, tier, next), ctx, board)
-  // The window in hand: no track left standing on its floor that was not (see `resizeColumns`).
-  if (res.ok && ctx.canvas && region === 'canvas' && (edge === 'left' || edge === 'right')) {
+  // The window in hand: no track left standing on its floor that was not (see `resizeColumns`), in either region.
+  const after = res.ok && (edge === 'left' || edge === 'right') ? arrangementAt(res.board, region, tier) : null
+  if (after && ctx.canvas) {
     const was = pinnedTracks(layout, ctx.canvas, ctx.catalog).length
-    if (pinnedTracks(res.board.layouts[tier]!, ctx.canvas, ctx.catalog).length > was) return { ok: false, reason: 'no-room' }
+    if (pinnedTracks(after, ctx.canvas, ctx.catalog).length > was) return { ok: false, reason: 'no-room' }
   }
   return res
 }

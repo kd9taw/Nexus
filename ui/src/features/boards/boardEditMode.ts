@@ -20,7 +20,8 @@ import type { BoardRegion, MoveTarget, PanelEdge, PanelSize } from './boardEdit'
 import type { BoardOptionSpec } from './boardSchema'
 import type { FrameId } from './frames'
 
-/** Where on screen a request was made: the region, the size class it draws, and the canvas's measured size. */
+/** Where on screen a request was made: the region, the size class it draws, and that region's measured size (the
+ *  head's own in the head; the field keeps its first name). */
 export interface BoardEditAt {
   region: BoardRegion
   tier: BoardTier

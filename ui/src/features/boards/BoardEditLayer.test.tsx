@@ -248,6 +248,19 @@ describe('the cap’s keys', () => {
     expect(fns.widen).toHaveBeenLastCalledWith(F4, 1, { region: 'head', tier: 'lg', canvas: undefined })
   })
 
+  it('a step asked for in the head carries the HEAD’S OWN measured width, as the canvas’s carries its own: the engine holds a panel at its minimum there only on the window in hand (#587 at its limit)', () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(2194)
+    try {
+      const { container, fns } = setup()
+      fireEvent.keyDown(cap(container, F4), { key: 'ArrowRight', shiftKey: true })
+      expect(fns.widen).toHaveBeenLastCalledWith(expect.anything(), 1, expect.objectContaining({ region: 'head', tier: 'lg', canvas: expect.objectContaining({ widthPx: 2194 }) }))
+      fireEvent.keyDown(cap(container, F1), { key: 'ArrowRight', shiftKey: true })
+      expect(fns.widen).toHaveBeenLastCalledWith(expect.anything(), 1, expect.objectContaining({ region: 'canvas', tier: 'lg', canvas: expect.objectContaining({ widthPx: 2194 }) }))
+    } finally {
+      width.mockRestore()
+    }
+  })
+
   it('a plain arrow moves the keyboard to the widget that way, by position, and asks for no edit', () => {
     const { container, fns } = setup()
     cap(container, 'callRoster').focus()

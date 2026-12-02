@@ -246,7 +246,9 @@ const defaultTabLabel = (item: ResolvedItem) => item.key
 function useRegionEdit(edit: BoardEditApi | null | undefined, region: 'head' | 'canvas', resolved: ReturnType<typeof resolveLayout>, win: BoardWindow, catalog: BoardCatalog): RegionEdit | null {
   return useMemo(() => {
     if (!edit || !resolved.tier) return null
-    const canvas = region === 'canvas' && win.width != null ? { widthPx: win.width, fontPx: win.fontPx } : undefined
+    // The region's own measured width, the head's as the canvas's: the engine holds every panel a push reaches at its
+    // minimum only on the window in hand, and the head (VFO B widened beside VFO A, #587) is pushed like the canvas.
+    const canvas = win.width != null ? { widthPx: win.width, fontPx: win.fontPx } : undefined
     return { api: edit, at: { region, tier: resolved.tier, canvas }, resolved, permanent: (w: string) => catalog.get(w)?.permanent === true, fixed: (w: string) => catalog.get(w)?.fixed === true }
   }, [edit, region, resolved, win.width, win.fontPx, catalog])
 }
