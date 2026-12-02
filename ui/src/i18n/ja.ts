@@ -7250,7 +7250,7 @@ export const JA: PartialCatalog = {
   "myBands.menu.onIt": "無線機が {{band}} にあるため、常に表示されます",
   "myBands.menu.showAll": "すべてのバンドを表示",
   "settings.station.myBands.label": "使うバンド",
-  "settings.station.myBands.hint": "使わないバンドのチェックを外すと、バンドボタン、バンドメニュー、各ボードのバンドフィルターから消えます。無線機が今いるバンドは常に表示されます。バンドボタンやバンドチップを右クリック（タッチ画面では長押し）して「隠す」を選ぶこともできます。これは免許の設定ではなく、表示を整理するだけです。",
+  "settings.station.myBands.hint": "使わないバンドのチェックを外すと、バンドボタン、メニュー、フィルターから消えます。バンドを右クリックしても隠せます。無線機のバンドは常に表示されます。",
   "settings.workspace.density.label": "表示密度",
   "settings.workspace.density.aria": "情報密度",
   "settings.workspace.density.guided": "ゆったり",

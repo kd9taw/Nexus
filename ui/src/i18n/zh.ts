@@ -484,7 +484,7 @@ export const ZH: PartialCatalog = {
   "myBands.menu.onIt": "电台正在 {{band}} 上，因此它始终显示",
   "myBands.menu.showAll": "显示所有波段",
   "settings.station.myBands.label": "我的波段",
-  "settings.station.myBands.hint": "取消勾选不用的波段，它就会从波段按钮、波段菜单和各面板的波段筛选中消失。电台当前所在的波段始终显示。也可以右键单击波段按钮或波段标签（触摸屏上长按），然后选择“隐藏”。这不是执照设置：只是整理显示的内容。",
+  "settings.station.myBands.hint": "取消勾选从不使用的波段，它就会从波段按钮、菜单和筛选中消失。右键单击波段也可以隐藏它。电台所在的波段始终显示。",
   "settings.workspace.density.label": "密度",
   "settings.workspace.density.aria": "信息密度",
   "settings.workspace.density.guided": "宽松",

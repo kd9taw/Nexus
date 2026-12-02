@@ -2224,7 +2224,7 @@ export const DE: PartialCatalog = {
   "myBands.menu.onIt": "Das Funkgerät ist auf {{band}}, daher wird es immer angezeigt",
   "myBands.menu.showAll": "Alle Bänder anzeigen",
   "settings.station.myBands.label": "Meine Bänder",
-  "settings.station.myBands.hint": "Ein Band, das du nicht nutzt, abwählen: Es verschwindet aus den Bandtasten, den Bandmenüs und den Bandfiltern der Tafeln. Das Band, auf dem das Funkgerät steht, wird immer angezeigt. Du kannst auch mit der rechten Maustaste auf eine Bandtaste oder einen Band-Chip klicken (auf einem Touchscreen gedrückt halten) und Ausblenden wählen. Das ist nicht deine Lizenz: Es räumt nur auf, was angezeigt wird.",
+  "settings.station.myBands.hint": "Ein Band abwählen, das du nie nutzt: Es verschwindet aus Bandtasten, Menüs und Filtern. Ein Rechtsklick auf ein Band blendet es ebenfalls aus. Das Band des Funkgeräts wird immer angezeigt.",
   "settings.workspace.density.label": "Dichte",
   "settings.workspace.density.aria": "Informationsdichte",
   "settings.workspace.density.guided": "Komfortabel",

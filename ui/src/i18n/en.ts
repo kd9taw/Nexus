@@ -11554,7 +11554,7 @@ export const EN = {
   'myBands.menu.onIt': 'The radio is on {{band}}, so it always shows',
   'myBands.menu.showAll': 'Show all bands',
   'settings.station.myBands.label': 'My bands',
-  'settings.station.myBands.hint': 'Untick a band you do not use and it leaves the band buttons, the band menus and the band filters on the boards. The band the radio is on always shows. You can also right-click a band button or a band chip (press and hold on a touch screen) and choose Hide. This is not your licence: it only tidies what is shown.',
+  'settings.station.myBands.hint': 'Untick a band you never use: it leaves the band buttons, menus and filters. Right-clicking a band hides it too. The radio’s band always shows.',
   'settings.workspace.density.label': 'Density',
   'settings.workspace.density.aria': 'Information density',
   // `guided` is the roomy density (it had no Settings chip before Touch arrived); `standard`

@@ -9556,7 +9556,7 @@ export const ES: PartialCatalog = {
   "myBands.menu.onIt": "La radio está en {{band}}, así que siempre se muestra",
   "myBands.menu.showAll": "Mostrar todas las bandas",
   "settings.station.myBands.label": "Mis bandas",
-  "settings.station.myBands.hint": "Desmarca una banda que no uses y desaparecerá de los botones de banda, los menús de banda y los filtros de banda de los paneles. La banda en la que está la radio siempre se muestra. También puedes hacer clic derecho en un botón de banda o en una ficha de banda (mantener pulsado en una pantalla táctil) y elegir Ocultar. Esto no es tu licencia: solo ordena lo que se muestra.",
+  "settings.station.myBands.hint": "Desmarca una banda que nunca uses: desaparece de los botones, menús y filtros de banda. Un clic derecho en una banda también la oculta. La banda de la radio siempre se muestra.",
   "settings.workspace.textSize.label": "Tamaño del texto",
   "settings.workspace.textSize.large": "Grande",
   "settings.workspace.textSize.larger": "Más grande",

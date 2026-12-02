@@ -20,9 +20,21 @@ export function SettingsMyBands({ readOnly = false }: { readOnly?: boolean }) {
   const my = useMyBands()
   return (
     <div className="settings-field settings-my-bands">
-      <span className="settings-label" id="settings-my-bands-label">
-        {t('settings.station.myBands.label')}
-      </span>
+      {/* Show all bands rides on the label's line, not one of its own: the Station tab is already
+          close to a screen and a half at 1366×768. */}
+      <div className="settings-my-bands-head">
+        <span className="settings-label" id="settings-my-bands-label">
+          {t('settings.station.myBands.label')}
+        </span>
+        <button
+          type="button"
+          className="settings-linkbtn"
+          disabled={readOnly || my.hidden.length === 0}
+          onClick={() => void showAllBands().catch(failed)}
+        >
+          {t('myBands.menu.showAll')}
+        </button>
+      </div>
       <div className="theme-switcher" role="group" aria-labelledby="settings-my-bands-label">
         {BAND_LABELS.map((band) => {
           const listed = my.hidden.includes(band)
@@ -45,14 +57,6 @@ export function SettingsMyBands({ readOnly = false }: { readOnly?: boolean }) {
           )
         })}
       </div>
-      <button
-        type="button"
-        className="settings-linkbtn"
-        disabled={readOnly || my.hidden.length === 0}
-        onClick={() => void showAllBands().catch(failed)}
-      >
-        {t('myBands.menu.showAll')}
-      </button>
       <span className="settings-hint">{t('settings.station.myBands.hint')}</span>
     </div>
   )

@@ -8182,6 +8182,17 @@ select optgroup {
 .settings-my-bands .theme-switcher {
   border-radius: var(--radius-sm, 8px);
 }
+.settings-my-bands-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.settings-my-bands-head > .settings-linkbtn:disabled {
+  color: var(--text-faint);
+  text-decoration: none;
+  cursor: default;
+}
 .settings-my-bands .theme-chip[data-on-it]:disabled {
   opacity: 1;
   cursor: default;
