@@ -39,6 +39,7 @@ import { t } from '../i18n'
 import { spotFlag } from './BandStrip'
 import { LEGEND_NEEDS, SpotLegend } from './SpotLegend'
 import { Menu } from './ui/Menu'
+import { clearOfStops, stopBoxes } from './ui/menuClear'
 
 /** Stations nearer than this (px along the bar) stand as one marker with a count. */
 export const MARKER_GAP_PX = 18
@@ -81,16 +82,25 @@ const rank = (need: NeedTag | undefined) => {
 }
 
 /** The colour key, under its button. Portaled to the document, so no panel or board cell can clip it; it
- *  re-applies the app's zoom as every portaled surface does. A press outside it, a scroll or a resize closes it. */
+ *  re-applies the app's zoom as every portaled surface does. A press outside it, a scroll or a resize closes it.
+ *  Like every menu it stands clear of the stop controls (ui/menuClear.ts): whole, past Stop TX, never over it. */
 function LegendPopover({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void }) {
   const el = useRef<HTMLDivElement | null>(null)
   const [at, setAt] = useState<{ top: number; right: number; maxWidth: number } | null>(null)
   useLayoutEffect(() => {
     const r = anchor.getBoundingClientRect()
-    const h = el.current?.getBoundingClientRect().height ?? 0
+    const own = el.current?.getBoundingClientRect()
+    const h = own?.height ?? 0
+    const w = own?.width ?? 0
     // Under the button; above it where the window has no room below.
-    const top = r.bottom + 4 + h > window.innerHeight - 8 && r.top - 4 - h >= 8 ? r.top - 4 - h : r.bottom + 4
-    setAt({ top, right: Math.max(8, window.innerWidth - r.right), maxWidth: Math.max(160, window.innerWidth - 16) })
+    const above = r.bottom + 4 + h > window.innerHeight - 8 && r.top - 4 - h >= 8
+    const right = Math.max(8, window.innerWidth - r.right)
+    // It has no scroll of its own, so it is never capped (its least is the whole of it): it moves, whole.
+    const clear = clearOfStops({
+      side: above ? 'top' : 'bottom', trigger: r, left: window.innerWidth - right - w, width: w, height: h, offset: 4, top: 0,
+      stops: stopBoxes(el.current), win: { width: window.innerWidth, height: window.innerHeight }, floor: h, least: h,
+    })
+    setAt({ top: clear.top, right: window.innerWidth - clear.left - w, maxWidth: Math.max(160, window.innerWidth - 16) })
     const outside = (e: Event) => {
       if (e.target instanceof Node && (anchor.contains(e.target) || el.current?.contains(e.target))) return
       onClose()

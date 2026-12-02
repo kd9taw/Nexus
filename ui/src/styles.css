@@ -636,6 +636,25 @@ html {
   padding: var(--space-1);
   z-index: 70;
 }
+/* THE POINTER OF A MENU MOVED OFF ITS BUTTON'S COLUMN (menuClear.ts, its header): a small arrow on the menu's edge,
+   aimed at the button that opened it. Its place, size and turn are the fit's (inline, in window px: the portal is
+   outside the app's zoom); this draws it on the menu's own surface and border, in every theme. It takes no press,
+   and it never moves or fades. */
+.ui-menu-pointer {
+  position: absolute;
+  z-index: 1;
+  transform-origin: 0 50%;
+  pointer-events: none;
+  background: var(--border);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.ui-menu-pointer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--bg-elev-2);
+  clip-path: polygon(0 1.2px, calc(100% - 2.4px) 50%, 0 calc(100% - 1.2px));
+}
 .ui-menu-item {
   display: flex;
   align-items: center;
