@@ -111,6 +111,8 @@ pub fn parse_sota_spots(json: &str) -> Vec<OtaSpot> {
             let assoc = s(v, "associationCode")?;
             let summit = s(v, "summitCode")?;
             let mhz = freq_field(v, "frequency")?;
+            // A finite MHz near the largest float is infinite once scaled to kHz.
+            let freq_khz = Some(mhz * 1000.0).filter(|k| k.is_finite())?;
             let reference = format!("{assoc}/{summit}");
             Some(OtaSpot {
                 program: "SOTA".into(),
@@ -121,7 +123,7 @@ pub fn parse_sota_spots(json: &str) -> Vec<OtaSpot> {
                 reference,
                 name: s(v, "summitDetails").unwrap_or_default(),
                 activator,
-                freq_khz: mhz * 1000.0,
+                freq_khz,
                 mode: s(v, "mode").unwrap_or_default(),
                 spotter: s(v, "callsign"),
                 comment: s(v, "comments"),
@@ -379,12 +381,37 @@ fn freq_field(v: &serde_json::Value, k: &str) -> Option<f64> {
     f.as_str()
         .and_then(|x| x.trim().parse::<f64>().ok())
         .or_else(|| f.as_f64())
-        .filter(|x| *x > 0.0)
+        // Finite too: `"1e999"` and `"inf"` parse as infinity, which is greater than 0.
+        .filter(|x| x.is_finite() && *x > 0.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A frequency that is not a finite number is no frequency. `"1e999"` and `"inf"` parse as
+    /// infinity, which passed the `> 0` check, and a SOTA frequency in MHz near the largest float
+    /// became infinite kHz when scaled: a spot on an infinite frequency, which a click would hand
+    /// to the radio. Each such row is skipped like a row with no frequency.
+    #[test]
+    fn a_frequency_that_is_not_finite_is_no_frequency() {
+        for f in [r#""1e999""#, r#""inf""#, r#""Infinity""#] {
+            let pota =
+                format!(r#"[{{"activator":"K1ABC","reference":"US-0001","frequency":{f}}}]"#);
+            assert!(parse_pota_spots(&pota).is_empty(), "POTA {f}");
+            let wwff =
+                format!(r#"[{{"activator":"K1ABC","reference":"KFF-0001","frequency_khz":{f}}}]"#);
+            assert!(parse_wwff_spots(&wwff).is_empty(), "WWFF {f}");
+        }
+        let sota = r#"[{"activatorCallsign":"K1ABC","associationCode":"W7A","summitCode":"MN-001","frequency":"1e306"}]"#;
+        assert!(
+            parse_sota_spots(sota).is_empty(),
+            "SOTA 1e306 MHz is infinite kHz"
+        );
+        // Positive control: a real frequency still reads.
+        let ok = r#"[{"activator":"K1ABC","reference":"US-0001","frequency":"14062"}]"#;
+        assert_eq!(parse_pota_spots(ok)[0].freq_khz, 14062.0);
+    }
 
     /// The map places a park by the coordinates the feed gives, not by its grid
     /// square: POTA sends `latitude`/`longitude` on every activator row, which is the

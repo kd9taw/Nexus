@@ -32,3 +32,6 @@ pub use modem::{demodulate, modulate, Demod};
 pub use packet::{message_frame, position_beacon, AprsBody, AprsPacket, Tnc2, NEXUS_TOCALL};
 pub use parser::{parse, AprsInfo, Message, Position};
 pub use wx::AprsWx;
+
+#[cfg(test)]
+mod proptests;

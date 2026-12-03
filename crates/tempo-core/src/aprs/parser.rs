@@ -69,10 +69,15 @@ fn parse_lat(b: &[u8]) -> Option<f64> {
     let s = std::str::from_utf8(&b[0..7]).ok()?;
     let deg: f64 = s[0..2].parse().ok()?;
     let min: f64 = s[2..7].parse().ok()?; // "MM.hh"
-    if !(0.0..60.0).contains(&min) || deg > 90.0 {
+
+    // `contains`, not `deg > 90.0`: a NaN or a negative degree is no latitude either.
+    if !(0.0..60.0).contains(&min) || !(0.0..=90.0).contains(&deg) {
         return None;
     }
     let mag = deg + min / 60.0;
+    if mag > 90.0 {
+        return None; // 90° with minutes past it is off the globe
+    }
     match b[7] {
         b'N' => Some(mag),
         b'S' => Some(-mag),
@@ -88,10 +93,14 @@ fn parse_lon(b: &[u8]) -> Option<f64> {
     let s = std::str::from_utf8(&b[0..8]).ok()?;
     let deg: f64 = s[0..3].parse().ok()?;
     let min: f64 = s[3..8].parse().ok()?;
-    if !(0.0..60.0).contains(&min) || deg > 180.0 {
+    // As [`parse_lat`]: three characters can spell `NaN`, which `deg > 180.0` let through.
+    if !(0.0..60.0).contains(&min) || !(0.0..=180.0).contains(&deg) {
         return None;
     }
     let mag = deg + min / 60.0;
+    if mag > 180.0 {
+        return None;
+    }
     match b[8] {
         b'E' => Some(mag),
         b'W' => Some(-mag),
@@ -587,6 +596,30 @@ mod tests {
                 assert_eq!(name, "EVENT");
             }
             o => panic!("expected a killed object, got {o:?}"),
+        }
+    }
+
+    /// A position must be a place on the globe. The degree check stopped at 90 (180) but let the
+    /// minutes carry it past, and a degree field that spells `NaN` passed it: a received packet
+    /// could put a station at 90°30' N or at a longitude of NaN on the map.
+    #[test]
+    fn a_position_off_the_globe_is_not_a_position() {
+        for info in [
+            &b"!9030.00N/07201.75W-"[..],
+            b"!4903.50N/18030.00E-",
+            b"!4903.50N/NaN01.75W-",
+            // A negative degree: west of the meridian with a minus sign read as east.
+            b"!4903.50N/-9000.00W-",
+        ] {
+            assert!(
+                !matches!(parse(info), AprsInfo::Position(_)),
+                "{}",
+                String::from_utf8_lossy(info)
+            );
+        }
+        // Positive controls: the poles and the antimeridian themselves are places.
+        for info in [&b"!9000.00N/18000.00W-"[..], b"!9000.00S/18000.00E-"] {
+            assert!(matches!(parse(info), AprsInfo::Position(_)));
         }
     }
 

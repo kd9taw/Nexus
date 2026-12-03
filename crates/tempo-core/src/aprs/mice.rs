@@ -80,7 +80,8 @@ fn msg_bit(c: u8) -> u8 {
 }
 
 /// Decode a Mic-E packet from its AX.25 destination callsign (6 encoded chars) and information
-/// field. `None` if the destination isn't 6 usable chars or the info field is too short.
+/// field. `None` if the destination isn't 6 usable chars, the info field is too short, or the
+/// position it spells is off the globe.
 pub fn decode(dest_call: &str, info: &[u8]) -> Option<MicE> {
     let dc = dest_call.as_bytes();
     if dc.len() < 6 {
@@ -138,6 +139,11 @@ pub fn decode(dest_call: &str, info: &[u8]) -> Option<MicE> {
     if dc[5] >= 0x50 {
         lon = -lon; // char 5 ≥ 'P' → West
     }
+    // The encoding can spell a latitude to 99°99' and a longitude byte to 255: a report that
+    // decodes off the globe is damaged, not a place to draw.
+    if lat.abs() > 90.0 || lon.abs() > 180.0 {
+        return None;
+    }
 
     let mut speed = (d[3] as i32 - 28) * 10;
     let mut course = d[4] as i32 - 28;
@@ -175,6 +181,27 @@ mod tests {
         assert!(is_mic_e(&[0x1c, 0x00]));
         assert!(!is_mic_e(b"!4903.50N"));
         assert!(!is_mic_e(b""));
+    }
+
+    /// A Mic-E report that decodes to a point off the globe is not a position. The destination can
+    /// spell any latitude to 99°99' and the information field any longitude byte, and both were
+    /// passed to the map as they came (90°00.01' S and 199.5° E below).
+    #[test]
+    fn a_mic_e_report_off_the_globe_is_refused() {
+        assert_eq!(
+            decode(
+                "9PP0PQ",
+                &[0x60, b'P', b'#', b'H', 0x1e, 0x1e, b'O', b'>', b'/']
+            ),
+            None
+        );
+        assert_eq!(decode("0000P0", &[0x60, 0x80, 0, 0, 0, 0, 0, 0, 0]), None);
+        // Positive control: the golden packet below still decodes.
+        assert!(decode(
+            "SSRUVT",
+            &[0x60, b'(', b'#', b'H', 0x1e, 0x1e, b'O', b'>', b'/']
+        )
+        .is_some());
     }
 
     #[test]

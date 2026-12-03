@@ -526,6 +526,9 @@ pub fn parse_inbound(bytes: &[u8]) -> Option<Inbound> {
 }
 
 #[cfg(test)]
+mod proptests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::qds::{QdsReader, QdsWriter};

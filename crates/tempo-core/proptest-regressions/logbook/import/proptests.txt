@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a7e4cf1dd773774eb3594a777b412277fd7caaea8edeac338d2b776200c88a71 # shrinks to (header, records) = (false, [(Contact { call: "A0A", date: (1970, 1, 1), time: (0, 0, 0), band: "160m", mode: "CW", text: [None, None, None, None], passthrough: [("APP_PROPTEST_A", "<EOH>")] }, Spelling { lower: false, typed: false, between: "", order: [] })])
+cc 548caf55a701338f2aa3fa9d55892cfeffce3542bf44a273439103081ae723cd # shrinks to (header, records) = (false, [(Contact { call: "00A", date: (1970, 1, 1), time: (0, 0, 0), band: "160m", mode: "CW", text: [None, Some("<EOH>"), None, None], passthrough: [] }, Spelling { lower: false, typed: false, between: "", order: [] }), (Contact { call: "A0A", date: (1970, 1, 1), time: (0, 0, 0), band: "160m", mode: "CW", text: [None, None, None, None], passthrough: [("APP_PROPTEST_0", "<EOH>")] }, Spelling { lower: false, typed: false, between: "", order: [] })])

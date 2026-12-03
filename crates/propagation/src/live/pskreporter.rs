@@ -282,7 +282,7 @@ fn report_from_attrs(e: &BytesStart) -> Option<PathSpot> {
             b"frequency" => freq = val.parse::<f64>().ok(),
             b"flowStartSeconds" => time = val.parse::<i64>().ok(),
             b"mode" => mode = Some(val),
-            b"sNR" => snr = val.parse::<f32>().ok(),
+            b"sNR" => snr = val.parse::<f32>().ok().filter(|s| s.is_finite()),
             _ => {}
         }
     }
@@ -306,6 +306,20 @@ fn report_from_attrs(e: &BytesStart) -> Option<PathSpot> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An `sNR` that is not a finite number (`inf`, `1e400`) is no SNR, as in the MQTT reader: the
+    /// row is kept without one.
+    #[test]
+    fn an_snr_that_is_not_finite_is_no_snr() {
+        for snr in ["inf", "1e400", "-inf"] {
+            let xml = format!(
+                r#"<receptionReports><receptionReport receiverCallsign="K1ABC" senderCallsign="W9XYZ" frequency="14074000" flowStartSeconds="1700000000" mode="FT8" sNR="{snr}"/></receptionReports>"#
+            );
+            let spots = parse_reports(&xml);
+            assert_eq!(spots.len(), 1, "{snr}");
+            assert_eq!(spots[0].snr, None, "{snr}");
+        }
+    }
 
     /// The parser handles the real PSK Reporter XML row shape.
     #[test]

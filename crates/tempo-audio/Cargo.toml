@@ -215,6 +215,10 @@ tempo-app = { path = "../tempo-app", features = ["test-util"] }
 # answering here" on a port no other socket can take until the test itself listens on it. std
 # binds only by listening. Not a new crate: socket2 is already in the tree via tempo-net.
 socket2 = "0.6"
+# TEST-ONLY: the property tests of the rig-reply parsers (CI-V frames, rigctld replies): no reply a
+# radio or a rigctld sends may panic a parser. Already a dev-dependency of js8, tempo-core, tempo-net
+# and tempo-sstv, at the same version, so nothing new enters the lock.
+proptest = "1"
 # This crate with `test-util`, for its own tests: the hook above. The same self-dependency
 # tempo-sstv and tempo-app use.
 tempo-audio = { path = ".", features = ["test-util"] }

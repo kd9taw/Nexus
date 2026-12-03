@@ -990,6 +990,9 @@ fn connect_any(addrs: &[SocketAddr], timeout: Duration) -> Result<TcpStream, Str
 }
 
 #[cfg(test)]
+mod proptests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
