@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|wheeltune
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -415,6 +415,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         point of the strip or the dock under a sheet, the promised controls drawn, and FT, CW
                         and Phone not scrolling; three planted controls it must catch
                         (ui/probe/simplestop-probe.mjs; it builds nothing)
+  --desktop wheeltune   mouse-wheel tuning in the real app on FT, Phone, CW, RTTY and Tempo, Full and Simple, at
+                        1366×768 and 1920×1080: a real wheel notch over the main dial's digits, the readout, the
+                        scope and VFO A sends one set_frequency each way by that surface's step; with the snapshot
+                        transmitting, rig-keyed, owned by another transmitter or tuning, each gate that reads the
+                        flag sends nothing and is named; a planted listener swallowing the wheel must be caught
+                        (ui/probe/wheeltune-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -587,7 +593,7 @@ USAGE
 #   9 1471 s: radioframe 492, boardedit 469, txmeterspane 286, seamdrag 124, freeboard 56, activation 44
 # boardeditwide is an ESTIMATE: both attempts were cancelled while it ran (at least 404 s), so it is counted as 600 s;
 # re-cut its shard from its first complete CI time. A new probe goes at the END (it changes no other probe's shard)
-# until the next re-cut. `mail` and `simplestop` are APPENDED.
+# until the next re-cut. `mail`, `simplestop` and `wheeltune` are APPENDED.
 # MOVED 2026-12-01: header trades places with txmeters, and logbook with rosterdbl. The Simple layout gave stopvisible
 # a Simple row for every cockpit, and on main's first CI run with it (3111711b7, run 46599175404) it ran past the then
 # 1500 s cap at about 1540 s (1032 s before), making shard 1 about 34 minutes and shard 0 21. From that run's times,
@@ -605,7 +611,7 @@ DESKTOP_ALL=(shell stopvisible radioframestage menustop toastcorner digishell bo
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k)
+  mail simplestop boardedit4k wheeltune)
 
 SCENARIO='stream'
 SHARD=''
@@ -745,6 +751,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = freestage ] && exec node "$ROOT/ui/probe/freestage-probe.mjs"
   [ "$DESKTOP" = headheight ] && exec node "$ROOT/ui/probe/headheight-probe.mjs"
   [ "$DESKTOP" = simplestop ] && exec node "$ROOT/ui/probe/simplestop-probe.mjs"
+  [ "$DESKTOP" = wheeltune ] && exec node "$ROOT/ui/probe/wheeltune-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"
