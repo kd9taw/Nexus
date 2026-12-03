@@ -32,7 +32,9 @@
 //      laptop's fit, 1920×1080 and 3440×1440: within a size class the row's level never falls as the window narrows;
 //      below its tightest level the row is one line; and at every width Stop TX stands where it stands in the
 //      same window with no slot timing drawn (the twin: the timing hidden and the row's spacing at stock), or on a
-//      line above that, never lower and never further left. Below md the timing is not drawn there.
+//      line above that, never lower and never further left. Below md the timing is not drawn there. The open panel
+//      survives a re-fit of the row (the window 1 px wider): still open, the same button with the keyboard on it,
+//      and Esc still closes it and gives the keyboard back to the button.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so instead of passing:
 //   · the areas put in a box that scrolls sideways (promise 1 must name the hidden areas);
@@ -416,7 +418,20 @@ try {
         const open = await page.evaluate(TIMING)
         await page.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
         await sleep(150)
-        return [loc, { closed: m, open, after: await page.evaluate(TIMING) }]
+        const after = await page.evaluate(TIMING)
+        // Opened again with the keyboard on the button, then the window made 1 px wider: the row's fit is taken
+        // again from its first level and climbs back to where it was. The panel must still be open, on the same
+        // button, the keyboard still on it, and Esc must still close it.
+        const MARK = `(() => { const b = document.querySelector('.shell-timing-btn'); return { same: !!b && b.dataset.probeMark === '1', focus: !!b && document.activeElement === b } })()`
+        await page.evaluate(`(() => { const b = document.querySelector('.shell-timing-btn'); b.dataset.probeMark = '1'; b.focus(); b.click() })()`)
+        await sleep(150)
+        const before = await page.evaluate(TIMING)
+        await page.resize(offMatrix(1101, 800))
+        const nudged = await app.settle(page, TIMING)
+        const kept = await page.evaluate(MARK)
+        await page.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+        await sleep(150)
+        return [loc, { closed: m, open, after, refit: { before, nudged, kept, after: await page.evaluate(TIMING), afterMark: await page.evaluate(MARK) } }]
       } finally {
         await page.close()
       }
@@ -429,6 +444,14 @@ try {
       if (res.open.panelOverTx) red(`${at}: the open panel lies over the row's transmit buttons`)
       if (res.open.stop.join() !== res.closed.stop.join()) red(`${at}: Stop TX moved from ${res.closed.stop} to ${res.open.stop} when the panel opened`)
       if (res.after.panel || !res.after.focusOnButton) red(`${at}: after Esc the panel is ${res.after.panel ? 'still open' : 'closed'} and the keyboard is ${res.after.focusOnButton ? '' : 'not '}on the button`)
+      const { before, nudged, kept, after, afterMark } = res.refit
+      const atRefit = `${at} across a 1 px resize`
+      if (!before?.panel) { red(`${atRefit}: the panel did not open again`); continue }
+      if (!nudged) { never(`${atRefit}: the window never settled at 1101 px`); continue }
+      if (nudged.level < 2) red(`${atRefit}: the timing unfolded (level ${before.level} → ${nudged.level}), so the check is vacuous`)
+      const faults = [!nudged.panel && 'the panel shut', !kept.same && 'the button was drawn anew', !kept.focus && 'the keyboard left the button'].filter(Boolean)
+      if (faults.length) red(`${atRefit} (level ${before.level} → ${nudged.level}): ${faults.join(', ')}`)
+      if (after.panel || !after.focusOnButton || !afterMark.same) red(`${atRefit}: after Esc the panel is ${after.panel ? 'still open' : 'closed'} and the keyboard is ${after.focusOnButton ? '' : 'not '}on the ${afterMark.same ? '' : 'new '}button`)
     }
 
     // Below md the timing is not drawn on these screens (the top bar dropped it there too). Pinned at 100 %, so
