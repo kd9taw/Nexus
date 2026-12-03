@@ -140,7 +140,7 @@ pub fn normalized_product(product: &str) -> String {
 
 fn looks_like_com(s: &str) -> bool {
     s.len() > 3
-        && s[..3].eq_ignore_ascii_case("com")
+        && s.as_bytes()[..3].eq_ignore_ascii_case(b"com")
         && s.as_bytes()[3..].iter().all(u8::is_ascii_digit)
 }
 
@@ -211,5 +211,16 @@ mod tests {
         assert!(same("/dev/tty.usbserial-1", "/dev/cu.usbserial-1"));
         assert!(same("\\\\.\\COM7", "com7"));
         assert!(!same("", ""));
+    }
+
+    /// A product name's last parenthetical is dropped only when it is a COM port name; any other
+    /// text, a multi-byte letter at the cut included, is kept as it is.
+    #[test]
+    fn a_product_name_drops_only_a_com_suffix() {
+        assert_eq!(normalized_product("USB Serial (COM5)"), "USB Serial");
+        assert_eq!(normalized_product("USB Serial (com12)"), "USB Serial");
+        assert_eq!(normalized_product("Widget (COM)"), "Widget (COM)");
+        assert_eq!(normalized_product("Widget (éé)"), "Widget (éé)");
+        assert_eq!(normalized_product("Widget (Cé5)"), "Widget (Cé5)");
     }
 }
