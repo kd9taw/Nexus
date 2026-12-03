@@ -84,8 +84,11 @@ Three things worth knowing:
   `nexus-diag.log` and one previous generation, `nexus-diag.1.log` — about 8 MB in total,
   worst case. When the active file fills, it is simply renamed aside and a fresh one
   started, so a large log never slows a launch down.
-- **It is safe to attach to a public bug report.** Passwords, API keys and tokens are
-  masked before anything is written to it. It is designed to be sent to a stranger.
+- **Look through it before you post it publicly.** Passwords, API keys and tokens are
+  masked before anything is written to it, and so are your home folder and your computer
+  account name. It can still hold your callsign, other stations' callsigns, your grid
+  and the address of a server you connect to. **Help ▸ Report a problem** makes a copy
+  with those removed too (see [Filing a good bug report](#filing-a-good-bug-report)).
 - **There is no way to turn it off, and that is deliberate.** The runs worth diagnosing are
   the ones that die during startup, before any setting has been read — a log you could
   switch off would be missing on exactly the launch you needed it for, and the switch itself
@@ -456,9 +459,28 @@ from a service outage or a changed web page. Check it before assuming the worst.
 
 ## Filing a good bug report
 
-A report we can act on has three things:
+**The easy way: Help ▸ Report a problem.** It is the last item of the Help menu, and there
+is also a **Report a problem…** button beside the diagnostic log in Settings and on the
+screen Nexus shows when part of it hits an error. It makes **one text file** from what
+Nexus already writes about itself: a short summary (version, system, radio, screen), any
+crash details, and the diagnostic log of this session and the one before. You see every
+line of it before anything is saved, and you can tick in more (the whole log, a short
+settings summary, your audio device names) or leave things out. Before you see it, Nexus
+removes your callsign, other stations' callsigns, your folder paths and account name,
+email addresses, passwords and keys, your exact position and internet addresses, and cuts
+grid squares to four characters; the dialog lists how many of each it removed. It never
+includes your logbook, your decodes, recordings, or anything from other programs.
 
-1. **The version** — the build hash from the Settings header, so we know exactly
+**Save the file** puts it in your Downloads folder. **Open the bug form on GitHub** then
+opens the form in your browser with the version, system and radio filled in; write what
+happened and drag the file onto the form. Nexus itself sends nothing. With no GitHub
+account, or no internet on that computer, the dialog shows where to email the file instead.
+It is a plain text file: open it in any text editor and delete anything you would rather
+not send.
+
+If you write a report yourself, one we can act on has these things:
+
+1. **The version** — shown under the Nexus wordmark, top left, so we know exactly
    which build you're on.
 2. **Your rig and setup** — rig model, connection (USB / network), OS.
 3. **What you saw vs. what you expected** — band, dial, mode, and for connector
@@ -466,11 +488,28 @@ A report we can act on has three things:
 
 4. **The diagnostic log** — attach `nexus-diag.log` ([where to find it](#the-diagnostic-log--what-to-send-us-when-it-wont-start)).
    It is the single most useful thing you can send, and it is the *only* thing that helps
-   when Nexus will not start far enough to show you a version number. Credentials are masked
-   before they are written, so it is safe to post publicly.
+   when Nexus will not start far enough to show you a version number. Credentials, your home
+   folder and your account name are masked before they are written; look it over for
+   callsigns and your grid before posting it publicly ([by hand](#send-a-report-by-hand)).
 
 File it at <https://sourceforge.net/p/nexus-ham-radio/tickets/>. That detail is the difference
 between a fix and a round-trip of questions.
+
+### Send a report by hand
+
+If Nexus will not start far enough to open Help, send the files themselves. They are in
+Nexus's data folder:
+
+| | Diagnostic log | Crash file |
+|---|---|---|
+| **Windows** | `%LOCALAPPDATA%\Nexus\nexus-diag.log` (and `nexus-diag.1.log`, the one before) | `nexus-crash.txt`, beside the program; if it is not there, in your `%TEMP%` folder |
+| **macOS and Linux** | `~/.local/share/Nexus/nexus-diag.log` (or `$XDG_DATA_HOME/Nexus/`), and `nexus-diag.1.log` | none: Nexus writes a crash file on Windows only; a crash shows as a `panic` line in the log |
+
+Open each file in a text editor and **look for your name before you post it**: search for
+your callsign, your name, your grid and anything else you would not put on a public page,
+and delete or replace what you find. The log already masks passwords, keys, tokens, your
+home folder and your account name, but it does not remove callsigns, grids or server
+addresses the way Help ▸ Report a problem does.
 
 ---
 
