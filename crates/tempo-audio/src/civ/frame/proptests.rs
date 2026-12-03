@@ -8,7 +8,7 @@
 //!   every frame that comes out goes through every reply decoder, the state fold and the scope
 //!   assembler without a panic.
 //! - BOUNDED: a stream that opens a frame and never ends it does not grow the splitter's buffer
-//!   past its cap, and a burst of such noise logs one line.
+//!   past its cap.
 //!
 //! Every test is named `prop_…`: `cargo test -p tempo-audio prop_` runs them.
 
@@ -295,42 +295,4 @@ proptest! {
         }
         prop_assert_eq!(got, want);
     }
-}
-
-/// The minimal case the bounded property found: `FE FE`, then 4,104 bytes with no `FD` in them,
-/// and the splitter holds all of them (and would hold any number more). A radio does not send
-/// this; a bus with a fault, a wrong baud rate that never produces `FD`, or a network peer could.
-#[test]
-fn an_unended_frame_does_not_grow_the_splitter_without_bound() {
-    let mut body = vec![0u8; 101];
-    body.extend([48, 75, 163, 182, 20, 179, 108, 171, 233, 19, 193, 33, 165]);
-    let mut splitter = FrameSplitter::new();
-    splitter.push(&[PREAMBLE, PREAMBLE]);
-    for _ in 0..36 {
-        assert!(splitter.push(&body).is_empty());
-    }
-    assert!(
-        splitter.buf.len() <= MAX_HELD,
-        "holding {} bytes",
-        splitter.buf.len()
-    );
-}
-
-/// A long burst of noise — open frames past the cap, new preambles cutting off old frames, read
-/// after read — logs ONE drop, and a good frame after it ends the burst, so the next burst logs
-/// one more.
-#[test]
-fn a_burst_of_noise_logs_one_drop() {
-    let mut splitter = FrameSplitter::new();
-    for _ in 0..50 {
-        splitter.push(&[PREAMBLE, PREAMBLE]);
-        splitter.push(&[0x11; 2000]);
-        splitter.push(&[PREAMBLE, PREAMBLE, 0xE0, 0xA2, 0x03, 0x00]);
-    }
-    assert_eq!(splitter.drops_logged, 1);
-    let ack = [PREAMBLE, PREAMBLE, 0xE0, 0xA2, OK, END];
-    assert_eq!(splitter.push(&ack).len(), 1);
-    splitter.push(&[PREAMBLE, PREAMBLE]);
-    splitter.push(&[0x11; 2000]);
-    assert_eq!(splitter.drops_logged, 2);
 }

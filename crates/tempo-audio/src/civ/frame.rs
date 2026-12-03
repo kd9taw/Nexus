@@ -468,4 +468,39 @@ mod tests {
         assert!(s.push(&reply[1..5]).is_empty());
         assert_eq!(s.push(&reply[5..]), vec![want]);
     }
+
+    /// The minimal case the bounded property (`prop_civ_an_unended_frame_is_bounded`) found:
+    /// `FE FE`, then 4,104 bytes with no `FD` in them. The splitter used to hold all of them, and
+    /// any number more; now it holds no more than [`MAX_HELD`]. A radio does not send this; a bus
+    /// with a fault, a wrong baud rate that never produces `FD`, or a network peer could.
+    #[test]
+    fn splitter_does_not_grow_without_bound_on_an_unended_frame() {
+        let mut body = vec![0u8; 101];
+        body.extend([48, 75, 163, 182, 20, 179, 108, 171, 233, 19, 193, 33, 165]);
+        let mut s = FrameSplitter::new();
+        s.push(&[PREAMBLE, PREAMBLE]);
+        for _ in 0..36 {
+            assert!(s.push(&body).is_empty());
+        }
+        assert!(s.buf.len() <= MAX_HELD, "holding {} bytes", s.buf.len());
+    }
+
+    /// A long burst of noise — open frames past the cap, new preambles cutting off old frames,
+    /// read after read — logs ONE drop, and a good frame after it ends the burst, so the next
+    /// burst logs one more.
+    #[test]
+    fn splitter_logs_one_drop_per_burst_of_noise() {
+        let mut s = FrameSplitter::new();
+        for _ in 0..50 {
+            s.push(&[PREAMBLE, PREAMBLE]);
+            s.push(&[0x11; 2000]);
+            s.push(&[PREAMBLE, PREAMBLE, 0xE0, 0xA2, 0x03, 0x00]);
+        }
+        assert_eq!(s.drops_logged, 1);
+        let ack = [PREAMBLE, PREAMBLE, 0xE0, 0xA2, OK, END];
+        assert_eq!(s.push(&ack).len(), 1);
+        s.push(&[PREAMBLE, PREAMBLE]);
+        s.push(&[0x11; 2000]);
+        assert_eq!(s.drops_logged, 2);
+    }
 }
