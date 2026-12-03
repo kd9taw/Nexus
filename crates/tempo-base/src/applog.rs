@@ -351,10 +351,10 @@ impl Sink {
         let line = format!(
             "{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}Z  {}  {}\n",
             level.tag(),
-            one_record(&redact(&mask_account(
-                &trim_build_paths(text),
+            one_record(&mask_account(
+                &redact(&trim_build_paths(text)),
                 &self.account
-            )))
+            ))
         );
         let Some(f) = self.file.as_mut() else {
             return;
@@ -627,6 +627,11 @@ fn fold(c: char) -> char {
 /// the operator's real name (`settings loaded from C:\Users\<name>\...`), and this is the file
 /// an operator is told is safe to attach to a public report. It is done here, in the one
 /// function every line passes through, so no call site has to remember.
+///
+/// ⚠️ IT RUNS AFTER [`redact`], never before. Masking first rewrites part of an identifier
+/// that holds the account name: for an account named `token`, `lotw-token=` became
+/// `lotw-<user>=`, the credential rule then no longer saw a credential's name, and the value
+/// went to the file in the clear.
 ///
 /// In this order, at each position:
 /// 1. **The home folder** (as [`Account`] resolved it), in either slash style, any case, on
@@ -1550,6 +1555,38 @@ mod tests {
         ];
         for (acct, line, want) in cases {
             assert_eq!(written(acct, &[line]), [want]);
+        }
+    }
+
+    /// Credential masking sees the line BEFORE the account rule rewrites any of it. An account
+    /// whose name is itself a credential word (`token`, `pass`) used to be masked first, so
+    /// `lotw-token=` became `lotw-<user>=`, which no longer reads as a credential's name, and
+    /// the value reached the file in the clear.
+    #[test]
+    fn a_credential_named_with_the_account_name_is_still_masked() {
+        let cases = [
+            (
+                account(&[("USER", "token"), ("HOME", "/home/token")]),
+                ["sync: lotw-token=SECRET123", "sync: qrz.token: SECRET123"],
+            ),
+            (
+                account(&[("USER", "pass"), ("HOME", "/home/pass")]),
+                ["sync: lotw-pass=SECRET123", "sync: eqsl pass: SECRET123"],
+            ),
+            (
+                account(&[("USER", "alex"), ("HOME", "/home/alex")]),
+                [
+                    "sync: alex-api-key=SECRET123",
+                    "sync: alex_token: SECRET123",
+                ],
+            ),
+        ];
+        for (acct, lines) in cases {
+            let leaked: Vec<String> = written(acct, &lines)
+                .into_iter()
+                .filter(|out| out.contains("SECRET123") || !out.contains(REDACTED))
+                .collect();
+            assert!(leaked.is_empty(), "reached the file unmasked: {leaked:?}");
         }
     }
 
