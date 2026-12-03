@@ -355,15 +355,15 @@ fn p7_two_identical_monitors_are_told_apart_by_position_then_name_deterministica
     let found = file.find(&three, "spots").unwrap();
     assert_eq!(found.origin, Origin::Moved);
     assert_eq!(found.placement.geom.x, 2000.0, "the same twin, by position");
-    // Twins both moved: the name breaks the tie.
+    // Twins both moved, and A is now first in set-up order: the name breaks the tie, not the order.
     let moved = vec![
-        screen(mon("B", 0.0, 500.0, 1920.0, 1080.0, 1.0)),
-        screen(mon("A", 1920.0, 500.0, 1920.0, 1080.0, 1.0)),
+        screen(mon("B", 1920.0, 500.0, 1920.0, 1080.0, 1.0)),
+        screen(mon("A", 0.0, 500.0, 1920.0, 1080.0, 1.0)),
     ];
     let a = file.find(&moved, "spots").unwrap();
     assert_eq!(
         (a.placement.geom.x, a.placement.geom.y),
-        (80.0, 600.0),
+        (2000.0, 600.0),
         "B, by name"
     );
     // And the answer is the same however the monitors are listed.
