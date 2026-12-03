@@ -228,14 +228,15 @@ impl RawAdif {
     }
 }
 
-/// Split an ADIF payload into raw records. Header (everything through `<EOH>`) is skipped.
+/// Split an ADIF payload into raw records. Header (everything through the `<EOH>` tag,
+/// [`crate::logbook::import::header_end`]) is skipped.
 ///
 /// Deliberately tolerant in the same ways `logbook::parse_adif` is — a declared length is
 /// attacker-controllable, so the scan uses saturating arithmetic and clamps rather than
 /// wrapping (a wrapped index walks backwards and hangs the process).
 pub fn split_records(adif: &str) -> Vec<RawAdif> {
-    let body = match adif.to_ascii_uppercase().find("<EOH>") {
-        Some(i) => &adif[i + 5..],
+    let body = match crate::logbook::import::header_end(adif.as_bytes()) {
+        Some(i) => &adif[i..],
         None => adif,
     };
     let mut out = Vec::new();
@@ -1364,6 +1365,24 @@ mod tests {
         // Control: a header is skipped and two records are two.
         let two = format!("hdr<EOH>\n{src}{src}");
         assert_eq!(split_records(&two).len(), 2);
+    }
+
+    /// The splitter finds the header end off its TAGS, never off the text `<EOH>`: a QRZ download
+    /// with no header whose first contact's note says `<EOH>` keeps that contact, and a header
+    /// (either case) still ends at its own tag.
+    #[test]
+    fn an_eoh_inside_a_value_does_not_cost_a_record() {
+        let body = "<CALL:4>W1AW<NOTES:5><EOH><EOR>\n<CALL:4>K1AB<EOR>\n";
+        for (what, text) in [
+            ("no header", body.to_string()),
+            ("a header", format!("QRZ download<EOH>\n{body}")),
+            ("a lowercase header", format!("QRZ download<eoh>\n{body}")),
+        ] {
+            let recs = split_records(&text);
+            assert_eq!(recs.len(), 2, "{what}");
+            assert_eq!(recs[0].get("CALL"), Some("W1AW"), "{what}");
+            assert_eq!(recs[0].get("NOTES"), Some("<EOH>"), "{what}");
+        }
     }
 
     #[test]

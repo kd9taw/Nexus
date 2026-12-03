@@ -99,6 +99,69 @@ fn the_tokenizer_reads_what_the_import_reads() {
     assert_eq!(calls, ["W1AW", "N0Y"]);
 }
 
+/// The shared header-end finder every reader asks: just after the first `<EOH>` TAG, in any
+/// case, a value's text never taken for it; `None` with no header. On bytes, so a log that is not
+/// UTF-8 is answered, and a head cut off inside a value is not a header.
+#[test]
+fn the_header_end_finder_reads_tags_not_text() {
+    assert_eq!(header_end(b"hdr<EOH>\n<CALL:4>W1AW<EOR>"), Some(8));
+    assert_eq!(header_end(b"hdr<eoh>\n<CALL:4>W1AW<EOR>"), Some(8));
+    assert_eq!(header_end(b"<CALL:4>W1AW<NOTES:5><EOH><EOR>"), None);
+    assert_eq!(header_end(b"<PROGRAMID:5><EOH><EOH>x"), Some(23));
+    assert_eq!(
+        header_end(b"\xc4\xe9\xea <PROGRAMID:2>\xe1\xe2<EOH>\n"),
+        Some(24)
+    );
+    assert_eq!(
+        header_end(b"<NOTES:40><EOH>"),
+        None,
+        "a value running past the end"
+    );
+    assert_eq!(header_end(b""), None);
+}
+
+/// A header field that states a longer length than its value has (a hand-edited header) jumps
+/// the walk past the real `<EOH>`. A text that opens with free text has a header by the ADIF rule,
+/// so when its walk reaches no `<EOH>` tag the header still ends at its first `<EOH>`: the records
+/// after it are read, as they were before the walk. A text that opens with `<` has no header, and
+/// a value's `<EOH>` there is still a value, leading blank lines or a byte-order mark included.
+#[test]
+fn a_header_length_that_overruns_does_not_swallow_the_records() {
+    let text = "Log\n<PROGRAMID:50>Nexus<EOH>\n<CALL:4>W1AW<BAND:3>20m<EOR>\n";
+    assert_eq!(
+        header_end(text.as_bytes()),
+        Some(text.find("<EOH>").unwrap() + 5)
+    );
+    let calls: Vec<String> = parse_adif(text).into_iter().map(|r| r.call).collect();
+    assert_eq!(calls, ["W1AW"]);
+    // Many records after it, so the overrun lands inside the body rather than past the end.
+    let many = format!(
+        "Log\n<PROGRAMID:50>Nexus<EOH>\n{}",
+        (0..20)
+            .map(|i| rec(&[("CALL", &format!("K{i}AA"))]))
+            .collect::<String>()
+    );
+    assert_eq!(parse_adif(&many).len(), 20);
+    // A stray `<` in the header's free text: the header's own fields stay out of the first record.
+    let stray = format!(
+        "a < b\n{}<EOH>\n{}",
+        tag("PROGRAMID", "X"),
+        rec(&[("CALL", "W1AW")])
+    );
+    let raw = adif_records(&stray);
+    assert_eq!(raw.records.len(), 1);
+    assert_eq!(
+        raw.records[0].fields,
+        vec![("CALL".to_string(), "W1AW".to_string())]
+    );
+    // Control: no header, a value saying `<EOH>` — after blank lines or a byte-order mark too.
+    for lead in ["", "\n\r\n ", "\u{feff}"] {
+        let text = format!("{lead}{}", rec(&[("CALL", "W1AW"), ("NOTES", "<EOH>")]));
+        assert_eq!(header_end(text.as_bytes()), None, "{lead:?}");
+        assert_eq!(parse_adif(&text).len(), 1, "{lead:?}");
+    }
+}
+
 /// An `<EOH>` that is a value's text is not the end of a header. A text with no header — one
 /// record as the log writes it, a download of records only — whose value says `<EOH>` used to be
 /// read as a header up to there, and the contact was lost without a word.

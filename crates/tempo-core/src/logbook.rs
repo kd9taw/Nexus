@@ -1991,9 +1991,10 @@ impl Logbook {
     /// non-UTF-8 log look empty and skip its own backup (see [`load`](Self::load)).
     fn backup_once(path: &Path, bytes: &[u8]) {
         // Protect only a file that actually carries records. The body is whatever follows
-        // `<EOH>` (the whole file when there is no header) — the same split `parse_adif` uses,
-        // so "has something to lose" here means exactly "the parser has something to read". A
-        // missing file (read → empty) and a header-only log both have an empty body and skip.
+        // `<EOH>` (the whole file when there is no header) — never less than `parse_adif`
+        // reads, so a file the parser has something to read in is always copied (see
+        // `body_after_eoh`). A missing file (read → empty) and a header-only log both have an
+        // empty body and skip.
         // "Empty" is ASCII whitespace only: a byte that is not valid UTF-8 is not whitespace,
         // it is content, and it is the case that must NOT skip.
         let body = body_after_eoh(bytes);
@@ -4801,12 +4802,23 @@ fn same_file_contents(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Everything after the ADIF header's `<EOH>` — i.e. the QSO records — or the whole slice
-/// when there is no header. Byte-level (and case-insensitive, as ADIF tags are) so it can
-/// answer "does this file carry records?" for a log whose text is NOT valid UTF-8: that
-/// question is what [`Logbook::backup_once`] gates on, and answering it on a decoded string
+/// What the safety-copy gates read as a log's records: the whole slice when it has no header
+/// ([`import::header_end`] finds no `<EOH>` tag), otherwise everything after the FIRST `<EOH>`
+/// text. Byte-level (and case-insensitive, as ADIF tags are) so it can answer "does this file
+/// carry records?" for a log whose text is NOT valid UTF-8: that question is what
+/// [`Logbook::backup_once`] and the pre-SQLite copy gate on, and answering it on a decoded string
 /// is what made a CP1253 log look empty and skip its own safety copy.
+///
+/// Deliberately the LARGER of two readings, never the parser's split. A header-less log whose
+/// note says `<EOH>` is all body (the copy the first-text reading used to skip). But where the
+/// walk loses step — a header field stating more bytes than it has — it can step over the real
+/// tag onto a later note's `<EOH>` and read an empty body in a file whose records follow the
+/// first `<EOH>`; that file had its copy before the walk, and a gate may only ever add copies.
+/// The walk's tag is never earlier than the first `<EOH>` text, so this body holds the walk's.
 fn body_after_eoh(bytes: &[u8]) -> &[u8] {
+    if import::header_end(bytes).is_none() {
+        return bytes;
+    }
     match bytes
         .windows(5)
         .position(|w| w.eq_ignore_ascii_case(b"<EOH>"))
@@ -10267,6 +10279,190 @@ mod tests {
         let _ = Logbook::load(&path);
         assert!(!bak.exists(), "an empty log needs no backup");
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// The backup gate reads a file's header end off its TAGS, never off the text `<EOH>`. A log
+    /// with no header whose last record was cut off mid-write — its note saying `<EOH>` — still
+    /// carries the contact before it: the parser reads that one, so the gate must protect it. A
+    /// substring search took the note for the end of a header, saw nothing after it, and skipped
+    /// the safety copy of a log with a contact in it.
+    #[test]
+    fn an_eoh_inside_a_value_does_not_make_a_log_look_empty_to_the_backup() {
+        let torn_tail = "<CALL:5>K2DEF<NOTES:5><EOH>";
+        for (what, text) in [
+            ("no header", adif_record(&rec("W1AW", "20m", 1)) + torn_tail),
+            (
+                "a header",
+                adif_header() + &adif_record(&rec("W1AW", "20m", 1)) + torn_tail,
+            ),
+            (
+                "a lowercase header",
+                "Some logger\n<eoh>\n".to_string()
+                    + &adif_record(&rec("W1AW", "20m", 1))
+                    + torn_tail,
+            ),
+        ] {
+            assert_eq!(parse_adif(&text).len(), 1, "{what}: the parser reads W1AW");
+            let path = scratch_adi();
+            let bak = path.with_extension("adi.bak");
+            let _ = std::fs::remove_file(&bak);
+            std::fs::write(&path, &text).unwrap();
+            let _ = Logbook::load(&path);
+            let backed_up = std::fs::read_to_string(&bak).ok();
+            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(&bak);
+            assert_eq!(
+                backed_up.as_deref(),
+                Some(text.as_str()),
+                "{what}: a log with a contact in it is backed up"
+            );
+        }
+        // Control: a lowercase `<eoh>` header with nothing after it is still an empty log.
+        assert!(body_after_eoh(b"Some logger\n<eoh>\n")
+            .iter()
+            .all(|b| b.is_ascii_whitespace()));
+        // And a header-less record whose note says `<EOH>` is all body.
+        let one = b"<CALL:4>W1AW<NOTES:5><EOH><EOR>\n";
+        assert_eq!(body_after_eoh(one), &one[..]);
+    }
+
+    /// The gate before the tag walk: the bytes after the FIRST `<EOH>` text, or the whole
+    /// slice when there is none, carry something that is not whitespace. Kept here as the oracle
+    /// the backup gate is held to — it must take every copy this took.
+    fn first_eoh_text_gate(bytes: &[u8]) -> bool {
+        let body = match bytes
+            .windows(5)
+            .position(|w| w.eq_ignore_ascii_case(b"<EOH>"))
+        {
+            Some(i) => &bytes[i + 5..],
+            None => bytes,
+        };
+        !body.iter().all(|b| b.is_ascii_whitespace())
+    }
+
+    /// A header field stating too long a length, and a torn last record whose note says `<EOH>`:
+    /// the stated length carries the tag walk past the real `<EOH>` and onto the note's, so the
+    /// walk reads an empty body. The first `<EOH>` text still has the W1AW record after it, the
+    /// gate before the walk took this copy, and it is the only copy there is — the parser reads
+    /// no contact from this file.
+    #[test]
+    fn a_header_length_that_overruns_onto_a_note_saying_eoh_is_still_backed_up() {
+        let record =
+            "<CALL:4>W1AW<BAND:3>20m<MODE:3>FT8<QSO_DATE:8>20260101<TIME_ON:6>000000<EOR>\n";
+        let text = (6..400)
+            .map(|n| format!("Log\n<PROGRAMID:{n}>Nexus<EOH>\n{record}<CALL:5>K2DEF<NOTES:5><EOH>"))
+            .find(|t| import::header_end(t.as_bytes()) == Some(t.len()))
+            .expect("some overrun lands the walk on the note's <EOH>");
+        assert!(first_eoh_text_gate(text.as_bytes()), "the old gate took it");
+
+        let path = scratch_adi();
+        let bak = path.with_extension("adi.bak");
+        let _ = std::fs::remove_file(&bak);
+        std::fs::write(&path, &text).unwrap();
+        let _ = Logbook::load(&path);
+        let backed_up = std::fs::read_to_string(&bak).ok();
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&bak);
+        assert_eq!(backed_up.as_deref(), Some(text.as_str()), "{text:?}");
+    }
+
+    mod backup_gate_props {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Pieces of an ADIF text: headers (well formed, lowercase, with a length that overruns
+        /// or falls short), records, values and notes that say `<EOH>`, torn tags, a byte-order
+        /// mark, a byte that is not UTF-8, and whitespace.
+        fn a_piece() -> impl Strategy<Value = Vec<u8>> {
+            prop_oneof![
+                prop::sample::select(vec![
+                    "Log\n",
+                    "Some logger",
+                    "<EOH>",
+                    "<eoh>",
+                    "<EOH>\n",
+                    "\n",
+                    " ",
+                    "\u{feff}",
+                    "<",
+                    ">",
+                    "<EOR>",
+                    "<CALL:4>W1AW",
+                    "<CALL:5>K2DEF",
+                    "<NOTES:5><EOH>",
+                    "<NOTES:5><eoh>",
+                    "<BAND:3>20m<MODE:3>FT8<EOR>\n",
+                    "<CALL:4>W1AW<BAND:3>20m<MODE:3>FT8<EOR>\n",
+                    "<12:30>",
+                    "Nexus",
+                ])
+                .prop_map(|s| s.as_bytes().to_vec()),
+                (
+                    prop::sample::select(vec!["PROGRAMID", "NOTES", "CALL", "ADIF_VER"]),
+                    0usize..90
+                )
+                    .prop_map(|(name, n)| format!("<{name}:{n}>").into_bytes()),
+                Just(vec![0xE9u8]),
+            ]
+        }
+
+        /// A log as a logger writes it — a header whose field may state any length (so it may
+        /// overrun into the records), then records, some with a note saying `<EOH>` — or any run
+        /// of [`a_piece`]s. The first shape is what reaches a stated length that lands the walk
+        /// on a later note's `<EOH>`; random pieces alone rarely line one up.
+        fn a_text() -> impl Strategy<Value = Vec<u8>> {
+            let record = (any::<bool>(), any::<bool>()).prop_map(|(note, lower)| {
+                let eoh = if lower { "<eoh>" } else { "<EOH>" };
+                let note = if note {
+                    format!("<NOTES:5>{eoh}")
+                } else {
+                    String::new()
+                };
+                format!("<CALL:4>W1AW<BAND:3>20m{note}<MODE:3>FT8<EOR>\n")
+            });
+            let logged = (
+                prop::option::of(0usize..200),
+                prop::collection::vec(record, 0..4),
+                prop::option::of(prop::sample::select(vec![
+                    "<CALL:5>K2DEF<NOTES:5><EOH>",
+                    "<CALL:5>K2DEF<NOTES:5><eoh>",
+                    "<CALL:5>K2D",
+                ])),
+            )
+                .prop_map(|(header, records, tail)| {
+                    let mut s = header
+                        .map(|n| format!("Log\n<PROGRAMID:{n}>Nexus<EOH>\n"))
+                        .unwrap_or_default();
+                    s.push_str(&records.concat());
+                    s.push_str(tail.unwrap_or(""));
+                    s.into_bytes()
+                });
+            prop_oneof![
+                logged,
+                prop::collection::vec(a_piece(), 0..24).prop_map(|p| p.concat()),
+            ]
+        }
+
+        proptest! {
+            /// The backup gate takes a copy whenever the gate before the tag walk did.
+            #[test]
+            fn prop_the_backup_gate_takes_every_copy_the_first_eoh_gate_took(
+                text in a_text(),
+                cut in any::<prop::sample::Index>(),
+                torn in any::<bool>(),
+            ) {
+                let mut bytes = text;
+                if torn && !bytes.is_empty() {
+                    bytes.truncate(cut.index(bytes.len() + 1));
+                }
+                let new = !body_after_eoh(&bytes).iter().all(|b| b.is_ascii_whitespace());
+                prop_assert!(
+                    !first_eoh_text_gate(&bytes) || new,
+                    "skipped a copy the old gate took: {:?}",
+                    String::from_utf8_lossy(&bytes)
+                );
+            }
+        }
     }
 
     /// ★ THE GREEK-WINDOWS DATA DESTROYER (operator report, 2026-08: a Greek Windows 11
