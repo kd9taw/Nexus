@@ -97,8 +97,13 @@ export function neededWidth(bar: HTMLElement): number {
 /** The bar's fit level (see the header). `words` is anything whose change re-words the bar (the
  *  language): the fit is taken again from level 0 when it changes. `max` is the last level there is:
  *  the global bar's six, or the one level of the second row (ShellBars `SectionRow`), which is fitted
- *  by the same rule. */
-export function useBarFit(bar: RefObject<HTMLElement>, words: string, max: number = FIT_MAX): number {
+ *  by the same rule. `onSettle` hears the level a fit ends at, before paint: the levels drawn on the
+ *  way up are only measured, and a thing that folds can keep what it holds open across them (the
+ *  row's timing panel) and decide only on the level that stays. It may hear one settle more than once
+ *  (while an update of a lower priority waits, every render hands this hook a new fit, and it settles
+ *  again), so it sets state only where that changes something: a set to the same value still renders
+ *  again, which settles again, with no end. */
+export function useBarFit(bar: RefObject<HTMLElement>, words: string, max: number = FIT_MAX, onSettle?: (level: number) => void): number {
   const [fit, setFit] = useState({ level: 0, pass: 0 })
   // What the last settled fit measured: the bar's width and what its content needed at that level.
   const settled = useRef('')
@@ -123,6 +128,7 @@ export function useBarFit(bar: RefObject<HTMLElement>, words: string, max: numbe
       return
     }
     settled.current = signature(el)
+    onSettle?.(fit.level)
   }, [bar, fit, max])
 
   // The bar or one of its children changed size: if that changed what was measured, fit again.
