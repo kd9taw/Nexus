@@ -23877,7 +23877,7 @@ button.cq-skiptx1.on {
   box-shadow: var(--sel-mark);
 }
 /* THE BAND CHIPS OF A BOARD'S FILTER ROW (components/BandFilterChips.tsx: the POTA/SOTA, Spots and Needed
-   boards). Every band from 160 m to 6 m is always there with how many the board holds on it; a band with
+   boards). Every band from 160 m to 6 m, and 2 m, is always there with how many the board holds on it; a band with
    none is DIMMED and still a button: faint ink and a dashed outline with no fill, so "empty" is a shape as
    well as a shade. A picked band keeps the selection's look whatever it holds. Both chip classes, one rule. */
 .band-chip-counted::after {

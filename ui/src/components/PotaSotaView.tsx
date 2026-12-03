@@ -467,7 +467,7 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     sortKey,
     sortAsc,
   )
-  // How many each band holds for the band chips (BandFilterChips): every band from 160 m to 6 m
+  // How many each band holds for the band chips (BandFilterChips): every band from 160 m to 6 m and 2 m
   // always has one, dimmed while nobody is on it. FACETED: every filter above but the band one
   // (programme, mode, place, Hide worked, Only new), so a click on a chip shows exactly as many
   // rows as it says.

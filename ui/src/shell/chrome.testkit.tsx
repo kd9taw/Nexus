@@ -53,6 +53,7 @@ interface BarsProps extends Partial<ShellTx> {
   onSetFrequency?: (dialMhz: number, band: string, mode: string) => void
   onStopRecording?: () => void
   tier?: Tier
+  cwReverse?: boolean
   onTierChange?: (t: Tier) => void
   onOpenGuide?: () => void
   onOpenWalk?: () => void
@@ -99,6 +100,7 @@ function chromeOf(p: BarsProps): ShellChrome {
     radio,
     link,
     tier,
+    cwReverse: p.cwReverse,
     bandPlan: p.bandPlan ?? [],
     radios: p.radios,
     radioPegged: p.radioPegged,

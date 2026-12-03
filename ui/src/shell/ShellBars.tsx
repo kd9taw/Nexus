@@ -123,6 +123,12 @@ function modeFamily(mode: string): string {
   // standing pill. That is the mode ladder's CWR→CW fallback landing honestly, and the pill is
   // telling the truth: the rig is not in reverse and cannot be. Silence there would be the
   // defect this line was removed for.
+  //
+  // The SPELLINGS of each, though, are one mode (#593), mapped as the rig link maps them
+  // (omnirig `OmniMode`: CW-U is the normal CW, CW-L the reverse; CI-V reads CW-R as CWR): a rig
+  // reporting its normal CW as CW-U agrees with CW, and CW-R / CW-L / CWL are all CWR.
+  if (m === 'CW-U' || m === 'CWU') return 'CW'
+  if (m === 'CW-R' || m === 'CW-L' || m === 'CWL') return 'CWR'
   if (m === 'RTTYR') return 'RTTY'
   return m
 }
@@ -143,6 +149,18 @@ export function modeMismatch(
   const rig = (rigMode ?? '').trim()
   if (!rigConfirmed || rig === '') return null
   return modeFamily(rig) === modeFamily(believed) ? null : rig.toUpperCase()
+}
+
+/** The mode the CW screen's section commands the rig to, for the bar's readout and its mismatch
+ * pill (#593): it mirrors the CW arm of the engine's section policy (tempo-app settings.rs
+ * `rig_mode_on_sideband`) and commands nothing. The keyers the rig keys itself (CAT, WinKeyer, the
+ * serial keyline) put it in its own CW, or CW-R with reverse CW on; the soundcard keyer keys a tone
+ * through a DATA mode on the LSB side below 10 MHz and the USB side above (`modeFamily` reads
+ * PKTLSB/PKTUSB as that side). `keyer` is the engine's own (`radio.cwKeyer`), 'cat' when absent as
+ * the engine's default is. */
+export function cwSectionMode(keyer: string | null | undefined, reverse: boolean | undefined, dialMhz: number): string {
+  if ((keyer ?? 'cat') === 'soundcard') return dialMhz < 10 ? 'LSB' : 'USB'
+  return reverse ? 'CW-R' : 'CW'
 }
 
 /** Format the clock offset as a signed seconds value, e.g. "+0.32s". */
@@ -592,14 +610,17 @@ export function GlobalBar() {
   // legitimately be somewhere else (it powered up in FM, or the operator turned the mode knob):
   // launch is a read-only act, so Nexus never commands the rig into agreement. Surface the
   // disagreement instead of printing the belief as if it were fact. Display only.
-  const rigModeMismatch = modeMismatch(radio.rigMode, radio.sideband, radio.rigConfirmed)
+  // On the CW screen the belief is the CW section's mode, not the phone sideband `radio.sideband`
+  // carries (#593: it printed USB there and flagged the rig's correct CW in red).
+  const believed = c.view === 'cw' ? cwSectionMode(radio.cwKeyer, c.cwReverse, radio.dialMhz) : radio.sideband
+  const rigModeMismatch = modeMismatch(radio.rigMode, believed, radio.rigConfirmed)
   // The TX/RX plate asks the arbiter the cockpit header's ON AIR sign asks. It keyed on the FT
   // slot flag alone, so a voice over, CW, a tune or a mic key held at the radio read RX in green
   // under a header saying ON AIR. Display only.
   const onAir = isOnAir(radio)
   const dial = dialParts(radio.dialMhz)
-  // The mode beside the dial: the FT screens' is the tier in use, every other screen's the sideband.
-  const dialMode = screen.ft ? c.tier : radio.sideband
+  // The mode beside the dial: the FT screens' is the tier in use, every other screen's the believed mode.
+  const dialMode = screen.ft ? c.tier : believed
   const catOk = radio.catOk
   return (
     <header className="shell-bar" ref={bar} data-fit={fit}>
@@ -672,7 +693,7 @@ export function GlobalBar() {
             className="topbar-rig-mode"
             title={t('topbar.rigMode.title', {
               rig: rigModeMismatch,
-              believed: radio.sideband,
+              believed,
             })}
           >
             {t('topbar.rigMode.chip', { mode: rigModeMismatch })}

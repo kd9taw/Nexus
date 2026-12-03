@@ -77,16 +77,17 @@ describe('the band row shows every band', () => {
     localStorage.removeItem('nexus.hiddenBands')
   })
 
-  it('160 m to 6 m in order, each with its count; the bands nobody is on are dimmed', async () => {
+  it('160 m to 6 m and 2 m in order, each with its count; the bands nobody is on are dimmed', async () => {
     api.getOtaSpots.mockImplementation(async (program: string) =>
-      program === 'POTA' ? [spot20m, spotOn(14_300, 'K2DEF'), spotOn(7_180, 'K3GHI')] : [],
+      program === 'POTA' ? [spot20m, spotOn(14_300, 'K2DEF'), spotOn(7_180, 'K3GHI'), spotOn(146_520, 'K4TWO')] : [],
     )
     render(<PotaSotaView snap={snap} onHunt={vi.fn()} onSnap={vi.fn()} />)
     await waitFor(() => expect(screen.queryByText('K1ABC')).not.toBeNull())
-    expect(bands().map((b) => b.dataset.band)).toEqual(['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m'])
+    expect(bands().map((b) => b.dataset.band)).toEqual(['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m'])
     const count = (band: string) => bands().find((b) => b.dataset.band === band)!.dataset.count
     expect(count('20m')).toBe('2')
     expect(count('40m')).toBe('1')
+    expect(count('2m')).toBe('1')
     expect(count('12m')).toBe('0')
     expect(bands().filter((b) => b.dataset.empty !== undefined).map((b) => b.dataset.band)).toEqual(['160m', '80m', '60m', '30m', '17m', '15m', '12m', '10m', '6m'])
     // The chip's name stays the band alone; the count is said by its title.

@@ -2,7 +2,7 @@
 //
 // A row used to offer only the bands with a spot on them right now (POTA/SOTA), so at night 12 m,
 // 10 m and 6 m vanished and the row looked broken. Now every board's row is the same
-// (features/myBands `bandChipRow`): 160 m to 6 m ALWAYS, in band order, each chip with how many rows
+// (features/myBands `bandChipRow`): 160 m to 6 m and 2 m ALWAYS, in band order, each chip with how many rows
 // the board's other filters let through on that band (faceted, so a click shows exactly that many);
 // a band with none is DIMMED (a dashed outline and faint ink, so it is not colour alone) and still
 // pickable. A picked band always has its chip.

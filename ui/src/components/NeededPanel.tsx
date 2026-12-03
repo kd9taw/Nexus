@@ -514,7 +514,7 @@ export function NeededPanel({
     filters.states.length > 0
 
   // How many alerts each band holds for the band chips (BandFilterChips): one list in band order,
-  // low to high (#506), 160 m to 6 m always there. FACETED: every filter but the band one, so a
+  // low to high (#506), 160 m to 6 m and 2 m always there. FACETED: every filter but the band one, so a
   // click on a chip shows exactly as many rows as it says.
   const bandCounts = useMemo(
     () => countByBand(filterAlerts(alerts, { ...filters, bands: [] }, query), (a) => a.band),
