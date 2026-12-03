@@ -122,8 +122,6 @@ fn read_all(reply: &str) -> Result<(), TestCaseError> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
-
     /// Each short reply reads back as the value it says.
     #[test]
     fn prop_rigctld_short_replies_round_trip(

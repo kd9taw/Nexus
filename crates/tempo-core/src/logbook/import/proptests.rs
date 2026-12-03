@@ -270,8 +270,6 @@ fn import_all(text: &str) {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 128, ..ProptestConfig::default() })]
-
     /// Every value a record carries is the value the import holds, however the file spells it,
     /// and the record's date and time are the ones it gave.
     #[test]

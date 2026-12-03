@@ -193,8 +193,6 @@ fn received(actions: &[Action]) -> Vec<&Message> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 128, ..ProptestConfig::default() })]
-
     /// A message the peer offers and sends is received as that message, however the bytes are
     /// cut on the way.
     #[test]

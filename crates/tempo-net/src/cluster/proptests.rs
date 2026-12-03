@@ -169,8 +169,6 @@ fn check_read(spot: &ClusterSpot) -> Result<(), TestCaseError> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
-
     /// A spot line reads back as the spot it says, however the node spaces it and in whatever
     /// case it writes the `DX de` prefix.
     #[test]

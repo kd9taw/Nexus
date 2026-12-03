@@ -184,8 +184,6 @@ fn read_info(dest: &str, info: &[u8]) -> Result<(), TestCaseError> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
-
     /// A UI frame decodes back to itself, and survives HDLC framing, bit stuffing and NRZI.
     #[test]
     fn prop_aprs_frames_round_trip(frame in a_frame(), pre in 1usize..4, post in 1usize..4) {

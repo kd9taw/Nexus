@@ -184,8 +184,6 @@ fn pieces<'a>(bytes: &'a [u8], cuts: &[prop::sample::Index]) -> Vec<&'a [u8]> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
-
     /// A frame's bytes parse back to the frame; a stream of frames, garbage between them and the
     /// controller's own echoes among them, splits back into the radio's frames however it is cut.
     #[test]

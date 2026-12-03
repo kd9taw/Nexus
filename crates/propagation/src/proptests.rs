@@ -251,8 +251,6 @@ const FIELDS: &[&str] = &[
 ];
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 128, ..ProptestConfig::default() })]
-
     /// A spot row in each feed's own shape reads back as the spot it says.
     #[test]
     fn prop_ota_spot_rows_round_trip(rows in prop::collection::vec(a_row(), 0..5)) {
@@ -410,8 +408,6 @@ mod live {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig { cases: 128, ..ProptestConfig::default() })]
-
         /// A reception report row reads back as the report it says.
         #[test]
         fn prop_pskr_xml_reports_round_trip(

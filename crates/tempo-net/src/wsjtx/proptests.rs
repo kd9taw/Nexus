@@ -294,8 +294,6 @@ fn a_datagram() -> impl Strategy<Value = Vec<u8>> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
-
     /// A Decode reads back as the values that were written.
     #[test]
     fn prop_wsjtx_decode_round_trips((id, decode) in a_decode()) {
