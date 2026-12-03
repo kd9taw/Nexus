@@ -700,6 +700,8 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("winlink_message",                RunsAtShack, "The shack's Winlink mailbox."),
     ("winlink_outbox_cancel",          RunsAtShack, "Takes a message back out of the shack's Winlink outbox."),
     ("winlink_session_status",         RunsAtShack, "The shack's Winlink session."),
+    ("windows_moved_to_this_screen",   RunsHere,    "How many of this computer's windows opened on this screen because their monitor is not attached."),
+    ("windows_to_reopen",              RunsHere,    "The windows on this computer that were open when Nexus last quit."),
     ("work_spot",                      RunsAtShack, "QSY to a spot with its mode and split; keys nothing."),
     ("work_spot_recall",               RunsAtShack, "Tunes the shack's rig to a saved memory and enters its section; keys nothing, arms nothing."),
     ("wrl_push_qso",                   RunsAtShack, "An upload from the shack, with its stored credential."),
