@@ -1259,6 +1259,8 @@ pub mod offer;
 mod one_row_tests;
 mod op;
 pub mod path_stamp;
+#[cfg(test)]
+mod plain_export_tests;
 pub mod query;
 pub mod reader;
 mod records;
@@ -2861,6 +2863,8 @@ pub enum ExportKind {
 pub struct Export {
     rule: ExportRule,
     out: String,
+    /// Each ADIF record for another logging program ([`adif_record_plain`]) and not the backup.
+    plain: bool,
 }
 
 /// An [`ExportKind`] with its bounds normalised once, before the first record.
@@ -2922,7 +2926,29 @@ impl Export {
             ),
             ExportKind::Selected(ids) => (ExportRule::Selected { ids }, adif_header()),
         };
-        Export { rule, out }
+        Export {
+            rule,
+            out,
+            plain: false,
+        }
+    }
+
+    /// An export of `kind` for ANOTHER logging program (#600): the same contacts, each ADIF record
+    /// in standard fields only ([`adif_record_plain`]). A CSV has no `APP_` fields, so is the same.
+    pub fn for_other_logger(kind: ExportKind) -> Export {
+        Export {
+            plain: true,
+            ..Export::new(kind)
+        }
+    }
+
+    /// `r` as this export writes an ADIF record.
+    fn record(&self, r: &QsoRecord) -> String {
+        if self.plain {
+            adif_record_plain(r)
+        } else {
+            adif_record_own_file(r)
+        }
     }
 
     /// Take the next record of the log, in log order: written if the export holds it.
@@ -2933,7 +2959,7 @@ impl Export {
         match &self.rule {
             ExportRule::Adif { from, to } => {
                 if in_range(*from, *to) {
-                    self.out.push_str(&adif_record_own_file(r));
+                    self.out.push_str(&self.record(r));
                 }
             }
             ExportRule::Csv { from, to } => {
@@ -2965,7 +2991,7 @@ impl Export {
                     .map(|o| o.trim().to_ascii_uppercase() == *want)
                     .unwrap_or(false);
                 if is_theirs {
-                    self.out.push_str(&adif_record_own_file(r));
+                    self.out.push_str(&self.record(r));
                 }
             }
             ExportRule::Activation {
@@ -2991,17 +3017,17 @@ impl Export {
                     one.ota.their_ref.as_deref(),
                 );
                 if theirs.len() < 2 {
-                    self.out.push_str(&adif_record_own_file(&one));
+                    self.out.push_str(&self.record(&one));
                     return;
                 }
                 for park in theirs {
                     one.ota.their_ref = Some(park);
-                    self.out.push_str(&adif_record_own_file(&one));
+                    self.out.push_str(&self.record(&one));
                 }
             }
             ExportRule::Selected { ids } => {
                 if r.id.is_some_and(|id| ids.contains(&id)) {
-                    self.out.push_str(&adif_record_own_file(r));
+                    self.out.push_str(&self.record(r));
                 }
             }
         }
@@ -3693,6 +3719,62 @@ pub fn adif_record_own_logger(r: &QsoRecord) -> String {
 /// with [`adif_record_own_log`].
 pub fn adif_record(r: &QsoRecord) -> String {
     adif_record_for(r, Audience::Outbound)
+}
+
+/// ★ One QSO for ANOTHER logging program (#600): the standard ADIF fields of
+/// [`adif_record_own_logger`] and nothing else — every application-defined field (`APP_…`) left
+/// out, Nexus's own and any an import carried in from elsewhere alike.
+///
+/// Built on the record a logging program on the operator's own machine is handed, because that
+/// is this file's audience ([`Audience::OwnFile`]): the private note goes, and a grid for the map
+/// only does not (the operator decision recorded on [`adif_record_own_logger`]). Every field a
+/// service is denied beyond those two is an `APP_` one, so it is gone here anyway. `COMMENT` goes
+/// on one line, as ADIF's String type has it, for a program that reads the standard strictly.
+/// A program that does not know an `APP_` field may say so for every record; this file gives it
+/// nothing to say. Loaded back into Nexus it matches the contacts it came from by call, band, mode
+/// and time ([`Logbook::import_adif`]), as any other logger's file does; what only the `APP_`
+/// fields carried (upload stamps, the record's id) is not in it, which is why the full export
+/// stays the backup.
+pub fn adif_record_plain(r: &QsoRecord) -> String {
+    let lined = r.comment.as_deref().map(one_line);
+    if let Some(std::borrow::Cow::Owned(c)) = lined {
+        let mut kept = r.clone();
+        kept.comment = Some(c);
+        return without_app_fields(&adif_record_own_logger(&kept));
+    }
+    without_app_fields(&adif_record_own_logger(r))
+}
+
+/// `rec` — one record as [`adif_record_for`] writes it — less every field whose name starts with
+/// `APP_`. Steps field by field on each tag's own length, so a value holding a `<` is never read
+/// as a tag.
+fn without_app_fields(rec: &str) -> String {
+    let mut out = String::with_capacity(rec.len());
+    let mut rest = rec;
+    while let Some(open) = rest.find('<') {
+        out.push_str(&rest[..open]);
+        let tag = &rest[open..];
+        let Some(close) = tag.find('>') else {
+            out.push_str(tag);
+            return out;
+        };
+        let mut spec = tag[1..close].split(':');
+        let name = spec.next().unwrap_or("");
+        let len = spec
+            .next()
+            .and_then(|n| n.parse::<usize>().ok())
+            .unwrap_or(0);
+        let Some(whole) = tag.get(..close + 1 + len) else {
+            out.push_str(tag);
+            return out;
+        };
+        if !name.to_ascii_uppercase().starts_with("APP_") {
+            out.push_str(whole);
+        }
+        rest = &tag[whole.len()..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// #163: the BAND a record goes out under when it is a CROSS-BAND split — a satellite contact,

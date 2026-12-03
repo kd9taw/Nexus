@@ -109,12 +109,15 @@ impl Source {
 
 /// The general logbook as `format` — `"csv"` (any case) for CSV, anything else ADIF — bounded to
 /// the QSOs starting in `[from_unix, to_unix]` (inclusive; absent = unbounded). The Logbook's
-/// Export button (`Logbook::adif_in_range` / `csv_in_range`).
+/// Export button (`Logbook::adif_in_range` / `csv_in_range`). `other_logger`: the ADIF is for
+/// another logging program, in standard fields only ([`Export::for_other_logger`], #600); a CSV is
+/// the same either way.
 pub fn export_logbook(
     from: &Source,
     format: &str,
     from_unix: Option<u64>,
     to_unix: Option<u64>,
+    other_logger: bool,
 ) -> Result<Exported, String> {
     let kind = match format.to_ascii_lowercase().as_str() {
         "csv" => ExportKind::Csv {
@@ -126,7 +129,7 @@ pub fn export_logbook(
             to: to_unix,
         },
     };
-    export_waiting(from, kind, EXPORT_WAIT)
+    export_written(from, export_of(kind, other_logger), EXPORT_WAIT)
 }
 
 /// The export range the Logbook's two date boxes give: `from` and `to` are `"YYYY-MM-DD"` UTC
@@ -179,8 +182,13 @@ pub fn export_for_activation(
 /// ADIF of exactly the contacts whose ids are `ids` — the rows the operator selected in the
 /// Logbook, as the ids the Logbook holds (`LoggedQso.id`) — in log order, each record as the
 /// whole-log export writes it. An id that does not parse is an ERROR, never silently dropped: a
-/// file short of a contact the operator picked is a wrong file.
-pub fn export_selected(from: &Source, ids: &[String]) -> Result<Exported, String> {
+/// file short of a contact the operator picked is a wrong file. `other_logger` as
+/// [`export_logbook`].
+pub fn export_selected(
+    from: &Source,
+    ids: &[String],
+    other_logger: bool,
+) -> Result<Exported, String> {
     let ids = ids
         .iter()
         .map(|id| {
@@ -188,7 +196,11 @@ pub fn export_selected(from: &Source, ids: &[String]) -> Result<Exported, String
                 .map_err(|()| format!("bad contact id {id:?}"))
         })
         .collect::<Result<HashSet<_>, String>>()?;
-    export_waiting(from, ExportKind::Selected(ids), EXPORT_WAIT)
+    export_written(
+        from,
+        export_of(ExportKind::Selected(ids), other_logger),
+        EXPORT_WAIT,
+    )
 }
 
 /// Every distinct operator in the log, uppercased and sorted (`Logbook::operators`) — the store
@@ -229,7 +241,20 @@ pub(crate) fn export_waiting(
     kind: ExportKind,
     wait: Duration,
 ) -> Result<Exported, String> {
-    let mut e = Export::new(kind);
+    export_written(from, Export::new(kind), wait)
+}
+
+/// The export `kind`: the backup that loads back into Nexus, or for another logging program.
+fn export_of(kind: ExportKind, other_logger: bool) -> Export {
+    if other_logger {
+        Export::for_other_logger(kind)
+    } else {
+        Export::new(kind)
+    }
+}
+
+/// [`export_waiting`], into the export `e` already made.
+fn export_written(from: &Source, mut e: Export, wait: Duration) -> Result<Exported, String> {
     let lacking = pass(from, wait, &mut |r| match from.as_written(r) {
         Some(written) => e.add(&written),
         None => e.add(r),
