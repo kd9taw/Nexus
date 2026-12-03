@@ -210,6 +210,9 @@ fn find_preamble(buf: &[u8]) -> Option<usize> {
 }
 
 #[cfg(test)]
+mod proptests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

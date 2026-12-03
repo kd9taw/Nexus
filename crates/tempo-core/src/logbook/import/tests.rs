@@ -99,6 +99,48 @@ fn the_tokenizer_reads_what_the_import_reads() {
     assert_eq!(calls, ["W1AW", "N0Y"]);
 }
 
+/// An `<EOH>` that is a value's text is not the end of a header. A text with no header — one
+/// record as the log writes it, a download of records only — whose value says `<EOH>` used to be
+/// read as a header up to there, and the contact was lost without a word.
+#[test]
+fn an_eoh_inside_a_value_is_not_the_end_of_a_header() {
+    let one = rec(&[("CALL", "A0A"), ("APP_X", "<EOH>"), ("BAND", "20m")]);
+    let read = parse_adif(&one);
+    assert_eq!(read.len(), 1, "the record is read");
+    assert_eq!(read[0].call, "A0A");
+    assert!(read[0]
+        .extra
+        .contains(&("APP_X".to_string(), "<EOH>".to_string())));
+    assert_eq!(read[0].band, "20m");
+
+    // Two records, the second's note saying `<eoh>`: both are read, the first one too.
+    let two = format!(
+        "{}{}",
+        rec(&[("CALL", "W1AW")]),
+        rec(&[("CALL", "K1ABC"), ("NOTES", "see <eoh> above")])
+    );
+    let calls: Vec<String> = parse_adif(&two).into_iter().map(|r| r.call).collect();
+    assert_eq!(calls, ["W1AW", "K1ABC"]);
+
+    // Positive control: a real header still ends at its `<EOH>`, and a header value that says
+    // `<EOH>` does not end it early.
+    let headed = format!(
+        "exported {}<EOH>\n{}",
+        tag("PROGRAMID", "<EOH>"),
+        rec(&[("CALL", "N0X")])
+    );
+    let raw = adif_records(&headed);
+    assert_eq!(
+        raw.header.list,
+        vec![("PROGRAMID".to_string(), "<EOH>".to_string())]
+    );
+    assert_eq!(raw.records.len(), 1);
+    assert_eq!(
+        raw.records[0].fields,
+        vec![("CALL".to_string(), "N0X".to_string())]
+    );
+}
+
 #[test]
 fn a_cut_value_is_noted_not_lost_silently() {
     // A length counted in characters over a two-byte character: the byte scan ends inside it.

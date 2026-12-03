@@ -209,8 +209,9 @@ pub fn parse_mqtt_report_payload(topic: &str, payload: &[u8], now: i64) -> Optio
     let mut spot = parse_mqtt_report(topic, now)?;
     if let Ok(v) = serde_json::from_slice::<serde_json::Value>(payload) {
         // `rp` (signal report, dB) — integer in practice; accept any JSON number.
+        // Finite as an `f32`: a number past its range casts to infinity.
         if let Some(rp) = v.get("rp").and_then(serde_json::Value::as_f64) {
-            spot.snr = Some(rp as f32);
+            spot.snr = Some(rp as f32).filter(|r| r.is_finite());
         }
         // `f` (Hz) → MHz — the exact spot frequency (lets a consumer land on the spot).
         if let Some(f_hz) = v.get("f").and_then(serde_json::Value::as_f64) {
@@ -225,6 +226,19 @@ pub fn parse_mqtt_report_payload(topic: &str, payload: &[u8], now: i64) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A signal report too large for an `f32` is no report: `1e306` cast to `f32` is infinity,
+    /// which then sits in every average the nowcast takes. The spot is kept, without an SNR.
+    #[test]
+    fn an_snr_that_is_not_finite_is_no_snr() {
+        let topic = "pskr/filter/v2/20m/FT8/K1ABC/W9XYZ/FN42/EN52/291/291";
+        let spot = parse_mqtt_report_payload(topic, br#"{"rp":1e306,"f":14074000}"#, 0).unwrap();
+        assert_eq!(spot.snr, None);
+        assert_eq!(spot.freq_mhz, Some(14.074));
+        // Positive control.
+        let ok = parse_mqtt_report_payload(topic, br#"{"rp":-12}"#, 0).unwrap();
+        assert_eq!(ok.snr, Some(-12.0));
+    }
 
     #[test]
     fn topics_cover_both_directions() {

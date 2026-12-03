@@ -38,6 +38,12 @@ native-tls = { version = "0.2", optional = true }
 # The HTTP/1.1 response parser for that one request (already in the tree via hyper).
 httparse = { version = "1", optional = true }
 
+[dev-dependencies]
+# The property tests of the parsers of outside data (PSK Reporter reports, POTA/SOTA/WWFF spot JSON,
+# cty.dat): no input a feed sends may panic a parser. Already a dev-dependency of js8, tempo-core,
+# tempo-net and tempo-sstv, at the same version, so nothing new enters the lock.
+proptest = "1"
+
 [features]
 default = []
 live = ["dep:reqwest", "dep:quick-xml", "dep:tempo-core", "dep:native-tls", "dep:httparse"]

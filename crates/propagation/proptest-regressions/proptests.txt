@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 2515b17918f213af703bf3e3f046bd27780cfd9bc06053f7025b089997d78a4b # shrinks to rows = [Row { activator: "A0A", reference: "A-0000", name: "A", freq: 1, mode: "0", spotter: "AA0", comment: "a", lat: 0.0, lon: 102.40141221384967, time: (2000, 1, 1, 0, 0, 0) }]
+cc 21e8739991c19fb370cac5a42232d51650e1ab4f293b49b8a6c58eeeb31b410f # shrinks to rows = [Row { activator: "00A", reference: "A-0000", name: "A", freq: 1, mode: "A", spotter: "0A0", comment: "ೝ", lat: 0.0, lon: 0.0, time: (2000, 1, 1, 0, 0, 0) }], odd = [(Index(0), "frequency", String("1e999"))]
+cc 0b667c011864038a43e304eb325f3eaeb3037d97e7d7d9228af0682f07abc106 # shrinks to f = "14074000", snr = "inf", damages = []
+cc 452434039db5c8eb9e90e5a6674f9c4f7c18fc8d0ad554c6eaa3747e671bff07 # shrinks to band = B160, topic_damage = [], payload_damage = [], f = Null, rp = Number(1e+306), raw = [], use_raw = false

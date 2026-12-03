@@ -1968,6 +1968,7 @@ version = "0.1.0"
 dependencies = [
  "httparse",
  "native-tls",
+ "proptest",
  "quick-xml",
  "reqwest",
  "serde",
@@ -2878,6 +2879,7 @@ dependencies = [
  "libc",
  "png",
  "propagation",
+ "proptest",
  "rustfft",
  "serde_json",
  "serialport",
