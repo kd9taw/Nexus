@@ -50,6 +50,7 @@ use tempo_app::settings::{
     CwKeyerBackend, DecoderStyle, ExperienceLevel, LicenseClass, OperatingMode, RadioProfile,
     RadioSwitchPolicy, Settings, SpecialOp, SplitMode, SubReadMode,
 };
+use tempo_core::applog::redact_credentials;
 
 /// The file's format number. Bumped only when a reader would misread the new shape.
 const REPORT_FORMAT: u32 = 1;
@@ -406,7 +407,7 @@ fn experience(e: Option<ExperienceLevel>) -> Safe {
 }
 
 const PTT_METHODS: &[&str] = &["cat", "rts", "dtr", "vox", "none"];
-const RIG_CONNS: &[&str] = &["serial", "network", "omnirig", "tci", "usb"];
+const RIG_CONNS: &[&str] = &["serial", "network", "icomlan", "omnirig", "tci"];
 const LINE_STATES: &[&str] = &["auto", "low", "high", "untouched"];
 const HANDSHAKES: &[&str] = &["auto", "none", "hardware", "xonxoff"];
 const TX_AUDIO: &[&str] = &["front", "rear"];
@@ -511,6 +512,14 @@ fn rig_name(model: u32) -> Option<&'static str> {
 
 fn row_value<T>(row: &Row<T>, of: &T) -> String {
     (row.2)(of).show()
+}
+
+/// One radio row's value by its key, so the summary cannot pick the wrong row if the list moves.
+fn radio_value(key: &str, r: &RadioProfile) -> String {
+    RADIO_ROWS
+        .iter()
+        .find(|row| row.0 == key)
+        .map_or_else(|| "unknown".into(), |row| row_value(row, r))
 }
 
 // ── The scrubber ─────────────────────────────────────────────────────────────────────────────
@@ -688,16 +697,27 @@ impl<'a> Scrubber<'a> {
         o
     }
 
-    /// The account and computer name as words anywhere else.
+    /// The account and computer name as words anywhere else; for an account name with a space
+    /// in it (`Jane Doe`), the whole name first and then each part of it, so a line that split
+    /// the name still loses both halves.
     fn names(&mut self, s: &str) -> String {
         let mut out = s.to_string();
-        for (name, with) in [
-            (self.id.account.as_deref(), "<user>"),
-            (self.id.computer.as_deref(), "<computer>"),
-        ] {
-            let Some(name) = name.map(str::trim) else {
-                continue;
-            };
+        let account = self.id.account.as_deref().map(str::trim);
+        let mut names: Vec<(&str, &str)> = Vec::new();
+        names.extend(account.map(|a| (a, "<user>")));
+        names.extend(
+            account
+                .into_iter()
+                .flat_map(str::split_whitespace)
+                .map(|part| (part, "<user>")),
+        );
+        names.extend(
+            self.id
+                .computer
+                .as_deref()
+                .map(|c| (c.trim(), "<computer>")),
+        );
+        for (name, with) in names {
             if name.chars().count() < 3 {
                 continue;
             }
@@ -1162,10 +1182,10 @@ fn generic_home_paths(s: &str) -> (String, u64) {
 /// If a home-folder head starts at `i`, how many bytes before `i` belong to it (a drive letter
 /// and colon, or `/mnt/c`) and where the account segment starts.
 fn home_marker(s: &str, i: usize) -> Option<(usize, usize)> {
-    let rest = s[i..].as_bytes();
+    let rest = &s.as_bytes()[i..];
     let starts =
         |pat: &[u8]| rest.len() >= pat.len() && rest[..pat.len()].eq_ignore_ascii_case(pat);
-    let bb = s[..i].as_bytes();
+    let bb = &s.as_bytes()[..i];
     let n = bb.len();
     let drive = if n >= 2
         && bb[n - 1] == b':'
@@ -1338,157 +1358,8 @@ fn replace_labelled_coordinates(s: &str) -> (String, u64) {
 
 // ── Credential rules (the log writer's, re-applied) ──────────────────────────────────────────
 
+/// The placeholder the log writer's credential rule writes; counted to fill `credentials`.
 const REDACTED: &str = "<redacted>";
-
-/// The log writer's identifier endings that mean "what follows is a credential"
-/// (`tempo_base::applog`). Matched on the whole identifier, normalised.
-pub(crate) const SENSITIVE_SUFFIXES: [&str; 13] = [
-    "password",
-    "passwd",
-    "pwd",
-    "pass",
-    "token",
-    "secret",
-    "apikey",
-    "key",
-    "credential",
-    "credentials",
-    "auth",
-    "authorization",
-    "cookie",
-];
-
-/// Whether an identifier names a credential (`api_key`, `api-key` and `apiKey` alike).
-pub(crate) fn is_sensitive_name(ident: &str) -> bool {
-    let flat: String = ident
-        .chars()
-        .filter(|c| *c != '_' && *c != '-')
-        .collect::<String>()
-        .to_ascii_lowercase();
-    SENSITIVE_SUFFIXES.iter().any(|s| flat.ends_with(s))
-}
-
-/// The three credential shapes the log writer masks: `<sensitive-identifier><=|:> value`,
-/// `Bearer`/`Basic <value>`, and a URL's `//user:password@host`.
-fn redact_credentials(line: &str) -> String {
-    let c: Vec<char> = line.chars().collect();
-    let mut out = String::with_capacity(line.len());
-    let mut i = 0;
-    while i < c.len() {
-        if c[i] == '/' && i + 1 < c.len() && c[i + 1] == '/' {
-            if let Some(at) = userinfo_end(&c, i + 2) {
-                out.push_str("//");
-                let mut j = i + 2;
-                while j < at && c[j] != ':' {
-                    out.push(c[j]);
-                    j += 1;
-                }
-                if j < at {
-                    out.push(':');
-                    out.push_str(REDACTED);
-                }
-                i = at;
-                continue;
-            }
-        }
-        if !(c[i].is_ascii_alphabetic() || c[i] == '_') {
-            out.push(c[i]);
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while i < c.len() && (c[i].is_ascii_alphanumeric() || c[i] == '_' || c[i] == '-') {
-            i += 1;
-        }
-        let word: String = c[start..i].iter().collect();
-        out.push_str(&word);
-        let lower = word.to_ascii_lowercase();
-        if lower == "bearer" || lower == "basic" {
-            let mut j = i;
-            while j < c.len() && c[j] == ' ' {
-                j += 1;
-            }
-            if j > i && j < c.len() && !c[j].is_whitespace() {
-                out.extend(c[i..j].iter());
-                while j < c.len() && !c[j].is_whitespace() {
-                    j += 1;
-                }
-                out.push_str(REDACTED);
-                i = j;
-                continue;
-            }
-        }
-        if !is_sensitive_name(&lower) {
-            continue;
-        }
-        let mut j = i;
-        while j < c.len() && c[j] == ' ' {
-            j += 1;
-        }
-        if j >= c.len() || (c[j] != '=' && c[j] != ':') {
-            continue;
-        }
-        j += 1;
-        while j < c.len() && c[j] == ' ' {
-            j += 1;
-        }
-        out.extend(c[i..j].iter());
-        i = j;
-        if i >= c.len() {
-            continue;
-        }
-        if c[i] == '"' || c[i] == '\'' {
-            let quote = c[i];
-            i += 1;
-            while i < c.len() && c[i] != quote {
-                i += 1;
-            }
-            if i < c.len() {
-                i += 1;
-            }
-            out.push(quote);
-            out.push_str(REDACTED);
-            out.push(quote);
-        } else {
-            let vstart = i;
-            while i < c.len() && !matches!(c[i], ' ' | '\t' | ',' | '&' | ';' | ')') {
-                i += 1;
-            }
-            let val: String = c[vstart..i].iter().collect();
-            let vl = val.to_ascii_lowercase();
-            if vl == "bearer" || vl == "basic" {
-                out.push_str(&val);
-                let mut j = i;
-                while j < c.len() && c[j] == ' ' {
-                    j += 1;
-                }
-                out.extend(c[i..j].iter());
-                i = j;
-                while i < c.len() && !c[i].is_whitespace() {
-                    i += 1;
-                }
-                if i > j {
-                    out.push_str(REDACTED);
-                }
-            } else {
-                out.push_str(REDACTED);
-            }
-        }
-    }
-    out
-}
-
-fn userinfo_end(c: &[char], from: usize) -> Option<usize> {
-    let mut j = from;
-    while j < c.len() {
-        match c[j] {
-            '@' => return Some(j),
-            '/' | ' ' | '\t' | '"' | '\'' => return None,
-            _ => j += 1,
-        }
-    }
-    None
-}
 
 // ── Reading: the only files this module opens ────────────────────────────────────────────────
 
@@ -2205,10 +2076,10 @@ fn summary_text(g: &Gathered, o: &ReportOptions) -> String {
                 l.push(format!("radio-{n}: {name} (hamlib {}){mark}", r.rig_model));
                 l.push(format!(
                     "radio-{n}-cat: {}, {}",
-                    row_value(&RADIO_ROWS[2], r),
-                    row_value(&RADIO_ROWS[3], r)
+                    radio_value("cat", r),
+                    radio_value("baud", r)
                 ));
-                l.push(format!("radio-{n}-ptt: {}", row_value(&RADIO_ROWS[4], r)));
+                l.push(format!("radio-{n}-ptt: {}", radio_value("ptt", r)));
             }
         }
         None => l.push("radios-configured: unknown".into()),
@@ -2434,16 +2305,18 @@ pub(crate) fn save_into(
 
 // ── The commands ─────────────────────────────────────────────────────────────────────────────
 
-/// The report the window has open: one at a time, in memory only, replaced by the next build.
-fn held() -> &'static Mutex<Option<Arc<Mutex<Gathered>>>> {
-    static HELD: OnceLock<Mutex<Option<Arc<Mutex<Gathered>>>>> = OnceLock::new();
+/// The report the window has open, by its id: one at a time, in memory only, replaced by the
+/// next build. The id sits beside the report so finding it never waits on a render that holds it.
+type Held = Option<(u64, Arc<Mutex<Gathered>>)>;
+
+fn held() -> &'static Mutex<Held> {
+    static HELD: OnceLock<Mutex<Held>> = OnceLock::new();
     HELD.get_or_init(|| Mutex::new(None))
 }
 
 fn held_report(id: u64) -> Result<Arc<Mutex<Gathered>>, String> {
-    let held = held().lock().unwrap_or_else(|p| p.into_inner());
-    match held.as_ref() {
-        Some(g) if g.lock().unwrap_or_else(|p| p.into_inner()).id == id => Ok(Arc::clone(g)),
+    match held().lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        Some((held_id, g)) if *held_id == id => Ok(Arc::clone(g)),
         _ => Err("This report was replaced by a newer one. Open Report a problem again.".into()),
     }
 }
@@ -2535,7 +2408,7 @@ pub(crate) async fn problem_report_build(
     let facts = this_computer_facts(app.package_info().version.to_string(), drives);
     let paths = Paths::for_data_dir(&crate::local_data_dir());
     let (g, report) = build(engine, Arc::new(Disk), paths, facts, context, options).await?;
-    *held().lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(Mutex::new(g)));
+    *held().lock().unwrap_or_else(|p| p.into_inner()) = Some((g.id, Arc::new(Mutex::new(g))));
     Ok(report)
 }
 

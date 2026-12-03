@@ -5,6 +5,7 @@
 use super::*;
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
+use tempo_core::applog::is_sensitive_name;
 
 const HOME: &str = "/home/qzxacct";
 
@@ -496,6 +497,16 @@ fn home_folder_account_and_computer_name_never_appear() {
             assert!(!out.contains(gone), "{gone} in {out:?}");
         }
     }
+    // An account name with a space: the whole name, and each part where a line split it.
+    let spaced = Identity {
+        home: Some("C:\\Users\\Qzxjane Qzxdoe".into()),
+        account: Some("Qzxjane Qzxdoe".into()),
+        ..identity()
+    };
+    let mut s = Scrubber::new(&spaced, false);
+    let out = s.scrub("signed in as Qzxjane Qzxdoe\nby qzxjane at D:\\Qzxdoe\\logs");
+    assert_eq!(out, "signed in as <user>\nby <user> at D:\\<user>\\logs");
+    assert_eq!(s.removed.user_paths, 3);
 }
 
 /// PROMISE 6. With "Include my callsign" off the configured call appears in none of its forms;
@@ -1106,6 +1117,12 @@ fn the_file_has_the_designed_layout_and_the_form_fields_stand_alone() {
     assert!(
         r.text
             .contains("radio-1: Icom IC-7300 (hamlib 3073) (in use)"),
+        "{}",
+        r.text
+    );
+    assert!(
+        r.text
+            .contains("radio-1-cat: serial, 38400\nradio-1-ptt: vox\n"),
         "{}",
         r.text
     );
