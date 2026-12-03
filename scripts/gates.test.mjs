@@ -107,7 +107,8 @@ test('the browser shard matrix and the shard count it passes agree', () => {
 });
 
 // The desktop probes are dealt over a matrix the same way (scripts/browser-probe --desktop-shard
-// <n> <of> takes index % of == n), with the same two statements of one count and the same
+// <n> <of> runs list n of its DESKTOP_SHARDS, and refuses an <of> other than their number or 1),
+// with the same two statements of one count (three, with the table's length) and the same
 // silent failure if they drift: a matrix of three passing <of> 2 runs shard 0 twice and a matrix
 // of two passing <of> 3 runs a third of the probes in no job.
 test('the desktop probe shard matrix and the shard count it passes agree', () => {
@@ -129,6 +130,51 @@ test('the desktop probe shard matrix and the shard count it passes agree', () =>
       'probes would run in no job, or twice',
   );
   assert.deepEqual(shards, shards.map((_, index) => index), 'shards must be 0..n-1 with no gaps');
+  assert.equal(
+    desktopDeal(fs.readFileSync(PROBE, 'utf8')).shards.length,
+    shards.length,
+    'scripts/browser-probe DESKTOP_SHARDS must hold one list of scenario names per matrix shard',
+  );
+});
+
+// The desktop probes are dealt BY NAME: scripts/browser-probe's DESKTOP_SHARDS is one list of scenario names per
+// shard, and DESKTOP_ALL is every scenario --desktop admits. A scenario in no list runs in no CI job with every shard
+// green; one in two lists runs twice; a name in a list that DESKTOP_ALL does not admit is refused by --desktop and
+// turns its shard red. So the lists must hold every admitted scenario exactly once, and nothing else.
+const PROBE = path.join(ROOT, 'scripts', 'browser-probe');
+function desktopDeal(text) {
+  const all = text.match(/^DESKTOP_ALL=\(([^)]*)\)/m);
+  const table = text.match(/^DESKTOP_SHARDS=\(([^)]*)\)/m);
+  assert.ok(all, 'scripts/browser-probe must declare DESKTOP_ALL=( ... )');
+  assert.ok(table, 'scripts/browser-probe must declare DESKTOP_SHARDS=( ... )');
+  const body = table[1].split('\n').map(l => l.replace(/#.*/, '')).join('\n');
+  return {
+    all: all[1].split(/\s+/).filter(Boolean),
+    shards: [...body.matchAll(/"([^"]*)"/g)].map(m => m[1].split(/\s+/).filter(Boolean)),
+  };
+}
+function dealProblems({ all, shards }) {
+  const seen = new Map();
+  shards.forEach((names, i) => names.forEach(n => seen.set(n, [...(seen.get(n) ?? []), i])));
+  return [
+    ...all.filter(n => !seen.has(n)).map(n => `${n} is in no shard`),
+    ...[...seen].filter(([, at]) => at.length > 1).map(([n, at]) => `${n} is in shards ${at.join(' and ')}`),
+    ...[...seen.keys()].filter(n => !all.includes(n)).map(n => `${n} is dealt but not in DESKTOP_ALL`),
+    ...shards.flatMap((names, i) => (names.length ? [] : [`shard ${i} is empty`])),
+  ];
+}
+test('the desktop shard table deals every scenario exactly once', () => {
+  const text = fs.readFileSync(PROBE, 'utf8');
+  const deal = desktopDeal(text);
+  assert.deepEqual(dealProblems(deal), []);
+  // The controls, each on a copy of the real table: the check must name an omission, a duplicate and a stranger.
+  const [first, second] = [deal.shards[0][0], deal.shards[1][0]];
+  const omit = { all: deal.all, shards: deal.shards.map(s => s.filter(n => n !== first)) };
+  assert.ok(dealProblems(omit).includes(`${first} is in no shard`), `an omitted ${first} must be named: ${dealProblems(omit)}`);
+  const twice = { all: deal.all, shards: deal.shards.map((s, i) => (i === 1 ? [...s, first] : s)) };
+  assert.ok(dealProblems(twice).includes(`${first} is in shards 0 and 1`), `a duplicated ${first} must be named: ${dealProblems(twice)}`);
+  const stranger = { all: deal.all.filter(n => n !== second), shards: deal.shards };
+  assert.ok(dealProblems(stranger).includes(`${second} is dealt but not in DESKTOP_ALL`), dealProblems(stranger).join('; '));
 });
 
 // One job's text out of ci.yml, from its id to the next job's.
