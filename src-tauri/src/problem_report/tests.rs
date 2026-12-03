@@ -1,4 +1,4 @@
-//! Report a problem's promises, each a test (the design's acceptance list, §6). Every value here
+//! What Report a problem guarantees, one test for each guarantee. Every value here
 //! is invented: test calls in the repo's fixture style, an account `qzxacct`, a computer
 //! `QZXHOST-PC`, documentation addresses (203.0.113.0/24, 2001:db8::/32) and example.org hosts.
 
@@ -279,7 +279,7 @@ fn shown_plainly(pointer: &str) -> bool {
             && (pointer.ends_with("/audioIn") || pointer.ends_with("/audioOut")))
 }
 
-/// ⭐ PROMISE 1. Every string in Settings set to its own marker, every tick-box on: no marker in
+/// ⭐ THE CANARY. Every string in Settings set to its own marker, every tick-box on: no marker in
 /// what the window gets except those of the fields shown plainly.
 #[test]
 fn the_canary_no_settings_text_reaches_the_report_but_the_allowed() {
@@ -353,7 +353,7 @@ fn contains_marker(hay: &str, marker: &str) -> bool {
 
 // ── 2, 3. The allow-list ─────────────────────────────────────────────────────────────────────
 
-/// PROMISE 2. No allow-listed field's name ends in one of the log module's sensitive endings.
+/// No allow-listed field's name ends in one of the log module's sensitive endings.
 #[test]
 fn no_allow_listed_field_is_named_like_a_credential() {
     // Control: the check bites.
@@ -378,7 +378,7 @@ fn no_allow_listed_field_is_named_like_a_credential() {
     }
 }
 
-/// PROMISE 3. Every allow-listed row shows a switch, a number or a fixed word — never the text it
+/// Every allow-listed row shows a switch, a number or a fixed word — never the text it
 /// was given. Each row's field is real (a renamed field cannot leave a stale row behind), and a
 /// free-text field read through [`word`] can only answer a word written in this module.
 #[test]
@@ -426,7 +426,7 @@ fn the_allow_list_shows_only_switches_numbers_and_fixed_words() {
 
 // ── 4–8. The scrub rules, table-driven ───────────────────────────────────────────────────────
 
-/// PROMISE 4. Each credential shape, and the literal ClubLog and Cloudlog keys, come out masked.
+/// Each credential shape, and the literal ClubLog and Cloudlog keys, come out masked.
 #[test]
 fn credential_shapes_and_the_settings_secrets_never_survive() {
     let cases: &[(&str, &str)] = &[
@@ -458,7 +458,7 @@ fn credential_shapes_and_the_settings_secrets_never_survive() {
     assert_eq!(removed.credentials, 0);
 }
 
-/// PROMISE 5. The home folder and the account name, in each system's path shape and as a bare
+/// The home folder and the account name, in each system's path shape and as a bare
 /// word, and the computer's name, never appear.
 #[test]
 fn home_folder_account_and_computer_name_never_appear() {
@@ -509,7 +509,7 @@ fn home_folder_account_and_computer_name_never_appear() {
     assert_eq!(s.removed.user_paths, 3);
 }
 
-/// PROMISE 6. With "Include my callsign" off the configured call appears in none of its forms;
+/// With "Include my callsign" off the configured call appears in none of its forms;
 /// on, it appears and other calls still do not.
 #[test]
 fn my_callsign_is_masked_in_every_form_unless_ticked_in() {
@@ -543,7 +543,7 @@ fn my_callsign_is_masked_in_every_form_unless_ticked_in() {
     assert!(!out.contains("W1AW"), "another call is still masked: {out}");
 }
 
-/// PROMISE 7. Two other calls get two numbers and each keeps its own; mode and rig names that
+/// Two other calls get two numbers and each keeps its own; mode and rig names that
 /// look like calls are left alone.
 #[test]
 fn other_calls_are_numbered_and_the_keep_list_is_not_masked() {
@@ -570,7 +570,7 @@ fn other_calls_are_numbered_and_the_keep_list_is_not_masked() {
     }
 }
 
-/// PROMISE 8. Grids cut to 4, coordinates removed, public addresses and host names masked, the
+/// Grids cut to 4, coordinates removed, public addresses and host names masked, the
 /// loopback and home-network ones kept.
 #[test]
 fn location_and_addresses_are_cut_or_masked_and_local_ones_kept() {
@@ -616,7 +616,7 @@ fn location_and_addresses_are_cut_or_masked_and_local_ones_kept() {
 
 // ── 9. Every section through the one scrubber ────────────────────────────────────────────────
 
-/// PROMISE 9. A marker planted in every section's source comes out of none of them: a section
+/// A marker planted in every section's source comes out of none of them: a section
 /// rendered without the scrubber fails here. The Settings section has no text source to plant in
 /// (its rows can only show a [`Safe`]; promises 1 and 3), so it is the one listed exception.
 #[test]
@@ -688,7 +688,7 @@ fn every_section_passes_through_the_one_scrubber() {
 
 // ── 10. Only the listed files ────────────────────────────────────────────────────────────────
 
-/// PROMISE 10. With a logbook, ALL.TXT and recordings full of markers in the data folder, none
+/// With a logbook, ALL.TXT and recordings full of markers in the data folder, none
 /// is opened and none of their text appears; every path opened is one [`Paths`] lists.
 #[test]
 fn opens_only_the_listed_files() {
@@ -748,7 +748,7 @@ fn opens_only_the_listed_files() {
 
 // ── 11. The counts are the replacements ──────────────────────────────────────────────────────
 
-/// PROMISE 11. Each kind's count equals the replacements made: known input, known counts, and
+/// Each kind's count equals the replacements made: known input, known counts, and
 /// for the kinds with their own placeholder, the placeholders the output gained.
 #[test]
 fn removed_counts_equal_the_replacements_made() {
@@ -811,7 +811,7 @@ fn tree(dir: &Path) -> Vec<(PathBuf, u64, Option<SystemTime>)> {
     out
 }
 
-/// PROMISE 12. Building and re-rendering with every tick-box writes no file, in the data folder
+/// Building and re-rendering with every tick-box writes no file, in the data folder
 /// or Downloads; only the save does, and it writes one. And the module has no network code.
 #[test]
 fn nothing_is_written_until_save_and_nothing_is_sent() {
@@ -866,7 +866,7 @@ fn nothing_is_written_until_save_and_nothing_is_sent() {
     }
 }
 
-/// PROMISE 13. The saved bytes equal the previewed text for the same tick-boxes, for each
+/// The saved bytes equal the previewed text for the same tick-boxes, for each
 /// combination of them.
 #[test]
 fn the_saved_file_is_the_preview_byte_for_byte() {
@@ -914,7 +914,7 @@ fn the_saved_file_is_the_preview_byte_for_byte() {
 
 // ── 16. No Engine lock across a file read ────────────────────────────────────────────────────
 
-/// PROMISE 16. Building a whole-log report never holds the Engine lock during a file read: at
+/// Building a whole-log report never holds the Engine lock during a file read: at
 /// every open the lock is free for another thread to take at once, and a thread taking it every
 /// 20 ms throughout never waits long.
 #[test]
@@ -1006,7 +1006,7 @@ fn building_a_report_never_holds_the_engine_lock_across_a_read() {
 
 // ── 25. What "the last run crashed" means ────────────────────────────────────────────────────
 
-/// PROMISE 25 (the Rust half). A panic line in the previous session, or a crash file written
+/// A panic line in the previous session, or a crash file written
 /// during it, is a crash; a session that merely lacks `clean shutdown` is not.
 #[test]
 fn the_last_run_crashed_only_on_a_panic_line_or_a_newer_crash_file() {
@@ -1067,7 +1067,7 @@ fn the_last_run_crashed_only_on_a_panic_line_or_a_newer_crash_file() {
 
 // ── The rest of the contract ─────────────────────────────────────────────────────────────────
 
-/// The file's layout as the design writes it, the recent log bounded with a line saying so, and
+/// The file's layout as report format 1 defines it, the recent log bounded with a line saying so, and
 /// the bug form's fields as separate values.
 #[test]
 fn the_file_has_the_designed_layout_and_the_form_fields_stand_alone() {

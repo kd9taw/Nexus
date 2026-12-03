@@ -1,4 +1,4 @@
-// The bug form's address (promise 14's pure half) and the preview cut. The dialog's own test drives the click.
+// The bug form's address (what it may carry, as a pure function) and the preview cut. The dialog's own test drives the click.
 import { describe, it, expect } from 'vitest'
 import { BUG_FORM_BASE, BUG_FORM_MAX, bugFormUrl, formPlatform, previewText, PREVIEW_EDGE_LINES } from './problemReport'
 

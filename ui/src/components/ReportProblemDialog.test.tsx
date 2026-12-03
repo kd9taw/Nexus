@@ -1,17 +1,16 @@
 // @vitest-environment jsdom
 //
-// REPORT A PROBLEM — the dialog's promises that jsdom can see (the design's acceptance list, the window's half).
-// Rust's half (the scrubber, the allow-list, the files it may open, save == preview) is problem_report/tests.rs;
-// what reaches the screen and the browser is here:
-//   12  opening it and ticking every box writes nothing and sends nothing: no save, no Downloads write, no fetch,
-//       no browser. A file exists only after Save.
-//   14  the bug form's address holds only version, platform, OS version and radio, is under 2,000 characters,
-//       holds no log line, callsign, grid or path, and goes through openExternalUrl and nothing else.
-//   20  a tick-box per item with its size in its name; unticking removes the section from what Save receives;
-//       "Include my callsign" starts off.
-//   23  a section that fails to gather shows its reason, and the others still save.
-// (21, focus on open and back to the opener from each entry point, is App.reportProblem.test.tsx and
-// ErrorBoundary.test.tsx; 17, the notice, is useCrashReportNotice.test.tsx.)
+// REPORT A PROBLEM — what the dialog guarantees that jsdom can see. Rust's half (the scrubber, the allow-list, the
+// files it may open, save == preview) is problem_report/tests.rs; what reaches the screen and the browser is here:
+//   · opening it and ticking every box writes nothing and sends nothing: no save, no Downloads write, no fetch, no
+//     browser. A file exists only after Save.
+//   · the bug form's address holds only version, platform, OS version and radio, is under 2,000 characters, holds
+//     no log line, callsign, grid or path, and goes through openExternalUrl and nothing else.
+//   · a tick-box per item with its size in its name; unticking removes the section from what Save receives;
+//     "Include my callsign" starts off.
+//   · a section that fails to gather shows its reason, and the others still save.
+// (Focus on open and back to the opener from each entry point is App.reportProblem.test.tsx and
+// ErrorBoundary.test.tsx; the after-crash notice is useCrashReportNotice.test.tsx.)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { EN } from '../i18n'
@@ -93,7 +92,7 @@ async function open() {
 const box = (d: HTMLElement, item: string) => within(d).getByRole('checkbox', { name: new RegExp(`^${item},`) })
 const saveButton = (d: HTMLElement) => within(d).getByRole('button', { name: EN['report.save'] })
 
-describe('promise 20 — the items, their sizes, and what Save receives', () => {
+describe('the items, their sizes, and what Save receives', () => {
   it('one tick-box per item, each named with its size; the lean set is ticked; Include my callsign starts off', async () => {
     const d = await open()
     const items = ['report.item.summary', 'report.item.crash', 'report.item.logRecent', 'report.item.logFull', 'report.item.settings', 'report.item.audioDevices'] as const
@@ -134,7 +133,7 @@ describe('promise 20 — the items, their sizes, and what Save receives', () => 
   })
 })
 
-describe('promise 12 — nothing is written and nothing is sent until Save', () => {
+describe('nothing is written and nothing is sent until Save', () => {
   it('opening and ticking every box calls no save, writes nothing to Downloads, fetches nothing and opens no browser', async () => {
     const fetchSpy = vi.fn(() => Promise.reject(new Error('no network')))
     const realFetch = globalThis.fetch
@@ -167,7 +166,7 @@ describe('promise 12 — nothing is written and nothing is sent until Save', () 
   })
 })
 
-describe('promise 14 — the bug form', () => {
+describe('the bug form', () => {
   it('opens through openExternalUrl only, with the four short fields and nothing from the file', async () => {
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
     try {
@@ -209,7 +208,7 @@ describe('promise 14 — the bug form', () => {
   })
 })
 
-describe('promise 23 — a section that could not be read', () => {
+describe('a section that could not be read', () => {
   it('shows its reason, and the rest still saves', async () => {
     broken = 'crash'
     const d = await open()

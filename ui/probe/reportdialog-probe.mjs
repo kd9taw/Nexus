@@ -5,7 +5,7 @@
 // (src/probe/reportdialog.tsx). jsdom cannot lay out, stack or hit-test, so the feature's two geometric promises are
 // held here:
 //
-//   STOP TX OVER THE DIALOG (the design's promise 18), at 1366×768, two windows dragged below the floor (1024 wide
+//   STOP TX OVER THE DIALOG, at 1366×768, two windows dragged below the floor (1024 wide
 //   and 900×600, both off the matrix) and 1366×768 at the app's 175 %, in English and German:
 //     1. on a 5 × 3 grid across Stop TX, the topmost thing at some point is Stop TX or its mirror in the stop layer;
 //     2. one real click there stops once, and the dialog stays open;
@@ -13,7 +13,7 @@
 //   Its CONTROL, at every size: the same page with the stop layer taken away. The same click must stop NOTHING (the
 //   dialog's overlay takes it); if it stops, the check cannot fail and the probe says so instead of passing.
 //
-//   EVERY CONTROL REACHABLE (promise 22), at the two off-matrix windows, in German and Russian, on both steps of the dialog
+//   EVERY CONTROL REACHABLE, at the two off-matrix windows, in German and Russian, on both steps of the dialog
 //   (the preview, and the saved step with its no-network help opened):
 //     4. every button, tick-box and disclosure of the dialog, scrolled to the middle of the dialog (as far as it
 //        scrolls), is inside the dialog's box and the window and is the topmost thing at its centre. The stop

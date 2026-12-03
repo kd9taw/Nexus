@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// PROMISE 17 — the after-crash notice never stands on screen while the radio is keyed, and comes back when it
+// The after-crash notice never stands on screen while the radio is keyed, and comes back when it
 // unkeys. And the rest of its manners: nothing for a run that ended cleanly or without its clean-shutdown line
 // (Rust decides what a crash is), nothing for a crash already answered, Report it… opens the report, and
 // "Don't ask about this one" keeps that crash from being raised again.

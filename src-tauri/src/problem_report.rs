@@ -145,7 +145,7 @@ impl SectionId {
         SectionId::AudioDevices,
     ];
 
-    /// The section's header line in the file (English in every language: see the design).
+    /// The section's header line in the file (English in every language, so every report reads the same to a person and to a script).
     fn title(self) -> &'static str {
         match self {
             SectionId::Summary => "SUMMARY",
@@ -1546,7 +1546,7 @@ fn sessions(lines: &[&str]) -> Vec<std::ops::Range<usize>> {
         .collect()
 }
 
-/// ⭐ What "the last run crashed" means (design §2 step 4): a panic line in the previous
+/// ⭐ What "the last run crashed" means, for the after-crash notice: a panic line in the previous
 /// session, or a native crash file written during it. NOT "no `clean shutdown` line": a power cut
 /// or a killed task also lacks it, and is not a bug in Nexus.
 pub(crate) fn last_run(log: &str, crash_file_written: Option<u64>) -> LastRun {

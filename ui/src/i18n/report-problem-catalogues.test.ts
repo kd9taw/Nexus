@@ -1,4 +1,4 @@
-// REPORT A PROBLEM IN EVERY LANGUAGE (promise 24) and NOWHERE IN A PANE (promise 19).
+// REPORT A PROBLEM IN EVERY LANGUAGE, and NOWHERE IN A PANE.
 //
 // The catalogues are partial by design (a missing key falls back to English), so nothing else fails when a new
 // surface ships English-only in eight languages. This feature was promised whole: every `report.*` key is in all
