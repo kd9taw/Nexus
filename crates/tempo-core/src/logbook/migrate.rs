@@ -735,6 +735,30 @@ mod tests {
         );
     }
 
+    /// A header field stating too long a length, and a torn last record whose note says `<EOH>`:
+    /// the tag walk lands on the note's `<EOH>` and reads an empty body, but the first `<EOH>`
+    /// text has the W1AW record after it and the gate before the walk took the copy. It still
+    /// does.
+    #[test]
+    fn a_header_length_that_overruns_onto_a_note_saying_eoh_still_gets_its_copy() {
+        let record =
+            "<CALL:4>W1AW<BAND:3>20m<MODE:3>FT8<QSO_DATE:8>20260101<TIME_ON:6>000000<EOR>\n";
+        let text = (6..400)
+            .map(|n| format!("Log\n<PROGRAMID:{n}>Nexus<EOH>\n{record}<CALL:5>K2DEF<NOTES:5><EOH>"))
+            .find(|t| super::super::import::header_end(t.as_bytes()) == Some(t.len()))
+            .expect("some overrun lands the walk on the note's <EOH>");
+        let d = Dir::new("overrun");
+        std::fs::write(d.log(), &text).unwrap();
+        let _ = migrate_log(&d.log(), &d.db(), unresolved);
+        assert_eq!(
+            std::fs::read_to_string(pre_sqlite_path(&d.log()))
+                .ok()
+                .as_deref(),
+            Some(text.as_str()),
+            "{text:?}"
+        );
+    }
+
     /// A second attempt keeps the FIRST copy. Replacing it is how a safety copy comes to record
     /// the damage instead of the original.
     #[test]
