@@ -183,8 +183,8 @@ fn generated_records() -> Vec<QsoRecord> {
     out
 }
 
-/// PROMISE 1 — a plain export holds no field whose name starts with `APP_`: the fixture, which
-/// sets every one Nexus writes, and 400 generated records.
+/// A plain export holds no field whose name starts with `APP_`: the fixture, which sets every one
+/// Nexus writes, and 400 generated records.
 #[test]
 fn a_plain_export_has_no_app_field() {
     let lb = fixture_log();
@@ -205,9 +205,9 @@ fn a_plain_export_has_no_app_field() {
     }
 }
 
-/// PROMISE 2 — every standard field the full export writes is in the plain one, byte for byte and
-/// in the same order, but for what promise 7 keeps out. PROMISE 7 — what a service is never given
-/// is not in the plain file either.
+/// Every standard field the full export writes is in the plain one, byte for byte and in the same
+/// order, but for what a service is never given; and the plain file holds nothing the service
+/// record lacks.
 #[test]
 fn a_plain_record_is_the_full_records_standard_fields() {
     let lb = fixture_log();
@@ -226,7 +226,7 @@ fn a_plain_record_is_the_full_records_standard_fields() {
     for r in generated_records() {
         let got = fields(&adif_record_plain(&r));
         assert_eq!(got, expected_plain_fields(&r));
-        // Promise 7 on its own terms: nothing in the plain record that the service record lacks.
+        // On its own terms: nothing in the plain record that the service record lacks.
         let outbound = fields(&adif_record(&r));
         assert!(
             got.iter().all(|f| outbound.contains(f)),
@@ -235,7 +235,7 @@ fn a_plain_record_is_the_full_records_standard_fields() {
     }
 }
 
-/// PROMISE 7 — the fixture's private note and its grid for the map only, both in the full
+/// The fixture's private note and its grid for the map only, both in the full
 /// export, are in no plain one.
 #[test]
 fn a_plain_export_keeps_back_what_a_service_never_gets() {
@@ -283,7 +283,7 @@ fn every_adif_export_kind_can_be_plain() {
     }
 }
 
-/// PROMISE 5 — a plain export loaded back into the log it came from adds no contact: with no
+/// A plain export loaded back into the log it came from adds no contact: with no
 /// `APP_NEXUS_ID` to go by, the import matches each one by call, band, mode and time, as it does
 /// any other logger's file. And it changes none of them.
 #[test]
