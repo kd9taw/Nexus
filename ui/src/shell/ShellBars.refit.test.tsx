@@ -11,6 +11,8 @@
 // and a resize is delivered the way the browser delivers it, through the ResizeObserver. That the
 // level follows a real window is real Chrome's to hold (scripts/browser-probe --desktop shell).
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { startTransition } from 'react'
+import { flushSync } from 'react-dom'
 import { act, render, cleanup, fireEvent } from '@testing-library/react'
 import { ChromeBars } from './chrome.testkit'
 import type { RadioStatus } from '../types'
@@ -136,5 +138,25 @@ describe('the timing’s panel across a re-fit of the row', () => {
     expect(el.dataset.fit).toBe('2')
     expect(el.querySelector('.shell-timing-panel')).toBeNull()
     expect(el.querySelector('.shell-timing-btn')!.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  // The settle can be heard more than once for one fit: while an update of a lower priority waits (here a resize
+  // reported inside a transition; in the app, StrictMode's second run of the row's effects, or a resize that has not
+  // been drawn yet), every render re-applies the row's queued steps and hands the hook a new fit, so it measures and
+  // settles again. A settle that set state each time, even to what it already was, rendered again and settled again,
+  // with no end: React stopped it at "Maximum update depth exceeded" and the screen fell to the crash page (an FT
+  // screen whose row does not fit at its last level, every time it opened: CI's desktop probes, Tempo at 780×438).
+  it('a settle with no panel open sets nothing, so the row settles while another re-fit waits', () => {
+    rowWidth = 1000
+    const el = row()
+    expect(el.dataset.fit, 'control: the timing is in the line').toBe('0')
+    rowWidth = 1001
+    act(() => {
+      startTransition(() => observers.forEach((fire) => fire()))
+      flushSync(() => observers.forEach((fire) => fire()))
+    })
+    expect(el.isConnected, 'the row was torn down').toBe(true)
+    expect(el.dataset.fit).toBe('0')
+    expect(el.querySelector('.shell-timing, .shell-timing-panel')).toBeNull()
   })
 })

@@ -939,10 +939,11 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   // this fold has an attribute of its own.)
   const fitMax = boardsLevel ?? rowFolds
   // The folded timing's panel (FoldedTiming): open across the fit's passes, closed where the fit settles with the
-  // timing back in the line.
+  // timing back in the line. Only an open panel is closed: a settle can be heard again and again for one fit (useBarFit),
+  // and setting the state each time, even to what it was, renders again and settles again with no end.
   const [timingOpen, setTimingOpen] = useState(false)
   const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}|${useSatellitesArea()}`, fitMax, (level) => {
-    if (Math.min(level, rowFolds) < ROW_FIT.fold) setTimingOpen(false)
+    if (timingOpen && Math.min(level, rowFolds) < ROW_FIT.fold) setTimingOpen(false)
   })
   // The edit bar's row is here: a board can be edited in this window, and the bar stands over the sections' box.
   // Only where the row is drawn: a screen with no row has nowhere for Done to stand.
