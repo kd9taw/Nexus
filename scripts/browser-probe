@@ -418,8 +418,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop wheeltune   mouse-wheel tuning in the real app on FT, Phone, CW, RTTY and Tempo, Full and Simple, at
                         1366×768 and 1920×1080: a real wheel notch over the main dial's digits, the readout, the
                         scope and VFO A sends one set_frequency each way by that surface's step; with the snapshot
-                        transmitting, rig-keyed, owned by another transmitter or tuning, each gate that reads the
-                        flag sends nothing and is named; a planted listener swallowing the wheel must be caught
+                        transmitting, rig-keyed, owned by another transmitter or tuning, every surface sends
+                        nothing and the flag is named; a planted listener swallowing the wheel must be caught
                         (ui/probe/wheeltune-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes

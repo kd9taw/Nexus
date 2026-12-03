@@ -1,9 +1,9 @@
-// Mouse-wheel tuning in real Chrome, over every surface that tunes with it: `scripts/browser-probe --desktop wheeltune`.
+// Mouse-wheel tuning in real Chrome, over the docked surfaces that tune with it: `scripts/browser-probe --desktop wheeltune`.
 //
 // WHY. Every wheel-tune surface goes through ONE hook (src/useWheelTune.ts: a native `passive:false` listener on the
 // surface, a coalesced flush that calls `setFrequency`), and a refused or dropped tune shows nothing at the station. So
-// a wheel that stops tuning is silent: a listener that went passive, an overlay over the dial, a parent that swallows the
-// wheel, an enable gate that reads one flag too many. jsdom cannot see any of those (it has no hit-testing and dispatches
+// a wheel that stops tuning is silent: an overlay over the dial, a parent that swallows the wheel, an enable gate that
+// reads one flag too many. jsdom cannot see any of those (it has no hit-testing and dispatches
 // synthetic events straight at the node), so until this probe nothing on the CI path held wheel tuning at all.
 //
 // THE GUARANTEE, on FT (Operate), Phone, CW, RTTY and Tempo, in the Full and the Simple layout, at the comfort floor
@@ -20,24 +20,30 @@
 //     Phone and CW where the layout draws it.
 //   The selected step is seeded to 500 Hz on every screen (`nexus.<screen>.tuneStep`), which no digit has, so a surface
 //   that tuned at a digit's step or the cockpit default (100 Hz) is told apart from one that tuned at the selected one.
+//   NOT covered: the Band Activity pane's band-strip track (Phone and CW) and the pop-out band map. Both ask the same
+//   gate (`wheelTuneOpen`; src/components/wheelTuneGate.test.tsx counts the calls per file); neither is wheeled here.
 //   Each notch is the only one in its burst (the probe waits past the hook's idle re-seed), so the call is the dial plus
 //   or minus one step, read against the stub snapshot's 14.074 MHz. Before each notch, the point is checked to be on
 //   the surface (`elementFromPoint`): a surface covered by something else is named as covered, not as dead.
 //
 // THE GATES, on every screen in the Full layout at 1920×1080: with the snapshot carrying `transmitting`, `rigKeyed`,
 // `txBusyReason` or `tuning` (pushed live through the stub's `subscribeSnapshot`, the way the station's snapshot
-// arrives), a notch over each surface whose enable gate reads that flag sends NOTHING, and the probe names the flag that
-// closed it. The main dial's gate reads all four (CockpitHeader.tsx `CockpitDial`); the scope and VFO A read
-// `txBusyReason` and `transmitting` (the arbiter's answer covers every transmitter owner). A surface whose gate does not
-// read a flag is printed as `open (not read by this gate)`, a reading, not a verdict. After each flag the clean snapshot
-// is pushed back and the 1 kHz digit must tune again, so a gate check that passed only because the page went dead is red.
+// arrives), a notch over EVERY surface sends NOTHING, and the probe names the flag that closed it. The rule: never move the
+// VFO under a live over. Every wheel surface asks one predicate (src/wheelTuningPolicy.ts `wheelTuneOpen`), and it reads
+// all four flags. `txBusyReason` is the engine's transmitter arbiter, but `rigKeyed` (a hand mic or a straight key keying
+// the radio, read back over CAT) is not one of its owners, so the arbiter stays silent while the rig is keyed from the
+// shack and only the `rigKeyed` term closes the wheel then. A surface that tunes under any flag is red and names it.
+// (`tuning` alone, without `txBusyReason`, is synthetic: the engine's tune is an arbiter owner. It is pushed anyway,
+// because the predicate reads it for a snapshot too old to carry the arbiter.) After each flag the clean snapshot is
+// pushed back and the 1 kHz digit must tune again, so a gate check that passed only because the page went dead is red.
 //
 // THE CONTROL, run every time (Phone, Full, 1920×1080): a capture-phase wheel listener planted on `window` that stops
 // the event (what a parent that swallows the wheel would do) must turn the 1 kHz digit's check red. If it does not,
 // the check cannot fail, and the probe says so and exits 1. `WHEELTUNE_PLANT=swallow` plants the same listener on every
 // page of the run, so the whole probe must go red (the control's demonstration end to end).
 //
-// SCOPE. WHEELTUNE_VIEWS ("FT,Phone"), WHEELTUNE_LAYOUTS ("full"), WHEELTUNE_SIZES ("1920") narrow a run.
+// SCOPE. WHEELTUNE_VIEWS ("FT,Phone"), WHEELTUNE_LAYOUTS ("full"), WHEELTUNE_SIZES ("1920") narrow a run. A run narrowed
+// away from Phone, Full or 1920 has no control, and says so.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { startApp, sleep, pool } from './realapp.mjs'
@@ -55,17 +61,16 @@ const PLANT = process.env.WHEELTUNE_PLANT ?? ''
 if (PLANT && PLANT !== 'swallow') { console.error(`wheeltune: WHEELTUNE_PLANT takes "swallow", not "${PLANT}"`); process.exit(2) }
 
 // The surfaces. `find` runs in the page and returns the element to wheel over (or null when this screen and layout do
-// not draw it); `step` is the Hz one notch must move; `gate` the snapshot flags that surface's enable gate reads.
-const DIAL_GATE = ['transmitting', 'rigKeyed', 'txBusyReason', 'tuning']
-const SIDE_GATE = ['transmitting', 'txBusyReason']
+// not draw it); `step` is the Hz one notch must move. Every surface must close under every flag in GATES.
+const GATES = [['transmitting', true], ['rigKeyed', true], ['txBusyReason', 'probe: another owner holds the transmitter'], ['tuning', true]]
 const visible = `(e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }`
 const dial = `(() => [...document.querySelectorAll('.ch-readout')].filter(${visible}).sort((a, b) => { const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(); return rb.width * rb.height - ra.width * ra.height })[0] ?? null)()`
 const SURFACES = [
-  { id: 'digit 1 kHz', find: `${dial}?.querySelector('[data-decade="3"]') ?? null`, step: 1000, gate: DIAL_GATE },
-  { id: 'digit 100 Hz', find: `${dial}?.querySelector('[data-decade="2"]') ?? null`, step: 100, gate: DIAL_GATE },
-  { id: 'readout', find: `${dial}?.querySelector('.readout-unit') ?? null`, step: STEP, gate: DIAL_GATE, only: ['Phone', 'CW'] },
-  { id: 'scope', find: `[...document.querySelectorAll('.ph-scope-canvas')].filter(${visible})[0] ?? null`, step: STEP, gate: SIDE_GATE, only: ['Phone', 'CW'] },
-  { id: 'VFO A', find: `[...document.querySelectorAll('.vfo-act')].filter(${visible})[0] ?? null`, step: STEP, gate: SIDE_GATE, only: ['Phone', 'CW'] },
+  { id: 'digit 1 kHz', find: `${dial}?.querySelector('[data-decade="3"]') ?? null`, step: 1000 },
+  { id: 'digit 100 Hz', find: `${dial}?.querySelector('[data-decade="2"]') ?? null`, step: 100 },
+  { id: 'readout', find: `${dial}?.querySelector('.readout-unit') ?? null`, step: STEP, only: ['Phone', 'CW'] },
+  { id: 'scope', find: `[...document.querySelectorAll('.ph-scope-canvas')].filter(${visible})[0] ?? null`, step: STEP, only: ['Phone', 'CW'] },
+  { id: 'VFO A', find: `[...document.querySelectorAll('.vfo-act')].filter(${visible})[0] ?? null`, step: STEP, only: ['Phone', 'CW'] },
 ]
 // Where a surface MUST be drawn (a missing one is red there): the dial's digits everywhere; the readout, the scope and
 // VFO A on Phone and CW in the Full layout; the scope on Phone and CW in the Simple layout too. Elsewhere a surface that
@@ -170,18 +175,16 @@ async function runCase(view, layout, size) {
     }
     // The gates, once per screen.
     if (layout === 'full' && size === FHD && present.length) {
-      for (const [flag, value] of [['transmitting', true], ['rigKeyed', true], ['txBusyReason', 'probe: another owner holds the transmitter'], ['tuning', true]]) {
+      for (const [flag, value] of GATES) {
         await page.evaluate(`globalThis.__probeRadio(${JSON.stringify({ [flag]: value })})`)
         await sleep(400)
         const said = []
         for (const s of present) {
           const r = await notch(page, s, +1)
+          if (r.absent) { red(`gate ${flag}: ${s.id} disappeared while ${flag} was set`); continue }
           if (r.covered) { red(`gate ${flag}: ${s.id} covered (${r.covered})`); continue }
-          const closed = r.sent.length === 0
-          if (s.gate.includes(flag)) {
-            if (closed) said.push(`${s.id} closed by ${flag}`)
-            else red(`gate ${flag}: ${s.id} TUNED with ${flag} set (${JSON.stringify(r.sent)})`)
-          } else said.push(`${s.id} ${closed ? 'closed' : 'open (not read by this gate)'}`)
+          if (r.sent.length === 0) said.push(`${s.id} closed by ${flag}`)
+          else red(`gate ${flag}: ${s.id} TUNED with ${flag} set (${JSON.stringify(r.sent)})`)
         }
         await page.evaluate('globalThis.__probeRadio({})')
         await sleep(400)
@@ -213,6 +216,7 @@ try {
   await app.stop()
 }
 console.log(lines.join('\n'))
+if (!PLANT && !(VIEWS.some((v) => v[0] === 'Phone') && LAYOUTS.includes('full') && SIZES.includes(FHD))) console.log('\nwheeltune: control not run (narrowed away from Phone, Full, 1920)')
 const secs = Math.round((Date.now() - t0) / 1000)
 if (reds.length) {
   console.log(`\nwheeltune: RED — ${reds.length} check(s) failed in ${secs} s:\n${reds.map((r) => '  ' + r).join('\n')}`)
