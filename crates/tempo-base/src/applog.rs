@@ -442,9 +442,10 @@ fn now_unix() -> u64 {
 
 // ── Redaction ────────────────────────────────────────────────────────────────────────────
 
-/// Identifier endings that mean "what follows is a credential". Matched on the **whole
-/// identifier**, so `clublog_api_key=`, `cloudlogKey:` and `?key=` are all caught while
-/// `cw_key_port=COM3` (ends in `port`) is not.
+/// Secret words: an identifier that ends in one, or holds one as a word of its own, means
+/// "what follows is a credential" (see [`is_sensitive`]). So `clublog_api_key=`,
+/// `cloudlogKey:`, `?key=` and `password_backup=` are all caught while `cw_key_port=COM3`
+/// (ends in `port`, and `key` counts only at the end) is not.
 const SENSITIVE_SUFFIXES: [&str; 13] = [
     "password",
     "passwd",
@@ -872,7 +873,7 @@ fn redact(line: &str) -> String {
             }
         }
 
-        if !is_sensitive(&lower) {
+        if !is_sensitive(&word) {
             continue;
         }
         // …optional spaces, a `=` or `:`, optional spaces, then the value.
@@ -906,8 +907,25 @@ fn redact(line: &str) -> String {
             out.push(quote);
         } else {
             let vstart = i;
-            while i < c.len() && !matches!(c[i], ' ' | '\t' | ',' | '&' | ';' | ')') {
-                i += 1;
+            let value_end = |mut i: usize| {
+                while i < c.len() && !matches!(c[i], ' ' | '\t' | ',' | '&' | ';' | ')') {
+                    i += 1;
+                }
+                i
+            };
+            i = value_end(i);
+            // A folder path can hold a space (`C:\Users\Dave Jones\x`). While the value is a
+            // path and the text after ONE space holds a separator too, that text is still the
+            // path, so the value runs on over it: otherwise `Jones\x` is left outside, and
+            // nothing knows it is a name. Anything else after a value (`next=1`) stays.
+            let is_path =
+                |from: usize, to: usize| c[from..to].iter().any(|&ch| ch == '\\' || ch == '/');
+            while i + 1 < c.len() && c[i] == ' ' && is_path(vstart, i) {
+                let next = value_end(i + 1);
+                if !is_path(i + 1, next) {
+                    break;
+                }
+                i = next;
             }
             let val: String = c[vstart..i].iter().collect();
             let vl = val.to_ascii_lowercase();
@@ -956,18 +974,81 @@ fn is_ident_start(ch: char) -> bool {
     ch.is_ascii_alphabetic() || ch == '_'
 }
 
+/// A character that continues an identifier. `.` does, so `password.backup` is one name.
 fn is_ident(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'
+    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.')
 }
 
-/// Whether an identifier names a credential. Normalised first (`api_key`, `api-key` and
-/// `apiKey` are one name), then matched on the ENDING so any product prefix is covered.
-fn is_sensitive(lower_ident: &str) -> bool {
-    let flat: String = lower_ident
+/// Whether an identifier names a credential. Two ways, either one enough:
+///
+/// 1. **Its ENDING**, normalised (`api_key`, `api-key` and `apiKey` are one name), so any
+///    product prefix is covered: `lotwpassword`, `clublog_api_key`.
+/// 2. **A secret word anywhere among its words**, which are split on `_`, `-`, `.` and a
+///    camelCase hump: `password_backup`, `token_lotw`, `password-alex`, `passwordHint`, and
+///    `apiKeyId` (where `api` + `key` spell `apikey`). A word must be whole, so `passband` and
+///    `keyer` are not caught this way.
+///
+/// `key` is the one word rule 2 does not use. In this program a key is first of all the CW
+/// key, and `cw_key_port`, `cw_key_line` and `key_source` hold a port, a line and a keying
+/// source that a reader chasing a keying fault needs. A credential key is still caught where
+/// it is named one (`api_key`, `apiKeyId`, `lotw_key`).
+///
+/// It takes the identifier as written, because the camelCase humps are in its case: in
+/// `passwordhint`, all one case, nothing marks where a word ends, so only rule 1 can apply.
+fn is_sensitive(ident: &str) -> bool {
+    // Both rules need a secret word inside the name with its separators taken out, so a name
+    // without one (nearly every word of a line) is answered here, before it is split.
+    let flat: String = ident
         .chars()
-        .filter(|c| *c != '_' && *c != '-')
+        .filter(|c| !matches!(c, '_' | '-' | '.'))
+        .map(|c| c.to_ascii_lowercase())
         .collect();
-    SENSITIVE_SUFFIXES.iter().any(|s| flat.ends_with(s))
+    if !SENSITIVE_SUFFIXES.iter().any(|s| flat.contains(s)) {
+        return false;
+    }
+    if SENSITIVE_SUFFIXES.iter().any(|s| flat.ends_with(s)) {
+        return true;
+    }
+    let words = ident_words(ident);
+    (0..words.len()).any(|from| {
+        let mut run = String::new();
+        words[from..].iter().any(|w| {
+            run.push_str(w);
+            run != "key" && SENSITIVE_SUFFIXES.contains(&run.as_str())
+        })
+    })
+}
+
+/// An identifier's words, lower case: split on `_`, `-` and `.`, and before a capital that
+/// follows a small letter or a digit (`apiKey`) or that starts a word after a run of capitals
+/// (`APIKey` → `api`, `key`).
+fn ident_words(ident: &str) -> Vec<String> {
+    let c: Vec<char> = ident.chars().collect();
+    let mut words = Vec::new();
+    let mut word = String::new();
+    for (i, &ch) in c.iter().enumerate() {
+        if matches!(ch, '_' | '-' | '.') {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+            continue;
+        }
+        if !word.is_empty() && ch.is_ascii_uppercase() {
+            let prev = c[i - 1];
+            let next_small = c.get(i + 1).is_some_and(|n| n.is_ascii_lowercase());
+            if prev.is_ascii_lowercase()
+                || prev.is_ascii_digit()
+                || (prev.is_ascii_uppercase() && next_small)
+            {
+                words.push(std::mem::take(&mut word));
+            }
+        }
+        word.push(ch.to_ascii_lowercase());
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
 }
 
 /// Mask credential-shaped text in `line` by exactly the rule this log applies ([`redact`]),
@@ -977,10 +1058,11 @@ pub fn redact_credentials(line: &str) -> String {
     redact(line)
 }
 
-/// Whether `ident` names a credential (`password`, `clublog_api_key`, `apiKey`…), by exactly
-/// this log's rule ([`is_sensitive`]). Any case.
+/// Whether `ident` names a credential (`password`, `clublog_api_key`, `apiKey`,
+/// `password_backup`…), by exactly this log's rule ([`is_sensitive`]). Any case; pass the name
+/// as written, because a camelCase hump is a word break (`passwordHint`).
 pub fn is_sensitive_name(ident: &str) -> bool {
-    is_sensitive(&ident.to_ascii_lowercase())
+    is_sensitive(ident)
 }
 
 #[cfg(test)]
@@ -1659,5 +1741,91 @@ mod tests {
                 "{ident}"
             );
         }
+    }
+
+    /// The names a credential is given, besides the ones that END in a secret word: a secret
+    /// word anywhere among the name's words (split on `_`, `-`, `.` and camelCase) means the
+    /// value is a credential. A backup password, a token for one service, a password tagged
+    /// with whose it is: each used to reach the file in the clear.
+    #[test]
+    fn a_secret_word_anywhere_in_a_name_masks_its_value() {
+        let names = [
+            "password_backup",
+            "token_lotw",
+            "password-alex",
+            "apiKeyId",
+            "passwordHint",
+            "secret_key_id",
+            "token.lotw",
+            "AuthHeader",
+        ];
+        let lines: Vec<String> = names
+            .iter()
+            .enumerate()
+            .map(|(n, name)| {
+                if n % 2 == 0 {
+                    format!("sync: {name}=SECRET123 call=W1AW")
+                } else {
+                    format!("sync: {name}: SECRET123 call=W1AW")
+                }
+            })
+            .collect();
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let out = written(account(&[]), &refs);
+        for (line, got) in lines.iter().zip(&out) {
+            assert!(
+                !got.contains("SECRET123") && got.contains(REDACTED) && got.ends_with(" call=W1AW"),
+                "{line:?} reached the file as {got:?}"
+            );
+        }
+        for name in names {
+            assert!(is_sensitive_name(name), "{name}");
+            assert_eq!(is_sensitive_name(name), is_sensitive(name), "{name}");
+        }
+    }
+
+    /// `key` is the one secret word that counts only at the END of a name. In this program a
+    /// key is first of all the CW key: `cw_key_port`, `cw_key_line`, `key_source` and the like
+    /// are real names whose values (a serial port, a line, a keying source) are what a reader
+    /// chasing a keying fault needs. A credential key is still caught where it is named one
+    /// (`api_key`, `apiKeyId`, `lotw_key`).
+    #[test]
+    fn a_cw_key_name_keeps_its_value() {
+        let lines = [
+            "cat: cw_key_port=COM3 cw_key_line=DTR",
+            "tx: key_source: serial",
+            "tx: CW serial keyline: the key-up went out",
+        ];
+        assert_eq!(written(account(&[]), &lines), lines);
+        for name in ["cw_key_port", "cw_key_line", "key_source", "keyDownAt"] {
+            assert!(!is_sensitive_name(name), "{name}");
+        }
+    }
+
+    /// A masked value that is a folder path runs on past a space that sits INSIDE the path,
+    /// so a profile folder with a space in it (`C:\Users\Dave Jones\x`, an account that is not
+    /// this computer's, so nothing else knows `Jones` is a name) is masked whole. The rule:
+    /// the value goes on past one space only while the value is a path (it holds a `\` or a
+    /// `/`) and the text after the space holds one too. Anything else after a value stays.
+    #[test]
+    fn a_masked_path_with_a_space_in_it_is_masked_whole() {
+        let lines = [
+            r"cfg: key: C:\Users\Dave Jones\x",
+            r"cfg: token=C:/Users/Dave Jones/My Files/x next=1",
+            "cfg: token=abc next=1",
+            r"cfg: key=C:\x next=1",
+            "cfg: token=abc def/ghi",
+        ];
+        let out = written(account(&[]), &lines);
+        assert_eq!(
+            out,
+            [
+                "cfg: key: <redacted>",
+                "cfg: token=<redacted> next=1",
+                "cfg: token=<redacted> next=1",
+                "cfg: key=<redacted> next=1",
+                "cfg: token=<redacted> def/ghi",
+            ]
+        );
     }
 }
