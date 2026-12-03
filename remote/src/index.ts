@@ -451,11 +451,12 @@ async function api(request: Request, env: RemoteEnv): Promise<Response> {
       await revokeStation(env, row.id, now)
       return json({ ok: true })
     }
-    // People, invited at the station by address with a role. The service keeps only the mailbox's hash;
-    // the station keeps the address, and checks a guest's proof against it itself.
+    // People, invited at the station by address, to operate (the listen-only role was removed 2026-12-03:
+    // a stored 'listen' invite still reads, and approves no device, `vouch`). The service keeps only the
+    // mailbox's hash; the station keeps the address, and checks a guest's proof against it itself.
     if (verb === 'invite') {
       const input = await body(request, ['email', 'role']), hash = await mailboxHash(input.email)
-      requireValue(input.role === 'operate' || input.role === 'listen', 'invalidRequest', 400)
+      requireValue(input.role === 'operate', 'invalidRequest', 400)
       await rate(env, `invite:${row.id}`, now, INVITES_PER_DAY, DAY_MS)
       const invited = await env.DB.prepare(`INSERT INTO invites(id,station_id,mailbox_hash,role,created_at)
         SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM invites WHERE station_id=? AND removed_at IS NULL AND mailbox_hash<>?)<?
@@ -1033,12 +1034,16 @@ async function bumpPolicy(env: RemoteEnv, stationId: string, now: number): Promi
  *  wait for the station. A proof that fails is refused (`proofInvalid`), never downgraded to a wait: a
  *  device whose proof does not check has a bug the operator should see.
  *
- *  The owner's own device is Operate. A guest's takes its invite's role, matched on the proof's own
- *  verified address, as the station matches it, so the service approves no guest the station would not.
+ *  The owner's own device is Operate. A guest's is Operate when invited to operate, matched on the proof's
+ *  own verified address, as the station matches it, so the service approves no guest the station would not.
+ *  A listen-only invite kept from before that role was removed approves nothing: the device waits.
+ *
+ *  Approved here or not, the station grants a device nothing until one Approve at the shack (Approve at
+ *  the shack, 2026-12-03): this approval only lists it to the station with its proof.
  *  None is approved at a station with no station proof (`AUTO_APPROVE_NEEDS_STATION_PROOF`): the station
  *  could not check the device's proof against an owner it does not know. */
 async function vouch(env: RemoteEnv, row: StationRow, role: Role, value: unknown, clientId: string, subject: string,
-  nonce: string, now: number): Promise<'operate' | 'listen' | null> {
+  nonce: string, now: number): Promise<'operate' | null> {
   const { email } = await verifyProof(env, value, clientId, subject, nonce, now)
   const proven = await env.DB.prepare('SELECT proof FROM stations WHERE id=?').bind(row.id).first<{ proof: string | null }>()
   if (AUTO_APPROVE_NEEDS_STATION_PROOF && !proven?.proof) return null
@@ -1046,11 +1051,11 @@ async function vouch(env: RemoteEnv, row: StationRow, role: Role, value: unknown
   if (email === null) return null
   const invite = await env.DB.prepare('SELECT role FROM invites WHERE station_id=? AND mailbox_hash=? AND removed_at IS NULL')
     .bind(row.id, await digest(`email:${mailbox(email)}`)).first<{ role: 'operate' | 'listen' }>()
-  return invite?.role ?? null
+  return invite?.role === 'operate' ? 'operate' : null
 }
 
 /** A waiting device approved by its sign-in: until removed, a new generation, with its role and proof. */
-async function approveByAccount(env: RemoteEnv, stationId: string, deviceId: string, role: 'operate' | 'listen', proof: string,
+async function approveByAccount(env: RemoteEnv, stationId: string, deviceId: string, role: 'operate', proof: string,
   lanKey: string | null, accountId: string, now: number): Promise<void> {
   await rate(env, `enrol:${accountId}`, now, ENROLMENTS_PER_DAY, DAY_MS)
   await env.DB.prepare(`UPDATE devices SET approved=1,generation=generation+1,expires_at=?,approved_at=?,role=?,added_by='account',proof=?,

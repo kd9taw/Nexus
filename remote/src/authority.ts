@@ -505,7 +505,8 @@ export async function verifyProof(env: RemoteEnv, value: unknown, clientId: stri
 
 /** Who an account is at a station: its owner, a person invited there with a role, or nobody (null). An
  *  invite is matched on the mailbox of the account's verified address (`mailbox_hash`, written only from
- *  a verified address at sign-in), and only while it has not been removed. */
+ *  a verified address at sign-in), and only while it has not been removed. 'listen' is no role any more
+ *  (removed 2026-12-03): nothing writes it, and a row kept from before still reads as one. */
 export type Role = 'owner' | 'operate' | 'listen'
 export async function memberRole(env: RemoteEnv, row: StationRow, accountId: string): Promise<Role | null> {
   if (row.account_id === accountId) return 'owner'

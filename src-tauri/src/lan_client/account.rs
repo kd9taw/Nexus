@@ -17,20 +17,23 @@
 //!    it invited; the station and the service read it, and no one else.
 //! 3. **The account's stations** (`client/session`), each trusted only once the station's own proof
 //!    holds here, with the issuer's keys fetched from the issuer itself, for exactly the station key
-//!    and LAN key listed beside it (`tempo_client::account::listed_station`). A station the account
-//!    is invited to only listen at is refused (`listenOnly`: a computer holds station control on the
-//!    station's network). The operator picks one when more than one can take this computer.
+//!    and LAN key listed beside it (`tempo_client::account::listed_station`). A station listed for a
+//!    listen-only invitation (a role removed 2026-12-03, still read) is refused (`proofNotYours`: a
+//!    computer holds station control on the station's network). The operator picks one when more
+//!    than one can take this computer.
 //! 4. **The internet road**, registered in the same step, and free: the road key as a device of that
 //!    station, with the LAN key and the proof (`client/device`, signed by the road key). The service
-//!    approves it on the proof, and the station checks the same proof itself; since the 2026-10-23 sign-in decision it
-//!    grants control on that alone (`remote_service::account::GRANTS_ON_SIGN_IN`), so an approved
-//!    road does not wait for Approve at the station ([`Signed`]) — it holds control at once, with a
-//!    transmit hold the station enforces. A road the service has not approved still waits.
+//!    approves it on the proof, and the station checks the same proof itself, and grants nothing on
+//!    it: every road waits for one Approve at the station ([`Signed`]; maintainer ruling 2026-12-03,
+//!    `remote_service::account::GRANTS_ON_SIGN_IN` off), which then gives it full control.
 //! 5. **First contact on the station's network** ([`enrol`]): where a look by name finds it (an
 //!    advert whose key tag starts its LAN key's fingerprint), else where the operator says it is.
 //!    TLS with this computer's LAN key and the station's pinned, so no other machine ever hears the
 //!    proof, and `enrol` with the proof as the first message. The station checks it itself, keeps
-//!    this computer, and says its ids.
+//!    this computer, and says its ids — once this computer was approved at the station. Until then
+//!    it refuses (`approveAtStation`), and the station is kept by its service id as one found
+//!    nowhere is (below): its internet road waits for that Approve, and a sign-in from its row
+//!    afterwards reaches its network.
 //! 6. **Kept**: the station's record for its network, its internet road, and when the proof was
 //!    signed ([`Stations::keep_signed`]); then the staged keys go.
 //!
@@ -225,12 +228,9 @@ pub(crate) struct Signed {
     pub(crate) key: String,
 }
 
-/// Whether a road this sign-in registered waits for Approve at the station: one the service did not
-/// approve. Since the 2026-10-23 sign-in decision the station grants control on a sign-in
-/// (`crate::remote_service::account::GRANTS_ON_SIGN_IN`), so an approved road no longer waits — it
-/// is admitted for control, with a transmit hold the station enforces (see that constant); only one
-/// the service has not approved waits. (A build with the switch off makes every road wait, as
-/// before.)
+/// Whether a road this sign-in registered waits for Approve at the station: every one, since the
+/// station grants nothing on a sign-in alone (`crate::remote_service::account::GRANTS_ON_SIGN_IN`,
+/// off; maintainer ruling 2026-12-03). With the switch on, only one the service did not approve.
 fn waits(approved: bool) -> bool {
     !approved || !crate::remote_service::account::GRANTS_ON_SIGN_IN
 }
@@ -425,6 +425,8 @@ async fn add(
         records.iter().any(|r| r.station_key == station.lan_key)
             || away.iter().any(|a| a.station_key == station.lan_key)
     });
+    // A station listed for a listen-only invitation kept from before that role was removed is no
+    // station to operate: refused as a sign-in it does not take.
     let (operate, listen): (Vec<Listed>, Vec<Listed>) = fresh
         .into_iter()
         .partition(|station| station.role == Role::Operate);
@@ -432,7 +434,7 @@ async fn add(
         return Err(if !here.is_empty() {
             "alreadyHere"
         } else if !listen.is_empty() {
-            "listenOnly"
+            "proofNotYours"
         } else if refused.contains(&"stationNotProven") {
             "stationNotProven"
         } else if !refused.is_empty() {
@@ -462,8 +464,11 @@ async fn add(
     )
     .await;
     let (lan_id, lan_device, at) = match reached {
-        // Found nowhere on this network, and the operator did not say where (see the header).
-        Err("notOnThisNetwork") => {
+        // Found nowhere on this network, and the operator did not say where (see the header); or
+        // found, and waiting for Approve at the station before it enrols there (`approveAtStation`):
+        // kept by its service id, its internet road waiting for that Approve, and its network
+        // reached by a sign-in from its row once approved.
+        Err("notOnThisNetwork" | "approveAtStation") => {
             let id = station.id.clone();
             let kept = AwayStation {
                 station_id: station.id.clone(),
@@ -552,7 +557,7 @@ async fn link(
         .find(|station| station.lan_key == record.station_key);
     // Whether the road is kept held until the operator checks the station's key (see the header).
     let (internet, approved, issued_at, held) = match station {
-        Some(station) if station.role != Role::Operate => return Err("listenOnly"),
+        Some(station) if station.role != Role::Operate => return Err("proofNotYours"),
         Some(station) => {
             let (device, approved) = env
                 .service
@@ -850,7 +855,10 @@ fn refusal(reason: &str) -> &'static str {
         // Nothing to check a sign-in against: the station's owner has not signed in there.
         "enrolClosed" => "stationNotSignedIn",
         "proofNotYours" => "proofNotYours",
-        "listenNative" => "listenOnly",
+        // Approved at the station first (`remote_service::lan::enrol`).
+        "approveAtStation" => "approveAtStation",
+        // A station of before the listen-only role was removed, refusing that invitation.
+        "listenNative" => "proofNotYours",
         "pairingFull" | "deviceCacheFull" => "pairingFull",
         "unavailable" | "credentialStoreUnavailable" => "stationCouldNotKeep",
         _ if reason.starts_with("token") => "proofRefused",

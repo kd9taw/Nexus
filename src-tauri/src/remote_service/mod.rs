@@ -469,8 +469,8 @@ pub enum Action {
     /// End signing in again while the browser is still open: the station stays as it was, on or
     /// off (Cancel is a stop, and turns Remote off).
     CancelSignInAgain {},
-    /// Invite someone to this station by their address, to operate it or only to listen: their
-    /// devices are then approved when they sign in with that address, verified.
+    /// Invite someone to this station by their address, to operate it (the one role; `listen` is
+    /// refused): each device they sign in with, that address verified, then waits for Approve here.
     Invite {
         email: String,
         role: tempo_client::account::Role,
@@ -3055,6 +3055,12 @@ impl Controller {
     /// to an owner of its own, while either is not kept, or while one of the three does not read.
     fn arm_enrolment(&self) {
         let vault = &self.accounts.vault;
+        // The computers approved at the shack, as the room's tunnel takes them: the only internet
+        // roads whose sign-in enrols on this network (`lan::enrol`, Approve at the shack).
+        let approved: Vec<[u8; 32]> = self.control.lock().map_or_else(
+            |_| Vec::new(),
+            |control| control.on_tunnel().map(|(_, pin, _, _)| pin).collect(),
+        );
         let ready = self.accounts.service.as_ref().ok().and_then(|service| {
             let station_id = &self.binding.as_ref()?.station_id;
             let owner = vault
@@ -3078,6 +3084,7 @@ impl Controller {
                 owner,
                 keys,
                 invites,
+                approved,
                 vault: vault.clone(),
                 now_s: self.accounts.now_s,
             })
@@ -3293,7 +3300,7 @@ impl Controller {
                     whose.push((device.id.clone(), Whose::of(vouched)));
                 }
                 match result.and_then(|(vouched, lan)| {
-                    let granted = self.grant_vouched(device, &vouched, &approved, at)?;
+                    let granted = self.grant_vouched(device, &approved, at)?;
                     Ok(granted.then_some((vouched, lan)))
                 }) {
                     Ok(Some((vouched, lan))) => {
@@ -3469,35 +3476,26 @@ impl Controller {
             let _ = vault.save_notified(&notified);
         }
     }
-    /// What an Approve press grants a device the operator was shown, for one the station vouched
-    /// for on its own proof, by its role: a browser that operates gets station control,
-    /// one that listens does not, and every device gets its pin ([`Device::pin`]). Station
-    /// control and the pin are all a stream needs (`Authority::stream_admitted`), and a streaming
-    /// browser uses the station's own window, transmit included, as any browser approved here does.
-    /// With Remote on the grants take effect at
-    /// once; with it off they wait in the record for Turn on. `false`, granting nothing, when a
-    /// local decision (Turn off or on, take over) was made after the list was asked for.
+    /// ⛔ What a device the station vouched for on its own proof is granted with no press: NOTHING in
+    /// any build (`account::GRANTS_ON_SIGN_IN` is off, maintainer ruling 2026-12-03). It is refused
+    /// (`approveAtStation`) and waits for Approve at the shack, which grants it through
+    /// [`Controller::grant_approved`] as it grants any device: full control, no transmit hold.
     ///
-    /// A computer or phone that would only listen is refused (`listenNative`): its pin alone holds
-    /// station control on the room's tunnel whenever Remote is on (`Control::sync_approved`), so it
-    /// cannot be pinned as a listener. The operator can still approve it at the shack to operate.
-    ///
-    /// ⛔ Every other device is refused too (`approveAtStation`) while the station grants nothing on
-    /// a sign-in (`account::GRANTS_ON_SIGN_IN`): it waits for Approve at the shack, which grants it
-    /// through [`Controller::grant_approved`] as it grants any device.
+    /// With the switch on (a test of the branch that granted devices before that ruling): a browser
+    /// gets station control and every device its pin ([`Device::pin`]), under the sign-in transmit
+    /// hold. Station control and the pin are all a stream needs (`Authority::stream_admitted`). With
+    /// Remote on the grants take effect at once; with it off they wait in the record for Turn on.
+    /// `false`, granting nothing, when a local decision (Turn off or on, take over) was made after
+    /// the list was asked for. Only an invitation to operate vouches for a guest
+    /// (`tempo_client::account::vouched`), so every device here would operate.
     fn grant_vouched(
         &self,
         device: &Device,
-        vouched: &tempo_client::account::Vouched,
         approved: &[String],
         (generation, epoch): (u64, u64),
     ) -> Result<bool, &'static str> {
         let pin = device.pin().ok_or("deviceKey")?;
-        let operate = vouched.role == tempo_client::account::Role::Operate;
         let browser = device.kind == Kind::Browser;
-        if !browser && !operate {
-            return Err("listenNative");
-        }
         if !self.accounts.grants_on_sign_in {
             return Err("approveAtStation");
         }
@@ -3522,13 +3520,13 @@ impl Controller {
             device_id: device.id.clone(),
         });
         if control.enabled && browser {
-            control.operations.permit_station(&device.id, operate)?;
+            control.operations.permit_station(&device.id, true)?;
         }
         if browser {
             control.remember(Persist::Browser {
                 device_id: device.id.clone(),
                 approval: Some(device.approval()),
-                control: Some(operate),
+                control: Some(true),
             });
         }
         control.remember(Persist::Listed(approved.to_vec()));
@@ -4032,7 +4030,8 @@ impl Controller {
             }
             Action::Invite { email, role } => {
                 let address = email.trim();
-                if !invitable(address) {
+                // To operate only: the listen-only role was removed (2026-12-03).
+                if !invitable(address) || role != tempo_client::account::Role::Operate {
                     return Err("invalidRequest");
                 }
                 let (binding, token) = self.bound()?;

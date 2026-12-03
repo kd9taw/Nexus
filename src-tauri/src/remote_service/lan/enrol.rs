@@ -1,5 +1,13 @@
 //! Enrolling a computer on this network by its own sign-in: the account's road onto the LAN, beside
-//! the pairing window, with no code and no press at the shack.
+//! the pairing window, with no code, for a computer the operator approved at the shack.
+//!
+//! ⛔ **Approve at the shack first** (maintainer ruling 2026-12-03, "Approve at the shack"). Standing
+//! on the station's network with the account's sign-in is not an Approve: a computer enrols only once
+//! the station has pinned its internet road at an Approve there ([`Ready::approved`], the keys the
+//! room's tunnel takes), or while the book already holds its key for operating (paired by a code made
+//! at the shack, which is its own approval, or enrolled before). Any other is refused
+//! `approveAtStation`, which is not the computer's fault and does not count against its address: it
+//! waits for Approve on its internet road, then signs in on this network again.
 //!
 //! A computer that signed in to the station's account (as its owner, or as someone the station
 //! invited to operate) holds the issuer's ID token for exactly its keys: its proof. On its first
@@ -13,9 +21,9 @@
 //! LAN's own device cache and paired in the book, the computer is told its device id, and the
 //! connection ends; the computer comes back with a hello, as after a pairing.
 //!
-//! A computer invited only to listen is refused (`listenNative`): every computer in the book holds
-//! station control while the LAN is on. A refused proof counts against its address at the gate, as
-//! a wrong pairing code does.
+//! Only the owner and someone invited to operate vouch (`tempo_client::account::vouched`): every
+//! computer in the book holds station control while the LAN is on. A refused proof counts against its
+//! address at the gate, as a wrong pairing code does.
 //!
 //! **Its proof's age.** A computer enrolled this way is admitted on the LAN for
 //! `tempo_client::account::PROOF_MAX_AGE_S` from its proof's signing, owner's and guest's alike,
@@ -41,12 +49,10 @@
 //! takes out only an entry still past its age once it holds the cache: a computer enrolled again
 //! since it was found expired is in the book again, held to its new proof.
 //!
-//! **The sign-in transmit hold is WAIVED here (the 2026-10-23 sign-in decision).** A computer that signs in over the
-//! INTERNET and is auto-granted control carries a 15-minute transmit hold
-//! (`super::super::account::GRANTS_ON_SIGN_IN`). A computer enrolling on the station's OWN network
-//! is different: it is on the shack's LAN, which stands in for the shack tap the hold is waived by,
-//! so [`admit`] records no hold — it never touches `operations::Authority::hold_transmit_until`, and
-//! the engine's arm gate holds a LAN-enrolled computer not at all.
+//! **No sign-in transmit hold here.** A computer that enrols was approved at the shack already (above),
+//! and an Approve waives the hold (`remote_service::Controller::grant_approved`), so [`admit`] records
+//! none — it never touches `operations::Authority::hold_transmit_until`, and the engine's arm gate
+//! holds a LAN-enrolled computer not at all.
 //!
 //! **What a Remove at the shack leaves behind** (`super::super::vault::Ties`). Each key removed at
 //! the shack, a LAN key or an internet key, is kept with when, for a proof's age: an enrolment on a
@@ -80,7 +86,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use tempo_client::account::{self, CachedDevice, DeviceCache, Invite, KeySet, Owner, Role, Tenant};
+use tempo_client::account::{self, CachedDevice, DeviceCache, Invite, KeySet, Owner, Tenant};
 use tokio::sync::watch;
 
 use super::super::vault::{AccountVault, DevicesHeld, Removed, Tie, Ties};
@@ -213,6 +219,10 @@ pub(crate) struct Ready {
     pub(crate) owner: Owner,
     pub(crate) keys: KeySet,
     pub(crate) invites: Vec<Invite>,
+    /// The internet road keys (SHA-256 of each key's SPKI) of the computers the station pinned at an
+    /// Approve at the shack: the keys the room's tunnel takes. A sign-in enrols only for one of these,
+    /// or for a key the book already holds (see the header).
+    pub(crate) approved: Vec<[u8; 32]>,
     /// Where the LAN's device cache is kept.
     pub(crate) vault: Arc<dyn AccountVault>,
     /// The clock proofs are read by: the station's own.
@@ -619,6 +629,13 @@ impl Enrolment {
         self.ready().map(|ready| ready.invites.clone())
     }
 
+    /// The internet roads approved at the shack it takes a sign-in for, while armed: for a test to
+    /// read.
+    #[cfg(test)]
+    pub(crate) fn approved(&self) -> Option<Vec<[u8; 32]>> {
+        self.ready().map(|ready| ready.approved.clone())
+    }
+
     fn ready(&self) -> Option<Arc<Ready>> {
         self.ready.lock().ok()?.clone()
     }
@@ -690,10 +707,16 @@ pub(super) fn admit(
         &ready.invites,
         now_s,
     )?;
-    if vouched.role != Role::Operate {
-        return Err("listenNative");
-    }
     let pin = tls::pin(&asked.key);
+    // ⛔ Approved at the shack, or nothing (see the header): its internet road pinned at an Approve,
+    // or this very key already paired for operating.
+    let road: [u8; 32] = ring::digest::digest(&ring::digest::SHA256, &asked.public_key)
+        .as_ref()
+        .try_into()
+        .map_err(|_| "deviceKey")?;
+    if !ready.approved.contains(&road) && book.paired(&pin).is_none() {
+        return Err("approveAtStation");
+    }
     let (lan, key) = (
         short(&tempo_client::hex(&pin)),
         short(&tempo_client::hex(
@@ -747,12 +770,8 @@ pub(super) fn admit(
 }
 
 /// Whether a refusal is the computer's own doing (its proof), which counts against its address.
-fn counted(reason: &str) -> bool {
-    reason.starts_with("token")
-        || matches!(
-            reason,
-            "proofNotYours" | "ownerIssuer" | "deviceKind" | "listenNative"
-        )
+pub(super) fn counted(reason: &str) -> bool {
+    reason.starts_with("token") || matches!(reason, "proofNotYours" | "ownerIssuer" | "deviceKind")
 }
 
 /// One enrol-only connection, from its first message to its close, inside `deadline`.

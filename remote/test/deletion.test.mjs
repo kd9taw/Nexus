@@ -72,7 +72,7 @@ const subscribe = (app, accountId, status = 'active') => app.db.prepare(`INSERT 
 async function busy(app) {
   const owner = await person(app), pair = await station(app, owner)
   const guest = await person(app)
-  await pair.shack.post(`stations/${pair.stationId}/native/invite`, { email: guest.email, role: 'listen' })
+  await pair.shack.post(`stations/${pair.stationId}/native/invite`, { email: guest.email, role: 'operate' })
   await guest.post(`stations/${pair.stationId}/device`, { name: 'Guest browser' })
   await app.db.prepare("INSERT INTO tickets(digest,station_id,account_id,device_id,device_generation,identity_until,expires_at) VALUES(?,?,?,?,1,?,?)")
     .bind(random(), pair.stationId, owner.accountId, crypto.randomUUID(), Date.now() + DAY, Date.now() + DAY).run()
@@ -224,12 +224,12 @@ test('a copy of the account: its trial, plan, markers, stations, devices and inv
   assert.deepEqual(value.stations, [{ id: stationId, name: 'Shack', enabled: true }])
   assert.deepEqual(value.devices.map(d => [d.name, d.stationId, d.approved]).sort(),
     [['Guest browser', stationId, false], ['Paired browser', stationId, true]])
-  assert.deepEqual(value.invitationsMade.map(i => [i.stationId, i.role]), [[stationId, 'listen']])
+  assert.deepEqual(value.invitationsMade.map(i => [i.stationId, i.role]), [[stationId, 'operate']])
   assert.deepEqual(value.invitationsReceived, [])
   assert.equal(value.checkouts.length, 0)
   // The guest's copy names the invitation they hold, not the owner's devices.
   const { value: theirs } = await guest.post('account/export', {})
-  assert.deepEqual(theirs.invitationsReceived.map(i => [i.stationId, i.role]), [[stationId, 'listen']])
+  assert.deepEqual(theirs.invitationsReceived.map(i => [i.stationId, i.role]), [[stationId, 'operate']])
   assert.deepEqual(theirs.devices.map(d => d.name), ['Guest browser'])
   // No hash, proof, key or credential of any kind leaves the service in a copy.
   const text = JSON.stringify(value)

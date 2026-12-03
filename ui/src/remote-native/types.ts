@@ -67,6 +67,8 @@ export type LanStatus = {
   devices: { id: string; name: string; key: string; operate?: boolean; log?: boolean }[]
 }
 /** A device's kind and a native device's platform, as the station lists them (the service's own values). */
+/** The one role an invitation gives is `operate`. `listen` was removed (2026-12-03) and is only ever read: an
+ *  invitation kept from before, which grants nothing. */
 export type AccountRole = 'operate' | 'listen'
 export type AccountStatus = {
   signingIn: boolean

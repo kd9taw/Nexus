@@ -319,7 +319,12 @@ impl Owner {
 }
 
 /// What a device may do at the station: operate it (station control and logging, and transmit
-/// under every rule the station already keeps), or only listen.
+/// under every rule the station already keeps).
+///
+/// `Listen` is no role any more (removed 2026-12-03): nothing makes a listen-only invitation now, and
+/// one kept from before still READS, here, in the station's store and from the service, so a store
+/// or a service on either side of the change never fails to load over it. Read, it grants nothing:
+/// [`vouched`] takes no such invitation as one, and a station listed so is not added.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
@@ -378,7 +383,8 @@ pub struct Vouched {
 /// ([`verify_proof`]) for the application its `kind` signs in to and for exactly the keys it
 /// registered (`device_keys`, SPKI DER, in its nonce's order), under the issuer the station's owner
 /// was proven under. Then: the owner's own sign-in operates; a guest's, with an address the issuer
-/// verified that matches an invitation, has the invitation's role. Anyone else is `proofNotYours`.
+/// verified that matches an invitation to operate, operates as a guest. Anyone else is
+/// `proofNotYours`.
 #[allow(clippy::too_many_arguments)]
 pub fn vouched(
     proof: &str,
@@ -417,7 +423,13 @@ pub fn vouched(
         .as_deref()
         .filter(|_| claims.email_verified)
         .map(mailbox)
-        .and_then(|address| invites.iter().find(|invite| invite.mailbox == address));
+        // Only an invitation to operate: one to listen, kept from before that role was removed,
+        // vouches for nobody.
+        .and_then(|address| {
+            invites
+                .iter()
+                .find(|invite| invite.mailbox == address && invite.role == Role::Operate)
+        });
     match invited {
         Some(invite) => Ok(Vouched {
             subject: claims.subject,
@@ -889,18 +901,20 @@ mod tests {
         let case = Case::load();
         let invited = [Invite {
             mailbox: "k9.guest@example.test".into(),
-            role: Role::Listen,
+            role: Role::Operate,
         }];
         let guest = case.vouch("guest", &invited, case.now()).unwrap();
-        assert_eq!((guest.role, guest.guest), (Role::Listen, true));
+        assert_eq!((guest.role, guest.guest), (Role::Operate, true));
         assert_eq!(guest.subject, "auth0|test-guest");
-        let operate = [Invite {
-            role: Role::Operate,
+        // A listen-only invitation kept from before that role was removed vouches for nobody: it
+        // reads, and it is no invitation to operate.
+        let listen = [Invite {
+            role: Role::Listen,
             ..invited[0].clone()
         }];
         assert_eq!(
-            case.vouch("guest", &operate, case.now()).map(|v| v.role),
-            Ok(Role::Operate)
+            case.vouch("guest", &listen, case.now()),
+            Err("proofNotYours")
         );
         assert_eq!(case.vouch("guest", &[], case.now()), Err("proofNotYours"));
         // The address it carries is invited, but the issuer never verified it.

@@ -342,13 +342,13 @@ test('an invited person signs in with their own account and is approved with the
   const owner = await person(), shack = await bind(owner)
   const guest = await person('Friend.Op+radio@Gmail.com'), stranger = await person()
   // Invited by the mailbox the address delivers to: dots and a +tag do not matter at Gmail.
-  await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: 'friendop@gmail.com', role: 'listen' })
+  await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: 'friendop@gmail.com', role: 'operate' })
   const { value: session } = await guest.native.post('client/session')
-  assert.deepEqual(session.stations.map(s => [s.id, s.role, s.lanKey, s.proof]), [[shack.stationId, 'listen', shack.lanKey.publicKey, shack.body.proof]])
+  assert.deepEqual(session.stations.map(s => [s.id, s.role, s.lanKey, s.proof]), [[shack.stationId, 'operate', shack.lanKey.publicKey, shack.body.proof]])
   const g = await enrol(guest, shack.stationId)
   assert.equal(g.value.approved, true)
   const row = await deviceRow(g.deviceId)
-  assert.equal(row.role, 'listen'); assert.equal(row.account_id, guest.accountId); assert.equal(row.added_by, 'account')
+  assert.equal(row.role, 'operate'); assert.equal(row.account_id, guest.accountId); assert.equal(row.added_by, 'account')
   // A guest's proof must itself carry the invited address, verified, as the station will check it: one
   // without leaves the device waiting for the station.
   const road = await keyPair(), lan = await keyPair()
@@ -358,11 +358,35 @@ test('an invited person signs in with their own account and is approved with the
   // Not invited: the station is not theirs to see, and no device of theirs is written.
   assert.equal((await stranger.native.post('client/session')).value.stations.length, 0)
   assert.equal((await enrol(stranger, shack.stationId, { expected: 404 })).value.error, 'stationUnavailable')
-  // The role can change by inviting again; a person's devices keep the role they were approved with
-  // until the station grants again.
+  // Inviting again keeps one invite, and its devices approved.
   await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: 'friendop@gmail.com', role: 'operate' })
   assert.equal((await guest.native.post('client/session')).value.stations[0].role, 'operate')
   assert.equal((await enrol(guest, shack.stationId)).value.approved, true)
+})
+
+// The listen-only role was removed (2026-12-03): nothing makes one, and one kept from before still reads
+// everywhere it is read, and approves no device, so no service or station on either side of the change
+// breaks over it.
+test('a listen-only invite or device kept from before that role was removed reads, and approves nothing', async () => {
+  const owner = await person(), shack = await bind(owner), guest = await person()
+  const invite = `stations/${shack.stationId}/native/invite`
+  assert.equal(await errorOf(shack.shack.post(invite, { email: guest.email, role: 'listen' }, 400)), 'invalidRequest')
+  await shack.shack.post(invite, { email: guest.email, role: 'operate' })
+  const operating = await enrol(guest, shack.stationId)
+  assert.equal(operating.value.approved, true, 'CONTROL: invited to operate, approved on the proof')
+  await app.db.prepare("UPDATE invites SET role='listen' WHERE station_id=?").bind(shack.stationId).run()
+  await app.db.prepare("UPDATE devices SET role='listen' WHERE id=?").bind(operating.deviceId).run()
+  // Read: the guest's own list, and the station's.
+  assert.deepEqual((await guest.native.post('client/session')).value.stations.map(s => [s.id, s.role]), [[shack.stationId, 'listen']])
+  const listed = (await shack.shack.post(`stations/${shack.stationId}/native/devices`, {}, 200, { ...KINDS, ...PROOF })).value.devices
+  assert.equal(listed.find(d => d.id === operating.deviceId).role, 'listen')
+  assert.deepEqual((await owner.page.post('account/devices')).value.invites.map(i => i.role), ['listen'])
+  // Approves nothing: a new computer, or a browser, on that invite waits for the station.
+  const computer = await enrol(guest, shack.stationId)
+  assert.equal(computer.value.approved, false)
+  const row = await deviceRow(computer.deviceId)
+  assert.deepEqual([row.approved, row.role, row.added_by, row.proof], [0, null, null, null])
+  assert.equal((await browser(guest, shack.stationId)).value.approved, false)
 })
 
 test('an invite matches only a verified address, and is the station\'s to make', async () => {
@@ -372,11 +396,12 @@ test('an invite matches only a verified address, and is the station\'s to make',
   assert.equal((await unverified.native.post('client/session')).value.stations.length, 0)
   assert.equal((await enrol(unverified, shack.stationId, { expected: 404 })).value.error, 'stationUnavailable')
   // Refused shapes, and the page or a stranger cannot invite.
-  for (const body of [{ email: 'x@example.invalid', role: 'admin' }, { email: 'nobody', role: 'listen' }, { email: 'x@example.invalid' }]) {
+  for (const body of [{ email: 'x@example.invalid', role: 'admin' }, { email: 'x@example.invalid', role: 'listen' },
+    { email: 'nobody', role: 'operate' }, { email: 'x@example.invalid' }]) {
     assert.equal(await errorOf(shack.shack.post(`stations/${shack.stationId}/native/invite`, body, 400)), 'invalidRequest')
   }
-  assert.equal(await errorOf(owner.page.post(`stations/${shack.stationId}/native/invite`, { email: 'x@example.invalid', role: 'listen' }, 403)), 'originDenied')
-  assert.equal(await errorOf(app.client(null, '', random()).post(`stations/${shack.stationId}/native/invite`, { email: 'x@example.invalid', role: 'listen' }, 401)), 'stationNotApproved')
+  assert.equal(await errorOf(owner.page.post(`stations/${shack.stationId}/native/invite`, { email: 'x@example.invalid', role: 'operate' }, 403)), 'originDenied')
+  assert.equal(await errorOf(app.client(null, '', random()).post(`stations/${shack.stationId}/native/invite`, { email: 'x@example.invalid', role: 'operate' }, 401)), 'stationNotApproved')
 })
 
 test('removing an invite removes every device that person has at the station, and their access, at once', async () => {
@@ -398,26 +423,26 @@ test('removing an invite removes every device that person has at the station, an
   assert.deepEqual((await guest.native.post('client/session')).value.stations.map(s => s.id), [other.stationId])
   assert.equal((await enrol(guest, shack.stationId, { expected: 404 })).value.error, 'stationUnavailable')
   // Invited again, the same row, live.
-  await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: guest.email, role: 'listen' })
+  await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: guest.email, role: 'operate' })
   assert.equal((await app.db.prepare('SELECT COUNT(*) AS n FROM invites WHERE station_id=?').bind(shack.stationId).first()).n, 1)
   assert.equal((await enrol(guest, shack.stationId)).value.approved, true)
   // The owner's own address invited and removed takes nothing of the owner's.
-  await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: owner.email, role: 'listen' })
+  await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: owner.email, role: 'operate' })
   await shack.shack.post(`stations/${shack.stationId}/native/uninvite`, { email: owner.email })
   assert.equal((await deviceRow(mine.deviceId)).approved, 1)
 })
 
 test('a station invites at most twenty people a day, and has at most twenty invited at once', async () => {
   const owner = await person(), shack = await bind(owner), path = `stations/${shack.stationId}/native/invite`
-  for (let i = 0; i < 20; i++) await shack.shack.post(path, { email: `p${i}@example.invalid`, role: 'listen' })
-  assert.equal(await errorOf(shack.shack.post(path, { email: 'p20@example.invalid', role: 'listen' }, 429)), 'tryLater')
+  for (let i = 0; i < 20; i++) await shack.shack.post(path, { email: `p${i}@example.invalid`, role: 'operate' })
+  assert.equal(await errorOf(shack.shack.post(path, { email: 'p20@example.invalid', role: 'operate' }, 429)), 'tryLater')
   // The day's allowance aside, the twenty already invited are the most a station holds: a twenty-first
   // is refused, and changing one already there is not.
   await app.db.prepare('DELETE FROM rate_limits').run()
-  assert.equal(await errorOf(shack.shack.post(path, { email: 'p20@example.invalid', role: 'listen' }, 409)), 'inviteLimit')
+  assert.equal(await errorOf(shack.shack.post(path, { email: 'p20@example.invalid', role: 'operate' }, 409)), 'inviteLimit')
   await shack.shack.post(path, { email: 'p3@example.invalid', role: 'operate' })
   await shack.shack.post(`stations/${shack.stationId}/native/uninvite`, { email: 'p4@example.invalid' })
-  await shack.shack.post(path, { email: 'p20@example.invalid', role: 'listen' })
+  await shack.shack.post(path, { email: 'p20@example.invalid', role: 'operate' })
 })
 
 test('a guest uses the internet on the owner\'s plan, and only on station business', async () => {
@@ -467,16 +492,16 @@ test('a guest\'s computer reopens with its key alone, and stops when its invite 
 
 test('the account lists every device of its stations and its own elsewhere, and removes one, or all', async () => {
   const owner = await person(), shack = await bind(owner), guest = await person(), stranger = await person()
-  await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: guest.email, role: 'listen' })
+  await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: guest.email, role: 'operate' })
   const mine = await enrol(owner, shack.stationId), theirs = await enrol(guest, shack.stationId)
   const strangerShack = await bind(stranger), elsewhere = await enrol(stranger, strangerShack.stationId)
   const { value: list } = await owner.page.post('account/devices')
   const byId = Object.fromEntries(list.devices.map(d => [d.id, d]))
   assert.deepEqual(Object.keys(byId).sort(), [mine.deviceId, theirs.deviceId].sort())
   assert.deepEqual(byId[theirs.deviceId], { id: theirs.deviceId, stationId: shack.stationId, stationName: 'Shack', name: 'Laptop',
-    kind: 'computer', platform: 'windows', role: 'listen', addedBy: 'account', guest: true, approved: true, removing: false })
+    kind: 'computer', platform: 'windows', role: 'operate', addedBy: 'account', guest: true, approved: true, removing: false })
   assert.equal(byId[mine.deviceId].guest, false)
-  assert.deepEqual(list.invites.map(i => [i.stationId, i.role]), [[shack.stationId, 'listen']])
+  assert.deepEqual(list.invites.map(i => [i.stationId, i.role]), [[shack.stationId, 'operate']])
   // The guest sees only their own device there.
   assert.deepEqual((await guest.page.post('account/devices')).value.devices.map(d => d.id), [theirs.deviceId])
   // Not yours: refused alike whether it exists or not.
@@ -548,7 +573,7 @@ test('a bound station\'s trial starts at its first internet use, never on the LA
 test('only the owner\'s own internet use starts the trial; a guest\'s, or an unapproved device\'s, never does', async () => {
   const owner = await person(), shack = await bind(owner), guest = await person()
   const trial = () => app.db.prepare('SELECT source FROM trials WHERE account_id=?').bind(owner.accountId).first()
-  await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: guest.email, role: 'listen' })
+  await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: guest.email, role: 'operate' })
   // No device: refused for that, and nothing is started, on any internet verb.
   for (const verb of ['ticket', 'turn']) {
     assert.equal(await errorOf(guest.page.post(`stations/${shack.stationId}/${verb}`, {}, 403)), 'deviceNotApproved', verb)

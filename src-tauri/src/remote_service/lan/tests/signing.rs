@@ -151,9 +151,10 @@ fn proof_given(cloud: &Cloud) -> String {
 /// enrolment on TLS proved by the LAN key, with the road key and the same proof; and what is kept
 /// is the station's record on its network (its LAN key pinned, the ids it gave, where it answered),
 /// its internet road (the service's ids and the station key the account listed) and when the proof
-/// was signed. The staged keys go. The service approved the road, and since the 2026-10-23 sign-in decision the station
-/// grants control on a sign-in (`remote_service::account::GRANTS_ON_SIGN_IN`), so the road does not
-/// wait for Approve at the station — as every approved road a sign-in adds below does not.
+/// was signed. The staged keys go. The service approved the road, and it still waits for Approve at
+/// the station (`remote_service::account::GRANTS_ON_SIGN_IN` is off: a sign-in alone grants
+/// nothing there), as every road a sign-in adds below does. (The stand-in station takes the
+/// enrolment; the real one takes it only from a computer approved at the shack, `enrol`.)
 #[tokio::test(flavor = "multi_thread")]
 async fn one_sign_in_adds_the_station_on_its_network_and_over_the_internet() {
     let Some(station) = standing(LAN_STATION, None).await else {
@@ -179,7 +180,7 @@ async fn one_sign_in_adds_the_station_on_its_network_and_over_the_internet() {
         signed,
         Ok(Signed {
             station: LAN_STATION.into(),
-            waiting: false,
+            waiting: true,
             away: false,
             key: last_shown(&cloud)
         })
@@ -394,7 +395,7 @@ async fn another_machine_at_the_stations_address_never_hears_the_proof() {
         signed,
         Ok(Signed {
             station: SERVICE_STATION.into(),
-            waiting: false,
+            waiting: true,
             away: true,
             key: last_shown(&cloud)
         })
@@ -560,6 +561,55 @@ async fn a_refused_enrolment_is_said_and_keeps_nothing() {
     }
 }
 
+/// ⛔ APPROVE AT THE SHACK: a station that will not enrol this computer until it is approved there
+/// (`approveAtStation`) does not end the sign-in. The station is kept by its service id, as one found
+/// nowhere is: its internet road registered and WAITING for that Approve, nothing kept on its
+/// network, and the staged keys gone; a sign-in from its row reaches its network once approved.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_station_waiting_for_approve_keeps_the_internet_road_waiting() {
+    let Some(station) = standing(LAN_STATION, Some("approveAtStation")).await else {
+        return;
+    };
+    let (cloud, scratch, store) = (
+        Cloud::start().await,
+        Scratch::new(),
+        StationStore::default(),
+    );
+    let (signing_key, _) = ComputerKey::generate().unwrap();
+    cloud.lists(json!([row(
+        signing_key.public_key(),
+        &station.key,
+        Some("the-stations-proof"),
+        "owner"
+    )]));
+    let kept = stations(&store, &scratch.0);
+    let env = env(
+        &cloud,
+        kept.clone(),
+        finding(vec![advert(station.at, &station.key)]).0,
+        trusting,
+    );
+    let (signed, _) = signing_in(&env, &cloud, None, no_pick(), answering(Vec::new()).0).await;
+    assert_eq!(
+        signed,
+        Ok(Signed {
+            station: SERVICE_STATION.into(),
+            waiting: true,
+            away: true,
+            key: last_shown(&cloud)
+        })
+    );
+    assert_eq!(
+        station.heard.lock().unwrap().len(),
+        1,
+        "the station was asked"
+    );
+    assert!(kept.list().unwrap().is_empty(), "kept on its network");
+    assert!(kept.away(SERVICE_STATION).unwrap().is_some());
+    assert!(kept.internet(SERVICE_STATION).unwrap().is_some());
+    assert!(store.staged_keys().unwrap().is_none());
+}
+
 async fn refused_with(answer: Answer, said: &'static str) {
     let Some(station) = standing_as(LAN_STATION, answer).await else {
         return;
@@ -672,7 +722,7 @@ async fn a_station_paired_with_a_code_is_linked_in_place() {
         signed,
         Ok(Signed {
             station: LAN_STATION.into(),
-            waiting: false,
+            waiting: true,
             away: false,
             key: last_shown(&cloud)
         })
@@ -759,7 +809,7 @@ async fn a_code_paired_station_with_an_old_road_is_linked_with_a_new_road_key() 
         signed,
         Ok(Signed {
             station: LAN_STATION.into(),
-            waiting: false,
+            waiting: true,
             away: false,
             key: last_shown(&cloud)
         })

@@ -24,7 +24,6 @@ export function RemoteStation() {
   const [offerFailed, setOfferFailed] = useState(false)
   // People: the address and role of the next invitation.
   const [inviteEmail, setInviteEmail] = useState('')
-  const [inviteRole, setInviteRole] = useState<AccountRole>('operate')
   const pending = useRef(false), mounted = useRef(true), requestEpoch = useRef(0)
   useEffect(() => {
     mounted.current = true
@@ -108,7 +107,8 @@ export function RemoteStation() {
   const connected = status && ['connected', 'connecting', 'reconnecting'].includes(status.phase)
   const issue = error ?? status?.error, phase = status?.phase
   const account = status?.account
-  const roleName = (role: AccountRole) => role === 'listen' ? t('remote.account.role.listen') : t('remote.account.role.operate')
+  // 'listen' is no role any more (removed 2026-12-03): an invitation kept from before still reads, and says it cannot operate.
+  const roleName = (role: AccountRole) => role === 'listen' ? t('remote.account.role.retired') : t('remote.account.role.operate')
   // One card (the operator, 2026-10-02: "Settings ▸ Remote access becomes one card"): where this
   // station stands with the Remote service and the one thing to do next, then its devices by person
   // (`DevicesList`). Everything else the panel had folds under Advanced, unchanged: the same state, the
@@ -239,9 +239,9 @@ export function RemoteStation() {
         removeLan={deviceId => void act({ type: 'lanRevoke', deviceId })} />
     </>}
     {status?.stationId && <>
-      {/* People: invited by the address they sign in with, to operate or only to listen. Their devices are
-          added when they sign in, and listed under them above; the station checks each one's proof against
-          this list itself. */}
+      {/* People: invited by the address they sign in with, to operate (the one role). Each device they sign in
+          with is listed under them above and waits for Approve here, as any new device does; the station checks
+          each one's proof against this list itself. */}
       <h3>{t('remote.account.people')}</h3>
       <p>{t('remote.account.peopleHint')}</p>
       {/* An invitation taken back takes off the LAN every guest's computer the station cannot tell whose it is:
@@ -249,16 +249,12 @@ export function RemoteStation() {
       {(account?.alsoUninvited?.length ?? 0) > 0
         && <p role="status">{t('remote.account.alsoUninvited', { names: account!.alsoUninvited!.join(', ') })}</p>}
       <label>{t('remote.account.email')}<input type="email" value={inviteEmail} maxLength={254} onChange={event => setInviteEmail(event.target.value)} /></label>
-      <label>{t('remote.account.role')}<select value={inviteRole} onChange={event => setInviteRole(event.target.value === 'listen' ? 'listen' : 'operate')}>
-        <option value="operate">{t('remote.account.role.operate')}</option>
-        <option value="listen">{t('remote.account.role.listen')}</option>
-      </select></label>
-      {/* Someone invited to operate holds what the owner's own other computer holds: said where Operate is offered,
-          so the owner invites to operate only someone they would hand the shack to. */}
-      {inviteRole === 'operate' && <p className="remote-warning">{t('remote.account.operateIsYours')}</p>}
+      {/* Someone invited to operate holds what the owner's own other computer holds: said beside the invitation,
+          so the owner invites only someone they would hand the shack to. */}
+      <p className="remote-warning">{t('remote.account.operateIsYours')}</p>
       <div className="remote-actions">
         <button type="button" className="remote-button" disabled={busy || !inviteEmail.trim()}
-          onClick={() => void act({ type: 'invite', email: inviteEmail.trim(), role: inviteRole })}>{t('remote.account.invite')}</button>
+          onClick={() => void act({ type: 'invite', email: inviteEmail.trim(), role: 'operate' })}>{t('remote.account.invite')}</button>
       </div>
     </>}
     {/* Advanced: the old panel's options, kept as they were (the operator, 2026-10-02: "The old

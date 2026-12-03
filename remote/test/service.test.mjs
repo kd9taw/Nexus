@@ -2649,7 +2649,7 @@ test('relay credentials: guests share three an hour of their own and never spend
     const email = `guest-${crypto.randomUUID()}@example.invalid`
     const guest = relayed.client(await relayed.token(`synthetic|${crypto.randomUUID()}`, { email, email_verified: true }))
     await guest.post('session')
-    await pair.native.post(`stations/${pair.stationId}/native/invite`, { email, role: 'listen' })
+    await pair.native.post(`stations/${pair.stationId}/native/invite`, { email, role: 'operate' })
     const { value: added, response } = await guest.post(`stations/${pair.stationId}/device`, { name: 'Guest browser' })
     guest.setCookie(response.headers.get('set-cookie'))
     await pair.native.post(`stations/${pair.stationId}/native/approve-device`, { deviceId: added.deviceId })

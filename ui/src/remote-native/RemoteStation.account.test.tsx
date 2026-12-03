@@ -68,9 +68,9 @@ it('shows a device the station granted on its own proof until the operator has s
 
 it('removes a granted device straight from its notice', async () => {
   const deviceId = crypto.randomUUID()
-  const added = { deviceId, name: 'K9 laptop', kind: 'browser' as const, key: null, role: 'listen' as const, guest: true }
+  const added = { deviceId, name: 'K9 laptop', kind: 'browser' as const, key: null, role: 'operate' as const, guest: true }
   const actions = shack(bound({ added: [added] }))
-  await screen.findByText(/Added for someone you invited \(Listen\): K9 laptop \(a browser\)/)
+  await screen.findByText(/Added for someone you invited \(Operate\): K9 laptop \(a browser\)/)
   fireEvent.click(screen.getByRole('button', { name: EN['remote.native.remove'] }))
   await waitFor(() => expect(actions).toEqual([{ type: 'device', deviceId, approve: false }]))
 })
@@ -110,27 +110,26 @@ it('shows a device added by signing in as asking, with Approve, until it is appr
   await waitFor(() => expect(actions).toEqual([{ type: 'device', deviceId: computer, approve: true, key, kind: 'computer' }]))
 })
 
-// Someone invited to operate holds what the owner's own other computer holds. The form says so where Operate is offered,
-// so the owner invites to operate only someone they would hand the shack to.
-it('says what Operate gives where it is offered, and not for Listen', async () => {
+// Someone invited to operate holds what the owner's own other computer holds, and operating is the one role an
+// invitation gives (the listen-only role was removed): no role to pick, and the form says what it gives.
+it('invites only to operate: no role to pick, no Listen, and it says what Operate gives', async () => {
   shack(bound({}))
-  const role = await screen.findByLabelText(EN['remote.account.role']) as HTMLSelectElement
-  expect(role.value, 'Operate is offered first').toBe('operate')
+  await screen.findByLabelText(EN['remote.account.email'])
+  expect(screen.queryByRole('combobox'), 'a role to pick').toBeNull()
+  expect(document.querySelector('option[value="listen"]'), 'a Listen option').toBeNull()
+  expect(screen.queryByText('Listen', { exact: true }), 'Listen offered').toBeNull()
   expect(screen.getByText(EN['remote.account.operateIsYours'])).toBeTruthy()
-  fireEvent.change(role, { target: { value: 'listen' } })
-  expect(screen.queryByText(EN['remote.account.operateIsYours']), 'CONTROL: Listen').toBeNull()
 })
 
-it('invites someone with a role, lists the people invited, and takes an invitation back', async () => {
-  const actions = shack(bound({ people: [{ mailbox: 'k9.guest@example.test', role: 'listen' }] }))
+it('invites someone to operate, lists the people invited, and takes an invitation back', async () => {
+  const actions = shack(bound({ people: [{ mailbox: 'k9.guest@example.test', role: 'operate' }] }))
   const person = await screen.findByText('k9.guest@example.test')
-  expect(person.parentElement!.textContent).toContain(EN['remote.account.role.listen'])
+  expect(person.parentElement!.textContent).toContain(EN['remote.account.role.operate'])
   const invite = screen.getByRole('button', { name: EN['remote.account.invite'] }) as HTMLButtonElement
   expect(invite.disabled).toBe(true)
   fireEvent.change(screen.getByLabelText(EN['remote.account.email']), { target: { value: ' W1AW@example.test ' } })
-  fireEvent.change(screen.getByLabelText(EN['remote.account.role']), { target: { value: 'listen' } })
   fireEvent.click(invite)
-  await waitFor(() => expect(actions).toEqual([{ type: 'invite', email: 'W1AW@example.test', role: 'listen' }]))
+  await waitFor(() => expect(actions).toEqual([{ type: 'invite', email: 'W1AW@example.test', role: 'operate' }]))
   fireEvent.click(screen.getByRole('button', { name: EN['remote.account.uninvite'] }))
   await waitFor(() => expect(actions[actions.length - 1]).toEqual({ type: 'uninvite', email: 'k9.guest@example.test' }))
 })

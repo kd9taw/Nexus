@@ -507,6 +507,96 @@ fn road_pin() -> [u8; 32] {
         .unwrap()
 }
 
+/// ⛔ APPROVE AT THE SHACK, IN EVERY BUILD (the station's own launcher, `account::GRANTS_ON_SIGN_IN`
+/// as shipped): the account's password alone never grants control. A computer signed in as the
+/// station's owner, its proof holding here, is granted nothing, pinned for nothing, not on the room's
+/// tunnel and kept for nothing on the LAN; it waits for Approve at the station. One Approve there
+/// gives it full control: pinned, on the tunnel, and held from transmit by nothing, under its service
+/// id or its tunnel name, at once and past the sign-in window.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computer_signed_in_as_the_owner_operates_only_after_approve_at_the_station() {
+    let cloud = fake_cloud().await;
+    let vault = owned_vault(&cloud.origin, Vec::new());
+    let service = launch_owned(&cloud, &vault);
+    let tunnel = || service.control.lock().unwrap().approved.paired(&road_pin());
+    let status = listed(
+        &service,
+        &cloud,
+        vec![computer_row(&token("computer"), "operate")],
+    )
+    .await;
+    assert_eq!(
+        status.account.unconfirmed,
+        BTreeMap::from([(COMPUTER_ID.to_string(), "approveAtStation")]),
+        "shown waiting for Approve"
+    );
+    assert_eq!(status.pinned_devices, Vec::<String>::new(), "pinned");
+    assert_eq!(status.station_permissions, Vec::<String>::new(), "control");
+    assert_eq!(tunnel(), None, "the tunnel takes it");
+    assert!(status.account.added.is_empty(), "a notice of it");
+    assert_eq!(vault.device_cache().unwrap(), None, "kept for the LAN");
+    let enrols = || {
+        let enrolment = service.control.lock().unwrap().enrolment.clone();
+        enrolment.approved().unwrap().contains(&road_pin())
+    };
+    assert!(!enrols(), "its sign-in enrols on this network");
+
+    let approved = service
+        .action(Action::Device {
+            device_id: COMPUTER_ID.into(),
+            approve: true,
+            key: Some(sha256(&key("road"))),
+            kind: Some(Kind::Computer),
+        })
+        .await
+        .unwrap();
+    assert_eq!(approved.pinned_devices, vec![COMPUTER_ID.to_string()]);
+    assert_eq!(approved.account.unconfirmed, BTreeMap::new());
+    assert!(
+        tunnel().is_some(),
+        "Approve at the station puts it on the tunnel"
+    );
+    assert!(enrols(), "approved, its sign-in enrols on this network");
+    let named = lan::tunnel_device_id(&road_pin());
+    let operations = service.control.lock().unwrap().operations.clone();
+    for at in [std::time::Instant::now(), past_the_window()] {
+        assert!(!operations.tx_held(COMPUTER_ID, at), "held as its id");
+        assert!(!operations.tx_held(&named, at), "held as its tunnel name");
+    }
+    assert_eq!(approved.held_devices, Vec::<String>::new(), "shown held");
+}
+
+/// ⛔ The same for a browser signed in as the owner, in every build: nothing until Approve at the
+/// station, then station control and its pin, with no transmit hold.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_signed_in_as_the_owner_streams_only_after_approve_at_the_station() {
+    let cloud = fake_cloud().await;
+    let vault = owned_vault(&cloud.origin, Vec::new());
+    let service = launch_owned(&cloud, &vault);
+    let status = listed(&service, &cloud, vec![browser_row(&token("browser"))]).await;
+    assert_eq!(
+        status.account.unconfirmed,
+        BTreeMap::from([(BROWSER.to_string(), "approveAtStation")])
+    );
+    assert_eq!(status.station_permissions, Vec::<String>::new(), "control");
+    assert_eq!(status.pinned_devices, Vec::<String>::new(), "pinned");
+    let approved = service
+        .action(Action::Device {
+            device_id: BROWSER.into(),
+            approve: true,
+            key: Some(sha256(&key("browser"))),
+            kind: Some(Kind::Browser),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        (approved.station_permissions, approved.pinned_devices),
+        (vec![BROWSER.to_string()], vec![BROWSER.to_string()])
+    );
+    assert!(!held_at(&service, std::time::Instant::now()), "held now");
+    assert!(!held_at(&service, past_the_window()), "held later");
+}
+
 /// ⛔ WITH THE SIGN-IN GRANT SWITCHED OFF (`account::GRANTS_ON_SIGN_IN`). A browser signed in as the
 /// station's owner, its proof checked here and holding: granted nothing and pinned for nothing,
 /// nothing kept for the LAN on it, and no notice that it was added; it is shown waiting for Approve
@@ -600,7 +690,7 @@ async fn an_invited_guests_computer_waits_for_approve_at_the_station() {
     assert!(tunnel().is_some(), "CONTROL: the tunnel takes it approved");
 
     for (invites, proof, why) in [
-        (invited(Role::Listen), "guest", "listenNative"),
+        (invited(Role::Listen), "guest", "proofNotYours"),
         (Vec::new(), "stranger", "proofNotYours"),
     ] {
         let cloud = fake_cloud().await;
@@ -797,7 +887,7 @@ async fn granting_on_sign_in_an_invited_guests_computer_is_pinned_by_the_invitat
     );
 
     for (invites, proof, why) in [
-        (invited(Role::Listen), "guest", "listenNative"),
+        (invited(Role::Listen), "guest", "proofNotYours"),
         (Vec::new(), "stranger", "proofNotYours"),
     ] {
         let cloud = fake_cloud().await;
@@ -1552,12 +1642,23 @@ async fn an_invitation_is_kept_here_and_its_guest_is_approved_on_their_proof() {
     let vault = owned_vault(&cloud.origin, Vec::new());
     let service = launch_granting_on_sign_in(&cloud, &vault);
     eventually(&service, "the pairing loaded", |s| s.station_id.is_some()).await;
-    // Invited again with another role: one invitation, the later role.
-    for role in [Role::Listen, Role::Operate] {
+    // Only to operate: the listen-only role was removed, and is refused here, sending nothing.
+    assert!(matches!(
         service
             .action(Action::Invite {
                 email: " K9.Guest+radio@Example.test ".into(),
-                role,
+                role: Role::Listen,
+            })
+            .await,
+        Err("invalidRequest")
+    ));
+    assert!(cloud.invites.lock().unwrap().is_empty(), "sent");
+    // Invited twice: one invitation.
+    for _ in 0..2 {
+        service
+            .action(Action::Invite {
+                email: " K9.Guest+radio@Example.test ".into(),
+                role: Role::Operate,
             })
             .await
             .unwrap();
@@ -1637,7 +1738,7 @@ async fn invitations_fail_closed() {
                 service
                     .action(Action::Invite {
                         email: email.into(),
-                        role: Role::Listen,
+                        role: Role::Operate,
                     })
                     .await,
                 Err("invalidRequest")
@@ -1652,7 +1753,7 @@ async fn invitations_fail_closed() {
         service
             .action(Action::Invite {
                 email: "w1aw@example.test".into(),
-                role: Role::Listen,
+                role: Role::Operate,
             })
             .await,
         Err("serviceUnavailable")
@@ -1751,7 +1852,7 @@ async fn inviting_again_drops_the_same_persons_waiting_uninvite() {
     assert!(service
         .action(Action::Invite {
             email: "k9.guest+radio@example.test".into(),
-            role: Role::Listen,
+            role: Role::Operate,
         })
         .await
         .is_err());
@@ -1760,7 +1861,7 @@ async fn inviting_again_drops_the_same_persons_waiting_uninvite() {
     service
         .action(Action::Invite {
             email: "k9.guest+radio@example.test".into(),
-            role: Role::Listen,
+            role: Role::Operate,
         })
         .await
         .unwrap();

@@ -110,13 +110,16 @@ it('groups by person: you first, then each person invited (with no devices too),
     expect(screen.queryByRole('heading', { name: old }), old).toBeNull()
 })
 
+// The guest here was invited only to listen before that role was removed: the invitation still reads, and says
+// plainly that it, and that guest's device, cannot operate.
 it('a guest’s devices appear under the guest, on either road, with the guest’s role', async () => {
   mount(station())
   await list()
   const guest = person(GUEST)
   expect(names(guest)).toEqual(['Pixel', 'Guest notebook'])
-  expect(within(guest).getByText('Listen')).toBeTruthy()
-  expect(stateOf(rowOf('Pixel'))).toBe('Listen only.')
+  expect(within(guest).getByText(EN['remote.account.role.retired'])).toBeTruthy()
+  expect(stateOf(rowOf('Pixel'))).toBe('Cannot operate this station.')
+  expect(within(person(IDLE_GUEST)).getByText(EN['remote.account.role.operate'])).toBeTruthy()
   expect(within(person('You')).queryByText('Pixel')).toBeNull()
 })
 
