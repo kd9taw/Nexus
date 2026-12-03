@@ -17,6 +17,7 @@ import { bandLabelForMhz, bandRangeForLabel } from '../band'
 import { pushToast } from '../toast'
 import { FrequencyReadout } from './FrequencyReadout'
 import { useWheelTune } from '../useWheelTune'
+import { wheelTuneOpen } from '../wheelTuningPolicy'
 import { t } from '../i18n'
 import { catDetailText } from '../features/catDetail'
 
@@ -317,13 +318,9 @@ export function CockpitDial({
   const tuneBy = useWheelTune(readoutRef, {
     dialMhz: dial,
     sideband: radio.sideband || 'USB',
-    enabled:
-      (wheelTune || digitTune) &&
-      catOk &&
-      !radio.txBusyReason &&
-      !radio.transmitting &&
-      !radio.rigKeyed && // radio-side keying (mic/straight key, #57) — same live-over rule
-      !radio.tuning,
+    // The one gate every wheel-tune surface shares (`wheelTuneOpen`): CAT up, the arbiter free,
+    // and the radio-side key (mic/straight key, #57) and the tune carrier down.
+    enabled: (wheelTune || digitTune) && wheelTuneOpen(radio),
     stepHz: wheelStepHz,
     sensitivity: wheelSensitivity,
     resolveStepHz: digitTune

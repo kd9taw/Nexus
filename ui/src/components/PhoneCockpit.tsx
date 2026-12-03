@@ -141,6 +141,7 @@ import { setFrequency, openPanelWindow, getSettings } from '../api'
 import { bandLabelForMhz, sidebandForMhz, sidebandForQsy } from '../band'
 import { isRfScopeSource, NO_NATIVE_SCOPE_REASON, WF_F_MAX } from '../waterfall'
 import { useWheelTune } from '../useWheelTune'
+import { wheelTuneOpen } from '../wheelTuningPolicy'
 import { useScopePassband, useScopeTune } from '../useScopeTune'
 import { PASSBAND_LIMITS } from '../spectrum/markers'
 import { scopeSpots } from '../spectrum/scopeSpots'
@@ -1150,7 +1151,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   useWheelTune(scopeRef, {
     dialMhz: snap.radio.dialMhz,
     sideband: snap.radio.sideband || 'USB',
-    enabled: snap.radio.catOk === true && !snap.radio.txBusyReason && !snap.radio.transmitting,
+    enabled: wheelTuneOpen(snap.radio),
     stepHz: tuneStep,
     sensitivity: wheelSensitivity,
     onSnap,
@@ -2236,7 +2237,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           onPopOut={() => void openPanelWindow('bandmapPhone')}
           // Wheel-tune from the strip (#96): same step + sensitivity + gate as the scope above.
           sideband={snap.radio.sideband || 'USB'}
-          tuneEnabled={snap.radio.catOk === true && !snap.radio.txBusyReason && !snap.radio.transmitting}
+          tuneEnabled={wheelTuneOpen(snap.radio)}
           stepHz={tuneStep}
           wheelSensitivity={wheelSensitivity}
           onSnap={onSnap}
@@ -3546,7 +3547,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         onWorkSpot={onWorkSpot}
         onPopOut={() => void openPanelWindow('bandmapPhone')}
         // Wheel tuning over the band display: the same step, sensitivity and gate as the scope.
-        tuneEnabled={snap.radio.catOk === true && !snap.radio.txBusyReason && !snap.radio.transmitting}
+        tuneEnabled={wheelTuneOpen(snap.radio)}
         stepHz={tuneStep}
         wheelSensitivity={wheelSensitivity}
         onSnap={onSnap}
