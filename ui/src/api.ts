@@ -3449,6 +3449,117 @@ export async function openExternalUrl(url: string): Promise<void> {
   await invoke('open_external_url', { url })
 }
 
+// ── Report a problem (src-tauri/src/problem_report.rs) ─────────────────────────────────────────
+// One text file built from what Nexus writes about itself, scrubbed, shown whole before it is
+// saved. Build and render WRITE NOTHING; save is the one call that writes a file, and it writes
+// exactly the text the same options rendered. All four are refused from afar.
+
+/** What goes in the file. All seven are required by the command. */
+export interface ReportOptions {
+  summary: boolean
+  crash: boolean
+  logRecent: boolean
+  logFull: boolean
+  settings: boolean
+  audioDevices: boolean
+  includeMyCallsign: boolean
+}
+
+/** What this window knows about itself; every field optional, each checked in Rust. */
+export interface ReportUiContext {
+  language?: string
+  width?: number
+  height?: number
+  zoomPct?: number
+  viewport?: string
+  theme?: string
+  /** The screen in use, one line ("Operate / FT8"). */
+  screen?: string
+  /** The error a section's error screen caught, when the report was opened from there. */
+  uiError?: { message?: string; componentStack?: string } | null
+}
+
+export type ReportSectionId = 'summary' | 'crash' | 'logRecent' | 'logFull' | 'settings' | 'audioDevices'
+
+export interface ReportSection {
+  id: ReportSectionId
+  /** In the file for these options (the recent log is not while the whole log is). */
+  included: boolean
+  /** Null only for the whole log before it was first read. */
+  lines: number | null
+  /** Bytes before scrubbing; for the whole log, both files' size on disk. */
+  bytes: number
+  /** Exactly this section's bytes in the file, its header line included; null when not in it. */
+  text: string | null
+  /** Why it could not be read; the rest of the report still saves. */
+  error: string | null
+}
+
+export interface ReportRemoved {
+  myCallsign: number
+  otherCallsigns: number
+  userPaths: number
+  gridShortened: number
+  coordinates: number
+  credentials: number
+  emailAddresses: number
+  networkAddresses: number
+  hardwareAddresses: number
+}
+
+/** The only values the bug form's address is built from. */
+export interface ReportFormFields {
+  version: string
+  platform: string
+  osVersion: string
+  package: string
+  radio: string
+}
+
+export interface ReportLastRun {
+  kind: 'panic' | 'crash' | 'clean' | 'no-clean-shutdown' | 'unknown'
+  crashed: boolean
+  /** Names this crash and no other, for "Don't ask about this one". */
+  marker: string | null
+}
+
+export interface ProblemReport {
+  id: number
+  fileName: string
+  /** The whole file: exactly what save writes for `options`. */
+  text: string
+  sections: ReportSection[]
+  removed: ReportRemoved
+  form: ReportFormFields
+  lastRun: ReportLastRun
+  options: ReportOptions
+}
+
+export interface SavedReport {
+  path: string
+  fileName: string
+}
+
+/** Gather and render in memory. Writes nothing. */
+export async function problemReportBuild(context: ReportUiContext, options: ReportOptions): Promise<ProblemReport> {
+  return invoke<ProblemReport>('problem_report_build', { context, options })
+}
+
+/** Render the held report again for other tick-boxes. Writes nothing. */
+export async function problemReportRender(id: number, options: ReportOptions): Promise<ProblemReport> {
+  return invoke<ProblemReport>('problem_report_render', { id, options })
+}
+
+/** Write the held report, rendered for `options`, to Downloads. The only call that writes a file. */
+export async function problemReportSave(id: number, options: ReportOptions): Promise<SavedReport> {
+  return invoke<SavedReport>('problem_report_save', { id, options })
+}
+
+/** How the last run ended, for the after-crash notice. */
+export async function problemReportLastRun(): Promise<ReportLastRun> {
+  return invoke<ReportLastRun>('problem_report_last_run')
+}
+
 /** Fire an OS notification through the Rust notification plugin — WKWebView has no web
  *  Notification API, so this is the only path that exists on macOS. Rejects when the OS
  *  refuses; the caller decides what a miss means (Pounce: nothing — sound is primary). */

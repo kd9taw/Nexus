@@ -1005,6 +1005,8 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
             { label: t('gettingStarted.title'), onSelect: c.onOpenGuide },
             ...(c.onOpenWalk ? [{ label: t('firstContact.title'), onSelect: c.onOpenWalk }] : []),
             ...(onOpenMoved ? [{ label: t('frame.moved.title'), onSelect: onOpenMoved }] : []),
+            // Always last: Report a problem (components/ReportProblemDialog), where someone with a problem looks first.
+            ...(c.onOpenReport ? [{ label: t('report.menu'), onSelect: c.onOpenReport }] : []),
           ]}
         />
         {/* The outdoor quick toggle: Field must stay one tap away, because the operator who needs

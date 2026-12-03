@@ -416,6 +416,9 @@ const SHARED = [
   // The one-time zoom reset on the redesigned layout's first launch was decided (useZoomResetNotice):
   // once per install, the main window's to write. Not durable: a lost mark could only ask once more.
   'nexus.shell.zoomResetDone',
+  // The last crash the after-crash notice was answered about (useCrashReportNotice): SHARED, the main window's to
+  // write. Not durable: a lost mark could only offer the report once more.
+  'nexus.report.crashAnswered',
   // The "Make Nexus yours" card has been shown and closed (shell/makeYoursRule): once per person too.
   'nexus.shell.lookSeen',
   // ★-pinned JS8 calls. SHARED, and NOT durable: which calls this operator is holding at the

@@ -66,6 +66,9 @@ import { intakeToast } from './features/logIntake'
 import { flexVoiceNeedsDax } from './features/flexDaxNote'
 import { phoneTuneNeedsRearSource } from './features/yaesuTuneNote'
 import { useActivationNotices } from './useActivationNotices'
+import { useCrashReportNotice } from './useCrashReportNotice'
+import { ReportProblemDialog } from './components/ReportProblemDialog'
+import type { ReportSectionId } from './api'
 import { t } from './i18n'
 import { resolveUnits, setUnitsMirror } from './units'
 import { setDateFormatMirror, useDateFormat } from './features/dateFormat'
@@ -506,6 +509,9 @@ function App() {
   // walkthrough offer. Pure documentation: it writes nothing and is never
   // shown unasked, so there is no "seen" flag to persist.
   const [showGuide, setShowGuide] = useState(false)
+  // Report a problem (components/ReportProblemDialog): Help ▸ Report a problem…, Settings' diagnostic-log
+  // row and the after-crash notice open it here; `focusItem` is the item it shows first.
+  const [reportAsk, setReportAsk] = useState<{ focusItem?: ReportSectionId } | null>(null)
   // Does a satellite pass hold the dial (the pass poll below, `passHoldsDial`)?
   const [dopplerTracking, setDopplerTracking] = useState(false)
   // The first-run question ("How much have you done?") is asked only when the wizard opens by
@@ -1126,6 +1132,14 @@ function App() {
   // The activation said where the operator is, not on the POTA/SOTA view alone: one taken up at
   // launch, and the 0000Z rollover.
   useActivationNotices(snap?.activation)
+
+  // After a crash, one quiet line offering the report, once the station is known and never while the
+  // radio is keyed (useCrashReportNotice).
+  useCrashReportNotice({
+    ready: snap != null,
+    onAir: snap == null || isOnAir(snap.radio),
+    onReport: () => setReportAsk({ focusItem: 'crash' }),
+  })
 
   // The logbook database refused a change (C10b). The station keeps it in memory — sending it
   // again while the refusal can pass, holding it for the quit when it cannot — and the screen
@@ -4154,6 +4168,7 @@ function App() {
             clubLink={snap.clubLink}
             key={`sp-wiz${wizardGen}`}
             onSaved={handleSettingsSaved}
+            onReportProblem={() => setReportAsk({})}
             target={settingsTarget?.where}
             targetSeq={settingsTarget?.seq}
             radio={snap.radio}
@@ -4551,6 +4566,7 @@ function App() {
       : undefined,
     onOpenGuide: () => setShowGuide(true),
     onOpenWalk: () => setShowWalk(true),
+    onOpenReport: () => setReportAsk({}),
     onOpenSettings: openSettingsAt,
     now: {
       snap,
@@ -4744,6 +4760,14 @@ function App() {
             />
           )}
 
+          {reportAsk && (
+            <ReportProblemDialog
+              screen={`${featureById(effectiveView)?.label ?? effectiveView}${effectiveView === 'operate' ? ` / ${tier}` : ''}`}
+              focusItem={reportAsk.focusItem}
+              onClose={() => setReportAsk(null)}
+            />
+          )}
+
           {showWalk && !showGuide && (
             <FirstContactWalk
               onClose={() => setShowWalk(false)}
@@ -4782,6 +4806,7 @@ function App() {
       <ErrorBoundary
         label={featureById(effectiveView)?.label ?? t('shell.crash.section')}
         resetKey={effectiveView}
+        report
         action={{
           label:
             crashEscape === effectiveView

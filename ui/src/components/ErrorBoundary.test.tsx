@@ -11,8 +11,27 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { useState } from 'react'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { ErrorBoundary } from './ErrorBoundary'
+import { EN } from '../i18n'
+import { problemReportBuild, type ProblemReport } from '../api'
+
+// Report this… builds the report in Rust; here the command answers a small report and is watched.
+vi.mock('../api', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  problemReportBuild: vi.fn(
+    async (): Promise<ProblemReport> => ({
+      id: 1,
+      fileName: 'r.txt',
+      text: '==== CRASH ====\n',
+      sections: [{ id: 'crash', included: true, lines: 1, bytes: 16, text: '==== CRASH ====\n', error: null }],
+      removed: { myCallsign: 0, otherCallsigns: 0, userPaths: 0, gridShortened: 0, coordinates: 0, credentials: 0, emailAddresses: 0, networkAddresses: 0, hardwareAddresses: 0 },
+      form: { version: '1', platform: 'linux x86_64', osVersion: '', package: 'other', radio: '' },
+      lastRun: { kind: 'clean', crashed: false, marker: null },
+      options: { summary: true, crash: true, logRecent: true, logFull: false, settings: false, audioDevices: false, includeMyCallsign: false },
+    }),
+  ),
+}))
 
 afterEach(cleanup)
 
@@ -161,5 +180,39 @@ describe('the boundary is actually mounted', () => {
     const bodies = [boundaryBody(main, 0), boundaryBody(main, 1)].join('\n')
     expect(bodies).toContain('<DetachedPanel')
     expect(bodies).toContain('<App />')
+  })
+})
+
+describe('Report this… — the error screen is an entry point to Report a problem', () => {
+  it('opens the report with the caught error as its crash section, on the crash, and gives the keyboard back', async () => {
+    vi.mocked(problemReportBuild).mockClear()
+    render(
+      <ErrorBoundary label="Connect" report>
+        <Boom />
+      </ErrorBoundary>,
+    )
+    const button = screen.getByRole('button', { name: EN['report.crash.button'] })
+    button.focus()
+    fireEvent.click(button)
+    const dialog = await screen.findByRole('dialog', { name: EN['report.title'] })
+    await waitFor(() => expect(problemReportBuild).toHaveBeenCalledTimes(1))
+    const [context] = vi.mocked(problemReportBuild).mock.calls[0]
+    expect(context.uiError?.message, 'the caught error is the crash section').toBe(BOOM)
+    expect(context.uiError?.componentStack ?? '', 'with its component stack').not.toBe('')
+    expect(context.screen).toBe('Connect')
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: new RegExp(`^${EN['report.item.crash']}`), pressed: true })).toBeTruthy())
+    await waitFor(() => expect(dialog.contains(document.activeElement), 'the keyboard is in the dialog').toBe(true))
+    fireEvent.click(within(dialog).getByRole('button', { name: EN['report.close'] }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(button))
+  })
+
+  it('a boundary not given `report` (a pop-out window) offers no report', () => {
+    render(
+      <ErrorBoundary label="Needed">
+        <Boom />
+      </ErrorBoundary>,
+    )
+    expect(screen.queryByRole('button', { name: EN['report.crash.button'] })).toBeNull()
   })
 })

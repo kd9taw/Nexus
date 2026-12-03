@@ -389,6 +389,8 @@ interface Props {
   clubLink?: ClubLink | null
   /** Called after a successful save so the shell can refresh its snapshot. */
   onSaved?: () => void
+  /** Report a problem…, beside the diagnostic log's Reveal in folder (components/ReportProblemDialog). */
+  onReportProblem?: () => void
   /** Where to land. Accepts a section id (`'audio'`), a tab id, a tab label, a legacy tab name
    * (`'Logbook & QSL'`) or a path (`'Settings ▸ Radio ▸ Audio'`) — see `resolveTarget`. The panel
    * opens that tab, scrolls the section into view and expands it if it is a collapsed
@@ -1297,6 +1299,7 @@ export function SettingsPanel({
   fieldDay,
   clubLink,
   onSaved,
+  onReportProblem,
   target,
   targetSeq,
   radio,
@@ -13794,6 +13797,11 @@ export function SettingsPanel({
                   >
                     Reveal in folder
                   </button>
+                  {onReportProblem && (
+                    <button type="button" className="settings-linkbtn" onClick={onReportProblem}>
+                      {t('report.settings.button')}
+                    </button>
+                  )}
                 </div>
 
                 {/* The DEBUG tier. Deliberately a SEPARATE field under the log rather than a

@@ -272,6 +272,9 @@ const MIGRATED = [
   'components/AwardStatus.tsx',
   'components/AwardProgressPane.tsx',
   'components/BoardImportDialog.tsx',
+  // Report a problem: born migrated.
+  'components/ReportProblemDialog.tsx',
+  'useCrashReportNotice.ts',
   'components/BoardTagPicker.tsx',
   'components/BoardOffer.tsx',
   'components/CallStatsPane.tsx',

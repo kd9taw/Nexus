@@ -86,6 +86,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'refusedThroughStream', 'removeFreqMarker', 'removeRadio', 'removeStationProfile',
   'renameRadio', 'repairClock', 'repeaterSearch', 'requestWindowAttention', 'resetLotwCursor', 'resolveEntity',
   'restartApp', 'restoreDeletedQso', 'restoreEqslSentMarks', 'resumeActivation', 'retireWantedCalls', 'revealAllTxt',
+  'problemReportBuild', 'problemReportLastRun', 'problemReportRender', 'problemReportSave',
   'revealDiagLog', 'revealInDownloads', 'revealRecordings', 'revealSstvGallery', 'rotatorBearingToCall',
   'routePreview', 'routePreviewDraft', 'rttyAfcReset', 'rttyClear', 'saveCustomContest', 'savePngToDownloads',
   'saveTextAs', 'saveTextToDownloads', 'scpEnsure', 'searchParks', 'selectPeer', 'selfSpot',

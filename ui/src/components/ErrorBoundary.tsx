@@ -26,8 +26,14 @@
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). Every operator-visible
 // string here comes from the catalog; a hardcoded one fails CI. `label` and `action.label` are
 // PROPS — the caller owns those strings, and the caller translates them.
+//
+// REPORT THIS… (`report`, the main window's boundaries only): a button under the way out that opens
+// Report a problem (components/ReportProblemDialog) with the caught error and its component stack as
+// the report's crash section. The dialog is drawn here, by the boundary itself, so it works at both
+// depths, including the root one, where App is the thing that crashed. A pop-out offers none.
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { t } from '../i18n'
+import { ReportProblemDialog } from './ReportProblemDialog'
 
 interface Props {
   /** What crashed, operator-facing ("Connect", "Needed pop-out"). */
@@ -39,6 +45,8 @@ interface Props {
    * also retries the children, so it recovers even when the crashed view IS the
    * fallback target. */
   action?: { label: string; onClick: () => void }
+  /** Offer Report this… (the main window's boundaries). */
+  report?: boolean
   children: ReactNode
 }
 
@@ -47,10 +55,12 @@ interface State {
   error: string | null
   /** React component stack of the crash, when available. */
   stack: string | null
+  /** The report dialog is open over the fallback. */
+  reporting?: boolean
 }
 
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null, stack: null }
+  state: State = { error: null, stack: null, reporting: false }
 
   static getDerivedStateFromError(error: unknown): Partial<State> {
     return { error: error instanceof Error ? error.message : String(error) }
@@ -64,14 +74,14 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidUpdate(prev: Props) {
     if (this.state.error !== null && prev.resetKey !== this.props.resetKey) {
-      this.setState({ error: null, stack: null })
+      this.setState({ error: null, stack: null, reporting: false })
     }
   }
 
   render() {
-    const { error, stack } = this.state
+    const { error, stack, reporting } = this.state
     if (error === null) return this.props.children
-    const { label, action } = this.props
+    const { label, action, report } = this.props
     return (
       // role="alert" — announced assertively (a11y is always-on; a crashed section
       // must not be silent to a screen-reader operator).
@@ -88,11 +98,24 @@ export class ErrorBoundary extends Component<Props, State> {
             onClick={() => {
               action.onClick()
               // Retry even when the action lands on this same view (no resetKey change).
-              this.setState({ error: null, stack: null })
+              this.setState({ error: null, stack: null, reporting: false })
             }}
           >
             {action.label}
           </button>
+        )}
+        {report && (
+          <button type="button" className="settings-linkbtn" onClick={() => this.setState({ reporting: true })}>
+            {t('report.crash.button')}
+          </button>
+        )}
+        {report && reporting && (
+          <ReportProblemDialog
+            screen={label}
+            uiError={{ message: error, componentStack: stack }}
+            focusItem="crash"
+            onClose={() => this.setState({ reporting: false })}
+          />
         )}
         <pre className="view-crash-detail">
           {error}
