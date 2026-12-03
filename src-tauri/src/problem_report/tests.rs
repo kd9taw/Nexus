@@ -1392,6 +1392,27 @@ fn js8_and_aprs_message_text_is_masked_and_the_line_keeps_its_shape() {
     }
 }
 
+/// A log excerpt can begin part-way through a record, so its first lines can be a cut message's
+/// continuation, alone or under the line that says what was left out. They are cut and counted
+/// like any other; an indented line under a line of its own (a component stack) keeps its text.
+#[test]
+fn a_continuation_line_at_the_front_of_an_excerpt_is_cut() {
+    for input in [
+        "    QZX MEET AT NINE\n    QZX SECOND LINE\n2026-12-02 21:20:00Z  INFO   startup: ready",
+        "... 3 earlier lines left out ...\n    QZX MEET AT NINE\n2026-12-02 21:20:00Z  INFO   startup: ready",
+    ] {
+        let (out, removed) = scrub(input);
+        assert!(!out.contains("QZX"), "the message reached the report:\n{out}");
+        let cut = input.matches("\n    ").count() + usize::from(input.starts_with("    "));
+        assert_eq!(removed.messages, cut as u64, "{out}");
+        assert_eq!(out.matches("    <message>").count(), cut, "{out}");
+        assert!(out.ends_with("startup: ready"), "{out}");
+    }
+    let (out, removed) = scrub("component-stack:\n    at LogPane (pane.tsx:12)");
+    assert_eq!(out, "component-stack:\n    at LogPane (pane.tsx:12)");
+    assert_eq!(removed.messages, 0);
+}
+
 /// Lines about JS8 and APRS that carry no message keep their words.
 #[test]
 fn js8_and_aprs_lines_without_a_message_keep_their_text() {

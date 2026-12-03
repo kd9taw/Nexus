@@ -647,7 +647,8 @@ pub(crate) struct Scrubber<'a> {
     include_mycall: bool,
     mycall_base: Option<String>,
     calls: HashMap<String, usize>,
-    /// The last log record's message was cut, so its continuation lines are too.
+    /// The last log record's message was cut, or the body began before any record, so the
+    /// continuation lines that follow are cut too.
     in_message: bool,
     pub(crate) removed: Removed,
 }
@@ -667,7 +668,9 @@ impl<'a> Scrubber<'a> {
 
     /// ⭐ The one way out: every section body passes through here, line by line, in this order.
     pub(crate) fn scrub(&mut self, text: &str) -> String {
-        self.in_message = false;
+        // A log excerpt can begin part-way through a record, so continuation lines at its front
+        // may belong to a message whose head was left out: they are cut as that message's.
+        self.in_message = true;
         let mut out = String::with_capacity(text.len());
         for (i, line) in text.split('\n').enumerate() {
             if i > 0 {
@@ -702,6 +705,9 @@ impl<'a> Scrubber<'a> {
         if self.in_message && s.starts_with("    ") {
             self.removed.messages += 1;
             return "    <message>".to_string();
+        }
+        if is_left_out_line(s) {
+            return s.to_string();
         }
         self.in_message = false;
         let Some((event, at)) = log_record(s) else {
@@ -1582,6 +1588,11 @@ fn text_of(bytes: Vec<u8>, cut_at_front: bool) -> String {
         }
     }
     s
+}
+
+/// Is this the line [`recent_from`] puts at the front of an excerpt to say what was left out?
+fn is_left_out_line(line: &str) -> bool {
+    line.starts_with("... ") && line.ends_with(" earlier lines left out ...")
 }
 
 /// Is this log line a session's first (`startup: Nexus <v> starting on <os> (<arch>)`)?
