@@ -1640,9 +1640,24 @@ export async function discardPendingLog(expectedKey?: string | null): Promise<Ap
   return invoke<AppSnapshot>('discard_pending_log', { expectedKey })
 }
 
-/** Open (or focus) a standalone OS window for one panel — multi-monitor tear-off. */
-export async function openPanelWindow(panel: string): Promise<void> {
-  await invoke('open_panel_window', { panel })
+/** Open (or focus) a standalone OS window for one panel — multi-monitor tear-off. `quiet` is the
+ *  start's reopen: the window opens without taking the keyboard, and one already open is left
+ *  where it is rather than focused. */
+export async function openPanelWindow(panel: string, opts?: { quiet?: boolean }): Promise<void> {
+  await invoke('open_panel_window', opts?.quiet ? { panel, quiet: true } : { panel })
+}
+
+/** The pop-outs that were open when Nexus last quit, by panel name, for the start to open again
+ *  (not the waterfall, the contest screen or the SSTV viewer; the shell leaves those out). Desktop
+ *  only; a browser has no windows to reopen. */
+export async function windowsToReopen(): Promise<string[]> {
+  return invoke<string[]>('windows_to_reopen')
+}
+
+/** How many pop-outs opened on the main window's screen this run because the monitor they were
+ *  on is not attached, for the start's one-line notice. */
+export async function windowsMovedToThisScreen(): Promise<number> {
+  return invoke<number>('windows_moved_to_this_screen')
 }
 
 /** Open (or bring forward) the Stations on this network window: stations paired over the shack's

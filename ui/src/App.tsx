@@ -252,6 +252,7 @@ import { clockRepairHoldLane } from './features/clockRepairHold'
 import { heldLine, txOnHeldLane } from './features/txOnHeld'
 import { drivesAnotherStation } from './features/durableStore'
 import { boardWindowNamesNow } from './features/widgets/boardHost'
+import { reopenWindowsAtStart } from './features/windowReopen'
 import { audioErrorLane } from './features/audioError'
 import { askAgainWhileSaving } from './features/notAnswered'
 import { useTciSpots } from './features/tciSpots'
@@ -856,25 +857,21 @@ function App() {
     })
   }, [tempoOn, area])
 
-  // Pop the Needed board out into its own window at launch — but honor the
-  // operator's persisted choice (the board previously force-opened EVERY start
-  // with no opt-out; closing it each session was a standing annoyance). The
-  // toggle lives on the Needed panel header; default stays auto-open.
+  // The windows open when Nexus last quit, opened again in their places (features/windowReopen), and the Needed board
+  // by its own "open with Nexus" tick on its header (the board once force-opened EVERY start with no opt-out; closing
+  // it each session was a standing annoyance). Once, quiet: the main window keeps the keyboard.
   // #240: NOT while the first-run setup wizard is up. The board is its own OS window and
   // landed on top of the wizard on a fresh install, so a new operator could not reach it.
   // Waiting (rather than skipping) keeps the pop-out: it opens once the wizard is finished
   // or dismissed. Later launches never show the wizard, so they are unchanged.
-  const neededPoppedRef = useRef(false)
+  const windowsReopenedRef = useRef(false)
   useEffect(() => {
-    if (neededPoppedRef.current || !snap || showWizard) return
-    if (features.enabled.needed === false) return
-    neededPoppedRef.current = true
-    try {
-      if (localStorage.getItem('nexus.needed.autopop') === 'off') return
-    } catch {
-      /* storage blocked — keep the default behavior */
-    }
-    void openPanelWindow('needed').catch(() => {})
+    if (windowsReopenedRef.current || !snap || showWizard) return
+    windowsReopenedRef.current = true
+    void reopenWindowsAtStart({
+      neededFeature: features.enabled.needed !== false,
+      boards: boardWindowNamesNow(),
+    }).catch(() => {})
   }, [snap, features.enabled, showWizard])
 
   const handleWorkspace = useCallback((w: 'dx' | 'msg') => {

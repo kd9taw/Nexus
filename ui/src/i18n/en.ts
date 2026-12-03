@@ -11634,6 +11634,14 @@ export const EN = {
   'settings.mapGlobe.legend': 'Map & globe',
   'settings.mapGlobe.note':
     'The Conditions map’s view (globe, flat or beam), its layers and its colours are chosen on the map itself, and Conditions keeps a separate set for each activity you pick there.',
+  'settings.windows.legend': 'Windows',
+  'settings.windows.reopen.label': 'Reopen my windows when Nexus starts',
+  'settings.windows.reopen.hint':
+    'The windows that were open when you closed Nexus open again, each where you left it, and the main window stays in front. A window you closed yourself stays closed; the Needed board follows its own “open at launch” tick. Every window remembers its place either way.',
+  'windows.reopen.moved': {
+    one: '{{count}} window was on a monitor that is not connected. It is on this screen for now.',
+    other: '{{count}} windows were on a monitor that is not connected. They are on this screen for now.',
+  },
   'settings.performance.legend': 'Performance',
   'settings.performance.motion.label': 'Motion',
   'settings.performance.motion.system': 'Follow the computer',

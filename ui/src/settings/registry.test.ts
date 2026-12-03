@@ -498,8 +498,8 @@ describe('the Settings regroup — every section keeps its id and lands on one t
       services: ['connections', 'integrations-feeds', 'antenna-gain', 'dxkeeper', 'adif-tcp', 'n3fjp', 'n1mm', 'confirmations'],
       contesting: ['contest-pick', 'contest-station', 'contest-category', 'scp-call-history', 'contest-keys',
         'field-day', 'field-day-identity', 'field-day-club'],
-      appearance: ['workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'connect-web',
-        'accessibility'],
+      appearance: ['workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'windows',
+        'connect-web', 'accessibility'],
       app: ['features', 'app-updates', 'start-at-sign-in', 'this-computer', 'performance', 'data-folder',
         'shared-log', 'configurations'],
     })

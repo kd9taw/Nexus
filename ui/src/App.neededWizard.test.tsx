@@ -90,6 +90,8 @@ vi.mock('./api', async (importOriginal) => {
     setArea: vi.fn(async () => snapshot),
     appVersion: vi.fn(async () => '0.0.0-test'),
     openPanelWindow: vi.fn(async () => {}),
+    // The pop-outs open at the last quit (the shell's list): they wait for the wizard exactly as the Needed board does.
+    windowsToReopen: vi.fn(async () => ['spots']),
   }
 })
 vi.mock('./toast', async (importOriginal) => ({
@@ -107,8 +109,9 @@ import { openPanelWindow } from './api'
 // vitest's 5 s default. 15 s is over twice the tenth; a test that hangs still fails, after 15 s.
 vi.setConfig({ testTimeout: 15_000 })
 
-const neededOpens = () =>
-  (openPanelWindow as unknown as ReturnType<typeof vi.fn>).mock.calls.filter((c) => c[0] === 'needed').length
+const opens = (name: string) =>
+  (openPanelWindow as unknown as ReturnType<typeof vi.fn>).mock.calls.filter((c) => c[0] === name)
+const neededOpens = () => opens('needed').length
 
 beforeEach(() => {
   localStorage.clear()
@@ -159,6 +162,21 @@ describe('#240 — the Needed window on first launch', () => {
     // ESC = skip-all (SetupWizard's own contract), which is App's handleWizardSkip.
     fireEvent.keyDown(dialog, { key: 'Escape' })
     await waitFor(() => expect(neededOpens()).toBe(1))
+  })
+
+  it('the windows open at the last quit wait for the wizard too, then open without the keyboard', async () => {
+    settingsAnswer = { ...defaultSettings, setupWizardSeen: false }
+    await mount()
+    const dialog = await waitFor(() => {
+      const d = document.querySelector('[role="dialog"]')
+      expect(d).not.toBeNull()
+      return d as HTMLElement
+    })
+    expect(opens('spots'), 'a reopened window landed over the first-run wizard').toHaveLength(0)
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(opens('spots')).toHaveLength(1))
+    expect(opens('spots')[0][1]).toEqual({ quiet: true })
+    expect(opens('needed')[0][1]).toEqual({ quiet: true })
   })
 
   it('control: a later launch (features persisted, wizard seen) still pops it out at once', async () => {

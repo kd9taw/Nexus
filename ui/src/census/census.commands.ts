@@ -697,4 +697,6 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   winlinkInbox: 'read',
   winlinkMessage: 'read',
   winlinkSessionStatus: 'read',
+  windowsMovedToThisScreen: 'read',
+  windowsToReopen: 'read',
 }

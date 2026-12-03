@@ -337,6 +337,7 @@ import type { Motion } from '../useMotion'
 import { FT_PALETTE_SCOPE, getWaterfallPalette, setWaterfallPalette } from '../waterfallPalette'
 import { appearanceIn, withAppearance, type Appearance } from '../features/appearanceBackup'
 import { useLogbookGlobe } from '../features/logbookGlobe'
+import { useReopenWindows } from '../features/windowReopen'
 import { useCallCardHover } from '../features/callCardHover'
 import { useQsyWipe } from '../features/qsyWipe'
 import type { FeaturesApi } from '../useFeatures'
@@ -1422,6 +1423,7 @@ export function SettingsPanel({
   }
   // D#278: browser-local display preference, not a Settings field — no save round-trip.
   const [logbookGlobe, setLogbookGlobe] = useLogbookGlobe()
+  const [reopenWindows, setReopenWindows] = useReopenWindows()
   // Browser-local like the globe: whether resting the pointer on a call opens its station card.
   const [callCardHover, setCallCardHover] = useCallCardHover()
   const [qsyWipe, setQsyWipe] = useQsyWipe()
@@ -5568,6 +5570,29 @@ export function SettingsPanel({
               {/* STREET MAPS: shown only once the street map is offered (features/streetMaps.ts), and
                   never on the Remote page — a pack lives on the station's disk. */}
               <SettingsStreetMaps myGrid={form.mygrid} />
+            </div>
+          </fieldset>
+          )}
+
+          {/* ---- Windows: the pop-outs open at the last quit, opened again at start (features/windowReopen) ----
+              Applies at once (no Save): it is read once, by the main window, at the next start. Desktop only: a
+              browser has no windows of its own to reopen. */}
+          {tab === 'appearance' && isTauri() && (
+          <fieldset className="settings-section" id="settings-windows" {...fold('windows')}>
+            <legend>{t('settings.windows.legend')}</legend>
+            <div className="settings-grid settings-grid--lone">
+              <label className="settings-field">
+                <span className="settings-label">{t('settings.windows.reopen.label')}</span>
+                <span className="settings-input-row">
+                  <input
+                    type="checkbox"
+                    checked={reopenWindows}
+                    onChange={(e) => setReopenWindows(e.target.checked)}
+                    aria-label={t('settings.windows.reopen.label')}
+                  />
+                  <span className="settings-hint">{t('settings.windows.reopen.hint')}</span>
+                </span>
+              </label>
             </div>
           </fieldset>
           )}

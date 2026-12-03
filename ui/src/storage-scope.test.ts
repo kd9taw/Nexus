@@ -431,6 +431,9 @@ const SHARED = [
   'nexus.memory.bank.v1',
   'nexus.memory.bank.v2',
   'nexus.needed.autopop',
+  // "Reopen my windows when Nexus starts" (features/windowReopen): a standing statement about how this operator wants
+  // Nexus to start, read once by the main window, like the Needed board's own tick beside it. SHARED, not durable.
+  'nexus.windows.reopen',
   // The Remote listener's volume (remote-web/audio-listen, 2026-10-03). SHARED: how loud this
   // browser plays the station is the listener's choice, not one window's, like the alert opt-ins.
   'nexus.remote.listenVolume',
