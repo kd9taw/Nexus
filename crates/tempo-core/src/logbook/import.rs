@@ -1326,4 +1326,6 @@ pub fn report(source: &Source, counts: Counts, new_only: bool) -> Report {
 }
 
 #[cfg(test)]
+mod proptests;
+#[cfg(test)]
 mod tests;

@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f69d1e5f48cee1f78a676e22a4cdb6d58743469572ca56f3852ea22f3c483bfb # shrinks to info = [33, 48, 48, 48, 48, 46, 48, 48, 83, 65, 48, 48, 48, 48, 48, 46, 48, 48, 69, 97], damages = [], dest = "9PP0PQ"
+cc b0b25fabc1be8b5ba2ab36b3aeb4e60468e1939fb7749aa4b8c7101373567b56 # shrinks to frame = Frame { dest: Address { call: "0000P0", ssid: 0, cbit: false }, source: Address { call: "A", ssid: 0, cbit: false }, path: [], info: [96, 128, 0, 0, 0, 0, 0, 0, 0] }, pre = 1, post = 1
+cc f9b5ad563830a4c03744d730970cd2c36f431992c7f8c83c399649f74c8dede7 # shrinks to frame = Frame { dest: Address { call: "00P0PA", ssid: 0, cbit: false }, source: Address { call: "A", ssid: 0, cbit: false }, path: [Address { call: "0", ssid: 1, cbit: true }, Address { call: "A0", ssid: 10, cbit: false }, Address { call: "AA000", ssid: 1, cbit: true }, Address { call: "AA", ssid: 10, cbit: false }], info: [96, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }, wraps = 3, damages = []
+cc 92e662da55fda9a206bc0fe1b294468ac1ac69195924daa98abb72ba900aac5e # shrinks to frame = Frame { dest: Address { call: "00AA0A", ssid: 0, cbit: false }, source: Address { call: "0", ssid: 0, cbit: false }, path: [], info: [96, 228, 0, 0, 0, 0, 0, 0, 0] }, damages = [Byte(Index(0), 0)], reseal = true
