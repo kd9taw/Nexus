@@ -24543,6 +24543,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             split_failed: false,
             split_off_unconfirmed: false,
             split_off_unanswered: false,
+            split_off_reads_on: false,
         });
     }
 
@@ -24565,12 +24566,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// SPLIT is off after letting go of its own split, and the operator is told how to clear it.
     /// `split_off_unanswered`: the over was refused because the radio did not answer Fake It or
     /// None's split off and its split did not read off, and the operator is pointed at the CAT
-    /// link, not at Split Operation.
+    /// link, not at Split Operation. `split_off_reads_on`: with it, the radio's split read back
+    /// ON, and the operator is told to turn SPLIT off on the radio instead.
     pub fn halt_tx_for_refused_split(
         &mut self,
         why: &str,
         split_off_unconfirmed: bool,
         split_off_unanswered: bool,
+        split_off_reads_on: bool,
     ) {
         let voice_mem_halt = self.voice_mem_halt;
         self.quiet_tx_log = true;
@@ -24594,6 +24597,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             split_failed: true,
             split_off_unconfirmed,
             split_off_unanswered,
+            split_off_reads_on,
         });
     }
 
@@ -24707,6 +24711,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             split_failed: false,
             split_off_unconfirmed: false,
             split_off_unanswered: false,
+            split_off_reads_on: false,
         });
     }
 

@@ -86,6 +86,26 @@ describe('the status lane after a refused slot key', () => {
     expect(lane!.detail).not.toContain('Split operation')
   })
 
+  it('says the radio is in split and to turn SPLIT off on it, not to check a CAT link that answered', () => {
+    const why = 'the radio did not answer split off (rigctld S 0 VFOA: the rig did not answer (Hamlib RPRT -5); its split reads on)'
+    const lane = slotKeyRefusedLane({
+      at: AT,
+      why,
+      splitFailed: true,
+      splitOffUnanswered: true,
+      splitOffReadsOn: true,
+    })
+    expect(lane!.tier).toBe('critical')
+    expect(lane!.message).toBe(EN['shell.lane.slotKeyRefused.message'])
+    expect(lane!.detail).toContain('14:32:05')
+    expect(lane!.detail).toContain(why)
+    expect(lane!.detail).toContain('Turn SPLIT off on the radio')
+    expect(lane!.detail).not.toContain('CAT connection')
+    expect(lane!.detail).not.toBe(
+      EN['shell.lane.slotKeyRefused.splitOffNoAnswer'].replace('{{time}}', '14:32:05').replace('{{why}}', why),
+    )
+  })
+
   it('says the radio was still on the DAX Nexus set once native audio was off, in its own sentence', () => {
     const lane = slotKeyRefusedLane({
       at: AT,

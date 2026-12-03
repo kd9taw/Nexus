@@ -751,6 +751,10 @@ pub struct Rig {
     /// The radio refused split off on this connection and the log has said so once
     /// ([`Self::turn_split_off`]): not said again for every over.
     split_off_refusal_logged: bool,
+    /// The last split off ([`Self::turn_split_off`]) was not answered and the radio's split, read
+    /// back, said ON ([`Self::split_off_read_back`]): the refusal says to turn SPLIT off on the
+    /// radio, not to check the CAT link, which answered. Cleared by every split off.
+    pub(crate) split_off_reads_on: bool,
     /// Whether this rig's split can be read natively, so a read "off" is the radio's own word
     /// ([`Self::split_off_read_back`]): asked of `\dump_caps` the first time it is needed and kept
     /// for this rig. `None` = not yet asked, or the asking got no answer (asked again next time).
@@ -1105,6 +1109,7 @@ impl Rig {
             split_confirmed: None,
             split_off_confirmed: false,
             split_off_refusal_logged: false,
+            split_off_reads_on: false,
             split_read_native: None,
             slow_transport: false,
             network_chain: false,
@@ -2932,6 +2937,7 @@ impl Rig {
         }
         let line = split_line(false, "VFOA");
         self.split_confirmed = None;
+        self.split_off_reads_on = false;
         self.split_writes += 1;
         let reply = match self.command(&line) {
             Ok(reply) => reply,
@@ -3006,6 +3012,7 @@ impl Rig {
             self.split_off_confirmed = true;
             return Ok(());
         }
+        self.split_off_reads_on = read == Some(true);
         let said = if read == Some(true) {
             "its split reads on"
         } else {

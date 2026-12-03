@@ -504,6 +504,10 @@ pub(crate) struct SplitApply {
     /// did not read off either ([`Rig::turn_split_off`]): the operator is pointed at the CAT link,
     /// not at Split Operation, which is already the setting that sends it.
     pub split_off_unanswered: bool,
+    /// With `split_off_unanswered`: the radio's split, read back, said ON
+    /// ([`Rig::split_off_reads_on`]): the operator is told to turn SPLIT off on the radio, not to
+    /// check the CAT link, which answered.
+    pub split_off_reads_on: bool,
     /// The refusal is a Stop TX pressed during the writes ([`tempo_app::engine::StopTx`]): nothing
     /// keys, and it is the stop's own halt, not a split the radio refused.
     pub stopped: bool,
@@ -572,6 +576,7 @@ pub(crate) fn apply_tx_dial_shift(eng: &mut Engine, rig: &mut Rig) -> SplitApply
         refused: None,
         split_off_unconfirmed: false,
         split_off_unanswered: false,
+        split_off_reads_on: false,
         stopped: false,
     };
     let shift = eng.take_tx_dial_shift();
@@ -619,6 +624,7 @@ pub(crate) fn apply_tx_dial_shift(eng: &mut Engine, rig: &mut Rig) -> SplitApply
             return SplitApply {
                 refused: Some(format!("the radio did not answer split off ({e})")),
                 split_off_unanswered: true,
+                split_off_reads_on: rig.split_off_reads_on,
                 ..none
             };
         }
@@ -1237,6 +1243,7 @@ pub fn slot_tx_phase(
                 why,
                 split.split_off_unconfirmed,
                 split.split_off_unanswered,
+                split.split_off_reads_on,
             );
         }
         // ⛔ A STOP TX PRESSED DURING THE WRITES KEYS NOTHING, checked once more just before the

@@ -5736,7 +5736,9 @@ fn no_answer_to_split_off_keys_nothing() {
 /// (`RPRT -5`), as a laggy remote-rig link does now and then. The radio's split is read once
 /// (`s`): off keys the over from VFO A; on, or a read that gets no answer either, keys nothing,
 /// stops TX and says the radio did not answer split off. Nothing keys without a read "off", and
-/// only a native read counts: a rig whose split read is not native is not read at all.
+/// only a native read counts: a rig whose split read is not native is not read at all. A read "on"
+/// says so (`split_off_reads_on`), so the operator is told to turn SPLIT off on the radio, not to
+/// check a CAT link that answered; every other refusal here keeps the no-answer message.
 #[test]
 fn unanswered_split_off_is_read_back_once() {
     for split in [SplitMode::FakeIt, SplitMode::None] {
@@ -5791,6 +5793,11 @@ fn unanswered_split_off_is_read_back_once() {
                 assert!(
                     refused.split_failed && refused.split_off_unanswered,
                     "{what}: not told as the unanswered split off: {refused:?}"
+                );
+                assert_eq!(
+                    refused.split_off_reads_on,
+                    native && read_answers && own_split.is_some(),
+                    "{what}: told as the wrong one of split reads on / no answer: {refused:?}"
                 );
             }
         }

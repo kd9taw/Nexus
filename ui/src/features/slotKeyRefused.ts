@@ -21,7 +21,8 @@ import { t } from '../i18n'
  *  go of its own split: Split Operation's other choices are refused too until that is cleared, so
  *  the lane says how to clear it instead. And one it kept off the air because the radio did not
  *  answer Fake It or None's split off and its split did not read off: that is already the setting
- *  the split advice would offer, so the lane points to the CAT link instead. */
+ *  the split advice would offer, so the lane points to the CAT link instead, unless the split read
+ *  back ON: then the link answered and the radio really is in split, so it says to turn it off. */
 export function slotKeyRefusedLane(
   r: SlotKeyRefused | null | undefined,
 ): Omit<StatusItem, 'id'> | null {
@@ -35,6 +36,8 @@ export function slotKeyRefusedLane(
       ? t('shell.lane.slotKeyRefused.txAudio', { time, why: r.why })
       : r.splitFailed && r.splitOffUnconfirmed
         ? t('shell.lane.slotKeyRefused.splitOff', { time })
+      : r.splitFailed && r.splitOffUnanswered && r.splitOffReadsOn
+        ? t('shell.lane.slotKeyRefused.splitOffReadsOn', { time, why: r.why })
       : r.splitFailed && r.splitOffUnanswered
         ? t('shell.lane.slotKeyRefused.splitOffNoAnswer', { time, why: r.why })
       : r.splitFailed
