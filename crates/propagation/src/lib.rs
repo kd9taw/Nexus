@@ -85,6 +85,9 @@ pub mod wwff;
 #[cfg(feature = "live")]
 pub mod live;
 
+#[cfg(test)]
+mod proptests;
+
 pub use achievements::Achievement;
 pub use advisor::{BandReport, PropAdvisor, PropAdvisory, RegionReport};
 pub use awards::{
