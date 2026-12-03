@@ -555,7 +555,8 @@ struct Account {
     /// Each home folder, folded ([`fold`]), its drive letter dropped (so it matches on any
     /// drive) and its trailing separators trimmed.
     homes: Vec<Vec<char>>,
-    /// Each account name, folded: at least three characters and not in [`GENERIC_ACCOUNTS`].
+    /// Each account name, folded, then each space-separated part of one: at least three
+    /// characters and not in [`GENERIC_ACCOUNTS`].
     names: Vec<Vec<char>>,
 }
 
@@ -593,6 +594,15 @@ impl Account {
                 homes.push(h);
             }
         }
+        // Each part of a name with a space in it is a name too (`John Smith` → `john`, `smith`):
+        // the credential rule ends a value at a space, so it can leave the second part of a
+        // profile folder standing outside any path. Whole names first, so a whole name is
+        // matched as one mask before its parts are.
+        let parts: Vec<String> = raw_names
+            .iter()
+            .flat_map(|name| name.split_whitespace().map(str::to_string))
+            .collect();
+        raw_names.extend(parts);
         let mut names: Vec<Vec<char>> = Vec::new();
         for name in raw_names {
             let n: Vec<char> = name.trim().chars().map(fold).collect();
@@ -1588,6 +1598,41 @@ mod tests {
                 .collect();
             assert!(leaked.is_empty(), "reached the file unmasked: {leaked:?}");
         }
+    }
+
+    /// A Windows profile folder can hold a space (`C:\Users\John Smith`). The credential rule
+    /// ends a value at a space, so `key: C:\Users\John Smith\x` leaves `<redacted> Smith\x`,
+    /// where `Smith` is no longer inside a path; each part of the account name is masked as a
+    /// word of its own, so the part left over is caught too.
+    #[test]
+    fn a_profile_name_with_a_space_is_masked_whole_after_a_credential() {
+        let acct = account(&[
+            ("USERPROFILE", r"C:\Users\John Smith"),
+            ("USERNAME", "John Smith"),
+        ]);
+        let lines = [
+            r"cfg: key: C:\Users\John Smith\x",
+            r"cfg: token=C:\Users\John Smith\AppData",
+            r"startup: settings loaded from C:\Users\John Smith\AppData\Roaming\tempo\settings.json (1 radio(s) configured)",
+            "lan: John Smith joined",
+        ];
+        let out = written(acct, &lines);
+        for (line, got) in lines.iter().zip(&out) {
+            let lower = got.to_lowercase();
+            assert!(
+                !lower.contains("smith") && !lower.contains("john"),
+                "{line:?} reached the file as {got:?}"
+            );
+        }
+        assert_eq!(
+            out[2],
+            r"startup: settings loaded from <home>\AppData\Roaming\tempo\settings.json (1 radio(s) configured)"
+        );
+        assert_eq!(out[3], "lan: <user> joined", "the whole name is one mask");
+        assert!(
+            out[0].contains(REDACTED) && out[1].contains(REDACTED),
+            "{out:?}"
+        );
     }
 
     /// The public wrappers give the private rules' answers, so a caller outside this module
