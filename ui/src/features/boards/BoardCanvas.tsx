@@ -34,6 +34,23 @@
 //     A double-click on a title bar's empty space asks for edit mode (the owner decides).
 //   · EDIT MODE ADDS A CAP TO EACH WIDGET FRAME AND REMOUNTS NOTHING (`edit`, features/boards/BoardEditLayer): the
 //     cap is one more child after the widget, so the widget is the same element in the same place in both states.
+//     ONE EXCEPTION TO "THE SAME PLACE": a panel that draws nothing just now (features/boards/boardItemEmpty) is no
+//     height, so in edit mode its frame is given one cap line's height (`EMPTY_IN_EDIT`) and its cap its grip, its
+//     name and its ✕ like every other panel's (#598); outside edit mode it is no height again.
+//   · THE CANVAS CLOSES UP ROUND A PANEL THAT HAS NOTHING TO SHOW, OUTSIDE EDIT MODE (`closeUp`, #596): a cell every
+//     widget of which says it draws nothing (today the callsign card with no station) and that is no tab group is
+//     taken out of the arrangement the canvas draws, so its column or row goes and its neighbours share the room,
+//     as 1.25.1's side rail and Classic's third column did while there was no card. It is the arrangement DRAWN,
+//     never the board: nothing is written, the card keeps its saved place and comes back there, at its width, the
+//     moment it has something to show. The closed cell stays MOUNTED, hidden and out of the layout, and every cell
+//     keeps its place in the canvas's children, so a close or a return remounts nothing and moves no DOM node (a
+//     feed's scroll stands). In edit mode nothing closes up: every panel is drawn, named and removable. The head
+//     never closes up (its height must not move with a contact: Stop TX stands under it).
+//     WHILE A CELL IS CLOSED UP THE CANVAS TAKES NO LIVE GESTURE (`live`): the arrangement on screen is not the board's,
+//     and an edge dragged or a panel carried there would land on the board's own, beside a panel the operator cannot
+//     see (the edge between two panels drawn side by side is, on the board, an edge with the hidden card). So no
+//     handle is drawn and no place is offered until the panel is back; a title bar's double-click still asks for edit
+//     mode, where nothing closes up and every panel is drawn where the board has it.
 //   · THE HEAD'S HEIGHT CHANGES ONLY IN EDIT MODE, ON THE DROP, AND NEVER ON THE AIR. The divider under the head is
 //     a divider only while the board is being edited and nothing is paused; at every other time the same box
 //     stands there and does nothing, so the transmit strip is at the same place in both states. A drag moves
@@ -43,10 +60,10 @@
 //     factory board keeps the drag it had before boards could be edited, outside edit mode, off the air. It is the
 //     same divider in the same box, previewed the same way and applied once on release, so the strip still stands
 //     still through the drag; the height is the window's record (components/ftScreen `useHeadFill`), not the board's.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
-import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem } from './boardGrid'
+import { HEAD_FILL_ROW, cellKey, cellStyle, gridStyle, itemPaneRole, normalizeLayout, resolveLayout, rowCount, type BoardLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem, type SizingOf } from './boardGrid'
 import { HEAD_FILL_MAX_EM, HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board, type BoardCatalog, type BoardSettings, settingsOf } from './boardSchema'
 import { PaneSeam } from '../../components/PaneSeam'
 import type { FrameId } from './frames'
@@ -55,7 +72,8 @@ import { useShownTab } from './boardTabs'
 import { BoardEditCap, BoardEditGuide, type RegionEdit } from './BoardEditLayer'
 import { requestArrange, type BoardEditApi, type BoardEditAt, type PanelGestures } from './boardEditMode'
 import { BoardPalette } from './BoardPalette'
-import { BoardHandles } from './BoardHandles'
+import { BoardHandles, CAP_LINE_PX } from './BoardHandles'
+import { BoardItemEmptyContext, type ReportEmpty } from './boardItemEmpty'
 import { PANE_TITLE_BARS, watchBoardDrag } from './BoardDrag'
 
 /** What a widget is handed: itself in its stack, the cell it stands in, and its own settings. Never
@@ -194,11 +212,109 @@ export const ABOVE_THE_EDITOR = 4
  *  of the board, and nothing is clipped; adding and resizing are seldom done at once. */
 export const PALETTE_BESIDE = 'min(22em, 50%)'
 
-/** Every cell of a resolved region, each a stack of widget frames (a tabbed cell under its tab list). */
-function Cells({ resolved, safe, renderWidget, tabLabel, edit }: { resolved: ReturnType<typeof resolveLayout>; safe: Board | null; renderWidget: (ctx: BoardItemContext) => ReactNode; tabLabel: (item: ResolvedItem) => ReactNode; edit?: RegionEdit | null }) {
+/** The height an empty panel's frame is given in edit mode (see the header): one cap line, its ✕ a whole target,
+ *  grown with the operator's text size (`--text-scale` is 1 or more). Inline, as `display` is below: the sheet has
+ *  no state variants. */
+export const EMPTY_IN_EDIT = `calc(${CAP_LINE_PX}px * var(--text-scale, 1))`
+
+const NO_KEYS: ReadonlySet<string> = new Set()
+
+/** The panels of one region that say they draw nothing just now (boardItemEmpty), and the reporter each widget
+ *  frame hands its widget: one function per key for the region's life, so a widget's word re-renders nothing it
+ *  did not change. */
+function useEmptyItems(): { empty: ReadonlySet<string>; reporter: (key: string) => ReportEmpty } {
+  const [empty, setEmpty] = useState<ReadonlySet<string>>(NO_KEYS)
+  const reporters = useRef(new Map<string, ReportEmpty>())
+  const reporter = useCallback((key: string) => {
+    let r = reporters.current.get(key)
+    if (!r) {
+      r = (is: boolean) =>
+        setEmpty((was) => {
+          if (was.has(key) === is) return was
+          const next = new Set(was)
+          if (is) next.add(key)
+          else next.delete(key)
+          return next
+        })
+      reporters.current.set(key, r)
+    }
+    return r
+  }, [])
+  return { empty, reporter }
+}
+
+/**
+ * THE ARRANGEMENT THE CANVAS DRAWS, CLOSED UP ROUND THE PANELS THAT HAVE NOTHING TO SHOW (see the header): every
+ * cell whose widgets ALL say they draw nothing, and that is no tab group (a tab group is a feed's cell, whatever
+ * tab it shows), is left out, and the engine's own `normalizeLayout` closes the gap as it closes any (an empty
+ * column track is dropped, a hole goes to the neighbour that can take it whole). The cells left keep their rows' own
+ * weights: the engine lets a cell RISE into the room left above it, so each row drawn takes the weight of the row
+ * the narrowest panel in it came from (a feed that rose takes its own; a column standing the whole height beside it
+ * names no row of its own), a row nothing came into its weight of one, and a row track nothing stands in any more
+ * goes with its weight. A tier whose every cell would go is drawn as it is: the canvas never draws nothing for a
+ * blank card. The same object back when nothing closes, so the canvas resolves once. Pure; the board is never
+ * touched.
+ */
+export function closeUp(layouts: Partial<Record<BoardTier, BoardLayout>>, empty: ReadonlySet<string>, sizing: SizingOf): Partial<Record<BoardTier, BoardLayout>> {
+  if (empty.size === 0) return layouts
+  let changed = false
+  const out: Partial<Record<BoardTier, BoardLayout>> = {}
+  for (const [tier, l] of Object.entries(layouts) as [BoardTier, BoardLayout][]) {
+    const cells = l.cells.filter((c) => c.tabs === true || !c.items.every((i) => empty.has(i.key)))
+    if (cells.length === l.cells.length || cells.length === 0) {
+      out[tier] = l
+      continue
+    }
+    changed = true
+    const before = normalizeLayout(l, sizing)
+    const { rowWeights, ...rest } = l
+    const next = normalizeLayout({ ...rest, cells }, sizing)
+    if (rowWeights && before.rowWeights) {
+      const was = new Map(before.cells.map((c) => [cellKey(c), c]))
+      next.rowWeights = Array.from({ length: rowCount(next) }, (_, y) => {
+        let from: { h: number; row: number } | null = null
+        for (const c of next.cells) {
+          const o = was.get(cellKey(c))
+          const k = y - c.y
+          if (!o || k < 0 || k >= c.h || k >= o.h) continue
+          if (!from || c.h < from.h) from = { h: c.h, row: o.y + k }
+        }
+        return from ? (before.rowWeights![from.row] ?? 1) : 1
+      })
+    }
+    out[tier] = next
+  }
+  return changed ? out : layouts
+}
+
+/** Every cell of a resolved region, each a stack of widget frames (a tabbed cell under its tab list). `all` is
+ *  every cell of the arrangement before it was closed up (`closeUp`), in its order: a cell of it the region does
+ *  not draw stays mounted, hidden and out of the layout, in its place among the others. */
+function Cells({
+  resolved,
+  all = resolved.cells,
+  safe,
+  renderWidget,
+  tabLabel,
+  edit,
+  empty = NO_KEYS,
+  reporter,
+}: {
+  resolved: ReturnType<typeof resolveLayout>
+  all?: readonly ResolvedCell[]
+  safe: Board | null
+  renderWidget: (ctx: BoardItemContext) => ReactNode
+  tabLabel: (item: ResolvedItem) => ReactNode
+  edit?: RegionEdit | null
+  empty?: ReadonlySet<string>
+  reporter?: (key: string) => ReportEmpty
+}) {
+  const drawn = new Map(resolved.cells.map((c) => [c.key, c]))
   return (
     <>
-      {resolved.cells.map((cell) => {
+      {all.map((whole) => {
+        const cell = drawn.get(whole.key) ?? whole
+        const closed = !drawn.has(whole.key)
         const widget = (item: ResolvedItem, panel?: { id: string; tab: string; shown: boolean }) => (
           <div
             className="board-widget"
@@ -212,16 +328,23 @@ function Cells({ resolved, safe, renderWidget, tabLabel, edit }: { resolved: Ret
             // The screen's own table, while the board is edited, stands above everything the editor draws over the
             // canvas (the guide's lines, the dividers, a drag's ghost and the palette's drawer, the highest of them): it
             // has no cap, what is in it stays live, and nothing may lie over it (inline for the same reason as `display`).
-            style={panel && !panel.shown ? { ...itemStyle(item), display: 'none' } : edit?.fixed(item.widget) ? { ...itemStyle(item), zIndex: ABOVE_THE_EDITOR } : itemStyle(item)}
+            // An empty panel in edit mode is one cap line tall, so its cap has its grip, its name and its ✕ (see the header).
+            style={panel && !panel.shown ? { ...itemStyle(item), display: 'none' } : edit?.fixed(item.widget) ? { ...itemStyle(item), zIndex: ABOVE_THE_EDITOR } : edit && empty.has(item.key) ? { ...itemStyle(item), minHeight: EMPTY_IN_EDIT } : itemStyle(item)}
+            data-empty={empty.has(item.key) || undefined}
             {...(panel ? { id: panel.id, role: 'tabpanel', 'aria-labelledby': panel.tab, hidden: !panel.shown } : {})}
           >
-            {renderWidget({ item, cell, settings: settingsOf(safe, item.key) })}
+            {reporter ? (
+              <BoardItemEmptyContext.Provider value={reporter(item.key)}>{renderWidget({ item, cell, settings: settingsOf(safe, item.key) })}</BoardItemEmptyContext.Provider>
+            ) : (
+              renderWidget({ item, cell, settings: settingsOf(safe, item.key) })
+            )}
             {/* The screen's own table gets no cap: it does not move, and what is in it stays live (boardSchema `fixed`). */}
             {edit && !edit.fixed(item.widget) ? <BoardEditCap item={item} cell={cell} edit={edit} /> : null}
           </div>
         )
         return (
-          <div className="board-cell" key={cell.key} data-cell={cell.key} data-rigid={cell.rigid || undefined} data-tabs={cell.tabs || undefined} style={cellStyle(cell)}>
+          // A closed cell (`closeUp`) is out of the layout, `display` inline for the reason the widget frame's is.
+          <div className="board-cell" key={cell.key} data-cell={cell.key} data-rigid={cell.rigid || undefined} data-tabs={cell.tabs || undefined} data-closed={closed || undefined} hidden={closed || undefined} style={closed ? { ...cellStyle(cell), display: 'none' } : cellStyle(cell)}>
             <CellStack boardId={safe?.id ?? ''} cell={cell} label={tabLabel} reveal={edit?.api.reveal}>
               {widget}
             </CellStack>
@@ -301,7 +424,12 @@ export function BoardCanvas({
   const win = useHeldWindow(own, windowTier)
   const safe = useSafeBoard(board, catalog, frame, factory)
   const sizing = useMemo(() => sizingOf(catalog), [catalog])
-  const resolved = useMemo(() => resolveLayout(safe?.layouts ?? {}, win, sizing), [safe, win, sizing])
+  const whole = useMemo(() => resolveLayout(safe?.layouts ?? {}, win, sizing), [safe, win, sizing])
+  // Closed up round the panels that have nothing to show, outside edit mode only (see the header).
+  const { empty, reporter } = useEmptyItems()
+  const closing = edit ? NO_KEYS : empty
+  const shownLayouts = useMemo(() => (safe ? closeUp(safe.layouts, closing, sizing) : null), [safe, closing, sizing])
+  const resolved = useMemo(() => (shownLayouts == null || shownLayouts === safe?.layouts ? whole : resolveLayout(shownLayouts, win, sizing)), [shownLayouts, safe, whole, win, sizing])
   useEffect(() => {
     onTier?.(resolved.tier)
   }, [onTier, resolved.tier])
@@ -315,8 +443,9 @@ export function BoardCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arranging, resolved.tier, narrowedKey])
   // OUTSIDE EDIT MODE (see the header): where the canvas is, for the requests made there, and the panel the pointer or
-  // the keyboard is on, whose handles are drawn.
-  const liveAt = useMemo<BoardEditAt | null>(() => (!edit && live && resolved.tier ? { region: 'canvas', tier: resolved.tier, ...(win.width != null ? { canvas: { widthPx: win.width, fontPx: win.fontPx } } : {}) } : null), [edit, live, resolved.tier, win.width, win.fontPx])
+  // the keyboard is on, whose handles are drawn. None while a cell is closed up: the board on screen is not the board.
+  const closedUp = resolved.cells.length < whole.cells.length
+  const liveAt = useMemo<BoardEditAt | null>(() => (!edit && live && !closedUp && resolved.tier ? { region: 'canvas', tier: resolved.tier, ...(win.width != null ? { canvas: { widthPx: win.width, fontPx: win.fontPx } } : {}) } : null), [edit, live, closedUp, resolved.tier, win.width, win.fontPx])
   const [hot, setHot] = useState<string | null>(null)
   // A handle's drag in flight keeps its panel hot: the pointer passes over the neighbour on every "make this panel
   // bigger" drag, and a new hot panel would take the handle, and the drag with it, away (as `onPointerLeave` below).
@@ -355,7 +484,7 @@ export function BoardCanvas({
       // A double-click on a title bar's empty space asks for edit mode (see the header); never while it is on.
       onDoubleClick={!edit && place != null ? (e) => titleBarOf(e.target, ref.current) != null && requestArrange(place) : undefined}
     >
-      <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
+      <Cells resolved={resolved} all={whole.cells} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} empty={empty} reporter={reporter} />
       {/* The guide's 24 units are the canvas's whole width, which the columns are not while the palette stands beside them. */}
       {region && !beside ? <BoardEditGuide /> : null}
       {region && edit ? <BoardHandles region={ref} gestures={edit} at={region.at} active={selectedIn(resolved, edit.selected)} /> : null}
@@ -462,6 +591,8 @@ export function BoardHead({
   const room = useHeadRoom(ref, headYields(frame), resolved.rowTemplate)
   const floor = useHeadFloor(ref, resolved.cells, resolved.rowTemplate)
   const region = useRegionEdit(edit, 'head', resolved, win, catalog)
+  // The head never closes up (see the header); an empty panel in it still gets its cap's room in edit mode.
+  const { empty, reporter } = useEmptyItems()
   if (!safe?.head || resolved.cells.length === 0) return null
   // A head that yields is drawn at the room the frame leaves it where its stored height is more (the sheet's clamp
   // still holds it to its 5em floor and its cap); the stored height is the operator's and is never written back, so
@@ -472,7 +603,7 @@ export function BoardHead({
   return (
     <>
       <div className="board-head" ref={ref} role="group" aria-label={t('board.head.aria')} data-board-cols={resolved.cols} data-edit-tier={region?.at.tier} style={style}>
-        <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} />
+        <Cells resolved={resolved} safe={safe} renderWidget={renderWidget} tabLabel={tabLabel} edit={region} empty={empty} reporter={reporter} />
         {/* A panel's handles, in edit mode only: the head changes in no other state (see the header). */}
         {region && edit ? <BoardHandles region={ref} gestures={edit} at={region.at} active={selectedIn(resolved, edit.selected)} /> : null}
       </div>

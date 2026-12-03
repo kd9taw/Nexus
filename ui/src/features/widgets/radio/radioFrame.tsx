@@ -69,9 +69,22 @@ export type RadioFramePanes = Partial<Record<RadioFramePaneId, ReactNode>>
 const NONE: RadioFramePanes = Object.freeze({})
 const Ctx = createContext<RadioFramePanes>(NONE)
 
-/** The Phone or CW frame, around its board: hands the board the cockpit's own panes. */
-export function RadioFrameProvider({ panes, children }: { panes: RadioFramePanes; children: ReactNode }) {
-  return <Ctx.Provider value={panes}>{children}</Ctx.Provider>
+const CallCtx = createContext<string | null>(null)
+
+/** The Phone or CW frame, around its board: hands the board the cockpit's own panes, and the call in its log form
+ *  once it has stood there (LogEntry `onEntryCall`, the one the cockpit's Stats pane follows), which the callsign card
+ *  follows on these screens (#598). A call, never a handler: nothing here keys. */
+export function RadioFrameProvider({ panes, call = null, children }: { panes: RadioFramePanes; call?: string | null; children: ReactNode }) {
+  return (
+    <Ctx.Provider value={panes}>
+      <CallCtx.Provider value={call || null}>{children}</CallCtx.Provider>
+    </Ctx.Provider>
+  )
+}
+
+/** The call in the log form of the Phone or CW frame this widget stands in, or null (none typed, or no such frame). */
+export function useRadioFrameCall(): string | null {
+  return useContext(CallCtx)
 }
 
 /** A frame pane's registry component: the element the frame hands over, or nothing outside a frame. */

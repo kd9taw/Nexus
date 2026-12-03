@@ -162,7 +162,9 @@ const MEASURE = `(() => {
       if (!own(el, t) && !(folded && name === 'dock' && strip.contains(t))) intruders.push(name + ' @' + Math.round(x) + ',' + Math.round(y) + ': ' + (t ? (typeof t.className === 'string' && t.className ? t.className : t.tagName) : 'nothing'))
     }
   }
-  const cells = [...canvas.querySelectorAll(':scope > .board-cell')]
+  // A cell the canvas closed up round (an empty callsign card: BoardCanvas closeUp) is drawn nowhere, so it has no box
+  // to be inside or outside of; every cell that IS drawn is measured.
+  const cells = [...canvas.querySelectorAll(':scope > .board-cell:not([data-closed])')]
   const c = R(canvas)
   const cellsOut = cells.filter((el) => { const q = R(el); return q.x < c.x - ${E} || q.r > c.r + ${E} }).map((el) => el.dataset.cell)
   const widgetsOut = [...canvas.querySelectorAll('.board-widget')].filter((w) => { const q = R(w), p = R(w.parentElement); return q.x < p.x - ${E} || q.r > p.r + ${E} }).map((w) => w.dataset.item)

@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -415,6 +415,14 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         point of the strip or the dock under a sheet, the promised controls drawn, and FT, CW
                         and Phone not scrolling; three planted controls it must catch
                         (ui/probe/simplestop-probe.mjs; it builds nothing)
+  --desktop cardcell    an empty callsign card on a board of the operator's own in the real app, at 1366×768 and
+                        1920×1080: on FT, with the card in a column of its own and no station, its column takes no
+                        width and the feeds beside it fill the canvas; a station brings it back at its saved share,
+                        cleared it closes again, with no feed's scroll or the keyboard moved and the stored boards
+                        unchanged; in edit mode on FT and Phone the empty card is drawn, its ✕ hit-testable, it can
+                        be carried onto another panel and its ✕ removes it; Stop TX, the strip and the dock never
+                        move. The closed cell forced back into the layout must be caught (control)
+                        (ui/probe/cardcell-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -599,13 +607,14 @@ USAGE
 # 709, boardeditwide 664 (it was 465 there before this, against the 600 counted above), boardedit4k 124. By the same
 # ratio CI's shards 6 and 9 grow by some four to five minutes each, inside the 40-minute cap; re-cut from CI's own
 # times when this has a run there.
+# APPENDED 2026-12-02: cardcell (about 30 s locally), at the list's end so no other probe changes shard.
 DESKTOP_ALL=(shell stopvisible radioframestage menustop toastcorner digishell boardeditwide boardsafety overlaystop radioframe
   header txmeters alarmcell satstop waterfalls radioframestagecw ftdock topbar ftline boardedit logbook rosterdbl
   journeys areamenu opchip stopabove rttyfit settings sstvlayout txmeterspane perf besttimes radiosetup
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k)
+  mail simplestop boardedit4k cardcell)
 
 SCENARIO='stream'
 SHARD=''
@@ -745,6 +754,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = freestage ] && exec node "$ROOT/ui/probe/freestage-probe.mjs"
   [ "$DESKTOP" = headheight ] && exec node "$ROOT/ui/probe/headheight-probe.mjs"
   [ "$DESKTOP" = simplestop ] && exec node "$ROOT/ui/probe/simplestop-probe.mjs"
+  [ "$DESKTOP" = cardcell ] && exec node "$ROOT/ui/probe/cardcell-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"

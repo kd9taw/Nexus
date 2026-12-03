@@ -27,6 +27,8 @@ import { WSPR_WATERFALL_WINDOW } from '../../../waterfall'
 import { ftOverlay } from '../../../spectrum/overlays'
 import { FT_PALETTE_SCOPE } from '../../../waterfallPalette'
 import { surfaceGet, surfaceSet } from '../../windowScope'
+import { useBoardItemEmpty } from '../../boards/boardItemEmpty'
+import { useRadioFrameCall } from '../radio/radioFrame'
 import { buildHighlightMap, OperateDecodes } from '../../../components/OperateDecodes'
 import { DEFAULT_ROSTER_SORT, OperateRoster, type RosterSort } from '../../../components/OperateRoster'
 import { StationList, type StationFilter } from '../../../components/StationList'
@@ -236,11 +238,13 @@ export function StationsWidget(_: CockpitWidgetProps) {
   )
 }
 
-/** The station the card and the stats are about: the one selected on the bus, else the one worked. */
+/** The station the card and the stats are about: on a Phone or CW board the call in the frame's log form (#598);
+ *  else the one selected on the bus, else the one worked. */
 function useCardCall(): string | null {
   const { station } = useWidgetSelection()
   const qso = useFtQso()
-  return station || qso?.dxcall || null
+  const logged = useRadioFrameCall()
+  return logged || station || qso?.dxcall || null
 }
 
 /** The callsign card's key where a board draws it as ONE LINE (FT's board over the roster at md, ftBoards
@@ -257,6 +261,9 @@ export function CallsignCardWidget({ instance }: CockpitWidgetProps) {
   // One line where the board puts it as one (over the roster at the 1366-class width, ftBoards `CARD_LINE_KEY`), its
   // whole self behind its ⤢; everywhere else it is whole.
   const line = instance.endsWith(`.${CARD_LINE_KEY}`)
+  // The whole card draws nothing without a station, and says so to its board, which closes up round it outside edit
+  // mode and gives it its cap's room in edit mode (features/boards/boardItemEmpty, #596 #598). The line is never empty.
+  useBoardItemEmpty(!line && (!r || !radio || !log || !call))
   if (!r || !radio || !log) return null
   // The line holds its place with nobody picked: drawn only once a row's click picked a station, it pushed the roster
   // under it down by its own height between the two clicks of a double-click (the rosterdbl probe).

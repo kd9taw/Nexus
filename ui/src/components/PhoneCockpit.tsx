@@ -4118,7 +4118,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   )
   if (framed) {
     return (
-      <RadioFrameProvider panes={framePanes}>
+      <RadioFrameProvider panes={framePanes} call={statsCall}>
         <BoardFrame
           frame="phone"
           // The arrangement is the window's: the Dashboard opening beside the frame narrows it and moves nothing.
