@@ -8,7 +8,7 @@
 //!   every frame that comes out goes through every reply decoder, the state fold and the scope
 //!   assembler without a panic.
 //! - BOUNDED: a stream that opens a frame and never ends it does not grow the splitter's buffer
-//!   without bound.
+//!   past its cap, and a burst of such noise logs one line.
 //!
 //! Every test is named `prop_…`: `cargo test -p tempo-audio prop_` runs them.
 
@@ -258,7 +258,6 @@ proptest! {
     /// A frame that is opened and never ended does not grow the splitter without bound: what it
     /// holds stays within a few frames' worth however much arrives.
     #[test]
-    #[ignore = "finding: the CI-V splitter keeps an unended frame without limit; CAT code, held for the maintainer"]
     fn prop_civ_an_unended_frame_is_bounded(
         body in prop::collection::vec(a_body_byte(), 1..512),
         repeats in 1usize..200,
@@ -268,7 +267,33 @@ proptest! {
         for _ in 0..repeats {
             prop_assert!(splitter.push(&body).is_empty());
         }
-        prop_assert!(splitter.buf.len() <= 4096, "holding {} bytes", splitter.buf.len());
+        prop_assert!(splitter.buf.len() <= MAX_HELD, "holding {} bytes", splitter.buf.len());
+    }
+
+    /// The longest frame a radio sends, a network scope sweep in one frame (the 704-byte
+    /// division of an IC-7610 or IC-7760: header and 689 points up to `C8`, 711 bytes on the
+    /// wire), comes through whole among other frames however the reads cut the stream.
+    #[test]
+    fn prop_civ_the_longest_scope_frame_splits_whole(
+        before in prop::collection::vec(a_frame(), 0..4),
+        points in prop::collection::vec(0u8..=0xC8, 689),
+        after in prop::collection::vec(a_frame(), 0..4),
+        cuts in prop::collection::vec(any::<prop::sample::Index>(), 0..40),
+    ) {
+        let mut data = vec![0x00, 0x00, 0x01, 0x01, 0x00];
+        data.extend([0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00]);
+        data.extend(&points);
+        let sweep = Frame { to: CONTROLLER, from: 0x98, cmd: 0x27, data };
+        prop_assert_eq!(sweep.to_bytes().len(), 711);
+        let want: Vec<Frame> =
+            before.into_iter().chain([sweep]).chain(after).collect();
+        let stream: Vec<u8> = want.iter().flat_map(Frame::to_bytes).collect();
+        let mut splitter = FrameSplitter::new();
+        let mut got = Vec::new();
+        for piece in pieces(&stream, &cuts) {
+            got.extend(splitter.push(piece));
+        }
+        prop_assert_eq!(got, want);
     }
 }
 
@@ -276,7 +301,6 @@ proptest! {
 /// and the splitter holds all of them (and would hold any number more). A radio does not send
 /// this; a bus with a fault, a wrong baud rate that never produces `FD`, or a network peer could.
 #[test]
-#[ignore = "finding: the CI-V splitter keeps an unended frame without limit; CAT code, held for the maintainer"]
 fn an_unended_frame_does_not_grow_the_splitter_without_bound() {
     let mut body = vec![0u8; 101];
     body.extend([48, 75, 163, 182, 20, 179, 108, 171, 233, 19, 193, 33, 165]);
@@ -286,8 +310,27 @@ fn an_unended_frame_does_not_grow_the_splitter_without_bound() {
         assert!(splitter.push(&body).is_empty());
     }
     assert!(
-        splitter.buf.len() <= 4096,
+        splitter.buf.len() <= MAX_HELD,
         "holding {} bytes",
         splitter.buf.len()
     );
+}
+
+/// A long burst of noise — open frames past the cap, new preambles cutting off old frames, read
+/// after read — logs ONE drop, and a good frame after it ends the burst, so the next burst logs
+/// one more.
+#[test]
+fn a_burst_of_noise_logs_one_drop() {
+    let mut splitter = FrameSplitter::new();
+    for _ in 0..50 {
+        splitter.push(&[PREAMBLE, PREAMBLE]);
+        splitter.push(&[0x11; 2000]);
+        splitter.push(&[PREAMBLE, PREAMBLE, 0xE0, 0xA2, 0x03, 0x00]);
+    }
+    assert_eq!(splitter.drops_logged, 1);
+    let ack = [PREAMBLE, PREAMBLE, 0xE0, 0xA2, OK, END];
+    assert_eq!(splitter.push(&ack).len(), 1);
+    splitter.push(&[PREAMBLE, PREAMBLE]);
+    splitter.push(&[0x11; 2000]);
+    assert_eq!(splitter.drops_logged, 2);
 }
