@@ -54,8 +54,9 @@ fn data_date(m: &Value) -> String {
     ["source_date", "planetiler:osm:osmosisreplicationtime"]
         .iter()
         .filter_map(|k| m.get(*k).and_then(Value::as_str))
-        .find(|d| d.len() >= 10 && d.as_bytes()[4] == b'-' && d.as_bytes()[7] == b'-')
-        .map(|d| d[..10].to_string())
+        .filter_map(|d| d.get(..10))
+        .find(|d| d.as_bytes()[4] == b'-' && d.as_bytes()[7] == b'-')
+        .map(str::to_string)
         .unwrap_or_default()
 }
 
@@ -594,5 +595,28 @@ impl StreetMaps {
                 total_bytes: info.download_bytes,
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_data_date_with_a_multibyte_letter_at_the_cut_is_skipped_not_a_panic() {
+        let date = |v: Value| data_date(&v);
+        assert_eq!(
+            date(serde_json::json!({ "source_date": "2026-10-04" })),
+            "2026-10-04"
+        );
+        assert_eq!(date(serde_json::json!({ "source_date": "2026-10-0é" })), "");
+        // The next key is still read when the first is unusable.
+        assert_eq!(
+            date(serde_json::json!({
+                "source_date": "2026-10-0é",
+                "planetiler:osm:osmosisreplicationtime": "2026-09-30T20:00:00Z",
+            })),
+            "2026-09-30"
+        );
     }
 }

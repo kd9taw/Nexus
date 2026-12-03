@@ -80,7 +80,7 @@ impl AwardKind {
         codes.iter().any(|c| {
             c.eq_ignore_ascii_case(family)
                 || (c.len() > family.len()
-                    && c[..family.len()].eq_ignore_ascii_case(family)
+                    && c.as_bytes()[..family.len()].eq_ignore_ascii_case(family.as_bytes())
                     && c.as_bytes()[family.len()] == b'_')
         })
     }
@@ -413,6 +413,53 @@ mod tests {
         let mut was = c("b", "DL1ABC", 10).lotw();
         was.granted = vec!["WAS".into(), "DXCCX".into()];
         assert_eq!(ids(&status(AwardKind::Dxcc, false, &[was])), ["b"]);
+    }
+
+    #[test]
+    fn a_credit_code_with_a_non_ascii_letter_is_no_credit_and_does_not_panic() {
+        let held = |kind: AwardKind, codes: &[&str]| {
+            kind.held_in(&codes.iter().map(|c| c.to_string()).collect::<Vec<_>>())
+        };
+        // An imported ADIF can carry any text in CREDIT_GRANTED; an accented letter at the end of
+        // the family prefix used to cut a character in half.
+        assert!(!held(AwardKind::Dxcc, &["DXCé"]));
+        assert!(!held(AwardKind::Was, &["WAéX"]));
+        assert!(!held(AwardKind::Waz, &["CQWAé_BAND"]));
+        // ASCII codes are judged exactly as before.
+        let table: &[(AwardKind, &str, bool)] = &[
+            (AwardKind::Dxcc, "DXCC", true),
+            (AwardKind::Dxcc, "dxcc", true),
+            (AwardKind::Dxcc, "DXCC_MIXED", true),
+            (AwardKind::Dxcc, "dxcc_band", true),
+            (AwardKind::Dxcc, "DXCCX", false),
+            (AwardKind::Dxcc, "DXC", false),
+            (AwardKind::Dxcc, "WAS", false),
+            (AwardKind::Was, "WAS_BAND", true),
+            (AwardKind::Waz, "CQWAZ_MIXED", true),
+            (AwardKind::Waz, "CQWAZ", true),
+            (AwardKind::Iota, "IOTA_", true),
+            (AwardKind::Usaca, "USAC", false),
+        ];
+        for &(kind, code, want) in table {
+            assert_eq!(held(kind, &[code]), want, "{kind:?} {code}");
+        }
+    }
+
+    #[test]
+    fn the_status_list_over_a_log_with_an_accented_credit_code_still_folds() {
+        let mut odd = c("odd", "DL1ABC", 10).lotw();
+        odd.granted = vec!["DXCé".into()];
+        odd.submitted = vec!["WAéX".into()];
+        odd.dxcc = Some(230);
+        let mut ok = c("ok", "JA1ABC", 20).card();
+        ok.dxcc = Some(339);
+        let s = status(AwardKind::Dxcc, false, &[odd, ok]);
+        // The odd code credits nothing, so both entities are confirmed and ready.
+        assert_eq!(ids(&s), ["odd", "ok"]);
+        assert_eq!(
+            (s.worked, s.confirmed, s.submitted, s.granted),
+            (2, 2, 0, 0)
+        );
     }
 
     #[test]
