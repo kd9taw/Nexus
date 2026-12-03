@@ -507,6 +507,16 @@ fn road_pin() -> [u8; 32] {
         .unwrap()
 }
 
+/// A second device beside the one a test approves, waiting and never granted: with two listed, the
+/// stand-in service approves the one named in place and keeps how it was added (`addedBy`), as the
+/// service itself does, so the device approved is still one added by its sign-in, which the
+/// transmit hold keys to.
+fn not_yet_approved() -> serde_json::Value {
+    let mut row = computer_row(&token("stranger"), "operate");
+    row["id"] = "10000000-0000-4000-8000-0000000000ee".into();
+    row["approved"] = 0.into();
+    row
+}
 /// ⛔ APPROVE AT THE SHACK, IN EVERY BUILD (the station's own launcher, `account::GRANTS_ON_SIGN_IN`
 /// as shipped): the account's password alone never grants control. A computer signed in as the
 /// station's owner, its proof holding here, is granted nothing, pinned for nothing, not on the room's
@@ -522,7 +532,10 @@ async fn a_computer_signed_in_as_the_owner_operates_only_after_approve_at_the_st
     let status = listed(
         &service,
         &cloud,
-        vec![computer_row(&token("computer"), "operate")],
+        vec![
+            computer_row(&token("computer"), "operate"),
+            not_yet_approved(),
+        ],
     )
     .await;
     assert_eq!(
@@ -557,6 +570,13 @@ async fn a_computer_signed_in_as_the_owner_operates_only_after_approve_at_the_st
         "Approve at the station puts it on the tunnel"
     );
     assert!(enrols(), "approved, its sign-in enrols on this network");
+    assert!(
+        approved
+            .devices
+            .iter()
+            .any(|d| d.id == COMPUTER_ID && d.added_by.as_deref() == Some("account")),
+        "premise: still a device added by its sign-in, which the hold keys to"
+    );
     let named = lan::tunnel_device_id(&road_pin());
     let operations = service.control.lock().unwrap().operations.clone();
     for at in [std::time::Instant::now(), past_the_window()] {
@@ -573,7 +593,12 @@ async fn a_browser_signed_in_as_the_owner_streams_only_after_approve_at_the_stat
     let cloud = fake_cloud().await;
     let vault = owned_vault(&cloud.origin, Vec::new());
     let service = launch_owned(&cloud, &vault);
-    let status = listed(&service, &cloud, vec![browser_row(&token("browser"))]).await;
+    let status = listed(
+        &service,
+        &cloud,
+        vec![browser_row(&token("browser")), not_yet_approved()],
+    )
+    .await;
     assert_eq!(
         status.account.unconfirmed,
         BTreeMap::from([(BROWSER.to_string(), "approveAtStation")])
@@ -592,6 +617,13 @@ async fn a_browser_signed_in_as_the_owner_streams_only_after_approve_at_the_stat
     assert_eq!(
         (approved.station_permissions, approved.pinned_devices),
         (vec![BROWSER.to_string()], vec![BROWSER.to_string()])
+    );
+    assert!(
+        approved
+            .devices
+            .iter()
+            .any(|d| d.id == BROWSER && d.added_by.as_deref() == Some("account")),
+        "premise: still a device added by its sign-in, which the hold keys to"
     );
     assert!(!held_at(&service, std::time::Instant::now()), "held now");
     assert!(!held_at(&service, past_the_window()), "held later");
