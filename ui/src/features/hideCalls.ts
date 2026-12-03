@@ -1,7 +1,8 @@
 // Wildcard call-hide list (F4MQS asked for "a list of prefixes" — the honest version is
 // call-SHAPE hiding, not raw prefix-to-country, which gets portables and Réunion wrong).
 //
-// DISPLAY-ONLY: this hides rows in the decode panes and the roster, and nothing else. It is
+// DISPLAY-ONLY: this hides rows in the decode panes and the roster, and (#599, since they offer the
+// same row menu) on the POTA/SOTA, Spots and Needed boards; nothing else. It is
 // deliberately NOT the engine-side block list (Alt-double-click), which the auto-responder
 // honours — this is the "I don't want to LOOK at these" filter, so it lives entirely in the
 // UI layer with the country exclude, app-global (one standing preference, every window).

@@ -141,6 +141,17 @@ describe('⛔ a click in a box never changes the station the cockpit is working'
   })
 })
 
+describe('a Getting Out box outside Conditions, after the 6m/VHF board was the last one open there', () => {
+  // The box inherits the window's last Conditions goal (`useBoxSelection`); only the 6m/VHF board itself
+  // counts 6 m and up, so on HF this box still lists who hears the operator on HF.
+  it('lists the HF reports, and never says "on 6 m and up"', async () => {
+    await box('getout', { selection: selection({ intent: 'vhf' }) })
+    await screen.findByText('VK4DD')
+    expect([...document.querySelectorAll('.getout-list .go-call')].map((c) => c.textContent).sort()).toEqual(['DL2BB', 'VK4DD'])
+    expect(frame().textContent).not.toContain(t('connect.getout.none.vhf'))
+  })
+})
+
 describe("a Getting Out box keeps its own sort choice in each cockpit", () => {
   const calls = () => [...document.querySelectorAll('.getout-list .go-call')].map((c) => c.textContent)
   const checked = () => (document.querySelector('.getout-sort input:checked') as HTMLInputElement | null)?.value

@@ -7,6 +7,9 @@
 // the field, each with what it covers, when it ends and a ✕ that shows it again — a call hidden
 // from a menu always has a way back, and the chip counts it.
 //
+// #599 — the POTA/SOTA, Spots and Needed boards offer the same menu and honour the same lists, so
+// they carry this chip too, while anything is hidden: it is their way back as well.
+//
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). The prefixes quoted
 // inside the note stay in the sentence, as `ADIF OPERATOR` does in the Station hint.
 import * as RM from '@radix-ui/react-dropdown-menu'
@@ -28,7 +31,9 @@ function untilLabel(h: ScopedHide): string {
   return t('hideCalls.scoped.until', { time: sameDay ? hhmm : `${displayUtcDay(end)} ${hhmm}` })
 }
 
-export function HideCallsPicker() {
+/** `chipClass`: the chip's class where it stands in another board's chip row (the POTA/SOTA, Spots and
+ *  Needed boards, #599), so it reads like that row's chips; Band Activity's own by default. */
+export function HideCallsPicker({ chipClass = 'od-chip' }: { chipClass?: string } = {}) {
   const { entries, setEntries, scoped } = useHideCalls()
   const count = entries.length + scoped.length
   // Local edit buffer so typing is smooth; committed on blur / Enter / menu close.
@@ -41,7 +46,7 @@ export function HideCallsPicker() {
       <RM.Trigger asChild>
         <button
           type="button"
-          className={`od-chip${count > 0 ? ' active' : ''}`}
+          className={`${chipClass}${count > 0 ? ' active' : ''}`}
           title={t('hideCalls.chip.title')}
         >
           {t('hideCalls.chip.label')}

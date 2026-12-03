@@ -104,7 +104,7 @@ describe('the Getting Out line on the 6m/VHF board', () => {
   // must not read as "nobody hears you".
   const hfOnly: GettingOut = { count: 2, maxKm: 965, reports: [heard('DL1AA', 'NE', 965), heard('G4XYZ', 'E', 644)] }
   it('says there are no 6 m reports yet, not that there are no reports at all', () => {
-    const line = getoutLine(ctx('metric', { intent: 'vhf', getout: vhfGettingOut(hfOnly) }))
+    const line = getoutLine(ctx('metric', { intent: 'vhf', getoutSixUp: true, getout: vhfGettingOut(hfOnly) }))
     expect(line).toContain('6 m and up')
     expect(line).not.toBe(getoutLine(ctx('metric', { intent: 'dx', getout: { count: 0, maxKm: 0, reports: [] } })))
   })

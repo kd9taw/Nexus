@@ -44,6 +44,8 @@ import {
 import { bandFromKhz, spotModeClass, type ObservedOta } from '../otaHunt'
 import { countByBand } from '../features/myBands'
 import { BandFilterChips } from './BandFilterChips'
+import { HideCallsPicker } from './HideCallsPicker'
+import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hideCalls'
 import { bandLabelForMhz } from '../band'
 import { hearVerdict, useReach } from '../features/conditions/useReach'
 import { placeCode, placeLabel, placeName } from '../features/otaStates'
@@ -244,6 +246,9 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
   const keys = pane ? OTA_KEYS.box : OTA_KEYS.view
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
   const callMenu = useCallMenu()
+  // What that menu's Hide puts away (#599): the FT lists' hide lists, read the same way — the call, and the
+  // spot's band where a hide names one. Display only; the Hide calls chip below is the way back.
+  const hides = useHideCalls()
   // CAN I HEAR THEM: each activator's place against its band's first-hop ring round the operator's grid
   // (features/conditions/reach). Modelled, and said so on the chip; nothing is shown where there is no ring.
   const reach = useReach(snap.mygrid)
@@ -444,6 +449,8 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     if (program !== 'Both' && s.program !== program) return false
     if (modeFilter !== 'All' && spotDisplayMode(s.mode) !== modeFilter) return false
     if (!atPlace(s)) return false
+    const band = bandFromKhz(s.freqKhz)
+    if (isCallHidden(s.activator, hides.entries) || isCallHiddenScoped(s.activator, band === '?' ? null : band, hides.scoped, Date.now())) return false
     return true
   })
   const inScope =
@@ -1102,6 +1109,9 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
                 : t('ota.filter.onlyNew.label')}
             </button>
           )}
+
+          {/* Hide calls — while the row menu (or an FT list) has hidden anyone: the way back (#599). */}
+          {hides.entries.length + hides.scoped.length > 0 && <HideCallsPicker chipClass="filter-chip" />}
 
           {/* Refresh + timestamp */}
           {!observed && <div className="pota-refresh-row">

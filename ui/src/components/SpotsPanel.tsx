@@ -20,6 +20,8 @@ import { alertsByCall, alertsForSurface, isActivityTag } from '../features/needs
 import { CONTINENT_CODES } from '../features/dxccGeo'
 import { bandOk, presentStates, privilegeOk, searchMatcher, stateOk } from '../spotFilters'
 import { FilterSearch, PrivilegesChip, StateChips } from './SharedFilterChips'
+import { HideCallsPicker } from './HideCallsPicker'
+import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hideCalls'
 import { t } from '../i18n'
 import { BandFilterChips } from './BandFilterChips'
 import { spotMarkWords, spotMultTag, useContestSpotMarker } from '../features/contestSpotMarks'
@@ -232,6 +234,9 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
   const marker = useContestSpotMarker(fieldDay)
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
   const callMenu = useCallMenu()
+  // What that menu's Hide puts away (#599): the FT lists' hide lists, read the same way — the call, and the
+  // row's band where a hide names one. Display only; the Hide calls chip in the head is the way back.
+  const hides = useHideCalls()
   // The row-level Spot button (reuses SpotDialog, the same reviewable popup Operate/Phone open):
   // which row's call+freq is being spotted, or null when the popup is closed. A right-there spot
   // for a station already on the board is one click, then the confirm (it posts publicly from the
@@ -423,6 +428,7 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
       if (spotterConts.length > 0 && !(s.spotterConts ?? []).some((c) => spotterConts.includes(c))) return false
       if (spotterEntities.length > 0 && !(s.spotterEntities ?? []).some((e) => spotterEntities.includes(e))) return false
       if (search && !search([s.call, s.entity, s.spotter, s.mode, s.submode ?? '', s.band, s.freqMhz.toFixed(4)])) return false
+      if (isCallHidden(s.call, hides.entries) || isCallHiddenScoped(s.call, s.band || null, hides.scoped, Date.now())) return false
       // Worked LAST, and the rescue rides with it: a station you still need on THIS band and
       // mode stays whatever the log says, which is what makes hiding by callsign safe. So does
       // a station on your watch list — it counts as a need, worked or not (maintainer,
@@ -470,7 +476,7 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
       return c * dir
     })
     return { rows: filtered, workedHidden: worked, bandCounts: facet }
-  }, [spots, allowModes, hiddenModes, shownModes, shownBands, states, spotterConts, spotterEntities, sort, query, licensedOnly, localOnly, hideWorked, workedWindow, needsByCall, watchOf])
+  }, [spots, allowModes, hiddenModes, shownModes, shownBands, states, spotterConts, spotterEntities, sort, query, licensedOnly, localOnly, hideWorked, workedWindow, needsByCall, watchOf, hides.entries, hides.scoped])
 
   // How many rows the locality filter is holding back RIGHT NOW — the honest half of a filter
   // that is on by default. Counted against everything else the operator has chosen, so it says
@@ -525,6 +531,8 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
         </svg>{' '}
         {hasActiveFilters ? t('spots.filter.toggle.active') : t('spots.filter.toggle.idle')}
       </button>
+      {/* Hide calls — while the row menu (or an FT list) has hidden anyone: the way back (#599). */}
+      {hides.entries.length + hides.scoped.length > 0 && <HideCallsPicker chipClass="np-chip" />}
       {/* Spot me: one cluster spot of this station per press (SpotsSpotMe.tsx). Not on a page that
           only watches. */}
       {!compact && spotMe && <SpotsSpotMe {...spotMe} />}
