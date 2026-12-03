@@ -1,0 +1,1256 @@
+//! Report a problem's promises, each a test (the design's acceptance list, §6). Every value here
+//! is invented: test calls in the repo's fixture style, an account `qzxacct`, a computer
+//! `QZXHOST-PC`, documentation addresses (203.0.113.0/24, 2001:db8::/32) and example.org hosts.
+
+use super::*;
+use serde_json::Value;
+use std::sync::atomic::AtomicBool;
+
+const HOME: &str = "/home/qzxacct";
+
+fn identity() -> Identity {
+    Identity {
+        home: Some(HOME.into()),
+        account: Some("qzxacct".into()),
+        computer: Some("QZXHOST-PC".into()),
+        mycall: Some("K1ABC".into()),
+        secrets: vec!["clubKEYqzx1234".into(), "cloudKEYqzx5678".into()],
+        keep: keep_list(),
+    }
+}
+
+fn scrub(line: &str) -> (String, Removed) {
+    let id = identity();
+    let mut s = Scrubber::new(&id, false);
+    let out = s.scrub(line);
+    (out, s.removed)
+}
+
+/// A folder of this test's own, removed at the end.
+struct Folder(PathBuf);
+impl Folder {
+    fn new(test: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "nexus-report-{test}-{}-{}",
+            std::process::id(),
+            NEXT_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        Folder(dir)
+    }
+}
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The disk, with every path the report opens written down, and a check run at each open.
+#[derive(Default)]
+struct Recording {
+    opened: Mutex<Vec<PathBuf>>,
+    at_each_open: Option<Box<dyn Fn() + Send + Sync>>,
+}
+impl Files for Recording {
+    fn read_tail(&self, path: &Path, cap: u64) -> std::io::Result<(Vec<u8>, u64)> {
+        self.opened.lock().unwrap().push(path.to_path_buf());
+        if let Some(f) = &self.at_each_open {
+            f();
+        }
+        Disk.read_tail(path, cap)
+    }
+    fn modified(&self, path: &Path) -> Option<SystemTime> {
+        self.opened.lock().unwrap().push(path.to_path_buf());
+        if let Some(f) = &self.at_each_open {
+            f();
+        }
+        Disk.modified(path)
+    }
+}
+
+fn paths_in(dir: &Path) -> Paths {
+    Paths {
+        diag_log: dir.join("nexus-diag.log"),
+        diag_log_prev: dir.join("nexus-diag.1.log"),
+        crash_files: vec![dir.join("nexus-crash.txt")],
+        os_files: vec![dir.join("os-release")],
+        host_file: None,
+    }
+}
+
+fn facts() -> Facts {
+    Facts {
+        version: "1.26.0-beta.3".into(),
+        os: "linux",
+        arch: "x86_64",
+        package: "other",
+        drives_another_station: false,
+        made_unix: 1_796_247_600, // 2026-12-02 21:40Z
+        os_version: None,
+        home: Some(HOME.into()),
+        account: Some("qzxacct".into()),
+        computer: Some("QZXHOST-PC".into()),
+    }
+}
+
+fn all_on() -> ReportOptions {
+    ReportOptions {
+        summary: true,
+        crash: true,
+        log_recent: true,
+        log_full: true,
+        settings: true,
+        audio_devices: true,
+        include_my_callsign: true,
+    }
+}
+
+const SESSION_A: &str =
+    "2026-12-01 18:00:00Z  INFO   startup: Nexus 1.26.0-beta.3 starting on linux (x86_64)\n\
+2026-12-01 18:00:01Z  INFO   cat: opened rig at 192.168.1.20:4532\n\
+2026-12-01 19:00:00Z  INFO   startup: clean shutdown";
+const SESSION_B: &str = "2026-12-02 21:12:03Z  INFO   startup: Nexus 1.26.0-beta.3 starting on linux (x86_64)\n\
+2026-12-02 21:12:04Z  INFO   startup: settings loaded from /home/qzxacct/.config/tempo/settings.json (1 radio(s) configured)";
+
+fn settings_with_radio() -> Settings {
+    let mut s = Settings {
+        mycall: "K1ABC".into(),
+        ..Settings::default()
+    };
+    s.radios.push(RadioProfile {
+        id: 1,
+        rig_model: 3073,
+        ..RadioProfile::default()
+    });
+    s.active_radio = 1;
+    s
+}
+
+// ── 1. The canary ────────────────────────────────────────────────────────────────────────────
+
+/// Every string leaf of `v` with its JSON pointer.
+fn string_leaves(v: &Value, at: String, out: &mut Vec<(String, String)>) {
+    match v {
+        Value::String(s) => out.push((at, s.clone())),
+        Value::Array(a) => {
+            for (i, x) in a.iter().enumerate() {
+                string_leaves(x, format!("{at}/{i}"), out);
+            }
+        }
+        Value::Object(o) => {
+            for (k, x) in o {
+                string_leaves(x, format!("{at}/{k}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Leaves a marker could go into that hold no string yet: nulls, empty arrays and empty maps.
+fn empty_leaves(v: &Value, at: String, out: &mut Vec<(String, Value)>) {
+    match v {
+        Value::Null => out.push((at, Value::Null)),
+        Value::Array(a) if a.is_empty() => out.push((at, Value::Array(vec![]))),
+        Value::Object(o) if o.is_empty() => out.push((at, Value::Object(Default::default()))),
+        Value::Array(a) => {
+            for (i, x) in a.iter().enumerate() {
+                empty_leaves(x, format!("{at}/{i}"), out);
+            }
+        }
+        Value::Object(o) => {
+            for (k, x) in o {
+                empty_leaves(x, format!("{at}/{k}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Fields the saved form leaves out while they are empty (`skip_serializing_if`), so a walk of
+/// the serialized value cannot see them: put back, empty, for the walk to fill. Held to the
+/// source by `every_field_left_out_when_empty_is_seeded`.
+const LEFT_OUT_WHEN_EMPTY: &[(&str, &str)] = &[
+    ("/cloudlogKey", "\"\""),
+    ("/activeStationProfile", "\"\""),
+    ("/stationProfiles", "[]"),
+    ("/logbookFilters", "[]"),
+    ("/logbookColumns", "{}"),
+    ("/logbookColumns/order", "[]"),
+    ("/portIdentities", "{}"),
+    ("/voiceEsmRoles", "{}"),
+    ("/macros/rttyEsmRoles", "{}"),
+];
+
+fn seed_left_out_fields(v: &mut Value) {
+    for (at, empty) in LEFT_OUT_WHEN_EMPTY {
+        let (parent, key) = at.rsplit_once('/').unwrap();
+        let Some(Value::Object(o)) = v.pointer_mut(if parent.is_empty() { "" } else { parent })
+        else {
+            continue;
+        };
+        o.entry(key.to_string())
+            .or_insert_with(|| serde_json::from_str(empty).unwrap());
+    }
+}
+
+/// Every `skip_serializing_if` in the settings module, counted: a new one is a field the canary's
+/// walk cannot see while it is empty, so it fails here until it is seeded above (or shown to hold
+/// no text) and this count is moved with it.
+#[test]
+fn every_field_left_out_when_empty_is_seeded() {
+    let src = include_str!("../../../crates/tempo-app/src/settings.rs");
+    let n = src.matches("skip_serializing_if = \"").count();
+    assert_eq!(
+        n, 20,
+        "a field left out of settings.json while empty was added or removed: seed it in \
+         LEFT_OUT_WHEN_EMPTY if it can hold text, then move this count"
+    );
+}
+
+fn settles(v: &Value) -> bool {
+    serde_json::from_value::<Settings>(v.clone()).is_ok()
+}
+
+/// A Settings whose every string, anywhere, is a unique marker: strings set one at a time (kept
+/// when the file still loads), and empty places — nulls, empty lists, empty maps — filled with a
+/// string, a list of one, or a default entry, then given markers in turn. A field added later is
+/// covered by this walk without anyone listing it.
+fn canary_settings() -> Settings {
+    let mut v = serde_json::to_value(settings_with_radio()).unwrap();
+    seed_left_out_fields(&mut v);
+    let mut n = 0usize;
+    let mut marker = || {
+        n += 1;
+        format!("qzxm{n}q")
+    };
+    for _ in 0..3 {
+        let mut empties = Vec::new();
+        empty_leaves(&v, String::new(), &mut empties);
+        for (at, was) in empties {
+            if at == "/unknown" {
+                continue;
+            }
+            let candidates: Vec<Value> = match &was {
+                Value::Null => vec![Value::String(marker())],
+                Value::Array(_) => vec![
+                    Value::Array(vec![Value::String(marker())]),
+                    Value::Array(vec![Value::Object(Default::default())]),
+                ],
+                _ => {
+                    let mut m = serde_json::Map::new();
+                    m.insert(marker(), Value::String(marker()));
+                    let mut l = serde_json::Map::new();
+                    l.insert(marker(), Value::Array(vec![Value::String(marker())]));
+                    vec![Value::Object(m), Value::Object(l)]
+                }
+            };
+            for c in candidates {
+                *v.pointer_mut(&at).unwrap() = c;
+                if settles(&v) {
+                    break;
+                }
+                *v.pointer_mut(&at).unwrap() = was.clone();
+            }
+        }
+        // Round-trip so new entries carry their defaults, then mark every string.
+        v = serde_json::to_value(serde_json::from_value::<Settings>(v).unwrap()).unwrap();
+        seed_left_out_fields(&mut v);
+        let mut leaves = Vec::new();
+        string_leaves(&v, String::new(), &mut leaves);
+        for (at, was) in leaves {
+            if was.starts_with("qzxm") {
+                continue;
+            }
+            *v.pointer_mut(&at).unwrap() = Value::String(marker());
+            if !settles(&v) {
+                *v.pointer_mut(&at).unwrap() = Value::String(was);
+            }
+        }
+    }
+    serde_json::from_value(v).unwrap()
+}
+
+/// The fields whose text the report shows as it is, and only when its own tick-box is on.
+fn shown_plainly(pointer: &str) -> bool {
+    pointer == "/audioIn"
+        || pointer == "/audioOut"
+        || (pointer.starts_with("/radios/")
+            && (pointer.ends_with("/audioIn") || pointer.ends_with("/audioOut")))
+}
+
+/// ⭐ PROMISE 1. Every string in Settings set to its own marker, every tick-box on: no marker in
+/// what the window gets except those of the fields shown plainly.
+#[test]
+fn the_canary_no_settings_text_reaches_the_report_but_the_allowed() {
+    let s = canary_settings();
+    let mut planted = Vec::new();
+    string_leaves(
+        &serde_json::to_value(&s).unwrap(),
+        String::new(),
+        &mut planted,
+    );
+    planted.retain(|(_, v)| v.contains("qzxm"));
+    // Premises: the walk reached the fields that matter, nested ones included.
+    let names: Vec<&str> = planted.iter().map(|(p, _)| p.as_str()).collect();
+    for must in [
+        "/mycall",
+        "/clublogApiKey",
+        "/cloudlogKey",
+        "/icomLanUser",
+        "/cloudlogUrl",
+        "/radios/0/name",
+        "/radios/0/rigAddr",
+        "/radios/0/serialPort",
+        "/radios/0/rigModelName",
+        "/audioIn",
+    ] {
+        assert!(names.contains(&must), "the canary did not reach {must}");
+    }
+    assert!(
+        planted.len() > 150,
+        "only {} markers planted",
+        planted.len()
+    );
+
+    let dir = Folder::new("canary");
+    let paths = paths_in(&dir.0);
+    let snapshot = Snapshot {
+        settings: Some(s),
+        transmitting: Some(false),
+    };
+    let mut g = gather(&Disk, &paths, facts(), snapshot, UiContext::default());
+    g.load_full_log(&Disk);
+    let report = render(&g, &all_on());
+    let everything = serde_json::to_string(&report).unwrap();
+    // Positive control: a field shown plainly does come through, so the search can find one.
+    let audio = planted.iter().find(|(p, _)| p == "/audioIn").unwrap();
+    assert!(
+        everything.contains(&audio.1),
+        "control: the audio device is shown"
+    );
+    let leaked: Vec<&String> = planted
+        .iter()
+        .filter(|(p, v)| !shown_plainly(p) && contains_marker(&everything, v))
+        .map(|(p, _)| p)
+        .collect();
+    assert!(leaked.is_empty(), "settings text in the report: {leaked:?}");
+}
+
+/// A marker as a whole word (so `qzxm1q` is not found inside `qzxm12q`).
+fn contains_marker(hay: &str, marker: &str) -> bool {
+    hay.match_indices(marker).any(|(i, _)| {
+        !hay[i + marker.len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+            && !hay[..i]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric())
+    })
+}
+
+// ── 2, 3. The allow-list ─────────────────────────────────────────────────────────────────────
+
+/// PROMISE 2. No allow-listed field's name ends in one of the log module's sensitive endings.
+#[test]
+fn no_allow_listed_field_is_named_like_a_credential() {
+    // Control: the check bites.
+    for named in [
+        "clublogApiKey",
+        "cloudlogKey",
+        "lotwPassword",
+        "icom_lan_pass",
+        "authToken",
+    ] {
+        assert!(is_sensitive_name(named), "control: {named}");
+    }
+    let fields = SETTINGS_ROWS
+        .iter()
+        .map(|r| r.1)
+        .chain(RADIO_ROWS.iter().map(|r| r.1));
+    for field in fields {
+        assert!(
+            !is_sensitive_name(field),
+            "{field} is named like a credential"
+        );
+    }
+}
+
+/// PROMISE 3. Every allow-listed row shows a switch, a number or a fixed word — never the text it
+/// was given. Each row's field is real (a renamed field cannot leave a stale row behind), and a
+/// free-text field read through [`word`] can only answer a word written in this module.
+#[test]
+fn the_allow_list_shows_only_switches_numbers_and_fixed_words() {
+    let s = canary_settings();
+    // `experienceLevel` is left out while unset; set it so its row's field is seen.
+    let v = serde_json::to_value(Settings {
+        experience_level: Some(ExperienceLevel::Experienced),
+        ..s.clone()
+    })
+    .unwrap();
+    let r = &s.radios[0];
+    let rv = serde_json::to_value(r).unwrap();
+    let shape = |out: &str| -> bool {
+        out == "yes"
+            || out == "no"
+            || out.parse::<f64>().is_ok()
+            || (!out.is_empty()
+                && out.len() <= 24
+                && out
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+                && !out.contains("qzxm"))
+    };
+    for row in SETTINGS_ROWS {
+        assert!(v.get(row.1).is_some(), "{} names no Settings field", row.1);
+        let out = row_value(row, &s);
+        assert!(shape(&out), "{} shows {out:?}", row.0);
+    }
+    for row in RADIO_ROWS {
+        assert!(rv.get(row.1).is_some(), "{} names no radio field", row.1);
+        let out = row_value(row, r);
+        assert!(shape(&out), "radio {} shows {out:?}", row.0);
+    }
+    // `word` answers from its list, never its input.
+    assert_eq!(word("qzxm1q", &["cat", "vox"]), Safe::Word("other"));
+    assert_eq!(word(" CAT ", &["cat", "vox"]), Safe::Word("cat"));
+    assert_eq!(word("", &["cat"]), Safe::Word("blank"));
+    // The keys are unique, so no row hides another.
+    let mut keys: Vec<&str> = SETTINGS_ROWS.iter().map(|r| r.0).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys.len(), SETTINGS_ROWS.len());
+}
+
+// ── 4–8. The scrub rules, table-driven ───────────────────────────────────────────────────────
+
+/// PROMISE 4. Each credential shape, and the literal ClubLog and Cloudlog keys, come out masked.
+#[test]
+fn credential_shapes_and_the_settings_secrets_never_survive() {
+    let cases: &[(&str, &str)] = &[
+        ("upload: api_key=abc123SECRET&call=x", "abc123SECRET"),
+        (
+            "http: Authorization: Bearer eyJhbGciSECRET",
+            "eyJhbGciSECRET",
+        ),
+        ("http: Bearer eyJhbGciSECRET2 sent", "eyJhbGciSECRET2"),
+        (
+            "cluster: telnet://qzxop:hunter2SECRET@node.example.org:7300",
+            "hunter2SECRET",
+        ),
+        ("qrz: password: 'pw SECRET in quotes'", "SECRET in quotes"),
+        (
+            "clublog: posted with clubKEYqzx1234 in the body",
+            "clubKEYqzx1234",
+        ),
+        ("cloudlog: key was cloudKEYqzx5678.", "cloudKEYqzx5678"),
+    ];
+    for (line, secret) in cases {
+        let (out, removed) = scrub(line);
+        assert!(!out.contains(secret), "{line:?} -> {out:?}");
+        assert!(removed.credentials >= 1, "{line:?} counted nothing");
+    }
+    // Control: an ordinary key word is left alone.
+    let (out, removed) = scrub("cw: cw_key_port=COM3 lowpass 3000");
+    assert_eq!(out, "cw: cw_key_port=COM3 lowpass 3000");
+    assert_eq!(removed.credentials, 0);
+}
+
+/// PROMISE 5. The home folder and the account name, in each system's path shape and as a bare
+/// word, and the computer's name, never appear.
+#[test]
+fn home_folder_account_and_computer_name_never_appear() {
+    let cases: &[(&str, &str)] = &[
+        (
+            "settings loaded from /home/qzxacct/.config/tempo/settings.json",
+            "settings loaded from ~/.config/tempo/settings.json",
+        ),
+        (
+            "settings loaded from C:\\Users\\qzxacct\\AppData\\Roaming\\tempo\\settings.json",
+            "settings loaded from ~\\AppData\\Roaming\\tempo\\settings.json",
+        ),
+        (
+            "json: \"C:\\\\Users\\\\qzxacct\\\\AppData\"",
+            "json: \"~\\\\AppData\"",
+        ),
+        (
+            "open /Users/qzxacct/Library/Application Support/Nexus",
+            "open ~/Library/Application Support/Nexus",
+        ),
+        ("wsl /mnt/c/Users/qzxacct/Downloads", "wsl ~/Downloads"),
+        ("logs in D:\\qzxacct\\logs", "logs in D:\\<user>\\logs"),
+        ("signed in as QzxAcct today", "signed in as <user> today"),
+        ("peer QZXHOST-PC answered", "peer <computer> answered"),
+        // Whatever computer wrote the line: another account's home is still a home.
+        (
+            "old line from /home/someoneelse/x and C:\\Users\\Jane Doe\\AppData",
+            "old line from ~/x and ~\\AppData",
+        ),
+    ];
+    for (line, want) in cases {
+        let (out, removed) = scrub(line);
+        assert_eq!(&out, want, "{line:?}");
+        assert!(removed.user_paths >= 1, "{line:?}");
+        for gone in ["qzxacct", "QzxAcct", "QZXHOST", "someoneelse", "Jane Doe"] {
+            assert!(!out.contains(gone), "{gone} in {out:?}");
+        }
+    }
+}
+
+/// PROMISE 6. With "Include my callsign" off the configured call appears in none of its forms;
+/// on, it appears and other calls still do not.
+#[test]
+fn my_callsign_is_masked_in_every_form_unless_ticked_in() {
+    let id = identity();
+    let lines = "tx: CQ K1ABC FN31\nqso: K1ABC/P worked\naprs: K1ABC-9 beacon\nqso: PJ4/K1ABC portable\nurl: qrz.com/db/k1abc\nqso: W1AW de K1ABC";
+    let mut off = Scrubber::new(&id, false);
+    let out = off.scrub(lines);
+    assert!(!out.to_ascii_uppercase().contains("K1ABC"), "{out}");
+    assert_eq!(out.matches("<MYCALL>").count(), 6, "{out}");
+    assert_eq!(off.removed.my_callsign, 6);
+    assert!(
+        out.contains("qso: <MYCALL> worked"),
+        "the /P went with it: {out}"
+    );
+    assert!(
+        out.contains("aprs: <MYCALL> beacon"),
+        "the -9 went with it: {out}"
+    );
+    assert!(
+        out.contains("qso: <MYCALL> portable"),
+        "the prefix went with it: {out}"
+    );
+
+    let mut on = Scrubber::new(&id, true);
+    let out = on.scrub(lines);
+    assert!(
+        out.contains("K1ABC/P") && out.contains("PJ4/K1ABC") && out.contains("K1ABC-9"),
+        "{out}"
+    );
+    assert_eq!(on.removed.my_callsign, 0);
+    assert!(!out.contains("W1AW"), "another call is still masked: {out}");
+}
+
+/// PROMISE 7. Two other calls get two numbers and each keeps its own; mode and rig names that
+/// look like calls are left alone.
+#[test]
+fn other_calls_are_numbered_and_the_keep_list_is_not_masked() {
+    let id = identity();
+    let mut s = Scrubber::new(&id, false);
+    let out = s.scrub(
+        "rx: CQ W1AW FN31\nrx: KD9XYZ W1AW EN52\nrx: W1AW/4 VK2ABC 9A1A 3DA0AB\nqso: W1AW logged",
+    );
+    assert_eq!(
+        out,
+        "rx: CQ <CALL-1> FN31\nrx: <CALL-2> <CALL-1> EN52\nrx: <CALL-1> <CALL-3> <CALL-4> <CALL-5>\nqso: <CALL-1> logged"
+    );
+    assert_eq!(s.removed.other_callsigns, 8);
+    for kept in [
+        "mode JT65A and Q65B and FST4W and JT9H",
+        "rig Elecraft K3S, Icom IC-7300, Yaesu FT-991A, Kenwood TS-590SG",
+        "audio S16LE 48000",
+        "modes FT8 FT4 JS8 MSK144 PSK31 RR73 73 CQ",
+        "arch x86_64 COM3 UTF16LE",
+    ] {
+        let (out, removed) = scrub(kept);
+        assert_eq!(out, kept, "masked something that is not a call");
+        assert_eq!(removed.other_callsigns, 0);
+    }
+}
+
+/// PROMISE 8. Grids cut to 4, coordinates removed, public addresses and host names masked, the
+/// loopback and home-network ones kept.
+#[test]
+fn location_and_addresses_are_cut_or_masked_and_local_ones_kept() {
+    let cases: &[(&str, &str)] = &[
+        ("grid FN31pr set", "grid FN31 set"),
+        ("grid FN31PR12 set", "grid FN31 set"),
+        ("grid fn31pr12ab", "grid fn31"),
+        ("grid FN31 stays", "grid FN31 stays"),
+        ("gps 41.7140, -72.7270 fix", "gps <position removed> fix"),
+        ("gps 41.714 N 72.727 W", "gps <position removed>"),
+        (
+            "aprs lat=41.71 lon=-72.72",
+            "aprs lat=<position removed> lon=<position removed>",
+        ),
+        (
+            "cluster 203.0.113.5:7300 refused",
+            "cluster <address>:7300 refused",
+        ),
+        ("v6 2001:db8::1 up", "v6 <address> up"),
+        ("node dxc.example.org:7300", "node <address>:7300"),
+        (
+            "url https://node.example.net/path",
+            "url https://<address>/path",
+        ),
+        (
+            "rig 127.0.0.1:4532 and 192.168.1.20 and 10.0.0.9 and ::1",
+            "rig 127.0.0.1:4532 and 192.168.1.20 and 10.0.0.9 and ::1",
+        ),
+        ("nic aa:bb:cc:dd:ee:ff", "nic <mac>"),
+        ("mail qzx.op@example.org sent", "mail <email> sent"),
+        // Not addresses: files, versions, times, Rust paths.
+        (
+            "wrote nexus-diag.log and engine.rs:8864 at 21:12:03 v1.26.0 tempo_app::engine",
+            "wrote nexus-diag.log and engine.rs:8864 at 21:12:03 v1.26.0 tempo_app::engine",
+        ),
+        ("freq 14.074 offset 1500.0", "freq 14.074 offset 1500.0"),
+    ];
+    for (line, want) in cases {
+        let (out, _) = scrub(line);
+        assert_eq!(&out, want, "{line:?}");
+    }
+}
+
+// ── 9. Every section through the one scrubber ────────────────────────────────────────────────
+
+/// PROMISE 9. A marker planted in every section's source comes out of none of them: a section
+/// rendered without the scrubber fails here. The Settings section has no text source to plant in
+/// (its rows can only show a [`Safe`]; promises 1 and 3), so it is the one listed exception.
+#[test]
+fn every_section_passes_through_the_one_scrubber() {
+    let dir = Folder::new("sections");
+    let paths = paths_in(&dir.0);
+    let planted = "/home/qzxacct/marker";
+    std::fs::write(
+        &paths.diag_log,
+        format!(
+            "{SESSION_A}\n{SESSION_B}\n2026-12-02 21:13:00Z  ERROR  panic: at {planted}/x.rs:1: boom\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        &paths.crash_files[0],
+        format!("module {planted}\\nexus.exe\n"),
+    )
+    .unwrap();
+    let mut s = settings_with_radio();
+    s.audio_in = format!("Mic at {planted}");
+    s.audio_out = format!("Out at {planted}");
+    let mut f = facts();
+    f.os_version = Some(format!("Linux {planted}"));
+    let ui = UiContext {
+        screen: format!("Operate {planted}"),
+        ui_error: Some(UiError {
+            message: format!("TypeError at {planted}"),
+            component_stack: format!("in Pane ({planted}/Pane.tsx)"),
+        }),
+        ..UiContext::default()
+    };
+    let snapshot = Snapshot {
+        settings: Some(s),
+        transmitting: Some(false),
+    };
+    let mut g = gather(&Disk, &paths, f, snapshot, ui);
+    g.load_full_log(&Disk);
+    let o = all_on();
+    let raw = raw_sections(&g, &o);
+    assert_eq!(raw.len(), SectionId::ALL.len());
+    for (id, text) in &raw {
+        if *id == SectionId::Settings {
+            continue;
+        }
+        let t = text.as_ref().expect("read");
+        assert!(
+            t.contains("qzxacct"),
+            "premise: {id:?}'s source carries the marker"
+        );
+    }
+    for o in [
+        all_on(),
+        ReportOptions {
+            log_full: false,
+            ..all_on()
+        },
+    ] {
+        let report = render(&g, &o);
+        assert!(!report.text.contains("qzxacct"), "{}", report.text);
+        for v in &report.sections {
+            if let Some(t) = &v.text {
+                assert!(!t.contains("qzxacct"), "{:?}", v.id);
+            }
+        }
+        assert!(report.removed.user_paths >= 7, "{:?}", report.removed);
+    }
+}
+
+// ── 10. Only the listed files ────────────────────────────────────────────────────────────────
+
+/// PROMISE 10. With a logbook, ALL.TXT and recordings full of markers in the data folder, none
+/// is opened and none of their text appears; every path opened is one [`Paths`] lists.
+#[test]
+fn opens_only_the_listed_files() {
+    let dir = Folder::new("only");
+    let d = &dir.0;
+    std::fs::write(d.join("log.adi"), "<call:6>QZXLOGBOOK <eor>").unwrap();
+    std::fs::write(d.join("ALL.TXT"), "QZXALLTXT decode").unwrap();
+    std::fs::write(d.join("settings.json"), "{\"mycall\":\"QZXSETTINGSFILE\"}").unwrap();
+    std::fs::create_dir_all(d.join("recordings")).unwrap();
+    std::fs::write(d.join("recordings").join("a.wav"), "QZXRECORDING").unwrap();
+    std::fs::write(
+        d.join("nexus-diag.log"),
+        format!("{SESSION_A}\n{SESSION_B}\n"),
+    )
+    .unwrap();
+    let paths = Paths::for_data_dir(d);
+    let files = Recording::default();
+    let snapshot = Snapshot {
+        settings: Some(settings_with_radio()),
+        transmitting: Some(false),
+    };
+    let mut g = gather(&files, &paths, facts(), snapshot, UiContext::default());
+    g.load_full_log(&files);
+    let report = render(&g, &all_on());
+    let opened = files.opened.lock().unwrap().clone();
+    let allowed = paths.all();
+    assert!(
+        opened.contains(&d.join("nexus-diag.log")),
+        "control: the diagnostic log was read"
+    );
+    for p in &opened {
+        assert!(
+            allowed.contains(&p.as_path()),
+            "opened a file not on the list: {p:?}"
+        );
+    }
+    for marker in ["QZXLOGBOOK", "QZXALLTXT", "QZXSETTINGSFILE", "QZXRECORDING"] {
+        assert!(!report.text.contains(marker), "{marker}");
+    }
+    // The list itself, pinned: two logs, the crash file (Windows), the OS file, the host file.
+    for p in &allowed {
+        let name = p.file_name().unwrap().to_string_lossy();
+        assert!(
+            [
+                "nexus-diag.log",
+                "nexus-diag.1.log",
+                "nexus-crash.txt",
+                "os-release",
+                "SystemVersion.plist",
+                "hostname"
+            ]
+            .contains(&name.as_ref()),
+            "{p:?}"
+        );
+    }
+}
+
+// ── 11. The counts are the replacements ──────────────────────────────────────────────────────
+
+/// PROMISE 11. Each kind's count equals the replacements made: known input, known counts, and
+/// for the kinds with their own placeholder, the placeholders the output gained.
+#[test]
+fn removed_counts_equal_the_replacements_made() {
+    let id = identity();
+    let mut s = Scrubber::new(&id, false);
+    let input = "a K1ABC b K1ABC/P\n\
+                 c W1AW d VK2ABC e W1AW\n\
+                 f /home/qzxacct/x g C:\\Users\\qzxacct\\y h QZXHOST-PC\n\
+                 i FN31pr j EN52ab k FN31\n\
+                 l 41.7140, -72.7270\n\
+                 m api_key=zz n clubKEYqzx1234\n\
+                 o qzx@example.org\n\
+                 p 203.0.113.9 q dxc.example.org r 192.168.1.2\n\
+                 s aa:bb:cc:dd:ee:ff";
+    let out = s.scrub(input);
+    let want = Removed {
+        my_callsign: 2,
+        other_callsigns: 3,
+        user_paths: 3,
+        grid_shortened: 2,
+        coordinates: 1,
+        credentials: 2,
+        email_addresses: 1,
+        network_addresses: 2,
+        hardware_addresses: 1,
+    };
+    assert_eq!(s.removed, want, "{out}");
+    let gained = |p: &str| (out.matches(p).count() - input.matches(p).count()) as u64;
+    assert_eq!(gained("<MYCALL>"), want.my_callsign);
+    assert_eq!(gained("<CALL-"), want.other_callsigns);
+    assert_eq!(gained("<position removed>"), want.coordinates);
+    assert_eq!(gained("<redacted>"), want.credentials);
+    assert_eq!(gained("<email>"), want.email_addresses);
+    assert_eq!(gained("<address>"), want.network_addresses);
+    assert_eq!(gained("<mac>"), want.hardware_addresses);
+    assert_eq!(
+        gained("~") + gained("<computer>") + gained("<user>"),
+        want.user_paths
+    );
+}
+
+// ── 12, 13. Nothing written early; the file is the preview ───────────────────────────────────
+
+/// Every file under `dir` with its length and time written.
+fn tree(dir: &Path) -> Vec<(PathBuf, u64, Option<SystemTime>)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            let m = e.metadata().unwrap();
+            if m.is_dir() {
+                stack.push(p);
+            } else {
+                out.push((p, m.len(), m.modified().ok()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// PROMISE 12. Building and re-rendering with every tick-box writes no file, in the data folder
+/// or Downloads; only the save does, and it writes one. And the module has no network code.
+#[test]
+fn nothing_is_written_until_save_and_nothing_is_sent() {
+    let data = Folder::new("data");
+    let downloads = Folder::new("downloads");
+    let paths = paths_in(&data.0);
+    std::fs::write(&paths.diag_log, format!("{SESSION_A}\n{SESSION_B}\n")).unwrap();
+    std::fs::write(&paths.crash_files[0], "crash").unwrap();
+    let before = (tree(&data.0), tree(&downloads.0));
+    let snapshot = Snapshot {
+        settings: Some(settings_with_radio()),
+        transmitting: Some(false),
+    };
+    let mut g = gather(&Disk, &paths, facts(), snapshot, UiContext::default());
+    for o in [ReportOptions::default(), all_on()] {
+        if o.log_full {
+            g.load_full_log(&Disk);
+        }
+        let _ = render(&g, &o);
+    }
+    assert_eq!(
+        (tree(&data.0), tree(&downloads.0)),
+        before,
+        "a file was written before Save"
+    );
+    let saved = save_into(&downloads.0, &g, &all_on()).unwrap();
+    let after = tree(&downloads.0);
+    assert_eq!(after.len(), 1, "the save writes one file");
+    assert_eq!(after[0].0, PathBuf::from(&saved.path));
+    assert_eq!(
+        tree(&data.0),
+        before.0,
+        "the save writes nothing in the data folder"
+    );
+
+    // No network: none of these appear in the module's own code (its tests aside).
+    let src = include_str!("../problem_report.rs");
+    let code = &src[..src.find("#[cfg(test)]").expect("the tests are at the end")];
+    for word in [
+        "reqwest",
+        "ureq",
+        "TcpStream",
+        "UdpSocket",
+        "tempo_net::http",
+        "open_external_url",
+        "hyper::",
+    ] {
+        assert!(
+            !code.contains(word),
+            "network code in the report module: {word}"
+        );
+    }
+}
+
+/// PROMISE 13. The saved bytes equal the previewed text for the same tick-boxes, for each
+/// combination of them.
+#[test]
+fn the_saved_file_is_the_preview_byte_for_byte() {
+    let data = Folder::new("same-data");
+    let downloads = Folder::new("same-dl");
+    let paths = paths_in(&data.0);
+    std::fs::write(
+        &paths.diag_log,
+        format!("{SESSION_A}\n{SESSION_B}\nrx: CQ W1AW FN31pr\n"),
+    )
+    .unwrap();
+    let snapshot = Snapshot {
+        settings: Some(settings_with_radio()),
+        transmitting: Some(true),
+    };
+    let mut g = gather(&Disk, &paths, facts(), snapshot, UiContext::default());
+    g.load_full_log(&Disk);
+    for bits in 0u8..128 {
+        let o = ReportOptions {
+            summary: bits & 1 != 0,
+            crash: bits & 2 != 0,
+            log_recent: bits & 4 != 0,
+            log_full: bits & 8 != 0,
+            settings: bits & 16 != 0,
+            audio_devices: bits & 32 != 0,
+            include_my_callsign: bits & 64 != 0,
+        };
+        let preview = render(&g, &o);
+        let saved = save_into(&downloads.0, &g, &o).unwrap();
+        assert_eq!(saved.file_name, preview.file_name);
+        assert_eq!(
+            std::fs::read(&saved.path).unwrap(),
+            preview.text.as_bytes(),
+            "{o:?}"
+        );
+        // Each section's own text is exactly its bytes in the file.
+        for v in &preview.sections {
+            if let Some(t) = &v.text {
+                assert!(preview.text.contains(t.as_str()), "{:?}", v.id);
+            }
+            assert_eq!(v.text.is_some(), v.included, "{:?}", v.id);
+        }
+    }
+}
+
+// ── 16. No Engine lock across a file read ────────────────────────────────────────────────────
+
+/// PROMISE 16. Building a whole-log report never holds the Engine lock during a file read: at
+/// every open the lock is free for another thread to take at once, and a thread taking it every
+/// 20 ms throughout never waits long.
+#[test]
+fn building_a_report_never_holds_the_engine_lock_across_a_read() {
+    let data = Folder::new("lock");
+    let paths = paths_in(&data.0);
+    // A big log, so the reads take real time.
+    let mut big = String::from(SESSION_A);
+    big.push('\n');
+    for i in 0..30_000 {
+        big.push_str(&format!(
+            "2026-12-02 21:12:05Z  INFO   cat: poll {i} from 203.0.113.7 W1AW\n"
+        ));
+    }
+    big.push_str(SESSION_B);
+    std::fs::write(&paths.diag_log, &big).unwrap();
+    std::fs::write(&paths.diag_log_prev, &big).unwrap();
+
+    let engine: crate::SharedEngine = Arc::new(Mutex::new(tempo_app::engine::Engine::new(
+        "K1ABC", "FN31", 0,
+    )));
+    let held = Arc::new(AtomicBool::new(false));
+    let opens = Arc::new(AtomicU64::new(0));
+    let files = Recording {
+        opened: Mutex::new(Vec::new()),
+        at_each_open: Some({
+            let engine = Arc::clone(&engine);
+            let held = Arc::clone(&held);
+            let opens = Arc::clone(&opens);
+            Box::new(move || {
+                opens.fetch_add(1, Ordering::Relaxed);
+                if engine.try_lock().is_err() {
+                    held.store(true, Ordering::Relaxed);
+                }
+            })
+        }),
+    };
+    // The radio loop's stand-in: takes the lock every 20 ms and notes the longest wait.
+    let done = Arc::new(AtomicBool::new(false));
+    let prober = {
+        let engine = Arc::clone(&engine);
+        let done = Arc::clone(&done);
+        std::thread::spawn(move || {
+            let mut longest = std::time::Duration::ZERO;
+            while !done.load(Ordering::Relaxed) {
+                let t = std::time::Instant::now();
+                drop(engine.lock().unwrap_or_else(|p| p.into_inner()));
+                longest = longest.max(t.elapsed());
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            longest
+        })
+    };
+    let result = tauri::async_runtime::block_on(build(
+        Some(Arc::clone(&engine)),
+        Arc::new(files),
+        paths,
+        facts(),
+        UiContext::default(),
+        all_on(),
+    ));
+    done.store(true, Ordering::Relaxed);
+    let longest = prober.join().unwrap();
+    let (_, report) = result.expect("built");
+    assert!(
+        opens.load(Ordering::Relaxed) >= 3,
+        "premise: files were read"
+    );
+    assert!(
+        report
+            .sections
+            .iter()
+            .any(|v| v.id == SectionId::LogFull && v.text.is_some()),
+        "premise: the whole log was read"
+    );
+    assert!(
+        report.text.contains("radios-configured"),
+        "premise: the snapshot was taken"
+    );
+    assert!(
+        !held.load(Ordering::Relaxed),
+        "the Engine lock was held during a file read"
+    );
+    assert!(
+        longest < std::time::Duration::from_millis(500),
+        "the lock was waited on for {longest:?}"
+    );
+}
+
+// ── 25. What "the last run crashed" means ────────────────────────────────────────────────────
+
+/// PROMISE 25 (the Rust half). A panic line in the previous session, or a crash file written
+/// during it, is a crash; a session that merely lacks `clean shutdown` is not.
+#[test]
+fn the_last_run_crashed_only_on_a_panic_line_or_a_newer_crash_file() {
+    let a_start = line_unix("2026-12-01 18:00:00Z").unwrap();
+    let b_start = line_unix("2026-12-02 21:12:03Z").unwrap();
+    assert_eq!(
+        b_start - a_start,
+        86_400 + 3 * 3_600 + 12 * 60 + 3,
+        "the timestamp reader"
+    );
+
+    let panicked = format!(
+        "{}\n2026-12-01 18:30:00Z  ERROR  panic: at crates/x.rs:1: boom\n{SESSION_B}",
+        SESSION_A.lines().take(2).collect::<Vec<_>>().join("\n")
+    );
+    let r = last_run(&panicked, None);
+    assert_eq!((r.kind, r.crashed), ("panic", true));
+    assert_eq!(r.marker.as_deref(), Some("2026-12-01 18:30:00Z"));
+
+    let no_clean = format!(
+        "{}\n{SESSION_B}",
+        SESSION_A.lines().take(2).collect::<Vec<_>>().join("\n")
+    );
+    let r = last_run(&no_clean, None);
+    assert_eq!(
+        (r.kind, r.crashed, r.marker),
+        ("no-clean-shutdown", false, None)
+    );
+
+    let r = last_run(&no_clean, Some(a_start + 600));
+    assert_eq!((r.kind, r.crashed), ("crash", true));
+    assert_eq!(r.marker, Some(format!("crash-file:{}", a_start + 600)));
+
+    // A crash file older than the previous session is not about it.
+    let r = last_run(&no_clean, Some(a_start - 86_400));
+    assert!(!r.crashed);
+    // A clean run.
+    let r = last_run(&format!("{SESSION_A}\n{SESSION_B}"), None);
+    assert_eq!((r.kind, r.crashed), ("clean", false));
+    // A panic in THIS session is not the last run's.
+    let r = last_run(
+        &format!("{SESSION_A}\n{SESSION_B}\n2026-12-02 21:20:00Z  ERROR  panic: at x.rs:1: now"),
+        None,
+    );
+    assert!(!r.crashed);
+    // No earlier session: unknown, not a crash.
+    let r = last_run(SESSION_B, Some(b_start));
+    assert_eq!((r.kind, r.crashed), ("unknown", false));
+
+    // The same through the files.
+    let dir = Folder::new("lastrun");
+    let paths = paths_in(&dir.0);
+    std::fs::write(&paths.diag_log, &panicked).unwrap();
+    assert!(last_run_from(&Disk, &paths).crashed);
+    std::fs::write(&paths.diag_log, format!("{SESSION_A}\n{SESSION_B}")).unwrap();
+    assert!(!last_run_from(&Disk, &paths).crashed);
+}
+
+// ── The rest of the contract ─────────────────────────────────────────────────────────────────
+
+/// The file's layout as the design writes it, the recent log bounded with a line saying so, and
+/// the bug form's fields as separate values.
+#[test]
+fn the_file_has_the_designed_layout_and_the_form_fields_stand_alone() {
+    let dir = Folder::new("layout");
+    let paths = paths_in(&dir.0);
+    let mut log = String::new();
+    for _ in 0..3 {
+        log.push_str(SESSION_A);
+        log.push('\n');
+    }
+    for i in 0..2_000 {
+        log.push_str(&format!("2026-12-01 18:10:00Z  INFO   cat: line {i}\n"));
+    }
+    log.push_str(SESSION_B);
+    std::fs::write(&paths.diag_log, &log).unwrap();
+    std::fs::write(
+        paths.os_files[0].clone(),
+        "NAME=\"Example\"\nPRETTY_NAME=\"Example Linux 12\"\n",
+    )
+    .unwrap();
+    let snapshot = Snapshot {
+        settings: Some(settings_with_radio()),
+        transmitting: Some(false),
+    };
+    let g = gather(&Disk, &paths, facts(), snapshot, UiContext::default());
+    let r = render(&g, &ReportOptions::default());
+    assert!(r
+        .text
+        .starts_with("==== NEXUS PROBLEM REPORT ====\nreport-format: 1\n"));
+    assert!(r.text.ends_with("\n==== END ====\n"));
+    let order: Vec<usize> = [
+        "==== SUMMARY ====",
+        "==== REMOVED ====",
+        "==== CRASH ====",
+        "==== LOG (recent",
+    ]
+    .iter()
+    .map(|h| r.text.find(h).unwrap_or_else(|| panic!("{h}")))
+    .collect();
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+    assert!(
+        !r.text.contains("==== SETTINGS"),
+        "a section left out is absent, not empty"
+    );
+    assert!(r.text.contains("made-utc: 2026-12-02 21:40Z"));
+    assert!(r.text.contains("os: Example Linux 12"));
+    assert!(
+        r.text
+            .contains("radio-1: Icom IC-7300 (hamlib 3073) (in use)"),
+        "{}",
+        r.text
+    );
+    assert!(r.text.contains("included: summary crash log-recent"));
+    assert!(r
+        .text
+        .contains("left-out-by-user: log-full settings audio-devices callsign"));
+    assert!(r.text.contains("Crash".to_uppercase().as_str()));
+    assert!(
+        r.text.contains("earlier lines left out"),
+        "the recent log is bounded"
+    );
+    let recent = r
+        .sections
+        .iter()
+        .find(|v| v.id == SectionId::LogRecent)
+        .unwrap();
+    assert!(recent.text.as_ref().unwrap().lines().count() <= RECENT_MAX_LINES + 3);
+    assert_eq!(r.file_name, "nexus-report-2026-12-02-2140Z.txt");
+    assert_eq!(
+        r.form,
+        FormFields {
+            version: "1.26.0-beta.3".into(),
+            platform: "linux x86_64".into(),
+            os_version: "Example Linux 12".into(),
+            package: "other".into(),
+            radio: "Icom IC-7300".into(),
+        }
+    );
+    // A section that cannot be read says why and the rest still renders.
+    let mut broken = g.clone();
+    broken.log_recent = Err(format!("could not read {HOME}/x: denied"));
+    let r = render(&broken, &ReportOptions::default());
+    let v = r
+        .sections
+        .iter()
+        .find(|v| v.id == SectionId::LogRecent)
+        .unwrap();
+    assert_eq!(v.error.as_deref(), Some("could not read ~/x: denied"));
+    assert!(r
+        .text
+        .contains("Could not read this: could not read ~/x: denied"));
+    assert!(r.text.contains("==== SUMMARY ===="));
+}
+
+/// The OS version, read without a new dependency.
+#[test]
+fn os_version_from_each_systems_own_source() {
+    assert_eq!(
+        os_from_os_release("NAME=Debian\nPRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n")
+            .as_deref(),
+        Some("Debian GNU/Linux 12 (bookworm)")
+    );
+    assert_eq!(os_from_os_release("NAME='Arch'\n").as_deref(), Some("Arch"));
+    assert_eq!(os_from_os_release("").as_deref(), None);
+    let plist = "<dict><key>ProductName</key><string>macOS</string><key>ProductVersion</key>\n<string>14.5</string></dict>";
+    assert_eq!(os_from_plist(plist).as_deref(), Some("macOS 14.5"));
+    assert_eq!(
+        windows_label("Windows 10 Pro", "24H2", "26100"),
+        "Windows 11 Pro 24H2 (build 26100)"
+    );
+    assert_eq!(
+        windows_label("Windows 10 Home", "22H2", "19045"),
+        "Windows 10 Home 22H2 (build 19045)"
+    );
+    assert_eq!(
+        package_kind(
+            "linux",
+            Some(Path::new("/tmp/.mount_x/usr/bin/nexus")),
+            true,
+            false,
+            None
+        ),
+        "appimage"
+    );
+    assert_eq!(
+        package_kind(
+            "linux",
+            Some(Path::new("/usr/bin/nexus")),
+            false,
+            false,
+            None
+        ),
+        "system-package"
+    );
+    assert_eq!(
+        package_kind(
+            "macos",
+            Some(Path::new("/Applications/Nexus.app/Contents/MacOS/nexus")),
+            false,
+            false,
+            None
+        ),
+        "app"
+    );
+    let lad = Path::new("/lad");
+    assert_eq!(
+        package_kind(
+            "windows",
+            Some(&lad.join("Nexus").join("nexus.exe")),
+            false,
+            false,
+            Some(lad)
+        ),
+        "installer"
+    );
+    assert_eq!(
+        package_kind(
+            "windows",
+            Some(Path::new("/e/nexus.exe")),
+            false,
+            false,
+            Some(lad)
+        ),
+        "portable"
+    );
+    assert_eq!(package_kind("linux", None, false, true, None), "source");
+}
+
+/// What the window sends is checked: a language, viewport and theme of the wrong shape become
+/// `other`, the screen is one bounded line.
+#[test]
+fn the_windows_context_is_checked_before_use() {
+    let u = sanitized(UiContext {
+        language: "de".into(),
+        viewport: "md".into(),
+        theme: "dark".into(),
+        screen: "Operate\n/ FT8".into(),
+        ..UiContext::default()
+    });
+    assert_eq!(
+        (u.language.as_str(), u.viewport.as_str(), u.theme.as_str()),
+        ("de", "md", "dark")
+    );
+    assert_eq!(u.screen, "Operate / FT8");
+    let u = sanitized(UiContext {
+        language: "<script>".into(),
+        viewport: "huge".into(),
+        theme: "Dark Theme!".into(),
+        screen: "x".repeat(500),
+        ..UiContext::default()
+    });
+    assert_eq!(
+        (u.language.as_str(), u.viewport.as_str(), u.theme.as_str()),
+        ("other", "other", "other")
+    );
+    assert_eq!(u.screen.len(), 80);
+}

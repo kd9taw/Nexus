@@ -230,6 +230,36 @@ fn one_contacts_redo_runs_from_afar_and_a_whole_runs_undo_does_not() {
     assert_eq!(kind(&admission), refused(Refusal::ShackOnly));
 }
 
+/// Report a problem reads this computer's own diagnostic log and crash file, so it runs on the
+/// computer the operator sits at (a computer driving a station reports about itself) and the
+/// shack refuses it from afar: another computer can never pull the station's report.
+#[test]
+fn a_problem_report_runs_here_and_is_refused_from_afar() {
+    let shack = shack();
+    for (id, name) in [
+        "problem_report_build",
+        "problem_report_render",
+        "problem_report_save",
+        "problem_report_last_run",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(class_of(name), Some(Class::RunsHere), "{name}");
+        assert_eq!(route(name, &json!({})), Route::Here, "{name} here");
+        let admission = shack.admit(&controller(), call(id as u64 + 1, name, json!({})));
+        assert_eq!(
+            kind(&admission),
+            refused(Refusal::RunsHere),
+            "{name} at the shack"
+        );
+    }
+    // The control: the same controller is admitted for a command that runs at the shack, so the
+    // refusal above is the class's, not a caller the dispatcher turns away anyway.
+    let control = shack.admit(&controller(), call(9, "get_snapshot", json!({})));
+    assert_eq!(kind(&control), "run");
+}
+
 #[test]
 fn a_shack_only_command_is_refused_at_both_ends() {
     // The operator's rulings of 2026-10-07 by name: a settings restore and a factory reset, a
