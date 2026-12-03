@@ -109,7 +109,7 @@ describe('the diagnostic log row', () => {
     expect(text).toContain('Always on, and there is no switch for it')
     expect(text).not.toContain('safe to attach')
     expect(text).toContain(
-      'To send this to us, use Help ▸ Report a problem: it removes your account name, callsigns and location first.',
+      'To send this to us, use Help ▸ Report a problem: it removes your account name, callsigns, location and other people’s messages first.',
     )
   })
 })

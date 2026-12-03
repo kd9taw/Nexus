@@ -13780,8 +13780,8 @@ export function SettingsPanel({
                     “it won’t start” or “it stopped decoding” report has something to look at.
                     Passwords, API keys and tokens are masked before anything is written. To send
                     this to us, use Help ▸ Report a problem: it removes your account name,
-                    callsigns and location first. Bounded to two files, about 8 MB in total,
-                    so it cannot grow without limit. What you can turn on and off is the extra
+                    callsigns, location and other people’s messages first. Bounded to two
+                    files, about 8 MB in total, so it cannot grow without limit. What you can turn on and off is the extra
                     detail below; there is no command-line switch for either.
                     {diagLogPath && (
                       <>
