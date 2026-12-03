@@ -523,9 +523,15 @@ function SlotTiming({ radio, dtSec, countdown = true }: { radio: RadioStatus; dt
  *  behind theirs. The button's face is the clock chip itself, so what the clock check says is still
  *  read from the row (on the tightest line, the chip's dot alone: the sheet clips the words, and the
  *  button keeps them as its name); it opens the whole of the timing in a panel under the row, each part exactly as
- *  it is in the line. Esc or a press outside closes it and the keyboard goes back to the button. */
-function FoldedTiming({ radio, dtSec, countdown = true }: { radio: RadioStatus; dtSec: number; countdown?: boolean }) {
-  const [open, setOpen] = useState(false)
+ *  it is in the line. Esc or a press outside closes it and the keyboard goes back to the button.
+ *
+ *  ITS PANEL OUTLIVES A RE-FIT OF THE ROW. The row's fit is taken again from level 0 on a resize or a
+ *  chip's new words, and climbs back before paint, so on the way up the timing is drawn in the line for
+ *  a measurement. The open state is the row's (`open`), and while the panel is open the folded timing
+ *  stays drawn through those passes, unseen (`unseen`: no box, so not measured): the same button, the
+ *  keyboard still on it, its Esc still listening. Only where the fit SETTLES with the timing back in the
+ *  line does the row close the panel, as the NOW panel closes when its chips unfold. */
+function FoldedTiming({ radio, dtSec, countdown = true, open, setOpen, unseen }: { radio: RadioStatus; dtSec: number; countdown?: boolean; open: boolean; setOpen: (open: boolean) => void; unseen: boolean }) {
   const wrap = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const panelId = useId()
@@ -545,9 +551,9 @@ function FoldedTiming({ radio, dtSec, countdown = true }: { radio: RadioStatus; 
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('pointerdown', onDown)
     }
-  }, [open])
+  }, [open, setOpen])
   return (
-    <div className="shell-timing" ref={wrap}>
+    <div className="shell-timing" ref={wrap} style={unseen ? { display: 'none' } : undefined}>
       <button
         ref={button}
         type="button"
@@ -555,7 +561,7 @@ function FoldedTiming({ radio, dtSec, countdown = true }: { radio: RadioStatus; 
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
       >
         <ClockChip radio={radio} />
         <ChevronDown size={12} aria-hidden="true" />
@@ -932,7 +938,12 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   // (The sheet keys the row's other folds on the level's number, so the row's `data-fit` stops at `rowFolds` and
   // this fold has an attribute of its own.)
   const fitMax = boardsLevel ?? rowFolds
-  const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}|${useSatellitesArea()}`, fitMax)
+  // The folded timing's panel (FoldedTiming): open across the fit's passes, closed where the fit settles with the
+  // timing back in the line.
+  const [timingOpen, setTimingOpen] = useState(false)
+  const fit = useBarFit(row, `${useLocale()}|${c?.view}|${vc}|${useSatellitesArea()}`, fitMax, (level) => {
+    if (Math.min(level, rowFolds) < ROW_FIT.fold) setTimingOpen(false)
+  })
   // The edit bar's row is here: a board can be edited in this window, and the bar stands over the sections' box.
   // Only where the row is drawn: a screen with no row has nowhere for Done to stand.
   const hasRow = !!c && !!screen?.row
@@ -1011,13 +1022,16 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
         {/* The slot timing (the countdown, Sync with Repair clock beside it, DT): on the FT screens, and
             on the screens with no cockpit from md up, where the top bar drew it too. There it gives
             way before the transmit buttons would be pushed off the line: it folds behind its button. */}
-        {screen.slotTiming &&
-          // The row's own level (`rowFit`): the board control's fold, one past it, is not a fold of the timing.
-          (rowFit >= ROW_FIT.fold ? (
-            <FoldedTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} />
-          ) : (
-            <SlotTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} />
-          ))}
+        {screen.slotTiming && (
+          // The row's own level (`rowFit`): the board control's fold, one past it, is not a fold of the timing. An open
+          // panel's folded timing stays drawn, unseen, while a re-fit measures the line (FoldedTiming).
+          <>
+            {rowFit < ROW_FIT.fold && <SlotTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} />}
+            {(rowFit >= ROW_FIT.fold || timingOpen) && (
+              <FoldedTiming radio={radio} dtSec={link.dtSec} countdown={screen.slotCountdown} open={timingOpen} setOpen={setTimingOpen} unseen={rowFit < ROW_FIT.fold} />
+            )}
+          </>
+        )}
         {/* The framed screens' slot (shell/shellSlots): where FT's radio line's station tools, and a digital strip's
             rotor, stand at md. Draws nothing until one holds it. */}
         {screen.boardTools && <ShellSlotHost name="modeTools" className="shell-group mode-tools" />}
