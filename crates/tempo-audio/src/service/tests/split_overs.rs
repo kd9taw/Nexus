@@ -5865,6 +5865,46 @@ fn split_off_read_back_never_while_keyed() {
     );
 }
 
+/// ⛔ WHETHER THE SPLIT READ IS NATIVE IS ASKED AGAIN ON A NEW CONNECTION. A rigctld restarted
+/// at the same address may now drive another model, whose split read is emulated or a cache stub:
+/// the last connection's "native" must not let its read "off" key. On one connection the answer
+/// is kept (the second unanswered split off reads with no `\dump_caps`); after a reconnect it is
+/// asked again, and the new rig's "not native" refuses with no read.
+#[test]
+fn split_read_native_is_asked_again_after_a_reconnect() {
+    let engine = engine_at(SplitMode::None, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
+    {
+        let mut v = b.radio.vfos.lock().unwrap();
+        v.split_no_answer = true;
+        v.split_read_native = true;
+    }
+    for (what, sent_then) in [
+        ("first", &["S 0 VFOA", "\\dump_caps ?", "s ?"][..]),
+        ("same connection", &["S 0 VFOA", "s ?"][..]),
+    ] {
+        let before = b.radio.sent().len();
+        assert!(b.rig.turn_split_off().is_ok(), "{what}: read off not taken");
+        let sent = b.radio.sent()[before..].to_vec();
+        assert_eq!(sent, sent_then, "{what}: lines sent");
+    }
+
+    b.rig.reconnect_for_test();
+    b.radio.vfos.lock().unwrap().split_read_native = false;
+    let before = b.radio.sent().len();
+    assert!(
+        b.rig.turn_split_off().is_err(),
+        "after a reconnect: the old connection's native read keyed"
+    );
+    let sent = b.radio.sent()[before..].to_vec();
+    assert_eq!(
+        sent,
+        ["S 0 VFOA", "\\dump_caps ?"],
+        "after a reconnect: capability not asked again"
+    );
+    assert!(!b.rig.split_off_confirmed, "after a reconnect: confirmed");
+}
+
 /// ⭐ A RADIO THAT REFUSES SPLIT OFF KEYS AS BEFORE, ASKED ONCE PER CONNECTION. Fake It and None on
 /// 12 m, the radio refusing every split off with an error code (`RPRT -9`): it cannot control
 /// split, so the overs key as they always did, and split off is asked once on the connection, not

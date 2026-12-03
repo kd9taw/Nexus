@@ -757,7 +757,9 @@ pub struct Rig {
     pub(crate) split_off_reads_on: bool,
     /// Whether this rig's split can be read natively, so a read "off" is the radio's own word
     /// ([`Self::split_off_read_back`]): asked of `\dump_caps` the first time it is needed and kept
-    /// for this rig. `None` = not yet asked, or the asking got no answer (asked again next time).
+    /// for this connection ([`Self::drop_connection`] forgets it: the next one may reach another
+    /// model behind the same address). `None` = not yet asked, or the asking got no answer (asked
+    /// again next time).
     split_read_native: Option<bool>,
     /// True when the CAT link is a NETWORK transport (rigctld → SmartSDR / remote radio), where a
     /// reply can legitimately take seconds. Serial rigs answer in milliseconds, so a serial link
@@ -1358,6 +1360,7 @@ impl Rig {
         self.split_confirmed = None;
         self.connection_drops += 1;
         self.split_off_confirmed = false;
+        self.split_read_native = None;
     }
 
     /// How many times the connection has been dropped: unchanged across a run of commands, they
@@ -2979,7 +2982,7 @@ impl Rig {
     /// one Nexus could not ask, is refused as before.
     ///
     /// ⏱ The read costs more CAT inside the key's: the link's read deadline for `s` (700 ms, 2.5 s
-    /// on a slow link), the rig's `\dump_caps` the first time (up to 2 s, then kept for this rig)
+    /// on a slow link), the rig's `\dump_caps` the first time on a connection (up to 2 s, then kept for it)
     /// and, after a split off that dropped the connection, its reconnect. A key it makes late is
     /// the one any slow split write makes, and the slot over's own rules for a late key apply.
     ///
