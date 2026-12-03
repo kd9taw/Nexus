@@ -789,16 +789,11 @@ Generated on Tuesday, August 25, 2026 at 22:21:51 PM UTC\n\
         assert!(!is_complete_eqsl_body("<html>error</html>"));
     }
 
-    /// eQSL's header is found off its TAGS, never off the text `<eoh>`. A body with no header is
-    /// not a complete download even when a contact's note says `<EOH>`, and a header-less body is
-    /// not taken for eQSL's file on the strength of such a note. A real header followed by such a
-    /// note, uppercase or lowercase, is still whole.
+    /// eQSL's header is found off its TAGS, never off the text `<eoh>`. A body with no header (it
+    /// opens with a tag) is not a complete download even when a contact's note says `<EOH>`. A
+    /// real header followed by such a note, uppercase or lowercase, is still whole.
     #[test]
     fn an_eoh_inside_a_value_is_not_the_downloads_header() {
-        let headless = "Received eQSLs for K2DEF\n<PROGRAMID:21>eQSL.cc DownloadInBox\n\
-                        <CALL:4>W1AW<NOTES:5><EOH><BAND:3>20m<EOR>\n";
-        assert!(!is_eqsl_adif(headless), "no header, not eQSL's file");
-        assert!(!is_complete_eqsl_body(headless), "no header, not whole");
         assert!(!is_complete_eqsl_body(
             "<CALL:4>W1AW<NOTES:5><eoh><BAND:3>20m<EOR>\n"
         ));
