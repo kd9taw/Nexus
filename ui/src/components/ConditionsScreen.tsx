@@ -277,6 +277,7 @@ export function ConditionsScreen(props: Props) {
     antGainDbi: props.antGainDbi,
     theme,
     intent,
+    sixUpOnly: intent === 'vhf',
     prop,
     needByCall,
     needAlerts: props.needAlerts,

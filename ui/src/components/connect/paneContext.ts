@@ -91,6 +91,9 @@ export interface PaneContext {
   /** The Start fresh time (Unix seconds) `getout` counts from (features/getoutSince); null or absent =
    *  every report in the window. */
   getoutSince?: number | null
+  /** `getout` holds 6 m and up only: on the Conditions screen's 6m/VHF board, never on a box that only
+   *  inherits that goal (connect/usePaneContext `sixUpOnly`). Absent = every band. */
+  getoutSixUp?: boolean
   focusBand: string | null
   /** The active radio's amplifier, straight off the snapshot App already polls at 300 ms —
    * NOT a poll of its own. `null`/absent = no amplifier configured, which is what makes the

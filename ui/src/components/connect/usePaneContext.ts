@@ -127,6 +127,10 @@ export interface PaneContextInput {
   antGainDbi?: number
   theme: Theme
   intent: MapIntent
+  /** Getting Out counts 6 m and up only (PaneContext `getoutSixUp`): the Conditions screen's 6m/VHF board
+   *  says so, and nothing else does. `intent` alone is not enough: a box outside Conditions inherits the
+   *  window's last Conditions goal, and on HF that cut every report it had. */
+  sixUpOnly?: boolean
   prop: PropagationSnapshot | null
   needByCall: Map<string, NeedTag>
   needAlerts?: NeedAlert[]
@@ -199,7 +203,8 @@ export function usePaneContext(i: PaneContextInput): {
     pathOpen: pathPred?.bands.filter((b) => b.workability !== 'Closed') ?? [],
     outlookOpen: f.bandOutlook?.bands.filter((b) => b.workability !== 'Closed') ?? [],
     // The 6m/VHF board counts only who hears the operator on 6 m and up (features/conditions/vhfOnly).
-    getout: i.intent === 'vhf' ? vhfGettingOut(f.getout) : f.getout,
+    getout: i.sixUpOnly ? vhfGettingOut(f.getout) : f.getout,
+    getoutSixUp: i.sixUpOnly === true,
     getoutSince: f.getoutSince,
     focusBand: i.focusBand,
     scales: f.scales,

@@ -28,6 +28,7 @@ function Probe({ intent }: { intent: MapIntent }) {
     myGrid: 'EN52',
     theme: 'dark',
     intent,
+    sixUpOnly: intent === 'vhf',
     prop: null,
     needByCall: new Map(),
     rigBand: null,

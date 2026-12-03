@@ -269,9 +269,9 @@ export function spaceWxAnswer(c: PaneContext): string | null {
 
 /** No reception reports: since a Start fresh time when one is set, and on 6 m and up on the 6m/VHF board,
  *  which counts only those (features/conditions/vhfOnly), so HF reports it left out never read as none. */
-export function getoutNone(c: Pick<PaneContext, 'getoutSince' | 'intent'>): string {
+export function getoutNone(c: Pick<PaneContext, 'getoutSince' | 'getoutSixUp'>): string {
   const time = c.getoutSince != null ? fmtSinceUtc(c.getoutSince) : null
-  if (c.intent === 'vhf') return time != null ? t('connect.getout.none.vhf.since', { time }) : t('connect.getout.none.vhf')
+  if (c.getoutSixUp) return time != null ? t('connect.getout.none.vhf.since', { time }) : t('connect.getout.none.vhf')
   return time != null ? t('connect.getout.none.since', { time }) : t('connect.getout.none')
 }
 
