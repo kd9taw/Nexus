@@ -1,0 +1,18 @@
+# CodeQL configuration for .github/workflows/code-scanning.yml.
+#
+# What is left out of the analysis. `paths-ignore` is honoured for JavaScript/TypeScript and for a
+# compiled language analysed without a build, which is how Rust runs here (GitHub docs, "Workflow
+# configuration options for code scanning", "Specifying directories to scan").
+#
+# - libtempo/vendor: the vendored WSJT-X sources, third-party code kept byte-for-byte as upstream
+#   ships it. Their findings belong upstream, and the release review covers what reaches them.
+# - target, dist, node_modules: build outputs and installed packages. None is tracked, so a fresh
+#   checkout holds none; they are listed so nothing the analysis itself builds is read as ours.
+
+name: Nexus code scanning
+
+paths-ignore:
+  - libtempo/vendor
+  - '**/target'
+  - '**/dist'
+  - '**/node_modules'
