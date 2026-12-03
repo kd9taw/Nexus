@@ -114,13 +114,14 @@ fn plain_export(lb: &Logbook) -> String {
 }
 
 /// What the plain record of `r` must hold: the full export's fields in its order, less every
-/// `APP_` field and less what a service is never given (`NOTES`; a grid for the map only), with
-/// `COMMENT` on one line as a service gets it.
+/// `APP_` field and less what a logging program on the operator's own machine is never given (a
+/// grid for the map only, [`adif_record_own_logger`]), with `COMMENT` on one line as ADIF's String
+/// type has it. The private note stays: the file is the operator's own, for their own logger.
 fn expected_plain_fields(r: &QsoRecord) -> Vec<(String, String)> {
     let map_only = callbook::is_map_only_grid(r);
     fields(&adif_record_own_file(r))
         .into_iter()
-        .filter(|(k, _)| !is_app(k) && k != "NOTES" && !(map_only && k == "GRIDSQUARE"))
+        .filter(|(k, _)| !(is_app(k) || map_only && k == "GRIDSQUARE"))
         .map(|(k, v)| {
             let v = if k == "COMMENT" {
                 one_line(&v).into_owned()
@@ -206,8 +207,8 @@ fn a_plain_export_has_no_app_field() {
 }
 
 /// Every standard field the full export writes is in the plain one, byte for byte and in the same
-/// order, but for what a service is never given; and the plain file holds nothing the service
-/// record lacks.
+/// order, but for the map-only grid and the comment's line breaks; and the plain file holds
+/// nothing a logging program on the operator's machine is not already given.
 #[test]
 fn a_plain_record_is_the_full_records_standard_fields() {
     let lb = fixture_log();
@@ -226,28 +227,55 @@ fn a_plain_record_is_the_full_records_standard_fields() {
     for r in generated_records() {
         let got = fields(&adif_record_plain(&r));
         assert_eq!(got, expected_plain_fields(&r));
-        // On its own terms: nothing in the plain record that the service record lacks.
-        let outbound = fields(&adif_record(&r));
+        // On its own terms: nothing in the plain record that the record a logging program on the
+        // operator's machine is handed lacks (its COMMENT read on one line).
+        let own_logger: Vec<_> = fields(&adif_record_own_logger(&r))
+            .into_iter()
+            .map(|(k, v)| {
+                let v = if k == "COMMENT" {
+                    one_line(&v).into_owned()
+                } else {
+                    v
+                };
+                (k, v)
+            })
+            .collect();
         assert!(
-            got.iter().all(|f| outbound.contains(f)),
-            "{got:?} ⊄ {outbound:?}"
+            got.iter().all(|f| own_logger.contains(f)),
+            "{got:?} ⊄ {own_logger:?}"
         );
+        if let Some(n) = &r.notes {
+            assert!(
+                got.contains(&("NOTES".to_string(), n.clone())),
+                "the private note is in the plain record: {got:?}"
+            );
+        }
     }
 }
 
-/// The fixture's private note and its grid for the map only, both in the full
-/// export, are in no plain one.
+/// The file is the operator's own, for a logging program on their own machine, so it follows
+/// that audience's rule ([`Audience::OwnFile`], [`adif_record_own_logger`]): the fixture's private
+/// note goes, exactly as the full export writes it; its grid for the map only, in the full export
+/// too, does not.
 #[test]
-fn a_plain_export_keeps_back_what_a_service_never_gets() {
+fn a_plain_export_keeps_the_private_note_and_not_the_map_only_grid() {
     let lb = fixture_log();
-    let full = lb.adif();
+    let full = fields(&lb.adif());
+    let note = full
+        .iter()
+        .find(|(k, _)| k == "NOTES")
+        .expect("control: the fixture has a private note")
+        .clone();
     assert!(
-        full.contains("<NOTES:") && full.contains("FN03ab"),
-        "control"
+        full.iter().any(|(k, v)| k == "GRIDSQUARE" && v == "FN03ab"),
+        "control: the full export writes the map-only grid"
     );
-    let plain = plain_export(&lb);
-    assert!(!plain.contains("<NOTES:"), "{plain}");
-    assert!(!plain.contains("FN03ab"), "{plain}");
+    let plain = fields(&plain_export(&lb));
+    assert!(plain.contains(&note), "the private note: {plain:?}");
+    assert!(
+        !plain.iter().any(|(_, v)| v == "FN03ab"),
+        "the map-only grid: {plain:?}"
+    );
 }
 
 /// The header is the same standard one, and every export kind honours the choice.

@@ -1715,7 +1715,7 @@ export const IT: PartialCatalog = {
   "logbook.export.to.title": "Esporta solo i QSO in questa data UTC o precedenti (vuoto = fino alla fine)",
   "logbook.export.rangeInvalid": "Inserisci l'intervallo di date in UTC ({{date}}), oppure lascia vuote le caselle per l'intero log.",
   "logbook.export.kind.label": "ADIF per",
-  "logbook.export.kind.title": "Quale file scrivono le esportazioni ADIF del log intero e delle righe selezionate. Nexus (backup completo): tutti i campi, compresi quelli propri di Nexus, per ricaricarlo in Nexus senza perdere nulla. Altro programma di log: solo campi ADIF standard, così un programma che non conosce i campi propri di Nexus non ha nulla da segnalare. Quel file esclude le tue note private e lo stato dei caricamenti di Nexus; ricaricato in Nexus, non aggiunge duplicati.",
+  "logbook.export.kind.title": "Quale file scrivono le esportazioni ADIF del log intero e delle righe selezionate. Nexus (backup completo): tutti i campi, compresi quelli propri di Nexus, per ricaricarlo in Nexus senza perdere nulla. Altro programma di log: solo campi ADIF standard, così un programma che non conosce i campi propri di Nexus non ha nulla da segnalare. Quel file include le tue note private, ma non lo stato dei caricamenti di Nexus; ricaricato in Nexus, non aggiunge duplicati.",
   "logbook.export.kind.backup": "Nexus (backup completo)",
   "logbook.export.kind.otherLogger": "Altro programma di log",
   "logbook.export.adif.label": "Esporta ADIF",

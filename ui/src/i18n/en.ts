@@ -1611,7 +1611,7 @@ export const EN = {
   // back into Nexus, or standard fields only for another logging program.
   'logbook.export.kind.label': 'ADIF for',
   'logbook.export.kind.title':
-    "Which file the whole-log and selected-rows ADIF exports write. Nexus (full backup): every field, Nexus's own included, so it loads back into Nexus with nothing lost. Another logging program: standard ADIF fields only, so a logger that does not know Nexus's own fields has none to warn about. That file leaves out your private notes and Nexus's upload status; loaded back into Nexus, it adds no duplicates.",
+    "Which file the whole-log and selected-rows ADIF exports write. Nexus (full backup): every field, Nexus's own included, so it loads back into Nexus with nothing lost. Another logging program: standard ADIF fields only, so a logger that does not know Nexus's own fields has none to warn about. That file keeps your private notes but leaves out Nexus's upload status; loaded back into Nexus, it adds no duplicates.",
   'logbook.export.kind.backup': 'Nexus (full backup)',
   'logbook.export.kind.otherLogger': 'Another logging program',
   'logbook.export.adif.label': 'Export ADIF',

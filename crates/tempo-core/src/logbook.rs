@@ -3720,19 +3720,28 @@ pub fn adif_record(r: &QsoRecord) -> String {
     adif_record_for(r, Audience::Outbound)
 }
 
-/// ★ One QSO for ANOTHER logging program (#600): the standard ADIF fields of [`adif_record`] and
-/// nothing else — every application-defined field (`APP_…`) left out, Nexus's own and any an
-/// import carried in from elsewhere alike.
+/// ★ One QSO for ANOTHER logging program (#600): the standard ADIF fields of
+/// [`adif_record_own_logger`] and nothing else — every application-defined field (`APP_…`) left
+/// out, Nexus's own and any an import carried in from elsewhere alike.
 ///
-/// Built on [`adif_record`] and not on the operator's own copy, on purpose: the file is often
-/// uploaded by hand to a service, so whatever a service is never given ([`Audience::Outbound`] —
-/// the private note first) is not in it either. A program that does not know an `APP_` field may
-/// say so for every record; this file gives it nothing to say. Loaded back into Nexus it matches
-/// the contacts it came from by call, band, mode and time ([`Logbook::import_adif`]), as any other
-/// logger's file does; what only the `APP_` fields carried (upload stamps, the record's id) is not
-/// in it, which is why the full export stays the backup.
+/// Built on the record a logging program on the operator's own machine is handed, because that
+/// is this file's audience ([`Audience::OwnFile`]): the private note goes, and a grid for the map
+/// only does not (the operator decision recorded on [`adif_record_own_logger`]). Every field a
+/// service is denied beyond those two is an `APP_` one, so it is gone here anyway. `COMMENT` goes
+/// on one line, as ADIF's String type has it, for a program that reads the standard strictly.
+/// A program that does not know an `APP_` field may say so for every record; this file gives it
+/// nothing to say. Loaded back into Nexus it matches the contacts it came from by call, band, mode
+/// and time ([`Logbook::import_adif`]), as any other logger's file does; what only the `APP_`
+/// fields carried (upload stamps, the record's id) is not in it, which is why the full export
+/// stays the backup.
 pub fn adif_record_plain(r: &QsoRecord) -> String {
-    without_app_fields(&adif_record(r))
+    let lined = r.comment.as_deref().map(one_line);
+    if let Some(std::borrow::Cow::Owned(c)) = lined {
+        let mut kept = r.clone();
+        kept.comment = Some(c);
+        return without_app_fields(&adif_record_own_logger(&kept));
+    }
+    without_app_fields(&adif_record_own_logger(r))
 }
 
 /// `rec` — one record as [`adif_record_for`] writes it — less every field whose name starts with

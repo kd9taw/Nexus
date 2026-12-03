@@ -4299,8 +4299,9 @@ pub(crate) mod tests {
         let empty = crate::logexport::export_logbook(&source, "adif", from, to, false).unwrap();
         assert_eq!(empty.text, adif_header());
 
-        // For another logging program (#600): the same contacts, each in standard fields only and
-        // without the private note — the whole log and the selection alike.
+        // For another logging program (#600): the same contacts, each in standard fields only,
+        // private note included (the operator's own file, for their own logger) — the whole log
+        // and the selection alike.
         assert!(
             whole.text.contains("<APP_NEXUS_ID:"),
             "premise: the backup carries the ids"
@@ -4309,10 +4310,8 @@ pub(crate) mod tests {
         let plain_rows = crate::logexport::export_selected(&source, &picked, true).unwrap();
         for (file, n) in [(&plain.text, 7), (&plain_rows.text, 3)] {
             assert_eq!(adif_records(file).len(), n, "{file}");
-            assert!(
-                !file.contains("<APP_") && !file.contains("private"),
-                "{file}"
-            );
+            assert!(!file.contains("<APP_"), "{file}");
+            assert!(file.contains("W4MORN private"), "the private note: {file}");
         }
     }
 

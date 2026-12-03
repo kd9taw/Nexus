@@ -1707,7 +1707,7 @@ export const ZH_HANT: PartialCatalog = {
   "logbook.export.to.title": "僅匯出該 UTC 日期當天或之前的 QSO（留空 = 到末尾）",
   "logbook.export.rangeInvalid": "請以 UTC 輸入日期範圍（{{date}}），或將框留空以匯出整個日誌。",
   "logbook.export.kind.label": "ADIF 用於",
-  "logbook.export.kind.title": "整個日誌和所選列的 ADIF 匯出寫出哪種檔案。Nexus（完整備份）：所有欄位，包括 Nexus 自己的欄位，可無損匯回 Nexus。其他日誌軟體：僅標準 ADIF 欄位，不認識 Nexus 自有欄位的軟體也不會因此發出警告。該檔案不包含你的私人備註和 Nexus 的上傳狀態；匯回 Nexus 時不會新增重複記錄。",
+  "logbook.export.kind.title": "整個日誌和所選列的 ADIF 匯出寫出哪種檔案。Nexus（完整備份）：所有欄位，包括 Nexus 自己的欄位，可無損匯回 Nexus。其他日誌軟體：僅標準 ADIF 欄位，不認識 Nexus 自有欄位的軟體也不會因此發出警告。該檔案包含你的私人備註，但不包含 Nexus 的上傳狀態；匯回 Nexus 時不會新增重複記錄。",
   "logbook.export.kind.backup": "Nexus（完整備份）",
   "logbook.export.kind.otherLogger": "其他日誌軟體",
   "logbook.export.adif.label": "匯出 ADIF",

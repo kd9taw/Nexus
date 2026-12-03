@@ -3787,7 +3787,7 @@ export const FR: PartialCatalog = {
   "logbook.keys.close": "Échap ferme le formulaire de modification ou la question.",
   "logbook.export.rangeInvalid": "Saisissez la plage en dates UTC ({{date}}), ou laissez les champs vides pour tout le journal.",
   "logbook.export.kind.label": "ADIF pour",
-  "logbook.export.kind.title": "Le fichier qu'écrivent les exports ADIF du journal entier et des lignes sélectionnées. Nexus (sauvegarde complète) : tous les champs, y compris ceux propres à Nexus, pour le recharger dans Nexus sans rien perdre. Autre logiciel de log : uniquement les champs ADIF standard, pour qu'un logiciel qui ne connaît pas les champs propres à Nexus n'ait rien à signaler. Ce fichier omet vos notes privées et l'état des envois de Nexus ; rechargé dans Nexus, il n'ajoute aucun doublon.",
+  "logbook.export.kind.title": "Le fichier qu'écrivent les exports ADIF du journal entier et des lignes sélectionnées. Nexus (sauvegarde complète) : tous les champs, y compris ceux propres à Nexus, pour le recharger dans Nexus sans rien perdre. Autre logiciel de log : uniquement les champs ADIF standard, pour qu'un logiciel qui ne connaît pas les champs propres à Nexus n'ait rien à signaler. Ce fichier garde vos notes privées mais omet l'état des envois de Nexus ; rechargé dans Nexus, il n'ajoute aucun doublon.",
   "logbook.export.kind.backup": "Nexus (sauvegarde complète)",
   "logbook.export.kind.otherLogger": "Autre logiciel de log",
   "logbook.export.adif.label": "Exporter ADIF",

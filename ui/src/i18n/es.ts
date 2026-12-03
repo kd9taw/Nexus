@@ -3787,7 +3787,7 @@ export const ES: PartialCatalog = {
   "logbook.keys.close": "Esc cierra el formulario de edición o la pregunta.",
   "logbook.export.rangeInvalid": "Pon el rango en fechas UTC ({{date}}), o deja los campos vacíos para todo el log.",
   "logbook.export.kind.label": "ADIF para",
-  "logbook.export.kind.title": "Qué archivo escriben las exportaciones ADIF del log completo y de las filas seleccionadas. Nexus (copia completa): todos los campos, incluidos los propios de Nexus, para volver a cargarlo en Nexus sin perder nada. Otro programa de log: solo campos ADIF estándar, así un programa que no conoce los campos propios de Nexus no tiene nada que advertir. Ese archivo no incluye tus notas privadas ni el estado de subida de Nexus; si lo vuelves a cargar en Nexus, no añade duplicados.",
+  "logbook.export.kind.title": "Qué archivo escriben las exportaciones ADIF del log completo y de las filas seleccionadas. Nexus (copia completa): todos los campos, incluidos los propios de Nexus, para volver a cargarlo en Nexus sin perder nada. Otro programa de log: solo campos ADIF estándar, así un programa que no conoce los campos propios de Nexus no tiene nada que advertir. Ese archivo incluye tus notas privadas, pero no el estado de subida de Nexus; si lo vuelves a cargar en Nexus, no añade duplicados.",
   "logbook.export.kind.backup": "Nexus (copia completa)",
   "logbook.export.kind.otherLogger": "Otro programa de log",
   "logbook.export.adif.label": "Exportar ADIF",

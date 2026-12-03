@@ -1155,7 +1155,7 @@ export const JA: PartialCatalog = {
   "logbook.export.to.title": "このUTC日付以前のQSOのみエクスポート（空欄＝最後まで）",
   "logbook.export.rangeInvalid": "期間はUTCの日付（{{date}}）で入力するか、ログ全体なら両方を空欄にしてください。",
   "logbook.export.kind.label": "ADIFの用途",
-  "logbook.export.kind.title": "ログ全体と選択した行のADIFエクスポートが書き出すファイルの種類です。Nexus（完全バックアップ）：Nexus独自のフィールドを含むすべてのフィールド。何も失わずにNexusへ読み込み直せます。他のログソフト：標準ADIFフィールドのみ。Nexus独自のフィールドを知らないソフトでも警告が出ません。このファイルにはプライベートメモとNexusのアップロード状況は含まれません。Nexusに読み込み直しても重複は追加されません。",
+  "logbook.export.kind.title": "ログ全体と選択した行のADIFエクスポートが書き出すファイルの種類です。Nexus（完全バックアップ）：Nexus独自のフィールドを含むすべてのフィールド。何も失わずにNexusへ読み込み直せます。他のログソフト：標準ADIFフィールドのみ。Nexus独自のフィールドを知らないソフトでも警告が出ません。このファイルにはプライベートメモが含まれますが、Nexusのアップロード状況は含まれません。Nexusに読み込み直しても重複は追加されません。",
   "logbook.export.kind.backup": "Nexus（完全バックアップ）",
   "logbook.export.kind.otherLogger": "他のログソフト",
   "logbook.export.adif.label": "ADIFをエクスポート",

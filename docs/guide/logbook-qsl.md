@@ -126,8 +126,8 @@ re-imports without loss.
 **Export ▸ ADIF for** picks the file **Export ADIF** and **Export selected** write. **Nexus (full
 backup)**, the default, keeps every field, Nexus's own `APP_` fields included, so it loads back in
 with nothing lost. **Another logging program** writes standard ADIF fields only, for a logger that
-warns about fields it does not know; it leaves out your private notes and the upload status, and
-loaded back into Nexus it adds no duplicates.
+warns about fields it does not know; it keeps your private notes but leaves out the upload status,
+and loaded back into Nexus it adds no duplicates.
 
 The form also takes **My grid** and **Rig**, your side of the contact (ADIF
 MY_GRIDSQUARE and MY_RIG). Left blank, Rig fills itself from the active radio and
