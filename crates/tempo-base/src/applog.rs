@@ -320,6 +320,8 @@ struct Sink {
     /// Bytes in the ACTIVE file. Seeded from its length at open — one `stat`, never a read.
     written: u64,
     cap: u64,
+    /// This computer's account, resolved once at open: see [`mask_account`].
+    account: Account,
 }
 
 impl Sink {
@@ -338,6 +340,7 @@ impl Sink {
             prev: previous_generation(path),
             written,
             cap,
+            account: Account::from_env(|name| std::env::var(name).ok()),
         })
     }
 
@@ -348,7 +351,10 @@ impl Sink {
         let line = format!(
             "{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}Z  {}  {}\n",
             level.tag(),
-            one_record(&redact(&trim_build_paths(text)))
+            one_record(&redact(&mask_account(
+                &trim_build_paths(text),
+                &self.account
+            )))
         );
         let Some(f) = self.file.as_mut() else {
             return;
@@ -505,6 +511,266 @@ fn trim_build_paths(text: &str) -> String {
         }
     }
     out
+}
+
+// ── The operator's own folders and account name ──────────────────────────────────────────
+
+/// What the operator's own home folder is written as. The rest of the path stays, so
+/// `C:\Users\jsmith\AppData\Roaming\tempo\settings.json` reads
+/// `<home>\AppData\Roaming\tempo\settings.json`.
+const HOME_MASK: &str = "<home>";
+
+/// What an account name is written as: the name inside any other profile path, and the
+/// operator's own account name wherever it stands as a word of its own.
+const USER_MASK: &str = "<user>";
+
+/// Folders under `Users\` (or macOS `/Users/`) that belong to no person. Left readable,
+/// because `C:\Users\Public\Documents` says something a masked one would not. Compared folded.
+const SHARED_PROFILES: [&str; 5] = ["public", "default", "default user", "all users", "shared"];
+
+/// Account names that are no one's name, so they are not masked as a bare word: masking
+/// `admin` or `radio` everywhere would shred the log and hide nothing. Inside a profile path
+/// they are masked like any other name. Compared folded.
+const GENERIC_ACCOUNTS: [&str; 15] = [
+    "admin",
+    "administrator",
+    "user",
+    "users",
+    "owner",
+    "guest",
+    "root",
+    "home",
+    "default",
+    "public",
+    "shared",
+    "radio",
+    "ham",
+    "operator",
+    "station",
+];
+
+/// This computer's account: its home folders and account names, resolved ONCE when the file
+/// is opened, never per line.
+struct Account {
+    /// Each home folder, folded ([`fold`]), its drive letter dropped (so it matches on any
+    /// drive) and its trailing separators trimmed.
+    homes: Vec<Vec<char>>,
+    /// Each account name, folded: at least three characters and not in [`GENERIC_ACCOUNTS`].
+    names: Vec<Vec<char>>,
+}
+
+impl Account {
+    /// `var` reads one environment variable. Windows gives `USERPROFILE`, `HOMEDRIVE` +
+    /// `HOMEPATH` and `USERNAME`; macOS and Linux give `HOME`, `USER` and `LOGNAME`. Every one
+    /// that is set counts, and the last folder of each home is a name too (a Windows profile
+    /// folder can differ from the account name, `jsmith.CORP` for `jsmith`).
+    fn from_env(var: impl Fn(&str) -> Option<String>) -> Self {
+        let mut raw_homes: Vec<String> = ["USERPROFILE", "HOME"]
+            .iter()
+            .filter_map(|v| var(v))
+            .collect();
+        if let (Some(drive), Some(path)) = (var("HOMEDRIVE"), var("HOMEPATH")) {
+            raw_homes.push(drive + &path);
+        }
+        let mut homes: Vec<Vec<char>> = Vec::new();
+        let mut raw_names: Vec<String> = ["USERNAME", "USER", "LOGNAME"]
+            .iter()
+            .filter_map(|v| var(v))
+            .collect();
+        for home in &raw_homes {
+            let mut h: Vec<char> = home.chars().map(fold).collect();
+            if h.len() >= 2 && h[0].is_ascii_alphabetic() && h[1] == ':' {
+                h.drain(..2);
+            }
+            while h.last() == Some(&'\\') {
+                h.pop();
+            }
+            // A home of `/` or `C:\` is not a folder worth masking: it would mask every path.
+            if h.iter().filter(|c| **c != '\\').count() >= 2 && !homes.contains(&h) {
+                if let Some(last) = h.rsplit(|c| *c == '\\').next() {
+                    raw_names.push(last.iter().collect());
+                }
+                homes.push(h);
+            }
+        }
+        let mut names: Vec<Vec<char>> = Vec::new();
+        for name in raw_names {
+            let n: Vec<char> = name.trim().chars().map(fold).collect();
+            let s: String = n.iter().collect();
+            if n.len() >= 3 && !GENERIC_ACCOUNTS.contains(&s.as_str()) && !names.contains(&n) {
+                names.push(n);
+            }
+        }
+        Account { homes, names }
+    }
+}
+
+/// One character as the matcher compares it: lower case, and `/` read as `\`, so one
+/// pattern finds a folder in either slash style and any case. One character in, one out,
+/// so positions in the folded line are positions in the line.
+fn fold(c: char) -> char {
+    if c == '/' {
+        return '\\';
+    }
+    let mut lower = c.to_lowercase();
+    match (lower.next(), lower.next()) {
+        (Some(l), None) => l,
+        _ => c,
+    }
+}
+
+/// Mask the operator's home folder, any other account's profile folder, and the operator's
+/// account name, before the line reaches the file.
+///
+/// ⚠️ THIS IS A LEAK FIX, the same as [`trim_build_paths`] but for the operator's own machine:
+/// on Windows and macOS a folder path carries the computer account name, which is very often
+/// the operator's real name (`settings loaded from C:\Users\<name>\...`), and this is the file
+/// an operator is told is safe to attach to a public report. It is done here, in the one
+/// function every line passes through, so no call site has to remember.
+///
+/// In this order, at each position:
+/// 1. **The home folder** (as [`Account`] resolved it), in either slash style, any case, on
+///    any drive letter → `<home>`.
+/// 2. **Any profile path**: `X:\Users\<name>` (either slash, any case, any drive),
+///    `/Users/<name>` and `/home/<name>` → the name becomes `<user>`, whoever's it is (a path
+///    from another account, a pasted one). [`SHARED_PROFILES`] are left alone. The `/Users/`
+///    and `/home/` shapes count only where a path starts, so a web address's
+///    `https://host/home/...` is not a profile path.
+/// 3. **The account name as a word of its own** → `<user>`, when it is three characters or
+///    more and not a generic account name ([`GENERIC_ACCOUNTS`]).
+///
+/// Not masked: the 8.3 short form of a home folder outside `Users` (`C:\Users\JOHNSM~1` is a
+/// profile path and is masked by rule 2), because asking Windows for it would need a system
+/// API this crate does not link. The computer's own name is not masked because no line
+/// writes it.
+fn mask_account(text: &str, account: &Account) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let f: Vec<char> = c.iter().map(|&ch| fold(ch)).collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < c.len() {
+        let starts_token = i == 0 || !is_path_char(c[i - 1]);
+        let drive = starts_token
+            && i + 2 < c.len()
+            && c[i].is_ascii_alphabetic()
+            && c[i + 1] == ':'
+            && f[i + 2] == '\\';
+        // 1. The home folder, its drive letter (if any) included.
+        let at = if drive { i + 2 } else { i };
+        if starts_token {
+            if let Some(end) = account.homes.iter().find_map(|h| folder_at(&f, at, h)) {
+                out.push_str(HOME_MASK);
+                i = end;
+                continue;
+            }
+        }
+        // 2. Any profile path: the name after `X:\Users\`, `/Users/` or `/home/`.
+        let name_from = if drive {
+            prefix_at(&f, i + 2, "\\users\\")
+        } else if starts_token {
+            prefix_at(&c, i, "/Users/").or_else(|| prefix_at(&c, i, "/home/"))
+        } else {
+            None
+        };
+        if let Some(from) = name_from {
+            let to = profile_name_end(&c, from, drive);
+            let name: String = f[from..to].iter().collect();
+            if to > from && !SHARED_PROFILES.contains(&name.as_str()) {
+                out.extend(&c[i..from]);
+                out.push_str(USER_MASK);
+                i = to;
+                continue;
+            }
+        }
+        // 3. The account name as a word.
+        if i == 0 || !is_word_char(c[i - 1]) {
+            let end = account.names.iter().find_map(|n| {
+                let end = i + n.len();
+                (end <= c.len() && f[i..end] == n[..] && (end == c.len() || !is_word_char(c[end])))
+                    .then_some(end)
+            });
+            if let Some(end) = end {
+                out.push_str(USER_MASK);
+                i = end;
+                continue;
+            }
+        }
+        out.push(c[i]);
+        i += 1;
+    }
+    out
+}
+
+/// Where the folded folder `folder` ends, if it starts at `at` in the folded line `f` and is
+/// not just the start of a longer folder name (`/home/jsmith` is not in `/home/jsmithers`).
+fn folder_at(f: &[char], at: usize, folder: &[char]) -> Option<usize> {
+    let end = at + folder.len();
+    (end <= f.len()
+        && f[at..end] == *folder
+        && (end == f.len() || !(f[end].is_alphanumeric() || f[end] == '_' || f[end] == '-')))
+        .then_some(end)
+}
+
+/// Where `prefix` ends, if `line` holds it at `at`.
+fn prefix_at(line: &[char], at: usize, prefix: &str) -> Option<usize> {
+    let mut j = at;
+    for p in prefix.chars() {
+        if line.get(j) != Some(&p) {
+            return None;
+        }
+        j += 1;
+    }
+    Some(j)
+}
+
+/// Where a profile folder's name starting at `from` ends: at the next path separator, or at
+/// a character no account name can hold. A Windows name can hold a space (`C:\Users\John
+/// Smith\`), so on Windows a space is part of the name when a separator closes it, and ends
+/// it otherwise; a macOS or Linux name ends at a space.
+fn profile_name_end(c: &[char], from: usize, spaces: bool) -> usize {
+    let mut j = from;
+    while j < c.len()
+        && !matches!(
+            c[j],
+            '"' | '\''
+                | '<'
+                | '>'
+                | '|'
+                | ','
+                | ';'
+                | ':'
+                | '('
+                | ')'
+                | '['
+                | ']'
+                | '='
+                | '*'
+                | '?'
+                | '\\'
+                | '/'
+        )
+        && !c[j].is_control()
+    {
+        j += 1;
+    }
+    let closed_by_separator = j < c.len() && matches!(c[j], '\\' | '/');
+    if !(spaces && closed_by_separator) {
+        if let Some(space) = c[from..j].iter().position(|ch| ch.is_whitespace()) {
+            return from + space;
+        }
+    }
+    j
+}
+
+/// A character that continues a path or a web address's host, so a `/home/` right after it
+/// is the middle of something else (`https://host/home/`), not the start of a profile path.
+fn is_path_char(ch: char) -> bool {
+    ch.is_alphanumeric() || matches!(ch, '.' | '-' | '_' | '%' | '~')
+}
+
+/// A character that continues a word, so a name right next to it is part of a longer word.
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
 }
 
 /// The indent a record's own continuation lines start with: never a timestamp's first digit.
@@ -1036,5 +1302,241 @@ mod tests {
         );
         assert!(body.contains("TENT\\u{1b}[2J"), "{body}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An account as the environment of one platform would give it, for the masking tests.
+    fn account(vars: &[(&str, &str)]) -> Account {
+        Account::from_env(|name| {
+            vars.iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| v.to_string())
+        })
+    }
+
+    /// What `lines` read as in the file, through the real write path, with `account` as this
+    /// computer's account: each record's text, after its timestamp and level.
+    fn written(account: Account, lines: &[&str]) -> Vec<String> {
+        let dir = scratch();
+        let path = dir.join("nexus-diag.log");
+        let mut sink = Sink::open(&path, SIZE_CAP).unwrap();
+        sink.account = account;
+        for line in lines {
+            sink.write(Level::Info, line);
+        }
+        sink.flush();
+        let body = read(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        body.lines()
+            .map(|l| l.split_once("  INFO   ").unwrap().1.to_string())
+            .collect()
+    }
+
+    fn windows() -> Account {
+        account(&[
+            ("USERPROFILE", r"C:\Users\JSmith"),
+            ("HOMEDRIVE", "C:"),
+            ("HOMEPATH", r"\Users\JSmith"),
+            ("USERNAME", "JSmith"),
+        ])
+    }
+
+    fn macos() -> Account {
+        account(&[("HOME", "/Users/jsmith"), ("USER", "jsmith")])
+    }
+
+    fn linux() -> Account {
+        account(&[
+            ("HOME", "/home/jsmith/"),
+            ("USER", "jsmith"),
+            ("LOGNAME", "jsmith"),
+        ])
+    }
+
+    /// ★ THE OPERATOR'S OWN FOLDER NEVER REACHES THE FILE. On Windows and macOS a folder path
+    /// carries the computer account name, which is often the operator's real name, and this
+    /// file is the one they are told is safe to attach to a public report. Every slash style,
+    /// case and drive letter the home folder can be written in comes out as `<home>`.
+    #[test]
+    fn the_home_folder_reaches_the_file_masked_in_every_spelling() {
+        let cases: [(Account, &str, &str); 9] = [
+            (
+                windows(),
+                r"open C:\Users\JSmith\AppData\x.adi",
+                r"open <home>\AppData\x.adi",
+            ),
+            (
+                windows(),
+                "open C:/Users/JSmith/AppData/x.adi",
+                "open <home>/AppData/x.adi",
+            ),
+            (
+                windows(),
+                r"open c:\users\jsmith\Desktop",
+                r"open <home>\Desktop",
+            ),
+            (
+                windows(),
+                r"open D:\USERS\JSMITH\Music",
+                r"open <home>\Music",
+            ),
+            (windows(), r"open C:\Users\JSmith", "open <home>"),
+            (
+                account(&[
+                    ("USERPROFILE", r"D:\Profiles\jsmith"),
+                    ("USERNAME", "jsmith"),
+                ]),
+                "copy E:/profiles/JSmith/log.adi",
+                "copy <home>/log.adi",
+            ),
+            (
+                macos(),
+                "read /Users/jsmith/Library/x",
+                "read <home>/Library/x",
+            ),
+            (
+                linux(),
+                "read /home/jsmith/.config/x",
+                "read <home>/.config/x",
+            ),
+            (linux(), "file:///home/jsmith/a.wav", "file://<home>/a.wav"),
+        ];
+        for (acct, line, want) in cases {
+            assert_eq!(written(acct, &[line]), [want], "{line}");
+        }
+    }
+
+    /// Any profile path, whoever's it is (another account, a pasted path), keeps its shape and
+    /// loses its name. The folders that belong to no one stay readable.
+    #[test]
+    fn another_accounts_profile_path_loses_its_name() {
+        let cases = [
+            (
+                r"saw C:\Users\bob.other\x.txt",
+                r"saw C:\Users\<user>\x.txt",
+            ),
+            (
+                "saw c:/USERS/Dave Jones/Desktop/x",
+                "saw c:/USERS/<user>/Desktop/x",
+            ),
+            (
+                r"saw C:\Users\ABCDEF~1\AppData",
+                r"saw C:\Users\<user>\AppData",
+            ),
+            ("saw /Users/alice/Library/x", "saw /Users/<user>/Library/x"),
+            ("saw /home/carol/.config/x", "saw /home/<user>/.config/x"),
+            ("home is /home/carol", "home is /home/<user>"),
+            ("\"/home/carol\" (quoted)", "\"/home/<user>\" (quoted)"),
+            (
+                r"kept C:\Users\Public\Documents\x",
+                r"kept C:\Users\Public\Documents\x",
+            ),
+            (
+                r"kept C:\Users\Default\NTUSER.DAT",
+                r"kept C:\Users\Default\NTUSER.DAT",
+            ),
+            ("kept /Users/Shared/x", "kept /Users/Shared/x"),
+        ];
+        for (line, want) in cases {
+            assert_eq!(written(linux(), &[line]), [want], "{line}");
+        }
+    }
+
+    /// The account name is masked as a word of its own, and only as one: not inside a longer
+    /// word, not when it is too short to be a name, not when it is a generic account name.
+    #[test]
+    fn the_account_name_is_masked_as_a_word_and_only_as_one() {
+        let lines = [
+            "lan: jsmith joined",
+            r"backup to \\nas\jsmith\logs",
+            "jsmithers is someone else",
+        ];
+        assert_eq!(
+            written(windows(), &lines),
+            [
+                "lan: <user> joined",
+                r"backup to \\nas\<user>\logs",
+                "jsmithers is someone else",
+            ]
+        );
+        let generic = account(&[("USERNAME", "admin"), ("USERPROFILE", r"C:\Users\admin")]);
+        assert_eq!(
+            written(generic, &["admin panel opened"]),
+            ["admin panel opened"]
+        );
+        let short = account(&[("USER", "pi"), ("HOME", "/home/pi")]);
+        assert_eq!(
+            written(short, &["pi: api ping", "spawn /home/pi/x"]),
+            ["pi: api ping", "spawn <home>/x"]
+        );
+        // No account at all (an environment with none of the variables): nothing but the
+        // profile-path shapes applies, and nothing panics.
+        assert_eq!(
+            written(account(&[]), &["/home/x/y", ""]),
+            ["/home/<user>/y", ""]
+        );
+    }
+
+    /// A line holding a path AND a credential has both masked: the account rule is added to
+    /// the write path, never in place of the credential rule.
+    #[test]
+    fn a_line_with_a_path_and_a_credential_has_both_masked() {
+        let out = written(
+            windows(),
+            &[r"lotw: upload C:\Users\JSmith\x.adi password=hunter2 user=W1AW"],
+        );
+        assert_eq!(
+            out,
+            [r"lotw: upload <home>\x.adi password=<redacted> user=W1AW"]
+        );
+    }
+
+    /// The account rule is not a shredder: a path that names no account is left as it was.
+    #[test]
+    fn a_path_that_names_no_account_is_left_readable() {
+        let lines = [
+            r"proc: spawn rigctld: C:\Program Files\Nexus\hamlib\rigctld.exe",
+            "proc: spawn rigctld: /usr/bin/rigctld",
+            "proc: spawn rigctld: /opt/nexus/bin/rigctld",
+            "proc: spawn rigctld: hamlib/rigctld",
+            "updater: fetch https://example.org/home/index.html",
+            "updater: fetch https://example.org/Users/list",
+            "cat: open /dev/ttyUSB0 failed: permission denied",
+            "lan: C:/mnt/home/data",
+        ];
+        for acct in [windows(), macos(), linux()] {
+            assert_eq!(written(acct, &lines), lines);
+        }
+    }
+
+    /// The two lines that carried the account name in real logs, in their exact formats
+    /// (`settings loaded from …` from the desktop start-up, `spawn rigctld: …` from the rig
+    /// daemon), on each platform's own folders.
+    #[test]
+    fn the_settings_and_rigctld_lines_reach_the_file_masked() {
+        let cases: [(Account, &str, &str); 4] = [
+            (
+                windows(),
+                r"startup: settings loaded from C:\Users\JSmith\AppData\Roaming\tempo\settings.json (1 radio(s) configured)",
+                r"startup: settings loaded from <home>\AppData\Roaming\tempo\settings.json (1 radio(s) configured)",
+            ),
+            (
+                windows(),
+                r"proc: spawn rigctld: C:\Users\JSmith\AppData\Local\Nexus\hamlib\rigctld.exe",
+                r"proc: spawn rigctld: <home>\AppData\Local\Nexus\hamlib\rigctld.exe",
+            ),
+            (
+                macos(),
+                "startup: settings loaded from /Users/jsmith/Library/Application Support/tempo/settings.json (2 radio(s) configured)",
+                "startup: settings loaded from <home>/Library/Application Support/tempo/settings.json (2 radio(s) configured)",
+            ),
+            (
+                linux(),
+                "proc: spawn rigctld: /home/jsmith/.local/share/Nexus/hamlib/rigctld",
+                "proc: spawn rigctld: <home>/.local/share/Nexus/hamlib/rigctld",
+            ),
+        ];
+        for (acct, line, want) in cases {
+            assert_eq!(written(acct, &[line]), [want]);
+        }
     }
 }
