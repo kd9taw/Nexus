@@ -16,7 +16,11 @@
 //   (c) STOP TX, THE STRIP AND THE DOCK stand where they were, and Stop TX is topmost at its centre, in every state;
 //   (d) EDIT MODE, FT AND PHONE, NO STATION: nothing is closed; the empty card's frame is at least a cap line tall and
 //       the point at the centre of its ✕ hits the ✕; carried by its cap's line onto another panel it moves there; its
-//       ✕ then takes it off the board.
+//       ✕ then takes it off the board;
+//   (e) FT, OUTSIDE EDIT MODE, NO STATION: the canvas offers no live handle (the edge between the two feeds drawn is,
+//       on the board saved, an edge with the hidden card) and no place for a carried panel; where a handle is offered
+//       anyway, its drag must not change the stored library. With a station the same pointer finds Band Activity's
+//       right handle: the check can see a handle.
 // THE CONTROL, run every time: the closed cell forced back into the layout must be caught by (a).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a board never drew
@@ -109,6 +113,10 @@ const HELPERS = (frame) => `(() => {
     // The middle of another panel of the canvas, to carry the card to.
     target: () => { const w = [...canvas().querySelectorAll('.board-widget')].find((e) => e.dataset.widget !== 'recall' && !e.closest('[hidden]') && e.getBoundingClientRect().height > 80 && e.getBoundingClientRect().width > 80); if (!w) return null; const q = w.getBoundingClientRect(); return { at: [q.left + q.width / 2, q.top + q.height / 2], key: w.dataset.item } },
     hasCard: () => !!card(),
+    // Outside edit mode: whether the canvas takes live gestures, its live handles, and Band Activity's right one.
+    live: () => ({ on: !!canvas()?.hasAttribute('data-board-live'), handles: canvas()?.querySelectorAll('.board-edit-handle[data-live]').length ?? 0,
+      right: box(canvas()?.querySelector('.board-edit-handle[data-live][data-handle-of="bandActivity"][data-handle="right"]')) }),
+    baMid: () => { const b = box(cell('bandActivity')?.querySelector('.board-widget')); return b ? [b.x + b.w / 2, b.y + b.h * 0.6] : null },
     ghosts: () => document.querySelectorAll('.board-edit-ghost').length,
     // Where the card itself stands: its cell's place and the stack it is in.
     cardAt: () => { const c = card()?.closest('.board-cell'); return c ? c.style.getPropertyValue('--board-cell-col') + '/' + c.style.getPropertyValue('--board-cell-row') + ':' + [...c.querySelectorAll(':scope > .board-widget')].map((w) => w.dataset.item).join('+') : null },
@@ -207,10 +215,51 @@ async function ftChecks(size) {
     }
     if (!chrome0.top) red(`${tag}: Stop TX is not topmost with no station`)
     if ((await p.evaluate('window.__cc.library()')) !== lib0) red(`${tag}: the stored library changed through a close and a return`)
+    await liveChecks(p, tag, lib0)
     await editChecks(p, tag, 'ft', chrome0)
   } finally {
     await p.close()
   }
+}
+
+/** (e), on a page with no station: no live gesture on a closed-up canvas; with a station, a live handle is offered. */
+async function liveChecks(p, tag, lib0) {
+  const hover = async () => {
+    const at = await p.evaluate('window.__cc.baMid()')
+    if (!at) return null
+    // From outside the canvas, so the pointer ENTERS the panel (a panel is made hot as the pointer comes over it).
+    await p.mouse('mouseMoved', [2, 2])
+    await sleep(60)
+    await p.mouse('mouseMoved', at)
+    await sleep(250)
+    await frames(p)
+    return p.evaluate('window.__cc.live()')
+  }
+  const closed = await hover()
+  if (!closed) return red(`${tag} live: Band Activity is not drawn`)
+  console.log(`${tag} live, no station: canvas ${closed.on ? 'takes' : 'takes no'} live gestures, ${closed.handles} handle(s)`)
+  if (closed.on) red(`${tag} live: with the card closed up the canvas still takes live gestures (a carried panel has a place)`)
+  if (closed.handles > 0) red(`${tag} live: with the card closed up ${closed.handles} live handle(s) are offered on Band Activity`)
+  if (closed.right) {
+    // The reporter's drag: Band Activity's right edge, a few units to the right, with the real mouse.
+    const from = [closed.right.x + closed.right.w / 2, closed.right.y + closed.right.h / 2]
+    await p.mouse('mouseMoved', from)
+    await p.mouse('mousePressed', from, 1)
+    for (let i = 1; i <= 8; i++) { await p.mouse('mouseMoved', [from[0] + i * 15, from[1]], 1); await sleep(30) }
+    await p.mouse('mouseReleased', [from[0] + 120, from[1]], 0)
+    await sleep(500)
+    if ((await p.evaluate('window.__cc.library()')) !== lib0) red(`${tag} live: a drag of Band Activity's right edge with the card closed up changed the stored board`)
+  }
+  // The control: a station draws the card, and the same pointer finds the handle.
+  await select(p, 'K1ABC')
+  await sleep(400)
+  const open = await hover()
+  console.log(`${tag} live, K1ABC selected: canvas ${open?.on ? 'takes' : 'takes no'} live gestures, Band Activity's right handle ${open?.right ? 'offered' : 'NOT offered'}`)
+  if (!open?.on || !open.right) red(`${tag} live: with the card drawn no live handle was found on Band Activity — check (e) cannot fail`)
+  await p.mouse('mouseMoved', [2, 2])
+  await select(p, null)
+  await sleep(300)
+  await frames(p)
 }
 
 /** (d), on a page with no station: edit mode keeps the card, gives it a cap with a ✕ that hits, carries it, removes it. */

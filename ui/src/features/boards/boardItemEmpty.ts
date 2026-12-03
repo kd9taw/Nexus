@@ -10,7 +10,7 @@
 //     region round it (a test host, a cockpit's own pane) says it to nobody, and nothing changes.
 //   · TODAY ONLY THE CALLSIGN CARD SAYS IT (features/widgets/ft/FtWidgets `CallsignCardWidget`): it draws nothing
 //     until it has a station, and its column used to go away while it had none (1.25.1's side rail and Classic's
-//     third column). The rule a region applies is in BoardCanvas (`closedCells`).
+//     third column). The rule a region applies is in BoardCanvas (`closeUp`).
 import { createContext, useContext, useLayoutEffect } from 'react'
 
 /** What a region hands each widget frame: tell the region whether this panel draws nothing just now. */

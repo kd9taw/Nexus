@@ -13,10 +13,11 @@
 // cells it draws) and the DOM; the widths on screen are the desktop probe's (ui/probe/cardcell-probe.mjs).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEffect, useSyncExternalStore } from 'react'
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { BoardCanvas, EMPTY_IN_EDIT, closeUp } from './BoardCanvas'
 import { useBoardItemEmpty } from './boardItemEmpty'
-import type { BoardEditApi } from './boardEditMode'
+import type { BoardEditApi, PanelGestures } from './boardEditMode'
+import type { PanelSize } from './boardEdit'
 import { resolveLayout, type BoardLayout } from './boardGrid'
 import { boardCatalog, coerceBoard, sizingOf, type Board } from './boardSchema'
 import { SENDER_SPECS, SHARED_SPECS, FILL_IDS } from './boards.testkit'
@@ -72,7 +73,7 @@ const editApi = (): BoardEditApi =>
 describe('closeUp, the arrangement drawn', () => {
   const lg = (b: Board) => b.layouts.lg as BoardLayout
   it('leaves out a cell whose every widget is empty; the engine then drops its column, and the weights left are the neighbours’ own', () => {
-    const shown = closeUp(MIDDLE().layouts, new Set(['card']))
+    const shown = closeUp(MIDDLE().layouts, new Set(['card']), SIZING)
     const r = resolveLayout(shown, { width: null, fontPx: 16, tier: 'lg' }, SIZING)
     expect(r.cells.map((c) => [c.key, c.x])).toEqual([['bandActivity', 0], ['rxfreq', 1]])
     expect(r.cols).toBe(2)
@@ -81,28 +82,38 @@ describe('closeUp, the arrangement drawn', () => {
 
   it('keeps a tab group, and a stack with a panel that has something to show, whole', () => {
     const tabs = board({ cols: 2, cells: [{ x: 0, y: 0, items: one(F1) }, { x: 1, y: 0, tabs: true, items: one('card', F2) }] })
-    expect(closeUp(tabs.layouts, new Set(['card']))).toBe(tabs.layouts)
+    expect(closeUp(tabs.layouts, new Set(['card']), SIZING)).toBe(tabs.layouts)
     const stack = board({ cols: 2, cells: [{ x: 0, y: 0, items: one(F1) }, { x: 1, y: 0, items: one('card', F2) }] })
-    expect(closeUp(stack.layouts, new Set(['card']))).toBe(stack.layouts)
+    expect(closeUp(stack.layouts, new Set(['card']), SIZING)).toBe(stack.layouts)
     // Every widget of a tab group empty: still a feed's cell, still whole.
-    expect(closeUp(tabs.layouts, new Set(['card', F2]))).toBe(tabs.layouts)
+    expect(closeUp(tabs.layouts, new Set(['card', F2]), SIZING)).toBe(tabs.layouts)
   })
 
   it('never draws nothing: a tier whose every cell would go is drawn as it is', () => {
     const alone = board({ cols: 1, cells: [{ x: 0, y: 0, items: one('card') }] })
-    expect(closeUp(alone.layouts, new Set(['card']))).toBe(alone.layouts)
+    expect(closeUp(alone.layouts, new Set(['card']), SIZING)).toBe(alone.layouts)
   })
 
   it('a row track nothing stands in takes its weight with it', () => {
     const rows = board({ cols: 1, rowWeights: [1, 2, 3], cells: [{ x: 0, y: 0, items: one(F1) }, { x: 0, y: 1, items: one('card') }, { x: 0, y: 2, items: one(F2) }] })
-    const shown = closeUp(rows.layouts, new Set(['card']))
+    const shown = closeUp(rows.layouts, new Set(['card']), SIZING)
     expect(lg({ ...rows, layouts: shown }).rowWeights).toEqual([1, 3])
+  })
+
+  it('a stack under the card rises into its row and keeps its own rows’ weights (the narrowest panel in a row names the row it came from)', () => {
+    // Band Activity the whole height on the left; on the right the card, then three feeds stacked one under another.
+    const b = board({ cols: 2, rowWeights: [2, 3, 4, 5], cells: [{ x: 0, y: 0, h: 4, items: one('bandActivity') }, { x: 1, y: 0, items: one('card') }, { x: 1, y: 1, items: one(F1) }, { x: 1, y: 2, items: one(F2) }, { x: 1, y: 3, items: one('rxfreq') }] })
+    const r = resolveLayout(closeUp(b.layouts, new Set(['card']), SIZING), { width: null, fontPx: 16, tier: 'lg' }, SIZING)
+    expect(r.cells.map((c) => [c.key, c.y, c.h])).toEqual([['bandActivity', 0, 4], [F1, 0, 1], [F2, 1, 1], ['rxfreq', 2, 2]])
+    // Each feed keeps its own row's weight; the last takes the row the card gave back as well, as the engine grows it.
+    const w = r.layout.rowWeights!
+    expect([w[0], w[1], w[2]]).toEqual([3, 4, 5])
   })
 
   it('touches no board: the record is the same, byte for byte', () => {
     const b = MIDDLE()
     const before = JSON.stringify(b)
-    closeUp(b.layouts, new Set(['card']))
+    closeUp(b.layouts, new Set(['card']), SIZING)
     expect(JSON.stringify(b)).toBe(before)
   })
 })
@@ -169,5 +180,50 @@ describe('the canvas closes up round the empty card, and gives the room back', (
     setCall('K1ABC')
     expect(frame.style.minHeight).toBe('')
     expect(frame.hasAttribute('data-empty')).toBe(false)
+  })
+})
+
+describe('outside edit mode, a board closed up takes no live gesture: the board on screen is not the board saved', () => {
+  const size = (): PanelSize => ({ units: 8, of: 24, strip: false, left: true, right: true, top: true, bottom: true, twelfths: 6 })
+  const pointer = (type: string, x: number, y: number) => act(() => void window.dispatchEvent(Object.assign(new Event(type), { clientX: x, clientY: y, pointerId: 1, buttons: 1 })))
+  const handles = () => [...document.querySelectorAll<HTMLElement>('.board-edit-handle')]
+  const over = (key: string) => fireEvent.pointerOver(document.querySelector(`.board-widget[data-item="${key}"] [data-content]`)!)
+  let was: typeof HTMLElement.prototype.getBoundingClientRect
+  beforeEach(() => {
+    was = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return { x: 0, y: 0, left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300, toJSON: () => ({}) }
+    }
+  })
+  afterEach(() => {
+    HTMLElement.prototype.getBoundingClientRect = was
+  })
+
+  it('no station: no handle on any panel, no place for a carried panel, nothing asked of the board; a station: the gestures are back; the card closing mid-drag drops it and changes nothing', () => {
+    call = null
+    const resize = vi.fn((_k: string, by: Record<string, number>, _at: unknown, _o?: { dry?: boolean }) => ({ size: { ...size(), units: 8 + (by.right ?? 0) }, across: null }))
+    const g: PanelGestures = { place: 'ft', paused: false, nameOf: (w) => `<${w}>`, move: vi.fn(() => true), resize, sizeOf: () => size() }
+    render(<BoardCanvas frame="ft" board={MIDDLE()} catalog={CATALOG} renderWidget={renderWidget} live={g} />)
+    expect(cellOf('card').hasAttribute('data-closed')).toBe(true)
+    // Closed: a drag of the edge between the two panels drawn would land on the card's border in the saved board.
+    expect(canvas().hasAttribute('data-board-live'), 'a carried panel has a place on a closed-up canvas').toBe(false)
+    over('bandActivity')
+    expect(handles(), 'a live handle on a closed-up canvas').toEqual([])
+    over('rxfreq')
+    expect(handles()).toEqual([])
+    expect(resize).not.toHaveBeenCalled()
+    // A station: the board on screen is the board saved again, and the panel under the pointer has its handles.
+    setCall('K1ABC')
+    expect(canvas().hasAttribute('data-board-live')).toBe(true)
+    over('bandActivity')
+    const right = document.querySelector<HTMLElement>('.board-edit-handle[data-handle-of="bandActivity"][data-handle="right"]')
+    expect(right, 'the control is vacuous: no handle with the card drawn').not.toBeNull()
+    // The card goes while its neighbour's edge is held: the drag goes with the handle, and the release asks nothing.
+    fireEvent.pointerDown(right!, { button: 0, clientX: 100, clientY: 100 })
+    pointer('pointermove', 200, 100)
+    setCall(null)
+    expect(handles()).toEqual([])
+    pointer('pointerup', 200, 100)
+    expect(resize.mock.calls.filter((c) => c[3]?.dry !== true), 'a resize reached the saved board while the card was closed').toEqual([])
   })
 })

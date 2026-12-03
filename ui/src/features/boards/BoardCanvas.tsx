@@ -46,6 +46,11 @@
 //     keeps its place in the canvas's children, so a close or a return remounts nothing and moves no DOM node (a
 //     feed's scroll stands). In edit mode nothing closes up: every panel is drawn, named and removable. The head
 //     never closes up (its height must not move with a contact: Stop TX stands under it).
+//     WHILE A CELL IS CLOSED UP THE CANVAS TAKES NO LIVE GESTURE (`live`): the arrangement on screen is not the board's,
+//     and an edge dragged or a panel carried there would land on the board's own, beside a panel the operator cannot
+//     see (the edge between two panels drawn side by side is, on the board, an edge with the hidden card). So no
+//     handle is drawn and no place is offered until the panel is back; a title bar's double-click still asks for edit
+//     mode, where nothing closes up and every panel is drawn where the board has it.
 //   · THE HEAD'S HEIGHT CHANGES ONLY IN EDIT MODE, ON THE DROP, AND NEVER ON THE AIR. The divider under the head is
 //     a divider only while the board is being edited and nothing is paused; at every other time the same box
 //     stands there and does nothing, so the transmit strip is at the same place in both states. A drag moves
@@ -58,7 +63,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'
-import { HEAD_FILL_ROW, cellStyle, gridStyle, itemPaneRole, resolveLayout, type BoardLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem } from './boardGrid'
+import { HEAD_FILL_ROW, cellKey, cellStyle, gridStyle, itemPaneRole, normalizeLayout, resolveLayout, rowCount, type BoardLayout, type BoardTier, type BoardWindow, type ResolvedCell, type ResolvedItem, type SizingOf } from './boardGrid'
 import { HEAD_FILL_MAX_EM, HEAD_FILL_MIN_EM, coerceBoard, headFillEm, sizingOf, type Board, type BoardCatalog, type BoardSettings, settingsOf } from './boardSchema'
 import { PaneSeam } from '../../components/PaneSeam'
 import type { FrameId } from './frames'
@@ -242,12 +247,15 @@ function useEmptyItems(): { empty: ReadonlySet<string>; reporter: (key: string) 
  * THE ARRANGEMENT THE CANVAS DRAWS, CLOSED UP ROUND THE PANELS THAT HAVE NOTHING TO SHOW (see the header): every
  * cell whose widgets ALL say they draw nothing, and that is no tab group (a tab group is a feed's cell, whatever
  * tab it shows), is left out, and the engine's own `normalizeLayout` closes the gap as it closes any (an empty
- * column track is dropped, a hole goes to the neighbour that can take it whole). A row track nothing stands in any
- * more takes its weight with it, so the rows left keep their own. A tier whose every cell would go is drawn as it
- * is: the canvas never draws nothing for a blank card. The same object back when nothing closes, so the canvas
- * resolves once. Pure; the board is never touched.
+ * column track is dropped, a hole goes to the neighbour that can take it whole). The cells left keep their rows' own
+ * weights: the engine lets a cell RISE into the room left above it, so each row drawn takes the weight of the row
+ * the narrowest panel in it came from (a feed that rose takes its own; a column standing the whole height beside it
+ * names no row of its own), a row nothing came into its weight of one, and a row track nothing stands in any more
+ * goes with its weight. A tier whose every cell would go is drawn as it is: the canvas never draws nothing for a
+ * blank card. The same object back when nothing closes, so the canvas resolves once. Pure; the board is never
+ * touched.
  */
-export function closeUp(layouts: Partial<Record<BoardTier, BoardLayout>>, empty: ReadonlySet<string>): Partial<Record<BoardTier, BoardLayout>> {
+export function closeUp(layouts: Partial<Record<BoardTier, BoardLayout>>, empty: ReadonlySet<string>, sizing: SizingOf): Partial<Record<BoardTier, BoardLayout>> {
   if (empty.size === 0) return layouts
   let changed = false
   const out: Partial<Record<BoardTier, BoardLayout>> = {}
@@ -258,11 +266,21 @@ export function closeUp(layouts: Partial<Record<BoardTier, BoardLayout>>, empty:
       continue
     }
     changed = true
-    const next: BoardLayout = { ...l, cells }
-    if (l.rowWeights) {
-      const rows = l.cells.reduce((n, c) => Math.max(n, c.y + c.h), 0)
-      const kept = Array.from({ length: rows }, (_, y) => y).filter((y) => cells.some((c) => c.y <= y && y < c.y + c.h))
-      next.rowWeights = kept.map((y) => l.rowWeights![y] ?? 1)
+    const before = normalizeLayout(l, sizing)
+    const { rowWeights, ...rest } = l
+    const next = normalizeLayout({ ...rest, cells }, sizing)
+    if (rowWeights && before.rowWeights) {
+      const was = new Map(before.cells.map((c) => [cellKey(c), c]))
+      next.rowWeights = Array.from({ length: rowCount(next) }, (_, y) => {
+        let from: { h: number; row: number } | null = null
+        for (const c of next.cells) {
+          const o = was.get(cellKey(c))
+          const k = y - c.y
+          if (!o || k < 0 || k >= c.h || k >= o.h) continue
+          if (!from || c.h < from.h) from = { h: c.h, row: o.y + k }
+        }
+        return from ? (before.rowWeights![from.row] ?? 1) : 1
+      })
     }
     out[tier] = next
   }
@@ -410,7 +428,7 @@ export function BoardCanvas({
   // Closed up round the panels that have nothing to show, outside edit mode only (see the header).
   const { empty, reporter } = useEmptyItems()
   const closing = edit ? NO_KEYS : empty
-  const shownLayouts = useMemo(() => (safe ? closeUp(safe.layouts, closing) : null), [safe, closing])
+  const shownLayouts = useMemo(() => (safe ? closeUp(safe.layouts, closing, sizing) : null), [safe, closing, sizing])
   const resolved = useMemo(() => (shownLayouts == null || shownLayouts === safe?.layouts ? whole : resolveLayout(shownLayouts, win, sizing)), [shownLayouts, safe, whole, win, sizing])
   useEffect(() => {
     onTier?.(resolved.tier)
@@ -425,8 +443,9 @@ export function BoardCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arranging, resolved.tier, narrowedKey])
   // OUTSIDE EDIT MODE (see the header): where the canvas is, for the requests made there, and the panel the pointer or
-  // the keyboard is on, whose handles are drawn.
-  const liveAt = useMemo<BoardEditAt | null>(() => (!edit && live && resolved.tier ? { region: 'canvas', tier: resolved.tier, ...(win.width != null ? { canvas: { widthPx: win.width, fontPx: win.fontPx } } : {}) } : null), [edit, live, resolved.tier, win.width, win.fontPx])
+  // the keyboard is on, whose handles are drawn. None while a cell is closed up: the board on screen is not the board.
+  const closedUp = resolved.cells.length < whole.cells.length
+  const liveAt = useMemo<BoardEditAt | null>(() => (!edit && live && !closedUp && resolved.tier ? { region: 'canvas', tier: resolved.tier, ...(win.width != null ? { canvas: { widthPx: win.width, fontPx: win.fontPx } } : {}) } : null), [edit, live, closedUp, resolved.tier, win.width, win.fontPx])
   const [hot, setHot] = useState<string | null>(null)
   // A handle's drag in flight keeps its panel hot: the pointer passes over the neighbour on every "make this panel
   // bigger" drag, and a new hot panel would take the handle, and the drag with it, away (as `onPointerLeave` below).
