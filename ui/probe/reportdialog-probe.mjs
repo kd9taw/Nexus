@@ -253,7 +253,7 @@ try {
     console.error('reportdialog-probe: CONTROL FAILED — names drawn with an ellipsis were not seen as cut, so the check cannot fail')
     code = code || 1
   }
-  if (code === 0) console.log('reportdialog-probe: PASS — Stop TX and Esc stop over the dialog at every size, every control is reachable and whole, and both controls fail as they must')
+  if (code === 0) console.log('reportdialog-probe: PASS — Stop TX and Esc stop over the dialog at every size, every control is reachable and whole, and all three controls fail as they must')
   process.exitCode = code
 } finally {
   await browser.stop()
