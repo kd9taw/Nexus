@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -180,14 +180,20 @@ test('the desktop shard table deals every scenario exactly once', () => {
 // CI runs the stop-visibility probe as two halves by view: scripts/browser-probe hands stopvisible1 and stopvisible2
 // each a STOPVIS_VIEWS list typed by hand, and the probe runs whatever of its VIEWS those name, refusing none. So a view
 // added to VIEWS, or one renamed there, would run in neither half with both still PASS. The two lists are one fact
-// stated twice: together they must be VIEWS, each view in exactly one half.
+// stated twice: together they must be VIEWS, each view in exactly one half. VIEWS is imported, not parsed out of the
+// probe's text, so no way of writing an entry can hide it from this test; the probe itself starts a browser as it
+// loads, so the list lives in a module of its own, and the probe must take it from there.
 const STOPVIS = path.join(ROOT, 'ui', 'probe', 'stopvisible-probe.mjs');
-function stopvisSplit(probeText, stopvisText) {
+const STOPVIS_VIEWS = path.join(ROOT, 'ui', 'probe', 'stopvisible-views.mjs');
+async function stopvisSplit(probeText, stopvisText) {
   const halves = [...probeText.matchAll(/^\s*\[ "\$DESKTOP" = (stopvisible\d+) \] && STOPVIS_VIEWS='([^']*)'/gm)]
     .map(m => ({ name: m[1], views: m[2].split(',').map(s => s.trim()) }));
-  const block = stopvisText.match(/^const VIEWS = \[([\s\S]*?)\]\]$/m);
-  assert.ok(block, 'ui/probe/stopvisible-probe.mjs must declare `const VIEWS = [[label, route], ...]`');
-  return { halves, views: [...block[1].matchAll(/\['([^']*)',\s*'[^']*'/g)].map(m => m[1]) };
+  assert.match(stopvisText, /^import \{ VIEWS \} from '\.\/stopvisible-views\.mjs'$/m,
+    'ui/probe/stopvisible-probe.mjs must take its VIEWS from ./stopvisible-views.mjs');
+  assert.doesNotMatch(stopvisText, /\b(?:const|let|var)\s+VIEWS\b/,
+    'ui/probe/stopvisible-probe.mjs must not declare a VIEWS of its own beside the imported one');
+  const { VIEWS } = await import(pathToFileURL(STOPVIS_VIEWS).href);
+  return { halves, views: VIEWS.map(v => v[0]) };
 }
 function splitProblems({ halves, views }) {
   const seen = new Map();
@@ -199,8 +205,8 @@ function splitProblems({ halves, views }) {
     ...[...seen.keys()].filter(v => !views.includes(v)).map(v => `view ${v} is not in the probe's VIEWS`),
   ];
 }
-test('the two stop-visibility halves run every view of the probe exactly once', () => {
-  const split = stopvisSplit(fs.readFileSync(PROBE, 'utf8'), fs.readFileSync(STOPVIS, 'utf8'));
+test('the two stop-visibility halves run every view of the probe exactly once', async () => {
+  const split = await stopvisSplit(fs.readFileSync(PROBE, 'utf8'), fs.readFileSync(STOPVIS, 'utf8'));
   assert.ok(split.views.length > 1, `the probe's VIEWS parsed to ${split.views.length} label(s)`);
   assert.deepEqual(splitProblems(split), []);
   // The controls, each on a copy of the real lists: a view dropped from a half, a view the probe does not have

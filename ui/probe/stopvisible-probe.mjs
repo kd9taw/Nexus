@@ -75,6 +75,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
 import { BELOW_FLOOR, FLOOR_150, LAPTOP, MATRIX, UHD, UHD_200, UW5K, UWQHD } from './sizes.mjs'
+import { VIEWS } from './stopvisible-views.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -82,12 +83,6 @@ const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 const STUB_API = join(UI, 'probe', '__stopvisible-api.ts')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-/** [label, route]. Tempo is the `chat` view. */
-const VIEWS = [['FT', 'operate'], ['Tempo', 'chat'], ['Phone', 'phone'], ['CW', 'cw'], ['RTTY', 'rtty'], ['PSK', 'psk'],
-  ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['APRS', 'aprs'], ['JS8', 'js8'],
-  // FT in its own window (the pop-out): the same frame under a tools row of its own, opened as that window is
-  // (`?panel=operate`), not through the main window's route.
-  ['FT pop-out', 'pop:operate']]
 /** A view's address: the main window's route, or a pop-out's own window. */
 const urlOf = (route) => (route.startsWith('pop:') ? `/?panel=${route.slice(4)}` : `/#${route}`)
 const ALL_LOCS = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
