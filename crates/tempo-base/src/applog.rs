@@ -955,6 +955,19 @@ fn is_sensitive(lower_ident: &str) -> bool {
     SENSITIVE_SUFFIXES.iter().any(|s| flat.ends_with(s))
 }
 
+/// Mask credential-shaped text in `line` by exactly the rule this log applies ([`redact`]),
+/// for another writer of text that may leave the machine, so it reuses the rule instead of
+/// copying it. Credentials only: it does not mask folder paths or the account name.
+pub fn redact_credentials(line: &str) -> String {
+    redact(line)
+}
+
+/// Whether `ident` names a credential (`password`, `clublog_api_key`, `apiKey`…), by exactly
+/// this log's rule ([`is_sensitive`]). Any case.
+pub fn is_sensitive_name(ident: &str) -> bool {
+    is_sensitive(&ident.to_ascii_lowercase())
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -1537,6 +1550,32 @@ mod tests {
         ];
         for (acct, line, want) in cases {
             assert_eq!(written(acct, &[line]), [want]);
+        }
+    }
+
+    /// The public wrappers give the private rules' answers, so a caller outside this module
+    /// gets this log's rules and not a copy of them.
+    #[test]
+    fn the_public_wrappers_answer_as_the_private_rules_do() {
+        for line in [
+            "password=hunter2 user=W1AW",
+            "Authorization: Bearer abc",
+            "cat: ok",
+        ] {
+            assert_eq!(redact_credentials(line), redact(line), "{line}");
+        }
+        for ident in [
+            "clublog_api_key",
+            "apiKey",
+            "PASSWORD",
+            "cw_key_port",
+            "callsign",
+        ] {
+            assert_eq!(
+                is_sensitive_name(ident),
+                is_sensitive(&ident.to_ascii_lowercase()),
+                "{ident}"
+            );
         }
     }
 }
