@@ -37648,10 +37648,11 @@ fn whole_qrz_book(
 }
 
 /// `adif` from its first record on: whatever header a page carries is dropped, so pages can be
-/// put end to end as one book.
+/// put end to end as one book. The header ends at its `<EOH>` TAG
+/// ([`tempo_core::logbook::import::header_end`]), never at a contact's value that says `<EOH>`.
 fn adif_without_header(adif: &str) -> &str {
-    match adif.to_ascii_lowercase().find("<eoh>") {
-        Some(at) => &adif[at + "<eoh>".len()..],
+    match tempo_core::logbook::import::header_end(adif.as_bytes()) {
+        Some(at) => &adif[at..],
         None => adif,
     }
 }
@@ -44906,6 +44907,32 @@ mod qrz_paged_sync_tests {
         let book = whole_qrz_book(KEY, &|b| qrz.post(b)).expect("the book");
         assert_eq!(tempo_core::logbook::parse_adif(&book).len(), 620);
         assert_eq!(*qrz.asked.borrow(), [0, logid(249) + 1, logid(499) + 1]);
+    }
+
+    /// A page's header is found off its TAGS, never off the text `<EOH>`: a page with no header
+    /// whose first contact's note says `<EOH>` keeps that contact when pages are put end to end,
+    /// and a header in either case is still dropped.
+    #[test]
+    fn an_eoh_inside_a_value_does_not_cost_the_book_a_contact() {
+        let body = "<CALL:4>W1AW<QSO_DATE:8>20260101<TIME_ON:6>120000<BAND:3>20m<MODE:3>FT8\
+                    <NOTES:5><EOH><EOR>\n\
+                    <CALL:4>K1AB<QSO_DATE:8>20260101<TIME_ON:6>120100<BAND:3>20m<MODE:3>FT8<EOR>\n";
+        for (what, page) in [
+            ("no header", body.to_string()),
+            ("a header", format!("QRZ Logbook\n<EOH>\n{body}")),
+            ("a lowercase header", format!("QRZ Logbook\n<eoh>\n{body}")),
+        ] {
+            let kept = adif_without_header(&page);
+            assert!(
+                kept.trim_start().starts_with("<CALL:4>W1AW"),
+                "{what}: {kept:?}"
+            );
+            let calls: Vec<String> = tempo_core::logbook::parse_adif(kept)
+                .into_iter()
+                .map(|r| r.call)
+                .collect();
+            assert_eq!(calls, ["W1AW", "K1AB"], "{what}");
+        }
     }
 }
 

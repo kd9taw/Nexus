@@ -240,7 +240,7 @@ fn force_https(url: &str) -> String {
 /// True iff `body` is a genuine eQSL ADIF, so an HTML/error page is never parsed as
 /// ADIF. eQSL's human-readable preamble is not stable: older InBox exports began
 /// `ADIF 3 Export from eQSL.cc`, while current exports may begin `Received eQSLs
-/// for ...`. Validate the eQSL-specific PROGRAMID + `<eoh>` in the header instead,
+/// for ...`. Validate the eQSL-specific PROGRAMID + an `<eoh>` tag ending the header instead,
 /// while retaining the leading-HTML rejection as defense in depth. Only the header
 /// region is inspected.
 pub fn is_eqsl_adif(body: &str) -> bool {
@@ -253,7 +253,7 @@ pub fn is_eqsl_adif(body: &str) -> bool {
     !trimmed.starts_with('<')
         && head.contains("<programid:")
         && head.contains(">eqsl.cc downloadinbox")
-        && head.contains("<eoh>")
+        && crate::logbook::import::header_end(head.as_bytes()).is_some()
 }
 
 /// True iff the body is a structurally **complete** download: after the header
@@ -263,7 +263,8 @@ pub fn is_eqsl_adif(body: &str) -> bool {
 /// cursor over records it never received.
 pub fn is_complete_eqsl_body(body: &str) -> bool {
     let lower = body.to_ascii_lowercase();
-    match lower.split_once("<eoh>") {
+    // The header ends at its `<eoh>` TAG, never at a value that says `<eoh>`.
+    match crate::logbook::import::header_end(lower.as_bytes()).map(|i| lower.split_at(i)) {
         Some((_, after)) => {
             let after = after.trim();
             after.is_empty() || after.ends_with("<eor>")
@@ -786,6 +787,32 @@ Generated on Tuesday, August 25, 2026 at 22:21:51 PM UTC\n\
         assert!(!is_complete_eqsl_body(truncated));
         // No header at all → not complete.
         assert!(!is_complete_eqsl_body("<html>error</html>"));
+    }
+
+    /// eQSL's header is found off its TAGS, never off the text `<eoh>`. A body with no header is
+    /// not a complete download even when a contact's note says `<EOH>`, and a header-less body is
+    /// not taken for eQSL's file on the strength of such a note. A real header followed by such a
+    /// note, uppercase or lowercase, is still whole.
+    #[test]
+    fn an_eoh_inside_a_value_is_not_the_downloads_header() {
+        let headless = "Received eQSLs for K2DEF\n<PROGRAMID:21>eQSL.cc DownloadInBox\n\
+                        <CALL:4>W1AW<NOTES:5><EOH><BAND:3>20m<EOR>\n";
+        assert!(!is_eqsl_adif(headless), "no header, not eQSL's file");
+        assert!(!is_complete_eqsl_body(headless), "no header, not whole");
+        assert!(!is_complete_eqsl_body(
+            "<CALL:4>W1AW<NOTES:5><eoh><BAND:3>20m<EOR>\n"
+        ));
+        for eoh in ["<EOH>", "<eoh>"] {
+            let headed = format!(
+                "Received eQSLs for K2DEF\n<PROGRAMID:21>eQSL.cc DownloadInBox\n{eoh}\n\
+                 <CALL:4>W1AW<NOTES:5><EOH><BAND:3>20m<EOR>\n"
+            );
+            assert!(is_eqsl_adif(&headed), "{eoh}");
+            assert!(is_complete_eqsl_body(&headed), "{eoh}");
+            // Cut off in the record after the header: not whole.
+            let cut = &headed[..headed.len() - 7];
+            assert!(!is_complete_eqsl_body(cut), "{eoh}");
+        }
     }
 
     /// `ADIFData`'s payload, percent-decoded as eQSL reads it.

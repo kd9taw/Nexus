@@ -229,10 +229,8 @@ pub fn mirror_state(path: &Path) -> MirrorState {
 /// marker, or one whose value is not a length.
 fn read_marker(path: &Path) -> Option<(u64, u64)> {
     let head = read_head(path)?;
-    let eoh = head
-        .windows(5)
-        .position(|w| w.eq_ignore_ascii_case(b"<EOH>"))?;
-    let header = &head[..eoh];
+    let eoh_end = super::import::header_end(&head)?;
+    let header = &head[..eoh_end - "<EOH>".len()];
     let needle = format!("<{MIRROR_FIELD}:").into_bytes();
     let at = header
         .windows(needle.len())
@@ -243,7 +241,7 @@ fn read_marker(path: &Path) -> Option<(u64, u64)> {
     let n: usize = std::str::from_utf8(&rest[..close]).ok()?.parse().ok()?;
     let value = rest.get(close + 1..close + 1 + n)?;
     let recorded: u64 = std::str::from_utf8(value).ok()?.parse().ok()?;
-    Some((eoh as u64 + 5, recorded))
+    Some((eoh_end as u64, recorded))
 }
 
 fn read_head(path: &Path) -> Option<Vec<u8>> {
@@ -294,12 +292,10 @@ pub fn is_generated(path: &Path) -> bool {
     head.truncate(n);
     // Only what precedes `<EOH>` counts: a RECORD carrying the same characters is not a header
     // marker, and a file whose header has ended has answered the question already. The same
-    // case-insensitive window search `body_after_eoh` uses, from the other side of the tag.
-    let eoh = head
-        .windows(5)
-        .position(|w| w.eq_ignore_ascii_case(b"<EOH>"));
-    let header = match eoh {
-        Some(end) => &head[..end],
+    // tag walk `body_after_eoh` uses (`import::header_end`), from the other side of the tag: a
+    // record's value that says `<EOH>` is not the end of a header.
+    let header = match super::import::header_end(&head) {
+        Some(end) => &head[..end - "<EOH>".len()],
         // A file shorter than the probe with no `<EOH>` has no body either — a header-only
         // file is a real thing, and it is all header.
         None if n < HEADER_PROBE_BYTES => &head[..],
@@ -1170,6 +1166,60 @@ mod tests {
         assert_eq!(mirror_state(&d.0.join("none.adi")), MirrorState::Absent);
         std::fs::write(d.log(), super::super::adif_header()).unwrap();
         assert_eq!(mirror_state(&d.log()), MirrorState::Foreign);
+    }
+
+    /// The mirror finds a file's header end off its TAGS, never off the text `<EOH>`. Another
+    /// logger's log with no header, whose first contact's note happens to read like a mirror's
+    /// marker and `<EOH>`, is somebody's contacts: it must be FOREIGN (taken in before anything
+    /// replaces it), never pristine (replaced), and never "generated". A substring search took
+    /// the note for the end of a mirror header and the file for ours.
+    #[test]
+    fn an_eoh_inside_a_value_is_not_a_mirror_header() {
+        let d = Dir::new("eohvalue");
+        // The note's length is fixed (a six-digit value), so the length it claims can be made
+        // to agree with the file's exactly — the case a substring search called pristine.
+        let note = |recorded: u64| format!("<{MIRROR_FIELD}:6>{recorded:06}<EOH>");
+        let first = |recorded: u64| {
+            let n = note(recorded);
+            format!("<CALL:5>W1ABC<NOTES:{}>{n}<EOR>\n", n.len())
+        };
+        // Enough contacts after it that the file is longer than the head the mirror reads, so
+        // "no header within the head" means "a body".
+        let mut rest = String::new();
+        let mut i = 0;
+        while rest.len() < 2 * HEADER_PROBE_BYTES {
+            let call = format!("K{i}ABC");
+            rest.push_str(&format!("<CALL:{}>{call}<EOR>\n", call.len()));
+            i += 1;
+        }
+        let eoh_end = (first(0).find("<EOH>").unwrap() + 5) as u64;
+        let total = (first(0).len() + rest.len()) as u64;
+        let text = first(total - eoh_end) + &rest;
+        assert_eq!(text.len() as u64, total);
+        assert_eq!(parse_adif(&text)[0].call, "W1ABC", "a contact, read as one");
+        std::fs::write(d.log(), &text).unwrap();
+        assert_eq!(mirror_state(&d.log()), MirrorState::Foreign);
+        assert!(
+            !is_generated(&d.log()),
+            "somebody else's log is not generated"
+        );
+
+        // A mirror whose contact's note says `<EOH>` is still the mirror's own, and so is one
+        // whose header tag is written in lowercase.
+        let mut recs = rows(3);
+        let mut noted = (*recs[0]).clone();
+        noted.notes = Some("see <EOH> above".into());
+        recs[0] = Arc::new(noted);
+        let text = mirror_adif(&recs);
+        assert!(text.contains("see <EOH> above"));
+        std::fs::write(d.log(), &text).unwrap();
+        assert_eq!(mirror_state(&d.log()), MirrorState::Pristine);
+        assert!(is_generated(&d.log()));
+        let lower = text.replacen("\n<EOH>", "\n<eoh>", 1);
+        assert_ne!(lower, text);
+        std::fs::write(d.log(), &lower).unwrap();
+        assert_eq!(mirror_state(&d.log()), MirrorState::Pristine);
+        assert!(is_generated(&d.log()));
     }
 
     /// The dated backup ring survives the move from whole-file saves to the mirror: a write

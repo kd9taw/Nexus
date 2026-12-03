@@ -119,7 +119,7 @@ pub(crate) fn adif_each<'a>(
     limit: usize,
     mut each: impl FnMut(RawRecord<'a>),
 ) -> (Fields, Fields) {
-    let (header, body) = match header_end(text) {
+    let (header, body) = match header_end(text.as_bytes()) {
         // `i` is just after the `<EOH>` tag, five ASCII bytes: the header is the text before it.
         Some(i) => (&text[..i - 5], &text[i..]),
         None => ("", text),
@@ -220,28 +220,35 @@ impl Fields {
     }
 }
 
-/// Where a text's header ends: just after its first `<EOH>` TAG, the tags walked as [`scan`] walks
-/// them, each field's stated length skipped. So an `<EOH>` that is a value's text — a note, a
-/// comment, anything a field holds — is that value and not the end of a header, and a text of
-/// records only (one record as the log writes it, a service's download) keeps every record.
-/// `None` when the text has no header.
-fn header_end(text: &str) -> Option<usize> {
-    let bytes = text.as_bytes();
+/// Where an ADIF text's header ends: just after its first `<EOH>` TAG, the tags walked as
+/// [`scan`] walks them, each field's stated length (in bytes, per ADIF) skipped. So an `<EOH>` that
+/// is a value's text — a note, a comment, anything a field holds — is that value and not the end of
+/// a header, and a text of records only (one record as the log writes it, a service's download)
+/// keeps every record. The tag is matched in any case (`<eoh>` too), as ADIF tags are. `None` when
+/// the text has no header.
+///
+/// The one header-end finder of the tree: every reader that splits a header from its records asks
+/// this, never a substring search for `<EOH>`. It takes BYTES so a log that is not valid UTF-8 (a
+/// legacy code page) is answered too, and a probe cut off mid-file (a head read) is safe: a length
+/// that runs past the end simply ends the walk. The offset is always just after a `>`, so on a
+/// `&str` it is a character boundary.
+pub fn header_end(bytes: &[u8]) -> Option<usize> {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] != b'<' {
             i += 1;
             continue;
         }
-        let end = i + text[i..].find('>')?;
-        let tag = &text[i + 1..end];
+        let end = i + bytes[i..].iter().position(|&b| b == b'>')?;
+        let tag = &bytes[i + 1..end];
         i = end + 1;
-        if tag.eq_ignore_ascii_case("EOH") {
+        if tag.eq_ignore_ascii_case(b"EOH") {
             return Some(i);
         }
         let len: usize = tag
-            .split(':')
+            .split(|&b| b == b':')
             .nth(1)
+            .and_then(|l| std::str::from_utf8(l).ok())
             .and_then(|l| l.trim().parse().ok())
             .unwrap_or(0);
         i = i.saturating_add(len);

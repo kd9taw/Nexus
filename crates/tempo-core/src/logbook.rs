@@ -4801,17 +4801,15 @@ fn same_file_contents(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Everything after the ADIF header's `<EOH>` — i.e. the QSO records — or the whole slice
-/// when there is no header. Byte-level (and case-insensitive, as ADIF tags are) so it can
-/// answer "does this file carry records?" for a log whose text is NOT valid UTF-8: that
-/// question is what [`Logbook::backup_once`] gates on, and answering it on a decoded string
-/// is what made a CP1253 log look empty and skip its own safety copy.
+/// Everything after the ADIF header's `<EOH>` tag ([`import::header_end`]) — i.e. the QSO
+/// records — or the whole slice when there is no header. Byte-level (and case-insensitive, as
+/// ADIF tags are) so it can answer "does this file carry records?" for a log whose text is NOT
+/// valid UTF-8: that question is what [`Logbook::backup_once`] gates on, and answering it on a
+/// decoded string is what made a CP1253 log look empty and skip its own safety copy. A value
+/// that says `<EOH>` is a value, not the header's end.
 fn body_after_eoh(bytes: &[u8]) -> &[u8] {
-    match bytes
-        .windows(5)
-        .position(|w| w.eq_ignore_ascii_case(b"<EOH>"))
-    {
-        Some(i) => &bytes[i + 5..],
+    match import::header_end(bytes) {
+        Some(i) => &bytes[i..],
         None => bytes,
     }
 }
@@ -10267,6 +10265,51 @@ mod tests {
         let _ = Logbook::load(&path);
         assert!(!bak.exists(), "an empty log needs no backup");
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// The backup gate reads a file's header end off its TAGS, never off the text `<EOH>`. A log
+    /// with no header whose last record was cut off mid-write — its note saying `<EOH>` — still
+    /// carries the contact before it: the parser reads that one, so the gate must protect it. A
+    /// substring search took the note for the end of a header, saw nothing after it, and skipped
+    /// the safety copy of a log with a contact in it.
+    #[test]
+    fn an_eoh_inside_a_value_does_not_make_a_log_look_empty_to_the_backup() {
+        let torn_tail = "<CALL:5>K2DEF<NOTES:5><EOH>";
+        for (what, text) in [
+            ("no header", adif_record(&rec("W1AW", "20m", 1)) + torn_tail),
+            (
+                "a header",
+                adif_header() + &adif_record(&rec("W1AW", "20m", 1)) + torn_tail,
+            ),
+            (
+                "a lowercase header",
+                "Some logger\n<eoh>\n".to_string()
+                    + &adif_record(&rec("W1AW", "20m", 1))
+                    + torn_tail,
+            ),
+        ] {
+            assert_eq!(parse_adif(&text).len(), 1, "{what}: the parser reads W1AW");
+            let path = scratch_adi();
+            let bak = path.with_extension("adi.bak");
+            let _ = std::fs::remove_file(&bak);
+            std::fs::write(&path, &text).unwrap();
+            let _ = Logbook::load(&path);
+            let backed_up = std::fs::read_to_string(&bak).ok();
+            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(&bak);
+            assert_eq!(
+                backed_up.as_deref(),
+                Some(text.as_str()),
+                "{what}: a log with a contact in it is backed up"
+            );
+        }
+        // Control: a lowercase `<eoh>` header with nothing after it is still an empty log.
+        assert!(body_after_eoh(b"Some logger\n<eoh>\n")
+            .iter()
+            .all(|b| b.is_ascii_whitespace()));
+        // And a header-less record whose note says `<EOH>` is all body.
+        let one = b"<CALL:4>W1AW<NOTES:5><EOH><EOR>\n";
+        assert_eq!(body_after_eoh(one), &one[..]);
     }
 
     /// ★ THE GREEK-WINDOWS DATA DESTROYER (operator report, 2026-08: a Greek Windows 11

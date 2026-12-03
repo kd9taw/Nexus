@@ -2801,9 +2801,11 @@ impl FieldDayLog {
     /// another running than `running` when one is given ([`restore_journal`](Self::restore_journal)).
     fn merge_journal(&mut self, text: &str, min_when_unix: u64, running: Option<u16>) -> AdifMerge {
         // Minimal `<NAME:len>value` tokenizer mirroring logbook.rs `parse_adif`
-        // (this journal only needs the handful of FD tags).
-        let body = match text.to_ascii_uppercase().find("<EOH>") {
-            Some(i) => {
+        // (this journal only needs the handful of FD tags). The header ends at its `<EOH>` TAG,
+        // never at a value that says `<EOH>`.
+        let body = match crate::logbook::import::header_end(text.as_bytes()) {
+            Some(end) => {
+                let i = end - "<EOH>".len();
                 // The numbers of the rows an earlier restore let go (`spent`).
                 self.spent = self.spent.max(Spent::from_header(&text[..i]));
                 // The latest clear (`cleared`), as the journal holds it: never a mix of two.
@@ -6618,6 +6620,40 @@ mod tests {
             "RTTY dupes the same-band digital contact"
         );
         assert_eq!(log.qso_points(), 4);
+    }
+
+    /// The journal restore finds the header end off its TAGS, never off the text `<EOH>`. A
+    /// journal with no header whose first row carries a value saying `<EOH>` keeps that row and
+    /// every row after it; a substring search lost the first row (and every one before the
+    /// value). With a header — uppercase or lowercase — every row after it is restored, and the
+    /// header's own numbers are still read.
+    #[test]
+    fn an_eoh_inside_a_value_does_not_cost_the_restore_a_row() {
+        let new_log = || {
+            FieldDayLog::new(
+                "W9XYZ",
+                ContestSession::field_day(FdEvent::ArrlFd, "2M", "EPA"),
+                "20m",
+            )
+        };
+        let mut log = new_log();
+        assert!(log.log_mode_at("K1ABC", "1H", "CT", "PH", 0, 1_782_583_500));
+        assert!(log.log_mode_at("W2DEF", "2A", "NNJ", "CW", 0, 1_782_583_600));
+        let journal = log.adif();
+        let eoh = journal.find("<EOH>").expect("the journal has a header");
+        let (header, body) = (&journal[..eoh], &journal[eoh + 5..]);
+        // A value saying `<EOH>` in the first row.
+        let body = body.replacen("<EOR>", "<APP_X_NOTE:5><EOH><EOR>", 1);
+        for (what, text) in [
+            ("no header", body.clone()),
+            ("a header", format!("{header}<EOH>{body}")),
+            ("a lowercase header", format!("{header}<eoh>{body}")),
+        ] {
+            let mut restored = new_log();
+            let merged = restored.merge_adif(&text, 0);
+            assert_eq!(restored.qso_count(), 2, "{what}: both rows restored");
+            assert_eq!(merged.unreadable, 0, "{what}: nothing unreadable");
+        }
     }
 
     #[test]

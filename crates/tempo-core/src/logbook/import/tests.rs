@@ -99,6 +99,27 @@ fn the_tokenizer_reads_what_the_import_reads() {
     assert_eq!(calls, ["W1AW", "N0Y"]);
 }
 
+/// The shared header-end finder every reader asks: just after the first `<EOH>` TAG, in any
+/// case, a value's text never taken for it; `None` with no header. On bytes, so a log that is not
+/// UTF-8 is answered, and a head cut off inside a value is not a header.
+#[test]
+fn the_header_end_finder_reads_tags_not_text() {
+    assert_eq!(header_end(b"hdr<EOH>\n<CALL:4>W1AW<EOR>"), Some(8));
+    assert_eq!(header_end(b"hdr<eoh>\n<CALL:4>W1AW<EOR>"), Some(8));
+    assert_eq!(header_end(b"<CALL:4>W1AW<NOTES:5><EOH><EOR>"), None);
+    assert_eq!(header_end(b"<PROGRAMID:5><EOH><EOH>x"), Some(23));
+    assert_eq!(
+        header_end(b"\xc4\xe9\xea <PROGRAMID:2>\xe1\xe2<EOH>\n"),
+        Some(24)
+    );
+    assert_eq!(
+        header_end(b"<NOTES:40><EOH>"),
+        None,
+        "a value running past the end"
+    );
+    assert_eq!(header_end(b""), None);
+}
+
 /// An `<EOH>` that is a value's text is not the end of a header. A text with no header — one
 /// record as the log writes it, a download of records only — whose value says `<EOH>` used to be
 /// read as a header up to there, and the contact was lost without a word.
