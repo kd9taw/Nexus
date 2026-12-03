@@ -24542,6 +24542,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             tx_audio_failed: false,
             split_failed: false,
             split_off_unconfirmed: false,
+            split_off_unanswered: false,
         });
     }
 
@@ -24562,7 +24563,15 @@ Pick the one you operate from on the Contesting tab in Settings.",
     ///
     /// `split_off_unconfirmed`: the over was refused because Nexus could not confirm the radio's
     /// SPLIT is off after letting go of its own split, and the operator is told how to clear it.
-    pub fn halt_tx_for_refused_split(&mut self, why: &str, split_off_unconfirmed: bool) {
+    /// `split_off_unanswered`: the over was refused because the radio did not answer Fake It or
+    /// None's split off and its split did not read off, and the operator is pointed at the CAT
+    /// link, not at Split Operation.
+    pub fn halt_tx_for_refused_split(
+        &mut self,
+        why: &str,
+        split_off_unconfirmed: bool,
+        split_off_unanswered: bool,
+    ) {
         let voice_mem_halt = self.voice_mem_halt;
         self.quiet_tx_log = true;
         self.halt_tx();
@@ -24584,6 +24593,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             tx_audio_failed: false,
             split_failed: true,
             split_off_unconfirmed,
+            split_off_unanswered,
         });
     }
 
@@ -24696,6 +24706,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             tx_audio_failed: true,
             split_failed: false,
             split_off_unconfirmed: false,
+            split_off_unanswered: false,
         });
     }
 
