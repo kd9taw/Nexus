@@ -3505,6 +3505,8 @@ export interface ReportRemoved {
   emailAddresses: number
   networkAddresses: number
   hardwareAddresses: number
+  /** JS8 message and APRS-IS relay text cut from log lines. */
+  messages: number
 }
 
 /** The only values the bug form's address is built from. */

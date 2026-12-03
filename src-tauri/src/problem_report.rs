@@ -36,7 +36,9 @@
 //! The diagnostic log's own writer (`tempo_base::applog`) masks credentials as it writes; this
 //! scrubber re-applies those rules for lines written by older builds, and adds the rest (home
 //! folder, account and computer name, callsigns, location, addresses), because it also reads logs
-//! written before the writer learned them.
+//! written before the writer learned them. The log keeps the text of JS8 messages and APRS-IS
+//! relays, which is what it is for on this computer; a report cuts it (`Scrubber::messages`),
+//! because other people's messages are not the operator's to publish.
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -214,11 +216,13 @@ pub(crate) struct Removed {
     pub email_addresses: u64,
     pub network_addresses: u64,
     pub hardware_addresses: u64,
+    /// The text of JS8 messages and APRS-IS relays, one per line it was cut from.
+    pub messages: u64,
 }
 
 impl Removed {
     /// The REMOVED section's lines: fixed keys and integers only.
-    fn lines(&self) -> [(&'static str, u64); 9] {
+    fn lines(&self) -> [(&'static str, u64); 10] {
         [
             ("my-callsign", self.my_callsign),
             ("other-callsigns", self.other_callsigns),
@@ -229,6 +233,7 @@ impl Removed {
             ("email-addresses", self.email_addresses),
             ("network-addresses", self.network_addresses),
             ("hardware-addresses", self.hardware_addresses),
+            ("messages", self.messages),
         ]
     }
 }
@@ -565,6 +570,76 @@ pub(crate) fn keep_list() -> Vec<String> {
     keep
 }
 
+/// The diagnostic log's records that carry a JS8 message or an APRS-IS relay, as the code that
+/// writes them shapes them: (event, the detail starts, the words that say what happened end at
+/// the first of these after it — empty: they end where the start does). What follows is the
+/// message, and becomes `<message>`. The writers: `js8.rs` (a message to me, a relay, a frame
+/// withheld or refused), `js8_links.rs` (an APRS-IS relay), and the JS8 station's own notices
+/// (an automatic reply or a relay not made or not sent).
+const MESSAGE_LINES: &[(&str, &str, &str)] = &[
+    ("js8", "to me: ", ""),
+    ("js8", "relayed via ", ": "),
+    ("js8", "APRS-IS relay not queued, the queue is full: ", ""),
+    ("js8", "APRS-IS relay not sent, ", ": "),
+    ("js8", "APRS-IS relay: ", ": "),
+    ("js8", "Auto-reply not made, ", ": "),
+    ("js8", "Auto-reply not sent, ", ": "),
+    ("tx", "JS8 ", " frame withheld (not armed): "),
+    ("tx", "JS8 ", " outside the licence's privileges: "),
+];
+
+/// The `js8` records that hold no message, kept whole: the band schedule, a QSY, a checksum or
+/// heartbeat note, the station's fixed notices and the API's errors.
+const JS8_NO_MESSAGE: &[&str] = &[
+    "band schedule",
+    "QSY to centre: ",
+    "checksum failed from ",
+    "@ALLCALL from ",
+    "heartbeat from ",
+    "Group message held 48 hours removed",
+    "Inbox full: ",
+    "Relay chain over ",
+    "Reply queue full: ",
+    "Idle watchdog: ",
+    "JS8Call's API",
+];
+
+fn js8_no_message(detail: &str) -> bool {
+    JS8_NO_MESSAGE.iter().any(|p| detail.starts_with(p))
+        || detail.split_once(' ').is_some_and(|(_, rest)| {
+            rest.starts_with("heartbeats more often than every 55 minutes")
+        })
+}
+
+/// A diagnostic log record (`2026-12-02 21:20:00Z  INFO   js8: detail`): its event and where
+/// its detail starts. `None` for any other line.
+fn log_record(line: &str) -> Option<(&str, usize)> {
+    let b = line.as_bytes();
+    let stamp = b.len() > 20
+        && b[..4].iter().all(u8::is_ascii_digit)
+        && b[4] == b'-'
+        && b[10] == b' '
+        && b[19] == b'Z';
+    if !stamp {
+        return None;
+    }
+    let rest = line[20..].trim_start_matches(' ');
+    let level_end = rest.find(' ')?;
+    if !matches!(&rest[..level_end], "DEBUG" | "INFO" | "WARN" | "ERROR") {
+        return None;
+    }
+    let rest = rest[level_end..].trim_start_matches(' ');
+    let (event, _) = rest.split_once(": ")?;
+    if event.is_empty()
+        || !event
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
+    {
+        return None;
+    }
+    Some((event, line.len() - rest.len() + event.len() + 2))
+}
+
 /// One report's scrubber: the rules in order, the callsign numbers handed out so far, and the
 /// counts. A fresh one per render, so the same options always give the same file.
 pub(crate) struct Scrubber<'a> {
@@ -572,6 +647,8 @@ pub(crate) struct Scrubber<'a> {
     include_mycall: bool,
     mycall_base: Option<String>,
     calls: HashMap<String, usize>,
+    /// The last log record's message was cut, so its continuation lines are too.
+    in_message: bool,
     pub(crate) removed: Removed,
 }
 
@@ -583,12 +660,14 @@ impl<'a> Scrubber<'a> {
             include_mycall,
             mycall_base,
             calls: HashMap::new(),
+            in_message: false,
             removed: Removed::default(),
         }
     }
 
     /// ⭐ The one way out: every section body passes through here, line by line, in this order.
     pub(crate) fn scrub(&mut self, text: &str) -> String {
+        self.in_message = false;
         let mut out = String::with_capacity(text.len());
         for (i, line) in text.split('\n').enumerate() {
             if i > 0 {
@@ -600,7 +679,8 @@ impl<'a> Scrubber<'a> {
     }
 
     fn line(&mut self, line: &str) -> String {
-        let s = self.credentials(line);
+        let s = self.messages(line);
+        let s = self.credentials(&s);
         let s = self.secrets(&s);
         let s = self.emails(&s);
         let s = self.home_paths(&s);
@@ -611,6 +691,42 @@ impl<'a> Scrubber<'a> {
         let s = self.coordinates(&s);
         let s = self.grids(&s);
         self.callsigns(&s)
+    }
+
+    /// Other people's messages: the text of a JS8 message or an APRS-IS relay in a log record
+    /// becomes `<message>`, and so does every continuation line of that record. The record keeps
+    /// its time, level, event and the words that say what happened ([`MESSAGE_LINES`]). A `js8`
+    /// record of a shape this file does not know loses its whole detail, unless it is one of the
+    /// [`JS8_NO_MESSAGE`] lines: a new message line is cut before anyone thinks to list it.
+    fn messages(&mut self, s: &str) -> String {
+        if self.in_message && s.starts_with("    ") {
+            self.removed.messages += 1;
+            return "    <message>".to_string();
+        }
+        self.in_message = false;
+        let Some((event, at)) = log_record(s) else {
+            return s.to_string();
+        };
+        let detail = &s[at..];
+        let listed = MESSAGE_LINES.iter().find_map(|&(ev, starts, head_ends)| {
+            if ev != event || !detail.starts_with(starts) {
+                return None;
+            }
+            let rest = &detail[starts.len()..];
+            if head_ends.is_empty() {
+                return Some(starts.len());
+            }
+            rest.find(head_ends)
+                .map(|p| starts.len() + p + head_ends.len())
+        });
+        let keep = match listed {
+            Some(head) => head,
+            None if event == "js8" && !js8_no_message(detail) => 0,
+            None => return s.to_string(),
+        };
+        self.in_message = true;
+        self.removed.messages += 1;
+        format!("{}<message>", &s[..at + keep])
     }
 
     /// The log writer's credential rules, re-applied for lines written by older builds.

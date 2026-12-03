@@ -80,6 +80,7 @@ const REMOVED_KINDS: readonly (keyof ReportRemoved)[] = [
   'emailAddresses',
   'networkAddresses',
   'hardwareAddresses',
+  'messages',
 ]
 
 /** A kind of removal, with its count. */
@@ -92,7 +93,8 @@ function removedLine(k: keyof ReportRemoved, n: number): string {
   if (k === 'credentials') return t('report.removed.credentials', { n })
   if (k === 'emailAddresses') return t('report.removed.emailAddresses', { n })
   if (k === 'networkAddresses') return t('report.removed.networkAddresses', { n })
-  return t('report.removed.hardwareAddresses', { n })
+  if (k === 'hardwareAddresses') return t('report.removed.hardwareAddresses', { n })
+  return t('report.removed.messages', { n })
 }
 
 /** Why a kind is removed: one sentence. */
@@ -105,7 +107,8 @@ function removedWhy(k: keyof ReportRemoved): string {
   if (k === 'credentials') return t('report.why.credentials')
   if (k === 'emailAddresses') return t('report.why.emailAddresses')
   if (k === 'networkAddresses') return t('report.why.networkAddresses')
-  return t('report.why.hardwareAddresses')
+  if (k === 'hardwareAddresses') return t('report.why.hardwareAddresses')
+  return t('report.why.messages')
 }
 
 /** A command's refusal as the operator should read it. An internal failure's own wording is not for them. */

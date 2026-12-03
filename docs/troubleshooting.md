@@ -86,9 +86,10 @@ Three things worth knowing:
   started, so a large log never slows a launch down.
 - **Look through it before you post it publicly.** Passwords, API keys and tokens are
   masked before anything is written to it, and so are your home folder and your computer
-  account name. It can still hold your callsign, other stations' callsigns, your grid
-  and the address of a server you connect to. **Help ▸ Report a problem** makes a copy
-  with those removed too (see [Filing a good bug report](#filing-a-good-bug-report)).
+  account name. It can still hold your callsign, other stations' callsigns, your grid,
+  the address of a server you connect to and the words of JS8 messages and APRS-IS
+  relays. **Help ▸ Report a problem** makes a copy with those removed too (see
+  [Filing a good bug report](#filing-a-good-bug-report)).
 - **There is no way to turn it off, and that is deliberate.** The runs worth diagnosing are
   the ones that die during startup, before any setting has been read — a log you could
   switch off would be missing on exactly the launch you needed it for, and the switch itself
@@ -467,9 +468,10 @@ crash details, and the diagnostic log of this session and the one before. You se
 line of it before anything is saved, and you can tick in more (the whole log, a short
 settings summary, your audio device names) or leave things out. Before you see it, Nexus
 removes your callsign, other stations' callsigns, your folder paths and account name,
-email addresses, passwords and keys, your exact position and internet addresses, and cuts
-grid squares to four characters; the dialog lists how many of each it removed. It never
-includes your logbook, your decodes, recordings, or anything from other programs.
+email addresses, passwords and keys, your exact position, internet addresses and the words
+of JS8 messages and APRS-IS relays, and cuts grid squares to four characters; the dialog
+lists how many of each it removed. It never includes your logbook, your decodes,
+recordings, or anything from other programs.
 
 **Save the file** puts it in your Downloads folder. **Open the bug form on GitHub** then
 opens the form in your browser with the version, system and radio filled in; write what
@@ -490,7 +492,8 @@ If you write a report yourself, one we can act on has these things:
    It is the single most useful thing you can send, and it is the *only* thing that helps
    when Nexus will not start far enough to show you a version number. Credentials, your home
    folder and your account name are masked before they are written; look it over for
-   callsigns and your grid before posting it publicly ([by hand](#send-a-report-by-hand)).
+   callsigns, your grid and other people's messages before posting it publicly
+   ([by hand](#send-a-report-by-hand)).
 
 File it at <https://sourceforge.net/p/nexus-ham-radio/tickets/>. That detail is the difference
 between a fix and a round-trip of questions.

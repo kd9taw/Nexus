@@ -762,7 +762,8 @@ fn removed_counts_equal_the_replacements_made() {
                  m api_key=zz n clubKEYqzx1234\n\
                  o qzx@example.org\n\
                  p 203.0.113.9 q dxc.example.org r 192.168.1.2\n\
-                 s aa:bb:cc:dd:ee:ff";
+                 s aa:bb:cc:dd:ee:ff\n\
+                 2026-12-02 21:20:00Z  INFO   js8: to me: QZXWORDS FOR ME";
     let out = s.scrub(input);
     let want = Removed {
         my_callsign: 2,
@@ -774,6 +775,7 @@ fn removed_counts_equal_the_replacements_made() {
         email_addresses: 1,
         network_addresses: 2,
         hardware_addresses: 1,
+        messages: 1,
     };
     assert_eq!(s.removed, want, "{out}");
     let gained = |p: &str| (out.matches(p).count() - input.matches(p).count()) as u64;
@@ -784,6 +786,7 @@ fn removed_counts_equal_the_replacements_made() {
     assert_eq!(gained("<email>"), want.email_addresses);
     assert_eq!(gained("<address>"), want.network_addresses);
     assert_eq!(gained("<mac>"), want.hardware_addresses);
+    assert_eq!(gained("<message>"), want.messages);
     assert_eq!(
         gained("~") + gained("<computer>") + gained("<user>"),
         want.user_paths
@@ -1270,4 +1273,163 @@ fn the_windows_context_is_checked_before_use() {
         ("other", "other", "other")
     );
     assert_eq!(u.screen.len(), 80);
+}
+
+// ── 17. Other people's messages are not in the report ───────────────────────────────────────
+
+/// One line of each shape the diagnostic log writes a JS8 message or an APRS-IS relay in, read
+/// off the code that writes them (`js8.rs`, `js8_links.rs`, the station's toasts). The words
+/// marked `QZX` are the message text; nothing else on a line is.
+const MESSAGE_LINES: &[&str] = &[
+    "2026-12-02 21:20:00Z  INFO   js8: to me: W1AW: K1ABC QZXALPHA HELLO",
+    "2026-12-02 21:20:01Z  INFO   js8: relayed via W1AW>VK2ABC: QZXBRAVO MEET AT NINE",
+    "2026-12-02 21:20:02Z  INFO   js8: APRS-IS relay: W1AW-9 -> VK2ABC: QZXCHARLIE ON MY WAY",
+    "2026-12-02 21:20:03Z  INFO   js8: APRS-IS relay not queued, the queue is full: @APRSIS MSG TO:VK2ABC QZXDELTA DE W1AW-9",
+    "2026-12-02 21:20:04Z  INFO   js8: Auto-reply not made, the message box holds text: W1AW SNR -12 QZXECHO",
+    "2026-12-02 21:20:05Z  INFO   js8: Auto-reply not sent, it needs 9 frames and one transmission at this speed holds 4: QZXFOXTROT",
+    "2026-12-02 21:20:06Z  INFO   js8: APRS-IS relay not sent, no callsign is set: QZXGOLF",
+    "2026-12-02 21:20:07Z  INFO   js8: Auto-reply not sent, no answer: W1AW: QZXHOTEL",
+    "2026-12-02 21:20:08Z  INFO   tx: JS8 Relay frame withheld (not armed): K1ABC: W1AW QZXINDIA",
+    "2026-12-02 21:20:09Z  INFO   tx: JS8 AprsRelay frame not keyed: 1500 Hz is outside the licence's privileges: W1AW: QZXJULIET",
+    "2026-12-02 21:20:10Z  INFO   js8: to me: W1AW: K1ABC QZXKILO\n    QZXLIMA ON A SECOND LINE",
+    // A `js8` record of a shape not listed (an older build's, or a new one): all of it is cut.
+    "2026-12-02 21:20:11Z  INFO   js8: W1AW: QZXMIKE A SHAPE NOT LISTED",
+];
+
+/// Lines about JS8 and APRS that hold no message: they keep every word but the callsigns.
+const NOT_MESSAGE_LINES: &[&str] = &[
+    "2026-12-02 21:21:00Z  INFO   js8: band schedule: changed to 7.078000 MHz",
+    "2026-12-02 21:21:01Z  INFO   js8: band schedule: frequency change held until the transmission ends",
+    "2026-12-02 21:21:02Z  INFO   js8: QSY to centre: dial 7.078000 → 7.079000 MHz, TX offset 1500 Hz",
+    "2026-12-02 21:21:03Z  INFO   js8: Inbox full: oldest stored messages evicted",
+    "2026-12-02 21:21:04Z  INFO   js8: Group message held 48 hours removed",
+    "2026-12-02 21:21:05Z  INFO   js8: Relay chain over 8 hops refused",
+    "2026-12-02 21:21:06Z  INFO   js8: Reply queue full: auto-reply dropped",
+    "2026-12-02 21:21:07Z  INFO   js8: Idle watchdog: TX stopped, autoreply/relay/HB off",
+    "2026-12-02 21:21:08Z  ERROR  js8: JS8Call's API UDP socket: address in use",
+    "2026-12-02 21:21:09Z  INFO   tx: JS8 not keyed: transmit is off (queue dropped)",
+    "2026-12-02 21:21:10Z  INFO   aprs: armed: peak 0.1234, 5 frames seen, 2 decoded in the last 60 s",
+    "2026-12-02 21:21:11Z  INFO   tx: APRS not keyed: transmit is off (dropped)",
+    "2026-12-02 21:21:12Z  WARN   aprs: the APRS ISS Doppler correction stopped: its tick panicked",
+];
+
+/// The same, with a callsign in them: the callsign goes, the rest of the line stays.
+const NOT_MESSAGE_LINES_WITH_CALLS: &[(&str, &[&str])] = &[
+    (
+        "2026-12-02 21:22:00Z  INFO   js8: checksum failed from W1AW at 1500 Hz — message dropped",
+        &["js8: checksum failed from <CALL-", "> at 1500 Hz — message dropped"],
+    ),
+    (
+        "2026-12-02 21:22:01Z  INFO   js8: @ALLCALL from W1AW not answered (15-minute cap)",
+        &["js8: @ALLCALL from <CALL-", "> not answered (15-minute cap)"],
+    ),
+    (
+        "2026-12-02 21:22:02Z  INFO   js8: heartbeat from W1AW not acknowledged: acknowledged or answered on @ALLCALL in the last 15 minutes",
+        &["js8: heartbeat from <CALL-", "> not acknowledged: acknowledged or answered"],
+    ),
+    (
+        "2026-12-02 21:22:03Z  INFO   js8: W1AW heartbeats more often than every 55 minutes: added to \"Never acknowledge heartbeats from these callsigns\" (Settings ▸ JS8)",
+        &["js8: <CALL-", "> heartbeats more often than every 55 minutes: added to"],
+    ),
+    (
+        "2026-12-02 21:22:04Z  INFO   tx: APRS auto-ack to W1AW-9 skipped: the radio has the mic (Flex native audio)",
+        &["tx: APRS auto-ack to <CALL-", "> skipped: the radio has the mic"],
+    ),
+];
+
+/// Every word of every message line's text is gone from the report, and the line keeps its time,
+/// level, event and what it says happened.
+#[test]
+fn js8_and_aprs_message_text_is_masked_and_the_line_keeps_its_shape() {
+    let input = MESSAGE_LINES.join("\n");
+    let (out, removed) = scrub(&input);
+    // One for each line a message was cut from, the continuation line included.
+    assert_eq!(removed.messages, 13, "{out}");
+    for word in [
+        "QZX",
+        "HELLO",
+        "MEET",
+        "NINE",
+        "ON MY WAY",
+        "SNR -12",
+        "SECOND LINE",
+        "NOT LISTED",
+    ] {
+        assert!(!out.contains(word), "{word} reached the report:\n{out}");
+    }
+    let out_lines: Vec<&str> = out.split('\n').collect();
+    let in_lines: Vec<&str> = input.split('\n').collect();
+    assert_eq!(out_lines.len(), in_lines.len(), "{out}");
+    for (i, o) in in_lines.iter().zip(&out_lines) {
+        assert!(o.ends_with("<message>"), "{o}");
+        if i.starts_with("    ") {
+            assert_eq!(*o, "    <message>");
+        } else {
+            // Time, level and event as written.
+            assert_eq!(&o[..33], &i[..33], "{o}");
+        }
+    }
+    // The part of each line that says what happened is still there.
+    for (k, head) in [
+        "js8: to me: <message>",
+        "js8: relayed via <CALL-1>><CALL-2>: <message>",
+        "js8: APRS-IS relay: <CALL-1> -> <CALL-2>: <message>",
+        "js8: APRS-IS relay not queued, the queue is full: <message>",
+        "js8: Auto-reply not made, the message box holds text: <message>",
+        "js8: Auto-reply not sent, it needs 9 frames and one transmission at this speed holds 4: <message>",
+        "js8: APRS-IS relay not sent, no callsign is set: <message>",
+        "js8: Auto-reply not sent, no answer: <message>",
+        "tx: JS8 Relay frame withheld (not armed): <message>",
+        "tx: JS8 AprsRelay frame not keyed: 1500 Hz is outside the licence's privileges: <message>",
+        "js8: to me: <message>",
+        "js8: <message>",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let line = out_lines.iter().filter(|l| !l.starts_with("    ")).nth(k).unwrap();
+        assert!(line.ends_with(head), "{line}\n  wanted it to end: {head}");
+    }
+}
+
+/// Lines about JS8 and APRS that carry no message keep their words.
+#[test]
+fn js8_and_aprs_lines_without_a_message_keep_their_text() {
+    for line in NOT_MESSAGE_LINES {
+        let (out, removed) = scrub(line);
+        assert_eq!(out, *line);
+        assert_eq!(removed.messages, 0);
+    }
+    for (line, kept) in NOT_MESSAGE_LINES_WITH_CALLS {
+        let (out, _) = scrub(line);
+        assert!(!out.contains("<message>"), "{out}");
+        for k in *kept {
+            assert!(out.contains(k), "{out}\n  lost: {k}");
+        }
+    }
+    // A line that is not a log record is not judged as one.
+    let (out, _) = scrub("relayed via W1AW: these are not log words");
+    assert!(out.contains("these are not log words"), "{out}");
+}
+
+/// The masking is the report's alone: building a report from a log holding every message shape
+/// leaves the log on disk byte for byte as it was, and the report holds none of the words.
+#[test]
+fn message_text_stays_in_the_log_on_disk_and_out_of_the_report() {
+    let data = Folder::new("messages");
+    let paths = paths_in(&data.0);
+    let log = format!("{SESSION_A}\n{SESSION_B}\n{}\n", MESSAGE_LINES.join("\n"));
+    std::fs::write(&paths.diag_log, &log).unwrap();
+    let snapshot = Snapshot {
+        settings: Some(settings_with_radio()),
+        transmitting: Some(false),
+    };
+    let mut g = gather(&Disk, &paths, facts(), snapshot, UiContext::default());
+    g.load_full_log(&Disk);
+    for o in [ReportOptions::default(), all_on()] {
+        let r = render(&g, &o);
+        assert!(!r.text.contains("QZX"), "{}", r.text);
+        assert!(r.text.contains("<message>"), "{}", r.text);
+    }
+    assert_eq!(std::fs::read_to_string(&paths.diag_log).unwrap(), log);
 }

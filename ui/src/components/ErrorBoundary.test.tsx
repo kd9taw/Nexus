@@ -25,7 +25,7 @@ vi.mock('../api', async (importOriginal) => ({
       fileName: 'r.txt',
       text: '==== CRASH ====\n',
       sections: [{ id: 'crash', included: true, lines: 1, bytes: 16, text: '==== CRASH ====\n', error: null }],
-      removed: { myCallsign: 0, otherCallsigns: 0, userPaths: 0, gridShortened: 0, coordinates: 0, credentials: 0, emailAddresses: 0, networkAddresses: 0, hardwareAddresses: 0 },
+      removed: { myCallsign: 0, otherCallsigns: 0, userPaths: 0, gridShortened: 0, coordinates: 0, credentials: 0, emailAddresses: 0, networkAddresses: 0, hardwareAddresses: 0, messages: 0 },
       form: { version: '1', platform: 'linux x86_64', osVersion: '', package: 'other', radio: '' },
       lastRun: { kind: 'clean', crashed: false, marker: null },
       options: { summary: true, crash: true, logRecent: true, logFull: false, settings: false, audioDevices: false, includeMyCallsign: false },

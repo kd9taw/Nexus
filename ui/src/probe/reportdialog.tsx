@@ -60,7 +60,7 @@ function report(o: ReportOptions): ProblemReport {
     fileName: 'nexus-report-2026-12-02-2140Z.txt',
     text: `==== NEXUS PROBLEM REPORT ====\nreport-format: 1\n\n${sections.map((s) => s.text ?? '').join('\n')}==== END ====\n`,
     sections,
-    removed: { myCallsign: 6, otherCallsigns: 14, userPaths: 3, gridShortened: 2, coordinates: 0, credentials: 0, emailAddresses: 0, networkAddresses: 1, hardwareAddresses: 0 },
+    removed: { myCallsign: 6, otherCallsigns: 14, userPaths: 3, gridShortened: 2, coordinates: 0, credentials: 0, emailAddresses: 0, networkAddresses: 1, hardwareAddresses: 0, messages: 0 },
     form: { version: '1.26.0-beta.3', platform: 'windows x86_64', osVersion: 'Windows 11 (build 26100)', package: 'installer', radio: 'Icom IC-7300' },
     lastRun: { kind: 'clean', crashed: false, marker: null },
     options: { ...o },
