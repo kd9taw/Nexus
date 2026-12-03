@@ -35300,6 +35300,16 @@ async fn open_panel_window(
     // Every pop-out: its place when it remembers one, and whether it is open, which the band map
     // keeps here too.
     window_state::arm_panel_capture(&win);
+    if quiet {
+        // The main window keeps the keyboard and stays in front of the windows reopened at start:
+        // focused after each, so after the last. Not while the launch still holds it hidden behind
+        // the splash: the launch shows and focuses it itself, after every window opened so far.
+        if let Some(main) = app.get_webview_window("main") {
+            if main.is_visible().unwrap_or(false) {
+                let _ = main.set_focus();
+            }
+        }
+    }
     Ok(())
 }
 

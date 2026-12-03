@@ -1633,6 +1633,38 @@ mod tests {
         assert!(arm.contains("QUITTING.load(") && arm.contains("Some(false)"));
     }
 
+    /// The start's reopen opens each window through `open_panel_window` (one window per name still
+    /// holds: an open one is not focused, let alone opened twice), built WITHOUT the keyboard, and
+    /// the main window is focused after it once it is on screen. Source-read, because what is under
+    /// test is the calls made on real windows, which no test here can make.
+    #[test]
+    fn a_reopened_window_is_built_unfocused_and_the_main_window_is_focused_after_it() {
+        let lib = include_str!("lib.rs");
+        let open = &lib[lib.find("\nasync fn open_panel_window(").unwrap()..];
+        let open = &open[..open.find("\n}\n").unwrap()];
+        let at = |n: &str| {
+            open.find(n)
+                .unwrap_or_else(|| panic!("`{n}` in open_panel_window"))
+        };
+        assert!(open.contains("quiet: Option<bool>,"));
+        let existing = &open[at("if let Some(w) = app.get_webview_window(&label) {")..];
+        let existing = &existing[..existing.find("return Ok(());").unwrap()];
+        assert!(
+            existing.contains("if !quiet && !window_state::stays_behind(&w) {"),
+            "an open window is not focused by a quiet open"
+        );
+        assert!(
+            at("builder = builder.focused(false);") < at("let win = builder.build()"),
+            "built without the keyboard"
+        );
+        let after = &open[at("let win = builder.build()")..];
+        let focus = &after[after.find("if quiet {").expect("the quiet tail")..];
+        assert!(
+            focus.find("main.is_visible()").unwrap() < focus.find("main.set_focus()").unwrap(),
+            "the main window is focused after the build, once it is on screen"
+        );
+    }
+
     // ---- the contest logger's pin -------------------------------------------------------------
 
     /// The logger window's own floor, `panel_min_inner("contestlog")`.
