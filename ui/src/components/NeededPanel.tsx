@@ -56,6 +56,8 @@ import { useEntityCentroids } from '../features/entityCentroids'
 import { fmtKmTokens, useUnits } from '../units'
 import { presentStates } from '../spotFilters'
 import { FilterSearch, PrivilegesChip, StateChips } from './SharedFilterChips'
+import { HideCallsPicker } from './HideCallsPicker'
+import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hideCalls'
 import { useSessionState } from '../useSessionState'
 
 /** Defensive chip lookup — an unknown future tag renders visibly, never throws. */
@@ -414,6 +416,9 @@ export function NeededPanel({
   const units = useUnits()
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
   const callMenu = useCallMenu()
+  // What that menu's Hide puts away (#599): the FT lists' hide lists, read the same way — the call, and the
+  // row's band where a hide names one. Display only; the Hide calls chip in the head is the way back.
+  const hides = useHideCalls()
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({
     key: 'priority',
     dir: 'desc',
@@ -516,13 +521,18 @@ export function NeededPanel({
   // How many alerts each band holds for the band chips (BandFilterChips): one list in band order,
   // low to high (#506), 160 m to 6 m and 2 m always there. FACETED: every filter but the band one, so a
   // click on a chip shows exactly as many rows as it says.
+  // The rows the call menu's Hide has not put away (#599), which every filter below starts from.
+  const shownAlerts = useMemo(
+    () => alerts.filter((a) => !(isCallHidden(a.call, hides.entries) || isCallHiddenScoped(a.call, a.band, hides.scoped, Date.now()))),
+    [alerts, hides.entries, hides.scoped],
+  )
   const bandCounts = useMemo(
-    () => countByBand(filterAlerts(alerts, { ...filters, bands: [] }, query), (a) => a.band),
-    [alerts, filters, query],
+    () => countByBand(filterAlerts(shownAlerts, { ...filters, bands: [] }, query), (a) => a.band),
+    [shownAlerts, filters, query],
   )
 
   const rows = useMemo(() => {
-    const filtered = filterAlerts(alerts, filters, query)
+    const filtered = filterAlerts(shownAlerts, filters, query)
     const dir = sort.dir === 'asc' ? 1 : -1
     filtered.sort((a, b) => {
       let c = 0
@@ -557,7 +567,7 @@ export function NeededPanel({
       return c * dir
     })
     return filtered
-  }, [alerts, sort, filters, query])
+  }, [shownAlerts, sort, filters, query])
 
   // Keyboard: arrow through rows, Enter selects + works/QSYs (same as a click).
   const roving = useRovingList(rows.length, (i) => {
@@ -626,6 +636,8 @@ export function NeededPanel({
           </svg>{' '}
           {hasActiveFilters ? t('needed.filter.toggle.active') : t('needed.filter.toggle.idle')}
         </button>
+        {/* Hide calls — while the row menu (or an FT list) has hidden anyone: the way back (#599). */}
+        {hides.entries.length + hides.scoped.length > 0 && <HideCallsPicker chipClass="np-chip" />}
         {!pane && onPoint && <RotatorWidget />}
         {onPopOut && (
           <button
