@@ -21,6 +21,9 @@
 // `large`) is the Text size setting, applied as the app applies it (`data-text-size` on <html>), and
 // `?control=widecard` is the dock sweep's CONTROL: the sheet's card least width put out of step with the
 // dock decision (22.5rem against its 18), which the probe must see squeeze the table beside the card.
+// `?lang=de` draws the page in that language, its catalog installed as main.tsx installs it (the export
+// tray's fit is checked in every language), and `?control=narrowkind` is the export tray's CONTROL: the
+// ADIF-for picker squeezed narrower than its options, which the probe must see cut them.
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
@@ -32,8 +35,28 @@ import { LOG_COLUMNS, type LogColumnsSaved } from '../features/logColumns'
 import { fitScale } from '../useScale'
 import { useViewport } from '../useViewport'
 import type { LoggedQso } from '../types'
+import { installCatalog, setLocale } from '../i18n'
+import { DE } from '../i18n/de'
+import { ES } from '../i18n/es'
+import { FR } from '../i18n/fr'
+import { IT } from '../i18n/it'
+import { JA } from '../i18n/ja'
+import { RU } from '../i18n/ru'
+import { ZH } from '../i18n/zh'
+import { ZH_HANT } from '../i18n/zh-hant'
 
 const params = new URLSearchParams(location.search)
+const CATALOGS = { de: DE, es: ES, fr: FR, it: IT, ja: JA, ru: RU, zh: ZH, 'zh-hant': ZH_HANT }
+const lang = params.get('lang')
+if (lang && lang in CATALOGS) {
+  installCatalog(lang, CATALOGS[lang as keyof typeof CATALOGS])
+  setLocale(lang)
+}
+if (params.get('control') === 'narrowkind') {
+  const s = document.createElement('style')
+  s.textContent = 'select:has(option[value="otherLogger"]) { max-width: 4em !important; }'
+  document.head.appendChild(s)
+}
 document.documentElement.setAttribute('data-theme', params.get('theme') === 'light' ? 'light' : 'dark')
 localStorage.clear()
 document.documentElement.setAttribute('data-text-size', params.get('text') || 'normal')

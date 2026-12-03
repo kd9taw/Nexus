@@ -920,7 +920,7 @@ mod tests {
     /// Each contact's (DXCC, COUNTRY) in the Logbook's ADIF export, as the desktop writes it.
     fn exported(engine: &SharedEngine) -> Vec<(String, Option<u32>, Option<String>)> {
         let source = tempo_app::logexport::Source::of(&engine_lock(engine));
-        let file = tempo_app::logexport::export_logbook(&source, "adif", None, None)
+        let file = tempo_app::logexport::export_logbook(&source, "adif", None, None, false)
             .expect("exported")
             .text;
         tempo_core::logbook::parse_adif(&file)
@@ -997,7 +997,7 @@ mod tests {
                 .expect("made"),
         );
         let source = tempo_app::logexport::Source::of(&engine_lock(&engine));
-        let file = tempo_app::logexport::export_logbook(&source, "adif", None, None)
+        let file = tempo_app::logexport::export_logbook(&source, "adif", None, None, false)
             .expect("exported")
             .text;
 

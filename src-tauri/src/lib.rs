@@ -24482,6 +24482,9 @@ fn export_log(state: State<'_, SharedEngine>, format: String) -> Result<String, 
 /// malformed date is an ERROR, never silently ignored: dropping a bound would ship a
 /// full log the operator believes is filtered.
 ///
+/// `other_logger` (#600): the ADIF is for another logging program — standard fields only, none of
+/// Nexus's own. Absent or false is the full file that loads back into Nexus, as before.
+///
 /// Read from the logbook store with the engine lock released, on the blocking pool
 /// (`tempo_app::logexport`, SPEC-2 v3 C15). A file the database had not caught up with is
 /// still written, and says how many recent changes it lacks.
@@ -24491,11 +24494,14 @@ async fn export_general_log(
     format: String,
     from: Option<String>,
     to: Option<String>,
+    other_logger: Option<bool>,
 ) -> Result<tempo_app::dto::LogExportDto, String> {
     let (from_unix, to_unix) = tempo_app::logexport::day_range(from.as_deref(), to.as_deref())?;
+    let other_logger = other_logger.unwrap_or(false);
     let source = tempo_app::logexport::Source::of(&engine_lock(&state));
     log_folds::off_the_runtime(move || {
-        tempo_app::logexport::export_logbook(&source, &format, from_unix, to_unix).map(Into::into)
+        tempo_app::logexport::export_logbook(&source, &format, from_unix, to_unix, other_logger)
+            .map(Into::into)
     })
     .await
 }
@@ -24505,15 +24511,17 @@ async fn export_general_log(
 /// (`tempo_app::logexport::export_selected`).
 ///
 /// Read from the logbook store with the engine lock released, on the blocking pool, as
-/// [`export_general_log`].
+/// [`export_general_log`], and `other_logger` as there.
 #[tauri::command]
 async fn export_selected_log(
     state: State<'_, SharedEngine>,
     ids: Vec<String>,
+    other_logger: Option<bool>,
 ) -> Result<tempo_app::dto::LogExportDto, String> {
+    let other_logger = other_logger.unwrap_or(false);
     let source = tempo_app::logexport::Source::of(&engine_lock(&state));
     log_folds::off_the_runtime(move || {
-        tempo_app::logexport::export_selected(&source, &ids).map(Into::into)
+        tempo_app::logexport::export_selected(&source, &ids, other_logger).map(Into::into)
     })
     .await
 }

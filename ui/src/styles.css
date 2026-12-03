@@ -5362,8 +5362,10 @@ body.resizing-row {
   width: 9em;
 }
 /* The per-activation picker sits in the same row. Wider than a date because each option carries
-   callsign · park · date · count, but capped so it can never push its Export button off the row. */
-.log-export-activation {
+   callsign · park · date · count, but capped so it can never push its Export button off the row. The
+   ADIF-for picker (#600) is drawn the same. */
+.log-export-activation,
+.log-export-kind {
   font-size: calc(12px * var(--text-scale));
   padding: 0 var(--space-2);
   max-width: 22em;

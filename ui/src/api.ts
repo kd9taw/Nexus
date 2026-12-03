@@ -3102,14 +3102,22 @@ export async function exportGeneralLog(
   format: 'adif' | 'csv',
   from?: string,
   to?: string,
+  otherLogger = false,
 ): Promise<LogExport> {
-  return invoke<LogExport>('export_general_log', { format, from: from || null, to: to || null })
+  return invoke<LogExport>('export_general_log', {
+    format,
+    from: from || null,
+    to: to || null,
+    otherLogger,
+  })
 }
 
 /** Export the contacts selected in the Logbook as ADIF, by their ids (`LoggedQso.id`), each record
- *  as the whole-log export writes it. */
-export async function exportSelectedLog(ids: string[]): Promise<LogExport> {
-  return invoke<LogExport>('export_selected_log', { ids })
+ *  as the whole-log export writes it. `otherLogger` (#600), here and above: the ADIF is for
+ *  another logging program, standard fields only; false is the full file that loads back into
+ *  Nexus. */
+export async function exportSelectedLog(ids: string[], otherLogger = false): Promise<LogExport> {
+  return invoke<LogExport>('export_selected_log', { ids, otherLogger })
 }
 
 /** The absolute path where the ALL.TXT decode log is written (to show in Settings). */

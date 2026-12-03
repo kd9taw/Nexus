@@ -47,6 +47,11 @@
 // dock sweep's: the card's least width in the sheet put out of step with the dock decision
 // (`?control=widecard`), which must squeeze the table beside the card and be caught.
 //
+//   · the Export tray at the comfort floor (1366×768 at the window's own zoom) in every language: the
+//     "ADIF for" picker, its label and Export ADIF wholly in the window and each the thing under its own
+//     centre, and each of the picker's two options whole in its box (#600). Its CONTROL: the picker
+//     squeezed narrower than its options (`?control=narrowkind`), which must be caught.
+//
 // LOGBOOK_PROBE_SHOTS=<dir> also saves a screenshot of each size of the sweep, and of its menu open.
 //
 // exit: 0 every size clear · 1 a red, or a control that could not fail · 2 the page never drew the table
@@ -360,6 +365,63 @@ const dockFitFaults = (m) => {
   return out
 }
 const DOCK_SLACK_PX = 30
+/** THE EXPORT TRAY: opened (each toolbar group in turn until the export's date boxes are drawn — the
+ *  groups' names are in the page's language), then the ADIF-for picker, its label and Export ADIF measured:
+ *  each box against the window, the thing under each centre, and the picker's width against the width it
+ *  takes with nothing capping it. */
+const EXPORT_TRAY = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  for (const g of document.querySelectorAll('button.log-group')) {
+    if (document.querySelector('.log-export-date')) break
+    if (g.getAttribute('aria-expanded') !== 'true') g.click()
+    await wait(150)
+  }
+  const sel = document.querySelector('option[value="otherLogger"]')?.parentElement
+  if (!sel) return { picker: false }
+  const label = sel.closest('label')
+  const adif = label?.nextElementSibling
+  // Whole options: the picker at least as wide as the same picker with nothing capping it (a copy, out of
+  // the flow, every width limit lifted) — the width its widest option needs, as the browser draws it.
+  const free = sel.cloneNode(true)
+  for (const [k, v] of [['position', 'absolute'], ['visibility', 'hidden'], ['max-width', 'none'], ['min-width', '0'], ['width', 'auto'], ['flex', 'none']]) free.style.setProperty(k, v, 'important')
+  sel.parentElement.appendChild(free)
+  const need = free.getBoundingClientRect().width
+  free.remove()
+  const has = sel.getBoundingClientRect().width
+  const widest = [...sel.options].map((o) => o.textContent).sort((a, b) => b.length - a.length)[0]
+  const options = { widest, need: +need.toFixed(1), has: +has.toFixed(1), whole: has >= need - 0.5 }
+  const box = (el) => {
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return {
+      inWindow: r.width > 0 && r.left >= -0.5 && r.top >= -0.5 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5,
+      onTop: !!hit && (hit === el || el.contains(hit)),
+      box: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)],
+    }
+  }
+  return {
+    picker: true, options,
+    label: box(label?.querySelector('span')), select: box(sel),
+    adif: box(adif), adifText: adif?.textContent ?? null,
+    pageSideways: document.documentElement.scrollWidth > innerWidth + 1,
+  }
+})()`
+/** What the export tray must be (empty when clear). */
+const exportFaults = (t) => {
+  if (!t) return ['the page never answered']
+  if (!t.picker) return ['there is no "ADIF for" picker in the Export tray']
+  const out = []
+  if (!t.options.whole) out.push(`its options need ${t.options.need} px and the picker has ${t.options.has} px ("${t.options.widest}" is cut)`)
+  for (const [name, b] of [['the picker\'s label', t.label], ['the picker', t.select], ['Export ADIF', t.adif]]) {
+    if (!b) out.push(`${name} is missing`)
+    else if (!b.inWindow) out.push(`${name} is not wholly in the window (${b.box.join(',')})`)
+    else if (!b.onTop) out.push(`${name} is covered at its centre`)
+  }
+  if (t.pageSideways) out.push('the page scrolls sideways')
+  return out
+}
+const EXPORT_LANGS = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 const DOCK_WINDOWS = [1880, 1906, 1920, 1960, 1978, 2000, 2560]
 try {
   // THE DOCK SWEEP: Normal and Larger text, the windows either side of where the card docks at each.
@@ -642,6 +704,27 @@ try {
   }
   await blindPage.close()
 
+  // THE EXPORT TRAY at the comfort floor, in every language, then its control.
+  for (const lang of EXPORT_LANGS) {
+    const page = await open(FLOOR, `?lang=${lang}`)
+    const t = await page.evaluate(EXPORT_TRAY)
+    if (shots) {
+      const { data } = await page.call('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(shots, `export-tray-${lang}.png`), Buffer.from(data, 'base64'))
+    }
+    await page.close()
+    console.log(`logbook-probe: export tray ${FLOOR.name} ${lang}: ${JSON.stringify(t && { options: t.options, select: t.select, adif: t.adifText })}`)
+    for (const f of exportFaults(t)) red(`export tray, ${FLOOR.name}, ${lang}: ${f}`)
+  }
+  const kindCtl = await open(FLOOR, '?lang=de&control=narrowkind')
+  const kt = await kindCtl.evaluate(EXPORT_TRAY)
+  await kindCtl.close()
+  console.log(`logbook-probe: CONTROL the ADIF-for picker squeezed, ${FLOOR.name}: ${JSON.stringify(kt && kt.options)}`)
+  if (!kt || !kt.picker || !exportFaults(kt).some((f) => /options need .* px and the picker has/.test(f))) {
+    console.error('logbook-probe: CONTROL FAILED — with the ADIF-for picker squeezed the export tray check still passed; it cannot fail')
+    code = code || 1
+  }
+
   // The card's control: at 3440×1440 (where the card docks) the table's useful cap taken off, so the table
   // grows past its useful width beside the card. The dock check must catch it.
   const wideCtl = await open(screenAt(3440, 1440, 100), '?control=uncapped')
@@ -669,7 +752,7 @@ try {
     code = code || 1
   }
   await ctl.close()
-  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, a 20,000-contact log stays virtualised; the uncapped table beside the card, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
+  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, a 20,000-contact log stays virtualised, the Export tray's ADIF-for picker and Export ADIF fit the comfort floor in every language; the squeezed picker, the uncapped table beside the card, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

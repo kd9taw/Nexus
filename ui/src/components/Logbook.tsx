@@ -657,6 +657,10 @@ export function Logbook({
   // Export date range (#98) — "YYYY-MM-DD" UTC or '' = unbounded. Both empty = whole log.
   const [exportFrom, setExportFrom] = useState('')
   const [exportTo, setExportTo] = useState('')
+  // Which ADIF the whole-log and selected-rows exports write (#600): the full backup unless the
+  // operator picks a file for another logging program. Not remembered: every visit starts on the
+  // backup, the file that loses nothing.
+  const [forOtherLogger, setForOtherLogger] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   // The file the import preview is open on.
   const [importFile, setImportFile] = useState<{ text: string; name: string } | null>(null)
@@ -2638,13 +2642,24 @@ export function Logbook({
               aria-invalid={exportToBad}
             />
           </label>
+          <label className="log-export-range" title={t('logbook.export.kind.title')}>
+            <span>{t('logbook.export.kind.label')}</span>
+            <select
+              className="settings-input log-export-kind"
+              value={forOtherLogger ? 'otherLogger' : 'backup'}
+              onChange={(e) => setForOtherLogger(e.target.value === 'otherLogger')}
+            >
+              <option value="backup">{t('logbook.export.kind.backup')}</option>
+              <option value="otherLogger">{t('logbook.export.kind.otherLogger')}</option>
+            </select>
+          </label>
           <button
             type="button"
             className="export-btn"
             disabled={logSize === 0 || exportRangeBad}
             onClick={() =>
               withErrorToast(async () => {
-                const exported = await exportGeneralLog('adif', exportFrom, exportTo)
+                const exported = await exportGeneralLog('adif', exportFrom, exportTo, forOtherLogger)
                 const text = exported.text
                 // Count what the file actually holds — with a date range the log length lies.
                 const n = (text.match(/<eor>/gi) ?? []).length
@@ -2677,7 +2692,7 @@ export function Logbook({
             disabled={picked.size === 0}
             onClick={() =>
               withErrorToast(async () => {
-                const exported = await exportSelectedLog([...picked])
+                const exported = await exportSelectedLog([...picked], forOtherLogger)
                 const text = exported.text
                 const n = (text.match(/<eor>/gi) ?? []).length
                 if (n === 0) {

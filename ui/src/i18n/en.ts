@@ -1607,6 +1607,13 @@ export const EN = {
   'logbook.export.to.title': 'Export only QSOs on/before this UTC date (empty = to the end)',
   'logbook.export.rangeInvalid':
     'Enter the date range in UTC ({{date}}), or leave the boxes blank for the whole log.',
+  // Which ADIF the whole-log and selected-rows exports write (#600): the full file that loads
+  // back into Nexus, or standard fields only for another logging program.
+  'logbook.export.kind.label': 'ADIF for',
+  'logbook.export.kind.title':
+    "Which file the whole-log and selected-rows ADIF exports write. Nexus (full backup): every field, Nexus's own included, so it loads back into Nexus with nothing lost. Another logging program: standard ADIF fields only, so a logger that does not know Nexus's own fields has none to warn about. That file leaves out your private notes and Nexus's upload status; loaded back into Nexus, it adds no duplicates.",
+  'logbook.export.kind.backup': 'Nexus (full backup)',
+  'logbook.export.kind.otherLogger': 'Another logging program',
   'logbook.export.adif.label': 'Export ADIF',
   'logbook.export.adif.title': 'Save the whole logbook as an ADIF file in your Downloads folder',
   'logbook.export.adif.titleRange':
