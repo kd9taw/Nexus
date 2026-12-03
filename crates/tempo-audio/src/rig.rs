@@ -3300,6 +3300,9 @@ impl Drop for Rig {
 }
 
 #[cfg(test)]
+mod proptests;
+
+#[cfg(test)]
 mod tests {
     /// ⛔ WHILE THE CI-V DAEMON'S SELECTION MAY STAND ON SUB, NO KEY-DOWN GOES OUT ON ANY LINE:
     /// not VOX (whose key is the audio that follows), not a serial RTS/DTR line (not even opened),
