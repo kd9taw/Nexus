@@ -177,6 +177,47 @@ test('the desktop shard table deals every scenario exactly once', () => {
   assert.ok(dealProblems(stranger).includes(`${second} is dealt but not in DESKTOP_ALL`), dealProblems(stranger).join('; '));
 });
 
+// CI runs the stop-visibility probe as two halves by view: scripts/browser-probe hands stopvisible1 and stopvisible2
+// each a STOPVIS_VIEWS list typed by hand, and the probe runs whatever of its VIEWS those name, refusing none. So a view
+// added to VIEWS, or one renamed there, would run in neither half with both still PASS. The two lists are one fact
+// stated twice: together they must be VIEWS, each view in exactly one half.
+const STOPVIS = path.join(ROOT, 'ui', 'probe', 'stopvisible-probe.mjs');
+function stopvisSplit(probeText, stopvisText) {
+  const halves = [...probeText.matchAll(/^\s*\[ "\$DESKTOP" = (stopvisible\d+) \] && STOPVIS_VIEWS='([^']*)'/gm)]
+    .map(m => ({ name: m[1], views: m[2].split(',').map(s => s.trim()) }));
+  const block = stopvisText.match(/^const VIEWS = \[([\s\S]*?)\]\]$/m);
+  assert.ok(block, 'ui/probe/stopvisible-probe.mjs must declare `const VIEWS = [[label, route], ...]`');
+  return { halves, views: [...block[1].matchAll(/\['([^']*)',\s*'[^']*'/g)].map(m => m[1]) };
+}
+function splitProblems({ halves, views }) {
+  const seen = new Map();
+  halves.forEach(h => h.views.forEach(v => seen.set(v, [...(seen.get(v) ?? []), h.name])));
+  return [
+    ...(halves.length === 2 ? [] : [`${halves.length} stopvisible halves, not 2`]),
+    ...views.filter(v => !seen.has(v)).map(v => `view ${v} is in no stopvisible half`),
+    ...[...seen].filter(([, at]) => at.length > 1).map(([v, at]) => `view ${v} is in ${at.join(' and ')}`),
+    ...[...seen.keys()].filter(v => !views.includes(v)).map(v => `view ${v} is not in the probe's VIEWS`),
+  ];
+}
+test('the two stop-visibility halves run every view of the probe exactly once', () => {
+  const split = stopvisSplit(fs.readFileSync(PROBE, 'utf8'), fs.readFileSync(STOPVIS, 'utf8'));
+  assert.ok(split.views.length > 1, `the probe's VIEWS parsed to ${split.views.length} label(s)`);
+  assert.deepEqual(splitProblems(split), []);
+  // The controls, each on a copy of the real lists: a view dropped from a half, a view the probe does not have
+  // (a rename), and a view in both halves must each be named.
+  const [h1, h2] = split.halves;
+  const dropped = h2.views[h2.views.length - 1];
+  const omit = { views: split.views, halves: [h1, { ...h2, views: h2.views.slice(0, -1) }] };
+  assert.ok(splitProblems(omit).includes(`view ${dropped} is in no stopvisible half`), `a dropped ${dropped} must be named: ${splitProblems(omit)}`);
+  const bogus = { views: split.views, halves: [h1, { ...h2, views: [...h2.views, 'Bogus'] }] };
+  assert.ok(splitProblems(bogus).includes("view Bogus is not in the probe's VIEWS"), `a bogus view must be named: ${splitProblems(bogus)}`);
+  const twice = { views: split.views, halves: [h1, { ...h2, views: [...h2.views, h1.views[0]] }] };
+  assert.ok(splitProblems(twice).includes(`view ${h1.views[0]} is in ${h1.name} and ${h2.name}`), splitProblems(twice).join('; '));
+  // And a view added to the probe's VIEWS (a new cockpit) with neither half updated.
+  const added = { views: [...split.views, 'New'], halves: split.halves };
+  assert.ok(splitProblems(added).includes('view New is in no stopvisible half'), splitProblems(added).join('; '));
+});
+
 // One job's text out of ci.yml, from its id to the next job's.
 const jobText = (yaml, id) => {
   const start = yaml.indexOf(`\n  ${id}:\n`);

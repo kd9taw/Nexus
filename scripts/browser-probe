@@ -644,8 +644,8 @@ fi
 
 # CI's desktop shard: this script once per scenario, in series (each probe starts its own Vite server
 # and Chrome, so two at once on a 4-core runner would race each other's frames). A red does not stop
-# the shard: the run must name every red scenario, not the first. Ten minutes each is twice the
-# slowest probe's local time; a probe past it is hung, and is ended (exit 124) so the rest still run.
+# the shard: the run must name every red scenario, not the first. Each probe has a time cap
+# (PROBE_CAP_S, below); a probe past it is taken as hung, and is ended (exit 124) so the rest still run.
 if [ -n "$DSHARD" ]; then
   ART="${DESKTOP_PROBE_ARTIFACTS:-}"
   [ -z "$ART" ] || mkdir -p "$ART" || exit 2
@@ -664,10 +664,15 @@ if [ -n "$DSHARD" ]; then
   # loaded runner; keep the cap at least half again above the slowest probe in the list above.
   # Since the Tab walk came to cover every keyboard cockpit (2026-11-22) stopvisible takes about
   # 1000 s alone on the development box (its rows finish at 860-880 s), past the 900 s cap.
-  # With the Simple layout's rows (2026-12-01) it is about 1540 s on CI, past the 1500 s cap, so the cap is 1800 s:
-  # all it can be while a hung stopvisible plus the rest of its shard (about 230 s) and the job's setup still end
-  # inside the job's 40-minute cap, so the shard names its reds rather than being cancelled.
-  PROBE_CAP_S=1800
+  # With the Simple layout's rows (2026-12-01) it was about 1540 s on CI, past the 1500 s cap, so the cap went to 1800 s.
+  # Since the deal by name (2026-12-03) CI runs stopvisible as two halves of about 900 s each, and the slowest probe
+  # is shell, about 1320 s, a shard alone; half again above it is 1980 s, so that is the cap. The rule protects the
+  # common failure: a live probe slowed by a loaded runner ended as a red. The price is a rarer one: a probe that truly
+  # hangs ends inside the job's 40-minute cap, and the shard still names its reds, only while the rest of its shard and
+  # the setup fit in the other ~400 s; in a fuller shard the job's own cap cancels the run, and the log's open
+  # "browser-probe --desktop <name>" group still names the probe that hung (no cap under 1980 s would avoid that for
+  # most shards, which run about 1300 s each). When shell outgrows this, split it by part rather than raise the cap.
+  PROBE_CAP_S=1980
   red=()
   for s in "${mine[@]}"; do
     t0=$SECONDS
