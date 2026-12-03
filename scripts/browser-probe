@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|reportdialog
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -148,6 +148,15 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         its folders, reader, account and session controls on screen, in
                         each state, and a covered control seen as covered
                         (ui/probe/mail-probe.mjs)
+  --desktop reportdialog Help ▸ Report a problem over the shell's bars, Stop TX
+                        transmitting: at 1366×768, 1024×768, 900×600 and 1366×768 at
+                        175 % in English and German a click where Stop TX is drawn stops
+                        once with the dialog left open, and Esc stops once and then closes
+                        it; at 1024×768 and 900×600 in German and Russian every control of
+                        both steps is reached, no label is cut and the action row is whole.
+                        Controls: no stop layer (the click must stop nothing), and an action
+                        row forced past the dialog (must not come back whole)
+                        (ui/probe/reportdialog-probe.mjs; it builds nothing)
   --desktop jtty        the JTTY screen (the real cockpit) at the CORE screens:
                         the dock's Messages box, Edit keys and the eight
                         F-keys (and, while editing, the eight key boxes and Defaults)
@@ -587,7 +596,7 @@ USAGE
 #   9 1471 s: radioframe 492, boardedit 469, txmeterspane 286, seamdrag 124, freeboard 56, activation 44
 # boardeditwide is an ESTIMATE: both attempts were cancelled while it ran (at least 404 s), so it is counted as 600 s;
 # re-cut its shard from its first complete CI time. A new probe goes at the END (it changes no other probe's shard)
-# until the next re-cut. `mail` and `simplestop` are APPENDED.
+# until the next re-cut. `mail` and `simplestop` are APPENDED, and so is `reportdialog` (after boardedit4k).
 # MOVED 2026-12-01: header trades places with txmeters, and logbook with rosterdbl. The Simple layout gave stopvisible
 # a Simple row for every cockpit, and on main's first CI run with it (3111711b7, run 46599175404) it ran past the then
 # 1500 s cap at about 1540 s (1032 s before), making shard 1 about 34 minutes and shard 0 21. From that run's times,
@@ -605,7 +614,7 @@ DESKTOP_ALL=(shell stopvisible radioframestage menustop toastcorner digishell bo
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k)
+  mail simplestop boardedit4k reportdialog)
 
 SCENARIO='stream'
 SHARD=''
@@ -706,6 +715,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = atu ] && exec node "$ROOT/ui/probe/atu-probe.mjs"
   [ "$DESKTOP" = jtty ] && exec node "$ROOT/ui/probe/jtty-probe.mjs"
   [ "$DESKTOP" = mail ] && exec node "$ROOT/ui/probe/mail-probe.mjs"
+  [ "$DESKTOP" = reportdialog ] && exec node "$ROOT/ui/probe/reportdialog-probe.mjs"
   [ "$DESKTOP" = waterfalls ] && exec node "$ROOT/ui/probe/waterfalls-probe.mjs"
   [ "$DESKTOP" = txmeters ] && exec node "$ROOT/ui/probe/txmeters-probe.mjs"
   [ "$DESKTOP" = txmeterspane ] && exec node "$ROOT/ui/probe/txmeterspane-probe.mjs"
