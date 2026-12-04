@@ -405,6 +405,8 @@ export const JA: PartialCatalog = {
   "remote.approval.bodyAgain": "このブラウザーは以前に承認されていますが、ここで再度承認するまでライブを開始できません。ライブ中は、ここと同じようにこの局を操作できます（送信を含む）。このキーがブラウザーに表示されているキーと一致する場合にだけ承認してください：{{key}}。",
   "remote.approval.computerTitle": "「{{computer}}」にこの局の操作を許可しますか？",
   "remote.approval.computerBody": "あなたの Remote アカウントでサインインした {{platform}} の Nexus が、インターネット経由でこの局をここと同じように操作すること（送信を含む）を求めています。このキーがそのコンピューターの Nexus に表示されているキーと一致する場合にだけ承認してください：{{key}}。",
+  "remote.approval.guestBody": "あなたが招待した {{mailbox}} としてサインインしたブラウザーが、この局をライブで見て、ここと同じように操作すること（送信を含む）を求めています。このキーがブラウザーに表示されているキーと一致する場合にだけ承認してください：{{key}}。",
+  "remote.approval.guestComputerBody": "あなたが招待した {{mailbox}} としてサインインした {{platform}} の Nexus が、インターネット経由でこの局をここと同じように操作すること（送信を含む）を求めています。このキーがそのコンピューターの Nexus に表示されているキーと一致する場合にだけ承認してください：{{key}}。",
   "remote.approval.computerBodyAgain": "{{platform}} の Nexus は以前に承認されていますが、ここで再度承認するまで接続できません。接続中は、ここと同じようにこの局を操作できます（送信を含む）。このキーがそのコンピューターの Nexus に表示されているキーと一致する場合にだけ承認してください：{{key}}。",
   "remote.approval.deny": "拒否",
   "remote.approval.heldTitle": "{{device}} に送信を許可しますか？",

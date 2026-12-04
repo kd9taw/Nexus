@@ -8178,6 +8178,8 @@ export const ZH_HANT: PartialCatalog = {
   "remote.approval.bodyAgain": "此瀏覽器此前已獲批准，但需在此重新批准後才能串流。串流時它可像你在此一樣操作該台站，包括發射。僅當該金鑰與瀏覽器顯示的金鑰一致時才批准：{{key}}。",
   "remote.approval.computerTitle": "允許 {{computer}} 操作該台站？",
   "remote.approval.computerBody": "{{platform}} 上登入了你遠端帳戶的 Nexus 請求透過網際網路像你在此一樣操作該台站，包括發射。僅當該金鑰與那台電腦上 Nexus 顯示的金鑰一致時才批准：{{key}}。",
+  "remote.approval.guestBody": "一個以你邀請的 {{mailbox}} 登入的瀏覽器請求串流該台站，並像你在此一樣操作它，包括發射。僅當該金鑰與瀏覽器顯示的金鑰一致時才批准：{{key}}。",
+  "remote.approval.guestComputerBody": "{{platform}} 上以你邀請的 {{mailbox}} 登入的 Nexus 請求透過網際網路像你在此一樣操作該台站，包括發射。僅當該金鑰與那台電腦上 Nexus 顯示的金鑰一致時才批准：{{key}}。",
   "remote.approval.computerBodyAgain": "{{platform}} 上的 Nexus 此前已獲批准，但需在此重新批准後才能連線。連線後它可像你在此一樣操作該台站，包括發射。僅當該金鑰與那台電腦上 Nexus 顯示的金鑰一致時才批准：{{key}}。",
   "remote.approval.deny": "拒絕",
   "remote.approval.heldTitle": "允許 {{device}} 發射？",

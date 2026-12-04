@@ -498,6 +498,8 @@ export const EN = {
   "remote.approval.bodyAgain": "This browser was approved before, but it can’t stream until you approve it again here. When it streams, it can operate this station as you would here, transmit included. Approve it only if this key matches the one the browser shows: {{key}}.",
   "remote.approval.computerTitle": "Let {{computer}} operate this station?",
   "remote.approval.computerBody": "Nexus on {{platform}}, signed in to your Remote account, asks to operate this station over the internet as you would here, transmit included. Approve it only if this key matches the one Nexus shows on that computer: {{key}}.",
+  "remote.approval.guestBody": "A browser signed in as {{mailbox}}, whom you invited, asks to stream this station and operate it as you would here, transmit included. Approve it only if this key matches the one the browser shows: {{key}}.",
+  "remote.approval.guestComputerBody": "Nexus on {{platform}}, signed in as {{mailbox}}, whom you invited, asks to operate this station over the internet as you would here, transmit included. Approve it only if this key matches the one Nexus shows on that computer: {{key}}.",
   "remote.approval.computerBodyAgain": "Nexus on {{platform}} was approved before, but it can’t connect until you approve it again here. Connected, it can operate this station as you would here, transmit included. Approve it only if this key matches the one Nexus shows on that computer: {{key}}.",
   "remote.approval.deny": "Deny",
   "remote.approval.heldTitle": "Allow {{device}} to transmit?",

@@ -8374,6 +8374,8 @@ export const IT: PartialCatalog = {
   "remote.approval.bodyAgain": "Questo browser era già stato approvato, ma non può fare streaming finché non lo approvi di nuovo qui. In streaming può operare questa stazione come faresti qui, trasmissione inclusa. Approvalo solo se questa chiave corrisponde a quella mostrata dal browser: {{key}}.",
   "remote.approval.computerTitle": "Consentire a {{computer}} di operare questa stazione?",
   "remote.approval.computerBody": "Nexus su {{platform}}, collegato al tuo account Remote, chiede di operare questa stazione via internet come faresti qui, trasmissione inclusa. Approvalo solo se questa chiave corrisponde a quella mostrata da Nexus su quel computer: {{key}}.",
+  "remote.approval.guestBody": "Un browser collegato come {{mailbox}}, che hai invitato, chiede lo streaming di questa stazione e di operarla come faresti qui, trasmissione inclusa. Approvalo solo se questa chiave corrisponde a quella mostrata dal browser: {{key}}.",
+  "remote.approval.guestComputerBody": "Nexus su {{platform}}, collegato come {{mailbox}}, che hai invitato, chiede di operare questa stazione via internet come faresti qui, trasmissione inclusa. Approvalo solo se questa chiave corrisponde a quella mostrata da Nexus su quel computer: {{key}}.",
   "remote.approval.computerBodyAgain": "Nexus su {{platform}} era già stato approvato, ma non può connettersi finché non lo approvi di nuovo qui. Una volta connesso, può operare questa stazione come faresti qui, trasmissione inclusa. Approvalo solo se questa chiave corrisponde a quella mostrata da Nexus su quel computer: {{key}}.",
   "remote.approval.deny": "Rifiuta",
   "remote.approval.heldTitle": "Consentire a {{device}} di trasmettere?",

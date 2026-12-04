@@ -120,6 +120,9 @@ export function RemoteApprovalPrompt() {
   const platform = device?.platform ? PLATFORM_NAMES[device.platform] : ''
   // Approved before, here: never a device added by its sign-in that waits for its first Approve here.
   const again = !!device && device.approved === 1 && !waitsForApprove(status, device.id)
+  // Someone invited, as the station places the device in its Devices list: named, never "your account". Their
+  // every new device waits for this one Approve, as the owner's own do.
+  const guest = device ? status?.deviceRows?.find(row => row.listed.includes(device.id))?.guest ?? null : null
   return <Dialog
     open={!!device}
     // Escape and a click outside: closed, and nothing answered. The request stays in Settings.
@@ -131,9 +134,11 @@ export function RemoteApprovalPrompt() {
       : t('remote.approval.heldBody', { key: fingerprint })
       : isNative(device) ? again
       ? t('remote.approval.computerBodyAgain', { platform, key: fingerprint })
+      : guest ? t('remote.approval.guestComputerBody', { platform, mailbox: guest, key: fingerprint })
       : t('remote.approval.computerBody', { platform, key: fingerprint })
       : again
         ? t('remote.approval.bodyAgain', { key: fingerprint })
+        : guest ? t('remote.approval.guestBody', { mailbox: guest, key: fingerprint })
         : t('remote.approval.body', { key: fingerprint })}
     className="remote-approval"
   >

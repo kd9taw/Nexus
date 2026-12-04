@@ -8176,6 +8176,8 @@ export const ZH: PartialCatalog = {
   "remote.approval.bodyAgain": "此浏览器此前已获批准，但需在此重新批准后才能串流。串流时它可像你在此一样操作该台站，包括发射。仅当该密钥与浏览器显示的密钥一致时才批准：{{key}}。",
   "remote.approval.computerTitle": "允许 {{computer}} 操作该台站？",
   "remote.approval.computerBody": "{{platform}} 上登录了你远程账户的 Nexus 请求通过互联网像你在此一样操作该台站，包括发射。仅当该密钥与那台电脑上 Nexus 显示的密钥一致时才批准：{{key}}。",
+  "remote.approval.guestBody": "一个以你邀请的 {{mailbox}} 登录的浏览器请求串流该台站，并像你在此一样操作它，包括发射。仅当该密钥与浏览器显示的密钥一致时才批准：{{key}}。",
+  "remote.approval.guestComputerBody": "{{platform}} 上以你邀请的 {{mailbox}} 登录的 Nexus 请求通过互联网像你在此一样操作该台站，包括发射。仅当该密钥与那台电脑上 Nexus 显示的密钥一致时才批准：{{key}}。",
   "remote.approval.computerBodyAgain": "{{platform}} 上的 Nexus 此前已获批准，但需在此重新批准后才能连接。连接后它可像你在此一样操作该台站，包括发射。仅当该密钥与那台电脑上 Nexus 显示的密钥一致时才批准：{{key}}。",
   "remote.approval.deny": "拒绝",
   "remote.approval.heldTitle": "允许 {{device}} 发射？",
