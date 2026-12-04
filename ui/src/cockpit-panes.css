@@ -782,6 +782,25 @@
   max-width: 65em;
   --txstrip-meters-col-floor: min-content;
 }
+/* THE STRIP'S TX STATE (CockpitTxStrip's caption, `.cq-statecap`): ONE WIDTH THROUGH THE TX CYCLE. At its words' own
+   widths "▼ Receiving" and "▲ TRANSMITTING" were 106 and 146 px, and every key and unkey handed the difference to
+   the zero-basis cells after it (the alarm, the readout, the meters), so Phone's needle faces changed size on every
+   over (416 → 392 px at 1600×900; operator, 2026-12-04: stop it). A floor in em of the caption's own text, wide
+   enough for the longest of the words an over switches between (TX off, receiving, transmitting) in all nine
+   catalogues: Italian's "▲ IN TRASMISSIONE" measured 13.2em in Chrome, its padding and border included; 14em leaves
+   a platform's wider font its slack. A floor, never a width: a word wider than it grows the box rather than being
+   cut. "No TX on this connection" (up to 21.8em, Italian) is wider and is left to grow: nothing here keys while it
+   shows, and holding every strip at its width would take 100 px or more from the cells after it on every screen.
+   FT's caption stands in its own fixed box (OperateQsoStrip) and does not take this class.
+   FROM md UP ONLY (operator, 2026-12-04): on xs and sm, under the comfort floor, styles.css sets the floor's token
+   (`--txstrip-state-floor`) to 0 and the caption is its word's own width again, changing with the TX cycle there. At
+   1366×768 @125 % (1092×614, sm) the floor put RTTY's readout on a second line of the strip, and its frame scrolled
+   24 px further than 1.21.0's (rttyfit). A token, because a [data-viewport] selector here would not be flat. */
+.cockpit-txstrip-state {
+  box-sizing: border-box;
+  min-width: var(--txstrip-state-floor, 14em);
+  text-align: center;
+}
 /* THE STRIP'S WAY TO THE LARGE TX METERS PANE (components/TxMeters `TxMetersPaneToggle`): after the meters
    cell, its own width, so the cell's zero basis pays for it and no control moves. It opens a readout
    and neither keys nor stops anything. */

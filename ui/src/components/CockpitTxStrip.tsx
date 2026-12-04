@@ -266,7 +266,7 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
       {/* A connection that transmits nothing says so here, with its reason on hover, rather
           than "receiving" over a TX that cannot key. A key the radio itself holds still lights
           the sign: what is on the air is shown first. */}
-      <span className={`cq-statecap ${lit ? 'tx' : radio.txRefusal ? 'off' : radio.txEnabled ? 'rx' : 'off'}`}
+      <span className={`cq-statecap cockpit-txstrip-state ${lit ? 'tx' : radio.txRefusal ? 'off' : radio.txEnabled ? 'rx' : 'off'}`}
         title={!lit && radio.txRefusal ? radio.txRefusal : !lit && catOff === 'lost' ? t('settings.rigControl.catSilentTxOff') : !lit && catOff === 'back' ? t('settings.rigControl.catBackTxOff') : undefined}>
         {lit
           ? t('operate.strip.state.transmitting')

@@ -19165,6 +19165,13 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='xs'] {
   --space-scale: 0.86;
 }
+/* Under the comfort floor the transmit strip's TX-state caption takes its word's own width: its floor
+   (cockpit-panes.css `.cockpit-txstrip-state`) is from md up only, and on these tiers it would put RTTY's
+   readout on a second line of the strip. A token, so the structural sheet keeps its flat selectors. */
+[data-viewport='sm'],
+[data-viewport='xs'] {
+  --txstrip-state-floor: 0px;
+}
 
 /* Whole-shell narrow collapse, keyed on EFFECTIVE width (sm/xs = effW < 1100),
    not a raw @media. The old `@media (max-width: 900px)` measured the UNZOOMED

@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { chainOf, parseRules, winnerAt, type Mode } from '../cssCascade'
+import { chainOf, parseRules, tokensAt, winnerAt, type Mode } from '../cssCascade'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { OperateQsoStrip } from './OperateQsoStrip'
 import { TxMeters } from './TxMeters'
@@ -353,5 +353,27 @@ describe('the dial is drawn to its own shape', () => {
     // No CSS transform competes with the attribute (a CSS one would win over it, engine by engine).
     expect(win(line, 'transform')).toBeNull()
     expect(win(line, 'transform-origin')).toBeNull()
+  })
+})
+
+describe('the TX strip’s state caption: one width through the TX cycle from md up (#613)', () => {
+  // Its floor is a length in em of its own text, wide enough for the longest of its over words in all nine
+  // catalogues (cockpit-panes.css `.cockpit-txstrip-state`). Below md (under the comfort floor) it takes its word's
+  // own width: there the floor put RTTY's readout on a second line of the strip (rttyfit, 1366×768 @125 %).
+  const caption = (vp: string) =>
+    render(
+      <div data-viewport={vp}>
+        <CockpitTxStrip radio={IDLE} onStopTx={() => {}} />
+      </div>,
+    ).container.querySelector('.cq-statecap')!
+  it.each(['md', 'lg', 'xl', 'xxl', 'xxxl'])('at %s the caption keeps its floor', (vp) => {
+    const cap = caption(vp)
+    expect(win(cap, 'min-width')).toBe('var(--txstrip-state-floor, 14em)')
+    expect(tokensAt(RULES, MODE, chainOf(cap)).get('--txstrip-state-floor')).toBeUndefined()
+  })
+  it.each(['xs', 'sm'])('at %s the caption is its word’s own width', (vp) => {
+    const cap = caption(vp)
+    expect(win(cap, 'min-width')).toBe('var(--txstrip-state-floor, 14em)')
+    expect(tokensAt(RULES, MODE, chainOf(cap)).get('--txstrip-state-floor')).toBe('0px')
   })
 })

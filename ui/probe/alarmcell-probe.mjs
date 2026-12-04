@@ -76,8 +76,10 @@ const LOCALES = process.env.ALARMCELL_LOCALES ? process.env.ALARMCELL_LOCALES.sp
 const ALARM = { id: 1, text: 'High SWR: 3.2:1 — transmit was stopped', radioId: 1, radioName: 'IC-7300', atMs: Date.UTC(2026, 10, 8, 14, 22, 33) }
 /** ALARMCELL_OUT=<file> writes every row's measures, every transmit control's box with them, for a before/after diff. */
 const OUT = process.env.ALARMCELL_OUT ?? null
-const NO_HEIGHT = '.ch-txalarm{height:auto!important}.cockpit-txstrip-readout-alarm{height:auto!important}'
-// Where the digital strip's readout stands on a line of its own, so its missing height moves Stop TX (measured).
+// Where the digital strip's readout stands on a line of its own, so its missing height moves Stop TX (measured). With the
+// TX-state caption at its words' own width (`.cockpit-txstrip-state` floor off), as the strip was when these were measured:
+// at its 14em floor the caption shares the readout's line at 514×342, and the plant there moved nothing.
+const NO_HEIGHT = '.ch-txalarm{height:auto!important}.cockpit-txstrip-readout-alarm{height:auto!important}.cockpit-txstrip-state{min-width:0!important}'
 const CONTROL = [['SSTV', 'sstv', '100', 'en', [514, 342]], ['JTTY', 'jtty', '100', 'de', [514, 342]]]
 const UNPAINTED = '.ch-txalarm-text,.ftstrip-note-words{visibility:hidden!important}'
 const REACH_CONTROL = ['FT', 'operate', '100', 'en', [514, 342]]
