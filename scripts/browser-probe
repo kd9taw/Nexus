@@ -617,10 +617,12 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
 #    7 1300: radioframestage 1005, journeys 165, radiosetup 79, headheight 51
 #    8 1299: stopvisible1 880, sstvlayout 257, logwaiting 112, atu 50
 #    9 1299: overlaystop 641, topbarnow 355, firstrun 175, profiles 72, besttimes 56
-#   10 1299: digishell 628, satstop 362, logbook 184, freestage 70, perf 55
-#   11 1297: menustop 1031, boardedit4k 135, txmeters 85, aprsmap 46
-#   12 1296: toastcorner 680, waterfalls 317, boardeditlangs 167, recallcard 86, activation 46
-#   13 1294: radioframe 570, simplestop 401, areamenu 233, freeboard 61, satblur 29
+#   10 1344: digishell 628, satstop 362, logbook 184, freestage 70, perf 55, reportdialog 45*
+#   11 1358: menustop 1031, boardedit4k 135, txmeters 85, cardcell 61*, aprsmap 46
+#   12 1375: toastcorner 680, waterfalls 317, boardeditlangs 167, recallcard 86, wheeltune 79*, activation 46
+#   13 1425: radioframe 570, simplestop 401, areamenu 233, scopehead 131*, freeboard 61, satblur 29
+# * placed after the cut, each into the lightest list, longest first, at ONE local run's time on the build box (no CI
+#   time yet): re-cut from CI's own times when they have runs there.
 # shell is a shard on its own and sets the floor: when it grows, split it by part as radioframe and boardedit are.
 DESKTOP_SHARDS=(
   "shell"
@@ -633,10 +635,10 @@ DESKTOP_SHARDS=(
   "radioframestage journeys radiosetup headheight"
   "stopvisible1 sstvlayout logwaiting atu"
   "overlaystop topbarnow firstrun profiles besttimes"
-  "digishell satstop logbook freestage perf"
-  "menustop boardedit4k txmeters aprsmap"
-  "toastcorner waterfalls boardeditlangs recallcard activation"
-  "radioframe simplestop areamenu freeboard satblur"
+  "digishell satstop logbook freestage perf reportdialog"
+  "menustop boardedit4k txmeters aprsmap cardcell"
+  "toastcorner waterfalls boardeditlangs recallcard activation wheeltune"
+  "radioframe simplestop areamenu freeboard satblur scopehead"
 )
 
 SCENARIO='stream'
