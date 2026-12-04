@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { scratchDir } from './scratch-dir.mjs';
 
@@ -107,7 +107,8 @@ test('the browser shard matrix and the shard count it passes agree', () => {
 });
 
 // The desktop probes are dealt over a matrix the same way (scripts/browser-probe --desktop-shard
-// <n> <of> takes index % of == n), with the same two statements of one count and the same
+// <n> <of> runs list n of its DESKTOP_SHARDS, and refuses an <of> other than their number or 1),
+// with the same two statements of one count (three, with the table's length) and the same
 // silent failure if they drift: a matrix of three passing <of> 2 runs shard 0 twice and a matrix
 // of two passing <of> 3 runs a third of the probes in no job.
 test('the desktop probe shard matrix and the shard count it passes agree', () => {
@@ -129,6 +130,98 @@ test('the desktop probe shard matrix and the shard count it passes agree', () =>
       'probes would run in no job, or twice',
   );
   assert.deepEqual(shards, shards.map((_, index) => index), 'shards must be 0..n-1 with no gaps');
+  assert.equal(
+    desktopDeal(fs.readFileSync(PROBE, 'utf8')).shards.length,
+    shards.length,
+    'scripts/browser-probe DESKTOP_SHARDS must hold one list of scenario names per matrix shard',
+  );
+});
+
+// The desktop probes are dealt BY NAME: scripts/browser-probe's DESKTOP_SHARDS is one list of scenario names per
+// shard, and DESKTOP_ALL is every scenario --desktop admits. A scenario in no list runs in no CI job with every shard
+// green; one in two lists runs twice; a name in a list that DESKTOP_ALL does not admit is refused by --desktop and
+// turns its shard red. So the lists must hold every admitted scenario exactly once, and nothing else.
+const PROBE = path.join(ROOT, 'scripts', 'browser-probe');
+function desktopDeal(text) {
+  const all = text.match(/^DESKTOP_ALL=\(([^)]*)\)/m);
+  const table = text.match(/^DESKTOP_SHARDS=\(([^)]*)\)/m);
+  assert.ok(all, 'scripts/browser-probe must declare DESKTOP_ALL=( ... )');
+  assert.ok(table, 'scripts/browser-probe must declare DESKTOP_SHARDS=( ... )');
+  const body = table[1].split('\n').map(l => l.replace(/#.*/, '')).join('\n');
+  return {
+    all: all[1].split(/\s+/).filter(Boolean),
+    shards: [...body.matchAll(/"([^"]*)"/g)].map(m => m[1].split(/\s+/).filter(Boolean)),
+  };
+}
+function dealProblems({ all, shards }) {
+  const seen = new Map();
+  shards.forEach((names, i) => names.forEach(n => seen.set(n, [...(seen.get(n) ?? []), i])));
+  return [
+    ...all.filter(n => !seen.has(n)).map(n => `${n} is in no shard`),
+    ...[...seen].filter(([, at]) => at.length > 1).map(([n, at]) => `${n} is in shards ${at.join(' and ')}`),
+    ...[...seen.keys()].filter(n => !all.includes(n)).map(n => `${n} is dealt but not in DESKTOP_ALL`),
+    ...shards.flatMap((names, i) => (names.length ? [] : [`shard ${i} is empty`])),
+  ];
+}
+test('the desktop shard table deals every scenario exactly once', () => {
+  const text = fs.readFileSync(PROBE, 'utf8');
+  const deal = desktopDeal(text);
+  assert.deepEqual(dealProblems(deal), []);
+  // The controls, each on a copy of the real table: the check must name an omission, a duplicate and a stranger.
+  const [first, second] = [deal.shards[0][0], deal.shards[1][0]];
+  const omit = { all: deal.all, shards: deal.shards.map(s => s.filter(n => n !== first)) };
+  assert.ok(dealProblems(omit).includes(`${first} is in no shard`), `an omitted ${first} must be named: ${dealProblems(omit)}`);
+  const twice = { all: deal.all, shards: deal.shards.map((s, i) => (i === 1 ? [...s, first] : s)) };
+  assert.ok(dealProblems(twice).includes(`${first} is in shards 0 and 1`), `a duplicated ${first} must be named: ${dealProblems(twice)}`);
+  const stranger = { all: deal.all.filter(n => n !== second), shards: deal.shards };
+  assert.ok(dealProblems(stranger).includes(`${second} is dealt but not in DESKTOP_ALL`), dealProblems(stranger).join('; '));
+});
+
+// CI runs the stop-visibility probe as two halves by view: scripts/browser-probe hands stopvisible1 and stopvisible2
+// each a STOPVIS_VIEWS list typed by hand, and the probe runs whatever of its VIEWS those name, refusing none. So a view
+// added to VIEWS, or one renamed there, would run in neither half with both still PASS. The two lists are one fact
+// stated twice: together they must be VIEWS, each view in exactly one half. VIEWS is imported, not parsed out of the
+// probe's text, so no way of writing an entry can hide it from this test; the probe itself starts a browser as it
+// loads, so the list lives in a module of its own, and the probe must take it from there.
+const STOPVIS = path.join(ROOT, 'ui', 'probe', 'stopvisible-probe.mjs');
+const STOPVIS_VIEWS = path.join(ROOT, 'ui', 'probe', 'stopvisible-views.mjs');
+async function stopvisSplit(probeText, stopvisText) {
+  const halves = [...probeText.matchAll(/^\s*\[ "\$DESKTOP" = (stopvisible\d+) \] && STOPVIS_VIEWS='([^']*)'/gm)]
+    .map(m => ({ name: m[1], views: m[2].split(',').map(s => s.trim()) }));
+  assert.match(stopvisText, /^import \{ VIEWS \} from '\.\/stopvisible-views\.mjs'$/m,
+    'ui/probe/stopvisible-probe.mjs must take its VIEWS from ./stopvisible-views.mjs');
+  assert.doesNotMatch(stopvisText, /\b(?:const|let|var)\s+VIEWS\b/,
+    'ui/probe/stopvisible-probe.mjs must not declare a VIEWS of its own beside the imported one');
+  const { VIEWS } = await import(pathToFileURL(STOPVIS_VIEWS).href);
+  return { halves, views: VIEWS.map(v => v[0]) };
+}
+function splitProblems({ halves, views }) {
+  const seen = new Map();
+  halves.forEach(h => h.views.forEach(v => seen.set(v, [...(seen.get(v) ?? []), h.name])));
+  return [
+    ...(halves.length === 2 ? [] : [`${halves.length} stopvisible halves, not 2`]),
+    ...views.filter(v => !seen.has(v)).map(v => `view ${v} is in no stopvisible half`),
+    ...[...seen].filter(([, at]) => at.length > 1).map(([v, at]) => `view ${v} is in ${at.join(' and ')}`),
+    ...[...seen.keys()].filter(v => !views.includes(v)).map(v => `view ${v} is not in the probe's VIEWS`),
+  ];
+}
+test('the two stop-visibility halves run every view of the probe exactly once', async () => {
+  const split = await stopvisSplit(fs.readFileSync(PROBE, 'utf8'), fs.readFileSync(STOPVIS, 'utf8'));
+  assert.ok(split.views.length > 1, `the probe's VIEWS parsed to ${split.views.length} label(s)`);
+  assert.deepEqual(splitProblems(split), []);
+  // The controls, each on a copy of the real lists: a view dropped from a half, a view the probe does not have
+  // (a rename), and a view in both halves must each be named.
+  const [h1, h2] = split.halves;
+  const dropped = h2.views[h2.views.length - 1];
+  const omit = { views: split.views, halves: [h1, { ...h2, views: h2.views.slice(0, -1) }] };
+  assert.ok(splitProblems(omit).includes(`view ${dropped} is in no stopvisible half`), `a dropped ${dropped} must be named: ${splitProblems(omit)}`);
+  const bogus = { views: split.views, halves: [h1, { ...h2, views: [...h2.views, 'Bogus'] }] };
+  assert.ok(splitProblems(bogus).includes("view Bogus is not in the probe's VIEWS"), `a bogus view must be named: ${splitProblems(bogus)}`);
+  const twice = { views: split.views, halves: [h1, { ...h2, views: [...h2.views, h1.views[0]] }] };
+  assert.ok(splitProblems(twice).includes(`view ${h1.views[0]} is in ${h1.name} and ${h2.name}`), splitProblems(twice).join('; '));
+  // And a view added to the probe's VIEWS (a new cockpit) with neither half updated.
+  const added = { views: [...split.views, 'New'], halves: split.halves };
+  assert.ok(splitProblems(added).includes('view New is in no stopvisible half'), splitProblems(added).join('; '));
 });
 
 // One job's text out of ci.yml, from its id to the next job's.

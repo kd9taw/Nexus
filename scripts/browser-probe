@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -61,7 +61,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop-shard <n> <of>
                         every --desktop scenario of shard <n> of <of>, one after another,
                         exactly as the desktop-probes CI job runs them: a red does not stop
-                        the rest, and the end names every red. <of> 1 runs them all.
+                        the rest, and the end names every red. Shard <n> is list <n> of
+                        DESKTOP_SHARDS, so <of> is its length (14); <of> 1 runs them all.
                         DESKTOP_PROBE_ARTIFACTS=<dir> keeps each red scenario's log and the
                         last picture of each of its pages there (a green one's are removed).
 
@@ -448,7 +449,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         parked surface or outside the window, Stop TX whole and the frame the one scroller.
                         A box planted over FT's Stop TX, and a fault for each Tab and reveal check, must be
                         caught. STOPVIS_FULL=1 runs every size, scale and language
-                        (ui/probe/stopvisible-probe.mjs; it builds nothing)
+                        (ui/probe/stopvisible-probe.mjs; it builds nothing). CI runs it as two
+                        halves: stopvisible1 (FT, Tempo, Phone, CW, RTTY, PSK, and FT's own guards)
+                        and stopvisible2 (JTTY, SSTV, APRS, JS8, FT in its own window)
   --desktop satstop     the Satellites section in the real app with a track running, at every matrix size, with each
                         tab of the schedule pane shown and with a bird open, in English (German and Russian at the
                         floor, the smallest window and 1080p): the tracking ■ stop is drawn once, in the section
@@ -563,67 +566,61 @@ USAGE
 
 # Every --desktop scenario, and the ONLY list that admits one: a name missing here is refused by
 # --desktop as well, so a new probe cannot be runnable by hand and missing from the desktop-probes CI
-# job, which deals this list round-robin over its shards with --desktop-shard (index % of).
-#
-# THE ORDER IS THE DEAL. Sorting slowest first stopped balancing once a few probes came to dominate:
-# on 2026-11-16 the three CI shards were 21, 23-25 and 30-33 minutes. The order below is four
-# shards' worth of probes, each shard's slowest first, interleaved so that index % 4 hands shard n
-# its own column back, and the columns were cut from each probe's slowest CI time over three runs
-# that day (seconds): stopvisible 593, toastcorner 447, digishell 433, topbar 361, alarmcell 316,
-# header 261, txmeterspane 252, sstvlayout 228, waterfalls 210, opchip 143, journeys 117,
-# stopabove 109, laptopfit 107, logbook 95, topbarnow 94, menustop 94, recallcard 90, txmeters 67,
-# firstrun 66, rttyfit 60, radiosetup 59, logwaiting 58, profiles 57, ftline 53, besttimes 46,
-# atu 42, radioswitch 36, the rest 11-30. That deals 1185-1187 s to each of four shards. With a
-# new probe, or when the shards drift apart again, re-cut the columns from the CI log's
-# "browser-probe: <name> passed in <n> s" lines rather than slotting it in by guess: one probe
-# added mid-list moves every probe after it to another shard.
-# RE-CUT 2026-11-19, when boardsafety grew to about 340 s and space, analog and perf had joined: the columns
-# below are four shards (11, 11, 11 and 10 probes), each shard's slowest first, interleaved so that index % 4
-# hands shard n its own column back. Seconds, from ONE local run of every probe on the build box (scripts/gates
-# --job desktop-probes; boardsafety from its own run; space, analog and perf as their probe's author recorded
-# them): stopvisible 516, toastcorner 419, digishell 397, topbar 349, boardsafety 340, alarmcell 262, header
-# 229, sstvlayout 217, txmeterspane 211, waterfalls 146, journeys 107, opchip 102, laptopfit 91, stopabove 88,
-# topbarnow 86, recallcard 85, logbook 83, menustop 78, analog 76, txmeters 63, overflow 61, space 54, the rest
-# 8-53. That deals 1173-1174 s to each shard. Local times, not CI's: the branch this was cut on had no CI run
-# to read; re-cut from the CI log when it has one.
-# RE-CUT 2026-11-29 into TEN shards (ci.yml's matrix and --desktop-shard <of> move together), from CI run 46345716823
-# on main 6615956cf, both attempts, each probe's slower time ("passed in" or "went red ... after"; seconds). Eight
-# shards cannot hold the 63 probes' 14730 s under the 40-minute cap with room to spare (the best deal is ~1847 s, about
-# 31 minutes each), and shard 2 was cancelled at the cap. Ten deal 1471-1475 s, about 24.5 minutes each. The list
-# below is the ten columns, each shard's slowest first, interleaved so that index % 10 hands shard n its own column
-# (shards 0-2 hold 7 probes, 3-9 hold 6). Per shard:
-#   0 1472 s: shell 1180, txmeters 82, rosterdbl 67, perf 53, contestlog 33, tempotall 33, spots 24
-#   1 1473 s: stopvisible 1028, header 212, logbook 122, besttimes 51, jtty 28, contestsetup 19, rotor 13
-#   2 1473 s: radioframestage 845, alarmcell 290, journeys 145, radiosetup 79, atu 51, aprsmap 36, callcard 27
-#   3 1475 s: menustop 686, satstop 320, areamenu 244, radioframematrix 129, profiles 79, voicenote 17
-#   4 1471 s: toastcorner 670, waterfalls 322, opchip 256, topbarnow 115, freestage 69, clublog 39
-#   5 1473 s: digishell 619, radioframestagecw 400, stopabove 237, logwaiting 94, space 75, headheight 48
-#   6 1475 s: boardeditwide 600, ftdock 403, rttyfit 245, analog 110, recallcard 85, contactcard 32
-#   7 1474 s: boardsafety 541, topbar 436, settings 279, boardeditlangs 93, laptopfit 92, satblur 32
-#   8 1474 s: overlaystop 516, ftline 468, sstvlayout 269, overflow 94, firstrun 80, radioswitch 47
-#   9 1471 s: radioframe 492, boardedit 469, txmeterspane 286, seamdrag 124, freeboard 56, activation 44
-# boardeditwide is an ESTIMATE: both attempts were cancelled while it ran (at least 404 s), so it is counted as 600 s;
-# re-cut its shard from its first complete CI time. A new probe goes at the END (it changes no other probe's shard)
-# until the next re-cut. `mail` and `simplestop` are APPENDED, and so is `reportdialog` (after boardedit4k).
-# MOVED 2026-12-01: header trades places with txmeters, and logbook with rosterdbl. The Simple layout gave stopvisible
-# a Simple row for every cockpit, and on main's first CI run with it (3111711b7, run 46599175404) it ran past the then
-# 1500 s cap at about 1540 s (1032 s before), making shard 1 about 34 minutes and shard 0 21. From that run's times,
-# stopvisible counted at 1545 s, the shards are now (s): 0 1445, 1 1774, 2 1693, 3 1460, 4 1724, 5 1548, 6 1361,
-# 7 1540, 8 1498, 9 1644. No other probe changes shard.
-# GROWN 2026-12-01: boardedit and boardeditwide now drag every handle of two panels a screen to both limits, walk
-# VFO B off and back on, and read the gestures a board takes outside edit mode; boardedit4k is new, at the list's end
-# (so no other probe changes shard). ONE local run each on the build box, beside a full UI suite (seconds): boardedit
-# 709, boardeditwide 664 (it was 465 there before this, against the 600 counted above), boardedit4k 124. By the same
-# ratio CI's shards 6 and 9 grow by some four to five minutes each, inside the 40-minute cap; re-cut from CI's own
-# times when this has a run there.
-# APPENDED 2026-12-02: cardcell (about 30 s locally), at the list's end so no other probe changes shard.
-DESKTOP_ALL=(shell stopvisible radioframestage menustop toastcorner digishell boardeditwide boardsafety overlaystop radioframe
+# job. (One more name is admitted by hand alone: `stopvisible`, the whole stop-visibility probe, which CI
+# runs as its two halves below.) The order here is not the deal; DESKTOP_SHARDS is.
+DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorner digishell boardeditwide boardsafety overlaystop radioframe
   header txmeters alarmcell satstop waterfalls radioframestagecw ftdock topbar ftline boardedit logbook rosterdbl
   journeys areamenu opchip stopabove rttyfit settings sstvlayout txmeterspane perf besttimes radiosetup
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
   mail simplestop boardedit4k cardcell reportdialog)
+
+# THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
+# --desktop-shard <n> <of>. <of> must be the number of lists (14), and ci.yml's matrix is 0..13; scripts/gates.test.mjs
+# holds the three equal and holds the lists to every name of DESKTOP_ALL exactly once. A new probe goes into the
+# lightest list by hand; nothing else moves. (Until 2026-12-03 the deal was DESKTOP_ALL's index % <of>, so a probe
+# inserted mid-list moved every later one to another shard, and the order had to be re-cut each time; at ten shards
+# the slowest stood at 91 % of the job's 40-minute cap.)
+#
+# Cut 2026-12-03 by longest-first (each probe to the lightest list, slowest first) from each probe's slowest
+# "passed in" time over four green CI runs (46978120319, 47002306192, 47025165911, and 47111867907 on main 8a228966e).
+# stopvisible alone was 1532-1695 s, about 70 % of the cap, so it runs as two halves by view (STOPVIS_VIEWS, below),
+# counted from their sections' timestamps in the slowest run's log: stopvisible1 880 s, stopvisible2 892 s. Each
+# half runs the probe's controls of its own; the FT-only guards (the fresh layout, the stop layer) ride with FT in
+# stopvisible1, the pop-out's no-prompt rows with stopvisible2. 18256 probe-seconds; per shard (s), and with a
+# minute of setup about 56-57 % of the cap:
+#    0 1320: shell 1320
+#    1 1312: boardeditwide 727, txmeterspane 308, seamdrag 129, laptopfit 93, callcard 29, spots 26
+#    2 1311: ftdock 464, topbar 437, rttyfit 239, radioframematrix 111, clublog 42, voicenote 18
+#    3 1309: boardedit 771, opchip 305, overflow 115, rosterdbl 67, jtty 29, contestsetup 22
+#    4 1308: stopvisible2 892, settings 253, analog 110, tempotall 39, rotor 14
+#    5 1307: ftline 494, radioframestagecw 428, header 237, space 96, contestlog 33, mail 19
+#    6 1305: boardsafety 652, alarmcell 338, stopabove 231, radioswitch 57, contactcard 27
+#    7 1300: radioframestage 1005, journeys 165, radiosetup 79, headheight 51
+#    8 1299: stopvisible1 880, sstvlayout 257, logwaiting 112, atu 50
+#    9 1299: overlaystop 641, topbarnow 355, firstrun 175, profiles 72, besttimes 56
+#   10 1299: digishell 628, satstop 362, logbook 184, freestage 70, perf 55
+#   11 1297: menustop 1031, boardedit4k 135, txmeters 85, aprsmap 46
+#   12 1296: toastcorner 680, waterfalls 317, boardeditlangs 167, recallcard 86, activation 46
+#   13 1294: radioframe 570, simplestop 401, areamenu 233, freeboard 61, satblur 29
+# shell is a shard on its own and sets the floor: when it grows, split it by part as radioframe and boardedit are.
+DESKTOP_SHARDS=(
+  "shell"
+  "boardeditwide txmeterspane seamdrag laptopfit callcard spots"
+  "ftdock topbar rttyfit radioframematrix clublog voicenote"
+  "boardedit opchip overflow rosterdbl jtty contestsetup"
+  "stopvisible2 settings analog tempotall rotor"
+  "ftline radioframestagecw header space contestlog mail"
+  "boardsafety alarmcell stopabove radioswitch contactcard"
+  "radioframestage journeys radiosetup headheight"
+  "stopvisible1 sstvlayout logwaiting atu"
+  "overlaystop topbarnow firstrun profiles besttimes"
+  "digishell satstop logbook freestage perf"
+  "menustop boardedit4k txmeters aprsmap"
+  "toastcorner waterfalls boardeditlangs recallcard activation"
+  "radioframe simplestop areamenu freeboard satblur"
+)
 
 SCENARIO='stream'
 SHARD=''
@@ -638,7 +635,7 @@ while [ $# -gt 0 ]; do
                 case "$SHARD" in 0|1) ;; *) echo "browser-probe: --shard takes 0 or 1 (CI runs two)" >&2; exit 2 ;; esac ;;
     --no-build) BUILD=0; shift ;;
     --desktop)  [ $# -ge 2 ] || { usage; exit 2; }; DESKTOP="$2"; shift 2
-                case " ${DESKTOP_ALL[*]} " in *" $DESKTOP "*) ;; *) echo "browser-probe: --desktop takes one of: ${DESKTOP_ALL[*]}" >&2; exit 2 ;; esac ;;
+                case " ${DESKTOP_ALL[*]} stopvisible " in *" $DESKTOP "*) ;; *) echo "browser-probe: --desktop takes one of: ${DESKTOP_ALL[*]} stopvisible" >&2; exit 2 ;; esac ;;
     --desktop-shard) [ $# -ge 3 ] || { usage; exit 2; }; DSHARD="$2"; DSHARDS="$3"; shift 3
                 case "$DSHARD/$DSHARDS" in *[!0-9/]*|/*|*/) echo "browser-probe: --desktop-shard takes two numbers, <n> <of>" >&2; exit 2 ;; esac
                 [ "$DSHARDS" -ge 1 ] && [ "$DSHARD" -lt "$DSHARDS" ] || { echo "browser-probe: --desktop-shard $DSHARD $DSHARDS: need 0 <= n < of" >&2; exit 2; } ;;
@@ -664,13 +661,19 @@ fi
 
 # CI's desktop shard: this script once per scenario, in series (each probe starts its own Vite server
 # and Chrome, so two at once on a 4-core runner would race each other's frames). A red does not stop
-# the shard: the run must name every red scenario, not the first. Ten minutes each is twice the
-# slowest probe's local time; a probe past it is hung, and is ended (exit 124) so the rest still run.
+# the shard: the run must name every red scenario, not the first. Each probe has a time cap
+# (PROBE_CAP_S, below); a probe past it is taken as hung, and is ended (exit 124) so the rest still run.
 if [ -n "$DSHARD" ]; then
   ART="${DESKTOP_PROBE_ARTIFACTS:-}"
   [ -z "$ART" ] || mkdir -p "$ART" || exit 2
-  mine=()
-  for i in "${!DESKTOP_ALL[@]}"; do [ $((i % DSHARDS)) = "$DSHARD" ] && mine+=("${DESKTOP_ALL[$i]}"); done
+  # <of> 1 is every scenario; any other <of> is the table's, so a count that drifts from it is refused, not dealt.
+  if [ "$DSHARDS" = 1 ]; then
+    mine=("${DESKTOP_ALL[@]}")
+  elif [ "$DSHARDS" = "${#DESKTOP_SHARDS[@]}" ]; then
+    read -r -a mine <<< "${DESKTOP_SHARDS[$DSHARD]}"
+  else
+    echo "browser-probe: --desktop-shard <of> is ${#DESKTOP_SHARDS[@]} (the lists of DESKTOP_SHARDS) or 1 (all), not $DSHARDS" >&2; exit 2
+  fi
   [ ${#mine[@]} -gt 0 ] || { echo "browser-probe: desktop shard $DSHARD of $DSHARDS selects no scenario" >&2; exit 2; }
   echo "browser-probe: desktop shard $DSHARD of $DSHARDS: ${#mine[@]} of ${#DESKTOP_ALL[@]} scenarios (${mine[*]}) against $("${CHROME_BIN:-google-chrome}" --version 2>/dev/null || echo Chrome)"
   # Each probe is capped to catch a hang, not to race a slow one. The slowest probe's CI time
@@ -678,10 +681,15 @@ if [ -n "$DSHARD" ]; then
   # loaded runner; keep the cap at least half again above the slowest probe in the list above.
   # Since the Tab walk came to cover every keyboard cockpit (2026-11-22) stopvisible takes about
   # 1000 s alone on the development box (its rows finish at 860-880 s), past the 900 s cap.
-  # With the Simple layout's rows (2026-12-01) it is about 1540 s on CI, past the 1500 s cap, so the cap is 1800 s:
-  # all it can be while a hung stopvisible plus the rest of its shard (about 230 s) and the job's setup still end
-  # inside the job's 40-minute cap, so the shard names its reds rather than being cancelled.
-  PROBE_CAP_S=1800
+  # With the Simple layout's rows (2026-12-01) it was about 1540 s on CI, past the 1500 s cap, so the cap went to 1800 s.
+  # Since the deal by name (2026-12-03) CI runs stopvisible as two halves of about 900 s each, and the slowest probe
+  # is shell, about 1320 s, a shard alone; half again above it is 1980 s, so that is the cap. The rule protects the
+  # common failure: a live probe slowed by a loaded runner ended as a red. The price is a rarer one: a probe that truly
+  # hangs ends inside the job's 40-minute cap, and the shard still names its reds, only while the rest of its shard and
+  # the setup fit in the other ~400 s; in a fuller shard the job's own cap cancels the run, and the log's open
+  # "browser-probe --desktop <name>" group still names the probe that hung (no cap under 1980 s would avoid that for
+  # most shards, which run about 1300 s each). When shell outgrows this, split it by part rather than raise the cap.
+  PROBE_CAP_S=1980
   red=()
   for s in "${mine[@]}"; do
     t0=$SECONDS
@@ -770,7 +778,11 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"
   [ "$DESKTOP" = profiles ] && exec node "$ROOT/ui/probe/profiles-probe.mjs"
   [ "$DESKTOP" = sstvlayout ] && exec node "$ROOT/ui/probe/sstvlayout-probe.mjs"
+  # ONE PROBE FILE, THREE NAMES: the whole of it (by hand) is about 70 % of the job's cap on CI, so CI runs it as two
+  # halves by view; between them they run every view's rows and every guard (see DESKTOP_SHARDS).
   [ "$DESKTOP" = stopvisible ] && exec node "$ROOT/ui/probe/stopvisible-probe.mjs"
+  [ "$DESKTOP" = stopvisible1 ] && STOPVIS_VIEWS='FT,Tempo,Phone,CW,RTTY,PSK' exec node "$ROOT/ui/probe/stopvisible-probe.mjs"
+  [ "$DESKTOP" = stopvisible2 ] && STOPVIS_VIEWS='JTTY,SSTV,APRS,JS8,FT pop-out' exec node "$ROOT/ui/probe/stopvisible-probe.mjs"
   [ "$DESKTOP" = satstop ] && exec node "$ROOT/ui/probe/satstop-probe.mjs"
   [ "$DESKTOP" = satblur ] && exec node "$ROOT/ui/probe/satblur-probe.mjs"
   [ "$DESKTOP" = opchip ] && exec node "$ROOT/ui/probe/opchip-probe.mjs"

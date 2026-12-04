@@ -75,6 +75,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
 import { BELOW_FLOOR, FLOOR_150, LAPTOP, MATRIX, UHD, UHD_200, UW5K, UWQHD } from './sizes.mjs'
+import { VIEWS } from './stopvisible-views.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -82,12 +83,6 @@ const STUB_SRC = join(UI, 'probe', 'waterfalls-api.ts')
 const STUB_API = join(UI, 'probe', '__stopvisible-api.ts')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-/** [label, route]. Tempo is the `chat` view. */
-const VIEWS = [['FT', 'operate'], ['Tempo', 'chat'], ['Phone', 'phone'], ['CW', 'cw'], ['RTTY', 'rtty'], ['PSK', 'psk'],
-  ['JTTY', 'jtty'], ['SSTV', 'sstv'], ['APRS', 'aprs'], ['JS8', 'js8'],
-  // FT in its own window (the pop-out): the same frame under a tools row of its own, opened as that window is
-  // (`?panel=operate`), not through the main window's route.
-  ['FT pop-out', 'pop:operate']]
 /** A view's address: the main window's route, or a pop-out's own window. */
 const urlOf = (route) => (route.startsWith('pop:') ? `/?panel=${route.slice(4)}` : `/#${route}`)
 const ALL_LOCS = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
@@ -1010,5 +1005,5 @@ if (moveControl === false) console.log('CONTROL FAILED: the prompt to log held w
 if (moveReds.length) console.log(`stopvisible: RED — ${moveReds.length} rows where the prompt to log met a stop that moved while it was open:\n  ${moveReds.join('\n  ')}`)
 if (logReds.length) console.log(`stopvisible: RED — ${logReds.length} rows where the prompt to log met a stop control or hid Stop TX:\n  ${logReds.join('\n  ')}`)
 if (reds.length || freshReds.length || mirrorReds.length || logReds.length || moveReds.length || logControl === false || popControl === false || moveControl === false || mirrorControl === false || freshControl === false || control !== true || tabControl !== true || offControl !== true || revealControl !== true || dockControl !== true || overlapControl !== true || stopControl !== true || outerControl !== true) { console.log(`stopvisible: RED — ${reds.length} rows with no Stop TX on screen and topmost, or a Tab walk or reveal red`); process.exit(1) }
-console.log('stopvisible: PASS — a Stop TX fully on screen and topmost in every row, no Tab stop hidden behind what parks or outside the window on any operating frame, Stop TX whole and the frame the one scroller through every Tab stop and every reveal of what parks, FT’s Stop TX where a fresh layout puts it after a header change, one click through the stop layer stops once over a parked strip and a squeezed bar, the prompt to log meets no stop control and leaves Stop TX reachable, also after a stop moves while it is open; every control was caught')
+console.log(`stopvisible: PASS — a Stop TX fully on screen and topmost in every row, no Tab stop hidden behind what parks or outside the window on any operating frame, Stop TX whole and the frame the one scroller through every Tab stop and every reveal of what parks, ${wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0' ? 'FT’s Stop TX where a fresh layout puts it after a header change, ' : ''}${wantViews.includes('FT') && process.env.STOPVIS_MIRROR !== '0' ? 'one click through the stop layer stops once over a parked strip and a squeezed bar, ' : ''}the prompt to log meets no stop control and leaves Stop TX reachable, also after a stop moves while it is open; every control was caught`)
 process.exit(0)
