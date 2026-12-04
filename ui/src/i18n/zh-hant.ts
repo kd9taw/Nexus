@@ -3071,7 +3071,7 @@ export const ZH_HANT: PartialCatalog = {
   "waterfall.pause.title": "暫停瀑布圖 — 然後用滑鼠滾輪迴滾瀏覽歷史",
   "waterfall.pause.resume.title": "恢復即時瀑布圖（暫停期間歷史持續累積）",
   "waterfall.popOut.title": "將瀑布圖彈出到獨立視窗（釋放此處空間；可拖到另一顯示器）",
-  "waterfall.canvas.title": "點選設定 RX（WSJT-X）· Shift+點選設定 TX · {{mod}}+點選設定兩者",
+  "waterfall.canvas.title": "點選設定 RX（WSJT-X）· 右鍵點選或 Shift+點選設定 TX · {{mod}}+點選設定兩者",
   "waterfall.legend.title": "顏色 = 訊號強度（相對於目前最強訊號的 dB）",
   "waterfall.paused": "⏸ 已暫停",
   "waterfall.tx.held": "正在發射 — 顯示保持",
