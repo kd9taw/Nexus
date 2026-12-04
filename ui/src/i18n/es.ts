@@ -5395,6 +5395,7 @@ export const ES: PartialCatalog = {
   "operate.waterfall.redock.label": "⧉ Cascada en ventana aparte — pulsa para acoplarla",
   "operate.waterfall.redock.title": "La cascada está en su propia ventana — pulsa para traerla de vuelta aquí",
   "operate.waterfall.redock.short": "⧉ Acoplar la cascada",
+  "operate.waterfall.redock.waitTitle": "La cascada ya está acoplada y vuelve aquí cuando TX esté desactivado",
   "operate.waterfall.splitter.label": "altura de la cascada",
   "operate.txmsgs.splitter.label": "altura de los mensajes Tx",
   "ota.activation.active": "📻 Activando <b>{{program}} {{reference}}</b><note> — los QSOs llevarán tu parque</note>",

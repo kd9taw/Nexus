@@ -2937,6 +2937,7 @@ export const RU: PartialCatalog = {
   "operate.waterfall.redock.label": "⧉ Водопад в отдельном окне — нажмите, чтобы вернуть",
   "operate.waterfall.redock.title": "Водопад находится в своем собственном окне — нажмите, чтобы вернуть его сюда",
   "operate.waterfall.redock.short": "⧉ Вернуть водопад",
+  "operate.waterfall.redock.waitTitle": "Водопад снова пристыкован и вернётся сюда, когда TX будет выключен",
   "operate.waterfall.splitter.label": "высота водопада",
   "operate.txmsgs.splitter.label": "Высота сообщений Tx",
   "operate.seam.bandActivityRxFreq.label": "Активность диапазона / Частота приёма",

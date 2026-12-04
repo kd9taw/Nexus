@@ -2795,6 +2795,7 @@ export const IT: PartialCatalog = {
   "operate.waterfall.redock.label": "⧉ Waterfall sganciato — clic per riagganciarlo",
   "operate.waterfall.redock.title": "Il waterfall è in una finestra separata — clic per riportarlo qui",
   "operate.waterfall.redock.short": "⧉ Riaggancia il waterfall",
+  "operate.waterfall.redock.waitTitle": "Il waterfall è di nuovo agganciato e torna qui quando TX è spento",
   "operate.waterfall.splitter.label": "altezza del waterfall",
   "operate.txmsgs.splitter.label": "altezza messaggi Tx",
   "operate.seam.bandActivityRxFreq.label": "Attività di banda / Frequenza RX",

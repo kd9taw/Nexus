@@ -7490,6 +7490,7 @@ export const DE: PartialCatalog = {
   "operate.waterfall.redock.label": "⧉ Wasserfall abgedockt — klicken zum Andocken",
   "operate.waterfall.redock.title": "Der Wasserfall ist in einem eigenen Fenster — klicken, um ihn hierher zurückzuholen",
   "operate.waterfall.redock.short": "⧉ Wasserfall andocken",
+  "operate.waterfall.redock.waitTitle": "Der Wasserfall ist wieder angedockt und kehrt hierher zurück, sobald TX aus ist",
   "operate.waterfall.splitter.label": "Wasserfallhöhe",
   "operate.txmsgs.splitter.label": "Höhe der TX-Nachrichten",
   "operate.seam.bandActivityRxFreq.label": "Bandaktivität / RX-Frequenz",

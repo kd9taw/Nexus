@@ -12848,6 +12848,8 @@ export const EN = {
   'operate.waterfall.redock.title':
     'The waterfall is in its own window — click to bring it back here',
   'operate.waterfall.redock.short': '⧉ Re-dock waterfall',
+  'operate.waterfall.redock.waitTitle':
+    'The waterfall is docked again and comes back here when TX is off',
   'operate.waterfall.splitter.label': 'waterfall height',
   'operate.txmsgs.splitter.label': 'Tx messages height',
   'operate.seam.bandActivityRxFreq.label': 'Band Activity / Rx Frequency',

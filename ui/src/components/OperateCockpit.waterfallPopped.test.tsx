@@ -237,8 +237,12 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
       expect(head(), 'transmit off: the head closes up').toEqual(['radioLine'])
       r.rerender(<Ft snap={snapOf(armed)} />)
       await act(async () => {})
+      expect(chip()?.title, 'popped: the chip says what it does').toBe(t('operate.waterfall.redock.title'))
       await windowClosed()
       expect(head(), `re-docked ${what}: the head changed`).toEqual(['radioLine'])
+      expect(chip()?.title, `re-docked ${what}: the chip says the waterfall returns when TX is off`).toBe(
+        t('operate.waterfall.redock.waitTitle'),
+      )
       expect(stops()).toBe(1)
       r.rerender(<Ft snap={snapOf()} />)
       await act(async () => {})

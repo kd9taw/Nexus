@@ -1973,6 +1973,8 @@ export function OperateCockpit({
           onPopOut={onPopOut}
           // While the closed-up head has no waterfall to hold the re-dock bar, the way back stands in the row.
           onRedockWaterfall={headClosed ? redockWaterfall : undefined}
+          // Re-docked while transmit was armed: the head waits for TX off, and the chip says that is when it returns.
+          redockWaits={headClosed && wfState !== 'popped'}
           panels={
             <PanelsMenu
               // Tx1–Tx6 are always in the dock, and have no id for a tick to carry.
