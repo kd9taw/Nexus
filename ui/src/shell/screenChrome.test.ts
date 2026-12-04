@@ -12,8 +12,8 @@
 //     SSTV and APRS each own their frequency surface the same way; so does Satellites.
 //   · THE MODE TIER, THE Tx CYCLE AND THE SLOT TIMING (slot clock, Sync, DT) are in the row wherever
 //     the top bar drew them: whole on Tempo, and compact on the screens with the four transmit buttons.
-//     FT (Operate) draws its tier in its radio line and its period and countdown in its strip, so its row
-//     keeps only the clock check, Repair clock and DT.
+//     FT (Operate) draws its tier in its radio line and its period in its strip, so its row keeps the
+//     countdown (#603: 1.25.1 drew it large in the top bar), the clock check, Repair clock and DT.
 import { describe, it, expect } from 'vitest'
 import { sectionFeatures, type View } from '../features/registry'
 import { ALARM_CELL_VIEWS } from '../features/alarmCellViews'
@@ -70,9 +70,10 @@ describe('the chrome, screen by screen', () => {
     expect(chromeFor('logbook').tierTools).toBe(true)
   })
 
-  it('the slot timing (the clock check, Repair clock, DT) stays wherever the top bar drew it; FT drops only the countdown, which its strip shows', () => {
+  it('the slot timing (the countdown, the clock check, Repair clock, DT) stays wherever the top bar drew it, FT included (#603)', () => {
     expect(where((v) => chromeFor(v).slotTiming)).toEqual(where((v) => chromeFor(v).ft || chromeFor(v).txCluster))
-    expect(where((v) => chromeFor(v).slotTiming && !chromeFor(v).slotCountdown)).toEqual(['operate'])
+    expect(where((v) => chromeFor(v).slotTiming && !chromeFor(v).slotCountdown)).toEqual([])
+    expect(chromeFor('operate').slotCountdown).toBe(true)
     expect(chromeFor('chat').slotCountdown).toBe(true)
   })
 

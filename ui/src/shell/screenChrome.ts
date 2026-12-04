@@ -20,7 +20,9 @@ export interface ScreenChrome {
   /** The slot timing (the slot clock, Sync with Repair clock, DT) is in the row: the FT screens, and every
    *  screen whose row carries the transmit buttons (drawn from md up there, as the top bar drew it). */
   slotTiming: boolean
-  /** …with the countdown to the next slot in it. Not on FT, whose strip's period cell counts it down. */
+  /** …with the countdown to the next slot in it: every screen with slot timing. FT too, though its strip's period
+   *  cell counts down as well: 1.25.1 drew FT a large countdown in the top bar, and the strip's small "next Ns" alone
+   *  was too hard to find (#603). */
   slotCountdown: boolean
   /** The bar's dial is the frequency CONTROL (band menu, editable readout). Off where the screen
    *  has its own frequency authority, and there the bar shows the dial as text. */
@@ -67,7 +69,7 @@ export function chromeFor(view: View): ScreenChrome {
     ft,
     tierTools: (ft && view !== 'operate') || txCluster,
     slotTiming: ft || txCluster,
-    slotCountdown: view !== 'operate',
+    slotCountdown: true,
     // Satellites: the transponder cards and the passband strip ARE the frequency authority there (a
     // band menu offering 14.074 beside a bird on 435 MHz was an operator report). Conditions: no
     // radio control.

@@ -35,6 +35,14 @@
 //      line above that, never lower and never further left. Below md the timing is not drawn there. The open panel
 //      survives a re-fit of the row (the window 1 px wider): still open, the same button with the keyboard on it,
 //      and Esc still closes it and gives the keyboard back to the button.
+//   6. FT'S COUNTDOWN IS IN ITS ROW, LARGE, AND MOVES NOTHING BUT THROUGH THE ROW'S FOLDS (#603). On FT in each of the
+//      nine languages, at the comfort floor (1366×768 at its fit and pinned at 100 %), 1920×1080 and 3440×1440: the
+//      countdown is in the row's line, wholly on screen and on top, its digits 15 px (1.25.1's); and against the same
+//      window with the countdown not drawn (the twin: the row as it stood before the countdown came back), nothing in
+//      the global bar moves, FT's own Stop TX does not move, and the row is one line of the same height. FT's row is
+//      full at the floor, so the countdown may cost it the row's own folds (the gear into Help, then the board's
+//      segments into its menu), which are printed; where it costs none, the sections and every tool right of the
+//      countdown stand exactly where they stood, and the tools left of it keep their line and their widths.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so instead of passing:
 //   · the areas put in a box that scrolls sideways (promise 1 must name the hidden areas);
@@ -44,9 +52,10 @@
 //   · the second row cut to one clipped line packed to the left at the floor (promise 4 must lose Stop TX);
 //   · TX On/Off with no floor under its two words (promise 4 must see its edge move with the latch);
 //   · the timing's button made 30em wide on a full row (promise 5 must see Stop TX pushed off its line), and DT taken
-//     out of a wide row (promise 5 must name it missing).
+//     out of a wide row (promise 5 must name it missing);
+//   · FT's countdown made 30em wide at the floor (promise 6 must see something else move).
 //
-// SHELL_ONLY=nav|languages|order|stop|timing narrows a local run; SHELL_LOCALES=en,ru narrows the languages.
+// SHELL_ONLY=nav|languages|order|stop|timing|ftcount narrows a local run; SHELL_LOCALES=en,ru narrows the languages.
 //
 // exit: 0 every promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
 import { BELOW_FLOOR, FHD, LAPTOP, MATRIX, SPEC, UW5K, UWQHD, offMatrix } from './sizes.mjs'
@@ -475,7 +484,110 @@ try {
     if (!missed.some((f) => f.includes('not in the line: dt'))) { console.error('shell-probe: CONTROL FAILED — a row without DT read as whole; promise 5 cannot fail'); code = code || 1 }
   }
 
-  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the twelve screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; the seven controls are caught`)
+  // ── 6. FT's countdown (#603) ───────────────────────────────────────────────────────────────────────────────────
+  if (want('ftcount')) {
+    /** FT's bars as drawn: every box of the global bar and the row, FT's own Stop TX, the row's fit. */
+    const FTROW = `(() => {
+      const d = document.documentElement, bar = document.querySelector('header.shell-bar'), row = document.querySelector('.shell-row')
+      const z = parseFloat(getComputedStyle(d).getPropertyValue('--ui-zoom')) || 1
+      const vwE = parseFloat(d.style.getPropertyValue('--vw-eff'))
+      if (!bar || !row || !d.getAttribute('data-viewport') || !Number.isFinite(vwE) || Math.abs(vwE * z - innerWidth) > 1) return null
+      const r1 = (v) => Math.round(v * 10) / 10
+      const drawn = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+      const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(r1) }
+      const inside = (e) => { const r = e.getBoundingClientRect(); return r.left >= -0.5 && r.top >= -0.5 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 }
+      const onTop = (e) => { const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return t != null && (t === e || e.contains(t)) }
+      const lines = (el) => new Set([...el.children].filter(drawn).map((e) => { const r = e.getBoundingClientRect(); return Math.round((r.top + r.height / 2) / (10 * z)) })).size
+      const key = (e, i) => i + ':' + (e.className && typeof e.className === 'string' ? e.className.split(' ')[0] : e.tagName)
+      const boxes = (el) => [...el.children].filter(drawn).map((e, i) => [key(e, i), box(e)])
+      const tools = row.querySelector('.shell-tools'), count = tools?.querySelector(':scope > .slot-clock')
+      // Split in the DOM's order, so the twin (the countdown there, not drawn) splits where the tip does.
+      const all = tools ? [...tools.children] : [], cut = count ? all.indexOf(count) : all.length
+      const named = (els) => els.filter(drawn).map((e) => [e.className.split(' ')[0], box(e)])
+      const digits = count?.querySelector('.slot-count')
+      const stop = [...document.querySelectorAll('[data-stop-control="stop-tx"]')].find((e) => !e.closest('.shell-row') && drawn(e))
+      return { vp: d.getAttribute('data-viewport'), fit: Number(row.dataset.fit), boardsFolded: row.hasAttribute('data-boards-folded'), gear: !!row.querySelector('.shell-gear'),
+        rowLines: lines(row), toolLines: tools ? lines(tools) : 0, rowH: r1(row.getBoundingClientRect().height / z),
+        count: drawn(count) ? { inside: inside(count), onTop: onTop(count), px: r1(parseFloat(getComputedStyle(digits).fontSize) / parseFloat(getComputedStyle(digits).getPropertyValue('--text-scale') || '1')) } : null,
+        bar: boxes(bar), sections: boxes(row.querySelector('.shell-sections')),
+        left: named(all.slice(0, cut)), right: named(all.slice(cut + 1)),
+        stop: stop ? box(stop) : null }
+    })()`
+    const NO_COUNT = '.shell-row .shell-tools > .slot-clock{display:none!important}'
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 0.6)
+    /** What is wrong with one reading against its twin (the countdown not drawn), as words. */
+    const ftFaults = (m, t) => {
+      const out = []
+      if (!m.count) out.push('no countdown in the row')
+      else {
+        if (!m.count.inside || !m.count.onTop) out.push(`the countdown is ${m.count.inside ? 'covered' : 'not wholly on screen'}`)
+        if (m.count.px < 14.5) out.push(`the countdown's digits are ${m.count.px} px, not 1.25.1's 15`)
+      }
+      if (m.rowLines !== 1 || m.toolLines !== 1) out.push(`the row is ${m.rowLines} line(s), its tools ${m.toolLines}`)
+      if (m.rowH !== t.rowH) out.push(`the row is ${m.rowH} px tall, ${t.rowH} without the countdown`)
+      // The row's own folds may be what the countdown costs (printed, not red); a fold undone by it would be a fault.
+      if (m.fit < t.fit || (t.boardsFolded && !m.boardsFolded)) out.push(`the row folds less with the countdown than without (level ${m.fit} against ${t.fit})`)
+      const folded = m.fit !== t.fit || m.boardsFolded !== t.boardsFolded
+      const same = (name, a, b, cmp) => {
+        if (a.length !== b.length || a.some(([k], i) => k !== b[i][0])) { out.push(`${name}: ${a.map(([k]) => k).join(',')} against ${b.map(([k]) => k).join(',')} without the countdown`); return }
+        a.forEach(([k, r], i) => { if (!cmp(r, b[i][1])) out.push(`${name}: ${k} at ${r} against ${b[i][1]} without the countdown`) })
+      }
+      same('the global bar', m.bar, t.bar, near)
+      if (!folded) {
+        same('the sections', m.sections, t.sections, near)
+        same('the tools right of the countdown', m.right, t.right, near)
+        same('the tools left of it', m.left, t.left, (a, b) => Math.abs(a[1] - b[1]) <= 0.6 && Math.abs(a[2] - b[2]) <= 0.6 && Math.abs(a[3] - b[3]) <= 0.6)
+      }
+      if (!m.stop || !t.stop) out.push('no FT Stop TX on screen')
+      else if (!near(m.stop, t.stop)) out.push(`FT's Stop TX at ${m.stop} against ${t.stop} without the countdown`)
+      return out
+    }
+    /** One page on FT, read at each of `sizes`, with `css` planted first. */
+    const read = async (sizes, storage, css = null) => {
+      const page = await app.openPage('operate', sizes[0], storage)
+      const out = []
+      try {
+        if (!(await app.settle(page, FTROW))) return sizes.map(() => null)
+        if (css) await style(page, css)
+        for (const s of sizes) {
+          await page.resize(s)
+          const m = await app.settle(page, FTROW)
+          out.push(m && (await page.activeView()) === 'operate' ? m : null)
+        }
+      } finally {
+        await page.close()
+      }
+      return out
+    }
+    const CASES = [[[LAPTOP], {}, '1366×768 at its fit'], [[LAPTOP], PIN, '1366 px, pinned at 100 %'], [[FHD, UWQHD], {}, '']]
+    const jobs = LOCALES.flatMap((loc) => CASES.map(([sizes, st, name]) => async () => {
+      const storage = { 'nexus.locale': loc, ...st }
+      return [loc, sizes, name, await read(sizes, storage), await read(sizes, storage, NO_COUNT)]
+    }))
+    let rows = 0
+    const costs = []
+    for (const [loc, sizes, name, tip, twin] of await pool(jobs, 4)) {
+      sizes.forEach((s, i) => {
+        const at = `${loc} operate at ${name || s.name}`
+        const m = tip[i], t = twin[i]
+        if (!m || !t) { never(`${at}: never drew`); return }
+        rows++
+        const cost = [m.gear !== t.gear && 'the gear into Help', m.boardsFolded !== t.boardsFolded && 'the board segments into its menu'].filter(Boolean)
+        if (cost.length) costs.push(`${loc} at ${name || s.name}: ${cost.join(', ')}`)
+        const f = ftFaults(m, t)
+        if (f.length) red(`${at} [${m.vp}, level ${m.fit}]: ${f.join('; ')}`)
+      })
+    }
+    console.log(`shell-probe: FTCOUNT ${rows} rows (${LOCALES.length} languages × 4 windows); what the countdown cost the row's folds: ${costs.join('; ') || 'nothing'}`)
+    // CONTROL: the countdown 30em wide at the floor must move something else.
+    const [wide] = await read([LAPTOP], {}, '.shell-row .shell-tools > .slot-clock{min-width:30em!important}')
+    const [wideTwin] = await read([LAPTOP], {}, NO_COUNT)
+    const moved = wide && wideTwin ? ftFaults(wide, wideTwin) : []
+    console.log(`shell-probe: CONTROL FT's countdown 30em wide at ${LAPTOP.name}: ${moved.join('; ') || 'nothing wrong read'}`)
+    if (!moved.length) { console.error('shell-probe: CONTROL FAILED — a 30em countdown on FT\'s row read as moving nothing; promise 6 cannot fail'); code = code || 1 }
+  }
+
+  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the twelve screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; FT's countdown is in its row and moves nothing but through the row's folds; the eight controls are caught`)
   else console.error(`shell-probe: ${reds} red`)
   await sleep(50)
   process.exitCode = code

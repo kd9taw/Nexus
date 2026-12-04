@@ -111,13 +111,15 @@ describe('the shell’s two bars', () => {
     for (const cls of ['slot-clock', 'timesync', 'dt-readout', 'rx-level']) expect(tools.some((c) => c.includes(cls)), cls).toBe(true)
   })
 
-  it('the second row on FT: no mode tier, no Tx cycle, no countdown (its radio line and strip carry them); the clock check, DT and the level stay', () => {
-    const { container } = renderBar({ view: 'operate' })
+  // #603: 1.25.1 drew FT a large countdown in the top bar; the redesign left only the strip's small "next Ns", and
+  // operators lost it. The row draws it again on FT, beside the clock check, as on every other screen with slot timing.
+  it('the second row on FT: no mode tier, no Tx cycle (its radio line and strip carry them); the countdown, the clock check, DT and the level stay', () => {
+    const { container } = renderBar({ view: 'operate', radio: { ...radio, nextSlotMs: 7300 } })
     const row = container.querySelector('.shell-row')!
     const tools = [...row.querySelector('.shell-tools')!.children].map((c) => c.className)
     expect(tools.some((c) => c.includes('tier-toggle')), 'a tier or cycle group in FT’s row').toBe(false)
-    expect(tools.some((c) => c.includes('slot-clock')), 'the countdown in FT’s row').toBe(false)
-    for (const cls of ['timesync', 'dt-readout', 'rx-level']) expect(tools.some((c) => c.includes(cls)), cls).toBe(true)
+    for (const cls of ['slot-clock', 'timesync', 'dt-readout', 'rx-level']) expect(tools.some((c) => c.includes(cls)), cls).toBe(true)
+    expect(row.querySelector('.slot-clock .slot-count')?.textContent, 'the countdown in FT’s row').toBe('7.3s')
   })
 
   it('Conditions has the bar and no second row', () => {
