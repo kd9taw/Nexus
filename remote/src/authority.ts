@@ -306,10 +306,12 @@ export async function sendMail(env: RemoteEnv, to: string, subject: string, text
   }
 }
 
-/** Email the account holder that a device was added to their Nexus Remote account by a sign-in
- *  (the 2026-10-23 sign-in decision). The durable `notices` row is written FIRST and is the
- *  precondition the station's transmit hold lifts against; delivery (who/when/which station, how to
- *  revoke) is its gated second half.
+/** Email the account holder that a device signed in to their Nexus Remote account and is waiting at
+ *  the station for its Approve (the 2026-10-23 sign-in decision; since 2026-12-03 a sign-in approves
+ *  nothing, so the device can do nothing until that Approve). The durable `notices` row is written
+ *  FIRST: it is what a device approved by its sign-in before that ruling has its transmit hold lift
+ *  against, and what an older station reads as `notified`; delivery (who/when/which station, how to
+ *  refuse it) is its gated second half.
  *
  *  ⛔ CREDENTIAL GATE (gate 5): the provider key (`OWNER_NOTICE_API_KEY`) and sender
  *  (`OWNER_NOTICE_FROM`) are production Worker secrets the operator wires. With either unset — the
@@ -331,24 +333,24 @@ export async function deviceAddedNotice(env: RemoteEnv, notice: DeviceAddedNotic
     return
   }
   const key = env.OWNER_NOTICE_API_KEY, from = env.OWNER_NOTICE_FROM
-  // Only on the owner's own sign-in, as before: a guest's adds notify nobody, and stay held.
+  // Only on the owner's own sign-in, as before: a guest's sign-in notifies nobody.
   if (!key || !from || !notice.ownerSignIn) return
   let to: string | null
   try { to = await noticeAddress(env, notice.accountId, notice.ownerSignIn, now) } catch { return }
   if (!to) return
   const manage = `${env.PUBLIC_REMOTE_ORIGIN}/remote/`
   const text =
-    `A device was just added to your Nexus Remote account by signing in.\n\n` +
+    `A device just signed in to your Nexus Remote account and is waiting for you to approve it at your station.\n\n` +
     `Device: ${notice.deviceName} (${notice.kind})\n` +
     `Station: ${notice.stationName}\n` +
     `When: ${new Date(now).toISOString()}\n\n` +
-    `It can control your station, but it cannot transmit for the first 15 minutes.\n` +
-    `If this was not you, remove it now at ${manage}`
+    `It cannot see or control your station until you press Approve at the station itself.\n` +
+    `If this was not you, press Deny at the station or remove it at ${manage}, and change your password.`
   // Mark the notice sent ONLY when the provider ACCEPTS it (a 2xx). `notified` — the precondition
   // the station's transmit hold lifts against — is `sent_at IS NOT NULL`, so a rejection (401/422/
   // a 5xx) or a network failure leaves `sent_at` null and the device held past its window until a
   // shack Approve ("no email, no unlock", operator 2026-10-24).
-  if (!await sendMail(env, to, 'A device was added to your Nexus Remote account', text)) return
+  if (!await sendMail(env, to, 'A device is waiting for your approval at your Nexus station', text)) return
   await env.DB.prepare('UPDATE notices SET sent_at=? WHERE device_id=? AND sent_at IS NULL')
     .bind(now, notice.deviceId).run()
 }

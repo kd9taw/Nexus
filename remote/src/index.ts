@@ -25,12 +25,13 @@ const TRIAL_STARTS_AT_BINDING = false
 /** Whose plan a guest's internet use reads. true (recommended): the station owner's; a guest needs only
  *  a free account. false: the guest's own as well. */
 const GUESTS_ON_OWNER_PLAN = true
-/** Whether a device's sign-in approves it at a station that has no station proof (one paired by code
+/** Whether a device's sign-in names it to a station that has no station proof (one paired by code
  *  whose operator has not yet confirmed the account there). true (recommended): it does not, and the
- *  device waits for the station as before. false: the account binding alone is trusted. */
+ *  device waits for the station as one with no proof does, ten minutes. false: the account binding alone
+ *  is trusted to name it. Either way no sign-in approves a device: only Approve at the station does. */
 const AUTO_APPROVE_NEEDS_STATION_PROOF = true
-/** Bounds on what a signed-in account may do a day: bind (or confirm) a station, have a device
- *  approved by its sign-in, and, a station, invite people. */
+/** Bounds on what a signed-in account may do a day: bind (or confirm) a station, register a device
+ *  named by its sign-in's proof, and, a station, invite people. */
 const BINDINGS_PER_DAY = 5
 const ENROLMENTS_PER_DAY = 5
 const INVITES_PER_DAY = 20
@@ -814,9 +815,9 @@ async function api(request: Request, env: RemoteEnv): Promise<Response> {
     const input = await body(request, ['name'], ['publicKey', 'proof']), name = label(input.name)
     // The browser's device key (A5), when the page sends one.
     const key = 'publicKey' in input ? await publicKey(input.publicKey) : null
-    // Its page sign-in's proof, over that key: what approves it with no press at the station.
+    // Its page sign-in's proof, over that key: who it is, for the station to check. It approves nothing.
     requireValue(!('proof' in input) || key !== null, 'invalidRequest', 400)
-    const approveAs = 'proof' in input ? await vouch(env, row, role, input.proof, env.AUTH0_CLIENT_ID, subject,
+    const vouchedAs = 'proof' in input ? await vouch(env, row, role, input.proof, env.AUTH0_CLIENT_ID, subject,
       await deviceNonce('browser', [key!]), now) : null
     const current = await device(request, env, row.id, identity.accountId, now)
     if (current) {
@@ -827,36 +828,36 @@ async function api(request: Request, env: RemoteEnv): Promise<Response> {
       if (key !== null && key !== current.public_key) {
         await env.DB.prepare('UPDATE devices SET public_key=? WHERE id=? AND station_id=?').bind(key, current.id, row.id).run()
       }
-      // One still waiting is approved in place by a sign-in for its key.
-      if (approveAs && current.approved !== 1) {
-        await approveByAccount(env, row.id, current.id, approveAs, input.proof as string, null, identity.accountId, now)
-        // The 2026-10-23 sign-in decision: notify the STATION OWNER that a device was added by
-        // sign-in. The notice goes to the owner's own address, which we have only when the caller IS
-        // the owner (`role === 'owner'`); a guest's sign-in carries the guest's address, not the
-        // owner's, so it sends nothing and the device stays held. A no-op too without the provider
-        // secret. Once: this branch runs only on the waiting→approved transition.
+      // One still waiting is named in place by a sign-in for its key, and still waits.
+      if (vouchedAs && current.approved !== 1 &&
+        await waitByAccount(env, row.id, current.id, vouchedAs, input.proof as string, null, identity.accountId, now)) {
+        // The 2026-10-23 sign-in decision, kept: the STATION OWNER is told a device signed in and waits
+        // at the station. The notice goes to the owner's own address, which we have only when the caller
+        // IS the owner (`role === 'owner'`); a guest's sign-in carries the guest's address, not the
+        // owner's, so it sends nothing. A no-op too without the provider secret. Once: only when this
+        // sign-in is the first to name the device.
         await deviceAddedNotice(env, { accountId: identity.accountId, stationId: row.id, deviceId: current.id,
           ownerSignIn: role === 'owner' ? email : null, stationName: row.name, deviceName: name, kind: 'browser' }, now)
-        return json({ deviceId: current.id, approved: true })
       }
       return json({ deviceId: current.id, approved: current.approved === 1 })
     }
-    if (approveAs) await rate(env, `enrol:${identity.accountId}`, now, ENROLMENTS_PER_DAY, DAY_MS)
+    if (vouchedAs) await rate(env, `enrol:${identity.accountId}`, now, ENROLMENTS_PER_DAY, DAY_MS)
+    // Waiting, always (approve at the shack, 2026-12-03): ten minutes for Approve at the station, or, named
+    // by its sign-in's proof, until Approve or Remove there, with its role and proof for the station to check.
     const credential = secret(), deviceId = uuid()
     const inserted = await env.DB.prepare(`INSERT INTO devices(id,station_id,account_id,name,credential_hash,expires_at,public_key,approved,approved_at,role,added_by,proof)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM devices WHERE station_id=? AND expires_at>?)<8 RETURNING id`)
-      .bind(deviceId, row.id, identity.accountId, name, await digest(credential), approveAs ? UNTIL_REMOVED : now + 600000, key,
-        approveAs ? 1 : 0, approveAs ? now : null, approveAs, approveAs ? 'account' : null, approveAs ? input.proof : null, row.id, now).first()
+      SELECT ?,?,?,?,?,?,?,0,NULL,?,?,? WHERE (SELECT COUNT(*) FROM devices WHERE station_id=? AND expires_at>?)<8 RETURNING id`)
+      .bind(deviceId, row.id, identity.accountId, name, await digest(credential), vouchedAs ? UNTIL_REMOVED : now + 600000, key,
+        vouchedAs, vouchedAs ? 'account' : null, vouchedAs ? input.proof : null, row.id, now).first()
     requireValue(inserted, 'deviceLimit', 409)
-    if (approveAs) {
-      await bumpPolicy(env, row.id, now)
-      // The 2026-10-23 sign-in decision: notify the STATION OWNER a device was added by sign-in —
-      // to the owner's own address, which we have only when the caller is the owner (a guest's
-      // sign-in sends nothing, the device stays held); a no-op too without the provider secret.
+    if (vouchedAs) {
+      // The 2026-10-23 sign-in decision, kept: the STATION OWNER is told a device signed in and waits at
+      // the station — to the owner's own address, which we have only when the caller is the owner (a
+      // guest's sign-in sends nothing); a no-op too without the provider secret.
       await deviceAddedNotice(env, { accountId: identity.accountId, stationId: row.id, deviceId,
         ownerSignIn: role === 'owner' ? email : null, stationName: row.name, deviceName: name, kind: 'browser' }, now)
     }
-    return json({ deviceId, approved: approveAs !== null }, 200, { 'set-cookie': cookie(row.id, credential) })
+    return json({ deviceId, approved: false }, 200, { 'set-cookie': cookie(row.id, credential) })
   }
   // What the station's use runs on: the owner's own entitlement, which a guest uses too
   // (`GUESTS_ON_OWNER_PLAN`). Its first internet use starts the trial (`TRIAL_STARTS_AT_BINDING`).
@@ -1030,17 +1031,22 @@ async function bumpPolicy(env: RemoteEnv, stationId: string, now: number): Promi
   await sync(env, await station(env, stationId), now)
 }
 
-/** The role a device is approved with by its sign-in's proof at this station, or null when it is left to
- *  wait for the station. A proof that fails is refused (`proofInvalid`), never downgraded to a wait: a
- *  device whose proof does not check has a bug the operator should see.
+/** The role a device's sign-in's proof names it for at this station, or null when it names nothing and
+ *  the device waits for the station as one with no proof does. A proof that fails is refused
+ *  (`proofInvalid`), never downgraded to a wait: a device whose proof does not check has a bug the
+ *  operator should see.
+ *
+ *  ⛔ APPROVE AT THE SHACK (maintainer ruling 2026-12-03, "close it centrally"): a proof APPROVES
+ *  NOTHING here. The device it names is kept waiting (`approved=0`) with its role and its proof, for the
+ *  station to check and show in its Approve prompt; only the station's Approve (`native/approve-device`)
+ *  or a pairing confirmed at the shack approves a device. So a password alone opens no ticket, no
+ *  observation socket, no relay credential and no pipe (each needs `approved=1`), and a station on an
+ *  older Nexus, which granted a device the service had approved on its proof, has nothing to grant.
  *
  *  The owner's own device is Operate. A guest's is Operate when invited to operate, matched on the proof's
- *  own verified address, as the station matches it, so the service approves no guest the station would not.
- *  A listen-only invite kept from before that role was removed approves nothing: the device waits.
- *
- *  Approved here or not, the station grants a device nothing until one Approve at the shack (Approve at
- *  the shack, 2026-12-03): this approval only lists it to the station with its proof.
- *  None is approved at a station with no station proof (`AUTO_APPROVE_NEEDS_STATION_PROOF`): the station
+ *  own verified address, as the station matches it, so the service names no guest the station would not.
+ *  A listen-only invite kept from before that role was removed names nothing: the device waits.
+ *  None is named at a station with no station proof (`AUTO_APPROVE_NEEDS_STATION_PROOF`): the station
  *  could not check the device's proof against an owner it does not know. */
 async function vouch(env: RemoteEnv, row: StationRow, role: Role, value: unknown, clientId: string, subject: string,
   nonce: string, now: number): Promise<'operate' | null> {
@@ -1054,14 +1060,21 @@ async function vouch(env: RemoteEnv, row: StationRow, role: Role, value: unknown
   return invite?.role === 'operate' ? 'operate' : null
 }
 
-/** A waiting device approved by its sign-in: until removed, a new generation, with its role and proof. */
-async function approveByAccount(env: RemoteEnv, stationId: string, deviceId: string, role: 'operate', proof: string,
-  lanKey: string | null, accountId: string, now: number): Promise<void> {
-  await rate(env, `enrol:${accountId}`, now, ENROLMENTS_PER_DAY, DAY_MS)
-  await env.DB.prepare(`UPDATE devices SET approved=1,generation=generation+1,expires_at=?,approved_at=?,role=?,added_by='account',proof=?,
-    lan_key=COALESCE(?,lan_key),revoked_at=NULL,revoke_seen_at=NULL WHERE id=? AND station_id=?`)
-    .bind(UNTIL_REMOVED, now, role, proof, lanKey, deviceId, stationId).run()
-  await bumpPolicy(env, stationId, now)
+/** A waiting device named by its sign-in's proof: still waiting (`approved=0`), now until Approve or Remove
+ *  at the station, with its role, its proof and a computer's LAN key for the station to check. Counted
+ *  against the account's day only the first time a proof names it, so signing in again while it waits
+ *  (each sign-in brings a fresh proof) never runs the account out. No approval, no new generation. True
+ *  when this is that first time: the owner is told of a device once. */
+async function waitByAccount(env: RemoteEnv, stationId: string, deviceId: string, role: 'operate', proof: string,
+  lanKey: string | null, accountId: string, now: number): Promise<boolean> {
+  const named = await env.DB.prepare('SELECT added_by FROM devices WHERE id=? AND station_id=?').bind(deviceId, stationId)
+    .first<{ added_by: string | null }>()
+  const first = named?.added_by !== 'account'
+  if (first) await rate(env, `enrol:${accountId}`, now, ENROLMENTS_PER_DAY, DAY_MS)
+  await env.DB.prepare(`UPDATE devices SET expires_at=?,role=?,added_by='account',proof=?,lan_key=COALESCE(?,lan_key)
+    WHERE id=? AND station_id=? AND approved=0`)
+    .bind(UNTIL_REMOVED, role, proof, lanKey, deviceId, stationId).run()
+  return first
 }
 
 /** A person's invite to a station removed, with every device that person has there, in one batch: their
@@ -1129,8 +1142,8 @@ async function firstUse(env: RemoteEnv, row: StationRow, plan: AccountEntitlemen
 //   POST client/station                the shack signing in: its station bound to the account, by proof
 //   POST stations/:id/client/station-proof  a station paired by code confirming its account, by proof
 //   POST stations/:id/client/device    this device's key registered (signed by that key), or found again;
-//                                      approved at once when its sign-in's proof says it is the owner's
-//                                      or an invited person's
+//                                      waiting for Approve at the station, named by its sign-in's proof
+//                                      when that says it is the owner's or an invited person's
 //   POST stations/:id/client/challenge a challenge for an approved device reopening, with no token
 //   POST stations/:id/client/turn      TURN credentials for its internet roads
 //   GET  stations/:id/client/pipe      its pipe to the station, through the room (pipe.ts)
@@ -1305,42 +1318,43 @@ async function client(request: Request, env: RemoteEnv, path: string, match: Reg
     const lanKey = 'lanKey' in input ? await publicKey(input.lanKey) : null
     // Signed by the key it registers, so whoever sends it holds that key.
     await signedBy(request, env, caller.accountId, null, key, bytes, now)
-    const approveAs = 'proof' in input ? await vouch(env, row, role, input.proof, nativeClientId(env)!, caller.subject,
+    const vouchedAs = 'proof' in input ? await vouch(env, row, role, input.proof, nativeClientId(env)!, caller.subject,
       await deviceNonce(kind, lanKey === null ? [key] : [key, lanKey]), now) : null
     const current = await env.DB.prepare(`SELECT id,name,generation,approved,approved_at,expires_at,public_key FROM devices
       WHERE station_id=? AND account_id=? AND public_key=? AND kind IS NOT NULL AND expires_at>? ORDER BY expires_at DESC LIMIT 1`)
       .bind(row.id, caller.accountId, key, now).first<DeviceRow>()
-    // One still waiting is approved in place by a sign-in for its keys.
-    if (current && approveAs && current.approved !== 1) {
-      await approveByAccount(env, row.id, current.id, approveAs, input.proof as string, lanKey, caller.accountId, now)
-      // The 2026-10-23 sign-in decision: notify the STATION OWNER a device was added by sign-in —
-      // to the owner's own address, which we have only when the caller is the owner (a guest's
-      // sign-in sends nothing, the device stays held); a no-op too without the provider secret.
-      await deviceAddedNotice(env, { accountId: caller.accountId, stationId: row.id, deviceId: current.id,
-        ownerSignIn: role === 'owner' ? caller.email : null, stationName: row.name, deviceName: name, kind }, now)
-      return json({ deviceId: current.id, approved: true, expiresAt: UNTIL_REMOVED, renewsUntil: null })
+    // One still waiting is named in place by a sign-in for its keys, and still waits.
+    if (current && vouchedAs && current.approved !== 1) {
+      // The 2026-10-23 sign-in decision, kept: the STATION OWNER is told a device signed in and waits at
+      // the station — to the owner's own address, which we have only when the caller is the owner (a
+      // guest's sign-in sends nothing); a no-op too without the provider secret. Once: only when this
+      // sign-in is the first to name the device.
+      if (await waitByAccount(env, row.id, current.id, vouchedAs, input.proof as string, lanKey, caller.accountId, now)) {
+        await deviceAddedNotice(env, { accountId: caller.accountId, stationId: row.id, deviceId: current.id,
+          ownerSignIn: role === 'owner' ? caller.email : null, stationName: row.name, deviceName: name, kind }, now)
+      }
+      return json({ deviceId: current.id, approved: false, expiresAt: UNTIL_REMOVED, renewsUntil: null })
     }
     if (current) return json({ deviceId: current.id, approved: current.approved === 1, expiresAt: current.expires_at, renewsUntil: null })
-    // Approved by its sign-in, until removed; or ten minutes to be approved at the shack, as a browser has.
-    // The credential digest is of a value nobody holds: this device's credential is its key, and no
-    // cookie can ever match its row.
-    if (approveAs) await rate(env, `enrol:${caller.accountId}`, now, ENROLMENTS_PER_DAY, DAY_MS)
-    const deviceId = uuid(), expiresAt = approveAs ? UNTIL_REMOVED : now + 600000
+    // Waiting, always (approve at the shack, 2026-12-03): ten minutes for Approve at the station, as a
+    // browser has, or, named by its sign-in's proof, until Approve or Remove there. The credential digest
+    // is of a value nobody holds: this device's credential is its key, and no cookie can ever match its row.
+    if (vouchedAs) await rate(env, `enrol:${caller.accountId}`, now, ENROLMENTS_PER_DAY, DAY_MS)
+    const deviceId = uuid(), expiresAt = vouchedAs ? UNTIL_REMOVED : now + 600000
     const inserted = await env.DB.prepare(`INSERT INTO devices(id,station_id,account_id,name,credential_hash,expires_at,public_key,kind,platform,
       lan_key,approved,approved_at,role,added_by,proof)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM devices WHERE station_id=? AND expires_at>?)<8 RETURNING id`)
+      SELECT ?,?,?,?,?,?,?,?,?,?,0,NULL,?,?,? WHERE (SELECT COUNT(*) FROM devices WHERE station_id=? AND expires_at>?)<8 RETURNING id`)
       .bind(deviceId, row.id, caller.accountId, name, await digest(secret()), expiresAt, key, kind, platform, lanKey,
-        approveAs ? 1 : 0, approveAs ? now : null, approveAs, approveAs ? 'account' : null, approveAs ? input.proof : null, row.id, now).first()
+        vouchedAs, vouchedAs ? 'account' : null, vouchedAs ? input.proof : null, row.id, now).first()
     requireValue(inserted, 'deviceLimit', 409)
-    if (approveAs) {
-      await bumpPolicy(env, row.id, now)
-      // The 2026-10-23 sign-in decision: notify the STATION OWNER a device was added by sign-in —
-      // to the owner's own address, which we have only when the caller is the owner (a guest's
-      // sign-in sends nothing, the device stays held); a no-op too without the provider secret.
+    if (vouchedAs) {
+      // The 2026-10-23 sign-in decision, kept: the STATION OWNER is told a device signed in and waits at
+      // the station — to the owner's own address, which we have only when the caller is the owner (a
+      // guest's sign-in sends nothing); a no-op too without the provider secret.
       await deviceAddedNotice(env, { accountId: caller.accountId, stationId: row.id, deviceId,
         ownerSignIn: role === 'owner' ? caller.email : null, stationName: row.name, deviceName: name, kind }, now)
     }
-    return json({ deviceId, approved: approveAs !== null, expiresAt, renewsUntil: null })
+    return json({ deviceId, approved: false, expiresAt, renewsUntil: null })
   }
   fieldsOf(bytes, [])
   const current = await signer(bytes)

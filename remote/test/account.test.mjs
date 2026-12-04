@@ -1,6 +1,6 @@
-// Sign in once, no pairing: a station bound to its account by the shack's own sign-in, devices
-// approved because their sign-in proves who they are, the account's device list, invites, and a
-// guest's use on the owner's plan. A proof is an ID token whose nonce is the hash of the keys it
+// Sign in once, no pairing: a station bound to its account by the shack's own sign-in, devices named
+// by their sign-in's proof and waiting for Approve at the station (a proof approves nothing: maintainer
+// ruling 2026-12-03), the account's device list, invites, and a guest's use on the owner's plan. A proof is an ID token whose nonce is the hash of the keys it
 // vouches for. The issuer is the runtime's local stand-in: no real tenant, token or key is used or
 // made, and every key here is made in memory.
 import { before, after, test } from 'node:test'
@@ -88,6 +88,9 @@ async function browser(who, stationId, { expected = 200, proof = true } = {}) {
 const deviceRow = id => app.db.prepare('SELECT * FROM devices WHERE id=?').bind(id).first()
 const stationRow = id => app.db.prepare('SELECT * FROM stations WHERE id=?').bind(id).first()
 const errorOf = async promise => (await promise).value.error
+/** Approve at the station: the shack's own press, the only thing that approves a device named by a sign-in. */
+const approveAt = (shack, deviceId) =>
+  shack.shack.post(`stations/${shack.stationId}/native/approve-device`, { deviceId }, 200, LIFETIME)
 
 // --- Binding the station ----------------------------------------------------------------------------
 
@@ -200,15 +203,17 @@ test('a station paired by code confirms its account at the station, and only wit
   const stranger = await person()
   assert.equal(await errorOf(stranger.native.post(path, await body({ proof: await proofOf(stranger, stationNonce(stationKey.publicKey, lanKey.publicKey)) }), 404)), 'stationUnavailable')
   assert.equal((await stationRow(pair.stationId)).proof, null)
-  // Confirmed: the proof and the LAN key are kept, and the next device is approved by its sign-in.
+  // Confirmed: the proof and the LAN key are kept, and the next device is named by its sign-in, and waits.
   const confirmed = await body()
   await owner.native.post(path, confirmed)
   assert.equal((await stationRow(pair.stationId)).proof, confirmed.proof)
   assert.equal((await stationRow(pair.stationId)).lan_key, lanKey.publicKey)
-  const approved = await enrol(owner, pair.stationId)
-  assert.equal(approved.value.approved, true)
-  // A device reopening by its key alone never reaches it: confirming takes the owner's own sign-in.
-  assert.equal(await errorOf(app.client(null, '').post(path, await body(), 404, { 'x-nexus-device-id': approved.deviceId })), 'stationUnavailable')
+  const named = await enrol(owner, pair.stationId)
+  assert.equal(named.value.approved, false)
+  assert.equal((await deviceRow(named.deviceId)).added_by, 'account')
+  await pair.native.post(`stations/${pair.stationId}/native/approve-device`, { deviceId: named.deviceId }, 200, LIFETIME)
+  // A device reopening by its key alone never reaches it, approved: confirming takes the owner's own sign-in.
+  assert.equal(await errorOf(app.client(null, '').post(path, await body(), 404, { 'x-nexus-device-id': named.deviceId })), 'stationUnavailable')
   // Signing in again replaces the proof (a new LAN key after a reset, or a key the provider retired).
   const lan2 = await keyPair()
   const again = await body({ lanKey: lan2.publicKey, proof: await proofOf(owner, stationNonce(stationKey.publicKey, lan2.publicKey)) })
@@ -216,34 +221,71 @@ test('a station paired by code confirms its account at the station, and only wit
   assert.equal((await stationRow(pair.stationId)).lan_key, lan2.publicKey)
 })
 
-// --- Devices approved by sign-in -------------------------------------------------------------------
+// --- Devices named by sign-in, approved only at the station ---------------------------------------
 
-test('the owner\'s computer is approved by its sign-in: until removed, as Operate, with its proof and both keys', async () => {
+// ⛔ APPROVE AT THE SHACK, CLOSED CENTRALLY (maintainer ruling 2026-12-03): the account's password alone
+// approves no device, so it opens nothing the service guards with an approval (a ticket, which is the
+// only way onto the station-state observation socket, a relay credential, a pipe), and a station on an
+// older Nexus, which granted a device the service approved on its proof, is given nothing to grant.
+test('a sign-in\'s proof approves no device: it waits for Approve at the station, and opens nothing until then', async () => {
+  const owner = await person(), shack = await bind(owner)
+  await entitle(owner)
+  const c = await enrol(owner, shack.stationId), b = await browser(owner, shack.stationId)
+  assert.equal(c.value.approved, false, 'a computer'); assert.equal(b.value.approved, false, 'a browser')
+  for (const d of [c, b]) assert.equal((await deviceRow(d.deviceId)).approved, 0)
+  // Listed to the station waiting, as every Nexus reads a list: the older one that grants on a sign-in
+  // grants only what the service lists approved.
+  const listed = (await shack.shack.post(`stations/${shack.stationId}/native/devices`, {}, 200, { ...KINDS, ...LIFETIME, ...PROOF })).value.devices
+  for (const d of [c, b]) assert.equal(listed.find(l => l.id === d.deviceId).approved, 0)
+  // Nothing opens: no ticket (so no observation socket), on the internet or the LAN, no relay, no pipe.
+  for (const verb of ['ticket', 'turn']) {
+    assert.equal(await errorOf(owner.page.post(`stations/${shack.stationId}/${verb}`, {}, 403)), 'deviceNotApproved', verb)
+  }
+  assert.equal(await errorOf(owner.page.post(`stations/${shack.stationId}/ticket`, { scope: 'lan' }, 403)), 'deviceNotApproved')
+  assert.equal(await errorOf(signed(owner.native, c.road, `stations/${shack.stationId}/client/turn`, {}, 403,
+    { 'x-nexus-device-id': c.deviceId })), 'deviceNotApproved')
+  // THE CONTROL: Approve at the station, and the same devices open what they asked for.
+  await approveAt(shack, c.deviceId)
+  await approveAt(shack, b.deviceId)
+  assert.match((await owner.page.post(`stations/${shack.stationId}/ticket`)).value.ticket, /^[0-9a-f]{64}$/)
+  assert.equal(await errorOf(signed(owner.native, c.road, `stations/${shack.stationId}/client/turn`, {}, 503,
+    { 'x-nexus-device-id': c.deviceId })), 'relayNotConfigured', 'past every check to the relay')
+})
+
+test('the owner\'s computer is named by its sign-in and waits: until removed, as Operate, with its proof and both keys', async () => {
   const owner = await person(), shack = await bind(owner)
   const before = (await stationRow(shack.stationId)).policy_version
   const c = await enrol(owner, shack.stationId)
-  assert.deepEqual(c.value, { deviceId: c.deviceId, approved: true, expiresAt: UNTIL_REMOVED, renewsUntil: null })
+  assert.deepEqual(c.value, { deviceId: c.deviceId, approved: false, expiresAt: UNTIL_REMOVED, renewsUntil: null })
   const row = await deviceRow(c.deviceId)
-  assert.equal(row.approved, 1); assert.equal(row.expires_at, UNTIL_REMOVED)
+  assert.equal(row.approved, 0); assert.equal(row.approved_at, null); assert.equal(row.expires_at, UNTIL_REMOVED)
   assert.equal(row.role, 'operate'); assert.equal(row.added_by, 'account')
   assert.equal(row.proof, c.body.proof)
   assert.equal(row.public_key, c.road.publicKey); assert.equal(row.lan_key, c.lanKey.publicKey)
   assert.equal(row.kind, 'computer'); assert.equal(row.platform, 'windows')
+  assert.equal((await stationRow(shack.stationId)).policy_version, before, 'nothing the station grants changed')
+  // The same key again is the same device, still waiting.
+  const again = await signed(owner.native, c.road, `stations/${shack.stationId}/client/device`, c.body)
+  assert.deepEqual([again.value.deviceId, again.value.approved], [c.deviceId, false])
+  // Approve at the station approves it, and keeps how it was added and its proof.
+  await approveAt(shack, c.deviceId)
+  const approved = await deviceRow(c.deviceId)
+  assert.equal(approved.approved, 1); assert.equal(approved.expires_at, UNTIL_REMOVED)
+  assert.deepEqual([approved.added_by, approved.role, approved.proof], ['account', 'operate', c.body.proof])
   assert.equal((await stationRow(shack.stationId)).policy_version, before + 1, 'the station is told')
-  // The same key again is the same device.
-  assert.equal((await signed(owner.native, c.road, `stations/${shack.stationId}/client/device`, c.body)).value.deviceId, c.deviceId)
   // CONTROL: without a proof the device waits for the station, as today, ten minutes.
   const plain = await enrol(owner, shack.stationId, { proof: false })
   assert.equal(plain.value.approved, false)
   assert.ok(plain.value.expiresAt <= Date.now() + 10 * MINUTE)
   const waiting = await deviceRow(plain.deviceId)
   assert.equal(waiting.approved, 0); assert.equal(waiting.added_by, null); assert.equal(waiting.proof, null)
-  // A device that waited is approved in place by a sign-in for the same keys.
+  // A device that waited is named in place by a sign-in for the same keys, and still waits, now until
+  // Approve or Remove at the station.
   const upgraded = await signed(owner.native, plain.road, `stations/${shack.stationId}/client/device`,
     { ...plain.body, proof: await proofOf(owner, deviceNonce('computer', [plain.road.publicKey, plain.lanKey.publicKey])) })
-  assert.equal(upgraded.value.deviceId, plain.deviceId)
-  assert.equal(upgraded.value.approved, true)
-  assert.equal((await deviceRow(plain.deviceId)).generation, waiting.generation + 1)
+  assert.deepEqual(upgraded.value, { deviceId: plain.deviceId, approved: false, expiresAt: UNTIL_REMOVED, renewsUntil: null })
+  const named = await deviceRow(plain.deviceId)
+  assert.deepEqual([named.approved, named.added_by, named.generation, named.expires_at], [0, 'account', waiting.generation, UNTIL_REMOVED])
 })
 
 test('a device proof binds every key it registers and nothing else', async () => {
@@ -262,23 +304,27 @@ test('a device proof binds every key it registers and nothing else', async () =>
   await refused('stale', await proofOf(owner, deviceNonce('computer', [road.publicKey, lan.publicKey]), { iat: seconds(Date.now()) - 11 * 60 }))
   assert.equal(await deviceRow((await app.db.prepare('SELECT id FROM devices WHERE public_key=?').bind(road.publicKey).first())?.id ?? ''), null,
     'nothing was written for a refused proof')
-  // CONTROL: the proof over exactly these keys is taken.
-  assert.equal((await send({ proof: await proofOf(owner, deviceNonce('computer', [road.publicKey, lan.publicKey])) })).value.approved, true)
+  // CONTROL: the proof over exactly these keys is taken: the device is named by it (and waits).
+  const taken = await send({ proof: await proofOf(owner, deviceNonce('computer', [road.publicKey, lan.publicKey])) })
+  assert.equal((await deviceRow(taken.value.deviceId)).added_by, 'account')
   // A phone has no LAN key: its proof covers its one key.
   const phone = await enrol(owner, shack.stationId, { kind: 'phone', platform: 'ios', lan: false })
-  assert.equal(phone.value.approved, true)
+  assert.equal(phone.value.approved, false)
+  assert.equal((await deviceRow(phone.deviceId)).added_by, 'account')
   assert.equal((await deviceRow(phone.deviceId)).lan_key, null)
 })
 
-test('the owner\'s browser is approved by its page sign-in, bound to its device key', async () => {
+test('the owner\'s browser is named by its page sign-in, bound to its device key, and waits for the station', async () => {
   const owner = await person(), shack = await bind(owner)
   await entitle(owner)
   const b = await browser(owner, shack.stationId)
-  assert.deepEqual(b.value, { deviceId: b.deviceId, approved: true })
+  assert.deepEqual(b.value, { deviceId: b.deviceId, approved: false })
   const row = await deviceRow(b.deviceId)
   assert.equal(row.kind, null, 'a browser'); assert.equal(row.role, 'operate'); assert.equal(row.added_by, 'account')
-  assert.equal(row.expires_at, UNTIL_REMOVED); assert.equal(row.public_key, b.key.publicKey)
-  // Its cookie opens a ticket at once: no press at the station.
+  assert.equal(row.approved, 0); assert.equal(row.expires_at, UNTIL_REMOVED); assert.equal(row.public_key, b.key.publicKey)
+  // Its cookie opens no ticket until Approve at the station, and then does.
+  assert.equal(await errorOf(owner.page.post(`stations/${shack.stationId}/ticket`, {}, 403)), 'deviceNotApproved')
+  await approveAt(shack, b.deviceId)
   await owner.page.post(`stations/${shack.stationId}/ticket`)
   // Refused: a Nexus proof on the page, a proof with no device key to bind, a proof for another key.
   const other = await person(), key = await keyPair()
@@ -291,32 +337,44 @@ test('the owner\'s browser is approved by its page sign-in, bound to its device 
     proof: await proofOf(other, deviceNonce('browser', [(await keyPair()).publicKey]), { audience: SPA }) }, 403)), 'proofInvalid')
 })
 
-test('no device is approved by sign-in for a station that has no station proof', async () => {
+test('no device is named by sign-in for a station that has no station proof', async () => {
   const pair = await app.paired(), subject = JSON.parse(Buffer.from(pair.browser.jwt.split('.')[1], 'base64url')).sub
   const owner = { subject, email: null, verified: false, native: app.client(null, '', await app.token(subject, { azp: NATIVE })) }
   const c = await enrol(owner, pair.stationId)
   assert.equal(c.value.approved, false)
-  assert.equal((await deviceRow(c.deviceId)).approved, 0)
+  assert.ok(c.value.expiresAt <= Date.now() + 10 * MINUTE, 'ten minutes, as a device with no proof')
+  const row = await deviceRow(c.deviceId)
+  assert.deepEqual([row.approved, row.added_by, row.proof], [0, null, null])
 })
 
 test('enrolling needs no internet entitlement; everything that uses the internet still does', async () => {
   const owner = await person(), shack = await bind(owner)
   await app.db.prepare('INSERT INTO trials(account_id,enabled,expires_at) VALUES(?,1,?)').bind(owner.accountId, Date.now() - DAY).run()
   const c = await enrol(owner, shack.stationId)
-  assert.equal(c.value.approved, true)
+  assert.equal((await deviceRow(c.deviceId)).added_by, 'account')
   const b = await browser(owner, shack.stationId)
-  assert.equal(b.value.approved, true)
-  // CONTROL: the relay is still the internet's.
+  assert.equal((await deviceRow(b.deviceId)).added_by, 'account')
+  // CONTROL: the relay is still the internet's, for the same devices approved at the station.
+  await approveAt(shack, c.deviceId)
+  await approveAt(shack, b.deviceId)
   assert.equal((await signed(owner.native, c.road, `stations/${shack.stationId}/client/turn`, {}, 403, { 'x-nexus-device-id': c.deviceId })).value.error, 'trialRequired')
   assert.equal(await errorOf(owner.page.post(`stations/${shack.stationId}/turn`, {}, 403)), 'trialRequired')
 })
 
-test('auto-approval is five a day an account', async () => {
+test('a sign-in names five devices a day an account', async () => {
   const owner = await person(), a = await bind(owner), b = await bind(owner)
-  for (let i = 0; i < 5; i++) assert.equal((await enrol(owner, i < 3 ? a.stationId : b.stationId)).value.approved, true)
+  const named = []
+  for (let i = 0; i < 5; i++) named.push(await enrol(owner, i < 3 ? a.stationId : b.stationId))
+  for (const d of named) assert.deepEqual([d.value.approved, (await deviceRow(d.deviceId)).added_by], [false, 'account'])
   assert.equal((await enrol(owner, b.stationId, { expected: 429 })).value.error, 'tryLater')
-  // CONTROL: registering to wait for the station is not counted against it.
+  // CONTROL: registering to wait for the station with no proof is not counted against it.
   assert.equal((await enrol(owner, b.stationId, { proof: false })).value.approved, false)
+  // Nor is signing in again for a device already named while it waits: each sign-in brings a new proof.
+  const [first] = named
+  const fresh = await proofOf(owner, deviceNonce('computer', [first.road.publicKey, first.lanKey.publicKey]), { claims: { sid: 'again' } })
+  const again = await signed(owner.native, first.road, `stations/${a.stationId}/client/device`, { ...first.body, proof: fresh })
+  assert.deepEqual([again.value.deviceId, again.value.approved], [first.deviceId, false])
+  assert.equal((await deviceRow(first.deviceId)).proof, fresh, 'its newest proof kept for the station')
 })
 
 // --- What the station reads -------------------------------------------------------------------------
@@ -331,14 +389,14 @@ test('the station is told each device\'s role, how it was added, its proof and L
   }
   const asked = await list({ ...KINDS, ...LIFETIME, ...PROOF })
   const byId = Object.fromEntries(asked.map(d => [d.id, d]))
-  assert.deepEqual([byId[c.deviceId].role, byId[c.deviceId].addedBy, byId[c.deviceId].proof, byId[c.deviceId].lanKey],
-    ['operate', 'account', c.body.proof, c.lanKey.publicKey])
+  assert.deepEqual([byId[c.deviceId].approved, byId[c.deviceId].role, byId[c.deviceId].addedBy, byId[c.deviceId].proof, byId[c.deviceId].lanKey],
+    [0, 'operate', 'account', c.body.proof, c.lanKey.publicKey])
   assert.deepEqual([byId[w.deviceId].role, byId[w.deviceId].addedBy, byId[w.deviceId].proof], ['operate', 'shack', null])
 })
 
 // --- Invites and guests ----------------------------------------------------------------------------
 
-test('an invited person signs in with their own account and is approved with the role they were given', async () => {
+test('an invited person signs in with their own account and is named with the role they were given, and waits', async () => {
   const owner = await person(), shack = await bind(owner)
   const guest = await person('Friend.Op+radio@Gmail.com'), stranger = await person()
   // Invited by the mailbox the address delivers to: dots and a +tag do not matter at Gmail.
@@ -346,22 +404,28 @@ test('an invited person signs in with their own account and is approved with the
   const { value: session } = await guest.native.post('client/session')
   assert.deepEqual(session.stations.map(s => [s.id, s.role, s.lanKey, s.proof]), [[shack.stationId, 'operate', shack.lanKey.publicKey, shack.body.proof]])
   const g = await enrol(guest, shack.stationId)
-  assert.equal(g.value.approved, true)
+  assert.equal(g.value.approved, false, 'waiting for Approve at the station')
   const row = await deviceRow(g.deviceId)
   assert.equal(row.role, 'operate'); assert.equal(row.account_id, guest.accountId); assert.equal(row.added_by, 'account')
   // A guest's proof must itself carry the invited address, verified, as the station will check it: one
-  // without leaves the device waiting for the station.
+  // without names nothing, and the device waits as one with no proof does.
   const road = await keyPair(), lan = await keyPair()
   const unverifiedProof = await proofOf(guest, deviceNonce('computer', [road.publicKey, lan.publicKey]), { claims: { email_verified: false } })
-  assert.equal((await signed(guest.native, road, `stations/${shack.stationId}/client/device`, { name: 'Laptop', kind: 'computer',
-    platform: 'windows', publicKey: road.publicKey, lanKey: lan.publicKey, proof: unverifiedProof })).value.approved, false)
+  const unnamed = await signed(guest.native, road, `stations/${shack.stationId}/client/device`, { name: 'Laptop', kind: 'computer',
+    platform: 'windows', publicKey: road.publicKey, lanKey: lan.publicKey, proof: unverifiedProof })
+  assert.equal(unnamed.value.approved, false)
+  assert.deepEqual([(await deviceRow(unnamed.value.deviceId)).added_by, (await deviceRow(unnamed.value.deviceId)).proof], [null, null])
   // Not invited: the station is not theirs to see, and no device of theirs is written.
   assert.equal((await stranger.native.post('client/session')).value.stations.length, 0)
   assert.equal((await enrol(stranger, shack.stationId, { expected: 404 })).value.error, 'stationUnavailable')
-  // Inviting again keeps one invite, and its devices approved.
+  // Inviting again keeps one invite, and its devices named.
   await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: 'friendop@gmail.com', role: 'operate' })
   assert.equal((await guest.native.post('client/session')).value.stations[0].role, 'operate')
-  assert.equal((await enrol(guest, shack.stationId)).value.approved, true)
+  assert.equal((await deviceRow((await enrol(guest, shack.stationId)).deviceId)).added_by, 'account')
+  // Only Approve at the station approves a guest's device, and keeps it theirs, added by their sign-in.
+  await approveAt(shack, g.deviceId)
+  const approved = await deviceRow(g.deviceId)
+  assert.deepEqual([approved.approved, approved.account_id, approved.added_by, approved.role], [1, guest.accountId, 'account', 'operate'])
 })
 
 // The listen-only role was removed (2026-12-03): nothing makes one, and one kept from before still reads
@@ -373,7 +437,7 @@ test('a listen-only invite or device kept from before that role was removed read
   assert.equal(await errorOf(shack.shack.post(invite, { email: guest.email, role: 'listen' }, 400)), 'invalidRequest')
   await shack.shack.post(invite, { email: guest.email, role: 'operate' })
   const operating = await enrol(guest, shack.stationId)
-  assert.equal(operating.value.approved, true, 'CONTROL: invited to operate, approved on the proof')
+  assert.equal((await deviceRow(operating.deviceId)).added_by, 'account', 'CONTROL: invited to operate, named by the proof')
   await app.db.prepare("UPDATE invites SET role='listen' WHERE station_id=?").bind(shack.stationId).run()
   await app.db.prepare("UPDATE devices SET role='listen' WHERE id=?").bind(operating.deviceId).run()
   // Read: the guest's own list, and the station's.
@@ -381,12 +445,14 @@ test('a listen-only invite or device kept from before that role was removed read
   const listed = (await shack.shack.post(`stations/${shack.stationId}/native/devices`, {}, 200, { ...KINDS, ...PROOF })).value.devices
   assert.equal(listed.find(d => d.id === operating.deviceId).role, 'listen')
   assert.deepEqual((await owner.page.post('account/devices')).value.invites.map(i => i.role), ['listen'])
-  // Approves nothing: a new computer, or a browser, on that invite waits for the station.
+  // Names nothing: a new computer, or a browser, on that invite waits for the station as one with no proof.
   const computer = await enrol(guest, shack.stationId)
   assert.equal(computer.value.approved, false)
   const row = await deviceRow(computer.deviceId)
   assert.deepEqual([row.approved, row.role, row.added_by, row.proof], [0, null, null, null])
-  assert.equal((await browser(guest, shack.stationId)).value.approved, false)
+  const page = await browser(guest, shack.stationId)
+  assert.equal(page.value.approved, false)
+  assert.equal((await deviceRow(page.deviceId)).added_by, null)
 })
 
 test('an invite matches only a verified address, and is the station\'s to make', async () => {
@@ -410,6 +476,8 @@ test('removing an invite removes every device that person has at the station, an
   for (const s of [shack, other]) await s.shack.post(`stations/${s.stationId}/native/invite`, { email: guest.email, role: 'operate' })
   const g1 = await enrol(guest, shack.stationId), g2 = await browser(guest, shack.stationId), g3 = await enrol(guest, other.stationId)
   const mine = await enrol(owner, shack.stationId)
+  for (const d of [g1, g2, mine]) await approveAt(shack, d.deviceId)
+  await approveAt(other, g3.deviceId)
   const before = await stationRow(shack.stationId)
   await shack.shack.post(`stations/${shack.stationId}/native/uninvite`, { email: guest.email.toUpperCase() })
   for (const id of [g1.deviceId, g2.deviceId]) {
@@ -425,7 +493,7 @@ test('removing an invite removes every device that person has at the station, an
   // Invited again, the same row, live.
   await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: guest.email, role: 'operate' })
   assert.equal((await app.db.prepare('SELECT COUNT(*) AS n FROM invites WHERE station_id=?').bind(shack.stationId).first()).n, 1)
-  assert.equal((await enrol(guest, shack.stationId)).value.approved, true)
+  assert.equal((await deviceRow((await enrol(guest, shack.stationId)).deviceId)).added_by, 'account')
   // The owner's own address invited and removed takes nothing of the owner's.
   await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: owner.email, role: 'operate' })
   await shack.shack.post(`stations/${shack.stationId}/native/uninvite`, { email: owner.email })
@@ -449,6 +517,7 @@ test('a guest uses the internet on the owner\'s plan, and only on station busine
   const owner = await person(), shack = await bind(owner), guest = await person()
   await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: guest.email, role: 'operate' })
   const g = await enrol(guest, shack.stationId), gb = await browser(guest, shack.stationId)
+  for (const d of [g, gb]) await approveAt(shack, d.deviceId)
   await entitle(owner)
   // The guest has no plan of their own; past the entitlement, the relay is reached (and is not set up here).
   assert.equal((await signed(guest.native, g.road, `stations/${shack.stationId}/client/turn`, {}, 503, { 'x-nexus-device-id': g.deviceId })).value.error, 'relayNotConfigured')
@@ -474,6 +543,7 @@ test('a guest\'s computer reopens with its key alone, and stops when its invite 
   await entitle(owner)
   await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: guest.email, role: 'operate' })
   const g = await enrol(guest, shack.stationId)
+  await approveAt(shack, g.deviceId)
   const reopen = async expected => {
     const anon = app.client(null, '')
     const { value } = await anon.post(`stations/${shack.stationId}/client/challenge`, {}, expected === 401 ? 401 : 200, { 'x-nexus-device-id': g.deviceId })
@@ -495,6 +565,8 @@ test('the account lists every device of its stations and its own elsewhere, and 
   await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: guest.email, role: 'operate' })
   const mine = await enrol(owner, shack.stationId), theirs = await enrol(guest, shack.stationId)
   const strangerShack = await bind(stranger), elsewhere = await enrol(stranger, strangerShack.stationId)
+  for (const d of [mine, theirs]) await approveAt(shack, d.deviceId)
+  await approveAt(strangerShack, elsewhere.deviceId)
   const { value: list } = await owner.page.post('account/devices')
   const byId = Object.fromEntries(list.devices.map(d => [d.id, d]))
   assert.deepEqual(Object.keys(byId).sort(), [mine.deviceId, theirs.deviceId].sort())
@@ -522,6 +594,7 @@ test('the account lists every device of its stations and its own elsewhere, and 
   assert.equal((await owner.page.post('account/devices')).value.devices.find(d => d.id === mine.deviceId), undefined, 'heard, and gone')
   // A guest removes their own; the owner removes everyone's at once.
   const g2 = await enrol(guest, shack.stationId), m2 = await enrol(owner, shack.stationId)
+  for (const d of [g2, m2]) await approveAt(shack, d.deviceId)
   await guest.page.post(`account/devices/${g2.deviceId}/remove`)
   assert.equal((await deviceRow(g2.deviceId)).approved, 0)
   const { value: all } = await owner.page.post('account/remove-all')
@@ -536,6 +609,7 @@ test('the owner removes an invite from the web, with every device that person ha
   const owner = await person(), shack = await bind(owner), guest = await person(), stranger = await person()
   await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: guest.email, role: 'operate' })
   const g = await enrol(guest, shack.stationId)
+  await approveAt(shack, g.deviceId)
   const [invite] = (await owner.page.post('account/devices')).value.invites
   assert.equal(await errorOf(stranger.page.post(`account/invites/${invite.id}/remove`, {}, 404)), 'inviteUnavailable')
   assert.equal(await errorOf(guest.page.post(`account/invites/${invite.id}/remove`, {}, 404)), 'inviteUnavailable')
@@ -550,7 +624,7 @@ test('the owner removes an invite from the web, with every device that person ha
 test('a bound station\'s trial starts at its first internet use, never on the LAN', async () => {
   const owner = await person(), shack = await bind(owner)
   const b = await browser(owner, shack.stationId)
-  assert.equal(b.value.approved, true)
+  await approveAt(shack, b.deviceId)
   const trial = () => app.db.prepare('SELECT source,started_at,expires_at FROM trials WHERE account_id=?').bind(owner.accountId).first()
   await owner.page.post(`stations/${shack.stationId}/ticket`, { scope: 'lan' })
   assert.equal(await trial(), null, 'a LAN ticket spends nothing')
@@ -563,7 +637,7 @@ test('a bound station\'s trial starts at its first internet use, never on the LA
   const shared = `shared-${crypto.randomUUID()}@example.invalid`, first = await person(shared), second = await person(shared)
   await entitle(first)
   const s2 = await bind(second), b2 = await browser(second, s2.stationId)
-  assert.equal(b2.value.approved, true)
+  await approveAt(s2, b2.deviceId)
   assert.equal(await errorOf(second.page.post(`stations/${s2.stationId}/ticket`, {}, 403)), 'trialActiveElsewhere')
 })
 
@@ -582,16 +656,20 @@ test('only the owner\'s own internet use starts the trial; a guest\'s, or an una
   assert.equal(await errorOf(signed(guest.native, await keyPair(), `stations/${shack.stationId}/client/turn`, {}, 403,
     { 'x-nexus-device-id': crypto.randomUUID() })), 'deviceNotApproved')
   assert.equal(await trial(), null, 'no unapproved device started it')
-  // The guest's approved devices: refused, the owner's trial not started.
-  await browser(guest, shack.stationId)
+  // The guest's devices, named by their sign-in and waiting: refused for that, and nothing started.
+  const page = await browser(guest, shack.stationId)
   const computer = await enrol(guest, shack.stationId)
+  assert.equal(await errorOf(guest.page.post(`stations/${shack.stationId}/ticket`, {}, 403)), 'deviceNotApproved')
+  assert.equal(await trial(), null, 'no waiting device started it')
+  // The guest's approved devices: refused, the owner's trial not started.
+  for (const d of [page, computer]) await approveAt(shack, d.deviceId)
   assert.equal(await errorOf(guest.page.post(`stations/${shack.stationId}/ticket`, {}, 403)), 'trialRequired')
   assert.equal(await errorOf(guest.page.post(`stations/${shack.stationId}/turn`, {}, 403)), 'trialRequired')
   assert.equal(await errorOf(signed(guest.native, computer.road, `stations/${shack.stationId}/client/turn`, {}, 403,
     { 'x-nexus-device-id': computer.deviceId })), 'trialRequired')
   assert.equal(await trial(), null, 'no guest started it')
   // THE CONTROL: the owner's own first internet use starts it, and the guest then uses it.
-  await browser(owner, shack.stationId)
+  await approveAt(shack, (await browser(owner, shack.stationId)).deviceId)
   await owner.page.post(`stations/${shack.stationId}/ticket`)
   assert.equal((await trial()).source, 'trial')
   await guest.page.post(`stations/${shack.stationId}/ticket`)
@@ -599,7 +677,7 @@ test('only the owner\'s own internet use starts the trial; a guest\'s, or an una
 
 // --- Owner-device notice (the 2026-10-23 sign-in decision) ----------------------------------------------------------
 
-test('a device added by sign-in emails the owner exactly once, with who/which-station/how-to-revoke', async () => {
+test('a device that signs in emails the owner exactly once that it waits for Approve, with who/which-station/how-to-refuse', async () => {
   const main = app, sent = []
   const rt = await runtime({
     bindings: { AUTH0_NATIVE_CLIENT_ID: NATIVE, OWNER_NOTICE_API_KEY: 'test-key',
@@ -609,15 +687,22 @@ test('a device added by sign-in emails the owner exactly once, with who/which-st
   app = rt // the helpers (person/bind/browser) use the module `app`; point them at this runtime.
   try {
     const owner = await person(), shack = await bind(owner), b = await browser(owner, shack.stationId)
-    assert.equal(b.value.approved, true, 'granted on its sign-in')
-    assert.equal(sent.length, 1, 'the owner notice fired exactly once on add')
+    assert.equal(b.value.approved, false, 'waiting for Approve at the station')
+    assert.equal(sent.length, 1, 'the owner notice fired on add')
+    // Signing in again on the same browser while it waits brings a new proof and no second notice.
+    const fresh = await proofOf(owner, deviceNonce('browser', [b.key.publicKey]), { audience: SPA, claims: { sid: 'again' } })
+    assert.equal((await owner.page.post(`stations/${shack.stationId}/device`, { name: 'Chrome on Windows', publicKey: b.key.publicKey, proof: fresh })).value.deviceId, b.deviceId)
+    assert.equal(sent.length, 1, 'exactly once')
     assert.equal(sent[0].url, 'https://email.test.invalid/send')
     assert.equal(sent[0].auth, 'Bearer test-key')
     assert.equal(sent[0].body.from, 'Nexus Remote <noreply@test.invalid>')
     assert.equal(sent[0].body.to, owner.email, 'to the account holder')
     assert.match(sent[0].body.text, /Chrome on Windows/, 'names the device')
     assert.match(sent[0].body.text, /Shack/, 'names the station')
-    assert.match(sent[0].body.text, /remove it now/, 'says how to revoke')
+    assert.match(sent[0].body.text, /waiting for you to approve it at your station/, 'says it waits for Approve at the station')
+    assert.match(sent[0].body.text, /cannot see or control your station until you press Approve/, 'says it can do nothing until then')
+    assert.doesNotMatch(sent[0].body.text, /can control your station|15 minutes/, 'never that it already controls the station')
+    assert.match(sent[0].body.text, /press Deny at the station or remove it at/, 'says how to refuse it')
   } finally {
     app = main
     await rt.mf.dispose()
@@ -633,7 +718,7 @@ test('with no provider secret the notice is a no-op for mail, but the durable re
   app = rt
   try {
     const owner = await person(), shack = await bind(owner), b = await browser(owner, shack.stationId)
-    assert.equal(b.value.approved, true, 'the device is added as before')
+    assert.equal(b.value.approved, false, 'the device is added, waiting for Approve, as before')
     assert.equal(sent.length, 0, 'no email is sent without the provider secret')
     // The precondition the station's transmit hold lifts against is written regardless of provider.
     const row = await rt.db.prepare('SELECT COUNT(*) AS n, MAX(sent_at) AS sent FROM notices WHERE device_id=?')
@@ -665,7 +750,7 @@ test('with the provider wired and the send accepted, the device lists as notifie
   app = rt
   try {
     const owner = await person(), shack = await bind(owner), c = await enrol(owner, shack.stationId)
-    assert.equal(c.value.approved, true, 'granted on its sign-in')
+    assert.equal(c.value.approved, false, 'waiting for Approve at the station')
     const row = await rt.db.prepare('SELECT sent_at FROM notices WHERE device_id=?').bind(c.deviceId).first()
     assert.notEqual(row.sent_at, null, 'the accepted send marks the notice sent')
     assert.equal(await notifiedOf(shack, shack.stationId, c.deviceId), 1, 'so the station is told it is notified')
@@ -684,7 +769,7 @@ test('a provider rejection (non-2xx) leaves the device un-notified, the row stil
   app = rt
   try {
     const owner = await person(), shack = await bind(owner), c = await enrol(owner, shack.stationId)
-    assert.equal(c.value.approved, true, 'the device is still added')
+    assert.equal(c.value.approved, false, 'the device is still added, waiting')
     assert.equal(sent.length, 1, 'the send was attempted')
     const row = await rt.db.prepare('SELECT COUNT(*) AS n, MAX(sent_at) AS sent FROM notices WHERE device_id=?').bind(c.deviceId).first()
     assert.equal(row.n, 1, 'the durable row is written regardless')
@@ -705,7 +790,7 @@ test('a send that throws (network failure) leaves the device un-notified, the ro
   app = rt
   try {
     const owner = await person(), shack = await bind(owner), c = await enrol(owner, shack.stationId)
-    assert.equal(c.value.approved, true, 'the device is still added — a failed notice never fails registration')
+    assert.equal(c.value.deviceId, (await deviceRow(c.deviceId)).id, 'the device is still added — a failed notice never fails registration')
     const row = await rt.db.prepare('SELECT COUNT(*) AS n, MAX(sent_at) AS sent FROM notices WHERE device_id=?').bind(c.deviceId).first()
     assert.equal(row.n, 1, 'the durable row is written regardless')
     assert.equal(row.sent, null, 'and a thrown send is NOT marked sent')
@@ -727,9 +812,9 @@ test('a guest sign-in emails nobody and the guest device stays un-notified', asy
     const owner = await person(), shack = await bind(owner), guest = await person()
     await shack.shack.post(`stations/${shack.stationId}/native/invite`, { email: guest.email, role: 'operate' })
     const g = await enrol(guest, shack.stationId)
-    assert.equal(g.value.approved, true, 'the guest is approved by their invite and sign-in')
+    assert.equal((await deviceRow(g.deviceId)).added_by, 'account', 'the guest is named by their invite and sign-in')
     // The owner's address is not available on a guest's sign-in, so nothing is sent (the guest is
-    // never emailed), and the device stays held until a shack Approve.
+    // never emailed); the device waits for Approve at the station either way.
     assert.equal(sent.length, 0, 'no email is sent on a guest sign-in')
     const row = await rt.db.prepare('SELECT COUNT(*) AS n, MAX(sent_at) AS sent FROM notices WHERE device_id=?').bind(g.deviceId).first()
     assert.equal(row.n, 1, 'the durable row is written regardless')
@@ -758,7 +843,7 @@ test('the owner notice goes to the account\'s own address, never to a changed si
     changed.page = app.client(await app.token(owner.subject, claims))
     changed.native = app.client(null, '', await app.token(owner.subject, { azp: NATIVE, ...claims }))
     const c = await enrol(changed, shack.stationId), b = await browser(changed, shack.stationId)
-    assert.equal(c.value.approved, true); assert.equal(b.value.approved, true)
+    assert.equal(c.value.approved, false); assert.equal(b.value.approved, false)
     assert.deepEqual(sent, [owner.email, owner.email, owner.email], 'every notice to the account\'s own address')
     // An account whose address was never captured, signing in with another one: nothing is sent,
     // so the device stays held.
@@ -766,7 +851,7 @@ test('the owner notice goes to the account\'s own address, never to a changed si
     const moved = { ...other, email: `moved-${crypto.randomUUID()}@example.invalid` }
     moved.native = app.client(null, '', await app.token(other.subject, { azp: NATIVE, email: moved.email, email_verified: true }))
     const held = await enrol(moved, otherShack.stationId)
-    assert.equal(held.value.approved, true)
+    assert.equal((await deviceRow(held.deviceId)).added_by, 'account')
     assert.equal(sent.length, 3, 'nothing to an address the account was not made with')
     assert.equal(await notifiedOf(otherShack, otherShack.stationId, held.deviceId), 0, 'so the station holds it')
   } finally {
