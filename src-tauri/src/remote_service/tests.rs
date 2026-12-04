@@ -1715,7 +1715,10 @@ async fn fake_cloud() -> FakeCloud {
                 } else if head.contains("/native/approve-device ") {
                     // The service writes a new approval, and with it the approval generation. The
                     // browser's device key (A5) is the browser's, and approving leaves it as it is,
-                    // as it leaves a device's kind and platform.
+                    // as it leaves a device's kind and platform, and how it was added, its role, its
+                    // proof, a computer's LAN key and its notice: an Approve at the station of a
+                    // device added by its sign-in leaves it one added by its sign-in, as the service
+                    // does (`native/approve-device` writes the approval alone).
                     let listed = serde_json::from_str::<serde_json::Value>(&served.lock().unwrap())
                         .unwrap_or_default();
                     let mut approved: serde_json::Value = serde_json::from_str(&if lifetime {
@@ -1724,7 +1727,18 @@ async fn fake_cloud() -> FakeCloud {
                         device_list(1, APPROVED_UNTIL)
                     })
                     .unwrap();
-                    for field in ["id", "publicKey", "kind", "platform", "name"] {
+                    for field in [
+                        "id",
+                        "publicKey",
+                        "kind",
+                        "platform",
+                        "name",
+                        "addedBy",
+                        "role",
+                        "proof",
+                        "lanKey",
+                        "notified",
+                    ] {
                         if let Some(value) = listed["devices"][0].get(field) {
                             approved["devices"][0][field] = value.clone();
                         }

@@ -467,8 +467,8 @@ fn launch_owned_at(origin: &str, vault: &MemoryVault) -> Service {
 }
 /// [`launch_owned`] in a build whose station grants a device what its role says on its own
 /// sign-in (`account::GRANTS_ON_SIGN_IN` on): what such a grant is, and what still holds one back.
-/// Since the 2026-10-23 sign-in decision every build has it on, so this is the default launcher's behaviour too; it is
-/// kept as its own helper for the tests that name the grant.
+/// No build ships it since the 2026-12-03 ruling (approve at the shack); it keeps the branch that
+/// granted devices before that ruling tested, for the devices it granted then.
 fn launch_granting_on_sign_in(cloud: &FakeCloud, vault: &MemoryVault) -> Service {
     let (bind, _) = binder(Vec::new());
     launch_with(
@@ -481,12 +481,10 @@ fn launch_granting_on_sign_in(cloud: &FakeCloud, vault: &MemoryVault) -> Service
     )
 }
 
-/// [`launch_owned`] with the sign-in grant switched OFF (`grants_on_sign_in: false`): a device the
-/// service approved on its own sign-in is granted nothing and waits for Approve at the shack. The
-/// 2026-10-23 sign-in decision made every shipping build grant on a sign-in, so this is no longer a
-/// build that ships; it keeps the off-switch branch tested, as [`launch_granting_on_sign_in`] kept
-/// the on branch tested
-/// while every build was off.
+/// [`launch_owned`] with the sign-in grant switched OFF (`grants_on_sign_in: false`), as every build
+/// ships it since the 2026-12-03 ruling: a device the service lists with its own proof is granted
+/// nothing and waits for Approve at the shack. The same as [`launch_owned`], named for the tests that
+/// name the switch.
 fn launch_not_granting_on_sign_in(cloud: &FakeCloud, vault: &MemoryVault) -> Service {
     let (bind, _) = binder(Vec::new());
     launch_with(
@@ -507,14 +505,17 @@ fn road_pin() -> [u8; 32] {
         .unwrap()
 }
 
-/// A second device beside the one a test approves, waiting and never granted: with two listed, the
-/// stand-in service approves the one named in place and keeps how it was added (`addedBy`), as the
-/// service itself does, so the device approved is still one added by its sign-in, which the
-/// transmit hold keys to.
+/// A second device beside the one a test approves, waiting with no proof and never granted: with two
+/// listed, the stand-in service approves the one named in place and keeps how it was added
+/// (`addedBy`), as the service itself does, so the device approved is still one added by its
+/// sign-in, which the transmit hold keys to. With no proof, the station has nothing of it to check.
 fn not_yet_approved() -> serde_json::Value {
     let mut row = computer_row(&token("stranger"), "operate");
     row["id"] = "10000000-0000-4000-8000-0000000000ee".into();
     row["approved"] = 0.into();
+    row["addedBy"] = "shack".into();
+    row["proof"] = serde_json::Value::Null;
+    row["lanKey"] = serde_json::Value::Null;
     row
 }
 /// ⛔ APPROVE AT THE SHACK, IN EVERY BUILD (the station's own launcher, `account::GRANTS_ON_SIGN_IN`
@@ -633,8 +634,8 @@ async fn a_browser_signed_in_as_the_owner_streams_only_after_approve_at_the_stat
 /// station's owner, its proof checked here and holding: granted nothing and pinned for nothing,
 /// nothing kept for the LAN on it, and no notice that it was added; it is shown waiting for Approve
 /// at the station, through the next list too. Approve here then grants it what Approve grants any
-/// browser, and pins it. (Every shipping build has the switch on since the 2026-10-23 sign-in decision — see
-/// [`granting_on_sign_in_a_browser_signed_in_as_the_owner_is_granted_with_no_press`].)
+/// browser, and pins it. (Every build ships the switch off since the 2026-12-03 ruling; the branch
+/// with it on is [`granting_on_sign_in_a_browser_signed_in_as_the_owner_is_granted_with_no_press`].)
 #[tokio::test(flavor = "multi_thread")]
 async fn a_browser_signed_in_as_the_owner_waits_for_approve_at_the_station() {
     let cloud = fake_cloud().await;
@@ -674,8 +675,10 @@ async fn a_browser_signed_in_as_the_owner_waits_for_approve_at_the_station() {
 /// ⛔ WITH THE SIGN-IN GRANT SWITCHED OFF: a computer signed in by someone the station invited to
 /// operate: its proof and its invitation hold here, but it is pinned for nothing, so the room's
 /// tunnel does not take it, and nothing is kept for the LAN on it; it waits for Approve at the
-/// station. Approve here pins it and the tunnel takes it. CONTROL: invited only to listen it is
-/// refused as it was, and someone not invited gets nothing. (The on-switch default is
+/// station. Approve here pins it and the tunnel takes it, and holds it from transmit by nothing,
+/// under its service id or its tunnel name, at once and past the sign-in window: an invited person's
+/// device approved here is free to transmit, as the owner's is. CONTROL: invited only to listen it is
+/// refused as it was, and someone not invited gets nothing. (The on-switch branch is
 /// [`granting_on_sign_in_an_invited_guests_computer_is_pinned_by_the_invitations_role`].)
 #[tokio::test(flavor = "multi_thread")]
 async fn an_invited_guests_computer_waits_for_approve_at_the_station() {
@@ -720,6 +723,20 @@ async fn an_invited_guests_computer_waits_for_approve_at_the_station() {
         "CONTROL: Approve at the station"
     );
     assert!(tunnel().is_some(), "CONTROL: the tunnel takes it approved");
+    assert!(
+        approved
+            .devices
+            .iter()
+            .any(|d| d.id == COMPUTER_ID && d.added_by.as_deref() == Some("account")),
+        "premise: still a device added by its sign-in, which the hold keys to"
+    );
+    let named = lan::tunnel_device_id(&road_pin());
+    let operations = service.control.lock().unwrap().operations.clone();
+    for at in [std::time::Instant::now(), past_the_window()] {
+        assert!(!operations.tx_held(COMPUTER_ID, at), "held as its id");
+        assert!(!operations.tx_held(&named, at), "held as its tunnel name");
+    }
+    assert_eq!(approved.held_devices, Vec::<String>::new(), "shown held");
 
     for (invites, proof, why) in [
         (invited(Role::Listen), "guest", "proofNotYours"),
@@ -741,6 +758,121 @@ async fn an_invited_guests_computer_waits_for_approve_at_the_station() {
         );
         assert!(status.pinned_devices.is_empty(), "{proof}");
     }
+}
+
+/// A device as the service lists it since the 2026-12-03 ruling: named by its sign-in's proof and
+/// WAITING, the service having approved nothing on that proof.
+fn waiting(mut row: serde_json::Value) -> serde_json::Value {
+    row["approved"] = 0.into();
+    row["untilRemoved"] = 0.into();
+    row
+}
+
+/// ⛔ CLOSED CENTRALLY (maintainer ruling 2026-12-03): the service lists a device that signed in
+/// waiting, with its proof. The station checks that proof (shown waiting for Approve, and whose it
+/// is) and grants nothing on it, even in a build that would grant on a sign-in, since only an
+/// approved listing was ever granted on its proof: so a station on an older Nexus, which grants on a
+/// sign-in, has nothing to grant either.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_the_service_lists_waiting_is_granted_nothing_on_its_proof_in_any_build() {
+    for granting in [false, true] {
+        let cloud = fake_cloud().await;
+        let vault = owned_vault(&cloud.origin, Vec::new());
+        let service = match granting {
+            true => launch_granting_on_sign_in(&cloud, &vault),
+            false => launch_owned(&cloud, &vault),
+        };
+        let status = listed(
+            &service,
+            &cloud,
+            vec![waiting(browser_row(&token("browser")))],
+        )
+        .await;
+        assert_eq!(
+            status.account.unconfirmed,
+            BTreeMap::from([(BROWSER.to_string(), "approveAtStation")]),
+            "shown waiting for Approve, granting={granting}"
+        );
+        assert_eq!(
+            status.station_permissions,
+            Vec::<String>::new(),
+            "{granting}"
+        );
+        assert_eq!(status.pinned_devices, Vec::<String>::new(), "{granting}");
+        assert!(status.account.added.is_empty(), "{granting}");
+    }
+}
+
+/// ⛔ An invited person's computer, as the service lists it since the 2026-12-03 ruling (waiting,
+/// named by its proof): shown waiting for Approve and named as that person's, granted nothing, not on
+/// the tunnel. One Approve at the station: pinned, on the tunnel, still theirs, and free to transmit
+/// at once and past the sign-in window, under its service id and its tunnel name.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invited_persons_computer_listed_waiting_transmits_once_approved_at_the_station() {
+    let guest = mailbox("K9.Guest@example.test");
+    let cloud = fake_cloud().await;
+    let vault = owned_vault(
+        &cloud.origin,
+        vec![Invite {
+            mailbox: guest.clone(),
+            role: Role::Operate,
+        }],
+    );
+    let service = launch_owned(&cloud, &vault);
+    let tunnel = || service.control.lock().unwrap().approved.paired(&road_pin());
+    let status = listed(
+        &service,
+        &cloud,
+        vec![
+            waiting(computer_row(&token("guest"), "operate")),
+            not_yet_approved(),
+        ],
+    )
+    .await;
+    assert_eq!(
+        status.account.unconfirmed.get(COMPUTER_ID),
+        Some(&"approveAtStation"),
+        "shown waiting for Approve"
+    );
+    assert_eq!(status.pinned_devices, Vec::<String>::new(), "pinned");
+    assert_eq!(tunnel(), None, "the tunnel takes it");
+    let theirs = |status: &Status| {
+        device_rows(status)
+            .into_iter()
+            .find(|(listed, ..)| listed.contains(&COMPUTER_ID.to_string()))
+            .and_then(|(_, _, guest, _)| guest)
+    };
+    assert_eq!(theirs(&status), Some(guest.clone()), "named as theirs");
+
+    let approved = service
+        .action(Action::Device {
+            device_id: COMPUTER_ID.into(),
+            approve: true,
+            key: Some(sha256(&key("road"))),
+            kind: Some(Kind::Computer),
+        })
+        .await
+        .unwrap();
+    assert_eq!(approved.pinned_devices, vec![COMPUTER_ID.to_string()]);
+    assert!(
+        tunnel().is_some(),
+        "Approve at the station puts it on the tunnel"
+    );
+    assert!(
+        approved
+            .devices
+            .iter()
+            .any(|d| d.id == COMPUTER_ID && d.added_by.as_deref() == Some("account")),
+        "premise: still a device added by its sign-in, which the hold keys to"
+    );
+    assert_eq!(theirs(&approved), Some(guest), "still theirs");
+    let named = lan::tunnel_device_id(&road_pin());
+    let operations = service.control.lock().unwrap().operations.clone();
+    for at in [std::time::Instant::now(), past_the_window()] {
+        assert!(!operations.tx_held(COMPUTER_ID, at), "held as its id");
+        assert!(!operations.tx_held(&named, at), "held as its tunnel name");
+    }
+    assert_eq!(approved.held_devices, Vec::<String>::new(), "shown held");
 }
 
 /// ★ With sign-in grants on ([`launch_granting_on_sign_in`]), a browser signed in as the station's

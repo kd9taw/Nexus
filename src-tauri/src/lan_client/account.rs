@@ -1,5 +1,6 @@
-//! Signing in on this computer with the station's account: one sign-in, and a station is on this
-//! computer on its network and over the internet, with no code and nothing pressed at the station.
+//! Signing in on this computer with the station's account: one sign-in and one Approve at the
+//! station, and a station is on this computer on its network and over the internet, with no code to
+//! type. The sign-in alone gives this computer nothing (maintainer ruling 2026-12-03).
 //! The station's half is `remote_service::lan::enrol`; the service's, `client/session` and
 //! `client/device` (`remote/src/index.ts`, THE NATIVE CLIENT).
 //!
@@ -23,9 +24,10 @@
 //!    than one can take this computer.
 //! 4. **The internet road**, registered in the same step, and free: the road key as a device of that
 //!    station, with the LAN key and the proof (`client/device`, signed by the road key). The service
-//!    approves it on the proof, and the station checks the same proof itself, and grants nothing on
-//!    it: every road waits for one Approve at the station ([`Signed`]; maintainer ruling 2026-12-03,
-//!    `remote_service::account::GRANTS_ON_SIGN_IN` off), which then gives it full control.
+//!    approves nothing on the proof: it keeps the road waiting, named by it, and the station checks
+//!    the same proof itself and grants nothing on it either. Every road waits for one Approve at the
+//!    station ([`Signed`]; maintainer ruling 2026-12-03, `remote_service::account::GRANTS_ON_SIGN_IN`
+//!    off), which then gives it full control.
 //! 5. **First contact on the station's network** ([`enrol`]): where a look by name finds it (an
 //!    advert whose key tag starts its LAN key's fingerprint), else where the operator says it is.
 //!    TLS with this computer's LAN key and the station's pinned, so no other machine ever hears the

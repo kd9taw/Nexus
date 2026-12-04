@@ -137,7 +137,7 @@ pub struct AccountStatus {
     /// The devices the station granted on their own proof since Nexus started, for the notice at
     /// the shack, each until the operator dismisses it.
     added: Vec<Added>,
-    /// The devices the service approved on their own proof that the station granted nothing, each
+    /// The devices the service lists with their own proof that the station granted nothing, each
     /// with why: a proof it could not confirm, or `approveAtStation`, a proof that holds while the
     /// station grants nothing on a sign-in (`account::GRANTS_ON_SIGN_IN`). Each is shown with the
     /// prompt a device added at the station gets.
@@ -3127,9 +3127,10 @@ impl Controller {
             status.account.signing_in = self.signing.is_some();
         }
     }
-    /// Each device the service lists as approved on its own proof, and not pinned here at that
-    /// approval yet, is checked by the station itself (`account::vouch`) before anything is granted
-    /// on it. One whose proof holds is granted as its role says, as an Approve press grants
+    /// Each device the service lists with its own proof, approved there on it (a service before
+    /// the 2026-12-03 ruling) or waiting (since: a proof approves nothing there), and not pinned here
+    /// at that approval yet, is checked by the station itself (`account::vouch`) before anything is
+    /// granted on it; a waiting one is granted nothing whatever its proof says. One whose proof holds is granted as its role says, as an Approve press grants
     /// ([`Controller::grant_vouched`]), kept for the LAN, and named in the notice at the shack; while
     /// the station grants nothing on a sign-in (`account::GRANTS_ON_SIGN_IN`) it is granted nothing
     /// and waits for Approve (`approveAtStation`). One whose proof does not hold is granted nothing
@@ -3205,7 +3206,7 @@ impl Controller {
             };
             devices
                 .iter()
-                .filter(|d| d.proof.is_some() && d.approved == 1 && d.expires_at > now)
+                .filter(|d| d.proof.is_some() && d.expires_at > now)
                 .filter(|d| {
                     d.pin()
                         .is_none_or(|pin| control.remembered.pins.get(&d.id) != Some(&pin))
@@ -3479,7 +3480,8 @@ impl Controller {
     /// ⛔ What a device the station vouched for on its own proof is granted with no press: NOTHING in
     /// any build (`account::GRANTS_ON_SIGN_IN` is off, maintainer ruling 2026-12-03). It is refused
     /// (`approveAtStation`) and waits for Approve at the shack, which grants it through
-    /// [`Controller::grant_approved`] as it grants any device: full control, no transmit hold.
+    /// [`Controller::grant_approved`] as it grants any device: full control, no transmit hold. So is
+    /// one the service lists waiting, in every build and with the switch on too.
     ///
     /// With the switch on (a test of the branch that granted devices before that ruling): a browser
     /// gets station control and every device its pin ([`Device::pin`]), under the sign-in transmit
@@ -3496,7 +3498,9 @@ impl Controller {
     ) -> Result<bool, &'static str> {
         let pin = device.pin().ok_or("deviceKey")?;
         let browser = device.kind == Kind::Browser;
-        if !self.accounts.grants_on_sign_in {
+        // A device the service lists waiting is granted nothing on its proof, whatever the switch: since
+        // the 2026-12-03 ruling the service approves none on a sign-in, and only Approve here does.
+        if !self.accounts.grants_on_sign_in || device.approved != 1 {
             return Err("approveAtStation");
         }
         let mut control = self.control.lock().map_err(|_| "serviceUnavailable")?;

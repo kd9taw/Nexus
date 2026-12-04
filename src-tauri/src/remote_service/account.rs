@@ -57,7 +57,11 @@ const ANSWER_LIMIT: usize = 16384;
 /// (`approveAtStation`), and becomes a trusted operator only after one Approve there
 /// (`Controller::grant_approved`), which gives it full control and pins it, with no transmit hold. The
 /// account's password alone never grants control. A computer on the station's own network is held to
-/// the same Approve (`super::lan::enrol`); a pairing code made at the shack is its own approval.
+/// the same Approve (`super::lan::enrol`); a pairing code made at the shack is its own approval. The
+/// service closes it too ("close it centrally", the same day): it approves no device on a sign-in and
+/// lists one waiting, with its proof, so a station on an older Nexus that grants on a sign-in has
+/// nothing to grant. This switch, and the station's refusal to grant any device listed waiting, hold
+/// it here whatever a service says.
 ///
 /// From the 2026-10-23 sign-in decision until that ruling it was on: a sign-in was granted control
 /// at once, held from transmit for [`TX_HOLD`] (enforced at the engine's arming gate,
