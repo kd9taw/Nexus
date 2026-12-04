@@ -29,7 +29,9 @@
 // THE CONTROLS, run every time: the closed cell forced back into the layout must be caught by (a), and a head held at
 // its height must be caught by (f).
 //
-// exit: 0 every check held · 1 a red, or a control that could not fail · 2 a board never drew
+// Every screen visited must draw: one that never does is a red, not a skip.
+//
+// exit: 0 every check held · 1 a red (a board that never drew is one), or a control that could not fail · 2 no board drew
 import { createServer } from 'vite'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -193,7 +195,7 @@ function closedHolds(w) {
 async function ftChecks(size) {
   const p = await openPage(size, 'operate', 'ft')
   try {
-    if (!p.ok) { console.log(`${size.name} FT: the board never drew`); return }
+    if (!p.ok) return red(`${size.name} (${css(size)}) FT: the board never drew`)
     drew++
     const tag = `${size.name} (${css(size)}) FT`
     const lib0 = await p.evaluate('window.__cc.library()')
@@ -331,7 +333,7 @@ async function popChecks(size, own, style = null) {
   const p = await openPage(size, 'operate', 'ft', style, own)
   const tag = `${size.name} (${css(size)}) FT ${own ? 'own board' : 'factory board'} popped`
   try {
-    if (!p.ok) { console.log(`${tag}: the board never drew`); return null }
+    if (!p.ok) { red(`${tag}: the board never drew`); return null }
     drew++
     const lib0 = await p.evaluate('window.__cc.library()')
     const c0 = await p.evaluate('window.__cc.chrome()')
@@ -392,7 +394,7 @@ async function popChecks(size, own, style = null) {
 async function phoneChecks(size) {
   const p = await openPage(size, 'phone', 'phone')
   try {
-    if (!p.ok) { console.log(`${size.name} Phone: the board never drew`); return }
+    if (!p.ok) return red(`${size.name} (${css(size)}) Phone: the board never drew`)
     drew++
     const tag = `${size.name} (${css(size)}) Phone`
     const chrome0 = await p.evaluate('window.__cc.chrome()')
@@ -423,7 +425,7 @@ let caught = false
       const w = await p.evaluate('window.__cc.widths()')
       caught = !closedHolds(w)
       console.log(`CONTROL — the closed cell forced into the layout: ${caught ? `caught (card ${r1(w.card)} px)` : 'NOT caught'}`)
-    }
+    } else console.log('CONTROL — the board never drew')
   } finally {
     await p.close()
   }
@@ -432,8 +434,9 @@ let caught = false
 // (f)'s control: a head held at its height must be caught (its reds are the control's, so they are set aside).
 {
   const before = reds.length
+  const drewBefore = drew
   await popChecks(FHD, false, 'main.board-frame > .board-head{min-height:260px!important}')
-  const caught2 = reds.length > before
+  const caught2 = drew > drewBefore && reds.length > before
   reds.splice(before)
   console.log(`CONTROL — a head held at its height through a pop-out: ${caught2 ? 'caught' : 'NOT caught'}`)
   if (!caught2) red('CONTROL: a head held at its height was not caught — check (f) cannot fail')

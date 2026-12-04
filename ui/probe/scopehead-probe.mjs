@@ -18,7 +18,9 @@
 // THE CONTROL, run every time: the span group made to shrink under its buttons again (the rule #607 shipped with) on
 // Phone at 4K at 200 % with the CI-V scope must be caught by (a).
 //
-// exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
+// Every screen visited must draw: one that never does is a red, not a skip.
+//
+// exit: 0 every check held · 1 a red (a screen that never drew is one), or a control that could not fail · 2 no screen drew
 import { createServer } from 'vite'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -145,12 +147,13 @@ for (const size of SIZES) for (const [view, route] of VIEWS) for (const [feed, r
   const p = await openPage(size, route, rig)
   try {
     const tag = `${size.name} (${css(size)}) ${view}, ${feed}`
-    if (!p.ok) { console.log(`${tag}: the screen never drew`); continue }
+    if (!p.ok) { red(`${tag}: the screen never drew`); continue }
     drew++
     const m = await p.evaluate('window.__sh.measure()')
     out.push({ size: size.name, view, feed, ...m })
     console.log(`${tag}: ${m.atoms} atoms on ${m.rows} line(s), row ${r1(m.head.w)}×${r1(m.head.h)}${m.span ? ', span in the row' : ''}${m.tools ? ', toolbar in the row' : ''}; picture ${m.pic.map((b) => `${r1(b.x)},${r1(b.y)} ${r1(b.w)}×${r1(b.h)}`).join(' · ') || 'none'}`)
     if (m.atoms < 2) red(`${tag}: the title row has ${m.atoms} atoms; the check sees nothing`)
+    if (!m.pic.length) red(`${tag}: the scope drew no picture`)
     for (const o of m.overlaps) red(`${tag}: overlap ${o}`)
     if (m.outside.length) red(`${tag}: outside the row's width: ${m.outside.join(' · ')}`)
   } finally {
@@ -168,7 +171,7 @@ let caught = false
       const m = await p.evaluate('window.__sh.measure()')
       caught = m.overlaps.length > 0
       console.log(`CONTROL — the span group squeezed under its buttons: ${caught ? `caught (${m.overlaps.length} overlaps, e.g. ${m.overlaps[0]})` : 'NOT caught'}`)
-    }
+    } else console.log('CONTROL — the screen never drew')
   } finally {
     await p.close()
   }
