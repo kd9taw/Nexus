@@ -2925,10 +2925,10 @@ impl Rig {
     /// ("Emulated split mode requires rig to be in simplex mode", `:50-53`).
     ///
     /// At the key the split is read only while it is not settled on this connection
-    /// ([`Self::split_off_confirmed`]); the radio loop reads it once every receive period as well
-    /// ([`Self::fake_it_read_split`], `RadioLoop::split_off_due`), so a SPLIT turned on at the radio
-    /// between overs stops the next over after that read, as WSJT-X's poll reads it on every poll
-    /// (`Transceiver/HamlibTransceiver.cpp:1133-1151`).
+    /// ([`Self::split_off_confirmed`]); the radio loop reads it on every CAT poll while the radio
+    /// receives ([`Self::fake_it_read_split`], `RadioLoop::split_off_due`), so the key goes by the
+    /// latest read and a SPLIT turned on at the radio between overs stops the next over, as
+    /// WSJT-X's poll reads it on every poll (`Transceiver/HamlibTransceiver.cpp:1133-1151`).
     ///
     /// Split Operation None reads and writes nothing about split, as WSJT-X, and never comes here.
     pub(crate) fn fake_it_split_reads_on(&mut self) -> bool {
@@ -2948,8 +2948,8 @@ impl Rig {
     ///   ([`Self::split_unreadable`]), as WSJT-X stops asking (`split_query_works_ = false`) until
     ///   it reopens its rig (`:651`);
     /// - last seen on keys nothing, and the split is asked again at the next key and the next
-    ///   receive period: WSJT-X has already closed its rig on that "on" (a Fake It failure), and
-    ///   its reopen asks again.
+    ///   CAT poll: WSJT-X has already closed its rig on that "on" (a Fake It failure), and its
+    ///   reopen asks again.
     ///
     /// A read that dropped the connection decides as last seen too, and the next connection asks
     /// again, as a reopened WSJT-X rig does.

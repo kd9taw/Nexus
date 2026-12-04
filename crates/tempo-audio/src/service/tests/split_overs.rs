@@ -5708,7 +5708,15 @@ fn fake_it_reads_the_split_off_and_keys() {
     for ask in KEY_ASKS {
         let (mut b, n) = key_ask_bench(SplitMode::FakeIt, None, ask);
         let (at, split) = split_lines_to_first_key(&mut b, n);
-        assert_eq!(split, ["s ?"], "{ask:?}: split lines before the key");
+        // The slot over keys after a receive period read on every poll; the others at once.
+        if matches!(ask, KeyAsk::SlotOver) {
+            assert!(
+                !split.is_empty() && split.iter().all(|l| l == "s ?"),
+                "{ask:?}: split lines before the key: {split:?}"
+            );
+        } else {
+            assert_eq!(split, ["s ?"], "{ask:?}: split lines before the key");
+        }
         let at = at.first().copied();
         assert!(
             at.is_some_and(|hz| crate::rig::tuning::same_named_band(hz, FT8_12M_DIAL)),
@@ -5956,6 +5964,104 @@ fn fake_it_sees_a_split_turned_on_mid_session_and_off_again() {
         !b.radio.sent().iter().any(|l| l.starts_with('S')),
         "split written: {:?}",
         b.radio.sent()
+    );
+}
+
+/// ⛔ A SPLIT PRESSED LATE IN THE RECEIVE PERIOD STOPS THE NEXT OVER: Fake It reads the split on
+/// every CAT poll while the radio receives, as WSJT-X's poll does
+/// (`HamlibTransceiver.cpp:1133-1151`), not once early in the period. Fake It on 12 m, the radio out
+/// of split: the first over keys; 12.5 s into the receive period after it, 2.5 s before the next
+/// over, the radio's own SPLIT key is pressed. The next over keys nothing, TX off, the refusal
+/// saying the radio's split is on, and the split was read after the press. Nothing about split is
+/// written.
+#[test]
+fn fake_it_sees_a_split_pressed_late_in_the_receive_period() {
+    let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
+    let vfos = b.radio.vfos.clone();
+    let lines = b.radio.peer.lines.clone();
+    let press_at = b.slot + 15_000.0 + 12_500.0;
+    let mut pressed_at_line = None;
+    let _ = b.overs_hooked(
+        1,
+        |_| {},
+        |t, _| {
+            if t >= press_at && pressed_at_line.is_none() {
+                let mut v = vfos.lock().unwrap();
+                v.split = true;
+                v.b = STALE_10M_VFO_B;
+                v.tx_at_key.clear();
+                pressed_at_line = Some(lines.lock().unwrap().len());
+            }
+        },
+    );
+    let pressed_at_line = pressed_at_line.expect("premise: SPLIT pressed before the next over");
+    let next = sent_over(&mut b, 200);
+    assert!(
+        !next.iter().any(|l| l == "T 1"),
+        "keyed with the radio's split on: {next:?}"
+    );
+    assert!(vfos.lock().unwrap().tx_at_key.is_empty(), "keyed");
+    assert!(
+        lines.lock().unwrap()[pressed_at_line..]
+            .iter()
+            .any(|l| l == "s"),
+        "premise: the split was read after the press"
+    );
+    let e = b.engine.lock().unwrap();
+    assert!(!e.tx_enabled(), "TX still on");
+    let refused = e
+        .snapshot()
+        .radio
+        .slot_key_refused
+        .expect("nothing says why the over was not sent");
+    assert!(
+        refused.split_reads_on,
+        "not told as the radio's split on: {refused:?}"
+    );
+    assert!(
+        !b.radio.sent().iter().any(|l| l.starts_with('S')),
+        "split written: {:?}",
+        b.radio.sent()
+    );
+}
+
+/// ⛔ FAKE IT READS THE SPLIT ON EVERY CAT POLL WHILE RECEIVING, AND NEVER WHILE KEYED: no read may
+/// hold up an unkey. Fake It on 12 m, the radio out of split, two overs and the receive time around
+/// them (about 50 s of it): the split is read again and again while receiving, once for each heavy
+/// poll at most, and never between a key and its unkey.
+#[test]
+fn fake_it_reads_the_split_on_every_poll_while_receiving_and_never_keyed() {
+    let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
+    let start = b.t;
+    let overs = b.overs(2);
+    let elapsed = b.t - start;
+    assert!(
+        overs.iter().all(|o| o.key.iter().any(|l| l == "T 1")),
+        "premise: both overs keyed: {overs:?}"
+    );
+    let w = b.radio.sent();
+    let mut keyed = false;
+    let mut reads = 0usize;
+    for l in &w {
+        if is_key(l) {
+            keyed = true;
+        } else if is_unkey(l) {
+            keyed = false;
+        } else if l == "s ?" {
+            assert!(!keyed, "split read while keyed: {w:?}");
+            reads += 1;
+        }
+    }
+    let polls = (elapsed / RIG_POLL_MS).ceil() as usize;
+    assert!(
+        reads >= 40,
+        "split read {reads} times in {elapsed} ms: not on every poll while receiving"
+    );
+    assert!(
+        reads <= polls + 1,
+        "split read {reads} times in {elapsed} ms: more than once a poll ({polls})"
     );
 }
 
