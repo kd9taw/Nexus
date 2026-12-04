@@ -7482,6 +7482,7 @@ export const DE: PartialCatalog = {
   "operate.header.popOut.title": "Operate in einem eigenen Fenster öffnen (für einen zweiten Monitor)",
   "operate.waterfall.redock.label": "⧉ Wasserfall abgedockt — klicken zum Andocken",
   "operate.waterfall.redock.title": "Der Wasserfall ist in einem eigenen Fenster — klicken, um ihn hierher zurückzuholen",
+  "operate.waterfall.redock.short": "⧉ Wasserfall andocken",
   "operate.waterfall.splitter.label": "Wasserfallhöhe",
   "operate.txmsgs.splitter.label": "Höhe der TX-Nachrichten",
   "operate.seam.bandActivityRxFreq.label": "Bandaktivität / RX-Frequenz",

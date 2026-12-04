@@ -211,6 +211,19 @@ export function ftBoardShown(base: Board, shown: (widget: string) => boolean, ti
   return { ...base, layouts: Object.keys(layouts).length ? layouts : { xs: { cols: 1, cells: [] } }, head }
 }
 
+/** The board as drawn with one widget left out of its head, its emptied rows closed up, exactly as `ftBoardShown`
+ *  leaves out an unticked one. The board itself is never written: this is what is drawn while the waterfall is out in
+ *  its own window (#604), on a factory board and on one of the operator's own alike. */
+export function ftHeadWithout(board: Board, widget: string): Board {
+  if (!board.head) return board
+  const head: NonNullable<Board['head']> = {}
+  for (const [tier, l] of Object.entries(board.head) as [BoardTier, BoardLayout][]) {
+    const h = l ? keepOnly(l, (w) => w !== widget) : null
+    if (h) head[tier] = h
+  }
+  return { ...board, head }
+}
+
 /** One widget as FT's frame draws it (see the header). `instance` is the widget's place on this screen. */
 export function renderFtWidget({ item, settings }: BoardItemContext, scope = 'ft'): ReactNode {
   const entry = widgetById(item.widget)

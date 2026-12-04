@@ -2772,6 +2772,7 @@ export const ZH_HANT: PartialCatalog = {
   "operate.header.popOut.title": "在獨立視窗中開啟操作面板（用於第二顯示器）",
   "operate.waterfall.redock.label": "⧉ 瀑布圖已彈出 —— 點選重新停靠",
   "operate.waterfall.redock.title": "瀑布圖已獨立成窗 — 點選將其收回此處",
+  "operate.waterfall.redock.short": "⧉ 重新停靠瀑布圖",
   "operate.waterfall.splitter.label": "瀑布圖高度",
   "operate.txmsgs.splitter.label": "發射訊息高度",
   "operate.seam.bandActivityRxFreq.label": "頻段活動 / 接收頻率",

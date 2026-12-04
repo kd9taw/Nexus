@@ -2936,6 +2936,7 @@ export const RU: PartialCatalog = {
   "operate.header.popOut.title": "Открыть Operate в отдельном окне (для второго монитора)",
   "operate.waterfall.redock.label": "⧉ Водопад в отдельном окне — нажмите, чтобы вернуть",
   "operate.waterfall.redock.title": "Водопад находится в своем собственном окне — нажмите, чтобы вернуть его сюда",
+  "operate.waterfall.redock.short": "⧉ Вернуть водопад",
   "operate.waterfall.splitter.label": "высота водопада",
   "operate.txmsgs.splitter.label": "Высота сообщений Tx",
   "operate.seam.bandActivityRxFreq.label": "Активность диапазона / Частота приёма",

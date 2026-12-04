@@ -5391,6 +5391,7 @@ export const FR: PartialCatalog = {
   "operate.tx.tx6.placeholder": "Appel CQ",
   "operate.waterfall.redock.label": "⧉ Cascade détachée — cliquez pour la ré-ancrer",
   "operate.waterfall.redock.title": "La cascade est dans sa propre fenêtre — cliquez pour la ramener ici",
+  "operate.waterfall.redock.short": "⧉ Ré-ancrer la cascade",
   "operate.waterfall.splitter.label": "hauteur de la cascade",
   "operate.txmsgs.splitter.label": "hauteur des messages Tx",
   "ota.activation.active": "📻 Activation de <b>{{program}} {{reference}}</b><note> — les QSO portent votre parc</note>",

@@ -121,6 +121,7 @@ export function FtBoardTools({
   locked,
   onUnlock,
   onPopOut,
+  onRedockWaterfall,
   panels,
 }: {
   /** The FT screen is the one on screen: only then does it draw into the row. */
@@ -135,6 +136,8 @@ export function FtBoardTools({
   onUnlock?: () => void
   /** Open the FT screen in its own window. Absent: no button. */
   onPopOut?: () => void
+  /** Bring the waterfall back from its own window, while the head it left is closed up (#604). Absent: no button. */
+  onRedockWaterfall?: () => void
   /** The ⊞ Panels menu: which panes this window's board shows, and the way back to the factory board. */
   panels?: ReactNode
 }) {
@@ -164,6 +167,11 @@ export function FtBoardTools({
           if (mode && mode !== layout) onLayout(mode)
         }}
       />
+      {onRedockWaterfall && (
+        <button type="button" className="cockpit-map-btn" onClick={onRedockWaterfall} title={t('operate.waterfall.redock.title')}>
+          {t('operate.waterfall.redock.short')}
+        </button>
+      )}
       {panels}
       <button type="button" className="cockpit-map-btn" onClick={() => void openPanelWindow('operatemap')} title={t('operate.header.map.title')}>
         {t('operate.header.map.label')}
