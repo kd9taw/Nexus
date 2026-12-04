@@ -29,6 +29,9 @@ revoked at any time while it is.
 | **Second PC on your network** | Another Windows PC on the shack's network | The full Nexus screens for the shack's radio, its receive audio, your microphone, Phone PTT, CW from the keyboard and macros, FT8/FT4, JS8, APRS, SSTV, Chat, Tune and ATU | **Remote over this network** on at the shack; nothing on the internet |
 | **Second PC over the internet** | A Windows PC anywhere | The same as on your network, through the Nexus Remote service | A Nexus Remote account, and the PC approved at the shack |
 
+Signing in with your account never lets a device in by itself. Every new browser, PC or phone,
+yours or a guest's, waits at the shack until you compare its key and press **Approve**.
+
 ### At the shack: Settings ▸ Remote ▸ Remote access
 
 Everything about who may use the station is set here, at the station, and nowhere else. The
@@ -38,8 +41,8 @@ card holds:
   port forwarding. If Remote was on when Nexus closed, it comes back on by itself the next time
   Nexus starts.
 - **Sign in to Nexus Remote** — links this station to your account, with no code. Each of
-  your other devices is then added when you sign in on it. **Pair a station** is the older way,
-  with a code; it still works.
+  your other devices then signs in with the same account and waits here until you press
+  **Approve** for it. **Pair a station** is the older way, with a code; it still works.
 - **This station's key** — eight groups of four characters. Every browser and second PC shows
   the key it was given for this station, and you compare the two before trusting it. See
   [Check the station's key](#check-the-stations-key).
@@ -48,9 +51,12 @@ card holds:
 - **Remote over this network** — off by default. Lets Nexus on another PC on the same
   network operate the station with no internet at all. **Pair a computer** shows the code a
   PC on the network types to pair.
-- **People** — invite someone by the address they sign in with, to **Operate** or to
-  **Listen**. Someone invited to operate transmits with your station, under your callsign, and
-  you stay responsible for it as the licensee.
+- **People** — invite someone by the address they sign in with, to operate the station. Each
+  device they sign in with waits for your **Approve** here, as yours do, and the question names
+  them by their address. Someone invited to operate transmits with your station, under your
+  callsign, and you stay responsible for it as the licensee. An invitation to listen, made
+  before Listen was removed, is marked as no longer offered and gives nothing: invite the person
+  again, or remove it.
 - **Devices** — one list of every computer, phone and browser that can reach the station: yours
   first, then each person you invited. Each row says how it connects (**Home network**,
   **Internet**, **Browser**) and where it stands (live now, waiting for you, held from
@@ -78,16 +84,19 @@ which starts Nexus again as this PC's own station.
 
 Nexus at the shack decides, and nothing set from afar changes it.
 
-- **A computer on the shack's own network**, paired there with a code or added by signing in on
-  that network, transmits at once. It is never held.
-- **A browser or PC that signs in over the internet** can listen and take control at once, but
-  cannot transmit for its first 15 minutes, and not until Nexus Remote has confirmed it emailed
-  you about it. **Allow to transmit** on its row at the shack lifts the hold sooner.
-- **A browser or PC you approved at the shack** transmits from anywhere. Each one is approved on
-  its own.
-- When one of your own devices is added by signing in, Nexus Remote emails you. If that email is
-  not confirmed sent, or the device belongs to someone you invited, it stays unable to transmit
-  until you press **Allow to transmit**.
+- **A browser, PC or phone that signs in**, with your account or as someone you invited, gets
+  nothing until you press **Approve** on it at the shack: not control, and not even the
+  station's status. Once approved it operates and transmits at once, from anywhere, with no
+  wait. Each one is approved on its own.
+- **A computer on the shack's own network** paired there with a code transmits at once. One
+  added by signing in joins the network once you have approved it, and then transmits at once
+  too. It is never held.
+- **A browser or PC added by signing in before Approve was needed** keeps its access, but cannot
+  transmit until you press **Allow to transmit** on its row at the shack (or, once Nexus Remote
+  has confirmed it emailed you about it, after its first 15 minutes). **Remove** takes it out.
+- When a device signs in with your own account, Nexus Remote emails you that it is waiting for
+  your Approve at the station. If you did not expect it, press **Deny**, and change your
+  password.
 
 ### What stops a transmission
 
@@ -145,13 +154,15 @@ When it is over, press **Stop TX** if anything is on the air, then close the pag
 2. On the second PC, open **Connect to my station…**, then **Advanced**, and press **Sign in…**.
 3. Sign in in the web browser that opens, with the account the station is linked to, or one its
    owner invited to operate it.
-4. Back in the window, the station is found on the network by name and added, with no code. If
-   it is not found, type the address the shack's card shows, or press **Not on this network** to
-   add it over the internet only.
-5. Over the internet the PC can take control at once, held from transmitting as in
-   [Who can transmit](#who-can-transmit). To let it transmit sooner, press **Allow to transmit** on
-   its row at the shack, after checking its key against the one the PC shows. On your own network
-   the PC is never held.
+4. Back in the window, the station is found on the network by name, or type the address the
+   shack's card shows, or press **Not on this network** to add it over the internet only. The
+   window then says the station has not approved this computer yet.
+5. At the shack, Nexus asks **Let DESKTOP-… operate this station?** with the PC's key (it is also
+   under **Devices**). Press **Approve** only if the key matches the one the PC shows. One Approve
+   gives the PC the whole station, transmit included, at once.
+6. On the station's own network, once the PC is approved, press **Sign in on this network…** on
+   the station's row: the PC then joins the network. Over the internet it can operate as soon as it is
+   approved.
 
 Expected result: the station's row offers **Operate from this computer**. A PC added by signing
 in stays on the station's network for 30 days from that sign-in. In the last week the row says
@@ -170,7 +181,14 @@ Use this when the shack is not signed in to Nexus Remote, or the service cannot 
 4. Type the code. Capitals and spaces do not matter.
 
 Expected result: the station is on this PC until you remove it at the shack, with no 30 days to
-count. Up to eight computers can be paired.
+count. Up to eight computers can be paired. A code works with no internet at all, and it is the
+way to add a new PC while the shack is offline.
+
+A station paired here with a code can later be linked to your account with **Link to your
+account** on its row. The pairing on your network stays as it was, but the PC gets a new
+internet road, which waits for **Approve** at the shack like a new device's, even if its old
+internet road had been approved. Until you approve it, the PC operates the station only on its
+network.
 
 ### Operate from the second PC
 
@@ -254,6 +272,7 @@ and an approved browser on the same network still operate the station.
 | **This station's key has changed** | The service lists a different key than this browser kept | Compare with the shack; accept only if they match |
 | **This reply was not signed with your station's key** | Something other than your station answered | Nothing connected; check the station's key at the shack |
 | **This computer waits for approval at the station, under Remote access** | The PC is not approved for the internet road yet | Approve it at the shack, checking its key |
+| **The station has not approved this computer yet** | Signing in is never enough on its own | Approve it at the shack, under Remote access, then press **Sign in on this network…** on the station's row |
 | **The internet road waits until you check the station's key** | You have not pressed **It matches** | [Check the station's key](#check-the-stations-key) |
 | **The internet road is part of Nexus Remote's paid service, and your account does not include it now** | This account's internet use has ended | Operate on the shack's own network, which stays free |
 | **This network lets no audio or second Stop road through** | A hotel or office network blocks the datagrams Stop's own road and audio need | Watch, tune and log; transmitting from here is off |
@@ -274,10 +293,13 @@ For a stuck transmission, see [Scenarios & troubleshooting](scenarios.md).
 - **Both PCs must run the same Nexus version.** The banner says which one to update.
 - **Passwords and remote-access settings stay at the shack.** Approving, inviting, pairing and
   network settings cannot be changed through a stream or from a second PC.
-- **A sign-in gives control, not transmit at once.** A browser or PC that signs in over the
-  internet can listen and take control, and transmits after 15 minutes once Nexus Remote has
-  confirmed it emailed you, or sooner when you press **Allow to transmit** at the shack. A
-  computer paired on the shack's own network is never held. Stop always works, from every device.
+- **A sign-in alone gives nothing.** Every new browser, PC or phone waits for one **Approve** at
+  the shack, and then transmits at once. A device added by signing in before that rule keeps
+  its access, held from transmitting until **Allow to transmit** at the shack. Stop always works,
+  from every device.
+- **A new PC cannot be added by signing in while the shack has no internet.** Approving it needs
+  the Nexus Remote service; pair it with a code instead. A PC already on the station's network
+  keeps working.
 - **The station's licence class is the one checked.** Nexus at the shack applies the licence
   class set there, not a guest's. Someone you invite to operate transmits under your callsign.
 - **A PC added by signing in needs the Nexus Remote service every 30 days** to stay on the

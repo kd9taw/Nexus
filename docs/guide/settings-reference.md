@@ -263,17 +263,18 @@ To add a station there, open **Advanced**, press **Sign in…** and sign in to N
 your web browser with the account
 the station is linked to, or one its owner invited to operate it: the window finds the station on
 your network by name (or asks for its address), checks that it is the station its owner signed in
-for, and the station is then on this computer on its own network, with no code. Over the internet
-a sign-in gives this computer control at once, but it cannot transmit for 15 minutes, nor until
-Nexus Remote has confirmed it emailed the station's owner; **Allow to transmit** at the station
-lifts that sooner. The station takes this computer on its
+for. A sign-in alone gives this computer nothing: the station asks for it to be approved there,
+and the window says so. Once its key has been checked and **Approve** pressed at the station, a
+sign-in from the station's row puts the station on this computer on its own network, with no
+code, and over the internet the computer operates at once, transmit included. The station takes
+this computer on its
 network for 30 days from that sign-in; in the last week the window offers **Sign in again**. If Nexus Remote cannot be reached, pair such a computer
 again with a code (**Pair with a code instead…**, below): the station then keeps it until you
 remove it there, with no 30 days to count, and removing it on the Nexus Remote web page no longer
 takes it off the station's network. Signing in from somewhere else (a laptop away from home,
 a friend you invited at their own house), press **Not on this network** when the window asks
 where the station is: the station is then on this computer by its name, over the internet only,
-held from transmitting as above, until you press **Sign in** on its row once while
+once approved at the station, until you press **Sign in** on its row once while
 this computer is on the station's network.
 For a station whose owner has not signed in to Nexus
 Remote at the station, choose **Pair with a code instead…**: the window looks for stations by

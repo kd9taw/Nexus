@@ -66,7 +66,6 @@ export type LanStatus = {
    *  and every computer it lists operates. */
   devices: { id: string; name: string; key: string; operate?: boolean; log?: boolean }[]
 }
-/** A device's kind and a native device's platform, as the station lists them (the service's own values). */
 /** The one role an invitation gives is `operate`. `listen` was removed (2026-12-03) and is only ever read: an
  *  invitation kept from before, which grants nothing. */
 export type AccountRole = 'operate' | 'listen'
@@ -77,7 +76,7 @@ export type AccountStatus = {
   /** Devices granted on their own proof since Nexus started, until dismissed: the notice at the shack. */
   added: { deviceId: string; name: string; kind: DeviceKind; platform?: DevicePlatform | null; key?: string | null
     role: AccountRole; guest: boolean }[]
-  /** Devices the service approved on their own proof that the station granted nothing, each with why: a proof it
+  /** Devices the service lists with their own proof that the station granted nothing, each with why: a proof it
    *  could not confirm, or `approveAtStation` ([`waitsForApprove`]). */
   unconfirmed: Record<string, string>
   /** Devices removed here that the service has not heard of yet. */
@@ -91,6 +90,7 @@ export type AccountStatus = {
    *  Reset network identity. */
   removalsUnreadable?: boolean
 }
+/** A device's kind and a native device's platform, as the station lists them (the service's own values). */
 export type DeviceKind = 'browser' | 'computer' | 'phone'
 export type DevicePlatform = 'windows' | 'macos' | 'linux' | 'ios' | 'android'
 /** The platforms by name: proper nouns, the same in every language. */
@@ -98,8 +98,8 @@ export const PLATFORM_NAMES: Record<DevicePlatform, string> = { windows: 'Window
 /** Nexus on another computer or a phone (the native client), not a browser. */
 export const isNative = (device: { kind?: DeviceKind }) => device.kind === 'computer' || device.kind === 'phone'
 /** A device added by its own sign-in, whose proof the station checked, waiting for Approve here: the station grants
- *  nothing on a sign-in alone (`remote_service::account::GRANTS_ON_SIGN_IN`). The service lists it as approved, and it
- *  asks as a device added at the station asks; the station never approved it. */
+ *  nothing on a sign-in alone (`remote_service::account::GRANTS_ON_SIGN_IN`). A service before the 2026-12-03 ruling
+ *  lists it as approved, and it asks as a device added at the station asks; the station never approved it. */
 export const waitsForApprove = (status: RemoteStationStatus | null | undefined, deviceId: string) =>
   status?.account?.unconfirmed?.[deviceId] === 'approveAtStation'
 /** A device added by its own sign-in that the station holds from transmit (`heldDevices`), offered Allow to transmit
