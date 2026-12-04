@@ -3069,7 +3069,7 @@ export const ZH: PartialCatalog = {
   "waterfall.pause.title": "暂停瀑布图 — 然后用鼠标滚轮回滚浏览历史",
   "waterfall.pause.resume.title": "恢复实时瀑布图（暂停期间历史持续累积）",
   "waterfall.popOut.title": "将瀑布图弹出到独立窗口（释放此处空间；可拖到另一显示器）",
-  "waterfall.canvas.title": "点击设置 RX（WSJT-X）· Shift+点击设置 TX · {{mod}}+点击设置两者",
+  "waterfall.canvas.title": "点击设置 RX（WSJT-X）· 右键点击或 Shift+点击设置 TX · {{mod}}+点击设置两者",
   "waterfall.legend.title": "颜色 = 信号强度（相对于当前最强信号的 dB）",
   "waterfall.paused": "⏸ 已暂停",
   "waterfall.tx.held": "正在发射 — 显示保持",

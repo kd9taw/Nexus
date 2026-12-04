@@ -15967,7 +15967,7 @@ export const EN = {
   'waterfall.popOut.title':
     'Pop the waterfall out into its own window (frees this space; drag to another monitor)',
   'waterfall.canvas.title':
-    'Click sets RX (WSJT-X) · Shift+click sets TX · {{mod}}+click sets both',
+    'Click sets RX (WSJT-X) · Right-click or Shift+click sets TX · {{mod}}+click sets both',
   'waterfall.legend.title':
     'Color = signal strength (dB relative to the current strongest signal)',
   // Drawn on the canvas, but a STATE MESSAGE rather than a tick label. `{{age}}` is how far

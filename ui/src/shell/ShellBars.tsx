@@ -994,7 +994,7 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
   const rowFit = Math.min(fit, rowFolds)
   const openGear = () => c.onOpenSettings?.(gearHome ?? '')
   return (
-    <div className={`shell-row${screen.ft ? ' shell-row--ft' : ''}`} ref={row} data-fit={rowFit} data-boards-folded={boardsLevel != null && fit >= boardsLevel ? '' : undefined}>
+    <div className={`shell-row${screen.ft ? ' shell-row--ft' : ''}${c.view === 'operate' ? ' shell-row--operate' : ''}`} ref={row} data-fit={rowFit} data-boards-folded={boardsLevel != null && fit >= boardsLevel ? '' : undefined}>
       <span className="shell-row-label" aria-hidden="true">
         {areaLabel(area)}
       </span>

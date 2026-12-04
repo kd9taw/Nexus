@@ -399,11 +399,10 @@ describe('the shell’s bars at every size class', () => {
     }
   })
 
-  it('FT draws none of them in its row (its radio line and strip do) and keeps the clock check and DT at every size', () => {
+  it('FT draws neither the tier nor the Tx cycle in its row (its radio line and strip do) and keeps the countdown (#603), the clock check and DT at every size', () => {
     const { container } = bar('operate')
     expect(q(container, '.shell-tools > .tier-toggle')).toEqual([])
-    expect(q(container, '.shell-row .slot-clock')).toEqual([])
-    const kept = [one(container, '.shell-row .timesync'), one(container, '.shell-row .clock-repair'), one(container, '.shell-row .dt-readout')]
+    const kept = [one(container, '.shell-row .slot-clock'), one(container, '.shell-row .timesync'), one(container, '.shell-row .clock-repair'), one(container, '.shell-row .dt-readout')]
     for (const vp of VIEWPORTS) {
       document.documentElement.dataset.viewport = vp
       for (const el of kept) expect(hidden(el), `${vp}: ${el.className}`).toBe(false)

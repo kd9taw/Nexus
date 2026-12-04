@@ -3100,7 +3100,7 @@ export const IT: PartialCatalog = {
   "waterfall.pause.title": "Metti in pausa il waterfall — poi scorri indietro nello storico con la rotella del mouse",
   "waterfall.pause.resume.title": "Riprendi il waterfall dal vivo (lo storico ha continuato ad accumularsi durante la pausa)",
   "waterfall.popOut.title": "Stacca il waterfall in una finestra separata (libera questo spazio; trascinala su un altro monitor)",
-  "waterfall.canvas.title": "Il clic imposta l'RX (WSJT-X) · Maiusc+clic imposta il TX · {{mod}}+clic imposta entrambi",
+  "waterfall.canvas.title": "Il clic imposta l'RX (WSJT-X) · Clic destro o Maiusc+clic imposta il TX · {{mod}}+clic imposta entrambi",
   "waterfall.legend.title": "Colore = intensità del segnale (dB rispetto al segnale attualmente più forte)",
   "waterfall.paused": "⏸ IN PAUSA",
   "waterfall.tx.held": "IN TRASMISSIONE — display fermo",

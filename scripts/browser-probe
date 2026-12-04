@@ -500,7 +500,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         without a cockpit; the slot timing is on those screens from md up, in the
                         line or behind its button, and Stop TX stands where it does with no timing
                         drawn; the Dashboard switch never leaves the bar (its icon alone on a full
-                        bar); with seven planted controls that must be caught
+                        bar); FT's countdown is in its row, 15 px, at 1366×768 in all nine languages,
+                        never wraps the row or moves the bar or FT's Stop TX, and costs only the
+                        row's own folds (printed); with eight planted controls that must be caught
                         (ui/probe/shell-probe.mjs)
   --desktop areamenu    the areas' quick lists in the real app: a real pointer resting on each area
                         opens its list at every matrix and spec screen (the Logbook and CW) and at

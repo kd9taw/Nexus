@@ -10187,7 +10187,7 @@ export const JA: PartialCatalog = {
   "waterfall.pause.title": "ウォーターフォールを一時停止 — マウスホイールで履歴をさかのぼれます",
   "waterfall.pause.resume.title": "ライブ表示を再開(一時停止中も履歴は蓄積されています)",
   "waterfall.popOut.title": "ウォーターフォールを別ウィンドウにポップアウト(このスペースが空きます。別モニターへドラッグ可)",
-  "waterfall.canvas.title": "クリックでRXを設定(WSJT-X方式)・Shift+クリックでTX・{{mod}}+クリックで両方",
+  "waterfall.canvas.title": "クリックでRXを設定(WSJT-X方式)・右クリックまたはShift+クリックでTX・{{mod}}+クリックで両方",
   "waterfall.legend.title": "色 = 信号強度(現在の最強信号に対するdB)",
   "waterfall.paused": "⏸ 一時停止",
   "waterfall.tx.held": "送信中 — 表示を保持",

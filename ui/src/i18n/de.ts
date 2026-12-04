@@ -10215,7 +10215,7 @@ export const DE: PartialCatalog = {
   "waterfall.pause.title": "Wasserfall anhalten — danach mit dem Mausrad durch die Historie zurückblättern",
   "waterfall.pause.resume.title": "Den Live-Wasserfall fortsetzen (die Historie lief während der Pause weiter)",
   "waterfall.popOut.title": "Den Wasserfall in ein eigenes Fenster abkoppeln (gibt hier Platz frei; auf einen anderen Monitor ziehen)",
-  "waterfall.canvas.title": "Klick setzt RX (WSJT-X) · Shift+Klick setzt TX · {{mod}}+Klick setzt beides",
+  "waterfall.canvas.title": "Klick setzt RX (WSJT-X) · Rechtsklick oder Shift+Klick setzt TX · {{mod}}+Klick setzt beides",
   "waterfall.legend.title": "Farbe = Signalstärke (dB relativ zum aktuell stärksten Signal)",
   "waterfall.paused": "⏸ PAUSIERT",
   "waterfall.tx.held": "SENDEN — Anzeige angehalten",
