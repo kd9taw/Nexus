@@ -4216,6 +4216,56 @@ mod tests {
         );
     }
 
+    /// The wall-clock TX watchdog ends a message part-way as TX Off does: it drops the rest of the
+    /// queue at the trip, with TX Off's notice, so turning TX back on sends nothing old. It used to
+    /// leave the rest queued until the next once-a-second tick, and a TX On inside that second
+    /// keyed the message from the middle (#615, seen with an @APRSIS message).
+    #[test]
+    fn a_js8_watchdog_trip_drops_the_rest_of_the_queue_and_turning_tx_on_sends_nothing_old() {
+        let mut e = hb_engine("EN52", 0, 1500.0);
+        // Long enough that frames still follow the one the trip pops.
+        e.js8_send(
+            None,
+            "TEST MESSAGE WITH MANY FRAMES THAT KEEPS GOING FOR A WHILE".into(),
+        )
+        .expect("queues");
+        let t0 = tempo_core::timing::now_unix_ms() as u64;
+        let first = run_js8_loop_from(&mut e, t0, 15); // exactly one period boundary
+        assert_eq!(first.len(), 1, "control: its first frame keyed");
+        assert!(
+            !e.js8_state().queue.is_empty(),
+            "premise: the rest of the message is still queued"
+        );
+        // The limit has passed since the last operator act; the next boundary's plan trips.
+        e.settings.tx_watchdog_min = 6;
+        e.tx_watchdog_start = Some(now_unix_secs() - 6 * 60);
+        let period_ms = u64::from(e.js8_tx_speed().period_s()) * 1000;
+        let next = (t0 + 15_000) / period_ms + 1;
+        assert!(e.plan_tx(next).is_none(), "the trip keys nothing");
+        assert!(
+            e.tx_watchdog && !e.tx_enabled(),
+            "premise: the watchdog tripped"
+        );
+        let st = e.js8_state();
+        assert!(
+            st.queue.is_empty(),
+            "the trip drops what was still queued: {:?}",
+            st.queue
+        );
+        assert_eq!(
+            st.last_error.as_deref(),
+            Some(QUEUE_TX_OFF),
+            "…and the cockpit says why"
+        );
+        // TX On straight after the trip, before a tick could drop anything.
+        e.set_tx_enabled(true);
+        let on = run_js8_loop_from(&mut e, next * period_ms, 3 * 60);
+        assert!(
+            on.is_empty(),
+            "turning TX back on sends nothing old: {on:?}"
+        );
+    }
+
     /// A message sent while TX is off meets the same refusal on the next tick, so turning TX on
     /// afterwards sends nothing old. (JS8Call's Enter does nothing at all with TX off,
     /// mainwindow.cpp:748.)
