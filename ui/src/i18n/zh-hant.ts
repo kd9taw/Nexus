@@ -11332,6 +11332,7 @@ export const ZH_HANT: PartialCatalog = {
   "dxped.say.need.atno": "從未通聯過。",
   "dxped.say.need.newBand": "對您來說是新波段。",
   "dxped.say.need.newMode": "對您來說是新模式。",
+  "dxped.say.need.newModeNamed": "對您來說是新模式：{{modes}}。",
   "dxped.say.need.confirm": "已通聯，尚未確認。",
   "dxped.say.need.worked": "已在所有公布的波段上通聯過。",
   "dxped.say.open": "{{band}} 現在開通，至 {{time}} UTC。",

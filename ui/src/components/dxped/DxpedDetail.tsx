@@ -31,15 +31,16 @@ const LEADS = [5, 15, 30, 60]
 // Weekday names are DATE FORMATTING, not catalogue prose.
 const WEEKDAY = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
 
-/** What an operation is for the operator, as a sentence. */
-function needSays(need: NeedKind): string {
+/** What an operation is for the operator, as a sentence. A new mode is named when the station
+ *  said which ("A new mode for you: FT4."), so the FT8 calling hint below it never reads as the new one. */
+function needSays(need: NeedKind, newModes: readonly string[]): string {
   switch (need) {
     case 'Atno':
       return t('dxped.say.need.atno')
     case 'NewBand':
       return t('dxped.say.need.newBand')
     case 'NewMode':
-      return t('dxped.say.need.newMode')
+      return newModes.length > 0 ? t('dxped.say.need.newModeNamed', { modes: newModes.join('/') }) : t('dxped.say.need.newMode')
     case 'Confirm':
       return t('dxped.say.need.confirm')
     default:
@@ -60,7 +61,7 @@ export interface DxpedPick {
 export function pickSentences(p: DxpedPick, nowUnix: number): string[] {
   const out: string[] = []
   const need = p.row ? p.row.need : (p.entry?.need ?? null)
-  if (need) out.push(needSays(need))
+  if (need) out.push(needSays(need, p.entry?.newModes ?? []))
   const outlook = p.row?.outlook ?? announcedOutlook(p.window?.outlook?.length ? p.window.outlook : (p.entry?.outlook ?? []), p.entry?.bands ?? [])
   if (p.row) {
     const n = p.row.next

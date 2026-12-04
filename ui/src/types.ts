@@ -707,6 +707,9 @@ export interface CalendarEntry {
    * (`Satisfied` = worked on all of them). Null = not judged (no announced band, or not a DXCC
    * entity); absent from an older station. */
   need?: NeedKind | null
+  /** Which announced modes are new, as announced, while `need` is `NewMode` (else empty), so the
+   * panel names them instead of a bare "new mode". Absent from an older station. */
+  newModes?: string[]
   /** Club Log's most-wanted rank of the entity (1 = rarest), when the source carried one. */
   mostWantedRank?: number | null
 }

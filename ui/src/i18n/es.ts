@@ -11376,6 +11376,7 @@ export const ES: PartialCatalog = {
   "dxped.say.need.atno": "Nunca trabajada.",
   "dxped.say.need.newBand": "Una banda nueva para ti.",
   "dxped.say.need.newMode": "Un modo nuevo para ti.",
+  "dxped.say.need.newModeNamed": "Un modo nuevo para ti: {{modes}}.",
   "dxped.say.need.confirm": "Trabajada, aún sin confirmar.",
   "dxped.say.need.worked": "Ya trabajada en todas las bandas anunciadas.",
   "dxped.say.open": "Abierta ahora en {{band}} hasta las {{time}} UTC.",
