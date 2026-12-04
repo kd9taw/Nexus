@@ -5645,9 +5645,9 @@ struct RadioLoop {
     /// them or a change of band forgets a split off the radio confirmed
     /// ([`Rig::split_off_confirmed`], `Self::split_off_watch`).
     split_off_seen: (bool, u64),
-    /// Fake It's split reads while the radio receives that left it unsettled (read on), since the
-    /// last connection, screen entry or band change (`Self::split_off_due`), at most two.
-    split_off_tries: u8,
+    /// The slot (`SlotClock::slot_index`) of Fake It's last split read while the radio received
+    /// (`Self::split_off_due`): one a receive period.
+    split_read_slot: Option<u64>,
     /// The rig's OWN split state, observed while Nexus was not holding split, as
     /// `(split_on, tx_vfo, tx_freq_hz)` — what the teardown RESTORES, off the FT screens only and
     /// only on the dial's own band ([`Self::split_to_put_back`]).
@@ -6365,7 +6365,7 @@ impl RadioLoop {
             split_preset_moved_at: 0.0,
             split_preset: None,
             split_off_seen: (false, 0),
-            split_off_tries: 0,
+            split_read_slot: None,
             rig_split_restore: None,
             rig_split_put_back: None,
             split_detect: None,
@@ -9225,9 +9225,8 @@ impl RadioLoop {
     /// split is the operator's, set from the radio's own key as often as from Nexus) and at a
     /// change of band, so Fake It reads it again, while receiving or at the next key.
     ///
-    /// The limit: a press of the radio's own SPLIT key while on the digital screens is seen only at
-    /// the next band change, reconnect or screen entry. WSJT-X's poll would see it within a poll
-    /// (`Transceiver/HamlibTransceiver.cpp:1133-1151`), at one more read every poll.
+    /// A press of the radio's own SPLIT key while on the digital screens is seen by Fake It's read
+    /// once every receive period (`Self::split_off_due`).
     fn split_off_watch(&mut self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
         let (digital, dial) = {
             let e = engine_lock(engine);
@@ -9239,28 +9238,35 @@ impl RadioLoop {
         let (was_digital, was_dial) = self.split_off_seen;
         if digital && (!was_digital || !same_named_band(was_dial, dial)) {
             rig.split_off_confirmed = false;
-            self.split_off_tries = 0;
         }
         self.split_off_seen = (digital, dial);
     }
 
     /// Whether Split Operation Fake It wants the radio's split read now, while it receives
-    /// ([`fake_it_reads_split`], [`Rig::fake_it_split_reads_on`]): not yet settled off on this
-    /// connection, at a quiet point with the pre-set's lead to the next boundary
-    /// (`Self::preset_rig_split_due`), on a link this loop owns, with no Rig split of Nexus's still
-    /// held or owed (its own release turns it off), and fewer than two reads that left it unsettled
-    /// since the last connection, screen entry or band change; the key reads again after those.
+    /// ([`fake_it_reads_split`], [`Rig::fake_it_read_split`]): ONCE A RECEIVE PERIOD, settled or
+    /// not, as WSJT-X's poll reads the split on every poll
+    /// (`Transceiver/HamlibTransceiver.cpp:1133-1151`), so a SPLIT turned on at the radio
+    /// mid-session stops the next over after the read. The read goes at the period's first quiet
+    /// tick: a SPLIT pressed after it is seen a period later, so one more over can go out of VFO B
+    /// (WSJT-X's poll, at its CAT polling interval, `Configuration.cpp:3271`, can see it sooner).
+    /// A link that could not answer it is not asked again until a new connection
+    /// (`Rig::split_unreadable`, as WSJT-X's `split_query_works_ = false`, `:1152-1159`).
+    ///
+    /// At a quiet point with the pre-set's lead to the next boundary (`Self::preset_rig_split_due`),
+    /// so the read is done before a key on it, on a link this loop owns, with no Rig split of
+    /// Nexus's still held or owed (its own release turns it off).
+    ///
+    /// FT2's period is shorter than the lead, so FT2 is never read here: its key reads the split
+    /// while it is not settled (a connection, a band change, a return to the digital screens, an
+    /// over refused for it).
     fn split_off_due(
-        &mut self,
+        &self,
         eng: &Engine,
         rig: &Rig,
         now: f64,
         lead_ms: f64,
         reconnected: bool,
     ) -> bool {
-        if reconnected {
-            self.split_off_tries = 0;
-        }
         let quiet = self.tx_until_ms.is_none()
             && !self.manual_ptt_applied
             && !self.tuning_keyed
@@ -9268,7 +9274,9 @@ impl RadioLoop {
             && now >= self.cw_keying_until + CW_HANG_MS
             && !rig.keyed
             && !self.rig_keyed
-            // …or keyed at its own mic, as the frequency says (`radio_keyed_at_the_radio`).
+            // …or keyed at its own mic, as the frequency says (`radio_keyed_at_the_radio`). Belt
+            // and braces: that is inferred only under a cluster SPLIT-on-Work, which Fake It's
+            // read never runs under (`fake_it_reads_split`).
             && !self.split_inferred_keyed
             && lead_ms >= crate::slot::SPLIT_PRESET_LEAD_MS
             && self.last_slot == Some(self.clock.slot_index(now));
@@ -9280,8 +9288,7 @@ impl RadioLoop {
             && !rig.tx_split_held
             && !self.audio_rig_split;
         fake_it_reads_split(eng)
-            && !rig.split_off_confirmed
-            && self.split_off_tries < 2
+            && self.split_read_slot != Some(self.clock.slot_index(now))
             && quiet
             && free
     }
@@ -18526,14 +18533,13 @@ impl RadioLoop {
             eng = engine_lock(engine);
             preset_ran = true;
         }
-        // ⭐ SPLIT OPERATION FAKE IT: THE RADIO'S SPLIT READ WHILE IT RECEIVES, as the pre-set puts
-        // Rig's on, so the next key usually finds it settled (`Self::split_off_due`). Read only,
-        // never written, as WSJT-X. Outside the engine lock, as the pre-set.
+        // ⭐ SPLIT OPERATION FAKE IT: THE RADIO'S SPLIT READ ONCE EVERY RECEIVE PERIOD, as WSJT-X's
+        // poll reads it (`Self::split_off_due`), so the next key finds it settled or refuses.
+        // Read only, never written, as WSJT-X. Outside the engine lock, as the pre-set.
         if !preset_ran && self.split_off_due(&eng, rig, now, lead_ms, reconnected) {
             drop(eng);
-            if rig.fake_it_split_reads_on() {
-                self.split_off_tries += 1;
-            }
+            self.split_read_slot = Some(self.clock.slot_index(now));
+            rig.fake_it_read_split();
             eng = engine_lock(engine);
             preset_ran = true;
         }
@@ -54654,34 +54660,6 @@ mod tests {
         assert!(
             !keyed.is_empty() && keyed.iter().all(|k| k == "keyed on 14030000"),
             "once the radio has taken the pick, Nexus keys there: {keyed:?} {:?}",
-            s.traffic()
-        );
-    }
-
-    #[test]
-    fn the_digital_screens_split_off_waits_for_a_radio_keyed_at_its_own_mic() {
-        // Split Operation Fake It reads the radio's split on the digital screens while it
-        // receives, and nothing (None included) writes it. Keyed at its own mic, it is not
-        // receiving.
-        let mut s = SplitScene::new(2);
-        {
-            let mut e = s.engine.lock().unwrap();
-            let mut st = e.settings().clone();
-            st.split_mode = tempo_app::settings::SplitMode::FakeIt;
-            e.apply_settings(st);
-        }
-        s.key(true);
-        s.run(3);
-        assert!(s.inferred_keyed(), "scene: the rig is taken as keyed");
-        s.engine
-            .lock()
-            .unwrap()
-            .set_operating_mode("digital", false);
-        s.clear();
-        s.run(12);
-        assert!(
-            !s.traffic().iter().any(|l| l == "s" || l.starts_with("S ")),
-            "a split read or write went to the keyed rig: {:?}",
             s.traffic()
         );
     }
