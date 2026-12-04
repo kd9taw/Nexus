@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|scopehead
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -423,6 +423,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         be carried onto another panel and its ✕ removes it; Stop TX, the strip and the dock never
                         move. The closed cell forced back into the layout must be caught (control)
                         (ui/probe/cardcell-probe.mjs; it builds nothing)
+  --desktop scopehead   the scope's title row on Phone and CW in the real app, with a radio's own scope (CI-V) and
+                        the audio scope, at 1366×768, 1920×1080, 2560×1440 and 3840×2160 at 100-200 %: no two of
+                        its controls, readouts and labels overlap and none stands outside the row (a row that cannot
+                        hold them wraps). The span group squeezed under its buttons again must be caught (control)
+                        (ui/probe/scopehead-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -608,13 +613,14 @@ USAGE
 # ratio CI's shards 6 and 9 grow by some four to five minutes each, inside the 40-minute cap; re-cut from CI's own
 # times when this has a run there.
 # APPENDED 2026-12-02: cardcell (about 30 s locally), at the list's end so no other probe changes shard.
+# APPENDED 2026-12-03: scopehead (about 150 s locally), at the list's end so no other probe changes shard.
 DESKTOP_ALL=(shell stopvisible radioframestage menustop toastcorner digishell boardeditwide boardsafety overlaystop radioframe
   header txmeters alarmcell satstop waterfalls radioframestagecw ftdock topbar ftline boardedit logbook rosterdbl
   journeys areamenu opchip stopabove rttyfit settings sstvlayout txmeterspane perf besttimes radiosetup
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell)
+  mail simplestop boardedit4k cardcell scopehead)
 
 SCENARIO='stream'
 SHARD=''
@@ -755,6 +761,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = headheight ] && exec node "$ROOT/ui/probe/headheight-probe.mjs"
   [ "$DESKTOP" = simplestop ] && exec node "$ROOT/ui/probe/simplestop-probe.mjs"
   [ "$DESKTOP" = cardcell ] && exec node "$ROOT/ui/probe/cardcell-probe.mjs"
+  [ "$DESKTOP" = scopehead ] && exec node "$ROOT/ui/probe/scopehead-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"
