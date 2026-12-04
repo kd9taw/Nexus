@@ -114,7 +114,8 @@ import { addWidget, boardHas, removeWidget, replaceWidget, type EditContext, typ
 import { restoreTarget } from '../features/boards/boardLibrary'
 import { isFactoryBoardId, type Board } from '../features/boards/boardSchema'
 import type { BoardLock } from './BoardControl'
-import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { FT_TOGGLED, ftFactoryBoard, ftFactoryHas, ftHeadWithout, ftTabLabel, renderFtWidget } from '../features/widgets/ft/ftBoards'
+import { useBoardEdit } from '../features/boards/boardEditMode'
 import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
 import { FtFrameProvider, type FtFrameActions } from '../features/widgets/ft/ftFrame'
 import { selectStation, useWidgetSelection } from '../features/widgets/selectionBus'
@@ -1812,6 +1813,20 @@ export function OperateCockpit({
     }
     return !sameHead(factoryWithTick(id, tickOn), board)
   }
+  // #604 — A POPPED-OUT WATERFALL GIVES ITS ROOM BACK (the operator's ruling: free the space, never while
+  // transmitting). Out in its own window, the waterfall leaves the head on screen as an unticked one does
+  // (`ftHeadWithout`), so the decode windows and the roster take its height, as 1.25.1's cockpit did; re-docked, it is
+  // back. It is the one change of the head's height outside edit mode on this screen, which that ruling allows for this
+  // case only (BoardCanvas's header names it), so it waits while transmit is armed (TX On, or anything on the air):
+  // the head stays as it stands, the re-dock bar holding the waterfall's cell, until transmit is off, and Stop TX never
+  // moves under an over or between two. In edit mode the head is the board's as saved. Only what is drawn changes:
+  // the board, and what the head checks above compare, are the board's own, and nothing is written.
+  const boardEditing = useBoardEdit('ft') != null
+  const headClosedNow = wfState === 'popped' && !boardEditing
+  const headClosedDrawn = useRef(headClosedNow)
+  if (!isOnAir(snap.radio) && !snap.radio.txEnabled) headClosedDrawn.current = headClosedNow
+  const headClosed = headClosedDrawn.current
+  const drawnBoard = useMemo(() => (headClosed ? ftHeadWithout(board, 'waterfall') : board), [board, headClosed])
 
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
   // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
@@ -1919,7 +1934,7 @@ export function OperateCockpit({
         <SignalOrderProvider value={signalOrder}>
         <BoardFrame
           frame="ft"
-          board={board}
+          board={drawnBoard}
           factory={ownBoard == null}
           catalog={WIDGET_CATALOG}
           highlight={classicHighlight ? 'classic' : undefined}
@@ -1956,6 +1971,8 @@ export function OperateCockpit({
           locked={boardLock}
           onUnlock={() => setBoardsUnlocked(true)}
           onPopOut={onPopOut}
+          // While the closed-up head has no waterfall to hold the re-dock bar, the way back stands in the row.
+          onRedockWaterfall={headClosed ? redockWaterfall : undefined}
           panels={
             <PanelsMenu
               // Tx1–Tx6 are always in the dock, and have no id for a tick to carry.

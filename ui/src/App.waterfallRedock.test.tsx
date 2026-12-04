@@ -2,11 +2,11 @@
 //
 // THE TORN-OFF WATERFALL COMES BACK WHEN ITS WINDOW CLOSES, HOWEVER IT CLOSES.
 //
-// While the waterfall is out in a window of its own, the Operate cockpit shows a re-dock bar where it was, and
-// the window closing puts the waterfall back. The window used to say it was going only by clearing a flag in
+// While the waterfall is out in a window of its own, the FT board's head closes up without it (#604) and a
+// re-dock button stands in the row beside Boards and Panels, and the window closing puts the waterfall back. The window used to say it was going only by clearing a flag in
 // `beforeunload`, which the cockpit hears as a `storage` event. On Windows the webview is closed by WebView2's
 // `Close`, which "is synchronous and won't trigger the beforeunload event", so a window closed from its title
-// bar or with Alt+F4 left the bar standing and the flag set. The cockpit now also hears Tauri's own
+// bar or with Alt+F4 left the waterfall out and the flag set. The cockpit now also hears Tauri's own
 // `tauri://destroyed` for that window, as the main window hears the Contest screen's window
 // (App.contestScreenPopOut.test.tsx).
 //
@@ -18,7 +18,7 @@
 //   · Another window's close leaves it out.
 //   · It comes back while another screen is showing: the cockpit stays mounted, hidden, behind it.
 //   · A waterfall the operator removed stays removed when the window closes.
-//   · The re-dock bar still brings it back and closes the window.
+//   · The re-dock button still brings it back and closes the window.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, cleanup, waitFor, fireEvent, act } from '@testing-library/react'
 import App from './App'
@@ -164,7 +164,11 @@ const operateHost = (): HTMLElement => document.querySelector<HTMLElement>('.ope
 const dockedWaterfall = () =>
   [...operateHost().querySelectorAll<HTMLButtonElement>('[data-widget="waterfall"] .waterfall-wrap button')].find((b) => b.title === t('waterfall.popOut.title')) ??
   null
-const redockBar = () => operateHost().querySelector<HTMLButtonElement>('.wf-redock')
+/** The re-dock button in the row (#604: the head closes up while the waterfall is out, so there is no bar in it). */
+const redockBar = () =>
+  [...document.querySelectorAll<HTMLButtonElement>('[data-shell-slot="boardTools"] button')].find((b) => b.textContent === t('operate.waterfall.redock.short')) ?? null
+/** The waterfall's place in the FT board's head, docked or not. */
+const headWaterfall = () => operateHost().querySelector('.board-head [data-widget="waterfall"]')
 
 /** The real App on `view`, past its boot snapshot, with the Operate cockpit mounted. */
 async function mountOn(view: string): Promise<void> {
@@ -181,7 +185,8 @@ async function mountOn(view: string): Promise<void> {
 async function popOut(): Promise<void> {
   const from = mark()
   fireEvent.click(dockedWaterfall()!)
-  await waitFor(() => expect(redockBar(), 'the cockpit never showed the re-dock bar').not.toBeNull())
+  await waitFor(() => expect(redockBar(), 'the cockpit never showed the re-dock button').not.toBeNull())
+  expect(headWaterfall(), 'the popped waterfall still holds the head').toBeNull()
   expect(sentSince(from, 'open_panel_window'), 'the ⧉ opened no waterfall window').toEqual([{ panel: 'waterfall' }])
   expect(dockedWaterfall(), 'control: the docked waterfall went with it').toBeNull()
   expect(storedWaterfall(), 'control: the record says it is out').toBe('popped')
@@ -194,7 +199,7 @@ describe('the torn-off waterfall comes back when its window closes', () => {
     expect(dockedWaterfall(), 'control: the waterfall starts docked').not.toBeNull()
     await popOut()
     await windowDestroyed('panel-waterfall')
-    await waitFor(() => expect(redockBar(), 'the window closed and the re-dock bar is still up').toBeNull())
+    await waitFor(() => expect(redockBar(), 'the window closed and the re-dock button is still up').toBeNull())
     expect(dockedWaterfall(), 'the waterfall is not back in the cockpit').not.toBeNull()
     expect(storedWaterfall(), 'the record still says it is out').toBe('docked')
     expect(localStorage.getItem(WATERFALL_DETACHED_KEY), 'control: nothing cleared the flag').toBe('1')
@@ -204,7 +209,7 @@ describe('the torn-off waterfall comes back when its window closes', () => {
     await mountOn('operate')
     await popOut()
     for (const label of ['panel-contestscreen', 'panel-operate', 'panel-needed', 'main']) await windowDestroyed(label)
-    expect(redockBar(), 'another window’s close took the re-dock bar away').not.toBeNull()
+    expect(redockBar(), 'another window’s close took the re-dock button away').not.toBeNull()
     expect(dockedWaterfall(), 'another window’s close re-docked the waterfall').toBeNull()
     expect(storedWaterfall()).toBe('popped')
   })
@@ -214,10 +219,10 @@ describe('the torn-off waterfall comes back when its window closes', () => {
     localStorage.setItem(WATERFALL_DETACHED_KEY, '1')
     await mountOn('logbook')
     expect(operateHost().hidden, 'control: the Operate cockpit is behind another screen').toBe(true)
-    expect(redockBar(), 'control: the waterfall starts out').not.toBeNull()
+    // Behind another screen the row is that screen's, so the button is not drawn; the head says it is out.
+    expect(headWaterfall(), 'control: the waterfall starts out').toBeNull()
     await windowDestroyed('panel-waterfall')
     await waitFor(() => expect(storedWaterfall(), 'the record still says it is out').toBe('docked'))
-    expect(redockBar()).toBeNull()
     expect(dockedWaterfall(), 'the waterfall is not back in the cockpit').not.toBeNull()
   })
 
@@ -232,15 +237,15 @@ describe('the torn-off waterfall comes back when its window closes', () => {
     expect(storedWaterfall()).toBe('removed')
   })
 
-  it('the re-dock bar still brings it back and closes the window, and that close changes nothing more', async () => {
+  it('the re-dock button still brings it back and closes the window, and that close changes nothing more', async () => {
     await mountOn('operate')
     await popOut()
     const from = mark()
     fireEvent.click(redockBar()!)
-    await waitFor(() => expect(dockedWaterfall(), 'the bar did not bring the waterfall back').not.toBeNull())
-    expect(sentSince(from, 'close_panel_window'), 'the bar left the window open').toEqual([{ panel: 'waterfall' }])
+    await waitFor(() => expect(dockedWaterfall(), 'the button did not bring the waterfall back').not.toBeNull())
+    expect(sentSince(from, 'close_panel_window'), 'the button left the window open').toEqual([{ panel: 'waterfall' }])
     expect(storedWaterfall()).toBe('docked')
-    // The close the bar asked for arrives: the waterfall is already back, and stays so.
+    // The close the button asked for arrives: the waterfall is already back, and stays so.
     await windowDestroyed('panel-waterfall')
     expect(dockedWaterfall()).not.toBeNull()
     expect(redockBar()).toBeNull()

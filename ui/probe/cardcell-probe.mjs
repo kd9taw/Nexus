@@ -17,11 +17,17 @@
 //   (d) EDIT MODE, FT AND PHONE, NO STATION: nothing is closed; the empty card's frame is at least a cap line tall and
 //       the point at the centre of its ✕ hits the ✕; carried by its cap's line onto another panel it moves there; its
 //       ✕ then takes it off the board;
+//   (f) FT, THE WATERFALL POPPED OUT (#604), on the factory board and on the seeded own one, at 780×438, the floor and
+//       full HD: popped by its own ⧉ with the real mouse, the head closes up (shorter by at least 40 px) and the canvas
+//       takes the room (at least 40 px taller); Stop TX is wholly in the window, topmost at its centre, and one real click on it
+//       stops once, before and after; the row's re-dock chip, clicked, brings the waterfall back and the head, the
+//       strip, Stop TX and the canvas stand where they stood; the stored library is byte-identical after the cycle.
 //   (e) FT, OUTSIDE EDIT MODE, NO STATION: the canvas offers no live handle (the edge between the two feeds drawn is,
 //       on the board saved, an edge with the hidden card) and no place for a carried panel; where a handle is offered
 //       anyway, its drag must not change the stored library. With a station the same pointer finds Band Activity's
 //       right handle: the check can see a handle.
-// THE CONTROL, run every time: the closed cell forced back into the layout must be caught by (a).
+// THE CONTROLS, run every time: the closed cell forced back into the layout must be caught by (a), and a head held at
+// its height must be caught by (f).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a board never drew
 import { createServer } from 'vite'
@@ -30,7 +36,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, FLOOR, css, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, css, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -42,7 +48,8 @@ const realSrc = await readFile(REAL_API, 'utf8')
 const stub = (await readFile(join(UI, 'probe', 'waterfalls-api.ts'), 'utf8')) + `
 export async function resolveEntity(): Promise<any> { return 'United States' }
 export async function qrzLookup(): Promise<any> { return null }
-export async function haltTx(): Promise<any> { return {} }
+// Stop TX counts its presses and never answers (an answer is the snapshot the app then draws).
+export function haltTx(): Promise<any> { (globalThis as any).__halts = ((globalThis as any).__halts ?? 0) + 1; return new Promise(() => {}) }
 export async function getVoiceMessages(): Promise<any> { return [] }
 `
 const names = [...realSrc.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])
@@ -119,6 +126,16 @@ const HELPERS = (frame) => `(() => {
     baMid: () => { const b = box(cell('bandActivity')?.querySelector('.board-widget')); return b ? [b.x + b.w / 2, b.y + b.h * 0.6] : null },
     ghosts: () => document.querySelectorAll('.board-edit-ghost').length,
     // Where the card itself stands: its cell's place and the stack it is in.
+    // (f): the head's and the canvas's boxes, Stop TX wholly inside the window, the waterfall's ⧉ and the row's chip.
+    head: () => box(fr()?.querySelector(':scope > .board-head')),
+    canvasBox: () => box(canvas()),
+    inWindow: () => { const r = stop()?.getBoundingClientRect(); return !!r && r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight },
+    popAt: () => { const b = box([...(fr()?.querySelectorAll('.board-head button.wf-popout') ?? [])].find((e) => e.textContent.trim() === '⧉')); return b && b.w > 0 ? [b.x + b.w / 2, b.y + b.h / 2] : null },
+    chipAt: () => { const b = box([...document.querySelectorAll('[data-shell-slot="boardTools"] button')].find((e) => e.title && e.textContent.includes('⧉') && !e.classList.contains('cockpit-popout'))); return b && b.w > 0 ? [b.x + b.w / 2, b.y + b.h / 2] : null },
+    stopAt: () => { const b = box(stop()); return b ? [b.x + b.w / 2, b.y + b.h / 2] : null },
+    halts: () => globalThis.__halts ?? 0,
+    headButtons: () => [...(fr()?.querySelectorAll('.board-head .board-widget') ?? [])].map((w) => w.dataset.widget + '[' + [...w.querySelectorAll('button')].map((e) => (e.className || '-') + ':' + (e.textContent || '').trim().slice(0, 6)).join(' ') + ']').join(' '),
+    hasWaterfall: () => !!fr()?.querySelector('.board-head .board-widget[data-widget="waterfall"]'),
     cardAt: () => { const c = card()?.closest('.board-cell'); return c ? c.style.getPropertyValue('--board-cell-col') + '/' + c.style.getPropertyValue('--board-cell-row') + ':' + [...c.querySelectorAll(':scope > .board-widget')].map((w) => w.dataset.item).join('+') : null },
   }
   return 1
@@ -131,7 +148,7 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function openPage(size, route, frame, style = null) {
+async function openPage(size, route, frame, style = null, seed = true) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', newWindow: true })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (m, p) => browser.call(m, p, sessionId)
@@ -144,7 +161,7 @@ async function openPage(size, route, frame, style = null) {
   await call('Page.navigate', { url: `${origin}/probe-blank` })
   await sleep(500)
   await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme','dark'); localStorage.setItem('nexus.locale', 'en'); localStorage.setItem('nexus-ui-scale-mode', '"100"'); localStorage.setItem('nexus.firstRunDismissed','1'); 1`)
-  await evaluate(SEED)
+  if (seed) await evaluate(SEED)
   await call('Page.navigate', { url: `${origin}/#${route}` })
   let ok = false
   for (let i = 0; i < 160 && !ok; i++) {
@@ -309,6 +326,69 @@ async function editChecks(p, tag, place, chrome0) {
   } else red(`${tag} edit: after the carry the card's ✕ cannot be hit`)
 }
 
+/** (f): the waterfall popped out and re-docked with the real mouse. Returns the head's height popped, or null. */
+async function popChecks(size, own, style = null) {
+  const p = await openPage(size, 'operate', 'ft', style, own)
+  const tag = `${size.name} (${css(size)}) FT ${own ? 'own board' : 'factory board'} popped`
+  try {
+    if (!p.ok) { console.log(`${tag}: the board never drew`); return null }
+    drew++
+    const lib0 = await p.evaluate('window.__cc.library()')
+    const c0 = await p.evaluate('window.__cc.chrome()')
+    const h0 = await p.evaluate('window.__cc.head()')
+    const v0 = await p.evaluate('window.__cc.canvasBox()')
+    const stopOnce = async (when) => {
+      if (!(await p.evaluate('window.__cc.inWindow()'))) red(`${tag}: Stop TX is not wholly in the window ${when}`)
+      const c = await p.evaluate('window.__cc.chrome()')
+      if (!c.top) red(`${tag}: Stop TX is not topmost ${when}`)
+      const at = await p.evaluate('window.__cc.stopAt()')
+      const n0 = await p.evaluate('window.__cc.halts()')
+      await p.mouse('mouseMoved', at)
+      await p.mouse('mousePressed', at, 1)
+      await p.mouse('mouseReleased', at, 0)
+      await sleep(250)
+      const n = (await p.evaluate('window.__cc.halts()')) - n0
+      if (n !== 1) red(`${tag}: one click on Stop TX ${when} stopped ${n} times`)
+      return c
+    }
+    await stopOnce('docked')
+    const pop = await p.evaluate('window.__cc.popAt()')
+    if (!pop) { red(`${tag}: the waterfall's ⧉ is not drawn (the head: ${await p.evaluate('window.__cc.headButtons()')})`); return null }
+    await p.mouse('mouseMoved', pop)
+    await p.mouse('mousePressed', pop, 1)
+    await p.mouse('mouseReleased', pop, 0)
+    await sleep(400)
+    await frames(p)
+    const h1 = await p.evaluate('window.__cc.head()')
+    const v1 = await p.evaluate('window.__cc.canvasBox()')
+    const freed = (h0?.h ?? 0) - (h1?.h ?? 0)
+    console.log(`${tag}: head ${r1(h0?.h ?? 0)} → ${r1(h1?.h ?? 0)} px, canvas ${r1(v0?.h ?? 0)} → ${r1(v1?.h ?? 0)} px`)
+    if (await p.evaluate('window.__cc.hasWaterfall()')) red(`${tag}: the waterfall still stands in the head`)
+    if (!(freed >= 40)) red(`${tag}: popping the waterfall out freed ${r1(freed)} px of the head`)
+    // The canvas takes the room (not to the pixel: the head's divider box goes with its picture row, and under the
+    // floor the frame was scrolling).
+    else if (!(v1.h - v0.h >= 40)) red(`${tag}: the head gave ${r1(freed)} px and the canvas took ${r1(v1.h - v0.h)} px`)
+    await stopOnce('popped out')
+    const chip = await p.evaluate('window.__cc.chipAt()')
+    if (!chip) { red(`${tag}: no re-dock chip in the row`); return h1?.h ?? null }
+    await p.mouse('mouseMoved', chip)
+    await p.mouse('mousePressed', chip, 1)
+    await p.mouse('mouseReleased', chip, 0)
+    await sleep(400)
+    await frames(p)
+    const c2 = await stopOnce('re-docked')
+    const h2 = await p.evaluate('window.__cc.head()')
+    const v2 = await p.evaluate('window.__cc.canvasBox()')
+    if (!sameBox(h0, h2)) red(`${tag}: re-docked, the head is ${r1(h2?.h ?? 0)} px, not ${r1(h0?.h ?? 0)}`)
+    if (!sameBox(v0, v2)) red(`${tag}: re-docked, the canvas is ${r1(v2?.h ?? 0)} px, not ${r1(v0?.h ?? 0)}`)
+    for (const k of ['stop', 'strip', 'dock']) if (!sameBox(c0[k], c2[k])) red(`${tag}: re-docked, ${k} is not where it stood`)
+    if ((await p.evaluate('window.__cc.library()')) !== lib0) red(`${tag}: the stored library changed through a pop-out and a re-dock`)
+    return h1?.h ?? null
+  } finally {
+    await p.close()
+  }
+}
+
 async function phoneChecks(size) {
   const p = await openPage(size, 'phone', 'phone')
   try {
@@ -329,6 +409,10 @@ for (const size of SIZES) {
   await ftChecks(size)
   await phoneChecks(size)
 }
+for (const size of [BELOW_FLOOR, ...SIZES]) {
+  await popChecks(size, false)
+  await popChecks(size, true)
+}
 
 // THE CONTROL: the closed cell forced back into the layout must be caught by (a).
 let caught = false
@@ -343,6 +427,16 @@ let caught = false
   } finally {
     await p.close()
   }
+}
+
+// (f)'s control: a head held at its height must be caught (its reds are the control's, so they are set aside).
+{
+  const before = reds.length
+  await popChecks(FHD, false, 'main.board-frame > .board-head{min-height:260px!important}')
+  const caught2 = reds.length > before
+  reds.splice(before)
+  console.log(`CONTROL — a head held at its height through a pop-out: ${caught2 ? 'caught' : 'NOT caught'}`)
+  if (!caught2) red('CONTROL: a head held at its height was not caught — check (f) cannot fail')
 }
 
 await browser.close?.()

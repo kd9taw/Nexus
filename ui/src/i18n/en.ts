@@ -12835,6 +12835,7 @@ export const EN = {
   'operate.waterfall.redock.label': '⧉ Waterfall popped out — click to re-dock',
   'operate.waterfall.redock.title':
     'The waterfall is in its own window — click to bring it back here',
+  'operate.waterfall.redock.short': '⧉ Re-dock waterfall',
   'operate.waterfall.splitter.label': 'waterfall height',
   'operate.txmsgs.splitter.label': 'Tx messages height',
   'operate.seam.bandActivityRxFreq.label': 'Band Activity / Rx Frequency',
