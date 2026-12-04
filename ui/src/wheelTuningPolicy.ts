@@ -1,4 +1,18 @@
 import { bandLabelForMhz, bandRangeForLabel } from './band'
+import type { RadioStatus } from './types'
+
+/** May a wheel move the VFO right now? The ONE gate every wheel-tune surface asks — the main
+ * dial, the Phone and CW scopes, VFO A's band display, the band strips and map, the tuning
+ * strip's readout — so they cannot disagree. Never move the VFO under a live over:
+ * `txBusyReason` is the engine's transmitter arbiter (all its owners); `transmitting` and
+ * `tuning` stay as belt-and-braces for a snapshot too old to carry it; `rigKeyed` is the radio
+ * keyed by something Nexus did not press (a hand mic, a straight key), which the arbiter cannot
+ * see. CAT must be up. Typed frequency entry and the band buttons do not ask this. */
+export function wheelTuneOpen(
+  radio: Pick<RadioStatus, 'catOk' | 'txBusyReason' | 'transmitting' | 'rigKeyed' | 'tuning'>,
+): boolean {
+  return radio.catOk === true && !radio.txBusyReason && !radio.transmitting && !radio.rigKeyed && !radio.tuning
+}
 
 /** Shared native wheel policy: a burst parks at a band edge. Leaving that edge
  * requires a new step from a dial already acknowledged by the station. */

@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -433,6 +433,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         be carried onto another panel and its ✕ removes it; Stop TX, the strip and the dock never
                         move. The closed cell forced back into the layout must be caught (control)
                         (ui/probe/cardcell-probe.mjs; it builds nothing)
+  --desktop wheeltune   mouse-wheel tuning in the real app on FT, Phone, CW, RTTY and Tempo, Full and Simple, at
+                        1366×768 and 1920×1080: a real wheel notch over the main dial's digits, the readout, the
+                        scope and VFO A sends one set_frequency each way by that surface's step; with the snapshot
+                        transmitting, rig-keyed, owned by another transmitter or tuning, every surface sends
+                        nothing and the flag is named; a planted listener swallowing the wheel must be caught
+                        (ui/probe/wheeltune-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -574,7 +580,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (14), and ci.yml's matrix is 0..13; scripts/gates.test.mjs
@@ -773,6 +779,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = headheight ] && exec node "$ROOT/ui/probe/headheight-probe.mjs"
   [ "$DESKTOP" = simplestop ] && exec node "$ROOT/ui/probe/simplestop-probe.mjs"
   [ "$DESKTOP" = cardcell ] && exec node "$ROOT/ui/probe/cardcell-probe.mjs"
+  [ "$DESKTOP" = wheeltune ] && exec node "$ROOT/ui/probe/wheeltune-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"

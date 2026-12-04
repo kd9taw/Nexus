@@ -146,6 +146,7 @@ import { SubReceiverStrip, MainReceiverPlate, subScopeMarker } from './SubReceiv
 import { subRowShown } from '../features/rigControls'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { useWheelTune } from '../useWheelTune'
+import { wheelTuneOpen } from '../wheelTuningPolicy'
 import { useScopePassband, useScopeTune } from '../useScopeTune'
 import { PASSBAND_LIMITS } from '../spectrum/markers'
 import { scopeSpots } from '../spectrum/scopeSpots'
@@ -701,7 +702,7 @@ export function CwCockpit({
   useWheelTune(scopeRef, {
     dialMhz: snap.radio.dialMhz,
     sideband: snap.radio.sideband || 'USB',
-    enabled: catOk && !snap.radio.txBusyReason && !snap.radio.transmitting,
+    enabled: wheelTuneOpen(snap.radio),
     stepHz: tuneStep,
     sensitivity: wheelSensitivity,
     onSnap,
@@ -2333,7 +2334,7 @@ export function CwCockpit({
             onPopOut={() => void openPanelWindow('bandmapCw')}
             // Wheel-tune from the strip (#96): same step + sensitivity + gate as the scope above.
             sideband={snap.radio.sideband || 'USB'}
-            tuneEnabled={catOk && !snap.radio.txBusyReason && !snap.radio.transmitting}
+            tuneEnabled={wheelTuneOpen(snap.radio)}
             stepHz={tuneStep}
             wheelSensitivity={wheelSensitivity}
             onSnap={onSnap}
@@ -3356,7 +3357,7 @@ export function CwCockpit({
         onWorkSpot={onWorkSpot}
         onPopOut={() => void openPanelWindow('bandmapCw')}
         // Wheel tuning over the band display: the same step, sensitivity and gate as the scope.
-        tuneEnabled={catOk && !snap.radio.txBusyReason && !snap.radio.transmitting}
+        tuneEnabled={wheelTuneOpen(snap.radio)}
         stepHz={tuneStep}
         wheelSensitivity={wheelSensitivity}
         onSnap={onSnap}
