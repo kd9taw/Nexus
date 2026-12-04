@@ -2289,3 +2289,67 @@ fn a_quiet_card_under_tci_audio_is_not_a_stall() {
     );
     super::fuse_quiet(&s.engine, &s.state, "a quiet card under TCI audio");
 }
+
+// ── The sound card's silence watch stands down for the SDR program's audio ──────────────────
+
+/// The macOS pure-zero watch on, as it is there, so a scene on any platform runs it.
+fn with_the_silence_watch(mut s: TciScene) -> TciScene {
+    s.state.silent_capture_watch = true;
+    s
+}
+
+/// Steps the loop past the pure-zero watch's confirm window on the made-up clock.
+fn past_the_silence_window(s: &mut TciScene) {
+    for _ in 0..(SILENT_CAPTURE_CONFIRM_MS as usize / 20 + 50) {
+        s.step();
+    }
+}
+
+/// The scene's sound card is still opened and drained while the SDR program's audio feeds the
+/// decoders, and it captures pure zeros. ⭐ THAT SILENCE IS NOT THE OPERATOR'S: with TCI audio the
+/// receive source no "every sample is zero" banner goes up, however long the unused card stays
+/// silent, just as the card's stall fuse already stands down for it.
+#[test]
+fn the_unused_sound_cards_silence_raises_no_banner_while_tci_audio_is_the_source() {
+    let mut s = with_the_silence_watch(TciScene::new([], waits(), listen).on_a_made_up_clock());
+    s.run_until("TCI audio never became the receive source", |s| {
+        s.state.tci_rx.is_some()
+    });
+    past_the_silence_window(&mut s);
+    assert!(s.state.tci_rx.is_some(), "TCI audio is still the source");
+    assert_eq!(s.engine().snapshot().radio.audio_error, None);
+}
+
+/// With the sound card the receive source, pure-zero capture still raises the banner; and once the
+/// SDR program's audio takes the card's place, the banner the card's silence raised comes down.
+#[test]
+fn the_sound_cards_silence_is_said_while_it_is_the_source_and_cleared_when_tci_takes_over() {
+    let mut s = with_the_silence_watch(
+        TciScene::new([], waits(), |e| {
+            listen(e);
+            let mut settings = e.settings().clone();
+            settings.tci_audio = false;
+            e.apply_settings(settings);
+        })
+        .on_a_made_up_clock(),
+    );
+    past_the_silence_window(&mut s);
+    assert!(s.state.tci_rx.is_none(), "the card is the source");
+    let banner = s.engine().snapshot().radio.audio_error.unwrap_or_default();
+    assert!(
+        banner.starts_with("Audio input is open but delivering pure silence"),
+        "{banner}"
+    );
+    {
+        let mut e = s.engine();
+        let mut settings = e.settings().clone();
+        settings.tci_audio = true;
+        e.apply_settings(settings);
+    }
+    s.reopen = Reopen::Client;
+    s.run_until("TCI audio never became the receive source", |s| {
+        s.state.tci_rx.is_some()
+    });
+    s.step();
+    assert_eq!(s.engine().snapshot().radio.audio_error, None);
+}

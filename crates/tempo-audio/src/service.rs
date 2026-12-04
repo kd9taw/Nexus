@@ -6080,6 +6080,9 @@ struct RadioLoop {
     /// samples carry any signal at all. Sustained past the confirm window it raises the
     /// "delivering pure silence" banner; the first nonzero sample clears both.
     silent_capture_since: Option<f64>,
+    /// Is that pure-zero watch on at all? `cfg!(target_os = "macos")`, fixed at construction: a
+    /// field rather than the bare `cfg!` only so a scene on any platform can run the watch.
+    silent_capture_watch: bool,
     /// Latest measured PC-clock-vs-UTC offset (ms, `local − UTC`), read from the
     /// engine each loop and SUBTRACTED from the system clock so TX/RX slots land
     /// on the true UTC grid even when the OS clock is skewed. 0 until measured,
@@ -6311,6 +6314,7 @@ impl RadioLoop {
             capture_stalls: 0,
             capture_stalled: false,
             silent_capture_since: None,
+            silent_capture_watch: cfg!(target_os = "macos"),
             early_done_slot: None,
             full_done_slot: None,
             full_pass_frame: None,
@@ -10540,7 +10544,7 @@ impl RadioLoop {
         // …and was what it delivered pure digital zeros? Also recorded before the DAX swap, for
         // the macOS-only silence watch further down (`SILENT_CAPTURE_CONFIRM_MS`). Gated here so
         // the per-sample scan costs the other platforms nothing.
-        let card_all_zero = cfg!(target_os = "macos") && Self::capture_all_zero(&soundcard);
+        let card_all_zero = self.silent_capture_watch && Self::capture_all_zero(&soundcard);
         // Native audio: Nexus's own Flex client's, from its one session.
         let native_audio = self
             .rigctld_proc
@@ -11672,9 +11676,9 @@ impl RadioLoop {
                     self.audio_rebuild_pending = Some(format!("capture {logged}"));
                 }
             }
-            // PURE-ZERO CAPTURE WATCH (macOS only — `card_all_zero` is compile-time false
-            // elsewhere). A denied mic prompt (TCC) keeps the CoreAudio stream "healthy"
-            // while delivering exact digital zeros forever: `card_delivered` stays true, no
+            // PURE-ZERO CAPTURE WATCH (macOS only — `card_all_zero` is false elsewhere, as
+            // `silent_capture_watch` is). A denied mic prompt (TCC) keeps the CoreAudio stream
+            // "healthy" while delivering exact digital zeros forever: `card_delivered` stays true, no
             // stream error ever arrives, and every path above reads the card as alive — the
             // operator is deaf at a flat waterfall with no diagnosis anywhere (mac QA audit
             // merged[47]). Same doctrine as DAX starvation: silence is indistinguishable
@@ -11683,7 +11687,26 @@ impl RadioLoop {
             // channel through some rig codecs is also true digital silence), which is why
             // the banner says "if the meter never moves, check…". First nonzero sample
             // clears it; only its own owner is cleared, so a real device error outranks it.
-            if card_delivered {
+            //
+            // Not while DAX or TCI audio is the receive source, as the stall fuse above: the card
+            // is still drained, but its zeros are not what the decoders hear (an unused card
+            // often captures exactly that), and those sources keep floors of their own. A banner
+            // the card raised before one took over comes down; when one falls back to the card,
+            // the watch runs again.
+            if dax_is_the_source || tci_is_the_source {
+                self.silent_capture_since = None;
+                if self.err_owner == ErrOwner::SilentCapture {
+                    tempo_core::applog::info(
+                        "audio",
+                        "the sound card is no longer the receive source: its silence is not said",
+                    );
+                    {
+                        let mut eng = engine_lock(engine);
+                        eng.set_audio_error(None);
+                    }
+                    self.err_owner = ErrOwner::None;
+                }
+            } else if card_delivered {
                 if card_all_zero {
                     let since = *self.silent_capture_since.get_or_insert(now);
                     if Self::silent_capture_confirmed(Some(since), now)
