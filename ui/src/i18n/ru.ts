@@ -11337,6 +11337,7 @@ export const RU: PartialCatalog = {
   "dxped.say.need.atno": "Ни разу не сработано.",
   "dxped.say.need.newBand": "Для вас это новый диапазон.",
   "dxped.say.need.newMode": "Для вас это новый вид излучения.",
+  "dxped.say.need.newModeNamed": "Для вас это новый вид излучения: {{modes}}.",
   "dxped.say.need.confirm": "Сработано, но ещё не подтверждено.",
   "dxped.say.need.worked": "Уже сработано на всех объявленных диапазонах.",
   "dxped.say.open": "Сейчас открыто на {{band}} до {{time}} UTC.",

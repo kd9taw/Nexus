@@ -11357,6 +11357,7 @@ export const JA: PartialCatalog = {
   "dxped.say.need.atno": "未交信のエンティティです。",
   "dxped.say.need.newBand": "あなたにはニューバンドです。",
   "dxped.say.need.newMode": "あなたにはニューモードです。",
+  "dxped.say.need.newModeNamed": "あなたにはニューモードです：{{modes}}。",
   "dxped.say.need.confirm": "交信済み、未コンファームです。",
   "dxped.say.need.worked": "告知されたすべてのバンドで交信済みです。",
   "dxped.say.open": "現在 {{band}} が {{time}} UTC までオープンしています。",

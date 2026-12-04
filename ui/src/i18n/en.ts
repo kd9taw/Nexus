@@ -4701,6 +4701,7 @@ export const EN = {
   'dxped.say.need.atno': 'Never worked.',
   'dxped.say.need.newBand': 'A new band for you.',
   'dxped.say.need.newMode': 'A new mode for you.',
+  'dxped.say.need.newModeNamed': 'A new mode for you: {{modes}}.',
   'dxped.say.need.confirm': 'Worked, not yet confirmed.',
   'dxped.say.need.worked': 'Already worked on every announced band.',
   'dxped.say.open': 'Open now on {{band}} until {{time}} UTC.',

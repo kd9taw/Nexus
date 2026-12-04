@@ -453,15 +453,40 @@ fn announced_need(
     band: Band,
     modes: &[String],
 ) -> NeedKind {
-    let judged = |m: &str| feed_mode(m).unwrap_or_else(|| ModeClass::from_adif(m).label().into());
     if modes.is_empty() {
         return needs.need(entity, band, ModeClass::Digital.label());
     }
     modes
         .iter()
-        .map(|m| needs.need(entity, band, &judged(m)))
+        .map(|m| needs.need(entity, band, &judged_mode(m)))
         .max_by_key(|n| n.weight())
         .unwrap_or(NeedKind::Satisfied)
+}
+
+/// An announced mode as [`announced_need`] judges it: the mode itself when the feeds know it,
+/// else its class.
+fn judged_mode(m: &str) -> String {
+    feed_mode(m).unwrap_or_else(|| ModeClass::from_adif(m).label().into())
+}
+
+/// The announced modes that are a new mode for the operator on any of `bands`, as announced and
+/// in the announcement's order: what a "new mode" calendar entry names.
+fn announced_new_modes(
+    needs: &dyn OperatorNeeds,
+    entity: &str,
+    bands: &[Band],
+    modes: &[String],
+) -> Vec<String> {
+    modes
+        .iter()
+        .filter(|m| {
+            let judged = judged_mode(m);
+            bands
+                .iter()
+                .any(|&b| needs.need(entity, b, &judged) == NeedKind::NewMode)
+        })
+        .cloned()
+        .collect()
 }
 
 /// One actionable card.
@@ -526,6 +551,10 @@ pub struct CalendarEntry {
     /// all of them. `None` = not judged: it announced no band, or its call resolves to an area
     /// that is not a DXCC entity (which the log can never satisfy).
     pub need: Option<NeedKind>,
+    /// Which of the announced modes are new, as announced, while `need` is `NewMode`; empty
+    /// otherwise. A card that says only "new mode" above an FT8 calling hint reads as if FT8 were
+    /// the new one when it is FT4, so the card names it.
+    pub new_modes: Vec<String>,
     /// Club Log's most-wanted rank of the entity (1 = rarest), when the source carried one.
     pub most_wanted_rank: Option<u32>,
 }
@@ -615,6 +644,11 @@ impl DxpeditionTracker {
                     outlook,
                     best,
                     website: p.website.clone(),
+                    new_modes: if need == Some(NeedKind::NewMode) {
+                        announced_new_modes(needs, &match_entity, &p.bands, &p.modes)
+                    } else {
+                        Vec::new()
+                    },
                     need,
                     most_wanted_rank: p.most_wanted_rank,
                 }

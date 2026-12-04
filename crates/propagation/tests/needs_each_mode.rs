@@ -687,3 +687,49 @@ fn a_psk31_station_heard_after_an_fldigi_psk31_import_is_not_a_new_mode() {
         "control: PSK63 is still new: {other:?}"
     );
 }
+
+/// C5R on the air on 20 m, announcing `modes`: its row of "On the air now".
+fn on_air_entry(needs: &LogNeeds, modes: &[&str]) -> propagation::dxped::CalendarEntry {
+    let plan = DxpeditionPlan {
+        call: "C5R".into(),
+        entity: "The Gambia".into(),
+        grid: Some("IK13".into()),
+        start_unix: NOW - 100,
+        end_unix: NOW + 100,
+        bands: vec![Band::B20],
+        modes: modes.iter().map(|m| m.to_string()).collect(),
+        ft8_mode: None,
+        most_wanted_rank: None,
+        website: None,
+    };
+    let wx = SpaceWx::default();
+    let advisory = PropAdvisor::new("KD9TAW", "EN52").advise(NOW, &[], &wx);
+    let dash = DxpeditionTracker::new("EN52").dashboard(NOW, &[plan], needs, &advisory, &wx);
+    dash.on_air.into_iter().next().expect("C5R is on the air")
+}
+
+/// ⭐ A NEW MODE IS NAMED. An operation announcing FT8 and FT4, against a log with The Gambia on
+/// SSB and FT8 on 20 m (neither confirmed yet), is a new mode for FT4 alone; the card used to say only "new mode" above a
+/// "Standard FT8" calling hint, which read as if FT8 were the new one.
+#[test]
+fn a_dxpedition_names_the_mode_that_is_new() {
+    let mut n = LogNeeds::new();
+    n.add("C56YK", "20m", "SSB", None, None, false);
+    n.add("C5AAA", "20m", "FT8", None, None, false);
+    let e = on_air_entry(&n, &["FT8", "FT4"]);
+    assert_eq!(e.need, Some(NeedKind::NewMode));
+    assert_eq!(e.new_modes, ["FT4"], "FT4 is the new mode, never FT8");
+    let json = serde_json::to_value(&e).expect("serializes");
+    assert_eq!(json["newModes"], serde_json::json!(["FT4"]));
+    // Two new modes are both named, in the announcement's order.
+    let e = on_air_entry(&n, &["CW", "FT8", "FT4"]);
+    assert_eq!(e.new_modes, ["CW", "FT4"]);
+    // No new mode, nothing named: every announced mode worked, 20 m still to be confirmed.
+    let e = on_air_entry(&n, &["SSB", "FT8"]);
+    assert_eq!(e.need, Some(NeedKind::Confirm));
+    assert!(e.new_modes.is_empty(), "{:?}", e.new_modes);
+    // A stronger need is not a new mode, and names none: The Gambia never worked.
+    let e = on_air_entry(&LogNeeds::new(), &["FT8", "FT4"]);
+    assert_eq!(e.need, Some(NeedKind::Atno));
+    assert!(e.new_modes.is_empty(), "{:?}", e.new_modes);
+}
