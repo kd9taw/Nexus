@@ -14,9 +14,10 @@
 //!
 //! Framing is unambiguous for the standard command set because data bytes are BCD
 //! (`0x00`–`0x99`) or bounded command/level bytes — none of the control bytes
-//! (`FE`/`FD`/`FB`/`FA`) ever appear in data. (The spectrum-scope stream, command `0x27`,
-//! can carry arbitrary waveform bytes; it is reassembled by its own length/sequence-aware
-//! layer, not by [`FrameSplitter`].)
+//! (`FE`/`FD`/`FB`/`FA`) ever appear in data. That holds for the spectrum-scope stream,
+//! command `0x27`, too: its counters and frequencies are BCD and its waveform points top out at
+//! `0xC8` (see `scope.rs`), so [`FrameSplitter`] splits it like any other frame and can treat a
+//! second `FE FE` before an `FD` as a new frame.
 //!
 //! Everything here is exhaustively unit-tested and hardware-independent — it is the
 //! foundation the serial CI-V engine and native panadapter build on.
@@ -152,19 +153,42 @@ pub fn bcd_to_freq(bytes: &[u8]) -> u64 {
     hz
 }
 
+/// The longest frame any radio here sends: a network scope sweep, which arrives as ONE frame —
+/// `FE FE <to> <from> 27`, the IC-7610's or IC-7760's 704-byte division (the `00` sub-command,
+/// the header and 689 points), then `FD`: 711 bytes. See `scope.rs`,
+/// `a_network_sweep_is_one_frame_read_on_each_radios_own_scale`, for the guides' numbers.
+const LONGEST_FRAME: usize = 711;
+
+/// The most an unfinished frame may hold before [`FrameSplitter`] gives up on it. Twice the
+/// longest real frame: a frame that has run past this can only be a lost `FD` (a fault on the
+/// line, a wrong baud rate, a confused network peer), and without a cap it would be kept, and
+/// grow, for as long as the noise lasts.
+const MAX_HELD: usize = 2 * LONGEST_FRAME;
+
 /// Reassembles complete CI-V frames from an arbitrary incoming byte stream (serial reads
 /// arrive in arbitrary chunks). Resynchronizes on the `FE FE` preamble, discards garbage
 /// between frames, buffers partial frames until the `FD` terminator arrives, and drops
 /// **echoes** of our own transmissions (a half-duplex CI-V bus echoes back what the
 /// controller sends — those frames carry `from == CONTROLLER`).
+///
+/// An unfinished frame is dropped, and the splitter resynchronizes, when a new `FE FE` comes
+/// before its `FD` (no frame body ever carries `FE`, so that is a new frame and the old one
+/// lost its end), or when it has grown past [`MAX_HELD`]. So the buffer never holds more than
+/// `MAX_HELD` bytes between calls, and the frame after the noise is read whole.
 #[derive(Debug, Default)]
 pub struct FrameSplitter {
     buf: Vec<u8>,
+    /// A drop has been logged and no good frame has come since: further drops in the same
+    /// burst of noise are not logged again.
+    dropping: bool,
+    /// How many drops were logged (tests count them; the log itself is inert in tests).
+    #[cfg(test)]
+    drops_logged: usize,
 }
 
 impl FrameSplitter {
     pub fn new() -> Self {
-        Self { buf: Vec::new() }
+        Self::default()
     }
 
     /// Feed newly-received bytes; return every complete, non-echo frame now available.
@@ -188,18 +212,59 @@ impl FrameSplitter {
                 }
             }
             // Find the terminator after the preamble (data never contains `FD`).
-            let Some(end) = self.buf.iter().position(|&b| b == END) else {
+            let end = self.buf.iter().position(|&b| b == END);
+            // A later `FE FE` before it starts a new frame: the one before lost its end. Start
+            // from the LAST preamble, so a run of `FE`s ahead of a frame reads as that frame.
+            let open = &self.buf[..end.unwrap_or(self.buf.len())];
+            if let Some(restart) = open.windows(2).rposition(|w| w == [PREAMBLE, PREAMBLE]) {
+                if restart > 0 {
+                    // Extra preamble bytes are not a lost frame: only a body is worth a note.
+                    if open[..restart].iter().any(|&b| b != PREAMBLE) {
+                        self.note_drop(restart, "a new frame began before its end");
+                    }
+                    self.buf.drain(..restart);
+                    continue;
+                }
+            }
+            let Some(end) = end else {
                 break; // frame not complete yet — wait for more bytes
             };
             let frame_bytes: Vec<u8> = self.buf.drain(..=end).collect();
             if let Some(f) = Frame::parse(&frame_bytes) {
+                self.dropping = false;
                 if f.from != CONTROLLER {
                     out.push(f);
                 }
             }
             // A malformed span was drained; keep scanning what's left.
         }
+        if self.buf.len() > MAX_HELD {
+            // Only an unfinished frame is held, and none is this long: its `FD` was lost. Keep
+            // a trailing lone `FE` (half a preamble, as above); drop the rest.
+            let keep = usize::from(self.buf.last() == Some(&PREAMBLE));
+            let cut = self.buf.len() - keep;
+            self.note_drop(cut, "no end within the longest frame's length");
+            self.buf.drain(..cut);
+        }
         out
+    }
+
+    /// Log a dropped unfinished frame at debug level — once per burst of noise: nothing more is
+    /// logged until a good frame has been read, so a noisy line writes one line, not one a read.
+    fn note_drop(&mut self, bytes: usize, why: &str) {
+        if std::mem::replace(&mut self.dropping, true) {
+            return;
+        }
+        #[cfg(test)]
+        {
+            self.drops_logged += 1;
+        }
+        if tempo_core::applog::debug_enabled() {
+            tempo_core::applog::debug(
+                "civ-resync",
+                &format!("dropped {bytes} bytes of an unfinished CI-V frame: {why}"),
+            );
+        }
     }
 }
 
@@ -356,5 +421,86 @@ mod tests {
         let out = s.push(&stream);
         assert_eq!(out.len(), 1, "echo dropped, only the radio's reply kept");
         assert_eq!(out[0].from, 0xA2);
+    }
+
+    /// A frame cut off before its `FD` (a byte lost on the line) and a new `FE FE`: the cut
+    /// frame is dropped and the new one is read whole, not swallowed into one junk frame.
+    #[test]
+    fn splitter_restarts_on_a_new_preamble_before_the_end() {
+        let ack = [0xFE, 0xFE, 0xE0, 0xA2, 0xFB, 0xFD];
+        // In one read, and with the cut frame and the next one in separate reads.
+        let cut = [0xFE, 0xFE, 0xE0, 0xA2, 0x03, 0x00, 0x00];
+        let mut s = FrameSplitter::new();
+        let out = s.push(&[&cut[..], &ack[..]].concat());
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(out[0].is_ack(), "{out:?}");
+        let mut s = FrameSplitter::new();
+        assert!(s.push(&cut).is_empty());
+        let out = s.push(&ack);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(out[0].is_ack(), "{out:?}");
+        // A run of extra preamble bytes (`FE FE FE …`) ahead of a frame reads as that frame.
+        let mut s = FrameSplitter::new();
+        let out = s.push(&[&[0xFE; 5][..], &ack[2..]].concat());
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(out[0].is_ack(), "{out:?}");
+    }
+
+    /// A frame left open past the cap, then a good frame: the good frame comes through whole,
+    /// whether it arrives in the same read as the garbage or after it.
+    #[test]
+    fn splitter_delivers_the_frame_after_an_unended_one() {
+        let reply = [
+            0xFE, 0xFE, 0xE0, 0xA2, 0x03, 0x00, 0x00, 0x00, 0x45, 0x01, 0xFD,
+        ];
+        let garbage = vec![0x11u8; 3000];
+        let mut s = FrameSplitter::new();
+        let want = Frame::parse(&reply).unwrap();
+        let out = s.push(&[&[0xFE, 0xFE][..], &garbage, &reply].concat());
+        assert_eq!(out, vec![want.clone()]);
+        let mut s = FrameSplitter::new();
+        s.push(&[0xFE, 0xFE]);
+        for chunk in garbage.chunks(512) {
+            assert!(s.push(chunk).is_empty());
+        }
+        // The good frame split across reads, its preamble cut in half.
+        assert!(s.push(&reply[..1]).is_empty());
+        assert!(s.push(&reply[1..5]).is_empty());
+        assert_eq!(s.push(&reply[5..]), vec![want]);
+    }
+
+    /// The minimal case the bounded property (`prop_civ_an_unended_frame_is_bounded`) found:
+    /// `FE FE`, then 4,104 bytes with no `FD` in them. The splitter used to hold all of them, and
+    /// any number more; now it holds no more than [`MAX_HELD`]. A radio does not send this; a bus
+    /// with a fault, a wrong baud rate that never produces `FD`, or a network peer could.
+    #[test]
+    fn splitter_does_not_grow_without_bound_on_an_unended_frame() {
+        let mut body = vec![0u8; 101];
+        body.extend([48, 75, 163, 182, 20, 179, 108, 171, 233, 19, 193, 33, 165]);
+        let mut s = FrameSplitter::new();
+        s.push(&[PREAMBLE, PREAMBLE]);
+        for _ in 0..36 {
+            assert!(s.push(&body).is_empty());
+        }
+        assert!(s.buf.len() <= MAX_HELD, "holding {} bytes", s.buf.len());
+    }
+
+    /// A long burst of noise — open frames past the cap, new preambles cutting off old frames,
+    /// read after read — logs ONE drop, and a good frame after it ends the burst, so the next
+    /// burst logs one more.
+    #[test]
+    fn splitter_logs_one_drop_per_burst_of_noise() {
+        let mut s = FrameSplitter::new();
+        for _ in 0..50 {
+            s.push(&[PREAMBLE, PREAMBLE]);
+            s.push(&[0x11; 2000]);
+            s.push(&[PREAMBLE, PREAMBLE, 0xE0, 0xA2, 0x03, 0x00]);
+        }
+        assert_eq!(s.drops_logged, 1);
+        let ack = [PREAMBLE, PREAMBLE, 0xE0, 0xA2, OK, END];
+        assert_eq!(s.push(&ack).len(), 1);
+        s.push(&[PREAMBLE, PREAMBLE]);
+        s.push(&[0x11; 2000]);
+        assert_eq!(s.drops_logged, 2);
     }
 }
