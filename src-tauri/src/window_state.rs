@@ -817,13 +817,24 @@ pub(crate) fn note_quit(app: &tauri::AppHandle) {
 /// `ContestScreenWindow.tsx`); reopened behind its back, the docked copy and the window would
 /// both show, or neither. Nor the SSTV picture viewer, which shows the picture the operator
 /// clicked, and has none to show at a start. Their places are still remembered.
+///
+/// Handed out once per run ([`hand_out_once`]): a reload of the main window reopens nothing.
 #[tauri::command]
 pub fn windows_to_reopen(app: tauri::AppHandle) -> Vec<String> {
-    open_at_last_quit(&screens(&app))
-        .iter()
-        .filter(|name| reopens(name))
-        .cloned()
-        .collect()
+    hand_out_once(&REOPEN_HANDED_OUT, open_at_last_quit(&screens(&app)))
+}
+
+/// Whether this run has handed out its reopen list (see [`hand_out_once`]).
+static REOPEN_HANDED_OUT: AtomicBool = AtomicBool::new(false);
+
+/// The windows of `list` that reopen, the first time only; every later ask in the run gets none.
+/// The main window asks once it is ready, and a reload of its page asks again: served the same
+/// list, it would reopen every window the operator had closed since the start.
+fn hand_out_once(taken: &AtomicBool, list: &[String]) -> Vec<String> {
+    if taken.swap(true, Ordering::SeqCst) {
+        return Vec::new();
+    }
+    list.iter().filter(|name| reopens(name)).cloned().collect()
 }
 
 /// The windows open when Nexus last quit, read once per run, as it starts ([`install`], before the
@@ -1631,6 +1642,24 @@ mod tests {
         ] {
             assert!(!reopens(name), "{name:?} does not reopen");
         }
+    }
+
+    /// The list is handed out once per run. The main window asks for it when it is ready; a reload
+    /// of that page (or a second ready) asks again, and must not reopen windows the operator has
+    /// closed since the start.
+    #[test]
+    fn the_reopen_list_is_handed_out_once_per_run() {
+        let taken = AtomicBool::new(false);
+        let list = vec![
+            "spots".to_string(),
+            "waterfall".to_string(),
+            "needed".to_string(),
+        ];
+        assert_eq!(hand_out_once(&taken, &list), vec!["spots", "needed"]);
+        assert!(
+            hand_out_once(&taken, &list).is_empty(),
+            "asked again in the same run, the list reopened windows"
+        );
     }
 
     /// The open list is taken BEFORE the main window's close closes the pop-outs: in the app's
