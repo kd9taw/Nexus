@@ -1227,4 +1227,66 @@ mod tests {
             }
         }
     }
+
+    /// An FT station on 40 m whose operator turned the radio's own knob, while still on the FT
+    /// screen, to `knob_hz`, then went to CW. The knob's dial is banked under FT, because that is
+    /// the screen it was turned on.
+    fn ft_station_knob_tuned_on_40m(knob_hz: u64) -> Engine {
+        let mut e = station();
+        e.set_license_class("extra");
+        e.set_tier(crate::dto::Tier::Ft8);
+        e.set_operating_mode("digital", false);
+        e.set_frequency(7.074, "40m", "USB");
+        e.observe_rig_freq(7_074_000); // the link's first word: nobody's tune
+        e.observe_rig_freq(knob_hz); // the hand on the knob, on the FT screen
+        e.set_operating_mode("cw", true);
+        assert_eq!(
+            e.freq_memory[&("40m".into(), OperatingMode::Digital)].0,
+            knob_hz as f64 / 1e6,
+            "scene guard: the knob's dial is banked under FT"
+        );
+        e
+    }
+
+    /// #620 (FTdx10): a CW frequency tuned at the radio's knob while the FT screen was up came
+    /// back on the next CW→FT switch, so FT8 opened on 7.040 instead of 7.074. The operator's
+    /// rule: an FT section reuses a remembered dial only inside the FT window; anywhere else it
+    /// goes to the FT channel. Section entry and the band pick read the same memory.
+    #[test]
+    fn ft_entry_ignores_a_remembered_dial_outside_the_ft_window() {
+        let mut e = ft_station_knob_tuned_on_40m(7_040_000);
+        let entry = e.prepare_mode_entry("digital", true);
+        assert_eq!(
+            entry.frequency.as_ref().map(|f| f.0),
+            Some(7.074),
+            "CW→FT goes to the FT8 channel, never the CW dial"
+        );
+        e.set_operating_mode("digital", true);
+        assert_eq!(e.settings().dial_mhz, 7.074);
+
+        // The band pick reads the same cell.
+        let mut e = ft_station_knob_tuned_on_40m(7_040_000);
+        e.set_operating_mode("digital", false);
+        e.set_frequency(14.074, "20m", "USB");
+        e.pick_band("40m", Some("digital"));
+        assert_eq!(e.settings().dial_mhz, 7.074, "an FT band pick too");
+    }
+
+    /// The other half of the rule: a dial the operator nudged INSIDE the FT window is theirs and
+    /// comes back, and the rule is the selected FT mode's: the same dial is outside FT4's window.
+    #[test]
+    fn ft_entry_keeps_a_remembered_dial_inside_the_ft_window() {
+        let mut e = ft_station_knob_tuned_on_40m(7_075_500);
+        assert_eq!(
+            e.prepare_mode_entry("digital", true).frequency.map(|f| f.0),
+            Some(7.0755),
+            "a nudge inside the FT8 window is kept"
+        );
+        e.set_tier(crate::dto::Tier::Ft4);
+        assert_eq!(
+            e.prepare_mode_entry("digital", true).frequency.map(|f| f.0),
+            Some(7.0475),
+            "…and is outside FT4's, which goes to the FT4 channel"
+        );
+    }
 }

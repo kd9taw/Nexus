@@ -5598,6 +5598,11 @@ struct RadioLoop {
     /// those readers is the no-RF watch, which must never judge an over whose carrier is
     /// intermittent. See [`Self::rf_watchable`].
     cur_section_cw: bool,
+    /// Is the operator in the DIGITAL section (the FT screens) this tick? Read with `cur_md`,
+    /// from the same lock, for the same reason as `cur_section_cw`: an FT band change sets its
+    /// mode twice ([`Self::reassert_mode_after_band_cross`]), and the soundcard CW keyer
+    /// commands the same DATA word.
+    cur_section_digital: bool,
     /// Fake-It split moved the VFO for the playing over — restore THIS dial
     /// (Hz) when the over ends (PTT drop / hard stop).
     fake_it_restore: Option<u64>,
@@ -6341,6 +6346,7 @@ impl RadioLoop {
             cur_dial: 0,
             cur_md: String::new(),
             cur_section_cw: false,
+            cur_section_digital: false,
             fake_it_restore: None,
             fake_it_tx_dial: None,
             fake_it_restore_at: None,
@@ -9921,6 +9927,37 @@ impl RadioLoop {
         if prev_dial == 0 || same_named_band(prev_dial, dial) {
             return; // in-band: the a85f39ac order alone is complete
         }
+        // ⭐ THE FT SCREENS SET THE MODE TWICE, AND NO READ DECIDES IT (#620, FTdx10; the
+        // operator's rule: "always set mode twice"). Hamlib's newcat backend turns a dial write
+        // onto another band into the radio's band-stack key (`BSnn;`, then a 500 ms wait), and
+        // the band stack recalls that band's stored mode, USB for a band last worked on Phone.
+        // The read below could not see it: Hamlib can answer `m` from its cache of the mode
+        // Nexus had just set, so the radio sat in USB while every read said DATA. WSJT-X 3.0.2
+        // (`HamlibTransceiver::do_frequency`) writes the frequency, reads the mode, and where it
+        // differs sets mode, frequency and mode again, the second "because some rigs change mode
+        // according to frequency". Here no read gates it, because the read is what failed; the
+        // order stays mode first, then the dial (the pitch-walk fix), so after a band-crossing
+        // dial on the FT screens the section's word goes again, and the dial after it.
+        //
+        // The section's word, whichever it is: the DATA word, or its plain sideband where the
+        // radio's "Data modes use plain SSB" is on or the link has been judged not to take the
+        // DATA word. Never another section's: Phone, CW (the soundcard keyer commands the same
+        // DATA word), RTTY and the keyboard modes keep the read below. One more mode write and
+        // one more dial write per FT band change. Width as everywhere a DATA word goes: none
+        // asked for (`passband_for`), so on Hamlib a radio that kept the mode is not changed.
+        let ft_word = tempo_app::rig_modes::data_word(md).is_some()
+            || md.trim().eq_ignore_ascii_case("USB")
+            || md.trim().eq_ignore_ascii_case("LSB");
+        if self.cur_section_digital && ft_word {
+            crate::civ::diag::note(&format!(
+                "band change on the FT screens: setting {md:?} again, then the dial"
+            ));
+            let width = hamlib_mode_width(md, self.applied.rig_model, passband_for(md));
+            if rig.set_mode(md, width).is_ok() {
+                let _ = self.push_dial(rig, dial, engine);
+            }
+            return;
+        }
         let Some(reported) = rig.read_mode() else {
             return; // no read path (VOX/serial) — nothing to verify against
         };
@@ -10904,6 +10941,7 @@ impl RadioLoop {
                 fm,
                 cat_hold,
                 mut section_cw,
+                mut section_digital,
             ) = {
                 let mut eng = engine_lock(engine);
                 if std::mem::take(&mut self.link_judgement_stale) {
@@ -11004,6 +11042,7 @@ impl RadioLoop {
                     // Read HERE, from the same lock that produced `md`, so the section and the
                     // mode word can never disagree about one tick (`rf_watchable`).
                     eng.settings().operating_mode == tempo_app::settings::OperatingMode::Cw,
+                    eng.settings().operating_mode == tempo_app::settings::OperatingMode::Digital,
                 )
             };
             // No retune toward a radio the handoff has not handed over — `rig` is the old one.
@@ -11025,6 +11064,7 @@ impl RadioLoop {
             self.cur_dial = dial;
             self.cur_md = md.clone();
             self.cur_section_cw = section_cw;
+            self.cur_section_digital = section_digital;
             // What the hold above keeps from the radio, said once on each edge (`may_key`).
             // Keyed by the PTT read too: just after an unkey the poll can still say keyed, the
             // dial push waits on it (`can_push_dial`), and a key of Nexus's in that window went
@@ -11374,8 +11414,11 @@ impl RadioLoop {
                         md = eng.rig_mode_effective();
                         section_cw =
                             eng.settings().operating_mode == tempo_app::settings::OperatingMode::Cw;
+                        section_digital = eng.settings().operating_mode
+                            == tempo_app::settings::OperatingMode::Digital;
                         self.cur_md = md.clone();
                         self.cur_section_cw = section_cw;
+                        self.cur_section_digital = section_digital;
                     }
                 }
                 self.forget_data_judgement();
@@ -32437,6 +32480,18 @@ mod tests {
         start_hz: u64,
         registers: &[(&str, &str)],
     ) -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<String>>) {
+        band_stacking_rigctld_stub_reading(start_hz, registers, false)
+    }
+
+    /// [`band_stacking_rigctld_stub`] whose `m` answers, with `cached_reads`, the mode last
+    /// COMMANDED rather than the rig's own: Hamlib's mode cache, which a band stack's recall can
+    /// sit behind (#620, FTdx10 on Hamlib 4.7.1's newcat backend).
+    #[allow(clippy::type_complexity)] // (addr, wire log, live mode) — a test-only triple
+    fn band_stacking_rigctld_stub_reading(
+        start_hz: u64,
+        registers: &[(&str, &str)],
+        cached_reads: bool,
+    ) -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<String>>) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -32455,6 +32510,7 @@ mod tests {
                     .to_string()
             };
             let mut cur_hz = start_hz;
+            let mut commanded = lm.lock().unwrap().clone();
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { return };
                 let mut out = match stream.try_clone() {
@@ -32468,6 +32524,7 @@ mod tests {
                     let reply: String = match p.next() {
                         Some("M") => {
                             let m = p.next().unwrap_or("USB").to_string();
+                            commanded.clone_from(&m);
                             *lm.lock().unwrap() = m.clone();
                             regs.insert(band_of(cur_hz), m);
                             "RPRT 0\n".into()
@@ -32487,6 +32544,7 @@ mod tests {
                             "RPRT 0\n".into()
                         }
                         Some("f") => format!("{cur_hz}\n"),
+                        Some("m") if cached_reads => format!("{commanded}\n2400\n"),
                         Some("m") => format!("{}\n2400\n", lm.lock().unwrap()),
                         _ => "RPRT 0\n".into(),
                     };
@@ -36188,6 +36246,104 @@ mod tests {
             m.starts_with("PKT") || m.contains("USB"),
             "back on 20 m in the FT8 section the rig must carry the DATA policy mode, \
              not the CW its stack stored — got {m}"
+        );
+    }
+
+    /// One band change in section `section` from `from` to band `to`, against a band-stacking
+    /// rig whose `m` answers Hamlib's cache. Returns the wire after the scene settled and the
+    /// rig's own mode at the end.
+    fn band_change_behind_a_mode_cache(
+        section: &str,
+        from: (f64, &str, &str),
+        to: &str,
+        registers: &[(&str, &str)],
+    ) -> (Vec<String>, String) {
+        let (addr, seen, live_mode) =
+            band_stacking_rigctld_stub_reading((from.0 * 1e6).round() as u64, registers, true);
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_tier(tempo_app::dto::Tier::Ft8);
+            e.set_operating_mode(section, true);
+            e.set_frequency(from.0, from.1, from.2);
+        }
+        let mut rig = Rig::rigctld(&addr);
+        let mut backend = MockBackend::new();
+        let mut state = loop_state_for(&engine);
+        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let mut station = StationSinks::new();
+        let mut run = |state: &mut RadioLoop, rig: &mut Rig, b: &mut MockBackend, t: f64| {
+            state
+                .step(&engine, b, rig, &sinks, t, &mut ra, &mut rr, &mut station)
+                .unwrap();
+        };
+        run(&mut state, &mut rig, &mut backend, 0.0); // settle on the first band
+        seen.lock().unwrap().clear();
+        engine.lock().unwrap().pick_band(to, Some(section));
+        run(&mut state, &mut rig, &mut backend, 20.0);
+        let wire = seen.lock().unwrap().clone();
+        let mode = live_mode.lock().unwrap().clone();
+        (wire, mode)
+    }
+
+    /// ⭐ #620 (FTdx10): an FT band change left the radio in USB. Hamlib's newcat backend turns a
+    /// frequency write onto another band into the radio's band-stack key (`BSnn;`), which recalls
+    /// that band's stored mode, and the `m` read Nexus checked with can answer Hamlib's cache of
+    /// the mode Nexus had just set, so the override went unseen. The operator's rule: always set
+    /// the mode twice. On the FT screens, after a band-crossing dial, the DATA mode is sent again
+    /// and the dial after it, with no read deciding it (WSJT-X's `HamlibTransceiver::do_frequency`
+    /// sets mode, frequency, mode where its read differs; here the read is what failed).
+    #[test]
+    fn an_ft_band_change_sets_the_data_mode_again_without_reading_first() {
+        let (wire, mode) = band_change_behind_a_mode_cache(
+            "digital",
+            (14.074, "20m", "USB"),
+            "40m",
+            &[("40m", "USB")],
+        );
+        assert_eq!(
+            mode, "PKTUSB",
+            "the radio must end in DATA after the band stack recalled USB. wire={wire:?}"
+        );
+        let cross = wire
+            .iter()
+            .position(|l| l.starts_with("F 7074000"))
+            .unwrap_or_else(|| panic!("scene guard: the dial crossed to 40 m. wire={wire:?}"));
+        let after = &wire[cross + 1..];
+        let again = after
+            .iter()
+            .position(|l| l.starts_with("M PKTUSB"))
+            .unwrap_or_else(|| panic!("DATA is set again after the crossing. wire={wire:?}"));
+        assert!(
+            !after[..again].iter().any(|l| l.starts_with('m')),
+            "no read decides it: the cache would have said PKTUSB. wire={wire:?}"
+        );
+        assert!(
+            after[again + 1..]
+                .iter()
+                .any(|l| l.starts_with("F 7074000")),
+            "the dial follows the second mode set (mode first, then the dial). wire={wire:?}"
+        );
+    }
+
+    /// The control: the second set is the FT screens' alone. A Phone band change keeps the
+    /// read-then-correct path, and behind a cache that read says nothing is wrong.
+    #[test]
+    fn a_phone_band_change_does_not_set_the_mode_twice() {
+        let (wire, _) = band_change_behind_a_mode_cache(
+            "phone",
+            (14.250, "20m", "USB"),
+            "40m",
+            &[("40m", "LSB")],
+        );
+        let cross = wire
+            .iter()
+            .position(|l| l.starts_with("F 7"))
+            .unwrap_or_else(|| panic!("scene guard: the dial crossed to 40 m. wire={wire:?}"));
+        assert!(
+            !wire[cross + 1..].iter().any(|l| l.starts_with("M ")),
+            "Phone sends no second mode set. wire={wire:?}"
         );
     }
 
@@ -53432,6 +53588,7 @@ mod tests {
                 "M PKTUSB -1", // in-band dial moves
                 "M PKTUSB -1",
                 "M PKTUSB -1", // a band change: the radio's own DATA filter for that band stands
+                "M PKTUSB -1", // …and the FT screens' second set after it (#620), no width either
             ],
             "a digital mode never re-commands the width"
         );
