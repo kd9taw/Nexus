@@ -6719,8 +6719,7 @@ pub fn net_rigctl_addr<'a>(
 /// this alone: it chooses words, only for a radio that has failed to connect or a form being
 /// filled in ([`net_rigctl_serial_port`]), and it is one of the conditions for the faster
 /// transmit-meter reads on an Icom (a `false` keeps the ordinary pace, the safe direction). The
-/// table both this and the Settings form
-/// read is `tests/fixtures/serial_port_names.json`.
+/// table both this and the Settings form read is `tests/fixtures/serial_port_names.json`.
 pub fn looks_like_serial_port(name: &str) -> bool {
     let name = name.trim();
     if name.starts_with("/dev/") {

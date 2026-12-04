@@ -1629,7 +1629,10 @@ const TX_METER_FAST_SLOW_READS: u8 = 3;
 /// typed into the serial field never qualifies. Every other radio, a network link, the Icom
 /// network connection, OmniRig, TCI, a slow serial link (`Transport::is_slow_serial_link`:
 /// 19,200 baud or slower, or a Xiegu) and a port that is not a serial port keep the old cycle:
-/// the cadence change is benched on an IC-7300 and nothing else.
+/// the cadence change is benched on an IC-7300 and nothing else. A port that passes all of this
+/// but is a virtual one on Unix ([`crate::ports::virtual_port_node`]) is turned away by the loop
+/// as the fast cycle would start (`RadioLoop::tx_meter_fast_off`), not here: that answer reads
+/// the filesystem.
 ///
 /// ⚠️ NOT `Rig::slow_transport`. That flag sets the link's reply deadlines, and the built-in Icom
 /// connection carries it for a reason that is not the radio's speed: the daemon's serve path can
@@ -6062,12 +6065,16 @@ struct RadioLoop {
     /// switch never skips a meter or moves SWR off its beat.
     tx_meter_fast: bool,
     /// This link gave the fast cycle up: [`TX_METER_FAST_SLOW_READS`] of its meter reads in a
-    /// row took longer than [`TX_METER_FAST_READ_MAX_MS`]. For the rest of the link's life, reset
+    /// row took longer than [`TX_METER_FAST_READ_MAX_MS`], or its port is a virtual one
+    /// ([`crate::ports::virtual_port_node`]). For the rest of the link's life, reset
     /// with the meter ladder when the rig is rebuilt or re-confirmed.
     tx_meter_fast_off: bool,
     /// How many fast-cycle meter reads in a row have been slower than
     /// [`TX_METER_FAST_READ_MAX_MS`]; a quick one clears it. Reset with `tx_meter_fast_off`.
     tx_meter_slow_reads: u8,
+    /// This link has been looked at as the fast cycle first started: its port checked for a
+    /// virtual one, and the fast cycle announced in the log. Reset with `tx_meter_fast_off`.
+    tx_meter_fast_checked: bool,
     /// Proof-of-transmission watch for the current over — see [`TxRfWatch`]. Notifies; never gates.
     tx_rf: TxRfWatch,
     /// The rig's own PTT as last read via `t` — TRUE means the transmitter is keyed by
@@ -6753,6 +6760,7 @@ impl RadioLoop {
             tx_meter_fast: false,
             tx_meter_fast_off: false,
             tx_meter_slow_reads: 0,
+            tx_meter_fast_checked: false,
             last_freq_poll: now_unix_ms(),
             last_smeter_poll: 0.0,
             sub_last_read: None,
@@ -10805,6 +10813,7 @@ impl RadioLoop {
         self.tx_po_share = false;
         self.tx_meter_fast_off = false;
         self.tx_meter_slow_reads = 0;
+        self.tx_meter_fast_checked = false;
         // The audio device must be (re)opened for the new radio even if its device name matches
         // (e.g. both "system default") — force it, since `audio_differs` alone would skip an
         // empty-vs-empty compare and leave the OLD radio's sound-card stream running.
@@ -13214,6 +13223,7 @@ impl RadioLoop {
                     self.tx_po_share = false;
                     self.tx_meter_fast_off = false;
                     self.tx_meter_slow_reads = 0;
+                    self.tx_meter_fast_checked = false;
                     // The level give-ups are a rate limit, not a verdict: a write refused while
                     // the link was half-open must be retried once the link is proven alive.
                     self.rf_power_giveup = None;
@@ -13399,6 +13409,7 @@ impl RadioLoop {
                             self.tx_po_share = false;
                             self.tx_meter_fast_off = false;
                             self.tx_meter_slow_reads = 0;
+                            self.tx_meter_fast_checked = false;
                             self.agc_giveup = None; // the refusal may have been the dead link
                             self.rf_power_giveup = None; // …and so may these three have been
                             self.mic_gain_giveup = None;
@@ -18593,15 +18604,38 @@ impl RadioLoop {
                         .is_multiple_of(tx_meter_cycle_len(self.tx_meter_fast))
                     {
                         self.tx_meter_idx = 0;
-                        let fast = !self.tx_meter_fast_off && tx_meter_fast_link(&self.applied);
-                        if fast && !self.tx_meter_fast {
-                            tempo_core::applog::info(
-                                "cat",
-                                &format!(
-                                    "transmit meters: Po and ALC read three times as often as \
-                                     SWR and COMP, one meter every {TX_METER_FAST_POLL_MS:.0} ms"
-                                ),
-                            );
+                        let mut fast = !self.tx_meter_fast_off && tx_meter_fast_link(&self.applied);
+                        // Once per link, as the fast cycle would first start: a virtual port (a
+                        // pseudo-terminal another program such as wfview forwards, maybe across a
+                        // network) looks like a fast serial Icom by its settings, and keeps the
+                        // old cycle for the link's life. Asked once, not every cycle, because the
+                        // answer reads the filesystem. Unix only: a Windows virtual COM pair
+                        // cannot be told from a real port, and there only the slow-read count
+                        // below stands guard.
+                        if fast && !self.tx_meter_fast_checked {
+                            self.tx_meter_fast_checked = true;
+                            if crate::ports::virtual_port_node(&self.applied.serial_port).is_some()
+                            {
+                                fast = false;
+                                self.tx_meter_fast_off = true;
+                                tempo_core::applog::info(
+                                    "cat",
+                                    &format!(
+                                        "transmit meters: {} is a virtual port, so they stay at \
+                                         one meter every {TX_METER_POLL_MS:.0} ms on this link",
+                                        self.applied.serial_port
+                                    ),
+                                );
+                            } else {
+                                tempo_core::applog::info(
+                                    "cat",
+                                    &format!(
+                                        "transmit meters: Po and ALC read three times as often \
+                                         as SWR and COMP, one meter every \
+                                         {TX_METER_FAST_POLL_MS:.0} ms"
+                                    ),
+                                );
+                            }
                         }
                         self.tx_meter_fast = fast;
                     }
@@ -45687,6 +45721,56 @@ mod tests {
                 po_and_alc_three_times_as_often(counts),
                 "built-in {native}: two slow reads must not give the fast cycle up — \
                  [SWR, ALC, Po, COMP] = {counts:?}"
+            );
+        }
+    }
+
+    /// IN A ROW, not in all: slow reads with a quick one between each never give the fast cycle
+    /// up, however many there are. A count that only ever grew would turn the fast cycle off
+    /// after any three slow moments in a session.
+    #[test]
+    fn slow_reads_that_are_not_back_to_back_keep_the_fast_cycle() {
+        for native in [false, true] {
+            let counts = keyed_icom_over(
+                |s| s.icom_native_cat = native,
+                |n| if n % 2 == 1 && n <= 15 { 60 } else { 0 },
+            )
+            .counts();
+            assert!(
+                po_and_alc_three_times_as_often(counts),
+                "built-in {native}: eight slow reads, never two together, must keep the fast \
+                 cycle — [SWR, ALC, Po, COMP] = {counts:?}"
+            );
+        }
+    }
+
+    /// A wfview-style virtual port (a pseudo-terminal, `/dev/pts/N`) looks like a 115,200 Icom
+    /// by its settings, and may have a network behind it: it keeps one meter in turn from the
+    /// first over, on both connections. (A `rig-pty1` symlink outside `/dev` never reads as a
+    /// serial port at all.) The control: a real device path on the same settings takes the fast
+    /// cycle.
+    #[cfg(all(target_os = "linux", feature = "serial"))]
+    #[test]
+    fn a_virtual_serial_port_keeps_the_old_cycle() {
+        let (_master, slave) = crate::ports::tests::open_pty();
+        for native in [false, true] {
+            let port = slave.clone();
+            let counts = keyed_icom_over(
+                move |s| {
+                    s.icom_native_cat = native;
+                    s.serial_port = port;
+                },
+                |_| 0,
+            )
+            .counts();
+            assert!(
+                one_meter_in_turn(counts),
+                "built-in {native}: virtual port {slave} — [SWR, ALC, Po, COMP] = {counts:?}"
+            );
+            let real = keyed_icom_over(|s| s.icom_native_cat = native, |_| 0).counts();
+            assert!(
+                po_and_alc_three_times_as_often(real),
+                "control, built-in {native}: /dev/ttyUSB0 — {real:?}"
             );
         }
     }
