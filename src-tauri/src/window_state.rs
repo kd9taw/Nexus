@@ -123,20 +123,29 @@ fn read_store(screens: &[Screen]) -> WindowsFile {
         Loaded::Missing => {
             arrangement::migrated(old_records(), screens, now_secs()).unwrap_or_default()
         }
-        Loaded::Unusable | Loaded::Newer => WindowsFile::default(),
+        Loaded::Unusable | Loaded::Newer | Loaded::Unreadable(_) => WindowsFile::default(),
     }
 }
 
 /// Change the file under its lock and write it back. A file from a newer version is never
-/// written over: the change is dropped and its places stay as that version left them. A file
-/// that cannot be used is replaced; a missing one starts from the migration.
+/// written over: the change is dropped and its places stay as that version left them; nor is one
+/// that could not be read just now (another program holding it for a moment must not cost every
+/// saved place). A file that cannot be used is replaced; a missing one starts from the migration.
 fn with_store<R>(
     screens: &[Screen],
     change: impl FnOnce(&mut WindowsFile) -> R,
 ) -> std::io::Result<R> {
     let _held = STORE.lock().unwrap_or_else(|p| p.into_inner());
-    let path = windows_path();
-    let mut file = match arrangement::load(&path) {
+    change_file(&windows_path(), screens, change)
+}
+
+/// [`with_store`]'s read, change and write of the file at `path`, the caller holding the lock.
+fn change_file<R>(
+    path: &std::path::Path,
+    screens: &[Screen],
+    change: impl FnOnce(&mut WindowsFile) -> R,
+) -> std::io::Result<R> {
+    let mut file = match arrangement::load(path) {
         Loaded::File(file) => file,
         Loaded::Missing => {
             arrangement::migrated(old_records(), screens, now_secs()).unwrap_or_default()
@@ -147,11 +156,16 @@ fn with_store<R>(
                 "windows.json was written by a newer Nexus and is left as it is",
             ))
         }
+        Loaded::Unreadable(why) => {
+            return Err(std::io::Error::other(format!(
+                "windows.json could not be read and is left as it is: {why}"
+            )))
+        }
     };
     let before = file.clone();
     let out = change(&mut file);
     if file != before {
-        arrangement::save(&path, &file)?;
+        arrangement::save(path, &file)?;
     }
     Ok(out)
 }
@@ -385,6 +399,9 @@ pub fn install(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
+    // Before the restore: it moves the main window, whose place is then recorded in the set-up
+    // attached now (see `open_at_last_quit`).
+    open_at_last_quit(&screens(app));
     restore(app, &window);
     let w = window.clone();
     window.on_window_event(move |event| {
@@ -802,12 +819,21 @@ pub(crate) fn note_quit(app: &tauri::AppHandle) {
 /// clicked, and has none to show at a start. Their places are still remembered.
 #[tauri::command]
 pub fn windows_to_reopen(app: tauri::AppHandle) -> Vec<String> {
-    let screens = screens(&app);
-    read_store(&screens)
-        .reopen_list()
-        .into_iter()
+    open_at_last_quit(&screens(&app))
+        .iter()
         .filter(|name| reopens(name))
+        .cloned()
         .collect()
+}
+
+/// The windows open when Nexus last quit, read once per run, as it starts ([`install`], before the
+/// main window is restored). Read any later and the list could be this run's: the restore moves
+/// the main window, two seconds later its place is recorded in the set-up attached now, and that
+/// makes it the most recently used set-up, whose list on any other monitors than the quit's is
+/// empty ([`WindowsFile::reopen_list`]).
+fn open_at_last_quit(screens: &[Screen]) -> &'static [String] {
+    static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| read_store(screens).reopen_list())
 }
 
 /// Whether the window named `name` is reopened at start (see [`windows_to_reopen`]).
@@ -1631,6 +1657,77 @@ mod tests {
         let arm = &own[own.find("\npub(crate) fn arm_panel_capture(").unwrap()..];
         let arm = &arm[..arm.find("\n}\n").unwrap()];
         assert!(arm.contains("QUITTING.load(") && arm.contains("Some(false)"));
+    }
+
+    /// The reopen list is the previous run's, so it is read before this run records anything: in
+    /// `install`, before the main window is restored. The restore moves the main window, and two
+    /// seconds later its place is recorded in the set-up attached now, which makes that set-up the
+    /// newest; on any other set of monitors a list read after that is the new set-up's, and empty.
+    /// `windows_to_reopen` serves the list taken then, never a fresh read. Source-read, because the
+    /// order under test is calls on a real window.
+    #[test]
+    fn the_reopen_list_is_read_before_the_main_window_is_restored() {
+        let own = include_str!("window_state.rs");
+        let body = |sig: &str| {
+            let f = &own[own.find(sig).unwrap_or_else(|| panic!("`{sig}`"))..];
+            &f[..f.find("\n}\n").unwrap()]
+        };
+        let install = body("\npub fn install(");
+        let at = |n: &str| {
+            install
+                .find(n)
+                .unwrap_or_else(|| panic!("`{n}` in install"))
+        };
+        assert!(
+            at("open_at_last_quit(") < at("restore(app, &window);"),
+            "the list is taken before the restore"
+        );
+        let serve = body("\npub fn windows_to_reopen(");
+        assert!(serve.contains("open_at_last_quit(") && !serve.contains("read_store("));
+    }
+
+    /// A `windows.json` that is there but cannot be read for a moment (another program holding it,
+    /// a permission) is never written over: the change is dropped with an error and every saved
+    /// place is still there once it can be read again.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_for_a_moment_is_never_written_over() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("nexus_ws_unreadable_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("windows.json");
+        let screens = vec![screen_of(primary())];
+        let box_at = |x: f64| WindowGeometry {
+            w: 800.0,
+            h: 600.0,
+            x,
+            y: 100.0,
+            maximized: false,
+        };
+        let mut good = WindowsFile::default();
+        good.record(&screens, "spots", box_at(100.0), false, Some(true), 1);
+        arrangement::save(&path, &good).unwrap();
+        let mode = |m: u32| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(m));
+        mode(0o000).unwrap();
+        if std::fs::read(&path).is_ok() {
+            // Run as root, which reads anything: the condition cannot be made here.
+            eprintln!("skipped: a file without read permission is still readable (root)");
+            mode(0o600).unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let changed = change_file(&path, &screens, |f| {
+            f.record(&screens, "needed", box_at(200.0), false, None, 2)
+        });
+        mode(0o600).unwrap();
+        let after = arrangement::load(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(changed.is_err(), "the change is refused, not written");
+        assert_eq!(
+            after,
+            Loaded::File(good),
+            "every saved place is still there"
+        );
     }
 
     /// The start's reopen opens each window through `open_panel_window` (one window per name still

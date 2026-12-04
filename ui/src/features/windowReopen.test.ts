@@ -45,18 +45,18 @@ describe('which windows open at start', () => {
     ])
   })
 
-  it('promise 18: with the switch off nothing reopens, and the Needed tick still decides the Needed board', () => {
+  it('with the switch off nothing reopens, and the Needed tick still decides the Needed board', () => {
     expect(windowsToOpenAtStart({ ...base, reopen: false, remembered: ['connect', 'spots'] })).toEqual(['needed'])
     expect(windowsToOpenAtStart({ ...base, reopen: false, neededTick: false, remembered: ['connect'] })).toEqual([])
   })
 
-  it('promise 20: a Needed tick set off is honoured, even when the board was open at the quit', () => {
+  it('a Needed tick set off is honoured, even when the board was open at the quit', () => {
     expect(windowsToOpenAtStart({ ...base, neededTick: false, remembered: ['needed', 'spots'] })).toEqual(['spots'])
     // …and with the Needed feature off it never opens.
     expect(windowsToOpenAtStart({ ...base, neededFeature: false, remembered: ['needed'] })).toEqual([])
   })
 
-  it('promise 14: a board that is gone, or not known to be there, opens no window', () => {
+  it('a board that is gone, or not known to be there, opens no window', () => {
     const remembered = ['boardmydxH1', 'boardgone', 'spots']
     expect(windowsToOpenAtStart({ ...base, neededTick: false, remembered, boards: ['boardmydxH1'] })).toEqual([
       'boardmydxH1',
@@ -100,7 +100,7 @@ describe('the reopen at start', () => {
     expect(calls).toEqual(['list'])
   })
 
-  it('promise 21: windows moved to this screen are said once, as a notice that takes no focus, never a dialog', async () => {
+  it('windows moved to this screen are said once, as a notice that takes no focus, never a dialog', async () => {
     remembered = ['connect', 'spots']
     moved = 2
     await reopenWindowsAtStart({ neededFeature: false, boards: [] })

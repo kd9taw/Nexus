@@ -167,6 +167,9 @@ pub enum Loaded {
     /// A file from a newer Nexus: nothing saved, and never written over (that version's places
     /// stay as it left them).
     Newer,
+    /// A file that is there but could not be read just now (another program holding it, a
+    /// permission): nothing to read, and never written over, since it may hold every place.
+    Unreadable(String),
     File(WindowsFile),
 }
 
@@ -185,25 +188,43 @@ pub fn parse(text: &str) -> Loaded {
 }
 
 /// Read `path`. A missing file is [`Loaded::Missing`]; one that cannot be read is
-/// [`Loaded::Unusable`].
+/// [`Loaded::Unreadable`]; bytes that are not text are [`Loaded::Unusable`].
 pub fn load(path: &Path) -> Loaded {
-    match std::fs::read_to_string(path) {
-        Ok(text) => parse(&text),
+    match std::fs::read(path) {
+        Ok(bytes) => String::from_utf8(bytes)
+            .map(|text| parse(&text))
+            .unwrap_or(Loaded::Unusable),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Loaded::Missing,
-        Err(_) => Loaded::Unusable,
+        Err(e) => Loaded::Unreadable(e.to_string()),
     }
 }
 
 /// Write the file whole, through a temporary file renamed over it: one file now holds every
-/// window's place, so a write torn by a power cut must not lose them all.
+/// window's place, so a write torn by a power cut must not lose them all. The temporary file is
+/// flushed to the disk before the rename, or a power cut could leave the name on a file with
+/// nothing in it; on Unix the folder is flushed after it, so the rename itself is kept.
 pub fn save(path: &Path, file: &WindowsFile) -> std::io::Result<()> {
+    use std::io::Write;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let json = serde_json::to_string_pretty(file).map_err(std::io::Error::other)?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, json)?;
-    std::fs::rename(&tmp, path)
+    let mut out = std::fs::File::create(&tmp)?;
+    out.write_all(json.as_bytes())?;
+    out.sync_all()?;
+    drop(out);
+    std::fs::rename(&tmp, path)?;
+    #[cfg(unix)]
+    if let Some(dir) = path.parent() {
+        let dir = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
+        };
+        std::fs::File::open(dir)?.sync_all()?;
+    }
+    Ok(())
 }
 
 /// The monitors attached now, sorted the way a set-up stores them: by desktop position, then by
@@ -247,23 +268,37 @@ fn same(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.01
 }
 
-/// The monitor attached now that is `old`: the same pixel size, and among those the same scale,
-/// then the same desktop position, then the same name, then the first in set-up order. A scale
-/// change alone keeps the monitor (its arrangement is derived from the old one); a different pixel
-/// size is a different monitor.
-fn matching(old: &Monitor, now: &[Monitor]) -> Option<usize> {
-    now.iter()
-        .enumerate()
-        .filter(|(_, m)| same(m.w, old.w) && same(m.h, old.h))
-        .min_by_key(|(i, m)| {
-            (
-                !same(m.scale, old.scale),
-                !(same(m.x, old.x) && same(m.y, old.y)),
-                old.name.is_empty() || m.name != old.name,
-                *i,
-            )
-        })
-        .map(|(i, _)| i)
+/// For each monitor of an old set-up, the monitor attached now that is it, one to one: a monitor
+/// attached now is never two old ones. A candidate has the same pixel size; the closest pairs are
+/// taken first, closeness being the same scale, then the same desktop position, then the same
+/// name, then set-up order. A scale change alone keeps the monitor (its arrangement is derived
+/// from the old one); a different pixel size is a different monitor. So with one of two identical
+/// monitors unplugged, the one still attached is the twin that is still in its place, and the
+/// other twin is gone, rather than both landing on it.
+fn matching(old: &[Monitor], now: &[Monitor]) -> Vec<Option<usize>> {
+    let mut pairs: Vec<((bool, bool, bool), usize, usize)> = Vec::new();
+    for (j, o) in old.iter().enumerate() {
+        for (i, m) in now.iter().enumerate() {
+            if same(m.w, o.w) && same(m.h, o.h) {
+                let closeness = (
+                    !same(m.scale, o.scale),
+                    !(same(m.x, o.x) && same(m.y, o.y)),
+                    o.name.is_empty() || m.name != o.name,
+                );
+                pairs.push((closeness, j, i));
+            }
+        }
+    }
+    pairs.sort();
+    let mut to = vec![None; old.len()];
+    let mut taken = vec![false; now.len()];
+    for (_, j, i) in pairs {
+        if to[j].is_none() && !taken[i] {
+            to[j] = Some(i);
+            taken[i] = true;
+        }
+    }
+    to
 }
 
 /// Where a window's place came from.
@@ -290,10 +325,11 @@ pub struct Found {
 fn derive(src: &Setup, p: &Placement, now: &[Monitor]) -> Found {
     let old = p
         .monitor
-        .filter(|&i| i < src.monitors.len())
-        .or_else(|| monitor_under(&src.monitors, &p.geom))
-        .map(|i| &src.monitors[i]);
-    let Some((old, i)) = old.and_then(|old| matching(old, now).map(|i| (old, i))) else {
+        .filter(|&j| j < src.monitors.len())
+        .or_else(|| monitor_under(&src.monitors, &p.geom));
+    let Some((old, i)) =
+        old.and_then(|j| matching(&src.monitors, now)[j].map(|i| (&src.monitors[j], i)))
+    else {
         return Found {
             placement: p.clone(),
             origin: Origin::Lost,
@@ -491,6 +527,9 @@ impl WindowsFile {
 
     /// The windows that were open at the last quit: those marked open in the most recently used
     /// set-up (the one the quit was in, whatever is attached now), in name order.
+    ///
+    /// Read it as a start begins, before that run records anything: the main window's first
+    /// record on another set of monitors makes that set-up the most recently used.
     pub fn reopen_list(&self) -> Vec<String> {
         self.setups
             .values()

@@ -1,4 +1,5 @@
-//! The promises of the pop-out placement design, each as the test that holds it.
+//! Where every window goes, on the monitors it was left on and on others, each rule as the test
+//! that holds it.
 
 use super::*;
 use crate::window_geometry::{restore, MIN_INNER};
@@ -70,10 +71,10 @@ fn open_on(file: &WindowsFile, screens: &[Screen], name: &str, n: usize) -> Opti
     )
 }
 
-// ---- 1. every pop-out remembers, and the band map's dock rides along -------------------------
+// ---- every pop-out remembers, and the band map's dock rides along -------------------------
 
 #[test]
-fn p1_every_window_name_remembers_and_the_dock_survives_a_save_and_a_load() {
+fn every_window_name_remembers_and_the_dock_survives_a_save_and_a_load() {
     let mut file = WindowsFile::default();
     for name in [
         "spots",
@@ -113,7 +114,7 @@ fn p1_every_window_name_remembers_and_the_dock_survives_a_save_and_a_load() {
         None,
         2,
     );
-    let path = tmp("p1");
+    let path = tmp("dock");
     save(&path, &file).unwrap();
     let Loaded::File(back) = load(&path) else {
         panic!("a saved file loads")
@@ -126,10 +127,10 @@ fn p1_every_window_name_remembers_and_the_dock_survives_a_save_and_a_load() {
     let _ = std::fs::remove_file(&path);
 }
 
-// ---- 2. two set-ups, two arrangements --------------------------------------------------------
+// ---- two set-ups, two arrangements --------------------------------------------------------
 
 #[test]
-fn p2_two_set_ups_keep_two_arrangements_and_one_never_writes_the_other() {
+fn two_set_ups_keep_two_arrangements_and_one_never_writes_the_other() {
     let mut file = WindowsFile::default();
     file.record(
         &shack(),
@@ -169,10 +170,10 @@ fn p2_two_set_ups_keep_two_arrangements_and_one_never_writes_the_other() {
     );
 }
 
-// ---- 3. the same set-up again ----------------------------------------------------------------
+// ---- the same set-up again ----------------------------------------------------------------
 
 #[test]
-fn p3_a_set_up_seen_before_puts_every_window_back_exactly_then_checks_it() {
+fn a_set_up_seen_before_puts_every_window_back_exactly_then_checks_it() {
     let mut file = WindowsFile::default();
     file.record(
         &shack(),
@@ -224,10 +225,10 @@ fn p3_a_set_up_seen_before_puts_every_window_back_exactly_then_checks_it() {
     assert_eq!(r.h, 1000.0, "capped to the work area present now");
 }
 
-// ---- 4. a new set-up whose monitor is here, elsewhere ----------------------------------------
+// ---- a new set-up whose monitor is here, elsewhere ----------------------------------------
 
 #[test]
-fn p4_a_monitor_moved_on_the_desktop_keeps_the_window_at_its_offset_from_that_monitors_corner() {
+fn a_monitor_moved_on_the_desktop_keeps_the_window_at_its_offset_from_that_monitors_corner() {
     let mut file = WindowsFile::default();
     // On the 2560 to the right, 80 px in and 100 down from its corner.
     file.record(
@@ -255,10 +256,10 @@ fn p4_a_monitor_moved_on_the_desktop_keeps_the_window_at_its_offset_from_that_mo
     assert_eq!((r.w, r.h), (900.0, 1200.0));
 }
 
-// ---- 5. a new set-up whose monitor is gone ---------------------------------------------------
+// ---- a new set-up whose monitor is gone ---------------------------------------------------
 
 #[test]
-fn p5_a_window_whose_monitor_is_gone_opens_on_the_main_windows_monitor_fitted_and_whole() {
+fn a_window_whose_monitor_is_gone_opens_on_the_main_windows_monitor_fitted_and_whole() {
     let mut file = WindowsFile::default();
     // A big box on the 2560 that the laptop does not have.
     file.record(
@@ -285,10 +286,10 @@ fn p5_a_window_whose_monitor_is_gone_opens_on_the_main_windows_monitor_fitted_an
     assert!(r.w >= POP_MIN.0 && r.h >= POP_MIN.1);
 }
 
-// ---- 6. six lost windows, six places -------------------------------------------------------
+// ---- six lost windows, six places -------------------------------------------------------
 
 #[test]
-fn p6_lost_windows_are_stepped_apart_with_every_title_bar_on_the_work_area() {
+fn lost_windows_are_stepped_apart_with_every_title_bar_on_the_work_area() {
     let mut file = WindowsFile::default();
     let names: Vec<String> = (0..9).map(|i| format!("win{i}")).collect();
     for name in &names {
@@ -329,10 +330,10 @@ fn p6_lost_windows_are_stepped_apart_with_every_title_bar_on_the_work_area() {
     assert!(seen[6].0 > seen[0].0);
 }
 
-// ---- 7. two identical monitors ---------------------------------------------------------------
+// ---- two identical monitors ---------------------------------------------------------------
 
 #[test]
-fn p7_two_identical_monitors_are_told_apart_by_position_then_name_deterministically() {
+fn two_identical_monitors_are_told_apart_by_position_then_name_deterministically() {
     let twins = vec![
         screen(mon("A", 0.0, 0.0, 1920.0, 1080.0, 1.0)),
         screen(mon("B", 1920.0, 0.0, 1920.0, 1080.0, 1.0)),
@@ -370,7 +371,7 @@ fn p7_two_identical_monitors_are_told_apart_by_position_then_name_deterministica
     let mut shuffled = moved.clone();
     shuffled.reverse();
     assert_eq!(file.find(&shuffled, "spots"), Some(a));
-    // No names at all: the first in set-up order, every time.
+    // No names at all: set-up order, every time.
     let unnamed = vec![
         screen(mon("", 0.0, 500.0, 1920.0, 1080.0, 1.0)),
         screen(mon("", 1920.0, 500.0, 1920.0, 1080.0, 1.0)),
@@ -390,13 +391,14 @@ fn p7_two_identical_monitors_are_told_apart_by_position_then_name_deterministica
     );
     let one = file.find(&unnamed, "spots").unwrap();
     assert_eq!(one, file.find(&unnamed, "spots").unwrap());
-    assert_eq!(one.placement.geom.x, 80.0);
+    // Each twin to the twin in the same place in set-up order: never both onto one.
+    assert_eq!(one.placement.geom.x, 2000.0);
 }
 
-// ---- 8. a scaling change -----------------------------------------------------------------------
+// ---- a scaling change -----------------------------------------------------------------------
 
 #[test]
-fn p8_a_scaling_change_is_a_new_set_up_and_the_window_keeps_its_logical_size_capped() {
+fn a_scaling_change_is_a_new_set_up_and_the_window_keeps_its_logical_size_capped() {
     let at100 = vec![screen(mon("P", 0.0, 0.0, 2560.0, 1440.0, 1.0))];
     let at150 = vec![screen(mon("P", 0.0, 0.0, 2560.0, 1440.0, 1.5))];
     assert_ne!(
@@ -439,10 +441,10 @@ fn p8_a_scaling_change_is_a_new_set_up_and_the_window_keeps_its_logical_size_cap
     );
 }
 
-// ---- 9. minimised and maximised --------------------------------------------------------------
+// ---- minimised and maximised --------------------------------------------------------------
 
 #[test]
-fn p9_minimised_records_nothing_and_maximised_keeps_the_restore_box_and_the_flag() {
+fn minimised_records_nothing_and_maximised_keeps_the_restore_box_and_the_flag() {
     let mut file = WindowsFile::default();
     file.record(
         &shack(),
@@ -484,10 +486,10 @@ fn p9_minimised_records_nothing_and_maximised_keeps_the_restore_box_and_the_flag
     );
 }
 
-// ---- 10. a broken file -------------------------------------------------------------------------
+// ---- a broken file -------------------------------------------------------------------------
 
 #[test]
-fn p10_a_torn_empty_hand_edited_or_newer_file_is_nothing_saved_and_never_panics() {
+fn a_torn_empty_hand_edited_or_newer_file_is_nothing_saved_and_never_panics() {
     for text in [
         "",
         "{",
@@ -502,7 +504,7 @@ fn p10_a_torn_empty_hand_edited_or_newer_file_is_nothing_saved_and_never_panics(
         assert_eq!(parse(text), Loaded::Unusable, "{text:?}");
     }
     assert_eq!(parse("{\"version\": 2, \"setups\": {}}"), Loaded::Newer);
-    assert_eq!(load(&tmp("p10-missing")), Loaded::Missing);
+    assert_eq!(load(&tmp("missing")), Loaded::Missing);
     // Hand-edited numbers that parse: still never off screen, never under the minimum.
     let key = setup_key(&monitors_of(&laptop()));
     let text = format!(
@@ -542,12 +544,12 @@ fn p10_a_torn_empty_hand_edited_or_newer_file_is_nothing_saved_and_never_panics(
     );
 }
 
-// ---- 11. migration -----------------------------------------------------------------------------
+// ---- migration -----------------------------------------------------------------------------
 
 /// Migration and the five kinds that remembered before: each old record, filed under the set-up
 /// present, opens exactly as the old per-window file did on that same single monitor.
 #[test]
-fn p11_migration_keeps_every_field_and_opens_exactly_as_the_old_files_did() {
+fn migration_keeps_every_field_and_opens_exactly_as_the_old_files_did() {
     let one = vec![screen(mon(
         "\\\\.\\DISPLAY1",
         0.0,
@@ -638,10 +640,10 @@ fn p11_migration_keeps_every_field_and_opens_exactly_as_the_old_files_did() {
     assert_eq!(migrated(old, &[], 7), None);
 }
 
-// ---- 12. the cap -------------------------------------------------------------------------------
+// ---- the cap -------------------------------------------------------------------------------
 
 #[test]
-fn p12_the_set_up_list_is_capped_least_recently_used_first_never_the_one_in_use() {
+fn the_set_up_list_is_capped_least_recently_used_first_never_the_one_in_use() {
     let mut file = WindowsFile::default();
     for i in 0..(MAX_SETUPS + 3) {
         let s = vec![screen(mon("M", 0.0, 0.0, 1000.0 + i as f64, 800.0, 1.0))];
@@ -675,10 +677,10 @@ fn p12_the_set_up_list_is_capped_least_recently_used_first_never_the_one_in_use(
         .contains_key(&setup_key(&monitors_of(&old_clock))));
 }
 
-// ---- 13. open at the quit ----------------------------------------------------------------------
+// ---- open at the quit ----------------------------------------------------------------------
 
 #[test]
-fn p13_open_is_true_exactly_for_the_windows_open_as_the_quit_began() {
+fn open_is_true_exactly_for_the_windows_open_as_the_quit_began() {
     let mut file = WindowsFile::default();
     for name in ["spots", "needed", "connect", "boardmydxH1"] {
         file.record(
@@ -718,22 +720,62 @@ fn p13_open_is_true_exactly_for_the_windows_open_as_the_quit_began() {
         );
     }
     assert_eq!(file.reopen_list(), vec!["connect", "needed", "operate"]);
-    // A start on another set-up offers the same list: it is the quit's set-up that is read.
-    file.record(
-        &laptop(),
-        "spots",
-        geom(500.0, 400.0, 10.0, 10.0),
-        false,
-        None,
-        2,
-    );
-    assert_eq!(file.reopen_list(), vec!["connect", "needed", "operate"]);
 }
 
-// ---- 14. a board that is gone ------------------------------------------------------------------
+/// The next start, on other monitors, with a real clock: the list is read as the start begins,
+/// before anything of this run is recorded, and it is the quit's. Then the main window settles
+/// on the laptop, which makes the laptop the newest set-up, and a list read after that would be
+/// the laptop's (empty) — which is why the shell reads it once, before the main window is
+/// restored, and serves that.
+#[test]
+fn the_list_read_as_the_next_start_begins_is_the_quits_on_any_monitors() {
+    let mut file = WindowsFile::default();
+    for name in ["spots", "needed"] {
+        file.record(
+            &shack(),
+            name,
+            geom(800.0, 600.0, 100.0, 100.0),
+            false,
+            Some(true),
+            100,
+        );
+    }
+    file.record(
+        &shack(),
+        "main",
+        geom(1200.0, 800.0, 0.0, 0.0),
+        false,
+        None,
+        150,
+    );
+    file.mark_open(&shack(), &["spots".to_string(), "needed".to_string()], 200);
+    // The next start, a day later, on the laptop alone: read first.
+    let at_start = file.reopen_list();
+    assert_eq!(at_start, vec!["needed", "spots"]);
+    // Then the main window's restore moves it, and two seconds later its place is recorded.
+    file.record(
+        &laptop(),
+        "main",
+        geom(1000.0, 700.0, 0.0, 0.0),
+        false,
+        None,
+        86_600,
+    );
+    assert_eq!(
+        file.reopen_list(),
+        Vec::<String>::new(),
+        "read after the main window settles, the list is the new set-up's"
+    );
+    // The windows the list names still find their places from the shack's arrangement.
+    for name in &at_start {
+        assert!(file.find(&laptop(), name).is_some(), "{name} has a place");
+    }
+}
+
+// ---- a board that is gone ------------------------------------------------------------------
 
 #[test]
-fn p14_a_board_that_is_gone_leaves_every_set_up_and_the_open_list() {
+fn a_board_that_is_gone_leaves_every_set_up_and_the_open_list() {
     let mut file = WindowsFile::default();
     for s in [shack(), laptop()] {
         for name in ["boardgone", "boardkept", "spots"] {
@@ -803,7 +845,7 @@ fn a_choice_made_on_one_set_up_holds_on_every_set_up() {
 }
 
 #[test]
-fn p22_the_timer_records_once_per_pause_and_never_per_drag_frame() {
+fn the_timer_records_once_per_pause_and_never_per_drag_frame() {
     let t0 = Instant::now();
     let mut settle = Settle::default();
     // A drag: sixty frames over one second.
@@ -843,6 +885,114 @@ fn the_key_is_the_monitors_in_order_without_their_names() {
         setup_key(&a),
         "1920x1080@-1920,0*1.00|1920x1080@0,0*1.00|2560x1440@1920,0*1.00"
     );
+}
+
+// ---- one of two identical monitors unplugged ----------------------------------------------------
+
+/// Twins side by side, and the right one unplugged: its windows are on a monitor that is gone and
+/// step onto the main window's monitor; they never land exactly over the left twin's windows at
+/// the same offsets. The left twin's windows stay where they were.
+#[test]
+fn one_twin_unplugged_sends_its_windows_to_the_fallback_not_onto_the_other_twin() {
+    let twins = vec![
+        screen(mon("A", 0.0, 0.0, 1920.0, 1080.0, 1.0)),
+        screen(mon("B", 1920.0, 0.0, 1920.0, 1080.0, 1.0)),
+    ];
+    let mut file = WindowsFile::default();
+    file.record(
+        &twins,
+        "needed",
+        geom(800.0, 600.0, 80.0, 100.0),
+        false,
+        None,
+        1,
+    );
+    file.record(
+        &twins,
+        "spots",
+        geom(800.0, 600.0, 2000.0, 100.0),
+        false,
+        None,
+        1,
+    );
+    let left_only = vec![screen(mon("A", 0.0, 0.0, 1920.0, 1080.0, 1.0))];
+    let needed = file.find(&left_only, "needed").unwrap();
+    assert_eq!(needed.origin, Origin::Moved);
+    assert_eq!(
+        (needed.placement.geom.x, needed.placement.geom.y),
+        (80.0, 100.0)
+    );
+    let spots = file.find(&left_only, "spots").unwrap();
+    assert_eq!(spots.origin, Origin::Lost, "the right twin is gone");
+    let r = open_on(&file, &left_only, "spots", 0).unwrap();
+    assert_ne!(r.position, Some((80.0, 100.0)), "not on top of Needed");
+    // Unnamed twins, the same: the one still at its place is the left one, so the right one is gone.
+    let unnamed = vec![
+        screen(mon("", 0.0, 0.0, 1920.0, 1080.0, 1.0)),
+        screen(mon("", 1920.0, 0.0, 1920.0, 1080.0, 1.0)),
+    ];
+    let mut file = WindowsFile::default();
+    file.record(
+        &unnamed,
+        "spots",
+        geom(800.0, 600.0, 2000.0, 100.0),
+        false,
+        None,
+        1,
+    );
+    let one = vec![screen(mon("", 0.0, 0.0, 1920.0, 1080.0, 1.0))];
+    assert_eq!(file.find(&one, "spots").unwrap().origin, Origin::Lost);
+}
+
+// ---- reading and writing the file ------------------------------------------------------------------
+
+/// A file that is there but cannot be read right now (a sharing violation while another program
+/// holds it, a permission) is not a broken file: it is reported as unreadable, so the shell
+/// leaves it alone rather than writing an empty arrangement over every saved place.
+#[test]
+fn a_file_that_cannot_be_read_is_unreadable_not_broken() {
+    let dir = std::env::temp_dir().join(format!("nexus_windows_dir_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Nothing but unreadable: not missing, not broken, not a file of any version.
+    let got = load(&dir);
+    assert!(
+        !matches!(
+            got,
+            Loaded::Missing | Loaded::Unusable | Loaded::Newer | Loaded::File(_)
+        ),
+        "a folder where the file should be cannot be read: {got:?}"
+    );
+    let _ = std::fs::remove_dir(&dir);
+    // Bytes that are not text are a broken file, as before.
+    let bad = tmp("not-text");
+    std::fs::write(&bad, [0xff, 0xfe, 0x00, 0x7b]).unwrap();
+    assert_eq!(load(&bad), Loaded::Unusable);
+    let _ = std::fs::remove_file(&bad);
+}
+
+/// The temporary file is flushed to the disk before it is renamed over the real one, so a power
+/// cut can never leave the new name in place with nothing behind it. Source-read: no test can
+/// pull the power.
+#[test]
+fn the_new_file_is_on_the_disk_before_it_takes_the_name() {
+    let src = include_str!("../arrangement.rs");
+    let body = &src[src.find("\npub fn save(").unwrap()..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let at = |n: &str| body.find(n).unwrap_or_else(|| panic!("`{n}` in save"));
+    assert!(at(".sync_all()") < at("std::fs::rename("));
+    let roundtrip = tmp("synced");
+    let mut file = WindowsFile::default();
+    file.record(
+        &laptop(),
+        "spots",
+        geom(800.0, 600.0, 10.0, 10.0),
+        false,
+        None,
+        1,
+    );
+    save(&roundtrip, &file).unwrap();
+    assert_eq!(load(&roundtrip), Loaded::File(file));
+    let _ = std::fs::remove_file(&roundtrip);
 }
 
 fn tmp(name: &str) -> std::path::PathBuf {
