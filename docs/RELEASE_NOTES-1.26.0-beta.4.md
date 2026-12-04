@@ -6,6 +6,13 @@ anything that matters, such as a contest or a DXpedition pile-up.
 
 ## What testers asked for
 
+- **Nexus no longer reports stations it did not hear when the sound card stops (#591).** If the radio was switched
+  off or its USB sound card dropped out while Nexus stayed open, Nexus kept decoding the last 15 seconds of audio it
+  held, every period, and sent those decodes to PSK Reporter and to programs on the WSJT-X UDP feed as if they were
+  new. Every earlier version had this. Nexus now decodes a period only when that period's audio has arrived, as WSJT-X
+  does, so when the audio stops the decode lists go quiet. As a second safeguard, decodes that come back unchanged in
+  the next period still show on screen but are not reported. A period whose audio starts part-way through (at launch,
+  after the sound card is reopened, or after a mode change) is decoded the way WSJT-X decodes it.
 - **Getting Out counts your HF reports again (#595).** Once the 6m/VHF board had been open on Conditions, every Getting
   Out box outside Conditions counted only receivers on 6 m and up, so on HF it stayed empty. Only the 6m/VHF board
   itself counts 6 m and up now.
