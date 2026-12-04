@@ -1,5 +1,9 @@
-# Code scanning — GitHub CodeQL over Nexus's own Rust, JavaScript/TypeScript and these workflow files,
-# on every push to main or a train branch and on every pull request.
+# Code scanning — GitHub CodeQL over Nexus's own Rust, JavaScript/TypeScript and these workflow files.
+# JavaScript/TypeScript and the workflow files on every push to main or a train branch and on every
+# pull request; Rust once a week (Monday 09:17 UTC) and on a manual dispatch. Rust is weekly by the
+# maintainer's decision (2026-12-04): its analysis is the long one, and a scan that gates nothing does
+# not need to run on every push to be useful, since a weekly pass over main still puts each new alert
+# on the Security tab. Dispatch it before a release to analyse the exact tip. A dispatch runs all three.
 #
 # REPORT-ONLY. Nothing here turns a finding into a red job: the analyze action writes the results as
 # SARIF and uploads them to the repository's code scanning alerts, and it has no input that fails the
@@ -44,11 +48,14 @@ on:
     branches: [main, 'train/**']
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '17 9 * * 1'
   workflow_dispatch:
 
-# A newer push to the same ref supersedes the analysis of the older one.
+# A newer push to the same ref supersedes the analysis of the older one. The event is part of the
+# group so that a push to main cannot cancel the weekly Rust run, which also runs on main's ref.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 permissions:
@@ -57,6 +64,7 @@ permissions:
 jobs:
   codeql:
     name: CodeQL (${{ matrix.language }})
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     # security-events: write is what uploads the results. actions: read is needed only in a private
@@ -67,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [rust, javascript-typescript, actions]
+        language: [javascript-typescript, actions]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -87,3 +95,31 @@ jobs:
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
           category: /language:${{ matrix.language }}
+
+  # The same steps for Rust alone, weekly and on dispatch (see the header). Kept a separate job rather
+  # than a matrix entry so its trigger and its longer timeout are each one plain line.
+  codeql-rust:
+    name: CodeQL (rust)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialise CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          languages: rust
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Analyse and upload
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          category: /language:rust
