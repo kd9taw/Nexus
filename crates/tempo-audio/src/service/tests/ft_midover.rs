@@ -639,6 +639,18 @@ impl HeldWorker {
             .collect()
     }
 
+    /// `(message, audio Hz, DT s)` of each decode the pass found and has not handed over yet.
+    pub(super) fn found_lines(&self) -> Vec<(String, f32, f32)> {
+        self.found
+            .borrow()
+            .iter()
+            .map(|d| {
+                let d = d.decode();
+                (d.message.trim().to_string(), d.freq, d.dt)
+            })
+            .collect()
+    }
+
     /// Hand the loop the decodes the pass found, as the worker hands each on the moment it finds
     /// it; the pass's end is still to land.
     pub(super) fn stream(&self) {

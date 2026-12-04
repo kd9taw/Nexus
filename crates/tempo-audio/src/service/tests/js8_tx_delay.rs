@@ -317,7 +317,8 @@ fn the_period_before_a_frame_is_decoded_from_its_key_and_otherwise_at_its_bounda
         // then something is heard in that period, so its own boundary has it to decode.
         assert!(s.ptt_until(-1_000.0).is_empty(), "premise: nothing keyed");
         assert!(!s.state.decode_in_flight, "premise: nothing to decode yet");
-        s.backend.queue_capture(vec![0.01; 12_000]);
+        // A whole period of it: a boundary decodes only a period whose audio arrived in it (#591).
+        s.backend.queue_capture(vec![0.01; 180_000]);
         let mut dispatched = None;
         while s.t <= s.t0 + 400.0 && dispatched.is_none() {
             let at = s.t - s.t0;

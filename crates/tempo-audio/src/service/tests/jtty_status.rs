@@ -128,6 +128,7 @@ fn decode_sent_in(section: &str) -> bool {
         &e,
         &mut Vec::new(),
         &mut tempo_net::pskreporter::SpotCache::default(),
+        &mut Default::default(),
         1_700_000_000_000.0,
         14_074_000,
     );

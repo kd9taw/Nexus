@@ -87,7 +87,15 @@ fn a_question_mark_decode_reaches_udp_flagged_low_confidence() {
         psk: None,
     };
     let (mut spots, mut cache) = (Vec::new(), SpotCache::default());
-    emit_rx_decodes(&sinks, &e, &mut spots, &mut cache, 1.7e12, 14_074_000);
+    emit_rx_decodes(
+        &sinks,
+        &e,
+        &mut spots,
+        &mut cache,
+        &mut Default::default(),
+        1.7e12,
+        14_074_000,
+    );
     let mut buf = [0u8; 4096];
     let (n, _) = listener.recv_from(&mut buf).expect("a Decode datagram");
     assert_eq!(

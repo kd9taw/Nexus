@@ -12,6 +12,21 @@ use tempo_core::tempo_fast;
 /// Samples in one 4-second frame at 12 kHz (= `tempo_fast::NMAX`).
 pub const FRAME_LEN: usize = tempo_fast::NMAX;
 
+/// How far short of its window a decode pass's new audio may fall and the pass still run
+/// ([`RxRing::holds_fresh`]): 1 s at 12 kHz.
+///
+/// A card that has stopped delivers NOTHING, so any slack below the shortest pass's window
+/// (MSK144's first early pass, 2 s) refuses it. What the slack must absorb is audio that is
+/// due and not yet handed over: the capture buffer (`CAPTURE_BUFFER_MS`, 100 ms), the
+/// loop's 20 ms tick, [`ARRIVAL_STEP_MS`], and a network source's burstiness. A steady delay
+/// costs nothing (the window then holds the same count of samples, each a little older); only
+/// the irregular part counts, and 1 s is several times all of it together.
+pub const FRESH_SLACK_SAMPLES: usize = 12_000;
+
+/// The finest step of [`RxRing`]'s arrival record (ms). A coarser record errs only towards
+/// counting a little more audio as new, never less.
+const ARRIVAL_STEP_MS: f64 = 100.0;
+
 /// Rolling buffer holding the latest `cap` audio samples (one frame window).
 ///
 /// `cap` is the tier's frame length — [`FRAME_LEN`] (48000, 4 s) for FT1, or the
@@ -24,6 +39,9 @@ pub struct RxRing {
     /// Samples ever pushed: the position one past the newest sample, counted from the ring's
     /// creation. Never reset, so a position names the same sample for as long as it is held.
     pushed: u64,
+    /// `(loop ms, pushed)` noted by [`RxRing::note_arrivals`], oldest first, at most one per
+    /// [`ARRIVAL_STEP_MS`]: how much audio had arrived by when. Kept for the ring's own span.
+    arrivals: VecDeque<(f64, u64)>,
 }
 
 impl Default for RxRing {
@@ -44,6 +62,7 @@ impl RxRing {
             buf: VecDeque::with_capacity(cap),
             cap,
             pushed: 0,
+            arrivals: VecDeque::new(),
         }
     }
 
@@ -156,6 +175,60 @@ impl RxRing {
         out
     }
 
+    /// Note the loop's clock, `now_ms`, once a tick after that tick's capture is pushed, so
+    /// [`RxRing::arrived_since`] can tell how much of what the ring holds came in when. A clock
+    /// that steps back drops the notes it has passed.
+    pub fn note_arrivals(&mut self, now_ms: f64) {
+        while self.arrivals.back().is_some_and(|&(t, _)| t > now_ms) {
+            self.arrivals.pop_back();
+        }
+        if self
+            .arrivals
+            .back()
+            .is_none_or(|&(t, _)| now_ms - t >= ARRIVAL_STEP_MS)
+        {
+            self.arrivals.push_back((now_ms, self.pushed));
+        }
+        // The newest note at or before the span's start is kept: it answers for that moment.
+        let span_ms = self.cap as f64 * 1000.0 / tempo_fast::SAMPLE_RATE as f64 + 2_000.0;
+        while self.arrivals.len() >= 2 && self.arrivals[1].0 <= now_ms - span_ms {
+            self.arrivals.pop_front();
+        }
+    }
+
+    /// How many samples were pushed after the loop's clock read `since_ms`: everything pushed
+    /// since the latest note at or before that moment (all of it when there is none, the ring
+    /// being younger).
+    pub fn arrived_since(&self, since_ms: f64) -> u64 {
+        let before = self
+            .arrivals
+            .iter()
+            .rev()
+            .find(|&&(t, _)| t <= since_ms)
+            .map_or(0, |&(_, pushed)| pushed);
+        self.pushed - before
+    }
+
+    /// Whether a decode pass that reads the newest `n` samples at `now_ms` reads NEW audio: at
+    /// least `n` less [`FRESH_SLACK_SAMPLES`] of them arrived in the `n` samples' own time before
+    /// now. WSJT-X decodes a period only once its samples have come in (`Detector::writeData` →
+    /// `dataSink`, which counts them up to the pass's moment), so audio the card handed over
+    /// before the window began — a ring that stopped filling — is never decoded there, and must
+    /// not be here.
+    pub fn holds_fresh(&self, now_ms: f64, n: usize) -> bool {
+        let n = n.min(self.cap);
+        let span_ms = n as f64 * 1000.0 / tempo_fast::SAMPLE_RATE as f64;
+        self.arrived_since(now_ms - span_ms) + FRESH_SLACK_SAMPLES as u64 >= n as u64
+    }
+
+    /// Drop all but the newest `n` samples. Positions are unchanged: an older one is simply no
+    /// longer held.
+    pub fn keep_newest(&mut self, n: usize) {
+        while self.buf.len() > n {
+            self.buf.pop_front();
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.buf.len()
     }
@@ -261,6 +334,90 @@ mod tests {
         let f = r.frame();
         assert!(r.is_full());
         assert!(f.iter().all(|&x| x == 2.0));
+    }
+
+    /// A ring fed 100 ms of audio every 100 ms holds new audio for any window; one whose card
+    /// stopped holds none for a window that starts after the stop, however much it still holds
+    /// (#591); a burst that hands a whole window over at once is new audio too.
+    #[test]
+    fn fresh_audio_is_what_arrived_in_the_window() {
+        let mut r = RxRing::with_capacity(180_000);
+        let mut now = 0.0;
+        for _ in 0..150 {
+            now += 100.0;
+            r.push(&[0.0; 1_200]);
+            r.note_arrivals(now);
+        }
+        assert!(
+            r.holds_fresh(now, 180_000),
+            "a steady card fills its window"
+        );
+        assert!(r.holds_fresh(now, 141_696), "the early pass's window too");
+        // The card stops; the clock runs on.
+        for _ in 0..150 {
+            now += 100.0;
+            r.note_arrivals(now);
+        }
+        assert!(r.is_full(), "the ring still holds the old 15 s");
+        assert_eq!(r.arrived_since(now - 15_000.0), 0);
+        assert!(!r.holds_fresh(now, 180_000), "none of it is new");
+        assert!(!r.holds_fresh(now, 24_000), "not even for a 2 s pass");
+        // A burst: the whole window handed over in one tick.
+        now += 100.0;
+        r.push(&[0.0; 180_000]);
+        r.note_arrivals(now);
+        assert!(r.holds_fresh(now, 180_000));
+    }
+
+    /// The slack: a window may be up to 1 s short of new audio and still decode; more is not.
+    #[test]
+    fn fresh_audio_allows_one_second_short() {
+        let fed = |ms: f64| {
+            let mut r = RxRing::with_capacity(180_000);
+            let mut now = 0.0;
+            while now < 30_000.0 {
+                now += 100.0;
+                if now <= ms {
+                    r.push(&[0.0; 1_200]);
+                }
+                r.note_arrivals(now);
+            }
+            r.holds_fresh(now, 180_000)
+        };
+        assert!(fed(29_100.0), "0.9 s short");
+        assert!(!fed(28_800.0), "1.2 s short");
+    }
+
+    /// Keeping the newest samples drops the older ones and leaves every position meaning the
+    /// same sample.
+    #[test]
+    fn keep_newest_drops_the_oldest() {
+        let mut r = RxRing::with_capacity(8);
+        r.push(&[1.0, 2.0, 3.0, 4.0, 5.0]);
+        let start = r.latest_start(2);
+        r.keep_newest(3);
+        assert_eq!(r.len(), 3);
+        assert_eq!(r.frame_from(start, 2).unwrap()[..2], [4.0, 5.0]);
+        assert_eq!(r.held_from(0), None, "the first sample is gone");
+        r.keep_newest(10);
+        assert_eq!(r.len(), 3, "keeping more than is held drops nothing");
+    }
+
+    /// A clock that steps back drops the notes it has passed, so it never reads audio noted
+    /// "later" as older than a window.
+    #[test]
+    fn a_clock_stepping_back_drops_later_notes() {
+        let mut r = RxRing::with_capacity(48_000);
+        r.push(&[0.0; 1_200]);
+        r.note_arrivals(10_000.0);
+        r.push(&[0.0; 1_200]);
+        r.note_arrivals(5_000.0);
+        assert_eq!(
+            r.arrived_since(5_000.0),
+            0,
+            "the note at the new now answers for it"
+        );
+        assert_eq!(r.arrived_since(4_999.0), 2_400);
     }
 
     #[test]

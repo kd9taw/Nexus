@@ -82,7 +82,15 @@ fn a_decode_goes_out_stamped_with_its_period_start_whenever_it_is_sent() {
     let (mut spots, mut cache) = (Vec::new(), SpotCache::default());
     for sent_at in [27.0, 31.0, 34.0] {
         let now = (PERIOD_START_S as f64 - 15.0 + sent_at) * 1000.0;
-        emit_rx_decodes(&sinks, &e, &mut spots, &mut cache, now, 14_074_000);
+        emit_rx_decodes(
+            &sinks,
+            &e,
+            &mut spots,
+            &mut cache,
+            &mut Default::default(),
+            now,
+            14_074_000,
+        );
         let (new, time, message) = decode_on_the_wire(&received(&listener));
         assert_eq!(message, "CQ W1AW FN31");
         assert_eq!(

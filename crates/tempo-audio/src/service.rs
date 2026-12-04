@@ -48,6 +48,7 @@ mod monitor_claims;
 mod ptt_diag;
 mod remote_radio;
 mod remote_selection;
+mod repeat_guard;
 mod selection_connection;
 use monitor_claims::{RadioClaim, RadioClaims};
 
@@ -4866,6 +4867,9 @@ struct StationSinks {
     wsjtx_status: Option<WsjtxStatusOwned>,
     /// The reporting software sent to PSK Reporter with every upload ([`psk_software`]).
     psk_software: String,
+    /// Holds a decode set that comes back unchanged in the next period from PSK Reporter and the
+    /// WSJT-X UDP feed (#591).
+    repeat_guard: repeat_guard::RepeatGuard,
 }
 
 impl StationSinks {
@@ -4880,6 +4884,7 @@ impl StationSinks {
             fd_was_active: false,
             wsjtx_status: None,
             psk_software: "Nexus".to_string(),
+            repeat_guard: repeat_guard::RepeatGuard::default(),
         }
     }
 
@@ -4962,6 +4967,9 @@ struct RadioLoop {
     cur_slot_secs: f64,
     clock: SlotClock,
     rx: RxRing,
+    /// A decode pass was skipped for want of new audio and that has been logged; cleared by the
+    /// next pass that has it, so each stretch without audio is written down once (#591).
+    rx_stale_logged: bool,
     last_slot: Option<u64>,
     /// Whether the slot we just finished was one we TRANSMITTED in. Gates the RX
     /// decode: we decode the slot that just ended UNLESS we transmitted in it (the
@@ -6162,6 +6170,7 @@ impl RadioLoop {
             cur_slot_secs: 0.0,
             clock: SlotClock::ft1(),
             rx: RxRing::new(),
+            rx_stale_logged: false,
             last_slot: None,
             prev_slot_was_tx: false,
             tx_until_ms: None,
@@ -10427,11 +10436,45 @@ impl RadioLoop {
     /// only the reopen also raises the "waiting for samples" line, because at launch a card
     /// that is fine delivers long before anyone could read it.
     fn capture_opened(&mut self) {
+        // A new stream's audio never continues the old one's: what the ring holds is from before
+        // the card went away, and must not be decoded as this period's (#591).
+        self.rx.clear();
         self.audio_awaiting_samples = true;
         self.capture_watch_from = None;
         self.capture_delivering_since = None;
         self.capture_opened_at = Some(Instant::now());
         self.capture_stalled = false;
+    }
+
+    /// Whether a decode pass about to read the newest `n` samples at `now` reads audio that came
+    /// in for it (`RxRing::holds_fresh`). The ring is written only when samples arrive, so a card
+    /// that stopped (a radio switched off, a USB codec gone, a stalled stream) left the last
+    /// window in it, and every pass used to decode that window again, period after period, and
+    /// send it to PSK Reporter and the WSJT-X feed as new (#591). WSJT-X decodes a period only
+    /// once its samples have arrived. When they have not, the pass is skipped and what did not
+    /// arrive in its window is dropped from the ring, so no later pass reads it either; the first
+    /// skip of each stretch is logged.
+    fn rx_fresh(&mut self, now: f64, n: usize) -> bool {
+        if self.rx.holds_fresh(now, n) {
+            self.rx_stale_logged = false;
+            return true;
+        }
+        let span_ms = n.min(self.rx.capacity()) as f64 * 1000.0 / tempo_fast::SAMPLE_RATE as f64;
+        let arrived = self.rx.arrived_since(now - span_ms);
+        self.rx
+            .keep_newest(usize::try_from(arrived).unwrap_or(usize::MAX));
+        if !std::mem::replace(&mut self.rx_stale_logged, true) {
+            tempo_core::applog::warn(
+                "decode",
+                &format!(
+                    "no new receive audio: {} s of the {:.1} s a decode needs arrived — not \
+                     decoding the audio held from before",
+                    arrived / tempo_fast::SAMPLE_RATE as u64,
+                    span_ms / 1000.0
+                ),
+            );
+        }
+        false
     }
 
     /// One radio-loop iteration: fold captured audio in, apply live reconfig
@@ -10672,6 +10715,9 @@ impl RadioLoop {
         if !captured.is_empty() {
             self.rx.push(&captured);
         }
+        // Every tick, delivered or not: when the ring's audio came in is what tells a decode pass
+        // whether it would read this period's air or a card that stopped (`RxRing::holds_fresh`).
+        self.rx.note_arrivals(now);
         // Keep the DAX TX tee in sync with Nexus's own Flex client (Beta): install it once the
         // client's transmit route is up (its own DAX transmit stream, no other program's DAX), so
         // backend.play sends TX over DAX INSTEAD of the sound card — one route, never both — and
@@ -11527,6 +11573,8 @@ impl RadioLoop {
                     self.audio_suspect = None;
                 } else if now - since >= AUDIO_DEATH_CONFIRM_MS {
                     self.audio_suspect = None;
+                    // The ring's audio is from before the stream died (#591).
+                    self.rx.clear();
                     {
                         let mut eng = engine_lock(engine);
                         eng.set_audio_error(Some((
@@ -11625,6 +11673,9 @@ impl RadioLoop {
                     self.capture_delivering_since = None;
                     self.capture_stalled = true;
                     self.capture_stalls += 1;
+                    // The ring holds audio from before the card went quiet, and the reopen may wait
+                    // on the key or the backoff: drop it now, as a decode pass would (#591).
+                    self.rx.clear();
                     let (wait_ms, log) = audio_retry_after(self.capture_stalls);
                     if self.capture_stalls > 1 {
                         self.audio_rebuild_floor = self.audio_rebuild_floor.max(now + wait_ms);
@@ -19603,6 +19654,7 @@ impl RadioLoop {
                             &eng,
                             &mut station.psk_spots,
                             &mut station.psk_cache,
+                            &mut station.repeat_guard,
                             now,
                             cur_dial,
                         );
@@ -19687,6 +19739,7 @@ impl RadioLoop {
                             &eng,
                             &mut station.psk_spots,
                             &mut station.psk_cache,
+                            &mut station.repeat_guard,
                             now,
                             cur_dial,
                         );
@@ -19732,6 +19785,7 @@ impl RadioLoop {
                             &eng,
                             &mut station.psk_spots,
                             &mut station.psk_cache,
+                            &mut station.repeat_guard,
                             now,
                             cur_dial,
                         );
@@ -19745,24 +19799,28 @@ impl RadioLoop {
             if rx_quiet && self.js8_multi_pending == 0 {
                 let enabled = js8_enabled_speeds(eng.settings().js8_rx_speeds);
                 let due = self.js8_multi_decode_due(now_ms, enabled);
-                if !due.is_empty() {
-                    let slices: Vec<(Js8Speed, Vec<f32>, u64)> = due
-                        .iter()
-                        .map(|&(speed, cycle_start_ms)| {
-                            let age = (((now_ms - cycle_start_ms) as f64 / 1000.0)
-                                * tempo_fast::SAMPLE_RATE as f64)
-                                as usize;
+                // A speed whose cycle's audio did not come in during the cycle is not decoded
+                // for it (#591); `js8_due_speeds` has already marked it done.
+                let slices: Vec<(Js8Speed, Vec<f32>, u64)> = due
+                    .iter()
+                    .filter_map(|&(speed, cycle_start_ms)| {
+                        let age = (((now_ms - cycle_start_ms) as f64 / 1000.0)
+                            * tempo_fast::SAMPLE_RATE as f64)
+                            as usize;
+                        self.rx_fresh(now, age).then(|| {
                             (
                                 speed,
                                 self.rx.tail_window(age, speed.frames_needed()),
                                 cycle_start_ms,
                             )
                         })
-                        .collect();
+                    })
+                    .collect();
+                if !slices.is_empty() {
                     // `slot + 1`: the early pass's convention (boundary-slot index = audio
                     // slot + 1), so ALL.TXT stamps the period the audio came from.
+                    self.js8_multi_pending = slices.len();
                     let job = eng.build_js8_multi_job(slices, slot + 1);
-                    self.js8_multi_pending = due.len();
                     self.js8_multi_worker.dispatch(WorkerJob::Js8Multi(job));
                 }
             }
@@ -19859,6 +19917,12 @@ impl RadioLoop {
                     && !self.rx.is_empty()
                     && !self.decode_in_flight
                     && eng.source_kind() == SourceKind::Native
+                    // The period's audio so far, which this pass reads, must have come in during
+                    // the period (#591).
+                    && self.rx_fresh(
+                        now,
+                        ((elapsed_ms / 1000.0) * tempo_fast::SAMPLE_RATE as f64) as usize,
+                    )
                 {
                     self.early_done_slot = Some(slot);
                     if pass == DecodePass::Boundary {
@@ -19964,7 +20028,27 @@ impl RadioLoop {
             // A full pass kept for a boundary is this one's only when it names it: a boundary the
             // clock skipped leaves its pass to be dropped here, never to decide a later slot.
             let full_pass = self.full_pass_frame.take().filter(|(s, _)| *s == slot);
-            if crate::slot::slot_wants_decode(currently_tx, prev_was_tx, self.rx.is_empty()) {
+            // The frame this boundary would decode — the period that just ended — must have come
+            // in during it (#591): a ring that stopped filling holds the same audio at every
+            // boundary. A full pass dispatched for the period was held to the same test at its own
+            // moment, and its decodes are this boundary's, so it is not asked again.
+            let stale = !currently_tx
+                && !prev_was_tx
+                && !self.rx.is_empty()
+                && self.full_done_slot != Some(slot.wrapping_sub(1))
+                && !self.rx_fresh(
+                    now,
+                    if tier_now == Tier::Js8 {
+                        js8_lead::heard_of_period(now, slot, self.cur_slot_secs)
+                    } else {
+                        self.rx.capacity()
+                    },
+                );
+            if crate::slot::slot_wants_decode(
+                currently_tx,
+                prev_was_tx,
+                self.rx.is_empty() || stale,
+            ) {
                 if let Some((_, frame)) = full_pass {
                     // The just-ended period's full pass (FT8 14.40 s, FT4 6.048 s) finished
                     // before this boundary, so its decodes are already folded: run the TX
@@ -20297,6 +20381,9 @@ impl RadioLoop {
     /// bail-out, or the early frame's samples are no longer held: the full pass then decodes the
     /// raw audio, as before. Never dispatched later than that, so it cannot hold the decoder at
     /// the full pass's 14.4 s; given up at 14.3 s like WSJT-X's.
+    ///
+    /// New audio by construction (#591): it waits for samples pushed after the early frame's
+    /// first one, and only an early pass that read new audio sets that anchor.
     fn dispatch_ft8_residual(&mut self, eng: &Engine, slot: u64, elapsed_ms: f64) {
         let start = match self.ft8_anchor {
             Some((s, start)) if s == slot => Some(start),
@@ -20577,6 +20664,7 @@ impl RadioLoop {
                     &*eng,
                     &mut station.psk_spots,
                     &mut station.psk_cache,
+                    &mut station.repeat_guard,
                     now,
                     cur_dial,
                 );
@@ -21283,6 +21371,7 @@ fn emit_rx_decodes(
     eng: &Engine,
     psk_spots: &mut Vec<Spot>,
     psk_cache: &mut SpotCache,
+    guard: &mut repeat_guard::RepeatGuard,
     now: f64,
     cur_dial: u64,
 ) {
@@ -21297,8 +21386,31 @@ fn emit_rx_decodes(
         eng.settings().mycall.as_str(),
         eng.settings().mygrid.as_str(),
     );
+    let period_start = eng.last_decode_period_start_unix();
     // ON-AIR text only — never the hound-rewritten internal form.
     for d in eng.wire_decodes() {
+        // The same line heard again in the next period is audio decoded twice, never the air:
+        // held from both outputs (`repeat_guard`). The screen and the sequencer have it already.
+        // JS8's speeds share no one period, and its spots go another way.
+        let upload = match period_start {
+            Some(start) if eng.tier() != Tier::Js8 => {
+                guard.check(start, eng.active_slot_secs(), &d.message, d.freq, d.dt)
+            }
+            _ => repeat_guard::Upload::Send,
+        };
+        if let repeat_guard::Upload::HoldFirst { repeats } = upload {
+            tempo_core::applog::warn(
+                "decode",
+                &format!(
+                    "{repeats} decodes came back unchanged in the next period, which no station \
+                     can send — holding them from PSK Reporter and the WSJT-X UDP feed. Check the \
+                     receive audio."
+                ),
+            );
+        }
+        if upload != repeat_guard::Upload::Send {
+            continue;
+        }
         if let Some(server) = wsjtx {
             let _ = server.send_decode(&build_decode(
                 &d.message,
@@ -23955,6 +24067,7 @@ mod tests {
     mod sdrconnect_scope;
     mod shutdown_keyers;
     mod split_overs;
+    mod stale_audio;
     mod tci;
     mod tci_cw;
     mod tci_pan;
@@ -37648,8 +37761,9 @@ mod tests {
         assert!(!rig.keyed, "odd slot: not our TX parity");
 
         // Mid slot 1: capture RX audio (so the slot-2 boundary wants a decode) and
-        // mark slot 1's early pass as folded — the key-at-boundary precondition.
-        backend.queue_capture(vec![0.001f32; 12_000]);
+        // mark slot 1's early pass as folded — the key-at-boundary precondition. A whole
+        // period of it: a boundary decodes only a period whose audio arrived in it (#591).
+        backend.queue_capture(vec![0.001f32; 180_000]);
         state
             .step(
                 &engine,
@@ -38153,7 +38267,9 @@ mod tests {
             "parked for the slot-2 boundary"
         );
 
-        // The next tick is in slot 4 (even, ours): slot 2's boundary never ran.
+        // The next tick is in slot 4 (even, ours): slot 2's boundary never ran. Slot 3's audio
+        // came in meanwhile (a boundary decodes only a period whose audio arrived in it, #591).
+        b.queue_capture(vec![0.001f32; 180_000]);
         tick(&mut state, &engine, b, r, s, 60_020.0);
         assert!(
             !rig.keyed,
@@ -38223,7 +38339,8 @@ mod tests {
         let (b, r, s) = (&mut backend, &mut rig, &mut station);
         tick(&mut state, &engine, b, r, s, 100.0);
         tick(&mut state, &engine, b, r, s, 15_020.0);
-        backend.queue_capture(vec![0.001f32; 120_000]);
+        // The period's first 11.808 s: the early pass reads them, once they are in (#591).
+        backend.queue_capture(vec![0.001f32; 141_696]);
         let (b, r, s) = (&mut backend, &mut rig, &mut station);
         tick(&mut state, &engine, b, r, s, 26_807.0);
         assert!(!state.decode_in_flight, "nothing before 11.808 s");
@@ -38250,10 +38367,12 @@ mod tests {
         let (b, r, s) = (&mut backend, &mut rig, &mut station);
         tick(&mut state, &engine, b, r, s, 100.0);
         tick(&mut state, &engine, b, r, s, 15_020.0);
-        backend.queue_capture(vec![0.001f32; 120_000]);
+        // The period's first 11.808 s: the early pass reads them, once they are in (#591).
+        backend.queue_capture(vec![0.001f32; 141_696]);
         let (b, r, s) = (&mut backend, &mut rig, &mut station);
         tick(&mut state, &engine, b, r, s, 26_808.0);
         assert!(state.decode_in_flight && state.full_done_slot.is_none());
+        b.queue_capture(vec![0.001f32; 38_304]); // the rest of the period, for its boundary
         tick(&mut state, &engine, b, r, s, 30_000.0);
         assert_eq!(state.dropped_decodes, 1, "the busy-worker drop, unchanged");
         assert!(drain_decode(
@@ -38283,10 +38402,12 @@ mod tests {
             let (b, r, s) = (&mut backend, &mut rig, &mut station);
             tick(&mut state, &engine, b, r, s, 100.0);
             tick(&mut state, &engine, b, r, s, 15_020.0);
-            backend.queue_capture(vec![0.001f32; 120_000]);
+            // The period's first 11.808 s: the early pass reads them, once they are in (#591).
+            backend.queue_capture(vec![0.001f32; 141_696]);
             let (b, r, s) = (&mut backend, &mut rig, &mut station);
             tick(&mut state, &engine, b, r, s, 26_808.0);
             assert!(state.decode_in_flight, "premise: the early pass is out");
+            b.queue_capture(vec![0.001f32; 38_304]); // the rest of the period, for its boundary
             tick(&mut state, &engine, b, r, s, 30_000.0);
             assert_eq!(state.dropped_decodes, 1, "premise: the period was dropped");
             tempo_core::applog::flush();
@@ -38398,8 +38519,9 @@ mod tests {
         assert!(!rig.keyed, "odd slot: not our TX parity");
 
         // Mid slot 1: capture RX audio + mark the early pass folded, so slot 2 keys
-        // AT its boundary and dispatches the straggler decode in parallel.
-        backend.queue_capture(vec![0.001f32; 12_000]);
+        // AT its boundary and dispatches the straggler decode in parallel. A whole period
+        // of it: a boundary decodes only a period whose audio arrived in it (#591).
+        backend.queue_capture(vec![0.001f32; 180_000]);
         state
             .step(
                 &engine,

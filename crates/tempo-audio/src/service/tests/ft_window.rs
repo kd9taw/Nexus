@@ -848,7 +848,9 @@ fn a_busy_decoder_does_not_delay_the_key_of_the_over_built_before_it() {
             std::thread::sleep(Duration::from_millis(5));
         };
         s.tick_now(); // the odd slot's boundary, with nothing captured yet: no decode, no key
-        for _ in 0..400 {
+
+        // The period up to the early pass, which reads it once it is in (#591).
+        for _ in 0..600 {
             s.backend.queue_capture(vec![0.0; 240]);
         }
         tick_until(&mut s, &|s| s.state.decode_in_flight, "no early pass", true);
@@ -969,7 +971,9 @@ fn an_over_changed_after_the_early_pass_keys_on_time_while_a_decode_holds_the_mo
                 std::thread::sleep(Duration::from_millis(5));
             };
             s.tick_now(); // the odd slot's boundary, with nothing captured yet: no decode, no key
-            for _ in 0..400 {
+
+            // The period up to the early pass, which reads it once it is in (#591).
+            for _ in 0..600 {
                 s.backend.queue_capture(vec![0.0; 240]);
             }
             tick_until(&mut s, &|s| s.state.decode_in_flight, "no early pass", true);
