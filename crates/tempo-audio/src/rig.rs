@@ -740,27 +740,17 @@ pub struct Rig {
     /// confirmed TX mode that the radio took, a raw write, a dial read that differs, and every
     /// refused or late split write.
     pub(crate) split_confirmed: Option<SplitConfirmed>,
-    /// The radio confirmed split OFF (`RPRT 0` to `S 0`, or a link with no split to turn off)
-    /// through this connection, for Split Operation Fake It or None on the digital screens
-    /// (`slot::apply_tx_dial_shift`, the radio loop's split off while receiving). Forgotten by a new
-    /// or dropped connection, any split, TX-dial or TX-mode write (`S`, `I`, `X`) and any raw
-    /// write (never a raw read), which are what can put the radio in split; the radio loop forgets it too on entering
-    /// the digital screens and at a change of band. A dial, mode or level write keeps it: none of
-    /// those turns split on.
+    /// The radio's split is settled OFF through this connection: Nexus's own split release was
+    /// taken or read off, or a link with no split to turn off said so, or, for Split Operation
+    /// Fake It on the digital screens, its split read said off or could not be read at all
+    /// ([`Self::fake_it_split_reads_on`]). Forgotten by a new or dropped connection, any split,
+    /// TX-dial or TX-mode write (`S`, `I`, `X`) and any raw write (never a raw read), which are what
+    /// can put the radio in split; the radio loop forgets it too on entering the digital screens
+    /// and at a change of band. A dial, mode or level write keeps it: none of those turns split on.
     pub(crate) split_off_confirmed: bool,
-    /// The radio refused split off on this connection and the log has said so once
-    /// ([`Self::turn_split_off`]): not said again for every over.
-    split_off_refusal_logged: bool,
-    /// The last split off ([`Self::turn_split_off`]) was not answered and the radio's split, read
-    /// back, said ON ([`Self::split_off_read_back`]): the refusal says to turn SPLIT off on the
-    /// radio, not to check the CAT link, which answered. Cleared by every split off.
-    pub(crate) split_off_reads_on: bool,
-    /// Whether this rig's split can be read natively, so a read "off" is the radio's own word
-    /// ([`Self::split_off_read_back`]): asked of `\dump_caps` the first time it is needed and kept
-    /// for this connection ([`Self::drop_connection`] forgets it: the next one may reach another
-    /// model behind the same address). `None` = not yet asked, or the asking got no answer (asked
-    /// again next time).
-    split_read_native: Option<bool>,
+    /// The last split read that answered ([`Self::fake_it_split_reads_on`]) said ON: Fake It keys
+    /// nothing, and a read that then fails keeps it so, as WSJT-X keeps the split it last saw.
+    pub(crate) split_reads_on: bool,
     /// True when the CAT link is a NETWORK transport (rigctld → SmartSDR / remote radio), where a
     /// reply can legitimately take seconds. Serial rigs answer in milliseconds, so a serial link
     /// uses a much shorter per-command deadline — a stalled serial read then can't hold the radio
@@ -1110,9 +1100,7 @@ impl Rig {
             split_refused_at_key: false,
             split_confirmed: None,
             split_off_confirmed: false,
-            split_off_refusal_logged: false,
-            split_off_reads_on: false,
-            split_read_native: None,
+            split_reads_on: false,
             slow_transport: false,
             network_chain: false,
             unkey_retried: false,
@@ -1277,10 +1265,10 @@ impl Rig {
     pub fn vox() -> Self {
         Self::with_control(None, PttMode::Vox)
     }
-    /// [`Self::rigctld`] for a scene about the key or the over, not the radio's split: the radio
-    /// has already confirmed its split off on this connection ([`Self::split_off_confirmed`]), so
-    /// Split Operation Fake It or None sends no `S 0` ahead of the key here (`split_overs` pins
-    /// that it does when nothing was confirmed).
+    /// [`Self::rigctld`] for a scene about the key or the over, not the radio's split: the radio's
+    /// split is already settled off on this connection ([`Self::split_off_confirmed`]), so Split
+    /// Operation Fake It reads no split ahead of the key here (`split_overs` pins that it does when
+    /// nothing was settled).
     #[cfg(test)]
     pub(crate) fn rigctld_split_off(addr: &str) -> Self {
         let mut rig = Self::rigctld(addr);
@@ -1319,7 +1307,6 @@ impl Rig {
                 // A new connection may be to a radio (or a daemon) that holds nothing we confirmed.
                 self.split_confirmed = None;
                 self.split_off_confirmed = false;
-                self.split_off_refusal_logged = false;
                 #[cfg(test)]
                 {
                     self.split_off_confirmed = self.test_split_off_on_connect;
@@ -1360,7 +1347,6 @@ impl Rig {
         self.split_confirmed = None;
         self.connection_drops += 1;
         self.split_off_confirmed = false;
-        self.split_read_native = None;
     }
 
     /// How many times the connection has been dropped: unchanged across a run of commands, they
@@ -2919,109 +2905,58 @@ impl Rig {
             true
         })
     }
-    /// Split Operation Fake It or None's split off (`S 0 VFOA`), confirming it on this connection
-    /// ([`Self::split_off_confirmed`]). `Err` only when the radio never answered (the link's own
-    /// deadline, a dropped connection, Hamlib's "the rig did not answer"): then nothing may key.
+    /// Split Operation Fake It's check of the radio's split, before a key on the digital screens:
+    /// `true` when the radio's split reads ON, and the key must not go out. Nothing about split is
+    /// written, exactly as WSJT-X 3.0.2, whose Fake It hands the rig no split and no TX frequency
+    /// (`Transceiver/EmulateSplitTransceiver.cpp:36-40`) and stops TX when the split it reads is on
+    /// ("Emulated split mode requires rig to be in simplex mode", `:50-53`).
     ///
-    /// ⭐ A REFUSAL IS "THIS LINK CANNOT CONTROL SPLIT", NOT A REASON TO KEY NOTHING (the operator,
-    /// 2026-11-23). Split Operation None is the default, so every FT station sends this; a radio
-    /// whose Hamlib backend answers split off with an error code (not only `RPRT -11` or `-4`) would
-    /// otherwise never transmit FT again, where it always had. A radio that refuses split commands
-    /// is not one Nexus could have taken out of a split either. So a refusal is taken as done, and
-    /// the log says so once per connection, not for every over.
+    /// The split is read (`s`, [`Self::read_split`]) once while it is not settled on this
+    /// connection ([`Self::split_off_confirmed`]): off settles it and keys; on keys nothing and is
+    /// read again at the next key. A read that does not answer (an `RPRT` code, no answer by the
+    /// link's deadline, a dropped connection) decides as the split was last seen
+    /// ([`Self::split_reads_on`]): off keys, and is not asked again on this connection, as WSJT-X's
+    /// poll takes any answer but `RIG_OK` for "can't do on this rig", carries on "based on prior
+    /// commands" and stops asking (`Transceiver/HamlibTransceiver.cpp:1152-1159`); on keys nothing,
+    /// and the next key asks again (WSJT-X would stop until its rig is reopened).
     ///
-    /// ⛔ NO ANSWER IS CHECKED BY READING THE RADIO'S SPLIT ONCE, AND ONLY A READ "OFF" CONFIRMS
-    /// IT ([`Self::split_off_read_back`]): a laggy remote-rig link misses the odd split off, and
-    /// refusing every one of those stopped TX on a radio whose split was already off.
-    pub(crate) fn turn_split_off(&mut self) -> std::io::Result<()> {
+    /// ⛔ NEVER WHILE THE RADIO MAY BE TRANSMITTING (`keyed`): no read may hold up an unkey, so the
+    /// split is taken as last seen.
+    ///
+    /// Split Operation None reads and writes nothing about split, as WSJT-X, and never comes here.
+    pub(crate) fn fake_it_split_reads_on(&mut self) -> bool {
         if self.control.is_none() {
             self.split_off_confirmed = true;
-            return Ok(());
+            return false;
         }
-        let line = split_line(false, "VFOA");
-        self.split_confirmed = None;
-        self.split_off_reads_on = false;
-        self.split_writes += 1;
-        let reply = match self.command(&line) {
-            Ok(reply) => reply,
-            Err(e) => return self.split_off_read_back(e),
-        };
-        match rprt_code(&reply) {
-            Some(code) if code != 0 && !rprt_is_link_fault(code) => {
-                if !std::mem::replace(&mut self.split_off_refusal_logged, true) {
+        if self.split_off_confirmed || self.keyed {
+            return !self.split_off_confirmed && self.split_reads_on;
+        }
+        match self.read_split() {
+            Some((on, _)) => {
+                self.split_reads_on = on;
+                self.split_off_confirmed = !on;
+                if on {
                     tempo_core::applog::info(
                         "tx",
-                        &format!(
-                            "Split Operation: this radio did not take split off (RPRT {code}); \
-                             keying as before"
-                        ),
+                        "Split Operation Fake It: the radio's split reads on; not keying",
                     );
                 }
-                self.split_off_confirmed = true;
-                Ok(())
             }
-            _ => match Self::cat_reply(&line, &reply) {
-                Ok(()) => {
-                    self.split_off_confirmed = true;
-                    Ok(())
-                }
-                Err(e) => self.split_off_read_back(e),
-            },
+            None => {
+                // A read that dropped the connection forgot the settling with it: set it after.
+                self.split_off_confirmed = !self.split_reads_on;
+                tempo_core::applog::info(
+                    "tx",
+                    &format!(
+                        "Split Operation Fake It: the radio's split could not be read; taken as \
+                         last seen ({}) and not asked again on this connection",
+                        if self.split_reads_on { "on" } else { "off" }
+                    ),
+                );
+            }
         }
-    }
-    /// A split off the radio did not answer (`e`: Hamlib's "the rig did not answer", no answer by
-    /// the link's deadline, a dropped connection): read the radio's split ONCE (`s`,
-    /// [`Self::read_split`]). Off confirms it, as a split off taken would. On, or a read that gets
-    /// no answer either, is `Err`, and nothing may key. WSJT-X's Fake It decides on the split it
-    /// reads the same way (3.0.2 `Transceiver/EmulateSplitTransceiver.cpp:50-52`).
-    ///
-    /// ⛔ ONLY A NATIVE READ ([`crate::baud_ladder::SplitDetect::Native`]), as the radio loop frees
-    /// an owed split release (`RadioLoop::radio_reads_split_off`): a backend that emulates the read
-    /// moves the radio to answer it, and a cache-stub one answers "off" from Hamlib's memory of the
-    /// split writes, for a radio that never took the split off it was just sent. Any other rig, or
-    /// one Nexus could not ask, is refused as before.
-    ///
-    /// ⏱ The read costs more CAT inside the key's: the link's read deadline for `s` (700 ms, 2.5 s
-    /// on a slow link), the rig's `\dump_caps` the first time on a connection (up to 2 s, then kept for it)
-    /// and, after a split off that dropped the connection, its reconnect. A key it makes late is
-    /// the one any slow split write makes, and the slot over's own rules for a late key apply.
-    ///
-    /// ⛔ NEVER WHILE THE RADIO MAY BE TRANSMITTING (`keyed`): no read may hold up an unkey, so a
-    /// split off unanswered then is refused at once, as before.
-    fn split_off_read_back(&mut self, e: std::io::Error) -> std::io::Result<()> {
-        if self.keyed {
-            return Err(e);
-        }
-        if self.split_read_native.is_none() {
-            self.split_read_native = self
-                .read_split_capability()
-                .map(|detect| detect == crate::baud_ladder::SplitDetect::Native);
-        }
-        if self.split_read_native != Some(true) {
-            return Err(std::io::Error::new(
-                e.kind(),
-                format!("{e}; its split cannot be read"),
-            ));
-        }
-        let read = self.read_split().map(|(on, _)| on);
-        if read == Some(false) {
-            tempo_core::applog::info(
-                "tx",
-                &format!(
-                    "Split Operation: the radio did not answer split off ({e}); its split reads \
-                     off, keying"
-                ),
-            );
-            self.split_off_confirmed = true;
-            return Ok(());
-        }
-        self.split_off_reads_on = read == Some(true);
-        let said = if read == Some(true) {
-            "its split reads on"
-        } else {
-            "its split could not be read"
-        };
-        Err(std::io::Error::new(e.kind(), format!("{e}; {said}")))
+        self.split_reads_on
     }
     /// Set the split (TX) frequency in Hz.
     pub fn set_split_freq(&mut self, hz: u64) -> std::io::Result<()> {

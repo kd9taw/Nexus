@@ -587,6 +587,11 @@ struct Vfos {
     split_no_answer: bool,
     /// The split read (`s`) answered `RPRT -5`, as a radio that never answers it.
     split_read_no_answer: bool,
+    /// The split read (`s`) answered `RPRT <code>`: `-5`, "the rig did not answer"; `-11`, "not
+    /// available", a backend with no split read.
+    split_read_rprt: Option<i32>,
+    /// The split read (`s`) answered this many ms late.
+    split_read_delay_ms: u64,
     /// `\dump_caps` says the split can be read natively (`SplitDetect::Native`); otherwise it is
     /// answered `RPRT -1` and the split read is not trusted.
     split_read_native: bool,
@@ -709,7 +714,14 @@ fn hamlib_bench_on(engine: Arc<Mutex<Engine>>, dial: u64, own_split: Option<u64>
                 v.tx_at_key.push(on);
                 None
             }
+            "s" if v.split_read_delay_ms > 0 && !v.split_read_no_answer => {
+                std::thread::sleep(std::time::Duration::from_millis(v.split_read_delay_ms));
+                Some(format!("{}\nVFOB\n", u8::from(v.split)))
+            }
             "s" if v.split_read_no_answer => Some("RPRT -5\n".to_string()),
+            "s" if v.split_read_rprt.is_some() => {
+                Some(format!("RPRT {}\n", v.split_read_rprt.unwrap_or(-5)))
+            }
             "s" => Some(format!("{}\nVFOB\n", u8::from(v.split))),
             "\\dump_caps" if v.caps_no_answer => Some(String::new()),
             "\\dump_caps" if v.split_read_native => Some(
@@ -2547,8 +2559,8 @@ fn through_hamlib_a_split_never_answered_is_released_by_a_native_read_of_split_o
 /// The same radio, its split read never answered either: nothing can confirm the release, so it
 /// stays owed through retries and through a rebuild to the same radio (a saved baud change). The
 /// operator disconnecting the radio (Rig Model None, saved)
-/// ends it. With the radio chosen again, Fake It keys nothing while the radio answers no split
-/// command (it turns split off first), and keys once it answers.
+/// ends it. With the radio chosen again, Fake It sends no split command and keys, its split read
+/// getting no answer, as WSJT-X carries on with a split it cannot read.
 #[test]
 fn through_hamlib_an_unconfirmable_release_ends_when_the_operator_disconnects_the_radio() {
     let mut b = hamlib_bench(SplitMode::Rig, 1441.0, None);
@@ -2595,20 +2607,8 @@ fn through_hamlib_an_unconfirmable_release_ends_when_the_operator_disconnects_th
         !b.rig.split_release_pending,
         "owed on the radio chosen again"
     );
-    // Fake It turns the radio's split off before it keys, and this radio still answers no split
-    // command: nothing keys, and the line says why. Once it answers, Fake It keys.
-    b.fake_it_cq();
-    let across = b.ticks(1_600);
-    assert!(
-        !across.iter().any(|l| l == "T 1"),
-        "Fake It keyed: {across:?}"
-    );
-    let refused = b.engine.lock().unwrap().snapshot().radio.slot_key_refused;
-    assert!(
-        refused.as_ref().is_some_and(|r| r.split_failed),
-        "not told as the split: {refused:?}"
-    );
-    b.radio.vfos.lock().unwrap().split_no_answer = false;
+    // Fake It writes nothing about split, and this radio's split read gets no answer: it keys, as
+    // WSJT-X carries on with a split it cannot read (`HamlibTransceiver.cpp:1152-1159`).
     b.fake_it_cq();
     b.slot = (b.t / 30_000.0).ceil() * 30_000.0;
     let overs = b.overs(1);
@@ -2616,6 +2616,11 @@ fn through_hamlib_an_unconfirmable_release_ends_when_the_operator_disconnects_th
         overs[0].key[overs[0].key.len() - 2..],
         ["F 14073500", "T 1"],
         "Fake It"
+    );
+    assert!(
+        !overs[0].key.iter().any(|l| l.starts_with('S')),
+        "Fake It wrote split: {:?}",
+        overs[0].key
     );
 }
 
@@ -5542,108 +5547,275 @@ fn let_go_during_the_split_writes(
     );
 }
 
-// ── Split Operation Fake It or None: the radio's split turned off on the digital screens ───────
-// With Split Operation Fake It or None, Nexus transmits from the radio's one VFO. A radio still in
-// a split it was left in (an earlier session, another program, its own SPLIT key) transmits from
-// its VFO B instead, on whatever band that is. So on the digital screens Nexus turns split off
-// (`S 0 VFOA`), confirmed on this connection, before any key: at connect and every band change
-// while it receives, on entering the digital screens, and at the key when it is not yet confirmed.
-// The CW and Phone screens are the operator's own, and their split is never touched.
+// ── Split Operation None and Fake It: exactly as WSJT-X 3.0.2 ────────────────────────────────────
+// Neither sends anything about split. WSJT-X's split off at start is commented out
+// (`Transceiver/HamlibTransceiver.cpp:772-774`), and with no TX frequency `do_tx_frequency` never
+// runs (`Transceiver/TransceiverBase.cpp:159-178`); Fake It hands the rig no split and no TX
+// frequency either (`Transceiver/EmulateSplitTransceiver.cpp:36-40`). None does nothing about a
+// split the radio is in. Fake It reads it (`HamlibTransceiver.cpp:1133-1160`) and stops TX when the
+// read says on (`EmulateSplitTransceiver.cpp:50-53`); a split it cannot read is taken as last seen,
+// and not asked again (`HamlibTransceiver.cpp:1152-1159`). The CW and Phone screens' split is the
+// operator's, and Nexus neither writes nor reads it for Fake It there.
 
-/// Every split write the radio was sent before its first key, and where that key went out.
-fn first_key_of(b: &mut Bench<Hamlib>, n: usize) -> (Vec<u64>, Vec<String>) {
-    keyed_after(b, n)
-}
-
-/// ⛔ THE FIRST OVER IN FAKE IT OR NONE NEVER GOES OUT OF THE OLD VFO B. The radio left in its 10 m
-/// split, Nexus on 12 m with Split Operation Fake It and then None, the TX offset at 1958 Hz: split
-/// off goes, and is confirmed, before the over keys, and the radio transmits on 12 m. It used to
-/// key with nothing written, out of the 10 m VFO B.
-#[test]
-fn fake_it_and_none_turn_a_left_split_off_before_the_first_over() {
-    for split in [SplitMode::FakeIt, SplitMode::None] {
-        let engine = cq_engine_at(split, Tier::Ft8, 24.915, "12m", 1958.0);
-        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
-        let (at, before) = first_key_of(&mut b, 1_500);
-        assert_eq!(
-            at.first(),
-            Some(&FT8_12M_DIAL),
-            "{split:?}: keyed off 12 m: {before:?}"
-        );
-        assert!(
-            before.iter().any(|l| l == "S 0 VFOA"),
-            "{split:?}: keyed with split not turned off: {before:?}"
-        );
-        // While it received, not at the key.
-        assert!(
-            b.radio.vfos.lock().unwrap().split_off_while_receiving,
-            "{split:?}: split turned off only at the key: {before:?}"
-        );
+/// Where `b`'s radio transmitted, and the split writes (`S`) and split reads (`s ?`) before its
+/// first key (`T 1`, or a CW word its own keyer sends), after up to `n` ticks.
+fn split_lines_to_first_key(b: &mut Bench<Hamlib>, n: usize) -> (Vec<u64>, Vec<String>) {
+    for _ in 0..n {
+        let _ = b.ticks(1);
+        if !b.radio.vfos.lock().unwrap().tx_at_key.is_empty() {
+            break;
+        }
     }
+    let at = b.radio.vfos.lock().unwrap().tx_at_key.clone();
+    let w = b.radio.sent();
+    let key = w
+        .iter()
+        .position(|l| l == "T 1" || l.starts_with("b "))
+        .unwrap_or(w.len());
+    let split = w[..key]
+        .iter()
+        .filter(|l| l.starts_with('S') || *l == "s ?")
+        .cloned()
+        .collect();
+    (at, split)
 }
 
-/// ⛔ A LATE START RIGHT AFTER CONNECTING TURNS THE SPLIT OFF AT THE KEY. Fake It and None on 12 m,
-/// the radio left in its 10 m split, Call CQ 2 s into this station's own slot on the first tick:
-/// nothing could go while receiving, so the key's own tick turns split off, confirmed, before it
-/// keys, and the radio transmits on 12 m.
-#[test]
-fn fake_it_and_none_turn_a_left_split_off_at_a_late_start_key() {
-    for split in [SplitMode::FakeIt, SplitMode::None] {
-        let engine = engine_at(split, Tier::Ft8, 24.915, "12m", 1958.0);
-        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
-        b.t = b.slot + 2_000.0;
-        b.call_cq_now();
-        let (at, before) = first_key_of(&mut b, 100);
-        assert_eq!(
-            at.first(),
-            Some(&FT8_12M_DIAL),
-            "{split:?}: keyed off 12 m: {before:?}"
-        );
-        assert!(
-            before.iter().any(|l| l == "S 0 VFOA"),
-            "{split:?}: keyed with split not turned off: {before:?}"
-        );
-    }
+/// How a key is asked for in these scenes: a slot over at the first own boundary, a late start
+/// 2 s into this station's own slot right after connecting, Tune, and the operator's PTT.
+#[derive(Clone, Copy, Debug)]
+enum KeyAsk {
+    SlotOver,
+    LateStart,
+    Tune,
+    Ptt,
 }
 
-/// ⛔ …AND NEITHER DO TUNE OR THE PTT, right after connecting, before anything has gone while the
-/// station receives: split off first, then the key, on 12 m.
-#[test]
-fn fake_it_and_none_turn_a_left_split_off_before_a_tune_or_the_ptt() {
-    type Press = fn(&mut Engine);
-    let presses: [(&str, Press); 2] =
-        [("Tune", |e| e.set_tune(true)), ("PTT", |e| e.set_ptt(true))];
-    for split in [SplitMode::FakeIt, SplitMode::None] {
-        for (what, press) in presses {
-            let engine = engine_at(split, Tier::Ft8, 24.915, "12m", 1958.0);
-            let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
-            {
-                let mut e = b.engine.lock().unwrap();
-                e.set_tx_enabled(true);
-                press(&mut e);
+const KEY_ASKS: [KeyAsk; 4] = [
+    KeyAsk::SlotOver,
+    KeyAsk::LateStart,
+    KeyAsk::Tune,
+    KeyAsk::Ptt,
+];
+
+/// A station on 12 m in FT8 at 1958 Hz, Split Operation `split`, the radio's own split `own_split`,
+/// asking for a key as `ask` says, and the ticks to give it.
+fn key_ask_bench(split: SplitMode, own_split: Option<u64>, ask: KeyAsk) -> (Bench<Hamlib>, usize) {
+    let engine = match ask {
+        KeyAsk::SlotOver => cq_engine_at(split, Tier::Ft8, 24.915, "12m", 1958.0),
+        _ => engine_at(split, Tier::Ft8, 24.915, "12m", 1958.0),
+    };
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, own_split);
+    let n = match ask {
+        KeyAsk::SlotOver => 1_500,
+        KeyAsk::LateStart => {
+            b.t = b.slot + 2_000.0;
+            b.call_cq_now();
+            100
+        }
+        KeyAsk::Tune | KeyAsk::Ptt => {
+            let mut e = b.engine.lock().unwrap();
+            e.set_tx_enabled(true);
+            if matches!(ask, KeyAsk::Tune) {
+                e.set_tune(true);
+            } else {
+                e.set_ptt(true);
             }
-            let (at, before) = first_key_of(&mut b, 50);
-            assert_eq!(
-                at.first(),
-                Some(&FT8_12M_DIAL),
-                "{split:?}, {what}: keyed off 12 m: {before:?}"
-            );
+            50
+        }
+    };
+    (b, n)
+}
+
+/// ⭐ SPLIT OPERATION NONE SENDS NOTHING ABOUT SPLIT, AS WSJT-X. The radio left in its 10 m split,
+/// Nexus on 12 m with Split Operation None: a slot over, a late start, Tune and the PTT each key
+/// with no split write and no split read before them, and the radio transmits from where it is
+/// set to, its VFO B, exactly as WSJT-X 3.0.2 would (the operator's ruling, reversing the split
+/// off before the key that 1.25.1 added).
+#[test]
+fn none_sends_nothing_about_split_and_keys() {
+    for ask in KEY_ASKS {
+        let (mut b, n) = key_ask_bench(SplitMode::None, Some(STALE_10M_VFO_B), ask);
+        let (at, split) = split_lines_to_first_key(&mut b, n);
+        assert_eq!(split, Vec::<String>::new(), "{ask:?}: split sent or read");
+        assert_eq!(
+            at.first(),
+            Some(&STALE_10M_VFO_B),
+            "{ask:?}: not keyed where the radio transmits"
+        );
+        let e = b.engine.lock().unwrap();
+        assert!(e.tx_enabled(), "{ask:?}: TX halted");
+        assert_eq!(
+            e.snapshot().radio.slot_key_refused,
+            None,
+            "{ask:?}: refused"
+        );
+    }
+}
+
+/// ⛔ FAKE IT REFUSES THE KEY WHEN THE RADIO'S SPLIT READS ON, AND WRITES NOTHING ABOUT SPLIT. The
+/// radio left in its 10 m split, Nexus on 12 m with Fake It: its split is read (`s`), it says on,
+/// and nothing keys: not a slot over, a late start, Tune or the PTT. A refused over stops TX and
+/// says the radio's split is on, as WSJT-X's "Emulated split mode requires rig to be in simplex
+/// mode" stops it (`EmulateSplitTransceiver.cpp:50-53`). No split off is sent.
+#[test]
+fn fake_it_refuses_a_key_when_the_split_reads_on() {
+    for ask in KEY_ASKS {
+        let (mut b, n) = key_ask_bench(SplitMode::FakeIt, Some(STALE_10M_VFO_B), ask);
+        let _ = b.ticks(n);
+        let w = b.radio.sent();
+        assert!(!w.iter().any(|l| l == "T 1"), "{ask:?}: keyed: {w:?}");
+        assert!(
+            !w.iter().any(|l| l.starts_with('S')),
+            "{ask:?}: split written: {w:?}"
+        );
+        assert!(
+            w.iter().any(|l| l == "s ?"),
+            "{ask:?}: premise: split read: {w:?}"
+        );
+        assert!(
+            b.radio.vfos.lock().unwrap().split,
+            "{ask:?}: split turned off"
+        );
+        if matches!(ask, KeyAsk::Tune | KeyAsk::Ptt) {
+            let line = b.engine.lock().unwrap().snapshot().radio.audio_error;
             assert!(
-                before.iter().any(|l| l == "S 0 VFOA"),
-                "{split:?}, {what}: keyed with split not turned off: {before:?}"
+                line.as_deref()
+                    .is_some_and(|w| w.contains("Fake It") && w.contains("turn SPLIT off")),
+                "{ask:?}: the PTT line does not say the radio's SPLIT is on: {line:?}"
+            );
+        }
+        if matches!(ask, KeyAsk::SlotOver | KeyAsk::LateStart) {
+            let e = b.engine.lock().unwrap();
+            assert!(!e.tx_enabled(), "{ask:?}: TX still on");
+            let refused = e
+                .snapshot()
+                .radio
+                .slot_key_refused
+                .expect("nothing says why the over was not sent");
+            assert!(
+                refused.split_failed && refused.split_reads_on,
+                "{ask:?}: not told as the radio's split on: {refused:?}"
             );
         }
     }
 }
 
-/// ⛔ A BAND CHANGE TURNS SPLIT OFF AGAIN. Fake It on 10 m, a first over; the radio is then put back
-/// in split with VFO B on 10 m (its own SPLIT key) and the band changes to 12 m: split off goes
-/// again before the 12 m over keys, which goes out on 12 m.
+/// ⭐ FAKE IT KEYS WHEN THE RADIO'S SPLIT READS OFF, AND WRITES NOTHING ABOUT SPLIT. The radio out
+/// of split, Nexus on 12 m with Fake It: the split is read (`s`) before the key, it says off, and a
+/// slot over, a late start, Tune and the PTT each key from VFO A with no split write.
 #[test]
-fn fake_it_turns_split_off_again_after_a_band_change() {
+fn fake_it_reads_the_split_off_and_keys() {
+    for ask in KEY_ASKS {
+        let (mut b, n) = key_ask_bench(SplitMode::FakeIt, None, ask);
+        let (at, split) = split_lines_to_first_key(&mut b, n);
+        assert_eq!(split, ["s ?"], "{ask:?}: split lines before the key");
+        let at = at.first().copied();
+        assert!(
+            at.is_some_and(|hz| crate::rig::tuning::same_named_band(hz, FT8_12M_DIAL)),
+            "{ask:?}: not keyed on 12 m: {at:?}"
+        );
+        assert_eq!(
+            b.engine.lock().unwrap().snapshot().radio.slot_key_refused,
+            None,
+            "{ask:?}: refused"
+        );
+    }
+}
+
+/// ⭐ FAKE IT KEYS WHEN THE RADIO'S SPLIT CANNOT BE READ, AND STOPS ASKING, AS WSJT-X. WSJT-X's poll
+/// takes any answer to the split read but `RIG_OK` as "can't do on this rig", carries on as it last
+/// saw the split and never asks again (`HamlibTransceiver.cpp:1152-1159`). Fake It on 12 m, the
+/// radio out of split, its split read answered "the rig did not answer" (`RPRT -5`), or "not
+/// available" (`RPRT -11`): two overs both key, the split is read once, and nothing about split is
+/// written.
+#[test]
+fn fake_it_keys_when_the_split_cannot_be_read_and_stops_asking() {
+    for (what, rprt) in [("RPRT -5", -5), ("RPRT -11", -11)] {
+        let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
+        b.radio.vfos.lock().unwrap().split_read_rprt = Some(rprt);
+        let overs = b.overs(2);
+        assert!(
+            overs.iter().all(|o| o.key.iter().any(|l| l == "T 1")),
+            "{what}: an over not keyed: {overs:?}"
+        );
+        let w = b.radio.sent();
+        assert!(
+            !w.iter().any(|l| l.starts_with('S')),
+            "{what}: split written: {w:?}"
+        );
+        let reads = w.iter().filter(|l| *l == "s ?").count();
+        assert_eq!(reads, 1, "{what}: split read {reads} times: {w:?}");
+        let e = b.engine.lock().unwrap();
+        assert!(e.tx_enabled(), "{what}: TX halted");
+        assert_eq!(e.snapshot().radio.slot_key_refused, None, "{what}: refused");
+    }
+}
+
+/// ⭐ …AND A SPLIT READ THAT DOES NOT ANSWER IN TIME KEYS TOO. Fake It on 12 m, the radio out of
+/// split, its split read answered 1 s late behind a link that waits 300 ms: the over keys, as on a
+/// split that cannot be read, and nothing about split is written.
+#[test]
+fn fake_it_keys_when_the_split_read_times_out() {
+    let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
+    b.rig.test_reply_deadline_ms = Some(300);
+    b.radio.vfos.lock().unwrap().split_read_delay_ms = 1_000;
+    let (at, split) = split_lines_to_first_key(&mut b, 1_500);
+    assert!(
+        split.iter().all(|l| l == "s ?") && !split.is_empty(),
+        "split lines before the key: {split:?}"
+    );
+    let at = at.first().copied();
+    assert!(
+        at.is_some_and(|hz| crate::rig::tuning::same_named_band(hz, FT8_12M_DIAL)),
+        "not keyed on 12 m: {at:?}"
+    );
+    assert_eq!(
+        b.engine.lock().unwrap().snapshot().radio.slot_key_refused,
+        None,
+        "refused"
+    );
+}
+
+/// ⛔ A SPLIT LAST READ ON STAYS ON WHEN THE NEXT READ FAILS, AS WSJT-X KEEPS IT
+/// (`HamlibTransceiver.cpp:1157`, "just report how we see it"). Fake It on 12 m, the radio in its
+/// 10 m split: the over is refused; then its split read stops answering (`RPRT -5`) and the
+/// operator calls CQ again: nothing keys, and nothing about split is written.
+#[test]
+fn fake_it_a_split_read_on_then_unreadable_keys_nothing() {
+    let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+    let _ = b.ticks(1_500);
+    assert!(
+        !b.engine.lock().unwrap().tx_enabled(),
+        "premise: the first over refused"
+    );
+    b.radio.vfos.lock().unwrap().split_read_rprt = Some(-5);
+    b.call_cq_now();
+    let _ = b.ticks(1_500);
+    let w = b.radio.sent();
+    assert!(!w.iter().any(|l| l == "T 1"), "keyed: {w:?}");
+    assert!(
+        !w.iter().any(|l| l.starts_with('S')),
+        "split written: {w:?}"
+    );
+    assert!(b.radio.vfos.lock().unwrap().tx_at_key.is_empty(), "keyed");
+}
+
+/// ⛔ FAKE IT READS THE SPLIT AGAIN AFTER A BAND CHANGE. Fake It on 10 m, a first over keyed; the
+/// radio is then put in split with VFO B on 10 m (its own SPLIT key) and the band changes to 12 m:
+/// the split is read again, says on, and the 12 m over keys nothing.
+#[test]
+fn fake_it_reads_the_split_again_after_a_band_change() {
     let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 28.074, "10m", 1958.0);
     let mut b = hamlib_bench_on(engine, FT8_10M_DIAL, None);
     let _ = b.overs(1);
+    assert_eq!(
+        b.radio.vfos.lock().unwrap().tx_at_key.len(),
+        1,
+        "premise: the 10 m over keyed"
+    );
     {
         let mut v = b.radio.vfos.lock().unwrap();
         v.split = true;
@@ -5653,15 +5825,16 @@ fn fake_it_turns_split_off_again_after_a_band_change() {
     b.radio.peer.lines.lock().unwrap().clear();
     b.engine.lock().unwrap().set_frequency(24.915, "12m", "USB");
     b.call_cq_now();
-    let (at, before) = first_key_of(&mut b, 1_600);
-    assert_eq!(
-        at.first(),
-        Some(&FT8_12M_DIAL),
-        "keyed off 12 m: {before:?}"
-    );
+    let _ = b.ticks(1_600);
+    let w = b.radio.sent();
     assert!(
-        before.iter().any(|l| l == "S 0 VFOA"),
-        "keyed with split not turned off after the band change: {before:?}"
+        !w.iter().any(|l| l == "T 1"),
+        "keyed after the band change: {w:?}"
+    );
+    assert!(w.iter().any(|l| l == "s ?"), "split not read again: {w:?}");
+    assert!(
+        !w.iter().any(|l| l.starts_with('S')),
+        "split written: {w:?}"
     );
 }
 
@@ -5694,273 +5867,32 @@ fn fake_it_and_none_never_touch_the_split_off_the_digital_screens() {
     }
 }
 
-/// ⛔ A SPLIT OFF THE RADIO NEVER ANSWERS KEYS NOTHING, AND SAYS WHY. Fake It on 12 m, the radio
-/// left in its 10 m split: one that answers every split command with Hamlib's "the rig did not
-/// answer" (`RPRT -5`), and a link that answers none in time at all. The over keys nothing, TX
-/// stops, and the refused key's line says it was the split.
+/// ⛔ A RAW READ KEEPS FAKE IT'S SPLIT READ. The TX ALC poll (`RM4;`) after every over on an FTDX10,
+/// the scope's span read every few seconds: none of them can put the radio in split, so the split
+/// is not read again for them. Four Fake It overs with the ALC read between each read it once.
 #[test]
-fn no_answer_to_split_off_keys_nothing() {
-    for (what, no_answer) in [("RPRT -5", true), ("no answer in time", false)] {
-        let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
-        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
-        if no_answer {
-            b.radio.vfos.lock().unwrap().split_no_answer = true;
-        } else {
-            b.rig.test_reply_deadline_ms = Some(300);
-            b.radio.vfos.lock().unwrap().split_write_delay_ms = 1_000;
-        }
-        // Connected 2 s before this station's own slot: the key's own split off decides.
-        b.t = b.slot - 2_000.0;
-        let w = b.ticks(200);
-        assert!(!w.iter().any(|l| l == "T 1"), "{what}: keyed: {w:?}");
-        assert!(
-            w.iter().any(|l| l == "S 0 VFOA"),
-            "{what}: premise: split off asked: {w:?}"
-        );
-        let e = b.engine.lock().unwrap();
-        assert!(!e.tx_enabled(), "{what}: TX still on");
-        let refused = e
-            .snapshot()
-            .radio
-            .slot_key_refused
-            .expect("nothing says why the over was not sent");
-        assert!(
-            refused.split_failed,
-            "{what}: not told as the split: {refused:?}"
-        );
-    }
-}
-
-/// ⭐ A SPLIT OFF THE RADIO DID NOT ANSWER IS READ BACK ONCE, AND ONLY A READ "OFF" KEYS. Fake It
-/// and None on 12 m, every split command answered with Hamlib's "the rig did not answer"
-/// (`RPRT -5`), as a laggy remote-rig link does now and then. The radio's split is read once
-/// (`s`): off keys the over from VFO A; on, or a read that gets no answer either, keys nothing,
-/// stops TX and says the radio did not answer split off. Nothing keys without a read "off", and
-/// only a native read counts: a rig whose split read is not native is not read at all. A read "on"
-/// says so (`split_off_reads_on`), so the operator is told to turn SPLIT off on the radio, not to
-/// check a CAT link that answered; every other refusal here keeps the no-answer message.
-#[test]
-fn unanswered_split_off_is_read_back_once() {
-    for split in [SplitMode::FakeIt, SplitMode::None] {
-        for (what, own_split, native, read_answers, keys) in [
-            ("the read says off", None, true, true, true),
-            ("the read says on", Some(STALE_10M_VFO_B), true, true, false),
-            ("the read not answered", None, true, false, false),
-            ("a read that is not native", None, false, true, false),
-        ] {
-            let what = format!("{split:?}, {what}");
-            let engine = cq_engine_at(split, Tier::Ft8, 24.915, "12m", 1958.0);
-            let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, own_split);
-            {
-                let mut v = b.radio.vfos.lock().unwrap();
-                v.split_no_answer = true;
-                v.split_read_no_answer = !read_answers;
-                v.split_read_native = native;
-            }
-            // Connected 2 s before this station's own slot: the key's own split off decides.
-            b.t = b.slot - 2_000.0;
-            let before = b.radio.sent().len();
-            let _ = b.ticks(200);
-            // Every line, the reads (`s ?`) among them.
-            let w = b.radio.sent()[before..].to_vec();
-            let off = w
-                .iter()
-                .position(|l| l == "S 0 VFOA")
-                .unwrap_or_else(|| panic!("{what}: premise: split off asked: {w:?}"));
-            // Up to the key, or to the next split write (a refused over's own teardown after it).
-            let to_key = w[off + 1..]
-                .iter()
-                .take_while(|l| *l != "T 1" && !l.starts_with('S'));
-            let reads = to_key.filter(|l| *l == "s ?").count();
-            let once = usize::from(native);
-            assert_eq!(reads, once, "{what}: split read {reads} times: {w:?}");
-            let e = b.engine.lock().unwrap();
-            let refused = e.snapshot().radio.slot_key_refused;
-            if keys {
-                assert!(w.iter().any(|l| l == "T 1"), "{what}: not keyed: {w:?}");
-                assert!(e.tx_enabled(), "{what}: TX halted");
-                assert_eq!(refused, None, "{what}: refused");
-                let v = b.radio.vfos.lock().unwrap();
-                assert_eq!(
-                    v.tx_at_key.first(),
-                    Some(&FT8_12M_DIAL),
-                    "{what}: keyed off VFO A"
-                );
-            } else {
-                assert!(!w.iter().any(|l| l == "T 1"), "{what}: keyed: {w:?}");
-                assert!(!e.tx_enabled(), "{what}: TX still on");
-                let refused = refused.expect("nothing says why the over was not sent");
-                assert!(
-                    refused.split_failed && refused.split_off_unanswered,
-                    "{what}: not told as the unanswered split off: {refused:?}"
-                );
-                assert_eq!(
-                    refused.split_off_reads_on,
-                    native && read_answers && own_split.is_some(),
-                    "{what}: told as the wrong one of split reads on / no answer: {refused:?}"
-                );
-            }
-        }
-    }
-}
-
-/// ⭐ A SPLIT OFF THE RADIO ANSWERS IS NOT READ BACK. None on 12 m, the radio taking split off:
-/// split off goes before the key and the over keys with no split read between them, as before.
-#[test]
-fn answered_split_off_is_not_read_back() {
-    for split in [SplitMode::FakeIt, SplitMode::None] {
-        let engine = cq_engine_at(split, Tier::Ft8, 24.915, "12m", 1958.0);
-        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
-        b.t = b.slot - 2_000.0;
-        let before = b.radio.sent().len();
-        let _ = b.ticks(200);
-        let w = b.radio.sent()[before..].to_vec();
-        let off = w
-            .iter()
-            .position(|l| l == "S 0 VFOA")
-            .unwrap_or_else(|| panic!("{split:?}: premise: split off asked: {w:?}"));
-        let key = w
-            .iter()
-            .position(|l| l == "T 1")
-            .unwrap_or_else(|| panic!("{split:?}: not keyed: {w:?}"));
-        let reads = w[off..key].iter().filter(|l| *l == "s ?").count();
-        assert_eq!(reads, 0, "{split:?}: split read before the key: {w:?}");
-    }
-}
-
-/// ⛔ THE SPLIT READ-BACK NEVER RUNS WHILE THE RADIO MAY BE TRANSMITTING. A split off that gets
-/// no answer while a key is up is refused at once, with no read: no read can hold up an unkey.
-/// The control: the same rig, unkeyed, reads the split back and takes its "off".
-#[test]
-fn split_off_read_back_never_while_keyed() {
-    let engine = engine_at(SplitMode::None, Tier::Ft8, 24.915, "12m", 1958.0);
+fn a_raw_read_keeps_the_split_read_off() {
+    let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
     let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
-    {
-        let mut v = b.radio.vfos.lock().unwrap();
-        v.split_no_answer = true;
-        v.split_read_native = true;
-    }
-    b.rig.keyed = true;
-    let before = b.radio.sent().len();
-    assert!(b.rig.turn_split_off().is_err(), "keyed: split off taken");
-    let sent = b.radio.sent()[before..].to_vec();
-    assert_eq!(sent, ["S 0 VFOA"], "keyed: more than the split off sent");
-    assert!(!b.rig.split_off_confirmed, "keyed: split off confirmed");
-
-    b.rig.keyed = false;
-    let before = b.radio.sent().len();
-    assert!(
-        b.rig.turn_split_off().is_ok(),
-        "control: the read-back did not key"
-    );
-    let sent = b.radio.sent()[before..].to_vec();
-    assert_eq!(
-        sent,
-        ["S 0 VFOA", "\\dump_caps ?", "s ?"],
-        "control: no read-back"
-    );
-    assert!(
-        b.rig.split_off_confirmed,
-        "control: split off not confirmed"
-    );
-}
-
-/// ⛔ WHETHER THE SPLIT READ IS NATIVE IS ASKED AGAIN ON A NEW CONNECTION. A rigctld restarted
-/// at the same address may now drive another model, whose split read is emulated or a cache stub:
-/// the last connection's "native" must not let its read "off" key. On one connection the answer
-/// is kept (the second unanswered split off reads with no `\dump_caps`); after a reconnect it is
-/// asked again, and the new rig's "not native" refuses with no read.
-#[test]
-fn split_read_native_is_asked_again_after_a_reconnect() {
-    let engine = engine_at(SplitMode::None, Tier::Ft8, 24.915, "12m", 1958.0);
-    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
-    {
-        let mut v = b.radio.vfos.lock().unwrap();
-        v.split_no_answer = true;
-        v.split_read_native = true;
-    }
-    for (what, sent_then) in [
-        ("first", &["S 0 VFOA", "\\dump_caps ?", "s ?"][..]),
-        ("same connection", &["S 0 VFOA", "s ?"][..]),
-    ] {
-        let before = b.radio.sent().len();
-        assert!(b.rig.turn_split_off().is_ok(), "{what}: read off not taken");
-        let sent = b.radio.sent()[before..].to_vec();
-        assert_eq!(sent, sent_then, "{what}: lines sent");
-    }
-
-    b.rig.reconnect_for_test();
-    b.radio.vfos.lock().unwrap().split_read_native = false;
-    let before = b.radio.sent().len();
-    assert!(
-        b.rig.turn_split_off().is_err(),
-        "after a reconnect: the old connection's native read keyed"
-    );
-    let sent = b.radio.sent()[before..].to_vec();
-    assert_eq!(
-        sent,
-        ["S 0 VFOA", "\\dump_caps ?"],
-        "after a reconnect: capability not asked again"
-    );
-    assert!(!b.rig.split_off_confirmed, "after a reconnect: confirmed");
-}
-
-/// ⭐ A RADIO THAT REFUSES SPLIT OFF KEYS AS BEFORE, ASKED ONCE PER CONNECTION. Fake It and None on
-/// 12 m, the radio refusing every split off with an error code (`RPRT -9`): it cannot control
-/// split, so the overs key as they always did, and split off is asked once on the connection, not
-/// before every over. (Its split, if any, is the radio's own: Nexus could not have changed it.)
-#[test]
-fn a_rejected_split_off_still_keys_logged_once() {
-    for split in [SplitMode::FakeIt, SplitMode::None] {
-        let engine = cq_engine_at(split, Tier::Ft8, 24.915, "12m", 1958.0);
-        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
-        b.radio.vfos.lock().unwrap().refuse_split_off = true;
-        let _ = b.overs(2);
-        let asked = writes_of(&b.radio)
-            .iter()
-            .filter(|l| *l == "S 0 VFOA")
-            .count();
-        assert_eq!(asked, 1, "{split:?}: split off asked {asked} times");
-        let e = b.engine.lock().unwrap();
-        assert!(e.tx_enabled(), "{split:?}: TX halted");
-        assert_eq!(
-            e.snapshot().radio.slot_key_refused,
-            None,
-            "{split:?}: refused"
-        );
-    }
-}
-
-/// ⛔ A RAW READ KEEPS SPLIT OFF CONFIRMED. The TX ALC poll (`RM4;`) after every over on an FTDX10,
-/// the scope's span read every few seconds: none of them can put the radio in split, so split off
-/// is not sent again for them. Four None overs with the ALC read between each send split off once.
-#[test]
-fn a_raw_read_keeps_split_off_confirmed() {
-    let engine = engine_at(SplitMode::None, Tier::Ft8, 24.915, "12m", 1958.0);
-    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
-    b.rig.turn_split_off().unwrap();
-    assert!(b.rig.split_off_confirmed, "premise");
-    let _ = b.rig.send_raw("RM4;");
-    assert!(b.rig.split_off_confirmed, "a raw read forgot split off");
-
-    let engine = cq_engine_at(SplitMode::None, Tier::Ft8, 24.915, "12m", 1958.0);
-    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
     let _ = b.overs(1);
     for _ in 0..3 {
         let _ = b.rig.send_raw("RM4;");
         b.slot = (b.t / 30_000.0).ceil() * 30_000.0;
         let _ = b.overs(1);
     }
-    let n = writes_of(&b.radio)
-        .iter()
-        .filter(|l| *l == "S 0 VFOA")
-        .count();
-    assert_eq!(n, 1, "split off sent {n} times in 4 overs");
+    let w = b.radio.sent();
+    assert_eq!(
+        b.radio.vfos.lock().unwrap().tx_at_key.len(),
+        4,
+        "premise: four overs keyed: {w:?}"
+    );
+    let n = w.iter().filter(|l| *l == "s ?").count();
+    assert_eq!(n, 1, "split read {n} times in 4 overs: {w:?}");
 }
 
 /// ⛔ A CLUSTER SPLIT-ON-WORK OWNS VFO B, AND FAKE IT LEAVES IT ON. Fake It on 12 m with a spot's
-/// SPLIT-on-Work to 24.920 MHz: the split goes to the radio, and Fake It never turns it off; the
-/// over goes out of VFO B, where the spot asked.
+/// SPLIT-on-Work to 24.920 MHz: the split goes to the radio, and Fake It never turns it off nor
+/// refuses for it; the over goes out of VFO B, where the spot asked.
 #[test]
 fn fake_it_leaves_a_cluster_split_on_work_on() {
     let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
@@ -5983,38 +5915,40 @@ fn fake_it_leaves_a_cluster_split_on_work_on() {
     );
 }
 
-/// ⛔ STOP TX DURING A SLOW SPLIT OFF KEYS NOTHING: at a slot over's key, before a Tune and before
-/// the PTT. None on 12 m, the radio left in its 10 m split and 600 ms to answer each split command,
-/// Stop TX pressed 100 ms into the split off: no key follows.
+/// Every split write the radio was sent before its first key, and where that key went out.
+fn first_key_of(b: &mut Bench<Hamlib>, n: usize) -> (Vec<u64>, Vec<String>) {
+    keyed_after(b, n)
+}
+
+/// ⛔ STOP TX DURING A SLOW SPLIT READ KEYS NOTHING: at a slot over's key, before a Tune and before
+/// the PTT. Fake It on 12 m, the radio out of split and 600 ms to answer its split read, Stop TX
+/// pressed 100 ms into the read: no key follows.
 #[test]
-fn stop_tx_during_a_slow_split_off_keys_nothing() {
-    type Press = fn(&mut Engine);
-    let cases: [(&str, Press, bool); 3] = [
-        ("a slot over", |_| {}, true),
-        ("Tune", |e| e.set_tune(true), false),
-        ("the PTT", |e| e.set_ptt(true), false),
-    ];
-    for (what, press, slot) in cases {
-        let engine = if slot {
-            cq_engine_at(SplitMode::None, Tier::Ft8, 24.915, "12m", 1958.0)
-        } else {
-            engine_at(SplitMode::None, Tier::Ft8, 24.915, "12m", 1958.0)
+fn stop_tx_during_a_slow_split_read_keys_nothing() {
+    for ask in [KeyAsk::SlotOver, KeyAsk::Tune, KeyAsk::Ptt] {
+        let engine = match ask {
+            KeyAsk::SlotOver => cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0),
+            _ => engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0),
         };
-        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
         b.rig.test_reply_deadline_ms = Some(2_000);
-        b.radio.vfos.lock().unwrap().split_write_delay_ms = 600;
+        b.radio.vfos.lock().unwrap().split_read_delay_ms = 600;
         b.t = b.slot - 2_000.0;
         {
             let mut e = b.engine.lock().unwrap();
             e.set_tx_enabled(true);
-            press(&mut e);
+            match ask {
+                KeyAsk::Tune => e.set_tune(true),
+                KeyAsk::Ptt => e.set_ptt(true),
+                _ => {}
+            }
         }
         let engine = b.engine.clone();
         let stop = engine.lock().unwrap().stop_tx_handle();
         let lines = b.radio.peer.lines.clone();
         let presser = std::thread::spawn(move || {
             let t0 = std::time::Instant::now();
-            while !lines.lock().unwrap().iter().any(|l| l == "S 0 VFOA") {
+            while !lines.lock().unwrap().iter().any(|l| l == "s") {
                 if t0.elapsed() > std::time::Duration::from_secs(20) {
                     return false;
                 }
@@ -6031,24 +5965,25 @@ fn stop_tx_during_a_slow_split_off_keys_nothing() {
             n += 1;
         }
         let _ = b.ticks(10);
-        assert!(presser.join().unwrap(), "{what}: premise: split off asked");
+        assert!(presser.join().unwrap(), "{ask:?}: premise: split read");
         let w = writes_of(&b.radio);
         assert!(
             !w.iter().any(|l| l == "T 1"),
-            "{what}: keyed after Stop TX: {w:?}"
+            "{ask:?}: keyed after Stop TX: {w:?}"
         );
     }
 }
 
-/// ⛔ COMING BACK TO THE DIGITAL SCREENS FROM ANY OTHER SCREEN TURNS SPLIT OFF AGAIN, not only from
-/// CW or Phone: Fake It on 12 m, split off confirmed; on the RTTY screen the radio is put in split
-/// (its own SPLIT key); back on the FT screens, split off goes again before the over keys, on 12 m.
+/// ⛔ COMING BACK TO THE DIGITAL SCREENS FROM ANY OTHER SCREEN READS THE SPLIT AGAIN, not only from
+/// CW or Phone: Fake It on 12 m, split read off; on the RTTY screen the radio is put in split (its
+/// own SPLIT key); back on the FT screens, the split is read again, says on, and the over keys
+/// nothing.
 #[test]
-fn coming_back_from_the_rtty_screen_turns_split_off_again() {
+fn coming_back_from_the_rtty_screen_reads_the_split_again() {
     let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
     let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
     let _ = b.ticks(100);
-    assert!(b.rig.split_off_confirmed, "premise: split off confirmed");
+    assert!(b.rig.split_off_confirmed, "premise: split read off");
     b.engine.lock().unwrap().set_operating_mode("rtty", false);
     let _ = b.ticks(10);
     {
@@ -6064,14 +5999,36 @@ fn coming_back_from_the_rtty_screen_turns_split_off_again() {
         e.set_frequency(24.915, "12m", "USB");
     }
     b.call_cq_now();
-    let (at, before) = first_key_of(&mut b, 1_600);
-    assert_eq!(
-        at.first(),
-        Some(&FT8_12M_DIAL),
-        "keyed off 12 m: {before:?}"
-    );
+    let _ = b.ticks(1_600);
+    let w = b.radio.sent();
     assert!(
-        before.iter().any(|l| l == "S 0 VFOA"),
-        "keyed with split not turned off after coming back: {before:?}"
+        !w.iter().any(|l| l == "T 1"),
+        "keyed after coming back: {w:?}"
     );
+    assert!(w.iter().any(|l| l == "s ?"), "split not read again: {w:?}");
+    assert!(
+        !w.iter().any(|l| l.starts_with('S')),
+        "split written: {w:?}"
+    );
+}
+
+/// ⛔ FAKE IT'S SPLIT READ NEVER RUNS WHILE THE RADIO MAY BE TRANSMITTING: no read may hold up an
+/// unkey. Keyed, nothing is sent and the split is taken as last seen (nothing seen yet: off); the
+/// control, unkeyed, reads it (on); keyed again, the "on" it last saw still refuses, with nothing
+/// sent.
+#[test]
+fn fake_it_split_read_never_while_keyed() {
+    let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+    for (what, keyed, reads_on, sent_then) in [
+        ("keyed, nothing seen", true, false, &[][..]),
+        ("control: unkeyed", false, true, &["s ?"][..]),
+        ("keyed, on last seen", true, true, &[][..]),
+    ] {
+        b.rig.keyed = keyed;
+        let before = b.radio.sent().len();
+        assert_eq!(b.rig.fake_it_split_reads_on(), reads_on, "{what}: refused");
+        let sent = b.radio.sent()[before..].to_vec();
+        assert_eq!(sent, sent_then, "{what}: lines sent");
+    }
 }

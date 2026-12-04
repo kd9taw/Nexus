@@ -1619,15 +1619,10 @@ pub struct SlotKeyRefused {
     /// is off after letting go of its own split. The UI says how to clear it. Absent otherwise.
     #[serde(default, skip_serializing_if = "is_false")]
     pub split_off_unconfirmed: bool,
-    /// With `split_failed`: the over was refused because the radio did not answer Split Operation
-    /// Fake It or None's split off, and its split did not read off either. The UI points to the
-    /// CAT link, not to Split Operation. Absent otherwise.
+    /// With `split_failed`: the over was refused because Split Operation Fake It read the radio's
+    /// split ON. The UI says to turn SPLIT off on the radio. Absent otherwise.
     #[serde(default, skip_serializing_if = "is_false")]
-    pub split_off_unanswered: bool,
-    /// With `split_off_unanswered`: the radio's split, read back, said ON. The UI says to turn
-    /// SPLIT off on the radio, not to check the CAT link, which answered. Absent otherwise.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub split_off_reads_on: bool,
+    pub split_reads_on: bool,
 }
 
 /// What a FlexRadio reports about its own tune carrier, while Nexus's Flex client tunes with it

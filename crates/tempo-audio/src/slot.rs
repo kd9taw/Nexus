@@ -500,14 +500,9 @@ pub(crate) struct SplitApply {
     /// confirm the radio's SPLIT is off, so the operator is told how to clear it, not to change
     /// Split Operation, which keys nothing either until it is cleared.
     pub split_off_unconfirmed: bool,
-    /// The refusal is Fake It or None's split off, which the radio did not answer, and its split
-    /// did not read off either ([`Rig::turn_split_off`]): the operator is pointed at the CAT link,
-    /// not at Split Operation, which is already the setting that sends it.
-    pub split_off_unanswered: bool,
-    /// With `split_off_unanswered`: the radio's split, read back, said ON
-    /// ([`Rig::split_off_reads_on`]): the operator is told to turn SPLIT off on the radio, not to
-    /// check the CAT link, which answered.
-    pub split_off_reads_on: bool,
+    /// The refusal is Fake It's: the radio's split reads ON ([`Rig::fake_it_split_reads_on`]), so
+    /// the operator is told to turn SPLIT off on the radio.
+    pub split_reads_on: bool,
     /// The refusal is a Stop TX pressed during the writes ([`tempo_app::engine::StopTx`]): nothing
     /// keys, and it is the stop's own halt, not a split the radio refused.
     pub stopped: bool,
@@ -575,8 +570,7 @@ pub(crate) fn apply_tx_dial_shift(eng: &mut Engine, rig: &mut Rig) -> SplitApply
         rig_split_engaged: false,
         refused: None,
         split_off_unconfirmed: false,
-        split_off_unanswered: false,
-        split_off_reads_on: false,
+        split_reads_on: false,
         stopped: false,
     };
     let shift = eng.take_tx_dial_shift();
@@ -607,27 +601,24 @@ pub(crate) fn apply_tx_dial_shift(eng: &mut Engine, rig: &mut Rig) -> SplitApply
             ..none
         };
     }
-    // ⛔ FAKE IT AND NONE TRANSMIT FROM THE ONE VFO, SO THE RADIO'S SPLIT GOES OFF FIRST. A radio
-    // still in a split it was left in (an earlier session, another program, its own SPLIT key)
-    // transmits from VFO B, on whatever band that is: on 10 m from a 12 m session. On the digital
-    // screens, unless the radio already confirmed split off on this connection
-    // ([`Rig::split_off_confirmed`]), `S 0 VFOA` goes before the key, and a radio that never
-    // answers it keys nothing; one that refuses it cannot control split and keys as before
-    // ([`Rig::turn_split_off`]). A cluster SPLIT-on-Work owns VFO B and is left alone; the CW and
-    // Phone screens' split is the operator's.
-    if eng.settings().split_mode != SplitMode::Rig
+    // ⛔ FAKE IT TRANSMITS FROM THE ONE VFO, SO A RADIO WHOSE SPLIT READS ON KEYS NOTHING, as
+    // WSJT-X 3.0.2's Fake It stops TX on it (`Transceiver/EmulateSplitTransceiver.cpp:50-53`). The
+    // split is read, never written: WSJT-X sends neither Fake It nor None any split command
+    // (`Transceiver/HamlibTransceiver.cpp:772-774`, `EmulateSplitTransceiver.cpp:36-40`). A split
+    // that cannot be read keys as last seen ([`Rig::fake_it_split_reads_on`]). Split Operation None
+    // reads and writes nothing about split, as WSJT-X: a radio left in split transmits from where
+    // it is set to (the operator's ruling, for WSJT-X parity). A cluster SPLIT-on-Work owns VFO B
+    // and is left alone; the CW and Phone screens' split is the operator's.
+    if eng.settings().split_mode == SplitMode::FakeIt
         && eng.settings().operating_mode == tempo_app::settings::OperatingMode::Digital
         && !eng.cluster_split_active()
-        && !rig.split_off_confirmed
+        && rig.fake_it_split_reads_on()
     {
-        if let Err(e) = rig.turn_split_off() {
-            return SplitApply {
-                refused: Some(format!("the radio did not answer split off ({e})")),
-                split_off_unanswered: true,
-                split_off_reads_on: rig.split_off_reads_on,
-                ..none
-            };
-        }
+        return SplitApply {
+            refused: Some("the radio's split reads on".to_string()),
+            split_reads_on: true,
+            ..none
+        };
     }
     // Rig split writes for every over on the digital screens, whatever the mode and the shift, and
     // for every over while Nexus holds the split (above).
@@ -1239,12 +1230,7 @@ pub fn slot_tx_phase(
         if let Some(why) = split.refused.as_ref().filter(|_| !split.stopped) {
             // The radio did not take the TX dial: no key, TX halted, and the split put back as
             // after any over (the native loop does it on its next idle tick).
-            eng.halt_tx_for_refused_split(
-                why,
-                split.split_off_unconfirmed,
-                split.split_off_unanswered,
-                split.split_off_reads_on,
-            );
+            eng.halt_tx_for_refused_split(why, split.split_off_unconfirmed, split.split_reads_on);
         }
         // ⛔ A STOP TX PRESSED DURING THE WRITES KEYS NOTHING, checked once more just before the
         // key ([`tempo_app::engine::StopTx`]); its own halt follows when the stop gets the engine.
