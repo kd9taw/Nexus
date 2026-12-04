@@ -13,7 +13,7 @@
 #
 # This file stays the source of truth and the thing to edit; the shim only guarantees it runs.
 #
-# SEVEN CHECKS, fail-closed (check 6 is the one deliberate exception — it advises):
+# EIGHT CHECKS, fail-closed (check 6 is the one deliberate exception — it advises):
 #   1. Wrong-remote guard: kd9taw/tempo is an UNRELATED repo — never push there.
 #   2. Release-tag gate: refs/tags/v* fires .github/workflows/release.yml, which builds and
 #      PUBLISHES a public GitHub Release. CLAUDE.md makes that maintainer-approval-gated per
@@ -30,6 +30,15 @@
 #      green one.                                 Override: NEXUS_ALLOW_UNVERIFIED_CI=<tag>
 #      That override is deliberately NOT a boolean. Its value must be the exact tag being
 #      pushed, so it cannot outlive the release it was set for the way a sticky =1 does.
+#     2c. …and a release-security scan must be on record for the EXACT commit the tag points
+#      at, with exit status 0. The record is a file in the git common dir (never in the tree,
+#      which is public): <common dir>/nexus-release-security/<full sha>, written by the
+#      release-security scan itself when it finishes on a clean tree. A missing record, a
+#      non-zero one (3 = the scan was incomplete) or one for a different commit refuses the
+#      push. It proves the scan RAN, completely, on that commit; judging its findings stays
+#      the release review's and the operator's, which is what approval (check 2) records.
+#                                                  Override: NEXUS_ALLOW_UNSCANNED=<tag>
+#      Not a boolean, for the same reason as 2b's override.
 #   3. Identity: author AND committer email on every outgoing commit must be the project's,
 #      or an identity named in .githooks/contributors. DEFAULT DENY — an unlisted identity
 #      still refuses the push. The maintainer's own non-project identity is denied FIRST,
@@ -63,6 +72,14 @@
 #      The blunt instrument, listed so it is discoverable here rather than only by reading
 #      the code. Prefer the override above: it leaves a record of what it let past, and this
 #      leaves none.
+#   8. Issue-closing keywords: a push to refs/heads/main may not add a commit whose message
+#      says Fixes/Closes/Resolves (any tense or case: fix, fixed, close, closed, resolve,
+#      resolved…) followed by #<number> or owner/repo#<number>. GitHub closes that issue the
+#      moment the commit reaches the default branch — before the operator has tested the fix
+#      or replied to the reporter — and it reads no negation: "does not close #81" closes #81.
+#      Only main is checked: train/* reaches main by fast-forward, so its commits are seen
+#      here when main is pushed. Refer to an issue as "(#N)" or "issue #N" instead.
+#                                                  Override: NEXUS_ALLOW_ISSUE_CLOSE=1
 #
 # WHY CHECK 4 IS PER-COMMIT: it used to scan only the endpoint diff, so content added and
 # then removed inside one pushed range was invisible to it. Pushing such a range publishes
@@ -215,6 +232,37 @@ while read -r _lref lsha rref rsha; do
       elif ! "$GATE" --ref "${rref#refs/tags/}" --sha "$tag_commit"; then
         echo "pre-push: the release tag was NOT pushed. Nothing is public." >&2
         exit 1
+      fi
+      # 2c. …AND a complete release-security scan is on record for that exact commit.
+      #
+      #     Neither approval nor green CI says the security assessment ran: that lived only as
+      #     a runbook step, and a step whose only trigger is somebody remembering is not a
+      #     gate. The scan writes the record
+      #     itself, keyed by the full SHA it scanned, so a scan of an earlier commit cannot
+      #     clear a later tag. Read from the git common dir, which every worktree shares and
+      #     no push carries. Fail-closed: an unreadable or empty record is not a pass.
+      tag_name="${rref#refs/tags/}"
+      if [ "${NEXUS_ALLOW_UNSCANNED:-}" = "$tag_name" ]; then
+        echo "pre-push: NEXUS_ALLOW_UNSCANNED=$tag_name — pushing with no release-security record." >&2
+      else
+        [ -n "$tag_commit" ] || tag_commit=$(git rev-parse --verify --quiet "$lsha^{commit}" || true)
+        [ -n "$tag_commit" ] || fail "could not resolve '$rref' ($lsha) to a commit — refusing rather than skipping the release-security check."
+        sec_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/nexus-release-security"
+        sec_rec="$sec_dir/$tag_commit"
+        sec_st=$(head -n1 "$sec_rec" 2>/dev/null || true)
+        if [ "$sec_st" != "0" ]; then
+          echo "pre-push: REFUSING to push release tag '$rref': no passing release-security scan" >&2
+          echo "pre-push: is on record for the commit it points at, $tag_commit." >&2
+          if [ -z "$sec_st" ]; then
+            echo "pre-push:   record: none at $sec_rec" >&2
+          else
+            echo "pre-push:   record: $sec_rec says '$sec_st' (3 = the scan was incomplete)" >&2
+          fi
+          echo "pre-push: run the release-security scan on a clean worktree at exactly that commit" >&2
+          echo "pre-push: (the release-security skill, step 1); it writes the record when it finishes." >&2
+          echo "pre-push: deliberate override:  NEXUS_ALLOW_UNSCANNED=$tag_name git push $remote $rref" >&2
+          exit 1
+        fi
       fi ;;
   esac
 
@@ -426,6 +474,30 @@ correctly dropped its own bullet), re-run with NEXUS_ALLOW_CHANGELOG_LOSS=1."
     elif [ "$st" = "2" ]; then
       fail "scripts/check-changelog-merges.mjs could not read this range (exit 2). Refusing
 rather than passing the check vacuously."
+    fi
+  fi
+
+  # 8. Issue-closing keywords on main — BLOCKS. See the header.
+  #
+  #    The pattern is GitHub's keyword list with an optional colon and an optional owner/repo
+  #    prefix, and the number must end there: "fixed #0d1117" (a colour) is not an issue
+  #    reference and must not trip. Measured over main's history when this was written: 20
+  #    message lines match (21 before the terminator, the extra one that colour), and each
+  #    is a closing reference by GitHub's keyword syntax, "does not close #132" included.
+  if [ "$rref" = "refs/heads/main" ] && [ "${NEXUS_ALLOW_ISSUE_CLOSE:-}" != "1" ]; then
+    CLOSE_RE='(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+([[:alnum:]_.-]+/[[:alnum:]_.-]+)?#[0-9]+([^[:alnum:]_]|$)'
+    hits=$(git log --format='@@@%H%n%B' "${rspec[@]}" 2>/dev/null \
+             | awk '/^@@@/ { c = substr($0, 4, 12); next } { print c ": " $0 }' \
+             | grep -aiE "$CLOSE_RE" || true)
+    if [ -n "$hits" ]; then
+      echo "pre-push: REFUSING to push to main: a commit message would make GitHub CLOSE an issue." >&2
+      printf '%s\n' "$hits" | head -10 | cut -c1-160 | sed 's/^/pre-push:   /' >&2
+      echo "pre-push: GitHub closes it the moment the commit lands on main, before the fix is" >&2
+      echo "pre-push: tested or the reporter answered, and it reads no negation." >&2
+      echo "pre-push: refer to the issue as '(#N)' or 'issue #N' instead. Rewording a commit" >&2
+      echo "pre-push: that is already on a pushed branch is a history rewrite: ask first." >&2
+      echo "pre-push: deliberate override:  NEXUS_ALLOW_ISSUE_CLOSE=1 git push $remote ..." >&2
+      exit 1
     fi
   fi
 
