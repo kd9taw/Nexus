@@ -26,9 +26,8 @@
 //! ## A listed device ([`vouch_listed`], [`sweep`])
 //!
 //! A device the service lists with a proof (`x-nexus-device-proof`) is checked here against the
-//! owner and the people invited, for exactly the keys the list names; while [`GRANTS_ON_SIGN_IN`]
-//! is on it is granted CONTROL on that alone (the 2026-10-23 sign-in decision), with a 15-minute transmit hold
-//! ([`TX_HOLD`]) unless the sign-in waives it, and an email to the owner. Each list the
+//! owner and the people invited, for exactly the keys the list names, and then waits for Approve at
+//! the shack ([`GRANTS_ON_SIGN_IN`] is off): a sign-in alone grants nothing. Each list the
 //! station hears sweeps the devices it keeps for the LAN: one the service no longer lists as
 //! approved is taken out, and its pin returned, before any LAN session is admitted.
 //!
@@ -50,26 +49,27 @@ use super::vault::{AccountKeys, AccountVault, DevicesHeld};
 /// The most of a service or issuer answer read.
 const ANSWER_LIMIT: usize = 16384;
 
-/// ⛔ A SIGN-IN GRANTS CONTROL, NOT TRANSMIT YET (the 2026-10-23 sign-in decision). Whether the station grants a device
-/// the service approved on its own sign-in (its owner's, or that of someone the station invited)
-/// what its role says, with no press at the shack, once its proof holds here
-/// (`Controller::grant_vouched`). On (since the 2026-10-23 sign-in decision built the full hold and email): a signed-in
-/// device of the account is admitted for CONTROL — it may connect, operate the receiver and hold
-/// station control — on both roads, LAN and internet, with no Approve press. Code pairing and an
-/// explicit Approve at the shack still work exactly as before (this is additive, not a
-/// replacement). The computer that signed in no longer waits for that Approve on its internet road
-/// (`crate::lan_client::account`).
+/// ⛔ A SIGN-IN ALONE GRANTS NOTHING: APPROVE AT THE SHACK (maintainer ruling 2026-12-03, "Approve at
+/// the shack"). Whether the station grants a device the service approved on its own sign-in (its
+/// owner's, or that of someone the station invited) control with no press at the shack, once its
+/// proof holds here (`Controller::grant_vouched`). OFF in every build: a new device of any kind — a
+/// browser, another computer, a phone — is checked here, shown at the shack waiting
+/// (`approveAtStation`), and becomes a trusted operator only after one Approve there
+/// (`Controller::grant_approved`), which gives it full control and pins it, with no transmit hold. The
+/// account's password alone never grants control. A computer on the station's own network is held to
+/// the same Approve (`super::lan::enrol`); a pairing code made at the shack is its own approval. The
+/// service closes it too ("close it centrally", the same day): it approves no device on a sign-in and
+/// lists one waiting, with its proof, so a station on an older Nexus that grants on a sign-in has
+/// nothing to grant. This switch, and the station's refusal to grant any device listed waiting, hold
+/// it here whatever a service says.
 ///
-/// TRANSMIT, though, is held: a device whose control came from a sign-in carries a 15-minute
-/// transmit hold ([`TX_HOLD`]) enforced at the engine's arming gate
-/// (`tempo_app::engine::Engine::remote_transmit_held`)— it may hold control and operate the
-/// receiver, but no transmit ARM starts until the window passes. Stop, and the off half of a
-/// switch, are never held. The hold is WAIVED for one Approved at the shack
-/// (`Controller::grant_approved`) and for one that enrols on the station's own network by its sign-in (`super::lan::enrol` records
-/// no hold — standing at the shack's LAN is the shack tap's equal). Adding a device by sign-in also
-/// notifies the station's owner by email, which the service sends (the station keeps no address);
-/// the provider secret is a credential gate the operator wires (gate 5).
-pub(crate) const GRANTS_ON_SIGN_IN: bool = true;
+/// From the 2026-10-23 sign-in decision until that ruling it was on: a sign-in was granted control
+/// at once, held from transmit for [`TX_HOLD`] (enforced at the engine's arming gate,
+/// `tempo_app::engine::Engine::remote_transmit_held`), and the owner was emailed. That branch is kept,
+/// and tested with the switch explicitly on, because devices granted by it before the update stay
+/// granted and stay under that hold, fail-closed (`operations::Authority::tx_held_for`), until
+/// Allow to transmit or an Approve at the shack waives it.
+pub(crate) const GRANTS_ON_SIGN_IN: bool = false;
 
 /// How long a device auto-granted control by a sign-in is held off transmit (the 2026-10-23 sign-in decision), from when
 /// the station first grants it. An ADDITIVE transmit guard: the engine refuses every arm within it

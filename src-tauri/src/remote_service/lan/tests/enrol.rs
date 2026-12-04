@@ -51,7 +51,15 @@ fn spki(name: &str) -> Vec<u8> {
     tempo_stream::protocol::hex_bytes(&key(name)).unwrap()
 }
 
-/// What a station bound to the fixture's owner keeps, with `invites`.
+/// The fixture computer's internet road key as the room's tunnel takes it: approved at the shack.
+fn road_approved() -> [u8; 32] {
+    ring::digest::digest(&ring::digest::SHA256, &spki("road"))
+        .as_ref()
+        .try_into()
+        .unwrap()
+}
+/// What a station bound to the fixture's owner keeps, with `invites`, the fixture's computer
+/// approved at the shack.
 fn ready(vault: &MemoryVault, invites: Vec<Invite>) -> lan_enrol::Ready {
     ready_on(Arc::new(vault.clone()), invites)
 }
@@ -73,6 +81,7 @@ fn ready_on(vault: Arc<dyn AccountVault>, invites: Vec<Invite>) -> lan_enrol::Re
         },
         keys: KeySet::fetched(&cases()["jwks"], fixture_now()).unwrap(),
         invites,
+        approved: vec![road_approved()],
         vault,
         now_s: fixture_now,
     }
@@ -80,6 +89,15 @@ fn ready_on(vault: Arc<dyn AccountVault>, invites: Vec<Invite>) -> lan_enrol::Re
 fn armed(vault: &MemoryVault, invites: Vec<Invite>) -> Arc<lan_enrol::Enrolment> {
     let enrolment = Arc::new(lan_enrol::Enrolment::default());
     enrolment.arm(Some(ready(vault, invites)));
+    enrolment
+}
+/// Armed for the fixture's owner, with no computer approved at the shack.
+fn armed_unapproved(vault: &MemoryVault) -> Arc<lan_enrol::Enrolment> {
+    let enrolment = Arc::new(lan_enrol::Enrolment::default());
+    enrolment.arm(Some(lan_enrol::Ready {
+        approved: Vec::new(),
+        ..ready(vault, Vec::new())
+    }));
     enrolment
 }
 /// A station with its LAN key and nobody paired: its book.
@@ -159,8 +177,9 @@ fn a_proof_enrols_for_thirty_days_from_its_signing() {
     }
 }
 
-/// Someone invited to operate enrols as a guest; invited only to listen, or not invited, they do
-/// not; nor does anyone while the station has nothing to check against.
+/// Someone invited to operate enrols as a guest; invited only to listen (an invitation kept from
+/// before that role was removed), or not invited, they do not; nor does anyone while the station has
+/// nothing to check against.
 #[test]
 fn only_an_operating_invitation_or_the_owner_enrols() {
     let invited = |role| {
@@ -185,10 +204,11 @@ fn only_an_operating_invitation_or_the_owner_enrols() {
 
     let unarmed = Arc::new(lan_enrol::Enrolment::default());
     for (enrolment, proof, why) in [
+        // A listen-only invitation kept from before that role was removed: no invitation.
         (
             armed(&vault, invited(Role::Listen)),
             "guest",
-            "listenNative",
+            "proofNotYours",
         ),
         (armed(&vault, Vec::new()), "stranger", "proofNotYours"),
         (unarmed, "computer", "enrolClosed"),
@@ -204,6 +224,47 @@ fn only_an_operating_invitation_or_the_owner_enrols() {
         assert_eq!(book.ids(), Vec::<String>::new(), "{proof}");
         assert_eq!(vault.device_cache().unwrap(), None, "{proof}");
     }
+}
+
+/// ⛔ APPROVE AT THE SHACK (maintainer ruling 2026-12-03): standing on the station's network with the
+/// account's sign-in is not an Approve. The owner's own computer, its proof holding for exactly the
+/// keys it proved, is refused (`approveAtStation`, which is not the computer's fault, so it does not
+/// count against its address) while the station has not approved its internet road at the shack:
+/// nothing paired, nothing kept.
+#[test]
+fn a_sign_in_alone_does_not_enrol_on_this_network() {
+    let vault = MemoryVault::default();
+    let book = empty_book();
+    let asked = computer(&token("computer"), "computerLan");
+    assert_eq!(
+        lan_enrol::admit(
+            &book,
+            &armed_unapproved(&vault),
+            STATION,
+            &asked,
+            fixture_now()
+        ),
+        Err("approveAtStation")
+    );
+    assert_eq!(book.ids(), Vec::<String>::new());
+    assert_eq!(vault.device_cache().unwrap(), None);
+    assert!(
+        !lan_enrol::counted("approveAtStation"),
+        "counted against its address"
+    );
+
+    // CONTROL: the same computer once its key is paired for operating here (a code made at the
+    // shack): approved already, it enrols with no Approve on the internet road.
+    let pin = tls::pin(&spki("computerLan"));
+    book.add(pin, "DESKTOP-7Q", STATION).unwrap();
+    assert!(lan_enrol::admit(
+        &book,
+        &armed_unapproved(&vault),
+        STATION,
+        &asked,
+        fixture_now()
+    )
+    .is_ok());
 }
 
 /// The station's listener as `listener` starts it, taking unknown keys while `enrolment` is open

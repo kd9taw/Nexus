@@ -113,7 +113,7 @@ export function DevicesList({ status, busy, act, removeLan, roleName }: Props) {
     if (waiting.length === 0 && held.length === 0 && !row.listed.some(unpinned)) {
       const browserOnly = row.lan.length === 0 && row.listed.every(d => !isNative(d))
       said.push(browserOnly ? t('remote.devices.state.approved')
-        : role === 'listen' ? t('remote.devices.state.listenOnly') : t('remote.devices.state.allowed'))
+        : role === 'listen' ? t('remote.devices.state.cannotOperate') : t('remote.devices.state.allowed'))
     }
     return said
   }

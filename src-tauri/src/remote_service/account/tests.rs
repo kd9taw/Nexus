@@ -621,7 +621,7 @@ fn a_listed_device_is_vouched_for_by_its_own_proof() {
     // Invited at another station: still not this one's guest. Invited here: the invitation's role.
     let invite = vec![Invite {
         mailbox: "k9.guest@example.test".into(),
-        role: Role::Listen,
+        role: Role::Operate,
     }];
     store
         .save_people(&People {
@@ -636,11 +636,26 @@ fn a_listed_device_is_vouched_for_by_its_own_proof() {
     store
         .save_people(&People {
             station_id: STATION.into(),
-            invites: invite,
+            invites: invite.clone(),
         })
         .unwrap();
     let (guest, _) = check(&computer_row(&token("guest"))).unwrap();
-    assert_eq!((guest.role, guest.guest), (Role::Listen, true));
+    assert_eq!((guest.role, guest.guest), (Role::Operate, true));
+    // A listen-only invitation kept from before that role was removed still reads, and vouches for
+    // nobody.
+    store
+        .save_people(&People {
+            station_id: STATION.into(),
+            invites: vec![Invite {
+                role: Role::Listen,
+                ..invite[0].clone()
+            }],
+        })
+        .unwrap();
+    assert_eq!(
+        check(&computer_row(&token("guest"))).err(),
+        Some("proofNotYours")
+    );
 }
 
 fn cached(pin: String) -> CachedDevice {

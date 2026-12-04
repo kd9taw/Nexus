@@ -207,6 +207,69 @@ it('a device added by signing in, waiting for Approve here, is asked as a new on
   expect(dialog()?.textContent, 'never approved here').not.toMatch(/approved before/)
 })
 
+// Every new device of someone invited waits for one Approve here too. The question names whose it is, as the Devices
+// list places it, and never says it signed in to the operator's own account.
+it('a device of someone invited, waiting for Approve here, is asked by that person\'s address, never as yours', async () => {
+  const mailbox = 'k9.guest@example.test'
+  const computer = asking({ name: 'DESKTOP-7Q', kind: 'computer', platform: 'windows', approved: 1, addedBy: 'account' })
+  const waiting = (device: Device) => station([device], {
+    account: { signingIn: false, added: [], unconfirmed: { [device.id]: 'approveAtStation' }, removals: [], people: [{ mailbox, role: 'operate' }] },
+    deviceRows: [{ listed: [device.id], lan: [], guest: mailbox, unknown: false, live: false }] })
+  status = waiting(computer)
+  render(<RemoteApprovalPrompt />)
+  await flush()
+  const box = screen.getByRole('dialog', { name: 'Let DESKTOP-7Q operate this station?' })
+  const said = document.getElementById(box.getAttribute('aria-describedby')!)?.textContent
+  expect(said).toBe(EN['remote.approval.guestComputerBody'].replace('{{platform}}', 'Windows').replace('{{mailbox}}', mailbox)
+    .replace('{{key}}', SHORT))
+  expect(said).not.toMatch(/your Remote account/)
+  await wait(APPROVAL_ARM_MS)
+  fireEvent.click(approve())
+  await flush()
+  expect(actions).toEqual([{ type: 'device', deviceId: computer.id, approve: true, key: KEY, kind: 'computer' }])
+  cleanup(); actions.length = 0
+  status = waiting(asking({ approved: 1, addedBy: 'account' }))
+  render(<RemoteApprovalPrompt />)
+  await flush()
+  expect(dialog()?.textContent).toContain(`A browser signed in as ${mailbox}, whom you invited`)
+  expect(dialog()?.textContent).not.toMatch(/your Remote account/)
+})
+
+// A device with no proof of whose it is (the hosted page signs in with none, so its browser is listed as added here) may be
+// the owner's or an invited person's: only the two can register a device at the station. While someone is invited the
+// question says exactly that and never calls it the operator's own; with nobody invited it can only be the owner's.
+it('a device the station cannot place, while someone is invited, is asked as yours or theirs, never as yours alone', async () => {
+  const people = [{ mailbox: 'k9.guest@example.test', role: 'operate' as const }]
+  const ask = (device: Device, invited: typeof people) => station([device], {
+    account: { signingIn: false, added: [], unconfirmed: {}, removals: [], people: invited },
+    deviceRows: [{ listed: [device.id], lan: [], guest: null, unknown: false, live: false }] })
+  const said = () => {
+    const box = screen.getByRole('dialog')
+    return document.getElementById(box.getAttribute('aria-describedby')!)?.textContent
+  }
+  status = ask(asking({ addedBy: 'shack' }), people)
+  render(<RemoteApprovalPrompt />)
+  await flush()
+  expect(said()).toBe(EN['remote.approval.anyoneBody'].replace('{{key}}', SHORT))
+  expect(said()).not.toMatch(/your Remote account/)
+  cleanup()
+  status = ask(asking({ name: 'DESKTOP-7Q', kind: 'computer', platform: 'windows', addedBy: 'shack' }), people)
+  render(<RemoteApprovalPrompt />)
+  await flush()
+  expect(said()).toBe(EN['remote.approval.anyoneComputerBody'].replace('{{platform}}', 'Windows').replace('{{key}}', SHORT))
+  cleanup()
+  // CONTROLS: with nobody invited it is the owner's; and one whose proof the station checked as the owner's says so.
+  status = ask(asking({ addedBy: 'shack' }), [])
+  render(<RemoteApprovalPrompt />)
+  await flush()
+  expect(said()).toBe(EN['remote.approval.body'].replace('{{key}}', SHORT))
+  cleanup()
+  status = ask(asking({ addedBy: 'account' }), people)
+  render(<RemoteApprovalPrompt />)
+  await flush()
+  expect(said()).toBe(EN['remote.approval.body'].replace('{{key}}', SHORT))
+})
+
 it('a computer asking: the question shows this station\'s key too, read out in the same call; a browser\'s does not', async () => {
   const stationKey = '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0'
   const shown = 'This station’s key: 0F1E 2D3C 4B5A 6978 8796 A5B4 C3D2 E1F0'

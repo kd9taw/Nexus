@@ -72,7 +72,7 @@ export const SIGN_IN_REASONS = ['signInPortBusy', 'signInTimedOut', 'signInRefus
   'accountNotReady', 'internetNotReady', 'internetNotIncluded', 'serviceUnavailable', 'issuerUnavailable', 'tryLater',
   'rateLimited', 'accessDenied', 'notApprovedThere', 'waitingApproval', 'trialDisabled', 'deviceLimit',
   'stationUnavailable', 'stationKeyMissing', 'stationNotChosen', 'stationsFull', 'storeUnavailable', 'unknownStation',
-  'alreadyHere', 'listenOnly', 'stationNotProven', 'stationProofFailed', 'notOnThisNetwork', 'notThisStation',
+  'alreadyHere', 'approveAtStation', 'stationNotProven', 'stationProofFailed', 'notOnThisNetwork', 'notThisStation',
   'stationNotSignedIn', 'proofNotYours', 'proofRefused', 'pairingFull', 'stationCouldNotKeep', 'updateStation',
   'updateComputer', 'keyChanged', 'notStation', 'stationKeyDisagrees'] as const
 export type SignInReason = (typeof SIGN_IN_REASONS)[number]

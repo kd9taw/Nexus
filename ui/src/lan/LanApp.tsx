@@ -119,7 +119,7 @@ function signInSentence(reason: SignInReason): string {
     case 'storeUnavailable': return t('lanWindow.reason.storeUnavailable')
     case 'unknownStation': return t('lanWindow.reason.unknownStation')
     case 'alreadyHere': return t('lanWindow.signIn.reason.alreadyHere')
-    case 'listenOnly': return t('lanWindow.signIn.reason.listenOnly')
+    case 'approveAtStation': return t('lanWindow.signIn.reason.approveAtStation')
     case 'stationNotProven': return t('lanWindow.signIn.reason.stationNotProven')
     case 'stationProofFailed': return t('lanWindow.signIn.reason.stationProofFailed')
     case 'notOnThisNetwork': return t('lanWindow.signIn.reason.notOnThisNetwork')

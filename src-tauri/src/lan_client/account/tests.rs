@@ -552,8 +552,8 @@ async fn a_station_whose_proof_does_not_hold_is_neither_registered_nor_looked_fo
         if trusted {
             // Registered; then nowhere on this network, and the operator said nothing: kept by its
             // service id, the LAN key its proof vouched for pinned, its road beside it. The service
-            // approves it by default here, so the road is granted on its sign-in (the 2026-10-23 sign-in decision) and
-            // does not wait for Approve at the station.
+            // approves it by default here, and the road still waits for Approve at the station: a
+            // sign-in alone grants nothing there.
             let key = (cloud.seen.lock().unwrap().devices.first())
                 .map(|(body, _)| shown(body))
                 .unwrap_or_default();
@@ -561,7 +561,7 @@ async fn a_station_whose_proof_does_not_hold_is_neither_registered_nor_looked_fo
                 signed,
                 Ok(Signed {
                     station: SERVICE_STATION.into(),
-                    waiting: false,
+                    waiting: true,
                     away: true,
                     key
                 }),
@@ -608,9 +608,9 @@ async fn a_station_whose_proof_does_not_hold_is_neither_registered_nor_looked_fo
 /// for the account finds it here (`alreadyHere`) and registers nothing: one device at the service.
 /// A guest invited to operate is kept the same way; one invited only to listen is not kept; and a
 /// computer holding eight stations, one of them kept this way, adds no ninth: refused before the
-/// browser opens. A road the service APPROVED no longer waits for Approve at the station (the
-/// 2026-10-23 sign-in decision: the station grants control on a sign-in,
-/// `remote_service::account::GRANTS_ON_SIGN_IN`); one not yet approved still waits.
+/// browser opens. Every road waits for Approve at the station, one the service approved on its
+/// proof too: the station grants nothing on a sign-in alone
+/// (`remote_service::account::GRANTS_ON_SIGN_IN`, off).
 #[tokio::test]
 async fn a_station_found_nowhere_here_is_kept_by_its_service_id_for_the_internet_road() {
     let (lan_key, _) = ComputerKey::generate().unwrap();
@@ -640,7 +640,7 @@ async fn a_station_found_nowhere_here_is_kept_by_its_service_id_for_the_internet
             signed,
             Ok(Signed {
                 station: SERVICE_STATION.into(),
-                waiting: !approve,
+                waiting: true,
                 away: true,
                 key
             }),
@@ -714,7 +714,8 @@ async fn a_station_found_nowhere_here_is_kept_by_its_service_id_for_the_internet
     assert_eq!(signed, Err("stationsFull"));
     assert_eq!(opened, "", "the browser opened");
     assert!(cloud.seen.lock().unwrap().devices.is_empty());
-    // Invited only to listen: not registered, not kept.
+    // Listed for a listen-only invitation (kept from before that role was removed): not registered,
+    // not kept.
     let (cloud, scratch, store) = (
         Cloud::start().await,
         Scratch::new(),
@@ -729,7 +730,7 @@ async fn a_station_found_nowhere_here_is_kept_by_its_service_id_for_the_internet
     let kept = stations(&store, &scratch.0);
     let env = env(&cloud, kept.clone(), finding(Vec::new()).0, trusting);
     let (signed, _) = signing_in(&env, &cloud, None, no_pick(), answering(Vec::new()).0).await;
-    assert_eq!(signed, Err("listenOnly"));
+    assert_eq!(signed, Err("proofNotYours"));
     assert!(kept.list_away().unwrap().is_empty());
     assert!(cloud.seen.lock().unwrap().devices.is_empty());
 }
@@ -791,7 +792,7 @@ async fn a_station_this_computer_cannot_be_added_to_is_said_by_name() {
         ),
         (
             json!([row(&station, lan_key.public_key(), Some("p"), "listen")]),
-            "listenOnly",
+            "proofNotYours",
         ),
         (
             json!([row(&station, lan_key.public_key(), Some("p"), "owner")]),
@@ -1027,7 +1028,8 @@ fn a_stations_refusals_are_named_as_the_page_says_them() {
         ("updateComputer", "updateComputer"),
         ("enrolClosed", "stationNotSignedIn"),
         ("proofNotYours", "proofNotYours"),
-        ("listenNative", "listenOnly"),
+        ("listenNative", "proofNotYours"),
+        ("approveAtStation", "approveAtStation"),
         ("pairingFull", "pairingFull"),
         ("deviceCacheFull", "pairingFull"),
         ("unavailable", "stationCouldNotKeep"),
