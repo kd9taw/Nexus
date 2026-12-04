@@ -980,10 +980,14 @@ button.rw-band {
 .radio-scope-tools .ph-scope-smeter {
   flex-wrap: nowrap;
 }
+/* The span controls' basis is their own width, so a row that cannot hold them beside the title and the toolbar
+   wraps; with no basis (`1 1 0`) the row never wrapped, and the group was laid out narrower than its buttons, which
+   then stood over the toolbar beside it (#607: the CI-V RF badge, the dB readout and the G slider). On a line of
+   their own and still too wide, the buttons wrap inside the group. */
 .radio-scope-cell .ph-scope-head .ph-span {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 /* Where the span controls follow the title, they take the row's free room (the title's own auto margin would). */
 .radio-scope-cell .ph-scope-head .ph-scope-title:has(+ .ph-span) {
