@@ -5731,6 +5731,180 @@ fn no_answer_to_split_off_keys_nothing() {
     }
 }
 
+/// ⭐ A SPLIT OFF THE RADIO DID NOT ANSWER IS READ BACK ONCE, AND ONLY A READ "OFF" KEYS. Fake It
+/// and None on 12 m, every split command answered with Hamlib's "the rig did not answer"
+/// (`RPRT -5`), as a laggy remote-rig link does now and then. The radio's split is read once
+/// (`s`): off keys the over from VFO A; on, or a read that gets no answer either, keys nothing,
+/// stops TX and says the radio did not answer split off. Nothing keys without a read "off", and
+/// only a native read counts: a rig whose split read is not native is not read at all. A read "on"
+/// says so (`split_off_reads_on`), so the operator is told to turn SPLIT off on the radio, not to
+/// check a CAT link that answered; every other refusal here keeps the no-answer message.
+#[test]
+fn unanswered_split_off_is_read_back_once() {
+    for split in [SplitMode::FakeIt, SplitMode::None] {
+        for (what, own_split, native, read_answers, keys) in [
+            ("the read says off", None, true, true, true),
+            ("the read says on", Some(STALE_10M_VFO_B), true, true, false),
+            ("the read not answered", None, true, false, false),
+            ("a read that is not native", None, false, true, false),
+        ] {
+            let what = format!("{split:?}, {what}");
+            let engine = cq_engine_at(split, Tier::Ft8, 24.915, "12m", 1958.0);
+            let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, own_split);
+            {
+                let mut v = b.radio.vfos.lock().unwrap();
+                v.split_no_answer = true;
+                v.split_read_no_answer = !read_answers;
+                v.split_read_native = native;
+            }
+            // Connected 2 s before this station's own slot: the key's own split off decides.
+            b.t = b.slot - 2_000.0;
+            let before = b.radio.sent().len();
+            let _ = b.ticks(200);
+            // Every line, the reads (`s ?`) among them.
+            let w = b.radio.sent()[before..].to_vec();
+            let off = w
+                .iter()
+                .position(|l| l == "S 0 VFOA")
+                .unwrap_or_else(|| panic!("{what}: premise: split off asked: {w:?}"));
+            // Up to the key, or to the next split write (a refused over's own teardown after it).
+            let to_key = w[off + 1..]
+                .iter()
+                .take_while(|l| *l != "T 1" && !l.starts_with('S'));
+            let reads = to_key.filter(|l| *l == "s ?").count();
+            let once = usize::from(native);
+            assert_eq!(reads, once, "{what}: split read {reads} times: {w:?}");
+            let e = b.engine.lock().unwrap();
+            let refused = e.snapshot().radio.slot_key_refused;
+            if keys {
+                assert!(w.iter().any(|l| l == "T 1"), "{what}: not keyed: {w:?}");
+                assert!(e.tx_enabled(), "{what}: TX halted");
+                assert_eq!(refused, None, "{what}: refused");
+                let v = b.radio.vfos.lock().unwrap();
+                assert_eq!(
+                    v.tx_at_key.first(),
+                    Some(&FT8_12M_DIAL),
+                    "{what}: keyed off VFO A"
+                );
+            } else {
+                assert!(!w.iter().any(|l| l == "T 1"), "{what}: keyed: {w:?}");
+                assert!(!e.tx_enabled(), "{what}: TX still on");
+                let refused = refused.expect("nothing says why the over was not sent");
+                assert!(
+                    refused.split_failed && refused.split_off_unanswered,
+                    "{what}: not told as the unanswered split off: {refused:?}"
+                );
+                assert_eq!(
+                    refused.split_off_reads_on,
+                    native && read_answers && own_split.is_some(),
+                    "{what}: told as the wrong one of split reads on / no answer: {refused:?}"
+                );
+            }
+        }
+    }
+}
+
+/// ⭐ A SPLIT OFF THE RADIO ANSWERS IS NOT READ BACK. None on 12 m, the radio taking split off:
+/// split off goes before the key and the over keys with no split read between them, as before.
+#[test]
+fn answered_split_off_is_not_read_back() {
+    for split in [SplitMode::FakeIt, SplitMode::None] {
+        let engine = cq_engine_at(split, Tier::Ft8, 24.915, "12m", 1958.0);
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+        b.t = b.slot - 2_000.0;
+        let before = b.radio.sent().len();
+        let _ = b.ticks(200);
+        let w = b.radio.sent()[before..].to_vec();
+        let off = w
+            .iter()
+            .position(|l| l == "S 0 VFOA")
+            .unwrap_or_else(|| panic!("{split:?}: premise: split off asked: {w:?}"));
+        let key = w
+            .iter()
+            .position(|l| l == "T 1")
+            .unwrap_or_else(|| panic!("{split:?}: not keyed: {w:?}"));
+        let reads = w[off..key].iter().filter(|l| *l == "s ?").count();
+        assert_eq!(reads, 0, "{split:?}: split read before the key: {w:?}");
+    }
+}
+
+/// ⛔ THE SPLIT READ-BACK NEVER RUNS WHILE THE RADIO MAY BE TRANSMITTING. A split off that gets
+/// no answer while a key is up is refused at once, with no read: no read can hold up an unkey.
+/// The control: the same rig, unkeyed, reads the split back and takes its "off".
+#[test]
+fn split_off_read_back_never_while_keyed() {
+    let engine = engine_at(SplitMode::None, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
+    {
+        let mut v = b.radio.vfos.lock().unwrap();
+        v.split_no_answer = true;
+        v.split_read_native = true;
+    }
+    b.rig.keyed = true;
+    let before = b.radio.sent().len();
+    assert!(b.rig.turn_split_off().is_err(), "keyed: split off taken");
+    let sent = b.radio.sent()[before..].to_vec();
+    assert_eq!(sent, ["S 0 VFOA"], "keyed: more than the split off sent");
+    assert!(!b.rig.split_off_confirmed, "keyed: split off confirmed");
+
+    b.rig.keyed = false;
+    let before = b.radio.sent().len();
+    assert!(
+        b.rig.turn_split_off().is_ok(),
+        "control: the read-back did not key"
+    );
+    let sent = b.radio.sent()[before..].to_vec();
+    assert_eq!(
+        sent,
+        ["S 0 VFOA", "\\dump_caps ?", "s ?"],
+        "control: no read-back"
+    );
+    assert!(
+        b.rig.split_off_confirmed,
+        "control: split off not confirmed"
+    );
+}
+
+/// ⛔ WHETHER THE SPLIT READ IS NATIVE IS ASKED AGAIN ON A NEW CONNECTION. A rigctld restarted
+/// at the same address may now drive another model, whose split read is emulated or a cache stub:
+/// the last connection's "native" must not let its read "off" key. On one connection the answer
+/// is kept (the second unanswered split off reads with no `\dump_caps`); after a reconnect it is
+/// asked again, and the new rig's "not native" refuses with no read.
+#[test]
+fn split_read_native_is_asked_again_after_a_reconnect() {
+    let engine = engine_at(SplitMode::None, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
+    {
+        let mut v = b.radio.vfos.lock().unwrap();
+        v.split_no_answer = true;
+        v.split_read_native = true;
+    }
+    for (what, sent_then) in [
+        ("first", &["S 0 VFOA", "\\dump_caps ?", "s ?"][..]),
+        ("same connection", &["S 0 VFOA", "s ?"][..]),
+    ] {
+        let before = b.radio.sent().len();
+        assert!(b.rig.turn_split_off().is_ok(), "{what}: read off not taken");
+        let sent = b.radio.sent()[before..].to_vec();
+        assert_eq!(sent, sent_then, "{what}: lines sent");
+    }
+
+    b.rig.reconnect_for_test();
+    b.radio.vfos.lock().unwrap().split_read_native = false;
+    let before = b.radio.sent().len();
+    assert!(
+        b.rig.turn_split_off().is_err(),
+        "after a reconnect: the old connection's native read keyed"
+    );
+    let sent = b.radio.sent()[before..].to_vec();
+    assert_eq!(
+        sent,
+        ["S 0 VFOA", "\\dump_caps ?"],
+        "after a reconnect: capability not asked again"
+    );
+    assert!(!b.rig.split_off_confirmed, "after a reconnect: confirmed");
+}
+
 /// ⭐ A RADIO THAT REFUSES SPLIT OFF KEYS AS BEFORE, ASKED ONCE PER CONNECTION. Fake It and None on
 /// 12 m, the radio refusing every split off with an error code (`RPRT -9`): it cannot control
 /// split, so the overs key as they always did, and split off is asked once on the connection, not

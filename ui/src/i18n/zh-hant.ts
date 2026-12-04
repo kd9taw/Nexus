@@ -10730,6 +10730,8 @@ export const ZH_HANT: PartialCatalog = {
   "aprs.iss.doppler.off.stopped": "多普勒校正已停止工作，因此電台保持在 {{freq}} MHz。重啟 Nexus 可恢復。",
   "shell.lane.slotKeyRefused.split": "Nexus 未在 {{time}} UTC 鍵控電台：電台沒有接受異頻頻率（{{why}}），因此沒有傳送任何內容，並已關閉 TX。請在設定中把異頻操作改為偽異頻或 None，然後再按 TX On（開啟 TX）。",
   "shell.lane.slotKeyRefused.splitOff": "Nexus 未在 {{time}} UTC 鍵控電台：Nexus 無法確認電台的 SPLIT 已關閉，因此沒有傳送任何內容，並已關閉 TX。請在電台上關閉 SPLIT，然後在 Nexus 中斷開並重新連線電台（設定 ▸ 電台 ▸ Rig & CAT：把 Rig Model 設為 None 並儲存，再重新選擇你的電台並儲存），然後再按 TX On（開啟 TX）。",
+  "shell.lane.slotKeyRefused.splitOffNoAnswer": "Nexus 未在 {{time}} UTC 鍵控電台：電台沒有回應關閉 SPLIT 的命令，Nexus 也無法確認 SPLIT 已關閉（{{why}}），因此沒有傳送任何內容，並已關閉 TX。請檢查與電台的 CAT 連線，然後再按 TX On（開啟 TX）。",
+  "shell.lane.slotKeyRefused.splitOffReadsOn": "Nexus 未在 {{time}} UTC 鍵控電台：電台的 SPLIT 處於開啟狀態，且電台沒有回應關閉 SPLIT 的命令（{{why}}），因此沒有傳送任何內容，並已關閉 TX。請在電台上關閉 SPLIT（或在設定中把異頻操作改為電台），然後再按 TX On（開啟 TX）。",
   "shell.lane.pcMic.message": "電腦麥克風",
   "shell.lane.pcMic.detail": "{{time}} UTC：{{why}}",
   "shell.lane.pcMic.noDevice": "沒有為該電台選擇麥克風，因此沒有傳送任何內容。請在設定 ▸ 電台 ▸ 音訊中選擇一個。",

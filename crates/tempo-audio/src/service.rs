@@ -19468,7 +19468,12 @@ impl RadioLoop {
                         // A TX dial the radio did not take keys nothing and halts TX, as at the
                         // boundary (`slot::apply_tx_dial_shift`).
                         if let Some(why) = split.refused.as_ref().filter(|_| !split.stopped) {
-                            eng.halt_tx_for_refused_split(why, split.split_off_unconfirmed);
+                            eng.halt_tx_for_refused_split(
+                                why,
+                                split.split_off_unconfirmed,
+                                split.split_off_unanswered,
+                                split.split_off_reads_on,
+                            );
                         }
                         // A key the radio refuses plays nothing here and halts TX, as at the
                         // boundary (`slot::slot_key_failure`). Nexus's own audio, as there. A Stop

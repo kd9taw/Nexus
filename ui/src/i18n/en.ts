@@ -15185,6 +15185,17 @@ export const EN = {
   // Split operation is set to, until the radio says SPLIT is off or the operator disconnects it.
   'shell.lane.slotKeyRefused.splitOff':
     'Nexus did not key the radio at {{time}} UTC: Nexus could not confirm the radio\'s SPLIT is off, so nothing was sent and TX was turned off. Turn SPLIT off on the radio, then disconnect and reconnect the radio in Nexus (Settings ▸ Radio ▸ Rig & CAT: set Rig Model to None and Save, then choose your radio again and Save), then turn TX on again.',
+  // Nexus kept the key off the air itself because the radio did not answer Split operation Fake It
+  // or None's split off before the key, and its split did not read off either (no answer, on, or a
+  // rig whose split cannot be read). It is already Fake It or None, so the advice is the CAT link,
+  // not the setting. `{{why}}` is the rig link's own answer, as data.
+  'shell.lane.slotKeyRefused.splitOffNoAnswer':
+    'Nexus did not key the radio at {{time}} UTC: the radio did not answer the command that turns its SPLIT off, and Nexus could not confirm SPLIT is off ({{why}}). Nothing was sent and TX was turned off. Check the CAT connection to the radio, then turn TX on again.',
+  // As splitOffNoAnswer, but the radio's split, read back, said ON: the CAT link answered and the
+  // radio really is in split, so the advice is to turn SPLIT off on the radio (or let Nexus run the
+  // split, Split operation Rig), not the CAT connection. `{{why}}` is the rig link's own answer.
+  'shell.lane.slotKeyRefused.splitOffReadsOn':
+    'Nexus did not key the radio at {{time}} UTC: the radio\'s SPLIT is on, and the radio did not answer the command that turns it off ({{why}}). Nothing was sent and TX was turned off. Turn SPLIT off on the radio (or set Split operation to Rig in Settings), then turn TX on again.',
   // The radio did not accept the unkey that ended a slot over: the station halted TX the same way,
   // keeps sending the unkey until the radio takes it, and the lane keeps this until TX is turned on
   // again. `{{why}}` is the radio's own answer, as data.
