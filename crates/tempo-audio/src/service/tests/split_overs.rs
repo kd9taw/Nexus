@@ -592,6 +592,8 @@ struct Vfos {
     split_read_rprt: Option<i32>,
     /// The split read (`s`) answered this many ms late.
     split_read_delay_ms: u64,
+    /// The split read (`s`) never answered at all, everything else answered as ever.
+    split_read_silent: bool,
     /// `\dump_caps` says the split can be read natively (`SplitDetect::Native`); otherwise it is
     /// answered `RPRT -1` and the split read is not trusted.
     split_read_native: bool,
@@ -718,6 +720,7 @@ fn hamlib_bench_on(engine: Arc<Mutex<Engine>>, dial: u64, own_split: Option<u64>
                 std::thread::sleep(std::time::Duration::from_millis(v.split_read_delay_ms));
                 Some(format!("{}\nVFOB\n", u8::from(v.split)))
             }
+            "s" if v.split_read_silent => Some(String::new()),
             "s" if v.split_read_no_answer => Some("RPRT -5\n".to_string()),
             "s" if v.split_read_rprt.is_some() => {
                 Some(format!("RPRT {}\n", v.split_read_rprt.unwrap_or(-5)))
@@ -6336,4 +6339,270 @@ fn fake_it_split_read_never_while_keyed() {
         let sent = b.radio.sent()[before..].to_vec();
         assert_eq!(sent, sent_then, "{what}: lines sent");
     }
+}
+
+/// The two ways a split read gets no answer in time behind a link that waits 300 ms: a rigctld
+/// that answers it 600 ms late (past one 500 ms socket read), holding everything after it until then, and one that never
+/// answers it at all, answering everything else at once.
+const SPLIT_READ_TIMEOUTS: [&str; 2] = ["answered late", "never answered"];
+
+/// The split read on `b` gets no answer in time, as `how` ([`SPLIT_READ_TIMEOUTS`]).
+fn time_out_split_reads(b: &mut Bench<Hamlib>, how: &str) {
+    b.rig.test_reply_deadline_ms = Some(300);
+    let mut v = b.radio.vfos.lock().unwrap();
+    match how {
+        "answered late" => v.split_read_delay_ms = 600,
+        _ => v.split_read_silent = true,
+    }
+}
+
+/// ⛔ A SPLIT LAST READ ON STAYS ON WHEN THE NEXT READ GETS NO ANSWER IN TIME, as when it answers
+/// an `RPRT` code, as WSJT-X keeps the split it last saw on any answer but `RIG_OK`
+/// (`HamlibTransceiver.cpp:1152-1159`). The read that misses its deadline drops the connection;
+/// that drop is the read's own and forgets nothing. Fake It on 12 m, the radio in its 10 m split:
+/// the over is refused; then the split read stops answering in time and the operator calls CQ
+/// again: nothing keys, and nothing goes out of VFO B on 10 m.
+#[test]
+fn fake_it_a_split_read_on_then_timed_out_keys_nothing() {
+    for how in SPLIT_READ_TIMEOUTS {
+        let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+        let _ = b.ticks(1_500);
+        assert!(
+            !b.engine.lock().unwrap().tx_enabled(),
+            "{how}: premise: the first over refused"
+        );
+        assert!(b.rig.split_reads_on, "{how}: premise: read on");
+        time_out_split_reads(&mut b, how);
+        let drops = b.rig.connection_drops();
+        b.call_cq_now();
+        let _ = b.ticks(1_500);
+        assert!(
+            b.rig.connection_drops() > drops,
+            "{how}: premise: a read missed its deadline and dropped the connection"
+        );
+        let w = b.radio.sent();
+        let at = b.radio.vfos.lock().unwrap().tx_at_key.clone();
+        assert!(
+            !w.iter().any(|l| l == "T 1") && at.is_empty(),
+            "{how}: keyed with the radio's split last read on, at {at:?}"
+        );
+        assert!(
+            b.rig.split_reads_on,
+            "{how}: the split read on was forgotten"
+        );
+        assert!(
+            !w.iter().any(|l| l.starts_with('S')),
+            "{how}: split written: {w:?}"
+        );
+    }
+}
+
+/// ⭐ A SPLIT READ THAT GETS NO ANSWER IN TIME IS NOT ASKED AGAIN, AND THE OVERS KEY WITH NO READ IN
+/// FRONT OF THEM, as WSJT-X stops asking on any answer but `RIG_OK` (`split_query_works_ = false`,
+/// `HamlibTransceiver.cpp:1152-1159`). Fake It on 12 m, the radio out of split, its split read
+/// never answered in time: two overs and the receive time around them read the split once, and
+/// drop the connection once, and both overs key from 12 m. A connection then dropped by anything
+/// else is asked again.
+#[test]
+fn fake_it_a_timed_out_split_read_is_not_asked_again_and_overs_key_without_one() {
+    for how in SPLIT_READ_TIMEOUTS {
+        let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
+        time_out_split_reads(&mut b, how);
+        let drops = b.rig.connection_drops();
+        let overs = b.overs(2);
+        assert!(
+            overs.iter().all(|o| o.key.iter().any(|l| l == "T 1")),
+            "{how}: an over not keyed: {overs:?}"
+        );
+        let w = b.radio.sent();
+        let reads = w.iter().filter(|l| *l == "s ?").count();
+        assert_eq!(reads, 1, "{how}: split read {reads} times: {w:?}");
+        assert_eq!(
+            b.rig.connection_drops() - drops,
+            1,
+            "{how}: connections dropped"
+        );
+        assert!(b.rig.split_unreadable, "{how}: not marked unreadable");
+        let at = b.radio.vfos.lock().unwrap().tx_at_key.clone();
+        assert!(
+            at.len() == 2
+                && at
+                    .iter()
+                    .all(|hz| crate::rig::tuning::same_named_band(*hz, FT8_12M_DIAL)),
+            "{how}: not keyed on 12 m: {at:?}"
+        );
+        assert!(
+            !w.iter().any(|l| l.starts_with('S')),
+            "{how}: split written: {w:?}"
+        );
+        b.rig.reconnect_for_test();
+        let before = b.radio.sent().len();
+        let _ = b.rig.fake_it_read_split();
+        assert_eq!(
+            b.radio.sent()[before..],
+            ["s ?"],
+            "{how}: not asked on a connection dropped by something else"
+        );
+    }
+}
+
+/// ⛔ THE SPLIT READ ENDS BY ITS DEADLINE, on a fast link (700 ms) and a slow one (2.5 s): the
+/// radio loop starts it no closer than that to a slot boundary, so a read that gets no answer must
+/// be over by then. A rigctld that answers the read 4 s late: the read gives up by its deadline.
+/// (Each socket read used to wait out its whole 500 ms window, so a 700 ms read took a second.)
+#[test]
+fn fake_it_split_read_ends_by_its_deadline() {
+    for slow in [false, true] {
+        let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
+        b.rig.set_slow_transport(slow);
+        assert!(!b.rig.fake_it_split_reads_on(), "premise: read off");
+        b.rig.split_off_confirmed = false;
+        b.radio.vfos.lock().unwrap().split_read_delay_ms = 4_000;
+        let deadline = b.rig.transport_deadline_ms();
+        let t0 = std::time::Instant::now();
+        let _ = b.rig.fake_it_read_split();
+        let took = t0.elapsed().as_millis() as u64;
+        assert!(
+            took <= deadline + 50,
+            "slow {slow}: the read took {took} ms on a {deadline} ms deadline"
+        );
+        assert!(
+            b.rig.split_unreadable,
+            "slow {slow}: premise: no answer in time"
+        );
+    }
+}
+
+/// A receiving Fake It loop on 12 m whose split read is due on its next tick, and that tick's time:
+/// mid-slot, the last heavy poll not yet read for.
+fn split_read_due_bench(slow: bool) -> (Bench<Hamlib>, f64) {
+    let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
+    b.rig.set_slow_transport(slow);
+    let _ = b.ticks(100);
+    while !(2_000.0..10_000.0).contains(&b.t.rem_euclid(15_000.0)) {
+        let _ = b.ticks(1);
+    }
+    b.state.split_read_poll = None;
+    let now = b.t;
+    (b, now)
+}
+
+fn split_read_due(b: &Bench<Hamlib>, now: f64, lead_ms: f64) -> bool {
+    let eng = b.engine.lock().unwrap();
+    b.state.split_off_due(&eng, &b.rig, now, lead_ms, false)
+}
+
+/// ⛔ THE RECEIVE-TIME SPLIT READ STARTS NO CLOSER TO A SLOT BOUNDARY THAN ITS WORST CASE: on a
+/// fast link its own deadline, 700 ms, which it ends by; on a slow link (network, slow serial)
+/// 5 s, its 2.5 s deadline and the 2 s rigctld can go on holding its lock for a read Nexus gave up
+/// on, and 500 ms, as the raw ALC probe's lead. Just inside the lead: not due; at it: due.
+#[test]
+fn fake_it_split_read_is_never_due_inside_its_lead_to_the_boundary() {
+    for (slow, lead) in [(false, 700.0), (true, 5_000.0)] {
+        let (b, now) = split_read_due_bench(slow);
+        assert!(
+            split_read_due(&b, now, lead),
+            "slow {slow}: premise: due {lead} ms before the boundary"
+        );
+        assert!(
+            !split_read_due(&b, now, lead - 1.0),
+            "slow {slow}: due {} ms before the boundary",
+            lead - 1.0
+        );
+    }
+}
+
+/// ⛔ …AND OVER WHOLE RECEIVE PERIODS NO SPLIT READ STARTS INSIDE THAT LEAD, whatever the CAT polls'
+/// phase against the slots. Fake It on 12 m, TX off, two FT8 periods at three poll phases, on a
+/// fast and a slow link: the split is read, and never inside the lead to the next boundary.
+#[test]
+fn fake_it_split_reads_while_receiving_stay_out_of_the_lead_to_the_boundary() {
+    for (slow, lead) in [(false, 700.0), (true, 5_000.0)] {
+        for phase in [0.0, 260.0, 520.0] {
+            let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+            let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
+            b.rig.set_slow_transport(slow);
+            b.t += phase;
+            let lines = b.radio.peer.lines.clone();
+            let mut reads = Vec::new();
+            for _ in 0..1_500 {
+                let (before, t) = (lines.lock().unwrap().len(), b.t);
+                let _ = b.ticks(1);
+                if lines.lock().unwrap()[before..].iter().any(|l| l == "s") {
+                    reads.push(15_000.0 - t.rem_euclid(15_000.0));
+                }
+            }
+            assert!(
+                !reads.is_empty(),
+                "slow {slow}, phase {phase}: premise: read"
+            );
+            assert!(
+                reads.iter().all(|to_boundary| *to_boundary >= lead),
+                "slow {slow}, phase {phase}: read inside the {lead} ms lead: {reads:?}"
+            );
+        }
+    }
+}
+
+/// ⛔ THE RECEIVE-TIME SPLIT READ WAITS FOR A QUIET TICK THAT IS NOT THE POLL'S OWN. Each of these
+/// alone keeps it from being due: an over, the PTT, a Tune, the PC microphone open, CW keying or
+/// its hang time, a key at the radio's own CAT line or one the loop holds, a key read at the
+/// radio's own mic, the tick of the heavy poll itself, a poll already read for, and answers the
+/// connection still owes. With each put back, it is due again.
+#[test]
+#[allow(clippy::mem_replace_option_with_some)] // one macro for every kind of term
+fn fake_it_split_read_waits_for_a_quiet_tick_after_the_poll() {
+    let (mut b, now) = split_read_due_bench(false);
+    let lead = 10_000.0;
+    assert!(split_read_due(&b, now, lead), "premise: due");
+    macro_rules! not_due_while {
+        ($what:expr, $place:expr, $value:expr) => {{
+            let old = std::mem::replace(&mut $place, $value);
+            let due = split_read_due(&b, now, lead);
+            $place = old;
+            assert!(!due, "due with {}", $what);
+            assert!(
+                split_read_due(&b, now, lead),
+                "not due again after {}",
+                $what
+            );
+        }};
+    }
+    not_due_while!("an over", b.state.tx_until_ms, Some(now + 5_000.0));
+    not_due_while!("the PTT", b.state.manual_ptt_applied, true);
+    not_due_while!("a Tune", b.state.tuning_keyed, true);
+    not_due_while!(
+        "the PC microphone open",
+        b.state.pc_mic_open,
+        Some(("mic".into(), 0))
+    );
+    not_due_while!("CW hang time", b.state.cw_keying_until, now);
+    not_due_while!("the CAT line keyed", b.rig.keyed, true);
+    not_due_while!("the loop keyed", b.state.rig_keyed, true);
+    not_due_while!(
+        "a key at the radio's own mic",
+        b.state.split_inferred_keyed,
+        true
+    );
+    not_due_while!("the poll's own tick", b.state.last_rig_poll, now);
+    let read_for = Some(b.state.rig_poll_ticks);
+    not_due_while!(
+        "the poll already read for",
+        b.state.split_read_poll,
+        read_for
+    );
+    // Behind answers the connection still owes, the read would wait for them first, past its own
+    // deadline.
+    b.rig.set_owed_answers_for_test(1);
+    let due = split_read_due(&b, now, lead);
+    b.rig.set_owed_answers_for_test(0);
+    assert!(!due, "due behind owed answers");
+    assert!(
+        split_read_due(&b, now, lead),
+        "not due again with nothing owed"
+    );
 }

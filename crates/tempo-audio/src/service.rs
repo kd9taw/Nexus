@@ -1632,6 +1632,33 @@ const _: () = assert!(RAW_ALC_PROBE_LEAD_MS == 3_500.0);
 /// boundary's decode, which can land seconds after the boundary (WSJT-X's late start,
 /// `slot::wsjtx_may_key_at`). FT8 keeps a window from 3 s to 11.5 s, FT4 from 3 s to 4 s.
 const RAW_ALC_PROBE_AFTER_BOUNDARY_MS: f64 = 3_000.0;
+
+/// How far (ms) from the next slot boundary Split Operation Fake It's receive-time split read
+/// starts at the latest (`RadioLoop::split_off_due`), so a read that gets no answer is over before
+/// a key on that boundary.
+///
+/// On a fast link, the read's whole worst case: it ends by its deadline
+/// ([`Rig::fake_it_read_split`] reads with the strict deadline), 700 ms.
+///
+/// ⚠️ On a slow link (a network radio link, a slow serial link: [`Rig::slow_transport`]), the
+/// raw ALC probe's sum ([`RAW_ALC_PROBE_LEAD_MS`]) with this read's deadline in it: 2.5 s, plus
+/// [`HAMLIB_45_LOCK_MS`], plus 500 ms, 5 s. When Nexus gives up on the read, rigctld may still be
+/// waiting on the radio for it under its one client lock, and a key on the next connection would
+/// wait behind that. FT4 then reads in the first 2.5 s of its 7.5 s period, and FT2 (3.75 s)
+/// never while receiving there: its key reads the split only while it is not settled (the first
+/// key on a connection, after a change of band or of screen), so a SPLIT pressed at the radio
+/// mid-session is not seen on FT2 over a slow link.
+fn fake_it_split_read_lead_ms(rig: &Rig) -> f64 {
+    if rig.slow_transport() {
+        FAKE_IT_SLOW_SPLIT_READ_LEAD_MS
+    } else {
+        rig.transport_deadline_ms() as f64
+    }
+}
+const FAKE_IT_SLOW_SPLIT_READ_LEAD_MS: f64 =
+    (crate::rig::SLOW_LINK_DEADLINE_MS + HAMLIB_45_LOCK_MS + 500) as f64;
+const _: () = assert!(FAKE_IT_SLOW_SPLIT_READ_LEAD_MS == 5_000.0);
+
 /// An over's raw ALC read on a link that has answered the probe: a strict deadline, so a link
 /// that stops answering costs the loop at most this per try, never the transport deadline.
 ///
@@ -9247,16 +9274,19 @@ impl RadioLoop {
     /// ([`RIG_POLL_MS`], the poll that reads the dial and the mode), settled or not, as WSJT-X's poll
     /// reads the split on every poll (`Transceiver/HamlibTransceiver.cpp:1133-1151`), so a SPLIT
     /// turned on at the radio while it receives stops the next over. The key then goes by the latest
-    /// read ([`Rig::fake_it_split_reads_on`]). A link that could not answer it is not asked again
-    /// until a new connection (`Rig::split_unreadable`, as WSJT-X's `split_query_works_ = false`,
+    /// read ([`Rig::fake_it_split_reads_on`]). A link that could not answer it (an `RPRT` code, or
+    /// no answer in time) is not asked again until its connection is dropped by something else or
+    /// the radio changes (`Rig::split_unreadable`, as WSJT-X's `split_query_works_ = false`,
     /// `:1152-1159`).
     ///
     /// Never on the poll's own tick, whose reads have already held the tick up: on the next quiet
-    /// tick. Never closer to the next slot boundary than one read's deadline on this link
-    /// ([`Rig::transport_deadline_ms`]), so a read that gets no answer is over before a key on it;
-    /// a SPLIT pressed inside that last stretch is seen after the over, as one pressed during it.
-    /// Never while anything is keyed, and only on a link this loop owns, with no Rig split of
-    /// Nexus's still held or owed (its own release turns it off).
+    /// tick. Never closer to the next slot boundary than [`fake_it_split_read_lead_ms`], so a read
+    /// that gets no answer is over (on a slow link, its daemon done with the radio too) before a
+    /// key on it; a
+    /// SPLIT pressed inside that last stretch is seen after the over, as one pressed during it.
+    /// Never while anything is keyed, never behind answers the connection still owes (the read
+    /// would wait for them first, past its own deadline), and only on a link this loop owns, with
+    /// no Rig split of Nexus's still held or owed (its own release turns it off).
     fn split_off_due(
         &self,
         eng: &Engine,
@@ -9276,12 +9306,13 @@ impl RadioLoop {
             // and braces: that is inferred only under a cluster SPLIT-on-Work, which Fake It's
             // read never runs under (`fake_it_reads_split`).
             && !self.split_inferred_keyed
-            && lead_ms >= rig.transport_deadline_ms() as f64
+            && lead_ms >= fake_it_split_read_lead_ms(rig)
             && self.last_slot == Some(self.clock.slot_index(now));
         let free = self.may_key()
             && rig.has_control()
             && !reconnected
             && rig.connection_open()
+            && !rig.owes_answers()
             && !rig.split_release_pending
             && !rig.tx_split_held
             && !self.audio_rig_split;
