@@ -1,0 +1,89 @@
+# Code scanning — GitHub CodeQL over Nexus's own Rust, JavaScript/TypeScript and these workflow files,
+# on every push to main or a train branch and on every pull request.
+#
+# REPORT-ONLY. Nothing here turns a finding into a red job: the analyze action writes the results as
+# SARIF and uploads them to the repository's code scanning alerts, and it has no input that fails the
+# step on a result (its inputs, at the pinned SHA: output, upload, cleanup-level, ram, add-snippets,
+# skip-queries, threads, checkout_path, ref, sha, category, upload-database, wait-for-processing,
+# token). The job goes red only when the tool itself breaks — an extractor that cannot start, an upload
+# GitHub refuses — and that should be loud, so there is deliberately no continue-on-error.
+# One thing this file cannot set: on a pull request GitHub adds its own "Code scanning results" check,
+# which fails on a NEW alert of high severity or above that the pull request introduces. It is a
+# separate check, it blocks a merge only if a branch rule requires it, and its threshold is a
+# repository setting (Settings, Code security, Code scanning, Protection rules), not a line here.
+# No baseline of findings is committed: GitHub compares a pull request with its base branch itself, and
+# a baseline file in this public repository would publish the backlog the release review keeps private.
+#
+# Why CodeQL beside the release scan: CodeQL follows data from a source to a sink, which pattern rules
+# cannot, so it is a second opinion on each change rather than a copy of the release-time analysis.
+#
+# Rust is analysed with build-mode none ("CodeQL supports build mode `none` for Rust code" — GitHub
+# docs, "CodeQL build options and steps for compiled languages", Building Rust). That is not "no
+# compiler": CodeQL runs rust-analyzer, which compiles and runs the build scripts and macro code (it
+# needs the rustup and cargo the runner image already has). This job installs none of the native
+# libraries the other jobs install, so the build scripts that need them (libtempo's CMake/FFTW/
+# gfortran build, the Tauri system libraries) fail here; rust-analyzer carries on without what they
+# would have generated, and every hand-written Rust file is still extracted. The run's tool status
+# reports those as extraction warnings; they are expected and are not findings.
+#
+# Not C/C++: the C and Fortran here are the vendored WSJT-X core under libtempo/vendor and a few small
+# shims, which would need the full native build this job avoids; the release scan covers the shims.
+# What is excluded from the analysis, and why, is in .github/codeql/codeql-config.yml.
+#
+# Pins: every action by full commit SHA, the GitHub-owned ones included. The CodeQL action also pins
+# the CodeQL bundle (engine and query packs) it downloads, so moving its SHA is what changes the
+# analysis; do it on purpose, and move init and analyze together.
+#
+# Not a local gate: scripts/gates derives its list from ci.yml alone, and this workflow runs only on
+# GitHub. Its result is the run's code scanning upload, read on the repository's Security tab.
+
+name: Code scanning
+
+on:
+  push:
+    branches: [main, 'train/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to the same ref supersedes the analysis of the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # security-events: write is what uploads the results. actions: read is needed only in a private
+    # repository (GitHub's own CodeQL starter workflow says so), and this one is public.
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [rust, javascript-typescript, actions]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The default query suite: the high-precision security queries. A wider net belongs to the
+      # release review, not to a check on every change.
+      - name: Initialise CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Analyse and upload
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
