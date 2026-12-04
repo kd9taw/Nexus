@@ -388,6 +388,7 @@ export const JA: PartialCatalog = {
   "remote.devices.details": "詳細",
   "remote.devices.addedLan": "{{road}}：この局とペアリング済み。",
   "remote.devices.addedHere": "この局で承認済み。",
+  "remote.devices.waitingHere": "この局での承認を待っています。",
   "remote.account.people": "メンバー",
   "remote.account.peopleHint": "サインインに使うアドレスで招待します。その人がサインインした端末は、ここであなたが承認するまで待機します。操作に招待した人は、あなたの局からあなたのコールサインで送信します。免許人としての責任はあなたにあります。",
   "remote.account.email": "メールアドレス",

@@ -398,6 +398,7 @@ export const ES: PartialCatalog = {
   "remote.devices.details": "Detalles",
   "remote.devices.addedLan": "{{road}}: vinculado con esta estación.",
   "remote.devices.addedHere": "Aprobado en esta estación.",
+  "remote.devices.waitingHere": "Espera la aprobación en esta estación.",
   "remote.account.people": "Personas",
   "remote.account.peopleHint": "Invita a alguien por la dirección con la que inicia sesión. Cada dispositivo con el que inicie sesión espera a que lo autorices aquí. Quien es invitado a operar transmite con tu estación, con tu indicativo: tú sigues siendo responsable como titular de la licencia.",
   "remote.account.email": "Correo electrónico",

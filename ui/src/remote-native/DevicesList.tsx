@@ -161,7 +161,7 @@ export function DevicesList({ status, busy, act, removeLan, roleName }: Props) {
           <span>{badge(isNative(d) ? 'internet' : 'browser')}{d.platform ? ` · ${t('remote.native.computerPlatform', { platform: PLATFORM_NAMES[d.platform] })}` : ''}</span>{' '}
           {d.key && <span className="remote-native-browser-key">{t('remote.browserKey', { key: shortFingerprint(d.key) })}</span>}{' '}
           <code>{d.id.slice(-6)}</code>
-          <span>{d.addedBy === 'account' ? t('remote.account.addedByAccount') : t('remote.devices.addedHere')}</span>
+          <span>{d.addedBy === 'account' ? t('remote.account.addedByAccount') : asks(d) ? t('remote.devices.waitingHere') : t('remote.devices.addedHere')}</span>
           {d.approved === 1 && <span>{d.untilRemoved === 1 ? t('remote.browserApprovedUntilRemoved') : d.renewsUntil
             ? t('remote.browserRenewsUntil', { until: utcDate(d.expiresAt), limit: utcDate(d.renewsUntil) })
             : t('remote.browserApprovedUntil', { until: utcDate(d.expiresAt) })}</span>}

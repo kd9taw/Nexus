@@ -479,6 +479,7 @@ export const EN = {
   "remote.devices.details": "Details",
   "remote.devices.addedLan": "{{road}}: paired with this station.",
   "remote.devices.addedHere": "Approved at this station.",
+  "remote.devices.waitingHere": "Waiting for Approve at this station.",
   "remote.account.people": "People",
   "remote.account.peopleHint": "Invite someone by the address they sign in with. Each device they sign in with waits for you to approve it here. Someone invited to operate transmits with your station, under your callsign: you stay responsible as its licensee.",
   "remote.account.email": "Email address",

@@ -8684,6 +8684,7 @@ export const RU: PartialCatalog = {
   "remote.devices.details": "Подробности",
   "remote.devices.addedLan": "{{road}}: сопряжено с этой станцией.",
   "remote.devices.addedHere": "Одобрено на этой станции.",
+  "remote.devices.waitingHere": "Ожидает одобрения на этой станции.",
   "remote.account.people": "Люди",
   "remote.account.peopleHint": "Пригласите человека по адресу, с которым он входит. Каждое устройство, с которого он входит, ждёт, пока вы одобрите его здесь. Приглашённый управлять передаёт с вашей станции под вашим позывным: ответственность как владелец лицензии остаётся за вами.",
   "remote.account.email": "Адрес электронной почты",

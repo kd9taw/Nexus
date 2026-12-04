@@ -383,6 +383,7 @@ export const DE: PartialCatalog = {
   "remote.devices.details": "Details",
   "remote.devices.addedLan": "{{road}}: mit dieser Station gekoppelt.",
   "remote.devices.addedHere": "An dieser Station freigegeben.",
+  "remote.devices.waitingHere": "Wartet auf die Freigabe an dieser Station.",
   "remote.account.people": "Personen",
   "remote.account.peopleHint": "Lade jemanden mit der Adresse ein, mit der er sich anmeldet. Jedes Gerät, mit dem er sich anmeldet, wartet darauf, dass du es hier freigibst. Wer zum Bedienen eingeladen ist, sendet mit deiner Station unter deinem Rufzeichen: Du bleibst als Lizenzinhaber verantwortlich.",
   "remote.account.email": "E-Mail-Adresse",

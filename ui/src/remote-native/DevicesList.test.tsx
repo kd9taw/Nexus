@@ -311,6 +311,10 @@ it('the details under each row hold what the old lists showed: keys, ids, platfo
   const browser = details('Chrome on Windows')
   for (const said of [`Key ${short(key('a'))}`, OWN_BROWSER.slice(-6), 'Approved at this station.'])
     expect(browser.textContent, said).toContain(said)
+  // A device still waiting is not approved anywhere yet: its details say it waits for Approve here.
+  const asking = details('Firefox on Android')
+  expect(asking.textContent).not.toContain(EN['remote.devices.addedHere'])
+  expect(asking.textContent).toContain(EN['remote.devices.waitingHere'])
   // The keys of a device that waits for nothing are only in its details.
   const row = rowOf('Chrome on Windows').cloneNode(true) as HTMLElement
   row.querySelector('details')!.remove()

@@ -8165,6 +8165,7 @@ export const ZH: PartialCatalog = {
   "remote.devices.details": "详情",
   "remote.devices.addedLan": "{{road}}：已与该台站配对。",
   "remote.devices.addedHere": "已在该台站批准。",
+  "remote.devices.waitingHere": "等待在该台站批准。",
   "remote.account.people": "人员",
   "remote.account.peopleHint": "用对方的登录邮箱邀请。对方登录的每台设备都要等你在此批准。被邀请“操作”的人会以你的呼号、用你的台站发射：作为执照持有人，你仍需负责。",
   "remote.account.email": "邮箱地址",

@@ -94,9 +94,8 @@ Nexus at the shack decides, and nothing set from afar changes it.
 - **A browser or PC added by signing in before Approve was needed** keeps its access, but cannot
   transmit until you press **Allow to transmit** on its row at the shack (or, once Nexus Remote
   has confirmed it emailed you about it, after its first 15 minutes). **Remove** takes it out.
-- When a device signs in with your own account, Nexus Remote emails you that it is waiting for
-  your Approve at the station. If you did not expect it, press **Deny**, and change your
-  password.
+- A device that signs in with your own account waits on the Devices list for your Approve at the
+  station. If you did not expect it, press **Deny**, and change your password.
 
 ### What stops a transmission
 

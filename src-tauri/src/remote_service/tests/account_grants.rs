@@ -1,9 +1,11 @@
 //! The station's account, wired into the shack: signing in there binds the station with no code, and
 //! a device the service approved on its own proof is granted only once the station has checked that
-//! proof itself, then only as its role says. Since the 2026-10-23 sign-in decision the station grants control on a
-//! sign-in (`account::GRANTS_ON_SIGN_IN`, on in every build) with a transmit hold; the off-switch
-//! branch — a device waiting for Approve at the shack — is kept tested with it explicitly off
-//! ([`launch_not_granting_on_sign_in`]).
+//! proof itself, then only as its role says. Since the 2026-12-03 ruling the station grants nothing on a
+//! sign-in alone (`account::GRANTS_ON_SIGN_IN`, off in every build): a device signed in waits for
+//! Approve at the shack ([`launch_owned`], and [`launch_not_granting_on_sign_in`] for the tests that
+//! name the switch). The branch that granted control on a sign-in with a transmit hold, from the
+//! 2026-10-23 sign-in decision until that ruling, is kept tested with the switch explicitly on
+//! ([`launch_granting_on_sign_in`]), for the devices it granted then.
 //!
 //! The proofs are tempo-client's account fixture (tokens minted once by throwaway keys that never
 //! left a scratch process), read at the fixture's own time. The service is the fake cloud on
