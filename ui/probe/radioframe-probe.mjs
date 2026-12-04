@@ -91,6 +91,16 @@
 //       position of the frame, and a real click on it saves Phone's ESM off. In the keys cell it got no room at all,
 //       so the operator could neither see that Enter plays a message (which keys the rig) nor switch it off there.
 //
+//   (m) THE TX STRIP'S NEEDLE METERS STAY IN THE STRIP (part `stage`, the screen it runs; #613): with the needle meter
+//       style, in the Strip and the Console arrangements, at the floor screen, 1440×900, 1536×864, 1600×900, 1680×1050,
+//       Full HD, 2560×1440 and the ultra-wide, with Split on (Phone's strip then carries Split, XIT and the readout of
+//       what goes out): nothing in the meters cell, nor the large meters pane's toggle after it, ends past the strip's
+//       right edge or the window's, nor past the cell's own; each face's reading stands whole inside its face (a face
+//       narrower than its reading draws a dial of nothing and cuts the number); every control in the cell (COMP's
+//       level, PROC, the bandwidth step) is the topmost thing at its centre; and Stop TX, Tune and the keep row's key (PTT, CW's Send) are whole and topmost. The
+//       faces' column was the window's share as a fixed track: it ran 214-377 px past Phone's strip at every one of
+//       those windows, COMP's level bar off the window.
+//
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
 //   · the window's width class taken a step down (what the frame's own width did before) must move Stop TX (e);
@@ -115,6 +125,9 @@
 //     the way from ⋯ to a tool (k); and at 514×342 with
 //     a folded slot's reveal counting the strip at the foot again (no scroll margin), CQ's tools must cover a strip
 //     control, be buried, and a click at ● must not record (k);
+//   · at 1600×900 the faces' column a fixed window-sized track again (and the cell's equal share, no column floor) must
+//     run the meters past the strip (m); and at the floor screen the cell's equal share alone must cut a face's
+//     reading (m);
 //   · Phone at 514×342 with the frame's re-centre after a head control's focus switched off must leave head controls
 //     under the strip (l); and at 400×457 with that and the frame's foot padding not counting the strip, too (l).
 //
@@ -419,6 +432,7 @@ const UNTICK = (label) => `(async () => {
   return was
 })()`
 let airControl = false
+let meterControl = false
 /** Press the global bar's Dashboard button. */
 const STAGE_OPEN = `(() => { const d = [...document.querySelectorAll('button')].find((x) => /dashboard/i.test((x.getAttribute('aria-label') || '') + ' ' + (x.title || '') + ' ' + (x.textContent || '')) && !x.closest('main')); if (d) d.click(); return !!d })()`
 try {
@@ -541,6 +555,76 @@ try {
     airControl = controlMoved.length === VIEWS.length * 2 && controlMoved.every(Boolean)
     console.log(`radioframe: CONTROL — the on-air refusal taken away: ${airControl ? 'the Band Activity tick moved Stop TX at every window (caught)' : `NOT caught (${controlMoved.map((m) => (m ? 'moved' : 'held')).join('/')})`}`)
   } else { stageControl = true; airControl = true }
+  // (m) THE TX STRIP'S NEEDLE METERS STAY IN THE STRIP, the faces readable, every control in reach (#613).
+  if (!process.env.RADIOFRAME_SIZES && runs('stage')) {
+    const METER_SIZES = [FLOOR, offMatrix(1440, 900), offMatrix(1536, 864), offMatrix(1600, 900), offMatrix(1680, 1050), FHD, offMatrix(2560, 1440), UWQHD]
+    const SPILL_CSS = '.ph-txmeters.inline.strip.needle { grid-template-columns: clamp(20em, calc(var(--vw-eff, 100vw) - var(--dash-rail-taken, 0px) - 57em), 43em) !important } .cockpit-txstrip-meters-needle { flex-grow: 1 !important; --txstrip-meters-col-floor: 0 !important }'
+    const SHARE_CSS = '.cockpit-txstrip-meters-needle { flex-grow: 1 !important }'
+    const IN_STRIP = (keySel) => `(() => {
+      const KEY_SEL = ${JSON.stringify(keySel)}
+      const fr = [...document.querySelectorAll('main.board-frame[data-frame]')].find((f) => f.offsetParent !== null)
+      const strip = fr?.querySelector(':scope > .cockpit-txstrip'), cell = strip?.querySelector('.cockpit-txstrip-meters-needle')
+      if (!strip || !cell) return null
+      const S = strip.getBoundingClientRect(), C = cell.getBoundingClientRect()
+      const name = (e) => String(e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent || e.getAttribute('class') || e.tagName).trim().slice(0, 24)
+      const past = []
+      for (const e of [...cell.querySelectorAll('*'), strip.querySelector('.txmeters-pane-toggle')].filter(Boolean)) {
+        const r = e.getBoundingClientRect()
+        if (r.width < 1 || r.height < 1) continue
+        const limit = cell.contains(e) ? Math.min(S.right, C.right, innerWidth) : Math.min(S.right, innerWidth)
+        if (r.right > limit + 0.5) past.push(name(e) + ' +' + (r.right - limit).toFixed(0))
+      }
+      const cut = [...cell.querySelectorAll('.ph-txneedle')].flatMap((f) => {
+        const F = f.getBoundingClientRect(), b = f.querySelector('.ph-txneedle-band')?.getBoundingClientRect()
+        return b && (b.left < F.left - 0.5 || b.right > F.right + 0.5) ? [(f.querySelector('.ph-txneedle-label')?.textContent ?? '?') + ' ' + F.width.toFixed(0) + '/' + b.width.toFixed(0)] : []
+      })
+      const buried = [...cell.querySelectorAll('button, input, select, [role="slider"], [role="button"]')].flatMap((e) => {
+        const r = e.getBoundingClientRect()
+        if (r.width < 1) return []
+        const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return t && (t === e || e.contains(t)) ? [] : [name(e)]
+      })
+      // Whole in the window and the topmost thing at its centre (a stop control's mirror in the stop layer counts as itself).
+      const seen = (el) => {
+        if (!el) return false
+        const b = el.getBoundingClientRect(), t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+        return b.width > 0 && b.top >= -0.5 && b.bottom <= innerHeight + 0.5 && b.left >= -0.5 && b.right <= innerWidth + 0.5 && !!t && (t === el || el.contains(t) || !!t.closest('[data-stop-mirror]'))
+      }
+      const stop = seen(strip.querySelector('.op-btn.stop')), tune = seen(strip.querySelector('.op-btn.tune')), key = seen(fr.querySelector(KEY_SEL))
+      return { past, cut, buried, stop, tune, key, faces: cell.querySelectorAll('.ph-txneedle').length, faceW: Math.round(cell.querySelector('.ph-txneedle')?.getBoundingClientRect().width ?? 0), cellW: Math.round(C.width) }
+    })()`
+    const metersPage = async (route, keySel, sz, arrangement, css) => {
+      const store = { 'nexus-txmeter-style': 'needle', [`nexus.${route}.arrangement`]: arrangement, 'probe.radio': JSON.stringify({ splitTxMhz: 14.21 }) }
+      const p = await openPage(route, keySel, [sz, '100'], css, null, store)
+      const m = p.ok ? await p.evaluate(IN_STRIP(keySel)) : null
+      await p.close()
+      return m
+    }
+    for (const [name, route, keySel] of VIEWS) {
+      for (const arrangement of ['strip', 'console']) {
+        for (const sz of METER_SIZES) {
+          const at = `${name} ${sz.name ?? `${sz.w}×${sz.h}`} 100 (${arrangement}, needle meters)`
+          const m = await metersPage(route, keySel, sz, arrangement, null)
+          if (!m) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame or its strip's needle meters`); continue }
+          if (m.faces !== 3) reds.push(`${at}: ${m.faces} needle faces in the strip, not 3: the check proves nothing here`)
+          if (m.past.length) reds.push(`${at}: the meters run past the strip: ${m.past.slice(0, 4).join(', ')}`)
+          if (m.cut.length) reds.push(`${at}: a face is narrower than its reading: ${m.cut.join(', ')}`)
+          if (m.buried.length) reds.push(`${at}: a meters control is not the topmost thing at its centre: ${m.buried.join(', ')}`)
+          if (!m.stop) reds.push(`${at}: Stop TX not whole and topmost`)
+          if (!m.tune) reds.push(`${at}: Tune not whole and topmost`)
+          if (!m.key) reds.push(`${at}: ${route === 'phone' ? 'PTT' : 'Send'} not whole and topmost`)
+          console.log(`radioframe: ${at}: cell ${m.cellW} px, faces ${m.faceW} px each, ${m.past.length + m.cut.length + m.buried.length} problems`)
+        }
+      }
+    }
+    const [name, route, keySel] = VIEWS[0]
+    const spill = await metersPage(route, keySel, offMatrix(1600, 900), 'strip', SPILL_CSS)
+    // The equal share on Phone at the floor screen, whichever screen this part runs: CW's strip carries less beside its
+    // meters, and an equal share still leaves its faces their readings there.
+    const share = await metersPage('phone', '.ph-ptt', FLOOR, 'strip', SHARE_CSS)
+    meterControl = (spill?.past.length ?? 0) > 0 && (share?.cut.length ?? 0) > 0
+    console.log(`radioframe: CONTROL — ${name}, the faces a fixed window-sized track at 1600×900: ${spill?.past.length ? `caught (${spill.past.slice(0, 2).join(', ')})` : 'NOT caught'}; Phone's cell an equal share at 1366×768: ${share?.cut.length ? `caught (${share.cut.join(', ')})` : 'NOT caught'}`)
+  } else meterControl = true
   // (f) THE KEYER'S LABELS in the dock's row: every one whole at Full HD; CQ and 73 whole and every Play at least its
   // width before the 36 px Stop at the floor screen. The control: the slots squeezed into half the keyer's width.
   const DEFAULT_MESSAGES = [[1, 'CQ'], [2, 'My Call'], [3, 'Report'], [4, 'QRZ?'], [5, '73'], [6, 'Again'], [8, 'AGN']].map(([slot, label]) => ({ slot, label, file: '' }))
@@ -1359,6 +1443,7 @@ if (!foldControl) console.log('radioframe: CONTROL NOT CAUGHT: the keyer below P
 if (!reachControl) console.log('radioframe: CONTROL NOT CAUGHT: a planted fault in the strip or the dock was found fine, so checks (a) and (b) cannot fail')
 if (!stageControl) console.log('radioframe: CONTROL NOT CAUGHT: the width class a step down moved nothing, so check (e) cannot fail')
 if (!airControl) console.log('radioframe: CONTROL NOT CAUGHT: the on-air refusal taken away, the Band Activity tick moved nothing, so check (l) cannot fail')
-const exit = !drew ? 2 : reds.length > 0 || !foldControl || !reachControl || !stageControl || !airControl ? 1 : 0
+if (!meterControl) console.log('radioframe: CONTROL NOT CAUGHT: the faces a fixed window-sized track, or the cell an equal share, was found fine, so check (m) cannot fail')
+const exit = !drew ? 2 : reds.length > 0 || !foldControl || !reachControl || !stageControl || !airControl || !meterControl ? 1 : 0
 console.log(`radioframe: ${exit === 0 ? "PASS" : "FAIL"}${PART ? ` (part ${PART})` : ""} (${VIEWS.length} screens × ${SIZES.length} windows, ${reds.length} red)`)
 process.exit(exit)

@@ -765,12 +765,22 @@
    `max-content` above, so past it the strip's room goes to the alarm cell beside them. A fixed track, so no
    reading changes it. */
 .cockpit-txstrip-meters-grid {
-  grid-auto-columns: minmax(0, calc((21em - var(--space-2)) / 2));
+  grid-auto-columns: minmax(var(--txstrip-meters-col-floor, 0), calc((21em - var(--space-2)) / 2));
 }
 /* …WITH NEEDLES, a higher ceiling: the three largest faces and the COMP row beside them. The same zero
-   basis and auto margin, so the same promise; it still only takes the strip's empty right side. */
+   basis and auto margin, so the same promise; it still only takes the strip's empty right side. The faces'
+   column shrinks to what the cell has (styles.css `.ph-txmeters.inline.strip.needle`), so COMP's and the
+   temperatures' columns never go under their content's width (`--txstrip-meters-col-floor`): the faces give
+   way first, and COMP's level bar, PROC and bandwidth chip stay whole inside the cell (#613).
+   AND IT GROWS BY 3 to the alarm cell's and the readout's 1: three faces and COMP are the cell's content, and
+   at an equal share Phone's frame strip (Split and XIT, the readout of what goes out) left the faces 29 px each
+   at 1366×768 and 55 px at 1600×900, narrower than the reading beside each dial (measured, 2026-12-04). At 3 they
+   are about 94 px at 1366×768, 141 at 1600×900, and the three largest (the window's share) from 1920×1080. Still a
+   zero basis, so the line breaker sees what it saw. */
 .cockpit-txstrip-meters-needle {
+  flex-grow: 3;
   max-width: 65em;
+  --txstrip-meters-col-floor: min-content;
 }
 /* THE STRIP'S WAY TO THE LARGE TX METERS PANE (components/TxMeters `TxMetersPaneToggle`): after the meters
    cell, its own width, so the cell's zero basis pays for it and no control moves. It opens a readout

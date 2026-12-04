@@ -40,6 +40,9 @@ export interface CockpitTxStripProps {
    *  readout and never a control that keys or stops anything: the screen's send area stays in its
    *  dock. Omitted: the strip is exactly what it was. */
   meters?: ReactNode
+  /** The meters can draw the needle faces (Phone and CW). A digital screen's meters are bars whatever Settings ▸ TX
+   *  meters says, so its cell stays the bars' cell, at their content's width, with Needle stored too (#613). */
+  needleMeters?: boolean
   /** The way to the large TX meters pane, beside the meters: a screen with a panel record passes it. */
   metersPane?: TxMetersPaneToggleProps
   /** A screen's own line beside Tune (Phone's newcat Yaesu note, #441): text only, drawn last and
@@ -103,9 +106,9 @@ export interface CockpitTxStripProps {
  * the header's did: in RTTY and SSTV the latch is a STOP (set_tx_enabled(false) arms the mode's
  * abort) and must stay a button through their overs, which `radio.transmitting` never marks.
  */
-export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, metersPane, tuneNote, tuneHint, alarm, extras, readout, readoutHoldsAlarm = false, tail, lead, atuAlways = false, tuneAlways = false }: CockpitTxStripProps) {
+export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, needleMeters = false, metersPane, tuneNote, tuneHint, alarm, extras, readout, readoutHoldsAlarm = false, tail, lead, atuAlways = false, tuneAlways = false }: CockpitTxStripProps) {
   const onAir = isOnAir(radio)
-  const needle = useTxMeterStyle() === 'needle'
+  const needle = useTxMeterStyle() === 'needle' && needleMeters
   // THE SIGN WAITS WITH AN ARMED OVER (the operator's pick "Header ON AIR waits too",
   // 2026-09-28; the sign moved here from the header with the rest of the strip). A streamed
   // operator's PTT, whichever they hold, arms an over that owns the transmitter from the arm, but

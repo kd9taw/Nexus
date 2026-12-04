@@ -2043,8 +2043,21 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
     const gap = classChainWinner(grid, 'gap')?.value.trim().split(/\s+/).pop()
     const cols = classChainWinner(grid, 'grid-auto-columns')
     expect(cols?.value, 'each column stops at half of Operate’s cell, less the gap between them')
-      .toBe(`minmax(0, calc((${operate} - ${gap}) / 2))`)
+      .toBe(`minmax(var(--txstrip-meters-col-floor, 0), calc((${operate} - ${gap}) / 2))`)
     expect(cols?.sheet, 'the column cap is cockpit-panes.css’s; a styles.css rule on the meters would outrank it').toBe('cockpit-panes.css')
+    // Its floor: none beside bars, which shrink with their column. Beside the needle faces (#613), whose column
+    // gives way to what the cell has, COMP's and the temperatures' columns keep their content's width, so COMP's
+    // level bar, PROC and bandwidth chip are never pushed past the strip's end by a zero track.
+    expect(classChainWinner([['cockpit-txstrip-meters'], ['ph-txmeters', 'inline', 'strip', 'cockpit-txstrip-meters-grid']], '--txstrip-meters-col-floor'), 'no floor beside bars').toBeNull()
+    expect(classChainWinner([['cockpit-txstrip-meters', 'cockpit-txstrip-meters-needle']], '--txstrip-meters-col-floor')?.value, 'beside the faces').toBe('min-content')
+    // …and the needle cell grows by 3 from the same zero basis, so the faces get the room they draw in (at an equal
+    // share they were 29 px each at 1366x768 in Phone's frame strip, narrower than their readings) and the line
+    // breaker still sees a zero-wide cell.
+    const needleCell = [['cockpit-txstrip'], ['cockpit-txstrip-meters', 'cockpit-txstrip-meters-needle']]
+    expect(classChainWinner(needleCell, 'flex-grow')?.value).toBe('3')
+    expect(classChainWinner(needleCell, 'flex')?.value, 'the zero basis stands').toBe('1 1 0')
+    expect(classChainWinner(needleCell, 'flex-basis'), 'no basis of its own').toBeNull()
+    expect(classChainWinner(needleCell, 'min-width')?.value, 'no floor for the line breaker to see').toBe('0')
     expect(STYLES_RULES.concat(RULES).filter((r) => /\bch-txalarm-yield\b/.test(r.selector)).map((r) => r.selector), 'no rule stops the alarm growing').toEqual([])
   })
 })
