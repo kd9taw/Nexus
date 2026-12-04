@@ -907,6 +907,15 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'greyline', 'grayline'],
   },
   {
+    // The pop-outs open at the last quit, opened again at start, each in its place (features/windowReopen).
+    // Desktop only. Places are remembered either way; this decides only whether they reopen.
+    id: 'windows',
+    label: 'Windows',
+    tab: 'appearance',
+    keywords: ['windows', 'pop-out', 'pop out', 'popout', 'reopen', 'restore windows', 'remember windows',
+      'window position', 'monitor', 'second monitor', 'multi monitor', 'start up', 'startup'],
+  },
+  {
     // The read-only LAN page. Filed under Appearance because it is a way of LOOKING at
     // Connect, not a station or contest setting — and the keywords carry the words an
     // operator would actually search for ("tv", "chromecast", "cast", "browser").

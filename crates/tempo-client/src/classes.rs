@@ -692,6 +692,8 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("upload_lotw_report",             RunsAtShack, "Signs and uploads at the shack, with its own TQSL."),
     ("use_single_radio",               RefusedHere, "The shack's launch picker, a choice made as the station starts."),
     ("webview_probe",                  RunsHere,    "Times this computer's own window for its decoder screen probe; logs only."),
+    ("windows_moved_to_this_screen",   RunsHere,    "How many of this computer's windows opened on this screen because their monitor is not attached."),
+    ("windows_to_reopen",              RunsHere,    "The windows on this computer that were open when Nexus last quit."),
     ("winlink_compose",                RunsAtShack, "Queues a message in the shack's Winlink outbox."),
     ("winlink_connect",                RunsAtShack, "A CMS session from the shack with its stored password; a typed one is refused."),
     ("winlink_disconnect",             RunsAtShack, "Ends the shack's Winlink session; not a transmit stop."),

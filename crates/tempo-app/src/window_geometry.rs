@@ -41,6 +41,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+pub mod arrangement;
+
 /// The shell's minimum inner size, in logical px. **Must match `set_min_size` in
 /// `src-tauri/src/lib.rs` and `minWidth`/`minHeight` in `tauri.conf.json`** — pass it
 /// to [`restore`] rather than re-typing the numbers, so a restore can never ask for a

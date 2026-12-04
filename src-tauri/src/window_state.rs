@@ -1,5 +1,4 @@
-//! Window geometry persistence — the SHELL half, for the main window and (below
-//! [`capture_now`]) the Connect dashboard pop-out.
+//! Window geometry persistence — the SHELL half, for the main window and every pop-out.
 //!
 //! Bug #10 (1.0.1, Kubuntu 26.04 AppImage): the operator sets a custom UI scale for a
 //! 4K HiDPI panel, drags the window to fit it, quits — and the next launch restores the
@@ -23,26 +22,173 @@
 //! nowhere and centres instead, every time, and that is the whole reason the check is on
 //! the LOAD path rather than the drag path.
 //!
-//! Sibling: `sanitize_free_bandmap_rect` in `lib.rs` does this job for the torn-off band
-//! map. The two are deliberately not merged — that one is entangled with the band map's
-//! dock state, and unifying them would mean moving dock policy too.
+//! **One file, one arrangement per monitor set-up** (`windows.json`, beside `settings.json` and
+//! so per profile; policy in [`arrangement`]). Every window's place is filed under the monitors
+//! attached when it was recorded, so a day with the laptop alone never overwrites the shack's
+//! three-monitor arrangement, and a set-up not seen before derives each window's place from the
+//! last one. The previous version's files (`window-main.json`, `window-<name>.json`) are read
+//! once into it and never written again or deleted: going back a version finds them as they were.
 //!
-//! **The third window is the Connect dashboard**: Connect's pop-out opens at a
-//! dashboard size and reopens on the monitor and in the place the operator left it. It takes
-//! the MAIN window's policy — the same [`geom::restore`] against the monitors attached now and
-//! the same [`geom::capture`] on close — not the band map's, so the band map's dock state is
-//! left where it is. Its record adds one thing the main window has no use for: whether the
-//! operator asked it to stay behind other windows ([`PanelRecord::behind`]).
+//! **Every pop-out remembers** ([`remembers`]), and the ones open when Nexus quits are offered
+//! back at the next start ([`windows_to_reopen`]). A place is recorded when a window closes, when
+//! Nexus quits, and two seconds after a window stops moving ([`note_moved`]), so a crash loses
+//! nothing.
+//!
+//! Sibling: `sanitize_free_bandmap_rect` in `lib.rs` does this job for the torn-off band
+//! map, which keeps its own dock-aware file (`bandmap-window-<name>.json`) for its box; only
+//! whether it was open is kept here. The two are deliberately not merged — that one is entangled
+//! with the band map's dock state, and unifying them would mean moving dock policy too.
+//!
+//! **Never a window call while the file is locked.** A window's size, position and monitors are
+//! answered by the event loop's thread; the two-second timer asks from a thread of its own. Every
+//! read of a live window happens before [`with_store`] takes its lock, so the event loop can never
+//! be waiting on the lock while the lock waits on the event loop.
 
 use crate::chains::{panel_key, Instance};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tauri::{Manager, WindowEvent};
+use tempo_app::window_geometry::arrangement::{
+    self, Found, Loaded, Placement, Screen, WindowsFile,
+};
 use tempo_app::window_geometry::{self as geom, WindowGeometry, WorkArea};
 
-/// Where the record lives: `<config_dir>/window-main.json`, a sibling of `settings.json`
+/// Where every window's place lives: `<config_dir>/windows.json`, a sibling of `settings.json`
 /// and so automatically PER-PROFILE — a window bound to a second radio remembers its own
-/// box instead of fighting the first one's. Same shape as `bandmap_window_path`.
-fn geometry_path() -> std::path::PathBuf {
-    crate::settings_path().with_file_name("window-main.json")
+/// box instead of fighting the first one's.
+fn windows_path() -> std::path::PathBuf {
+    crate::settings_path().with_file_name("windows.json")
+}
+
+/// One process-wide lock over `windows.json`: the close handlers, the quit and the two-second
+/// timer each read it, change one window and write it back.
+static STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// The previous version's records, one file a window beside `settings.json`: `window-main.json`
+/// as `main`, `window-<name>.json` as `<name>`. Each read as it always was ([`PanelRecord`]'s
+/// shape: the box, stay-behind and the pin), whatever else is in the folder ignored.
+fn old_records() -> Vec<(String, Placement)> {
+    let Some(dir) = crate::settings_path()
+        .parent()
+        .map(std::path::Path::to_path_buf)
+    else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(String, Placement)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let file = e.file_name().to_str()?.to_string();
+            let name = file
+                .strip_prefix("window-")?
+                .strip_suffix(".json")?
+                .to_string();
+            let valid = !name.is_empty()
+                && name.split('-').next().is_some_and(|slug| {
+                    !slug.is_empty() && slug.chars().all(|c| c.is_ascii_alphanumeric())
+                });
+            if !valid {
+                return None;
+            }
+            let rec = load_panel(&e.path())?;
+            Some((
+                name,
+                Placement {
+                    geom: rec.geom,
+                    behind: rec.behind,
+                    on_top: rec.on_top,
+                    ..Placement::default()
+                },
+            ))
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// The file as it stands, for a read: the previous version's records when there is no file yet
+/// (the first start with this version, before anything was recorded), nothing for a file that
+/// cannot be used.
+fn read_store(screens: &[Screen]) -> WindowsFile {
+    match arrangement::load(&windows_path()) {
+        Loaded::File(file) => file,
+        Loaded::Missing => {
+            arrangement::migrated(old_records(), screens, now_secs()).unwrap_or_default()
+        }
+        Loaded::Unusable | Loaded::Newer | Loaded::Unreadable(_) => WindowsFile::default(),
+    }
+}
+
+/// Change the file under its lock and write it back. A file from a newer version is never
+/// written over: the change is dropped and its places stay as that version left them; nor is one
+/// that could not be read just now (another program holding it for a moment must not cost every
+/// saved place). A file that cannot be used is replaced; a missing one starts from the migration.
+fn with_store<R>(
+    screens: &[Screen],
+    change: impl FnOnce(&mut WindowsFile) -> R,
+) -> std::io::Result<R> {
+    let _held = STORE.lock().unwrap_or_else(|p| p.into_inner());
+    change_file(&windows_path(), screens, change)
+}
+
+/// [`with_store`]'s read, change and write of the file at `path`, the caller holding the lock.
+fn change_file<R>(
+    path: &std::path::Path,
+    screens: &[Screen],
+    change: impl FnOnce(&mut WindowsFile) -> R,
+) -> std::io::Result<R> {
+    let mut file = match arrangement::load(path) {
+        Loaded::File(file) => file,
+        Loaded::Missing => {
+            arrangement::migrated(old_records(), screens, now_secs()).unwrap_or_default()
+        }
+        Loaded::Unusable => WindowsFile::default(),
+        Loaded::Newer => {
+            return Err(std::io::Error::other(
+                "windows.json was written by a newer Nexus and is left as it is",
+            ))
+        }
+        Loaded::Unreadable(why) => {
+            return Err(std::io::Error::other(format!(
+                "windows.json could not be read and is left as it is: {why}"
+            )))
+        }
+    };
+    let before = file.clone();
+    let out = change(&mut file);
+    if file != before {
+        arrangement::save(path, &file)?;
+    }
+    Ok(out)
+}
+
+/// The monitors attached now, each with its whole rectangle, scale and name (what a set-up is
+/// filed under) and its work area (what a window is fitted to). Empty when the monitor API
+/// fails, which records nothing and restores to the shell's default.
+fn screens(app: &tauri::AppHandle) -> Vec<Screen> {
+    app.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| Screen {
+            monitor: arrangement::Monitor {
+                name: m.name().cloned().unwrap_or_default(),
+                x: f64::from(m.position().x),
+                y: f64::from(m.position().y),
+                w: f64::from(m.size().width),
+                h: f64::from(m.size().height),
+                scale: m.scale_factor(),
+            },
+            work: work_area_of(m),
+        })
+        .collect()
 }
 
 /// Transcribe a Tauri monitor into the policy layer's [`WorkArea`].
@@ -113,11 +259,16 @@ fn live_geometry(window: &tauri::WebviewWindow) -> Option<WindowGeometry> {
 /// there is no open-then-jump. (That hidden window is also why the size is applied before
 /// `center()`: centring the default box and *then* resizing would leave it off-centre.)
 fn restore(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
-    let (all, primary) = monitors(app);
-    let Some(r) = geom::restore_in_frame(
-        geom::load(&geometry_path()),
-        &all,
+    let (_, primary) = monitors(app);
+    let screens = screens(app);
+    let found = read_store(&screens).find(&screens, MAIN);
+    // No fallback position for the main window: a place whose monitor is gone is dropped and the
+    // window centred on the primary, as it always was.
+    let Some(r) = arrangement::place(
+        found.as_ref(),
+        &screens,
         primary,
+        None,
         geom::MIN_INNER,
         frame_of(window),
     ) else {
@@ -222,12 +373,15 @@ fn capture(window: &tauri::WebviewWindow) {
     let Some(cur) = followed_from().or_else(|| live_geometry(window)) else {
         return;
     };
-    let path = geometry_path();
     let minimized = window.is_minimized().unwrap_or(false);
-    if let Some(g) = geom::capture(geom::load(&path), cur, minimized) {
-        let _ = geom::save(&path, &g);
-    }
+    let screens = screens(window.app_handle());
+    let _ = with_store(&screens, |file| {
+        file.record(&screens, MAIN, cur, minimized, None, now_secs())
+    });
 }
+
+/// The main window's name in `windows.json`.
+const MAIN: &str = "main";
 
 /// Restore the main window's geometry and arm the save-on-close.
 ///
@@ -245,6 +399,9 @@ pub fn install(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
+    // Before the restore: it moves the main window, whose place is then recorded in the set-up
+    // attached now (see `open_at_last_quit`).
+    open_at_last_quit(&screens(app));
     restore(app, &window);
     let w = window.clone();
     window.on_window_event(move |event| {
@@ -387,26 +544,22 @@ impl crate::remote_service::stream::ShapeWindow for MainShape {
     }
 }
 
-// ---- The Connect dashboard pop-out ---------------------------------------------------------
+// ---- Every pop-out -------------------------------------------------------------------------
 
-/// Which pop-outs remember their window: the Connect dashboard, the contest logger and the
-/// contest screen. The dashboard is the one a station leaves up all day, on a second monitor or
-/// full screen behind Nexus, and "it comes back where I put it" is half of what makes it a
-/// dashboard; the logger lives on the second monitor its logger sits at, and opens there again;
-/// the contest screen is popped out to put it on another monitor, and goes back there. The Needed
-/// board opens with Nexus every launch, so a box it forgot was re-dragged every day; it opens where
-/// it was left, the launch open included (that open is `open_panel_window` too). The band map
-/// remembers through its own dock-aware path (`load_bandmap_window` in `lib.rs`); every other
-/// pop-out opens at its fixed default, as it always has.
+/// Which pop-outs remember their window: every one, with no list to keep. A pop-out kind added
+/// tomorrow remembers from the day it is added. The operator pops windows out onto other monitors
+/// to leave them there; a window that forgot its place was one re-dragged every day.
 ///
-/// A free board's own window remembers as well ([`is_board_window`]): it is a board the operator
-/// built to leave up, and each board's window has its own record.
+/// Except the band map, which remembers through its own dock-aware path (`load_bandmap_window`
+/// in `lib.rs`): its box and dock side stay in their own file, and only whether it was open is
+/// kept here.
 pub(crate) fn remembers(slug: &str) -> bool {
-    slug == "connect"
-        || slug == "needed"
-        || slug == crate::CONTEST_LOGGER_SLUG
-        || slug == crate::CONTEST_SCREEN_SLUG
-        || is_board_window(slug)
+    !slug.is_empty() && !is_bandmap(slug)
+}
+
+/// The band map's two windows, Phone's and CW's.
+fn is_bandmap(slug: &str) -> bool {
+    slug == "bandmapPhone" || slug == "bandmapCw"
 }
 
 /// A free board's own window, by its panel name: `board` and the board's id as the UI writes it
@@ -422,10 +575,10 @@ pub(crate) fn is_board_window(slug: &str) -> bool {
     })
 }
 
-/// Whether a file beside `settings.json` is the window record of a board that is gone: a board
-/// window's record (`window-board<id>.json`, or `window-board<id>-<instance>.json`) whose name is
-/// not one of `keep`, the names of the boards the library holds now. Every other file, the other
-/// pop-outs' records among them, is left alone.
+/// Whether a file beside `settings.json` is the previous version's record of a board that is gone:
+/// a board window's record (`window-board<id>.json`, or `window-board<id>-<instance>.json`) whose
+/// name is not one of `keep`, the names of the boards the library holds now. Every other file, the
+/// other pop-outs' records among them, is left alone.
 fn is_stale_board_record(file_name: &str, keep: &[String]) -> bool {
     let Some(stem) = file_name
         .strip_prefix("window-")
@@ -433,40 +586,53 @@ fn is_stale_board_record(file_name: &str, keep: &[String]) -> bool {
     else {
         return false;
     };
+    is_stale_board_window(stem, keep)
+}
+
+/// Whether a window name (`board<id>`, or `board<id>-<instance>`) is a board's that is gone.
+fn is_stale_board_window(name: &str, keep: &[String]) -> bool {
     // A slug holds no `-` (it is letters and digits); what follows one is the instance.
-    let slug = stem.split('-').next().unwrap_or(stem);
+    let slug = name.split('-').next().unwrap_or(name);
     is_board_window(slug) && !keep.iter().any(|k| k == slug)
 }
 
-/// Remove the window records of boards that no longer exist, and say how many went. `keep` is
-/// the window name of every board the library holds (the UI sends it once it has read the
-/// library). A board deleted for good would otherwise leave its record behind for ever: nothing
-/// else ever names it again. A record removed for a window still open is written again when that
-/// window closes, and goes at the next start.
+/// Remove the window places of boards that no longer exist, and say how many went: from every
+/// monitor set-up in `windows.json`, its open list with them (no window opens at the next start to
+/// say "This board was deleted"), and the previous version's files. `keep` is the window name of
+/// every board the library holds (the UI sends it once it has read the library). A board deleted
+/// for good would otherwise leave its place behind for ever: nothing else ever names it again. A
+/// place removed for a window still open is written again when that window closes, and goes at the
+/// next start. The ten-second Undo of a delete still finds the place: this runs at start.
 #[tauri::command]
-pub fn forget_board_windows(keep: Vec<String>) -> usize {
+pub fn forget_board_windows(app: tauri::AppHandle, keep: Vec<String>) -> usize {
+    let screens = screens(&app);
+    let in_file = with_store(&screens, |file| {
+        file.forget(|name| is_stale_board_window(name, &keep))
+    })
+    .unwrap_or(0);
     let Some(dir) = crate::settings_path()
         .parent()
         .map(std::path::Path::to_path_buf)
     else {
-        return 0;
+        return in_file;
     };
     let Ok(entries) = std::fs::read_dir(&dir) else {
-        return 0;
+        return in_file;
     };
-    entries
-        .flatten()
-        .filter(|e| {
-            e.file_name()
-                .to_str()
-                .is_some_and(|name| is_stale_board_record(name, &keep))
-        })
-        .filter(|e| std::fs::remove_file(e.path()).is_ok())
-        .count()
+    in_file
+        + entries
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_str()
+                    .is_some_and(|name| is_stale_board_record(name, &keep))
+            })
+            .filter(|e| std::fs::remove_file(e.path()).is_ok())
+            .count()
 }
 
-/// A remembered pop-out's record: its box — the main window's own shape, restored and
-/// captured by the main window's own policy — and whether it stays behind other windows.
+/// The previous version's record of a pop-out: its box — the main window's own shape — and
+/// whether it stays behind or is pinned. Read by the migration only.
 ///
 /// Flattened, so the file reads as `window-main.json` with one more key. `behind` defaults to
 /// false, so a record without it loads as an ordinary window.
@@ -482,36 +648,25 @@ pub(crate) struct PanelRecord {
     pub on_top: bool,
 }
 
-/// Where a remembered pop-out's record lives: `<config_dir>/window-<slug>.json`, a sibling of
-/// `settings.json` and so per profile, like `window-main.json`. `None` for a surface that must
-/// never persist its geometry — see `Instance::persists_geometry` (recycled `w<n>` ids).
-fn panel_path(slug: &str, inst: Instance) -> Option<std::path::PathBuf> {
-    if !inst.persists_geometry() {
-        return None;
-    }
-    let name = match inst {
-        Instance::Main => format!("window-{slug}.json"),
-        other => format!("window-{slug}-{other}.json"),
-    };
-    Some(crate::settings_path().with_file_name(name))
-}
-
-/// Read a record. `None` for missing, unreadable or unparsable, each of which means "nothing
-/// saved" — [`restore_from`] already handles that.
+/// Read a previous-version record. `None` for missing, unreadable or unparsable.
 fn load_panel(path: &std::path::Path) -> Option<PanelRecord> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
-/// Write a record: a plain write, for the reason `geom::save` gives.
-fn save_panel(path: &std::path::Path, rec: &PanelRecord) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+/// A pop-out's name in `windows.json`: the panel name, and the instance after a `-` where one
+/// persists (`connect-r2`), exactly as the previous version named its files. `None` for a surface
+/// that must never persist its geometry — see `Instance::persists_geometry` (recycled `w<n>` ids).
+fn window_key(slug: &str, inst: Instance) -> Option<String> {
+    if !inst.persists_geometry() {
+        return None;
     }
-    let json = serde_json::to_string(rec).map_err(std::io::Error::other)?;
-    std::fs::write(path, json)
+    Some(match inst {
+        Instance::Main => slug.to_string(),
+        other => format!("{slug}-{other}"),
+    })
 }
 
-/// What a remembered pop-out's record says about opening it now.
+/// What a remembered pop-out's place says about opening it now.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PanelRestore {
     /// The box to open at, clamped against the monitors attached now. `None` on a first open,
@@ -524,41 +679,32 @@ pub(crate) struct PanelRestore {
     pub on_top: bool,
 }
 
-/// The open decision, pure. `behind` and `on_top` survive a record with no believable box: the
-/// toggle can be pressed before the window has ever been closed, so before any box was saved. A
-/// record that says both (a hand edit) opens pinned: a window in front cannot also be behind.
+/// The open decision, pure: the place through the open-time check ([`arrangement::place`]), with
+/// the stay-behind and pin choices. Those survive a record with no believable box: the toggle can
+/// be pressed before the window has ever been closed, so before any box was saved. A record that
+/// says both (a hand edit) opens pinned: a window in front cannot also be behind.
 fn restore_from(
-    rec: Option<PanelRecord>,
-    monitors: &[WorkArea],
+    found: Option<&Found>,
+    screens: &[Screen],
     primary: Option<WorkArea>,
+    lost_on: Option<(WorkArea, usize)>,
     min: (f64, f64),
 ) -> PanelRestore {
-    let on_top = rec.is_some_and(|r| r.on_top);
+    let on_top = found.is_some_and(|f| f.placement.on_top);
     PanelRestore {
-        rect: geom::restore(rec.map(|r| r.geom), monitors, primary, min),
-        behind: !on_top && rec.is_some_and(|r| r.behind),
+        rect: arrangement::place(found, screens, primary, lost_on, min, (0.0, 0.0)),
+        behind: !on_top && found.is_some_and(|f| f.placement.behind),
         on_top,
     }
 }
 
-/// What to write on close, pure: the main window's rule for the box (minimised writes nothing,
-/// maximised keeps the restore rect), with the stay-behind and pin choices carried over. A close
-/// is not a vote on either.
-fn capture_from(
-    prev: Option<PanelRecord>,
-    cur: WindowGeometry,
-    minimized: bool,
-) -> Option<PanelRecord> {
-    let geom = geom::capture(prev.map(|r| r.geom), cur, minimized)?;
-    Some(PanelRecord {
-        geom,
-        behind: prev.is_some_and(|r| r.behind),
-        on_top: prev.is_some_and(|r| r.on_top),
-    })
-}
+/// How many pop-outs have opened this run on the main window's monitor because the monitor they
+/// were on is not attached: the next one's turn in the stepped fallback, and the count the main
+/// window's one-line notice gives.
+static LOST: AtomicUsize = AtomicUsize::new(0);
 
-/// What opening `slug` should do, from its record and the monitors attached now — or `None`
-/// for a pop-out that does not remember its window.
+/// What opening `slug` should do, from its place and the monitors attached now — or `None`
+/// for a pop-out that does not remember its window here (the band map).
 pub(crate) fn restore_panel(
     app: &tauri::AppHandle,
     slug: &str,
@@ -568,46 +714,201 @@ pub(crate) fn restore_panel(
     if !remembers(slug) {
         return None;
     }
-    let (all, primary) = monitors(app);
-    let rec = panel_path(slug, inst).and_then(|p| load_panel(&p));
-    Some(restore_from(rec, &all, primary, min))
+    let (_, primary) = monitors(app);
+    let screens = screens(app);
+    let found = window_key(slug, inst).and_then(|name| read_store(&screens).find(&screens, &name));
+    // A place whose monitor is gone opens on the main window's monitor, stepped from the last one.
+    let lost_on = found
+        .as_ref()
+        .filter(|f| f.origin == arrangement::Origin::Lost)
+        .and_then(|_| app.get_webview_window(MAIN))
+        .and_then(|main| main.current_monitor().ok().flatten())
+        .map(|m| (work_area_of(&m), LOST.fetch_add(1, Ordering::SeqCst)));
+    Some(restore_from(
+        found.as_ref(),
+        &screens,
+        primary,
+        lost_on,
+        min,
+    ))
 }
 
-/// The record path of a window that is a remembered pop-out, else `None`.
-fn record_of(window: &tauri::WebviewWindow) -> Option<std::path::PathBuf> {
+/// A pop-out window's name in `windows.json`, else `None` (the main window, a window this app
+/// did not open as a panel, a recycled surface).
+fn panel_name(window: &tauri::WebviewWindow) -> Option<(String, bool)> {
     let (slug, inst) = panel_key(window.label())?;
-    if !remembers(slug) {
-        return None;
-    }
-    panel_path(slug, inst)
+    Some((window_key(slug, inst)?, remembers(slug)))
 }
 
-/// Snapshot a remembered pop-out's box. A no-op for any other window, so it is safe to sweep
-/// every window with it, which is what the quit path does.
-pub(crate) fn capture_panel(window: &tauri::WebviewWindow) {
-    let Some(path) = record_of(window) else {
+/// The name of a window that is a remembered pop-out, else `None`.
+fn record_of(window: &tauri::WebviewWindow) -> Option<String> {
+    panel_name(window).and_then(|(name, remembered)| remembered.then_some(name))
+}
+
+/// Set from the moment Nexus starts to quit: every close after it is the quit's, never the
+/// operator closing a window.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+/// Record a pop-out's place, and whether it is open (`None` leaves that as it was). A no-op for
+/// any other window, so it is safe to sweep every window with it, which is what the quit path
+/// does.
+pub(crate) fn capture_panel(window: &tauri::WebviewWindow, open: Option<bool>) {
+    let Some((name, remembered)) = panel_name(window) else {
         return;
     };
-    let Some(cur) = live_geometry(window) else {
-        return;
-    };
+    // Everything asked of the window first, before the file's lock (see the module header).
+    let cur = live_geometry(window);
     let minimized = window.is_minimized().unwrap_or(false);
-    if let Some(rec) = capture_from(load_panel(&path), cur, minimized) {
-        let _ = save_panel(&path, &rec);
-    }
+    let screens = screens(window.app_handle());
+    let _ = with_store(&screens, |file| {
+        let recorded = remembered
+            && cur
+                .is_some_and(|cur| file.record(&screens, &name, cur, minimized, open, now_secs()));
+        if let (false, Some(open)) = (recorded, open) {
+            file.set_flags(&screens, &name, now_secs(), |p| p.open = open);
+        }
+    });
 }
 
-/// Arm the save-on-close on a remembered pop-out, on the window itself — [`install`]'s shape,
-/// so the app-wide handler in `lib.rs` gains no new job. The main window's quit cascade closes
-/// pop-outs with `close()`, which sends `CloseRequested` first, so that close is caught too.
+/// Arm the save-on-close on a pop-out, on the window itself — [`install`]'s shape. A close with
+/// the window's own X (or Bring it back, or Alt+F4) closes it for good: its place is kept and it
+/// does not reopen at the next start. The main window's quit cascade closes pop-outs with
+/// `close()`, which sends `CloseRequested` first; that close records the box and leaves the open
+/// list taken at the quit ([`note_quit`]) as it was.
 pub(crate) fn arm_panel_capture(window: &tauri::WebviewWindow) {
     let w = window.clone();
     window.on_window_event(move |event| {
         if matches!(event, WindowEvent::CloseRequested { .. }) {
-            capture_panel(&w);
+            let open = if QUITTING.load(Ordering::SeqCst) {
+                None
+            } else {
+                Some(false)
+            };
+            capture_panel(&w, open);
         }
     });
 }
+
+/// Nexus is quitting: the pop-outs open right now are the ones to reopen at the next start, and
+/// every other is closed. Once per run, and BEFORE the main window's close closes the rest, so
+/// that cascade is never read as the operator closing them. Called from the main window's close
+/// and from the quit path (`capture_all_window_geometry`, the macOS quit that sends no close);
+/// whichever comes first takes the list.
+pub(crate) fn note_quit(app: &tauri::AppHandle) {
+    if QUITTING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let open: Vec<String> = app
+        .webview_windows()
+        .values()
+        .filter_map(|w| panel_name(w).map(|(name, _)| name))
+        .collect();
+    let screens = screens(app);
+    let _ = with_store(&screens, |file| file.mark_open(&screens, &open, now_secs()));
+}
+
+/// The pop-outs to reopen at start: the ones open when Nexus last quit, by panel name, for the
+/// main window to open one after another once it is ready (the UI decides when, and honours the
+/// operator's switch and the Needed board's own tick). Only the first surface of each panel
+/// (`main`): a window bound to a second radio is opened from that radio's own screen.
+///
+/// Not the waterfall and the contest screen: each takes something out of the main window while it
+/// is open, and only the main window's own open path knows to (`OperateCockpit.tsx`,
+/// `ContestScreenWindow.tsx`); reopened behind its back, the docked copy and the window would
+/// both show, or neither. Nor the SSTV picture viewer, which shows the picture the operator
+/// clicked, and has none to show at a start. Their places are still remembered.
+#[tauri::command]
+pub fn windows_to_reopen(app: tauri::AppHandle) -> Vec<String> {
+    open_at_last_quit(&screens(&app))
+        .iter()
+        .filter(|name| reopens(name))
+        .cloned()
+        .collect()
+}
+
+/// The windows open when Nexus last quit, read once per run, as it starts ([`install`], before the
+/// main window is restored). Read any later and the list could be this run's: the restore moves
+/// the main window, two seconds later its place is recorded in the set-up attached now, and that
+/// makes it the most recently used set-up, whose list on any other monitors than the quit's is
+/// empty ([`WindowsFile::reopen_list`]).
+fn open_at_last_quit(screens: &[Screen]) -> &'static [String] {
+    static LIST: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| read_store(screens).reopen_list())
+}
+
+/// Whether the window named `name` is reopened at start (see [`windows_to_reopen`]).
+fn reopens(name: &str) -> bool {
+    !name.is_empty()
+        && name != MAIN
+        && name.chars().all(|c| c.is_ascii_alphanumeric())
+        && !matches!(
+            name,
+            "waterfall" | crate::CONTEST_SCREEN_SLUG | crate::SSTV_VIEWER_SLUG
+        )
+}
+
+/// How many pop-outs opened this run on the main window's monitor because the monitor they were
+/// on is not attached, for the one-line notice after the start's reopen.
+#[tauri::command]
+pub fn windows_moved_to_this_screen() -> usize {
+    LOST.load(Ordering::SeqCst)
+}
+
+// ---- The two-second recording ---------------------------------------------------------------
+
+/// The windows waiting to be still for two seconds.
+static SETTLING: std::sync::Mutex<Option<arrangement::Settle>> = std::sync::Mutex::new(None);
+
+/// The thread that records them, started by the first move.
+static SETTLER: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// A window moved or was resized: record its place once it has been still for two seconds, so a
+/// crash or a power cut loses nothing and a drag writes once, not once per frame. A minimised
+/// window records nothing (the record's own rule). Every window that remembers: the main window,
+/// each pop-out, and the band map's own file.
+pub(crate) fn note_moved(app: &tauri::AppHandle, label: &str) {
+    if label != MAIN && panel_key(label).is_none() {
+        return;
+    }
+    SETTLING
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get_or_insert_with(Default::default)
+        .note(label, std::time::Instant::now());
+    let app = app.clone();
+    SETTLER.get_or_init(|| {
+        let _ = std::thread::Builder::new()
+            .name("nexus-window-places".into())
+            .spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                let due = SETTLING
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .as_mut()
+                    .map(|s| s.due(std::time::Instant::now()))
+                    .unwrap_or_default();
+                for label in due {
+                    if let Some(w) = app.get_webview_window(&label) {
+                        record_settled(&w);
+                    }
+                }
+            });
+    });
+}
+
+/// Record one window that has stopped moving.
+fn record_settled(window: &tauri::WebviewWindow) {
+    if window.label() == MAIN {
+        capture(window);
+        return;
+    }
+    crate::capture_bandmap_window(window);
+    // Open, unless the quit has begun (its list is already taken).
+    let open = (!QUITTING.load(Ordering::SeqCst)).then_some(true);
+    capture_panel(window, open);
+}
+
+// ---- Stay behind ----------------------------------------------------------------------------
 
 /// Whether "stay behind other windows" is offered on this platform: Windows only, for now.
 ///
@@ -621,14 +922,36 @@ pub(crate) fn behind_supported() -> bool {
     cfg!(windows)
 }
 
+/// The calling window's place as `windows.json` has it now, for its stay-behind and pin.
+fn flags_of(window: &tauri::WebviewWindow, name: &str) -> Placement {
+    let screens = screens(window.app_handle());
+    read_store(&screens)
+        .find(&screens, name)
+        .map(|f| f.placement)
+        .unwrap_or_default()
+}
+
+/// Change the calling window's stay-behind or pin on every monitor set-up, and say what it is now.
+fn change_flags(
+    window: &tauri::WebviewWindow,
+    name: &str,
+    change: impl Fn(&mut Placement),
+) -> Result<Placement, String> {
+    let screens = screens(window.app_handle());
+    with_store(&screens, |file| {
+        file.set_flags(&screens, name, now_secs(), &change);
+        file.find(&screens, name)
+            .map(|f| f.placement)
+            .unwrap_or_default()
+    })
+    .map_err(|e| e.to_string())
+}
+
 /// A remembered pop-out whose record says it stays behind. Such a window is never focused by
 /// `open_panel_window`: focus would move the keyboard to a window drawn underneath the one the
 /// operator is looking at.
 pub(crate) fn stays_behind(window: &tauri::WebviewWindow) -> bool {
-    behind_supported()
-        && record_of(window)
-            .and_then(|p| load_panel(&p))
-            .is_some_and(|r| r.behind)
+    behind_supported() && record_of(window).is_some_and(|name| flags_of(window, &name).behind)
 }
 
 /// The calling window's stay-behind state, for the dashboard bar's toggle: whether it can
@@ -657,14 +980,13 @@ pub fn set_window_behind(window: tauri::WebviewWindow, on: bool) -> Result<Windo
     if !behind_supported() {
         return Err("staying behind other windows is not available on this platform".into());
     }
-    let path = record_of(&window)
+    let name = record_of(&window)
         .ok_or_else(|| "only the Connect window can stay behind other windows".to_string())?;
     // The record first: a write that fails then changes nothing, and the toggle stays true to
     // both the window and what the next open will do.
-    let prev = load_panel(&path).unwrap_or_default();
-    let rec = kept_behind(prev, on);
-    save_panel(&path, &rec).map_err(|e| e.to_string())?;
-    if prev.on_top && !rec.on_top {
+    let was_on_top = flags_of(&window, &name).on_top;
+    let rec = change_flags(&window, &name, |p| kept_behind(p, on))?;
+    if was_on_top && !rec.on_top {
         window.set_always_on_top(false).map_err(|e| e.to_string())?;
     }
     window.set_always_on_bottom(on).map_err(|e| e.to_string())?;
@@ -674,14 +996,11 @@ pub fn set_window_behind(window: tauri::WebviewWindow, on: bool) -> Result<Windo
     })
 }
 
-/// The record with stay-behind set or cleared, pure. A window kept behind is not also pinned in
-/// front, so keeping it behind takes the pin off.
-fn kept_behind(rec: PanelRecord, on: bool) -> PanelRecord {
-    PanelRecord {
-        behind: on,
-        on_top: rec.on_top && !on,
-        ..rec
-    }
+/// Stay-behind set or cleared, pure. A window kept behind is not also pinned in front, so
+/// keeping it behind takes the pin off.
+fn kept_behind(rec: &mut Placement, on: bool) {
+    rec.on_top = rec.on_top && !on;
+    rec.behind = on;
 }
 
 // ---- The pin: in front of other windows ----------------------------------------------------
@@ -693,18 +1012,15 @@ pub(crate) fn pins(slug: &str) -> bool {
     slug == crate::CONTEST_LOGGER_SLUG && remembers(slug)
 }
 
-/// The record with the pin set or cleared, pure. A window pinned in front is not also behind, so
-/// pinning it takes stay-behind off. The box is left as it was: only a close writes that.
-fn pinned(rec: PanelRecord, on: bool) -> PanelRecord {
-    PanelRecord {
-        on_top: on,
-        behind: rec.behind && !on,
-        ..rec
-    }
+/// The pin set or cleared, pure. A window pinned in front is not also behind, so pinning it takes
+/// stay-behind off. The box is left as it was: only a close writes that.
+fn pinned(rec: &mut Placement, on: bool) {
+    rec.behind = rec.behind && !on;
+    rec.on_top = on;
 }
 
-/// The record path of a window that offers the pin, else `None`.
-fn pin_record_of(window: &tauri::WebviewWindow) -> Option<std::path::PathBuf> {
+/// The record name of a window that offers the pin, else `None`.
+fn pin_record_of(window: &tauri::WebviewWindow) -> Option<String> {
     let (slug, _) = panel_key(window.label())?;
     if !pins(slug) {
         return None;
@@ -723,10 +1039,10 @@ pub struct WindowOnTop {
 /// Read the calling window's pin.
 #[tauri::command]
 pub fn get_window_on_top(window: tauri::WebviewWindow) -> WindowOnTop {
-    let path = pin_record_of(&window);
+    let name = pin_record_of(&window);
     WindowOnTop {
-        supported: path.is_some(),
-        on: path.and_then(|p| load_panel(&p)).is_some_and(|r| r.on_top),
+        supported: name.is_some(),
+        on: name.is_some_and(|n| flags_of(&window, &n).on_top),
     }
 }
 
@@ -735,13 +1051,12 @@ pub fn get_window_on_top(window: tauri::WebviewWindow) -> WindowOnTop {
 /// opens that way next time.
 #[tauri::command]
 pub fn set_window_on_top(window: tauri::WebviewWindow, on: bool) -> Result<WindowOnTop, String> {
-    let path = pin_record_of(&window)
+    let name = pin_record_of(&window)
         .ok_or_else(|| "only the contest logger window can be pinned in front".to_string())?;
     // The record first, as `set_window_behind` does: a write that fails changes nothing.
-    let prev = load_panel(&path).unwrap_or_default();
-    let rec = pinned(prev, on);
-    save_panel(&path, &rec).map_err(|e| e.to_string())?;
-    if prev.behind && !rec.behind && behind_supported() {
+    let was_behind = flags_of(&window, &name).behind;
+    let rec = change_flags(&window, &name, |p| pinned(p, on))?;
+    if was_behind && !rec.behind && behind_supported() {
         window
             .set_always_on_bottom(false)
             .map_err(|e| e.to_string())?;
@@ -780,15 +1095,16 @@ pub fn request_window_attention(window: tauri::WebviewWindow) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tempo_app::window_geometry::arrangement::{Monitor, Origin};
 
-    /// The record must sit beside `settings.json`, which is what makes it per-profile:
-    /// a window bound to a second radio has its own config dir and so its own box. A
-    /// path built from `config_base()` directly would put every profile's window in one
-    /// file and the radios would fight over it.
+    /// The file must sit beside `settings.json`, which is what makes it per-profile: a window
+    /// bound to a second radio has its own config dir and so its own places. A path built from
+    /// `config_base()` directly would put every profile's windows in one file and the radios
+    /// would fight over it.
     #[test]
     fn the_record_is_a_per_profile_sibling_of_settings() {
-        let p = geometry_path();
-        assert_eq!(p.file_name().unwrap(), "window-main.json");
+        let p = windows_path();
+        assert_eq!(p.file_name().unwrap(), "windows.json");
         assert_eq!(p.parent(), crate::settings_path().parent());
     }
 
@@ -841,13 +1157,28 @@ mod tests {
         );
     }
 
-    // ---- the Connect dashboard pop-out ---------------------------------------------------
+    // ---- fixtures ---------------------------------------------------------------------------
 
-    /// The pop-out's floor, `panel_min_inner("connect")` — the generic arm.
+    /// The generic pop-out floor, `panel_min_inner("connect")`.
     const DASH_MIN: (f64, f64) = (420.0, 360.0);
 
     fn area(x: f64, y: f64, w: f64, h: f64, scale: f64) -> WorkArea {
         WorkArea { x, y, w, h, scale }
+    }
+
+    /// A screen whose work area is `wa`, its monitor that same rectangle.
+    fn screen_of(wa: WorkArea) -> Screen {
+        Screen {
+            monitor: Monitor {
+                name: String::new(),
+                x: wa.x,
+                y: wa.y,
+                w: wa.w,
+                h: wa.h,
+                scale: wa.scale,
+            },
+            work: wa,
+        }
     }
 
     /// A 1920×1080 primary at the origin with a 40 px taskbar.
@@ -855,8 +1186,8 @@ mod tests {
         area(0.0, 0.0, 1920.0, 1040.0, 1.0)
     }
 
-    fn rec(w: f64, h: f64, x: f64, y: f64, behind: bool) -> PanelRecord {
-        PanelRecord {
+    fn rec(w: f64, h: f64, x: f64, y: f64, behind: bool) -> Placement {
+        Placement {
             geom: WindowGeometry {
                 w,
                 h,
@@ -865,52 +1196,99 @@ mod tests {
                 maximized: false,
             },
             behind,
-            on_top: false,
+            ..Placement::default()
         }
     }
 
+    /// Open from a place recorded in the set-up attached now, as `restore_panel` does: the
+    /// open-time check against `monitors`, centred on `primary` when the position is dropped.
+    fn open(
+        rec: Option<Placement>,
+        monitors: &[WorkArea],
+        primary: Option<WorkArea>,
+        min: (f64, f64),
+    ) -> PanelRestore {
+        let screens: Vec<Screen> = monitors.iter().copied().map(screen_of).collect();
+        let found = rec.map(|placement| Found {
+            placement,
+            origin: Origin::Exact,
+        });
+        restore_from(found.as_ref(), &screens, primary, None, min)
+    }
+
+    /// Close a window as `capture_panel` does, from its previous place, and read back what was
+    /// written; `None` when nothing was.
+    fn close(prev: Option<Placement>, cur: WindowGeometry, minimized: bool) -> Option<Placement> {
+        let screens = vec![screen_of(primary())];
+        let mut file = WindowsFile::default();
+        if let Some(prev) = prev {
+            file.set_flags(&screens, "w", 1, |p| *p = prev.clone());
+        }
+        let before = file.clone();
+        file.record(&screens, "w", cur, minimized, None, 2);
+        (file != before).then(|| {
+            let mut p = file.find(&screens, "w").unwrap().placement;
+            p.monitor = None;
+            p
+        })
+    }
+
+    // ---- every pop-out ----------------------------------------------------------------------
+
+    /// Every pop-out remembers, with no list to keep: the ones that forgot before (Spots, Operate,
+    /// the map, the waterfall, the scoreboards…) and one added tomorrow. The band map remembers
+    /// through its own dock-aware file, so not here.
     #[test]
-    fn the_connect_dashboard_the_contest_logger_and_the_needed_board_remember_their_windows() {
-        assert!(remembers("connect"));
-        assert!(remembers("contestlog"));
-        // …and the contest screen window, which goes to a monitor of its own as the logger does.
-        assert!(remembers("contestscreen"));
-        // …and the Needed board, which opens with Nexus and goes back where it was left.
-        assert!(remembers("needed"));
-        // The band map remembers through its own dock-aware file; the rest keep their defaults,
-        // the contest scoreboard beside the logger among them.
-        for other in [
-            "bandmapCw",
-            "bandmapPhone",
+    fn every_pop_out_remembers_its_window_and_the_band_map_keeps_its_own_file() {
+        for slug in [
+            "connect",
+            "contestlog",
+            "contestscreen",
+            "needed",
+            "spots",
             "operate",
+            "operatemap",
             "waterfall",
+            "dxped",
+            "sats",
+            "memories",
+            "pota",
+            "activation",
             "fieldday",
             "fdclub",
-            "",
+            "sstvviewer",
+            "boardmydxH1",
+            "apaneladdedtomorrow",
         ] {
-            assert!(!remembers(other), "{other:?} must keep its fixed default");
+            assert!(remembers(slug), "{slug:?} remembers its window");
+        }
+        for other in ["bandmapCw", "bandmapPhone", ""] {
+            assert!(!remembers(other), "{other:?} is not remembered here");
         }
     }
 
-    /// A free board's own window is left on a second monitor like the dashboard, so it remembers
-    /// too: one record a board, under the window's name (`board` and the board's id as the UI
-    /// writes it, `ui/src/features/boards/boardWindowName.ts`).
+    /// A free board's own window: one record a board, under the window's name (`board` and the
+    /// board's id as the UI writes it, `ui/src/features/boards/boardWindowName.ts`).
     #[test]
     fn a_boards_own_window_remembers_its_place_one_record_a_board() {
-        assert!(remembers("boardmydxH1"));
-        assert!(remembers("boardaUb2"));
-        // No board is named, or the name is not one the UI writes: the fixed default.
+        assert!(is_board_window("boardmydxH1"));
+        assert!(is_board_window("boardaUb2"));
         for other in ["board", "boardMyDx", "boardX", "bandmapCw"] {
-            assert!(!remembers(other), "{other:?} is no board's window");
+            assert!(!is_board_window(other), "{other:?} is no board's window");
         }
-        let one = panel_path("boardmydxH1", Instance::Main).unwrap();
-        assert_eq!(one.file_name().unwrap(), "window-boardmydxH1.json");
-        assert_eq!(one.parent(), crate::settings_path().parent());
-        assert_ne!(one, panel_path("boardaUb2", Instance::Main).unwrap());
+        assert_eq!(
+            window_key("boardmydxH1", Instance::Main).as_deref(),
+            Some("boardmydxH1")
+        );
+        assert_ne!(
+            window_key("boardmydxH1", Instance::Main),
+            window_key("boardaUb2", Instance::Main)
+        );
     }
 
-    /// A deleted board's record is the only thing swept: the board windows' own files, by their
-    /// whole name, and never a board the library still holds or another pop-out's record.
+    /// A deleted board's place is the only thing swept: by its whole name, in `windows.json` and
+    /// in the previous version's files, never a board the library still holds or another
+    /// pop-out's place.
     #[test]
     fn only_the_records_of_boards_that_are_gone_are_stale() {
         let keep = vec!["boardmydxH1".to_string()];
@@ -933,16 +1311,23 @@ mod tests {
             "window-boardold.json.bak",
             "boardold.json",
             "settings.json",
+            "windows.json",
         ] {
             assert!(!is_stale_board_record(kept, &keep), "{kept} must stay");
         }
-        // With no board at all in the library, every board window's record is stale.
         assert!(is_stale_board_record("window-boardmydxH1.json", &[]));
+        // The same rule over the names in windows.json.
+        assert!(is_stale_board_window("boardold", &keep));
+        assert!(is_stale_board_window("boardold-r2", &keep));
+        for kept in ["boardmydxH1", "boardmydxH1-r2", "main", "connect", "spots"] {
+            assert!(!is_stale_board_window(kept, &keep), "{kept} must stay");
+        }
     }
 
-    /// The sweep reaches the app only if its command is registered.
+    /// The sweep, the reopen list and the notice reach the app only if their commands are
+    /// registered.
     #[test]
-    fn the_board_window_sweep_is_registered() {
+    fn the_window_commands_are_registered() {
         let src = include_str!("lib.rs");
         let list = src
             .split_once("tauri::generate_handler![")
@@ -951,19 +1336,58 @@ mod tests {
             .split_once("])")
             .expect("the end of the handler list")
             .0;
-        assert!(list
-            .lines()
-            .any(|l| l.trim() == "window_state::forget_board_windows,"));
+        for cmd in [
+            "window_state::forget_board_windows,",
+            "window_state::windows_to_reopen,",
+            "window_state::windows_moved_to_this_screen,",
+        ] {
+            assert!(list.lines().any(|l| l.trim() == cmd), "{cmd} is registered");
+        }
     }
 
-    /// The board window's saved box goes through the same open decision as every remembered
-    /// pop-out, with the window's own minimum: a box left on a monitor that is gone is never
-    /// replayed there, an oversize one is fitted, a tiny one is floored.
+    /// Beside `settings.json`, so per profile, under the window's own name, and never for a
+    /// recycled `w<n>` surface, which would hand a stranger's box to the next one.
+    #[test]
+    fn a_pop_outs_name_is_its_panel_and_its_instance() {
+        assert_eq!(
+            window_key("connect", Instance::Main).as_deref(),
+            Some("connect")
+        );
+        assert_eq!(
+            window_key("connect", Instance::Radio(2)).as_deref(),
+            Some("connect-r2")
+        );
+        assert_eq!(window_key("connect", Instance::Window(3)), None);
+        assert_ne!(window_key("connect", Instance::Main).as_deref(), Some(MAIN));
+    }
+
+    /// The migration reads what the previous version wrote, one file a window, in its own shape:
+    /// the box, stay-behind and the pin, and nothing that is not a window's record.
+    #[test]
+    fn the_previous_versions_records_read_in_their_own_shape() {
+        let path = std::env::temp_dir().join(format!(
+            "nexus_panelrec_{}_{}.json",
+            std::process::id(),
+            line!()
+        ));
+        std::fs::write(
+            &path,
+            r#"{"w":1400,"h":900,"x":10,"y":20,"maximized":true,"behind":true}"#,
+        )
+        .unwrap();
+        let old = load_panel(&path).unwrap();
+        assert!(old.behind && !old.on_top && old.geom.maximized);
+        std::fs::write(&path, "{\"w\": 1200,").unwrap();
+        assert_eq!(load_panel(&path), None, "a torn file is nothing saved");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // ---- the open decision: the five that remembered before, unchanged ------------------------
+
     #[test]
     fn a_board_windows_saved_box_is_clamped_against_the_monitors_present_when_it_opens() {
         let min = crate::panel_min_inner("boardmydxH1");
-        // Saved on a second monitor to the right, which is unplugged now.
-        let gone = restore_from(
+        let gone = open(
             Some(rec(2400.0, 1300.0, 2000.0, 40.0, false)),
             &[primary()],
             Some(primary()),
@@ -973,9 +1397,8 @@ mod tests {
         .expect("a believable box restores");
         assert_eq!(gone.position, None, "centred, never replayed off-screen");
         assert_eq!((gone.w, gone.h), (1920.0, 1040.0));
-        // Still there: the same place, on its own monitor.
         let second = area(1920.0, 0.0, 2560.0, 1400.0, 1.0);
-        let kept = restore_from(
+        let kept = open(
             Some(rec(900.0, 700.0, 2000.0, 40.0, false)),
             &[primary(), second],
             Some(primary()),
@@ -985,8 +1408,7 @@ mod tests {
         .unwrap();
         assert_eq!(kept.position, Some((2000.0, 40.0)));
         assert_eq!((kept.w, kept.h), (900.0, 700.0));
-        // Hand-edited small: never below what the window can be dragged to.
-        let tiny = restore_from(
+        let tiny = open(
             Some(rec(300.0, 250.0, 40.0, 40.0, false)),
             &[primary()],
             Some(primary()),
@@ -997,32 +1419,9 @@ mod tests {
         assert_eq!((tiny.w, tiny.h), min);
     }
 
-    /// Beside `settings.json`, so per profile like `window-main.json`, and never for a
-    /// recycled `w<n>` surface, which would hand a stranger's box to the next one.
-    #[test]
-    fn the_dashboard_record_is_a_per_profile_sibling_of_settings() {
-        let p = panel_path("connect", Instance::Main).unwrap();
-        assert_eq!(p.file_name().unwrap(), "window-connect.json");
-        assert_eq!(p.parent(), crate::settings_path().parent());
-        assert_ne!(
-            p,
-            geometry_path(),
-            "the pop-out must not share the main window's file"
-        );
-        assert_eq!(
-            panel_path("connect", Instance::Radio(2))
-                .unwrap()
-                .file_name()
-                .unwrap(),
-            "window-connect-r2.json"
-        );
-        assert_eq!(panel_path("connect", Instance::Window(3)), None);
-    }
-
     #[test]
     fn a_first_open_leaves_the_box_to_the_caller() {
-        // Nothing saved: the caller opens the dashboard size, fitted and centred.
-        let r = restore_from(None, &[primary()], Some(primary()), DASH_MIN);
+        let r = open(None, &[primary()], Some(primary()), DASH_MIN);
         assert_eq!(
             r,
             PanelRestore {
@@ -1035,10 +1434,9 @@ mod tests {
 
     #[test]
     fn a_saved_box_reopens_on_its_own_monitor_in_its_own_place() {
-        // Left on a second 2560×1440 monitor to the right of the primary.
         let second = area(1920.0, 0.0, 2560.0, 1400.0, 1.0);
         let saved = rec(2400.0, 1300.0, 2000.0, 40.0, false);
-        let r = restore_from(Some(saved), &[primary(), second], Some(primary()), DASH_MIN);
+        let r = open(Some(saved), &[primary(), second], Some(primary()), DASH_MIN);
         let rect = r.rect.expect("a believable box restores");
         assert_eq!(rect.position, Some((2000.0, 40.0)));
         assert_eq!(
@@ -1049,20 +1447,8 @@ mod tests {
     }
 
     #[test]
-    fn a_box_whose_monitor_is_gone_is_centred_on_the_primary_and_fitted_to_it() {
-        let saved = rec(2400.0, 1300.0, 2000.0, 40.0, false);
-        let rect = restore_from(Some(saved), &[primary()], Some(primary()), DASH_MIN)
-            .rect
-            .unwrap();
-        assert_eq!(rect.position, None, "centred, never replayed off-screen");
-        assert_eq!((rect.w, rect.h), (1920.0, 1040.0));
-    }
-
-    #[test]
     fn a_tiny_saved_box_is_floored_at_the_pop_outs_own_minimum() {
-        // Not the main window's 900×600: a restore must never ask for a box the operator could
-        // not drag this window to, in either direction.
-        let rect = restore_from(
+        let rect = open(
             Some(rec(300.0, 250.0, 40.0, 40.0, false)),
             &[primary()],
             Some(primary()),
@@ -1075,13 +1461,10 @@ mod tests {
 
     #[test]
     fn stay_behind_is_remembered_even_before_any_box_was_saved() {
-        // The toggle is pressed on a window that has never been closed: the record carries
-        // behind and a zero box, which must open at the default size AND behind.
-        let r = restore_from(
-            Some(PanelRecord {
-                geom: WindowGeometry::default(),
+        let r = open(
+            Some(Placement {
                 behind: true,
-                on_top: false,
+                ..Placement::default()
             }),
             &[primary()],
             Some(primary()),
@@ -1101,22 +1484,13 @@ mod tests {
             y: 30.0,
             maximized: false,
         };
+        let out = close(Some(prev), cur, false).unwrap();
+        assert_eq!((out.geom, out.behind, out.on_top), (cur, true, false));
+        let first = close(None, cur, false).unwrap();
         assert_eq!(
-            capture_from(Some(prev), cur, false),
-            Some(PanelRecord {
-                geom: cur,
-                behind: true,
-                on_top: false
-            })
-        );
-        // …and a first close, with no record yet, is not behind.
-        assert_eq!(
-            capture_from(None, cur, false),
-            Some(PanelRecord {
-                geom: cur,
-                behind: false,
-                on_top: false
-            })
+            (first.geom, first.behind),
+            (cur, false),
+            "a first close is not behind"
         );
     }
 
@@ -1131,7 +1505,7 @@ mod tests {
             maximized: false,
         };
         assert_eq!(
-            capture_from(Some(prev), parked, true),
+            close(Some(prev.clone()), parked, true),
             None,
             "minimised writes nothing"
         );
@@ -1142,36 +1516,13 @@ mod tests {
             y: 0.0,
             maximized: true,
         };
-        let out = capture_from(Some(prev), maxed, false).unwrap();
+        let out = close(Some(prev), maxed, false).unwrap();
         assert_eq!(
             (out.geom.w, out.geom.h, out.geom.x, out.geom.y),
             (1600.0, 1000.0, 100.0, 20.0),
             "the restore rect is kept"
         );
         assert!(out.geom.maximized && out.behind);
-    }
-
-    #[test]
-    fn a_record_round_trips_and_one_without_behind_loads_as_an_ordinary_window() {
-        let path = std::env::temp_dir().join(format!(
-            "nexus_panelrec_{}_{}.json",
-            std::process::id(),
-            line!()
-        ));
-        let r = rec(1512.0, 945.5, -8.0, 24.0, true);
-        save_panel(&path, &r).unwrap();
-        assert_eq!(load_panel(&path), Some(r));
-        std::fs::write(
-            &path,
-            r#"{"w":1400,"h":900,"x":10,"y":20,"maximized":true}"#,
-        )
-        .unwrap();
-        let legacy = load_panel(&path).unwrap();
-        assert!(!legacy.behind);
-        assert!(legacy.geom.maximized);
-        std::fs::write(&path, "{\"w\": 1200,").unwrap();
-        assert_eq!(load_panel(&path), None, "a torn file is nothing saved");
-        let _ = std::fs::remove_file(&path);
     }
 
     // ---- the Needed board ----------------------------------------------------------------------
@@ -1181,14 +1532,12 @@ mod tests {
 
     #[test]
     fn the_needed_board_reopens_where_it_was_left_and_never_off_screen() {
-        // It opens with Nexus every launch, so a box it forgot was a box re-dragged every day.
         assert!(remembers("needed"), "the Needed board remembers its window");
         assert_eq!(crate::panel_min_inner("needed"), NEEDED_MIN);
         let second = area(1920.0, 0.0, 2560.0, 1400.0, 1.0);
-        // Left on the second monitor: it comes back there, at its own size.
         let saved = rec(900.0, 1200.0, 3400.0, 100.0, false);
-        let rect = restore_from(
-            Some(saved),
+        let rect = open(
+            Some(saved.clone()),
             &[primary(), second],
             Some(primary()),
             NEEDED_MIN,
@@ -1197,8 +1546,7 @@ mod tests {
         .unwrap();
         assert_eq!(rect.position, Some((3400.0, 100.0)));
         assert_eq!((rect.w, rect.h), (900.0, 1200.0));
-        // That monitor unplugged since: centred on the primary and fitted to it.
-        let rect = restore_from(Some(saved), &[primary()], Some(primary()), NEEDED_MIN)
+        let rect = open(Some(saved), &[primary()], Some(primary()), NEEDED_MIN)
             .rect
             .unwrap();
         assert_eq!(rect.position, None, "centred, never replayed off-screen");
@@ -1207,14 +1555,12 @@ mod tests {
             (900.0, 1040.0),
             "capped to the screen it opens on"
         );
-        // Dragged far off the primary's edge, with no monitor there: the same.
         let lost = rec(700.0, 600.0, 5000.0, 3000.0, false);
-        let rect = restore_from(Some(lost), &[primary()], Some(primary()), NEEDED_MIN)
+        let rect = open(Some(lost), &[primary()], Some(primary()), NEEDED_MIN)
             .rect
             .unwrap();
         assert_eq!(rect.position, None);
-        // A hand-shrunk record opens at the board's own floor, not smaller.
-        let tiny = restore_from(
+        let tiny = open(
             Some(rec(300.0, 250.0, 40.0, 40.0, false)),
             &[primary()],
             Some(primary()),
@@ -1230,42 +1576,190 @@ mod tests {
         let cur = WindowGeometry {
             w: 880.0,
             h: 990.0,
-            x: 2100.0,
+            x: 1000.0,
             y: 30.0,
             maximized: false,
         };
-        let first = capture_from(None, cur, false).expect("a close records the box");
+        let first = close(None, cur, false).expect("a close records the box");
         assert_eq!(first.geom, cur);
-        // Minimised at quit: the record is left as it was, never the parked -32000 box.
         let parked = WindowGeometry {
             x: -32000.0,
             y: -32000.0,
             ..cur
         };
-        assert_eq!(capture_from(Some(first), parked, true), None);
-        // The stay-behind and pin flags ride through a close, and through the file.
+        assert_eq!(close(Some(first.clone()), parked, true), None);
         for (behind, on_top) in [(true, false), (false, true)] {
-            let prev = PanelRecord {
+            let prev = Placement {
                 behind,
                 on_top,
-                ..first
+                ..first.clone()
             };
-            let out = capture_from(Some(prev), cur, false).unwrap();
+            let out = close(Some(prev), cur, false).unwrap();
             assert_eq!((out.behind, out.on_top), (behind, on_top));
-            let path = std::env::temp_dir().join(format!(
-                "nexus_needed_{}_{}_{behind}.json",
-                std::process::id(),
-                line!()
-            ));
-            save_panel(&path, &out).unwrap();
-            assert_eq!(load_panel(&path), Some(out));
-            let r = restore_from(load_panel(&path), &[primary()], Some(primary()), NEEDED_MIN);
+            let r = open(Some(out), &[primary()], Some(primary()), NEEDED_MIN);
             assert_eq!((r.behind, r.on_top), (behind, on_top));
-            let _ = std::fs::remove_file(&path);
         }
-        // Its file is its own, beside settings.json.
-        let p = panel_path("needed", Instance::Main).unwrap();
-        assert_eq!(p.file_name().unwrap(), "window-needed.json");
+    }
+
+    // ---- reopening at start ----------------------------------------------------------------------
+
+    /// Not the waterfall and the contest screen (each takes something out of the main window, and
+    /// only the main window's own open path knows to), nor the SSTV viewer (no picture to show at
+    /// a start), nor the main window itself, nor a surface bound to a second radio.
+    #[test]
+    fn the_windows_that_reopen_at_start() {
+        for name in [
+            "needed",
+            "spots",
+            "connect",
+            "operate",
+            "operatemap",
+            "contestlog",
+            "fieldday",
+            "boardmydxH1",
+            "bandmapCw",
+        ] {
+            assert!(reopens(name), "{name} reopens");
+        }
+        for name in [
+            "waterfall",
+            "contestscreen",
+            "sstvviewer",
+            "main",
+            "connect-r2",
+            "",
+        ] {
+            assert!(!reopens(name), "{name:?} does not reopen");
+        }
+    }
+
+    /// The open list is taken BEFORE the main window's close closes the pop-outs: in the app's
+    /// window handler, `note_quit` comes before the cascade's first `close()`; and the quit path's
+    /// sweep takes it before capturing (the macOS quit sends no close at all). A pop-out's own
+    /// close during the quit leaves the list alone; any other close is the operator closing it.
+    #[test]
+    fn the_open_list_is_taken_before_the_quit_cascade() {
+        let lib = include_str!("lib.rs");
+        let handler = &lib[lib.find(".on_window_event(|window, event| {").unwrap()..];
+        let main_close = &handler[handler.find("if window.label() == \"main\" {").unwrap()..];
+        let at = |s: &str, n: &str| s.find(n).unwrap_or_else(|| panic!("`{n}`"));
+        assert!(
+            at(main_close, "window_state::note_quit(app);") < at(main_close, "let _ = w.close();"),
+            "the list is taken before the cascade closes anything"
+        );
+        let sweep = &lib[lib.find("\nfn capture_all_window_geometry(").unwrap()..];
+        assert!(
+            at(sweep, "window_state::note_quit(app_handle);")
+                < at(sweep, "window_state::capture_panel(&w, None);"),
+            "the quit path takes it before capturing"
+        );
+        let own = include_str!("window_state.rs");
+        let arm = &own[own.find("\npub(crate) fn arm_panel_capture(").unwrap()..];
+        let arm = &arm[..arm.find("\n}\n").unwrap()];
+        assert!(arm.contains("QUITTING.load(") && arm.contains("Some(false)"));
+    }
+
+    /// The reopen list is the previous run's, so it is read before this run records anything: in
+    /// `install`, before the main window is restored. The restore moves the main window, and two
+    /// seconds later its place is recorded in the set-up attached now, which makes that set-up the
+    /// newest; on any other set of monitors a list read after that is the new set-up's, and empty.
+    /// `windows_to_reopen` serves the list taken then, never a fresh read. Source-read, because the
+    /// order under test is calls on a real window.
+    #[test]
+    fn the_reopen_list_is_read_before_the_main_window_is_restored() {
+        let own = include_str!("window_state.rs");
+        let body = |sig: &str| {
+            let f = &own[own.find(sig).unwrap_or_else(|| panic!("`{sig}`"))..];
+            &f[..f.find("\n}\n").unwrap()]
+        };
+        let install = body("\npub fn install(");
+        let at = |n: &str| {
+            install
+                .find(n)
+                .unwrap_or_else(|| panic!("`{n}` in install"))
+        };
+        assert!(
+            at("open_at_last_quit(") < at("restore(app, &window);"),
+            "the list is taken before the restore"
+        );
+        let serve = body("\npub fn windows_to_reopen(");
+        assert!(serve.contains("open_at_last_quit(") && !serve.contains("read_store("));
+    }
+
+    /// A `windows.json` that is there but cannot be read for a moment (another program holding it,
+    /// a permission) is never written over: the change is dropped with an error and every saved
+    /// place is still there once it can be read again.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_read_for_a_moment_is_never_written_over() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("nexus_ws_unreadable_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("windows.json");
+        let screens = vec![screen_of(primary())];
+        let box_at = |x: f64| WindowGeometry {
+            w: 800.0,
+            h: 600.0,
+            x,
+            y: 100.0,
+            maximized: false,
+        };
+        let mut good = WindowsFile::default();
+        good.record(&screens, "spots", box_at(100.0), false, Some(true), 1);
+        arrangement::save(&path, &good).unwrap();
+        let mode = |m: u32| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(m));
+        mode(0o000).unwrap();
+        if std::fs::read(&path).is_ok() {
+            // Run as root, which reads anything: the condition cannot be made here.
+            eprintln!("skipped: a file without read permission is still readable (root)");
+            mode(0o600).unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let changed = change_file(&path, &screens, |f| {
+            f.record(&screens, "needed", box_at(200.0), false, None, 2)
+        });
+        mode(0o600).unwrap();
+        let after = arrangement::load(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(changed.is_err(), "the change is refused, not written");
+        assert_eq!(
+            after,
+            Loaded::File(good),
+            "every saved place is still there"
+        );
+    }
+
+    /// The start's reopen opens each window through `open_panel_window` (one window per name still
+    /// holds: an open one is not focused, let alone opened twice), built WITHOUT the keyboard, and
+    /// the main window is focused after it once it is on screen. Source-read, because what is under
+    /// test is the calls made on real windows, which no test here can make.
+    #[test]
+    fn a_reopened_window_is_built_unfocused_and_the_main_window_is_focused_after_it() {
+        let lib = include_str!("lib.rs");
+        let open = &lib[lib.find("\nasync fn open_panel_window(").unwrap()..];
+        let open = &open[..open.find("\n}\n").unwrap()];
+        let at = |n: &str| {
+            open.find(n)
+                .unwrap_or_else(|| panic!("`{n}` in open_panel_window"))
+        };
+        assert!(open.contains("quiet: Option<bool>,"));
+        let existing = &open[at("if let Some(w) = app.get_webview_window(&label) {")..];
+        let existing = &existing[..existing.find("return Ok(());").unwrap()];
+        assert!(
+            existing.contains("if !quiet && !window_state::stays_behind(&w) {"),
+            "an open window is not focused by a quiet open"
+        );
+        assert!(
+            at("builder = builder.focused(false);") < at("let win = builder.build()"),
+            "built without the keyboard"
+        );
+        let after = &open[at("let win = builder.build()")..];
+        let focus = &after[after.find("if quiet {").expect("the quiet tail")..];
+        assert!(
+            focus.find("main.is_visible()").unwrap() < focus.find("main.set_focus()").unwrap(),
+            "the main window is focused after the build, once it is on screen"
+        );
     }
 
     // ---- the contest logger's pin -------------------------------------------------------------
@@ -1275,8 +1769,6 @@ mod tests {
 
     #[test]
     fn the_contest_logger_drags_down_to_its_documented_minimum() {
-        // 420×320: the call, the exchange boxes, Log, the dupe warning and the newest contact still
-        // on screen (measured in Chrome, `scripts/browser-probe --desktop contestlog`).
         assert_eq!(
             crate::panel_min_inner(crate::CONTEST_LOGGER_SLUG),
             LOGGER_MIN
@@ -1304,9 +1796,8 @@ mod tests {
 
     #[test]
     fn a_logger_saved_off_screen_comes_back_on_screen() {
-        // Left on a monitor to the left of the primary that is gone now.
         let saved = rec(700.0, 500.0, -1500.0, 200.0, false);
-        let rect = restore_from(Some(saved), &[primary()], Some(primary()), LOGGER_MIN)
+        let rect = open(Some(saved), &[primary()], Some(primary()), LOGGER_MIN)
             .rect
             .unwrap();
         assert_eq!(
@@ -1314,8 +1805,7 @@ mod tests {
             "centred on the primary, never replayed off-screen"
         );
         assert_eq!((rect.w, rect.h), (700.0, 500.0), "its own size kept");
-        // …and one shrunk under the floor by a hand edit opens at the floor, not smaller.
-        let tiny = restore_from(
+        let tiny = open(
             Some(rec(300.0, 250.0, 40.0, 40.0, false)),
             &[primary()],
             Some(primary()),
@@ -1327,77 +1817,57 @@ mod tests {
         assert_eq!(tiny.position, Some((40.0, 40.0)));
     }
 
+    fn with(mut rec: Placement, f: impl Fn(&mut Placement)) -> Placement {
+        f(&mut rec);
+        rec
+    }
+
     #[test]
     fn the_pin_is_remembered_and_reopens_the_window_in_front() {
-        let pin = pinned(rec(700.0, 500.0, 40.0, 40.0, false), true);
+        let pin = with(rec(700.0, 500.0, 40.0, 40.0, false), |p| pinned(p, true));
         assert!(pin.on_top);
         assert_eq!(
             (pin.geom.w, pin.geom.h),
             (700.0, 500.0),
             "the box is left as it was"
         );
-        let r = restore_from(Some(pin), &[primary()], Some(primary()), LOGGER_MIN);
+        let r = open(Some(pin.clone()), &[primary()], Some(primary()), LOGGER_MIN);
         assert!(r.on_top && !r.behind);
-        // A close keeps it…
-        let closed = capture_from(Some(pin), pin.geom, false).unwrap();
+        let closed = close(Some(pin.clone()), pin.geom, false).unwrap();
         assert!(closed.on_top);
-        // …and a pin pressed before any close, on a zero box, opens pinned at the default size.
-        let first = pinned(PanelRecord::default(), true);
-        let r = restore_from(Some(first), &[primary()], Some(primary()), LOGGER_MIN);
+        let first = with(Placement::default(), |p| pinned(p, true));
+        let r = open(Some(first), &[primary()], Some(primary()), LOGGER_MIN);
         assert_eq!((r.rect, r.on_top), (None, true));
-        // Unpinned, it reopens as an ordinary window.
-        let off = pinned(pin, false);
-        assert!(!restore_from(Some(off), &[primary()], Some(primary()), LOGGER_MIN).on_top);
+        let off = with(pin, |p| pinned(p, false));
+        assert!(!open(Some(off), &[primary()], Some(primary()), LOGGER_MIN).on_top);
     }
 
     #[test]
     fn in_front_and_behind_never_hold_together() {
         let behind = rec(700.0, 500.0, 40.0, 40.0, true);
-        let pin = pinned(behind, true);
+        let pin = with(behind.clone(), |p| pinned(p, true));
         assert_eq!(
             (pin.on_top, pin.behind),
             (true, false),
             "pinning takes stay-behind off"
         );
-        assert_eq!(
-            (pinned(behind, false).on_top, pinned(behind, false).behind),
-            (false, true)
-        );
-        let back = kept_behind(pin, true);
+        let unpinned = with(behind.clone(), |p| pinned(p, false));
+        assert_eq!((unpinned.on_top, unpinned.behind), (false, true));
+        let back = with(pin.clone(), |p| kept_behind(p, true));
         assert_eq!(
             (back.on_top, back.behind),
             (false, true),
             "staying behind takes the pin off"
         );
         assert!(
-            kept_behind(pin, false).on_top,
+            with(pin, |p| kept_behind(p, false)).on_top,
             "letting it forward keeps the pin"
         );
-        // A hand-edited record saying both opens pinned, not both.
-        let both = PanelRecord {
+        let both = Placement {
             on_top: true,
             ..behind
         };
-        let r = restore_from(Some(both), &[primary()], Some(primary()), LOGGER_MIN);
+        let r = open(Some(both), &[primary()], Some(primary()), LOGGER_MIN);
         assert_eq!((r.on_top, r.behind), (true, false));
-    }
-
-    #[test]
-    fn a_record_without_the_pin_loads_unpinned_and_a_pinned_one_round_trips() {
-        let path = std::env::temp_dir().join(format!(
-            "nexus_panelrec_{}_{}.json",
-            std::process::id(),
-            line!()
-        ));
-        let r = pinned(rec(700.0, 500.0, 40.0, 40.0, false), true);
-        save_panel(&path, &r).unwrap();
-        assert_eq!(load_panel(&path), Some(r));
-        std::fs::write(
-            &path,
-            r#"{"w":700,"h":500,"x":40,"y":40,"maximized":false,"behind":false}"#,
-        )
-        .unwrap();
-        assert!(!load_panel(&path).unwrap().on_top);
-        let _ = std::fs::remove_file(&path);
     }
 }

@@ -903,6 +903,9 @@ const MIGRATED = [
   'features/txOnHeld.ts',
   // …and of an ATU press that came to nothing after the button accepted it — migrated from birth.
   'features/atuFailed.ts',
+  // …and the start's notice that windows were moved to this screen, their monitor not connected — migrated from
+  // birth.
+  'features/windowReopen.ts',
   // …and the headline for the station's audio-error line, by the kind the station names —
   // migrated from birth. The sentence passes through as data.
   'features/audioError.ts',

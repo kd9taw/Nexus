@@ -35131,7 +35131,11 @@ async fn open_panel_window(
     app: tauri::AppHandle,
     panel: String,
     instance: Option<String>,
+    quiet: Option<bool>,
 ) -> Result<(), String> {
+    // `quiet` is the start's reopen (`window_state::windows_to_reopen`): the window opens without
+    // taking the keyboard, and the main window, focused after the last of them, keeps it.
+    let quiet = quiet.unwrap_or(false);
     let slug: String = panel
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -35155,7 +35159,7 @@ async fn open_panel_window(
     // panel are distinct windows). Not one the operator asked to stay behind other windows:
     // focus would move the keyboard to a window drawn underneath the one they are looking at.
     if let Some(w) = app.get_webview_window(&label) {
-        if !window_state::stays_behind(&w) {
+        if !quiet && !window_state::stays_behind(&w) {
             let _ = w.set_focus();
         }
         return Ok(());
@@ -35187,9 +35191,9 @@ async fn open_panel_window(
     };
     let is_bandmap = slug == "bandmapPhone" || slug == "bandmapCw";
     // The band map reopens where the operator left it (size + position), so a Windows-snapped
-    // vertical strip on the side survives restarts. The Connect dashboard does too, through the
-    // main window's policy (`window_state`), not this dock-aware path. Other pop-outs keep their
-    // fixed defaults.
+    // vertical strip on the side survives restarts. Every other pop-out does too, through the
+    // main window's policy (`window_state`, one arrangement per monitor set-up), not this
+    // dock-aware path.
     let saved = if is_bandmap {
         load_bandmap_window(&slug, inst)
     } else {
@@ -35269,6 +35273,11 @@ async fn open_panel_window(
             builder = builder.always_on_top(true);
         }
     }
+    if quiet {
+        // Reopened at start: built without the keyboard, so a key pressed while Nexus starts goes
+        // where it always went (the main window, which is focused after the last reopen).
+        builder = builder.focused(false);
+    }
     // Pop-outs are ordinary windows — the operator must be able to send them behind the
     // main UI (a tester couldn't hide the waterfall while it was pinned always-on-top). Only
     // a window the operator pins with its own Pin button opens in front, above.
@@ -35291,8 +35300,18 @@ async fn open_panel_window(
         // resolution change since last session can't strand it off-screen.
         let _ = snap_bandmap_to_edge(&win, &side);
     }
-    if remembered.is_some() {
-        window_state::arm_panel_capture(&win);
+    // Every pop-out: its place when it remembers one, and whether it is open, which the band map
+    // keeps here too.
+    window_state::arm_panel_capture(&win);
+    if quiet {
+        // The main window keeps the keyboard and stays in front of the windows reopened at start:
+        // focused after each, so after the last. Not while the launch still holds it hidden behind
+        // the splash: the launch shows and focuses it itself, after every window opened so far.
+        if let Some(main) = app.get_webview_window("main") {
+            if main.is_visible().unwrap_or(false) {
+                let _ = main.set_focus();
+            }
+        }
     }
     Ok(())
 }
@@ -55535,13 +55554,16 @@ fn capture_all_window_geometry(app_handle: &tauri::AppHandle) {
     if QUIT_SKIP_GEOMETRY.load(std::sync::atomic::Ordering::SeqCst) {
         return;
     }
+    // The pop-outs open now are the ones to reopen at the next start: taken first, once (the
+    // main window's close took it already on that path, before its cascade).
+    window_state::note_quit(app_handle);
     window_state::capture_now(app_handle);
     for (label, w) in app_handle.webview_windows() {
         if label != "main" {
             // Each is a no-op for any window it does not own, and skips a minimized window
             // itself — safe to sweep the whole map.
             capture_bandmap_window(&w);
-            window_state::capture_panel(&w);
+            window_state::capture_panel(&w, None);
         }
     }
 }
@@ -58853,6 +58875,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         window_state::set_window_on_top,
         window_state::focus_window,
         window_state::forget_board_windows,
+        window_state::windows_to_reopen,
+        window_state::windows_moved_to_this_screen,
         window_state::request_window_attention,
         remote_window::open_lan_stations_window,
         street_map::street_map_packs,
@@ -59277,6 +59301,9 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
                 tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)
             ) {
                 tempo_app::screen_probe::note_window_event();
+                // Its place is recorded once it has been still for two seconds, so a crash loses
+                // nothing (`window_state::note_moved`).
+                window_state::note_moved(window.app_handle(), window.label());
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
@@ -59290,6 +59317,9 @@ fn build_app(d: BuildDeps) -> tauri::Result<tauri::App> {
                 // Closing the MAIN window tears down the whole app: close any torn-off panel
                 // windows too, so they don't linger — persisting each band map's geometry first.
                 if window.label() == "main" {
+                    // The pop-outs open now are the ones to reopen at the next start: taken
+                    // BEFORE the closes below, which are the quit's, not the operator's.
+                    window_state::note_quit(app);
                     for (label, w) in app.webview_windows() {
                         if label != "main" {
                             capture_bandmap_window(&w);
@@ -62515,7 +62545,8 @@ mod tests {
             "a pinned window opens always on top"
         );
         assert!(
-            body("fn capture_all_window_geometry(").contains("window_state::capture_panel(&w);"),
+            body("fn capture_all_window_geometry(")
+                .contains("window_state::capture_panel(&w, None);"),
             "the quit sweep captures the dashboard too"
         );
     }

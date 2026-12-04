@@ -405,6 +405,7 @@ describe('an edit made in any section of Settings is saved', () => {
     highlighting: 'the decode highlighting list, a display preference kept on this computer',
     'waterfall-scopes': 'display preferences kept on this computer',
     'map-globe': 'display preferences kept on this computer',
+    windows: 'whether the windows open at the last quit reopen at start, kept on this computer',
     'logbook-display': 'the Logbook columns’ one writer, and the station card kept on this computer',
     'log-line': 'the QSY wipe, kept on this computer',
     performance: 'display preferences kept on this computer',
