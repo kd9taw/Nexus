@@ -2907,9 +2907,7 @@ everywhere.
 ### Field Day Club Sync
 
 Run the whole club on Nexus: one PC **hosts a club event** (this opens a TCP
-port on the site LAN, and only while the toggle is on — the spectator scoreboard
-below and [Conditions on a TV](#conditions-on-a-tv) are the other two things that
-listen beyond the local computer); every other position joins it with **Find
+port, and only while the toggle is on); every other position joins it with **Find
 club events**, where clicking a found event joins it at once (that saves the
 join address alone; the rest of the page still waits for Save), or by typing the
 host's address into **Join event at** and saving: the host shows it after
@@ -2938,6 +2936,15 @@ and every position must pick the same one. It does not run a contest with a
 serial number in the exchange (Sweepstakes, CQ WPX, the California QSO Party)
 or CQ World-Wide: with one of those selected, this section says why and the
 station neither hosts nor joins.
+
+⚠️ **Who can reach it.** While **Host a club event** or **Spectator scoreboard**
+is on, anyone who can reach this computer can connect to it, on any network it
+is on, not only the club's: a hotel or campground Wi-Fi, a café, a phone
+hotspot. The club host has no join password, so anyone who reaches it can join
+the event and add contacts to the club log. The Windows Firewall rules let any
+computer in, on Private and Public networks, and they stay until you press
+**Remove Nexus's firewall rules**. Turn hosting and the scoreboard off when you
+are not at a club site.
 ![The Field Day Club Sync group: "Host a club event" switched off, Event name reading "N9WH Field Day 2026", Host port 42073, an empty "Join event at" box showing a host:port placeholder, a "Find club events" button, and Spectator scoreboard switched off.](../img/manual/settings-field-day-club-sync.webp)
 
 *Field Day Club Sync in Nexus 1.10.3, with hosting off. One position at the site
@@ -3165,14 +3172,16 @@ where a wall display usually lives.
 
 *Conditions on a TV in Settings ▸ Appearance, Nexus 1.10.3, switched on.*
 
-⚠️ **This puts your station on the LAN, so read what it exposes.** The page
+⚠️ **This puts your station on every network this computer is on, so read what
+it exposes.** The page
 carries your callsign, your grid square and the propagation picture, including
 the callsigns of stations you have heard and stations that have been spotted.
 It deliberately does **not** carry your log, your needs board, or the frequency
 you are on — what the station is doing right now is a different thing from what
 the ionosphere is doing, and only the second belongs on a wall. **Off by
-default.** Anyone who can reach the port can read the page; there is no
-password.
+default.** Anyone who can reach this computer can read the page, on any
+network it is on, public Wi-Fi included; there is no password. Turn it off when
+you take this computer away from home.
 
 **Put it on the TV:**
 

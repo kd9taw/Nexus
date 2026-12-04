@@ -255,9 +255,11 @@ cross-cutting pieces:
 - **Dupes are shared live.** With club sync on, each position's contacts stream
   to the host as they are logged, and the host pushes back the club-wide dupe
   list that drives the while-typing dupe warning. It is not a merge afterwards.
-- **The host is the only time Nexus listens beyond this computer**, and only
-  while the toggle is on. Contacts logged while the network is down re-send on
-  reconnect, and hosting can move to any other position if the host PC dies.
+- **While hosting is on, anyone who can reach the host can join**, on any
+  network it is on, public Wi-Fi included: there is no join password. Turn
+  hosting off when you are not at a club site. Contacts logged while the
+  network is down re-send on reconnect, and hosting can move to any other
+  position if the host PC dies.
 
 ## Operate with the feeds down
 

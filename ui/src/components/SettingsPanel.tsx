@@ -16607,10 +16607,11 @@ export function SettingsPanel({
           </fieldset>
           )}
           {/* Club sync (Nexus↔Nexus): host one event per club, every position
-              streams its contacts to it over the LAN. HOSTING IS THE ONE
-              DELIBERATE NON-LOOPBACK LISTENER IN THE APP — the toggle's copy
-              says so, and the inbound surface is data-plane only (rows into
-              the club log; nothing can key TX, touch CAT, or change settings). */}
+              streams its contacts to it over the LAN. While hosting is on, the
+              port answers anyone who can reach this computer on any network it
+              is on, with no join password — the toggle's copy says so — and the
+              inbound surface is data-plane only (rows into the club log;
+              nothing can key TX, touch CAT, or change settings). */}
           {tab === 'contesting' && (
           <fieldset className="settings-section" id="settings-field-day-club" {...fold('field-day-club')}>
             <legend>{t('settings.fdClub.legend')}</legend>
