@@ -389,6 +389,8 @@ interface Props {
   clubLink?: ClubLink | null
   /** Called after a successful save so the shell can refresh its snapshot. */
   onSaved?: () => void
+  /** Report a problem…, beside the diagnostic log's Reveal in folder (components/ReportProblemDialog). */
+  onReportProblem?: () => void
   /** Where to land. Accepts a section id (`'audio'`), a tab id, a tab label, a legacy tab name
    * (`'Logbook & QSL'`) or a path (`'Settings ▸ Radio ▸ Audio'`) — see `resolveTarget`. The panel
    * opens that tab, scrolls the section into view and expands it if it is a collapsed
@@ -1297,6 +1299,7 @@ export function SettingsPanel({
   fieldDay,
   clubLink,
   onSaved,
+  onReportProblem,
   target,
   targetSeq,
   radio,
@@ -13775,9 +13778,10 @@ export function SettingsPanel({
                     you needed it for. It is a plain-text record of what Nexus did — startup
                     steps, the CAT and audio device open, updater checks, and any failure — so a
                     “it won’t start” or “it stopped decoding” report has something to look at.
-                    Passwords, API keys and tokens are masked before anything is written, so it
-                    is safe to attach to a bug report. Bounded to two files, about 8 MB in total,
-                    so it cannot grow without limit. What you can turn on and off is the extra
+                    Passwords, API keys and tokens are masked before anything is written. To send
+                    this to us, use Help ▸ Report a problem: it removes your account name,
+                    callsigns, location and other people’s messages first. Bounded to two
+                    files, about 8 MB in total, so it cannot grow without limit. What you can turn on and off is the extra
                     detail below; there is no command-line switch for either.
                     {diagLogPath && (
                       <>
@@ -13794,6 +13798,11 @@ export function SettingsPanel({
                   >
                     Reveal in folder
                   </button>
+                  {onReportProblem && (
+                    <button type="button" className="settings-linkbtn" onClick={onReportProblem}>
+                      {t('report.settings.button')}
+                    </button>
+                  )}
                 </div>
 
                 {/* The DEBUG tier. Deliberately a SEPARATE field under the log rather than a

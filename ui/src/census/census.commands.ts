@@ -307,6 +307,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   openDownloadPage: 'outward',
   openDxpedPage: 'outward',
   openExternalUrl: 'outward',
+  problemReportSave: 'outward', // writes the report file to Downloads; the only report call that writes
   openLanStationsWindow: 'outward',
   openPanelWindow: 'outward',
   openQrzPage: 'outward',
@@ -478,6 +479,9 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   // ── read ────────────────────────────────────────────────────────────────────────────────────────────
   allTxtLocation: 'read',
   appVersion: 'read',
+  problemReportBuild: 'read', // gathers and scrubs the report in memory; writes nothing
+  problemReportLastRun: 'read', // how the last run ended, from the log's tail
+  problemReportRender: 'read', // renders the held report for other tick-boxes; writes nothing
   askLog: 'read',
   bulkEditPreview: 'read',
   callbookCacheCount: 'read',

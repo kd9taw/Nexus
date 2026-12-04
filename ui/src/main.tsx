@@ -96,7 +96,7 @@ const tree = (
         <DetachedPanel panel={panel} />
       </ErrorBoundary>
     ) : (
-      <ErrorBoundary label={APP_NAME} action={reload}>
+      <ErrorBoundary label={APP_NAME} action={reload} report>
         <App />
       </ErrorBoundary>
     )}

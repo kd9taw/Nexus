@@ -125,6 +125,9 @@ mod pouncer;
 /// The licence-class band edges the scopes draw, read from the transmit gate's own table. Display
 /// only: the gate stays `privileges::tx_allowed`.
 mod privilege_spans;
+/// Help ▸ Report a problem: one scrubbed text file, previewed in full, saved by the operator's own
+/// press. Sends nothing.
+mod problem_report;
 mod profile_sync;
 /// The quit when the logbook still has changes on their way to disk: the window is held while
 /// they are saved, with the radio stopped FIRST — see the module header for the order.
@@ -58461,6 +58464,10 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         export_selected_log,
         save_text_to_downloads,
         reveal_in_downloads,
+        problem_report::problem_report_build,
+        problem_report::problem_report_render,
+        problem_report::problem_report_save,
+        problem_report::problem_report_last_run,
         save_text_as,
         save_png_to_downloads,
         civ_diagnostic_log,

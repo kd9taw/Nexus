@@ -34797,6 +34797,155 @@ tr.sel .aprs-sym {
 .board-import-left li {
   color: var(--state-warn);
 }
+/* REPORT A PROBLEM (components/ReportProblemDialog), in the portaled dialog. Wider than the default so the list and
+   the text sit side by side; the two columns are a WRAPPING flex row, so a narrow window stacks them with no size
+   query. The text view is the one inner scroller, capped in em; the box keeps the primitive's own cap and is itself
+   the scroller for the rest (so nothing is floored under a clip), the action row last in it. No colour of its own. */
+.ui-dialog.report-dialog {
+  width: min(920px, calc(100vw - 2 * var(--space-4)));
+}
+.report-cols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+.report-items {
+  flex: 1 1 17em;
+  min-width: 0;
+}
+.report-view {
+  flex: 2 1 24em;
+  min-width: 0;
+}
+.report-head {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.report-list,
+.report-removed,
+.report-why,
+.report-offline,
+.report-steps {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  font-size: var(--fs-label);
+  line-height: 1.45;
+}
+.report-list,
+.report-removed {
+  list-style: none;
+}
+.report-why,
+.report-offline,
+.report-steps {
+  padding-inline-start: 1.2em;
+}
+.report-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  border-radius: var(--radius-sm);
+}
+.report-item > input {
+  margin-top: 0.3em;
+  flex: none;
+}
+.report-item--file {
+  padding-inline-start: 1.3em;
+}
+.report-item[data-selected] {
+  background: var(--bg-elev-2);
+}
+.report-item[data-out] .report-item-name {
+  color: var(--text-dim);
+}
+/* The row's name and size: the name wraps, the size stays on the first line, right-aligned. Never an ellipsis. */
+.report-item-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 2px var(--space-1);
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.report-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.report-item-sub {
+  display: block;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+.report-item-size {
+  flex: none;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.report-mycall {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+  font-size: var(--fs-label);
+}
+.report-disclosure {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-label);
+}
+.report-disclosure > summary {
+  cursor: pointer;
+}
+.report-view-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+/* The crash fallback's text block (`view-crash-detail`), here in the dialog's own border colour. */
+.report-text.view-crash-detail {
+  max-height: 26em;
+  border-color: var(--border);
+}
+.report-note,
+.report-saved,
+.report-error {
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-label);
+  line-height: 1.45;
+}
+.report-note {
+  color: var(--text-dim);
+}
+.report-saved {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.report-error {
+  color: var(--state-warn);
+}
+.report-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+}
+.report-dialog .confirm-actions {
+  flex-wrap: wrap;
+}
+
 /* A BOARD'S TAGS (components/BoardTagPicker): five tick boxes that wrap, under their legend. */
 .board-tags {
   margin: var(--space-3) 0 0;
