@@ -3133,6 +3133,24 @@ The Conditions map's own choices — the view (Globe, Flat or Beam), its layers 
 colours — are made on the map itself, and Conditions keeps a separate set for each
 activity you pick there.
 
+### Windows
+
+In the desktop app only; a browser has no windows of its own to reopen.
+
+- **Reopen my windows when Nexus starts** — the pop-out windows that were open
+  when you closed Nexus open again at the next start, each where you left it,
+  and the main window stays in front with the keyboard (on by default). A
+  window you closed yourself stays closed. The Needed board follows its own
+  "open at launch" tick on its header, with this on or off, and the waterfall
+  and the contest screen do not reopen by themselves.
+
+Every window remembers its place and size either way, so a window you open by
+hand goes back where it was. Nexus keeps one arrangement for each set of
+monitors it has seen: a day with the laptop alone does not overwrite the shack's
+layout, and plugging those monitors back in brings it back. A window whose
+monitor is not connected opens on the main window's screen, and one line says
+so. Remembered per computer.
+
 ### Conditions on a TV
 
 Serves the [Conditions](connect.md) view — the map with every layer, the panes,
