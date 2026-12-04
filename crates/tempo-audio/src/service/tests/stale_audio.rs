@@ -54,6 +54,10 @@ enum Card {
     Silence,
     /// The fixture's samples for this moment of the period.
     Fixture,
+    /// A burst: everything due from this many ms into the RUN (period 0's start) to this tick's
+    /// end, which may reach back into the period before, as a card that hands its audio over in
+    /// irregular blocks does. The fixture's samples in odd periods, silence in even ones.
+    BurstSince(f64),
 }
 
 /// `(call, time_secs)` of every spot in one PSK Reporter datagram.
@@ -118,6 +122,8 @@ fn udp_decode(datagram: &[u8]) -> Option<(u64, String)> {
 struct Seen {
     /// Decode passes dispatched (early, 47 step, full, boundary).
     passes: BTreeMap<u64, usize>,
+    /// Of those, the period's own decode: its full pass, or its boundary's.
+    finals: BTreeMap<u64, usize>,
     /// The messages the passes found.
     decodes: BTreeMap<u64, Vec<String>>,
     /// `(message, Hz, DT)` of the same, in the order found.
@@ -197,6 +203,19 @@ fn run(
                         let end = (at + CHUNK).min(audio.len());
                         backend.queue_capture(audio[at.min(end)..end].to_vec());
                     }
+                    Card::BurstSince(since) => {
+                        let per = (PERIOD / 1000.0 * 12_000.0) as usize;
+                        let from = (since / 1000.0 * 12_000.0) as usize;
+                        let to = ((p as f64 * PERIOD + ms) / 1000.0 * 12_000.0) as usize + CHUNK;
+                        backend.queue_capture(
+                            (from..to)
+                                .map(|i| match (i / per) % 2 {
+                                    1 => audio.get(i % per).copied().unwrap_or(0.0),
+                                    _ => 0.0,
+                                })
+                                .collect(),
+                        );
+                    }
                 }
                 let now = T0 + p as f64 * PERIOD + ms + 50.0;
                 state
@@ -214,6 +233,9 @@ fn run(
                 while let Some(r) = worker.try_decode() {
                     let heard = r.slot() - 1 - base_slot;
                     *seen.passes.entry(heard).or_default() += 1;
+                    if r.pass() == DecodePass::Boundary {
+                        *seen.finals.entry(heard).or_default() += 1;
+                    }
                     seen.decodes
                         .entry(heard)
                         .or_default()
@@ -565,4 +587,160 @@ fn the_same_decodes_in_both_parities_are_held_from_the_logger() {
         Vec::<String>::new(),
         "period 3 is the same episode: no repeat goes out"
     );
+}
+
+/// The card starts `late_ms` into period 1 (launch, a reopen) with nothing before it, then
+/// delivers on; period 2 is silence.
+fn starts_late(late_ms: f64) -> impl Fn(u64, f64) -> Card {
+    move |p, ms| match p {
+        0 => Card::Nothing,
+        1 if ms < late_ms => Card::Nothing,
+        1 => Card::Fixture,
+        _ => Card::Silence,
+    }
+}
+
+/// PROMISE 1 of the parity round. Audio that begins 2.5 s into an FT8 period: WSJT-X 3.0.2 still
+/// runs its early decode there, because its count restarts at the first sample written and the
+/// pass runs at 41 steps of it (`RxRing::holds_pass`), which arrive 14.3 s into the period. That
+/// is past the early pass's 13.4 s give-up, so it keeps what its first sync candidate finds, as
+/// WSJT-X's does (`ft8_decode.f90:240-242`); the full pass's 50 steps are never reached.
+#[test]
+fn audio_that_starts_2_5_s_late_decodes_like_wsjtx() {
+    let engine = wsjt_engine(Tier::Ft8);
+    let seen = run(&engine, &[0..=2], starts_late(2_500.0), false, None, false);
+    eprintln!("passes {:?} decodes {:?}", seen.passes, seen.decodes);
+    assert_eq!(
+        seen.passes.get(&1).copied(),
+        Some(1),
+        "the early pass, and only it, runs on the late period: {:?}",
+        seen.passes
+    );
+    assert!(
+        !seen.decodes_in(1).is_empty(),
+        "and finds what its first candidate holds"
+    );
+}
+
+/// The same 3 s late: 41 steps of it arrive at 14.8 s, after the full pass's 14.4 s moment. The
+/// full pass's own count (50 steps) is never reached, so the early pass is still the one due, as
+/// in WSJT-X, whose passes each wait for their own count.
+#[test]
+fn audio_that_starts_3_s_late_still_reaches_the_early_count() {
+    let engine = wsjt_engine(Tier::Ft8);
+    let seen = run(&engine, &[0..=2], starts_late(3_000.0), false, None, false);
+    assert_eq!(
+        seen.passes.get(&1).copied(),
+        Some(1),
+        "the early pass runs on the late period: {:?}",
+        seen.passes
+    );
+}
+
+/// The same 1.5 s late: the early pass's 41 steps arrive at 13.3 s, before its give-up, so it
+/// decodes as WSJT-X's does. (The 47 step's count arrives at 15.04 s, after the period.)
+#[test]
+fn audio_that_starts_1_5_s_late_gets_its_early_pass() {
+    let engine = wsjt_engine(Tier::Ft8);
+    let seen = run(&engine, &[0..=2], starts_late(1_500.0), false, None, false);
+    eprintln!("passes {:?} decodes {:?}", seen.passes, seen.decodes);
+    assert!(
+        seen.passes.get(&1).copied().unwrap_or(0) >= 1,
+        "the early pass runs: {:?}",
+        seen.passes
+    );
+    assert!(!seen.decodes_in(1).is_empty(), "and decodes");
+}
+
+/// The same 3.5 s late: 41 steps of it would arrive at 15.3 s, after the period ends, so WSJT-X
+/// never decodes that period and neither does Nexus; the next whole period decodes.
+#[test]
+fn audio_that_starts_3_5_s_late_waits_for_the_next_period() {
+    let engine = wsjt_engine(Tier::Ft8);
+    let seen = run(
+        &engine,
+        &[0..=3],
+        |p, ms| match p {
+            0 => Card::Nothing,
+            1 if ms < 3_500.0 => Card::Nothing,
+            1 | 2 => Card::Fixture,
+            _ => Card::Silence,
+        },
+        false,
+        None,
+        false,
+    );
+    assert_eq!(
+        seen.passes.get(&1),
+        None,
+        "no pass on a period whose count is never reached: {:?}",
+        seen.passes
+    );
+    assert!(
+        seen.decodes_in(2).len() >= 10,
+        "the next whole period decodes: {:?}",
+        seen.decodes_in(2)
+    );
+}
+
+/// A card that hands its audio over in irregular blocks of 0.5-1 s (a USB codec, a network
+/// source, a busy computer), on its own rhythm across period boundaries, is a live card: every
+/// period is decoded, the fixture's in full. Up to a second of audio is always still on its way,
+/// so this holds only while a pass allows for that (`FRESH_SLACK_SAMPLES`).
+#[test]
+fn a_bursty_card_decodes_every_period() {
+    // When each burst is handed over (ms into the run, on a tick), 500-1000 ms apart, from a
+    // fixed pseudo-random sequence so a run is repeatable. This seed catches period 1 up exactly
+    // at its start, then hands it its last burst before 14.3 s and the next after its boundary,
+    // so its own decode runs with most of a second of its audio still on the way.
+    let mut ends = Vec::new();
+    let (mut seed, mut at) = (112u32, 0.0);
+    while at < 5.0 * PERIOD {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        at += 500.0 + f64::from((seed >> 16) % 6) * 100.0;
+        ends.push(at);
+    }
+    let gaps: Vec<f64> = ends.windows(2).map(|w| w[1] - w[0]).collect();
+    assert!(
+        gaps.iter().any(|g| *g >= 900.0) && gaps.iter().any(|g| *g <= 600.0),
+        "premise: bursts of 0.5-1 s, irregular: {gaps:?}"
+    );
+    let last = *ends.iter().rev().find(|&&e| e < 2.0 * PERIOD).unwrap();
+    let next = *ends.iter().find(|&&e| e >= 2.0 * PERIOD).unwrap();
+    assert!(
+        ends.contains(&(PERIOD - TICK)) && last < PERIOD + 14_300.0 && next > 2.0 * PERIOD,
+        "premise: period 1 is caught up at its start and not at its end"
+    );
+    let engine = wsjt_engine(Tier::Ft8);
+    let seen = run(
+        &engine,
+        &[0..=4],
+        |p, ms| {
+            let t = p as f64 * PERIOD + ms;
+            match ends.iter().position(|&e| e == t) {
+                Some(0) => Card::BurstSince(0.0),
+                Some(i) => Card::BurstSince(ends[i - 1] + TICK),
+                None => Card::Nothing,
+            }
+        },
+        false,
+        None,
+        false,
+    );
+    eprintln!("passes {:?} finals {:?}", seen.passes, seen.finals);
+    for p in 0..=3 {
+        assert_eq!(
+            seen.finals.get(&p).copied(),
+            Some(1),
+            "period {p} gets its own decode, the full or boundary pass: {:?}",
+            seen.finals
+        );
+    }
+    for p in [1, 3] {
+        assert!(
+            seen.decodes_in(p).len() >= 10,
+            "period {p} decodes the fixture: {:?}",
+            seen.decodes_in(p)
+        );
+    }
 }

@@ -10454,8 +10454,12 @@ impl RadioLoop {
     /// once its samples have arrived. When they have not, the pass is skipped and what did not
     /// arrive in its window is dropped from the ring, so no later pass reads it either; the first
     /// skip of each stretch is logged.
-    fn rx_fresh(&mut self, now: f64, n: usize) -> bool {
-        if self.rx.holds_fresh(now, n) {
+    ///
+    /// `at` is the count of samples at which WSJT-X runs the pass (`RxRing::holds_pass`): that
+    /// many arrived in the window is enough too, as it is there. A pass with no such count passes
+    /// `n`.
+    fn rx_fresh(&mut self, now: f64, n: usize, at: usize) -> bool {
+        if self.rx.holds_pass(now, n, at) {
             self.rx_stale_logged = false;
             return true;
         }
@@ -19807,7 +19811,7 @@ impl RadioLoop {
                         let age = (((now_ms - cycle_start_ms) as f64 / 1000.0)
                             * tempo_fast::SAMPLE_RATE as f64)
                             as usize;
-                        self.rx_fresh(now, age).then(|| {
+                        self.rx_fresh(now, age, age).then(|| {
                             (
                                 speed,
                                 self.rx.tail_window(age, speed.frames_needed()),
@@ -19889,9 +19893,17 @@ impl RadioLoop {
                 && self.residual_done_slot != Some(slot))
             .then_some(47.0 * HSYM_MS);
             // The full pass once its moment has come (it supersedes an early pass or a 47 step not
-            // yet run), else the early pass, else the 47 step.
+            // yet run), else the early pass, else the 47 step. Its moment is WSJT-X's step count:
+            // in a period whose audio began late the full pass's count is not reached at 14.4 s,
+            // and the early pass's still may be (`RxRing::holds_pass`).
+            let samples = |ms: f64| ((ms / 1000.0) * tempo_fast::SAMPLE_RATE as f64) as usize;
             let due = match full_at_ms {
-                Some(at) if elapsed_now >= at => Some((at, DecodePass::Boundary)),
+                Some(at)
+                    if elapsed_now >= at
+                        && self.rx.holds_pass(now, samples(elapsed_now), samples(at)) =>
+                {
+                    Some((at, DecodePass::Boundary))
+                }
                 _ => early_at_ms
                     .map(|at| (at, DecodePass::Early))
                     .or(residual_at_ms.map(|at| (at, DecodePass::Residual))),
@@ -19918,11 +19930,8 @@ impl RadioLoop {
                     && !self.decode_in_flight
                     && eng.source_kind() == SourceKind::Native
                     // The period's audio so far, which this pass reads, must have come in during
-                    // the period (#591).
-                    && self.rx_fresh(
-                        now,
-                        ((elapsed_ms / 1000.0) * tempo_fast::SAMPLE_RATE as f64) as usize,
-                    )
+                    // the period (#591), or as many samples as WSJT-X runs the pass at.
+                    && self.rx_fresh(now, samples(elapsed_ms), samples(at))
                 {
                     self.early_done_slot = Some(slot);
                     if pass == DecodePass::Boundary {
@@ -20036,14 +20045,14 @@ impl RadioLoop {
                 && !prev_was_tx
                 && !self.rx.is_empty()
                 && self.full_done_slot != Some(slot.wrapping_sub(1))
-                && !self.rx_fresh(
-                    now,
-                    if tier_now == Tier::Js8 {
+                && !{
+                    let n = if tier_now == Tier::Js8 {
                         js8_lead::heard_of_period(now, slot, self.cur_slot_secs)
                     } else {
                         self.rx.capacity()
-                    },
-                );
+                    };
+                    self.rx_fresh(now, n, n)
+                };
             if crate::slot::slot_wants_decode(
                 currently_tx,
                 prev_was_tx,
@@ -38279,6 +38288,53 @@ mod tests {
         assert!(
             state.full_pass_frame.is_none(),
             "the parked pass is dropped"
+        );
+    }
+
+    /// The same skipped boundary when NO audio came in after slot 1 (the card stopped): slot 3
+    /// has nothing to decode (#591), so slot 4's boundary runs its TX decision at once with what
+    /// was already heard — slot 1's RR73, folded when its full pass landed — exactly as a
+    /// boundary with an empty ring does, and the parked pass is dropped, never decoded again.
+    #[test]
+    fn a_skipped_boundary_with_no_new_audio_decides_at_once_on_what_was_heard() {
+        use tempo_core::modes::ModeKind;
+        let engine = wsjt_engine(Tier::Ft8);
+        let mut backend = MockBackend::new();
+        let mut rig = Rig::vox();
+        let mut state = loop_state();
+        let mut station = StationSinks::new();
+        let (b, r, s) = (&mut backend, &mut rig, &mut station);
+
+        tick(&mut state, &engine, b, r, s, 100.0); // slot 0: nothing queued yet
+        awaiting_rr73(&engine, ModeKind::Ft8);
+        tick(&mut state, &engine, b, r, s, 15_020.0);
+        backend.queue_capture(wsjt_slot_audio(ModeKind::Ft8, "W9XYZ K1ABC RR73", 172_800));
+        state.early_done_slot = Some(1);
+        let (b, r, s) = (&mut backend, &mut rig, &mut station);
+        tick(&mut state, &engine, b, r, s, 29_400.0);
+        assert!(drain_decode(
+            &mut state, &engine, b, r, s, 29_401.0, 30_000.0
+        ));
+        assert!(
+            matches!(state.full_pass_frame, Some((2, _))),
+            "parked for the slot-2 boundary"
+        );
+
+        // Slot 4 (even, ours); nothing arrived since slot 1.
+        tick(&mut state, &engine, b, r, s, 60_020.0);
+        assert!(
+            !state.decode_in_flight,
+            "nothing is decoded: slot 3 delivered no audio"
+        );
+        assert!(
+            state.full_pass_frame.is_none(),
+            "the parked pass is dropped"
+        );
+        assert!(rig.keyed, "the decision ran at once, at the boundary");
+        assert_eq!(
+            wsjt_messages_played(ModeKind::Ft8, &backend.played),
+            vec!["K1ABC W9XYZ 73".to_string()],
+            "it answers the RR73 heard in slot 1"
         );
     }
 

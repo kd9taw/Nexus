@@ -221,6 +221,25 @@ impl RxRing {
         self.arrived_since(now_ms - span_ms) + FRESH_SLACK_SAMPLES as u64 >= n as u64
     }
 
+    /// Whether a pass that WSJT-X runs at a sample count reads NEW audio: the newest `n` samples
+    /// (the period so far) pass [`RxRing::holds_fresh`], or at least `at` samples arrived in
+    /// their time, `at` being the count at which WSJT-X runs that pass.
+    ///
+    /// The second half is WSJT-X 3.0.2's own rule, and what it adds is a period whose audio
+    /// started late (launch, a sound-card reopen, a mode change). `Detector::writeData` restarts
+    /// its count at the first write and at each period's start (`Detector.cpp:59-65`,
+    /// `kin = 0`) and adds every sample written (`:113`); `symspec` counts that in half-symbol
+    /// steps (`symspec.f90:55-59`, `:86`), and `dataSink` calls the decoder when the step count
+    /// equals the pass's (`mainwindow.cpp:2379-2382`). So a pass runs once `at` samples have
+    /// arrived in the period, however late they began, if that is before the period ends: FT8's
+    /// early pass (41 steps, 11.808 s) for audio that began up to 3.19 s late. Audio that arrived
+    /// before the window counts for neither half, so a card that stopped still decodes nothing.
+    pub fn holds_pass(&self, now_ms: f64, n: usize, at: usize) -> bool {
+        let n = n.min(self.cap);
+        let span_ms = n as f64 * 1000.0 / tempo_fast::SAMPLE_RATE as f64;
+        self.holds_fresh(now_ms, n) || self.arrived_since(now_ms - span_ms) >= at as u64
+    }
+
     /// Drop all but the newest `n` samples. Positions are unchanged: an older one is simply no
     /// longer held.
     pub fn keep_newest(&mut self, n: usize) {
