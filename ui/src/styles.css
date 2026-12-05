@@ -636,8 +636,8 @@ html {
   padding: var(--space-1);
   z-index: 70;
 }
-/* FT'S MODE MENU OPENS OVER STOP TX (the operator's ruling, 2026-12-05; ui/MenuParts.tsx `overStops`): above the stop
-   layer, for as long as it is open (it is unmounted closed). Radix's wrapper takes its content's z-index. The one
+/* FT'S MODE MENU AND BAND MENU OPEN OVER STOP TX (the operator's rulings, 2026-12-05; ui/MenuParts.tsx `overStops`):
+   above the stop layer, for as long as one is open (it is unmounted closed). Radix's wrapper takes its content's z-index. The one
    z-index above the stop layer's; stop-layer.test.ts allows this rule alone. */
 .ui-menu[data-over-stops] {
   z-index: 2147483001;
