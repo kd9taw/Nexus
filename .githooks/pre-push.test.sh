@@ -43,13 +43,18 @@ expect() {
   want="$1"; name="$2"; shift 2
   out=$(cd "$W" && env ${ENVV:-} git push "$@" 2>&1); rc=$?
   got=PASS; [ $rc -ne 0 ] && got=BLOCK
+  # WHY, when given: a BLOCK must come from the check under test, not from an earlier case
+  # that wrongly passed and left the next push non-fast-forward or a no-op.
+  if [ "$got" = BLOCK ] && [ -n "${WHY:-}" ] && ! printf '%s' "$out" | grep -qF -- "$WHY"; then
+    got="BLOCK-for-another-reason"
+  fi
   if [ "$got" = "$want" ]; then
     PASS=$((PASS+1)); printf '  ok   %-52s (%s)\n' "$name" "$got"
   else
     FAIL=$((FAIL+1)); printf '  FAIL %-52s want=%s got=%s\n' "$name" "$want" "$got"
     echo "$out" | sed 's/^/       | /'
   fi
-  unset ENVV
+  unset ENVV WHY
 }
 note() { printf '\n== %s\n' "$*"; }
 
@@ -268,6 +273,11 @@ git checkout -q main; git merge -q ownfile; git branch -qD ownfile
 
 # --- 2: release-tag gate --------------------------------------------------------
 note "release-tag gate"
+# Check 2c wants a release-security record for the tag's commit. These cases are about 2 and
+# 2b, so the commit they tag gets a passing one, written where the hook really reads it (the
+# lab clone's own git common dir). 2c's own cases further down tag a different commit.
+SECDIR="$W/.git/nexus-release-security"
+mkdir -p "$SECDIR"; echo 0 > "$SECDIR/$(git rev-parse HEAD)"
 git tag v9.9.9
 expect BLOCK "pushing refs/tags/v* " origin v9.9.9
 ENVV="NEXUS_RELEASE_APPROVED=1" expect PASS "  ... with NEXUS_RELEASE_APPROVED=1" origin v9.9.9
@@ -309,6 +319,62 @@ ENVV="NEXUS_REQUIRE_GREEN_CI=$LAB/ci-green" \
 git tag nightly-2
 ENVV="NEXUS_RELEASE_APPROVED=1 NEXUS_REQUIRE_GREEN_CI=$LAB/ci-red" \
   expect PASS "a non-v tag is not CI-gated either" origin nightly-2
+
+# --- 2c: release-security record on the release tag ---------------------------
+# Approved and green are both stubbed true, so the record is the only thing deciding. The
+# tagged commit is new, so the passing record written above for main's tip must NOT clear
+# it: a scan of one commit cannot stand in for another. Refusals run first, because a passed
+# tag push lands on the remote and cannot be pushed again.
+note "release-tag release-security record"
+OKENV="NEXUS_RELEASE_APPROVED=1 NEXUS_REQUIRE_GREEN_CI=$LAB/ci-green"
+git checkout -qb rel
+echo "release" > rel.txt; git add rel.txt; git commit -qm "release: notes"
+REL=$(git rev-parse HEAD)
+# One tag per refusal, so a wrongly passed case cannot turn the next into a no-op.
+git tag v9.9.20; git tag v9.9.22; git tag v9.9.23; git tag v9.9.24
+SECWHY="no passing release-security scan"
+WHY="$SECWHY" ENVV="$OKENV" expect BLOCK "no record for the tag's commit (another commit has one)" origin v9.9.20
+echo 3 > "$SECDIR/$REL"
+WHY="$SECWHY" ENVV="$OKENV" expect BLOCK "  ... record says 3 (incomplete scan)" origin v9.9.22
+: > "$SECDIR/$REL"
+WHY="$SECWHY" ENVV="$OKENV" expect BLOCK "  ... record is empty" origin v9.9.23
+rm -f "$SECDIR/$REL"
+WHY="$SECWHY" ENVV="$OKENV NEXUS_ALLOW_UNSCANNED=1" \
+  expect BLOCK "  ... override with =1 is not the tag, refuses" origin v9.9.24
+ENVV="$OKENV NEXUS_ALLOW_UNSCANNED=v9.9.20" \
+  expect PASS "  ... override naming the exact tag passes" origin v9.9.20
+git tag v9.9.21
+echo 0 > "$SECDIR/$REL"
+WHY="needs maintainer approval" ENVV="NEXUS_REQUIRE_GREEN_CI=$LAB/ci-green" \
+  expect BLOCK "a passing record does not substitute for approval" origin v9.9.21
+ENVV="$OKENV" expect PASS "record says 0 for exactly that commit" origin v9.9.21
+git checkout -q main; git branch -qD rel
+
+# --- 8: issue-closing keywords on main ---------------------------------------------
+# GitHub closes the issue when such a commit reaches the default branch. Every refusal is
+# pushed to main BEFORE anything passes, and the train push in the middle proves the check
+# is scoped to main: a check that refused everywhere would refuse it.
+note "issue-closing keywords"
+for msg in 'Fixes #12.' 'closed: some-owner/some.repo#7' 'This does NOT RESOLVE #3, see below' 'fix #9'; do
+  git checkout -qb kwbad
+  echo "$msg" > kw.txt; git add kw.txt
+  git commit -qm "fix: a thing" -m "$msg"
+  WHY="would make GitHub CLOSE an issue" expect BLOCK "main: '$msg'" origin kwbad:refs/heads/main
+  git checkout -q main; git branch -qD kwbad
+done
+git checkout -qb kwtrain
+echo x > kwt.txt; git add kwt.txt; git commit -qm "fix: a thing" -m "Fixes #12."
+expect PASS "  ... the same message on a train branch passes" origin kwtrain:refs/heads/train/kw
+WHY="would make GitHub CLOSE an issue" \
+  expect BLOCK "  ... and still refuses on main after the train has it" origin kwtrain:refs/heads/main
+ENVV="NEXUS_ALLOW_ISSUE_CLOSE=1" \
+  expect PASS "  ... with NEXUS_ALLOW_ISSUE_CLOSE=1" origin kwtrain:refs/heads/main
+git checkout -q main; git merge -q kwtrain; git branch -qD kwtrain
+git checkout -qb kwclean
+echo y > kwc.txt; git add kwc.txt
+git commit -qm "fix(ui): the border colour (#12)" -m "Uses fixed #0d1117 for the edge. See issue #12; prefixes #4 stay." -m "Closes nothing."
+expect PASS "main: '(#N)', a colour, 'issue #N', 'prefixes #N'" origin kwclean:refs/heads/main
+git checkout -q main; git merge -q kwclean; git branch -qD kwclean
 
 # --- 1: wrong remote -------------------------------------------------------------
 note "wrong-remote guard"
