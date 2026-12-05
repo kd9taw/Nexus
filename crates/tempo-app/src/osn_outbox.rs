@@ -552,9 +552,9 @@ mod tests {
             "backing off, not a retry storm: {asked} requests in an hour"
         );
         let mut m = lock(&m);
-        assert!(m
-            .status_line()
-            .starts_with("Could not reach the server; trying again in"));
+        assert!(m.status_line().starts_with(
+            "Could not reach the server. Calls made now make no record; trying again in"
+        ));
         assert!(m.take_log_line().is_some());
         assert_eq!(m.take_log_line(), None, "one log line for the whole outage");
     }

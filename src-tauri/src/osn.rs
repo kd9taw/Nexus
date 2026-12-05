@@ -490,7 +490,7 @@ mod tests {
         let mut o = lock(&osn);
         assert_eq!(
             o.status_line(),
-            "Could not reach the server; trying again in 2 minutes"
+            "Could not reach the server. Calls made now make no record; trying again in 2 minutes"
         );
         // The worker wrote the one log line for this change itself; none is owed again.
         assert_eq!(o.take_log_line(), None);

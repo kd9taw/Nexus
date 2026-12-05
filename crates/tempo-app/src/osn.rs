@@ -755,14 +755,24 @@ impl Osn {
             (None, result) => {
                 self.backoff.failed();
                 let wait = minutes(self.backoff.delay());
+                // While taking part, say what this costs: with no fresh reply a call makes no record
+                // (the server would hold no copy to check it against), as the companion says.
+                let cost = if self.ctx.switches.take_part {
+                    ". Calls made now make no record"
+                } else {
+                    ""
+                };
                 match result {
                     Ok(r) => self.set_link(
                         Link::Refused(r.status),
-                        format!("The server answered {}; trying again in {wait}", r.status),
+                        format!(
+                            "The server answered {}{cost}; trying again in {wait}",
+                            r.status
+                        ),
                     ),
                     Err(_) => self.set_link(
                         Link::Unreachable,
-                        format!("Could not reach the server; trying again in {wait}"),
+                        format!("Could not reach the server{cost}; trying again in {wait}"),
                     ),
                 }
             }
@@ -1559,6 +1569,41 @@ pub(crate) mod tests {
     // ---- step 6: offline ----
 
     #[test]
+    fn a_failed_score_request_while_taking_part_says_calls_make_no_record() {
+        let mut o = osn(true, false);
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(1000, Err("dns".into()));
+        assert_eq!(
+            o.status_line(),
+            "Could not reach the server. Calls made now make no record; trying again in 2 minutes"
+        );
+        let mut o = osn(true, false);
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(
+            1000,
+            Ok(Reply {
+                status: 503,
+                body: String::new(),
+            }),
+        );
+        assert_eq!(
+            o.status_line(),
+            "The server answered 503. Calls made now make no record; trying again in 2 minutes"
+        );
+        // CONTROL: scores only, no records: nothing to say about records.
+        let mut o = osn(false, true);
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(1000, Err("dns".into()));
+        assert_eq!(
+            o.status_line(),
+            "Could not reach the server; trying again in 2 minutes"
+        );
+    }
+
+    #[test]
     fn one_status_line_and_one_log_line_per_change_of_state() {
         let mut o = osn(false, true);
         assert_eq!(o.take_log_line(), None);
@@ -1884,7 +1929,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             o.take_log_line().as_deref(),
-            Some("the trial server answered 400")
+            Some("the Open Spotting Network server answered 400")
         );
         assert_eq!(
             o.station_request(100_000),
