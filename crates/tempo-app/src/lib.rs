@@ -40,6 +40,7 @@ pub mod logtools;
 pub mod logwrite;
 pub mod mic;
 pub mod needed_alert;
+pub mod osn;
 pub mod osn_outcome;
 pub mod pota_exports;
 pub mod presence;
