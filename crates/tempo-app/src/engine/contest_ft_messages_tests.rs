@@ -870,16 +870,51 @@ fn expected(contest: &str, role: Role, tier: &str) -> (Vec<String>, Option<Strin
             v(&["W9XYZ K1ABC FN42", "W9XYZ K1ABC RR73"]),
             row("GRID=EN37", "GRID=FN42"),
         ),
-        // Every other contest: WSJT-X has no activity for it, so the standard messages.
-        (_, Role::Running) => (
-            v(&["CQ K1ABC FN42", "W9XYZ K1ABC -12", "W9XYZ K1ABC RR73"]),
-            row("", ""),
-        ),
-        (_, _) => (
-            v(&["W9XYZ K1ABC FN42", "W9XYZ K1ABC R-12", "W9XYZ K1ABC 73"]),
-            row("", ""),
-        ),
+        // Every other contest: WSJT-X has no activity for it, so the standard messages, whose
+        // reports the row keeps as its RST where the contest exchanges one.
+        (_, Role::Running) => {
+            let (rx, tx) = standard_rst(contest);
+            (
+                v(&["CQ K1ABC FN42", "W9XYZ K1ABC -12", "W9XYZ K1ABC RR73"]),
+                row(&rx, &tx),
+            )
+        }
+        (_, _) => {
+            let (rx, tx) = standard_rst(contest);
+            (
+                v(&["W9XYZ K1ABC FN42", "W9XYZ K1ABC R-12", "W9XYZ K1ABC 73"]),
+                row(&rx, &tx),
+            )
+        }
     }
+}
+
+/// The RST a contact in the standard messages leaves in `contest`'s row, received and sent: the
+/// report W9XYZ sent us ([`DX_RPT`]) and the one we sent it ([`DX_SNR`]), in dB as they went on
+/// the air, as WSJT-X logs `rst_rcvd` and `rst_sent`. Each only where the contest's own exchange
+/// has an RST slot this station's role receives (or sends) — read off the session the station
+/// actually opens, not a list of contests — and blank where it has none.
+fn standard_rst(contest: &str) -> (String, String) {
+    let mut e = engine_for(contest, MY_GRID);
+    e.set_tier(Tier::Ft8);
+    e.set_mode("fieldday-run").expect("the run starts");
+    let Mode::FieldDay { station, .. } = &e.mode else {
+        panic!("{contest:?}: the run opens the contest");
+    };
+    let session = &station.log.session;
+    let (mut rx, mut tx) = (Vec::new(), Vec::new());
+    for f in session.exchange.fields {
+        if !matches!(f.kind, tempo_core::contest::FieldKind::Rst { .. }) {
+            continue;
+        }
+        if session.role().receives.contains(&f.key) {
+            rx.push(format!("{}={DX_RPT}", f.key));
+        }
+        if session.my_exchange.iter().any(|v| v.key == f.key) {
+            tx.push(format!("{}={DX_SNR:+03}", f.key));
+        }
+    }
+    (rx.join(","), tx.join(","))
 }
 
 /// ⭐ **Every contest on the list, both roles, FT8 and FT4, by value**: the text of each over,
@@ -1544,7 +1579,11 @@ fn only_the_callers_own_confirmation_closes_a_contest_contact() {
             "{what}: W9XYZ's again"
         );
         e.ingest_decodes_for_test(&[heard("K1ABC W9XYZ RR73")], 8);
-        assert_eq!(rows_of(&e), ["W9XYZ "], "{what}: W9XYZ logged");
+        assert_eq!(
+            rows_of(&e),
+            [format!("W9XYZ {}", standard_rst("txqp").0)],
+            "{what}: W9XYZ logged"
+        );
         assert_eq!(
             keyed(&mut e, 8).as_deref(),
             Some("W9XYZ K1ABC 73"),
