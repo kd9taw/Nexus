@@ -62,8 +62,13 @@ export interface CockpitHeaderPower {
    *  two ends above. Omitted: the wheel does nothing here, as in every cockpit but Phone. */
   wheelStep?: number
   /** − and + after the readout, each moving the percentage ON SCREEN by exactly one, clamped to 0–100 (#626): the
-   *  square law makes one slider step a different number of percent at each end of the travel. FT's Drive only. */
+   *  square law makes one slider step a different number of percent at each end of the travel. FT's Drive, and the
+   *  RTTY, PSK and JS8 screens' sliders; never Phone's or SSTV's. */
   steps?: boolean
+  /** Whether the station has reported the level the steps would move. Omitted: `value != null`. A screen that keeps a
+   *  value of its own before the rig answers (RTTY's and PSK's RF power start at 100) passes the read-back's presence
+   *  here, so its − / + wait, disabled, for the rig's number rather than step from a guess. */
+  reported?: boolean
 }
 
 export interface CockpitHeaderProps {
@@ -400,8 +405,9 @@ export function CockpitPower({ power }: { power: CockpitHeaderPower }) {
   // The percentage the readout shows, and what a step moves: never the level under it, so one press is one percent on
   // screen whatever the level's own fraction was.
   const shown = powerValue == null ? null : power.unit === '%' ? Math.round(powerValue) : Math.round(powerValue * 100)
+  const ready = shown != null && power.reported !== false
   const step = (by: 1 | -1) => {
-    if (shown == null) return
+    if (!ready) return
     const next = Math.min(100, Math.max(0, shown + by))
     if (next !== shown) power.onChange(power.unit === 'drive' ? next / 100 : next)
   }
@@ -459,10 +465,10 @@ export function CockpitPower({ power }: { power: CockpitHeaderPower }) {
     <>
       {slider}
       <span className="cockpit-pwr-steps">
-        <button type="button" disabled={shown == null} aria-label={lower} title={lower} onClick={() => step(-1)}>
+        <button type="button" disabled={!ready} aria-label={lower} title={lower} onClick={() => step(-1)}>
           {'\u2212'}
         </button>
-        <button type="button" disabled={shown == null} aria-label={raise} title={raise} onClick={() => step(1)}>
+        <button type="button" disabled={!ready} aria-label={raise} title={raise} onClick={() => step(1)}>
           +
         </button>
       </span>
