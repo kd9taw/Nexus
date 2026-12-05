@@ -35949,7 +35949,8 @@ contact yourself."
     /// and relay JS8 traffic bounded by nothing but the 60-minute idle clock. Same
     /// fields, same three outcomes: start the clock on the first over after an
     /// operator act (the operator verbs call `reset_tx_watchdog`); trip once REAL
-    /// elapsed time reaches `tx_watchdog_min` (disarm + one-shot abort, and the caller
+    /// elapsed time reaches `tx_watchdog_min` (disarm + one-shot abort + the JS8 queue dropped
+    /// as TX Off drops it, and the caller
     /// RETURNS — never builds the wave); refuse an over longer than the whole limit.
     /// Heartbeats never reach this fn (G2). Returns true when the over must NOT go out.
     /// Keep the clock start and the outcomes aligned with the tail above; the engine test
@@ -35969,6 +35970,10 @@ contact yourself."
             // A trip is a hard kill: the loop's mid-over cut is the one-shot abort.
             self.slot_tx_abort = true;
             self.app.set_transmitting(false);
+            // …and what JS8 still has queued goes as TX Off drops it, with TX Off's notice. Left
+            // to the next once-a-second tick, a TX On inside that second keyed the rest of the
+            // message from its middle (#615).
+            self.js8_tx_off();
             return true;
         }
         false
