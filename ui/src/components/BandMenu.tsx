@@ -18,6 +18,10 @@
 // checked row and the rows of the band the radio is on never are. A menu left with no row says
 // "All bands hidden" and offers Show all bands as its one item.
 //
+// OVER THE STOPS, IN FT'S RADIO LINE ONLY (`overStops`): the band menu FT's radio line opens drops straight below its
+// button and may be drawn over Stop TX while it is open, by the operator's ruling (ui/MenuParts.tsx, its header). Every
+// other band menu keeps clear of the stop controls.
+//
 // Nothing on this surface keys, unkeys or stops a transmission: a pick is a band QSY exactly as
 // the select it replaces sent (BandPicker → `pickBand`, FrequencyControl → `onSet`).
 import * as RM from '@radix-ui/react-dropdown-menu'
@@ -52,9 +56,11 @@ interface Props {
   title?: string
   /** A line at the top of the menu, above the channels (what "(custom)" means). */
   note?: string
+  /** FT's radio line alone: the menu opens over the stop controls instead of keeping clear of them (MenuParts.tsx). */
+  overStops?: boolean
 }
 
-export function BandMenu({ items, value, onPick, disabled = false, triggerLabel, triggerClassName, triggerStyle, ariaLabel, title, note }: Props) {
+export function BandMenu({ items, value, onPick, disabled = false, triggerLabel, triggerClassName, triggerStyle, ariaLabel, title, note, overStops }: Props) {
   const [open, setOpen] = useState(false)
   const condition = useBandConditions()
   const my = useMyBands()
@@ -76,7 +82,7 @@ export function BandMenu({ items, value, onPick, disabled = false, triggerLabel,
         </button>
       </RM.Trigger>
       <RM.Portal>
-        <MenuContent className="ui-menu band-menu" align="start" sideOffset={4} collisionPadding={8}>
+        <MenuContent className="ui-menu band-menu" align="start" sideOffset={4} collisionPadding={8} overStops={overStops}>
           {/* The portal escapes `.app`'s zoom; re-apply it (Menu.tsx / Tooltip.tsx). */}
           <div style={{ zoom: 'var(--ui-zoom, 1)' }}>
             {note && <RM.Label className="band-menu-note">{note}</RM.Label>}

@@ -33,14 +33,16 @@
 // stop control's box (menuClear.ts), so Stop TX is never drawn on a menu's row. `menu-stop-click.test.tsx` holds every
 // submenu in ui/src to `MenuSubContent` too.
 //
-// ONE MENU OPENS OVER THEM INSTEAD, BY THE OPERATOR'S RULING (2026-12-05): FT's mode menu (the radio line's More modes ▾,
-// features/widgets/ft/RadioLine.tsx). "I want to go back to the FT mode dropdown that goes below the dropdown bar. I don't
-// care if it covers the stop tx button, that is fine." Its `MenuContent` takes `overStops`: no fit (it drops straight
-// below its button, as Radix places it, with no shift, cap or pointer) and `data-over-stops`, which gives it a z-index
-// above the stop layer (styles.css) for as long as it is open. Esc or a press outside closes it and Stop TX is back. The
-// stop layer still mirrors Stop TX where the menu covers it (StopLayer.tsx), under the menu: a part of Stop TX the menu
-// leaves in sight is its mirror, and a press there stops. No other menu takes `overStops`; stop-layer.test.ts and the
-// menu-stop probe each allow this one alone.
+// TWO MENUS OPEN OVER THEM INSTEAD, BY THE OPERATOR'S RULINGS (2026-12-05), both in FT's radio line
+// (features/widgets/ft/RadioLine.tsx): the mode menu (More modes ▾) and the band menu (its band picker, FrequencyControl
+// → BandMenu, given `overStops` by the radio line alone). "I want to go back to the FT mode dropdown that goes below the
+// dropdown bar. I don't care if it covers the stop tx button, that is fine." and then the same for the band list. Their
+// `MenuContent` takes `overStops`: no fit (it drops straight below its button, as Radix places it, with no shift, cap or
+// pointer) and `data-over-stops`, which gives it a z-index above the stop layer (styles.css) for as long as it is open.
+// Esc or a press outside closes it and Stop TX is back. The stop layer still mirrors Stop TX where the menu covers it
+// (StopLayer.tsx), under the menu: a part of Stop TX the menu leaves in sight is its mirror, and a press there stops. No
+// other menu takes `overStops` (every other band picker draws FrequencyControl or BandMenu without it); the menu-stop
+// and board-safety probes allow these two buttons alone.
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { forwardRef, useCallback, useRef, type MutableRefObject, type Ref } from 'react'
 import { keepClearOfStops } from './menuClear'
@@ -94,7 +96,7 @@ export const MenuSubContent = forwardRef<HTMLDivElement, RM.DropdownMenuSubConte
 })
 
 /** A Radix DropdownMenu content whose close gives the keyboard back without scrolling anything. `overStops`: FT's mode
- *  menu alone, by the operator's ruling (the header): not kept clear of the stop controls, and drawn above them. */
+ *  menu and FT's band menu alone, by the operator's rulings (the header): not kept clear of the stop controls, and drawn above them. */
 export const MenuContent = forwardRef<HTMLDivElement, RM.DropdownMenuContentProps & { overStops?: boolean }>(function MenuContent(
   { onCloseAutoFocus, onInteractOutside, overStops = false, ...props },
   ref,
