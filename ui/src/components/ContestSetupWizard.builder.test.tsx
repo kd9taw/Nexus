@@ -289,10 +289,10 @@ describe('build your own contest', () => {
     const ask = screen.getByRole('radiogroup', { name: 'Use RTTY Roundup messages on FT8 (CQ RU)?' })
     expect((within(ask).getByRole('radio', { name: 'No: standard messages' }) as HTMLInputElement).checked).toBe(true)
     expect((within(ask).getByRole('radio', { name: 'Yes: RTTY Roundup messages' }) as HTMLInputElement).checked).toBe(false)
-    // What this build sends: standard messages, the exchange not sent.
+    // What this build sends: standard messages, which carry the RST as the report and not the serial.
     await waitFor(() =>
       expect(document.querySelector('[data-ft-line]')?.textContent).toBe(
-        'FT8/FT4: Nexus sends standard messages (grid and signal report); your exchange is not sent.',
+        'FT8/FT4: Nexus sends standard messages (grid and signal report). Your RST goes as the signal report in dB (such as -12), and the log keeps the report each way as it went on the air, as WSJT-X logs it. The rest of your exchange is not sent.',
       ),
     )
     // Said Yes: this build sends the Roundup's messages, and the line says which, with its limits.
@@ -534,6 +534,34 @@ describe('the FT8/FT4 line', () => {
   it('says standard messages where the station sends them', () => {
     expect(ftLine(p({}))).toMatch(/^FT8\/FT4: no WSJT-X contest message carries this exchange/)
     expect(ftLine(p({ ftShape: 'eu_vhf', ftActivity: 'eu_vhf' }))).toMatch(/matches WSJT-X's EU VHF message, which this version of Nexus does not send yet/)
+  })
+
+  // The standard messages carry a signal report and a four-character grid, so an exchange made of
+  // those is sent and logged; the line must never say it is not.
+  const RST = 'Your RST goes as the signal report in dB (such as -12), and the log keeps the report each way as it went on the air, as WSJT-X logs it.'
+  const GRID = 'Your grid goes as its four characters, and the log keeps the grid each way.'
+  it('says the standard messages carry an RST and a four-character grid', () => {
+    expect(ftLine(p({}), ['rst', 'grid4'])).toBe(
+      `FT8/FT4: no WSJT-X contest message carries this exchange. Nexus sends standard messages (grid and signal report). ${RST} ${GRID}`,
+    )
+    expect(ftLine(p({}), ['rst'])).toBe(`FT8/FT4: no WSJT-X contest message carries this exchange. Nexus sends standard messages (grid and signal report). ${RST}`)
+    expect(ftLine(p({}), ['grid4'])).toBe(`FT8/FT4: no WSJT-X contest message carries this exchange. Nexus sends standard messages (grid and signal report). ${GRID}`)
+    for (const fields of [['rst', 'grid4'], ['rst'], ['grid4']]) expect(ftLine(p({}), fields)).not.toMatch(/not sent/)
+  })
+
+  it('says which part of the exchange the standard messages leave out', () => {
+    // RST + serial with the Roundup messages declined: the report goes, the serial does not.
+    expect(ftLine(p({ ftShape: 'rtty_roundup' }), ['rst', 'serial'])).toBe(
+      `FT8/FT4: Nexus sends standard messages (grid and signal report). ${RST} The rest of your exchange is not sent.`,
+    )
+    expect(ftLine(p({}), ['serial', 'name'])).toBe(
+      'FT8/FT4: no WSJT-X contest message carries this exchange. Nexus sends standard messages (grid and signal report). Your exchange is not sent.',
+    )
+    expect(ftLine(p({}), ['grid6'])).toMatch(/Your locator goes as its first four characters only: a standard message has no room for six\.$/)
+    expect(ftLine(p({ ftShape: 'eu_vhf', ftActivity: 'eu_vhf' }), ['rst', 'serial', 'grid6'])).toBe(
+      "FT8/FT4: this exchange matches WSJT-X's EU VHF message, which this version of Nexus does not send yet. It sends standard messages (grid and signal report). " +
+        `${RST} Your locator goes as its first four characters only: a standard message has no room for six. The rest of your exchange is not sent.`,
+    )
   })
 })
 

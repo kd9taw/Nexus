@@ -131,12 +131,29 @@ export function builderNeed(step: number, def: CustomContestDef): string | null 
   return null
 }
 
-/** ⭐ The FT8/FT4 line: what this build sends on FT8 and FT4 for this exchange (the preview's answer). */
-export function ftLine(p: CustomContestPreview): string {
+/** What the standard messages carry of an exchange made of `fields`: the RST as the signal report
+ *  in dB, a grid as its four characters (all of `grid4`, the first four of `grid6`), and nothing
+ *  else — the sentences the sequencer's log bears out. */
+function standardCarries(fields: readonly string[]): string {
+  const said: string[] = []
+  if (fields.includes('rst')) said.push(t('customContest.ft.carry.rst'))
+  if (fields.includes('grid4')) said.push(t('customContest.ft.carry.grid'))
+  if (fields.includes('grid6')) said.push(t('customContest.ft.carry.grid6'))
+  if (said.length === 0) return t('customContest.ft.carry.none')
+  if (fields.some((f) => f !== 'rst' && f !== 'grid4' && f !== 'grid6')) said.push(t('customContest.ft.carry.rest'))
+  return said.join(' ')
+}
+
+/** ⭐ The FT8/FT4 line: what this build sends on FT8 and FT4 for this exchange (the preview's answer),
+ *  `fields` the exchange's fields in order. */
+export function ftLine(p: CustomContestPreview, fields: readonly string[] = []): string {
   if (p.ftMessages === 'standard') {
-    if (p.ftActivity) return t('customContest.ft.notYet', { activity: FT_ACTIVITY_NAMES[p.ftActivity] })
-    if (p.ftShape) return t('customContest.ft.standard')
-    return t('customContest.ft.none')
+    const head = p.ftActivity
+      ? t('customContest.ft.std.notYet', { activity: FT_ACTIVITY_NAMES[p.ftActivity] })
+      : p.ftShape
+        ? t('customContest.ft.std.declined')
+        : t('customContest.ft.std.none')
+    return `${head} ${standardCarries(fields)}`
   }
   const line = [t('customContest.ft.landed', { activity: FT_ACTIVITY_NAMES[p.ftMessages], cq: p.ftCq, sends: p.ftSends })]
   if (p.ftMessages === 'rtty_roundup') line.push(t('customContest.ft.limit.rttyRoundup'))
@@ -259,7 +276,7 @@ export function CustomContestBuilder({
       )}
       {good && preview && (
         <p className="wizard-field-hint" data-ft-line>
-          {ftLine(preview)}
+          {ftLine(preview, def.exchange.map((f) => f.field))}
         </p>
       )}
     </div>
