@@ -121,3 +121,20 @@ describe('the Logbook edit form shows and takes the time as 24-hour UTC (#280)',
     expect(api.editQsoById).not.toHaveBeenCalled()
   })
 })
+
+/** The local echo a box points at with aria-describedby ('' while it shows nothing). */
+const echoOf = (box: HTMLElement) => document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent ?? null
+
+describe('the edit form echoes its UTC times on the local clock', () => {
+  it('the start and the end each describe themselves with a local echo', async () => {
+    const form = await openEdit(at(0, 58))
+    const time = within(form).getByLabelText('Time (UTC)') as HTMLInputElement
+    const end = within(form).getByLabelText('End (UTC)') as HTMLInputElement
+    expect(echoOf(time)).toMatch(/^= \d\d:\d\d local/)
+    expect(echoOf(end), 'a blank end shows an echo').toBe('')
+    fireEvent.change(end, { target: { value: '01:05' } })
+    expect(echoOf(end)).toMatch(/^= \d\d:\d\d local/)
+    fireEvent.change(time, { target: { value: '25:00' } })
+    expect(echoOf(time), 'an impossible time shows an echo').toBe('')
+  })
+})

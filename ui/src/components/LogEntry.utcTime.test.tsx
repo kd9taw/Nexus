@@ -75,3 +75,17 @@ describe('the override takes the contact time as 24-hour UTC (#280)', () => {
     expect(logQso).not.toHaveBeenCalled()
   })
 })
+
+/** The local echo a box points at with aria-describedby ('' while it shows nothing). */
+const echoOf = (box: HTMLElement) => document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent ?? null
+
+describe('the override time echoes on the local clock', () => {
+  it('shows the typed UTC date and time as local time, and nothing while it is incomplete', () => {
+    const { time, date } = openOverride()
+    fireEvent.change(date, { target: { value: '2026-09-14' } })
+    fireEvent.change(time, { target: { value: '14:30' } })
+    expect(echoOf(time)).toMatch(/^= \d\d:\d\d local/)
+    fireEvent.change(time, { target: { value: '14:3' } })
+    expect(echoOf(time), 'a half-typed time shows an echo').toBe('')
+  })
+})

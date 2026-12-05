@@ -575,3 +575,20 @@ describe('the RTTY Roundup answer', () => {
     expect(line.endsWith(why)).toBe(true)
   })
 })
+
+/** The local echo a box points at with aria-describedby ('' while it shows nothing). */
+const echoOf = (box: HTMLElement) => document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent ?? null
+
+describe('the contest window echoes its UTC start on the local clock', () => {
+  it('the weekend start hour and the one-date start time each describe themselves', async () => {
+    await startBuilding()
+    const hour = screen.getByLabelText('Starts (hours after 0000Z Saturday)')
+    expect(echoOf(hour)).toMatch(/^= \d\d:\d\d local/)
+    fireEvent.click(screen.getByRole('radio', { name: 'One date' }))
+    const time = screen.getByLabelText('Start time (UTC)')
+    expect(echoOf(time), 'no date yet shows an echo').toBe('')
+    typeIn('Date (UTC)', '2027-03-06')
+    typeIn('Start time (UTC)', '14:00')
+    expect(echoOf(screen.getByLabelText('Start time (UTC)'))).toMatch(/^= \d\d:\d\d local/)
+  })
+})

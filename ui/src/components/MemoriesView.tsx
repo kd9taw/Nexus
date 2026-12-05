@@ -14,7 +14,7 @@
 // prose, the value is what is stored), and the export FILE NAME's slug. The weekday
 // abbreviations are date formatting rather than catalog prose — the same ruling the DXpedition
 // calendar carries — and stay here with the rest of the schedule handling.
-import { Fragment, useEffect, useRef, useState, type InputHTMLAttributes } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type InputHTMLAttributes } from 'react'
 import {
   addGroup,
   addMemory,
@@ -55,6 +55,8 @@ import { saveTextToDownloads } from '../api'
 import { confirmDialog } from '../confirm'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
+import { netEchoUnix } from '../features/localEcho'
+import { LocalEcho } from './LocalEcho'
 import { T } from '../i18n/T'
 import { memoryChord } from '../platform'
 import { parseOperatorNumber } from '../numInput'
@@ -363,6 +365,8 @@ function MemoriesContent({
   const [q, setQ] = useState('')
   const [grid, setGrid] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  /** Prefix for a net editor's start-time echo id (`LocalEcho`). */
+  const netEchoId = useId()
   /** The row ＋ New just created — edited in the PINNED add panel, not inline. */
   const [addingId, setAddingId] = useState<string | null>(null)
   // The row the last ＋ New created, captured EXACTLY as created. If the operator closes the
@@ -906,25 +910,29 @@ function MemoriesContent({
                 })}
               </div>
             </div>
-            <label className="mv-field">
-              <span>{t('memories.editor.start.label')}</span>
-              <input
-                type="time"
-                value={m.net?.utcTime ?? ''}
-                onChange={(e) =>
-                  e.target.value &&
-                  up({
-                    net: {
-                      ...m.net,
-                      days: m.net?.days ?? [],
-                      utcTime: e.target.value,
-                      alertEnabled: m.net?.alertEnabled ?? false,
-                      alertLeadMin: m.net?.alertLeadMin ?? 10,
-                    },
-                  })
-                }
-              />
-            </label>
+            <div className="local-echo-field">
+              <label className="mv-field">
+                <span>{t('memories.editor.start.label')}</span>
+                <input
+                  type="time"
+                  value={m.net?.utcTime ?? ''}
+                  aria-describedby={`${netEchoId}-${m.id}`}
+                  onChange={(e) =>
+                    e.target.value &&
+                    up({
+                      net: {
+                        ...m.net,
+                        days: m.net?.days ?? [],
+                        utcTime: e.target.value,
+                        alertEnabled: m.net?.alertEnabled ?? false,
+                        alertLeadMin: m.net?.alertLeadMin ?? 10,
+                      },
+                    })
+                  }
+                />
+              </label>
+              <LocalEcho id={`${netEchoId}-${m.id}`} unix={netEchoUnix(m.net, Date.now())} />
+            </div>
             <div className="mv-field mv-net-alert">
               <span>{t('memories.editor.remind.label')}</span>
               <span className="mv-net-alert-row">

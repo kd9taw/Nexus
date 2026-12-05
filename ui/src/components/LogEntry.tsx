@@ -5,7 +5,7 @@
 // "translated" one would have broken an example of a wire format. See the invariant-token rule in
 // `i18n/index.ts`.
 
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import {
@@ -24,6 +24,8 @@ import { potaDupe } from '../features/potaActivation'
 import { emptyAnswer } from '../features/logAnswers'
 import { useLogAnswer } from '../features/logSource'
 import { UTC_DATE_FORMAT, UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDateTimeToUnix } from '../features/utcLog'
+import { logEchoUnix } from '../features/localEcho'
+import { LocalEcho } from './LocalEcho'
 import {
   domainSuggestions,
   type DomainValue,
@@ -755,6 +757,8 @@ export function LogEntry({
   const [overrideOpen, setOverrideOpen] = useState(false)
   const [ovDate, setOvDate] = useState('')
   const [ovTime, setOvTime] = useState('')
+  /** The override time's local echo (`LocalEcho`), which the box names as its description. */
+  const ovEchoId = useId()
   const [ovBand, setOvBand] = useState('')
   const [ovFreq, setOvFreq] = useState('')
   const [ovMode, setOvMode] = useState('')
@@ -4122,20 +4126,24 @@ export function LogEntry({
                 aria-invalid={ovDateBad}
               />
             </label>
-            <label className="le-ov-field">
-              <span className="le-rst-cap">{t('logEntry.override.time.label')}</span>
-              {/* 24-hour UTC as typed — a native time control would draw it in the OS locale (#280). */}
-              <input
-                className={`settings-input mono le-ov-time${ovTimeBad ? ' invalid' : ''}`}
-                value={ovTime}
-                onChange={(e) => setOvTime(e.target.value)}
-                placeholder={UTC_TIME_FORMATS.short}
-                maxLength={8}
-                spellCheck={false}
-                autoComplete="off"
-                aria-invalid={ovTimeBad}
-              />
-            </label>
+            <div className="local-echo-field">
+              <label className="le-ov-field">
+                <span className="le-rst-cap">{t('logEntry.override.time.label')}</span>
+                {/* 24-hour UTC as typed — a native time control would draw it in the OS locale (#280). */}
+                <input
+                  className={`settings-input mono le-ov-time${ovTimeBad ? ' invalid' : ''}`}
+                  value={ovTime}
+                  onChange={(e) => setOvTime(e.target.value)}
+                  placeholder={UTC_TIME_FORMATS.short}
+                  maxLength={8}
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-invalid={ovTimeBad}
+                  aria-describedby={ovEchoId}
+                />
+              </label>
+              <LocalEcho id={ovEchoId} unix={logEchoUnix(ovDate, ovTime)} />
+            </div>
             <label className="le-ov-field">
               <span className="le-rst-cap">{t('logEntry.override.band.label')}</span>
               <select

@@ -22,7 +22,9 @@
 //
 // Layout: inside the portaled `.ui-dialog` (its one scroll owner), on the wizard's own classes.
 // ---------------------------------------------------------------------------
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { logEchoUnix, weekendEchoUnix } from '../features/localEcho'
+import { LocalEcho } from './LocalEcho'
 import { t } from '../i18n'
 import {
   deleteCustomContest,
@@ -165,6 +167,8 @@ export function CustomContestBuilder({
   const [def, setDef] = useState<CustomContestDef>(() => (editing ? structuredClone(editing.def) : blankCustomDef()))
   const [asNew, setAsNew] = useState(false)
   const [step, setStep] = useState(0)
+  /** The window's start box's local echo (`LocalEcho`), which the box names as its description. */
+  const startEchoId = useId()
   const [preview, setPreview] = useState<CustomContestPreview | null>(null)
   const [previewing, setPreviewing] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -385,16 +389,20 @@ export function CustomContestBuilder({
                     <option value="last">{t('customContest.window.last')}</option>
                   </select>
                 </label>
-                <label className="wizard-field">
-                  <span>{t('customContest.window.startHour')}</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={47}
-                    value={w.start_hour_utc}
-                    onChange={(e) => setWindow({ ...w, start_hour_utc: whole(e.target.value) })}
-                  />
-                </label>
+                <div className="local-echo-field">
+                  <label className="wizard-field">
+                    <span>{t('customContest.window.startHour')}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={47}
+                      value={w.start_hour_utc}
+                      onChange={(e) => setWindow({ ...w, start_hour_utc: whole(e.target.value) })}
+                      aria-describedby={startEchoId}
+                    />
+                  </label>
+                  <LocalEcho id={startEchoId} unix={weekendEchoUnix(w, Date.now())} />
+                </div>
               </>
             ) : (
               <>
@@ -406,14 +414,18 @@ export function CustomContestBuilder({
                     onChange={(e) => setWindow({ ...w, start_utc: `${e.target.value}T${once?.[2] ?? '00:00'}Z` })}
                   />
                 </label>
-                <label className="wizard-field">
-                  <span>{t('customContest.window.time')}</span>
-                  <input
-                    type="time"
-                    value={once?.[2] ?? ''}
-                    onChange={(e) => setWindow({ ...w, start_utc: `${once?.[1] ?? ''}T${e.target.value}Z` })}
-                  />
-                </label>
+                <div className="local-echo-field">
+                  <label className="wizard-field">
+                    <span>{t('customContest.window.time')}</span>
+                    <input
+                      type="time"
+                      value={once?.[2] ?? ''}
+                      onChange={(e) => setWindow({ ...w, start_utc: `${once?.[1] ?? ''}T${e.target.value}Z` })}
+                      aria-describedby={startEchoId}
+                    />
+                  </label>
+                  <LocalEcho id={startEchoId} unix={once ? logEchoUnix(once[1], once[2]) : null} />
+                </div>
               </>
             )}
             <label className="wizard-field">

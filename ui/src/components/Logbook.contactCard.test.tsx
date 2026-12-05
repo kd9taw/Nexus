@@ -592,3 +592,20 @@ describe('an IOTA reference Nexus filled at log time (operator rulings, 2026-11-
     expect(within(card).queryByRole('button', { name: t('iota.card.clear') })).toBeNull()
   })
 })
+
+/** The local echo a box points at with aria-describedby ('' while it shows nothing). */
+const echoOf = (box: HTMLElement) => document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent ?? null
+
+describe('the contact card echoes its UTC times on the local clock', () => {
+  it('time on and time off each describe themselves with a local echo', async () => {
+    await mounted()
+    const card = await openCard()
+    const on = box(card, t('logbook.field.time.label')) as HTMLInputElement
+    const off = box(card, t('logbook.field.end.label')) as HTMLInputElement
+    expect(echoOf(on)).toMatch(/^= \d\d:\d\d local/)
+    fireEvent.change(off, { target: { value: '23:59' } })
+    expect(echoOf(off)).toMatch(/^= \d\d:\d\d local/)
+    fireEvent.change(on, { target: { value: '9' } })
+    expect(echoOf(on)).toBe('')
+  })
+})

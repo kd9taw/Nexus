@@ -32,6 +32,8 @@ import { LOTW_SKIP_TOAST_MS, lotwSkipNote } from '../features/lotwSkips'
 import { lotwOneRefusal } from '../features/lotwBacklog'
 import { sayExportLacks } from '../features/exportLacks'
 import { UTC_DATE_FORMAT, UTC_TIME_FORMATS, parseUtcDate, parseUtcTime, utcDate, utcDateTimeToUnix, utcTime } from '../features/utcLog'
+import { logEchoUnix, logEndEchoUnix } from '../features/localEcho'
+import { LocalEcho } from './LocalEcho'
 import { SpotDialog } from './SpotDialog'
 import { QslCardsToSend } from './QslCardsToSend'
 import { cardQueued } from '../features/qslLabels'
@@ -949,6 +951,9 @@ export function Logbook({
   const whenDateBad = draft.whenDate.trim() !== '' && parseUtcDate(draft.whenDate) === null
   // …and the END time box (#329), which takes the same 24-hour UTC shapes as the start.
   const endTimeBad = draft.endTime.trim() !== '' && parseUtcTime(draft.endTime) === null
+  // The time and end boxes' local echoes (`LocalEcho`), which each box names as its description.
+  const whenEchoId = useId()
+  const endEchoId = useId()
   // …and for the export range below. A bound that is not a date HOLDS the export. The backend
   // refuses one (`export_general_log`: "bad export date … (expected YYYY-MM-DD)"), so the cost
   // of running anyway is a toasted error, not a wrong file — but the NATIVE control this
@@ -3251,36 +3256,44 @@ export function Logbook({
                 title={t('logbook.field.when.title')}
               />
             </label>
-            <label className="logbook-field">
-              <span>{t('logbook.field.time.label')}</span>
-              {/* 24-hour UTC as typed — a native time control would draw it in the OS locale (#280). */}
-              <input
-                className={`settings-input mono${whenTimeBad ? ' invalid' : ''}`}
-                value={draft.whenTime}
-                onChange={(e) => setField('whenTime', e.target.value)}
-                placeholder={UTC_TIME_FORMATS.short}
-                maxLength={8}
-                spellCheck={false}
-                autoComplete="off"
-                aria-invalid={whenTimeBad}
-                title={t('logbook.field.when.title')}
-              />
-            </label>
+            <div className="local-echo-field">
+              <label className="logbook-field">
+                <span>{t('logbook.field.time.label')}</span>
+                {/* 24-hour UTC as typed — a native time control would draw it in the OS locale (#280). */}
+                <input
+                  className={`settings-input mono${whenTimeBad ? ' invalid' : ''}`}
+                  value={draft.whenTime}
+                  onChange={(e) => setField('whenTime', e.target.value)}
+                  placeholder={UTC_TIME_FORMATS.short}
+                  maxLength={8}
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-invalid={whenTimeBad}
+                  aria-describedby={whenEchoId}
+                  title={t('logbook.field.when.title')}
+                />
+              </label>
+              <LocalEcho id={whenEchoId} unix={logEchoUnix(draft.whenDate, draft.whenTime)} />
+            </div>
             {/* #329: the contact's END, beside the time it started. */}
-            <label className="logbook-field">
-              <span>{t('logbook.field.end.label')}</span>
-              <input
-                className={`settings-input mono${endTimeBad ? ' invalid' : ''}`}
-                value={draft.endTime}
-                onChange={(e) => setField('endTime', e.target.value)}
-                placeholder={UTC_TIME_FORMATS.short}
-                maxLength={8}
-                spellCheck={false}
-                autoComplete="off"
-                aria-invalid={endTimeBad}
-                title={t('logbook.field.end.title')}
-              />
-            </label>
+            <div className="local-echo-field">
+              <label className="logbook-field">
+                <span>{t('logbook.field.end.label')}</span>
+                <input
+                  className={`settings-input mono${endTimeBad ? ' invalid' : ''}`}
+                  value={draft.endTime}
+                  onChange={(e) => setField('endTime', e.target.value)}
+                  placeholder={UTC_TIME_FORMATS.short}
+                  maxLength={8}
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-invalid={endTimeBad}
+                  aria-describedby={endEchoId}
+                  title={t('logbook.field.end.title')}
+                />
+              </label>
+              <LocalEcho id={endEchoId} unix={logEndEchoUnix(draft.whenDate, draft.whenTime, draft.endTime)} />
+            </div>
             <label className="logbook-field">
               <span>{t('logbook.field.state.label')}</span>
               <input
