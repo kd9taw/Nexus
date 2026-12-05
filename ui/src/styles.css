@@ -636,6 +636,12 @@ html {
   padding: var(--space-1);
   z-index: 70;
 }
+/* FT'S MODE MENU OPENS OVER STOP TX (the operator's ruling, 2026-12-05; ui/MenuParts.tsx `overStops`): above the stop
+   layer, for as long as it is open (it is unmounted closed). Radix's wrapper takes its content's z-index. The one
+   z-index above the stop layer's; stop-layer.test.ts allows this rule alone. */
+.ui-menu[data-over-stops] {
+  z-index: 2147483001;
+}
 /* THE POINTER OF A MENU MOVED OFF ITS BUTTON'S COLUMN (menuClear.ts, its header): a small arrow on the menu's edge,
    aimed at the button that opened it. Its place, size and turn are the fit's (inline, in window px: the portal is
    outside the app's zoom); this draws it on the menu's own surface and border, in every theme. It takes no press,

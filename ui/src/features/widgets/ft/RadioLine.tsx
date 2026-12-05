@@ -125,8 +125,11 @@ export function FtTierGroup({ tier, periodSecs, onTierChange, onSnap, part }: { 
           </button>
         )
       })}
+      {/* FT's mode menu drops straight below its button and is drawn over Stop TX while it is open: the operator's
+          ruling (2026-12-05), the one menu that does not keep clear of the stop controls (ui/MenuParts.tsx). */}
       {part !== 'line' && (
       <Menu
+        overStops
         trigger={
           <button type="button" className="tier-btn rl-more-modes" title={t('radioLine.moreModes.title')}>
             {t('radioLine.moreModes.label')}
