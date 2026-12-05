@@ -219,6 +219,54 @@ describe('the one-time prompt', () => {
     expect(toasts).toHaveLength(0)
   })
 
+  // At the launch where the welcome screen opens (shell/Welcome.tsx) the question is one of its lines.
+  const inWelcome = (welcome: 'deciding' | 'none' | 'open' | 'closed') => {
+    const s = useScale()
+    return { s, told: useScaleFitNotice(s.fitOffer, s.setFitRule, welcome) }
+  }
+
+  it("waits for the word on the welcome screen, then is the welcome's line, never a pop-up line", async () => {
+    setWin(1536, 824, 1.25)
+    const { result, rerender } = renderHook(inWelcome, { initialProps: 'deciding' as 'deciding' | 'open' | 'closed' })
+    await act(frame)
+    expect(toasts).toHaveLength(0)
+    expect(result.current.told).toBeNull()
+    expect(localStorage.getItem(RULE_KEY), 'recorded as asked before it was').toBeNull()
+    rerender('open')
+    expect(toasts).toHaveLength(0)
+    expect(result.current.told).toMatchObject({ scaled: 80, classic: 90 })
+    // Asked the moment it is shown, as the pop-up line is.
+    expect(localStorage.getItem(RULE_KEY)).toBe('scaled')
+    // The other answer is the same setter, and the line goes.
+    act(() => result.current.told?.answer('classic'))
+    await act(frame)
+    expect(result.current.s.scale).toBe(90)
+    expect(localStorage.getItem(RULE_KEY)).toBe('classic')
+    expect(result.current.told).toBeNull()
+    expect(toasts).toHaveLength(0)
+  })
+
+  it('unanswered, it goes with the welcome and keeps the new size; nothing follows', async () => {
+    setWin(1536, 824, 1.25)
+    const { result, rerender } = renderHook(inWelcome, { initialProps: 'open' as 'open' | 'closed' })
+    await act(frame)
+    expect(result.current.told).toBeTruthy()
+    rerender('closed')
+    await act(frame)
+    expect(result.current.told).toBeNull()
+    expect(result.current.s.scale).toBe(80)
+    expect(toasts).toHaveLength(0)
+  })
+
+  it('where the welcome did not open, it is the pop-up line as always', async () => {
+    setWin(1536, 824, 1.25)
+    const { result } = renderHook(inWelcome, { initialProps: 'none' as const })
+    await act(frame)
+    expect(toasts).toHaveLength(1)
+    expect(result.current.told).toBeNull()
+    for (const ts of toasts) dismissToast(ts.id)
+  })
+
   it('the second button goes back to the classic size, and that answer persists', async () => {
     setWin(1536, 824, 1.25)
     const { result, unmount } = renderHook(both)

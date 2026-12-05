@@ -12,22 +12,54 @@
 // always gave this screen. Either answer is shown and changeable afterwards in Settings ▸
 // Appearance ▸ Workspace ▸ UI scale (Auto / Off, the same `setFitRule`), and pinning a scale
 // there still overrides both.
-import { useEffect, useRef } from 'react'
+//
+// AT THE LAUNCH WHERE THE WELCOME SCREEN OPENS (shell/Welcome.tsx) the same question is one of its
+// lines, "Changed on this computer", with the same two answers beside it, and no pop-up line is
+// raised: recorded as asked the same way, and gone with the welcome. Until AppShell has said whether
+// the welcome opened, nothing is asked either way. Where the welcome is TAKEN AWAY by operating that
+// began (AppShell) with the question unanswered, it is recorded as not asked after all, so the next
+// launch asks it again (the answer in force this run stays the default).
+import { useEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import { pushToast } from './toast'
-import type { FitOffer, FitRule } from './useScale'
+import { forgetFitRuleAsked, type FitOffer, type FitRule } from './useScale'
+import type { WelcomeAtLaunch } from './useZoomResetNotice'
 
-export function useScaleFitNotice(offer: FitOffer | null, setFitRule: (r: FitRule) => void): void {
+/** The question as the welcome screen asks it: the two sizes, and the answer. */
+export interface ScaleFitTold extends FitOffer {
+  answer: (rule: FitRule) => void
+}
+
+export function useScaleFitNotice(offer: FitOffer | null, setFitRule: (r: FitRule) => void, welcome: WelcomeAtLaunch = 'none'): ScaleFitTold | null {
   const shown = useRef(false)
+  // The question is the welcome's line at this launch.
+  const [told, setTold] = useState<FitOffer | null>(null)
   useEffect(() => {
-    if (!offer || shown.current) return
+    if (!offer || shown.current || welcome === 'deciding') return
     shown.current = true
     setFitRule('scaled')
+    if (welcome === 'open') {
+      setTold(offer)
+      return
+    }
     pushToast(t('settings.workspace.scale.fit.notice', { scaled: offer.scaled }), 'info', 0, {
       action: () => setFitRule('scaled'),
       actionLabel: t('settings.workspace.scale.fit.keep', { scaled: offer.scaled }),
       secondaryAction: () => setFitRule('classic'),
       secondaryLabel: t('settings.workspace.scale.fit.classic', { classic: offer.classic }),
     })
-  }, [offer, setFitRule])
+  }, [offer, setFitRule, welcome])
+  useEffect(() => {
+    if (welcome !== 'taken' || !told) return
+    setTold(null)
+    forgetFitRuleAsked()
+  }, [welcome, told])
+  if (!told || welcome !== 'open') return null
+  return {
+    ...told,
+    answer: (rule) => {
+      setTold(null)
+      setFitRule(rule)
+    },
+  }
 }

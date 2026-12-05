@@ -411,15 +411,21 @@ const SHARED = [
   'nexus.dxped.chasing',
   'nexus.features.v1',
   'nexus.features.wizardSeen',
-  // The "what moved" guide has been read (shell/whatMoved): once per person, like the wizard's mark.
+  // The welcome screen has been shown and closed (shell/welcomeRule): once per person, like the wizard's
+  // mark. `movedSeen` and `lookSeen` (below) are the marks of the two dialogs it replaced, still written
+  // with it and still read: an install that has `movedSeen` has seen this layout.
+  'nexus.shell.welcomeSeen',
   'nexus.shell.movedSeen',
   // The one-time zoom reset on the redesigned layout's first launch was decided (useZoomResetNotice):
   // once per install, the main window's to write. Not durable: a lost mark could only ask once more.
   'nexus.shell.zoomResetDone',
+  // That reset was made and its welcome taken away by operating before it was answered: what changed and
+  // what was stored, for the next launch to tell with Keep. SHARED, the main window's; not durable.
+  'nexus.shell.zoomResetUntold',
   // The last crash the after-crash notice was answered about (useCrashReportNotice): SHARED, the main window's to
   // write. Not durable: a lost mark could only offer the report once more.
   'nexus.report.crashAnswered',
-  // The "Make Nexus yours" card has been shown and closed (shell/makeYoursRule): once per person too.
+  // The "Make Nexus yours" card's mark, written with the welcome screen's (shell/welcomeRule).
   'nexus.shell.lookSeen',
   // ★-pinned JS8 calls. SHARED, and NOT durable: which calls this operator is holding at the
   // top of the roster is a fact about the operator rather than a window, but it is about who is

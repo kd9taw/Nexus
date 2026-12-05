@@ -1,5 +1,5 @@
 // The first-run wizard's About-you question and its Look and feel step, the first-contact walk, Settings'
-// folding and the "Make Nexus yours" card in real Chrome, for what jsdom cannot see: `scripts/browser-probe --desktop firstrun`.
+// folding and the welcome screen in real Chrome, for what jsdom cannot see: `scripts/browser-probe --desktop firstrun`.
 //
 // The probe serves the REAL app (index.html, main.tsx, App) with the app's own Vite config and src/api.ts
 // swapped for probe/firstrun-api.ts: a fresh install, so the wizard opens by itself. At the
@@ -25,9 +25,17 @@
 //      Finish is reachable; Finish writes the answer (newToHobby) through its writer;
 //   3. GUIDE, THEN WALK: the Getting started guide opens first; closed, the first-contact walk opens, its
 //      four lines and Got it on screen, nothing sideways;
-//   5. THE CARD: an install set up before Look and feel existed (the mark of having seen the card removed)
-//      opens on "Make Nexus yours", inside the window, both buttons reachable, nothing sideways; "Choose a
-//      theme" lands on the theme gallery in Settings and the card does not come back;
+//   5. THE WELCOME SCREEN (shell/Welcome.tsx): an install set up under the previous layout (the marks of
+//      having seen it removed, a UI scale of 110 % stored) opens on "Welcome to the new Nexus", ONE dialog,
+//      inside the window: the keyboard on Start operating; "Changed on this computer" with the scale line
+//      and Keep; all six groups and every row of the table; every button and link reachable with the
+//      keyboard's own scroll; Start operating on screen at the top, the middle and the end of the scroll
+//      (the foot stays); nothing sideways. STOP TX LIES OVER NO BUTTON at any scroll position (its
+//      control, over Simple's Settings: the buttons' column forced onto the mirror's side must put one
+//      under it). "Choose a theme" lands on the theme gallery in Settings and the welcome does
+//      not come back. AT THE FLOOR, IN ALL NINE LANGUAGES: the same reach, foot and sideways checks.
+//      OVER SIMPLE, where Stop TX stands elsewhere (the foot of Simple FT, the top right of Simple's Settings):
+//      the same at 1366×768 at 175 % and at the floor;
 //   4. SETTINGS FOLDED: reopened (as a station reloads), Settings ▸ Appearance shows the fold note with
 //      Show all reachable and its sections folded to their headings; Show all opens them.
 // THE CONTROL, run at every size: the same pages with a 2400 px unbreakable line planted in an About-you
@@ -41,7 +49,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { BELOW_FLOOR, SAFETY_CORE, metrics } from './sizes.mjs'
+import { BELOW_FLOOR, FLOOR, SAFETY_CORE, metrics } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -49,6 +57,7 @@ const STUB_SRC = join(UI, 'probe', 'firstrun-api.ts')
 // Served under a name with no file behind it, beside the source, as the waterfalls probe does.
 const STUB_API = join(UI, 'probe', '__firstrun-api.ts')
 const SIZES = SAFETY_CORE
+const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const HELPERS = `
@@ -159,17 +168,70 @@ const PICK = (name) => `(async () => { ${LOOK_HELPERS}
     pressed: [...d.querySelectorAll('.theme-card[aria-pressed="true"]')].map((c) => c.querySelector('.theme-card-name')?.textContent),
   }
 })()`
-const CARD = (control) => `(() => { ${HELPERS}
-  const d = document.querySelector('.ui-dialog.shell-look')
+// The marks of having seen the welcome (and of the two dialogs it replaced), removed: the next launch is an
+// upgrader's first on this layout. In Full, with a UI scale it chose on the previous layout (the wizard run
+// before it may have ended on Simple, which keeps a scale of its own).
+const UNSEE = `for (const k of ['nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen', 'nexus.shell.zoomResetDone', 'nexus-layout']) localStorage.removeItem(k); localStorage.setItem('nexus-ui-scale-mode', '110'); 1`
+// What forces the body's buttons onto the side Stop TX's mirror is on: the control of the stop check.
+const WELCOME_PLANT = `.ui-dialog.shell-welcome:not([data-stop-side='right']) .shell-welcome-line { flex-direction: row-reverse !important } .ui-dialog.shell-welcome[data-stop-side='right'] .shell-welcome-line { flex-direction: row !important }`
+const WELCOME = (control) => `(async () => { ${HELPERS}
+  const d = document.querySelector('.ui-dialog.shell-welcome')
   if (!d) return null
-  if (${control}) plant(d.querySelector('.shell-look-later'))
+  if (${control}) plant(d.querySelector('.shell-welcome-boards'))
+  const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const go = [...d.querySelectorAll('.shell-welcome-foot .wizard-go')][0]
+  const onScreen = (el) => {
+    const q = el.getBoundingClientRect()
+    if (q.width < 1 || q.height < 1 || q.top < 0 || q.left < 0 || q.bottom > innerHeight || q.right > innerWidth) return false
+    const t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
+    return t != null && (t === el || el.contains(t))
+  }
+  const focus = document.activeElement === go
+  const max = d.scrollHeight - d.clientHeight
+  // The foot stays: Start operating on screen at the top, the middle and the end of the scroll.
+  const footAt = []
+  for (const f of [0, 0.5, 1]) { d.scrollTop = Math.round(f * max); await frame(); footAt.push(go ? onScreen(go) : false) }
+  // STOP TX OVER NO BUTTON: every scroll position, 24 px at a time; a mirror's box against every button and link.
+  const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+  const b0 = d.getBoundingClientRect()
+  const overBox = [...document.querySelectorAll('.stop-layer [data-stop-mirror]')].some((m) => meets(m.getBoundingClientRect(), b0))
+  let style = null
+  if (${control}) { style = document.createElement('style'); style.textContent = ${JSON.stringify(WELCOME_PLANT)}; document.head.appendChild(style); await frame() }
+  const under = new Set()
+  for (let y = 0; ; y += 24) {
+    d.scrollTop = Math.min(y, max); await frame()
+    const mirrors = [...document.querySelectorAll('.stop-layer [data-stop-mirror]')].map((m) => m.getBoundingClientRect()).filter((q) => q.width > 0 && q.height > 0)
+    const box = d.getBoundingClientRect()
+    for (const el of d.querySelectorAll('button, a')) {
+      const q = el.getBoundingClientRect()
+      // Only what is drawn inside the box's own scrollport can be pressed, or covered.
+      if (q.bottom <= box.top || q.top >= box.bottom) continue
+      if (mirrors.some((m) => meets(m, q))) under.add(el.textContent.trim())
+    }
+    if (y >= max) break
+  }
+  style?.remove()
+  d.scrollTop = 0; await frame()
   const r = d.getBoundingClientRect()
   return {
     inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
     box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
-    looks: d.querySelectorAll('.theme-thumb').length,
-    choose: reach(buttonNamed(d, /^Choose a theme/)),
-    keep: reach(buttonNamed(d, /^Keep it as it is/)),
+    dialogs: document.querySelectorAll('.ui-dialog').length,
+    focus,
+    start: go?.textContent.trim() ?? null,
+    scrolls: max > 1,
+    footAt,
+    overBox,
+    layout: document.documentElement.getAttribute('data-layout'),
+    maxH: d.style.getPropertyValue('--welcome-max-h') || null,
+    side: d.dataset.stopSide ?? null,
+    under: [...under],
+    changed: [...d.querySelectorAll('[data-change="scale"] li')].map((li) => li.textContent),
+    groups: [...d.querySelectorAll('[data-group]')].map((g) => g.dataset.group),
+    rows: d.querySelectorAll('tbody tr').length,
+    holes: /\{\{|\}\}/.test(d.textContent),
+    // Each button and link, brought into view the way the keyboard brings it (scrollIntoView nearest).
+    presses: [...d.querySelectorAll('button, a')].map((el) => [el.textContent.trim(), reach(el), Math.round(el.getBoundingClientRect().height)]),
     dialog: Math.max(wider(d) ?? 0, ...[...d.querySelectorAll('*:not(.sr-only)')].map((e) => (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible' ? e.scrollWidth - e.clientWidth : 0))),
     page: wider(document.scrollingElement),
   }
@@ -291,13 +353,23 @@ function lookFaults(m) {
   if (m.page > 0) f.push(`the page scrolls sideways by ${m.page} px`)
   return f
 }
-function cardFaults(m) {
+const WELCOME_GROUPS = 6
+function welcomeFaults(m, { changed = true } = {}) {
   const f = []
-  if (!m.inside) f.push(`the card is not inside the window (${m.box})`)
-  if (m.looks < 13) f.push(`the card shows ${m.looks} looks`)
-  if (!m.choose) f.push('Choose a theme is not reachable')
-  if (!m.keep) f.push('Keep it as it is is not reachable')
-  if (m.dialog > 0) f.push(`the card scrolls sideways by ${m.dialog} px`)
+  if (!m.inside) f.push(`the welcome is not inside the window (${m.box})`)
+  if (m.dialogs !== 1) f.push(`${m.dialogs} dialogs open, not the welcome alone`)
+  if (!m.focus) f.push('the keyboard is not on Start operating')
+  if (changed && m.changed.length !== 1) f.push(`the UI scale lines read ${JSON.stringify(m.changed)}`)
+  if (m.groups.length !== WELCOME_GROUPS) f.push(`${m.groups.length} groups, not ${WELCOME_GROUPS}`)
+  if (m.rows < 20) f.push(`${m.rows} rows in the table`)
+  if (m.holes) f.push('a sentence has an unfilled {{word}}')
+  m.footAt.forEach((on, i) => { if (!on) f.push(`Start operating is not on screen at the ${['top', 'middle', 'end'][i]} of the scroll`) })
+  for (const [name, on, h] of m.presses) {
+    if (!on) f.push(`"${name}" cannot be reached`)
+    if (h < 24) f.push(`"${name}" is ${h} px tall`)
+  }
+  for (const name of m.under) f.push(`Stop TX lies over "${name}"`)
+  if (m.dialog > 0) f.push(`the welcome scrolls sideways by ${m.dialog} px`)
   if (m.page > 0) f.push(`the page scrolls sideways by ${m.page} px`)
   return f
 }
@@ -396,15 +468,16 @@ async function run(size, control) {
       await sleep(500)
       await escape()
       const walk = await until(WALK(true))
-      // The card, with an unbreakable line planted in it.
-      await evaluate(`localStorage.removeItem('nexus.shell.lookSeen'); 1`)
+      // The welcome, with an unbreakable line planted in it and its buttons forced under Stop TX.
+      // (Stored from the blank page: the app, still up, writes its own scale back as it goes.)
       await call('Page.navigate', { url: `${origin}/probe-blank` })
       await sleep(200)
+      await evaluate(UNSEE)
       await call('Page.navigate', { url: `${origin}/#operate` })
-      await until(CARD(false))
-      await sleep(500)
-      const card = await evaluate(CARD(true))
-      return { about, look, stop, walk, card }
+      await until(`!!document.querySelector('.ui-dialog.shell-welcome')`)
+      await sleep(800)
+      const welcome = await evaluate(WELCOME(true))
+      return { about, look, stop, walk, welcome }
     }
     // The pictures on a dark page, then a pick of each kind, then the pictures again on a light page. It ends
     // on Dark, the theme the rest of this probe is measured in.
@@ -442,27 +515,28 @@ async function run(size, control) {
       await evaluate(`(() => { const n = document.querySelector('.settings-fold-note'); [...n.querySelectorAll('button')].find((b) => /^Show all/.test(b.textContent.trim()))?.click(); return 1 })()`)
       opened = await until(`(() => document.querySelector('.settings-fold-note') ? null : { folded: document.querySelectorAll('.settings-section[data-folded]').length, theme: Math.round(document.getElementById('settings-theme')?.getBoundingClientRect().height ?? 0) })()`, 20)
     }
-    // An install set up before Look and feel existed: the same station, without the mark that it saw the card.
-    await evaluate(`localStorage.removeItem('nexus.shell.lookSeen'); 1`)
+    // An install set up under the previous layout: the same station, without the marks that it saw the welcome,
+    // and with a UI scale it chose there.
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(200)
+    await evaluate(UNSEE)
     await call('Page.navigate', { url: `${origin}/#operate` })
-    let card = await until(CARD(false), 60)
+    let welcome = (await until(`!!document.querySelector('.ui-dialog.shell-welcome')`, 60)) ? true : null
     let chose = null
-    let cardAgain = null
-    if (card) {
-      await sleep(600)
-      card = await evaluate(CARD(false))
-      await evaluate(`(() => { ${HELPERS} buttonNamed(document.querySelector('.ui-dialog.shell-look'), /^Choose a theme/)?.click(); return 1 })()`)
-      chose = await until(`(() => { const g = document.querySelector('#settings-theme .theme-gallery'); return g && !document.querySelector('.ui-dialog.shell-look') ? { cards: g.querySelectorAll('.theme-card').length, tab: document.querySelector('.settings-tab.active')?.textContent.trim() ?? null, seen: localStorage.getItem('nexus.shell.lookSeen') } : null })()`, 60)
+    let welcomeAgain = null
+    if (welcome) {
+      await sleep(800)
+      welcome = await evaluate(WELCOME(false))
+      await evaluate(`(() => { ${HELPERS} buttonNamed(document.querySelector('.ui-dialog.shell-welcome'), /^Choose a theme/)?.click(); return 1 })()`)
+      chose = await until(`(() => { const g = document.querySelector('#settings-theme .theme-gallery'); return g && !document.querySelector('.ui-dialog.shell-welcome') ? { cards: g.querySelectorAll('.theme-card').length, tab: document.querySelector('.settings-tab.active')?.textContent.trim() ?? null, seen: ['nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen'].map((k) => localStorage.getItem(k)).join('') } : null })()`, 60)
       await call('Page.navigate', { url: `${origin}/probe-blank` })
       await sleep(200)
       await call('Page.navigate', { url: `${origin}/#operate` })
       await until(`document.querySelector('.app') != null && !document.querySelector('.app.loading')`, 100)
       await sleep(1200)
-      cardAgain = await evaluate(`!!document.querySelector('.ui-dialog.shell-look')`)
+      welcomeAgain = await evaluate(`document.querySelectorAll('.ui-dialog').length`)
     }
-    return { about, look, stop, picks, lookLight, backToDark, finish, written, guide, errs, walk, walkWhy, walkGone, fold, foldWhy, opened, card, chose, cardAgain }
+    return { about, look, stop, picks, lookLight, backToDark, finish, written, guide, errs, walk, walkWhy, walkGone, fold, foldWhy, opened, welcome, chose, welcomeAgain }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -522,8 +596,36 @@ async function simpleRun(size, mode, control) {
   }
 }
 
+// THE WELCOME IN ONE LANGUAGE: a station set up under the previous layout, launching this one.
+async function localeRun(size, locale, { simple = false, hash = '#operate', control = false } = {}) {
+  const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
+  const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
+  const call = (method, params) => browser.call(method, params, sessionId)
+  const evaluate = async (expression) => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
+    return r.result.value
+  }
+  try {
+    await call('Emulation.setDeviceMetricsOverride', metrics(size))
+    await call('Page.navigate', { url: `${origin}/probe-blank` })
+    await sleep(300)
+    await evaluate(`localStorage.clear(); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('probe.seen', '1'); localStorage.setItem('probe.level', 'experienced'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.locale', ${JSON.stringify(locale)}); ${simple ? `localStorage.setItem('nexus-layout', 'simple'); localStorage.setItem('nexus-ui-scale-mode-simple', '110');` : ''} 1`)
+    await call('Page.navigate', { url: `${origin}/${hash}` })
+    for (let i = 0; i < 80; i++) {
+      await sleep(200)
+      if (await evaluate(`!!document.querySelector('.ui-dialog.shell-welcome')`).catch(() => false)) break
+    }
+    await sleep(800)
+    return (await evaluate(WELCOME(control))) ?? { error: 'the welcome screen never opened' }
+  } finally {
+    await browser.call('Target.closeTarget', { targetId })
+  }
+}
+
 let code = 0
 let stopControls = 0
+let welcomeStopControls = 0
 try {
   for (const size of SIZES) {
     const tag = size.name
@@ -544,12 +646,12 @@ try {
       }
     }
     if (!r.backToDark || r.backToDark.theme !== 'dark' || r.backToDark.skin !== null) red.push(`Dark did not put the standard dark page back: ${JSON.stringify(r.backToDark)}`)
-    if (!r.card) red.push('the "Make Nexus yours" card did not open for an install set up before Look and feel')
+    if (!r.welcome) red.push('the welcome screen did not open for an install set up under the previous layout')
     else {
-      red.push(...cardFaults(r.card))
+      red.push(...welcomeFaults(r.welcome))
       if (!r.chose) red.push('Choose a theme did not land on the theme gallery in Settings')
-      else if (r.chose.cards < 14 || r.chose.tab !== 'Appearance' || r.chose.seen !== '1') red.push(`after Choose a theme: ${JSON.stringify(r.chose)}`)
-      if (r.cardAgain) red.push('the card came back on the next launch')
+      else if (r.chose.cards < 14 || r.chose.tab !== 'Appearance' || r.chose.seen !== '111') red.push(`after Choose a theme: ${JSON.stringify(r.chose)}`)
+      if (r.welcomeAgain) red.push(`${r.welcomeAgain} dialog(s) on the next launch: the welcome, or one it replaced, came back`)
     }
     if (!r.finish?.finish) red.push('Finish is not reachable')
     if (r.finish && (r.finish.guide !== 'true' || r.finish.walk !== 'true')) red.push(`the guide/walk offers read ${r.finish.guide}/${r.finish.walk}, not ticked`)
@@ -571,6 +673,7 @@ try {
     }
     if (!r.opened) red.push('Show all did not open the tab')
     else if (r.opened.folded !== 0 || r.opened.theme <= 80) red.push(`after Show all: ${JSON.stringify(r.opened)}`)
+    if (r.welcome && r.welcome.layout !== 'full') red.push(`the screen under the welcome was ${r.welcome.layout}, not Full`)
     if (red.length) {
       console.error(`firstrun-probe: RED at ${tag} — ${red.join('; ')}`)
       code = code || 1
@@ -581,9 +684,10 @@ try {
     const lookSeen = c.look ? lookFaults(c.look) : []
     const caughtLook = lookSeen.filter((s) => s.includes('sideways'))
     const caughtPaint = lookSeen.filter((s) => s.includes('does not paint'))
-    const caughtCard = c.card ? cardFaults(c.card).filter((s) => s.includes('sideways')) : []
+    const welcomeSeen = c.welcome ? welcomeFaults(c.welcome) : []
+    const caughtWelcome = welcomeSeen.filter((s) => s.includes('sideways'))
     const caughtStop = c.stop ? stopFaults(c.stop).filter((s) => s.startsWith('Stop TX lies over')) : []
-    console.log(`firstrun-probe: CONTROL ${tag}: about ${JSON.stringify(caughtAbout)} look ${JSON.stringify(caughtLook)} paint ${JSON.stringify(caughtPaint)} walk ${JSON.stringify(caughtWalk)} card ${JSON.stringify(caughtCard)} stop ${c.stop?.overBox ? JSON.stringify(caughtStop.slice(0, 2)) : '(Stop TX is clear of the box here)'}`)
+    console.log(`firstrun-probe: CONTROL ${tag}: about ${JSON.stringify(caughtAbout)} look ${JSON.stringify(caughtLook)} paint ${JSON.stringify(caughtPaint)} walk ${JSON.stringify(caughtWalk)} welcome ${JSON.stringify(caughtWelcome)} stop ${c.stop?.overBox ? JSON.stringify(caughtStop.slice(0, 2)) : '(Stop TX is clear of the box here)'}`)
     // The floor's control can only fail where Stop TX stands over the box; it must, at least at the smallest window.
     if (c.stop?.overBox) {
       stopControls++
@@ -592,7 +696,9 @@ try {
         code = code || 1
       }
     }
-    if (!caughtAbout.length || !caughtWalk.length || !caughtLook.length || !caughtCard.length) {
+    // (Over Full FT no button's way through the scroll crosses Stop TX on either side: the buttons are at the
+    // box's top and at its end, the mirror part way down. The side is tested over Simple's Settings, below.)
+    if (!caughtAbout.length || !caughtWalk.length || !caughtLook.length || !caughtWelcome.length) {
       console.error(`firstrun-probe: CONTROL FAILED at ${tag} — a planted overflow was not seen; the check cannot fail`)
       code = code || 1
     }
@@ -622,11 +728,56 @@ try {
       code = code || 1
     }
   }
+  // THE WELCOME IN ALL NINE LANGUAGES, at the floor: Russian and German decide the column widths, not English.
+  for (const locale of LOCALES) {
+    const tag = `${FLOOR.name} in ${locale}`
+    const r = await localeRun(FLOOR, locale).catch((e) => ({ error: String(e) }))
+    console.log(`firstrun-probe: welcome ${tag}: ${JSON.stringify(r)}`)
+    if (r.error) {
+      console.error(`firstrun-probe: at ${tag} ${r.error}`)
+      code = 2
+      continue
+    }
+    const red = welcomeFaults(r, { changed: false })
+    if (locale !== 'en' && r.start === 'Start operating') red.push('the welcome was drawn in English')
+    if (red.length) {
+      console.error(`firstrun-probe: RED at ${tag} — ${red.join('; ')}`)
+      code = code || 1
+    }
+  }
+  // THE WELCOME OVER SIMPLE, where Stop TX stands elsewhere: at the foot of Simple FT (the box ends above it), and
+  // at the top of the right side of Simple's Settings, where the buttons of "Changed on this computer" would stand
+  // (they take the other side). The control, on Settings: the buttons forced back onto Stop TX's side.
+  for (const [size, hash] of [[BELOW_FLOOR, '#operate'], [FLOOR, '#operate'], [BELOW_FLOOR, '#settings'], [FLOOR, '#settings']]) {
+    const tag = `${size.name} over Simple ${hash === '#operate' ? 'FT' : 'Settings'}`
+    const r = await localeRun(size, 'en', { simple: true, hash }).catch((e) => ({ error: String(e) }))
+    console.log(`firstrun-probe: welcome ${tag}: ${JSON.stringify(r)}`)
+    if (r.error) {
+      console.error(`firstrun-probe: at ${tag} ${r.error}`)
+      code = 2
+      continue
+    }
+    const red = welcomeFaults(r)
+    if (r.layout !== 'simple') red.push(`the screen under the welcome was ${r.layout}, not Simple`)
+    if (red.length) {
+      console.error(`firstrun-probe: RED at ${tag} — ${red.join('; ')}`)
+      code = code || 1
+    }
+    if (hash !== '#settings') continue
+    const c = await localeRun(size, 'en', { simple: true, hash, control: true }).catch((e) => ({ error: String(e) }))
+    const caught = c.error ? [] : welcomeFaults(c).filter((f) => f.startsWith('Stop TX lies over'))
+    console.log(`firstrun-probe: CONTROL welcome ${tag}: side ${c.side} ${JSON.stringify(caught)}`)
+    if (caught.length) welcomeStopControls++
+  }
+  if (!welcomeStopControls) {
+    console.error('firstrun-probe: CONTROL FAILED — the welcome\'s buttons forced onto Stop TX\'s side came under it at no size; the check cannot fail')
+    code = code || 1
+  }
   if (!stopControls) {
     console.error('firstrun-probe: CONTROL FAILED — Stop TX stood over the Look and feel box at no size, so its floor was never tested')
     code = code || 1
   }
-  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable and Stop TX over nothing pressable at any scroll (over Full, and over Simple on a first run and a re-run from Settings), every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the "Make Nexus yours" card once with both buttons on screen and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}; each control caught`)
+  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable and Stop TX over nothing pressable at any scroll (over Full, and over Simple on a first run and a re-run from Settings), every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll, Stop TX over no button at any scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

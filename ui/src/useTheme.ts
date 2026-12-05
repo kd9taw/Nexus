@@ -43,6 +43,18 @@ function isWindowsDesktop(): boolean {
   return navigator.userAgent.includes('Windows NT') && window.__TAURI_INTERNALS__ !== undefined
 }
 
+/** Dark is a CHANGE on this computer: the desktop app on Windows, where Nexus used to follow the
+ *  computer's light/dark setting, with no theme ever chosen (no stored pick). Everywhere else nothing
+ *  chosen was Dark already. A store that cannot be read is no change to speak of. The welcome screen
+ *  says it once (shell/welcomeChanges.ts). */
+export function darkDefaultIsNewHere(): boolean {
+  try {
+    return isWindowsDesktop() && localStorage.getItem(STORAGE_KEY) === null
+  } catch {
+    return false
+  }
+}
+
 function readInitial(): ThemeChoice {
   const saved = localStorage.getItem(STORAGE_KEY)
   if (saved === 'light' || saved === 'dark' || saved === 'system') return saved

@@ -8,7 +8,7 @@
 // there was no settings file), so an existing station whose WebView storage was wiped is never shown
 // the wizard either. Re-run from Settings, the wizard keeps the screens on now.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, waitFor, fireEvent, screen } from '@testing-library/react'
+import { render, cleanup, waitFor, fireEvent, screen, within } from '@testing-library/react'
 import type { AppSnapshot } from './types'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
 import { EN } from './i18n'
@@ -274,8 +274,9 @@ describe('the first-run experience question in the app', () => {
 
 // LOOK AND FEEL, through the real App (operator, 2026-11-30): the wizard's second step is App's own
 // theme, built-in theme and text-size hooks, so a card pressed there repaints the document and is
-// stored; and a station that finished the wizard before the step existed is shown the "Make Nexus
-// yours" card once, whose button opens the theme gallery in Settings.
+// stored; and a station set up under the previous layout is shown the welcome screen once (shell/Welcome.tsx),
+// whose Choose a theme opens the theme gallery in Settings. A new install is shown the wizard's own
+// welcome lines instead, and never the welcome screen.
 describe('Look and feel in the app', () => {
   const root = document.documentElement
   beforeEach(() => {
@@ -283,11 +284,15 @@ describe('Look and feel in the app', () => {
     Element.prototype.scrollIntoView = () => {}
     Element.prototype.scrollTo = () => {}
   })
-  const card = () => screen.queryByRole('dialog', { name: EN['frame.look.title'] })
+  const card = () => screen.queryByRole('dialog', { name: EN['frame.welcome.title'] })
 
   it('a fresh install opens Dark, and the wizard\'s second step repaints the app as a card is pressed', async () => {
     await mount()
     await screen.findByRole('heading', { name: EN['setup.about.title'] })
+    // The wizard is a new install's welcome: what it is about to ask, and that transmit is off.
+    const wizard = screen.getByRole('dialog')
+    expect(wizard.textContent).toContain(EN['setup.about.welcome'])
+    expect(wizard.textContent).toContain(EN['setup.about.txOff'])
     expect(root.getAttribute('data-theme')).toBe('dark')
     expect(localStorage.getItem('tempo-theme')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /^Next/ }))
@@ -308,31 +313,33 @@ describe('Look and feel in the app', () => {
     await screen.findByRole('heading', { name: EN['setup.station.title'] })
   })
 
-  it('an install set up in this version is never shown the card: skipping the wizard marks it seen', async () => {
+  it('an install set up in this version is never shown the welcome screen: skipping the wizard marks it seen', async () => {
     await mount()
     await screen.findByRole('heading', { name: EN['setup.about.title'] })
     expect(localStorage.getItem('nexus.shell.lookSeen')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /set it up myself/ }))
     await waitFor(() => expect(calls(markSetupWizardSeen).length).toBe(1))
-    expect(localStorage.getItem('nexus.shell.lookSeen')).toBe('1')
+    expect(['nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen'].map((k) => localStorage.getItem(k))).toEqual(['1', '1', '1'])
     expect(card()).toBeNull()
     cleanup()
-    // The next launch of that install: no card.
+    // The next launch of that install: no welcome.
     settingsAnswer = { ...defaultSettings, setupWizardSeen: true }
     await mount()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('a station set up before the step is shown the card once, and its button opens the theme gallery', async () => {
+  it('a station set up under the previous layout is shown the welcome once, and Choose a theme opens the theme gallery', async () => {
     settingsAnswer = { ...defaultSettings, setupWizardSeen: true }
     localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: {} }))
     localStorage.setItem('nexus.features.wizardSeen', '1')
-    localStorage.setItem('nexus.shell.movedSeen', '1')
-    // It chose Light long ago: the card changes nothing by itself.
+    // It chose Light long ago: the welcome changes nothing by itself.
     localStorage.setItem('tempo-theme', 'light')
     await mount()
     await waitFor(() => expect(card()).toBeTruthy())
     expect(root.getAttribute('data-theme')).toBe('light')
+    // One dialog, where there were three in a row; and a theme was chosen here, so nothing is said of Dark.
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(card()?.textContent).not.toContain(EN['frame.welcome.changed.title'])
     fireEvent.click(screen.getByRole('button', { name: EN['frame.look.open'] }))
     await waitFor(() => expect(card()).toBeNull())
     // Settings ▸ Appearance ▸ Theme: the gallery's own cards, Light pressed.
@@ -367,5 +374,67 @@ describe('Look and feel in the app', () => {
     // Leaving that way writes nothing to the station.
     expect(calls(setSettings)).toEqual([])
     expect(calls(markSetupWizardSeen)).toEqual([])
+  })
+})
+
+// THE ONE-TIME ZOOM RESET'S ANSWER IN SETTINGS, through the real App (useZoomResetNotice.tsx): a UI scale
+// setting chosen in Settings ▸ Appearance answers that setting's change in a reset not yet answered, so it
+// leaves the record, and the record goes when nothing is left: the next launch neither names a setting
+// already chosen nor overwrites it with Keep. App hands Settings the reset's own setters for that, all
+// three; handed the scale's raw one for any of them, that setting's change would outlive the choice.
+describe('the UI scale reset answered in Settings, in the app', () => {
+  const UNTOLD = 'nexus.shell.zoomResetUntold'
+  const recorded = () =>
+    (JSON.parse(localStorage.getItem(UNTOLD) ?? 'null') as { changes: Array<{ field: string }> } | null)?.changes.map((c) => c.field) ?? null
+  it('each UI scale setting chosen in Settings takes its own change out of the record, and the last removes it', async () => {
+    settingsAnswer = { ...defaultSettings, setupWizardSeen: true }
+    localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: {} }))
+    localStorage.setItem('nexus.features.wizardSeen', '1')
+    // Made at an earlier launch on Full (110 % put back to Auto, the maximum 150 % to 100 %, the
+    // scaled-display rule to Auto) and never answered.
+    localStorage.setItem('nexus.shell.zoomResetDone', '1')
+    localStorage.setItem('nexus-ui-scale-mode', 'auto')
+    localStorage.setItem('nexus-ui-scale-cap', '100')
+    localStorage.setItem('nexus-ui-scale-fit-rule', 'scaled')
+    // Shrink to fit on, in the desktop app: the scaled-display rule is shown in Settings.
+    localStorage.setItem('nexus-ui-scale-shrink', 'on')
+    const tauri = window as { __TAURI_INTERNALS__?: unknown }
+    tauri.__TAURI_INTERNALS__ = { invoke: () => Promise.resolve(null) }
+    // A window the maximum's chips can reach (jsdom's 1024 × 768 disables every one of them).
+    const size = (w: number, h: number) => {
+      Object.defineProperty(window, 'innerWidth', { value: w, configurable: true, writable: true })
+      Object.defineProperty(window, 'innerHeight', { value: h, configurable: true, writable: true })
+    }
+    size(1920, 1080)
+    const record = {
+      changes: [{ field: 'pin', from: 110 }, { field: 'cap', from: 150 }, { field: 'fit' }],
+      was: { mode: 110, cap: 150, fitRule: 'classic' },
+      capTo: 100,
+      layout: 'full',
+    }
+    localStorage.setItem(UNTOLD, JSON.stringify(record))
+    // This launch starts on the air: the welcome waits, the record stays, and Settings can be reached.
+    const radio = snapshot.radio as { rigKeyed?: boolean }
+    radio.rigKeyed = true
+    try {
+      await mount('#settings')
+      expect(screen.queryByRole('dialog', { name: EN['frame.welcome.title'] })).toBeNull()
+      expect(recorded()).toEqual(['pin', 'cap', 'fit'])
+      fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.appearance'] }))
+      const cap = await screen.findByRole('group', { name: EN['settings.workspace.scale.cap.aria'] })
+      fireEvent.click(within(cap).getByRole('button', { name: '100%' }))
+      expect(recorded(), 'the maximum chosen in Settings left its change unanswered, or answered others').toEqual(['pin', 'fit'])
+      const fit = screen.getByRole('group', { name: EN['settings.workspace.scale.fit.aria'] })
+      fireEvent.click(within(fit).getByRole('button', { name: EN['settings.workspace.scale.fit.auto'] }))
+      expect(recorded(), 'the scaled-display rule chosen in Settings left its change unanswered').toEqual(['pin'])
+      const group = screen.getByRole('group', { name: EN['settings.workspace.scale.mode.aria'] })
+      fireEvent.click(within(group).getByRole('button', { name: EN['settings.workspace.scale.manual'] }))
+      await waitFor(() => expect(localStorage.getItem('nexus-ui-scale-mode')).not.toBe('auto'))
+      expect(localStorage.getItem(UNTOLD), 'the choice in Settings left the reset unanswered').toBeNull()
+    } finally {
+      delete radio.rigKeyed
+      delete tauri.__TAURI_INTERNALS__
+      size(1024, 768)
+    }
   })
 })

@@ -18,12 +18,21 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { isOnAir } from '../types'
 import { useShellChrome } from '../features/selfFed/shell'
+import { drivesAnotherStation } from '../features/durableStore'
 import { GlobalBar, SectionRow, type ShellTx } from './ShellBars'
 import { SideStage } from './SideStage'
-import { WhatMoved } from './WhatMoved'
-import { markMovedSeen, readMovedState, shouldOfferWhatMoved } from './whatMovedRows'
-import { MakeYours } from './MakeYours'
-import { markLookSeen, readLookState, shouldOfferMakeYours } from './makeYoursRule'
+import { Welcome, type WelcomeChange } from './Welcome'
+import { markWelcomeSeen, readWelcomeState, shouldOfferWelcome } from './welcomeRule'
+
+/** What App hands the welcome screen (Welcome.tsx): what changed on this computer at this launch, and
+ *  the ways on that are App's to open. */
+export interface WelcomeHere {
+  changes: WelcomeChange[]
+  /** The theme gallery (Settings ▸ Appearance ▸ Theme). */
+  onChooseTheme: () => void
+  /** Full or Simple (Settings ▸ Appearance ▸ Workspace). */
+  onChooseLayout: () => void
+}
 
 interface Props {
   /** The transmit handlers of the chrome, straight from App. */
@@ -40,61 +49,64 @@ interface Props {
   stage?: ReactNode
   /** Over everything: toasts, prompts and dialogs. */
   overlays?: ReactNode
-  /** Whether the "what moved" guide opened by itself at this launch, once, when it is decided. */
-  onMovedDecided?: (opened: boolean) => void
-  /** The "what moved" guide was closed (a notice that waits for it can open now). */
-  onMovedClose?: () => void
-  /** Open the theme gallery (Settings ▸ Appearance ▸ Theme): the "Make Nexus yours" card's way on. */
-  onOpenLook?: () => void
-  /** The "Make Nexus yours" card waits while this is true: the one-time UI scale reset is not settled
-   *  yet (useZoomResetNotice's `busy`), so the two notices never stand on each other. */
-  lookWaits?: boolean
+  /** Whether the welcome screen opened by itself at this launch, once, when it is decided. */
+  onWelcomeDecided?: (opened: boolean) => void
+  /** The welcome that opened by itself is gone: `closed` by the operator, or `taken` away by operating
+   *  that began (what it told is then carried to the next launch, to be told again). */
+  onWelcomeClose?: (how: 'closed' | 'taken') => void
+  /** The UI scale reset is to be made at this launch (useZoomResetNotice.tsx), null while that is not
+   *  known yet. It brings the welcome back to an install that has seen it (welcomeRule.ts). */
+  scaleResetPending?: boolean | null
+  /** The welcome's blocks that are App's: the changes on this computer and the ways on. */
+  welcome?: WelcomeHere
 }
 
-export function AppShell({ tx, top, notices, dashRail = false, children, stage, overlays, onMovedDecided, onMovedClose, onOpenLook, lookWaits = false }: Props) {
+export function AppShell({ tx, top, notices, dashRail = false, children, stage, overlays, onWelcomeDecided, onWelcomeClose, scaleResetPending = false, welcome }: Props) {
   const c = useShellChrome()
-  // THE "WHAT MOVED" GUIDE: by itself once, at launch, for an operator who used Nexus before; never
-  // over a running contest or a transmission (it waits for the next launch). From Help at any time.
-  const [moved, setMoved] = useState(false)
-  // THE "MAKE NEXUS YOURS" CARD (makeYoursRule.ts): once, at launch, for the same operator, on the same
-  // terms. `look` is "due this launch"; it is drawn only once the guide above is put away, and after
-  // App's one-time UI scale reset notice (`lookWaits`), so no two of them ever stand on each other.
-  const [look, setLook] = useState(false)
+  // THE WELCOME SCREEN (welcomeRule.ts): by itself once, at launch, for an operator who used Nexus
+  // before this layout; never over a running contest or a transmission (it waits for the next launch).
+  // From Help at any time. `auto` is "opened by itself": only that one is taken away by operating.
+  const [shown, setShown] = useState<'auto' | 'help' | null>(null)
   const [asked, setAsked] = useState(false)
   const ready = c != null
   const contestRunning = c?.mode === 'fieldDay'
   const onAir = c != null && isOnAir(c.radio)
   useEffect(() => {
     if (!ready || asked) return
+    // Never by itself on a computer driving another station (the Remote page among them): what it
+    // tells is about this computer's own install, as the setup wizard's is.
+    const drives = drivesAnotherStation()
+    const state = readWelcomeState()
+    // An install that has seen it is shown it again only for a UI scale reset still to be told: wait
+    // until that is known (the display may still be answering).
+    if (!drives && state.seen && state.usedBefore && scaleResetPending == null) return
     setAsked(true)
-    const open = shouldOfferWhatMoved({ ...readMovedState(), contestRunning, onAir })
-    if (open) setMoved(true)
-    onMovedDecided?.(open)
-    if (shouldOfferMakeYours({ ...readLookState(), contestRunning, onAir })) setLook(true)
-    // `onMovedDecided` is told once, with the launch's decision.
+    const open = !drives && shouldOfferWelcome({ ...state, resetPending: scaleResetPending === true, contestRunning, onAir })
+    if (open) setShown('auto')
+    onWelcomeDecided?.(open)
+    // `onWelcomeDecided` is told once, with the launch's decision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, asked, contestRunning, onAir])
-  // Operating that begins while the card waits its turn, or while it is open, takes it away at once,
-  // unmarked: a dialog must not stand over a transmission or a running contest, and the next launch
-  // offers it again.
+  }, [ready, asked, contestRunning, onAir, scaleResetPending])
+  // Operating that begins while the welcome stands by itself takes it away at once, unmarked: a dialog
+  // nobody asked for must not stand over a transmission or a running contest, and the next launch
+  // offers it again. Opened from Help it stays, with Stop TX above it (components/StopLayer.tsx).
   useEffect(() => {
-    if (look && (contestRunning || onAir)) setLook(false)
-  }, [look, contestRunning, onAir])
-  const closeLook = (choose: boolean) => {
-    markLookSeen()
-    setLook(false)
-    if (choose) onOpenLook?.()
-  }
-  const closeMoved = () => {
-    markMovedSeen()
-    setMoved(false)
-    onMovedClose?.()
+    if (shown !== 'auto' || !(contestRunning || onAir)) return
+    setShown(null)
+    onWelcomeClose?.('taken')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, contestRunning, onAir])
+  const closeWelcome = () => {
+    if (shown == null) return
+    markWelcomeSeen()
+    setShown(null)
+    if (shown === 'auto') onWelcomeClose?.('closed')
   }
   return (
     <div className="app">
       {top}
       <GlobalBar />
-      <SectionRow tx={tx} onOpenMoved={() => setMoved(true)} />
+      <SectionRow tx={tx} onOpenWelcome={() => setShown((was) => was ?? 'help')} />
       {notices}
       {/* `data-dash-rail` while the dashboard rail takes width beside the cockpit: Operate's QSO strip
           keeps its two-row arrangement then (styles.css `.cq-break`). */}
@@ -103,8 +115,18 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
         <SideStage>{stage || null}</SideStage>
       </div>
       {overlays}
-      <WhatMoved open={moved} onClose={closeMoved} />
-      <MakeYours open={look && !moved && !lookWaits} onChoose={() => closeLook(true)} onDismiss={() => closeLook(false)} />
+      <Welcome
+        open={shown != null}
+        byItself={shown === 'auto'}
+        view={c?.view}
+        changes={welcome?.changes ?? []}
+        onClose={closeWelcome}
+        onChooseTheme={() => welcome?.onChooseTheme()}
+        onChooseLayout={() => welcome?.onChooseLayout()}
+        onOpenGuide={() => c?.onOpenGuide()}
+        onOpenWalk={c?.onOpenWalk}
+        onOpenReport={c?.onOpenReport}
+      />
     </div>
   )
 }

@@ -72,7 +72,7 @@ interface BarsProps extends Partial<ShellTx> {
   mode?: OpMode
   onSelect?: (v: View) => void
   onDigitalMode?: (m: DigitalMode) => void
-  onOpenMoved?: () => void
+  onOpenWelcome?: () => void
   now?: Partial<ShellChrome['now']>
 }
 
@@ -152,7 +152,7 @@ export function ChromeBars(p: BarsProps) {
   return (
     <>
       <GlobalBar />
-      <SectionRow tx={txOf(p)} onOpenMoved={p.onOpenMoved} />
+      <SectionRow tx={txOf(p)} onOpenWelcome={p.onOpenWelcome} />
     </>
   )
 }

@@ -9,14 +9,29 @@
 // (useScaleFitNotice). It goes by itself after half a minute (it stands over a corner of the dock, and the
 // switch it points at stays at the right end of the top bar and in Settings either way).
 //
+// AT THE LAUNCH WHERE THE WELCOME SCREEN OPENS (shell/Welcome.tsx) the same offer is one of its lines, "Changed on
+// this computer", with Try Simple beside it, and no pop-up line is raised: recorded as made the same way, and gone
+// with the welcome. Until AppShell has said whether the welcome opened, nothing is offered either way. Where the
+// welcome is TAKEN AWAY by operating that began (AppShell) with the offer unanswered, it is recorded as not made
+// after all, so the next launch makes it again.
+//
 // THE DESKTOP APP ONLY: "an install" is the app on this computer. A page in a browser has no install to tell.
 //
 // A NEW install is not told here: its setup wizard asks, with pictures (components/WizardLayoutStep), and the
 // first run is recorded as asked.
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { t } from './i18n'
 import { pushToast } from './toast'
 import { LAYOUT_OFFERED_KEY, currentLayout, screenWorkArea, suggestedLayout, type Layout } from './features/layout'
+import type { WelcomeAtLaunch } from './useZoomResetNotice'
+
+function unmarkOffered(): void {
+  try {
+    localStorage.removeItem(LAYOUT_OFFERED_KEY)
+  } catch {
+    /* storage blocked: it reads as offered, never nag */
+  }
+}
 
 /** How long the line stays. */
 const OFFER_MS = 30_000
@@ -45,9 +60,13 @@ export function useLayoutOffer(opts: {
   onAir: boolean
   /** Switch to a layout the way a press does (refused on the air, with the reason). */
   onPick: (layout: Layout) => void
-}): void {
-  const { ready, firstRun, onAir, onPick } = opts
+  /** The welcome screen at this launch (AppShell). Left out: there is none to wait for. */
+  welcome?: WelcomeAtLaunch
+}): { /** Try Simple, from the welcome's line. */ pick: () => void } | null {
+  const { ready, firstRun, onAir, onPick, welcome = 'none' } = opts
   const done = useRef(false)
+  // The offer is the welcome's line at this launch.
+  const [told, setTold] = useState(false)
   useEffect(() => {
     if (done.current) return
     if (firstRun) {
@@ -55,7 +74,7 @@ export function useLayoutOffer(opts: {
       if (!offered()) markOffered()
       return
     }
-    if (!ready || onAir) return
+    if (!ready || onAir || welcome === 'deciding') return
     if (window.__TAURI_INTERNALS__ === undefined) {
       done.current = true
       return
@@ -67,11 +86,27 @@ export function useLayoutOffer(opts: {
     }
     done.current = true
     markOffered()
+    if (welcome === 'open') {
+      setTold(true)
+      return
+    }
     pushToast(t('layout.offer.notice'), 'info', OFFER_MS, {
       action: () => onPick('simple'),
       actionLabel: t('layout.offer.try'),
       secondaryAction: () => {},
       secondaryLabel: t('layout.offer.notNow'),
     })
-  }, [ready, firstRun, onAir, onPick])
+  }, [ready, firstRun, onAir, onPick, welcome])
+  useEffect(() => {
+    if (welcome !== 'taken' || !told) return
+    setTold(false)
+    unmarkOffered()
+  }, [welcome, told])
+  if (!told || welcome !== 'open') return null
+  return {
+    pick: () => {
+      setTold(false)
+      onPick('simple')
+    },
+  }
 }

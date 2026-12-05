@@ -16,7 +16,7 @@
 // 'light' or 'dark'. index-preseed.test.ts holds the first-paint copy of the resolution.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
-import { useTheme } from './useTheme'
+import { darkDefaultIsNewHere, useTheme } from './useTheme'
 import { offPlatform, onPlatform, PLATFORM_NAMES } from './webviewPlatforms.testkit'
 
 const QUERY = '(prefers-color-scheme: dark)'
@@ -215,6 +215,35 @@ describe('useTheme: System follows the computer', () => {
       unmount()
       localStorage.clear()
     }
+  })
+})
+
+// The welcome screen says the Dark default once, and only where it is a CHANGE (shell/welcomeChanges.ts).
+describe('where Dark is a new default: the Windows desktop app with no theme ever chosen', () => {
+  it('is so on Windows with nothing stored, and on no other platform (nothing chosen was Dark there already)', () => {
+    for (const name of PLATFORM_NAMES) {
+      onPlatform(name)
+      expect(darkDefaultIsNewHere(), name).toBe(name === 'windows')
+      offPlatform()
+    }
+  })
+
+  it('is not so once a theme was chosen, System included', () => {
+    onPlatform('windows')
+    for (const choice of ['light', 'dark', 'system']) {
+      localStorage.setItem('tempo-theme', choice)
+      expect(darkDefaultIsNewHere(), choice).toBe(false)
+    }
+    localStorage.clear()
+  })
+
+  it('a store that cannot be read is no change to speak of', () => {
+    onPlatform('windows')
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    expect(darkDefaultIsNewHere()).toBe(false)
+    get.mockRestore()
   })
 })
 

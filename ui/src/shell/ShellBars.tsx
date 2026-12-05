@@ -929,9 +929,9 @@ function Gear({ home, onOpen }: { home: string | null; onOpen: () => void }) {
 }
 
 /** THE SECOND ROW: the area's sections, then the screen's tools, then (on the screens with no
- *  cockpit) the transmit buttons at the right end. Not drawn on Conditions. `onOpenMoved` opens the
- *  "what moved" guide from Help. */
-export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () => void }) {
+ *  cockpit) the transmit buttons at the right end. Not drawn on Conditions. `onOpenWelcome` opens the
+ *  welcome screen from Help. */
+export function SectionRow({ tx, onOpenWelcome }: { tx: ShellTx; onOpenWelcome?: () => void }) {
   const c = useShellChrome()
   const row = useRef<HTMLDivElement>(null)
   // THE ROW'S FIT LEVEL, on the screens with no cockpit from md up (below md the slot timing is not
@@ -1014,9 +1014,10 @@ export function SectionRow({ tx, onOpenMoved }: { tx: ShellTx; onOpenMoved?: () 
           }
           items={[
             ...(gearInMenu ? [{ label: gearLabel(gearHome ?? null), onSelect: openGear }] : []),
+            // First: the welcome to this layout, with where everything went (shell/Welcome.tsx).
+            ...(onOpenWelcome ? [{ label: t('frame.welcome.menu'), onSelect: onOpenWelcome }] : []),
             { label: t('gettingStarted.title'), onSelect: c.onOpenGuide },
             ...(c.onOpenWalk ? [{ label: t('firstContact.title'), onSelect: c.onOpenWalk }] : []),
-            ...(onOpenMoved ? [{ label: t('frame.moved.title'), onSelect: onOpenMoved }] : []),
             // Always last: Report a problem (components/ReportProblemDialog), where someone with a problem looks first.
             ...(c.onOpenReport ? [{ label: t('report.menu'), onSelect: c.onOpenReport }] : []),
           ]}

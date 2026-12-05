@@ -442,6 +442,17 @@ export function readFitRule(): FitRule | null {
   }
 }
 
+/** Forget that the operator was asked (the stored answer only; the rule in force this run is
+ *  unchanged), so the one-time prompt asks again at the next launch. For a question that was raised
+ *  and taken away unanswered (useScaleFitNotice.ts). */
+export function forgetFitRuleAsked(): void {
+  try {
+    localStorage.removeItem(FIT_RULE_KEY)
+  } catch {
+    /* storage blocked: not asked reads the same */
+  }
+}
+
 /** The one-time offer: the scaled rule moved the main window off the classic size. */
 export interface FitOffer {
   scaled: Scale
@@ -533,8 +544,8 @@ export interface ScaleControl {
   mode: ScaleMode
   /** Max step auto-fit may reach (the raised cap; only meaningful in 'auto'). */
   cap: Scale
-  /** Set 'auto' or pin a specific step. */
-  setMode: (m: ScaleMode) => void
+  /** Set 'auto' or pin a specific step: the layout on screen's, or `layout`'s where it is named. */
+  setMode: (m: ScaleMode, layout?: Layout) => void
   /** Set the auto-fit max cap. */
   setCap: (c: Scale) => void
   /** Shrink to fit: Auto may take the main window below 100 % (the old fit). Off by default. */
@@ -688,11 +699,13 @@ export function useScale(field = false): ScaleControl {
     }
   }, [mode, cap, field, fitRule, shrink, layout])
 
-  // The choice is the layout's on screen: the other layout's is neither read nor written by it.
+  // The choice is the layout's on screen: the other layout's is neither read nor written by it. `target`
+  // names another layout where the caller restores that layout's own choice (the one-time zoom reset's
+  // Keep, useZoomResetNotice.tsx): its copy here is written too, since `modes` is read only at mount.
   const setMode = useCallback(
-    (m: ScaleMode) => {
-      setModes((prev) => ({ ...prev, [layout]: m }))
-      surfaceSet(layoutKey(MODE_KEY, layout), String(m))
+    (m: ScaleMode, target: Layout = layout) => {
+      setModes((prev) => ({ ...prev, [target]: m }))
+      surfaceSet(layoutKey(MODE_KEY, target), String(m))
     },
     [layout],
   )

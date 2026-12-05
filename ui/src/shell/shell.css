@@ -982,9 +982,96 @@
   display: none;
 }
 
-/* ── the "what moved" guide ────────────────────────────────────────────────────────────────────── */
+/* ── the welcome screen (Welcome.tsx) ───────────────────────────────────────────────────────────
+   One dialog, read by scrolling. THE BOX's width and height are raw viewport units on the box alone (the
+   portaled dialog measures the real window; its content carries the app's zoom, ui/Dialog.tsx).
+   `--welcome-max-h`: the box ends above a Stop TX standing at its foot (Welcome.tsx useStopClear). */
+.ui-dialog.shell-welcome {
+  width: min(860px, calc(100vw - 2 * var(--space-4)));
+  max-height: min(84vh, var(--welcome-max-h, 84vh));
+  /* The foot is the box's last thing and carries the box's bottom padding itself, so nothing that
+     scrolls shows under it. */
+  padding-bottom: 0;
+  /* The foot stands over the end of the scroller: what the keyboard scrolls to stops above it. */
+  scroll-padding-bottom: var(--welcome-foot-h, 6em);
+}
+.shell-welcome-body section + section {
+  margin-top: var(--space-5);
+}
+.shell-welcome-h {
+  margin: 0 0 var(--space-2);
+  font-size: var(--label-size, var(--fs-label));
+  font-weight: var(--label-weight, 600);
+  letter-spacing: var(--label-tracking, 0.06em);
+  text-transform: var(--label-transform, uppercase);
+  color: var(--label-color, var(--text-faint));
+}
+.shell-welcome-sub,
+.shell-welcome-boards,
+.shell-welcome-again {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.shell-welcome-boards {
+  margin-top: var(--space-3);
+  font-size: var(--fs-body);
+}
+/* A sentence and the buttons that answer it. THE BUTTONS ARE ONE COLUMN, on the right; where Stop TX's
+   mirror stands over the right half of the box they are on the left (`data-stop-side`), so the mirror
+   may lie over the words and never over a button. */
+.shell-welcome-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+.shell-welcome-line > p,
+.shell-welcome-lines {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
+.shell-welcome-lines {
+  padding-left: var(--space-4);
+}
+.shell-welcome-lines li + li {
+  margin-top: var(--space-1);
+}
+.shell-welcome-acts {
+  flex: none;
+  max-width: 45%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.ui-dialog.shell-welcome[data-stop-side='right'] .shell-welcome-line,
+.ui-dialog.shell-welcome[data-stop-side='right'] .shell-welcome-foot-row {
+  flex-direction: row-reverse;
+}
+.ui-dialog.shell-welcome[data-stop-side='right'] .shell-welcome-acts {
+  justify-content: flex-start;
+}
+/* Where things went: a group per screen, each a table of What / Where it was / Where it is now. */
+.shell-welcome-group {
+  margin-top: var(--space-3);
+}
+.shell-welcome-group-h {
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--text);
+}
+.shell-welcome-here {
+  font-weight: 400;
+  color: var(--text-dim);
+}
 .shell-moved-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: var(--fs-body);
 }
@@ -993,6 +1080,7 @@
   padding: var(--space-2) var(--space-3) var(--space-2) 0;
   text-align: left;
   vertical-align: top;
+  overflow-wrap: anywhere;
   border-bottom: var(--hairline, 1px) solid var(--border-soft);
 }
 .shell-moved-table thead th {
@@ -1002,6 +1090,12 @@
   text-transform: var(--label-transform, uppercase);
   color: var(--label-color, var(--text-faint));
 }
+.shell-moved-table thead th:first-child {
+  width: 30%;
+}
+.shell-moved-table thead th:nth-child(2) {
+  width: 27%;
+}
 .shell-moved-table tbody th {
   font-weight: 600;
   color: var(--text);
@@ -1009,10 +1103,44 @@
 .shell-moved-table td {
   color: var(--text-dim);
 }
-.shell-moved-actions {
+/* THE FOOT stays in view at the end of the dialog's one scroller, over what scrolls under it (opaque). */
+.shell-welcome-foot {
+  position: sticky;
+  bottom: 0;
+  margin-top: var(--space-4);
+  padding: var(--space-3) 0 var(--space-4);
+  background: var(--panel);
+  border-top: var(--hairline, 1px) solid var(--border);
+}
+.shell-welcome-foot-row {
   display: flex;
-  justify-content: flex-end;
-  margin-top: var(--space-3);
+  align-items: center;
+  gap: var(--space-3);
+}
+.shell-welcome-links {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+}
+.shell-welcome-links a {
+  text-decoration: none;
+}
+/* Every button and link is at least 24 px to hit in window px, whatever the UI scale draws it at. */
+.shell-welcome-acts button,
+.shell-welcome-foot button,
+.shell-welcome-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: calc(24px / var(--ui-zoom, 1));
+}
+.shell-welcome-foot-row > .wizard-go {
+  flex: none;
+}
+.shell-welcome-again {
+  margin-top: var(--space-1);
 }
 /* ── the one-time UI scale reset notice (useZoomResetNotice): what changed, then Keep and OK ────────── */
 .shell-zoomreset-list {
@@ -1028,26 +1156,6 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-/* ── the "Make Nexus yours" card (MakeYours.tsx) ──────────────────────────────────────────────────
-   Every look as a small picture of itself (styles.css .theme-thumb), in a row that wraps. */
-.shell-look-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr));
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
-}
-.shell-look-later {
-  margin: 0;
-  font-size: var(--fs-label);
-  color: var(--text-dim);
-}
-.shell-look-actions {
-  display: flex;
-  flex-flow: row-reverse wrap;
-  justify-content: flex-start;
   gap: var(--space-2);
   margin-top: var(--space-3);
 }

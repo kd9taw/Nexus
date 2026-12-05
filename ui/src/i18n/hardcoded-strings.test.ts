@@ -691,13 +691,14 @@ const MIGRATED = [
   'shell/AppShell.tsx',
   'shell/SideStage.tsx',
   'shell/AreaMenu.tsx',
-  'shell/WhatMoved.tsx',
   'shell/whatMovedRows.ts',
-  // Look and feel (2026-11-30) — born migrated: the wizard's step, and the one-time card that points
-  // an existing install at the same gallery.
+  // Look and feel (2026-11-30) — born migrated: the wizard's step.
   'components/WizardLook.tsx',
-  'shell/MakeYours.tsx',
-  'shell/makeYoursRule.ts',
+  // The welcome screen — born migrated: the one screen an operator who knew the previous layout is
+  // shown once, its rule and the lines of what changed on this computer.
+  'shell/Welcome.tsx',
+  'shell/welcomeRule.ts',
+  'shell/welcomeChanges.ts',
   'components/NowBar.tsx',
   'components/TempoHeader.tsx',
   // CockpitHeader.tsx (graduated 2026-10-02). It sat on PARTIAL for the four

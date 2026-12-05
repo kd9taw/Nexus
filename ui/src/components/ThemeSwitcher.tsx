@@ -81,7 +81,7 @@ interface CardProps {
 }
 
 /** A look's name, read from its table entry: the card's name, and the hover title of its picture in the
- *  "Make Nexus yours" strip (shell/MakeYours.tsx), so both read one key in one place. */
+ *  welcome screen (shell/Welcome.tsx), so both read one key in one place. */
 export function lookName(labelKey: MessageKey): string {
   return t(labelKey)
 }

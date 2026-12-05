@@ -974,6 +974,12 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
 
       {onAbout && (
         <>
+          {/* A new install's welcome is this wizard: what it is about to ask, and that nothing here
+              transmits (the TX-enable latch is off at every launch; Prove TX on the rig step is the one
+              confirmed exception, and says so there). */}
+          <p className="wizard-welcome">
+            {t('setup.about.welcome')} <strong>{t('setup.about.txOff')}</strong>
+          </p>
           <h2 className="wizard-title">{t('setup.about.title')}</h2>
           <p className="wizard-sub">{t('setup.about.sub')}</p>
           <LocaleBetaNote as="p" className="wizard-sub" />
@@ -1750,6 +1756,13 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
               </div>
             </>
           )}
+          {/* Three pointers into the layout, as plain words: nothing here can be pressed. */}
+          <h3 className="wizard-modes-title">{t('setup.finish.know.title')}</h3>
+          <ul className="wizard-know">
+            <li>{t('setup.finish.know.stop')}</li>
+            <li>{t('setup.finish.know.boards', { boards: t('boards.menu.button') })}</li>
+            <li>{t('setup.finish.know.help', { help: t('topbar.help.label') })}</li>
+          </ul>
         </>
       )}
 

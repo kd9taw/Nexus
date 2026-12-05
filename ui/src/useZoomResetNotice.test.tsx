@@ -13,12 +13,13 @@
 // next launch (without resetting) while on the air or in a running contest; an install at the defaults
 // or a fresh one is never touched; Shrink to fit, a 100 % pin and a maximum the display seeded are never
 // counted or reset, and a maximum other than the seed goes back to the seed; the station is judged as it
-// was when first known, however late the display answers; and the reset waits, with its notice, for a
-// "what moved" guide that opened at this launch, so it is never made without its notice.
+// was when first known, however late the display answers; and the reset waits for AppShell's word on
+// the welcome screen: where the welcome opened at this launch the reset is made as it is raised and its
+// lines are the welcome's (with Keep), never a second dialog, and it is never made with nothing said.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { dpiSeedCap, useScale } from './useScale'
-import { FRESH_SCALE_GROUP, scaleChanges, useZoomResetNotice, zoomResetPlan } from './useZoomResetNotice'
+import { FRESH_SCALE_GROUP, scaleChanges, useZoomResetNotice, zoomResetPlan, type WelcomeAtLaunch } from './useZoomResetNotice'
 import { EN } from './i18n'
 
 const MODE_KEY = 'nexus-ui-scale-mode'
@@ -38,16 +39,16 @@ interface Station {
   ready?: boolean
   onAir?: boolean
   contestRunning?: boolean
-  whatMoved?: 'deciding' | 'none' | 'open' | 'closed'
+  welcome?: WelcomeAtLaunch
 }
 /** The app's own wiring: the scale, and the notice among the overlays. */
-function Harness({ ready = true, onAir = false, contestRunning = false, whatMoved = 'none' }: Station) {
+function Harness({ ready = true, onAir = false, contestRunning = false, welcome = 'none' }: Station) {
   const s = useScale()
-  const { notice, busy } = useZoomResetNotice({
+  const { notice, told } = useZoomResetNotice({
     ready,
     onAir,
     contestRunning,
-    whatMoved,
+    welcome,
     mode: s.mode,
     cap: s.cap,
     fitRule: s.fitRule,
@@ -62,7 +63,17 @@ function Harness({ ready = true, onAir = false, contestRunning = false, whatMove
       <output data-testid="cap">{s.cap}</output>
       <output data-testid="shrink">{String(s.shrink)}</output>
       <output data-testid="fit">{String(s.fitRule)}</output>
-      <output data-testid="busy">{String(busy)}</output>
+      {/* What the welcome screen draws: the lines, and Keep. */}
+      {told && (
+        <div data-testid="told">
+          {told.lines.map((l) => (
+            <p key={l}>{l}</p>
+          ))}
+          <button type="button" onClick={told.keep}>
+            welcome-keep
+          </button>
+        </div>
+      )}
       {notice}
     </>
   )
@@ -80,7 +91,11 @@ const mode = () => screen.getByTestId('mode').textContent
 const cap = () => Number(screen.getByTestId('cap').textContent)
 const shrink = () => screen.getByTestId('shrink').textContent
 const fit = () => screen.getByTestId('fit').textContent
-const busy = () => screen.getByTestId('busy').textContent
+/** What the welcome was given to tell: null, or the lines. */
+const told = () => {
+  const el = screen.queryByTestId('told')
+  return el ? [...el.querySelectorAll('p')].map((p) => p.textContent ?? '') : null
+}
 
 const INTRO = EN['settings.workspace.scale.reset.intro']
 const PIN = (from: number) => `Manual ${from}% is now Auto`
@@ -131,7 +146,7 @@ afterEach(() => {
 })
 
 /** An install that was set up under the previous layout, with this stored scale, whose operator has
- *  read the "what moved" guide (unless `movedSeen` is false: it opens at this launch). */
+ *  read the welcome at an earlier launch (unless `movedSeen` is false: it opens at this launch). */
 function usedBefore(stored: { mode?: string; cap?: string; shrink?: string; fit?: string; movedSeen?: boolean } = {}) {
   localStorage.setItem(USED_KEY, '1')
   if (stored.movedSeen !== false) localStorage.setItem(MOVED_SEEN_KEY, '1')
@@ -367,22 +382,54 @@ describe('the first launch of the new layout', () => {
     })
   })
 
-  describe('one dialog at a time: never over the "what moved" guide, and never a reset without its notice', () => {
-    it('where the guide opens at this launch, the reset waits with its notice until the guide closes', async () => {
+  describe('one dialog: told in the welcome screen where it opened, and never a reset with nothing said', () => {
+    it('where the welcome opens at this launch, the reset is made as it is raised and the lines are the welcome\'s: no notice', async () => {
       usedBefore({ mode: '110', movedSeen: false })
-      const r = await launch({ whatMoved: 'open' })
-      expect(scale()).toBe(110)
-      expect(localStorage.getItem(DONE_KEY)).toBeNull()
-      expect(noticed()).toBeNull()
-      r.rerender(<Harness whatMoved="closed" />)
+      await launch({ welcome: 'open' })
       expect(mode()).toBe('auto')
       expect(localStorage.getItem(DONE_KEY)).toBe('1')
-      expect(noticed()).toEqual([PIN(110)])
+      expect(noticed()).toBeNull()
+      expect(told()).toEqual([PIN(110)])
     })
 
-    it('quitting with the guide still up resets nothing; the next launch resets and says so', async () => {
+    it('Keep, in the welcome, gives every setting back at once, and its lines go', async () => {
+      usedBefore({ mode: '110', cap: '150', fit: 'classic', movedSeen: false })
+      desktop(true)
+      await launch({ welcome: 'open' })
+      expect(told()).toEqual([PIN(110), CAP(150), FIT])
+      fireEvent.click(screen.getByRole('button', { name: 'welcome-keep' }))
+      expect([mode(), cap(), fit()]).toEqual(['110', 150, 'classic'])
+      expect(told()).toBeNull()
+      expect(noticed()).toBeNull()
+    })
+
+    it('the welcome closing leaves the defaults, takes its lines with it, and no notice follows', async () => {
       usedBefore({ mode: '110', movedSeen: false })
-      await launch({ whatMoved: 'open' })
+      const r = await launch({ welcome: 'open' })
+      r.rerender(<Harness welcome="closed" />)
+      expect(told()).toBeNull()
+      expect(noticed()).toBeNull()
+      expect(mode()).toBe('auto')
+      quit()
+      await launch()
+      expect(noticed()).toBeNull()
+      expect(mode()).toBe('auto')
+    })
+
+    it('until AppShell has said whether the welcome opened, nothing is reset', async () => {
+      usedBefore({ mode: '110' })
+      const r = await launch({ welcome: 'deciding' })
+      expect(scale()).toBe(110)
+      expect(localStorage.getItem(DONE_KEY)).toBeNull()
+      r.rerender(<Harness welcome="none" />)
+      expect(mode()).toBe('auto')
+      expect(noticed()).toEqual([PIN(110)])
+      expect(told()).toBeNull()
+    })
+
+    it('quitting before AppShell has said resets nothing; the next launch resets and says so', async () => {
+      usedBefore({ mode: '110' })
+      await launch({ welcome: 'deciding' })
       quit()
       expect(localStorage.getItem(MODE_KEY)).toBe('110')
       expect(localStorage.getItem(DONE_KEY)).toBeNull()
@@ -391,25 +438,15 @@ describe('the first launch of the new layout', () => {
       expect(noticed()).toEqual([PIN(110)])
     })
 
-    it('until AppShell has decided the guide, nothing is reset', async () => {
-      usedBefore({ mode: '110' })
-      const r = await launch({ whatMoved: 'deciding' })
-      expect(scale()).toBe(110)
-      expect(localStorage.getItem(DONE_KEY)).toBeNull()
-      r.rerender(<Harness whatMoved="none" />)
-      expect(mode()).toBe('auto')
-      expect(noticed()).toEqual([PIN(110)])
-    })
-
-    it('the guide closing during an over begun since launch resets nothing in this launch; the next launch asks', async () => {
+    it('an over begun while it waited for AppShell resets nothing in this launch; the next launch asks', async () => {
       usedBefore({ mode: '110', movedSeen: false })
-      const r = await launch({ whatMoved: 'open' })
-      r.rerender(<Harness whatMoved="open" onAir />)
-      r.rerender(<Harness whatMoved="closed" onAir />)
+      const r = await launch({ welcome: 'deciding' })
+      r.rerender(<Harness welcome="deciding" onAir />)
+      r.rerender(<Harness welcome="none" onAir />)
       expect(scale()).toBe(110)
       expect(noticed()).toBeNull()
       expect(localStorage.getItem(DONE_KEY)).toBeNull()
-      r.rerender(<Harness whatMoved="closed" />)
+      r.rerender(<Harness welcome="none" />)
       expect(scale()).toBe(110)
       expect(noticed()).toBeNull()
       quit()
@@ -418,35 +455,19 @@ describe('the first launch of the new layout', () => {
       expect(noticed()).toEqual([PIN(110)])
     })
 
-    it('is busy (the "Make Nexus yours" card waits) until the reset is settled: through the guide and its notice', async () => {
-      usedBefore({ mode: '110', movedSeen: false })
-      const r = await launch({ whatMoved: 'open' })
-      expect(busy()).toBe('true')
-      r.rerender(<Harness whatMoved="closed" />)
-      expect(noticed()).toEqual([PIN(110)])
-      expect(busy()).toBe('true')
-      fireEvent.click(screen.getByRole('button', OK))
-      expect(busy()).toBe('false')
+    it('the welcome closed before the display has answered: the reset has its own notice, never silence', async () => {
+      desktop(true, 'late')
+      usedBefore({ cap: '150', movedSeen: false })
+      const r = await launch({ welcome: 'open' })
+      expect(told()).toBeNull()
+      r.rerender(<Harness welcome="closed" />)
+      await answer(null)
+      expect(cap()).toBe(100)
+      expect(told()).toBeNull()
+      expect(noticed()).toEqual([CAP(150)])
     })
 
-    it('is not busy once there is nothing to do this launch: done, at the defaults, or on the air', async () => {
-      localStorage.setItem(DONE_KEY, '1')
-      await launch()
-      expect(busy()).toBe('false')
-      quit()
-      localStorage.clear()
-      usedBefore()
-      await launch()
-      expect(busy()).toBe('false')
-      quit()
-      localStorage.clear()
-      usedBefore({ mode: '110' })
-      await launch({ onAir: true })
-      expect(busy()).toBe('false')
-      expect(noticed()).toBeNull()
-    })
-
-    it('where the guide was read at an earlier launch, the notice opens at once', async () => {
+    it('where the welcome was read at an earlier launch, the notice opens at once', async () => {
       usedBefore({ mode: '110' })
       await launch()
       expect(noticed()).toEqual([PIN(110)])
@@ -463,6 +484,14 @@ describe('the first launch of the new layout', () => {
       expect(localStorage.getItem(DONE_KEY)).toBe('1')
       expect(scale()).toBe(100)
       quit()
+      if (how === 'quitting with it still up') {
+        // Never answered, so told again, and not made again: the scale stays where the reset put it.
+        await launch()
+        expect(noticed()).toEqual([PIN(110)])
+        expect(scale()).toBe(100)
+        fireEvent.click(screen.getByRole('button', OK))
+        quit()
+      }
       // The operator picks 125 % on the new layout, in Settings.
       localStorage.setItem(MODE_KEY, '125')
       await launch()
@@ -501,12 +530,12 @@ describe('the first launch of the new layout', () => {
       expect(noticed()).toBeNull()
     })
 
-    it('the guide not opened because the station was on the air: no silent reset after the over ends', async () => {
+    it('the welcome not opened because the station was on the air: no silent reset after the over ends', async () => {
       desktop(true, 'late')
       usedBefore({ cap: '150', movedSeen: false })
-      // AppShell decided on its first snapshot (on the air) and did not open the guide.
-      const r = await launch({ onAir: true, whatMoved: 'none' })
-      r.rerender(<Harness whatMoved="none" />)
+      // AppShell decided on its first snapshot (on the air) and did not open the welcome.
+      const r = await launch({ onAir: true, welcome: 'none' })
+      r.rerender(<Harness welcome="none" />)
       await answer(null)
       expect(localStorage.getItem(DONE_KEY)).toBeNull()
       expect(cap()).toBe(150)

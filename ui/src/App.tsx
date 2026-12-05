@@ -83,7 +83,7 @@ import { Announcer } from './components/Announcer'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { loadWatchlist, type WatchFilter } from './watchlist'
 import { foldRetiredWantedList } from './features/watchlistFold'
-import { useTheme } from './useTheme'
+import { darkDefaultIsNewHere, useTheme } from './useTheme'
 import { useContrastPrefs } from './useFieldMode'
 import { usePaletteRoles } from './usePaletteRoles'
 import { useSignalTokens } from './features/signalTokens'
@@ -92,7 +92,7 @@ import { useNight } from './useNight'
 import { useScale } from './useScale'
 import { useDpiScaleSeed } from './useDpiSeed'
 import { useScaleFitNotice } from './useScaleFitNotice'
-import { useZoomResetNotice } from './useZoomResetNotice'
+import { useZoomResetNotice, type WelcomeAtLaunch } from './useZoomResetNotice'
 import { screenWorkArea, suggestedLayout, switchLayout, useLayout, type Layout } from './features/layout'
 import { layoutLockReason } from './shell/LayoutSwitch'
 import { useLayoutOffer } from './useLayoutOffer'
@@ -128,8 +128,8 @@ import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
-import { markMovedSeen } from './shell/whatMovedRows'
-import { markLookSeen } from './shell/makeYoursRule'
+import { markWelcomeSeen } from './shell/welcomeRule'
+import { welcomeChanges } from './shell/welcomeChanges'
 import { StationList, type StationFilter } from './components/StationList'
 import { TempoFrame } from './components/TempoFrame'
 import { CockpitTxStrip } from './components/CockpitTxStrip'
@@ -335,10 +335,9 @@ function markWizardSeen(): void {
   } catch {
     /* storage blocked — wizard simply won't persist as seen */
   }
-  // Set up in this layout: there is no earlier one for the "what moved" guide to explain.
-  markMovedSeen()
-  // …and this wizard has the Look and feel step, so the card that points at the looks has nothing to add.
-  markLookSeen()
+  // Set up in this layout: there is no earlier one for the welcome screen to explain, and this wizard
+  // is a new install's welcome (shell/welcomeRule.ts).
+  markWelcomeSeen()
 }
 // Read-only storage (e.g. Safari private mode): writes throw while reads succeed,
 // so "seen" can't persist. Suppress the wizard there so it can't re-nag on every
@@ -455,9 +454,15 @@ function App() {
   // the panel. Once only, raise only, and nothing at all on an ordinary 96-dpi monitor or on
   // a platform whose OS already scales for us. See useDpiSeed.ts.
   useDpiScaleSeed(setScaleCap)
+  // THE WELCOME SCREEN AT THIS LAUNCH (shell/Welcome.tsx), as AppShell says it: whether it opened by
+  // itself. The one-time prompts it folds in wait for that word, and are its lines where it opened.
+  const [welcomeAt, setWelcomeAt] = useState<WelcomeAtLaunch>('deciding')
+  // Dark is the default now where Nexus used to follow the computer; the welcome says so once, where no
+  // theme was ever chosen (read at launch, before any pick).
+  const [darkDefaultIsNew] = useState(darkDefaultIsNewHere)
   // A fractionally scaled display (Windows 125/150%) opens smaller than the classic fit; ask once
   // whether to keep that. See useScaleFitNotice.ts.
-  useScaleFitNotice(scaleFitOffer, setScaleFitRule)
+  const scaleFitTold = useScaleFitNotice(scaleFitOffer, setScaleFitRule, welcomeAt)
   // THE LAYOUT, Full or Simple (features/layout): one word per computer. What each layout keeps for itself is read
   // where it is used (the boards' places, the UI scale's choice, the Logbook's columns below).
   const layout = useLayout()
@@ -525,14 +530,13 @@ function App() {
   const { resetWidths } = usePaneWidths()
   const [snap, setSnap] = useState<AppSnapshot | null>(null)
   // The redesigned layout is made for 100 %: once, on its first launch, UI scale settings carried over
-  // from the previous layout are put back to a new install's, with a notice that can give them back. Never over an over or a
-  // running contest, and its notice never over the "what moved" guide. See useZoomResetNotice.tsx.
-  const [whatMoved, setWhatMoved] = useState<'deciding' | 'none' | 'open' | 'closed'>('deciding')
+  // from the previous layout are put back to a new install's, with words that can give them back: the welcome screen's
+  // where it opened at this launch, else a notice. Never over an over or a running contest. See useZoomResetNotice.tsx.
   const zoomReset = useZoomResetNotice({
     ready: snap != null,
     contestRunning: snap?.mode === 'fieldDay',
     onAir: snap != null && isOnAir(snap.radio),
-    whatMoved,
+    welcome: welcomeAt,
     mode: scaleMode,
     cap: scaleCap,
     fitRule: scaleFitRule,
@@ -3474,7 +3478,8 @@ function App() {
     if (now) tellActivities(now)
   }, [stationAnswered, contestRunningNow, fieldDayEventNow, fdActive, activationNow, satTrackOn])
   // An install from before there were layouts is told once, on a small screen, that Simple exists (useLayoutOffer).
-  useLayoutOffer({ ready: settings != null && !showWizard, firstRun: wizardAsks && settings?.setupWizardSeen === false, onAir: txNow, onPick: pickLayout })
+  // At the launch where the welcome screen opens it is a line of the welcome, not a pop-up line.
+  const simpleTold = useLayoutOffer({ ready: settings != null && !showWizard, firstRun: wizardAsks && settings?.setupWizardSeen === false, onAir: txNow, onPick: pickLayout, welcome: welcomeAt })
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {
@@ -4179,10 +4184,10 @@ function App() {
             scale={scale}
             scaleMode={scaleMode}
             scaleCap={scaleCap}
-            onScaleModeChange={setScaleMode}
-            onScaleCapChange={setScaleCap}
+            onScaleModeChange={zoomReset.settings.setMode}
+            onScaleCapChange={zoomReset.settings.setCap}
             scaleFitRule={scaleFitRule}
-            onScaleFitRuleChange={setScaleFitRule}
+            onScaleFitRuleChange={zoomReset.settings.setFitRule}
             scaleShrink={scaleShrink}
             onScaleShrinkChange={setScaleShrink}
             density={density}
@@ -4623,10 +4628,20 @@ function App() {
       }}
       dashRail={railShown}
       stage={stageBoard}
-      onMovedDecided={(opened) => setWhatMoved(opened ? 'open' : 'none')}
-      onMovedClose={() => setWhatMoved('closed')}
-      onOpenLook={() => openSettingsAt('theme')}
-      lookWaits={zoomReset.busy}
+      onWelcomeDecided={(opened) => setWelcomeAt(opened ? 'open' : 'none')}
+      onWelcomeClose={(how) => setWelcomeAt(how)}
+      scaleResetPending={zoomReset.pending}
+      welcome={{
+        changes: welcomeChanges({
+          scale: zoomReset.told,
+          darkDefault: darkDefaultIsNew && welcomeAt === 'open',
+          onChooseTheme: () => openSettingsAt('theme'),
+          simple: simpleTold,
+          fit: scaleFitTold,
+        }),
+        onChooseTheme: () => openSettingsAt('theme'),
+        onChooseLayout: () => openSettingsAt('workspace'),
+      }}
       top={
         <>
           <ClientBanner />

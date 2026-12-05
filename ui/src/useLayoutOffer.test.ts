@@ -3,7 +3,7 @@
 // THE ONE-TIME OFFER OF SIMPLE ON A SMALL SCREEN (useLayoutOffer): an existing install is never switched by an
 // update; it is told once, in one line, never on the air, and never again.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook } from '@testing-library/react'
 
 vi.mock('./toast', () => ({ pushToast: vi.fn() }))
 
@@ -111,5 +111,42 @@ describe('the offer', () => {
     cleanup()
     offer()
     expect(shown()).toHaveLength(0)
+  })
+})
+
+// At the launch where the welcome screen opens (shell/Welcome.tsx) the offer is one of its lines.
+describe('at the launch where the welcome screen opens', () => {
+  it('waits for the word on the welcome: nothing is offered, and nothing recorded, until it is given', () => {
+    const { result, rerender, onPick } = offer({ welcome: 'deciding' })
+    expect(shown()).toHaveLength(0)
+    expect(result.current).toBeNull()
+    expect(localStorage.getItem(LAYOUT_OFFERED_KEY)).toBeNull()
+    rerender({ ready: true, firstRun: false, onAir: false, onPick, welcome: 'none' })
+    expect(shown()).toHaveLength(1)
+  })
+
+  it("is the welcome's line, not a pop-up line; recorded as made; Try Simple asks for Simple and the line goes", () => {
+    const { result, onPick } = offer({ welcome: 'open' })
+    expect(shown()).toHaveLength(0)
+    expect(result.current).not.toBeNull()
+    expect(localStorage.getItem(LAYOUT_OFFERED_KEY)).toBe('1')
+    expect(currentLayout()).toBe('full')
+    act(() => result.current!.pick())
+    expect(onPick.mock.calls).toEqual([['simple']])
+    expect(result.current).toBeNull()
+  })
+
+  it('unanswered, it goes with the welcome, and no pop-up line follows now or at the next launch', () => {
+    const first = offer({ welcome: 'open' })
+    first.rerender({ ready: true, firstRun: false, onAir: false, onPick: first.onPick, welcome: 'closed' })
+    expect(first.result.current).toBeNull()
+    first.unmount()
+    offer()
+    expect(shown()).toHaveLength(0)
+  })
+
+  it('where nothing is to be offered, the welcome gets no line', () => {
+    setScreen(1920, 1040)
+    expect(offer({ welcome: 'open' }).result.current).toBeNull()
   })
 })
