@@ -178,8 +178,10 @@ While it is on, about once a minute Nexus sends the network's server your callsi
 four-character locator, your band and mode, and the callsigns you are decoding, and gets back a
 score for those stations. Each time you call a station at least twice, it also sends one record:
 whom you called and when, how strongly you were decoding them, how many times you transmitted, and
-whether a contact was made and logged. Records carry your callsign, so they show when you were on
-the air and whom you called. No audio, no logbook and no exact location are sent, only FT8 and FT4
+whether a contact was made and logged. It also sends your station details, taken from your
+Station settings (your station power, and the antenna of your active station profile with its
+gain and whether it turns): the network never asks you for anything Nexus already knows. Records
+carry your callsign, so they show when you were on the air and whom you called. No audio, no logbook and no exact location are sent, only FT8 and FT4
 calls are recorded, and nothing is sent while a contest is running. The server sees your internet
 address and stores only a scrambled daily marker of it with each record, and keeps its own copy of
 each score it sends you.

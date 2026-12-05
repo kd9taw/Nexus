@@ -3306,7 +3306,8 @@ and only FT8 and FT4 calls are recorded.
   four-character locator, how strongly you last decoded them, how many times you transmitted, who
   started the contact, the score you had for them and whether you could see it, whether a contact
   was made within ten minutes and whether it was logged, and the version of Nexus. Records carry
-  your callsign. No audio, no logbook and no finer locator ever leave your computer.
+  your callsign. It also sends your station details from your Station settings (station power, and
+  the antenna of the active station profile with its gain and whether it turns). No audio, no logbook and no finer locator ever leave your computer.
 - **Show scores** — the score, the estimated chance as a percentage that a call ends in a contact,
   beside FT8 and FT4 stations on the Needed board, the station list and Band Activity, for the band
   each one is on, with the data's credit line under the list. The scores are still being learned,

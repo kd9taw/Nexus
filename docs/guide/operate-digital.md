@@ -291,7 +291,7 @@ that studies propagation, spotting activity and the chance that a call ends in a
 welcome screen offers it once with its box ticked; untick it there to say no. About once a minute
 Nexus sends your callsign, four-character locator, band and mode and the callsigns you are
 decoding, and after each station you call at least twice it sends one record of how the call
-ended. With **Show scores** on, a small percentage beside a station in Band Activity, the station
+ended; your station power and antenna go from your Station settings, never asked again. With **Show scores** on, a small percentage beside a station in Band Activity, the station
 list and the Needed board is the server's estimate that a call to it on that band ends in a
 contact. The scores are still being learned, so most stations show none for now, and the server
 withholds about half of the scores it has, so a station with no chip may simply have one hidden.
