@@ -300,3 +300,35 @@ fn a_click_on_an_rr73_before_the_exchange_is_whole_sends_73_and_logs_nothing() {
     assert_eq!(keyed(&mut e, 4).as_deref(), Some("W9XYZ K1ABC 73"));
     assert_eq!(rows_of(&e), Vec::<String>::new(), "not logged");
 }
+
+/// ⭐ A logger's UDP Reply on a line the run ignores — the partner's 73, or the partner's line to
+/// another station — leaves TX exactly as it was, off or on, with the over waiting and the log
+/// untouched. WSJT-X 3.0.2 turns Enable Tx on for a Reply only through `processMessage`'s
+/// `auto_tx_mode(true)` at its end (widgets/mainwindow.cpp 9450), which a line it ignores returns
+/// before (8979-8981). A Reply the run acts on still turns TX on, as before.
+#[test]
+fn a_reply_on_a_line_the_run_ignores_leaves_tx_as_it_was() {
+    let c = &CASES[0];
+    let ignored = [format!("{ME} {DX} 73"), format!("N0AAA {DX} R-05")];
+    for line in &ignored {
+        for tx in [false, true] {
+            let (mut e, slot) = worked(c);
+            e.ingest_decodes_for_test(&[heard(line)], slot);
+            e.set_tx_enabled(tx);
+            let (mode, next, rows) = (mode_line(&e), e.contest_tx_now(), rows_of(&e));
+            let r = e.answer_udp_reply(DX, line, DX_SNR, Some(1500.0));
+            assert_eq!(r, Ok(()), "{line}");
+            assert_eq!(e.tx_enabled(), tx, "{line}: TX as it was ({tx})");
+            assert_eq!(mode_line(&e), mode, "{line}");
+            assert_eq!(e.contest_tx_now(), next, "{line}: the same over waits");
+            assert_eq!(rows_of(&e), rows, "{line}");
+        }
+    }
+    // A Reply the run acts on (the partner's report again) turns TX on from off, as before.
+    let (mut e, _) = worked(c);
+    e.set_tx_enabled(false);
+    e.answer_udp_reply(DX, c.exchange, DX_SNR, Some(1500.0))
+        .expect("the Reply is taken");
+    assert!(e.tx_enabled(), "a Reply that acts still arms");
+    assert_eq!(e.contest_tx_now().as_deref(), Some(c.roger));
+}

@@ -22065,15 +22065,35 @@ Pick the one you operate from on the Contesting tab in Settings.",
         reply_snr: Option<i32>,
         dx_freq: Option<f32>,
     ) -> Result<(), String> {
+        self.work_station_acts(dxcall, dxgrid, reply_msg, reply_snr, dx_freq)
+            .map(|_| ())
+    }
+
+    /// [`Self::work_station`], answering whether the click ACTED: `false` where the line is one
+    /// the contest's run ignores ([`Self::pick_contest_caller`]: a 73 to this station, a line
+    /// from the station being worked that no step answers), so the contact in hand and the over
+    /// waiting are exactly as they were. A logger's Reply turns TX on only when this is `true`
+    /// ([`Self::answer_udp_reply`]).
+    fn work_station_acts(
+        &mut self,
+        dxcall: &str,
+        dxgrid: Option<&str>,
+        reply_msg: Option<&str>,
+        reply_snr: Option<i32>,
+        dx_freq: Option<f32>,
+    ) -> Result<bool, String> {
         if let (Some(text), Some((messages, de, grid))) =
             (reply_msg, self.contest_cq(dxcall, reply_msg))
         {
-            return self.answer_cq_in_contest(messages, &de, &grid, text, dx_freq);
+            return self
+                .answer_cq_in_contest(messages, &de, &grid, text, dx_freq)
+                .map(|()| true);
         }
         if let Some(picked) = reply_msg.and_then(|t| self.pick_contest_caller(dxcall, t, dx_freq)) {
             return picked;
         }
         self.call_station_ctx(dxcall, dxgrid, reply_msg, reply_snr, dx_freq)
+            .map(|()| true)
     }
 
     /// ⭐ **A double-click on a station answering the contest's Running CQ works it in the
@@ -22095,12 +22115,15 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// for a line from another station that is no caller the run answers (a close to us from a
     /// station not being worked, a message to another station), or whose decode is no longer in
     /// the history.
+    ///
+    /// `Some(Ok(false))` where the click is ignored and changes nothing (a 73 to this station, a
+    /// line from the station being worked that no step answers); `Some(Ok(true))` where it acted.
     fn pick_contest_caller(
         &mut self,
         dxcall: &str,
         text: &str,
         dx_freq: Option<f32>,
-    ) -> Option<Result<(), String>> {
+    ) -> Option<Result<bool, String>> {
         if !matches!(self.mode, Mode::FieldDay { running: true, .. }) {
             return None;
         }
@@ -22109,7 +22132,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // (`processMessage`, mainwindow.cpp 3.0.2 8979-8981): nothing is sent and the run stays.
         if let Msg::Bye73 { to, .. } = Msg::parse(text) {
             if tempo_core::message::same_call(&to, &self.settings.mycall) {
-                return Some(Ok(()));
+                return Some(Ok(false));
             }
         }
         // The clicked line's decode, which the run reads as it reads a caller: its SNR makes the
@@ -22128,7 +22151,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         match station.partner_click(dxcall, &decode, slot) {
             Some(true) => {}
             Some(false) => {
-                return Some(station.take_refusal().map_or(Ok(()), Err));
+                return Some(station.take_refusal().map_or(Ok(false), Err));
             }
             None => {
                 if !station.pick_caller(dxcall, &decode, slot) {
@@ -22152,13 +22175,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.pending_tx_disable = false;
         self.immediate_tx = true;
         self.reset_tx_watchdog();
-        Some(Ok(()))
+        Some(Ok(true))
     }
 
     /// A logger's WSJT-X UDP Reply (GridTracker, JTAlert): [`Self::work_station`] on the clicked
     /// line, then TX armed whatever "double-click sets Tx" says, as before — but only when that
     /// works the station: a Reply that works nobody ([`Self::click_works_nobody`]) is refused
-    /// and arms nothing.
+    /// and arms nothing, and a Reply on a line the click ignores ([`Self::work_station_acts`])
+    /// is taken and leaves TX exactly as it was, on or off.
     ///
     /// ⚠️ **Deliberately NOT WSJT-X 3.0.2's Reply** (operator decision). WSJT-X's `replyToCQ`
     /// ignores a Reply whose line its Band Activity no longer shows (`mainwindow.cpp:13342`), and
@@ -22194,8 +22218,16 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // A Reply on the station's RR73 or RRR is a click made in the logger, as WSJT-X takes it
         // (`processMessage`): our 73 is offered for the log as after a click here
         // ([`roger_click_73_sent`]; operator ruling, 2026-10-27).
-        self.work_station(dxcall, None, Some(message), Some(snr), dx_freq)?;
-        self.set_tx_enabled(true);
+        //
+        // ⭐ A Reply on a line the click IGNORES leaves TX exactly as it was (operator ruling,
+        // 2026-12-05): a 73 to this station in a contest's run, the partner's line to another
+        // station: the contact and the over waiting are unchanged, so TX is left as the operator
+        // had it. WSJT-X 3.0.2 turns Enable Tx on for a Reply only through `processMessage`'s
+        // `auto_tx_mode(true)` at its end (`widgets/mainwindow.cpp:9450`), which a line it
+        // ignores never reaches (the final 73, :8979-8981).
+        if self.work_station_acts(dxcall, None, Some(message), Some(snr), dx_freq)? {
+            self.set_tx_enabled(true);
+        }
         Ok(())
     }
 
