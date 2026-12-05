@@ -136,6 +136,8 @@ describe('Settings ▸ Colours names the colours the page paints (the seam App �
     localStorage.setItem('nexus.features.wizardSeen', '1')
     // …and has read the "what moved" guide, so no dialog stands over the screen under test.
     localStorage.setItem('nexus.shell.movedSeen', '1')
+    // The Open Spotting Network step was answered too (shell/osnStep.ts): this test is not about it.
+    localStorage.setItem('nexus.shell.osnSeen', '1')
     localStorage.setItem('nexus.shell.lookSeen', '1')
     Element.prototype.scrollIntoView = () => {}
     Element.prototype.scrollTo = () => {}

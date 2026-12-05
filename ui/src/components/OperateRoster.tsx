@@ -42,6 +42,8 @@ import { PaneCloseButton } from './panes/PaneCloseButton'
 import { CallRowMenu, isMenuKey, useMenuFocusReturn } from './CallRowMenu'
 import { useSignalOrder } from '../features/signalOrder'
 import { leadSignal, stationSignals } from '../features/needSignals'
+import { OsnCredit, OsnScoreChip } from './OsnScoreChip'
+import { scoreFor, useOsnScores } from '../features/osnScores'
 
 interface Props {
   /** THE PANE'S OWN ✕ (panelHost.closeProps) — the SAME setPanelState the ⊞ Panels tick
@@ -207,6 +209,8 @@ export function OperateRoster({
   sort: keptSort,
   onSort,
 }: Props) {
+  // The Open Spotting Network's scores this window may show: none unless "Show scores" is on.
+  const osn = useOsnScores()
   // QTH magnetic declination (WMM) — the Brg column's tooltip shows the compass
   // heading a rotator zeroed on magnetic north needs.
   const units = useUnits()
@@ -763,6 +767,7 @@ export function OperateRoster({
                       L
                     </span>
                   )}
+
                   {/* The station's card, where its QRZ button opens the page this one used to. */}
                   <button
                     type="button"
@@ -775,6 +780,9 @@ export function OperateRoster({
                   {menu?.call === s.call && (
                     <CallRowMenu call={s.call} band={band} country={s.country} onClose={closeMenu} />
                   )}
+                  {/* Last in the cell, after the ↗: a long call clips the chip, never the link. The band
+                      this roster shows, and no chip where it is not told one. */}
+                  <OsnScoreChip p={scoreFor(osn, s.call, band)} />
                 </span>
                 {/* Who they are working right now — a station mid-exchange will not answer a
                     call, and "CQ" (addressing nobody) is the row to double-click. */}
@@ -877,6 +885,7 @@ export function OperateRoster({
           })
         )}
       </div>
+      <OsnCredit book={osn} />
     </div>
   )
 }

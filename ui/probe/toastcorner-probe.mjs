@@ -231,6 +231,8 @@ async function run(screen, size, corner, n, control, scale = 'auto', then = null
       // …and has read the "what moved" guide: no dialog over the screens under test.
       'nexus.shell.movedSeen': '1',
       'nexus.shell.lookSeen': '1',
+      // …and has answered the Open Spotting Network step.
+      'nexus.shell.osnSeen': '1',
       'probe.settings': JSON.stringify({ popupCorner: corner }),
       'nexus-ui-scale-mode': scale,
       ...(rtty ? { 'probe.rtty': JSON.stringify(rtty) } : {}),

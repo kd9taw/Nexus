@@ -239,6 +239,8 @@ beforeEach(() => {
   localStorage.setItem('nexus.features.wizardSeen', '1')
   // …and has read the "what moved" guide, so no dialog stands over the screen under test.
   localStorage.setItem('nexus.shell.movedSeen', '1')
+  // The Open Spotting Network step was answered too (shell/osnStep.ts): this test is not about it.
+  localStorage.setItem('nexus.shell.osnSeen', '1')
   localStorage.setItem('nexus.shell.lookSeen', '1')
   localStorage.setItem('tempo-onboarded', '1')
   globalThis.ResizeObserver = class {

@@ -500,8 +500,8 @@ describe('the Settings regroup — every section keeps its id and lands on one t
         'field-day', 'field-day-identity', 'field-day-club'],
       appearance: ['workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'windows',
         'connect-web', 'accessibility'],
-      app: ['features', 'app-updates', 'start-at-sign-in', 'this-computer', 'performance', 'data-folder',
-        'shared-log', 'configurations'],
+      app: ['features', 'app-updates', 'open-spotting-network', 'start-at-sign-in', 'this-computer', 'performance',
+        'data-folder', 'shared-log', 'configurations'],
     })
     // Every section is on one of them: none was dropped by the split.
     expect(Object.values(placed).flat().sort()).toEqual(SETTINGS_SECTIONS.map((s) => s.id).sort())

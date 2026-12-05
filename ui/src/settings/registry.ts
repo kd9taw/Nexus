@@ -957,6 +957,14 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'auto update', 'early access'],
   },
   {
+    id: 'open-spotting-network',
+    label: 'Open Spotting Network',
+    tab: 'app',
+    keywords: ['osn', 'score', 'scores', 'chance of a contact', 'share how my calls end', 'show scores',
+      'outbox', 'unsent records', 'delete unsent records', 'what is sent', 'research', 'data sharing',
+      'privacy', 'telemetry'],
+  },
+  {
     id: 'start-at-sign-in',
     label: 'Start at sign-in',
     tab: 'app',

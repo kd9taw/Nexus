@@ -201,6 +201,23 @@ try {
        : ''`,
     15_000,
   )
+  // Where this station has a callsign and a locator, the Open Spotting Network step leads the welcome
+  // (shell/osnStep.ts). Answer it NO: untick its box, then Continue, so this run never takes part and
+  // nothing is sent from CI.
+  const osn = await exec(
+    `const d = document.querySelector('.ui-dialog.shell-welcome')
+     if (!d || !d.querySelector('.shell-osn')) return 'none'
+     const box = d.querySelector('.shell-osn-join input')
+     if (box.checked) box.click()
+     if (box.checked) return 'still ticked'
+     d.querySelector('.shell-welcome-foot .wizard-go').click()
+     return 'answered no'`,
+  )
+  if (osn === 'still ticked') throw new Error('the Open Spotting Network box could not be unticked')
+  if (osn === 'answered no') {
+    await waitFor('the welcome past its first page', `return !document.querySelector('.ui-dialog.shell-welcome .shell-osn')`, 5_000)
+    console.log('PASS 3b-osn: the Open Spotting Network step led the welcome; unticked and continued')
+  }
   const started = await exec(
     `const b = document.querySelector('.ui-dialog.shell-welcome .shell-welcome-foot .wizard-go')
      if (!b) return ''

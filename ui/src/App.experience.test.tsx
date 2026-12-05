@@ -174,7 +174,14 @@ describe('the first-run experience question in the app', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
     await screen.findByRole('dialog', { name: EN['firstContact.title'] })
     fireEvent.click(screen.getByRole('button', { name: EN['firstContact.close'] }))
+    // The first run ends with the Open Spotting Network step, on its own and ticked. Nothing has been
+    // saved for it yet: both settings go on only with its Continue.
+    const step = await screen.findByRole('dialog', { name: EN['osn.step.title'] })
+    expect((within(step).getByRole('checkbox') as HTMLInputElement).checked).toBe(true)
+    expect(calls(setSettings).some(([s]) => (s as { osn?: unknown }).osn != null)).toBe(false)
+    fireEvent.click(within(step).getByRole('button', { name: EN['osn.step.continue'] }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect((calls(setSettings)[calls(setSettings).length - 1]?.[0] as { osn?: unknown }).osn).toEqual({ takePart: true, showScores: true }))
     // Done is recorded in the settings file, its one writer.
     expect(calls(markSetupWizardSeen).length).toBe(1)
   })
@@ -209,6 +216,8 @@ describe('the first-run experience question in the app', () => {
     localStorage.setItem('nexus.features.wizardSeen', '1')
     // …and has read the "what moved" guide, so no dialog stands over the screen under test.
     localStorage.setItem('nexus.shell.movedSeen', '1')
+    // The Open Spotting Network step was answered too (shell/osnStep.ts): this test is not about it.
+    localStorage.setItem('nexus.shell.osnSeen', '1')
     localStorage.setItem('nexus.shell.lookSeen', '1')
     Element.prototype.scrollIntoView = () => {}
     Element.prototype.scrollTo = () => {}
@@ -240,6 +249,8 @@ describe('the first-run experience question in the app', () => {
     localStorage.setItem('nexus.features.wizardSeen', '1')
     // …and has read the "what moved" guide, so no dialog stands over the screen under test.
     localStorage.setItem('nexus.shell.movedSeen', '1')
+    // The Open Spotting Network step was answered too (shell/osnStep.ts): this test is not about it.
+    localStorage.setItem('nexus.shell.osnSeen', '1')
     localStorage.setItem('nexus.shell.lookSeen', '1')
     // "Double-click arms TX" off: the walk must not promise that a double-click turns TX on.
     settingsAnswer = { ...defaultSettings, setupWizardSeen: true, doubleClickSetsTx: false }
@@ -262,6 +273,8 @@ describe('the first-run experience question in the app', () => {
     localStorage.setItem('nexus.features.wizardSeen', '1')
     // …and has read the "what moved" guide, so no dialog stands over the screen under test.
     localStorage.setItem('nexus.shell.movedSeen', '1')
+    // The Open Spotting Network step was answered too (shell/osnStep.ts): this test is not about it.
+    localStorage.setItem('nexus.shell.osnSeen', '1')
     localStorage.setItem('nexus.shell.lookSeen', '1')
     await mount()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -321,6 +334,13 @@ describe('Look and feel in the app', () => {
     await waitFor(() => expect(calls(markSetupWizardSeen).length).toBe(1))
     expect(['nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen'].map((k) => localStorage.getItem(k))).toEqual(['1', '1', '1'])
     expect(card()).toBeNull()
+    // Its first run ends with the Open Spotting Network step alone. Unticked, Continue saves nothing:
+    // both settings stay off as they ship.
+    const step = await screen.findByRole('dialog', { name: EN['osn.step.title'] })
+    fireEvent.click(within(step).getByRole('checkbox'))
+    fireEvent.click(within(step).getByRole('button', { name: EN['osn.step.continue'] }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(calls(setSettings).some(([s]) => (s as { osn?: unknown }).osn != null)).toBe(false)
     cleanup()
     // The next launch of that install: no welcome.
     settingsAnswer = { ...defaultSettings, setupWizardSeen: true }
@@ -336,6 +356,8 @@ describe('Look and feel in the app', () => {
     localStorage.setItem('tempo-theme', 'light')
     await mount()
     await waitFor(() => expect(card()).toBeTruthy())
+    // The Open Spotting Network step is the welcome's first page; past it, the welcome as it was.
+    fireEvent.click(screen.getByRole('button', { name: EN['osn.step.continue'] }))
     expect(root.getAttribute('data-theme')).toBe('light')
     // One dialog, where there were three in a row; and a theme was chosen here, so nothing is said of Dark.
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
@@ -360,6 +382,8 @@ describe('Look and feel in the app', () => {
     localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: {} }))
     localStorage.setItem('nexus.features.wizardSeen', '1')
     localStorage.setItem('nexus.shell.movedSeen', '1')
+    // The Open Spotting Network step was answered too (shell/osnStep.ts): this test is not about it.
+    localStorage.setItem('nexus.shell.osnSeen', '1')
     localStorage.setItem('nexus.shell.lookSeen', '1')
     await mount('#settings')
     fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.app'] }))
