@@ -11927,8 +11927,36 @@ impl Engine {
             Some(sb) => sb,
             None => self.band_pick_default(band, om).map(|(_, sb)| sb)?,
         };
-        (self.emission_allowed(om, dial, &sideband) && self.recall_fits_the_radio(band, om, dial))
-            .then_some((dial, sideband))
+        (self.emission_allowed(om, dial, &sideband)
+            && self.recall_fits_the_radio(band, om, dial)
+            && self.recall_fits_the_ft_window(band, om, dial))
+        .then_some((dial, sideband))
+    }
+
+    /// May a remembered FT dial be recalled? Only inside the FT window (#620, operator: "only
+    /// reuse it inside the FT window"): within 3 kHz, the audio span an FT waterfall shows above
+    /// its dial, of the selected FT mode's channel on that band ([`Self::band_plan`], so the
+    /// operator's own working frequencies count). A dial anywhere else falls to the channel: the
+    /// memory is per band and section, so a CW frequency tuned at the radio's knob while the FT
+    /// screen was up was banked as FT and came back on the next CW→FT switch. FT8, FT4 and FT2
+    /// only; every other section and digital mode recalls as before, and so does a band the
+    /// mode has no channel on.
+    fn recall_fits_the_ft_window(
+        &self,
+        band: &str,
+        om: crate::settings::OperatingMode,
+        dial: f64,
+    ) -> bool {
+        const FT_WINDOW_MHZ: f64 = 0.003;
+        if om != crate::settings::OperatingMode::Digital
+            || !matches!(self.app.tier(), Tier::Ft8 | Tier::Ft4 | Tier::Ft2)
+        {
+            return true;
+        }
+        self.band_plan()
+            .into_iter()
+            .find(|c| c.band == band)
+            .is_none_or(|c| (dial - c.dial_mhz).abs() <= FT_WINDOW_MHZ + 1e-9)
     }
 
     /// Resolve the cell a native band pick will read after banking the current
