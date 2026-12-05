@@ -54,6 +54,7 @@ describe('the slices are what App holds, field for field', () => {
       clearTick: 4,
       rxFreqClearTick: 2,
       myGrid: 'EN52',
+      myCall: snap.mycall,
     })
     expect(s.roster).toEqual({ stations: [STATION], slot: 41, band: '20m', tier: 'FT4', myGrid: 'EN52', workingCall: 'K1ABC' })
     expect(s.qso).toBe(QSO)

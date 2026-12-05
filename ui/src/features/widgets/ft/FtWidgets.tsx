@@ -119,6 +119,7 @@ export function BandActivityWidget({ settings }: CockpitWidgetProps) {
       clockOffsetMs={d.clockOffsetMs}
       harqRescues={d.harqRescues}
       myGrid={d.myGrid}
+      myCall={d.myCall}
       {...shared}
       onErase={() => notifyErase(0)}
       clearTick={d.clearTick}

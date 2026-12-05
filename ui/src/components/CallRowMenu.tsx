@@ -3,7 +3,9 @@
 //   · put it on the watch list, or take it off (the entry that names exactly this call);
 //   · hide it on this band, or on every band, for an hour, two hours, the rest of the UTC day or
 //     until it is brought back (features/hideCalls: the chip's popover lists each, with a ✕);
-//   · hide every station from its country (the country exclusion, whose chip undoes it).
+//   · hide every station from its country (the country exclusion, whose chip undoes it);
+//   · in Band Activity only (#618): hide, or keep only, the stations calling CQ DX from the operator's
+//     own country (features/cqDxHome; the status row's chip undoes it).
 //
 // DISPLAY ONLY. Hiding here is the "I don't want to look at it" list, never the block list the
 // auto-responder honours (Alt-double-click): nothing in this menu changes who Nexus answers or
@@ -25,6 +27,7 @@ import { Entries, type Js8MenuEntry } from './Js8ListMenu'
 import { addCallToWatchlist, exactCallEntry, loadWatchlist, removeWatchEntry } from '../watchlist'
 import { endOfUtcDay, hideCall } from '../features/hideCalls'
 import { useCountryExclude } from '../features/countryExclude'
+import { useCqDxHome, type CqDxHomeMode } from '../features/cqDxHome'
 import { openBestTimesCard } from './BestTimesCard'
 
 const HOUR_MS = 3600_000
@@ -83,6 +86,7 @@ export function CallRowMenu({
   call,
   band,
   country,
+  cqDxHome,
   onClose,
 }: {
   call: string
@@ -90,11 +94,16 @@ export function CallRowMenu({
   band?: string | null
   /** The station's DXCC entity, for "hide its country"; unknown = no such choice. */
   country?: string | null
+  /** #618 — the pane applies "CQ DX from my country": `entity` is the operator's own DXCC entity, or
+   *  null when it is not known (the choice is then offered disabled, saying why). Absent: a pane
+   *  that does not apply the choice, which offers none. */
+  cqDxHome?: { entity: string | null }
   /** The menu closed (chosen, Escape, or a click away). The host clears its open row and puts the
    *  keyboard back on the row. */
   onClose: () => void
 }) {
   const countries = useCountryExclude()
+  const cqDx = useCqDxHome()
   const anchor = useRef<HTMLSpanElement>(null)
   const entries = (): Js8MenuEntry[] => {
     // Each end is worked out when the item is CHOSEN, not when the menu opened.
@@ -124,6 +133,30 @@ export function CallRowMenu({
     // need outranks it) gets no item: the country picker's toggle would take it OUT again.
     if (country && !countries.hidden.has(country) && !countries.entities.has(country))
       out.push({ kind: 'item', label: t('callMenu.hide.country', { country }), onSelect: () => countries.toggleEntity(country) })
+    if (cqDxHome) {
+      const home = cqDxHome.entity
+      out.push(
+        home
+          ? {
+              kind: 'sub',
+              label: t('callMenu.cqDx.sub', { country: home }),
+              entries: [
+                {
+                  kind: 'radio',
+                  value: cqDx.mode,
+                  options: [
+                    { value: 'show', label: t('callMenu.cqDx.show') },
+                    { value: 'hide', label: t('callMenu.cqDx.hide') },
+                    { value: 'only', label: t('callMenu.cqDx.only') },
+                  ],
+                  onChange: (v) => cqDx.setMode(v as CqDxHomeMode),
+                },
+              ],
+            }
+          : // No entity for the operator's call: nothing to compare a caller with, and the label says why.
+            { kind: 'item', label: t('callMenu.cqDx.unknown'), onSelect: () => {}, disabled: true },
+      )
+    }
     return out
   }
   return (

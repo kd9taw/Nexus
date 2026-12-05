@@ -326,6 +326,9 @@ const SHARED = [
   // Whole continents hidden from band activity (#229), stored beside the entity picks and
   // SHARED on the same ruling as the country exclude below.
   'nexus.decodes.countryExclude.continents',
+  // "CQ DX from my country" (#618, features/cqDxHome): Band Activity's display choice, SHARED on the
+  // country exclusion's ruling — every window reads the band the same way.
+  'nexus.decodes.cqDxHome',
   'nexus.navOrder', // left-rail section order — a person/station preference, same in every window
   'nexus-density',
   // The layout, Full or Simple (features/layout): one word per computer, followed by every window of it, and

@@ -1418,6 +1418,7 @@ export function OperateCockpit({
             needAlertsByCall={needAlertsByCall}
             needScopes={needScopes}
             myGrid={snap.mygrid}
+            myCall={snap.mycall}
             {...decodeClickProps}
             partnerCall={partnerCall}
             onErase={() => notifyErase(0)}
@@ -2541,6 +2542,7 @@ export function OperateCockpit({
                         needAlertsByCall={needAlertsByCall}
                         needScopes={needScopes}
                         myGrid={snap.mygrid}
+                        myCall={snap.mycall}
                         {...decodeClickProps}
                     partnerCall={partnerCall}
                         onErase={() => notifyErase(0)}
@@ -2633,6 +2635,7 @@ export function OperateCockpit({
                     needAlertsByCall={needAlertsByCall}
                     needScopes={needScopes}
                     myGrid={snap.mygrid}
+                    myCall={snap.mycall}
                     {...decodeClickProps}
                     partnerCall={partnerCall}
                     onErase={() => notifyErase(0)}

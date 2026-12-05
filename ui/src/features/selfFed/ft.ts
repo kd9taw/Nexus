@@ -49,6 +49,8 @@ export interface FtDecodeFeed {
   clearTick: number
   rxFreqClearTick: number
   myGrid: string
+  /** The operator's callsign: Band Activity's "CQ DX from my country" (#618) resolves it. */
+  myCall: string
 }
 
 export interface FtRosterFeed {
@@ -127,6 +129,7 @@ export function ftSlicesFrom(
       clearTick: snap.clearTick ?? 0,
       rxFreqClearTick: snap.rxFreqClearTick ?? 0,
       myGrid: snap.mygrid,
+      myCall: snap.mycall,
     },
     roster: {
       stations: snap.stations,

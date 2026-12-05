@@ -30,6 +30,7 @@ import {
 import { getDecodeRefill } from '../api'
 import { DECODE_HIDE_B4_EVENT, DECODE_HIDE_B4_SCOPE_EVENT, type DecodeHideB4Scope, loadDecodeFilter, loadDecodeHideB4, loadDecodeHideB4Scope, loadDecodeHideBlocked, loadDecodeHideConfirmed, loadDecodeNewestTop, saveDecodeFilter, saveDecodeHideB4, saveDecodeHideB4Scope, saveDecodeHideBlocked, saveDecodeHideConfirmed, saveDecodeNewestTop } from '../operateFilters'
 import { isHiddenByCountry, useCountryExclude } from '../features/countryExclude'
+import { isHiddenByCqDxHome, useCqDxHome, useHomeEntity } from '../features/cqDxHome'
 import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hideCalls'
 import { CountryExcludePicker, CountryHiddenChip } from './CountryExclude'
 import { HideCallsPicker } from './HideCallsPicker'
@@ -232,6 +233,13 @@ interface Props {
    * covered up, and hiding it would make our own frequency read as clear when it is not.
    */
   hideExcludedCountries?: boolean
+  /**
+   * #618 — the operator's callsign, for "CQ DX from my country" (features/cqDxHome): the pane
+   * resolves it to the operator's DXCC entity and offers the choice in the row menu. Only Band
+   * Activity passes it, and only where the country exclusion applies; absent (Rx Frequency, the
+   * compact rail), the pane neither offers the choice nor applies a stored one.
+   */
+  myCall?: string
 }
 
 /** Shared empty set so the ignore checks stay allocation-free per render. */
@@ -319,6 +327,7 @@ export function OperateDecodes({
   onSearch,
   hideExcludedCountries = true,
   myGrid = '',
+  myCall,
 }: Props) {
   // Cockpit-owned history when provided (survives layout remounts); private otherwise.
   const localHistRef = useRef<DecodeHistory | null>(null)
@@ -458,6 +467,14 @@ export function OperateDecodes({
   // minority of rows and read as a glitch rather than a feature.
   const centroids = useEntityCentroids()
   const hiddenEntities = hideExcludedCountries ? countries.hidden : NO_ENTITIES
+  // #618 — "CQ DX from my country". Offered and applied together, so a pane never filters by a
+  // choice it has no control for.
+  const cqDxApplies = hideExcludedCountries && myCall !== undefined
+  const cqDx = useCqDxHome()
+  const homeEntity = useHomeEntity(cqDxApplies ? myCall : undefined)
+  const cqDxMode = cqDxApplies ? cqDx.mode : 'show'
+  // What the open row's menu is told: one object per answer, so a row's memo holds.
+  const cqDxMenu = useMemo(() => (cqDxApplies ? { entity: homeEntity } : undefined), [cqDxApplies, homeEntity])
 
   const ignores = ignoredCalls ?? NO_IGNORES
   // The period the separators, the time column and the search date rows by (see the `periodSecs` prop).
@@ -557,7 +574,10 @@ export function OperateDecodes({
                 },
                 hiddenEntities,
               ),
-          ),
+          )
+          // #618 — hide, or keep only, CQ DX from my own entity. Display only; my own rows, a
+          // message to me and the station mid-QSO always stay.
+          .filter((d) => !isHiddenByCqDxHome(d, cqDxMode, homeEntity, [partnerCall, selectedCall])),
         sort,
       ),
     // `histVersion` stands for `hist.entries()`: equal versions mean equal entries.
@@ -565,6 +585,7 @@ export function OperateDecodes({
     [
       hist, histVersion, filter, rxOffsetHz, hideB4, hideB4Scope, hideBlocked, ignores,
       partnerCall, hideConfirmed, hideCalls.entries, hideCalls.scoped, band, hiddenEntities, selectedCall, sort,
+      cqDxMode, homeEntity,
     ],
   )
   // The search ANDs with all of the above and is applied last, so `kept` is exactly what the box
@@ -864,6 +885,24 @@ export function OperateDecodes({
           testId="od-hidden"
         />
       )}
+      {/* #618 — the CQ DX choice says it is on, beside the country chip and in its shape, with the
+          one-click way back. Only while it can act: with no entity known, nothing is hidden. */}
+      {cqDxMode !== 'show' && homeEntity && (
+        <span className="country-hidden-chip" data-testid="od-cqdx-home">
+          {cqDxMode === 'hide'
+            ? t('operate.decodes.cqDxHome.hidden', { country: homeEntity })
+            : t('operate.decodes.cqDxHome.only', { country: homeEntity })}
+          <button
+            type="button"
+            className="country-hidden-clear"
+            aria-label={t('operate.decodes.cqDxHome.clear.aria')}
+            title={t('operate.decodes.cqDxHome.clear.title')}
+            onClick={() => cqDx.setMode('show')}
+          >
+            {t('hideCountries.clear.label')}
+          </button>
+        </span>
+      )}
       {harqRescues > 0 && (
         <span
           className="harq-chip"
@@ -1121,6 +1160,7 @@ export function OperateDecodes({
                 actions={rowActions}
                 watchColor={watchOf({ call: d.from, entity: d.country, grid: d.grid })?.color}
                 menuOpen={menu?.id === d.id}
+                cqDxHome={menu?.id === d.id ? cqDxMenu : undefined}
                 signalOrder={signalOrder}
               />
             </Fragment>
@@ -1171,6 +1211,9 @@ interface DecodeRowViewProps {
   watchColor?: WatchColor
   /** #346 — this row's menu is open: the row draws its anchor. */
   menuOpen?: boolean
+  /** #618 — what the open menu offers for "CQ DX from my country" (CallRowMenu `cqDxHome`); set
+   *  only on the row whose menu is open. */
+  cqDxHome?: { entity: string | null }
 }
 
 /**
@@ -1195,6 +1238,7 @@ const DecodeRowView = memo(function DecodeRowView({
   actions,
   watchColor,
   menuOpen,
+  cqDxHome,
   signalOrder,
 }: DecodeRowViewProps) {
   const hlStyle = hlEntry
@@ -1303,7 +1347,7 @@ const DecodeRowView = memo(function DecodeRowView({
         <span className="decode-freq">{Math.round(d.freqHz)}</span>
         <span className="decode-msg" title={d.country ? `${d.message} · ${d.country}` : d.message}>
           {menuOpen && d.from && (
-            <CallRowMenu call={d.from} band={d.heard?.band ?? band} country={d.country} onClose={actions.closeMenu} />
+            <CallRowMenu call={d.from} band={d.heard?.band ?? band} country={d.country} cqDxHome={cqDxHome} onClose={actions.closeMenu} />
           )}
           {d.message}
           {/* WSJT-X AP / low-confidence markers: dim trailing annotations.

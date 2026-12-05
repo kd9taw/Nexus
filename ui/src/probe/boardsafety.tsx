@@ -143,7 +143,7 @@ const radio = {
 publishFtSlices({
   decodes: {
     decodes: [{ from: 'K1CW', snr: -8, dtSec: 0.2, freqHz: 1500, message: 'CQ K1CW FN42', isCq: true, directedToMe: false, worked: false, grid: 'FN42', tier: 'FT8', rv: 1 } as unknown as DecodeRow],
-    slot: 0, rxOffsetHz: 1500, band: '20m', tier: 'FT8', periodSecs: 15, clockOffsetMs: 0, harqRescues: 0, clearTick: 0, rxFreqClearTick: 0, myGrid: 'EN52',
+    slot: 0, rxOffsetHz: 1500, band: '20m', tier: 'FT8', periodSecs: 15, clockOffsetMs: 0, harqRescues: 0, clearTick: 0, rxFreqClearTick: 0, myGrid: 'EN52', myCall: '',
   },
   roster: { stations: [STATION], slot: 0, band: '20m', tier: 'FT8', myGrid: 'EN52', workingCall: null },
   qso: null,
