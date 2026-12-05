@@ -65,9 +65,12 @@ const COMMENTS = [
   '', 'TNX QSO 73', 'CQ TEST', 'Loud on the long path, QSB',
 ]
 
-const SPOTS = Array.from({ length: 64 }, (_, i) => {
+// `?n=<count>`: a feed of that many spots (64 otherwise), the calls past the 64th made unique with a portable
+// suffix: the twenty minutes of a busy band, for the probe's step that scrolls a long board to its end.
+const SPOTS = Array.from({ length: Number(params.get('n')) || 64 }, (_, i) => {
   const [band, base, mode, submode] = CHANNELS[i % CHANNELS.length]
-  const [call, entity, us] = STATIONS[i % STATIONS.length]
+  const [home, entity, us] = STATIONS[i % STATIONS.length]
+  const call = i < 64 ? home : `${home}/${Math.floor(i / 64)}`
   const worked = i % 9 === 4
   return {
     call,

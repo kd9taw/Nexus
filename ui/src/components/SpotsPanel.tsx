@@ -7,7 +7,7 @@
 // string comes from the catalog; a hardcoded one fails CI. What does NOT come from it: every
 // value a row prints (callsign, spotter, entity, US state, band, mode/submode, frequency,
 // comment) and the age column below — all data and measurement, invariant in every locale.
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSessionState } from '../useSessionState'
 import { useRememberedList } from '../useRememberedList'
@@ -23,6 +23,8 @@ import { FilterSearch, PrivilegesChip, StateChips } from './SharedFilterChips'
 import { HideCallsPicker } from './HideCallsPicker'
 import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hideCalls'
 import { t } from '../i18n'
+import { useLocale } from '../i18n/useLocale'
+import { quietlyEqual } from '../keepAliveProps'
 import { BandFilterChips } from './BandFilterChips'
 import { spotMarkWords, spotMultTag, useContestSpotMarker } from '../features/contestSpotMarks'
 import { useWatchMatch } from '../watchlist'
@@ -230,7 +232,24 @@ function adoptPopOutFilters(): void {
   }
 }
 
-export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, onPopOut, myGrid = '', needAlerts, pane, fieldDay, spotMe, poppedOut, section }: SpotsPanelProps) {
+/** The rows a board draws before it is scrolled (a pane shows a few dozen; the Spots view at 4K under a hundred),
+ *  and how many more each time the list is scrolled to the end of what is drawn (see `drawnMax`). */
+const SPOTS_FIRST_ROWS = 200
+const SPOTS_MORE_ROWS = 200
+
+/**
+ * The board, drawn again only when what it was handed changed in VALUE. Every host builds `pane` and `spotMe`
+ * afresh on each render, and on an operating screen the host renders on every 300 ms snapshot poll (twice, on a
+ * board: the cockpit, then its frame's store), so a plain component redrew every row each time: with the 20-minute
+ * feed's two thousand spots that was the whole main thread, and the waterfall beside it lost its rows (#611). The
+ * board's own state, its stores and its context still draw it as before; only a host's render that changed nothing
+ * it was given is skipped. Handlers compare by identity (keepAliveProps `quietlyEqual`).
+ */
+export const SpotsPanel = memo(SpotsPanelView, quietlyEqual)
+
+function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPopOut, myGrid = '', needAlerts, pane, fieldDay, spotMe, poppedOut, section }: SpotsPanelProps) {
+  // Drawn again when the language changes: a host's render no longer reaches it (the memo above).
+  useLocale()
   const marker = useContestSpotMarker(fieldDay)
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
   const callMenu = useCallMenu()
@@ -477,6 +496,27 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
     })
     return { rows: filtered, workedHidden: worked, bandCounts: facet }
   }, [spots, allowModes, hiddenModes, shownModes, shownBands, states, spotterConts, spotterEntities, sort, query, licensedOnly, localOnly, hideWorked, workedWindow, needsByCall, watchOf, hides.entries, hides.scoped])
+
+  // THE ROWS ARE DRAWN AS THEY ARE SCROLLED TO (#611). The feed keeps twenty minutes of spots, thousands on a
+  // busy band, and every row drawn is a few dozen elements the page carries on every frame. So the board draws
+  // the first rows and a marker after them, and each time the marker comes within reach of sight (the list
+  // scrolled down to it, or a board taller than what is drawn) it draws the next rows. Every row is still one
+  // scroll away; the count in the head is still all of them. Without an IntersectionObserver (jsdom) every row
+  // is drawn, as before.
+  const [drawnMax, setDrawnMax] = useState(SPOTS_FIRST_ROWS)
+  const capped = typeof IntersectionObserver !== 'undefined' && rows.length > drawnMax
+  const drawnRows = capped ? rows.slice(0, drawnMax) : rows
+  const moreRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = moreRef.current
+    if (!capped || !el) return
+    // Observed afresh after every step, so a marker still within reach after one draws the next at once.
+    const io = new IntersectionObserver((seen) => {
+      if (seen.some((e) => e.isIntersecting)) setDrawnMax((n) => n + SPOTS_MORE_ROWS)
+    }, { rootMargin: '600px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [capped, drawnMax])
 
   // How many rows the locality filter is holding back RIGHT NOW — the honest half of a filter
   // that is on by default. Counted against everything else the operator has chosen, so it says
@@ -728,7 +768,7 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
                 : t('spots.empty')}
           </div>
         ) : (
-          rows.map((s) => {
+          drawnRows.map((s) => {
             const canQsy = knownBands.has(s.band)
             // Worked inside the window the chip is set to — so the badge below answers for the
             // rows Hide worked would drop, and says nothing about a contact from last month.
@@ -872,6 +912,7 @@ export function SpotsPanel({ spots, bandPlan, selectedCall, onSelect, onWork, on
             )
           })
         )}
+        {capped && <div ref={moreRef} className="sp-more" aria-hidden="true" />}
       </div>
       {/* The row Spot popup — one instance for the board, seeded from whichever row's
           button was pressed (SpotDialog re-seeds each time `open` goes true). Portals out, so it
