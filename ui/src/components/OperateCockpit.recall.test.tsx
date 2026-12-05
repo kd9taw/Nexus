@@ -414,6 +414,15 @@ describe('the FT cockpit shows the callsign card for the selected station (#168)
     expect(c.querySelector('.recall-log-list')!.textContent).toContain('40m FT8')
   })
 
+  it('follows the station a running contest is working, as it follows a QSO’s', async () => {
+    // A contest's sequencer works its callers in the contest, where the snapshot has no `qso`:
+    // the station it took from a CQ by itself is `fieldDay.dxcall`. Reading `qso` alone left the
+    // card blank through a contest run, and filled it only for a station clicked by hand.
+    renderCockpit(null, 'classic', null, { ...fdWithRule(true), dxcall: 'W1ABC' })
+    const c = await card()
+    expect(c.textContent).toContain('W1ABC')
+  })
+
   it('lets an explicit click WIN over the station being worked', async () => {
     // The other half, and the reason this is an ordered fallback rather than a merge: a
     // click means "show me this one", and it must not be yanked back to the sequencer's

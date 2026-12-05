@@ -727,7 +727,9 @@ export function OperateCockpit({
   // Same field the roster highlights as `workingCall`, so the two can never disagree
   // about who is being worked.
   // #204: the card's own "Calling …" pick (`cardCall`) leads, until the selection changes.
-  const recallCall = cardCall || selectedCall || snap.qso?.dxcall || null
+  // In a contest the sequencer's station is `fieldDay.dxcall`: a contest has no `qso`, so the
+  // caller its run took by itself left the card blank, filled only by a click.
+  const recallCall = cardCall || selectedCall || snap.qso?.dxcall || snap.fieldDay?.dxcall || null
   // #204 — what F4 / Clear actually empties. `dismissedCall` holds the call the operator
   // dismissed; the card reappears by itself as soon as `recallCall` names a DIFFERENT station,
   // so a clear never outlives the thing it cleared. The ref exists so `clearDx` (created once)
@@ -1471,7 +1473,7 @@ export function OperateCockpit({
             band={snap.radio.band}
             feedMode={tier}
             selectedCall={selectedCall}
-            workingCall={snap.qso?.dxcall ?? null}
+            workingCall={snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null}
             onSelect={handleSelectStation}
             onCall={onCall}
             ignoredCalls={ignored}
@@ -2497,7 +2499,7 @@ export function OperateCockpit({
                     // `selectedCall` — App binds that to `activePeer`, which is the Tempo CHAT
                     // peer and is null throughout an FT8 session, so the roster had nothing to
                     // highlight and #16 was reported.
-                    workingCall={snap.qso?.dxcall ?? null}
+                    workingCall={snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null}
                     onSelect={handleSelectStation}
                     onCall={onCall}
                     ignoredCalls={ignored}
