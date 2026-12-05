@@ -21908,6 +21908,31 @@ body.pane-dragging {
   min-width: 30px;
   text-align: right;
 }
+/* FT's Drive − / + (CockpitPower `steps`, #626): one percent on screen a press. Their own width, beside the readout. */
+.cockpit-pwr-steps {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+.cockpit-pwr-steps > button {
+  min-width: 22px;
+  padding: 1px var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.cockpit-pwr-steps > button:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--accent);
+}
+.cockpit-pwr-steps > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 
 /* "Decode" button — re-run the decoder over the last period (F6). Sits in the
    cockpit-meta strip alongside the DF fields; compact like the cockpit-cat pill. */

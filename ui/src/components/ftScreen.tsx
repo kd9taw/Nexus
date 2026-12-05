@@ -47,7 +47,8 @@ export function FtFrameStrip({ render }: { render: (metersInDock: boolean) => Re
 /** DRIVE AND THE AMPLIFIER, at the head of FT's meters cell (the strip's from md, the dock's below): the header's own
  *  slider and amplifier strip, on the same handler (`onSetTxLevel`, App's) and the same square law, the amplifier's
  *  buttons locked on the ON AIR sign's answer as in the header. Drawn nothing for the amplifier where none is
- *  configured. Configuration on the transmit path: Drive sets the transmit level; nothing here keys or stops. */
+ *  configured. Drive alone takes − / + for one-percent steps (#626). Configuration on the transmit path: Drive sets the
+ *  transmit level; nothing here keys or stops. */
 export function FtPower({ radio, onSetTxLevel }: { radio: RadioStatus; onSetTxLevel: (level: number) => void }) {
   return (
     <>
@@ -59,6 +60,7 @@ export function FtPower({ radio, onSetTxLevel }: { radio: RadioStatus; onSetTxLe
           onChange: onSetTxLevel,
           label: t('operate.header.power.label'),
           title: t('operate.header.power.title'),
+          steps: true,
         }}
       />
     </>
