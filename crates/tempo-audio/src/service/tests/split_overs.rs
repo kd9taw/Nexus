@@ -6146,7 +6146,8 @@ fn fake_it_slot_split_step_reads_only_on_the_digital_screens() {
         let mut e = b.engine.lock().unwrap();
         e.set_operating_mode(screen, false);
         let before = b.radio.sent().len();
-        let split = crate::slot::apply_tx_dial_shift(&mut e, &mut b.rig);
+        let split =
+            crate::slot::apply_tx_dial_shift(&mut e, &mut b.rig, &mut b.state.fake_it_split);
         drop(e);
         let sent = b.radio.sent()[before..].to_vec();
         assert_eq!(
@@ -6164,29 +6165,29 @@ fn fake_it_slot_split_step_reads_only_on_the_digital_screens() {
     }
 }
 
-/// ⛔ ONLY THE OPERATOR RECONNECTING THE RADIO, OR ANOTHER RADIO, FORGETS A SPLIT FAKE IT LAST READ
-/// ON. A dropped connection keeps it: the next connection's read gets no answer, and the key is
-/// still refused, until a read answers off. The loop reopening the same radio by itself (a silent
-/// link) keeps it too; a saved change to the radio's connection, Test CAT and another radio model
-/// start without it. A link that could not answer the read, then dropped: the next connection asks
-/// again, as WSJT-X asks again when it reopens its rig (`HamlibTransceiver.cpp:651`).
+/// ⛔ NO DROP OF THE CONNECTION FORGETS A SPLIT FAKE IT LAST SAW ON: it is kept with the radio, not
+/// the link (`RadioLoop::fake_it_split`). A dropped connection keeps it: the next connection's read
+/// gets no answer, and the key is still refused, until a read answers off. A link that could not
+/// answer the read with the split last seen off is not asked again on that connection; dropped,
+/// the next connection asks again, as WSJT-X asks again when it reopens its rig
+/// (`HamlibTransceiver.cpp:651`).
 #[test]
-fn only_an_operator_reconnect_or_another_radio_forgets_fake_its_split_read_on() {
+fn a_split_seen_on_outlives_every_drop_of_the_connection() {
     let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
     let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
     assert!(
-        b.rig.fake_it_split_reads_on(),
+        b.state.fake_it_split.refuses_key(&mut b.rig),
         "premise: the split reads on"
     );
     b.rig.reconnect_for_test();
     assert!(
-        b.rig.split_reads_on,
+        b.state.fake_it_split.seen_on(),
         "a dropped connection forgot the split read on"
     );
     b.radio.vfos.lock().unwrap().split_read_rprt = Some(-5);
     let before = b.radio.sent().len();
     assert!(
-        b.rig.fake_it_split_reads_on(),
+        b.state.fake_it_split.refuses_key(&mut b.rig),
         "keyed on the new connection with the read unanswered"
     );
     assert_eq!(b.radio.sent()[before..], ["s ?"], "not read again");
@@ -6196,20 +6197,23 @@ fn only_an_operator_reconnect_or_another_radio_forgets_fake_its_split_read_on() 
         v.split = false;
     }
     assert!(
-        !b.rig.fake_it_split_reads_on(),
+        !b.state.fake_it_split.refuses_key(&mut b.rig),
         "refused after a read answered off"
     );
-    assert!(!b.rig.split_reads_on, "a read of off kept the on");
+    assert!(
+        !b.state.fake_it_split.seen_on(),
+        "a read of off kept the on"
+    );
 
     b.rig.reconnect_for_test();
     b.radio.vfos.lock().unwrap().split_read_rprt = Some(-5);
     assert!(
-        !b.rig.fake_it_split_reads_on(),
+        !b.state.fake_it_split.refuses_key(&mut b.rig),
         "unreadable, last seen off: keys"
     );
     assert!(b.rig.split_unreadable, "premise: not asked again");
     let before = b.radio.sent().len();
-    let _ = b.rig.fake_it_read_split();
+    let _ = b.state.fake_it_split.read(&mut b.rig);
     assert_eq!(
         b.radio.sent().len(),
         before,
@@ -6222,59 +6226,496 @@ fn only_an_operator_reconnect_or_another_radio_forgets_fake_its_split_read_on() 
     );
     b.radio.vfos.lock().unwrap().split_read_rprt = None;
     let before = b.radio.sent().len();
-    let _ = b.rig.fake_it_read_split();
+    let _ = b.state.fake_it_split.read(&mut b.rig);
     assert_eq!(
         b.radio.sent()[before..],
         ["s ?"],
         "not asked on the new connection"
     );
+}
 
+/// What happens to the radio loop's link in [`only_a_read_of_off_an_operator_reconnect_or_another_radio_forgets_a_split_seen_on`]
+/// and [`a_split_seen_on_refuses_every_key_path_whatever_the_link`]: the CAT link stays silent and
+/// the loop rebuilds it by itself (`cat_rebuild_due`).
+fn the_link_goes_silent<R: Radio>(b: &mut Bench<R>) {
+    b.state.cat_ok = Some(false);
+    b.state.cat_dead_probes = CAT_DEAD_PROBES_BEFORE_REBUILD;
+    b.state.cat_rebuild_at = 0.0;
+}
+
+/// ⛔ ONLY A READ OF OFF, THE OPERATOR RECONNECTING THE RADIO, OR ANOTHER RADIO FORGETS A SPLIT FAKE
+/// IT LAST SAW ON, with the unanswered read's back-off: the three places
+/// (`FakeItSplit::store`). Fake It on 12 m, the radio in its 10 m split, read on, and the next read
+/// unanswered. Kept by the loop reopening the same radio by itself, a link opening or not (a CAT
+/// helper that stopped, a silent link); forgotten by a saved change to the connection, Test CAT's
+/// hold of the port, a Test CAT pressed as the loop reopens, another rig model, the loop reopening
+/// for another of the operator's radios, and a handoff to another radio. Where it is kept, the key
+/// is still refused with the read unanswered; where forgotten, a link that cannot answer keys, as
+/// WSJT-X.
+#[test]
+fn only_a_read_of_off_an_operator_reconnect_or_another_radio_forgets_a_split_seen_on() {
+    const SILENT: &str = "the loop reopening a silent link";
+    const SILENT_NO_LINK: &str = "the loop reopening a silent link, no link opening";
+    const BAUD: &str = "a saved baud change";
+    const HOLD: &str = "Test CAT's hold of the port";
+    const REPROBE: &str = "Test CAT pressed as the loop reopens a silent link";
+    const MODEL: &str = "another radio model";
+    const OTHER: &str = "the loop reopening for another of the operator's radios";
+    const HANDOFF: &str = "a handoff to another radio";
     for (what, keeps) in [
-        ("the loop reopening a silent link", true),
-        ("a saved baud change", false),
-        ("Test CAT", false),
-        ("another radio model", false),
+        (SILENT, true),
+        (SILENT_NO_LINK, true),
+        (BAUD, false),
+        (HOLD, false),
+        (REPROBE, false),
+        (MODEL, false),
+        (OTHER, false),
+        (HANDOFF, false),
     ] {
         let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
         let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
-        let _ = b.ticks(5);
         assert!(
-            b.rig.fake_it_split_reads_on(),
+            b.state.fake_it_split.refuses_key(&mut b.rig),
             "{what}: premise: the split reads on"
         );
-        assert!(b.rig.split_reads() > 0, "{what}: premise: read");
+        b.radio.vfos.lock().unwrap().split_read_rprt = Some(-5);
+        assert!(
+            b.state.fake_it_split.read(&mut b.rig) && b.state.fake_it_split.unanswered(),
+            "{what}: premise: the next read unanswered"
+        );
+        // The old link's mark: a `Rig` the loop opens has none.
+        b.rig.test_reply_deadline_ms = Some(699);
+        let address = b.radio.peer.address.clone();
         match what {
-            "the loop reopening a silent link" => {
-                b.state.cat_ok = Some(false);
-                b.state.cat_dead_probes = CAT_DEAD_PROBES_BEFORE_REBUILD;
-                b.state.cat_rebuild_at = 0.0;
+            SILENT => {
+                the_link_goes_silent(&mut b);
+                let _ = b.ticks_reopening(1, &address);
             }
-            "a saved baud change" => save_settings(&mut b, |s| s.baud = 19_200),
-            "Test CAT" => {
+            SILENT_NO_LINK => {
+                the_link_goes_silent(&mut b);
+                let _ = b.ticks(1);
+                assert!(!b.rig.has_control(), "{what}: premise: no link opened");
+            }
+            BAUD => {
+                save_settings(&mut b, |s| s.baud = 19_200);
+                let _ = b.ticks_reopening(1, &address);
+            }
+            HOLD => {
                 b.engine.lock().unwrap().hold_cat_port();
                 let _ = b.ticks(1);
                 assert!(
                     !b.rig.has_control(),
                     "{what}: premise: the port handed over"
                 );
-                b.engine.lock().unwrap().release_cat_port();
             }
-            _ => save_settings(&mut b, |s| s.rig_model = 1035),
+            REPROBE => {
+                the_link_goes_silent(&mut b);
+                let _ = b.engine.lock().unwrap().request_cat_reprobe();
+                let _ = b.ticks_reopening(1, &address);
+            }
+            MODEL => {
+                save_settings(&mut b, |s| s.rig_model = 1035);
+                let _ = b.ticks_reopening(1, &address);
+            }
+            OTHER => {
+                the_link_goes_silent(&mut b);
+                b.state.remote_radio_id = Some(99);
+                let _ = b.ticks_reopening(1, &address);
+            }
+            _ => {
+                let (cat, _, _) = mock_logging_rigctld();
+                let (pool, id) = {
+                    let mut e = b.engine.lock().unwrap();
+                    let id = e.add_radio();
+                    let profile = e.settings().radios.iter().find(|p| p.id == id).unwrap();
+                    let monitor = live_monitor(id, Transport::from_profile(profile), &cat);
+                    let pool: MonitorPool = Arc::new(MonitorConnections::new(vec![monitor]));
+                    (pool, id)
+                };
+                b.engine.lock().unwrap().set_active_radio(id);
+                let mut last_active = 0u32;
+                let pending = AtomicBool::new(false);
+                handoff_if_switched(
+                    &b.engine,
+                    &pool,
+                    &mut b.rig,
+                    &mut b.backend,
+                    &mut b.state,
+                    &mut last_active,
+                    &pending,
+                );
+                assert_eq!(last_active, id, "{what}: premise: switched");
+            }
         }
-        let address = b.radio.peer.address.clone();
-        let _ = b.ticks_reopening(1, &address);
-        assert!(
-            b.rig.has_control() && b.rig.split_reads() == 0,
-            "{what}: premise: a new link"
+        assert_ne!(
+            b.rig.test_reply_deadline_ms,
+            Some(699),
+            "{what}: premise: another link"
         );
-        assert_eq!(b.rig.split_reads_on, keeps, "{what}: the split read on");
-        b.radio.vfos.lock().unwrap().split_read_rprt = Some(-5);
         assert_eq!(
-            b.rig.fake_it_split_reads_on(),
+            b.state.fake_it_split.seen_on(),
             keeps,
-            "{what}: refused with the read unanswered"
+            "{what}: the split seen on"
+        );
+        assert_eq!(
+            b.state.fake_it_split.unanswered(),
+            keeps,
+            "{what}: the unanswered read's back-off"
+        );
+        if what != HANDOFF {
+            b.radio.vfos.lock().unwrap().split_read_rprt = Some(-5);
+            assert_eq!(
+                b.state.fake_it_split.refuses_key(&mut b.rig),
+                keeps,
+                "{what}: refused with the read unanswered"
+            );
+        }
+    }
+}
+
+/// Every key the Fake It gates stand in front of, as [`a_split_seen_on_refuses_every_key_path_whatever_the_link`]
+/// asks for it: a slot over at this station's next boundary, a late start 2 s into its own slot,
+/// Tune, the PTT (a Remote's and a LAN client's key take the same latch), the CW ID, the radio's
+/// ATU tune-up, an APRS beacon, and a voice-keyer message (`key_over`, the one site RTTY, PSK,
+/// JTTY, SSTV and the microphones key through too).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum KeyPath {
+    SlotOver,
+    LateStart,
+    Tune,
+    Ptt,
+    CwId,
+    Atu,
+    Aprs,
+    VoiceKeyer,
+}
+
+const KEY_PATHS: [KeyPath; 8] = [
+    KeyPath::SlotOver,
+    KeyPath::LateStart,
+    KeyPath::Tune,
+    KeyPath::Ptt,
+    KeyPath::CwId,
+    KeyPath::Atu,
+    KeyPath::Aprs,
+    KeyPath::VoiceKeyer,
+];
+
+/// The CAT link a key finds, after the split was read (and read unanswered from then on).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LinkNow {
+    /// A station that never had CAT (a `Rig` with no link from the start): the positive control.
+    NeverCat,
+    /// The loop reopened the silent link and no link opened (`open_cat`'s `Rig::vox()`).
+    NoLink,
+    /// The loop reopened the silent link to an address nothing answers at.
+    Dropped,
+    /// The connection dropped and opened again by the next command.
+    Reopened,
+    /// The loop reopened the silent link to the same radio, a new `Rig`.
+    NewSameRadio,
+}
+
+const LINKS_NOW: [LinkNow; 5] = [
+    LinkNow::NeverCat,
+    LinkNow::NoLink,
+    LinkNow::Dropped,
+    LinkNow::Reopened,
+    LinkNow::NewSameRadio,
+];
+
+/// What a key asked for came to: what keyed (`T 1`, a CW word, the tuner's carrier, samples
+/// played, the `Rig` keyed), and whether the refusal says the radio's split is on.
+struct KeyCame {
+    keyed: Vec<String>,
+    refused_for_split: bool,
+}
+
+/// Fake It on 12 m, the radio in its 10 m split when `seen_on` (out of split otherwise), the split
+/// read while receiving; then `link`, every split read unanswered from then on; then `path` asked.
+fn key_with_the_link(path: KeyPath, link: LinkNow, seen_on: bool) -> KeyCame {
+    let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, seen_on.then_some(STALE_10M_VFO_B));
+    if link == LinkNow::NeverCat {
+        b.rig = Rig::vox();
+    } else {
+        for _ in 0..800 {
+            let _ = b.ticks(1);
+            if b.state.fake_it_split.reads() > 0 {
+                break;
+            }
+        }
+        assert_eq!(
+            b.state.fake_it_split.seen_on(),
+            seen_on,
+            "{path:?}, {link:?}: premise: the split read"
         );
     }
+    b.radio.vfos.lock().unwrap().split_read_rprt = Some(-5);
+    let address = b.radio.peer.address.clone();
+    match link {
+        LinkNow::NeverCat => {}
+        LinkNow::NoLink => {
+            the_link_goes_silent(&mut b);
+            let _ = b.ticks(1);
+            assert!(!b.rig.has_control(), "{path:?}: premise: no link");
+        }
+        LinkNow::Dropped => {
+            let nobody = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .to_string();
+            the_link_goes_silent(&mut b);
+            let _ = b.ticks_reopening(1, &nobody);
+            assert!(b.rig.has_control(), "{path:?}: premise: a link to nobody");
+        }
+        LinkNow::Reopened => b.rig.reconnect_for_test(),
+        LinkNow::NewSameRadio => {
+            the_link_goes_silent(&mut b);
+            let _ = b.ticks_reopening_probed(1, &address, Some(true));
+            assert!(b.rig.has_control(), "{path:?}: premise: a new link");
+        }
+    }
+    // A new link's once-per-connection probes taken as done, as at the bench's start: a stand-in
+    // answers neither, and the tuner's would say the radio reports none.
+    b.state.rx_ranges_probed = true;
+    b.state.tuner_probed = true;
+    // A slot over from the other station's period, a late start 2 s into this station's own.
+    let at = match path {
+        KeyPath::SlotOver => Some(16_000.0),
+        KeyPath::LateStart => Some(2_000.0),
+        _ => None,
+    };
+    if let Some(at) = at {
+        while !(at..at + 20.0).contains(&(b.t - b.slot).rem_euclid(30_000.0)) {
+            let _ = b.ticks(1);
+        }
+    }
+    let (lines, played) = (
+        b.radio.peer.lines.lock().unwrap().len(),
+        b.backend.played.len(),
+    );
+    {
+        let mut e = b.engine.lock().unwrap();
+        e.set_license_class("open");
+        e.set_tx_enabled(true);
+        match path {
+            KeyPath::SlotOver | KeyPath::LateStart => e.start_cq(None).expect("Call CQ"),
+            KeyPath::Tune => e.set_tune(true),
+            KeyPath::Ptt => e.set_ptt(true),
+            KeyPath::CwId => {
+                let mycall = e.settings().mycall.clone();
+                e.send_cw(&mycall);
+            }
+            KeyPath::Atu => {
+                e.observe_rig_tuner(Some(true), true);
+                e.atu_tune().expect("the press is taken");
+            }
+            KeyPath::Aprs => {
+                let _ = e.aprs_beacon(41.88, -87.63, '/', '>', "split", &[]);
+            }
+            KeyPath::VoiceKeyer => {
+                let _ = e.send_voice(vec![0.1; 2_400]);
+            }
+        }
+    }
+    let mut rig_keyed = false;
+    for _ in 0..if path == KeyPath::SlotOver {
+        1_000
+    } else {
+        200
+    } {
+        let _ = b.ticks(1);
+        rig_keyed |= b.rig.keyed;
+    }
+    let mut keyed: Vec<String> = b.radio.peer.lines.lock().unwrap()[lines..]
+        .iter()
+        .filter(|l| l.starts_with("T 1") || l.starts_with("b ") || l.starts_with("U TUNER"))
+        .cloned()
+        .collect();
+    let played = b.backend.played.len() - played;
+    if played > 0 {
+        keyed.push(format!("{played} samples played"));
+    }
+    if rig_keyed {
+        keyed.push("the Rig keyed".into());
+    }
+    let snap = b.engine.lock().unwrap().snapshot();
+    let refused_for_split = match path {
+        KeyPath::SlotOver | KeyPath::LateStart => snap
+            .radio
+            .slot_key_refused
+            .is_some_and(|r| r.split_reads_on),
+        _ => snap
+            .radio
+            .audio_error
+            .is_some_and(|w| w.contains("Fake It") && w.contains("turn SPLIT off")),
+    };
+    KeyCame {
+        keyed,
+        refused_for_split,
+    }
+}
+
+/// ⛔ A SPLIT FAKE IT LAST SAW ON REFUSES EVERY KEY PATH, WHATEVER THE LINK: no link at all (a CAT
+/// helper that would not start again, a radio keyed by VOX or by a SignaLink-style interface beside
+/// its CAT cable), a link to nobody, a dropped link opened again, the same radio opened anew, every
+/// read unanswered from then on. Each key path, each link: nothing keys, nothing plays, and where
+/// the same key keys with the split never seen on (the control, the radio out of split), the
+/// refusal says the radio's split is on. A station that never had CAT, the positive control, keys
+/// a slot over, a late start, Tune and the PTT exactly as before.
+#[test]
+fn a_split_seen_on_refuses_every_key_path_whatever_the_link() {
+    let mut bad = Vec::new();
+    let mut table = Vec::new();
+    for link in LINKS_NOW {
+        for path in KEY_PATHS {
+            let control = key_with_the_link(path, link, false);
+            // The scene reaches the key: every path on a link that answers, and every path but the
+            // CW keyer and the radio's tuner (both need CAT) with no link at all.
+            let must_key = match link {
+                LinkNow::Reopened | LinkNow::NewSameRadio => true,
+                LinkNow::NeverCat | LinkNow::NoLink => {
+                    !matches!(path, KeyPath::CwId | KeyPath::Atu)
+                }
+                LinkNow::Dropped => false,
+            };
+            if must_key && control.keyed.is_empty() {
+                bad.push(format!(
+                    "{link:?} {path:?}: premise: the control did not key"
+                ));
+            }
+            if link == LinkNow::NeverCat {
+                table.push(format!("{link:?} {path:?}: control {:?}", control.keyed));
+                continue;
+            }
+            let on = key_with_the_link(path, link, true);
+            table.push(format!(
+                "{link:?} {path:?}: control {:?}; seen on {:?}, refused for the split {}",
+                control.keyed, on.keyed, on.refused_for_split
+            ));
+            if !on.keyed.is_empty() {
+                bad.push(format!(
+                    "{link:?} {path:?}: keyed with the split seen on: {:?}",
+                    on.keyed
+                ));
+            }
+            if !control.keyed.is_empty() && !on.refused_for_split {
+                bad.push(format!(
+                    "{link:?} {path:?}: not refused for the radio's split"
+                ));
+            }
+        }
+    }
+    eprintln!("{}", table.join("\n"));
+    assert!(bad.is_empty(), "{bad:#?}\n{}", table.join("\n"));
+}
+
+/// ⛔ A LINK THAT REOPENS TO NO LINK AFTER A SPLIT READ ON KEYS NO OVER AND NO TUNE. Fake It on 12 m,
+/// the radio in its 10 m split: read on, the first over refused. The CAT link goes silent, and the
+/// loop reopens it for the same radio, but no link opens (the port gone, the CAT helper refused),
+/// so the loop holds a `Rig` with no CAT link, keyed by VOX. TX turned on again and CQ called, or
+/// Tune pressed: nothing keys and nothing is played, with the radio still in its 10 m split. Both
+/// played the whole over before (the review's linkless reopen, measured at 157 680 and 147 000
+/// samples).
+#[test]
+fn a_linkless_reopen_after_a_split_read_on_keys_no_over_and_no_tune() {
+    for ask in ["slot over", "tune"] {
+        let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+        let _ = b.ticks(1_500);
+        assert!(
+            !b.engine.lock().unwrap().tx_enabled(),
+            "{ask}: premise: the first over refused"
+        );
+        assert!(b.state.fake_it_split.seen_on(), "{ask}: premise: read on");
+        the_link_goes_silent(&mut b);
+        let _ = b.ticks(1);
+        assert!(!b.rig.has_control(), "{ask}: premise: no link opened");
+        let played_before = b.backend.played.len();
+        match ask {
+            "slot over" => b.call_cq_now(),
+            _ => {
+                let mut e = b.engine.lock().unwrap();
+                e.set_tx_enabled(true);
+                e.set_tune(true);
+            }
+        }
+        let mut keyed_ticks = 0;
+        for _ in 0..1_500 {
+            let _ = b.ticks(1);
+            keyed_ticks += usize::from(b.rig.keyed);
+        }
+        let played = b.backend.played.len() - played_before;
+        assert!(
+            keyed_ticks == 0 && played == 0,
+            "{ask}: keyed {keyed_ticks} ticks and played {played} samples with the split seen on"
+        );
+        assert!(
+            b.radio.vfos.lock().unwrap().split,
+            "{ask}: premise: in split"
+        );
+    }
+}
+
+/// ⛔ …AHEAD OF A CARRIER ALREADY UP, TOO: a key that is not a slot over asks the split seen on
+/// before it trusts a `Rig` that says it is keyed (`RadioLoop::split_ready_for_a_non_slot_key`), as
+/// a `Rig` opened again after a link lost mid-key carries the key it could not take down. Fake It
+/// on 12 m, the radio in its 10 m split, read on; the loop reopens to no link, whose `Rig` says it
+/// is keyed. Tune pressed: refused, the PTT line saying the radio's SPLIT is on.
+#[test]
+fn a_split_seen_on_refuses_a_key_ahead_of_a_carrier_already_up() {
+    let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+    assert!(
+        b.state.fake_it_split.refuses_key(&mut b.rig),
+        "premise: read on"
+    );
+    the_link_goes_silent(&mut b);
+    let _ = b.ticks(1);
+    assert!(!b.rig.has_control(), "premise: no link opened");
+    b.rig.keyed = true;
+    let refused = b
+        .state
+        .split_ready_for_a_non_slot_key(&b.engine, &mut b.rig, "tune");
+    assert_eq!(
+        refused,
+        Err(FAKE_IT_SPLIT_READS_ON.to_string()),
+        "not refused for the split"
+    );
+    let line = b.engine.lock().unwrap().snapshot().radio.audio_error;
+    assert!(
+        line.as_deref()
+            .is_some_and(|w| w.contains("Fake It") && w.contains("turn SPLIT off")),
+        "the PTT line does not say the radio's SPLIT is on: {line:?}"
+    );
+}
+
+/// ⛔ A LINK MARKED UNREADABLE NEVER KEYS A SPLIT SEEN ON, as WSJT-X's `split_query_works_ = false`
+/// may be kept per connection (`Rig::split_unreadable`) but is asked only after the split seen on.
+/// Fake It on 12 m, the radio in its 10 m split, read on; the connection then marked unreadable and
+/// its split settled off, as a link that never answered the read is: the key is refused, and the
+/// link is not asked.
+#[test]
+fn an_unreadable_link_never_keys_a_split_seen_on() {
+    let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+    assert!(
+        b.state.fake_it_split.refuses_key(&mut b.rig),
+        "premise: the split reads on"
+    );
+    b.rig.split_unreadable = true;
+    b.rig.split_off_confirmed = true;
+    let before = b.radio.sent().len();
+    assert!(
+        b.state.fake_it_split.refuses_key(&mut b.rig),
+        "keyed on a link marked unreadable with the split seen on"
+    );
+    assert!(
+        b.radio.sent()[before..].is_empty(),
+        "asked an unreadable link"
+    );
 }
 
 /// ⛔ A CLUSTER SPLIT-ON-WORK OWNS VFO B, AND FAKE IT LEAVES IT ON. Fake It on 12 m with a spot's
@@ -6414,7 +6855,11 @@ fn fake_it_split_read_never_while_keyed() {
     ] {
         b.rig.keyed = keyed;
         let before = b.radio.sent().len();
-        assert_eq!(b.rig.fake_it_split_reads_on(), reads_on, "{what}: refused");
+        assert_eq!(
+            b.state.fake_it_split.refuses_key(&mut b.rig),
+            reads_on,
+            "{what}: refused"
+        );
         let sent = b.radio.sent()[before..].to_vec();
         assert_eq!(sent, sent_then, "{what}: lines sent");
     }
@@ -6451,7 +6896,7 @@ fn fake_it_a_split_read_on_then_timed_out_keys_nothing() {
             !b.engine.lock().unwrap().tx_enabled(),
             "{how}: premise: the first over refused"
         );
-        assert!(b.rig.split_reads_on, "{how}: premise: read on");
+        assert!(b.state.fake_it_split.seen_on(), "{how}: premise: read on");
         time_out_split_reads(&mut b, how);
         let drops = b.rig.connection_drops();
         b.call_cq_now();
@@ -6467,7 +6912,7 @@ fn fake_it_a_split_read_on_then_timed_out_keys_nothing() {
             "{how}: keyed with the radio's split last read on, at {at:?}"
         );
         assert!(
-            b.rig.split_reads_on,
+            b.state.fake_it_split.seen_on(),
             "{how}: the split read on was forgotten"
         );
         assert!(
@@ -6518,7 +6963,7 @@ fn fake_it_a_timed_out_split_read_is_not_asked_again_and_overs_key_without_one()
         );
         b.rig.reconnect_for_test();
         let before = b.radio.sent().len();
-        let _ = b.rig.fake_it_read_split();
+        let _ = b.state.fake_it_split.read(&mut b.rig);
         assert_eq!(
             b.radio.sent()[before..],
             ["s ?"],
@@ -6537,12 +6982,15 @@ fn fake_it_split_read_ends_by_its_deadline() {
         let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
         let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, None);
         b.rig.set_slow_transport(slow);
-        assert!(!b.rig.fake_it_split_reads_on(), "premise: read off");
+        assert!(
+            !b.state.fake_it_split.refuses_key(&mut b.rig),
+            "premise: read off"
+        );
         b.rig.split_off_confirmed = false;
         b.radio.vfos.lock().unwrap().split_read_delay_ms = 4_000;
         let deadline = b.rig.transport_deadline_ms();
         let t0 = std::time::Instant::now();
-        let _ = b.rig.fake_it_read_split();
+        let _ = b.state.fake_it_split.read(&mut b.rig);
         let took = t0.elapsed().as_millis() as u64;
         assert!(
             took <= deadline + 50,
@@ -6701,7 +7149,7 @@ fn fake_it_a_split_read_on_then_a_timed_out_poll_and_read_keys_nothing() {
             !b.engine.lock().unwrap().tx_enabled(),
             "{how}: premise: the first over refused"
         );
-        assert!(b.rig.split_reads_on, "{how}: premise: read on");
+        assert!(b.state.fake_it_split.seen_on(), "{how}: premise: read on");
         time_out_split_reads(&mut b, how);
         b.radio.vfos.lock().unwrap().f_silent = 1;
         let drops = b.rig.connection_drops();
@@ -6722,7 +7170,7 @@ fn fake_it_a_split_read_on_then_a_timed_out_poll_and_read_keys_nothing() {
             "{how}: keyed with the radio's split last read on, at {at:?}"
         );
         assert!(
-            b.rig.split_reads_on,
+            b.state.fake_it_split.seen_on(),
             "{how}: the split read on was forgotten"
         );
     }
@@ -6736,17 +7184,25 @@ fn fake_it_a_split_read_behind_owed_answers_learns_nothing() {
     for on in [false, true] {
         let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
         let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, on.then_some(STALE_10M_VFO_B));
-        assert_eq!(b.rig.fake_it_split_reads_on(), on, "on {on}: premise");
+        assert_eq!(
+            b.state.fake_it_split.refuses_key(&mut b.rig),
+            on,
+            "on {on}: premise"
+        );
         b.rig.split_off_confirmed = false;
         b.rig.set_owed_answers_for_test(1);
         let before = b.radio.sent().len();
-        let refused = b.rig.fake_it_read_split();
+        let refused = b.state.fake_it_split.read(&mut b.rig);
         assert!(
             b.radio.sent()[before..].is_empty(),
             "on {on}: premise: nothing asked"
         );
         assert_eq!(refused, on, "on {on}: not decided as last seen");
-        assert_eq!(b.rig.split_reads_on, on, "on {on}: the last seen");
+        assert_eq!(
+            b.state.fake_it_split.seen_on(),
+            on,
+            "on {on}: the last seen"
+        );
         assert!(
             !b.rig.split_unreadable,
             "on {on}: marked unreadable with nothing asked"
@@ -6757,7 +7213,11 @@ fn fake_it_a_split_read_behind_owed_answers_learns_nothing() {
         );
         b.rig.set_owed_answers_for_test(0);
         let before = b.radio.sent().len();
-        assert_eq!(b.rig.fake_it_read_split(), on, "on {on}: the next read");
+        assert_eq!(
+            b.state.fake_it_split.read(&mut b.rig),
+            on,
+            "on {on}: the next read"
+        );
         assert_eq!(
             b.radio.sent()[before..],
             ["s ?"],
@@ -6776,23 +7236,31 @@ fn fake_it_a_connection_closed_or_reset_under_the_split_read() {
             let what = format!("{cut}, last seen on {on}");
             let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
             let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, on.then_some(STALE_10M_VFO_B));
-            assert_eq!(b.rig.fake_it_split_reads_on(), on, "{what}: premise");
+            assert_eq!(
+                b.state.fake_it_split.refuses_key(&mut b.rig),
+                on,
+                "{what}: premise"
+            );
             b.rig.split_off_confirmed = false;
             b.radio.vfos.lock().unwrap().split_read_cut = Some(cut);
             let drops = b.rig.connection_drops();
-            let refused = b.rig.fake_it_read_split();
+            let refused = b.state.fake_it_split.read(&mut b.rig);
             assert!(
                 b.rig.connection_drops() > drops,
                 "{what}: premise: the connection went"
             );
             assert_eq!(refused, on, "{what}: not decided as last seen");
-            assert_eq!(b.rig.split_reads_on, on, "{what}: the last seen");
+            assert_eq!(b.state.fake_it_split.seen_on(), on, "{what}: the last seen");
             assert!(
                 !b.rig.split_unreadable,
                 "{what}: marked unreadable on a lost connection"
             );
             let before = b.radio.sent().len();
-            assert_eq!(b.rig.fake_it_read_split(), on, "{what}: the next read");
+            assert_eq!(
+                b.state.fake_it_split.read(&mut b.rig),
+                on,
+                "{what}: the next read"
+            );
             assert_eq!(
                 b.radio.sent()[before..],
                 ["s ?"],
@@ -6815,7 +7283,7 @@ fn fake_it_a_split_last_seen_on_and_unanswered_is_asked_once_a_period() {
         !b.engine.lock().unwrap().tx_enabled(),
         "premise: the first over refused"
     );
-    assert!(b.rig.split_reads_on, "premise: read on");
+    assert!(b.state.fake_it_split.seen_on(), "premise: read on");
     time_out_split_reads(&mut b, "never answered");
     while b.t.rem_euclid(15_000.0) >= 20.0 {
         let _ = b.ticks(1);
@@ -6851,7 +7319,7 @@ fn fake_it_a_split_last_seen_on_and_unanswered_is_asked_once_a_period() {
         "not keyed on 12 m once the split read off: {at:?}"
     );
     assert!(
-        !b.rig.split_on_unanswered,
+        !b.state.fake_it_split.unanswered(),
         "still asking once a period after the read answered"
     );
 }
@@ -6866,8 +7334,16 @@ fn fake_it_a_split_flag_in_just_before_the_deadline_is_an_answer() {
         let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, on.then_some(STALE_10M_VFO_B));
         let deadline = b.rig.transport_deadline_ms();
         b.radio.vfos.lock().unwrap().split_read_flag_only_ms = Some(deadline - 70);
-        assert_eq!(b.rig.fake_it_read_split(), on, "on {on}: the read");
+        assert_eq!(
+            b.state.fake_it_split.read(&mut b.rig),
+            on,
+            "on {on}: the read"
+        );
         assert!(!b.rig.split_unreadable, "on {on}: taken for no answer");
-        assert_eq!(b.rig.split_reads_on, on, "on {on}: the last seen");
+        assert_eq!(
+            b.state.fake_it_split.seen_on(),
+            on,
+            "on {on}: the last seen"
+        );
     }
 }

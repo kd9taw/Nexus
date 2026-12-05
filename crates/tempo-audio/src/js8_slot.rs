@@ -444,6 +444,7 @@ mod tests {
         let act = crate::slot::slot_tx_phase(
             eng,
             &mut rig,
+            &mut crate::fake_it_split::FakeItSplit::default(),
             &mut backend,
             &mut rx,
             slot,
