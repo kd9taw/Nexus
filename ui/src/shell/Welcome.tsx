@@ -14,7 +14,7 @@
 // What it guarantees:
 //   · NOTHING IS CHANGED BY READING IT, and nothing in it touches the radio or the transmit latch.
 //     Every button either closes it, opens another screen, or answers a line of block 2 — save one:
-//     the Open Spotting Network step's Continue (OsnStep.tsx, osnStep.ts), which answers that step.
+//     the Open Spotting Network step's Continue (OsnStep.tsx, osnRule.ts), which answers that step.
 //   · THE OPEN SPOTTING NETWORK STEP, where it is due, is a page of its own BEFORE the rest (`osn:
 //     'first'`), or the whole of the dialog (`osn: 'only'`). Its box is ticked as it opens; its
 //     Continue tells AppShell the answer, and only a Continue with the box ticked is a yes. Closed on

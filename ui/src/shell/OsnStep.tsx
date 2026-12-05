@@ -1,5 +1,5 @@
 // THE OPEN SPOTTING NETWORK STEP'S PAGE — what the network is, what taking part sends, and the one box
-// that says yes or no to both settings (osnStep.ts has the rule; Welcome.tsx draws it in its dialog).
+// that says yes or no to both settings (osnRule.ts has the rule; Welcome.tsx draws it in its dialog).
 //
 // The box is ticked as the page opens and stands near its top, before the detail: unticking it is one
 // click on the box or its words, as easy as the Continue in the foot. Nothing here writes anything: the

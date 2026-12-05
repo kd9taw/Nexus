@@ -129,7 +129,7 @@ import { stageRadio } from './features/selfFed/radio'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markWelcomeSeen } from './shell/welcomeRule'
-import { OSN_JOIN } from './shell/osnStep'
+import { OSN_JOIN } from './shell/osnRule'
 import { welcomeChanges } from './shell/welcomeChanges'
 import { StationList, type StationFilter } from './components/StationList'
 import { TempoFrame } from './components/TempoFrame'
@@ -3206,7 +3206,7 @@ function App() {
     if (saved) setSettings(await getSettings())
   }, [])
 
-  // The Open Spotting Network step's yes (shell/osnStep.ts): both settings on, saved over the settings
+  // The Open Spotting Network step's yes (shell/osnRule.ts): both settings on, saved over the settings
   // as the backend holds them (the patch seam), then read back. Only its Continue with the box ticked
   // calls this; a failed save says so, and both stay off.
   const joinOsn = useCallback(async () => {

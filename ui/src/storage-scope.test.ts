@@ -416,7 +416,7 @@ const SHARED = [
   // with it and still read: an install that has `movedSeen` has seen this layout.
   'nexus.shell.welcomeSeen',
   'nexus.shell.movedSeen',
-  // The Open Spotting Network step was answered (shell/osnStep.ts): once per install, apart from the
+  // The Open Spotting Network step was answered (shell/osnRule.ts): once per install, apart from the
   // welcome's mark so it reaches those who closed the welcome before it existed.
   'nexus.shell.osnSeen',
   // The one-time zoom reset on the redesigned layout's first launch was decided (useZoomResetNotice):

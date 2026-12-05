@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// THE OPEN SPOTTING NETWORK STEP (shell/osnStep.ts, shell/OsnStep.tsx): one box, ticked as it opens,
+// THE OPEN SPOTTING NETWORK STEP (shell/osnRule.ts, shell/OsnStep.tsx): one box, ticked as it opens,
 // covering both settings. Nothing is turned on until the operator continues past it with the box
 // ticked; unticked, or closed any other way, nothing is. It is the welcome's first page for an
 // operator updating from 1.25, a dialog of its own for one who already closed the welcome in a 1.26
@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { EN } from '../i18n'
-import { OSN_JOIN, markOsnSeen, osnIdentified, readOsnSeen, shouldOfferOsnStep } from './osnStep'
+import { OSN_JOIN, markOsnSeen, osnIdentified, readOsnSeen, shouldOfferOsnStep } from './osnRule'
 
 interface Chrome {
   mode: string
@@ -85,7 +85,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-describe('the rule (osnStep.ts)', () => {
+describe('the rule (osnRule.ts)', () => {
   it('asks once, only with a callsign and a four-character locator, and never over operating or the first run', () => {
     const base = { seen: false, identified: true, contestRunning: false, onAir: false, held: false }
     expect(shouldOfferOsnStep(base)).toBe(true)

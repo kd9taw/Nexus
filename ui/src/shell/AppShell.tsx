@@ -23,7 +23,7 @@ import { GlobalBar, SectionRow, type ShellTx } from './ShellBars'
 import { SideStage } from './SideStage'
 import { Welcome, type WelcomeChange } from './Welcome'
 import { markWelcomeSeen, readWelcomeState, shouldOfferWelcome } from './welcomeRule'
-import { markOsnSeen, osnIdentified, readOsnSeen, shouldOfferOsnStep } from './osnStep'
+import { markOsnSeen, osnIdentified, readOsnSeen, shouldOfferOsnStep } from './osnRule'
 
 /** What App hands the welcome screen (Welcome.tsx): what changed on this computer at this launch, and
  *  the ways on that are App's to open. */
@@ -33,7 +33,7 @@ export interface WelcomeHere {
   onChooseTheme: () => void
   /** Full or Simple (Settings ▸ Appearance ▸ Workspace). */
   onChooseLayout: () => void
-  /** The Open Spotting Network step (osnStep.ts). Absent: the step is never shown here. */
+  /** The Open Spotting Network step (osnRule.ts). Absent: the step is never shown here. */
   osn?: {
     /** Both settings on: called only for a Continue with the box ticked. */
     onJoin: () => void
@@ -80,7 +80,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   const ready = c != null
   const contestRunning = c?.mode === 'fieldDay'
   const onAir = c != null && isOnAir(c.radio)
-  // THE OPEN SPOTTING NETWORK STEP (osnStep.ts): the welcome's first page where both are due, else a
+  // THE OPEN SPOTTING NETWORK STEP (osnRule.ts): the welcome's first page where both are due, else a
   // dialog of its own once the welcome is decided, at most once per launch. `osnPage` is fixed as a
   // dialog opens, so an answer given on it cannot change the page under the operator.
   const [osnSeen, setOsnSeen] = useState(readOsnSeen)
@@ -136,6 +136,12 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     setOsnSeen(true)
     if (join) welcome?.osn?.onJoin()
   }
+  /** Help ▸ Welcome: the step leads it too while the step is still unanswered. */
+  const openFromHelp = () => {
+    if (shown != null) return
+    setOsnPage(osnDue ? 'first' : null)
+    setShown('help')
+  }
   const closeWelcome = () => {
     if (shown == null) return
     // The step alone is not the welcome: closing it marks only the step (answerOsn has).
@@ -147,15 +153,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     <div className="app">
       {top}
       <GlobalBar />
-      <SectionRow
-        tx={tx}
-        onOpenWelcome={() => {
-          if (shown != null) return
-          // From Help the step leads too while it is still unanswered.
-          setOsnPage(osnDue ? 'first' : null)
-          setShown('help')
-        }}
-      />
+      <SectionRow tx={tx} onOpenWelcome={openFromHelp} />
       {notices}
       {/* `data-dash-rail` while the dashboard rail takes width beside the cockpit: Operate's QSO strip
           keeps its two-row arrangement then (styles.css `.cq-break`). */}

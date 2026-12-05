@@ -202,7 +202,7 @@ try {
     15_000,
   )
   // Where this station has a callsign and a locator, the Open Spotting Network step leads the welcome
-  // (shell/osnStep.ts). Answer it NO: untick its box, then Continue, so this run never takes part and
+  // (shell/osnRule.ts). Answer it NO: untick its box, then Continue, so this run never takes part and
   // nothing is sent from CI.
   const osn = await exec(
     `const d = document.querySelector('.ui-dialog.shell-welcome')

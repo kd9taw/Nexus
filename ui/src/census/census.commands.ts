@@ -300,6 +300,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   markQslCardById: 'outward',
   markQslSentById: 'outward',
   markSetupWizardSeen: 'outward',
+  deleteOsnUnsent: 'outward', // removes the Open Spotting Network's unsent records
   mergeLogDuplicates: 'outward',
   n3fjpTestConnection: 'outward',
   noteActivationExported: 'outward',
@@ -549,6 +550,9 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getClusterNodes: 'read',
   getConfirmationDiagnostics: 'read',
   getConnectionLog: 'read',
+  getOsnScores: 'read',
+  getOsnStationPreview: 'read',
+  getOsnView: 'read',
   getContests: 'read',
   getCredentialsStatus: 'read',
   getCtyStatus: 'read',

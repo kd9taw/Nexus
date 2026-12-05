@@ -216,7 +216,7 @@ describe('the first-run experience question in the app', () => {
     localStorage.setItem('nexus.features.wizardSeen', '1')
     // …and has read the "what moved" guide, so no dialog stands over the screen under test.
     localStorage.setItem('nexus.shell.movedSeen', '1')
-    // The Open Spotting Network step was answered too (shell/osnStep.ts): this test is not about it.
+    // The Open Spotting Network step was answered too (shell/osnRule.ts): this test is not about it.
     localStorage.setItem('nexus.shell.osnSeen', '1')
     localStorage.setItem('nexus.shell.lookSeen', '1')
     Element.prototype.scrollIntoView = () => {}
@@ -249,7 +249,7 @@ describe('the first-run experience question in the app', () => {
     localStorage.setItem('nexus.features.wizardSeen', '1')
     // …and has read the "what moved" guide, so no dialog stands over the screen under test.
     localStorage.setItem('nexus.shell.movedSeen', '1')
-    // The Open Spotting Network step was answered too (shell/osnStep.ts): this test is not about it.
+    // The Open Spotting Network step was answered too (shell/osnRule.ts): this test is not about it.
     localStorage.setItem('nexus.shell.osnSeen', '1')
     localStorage.setItem('nexus.shell.lookSeen', '1')
     // "Double-click arms TX" off: the walk must not promise that a double-click turns TX on.
@@ -273,7 +273,7 @@ describe('the first-run experience question in the app', () => {
     localStorage.setItem('nexus.features.wizardSeen', '1')
     // …and has read the "what moved" guide, so no dialog stands over the screen under test.
     localStorage.setItem('nexus.shell.movedSeen', '1')
-    // The Open Spotting Network step was answered too (shell/osnStep.ts): this test is not about it.
+    // The Open Spotting Network step was answered too (shell/osnRule.ts): this test is not about it.
     localStorage.setItem('nexus.shell.osnSeen', '1')
     localStorage.setItem('nexus.shell.lookSeen', '1')
     await mount()
@@ -382,7 +382,7 @@ describe('Look and feel in the app', () => {
     localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: {} }))
     localStorage.setItem('nexus.features.wizardSeen', '1')
     localStorage.setItem('nexus.shell.movedSeen', '1')
-    // The Open Spotting Network step was answered too (shell/osnStep.ts): this test is not about it.
+    // The Open Spotting Network step was answered too (shell/osnRule.ts): this test is not about it.
     localStorage.setItem('nexus.shell.osnSeen', '1')
     localStorage.setItem('nexus.shell.lookSeen', '1')
     await mount('#settings')

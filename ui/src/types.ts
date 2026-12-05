@@ -6814,7 +6814,7 @@ export interface Settings {
   setupWizardSeen?: boolean
   /** The Open Spotting Network (Settings ▸ App ▸ Open Spotting Network). Both off as they ship
    *  and when absent: nothing is asked, kept or sent until one is on. The welcome screen's step turns
-   *  both on only when the operator continues past it with its box ticked (shell/osnStep.ts). Mirrors
+   *  both on only when the operator continues past it with its box ticked (shell/osnRule.ts). Mirrors
    *  the Rust `OsnSettings`; what is EFFECTIVELY on (paused in every contest, off without a callsign
    *  and a four-character locator) is the backend's to say. */
   osn?: OsnSettings
