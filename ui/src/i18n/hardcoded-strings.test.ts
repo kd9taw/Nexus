@@ -370,6 +370,8 @@ const MIGRATED = [
   'features/pathRibbon.ts',
   'components/prop/PathDayStrip.tsx',
   'features/pathDay.ts',
+  // Every prediction and schedule time in both zones ("14:00 UTC · 08:00 local").
+  'features/zoneTime.ts',
   // Best times to work a call: the answer, its chart, the box (Conditions).
   'features/bestTimes.ts',
   'components/prop/BestTimesAnswer.tsx',
