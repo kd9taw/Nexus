@@ -16,6 +16,19 @@
 // operator's call resolves to nothing (no callsign set yet), there is no "my country" to compare,
 // so the menu offers the choice disabled, saying why, and nothing is hidden.
 //
+// ## …or from my own continent
+//
+// The same choice can be scoped to the operator's CONTINENT (a European operator hides CQ DX from all
+// of Europe). The continent is cty.dat's own, from the table the country exclusion's continent ticks
+// already expand through (`dxccContinentTable`, the backend's `dxcc_entity_continents`): the
+// operator's entity is looked up there, and so is each decode's `country`. That table carries the
+// WAE areas too, so a Sicily caller (IT9) is on Europe like an Italy one — which also closes, for the
+// continent scope, the country scope's one blind spot: the operator's entity is the DXCC entity their
+// call COUNTS as (IT9 is Italy), while a decode is labelled as its call PLACES it (Sicily), so by
+// country an IT9 operator's "my country" is Italy and a fellow IT9's CQ DX is not matched. While the
+// table is not there (or names no continent for the operator's entity), the continent scope hides
+// nothing and the menu does not offer it.
+//
 // ## What "calling CQ DX" is
 //
 // A CQ decode (`isCq`, the engine's parse-typed flag) whose word after CQ is DX: `CQ DX K1ABC FN42`,
@@ -33,30 +46,53 @@
 //
 // One bare app-global key (not per surface), like the country exclusion: a standing statement about
 // how this operator reads the band, so every window and both Band Activity copies move together.
-// Anything unreadable resolves to SHOWING EVERYTHING.
+// Its values: `show`, `hide`, `only` (by country, exactly as first written, so a stored choice keeps
+// its meaning with no migration) and `hide-continent`, `only-continent`. One value, so the country and
+// the continent choice can never both be on. Anything unreadable (an older build reading a continent
+// value included) resolves to SHOWING EVERYTHING.
 
 import { useCallback, useEffect, useState } from 'react'
 import { resolveEntity } from '../api'
+import { dxccContinentTable } from './countryExclude'
 
-/** Show every decode (the default), hide home-country CQ DX, or keep only home-country CQ DX. */
+/** Show every decode (the default), hide home CQ DX, or keep only home CQ DX. */
 export type CqDxHomeMode = 'show' | 'hide' | 'only'
+/** What "home" is: the operator's own DXCC entity, or every entity on its continent. */
+export type CqDxHomeScope = 'country' | 'continent'
+export interface CqDxHomeChoice {
+  mode: CqDxHomeMode
+  /** Meaningless while `mode` is `show`, which is stored and read back as `country`. */
+  scope: CqDxHomeScope
+}
 
 export const CQ_DX_HOME_KEY = 'nexus.decodes.cqDxHome'
 /** Same-window broadcast: the native `storage` event does not fire in the window that wrote. */
 const CQ_DX_HOME_EVENT = 'nexus:cq-dx-home'
 
-export function loadCqDxHome(): CqDxHomeMode {
+const SHOW_ALL: CqDxHomeChoice = { mode: 'show', scope: 'country' }
+
+export function loadCqDxHome(): CqDxHomeChoice {
   try {
-    const v = window.localStorage.getItem(CQ_DX_HOME_KEY)
-    return v === 'hide' || v === 'only' ? v : 'show'
+    switch (window.localStorage.getItem(CQ_DX_HOME_KEY)) {
+      case 'hide':
+        return { mode: 'hide', scope: 'country' }
+      case 'only':
+        return { mode: 'only', scope: 'country' }
+      case 'hide-continent':
+        return { mode: 'hide', scope: 'continent' }
+      case 'only-continent':
+        return { mode: 'only', scope: 'continent' }
+      default:
+        return SHOW_ALL
+    }
   } catch {
-    return 'show'
+    return SHOW_ALL
   }
 }
 
-export function saveCqDxHome(mode: CqDxHomeMode): void {
+export function saveCqDxHome(mode: CqDxHomeMode, scope: CqDxHomeScope = 'country'): void {
   try {
-    window.localStorage.setItem(CQ_DX_HOME_KEY, mode)
+    window.localStorage.setItem(CQ_DX_HOME_KEY, mode !== 'show' && scope === 'continent' ? `${mode}-continent` : mode)
   } catch {
     /* full/unavailable — applies this session via the event */
   }
@@ -64,8 +100,8 @@ export function saveCqDxHome(mode: CqDxHomeMode): void {
 }
 
 /** The persisted choice, live across every mounted pane and window. */
-export function useCqDxHome(): { mode: CqDxHomeMode; setMode: (mode: CqDxHomeMode) => void } {
-  const [mode, setState] = useState<CqDxHomeMode>(loadCqDxHome)
+export function useCqDxHome(): CqDxHomeChoice & { set: (mode: CqDxHomeMode, scope?: CqDxHomeScope) => void } {
+  const [choice, setState] = useState<CqDxHomeChoice>(loadCqDxHome)
   useEffect(() => {
     const reread = () => setState(loadCqDxHome())
     const onStorage = (e: StorageEvent) => {
@@ -78,8 +114,8 @@ export function useCqDxHome(): { mode: CqDxHomeMode; setMode: (mode: CqDxHomeMod
       window.removeEventListener('storage', onStorage)
     }
   }, [])
-  const setMode = useCallback((m: CqDxHomeMode) => saveCqDxHome(m), [])
-  return { mode, setMode }
+  const set = useCallback((m: CqDxHomeMode, scope?: CqDxHomeScope) => saveCqDxHome(m, scope), [])
+  return { ...choice, set }
 }
 
 /** Is this decode a CQ DX? `isCq` and DX as the word after CQ. */
@@ -100,21 +136,22 @@ export interface CqDxHomeRow {
 }
 
 /**
- * Should this row be hidden by the CQ DX choice? `home` is the operator's own entity; null (not
+ * Should this row be hidden by the CQ DX choice? `home` is the set of entity names that count as
+ * home — the operator's own entity, or every entity on its continent (`homeEntities`); null (not
  * known) hides nothing. `keep` names the calls that always show: the station being worked and the
  * one selected in the Tx panel (the country exclusion's `qsoPartner`).
  */
 export function isHiddenByCqDxHome(
   d: CqDxHomeRow,
   mode: CqDxHomeMode,
-  home: string | null,
+  home: ReadonlySet<string> | null,
   keep: readonly (string | null | undefined)[] = [],
 ): boolean {
   if (mode === 'show' || !home) return false
   if (d.mine || d.directedToMe) return false
   const from = d.from?.trim().toUpperCase()
   if (from && keep.some((k) => k?.trim().toUpperCase() === from)) return false
-  const fromHome = isCqDx(d) && !!d.country && d.country === home
+  const fromHome = isCqDx(d) && !!d.country && home.has(d.country)
   return mode === 'hide' ? fromHome : !fromHome
 }
 
@@ -153,4 +190,47 @@ export function useHomeEntity(myCall: string | undefined): string | null {
     }
   }, [call])
   return call && answer?.call === call ? answer.entity : null
+}
+
+/**
+ * The cty.dat entity → continent table (the country exclusion's, fetched once per session), or null
+ * until it has arrived and while `want` is false. A failed fetch reads as an empty table: the
+ * continent then stays unknown, so nothing is hidden by it and the menu does not offer it.
+ */
+export function useContinentTable(want: boolean): ReadonlyMap<string, string> | null {
+  const [table, setTable] = useState<ReadonlyMap<string, string> | null>(null)
+  useEffect(() => {
+    if (!want || table) return
+    let live = true
+    // Through a promise, so a fetch that throws as it is called is a failed fetch too.
+    void Promise.resolve()
+      .then(() => dxccContinentTable())
+      .catch(() => new Map<string, string>())
+      .then((m) => {
+        if (live) setTable(m)
+      })
+    return () => {
+      live = false
+    }
+  }, [want, table])
+  return want ? table : null
+}
+
+/**
+ * The entity names that count as home for `scope`: the operator's entity alone, or every entity the
+ * table puts on its continent (WAE areas included). Null when that cannot be said — no entity yet,
+ * or by continent with no table or no continent for the entity — and null hides nothing.
+ */
+export function homeEntities(
+  scope: CqDxHomeScope,
+  entity: string | null,
+  table: ReadonlyMap<string, string> | null,
+): ReadonlySet<string> | null {
+  if (!entity) return null
+  if (scope === 'country') return new Set([entity])
+  const cont = table?.get(entity)
+  if (!table || !cont) return null
+  const out = new Set<string>()
+  for (const [name, c] of table) if (c === cont) out.add(name)
+  return out
 }

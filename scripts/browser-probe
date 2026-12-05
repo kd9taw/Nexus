@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -449,6 +449,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         its controls, readouts and labels overlap and none stands outside the row (a row that cannot
                         hold them wraps). The span group squeezed under its buttons again must be caught (control)
                         (ui/probe/scopehead-probe.mjs; it builds nothing)
+  --desktop cqdxmenu    FT Band Activity's row menu in the real app, at 1366×768 and 1920×1080: a real right-click
+                        on a decode row shows "CQ DX from United States" and "CQ DX from North America" inside
+                        the window and topmost; a real click on the continent's Hide them takes away exactly
+                        that continent's CQ DX rows, the chip names it, its Clear brings them back, and nothing
+                        is sent. The row check before the choice and a box planted over Hide them must be
+                        caught (controls) (ui/probe/cqdxmenu-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -592,7 +598,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (14), and ci.yml's matrix is 0..13; scripts/gates.test.mjs
@@ -616,7 +622,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
 #    5 1307: ftline 494, radioframestagecw 428, header 237, space 96, contestlog 33, mail 19
 #    6 1305: boardsafety 652, alarmcell 338, stopabove 231, radioswitch 57, contactcard 27
 #    7 1300: radioframestage 1005, journeys 165, radiosetup 79, headheight 51
-#    8 1299: stopvisible1 880, sstvlayout 257, logwaiting 112, atu 50
+#    8 1299: stopvisible1 880, sstvlayout 257, logwaiting 112, atu 50, cqdxmenu*
 #    9 1299: overlaystop 641, topbarnow 355, firstrun 175, profiles 72, besttimes 56
 #   10 1344: digishell 628, satstop 362, logbook 184, freestage 70, perf 55, reportdialog 45*
 #   11 1358: menustop 1031, boardedit4k 135, txmeters 85, cardcell 61*, aprsmap 46
@@ -634,7 +640,7 @@ DESKTOP_SHARDS=(
   "ftline radioframestagecw header space contestlog mail"
   "boardsafety alarmcell stopabove radioswitch contactcard"
   "radioframestage journeys radiosetup headheight"
-  "stopvisible1 sstvlayout logwaiting atu"
+  "stopvisible1 sstvlayout logwaiting atu cqdxmenu"
   "overlaystop topbarnow firstrun profiles besttimes"
   "digishell satstop logbook freestage perf reportdialog"
   "menustop boardedit4k txmeters aprsmap cardcell"
@@ -795,6 +801,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = cardcell ] && exec node "$ROOT/ui/probe/cardcell-probe.mjs"
   [ "$DESKTOP" = wheeltune ] && exec node "$ROOT/ui/probe/wheeltune-probe.mjs"
   [ "$DESKTOP" = scopehead ] && exec node "$ROOT/ui/probe/scopehead-probe.mjs"
+  [ "$DESKTOP" = cqdxmenu ] && exec node "$ROOT/ui/probe/cqdxmenu-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"

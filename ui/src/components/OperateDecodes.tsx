@@ -30,9 +30,9 @@ import {
 import { getDecodeRefill } from '../api'
 import { DECODE_HIDE_B4_EVENT, DECODE_HIDE_B4_SCOPE_EVENT, type DecodeHideB4Scope, loadDecodeFilter, loadDecodeHideB4, loadDecodeHideB4Scope, loadDecodeHideBlocked, loadDecodeHideConfirmed, loadDecodeNewestTop, saveDecodeFilter, saveDecodeHideB4, saveDecodeHideB4Scope, saveDecodeHideBlocked, saveDecodeHideConfirmed, saveDecodeNewestTop } from '../operateFilters'
 import { isHiddenByCountry, useCountryExclude } from '../features/countryExclude'
-import { isHiddenByCqDxHome, useCqDxHome, useHomeEntity } from '../features/cqDxHome'
+import { homeEntities, isHiddenByCqDxHome, useContinentTable, useCqDxHome, useHomeEntity } from '../features/cqDxHome'
 import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hideCalls'
-import { CountryExcludePicker, CountryHiddenChip } from './CountryExclude'
+import { continentName, CountryExcludePicker, CountryHiddenChip } from './CountryExclude'
 import { HideCallsPicker } from './HideCallsPicker'
 import { gridFromMessage, isIgnored } from '../txMessages'
 import { compileTerm, searchTerms } from '../searchQuery'
@@ -467,14 +467,25 @@ export function OperateDecodes({
   // minority of rows and read as a glitch rather than a feature.
   const centroids = useEntityCentroids()
   const hiddenEntities = hideExcludedCountries ? countries.hidden : NO_ENTITIES
-  // #618 — "CQ DX from my country". Offered and applied together, so a pane never filters by a
-  // choice it has no control for.
+  // #618 — "CQ DX from my country" (or my continent). Offered and applied together, so a pane never
+  // filters by a choice it has no control for.
   const cqDxApplies = hideExcludedCountries && myCall !== undefined
   const cqDx = useCqDxHome()
   const homeEntity = useHomeEntity(cqDxApplies ? myCall : undefined)
+  // The continent table, once the operator's entity is known: the menu names the continent, and the
+  // continent scope expands through it.
+  const continentTable = useContinentTable(cqDxApplies && homeEntity !== null)
+  const homeContinent = (homeEntity && continentTable?.get(homeEntity)) || null
   const cqDxMode = cqDxApplies ? cqDx.mode : 'show'
+  const cqDxScope = cqDx.scope
+  const cqDxHome = useMemo(() => homeEntities(cqDxScope, homeEntity, continentTable), [cqDxScope, homeEntity, continentTable])
+  // What the chip names: the entity, or the continent, the choice in force is about.
+  const cqDxPlace = cqDxScope === 'continent' ? homeContinent && continentName(homeContinent) : homeEntity
   // What the open row's menu is told: one object per answer, so a row's memo holds.
-  const cqDxMenu = useMemo(() => (cqDxApplies ? { entity: homeEntity } : undefined), [cqDxApplies, homeEntity])
+  const cqDxMenu = useMemo(
+    () => (cqDxApplies ? { entity: homeEntity, continent: homeContinent } : undefined),
+    [cqDxApplies, homeEntity, homeContinent],
+  )
 
   const ignores = ignoredCalls ?? NO_IGNORES
   // The period the separators, the time column and the search date rows by (see the `periodSecs` prop).
@@ -575,9 +586,9 @@ export function OperateDecodes({
                 hiddenEntities,
               ),
           )
-          // #618 — hide, or keep only, CQ DX from my own entity. Display only; my own rows, a
-          // message to me and the station mid-QSO always stay.
-          .filter((d) => !isHiddenByCqDxHome(d, cqDxMode, homeEntity, [partnerCall, selectedCall])),
+          // #618 — hide, or keep only, CQ DX from my own entity or continent. Display only; my own
+          // rows, a message to me and the station mid-QSO always stay.
+          .filter((d) => !isHiddenByCqDxHome(d, cqDxMode, cqDxHome, [partnerCall, selectedCall])),
         sort,
       ),
     // `histVersion` stands for `hist.entries()`: equal versions mean equal entries.
@@ -585,7 +596,7 @@ export function OperateDecodes({
     [
       hist, histVersion, filter, rxOffsetHz, hideB4, hideB4Scope, hideBlocked, ignores,
       partnerCall, hideConfirmed, hideCalls.entries, hideCalls.scoped, band, hiddenEntities, selectedCall, sort,
-      cqDxMode, homeEntity,
+      cqDxMode, cqDxHome,
     ],
   )
   // The search ANDs with all of the above and is applied last, so `kept` is exactly what the box
@@ -886,18 +897,19 @@ export function OperateDecodes({
         />
       )}
       {/* #618 — the CQ DX choice says it is on, beside the country chip and in its shape, with the
-          one-click way back. Only while it can act: with no entity known, nothing is hidden. */}
-      {cqDxMode !== 'show' && homeEntity && (
+          one-click way back. Only while it can act: with no entity (or continent) known, nothing is
+          hidden. */}
+      {cqDxMode !== 'show' && cqDxHome && cqDxPlace && (
         <span className="country-hidden-chip" data-testid="od-cqdx-home">
           {cqDxMode === 'hide'
-            ? t('operate.decodes.cqDxHome.hidden', { country: homeEntity })
-            : t('operate.decodes.cqDxHome.only', { country: homeEntity })}
+            ? t('operate.decodes.cqDxHome.hidden', { country: cqDxPlace })
+            : t('operate.decodes.cqDxHome.only', { country: cqDxPlace })}
           <button
             type="button"
             className="country-hidden-clear"
             aria-label={t('operate.decodes.cqDxHome.clear.aria')}
             title={t('operate.decodes.cqDxHome.clear.title')}
-            onClick={() => cqDx.setMode('show')}
+            onClick={() => cqDx.set('show')}
           >
             {t('hideCountries.clear.label')}
           </button>
@@ -1213,7 +1225,7 @@ interface DecodeRowViewProps {
   menuOpen?: boolean
   /** #618 — what the open menu offers for "CQ DX from my country" (CallRowMenu `cqDxHome`); set
    *  only on the row whose menu is open. */
-  cqDxHome?: { entity: string | null }
+  cqDxHome?: { entity: string | null; continent: string | null }
 }
 
 /**

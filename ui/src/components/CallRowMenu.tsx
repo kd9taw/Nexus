@@ -5,7 +5,7 @@
 //     until it is brought back (features/hideCalls: the chip's popover lists each, with a ✕);
 //   · hide every station from its country (the country exclusion, whose chip undoes it);
 //   · in Band Activity only (#618): hide, or keep only, the stations calling CQ DX from the operator's
-//     own country (features/cqDxHome; the status row's chip undoes it).
+//     own country, or from their whole continent (features/cqDxHome; the status row's chip undoes it).
 //
 // DISPLAY ONLY. Hiding here is the "I don't want to look at it" list, never the block list the
 // auto-responder honours (Alt-double-click): nothing in this menu changes who Nexus answers or
@@ -27,7 +27,8 @@ import { Entries, type Js8MenuEntry } from './Js8ListMenu'
 import { addCallToWatchlist, exactCallEntry, loadWatchlist, removeWatchEntry } from '../watchlist'
 import { endOfUtcDay, hideCall } from '../features/hideCalls'
 import { useCountryExclude } from '../features/countryExclude'
-import { useCqDxHome, type CqDxHomeMode } from '../features/cqDxHome'
+import { useCqDxHome, type CqDxHomeMode, type CqDxHomeScope } from '../features/cqDxHome'
+import { continentName } from './CountryExclude'
 import { openBestTimesCard } from './BestTimesCard'
 
 const HOUR_MS = 3600_000
@@ -95,9 +96,10 @@ export function CallRowMenu({
   /** The station's DXCC entity, for "hide its country"; unknown = no such choice. */
   country?: string | null
   /** #618 — the pane applies "CQ DX from my country": `entity` is the operator's own DXCC entity, or
-   *  null when it is not known (the choice is then offered disabled, saying why). Absent: a pane
-   *  that does not apply the choice, which offers none. */
-  cqDxHome?: { entity: string | null }
+   *  null when it is not known (the choice is then offered disabled, saying why); `continent` is that
+   *  entity's cty.dat continent code, or null while not known (no continent entry then). Absent: a
+   *  pane that does not apply the choice, which offers none. */
+  cqDxHome?: { entity: string | null; continent: string | null }
   /** The menu closed (chosen, Escape, or a click away). The host clears its open row and puts the
    *  keyboard back on the row. */
   onClose: () => void
@@ -135,27 +137,32 @@ export function CallRowMenu({
       out.push({ kind: 'item', label: t('callMenu.hide.country', { country }), onSelect: () => countries.toggleEntity(country) })
     if (cqDxHome) {
       const home = cqDxHome.entity
-      out.push(
-        home
-          ? {
-              kind: 'sub',
-              label: t('callMenu.cqDx.sub', { country: home }),
-              entries: [
-                {
-                  kind: 'radio',
-                  value: cqDx.mode,
-                  options: [
-                    { value: 'show', label: t('callMenu.cqDx.show') },
-                    { value: 'hide', label: t('callMenu.cqDx.hide') },
-                    { value: 'only', label: t('callMenu.cqDx.only') },
-                  ],
-                  onChange: (v) => cqDx.setMode(v as CqDxHomeMode),
-                },
-              ],
-            }
-          : // No entity for the operator's call: nothing to compare a caller with, and the label says why.
-            { kind: 'item', label: t('callMenu.cqDx.unknown'), onSelect: () => {}, disabled: true },
-      )
+      // One stored choice across both entries: the entry it is about ticks it, the other ticks
+      // nothing (it would be untrue to tick "Show them" there), and both tick "Show them" while
+      // nothing is filtered. Picking in either replaces whatever the other had.
+      const scoped = (scope: CqDxHomeScope, place: string): Js8MenuEntry => ({
+        kind: 'sub',
+        label: t('callMenu.cqDx.sub', { country: place }),
+        entries: [
+          {
+            kind: 'radio',
+            value: cqDx.mode === 'show' || cqDx.scope === scope ? cqDx.mode : '',
+            options: [
+              { value: 'show', label: t('callMenu.cqDx.show') },
+              { value: 'hide', label: t('callMenu.cqDx.hide') },
+              { value: 'only', label: t('callMenu.cqDx.only') },
+            ],
+            onChange: (v) => cqDx.set(v as CqDxHomeMode, scope),
+          },
+        ],
+      })
+      if (!home) {
+        // No entity for the operator's call: nothing to compare a caller with, and the label says why.
+        out.push({ kind: 'item', label: t('callMenu.cqDx.unknown'), onSelect: () => {}, disabled: true })
+      } else {
+        out.push(scoped('country', home))
+        if (cqDxHome.continent) out.push(scoped('continent', continentName(cqDxHome.continent)))
+      }
     }
     return out
   }
