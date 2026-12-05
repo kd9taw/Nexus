@@ -1162,9 +1162,10 @@ try {
   // The second control: a folded slot's reveal counting the strip at the frame's foot again, as the frame's padding does
   // for the head (the strip stands at one edge at a time), which left a slot brought into view under the strip parked at
   // the top at 514×342 (radioScreen.css, the folded slots' scroll margin).
-  // The TX-state caption at its words' own width too: at its floor (`.cockpit-txstrip-state`, 14em) the caption itself stands
-  // where Split stood at 514×342, so the buried tools lay under words rather than a strip control and the control's "cover
-  // the strip" row could not fire; the fault planted is the scroll margin's, and the strip is put back as it was planted.
+  // The TX-state caption at its words' own width too, as a guard only: 514×342 is the xs tier, where the caption's floor
+  // (`--txstrip-state-floor`) is already 0, so this clause changes nothing there today. Were that floor ever to reach xs,
+  // the caption at 14em would stand where Split stands, the buried tools would lie under words rather than a strip control
+  // and the control's "cover the strip" row could not fire; the fault planted is the scroll margin's.
   const STRIP_CONTROL_CSS = `main.board-frame[data-frame="phone"] .ph-keyer-dock :is(.vk-slot, .vk-slot button) { scroll-margin-bottom: 0 !important } .cockpit-txstrip-state { min-width: 0 !important }`
   const W1280 = offMatrix(1280, 720)
   for (const [sz, css] of !KEYER_CHECKS ? [] : [[FLOOR, null], [FHD, null], [W1280, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS], [SIZES[0][0], STRIP_CONTROL_CSS]]) {

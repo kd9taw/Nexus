@@ -16646,9 +16646,11 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 /* …and so does the note under a card's heading, its description (#612): a card that continues into the
    next column (data-tall) breaks between its fields, never between its description and its first field,
    where the heading and the note stood alone at a column's foot with every field in the next column
-   (DXKeeper on Services at 1880×900). Only the card's own notes, the three card shapes `data-tall`
-   marks; a note among the fields, inside their grid, may still end a column. Never the last child, whose
-   break-after would pass to the card's own end and hold it to the card after it. */
+   (DXKeeper on Services at 1880×900). A note that is a child of a card in one of the three card shapes
+   `data-tall` marks; in a [data-cards] section whose cards are direct grids (audio, weak signal), the
+   second selector also takes a note among that grid's fields, which only asks the card not to break
+   after it. A note nested deeper, inside a card's own grid, may still end a column. Never the last
+   child, whose break-after would pass to the card's own end and hold it to the card after it. */
 .settings-cards > .settings-section > .settings-note:not(:last-child),
 .settings-cards > .settings-section[data-cards] > * > .settings-note:not(:last-child),
 .settings-cards > .settings-section[data-cards] > .settings-subsections > .settings-section > .settings-note:not(:last-child) {

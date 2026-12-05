@@ -214,6 +214,10 @@ describe('the cards: balanced columns in the one scroller', () => {
       expect(value(chain(tier, SCROLL, CARDS, grouped, card, note), 'break-after'), `${tier} group card`).toBe('avoid')
       expect(value(chain(tier, SCROLL, CARDS, grouped, subs, sub, note), 'break-after'), `${tier} sub-section card`).toBe('avoid')
     }
+    // Not seen here: the rule's `:not(:last-child)`, the half that keeps a card's last note from
+    // holding it to the card after it. cssCascade's matcher takes a structural pseudo-class as a
+    // state the element is not in, so `:not(:last-child)` always matches in this test and a note
+    // that is its card's last child cannot be told apart. That half is unverified by this suite.
     // Control: a note among a card's fields (inside its grid) is no description and may end a column.
     expect(value(chain('lg', SCROLL, CARDS, plain, el('div', ['settings-grid']), note), 'break-after')).not.toBe('avoid')
   })
