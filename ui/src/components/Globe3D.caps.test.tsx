@@ -7,11 +7,22 @@
 //
 // The react-globe.gl stub is the one Globe3D.sky.test.tsx uses (jsdom has no WebGL); Globe3D is the
 // REAL component.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { forwardRef, useEffect, useImperativeHandle } from 'react'
 import { render, cleanup, act, fireEvent } from '@testing-library/react'
 import type { PropagationSnapshot } from '../types'
 import type * as THREE_NS from 'three'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 const feeds = vi.hoisted(() => ({ aurora: null as unknown, pca: null as unknown, kpForecast: { points: [] } as unknown, arrival: null as unknown }))
 vi.mock('../api', () => ({
@@ -201,7 +212,7 @@ describe('the aurora oval on the 3-D globe', () => {
     const r = await mount(6)
     expect(group('auroraEdge')).toBeUndefined()
     expect(auroraDots(), 'no aurora point cloud drawn').toBe(0)
-    expect(r.container.querySelector('.aurora-chip')!.textContent).toContain(t('map.aurora.chip.stale', { time: '00:30Z' }))
+    expect(r.container.querySelector('.aurora-chip')!.textContent).toContain(t('map.aurora.chip.stale', { time: '00:30 UTC · 00:30 local' }))
   })
 
   it('CONTROL — no storm and the layer off: no edge, no chip', async () => {

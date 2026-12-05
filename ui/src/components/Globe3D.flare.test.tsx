@@ -6,11 +6,22 @@
 //
 // The react-globe.gl stub is the one Globe3D.sky.test.tsx uses (jsdom has no WebGL); Globe3D is the
 // REAL component.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { forwardRef, useEffect, useImperativeHandle } from 'react'
 import { render, cleanup, act } from '@testing-library/react'
 import type { PropagationSnapshot } from '../types'
 import type * as THREE_NS from 'three'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 vi.mock('../api', () => ({
   getAurora: vi.fn(async () => []),
@@ -186,7 +197,7 @@ describe('the flare chip on the 3-D globe', () => {
     const r = await mount(M5, snap(NOW_S - 120))
     const chip = r.container.querySelector('.wx-chip-stack .flare-chip')
     expect(chip, 'no flare chip on the globe').not.toBeNull()
-    expect(chip!.querySelector('.flare-chip-src')!.textContent).toBe(t('map.flare.src.goes', { xtime: '17:58Z' }))
+    expect(chip!.querySelector('.flare-chip-src')!.textContent).toBe(t('map.flare.src.goes', { xtime: '17:58 UTC · 17:58 local' }))
   })
 
   it('NEGATIVE CONTROL — below M1 there is no chip', async () => {
