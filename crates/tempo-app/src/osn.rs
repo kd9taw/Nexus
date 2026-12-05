@@ -357,7 +357,8 @@ impl Osn {
 
     // ---- what the engine did (the hooks) ----
 
-    /// An over really went out on the air at `t` with text `text`, on `band` in `mode`.
+    /// `commit_tx` handed an over with text `text` to the radio at `t`, on `band` in `mode`. That is
+    /// what counts as sent: a later PTT refusal, a dropped late key or Stop TX can mean it never aired.
     pub fn on_keyed(&mut self, t: u64, text: &str, band: &str, mode: &str) {
         let show_scores = self.ctx.switches.show_scores;
         let held = &self.held;

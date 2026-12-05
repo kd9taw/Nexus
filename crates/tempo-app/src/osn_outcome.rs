@@ -6,7 +6,9 @@
 //! every program taking part uses so all of them measure the same thing. This module only
 //! translates engine events into that library's calls, and must never grow a rule of its own.
 //!
-//! - [`Outcomes::on_keyed`]: an over that really went out on the air (not one merely queued).
+//! - [`Outcomes::on_keyed`]: an over `commit_tx` handed to the radio (not one merely queued). It
+//!   counts as sent from there, though a later PTT refusal, a dropped late key or Stop TX can mean
+//!   it never aired.
 //!   Its text says whether it was a CQ ([`osn_outcome::Tracker::on_cq`]) or addressed to a
 //!   station ([`osn_outcome::Tracker::on_tx`]).
 //! - [`Outcomes::on_decoded`]: a message the operator's own radio decoded. A sign-off (RR73, RRR
@@ -94,7 +96,8 @@ impl Outcomes {
         }
     }
 
-    /// An over really went out at `t` with on-air text `text`, on `band` (`"20m"`) in `mode`.
+    /// An over with text `text` was handed to the radio at `t` (`commit_tx`), on `band` (`"20m"`) in
+    /// `mode`; counted as sent from there, whether or not it then aired.
     /// `score_for` is asked, with the addressee's base call, for the score Nexus holds for that
     /// station now; it is not asked for a CQ, or for an over that is not reported.
     pub fn on_keyed(

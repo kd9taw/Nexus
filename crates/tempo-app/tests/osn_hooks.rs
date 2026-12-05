@@ -3,7 +3,7 @@
 //! Two live engines work each other over the FT8 modem, as `engine_modes.rs` works its contact
 //! over the Tempo modem: W9XYZ runs (calls CQ), K2DEF answers it, and the runner's sequencer logs
 //! the contact. The trial is told what each engine did through [`Engine::set_osn`]: the overs
-//! that went out (`commit_tx`), what was decoded (the decode fold) and the contact logged
+//! `commit_tx` handed to the radio, what was decoded (the decode fold) and the contact logged
 //! (`log_qso_inner`). What it is told comes back as the outbox lines a record is kept as.
 //!
 //! The period index of each over is put a few minutes in the past, so that the contact the

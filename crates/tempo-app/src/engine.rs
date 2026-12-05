@@ -6195,10 +6195,10 @@ pub struct Engine {
     /// Parsec presence mode — the state machine the watcher's verdicts drive, and the last
     /// stop it made. See `engine/parsec_presence.rs`.
     parsec: parsec_presence::ParsecPresence,
-    /// The Open Spotting Network trial's client, told what the engine did (an FT8/FT4 over keyed,
-    /// a decode, a contact logged) and nothing else: [`Self::set_osn`]. `None` until the shell
-    /// hands it over, and in every test that does not. The hooks only READ engine state; the
-    /// client decides nothing here and writes nothing back. Lock order: the engine, then this.
+    /// The Open Spotting Network trial's client, told what the engine did (an FT8/FT4 over handed
+    /// to the radio, a decode, a contact logged) and nothing else: [`Self::set_osn`]. `None` until
+    /// the shell hands it over, and in every test that does not. The hooks only READ engine state;
+    /// the client decides nothing here and writes nothing back. Lock order: the engine, then this.
     osn: Option<crate::osn::OsnShared>,
 }
 
@@ -8669,9 +8669,9 @@ impl Engine {
     }
 
     /// Hand the engine the Open Spotting Network trial's client, once at launch. From then on an
-    /// FT8/FT4 over keyed, each decode and each contact logged are reported to it, and only that:
-    /// it is told, never asked, and nothing it holds reaches what is transmitted or logged. With
-    /// the trial off the client keeps no tracker, so the reports are dropped there.
+    /// FT8/FT4 over handed to the radio, each decode and each contact logged are reported to it,
+    /// and only that: it is told, never asked, and nothing it holds reaches what is transmitted or
+    /// logged. With the trial off the client keeps no tracker, so the reports are dropped there.
     pub fn set_osn(&mut self, osn: crate::osn::OsnShared) {
         self.osn = Some(osn);
     }
@@ -36206,8 +36206,9 @@ contact yourself."
         // while the reply is not yet heard) keys without being built again (`prebuilt_wave`).
         self.keep_prebuilt_wave(&plan.waveform, &wave);
         self.note_ft_on_air(plan, wave.len());
-        // The trial is told of the over going out now, by its text (it keeps FT8 and FT4 only);
-        // nothing about the over changes.
+        // The trial is told of the over handed to the radio here, by its text (it keeps FT8 and FT4
+        // only). It counts as sent from this point: a later PTT refusal, a dropped late key or Stop
+        // TX can mean it never aired. Nothing about the over changes.
         if let (Some(osn), TxWaveform::Native { text, .. }) = (&self.osn, &plan.waveform) {
             crate::osn::lock(osn).on_keyed(
                 crate::alltxt::period_start_unix(plan.slot, self.active_slot_secs()),
