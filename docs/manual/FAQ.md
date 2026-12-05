@@ -6,7 +6,7 @@ Short, honest answers. For depth, follow the links.
 
 ### Is Nexus free? What license?
 
-Yes. Nexus is **GPLv3** open-source software. Source lives at [kd9taw/nexus](https://sourceforge.net/projects/nexus-ham-radio). You can build it yourself, fork it, and redistribute it under the same terms. There is no subscription, no telemetry, and no account required to use any feature.
+Yes. Nexus is **GPLv3** open-source software. Source lives at [kd9taw/nexus](https://sourceforge.net/projects/nexus-ham-radio). You can build it yourself, fork it, and redistribute it under the same terms. There is no subscription, no analytics, and no account required to use any feature. Besides the services you set up and PSK Reporter spotting, the one thing Nexus sends about your operating is the Open Spotting Network's data: the welcome screen offers it with its box ticked, you can untick it there, and you can turn it off at any time in Settings ▸ App ▸ Open Spotting Network.
 
 ---
 
