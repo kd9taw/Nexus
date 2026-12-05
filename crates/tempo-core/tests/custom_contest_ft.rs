@@ -742,3 +742,126 @@ fn a_six_character_grid_goes_out_as_four_in_the_standard_messages() {
     assert_eq!(tx1, "K1ABC W9XYZ EN52");
     assert_eq!(i3n3(&tx1).map(|(i3, _)| i3), Some(1), "{tx1}");
 }
+
+// ---- The standard messages: the report and the grid they carry are logged -----------------------
+
+/// [`overs`] with each side hearing the other at its own SNR: the run hears S&P at `run_hears`,
+/// S&P hears the run at `sp_hears`, so the report each one sends is told apart in the logs.
+fn overs_heard(
+    run: &mut FieldDayStation,
+    sp: &mut FieldDayStation,
+    run_hears: i32,
+    sp_hears: i32,
+    max: u64,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for slot in 0..max {
+        let (tx, rx, who, snr) = if slot % 2 == 0 {
+            (&mut *run, &mut *sp, "R", sp_hears)
+        } else {
+            (&mut *sp, &mut *run, "S", run_hears)
+        };
+        let Some(m) = tx.outgoing() else {
+            continue;
+        };
+        let text = m.to_text();
+        out.push(format!("{who}: {text}"));
+        let mut d = heard(&text);
+        d.snr = snr;
+        rx.observe(std::slice::from_ref(&d), slot);
+        if who == "R" && rx.state == tempo_core::fieldday::FdState::Listening {
+            if let tempo_core::message::Msg::Cq { de, grid, .. } =
+                tempo_core::message::Msg::parse(&text)
+            {
+                rx.answer_cq(&de, &grid, snr);
+            }
+        }
+        tx.after_tx();
+        if run.done() && sp.done() {
+            break;
+        }
+    }
+    out
+}
+
+/// ⭐ **RST + a four-character grid (an FT contest's usual exchange)**: no WSJT-X contest message
+/// has that shape, so the standard messages go on the air, and they carry both — the report each
+/// station sent in dB and the grid. Both logs hold the report each way as it went on the air
+/// (`-15`, `-07`), as WSJT-X logs `rst_sent` and `rst_rcvd`, and the grid each way; the Cabrillo
+/// line and the submitted ADIF carry the same reports.
+#[test]
+fn an_rst_and_grid_contest_logs_the_reports_the_standard_messages_carried() {
+    let rs = install("custom_air_rstgrid", "AIR-RSTGRID", &["rst", "grid4"], None);
+    assert_eq!(FtMessages::for_contest(rs, "FT8"), FtMessages::Standard);
+    let mut run = station(rs, true, "K1ABC", "FN42", "", "");
+    let mut sp = station(rs, false, "W9XYZ", "EN52", "", "");
+    assert_eq!(
+        overs_heard(&mut run, &mut sp, -15, -7, 12),
+        [
+            "R: CQ K1ABC FN42",
+            "S: K1ABC W9XYZ EN52",
+            "R: W9XYZ K1ABC -15",
+            "S: K1ABC W9XYZ R-07",
+            "R: W9XYZ K1ABC RR73",
+            "S: K1ABC W9XYZ 73",
+        ]
+    );
+    assert_eq!(
+        rows(&run),
+        ["W9XYZ rx[RST=-07,GRID=EN52] tx[RST=-15,GRID=FN42]"]
+    );
+    assert_eq!(
+        rows(&sp),
+        ["K1ABC rx[RST=-15,GRID=FN42] tx[RST=-07,GRID=EN52]"]
+    );
+    let cab = run.log.cabrillo(14074).expect("exports");
+    assert!(cab.contains(" K1ABC -15 FN42 W9XYZ -07 EN52"), "{cab}");
+    let adif = run.log.submission_adif();
+    assert!(adif.contains("<RST_SENT:3>-15 "), "{adif}");
+    assert!(adif.contains("<RST_RCVD:3>-07 "), "{adif}");
+}
+
+/// An RST alone: the reports each way, and nothing else.
+#[test]
+fn an_rst_only_contest_logs_the_reports_the_standard_messages_carried() {
+    let rs = install("custom_air_rstonly", "AIR-RSTONLY", &["rst"], None);
+    assert_eq!(FtMessages::for_contest(rs, "FT8"), FtMessages::Standard);
+    let mut run = station(rs, true, "K1ABC", "FN42", "", "");
+    let mut sp = station(rs, false, "W9XYZ", "EN52", "", "");
+    overs_heard(&mut run, &mut sp, -15, 4, 12);
+    assert_eq!(rows(&run), ["W9XYZ rx[RST=+04] tx[RST=-15]"]);
+    assert_eq!(rows(&sp), ["K1ABC rx[RST=-15] tx[RST=+04]"]);
+}
+
+/// A four-character grid alone with a plain CQ (no `TEST` or `WW`): the standard messages, the
+/// grid each way, and no report, which the exchange has no slot for.
+#[test]
+fn a_grid_only_contest_with_a_plain_cq_logs_the_grid_each_way() {
+    let rs = install("custom_air_gridonly", "AIR-GRIDONLY", &["grid4"], None);
+    assert_eq!(FtMessages::for_contest(rs, "FT8"), FtMessages::Standard);
+    let mut run = station(rs, true, "K1ABC", "FN42", "", "");
+    let mut sp = station(rs, false, "W9XYZ", "EN52", "", "");
+    overs_heard(&mut run, &mut sp, -15, -7, 12);
+    assert_eq!(rows(&run), ["W9XYZ rx[GRID=EN52] tx[GRID=FN42]"]);
+    assert_eq!(rows(&sp), ["K1ABC rx[GRID=FN42] tx[GRID=EN52]"]);
+}
+
+/// Running, a caller that sends its report first (no grid): the report it sent is the one
+/// received, and mine in the `R` report is the one sent.
+#[test]
+fn a_caller_whose_first_over_is_a_report_is_logged_with_both_reports() {
+    let rs = install(
+        "custom_air_rstfirst",
+        "AIR-RSTFIRST",
+        &["rst", "grid4"],
+        None,
+    );
+    let mut run = station(rs, true, "K1ABC", "FN42", "", "");
+    let mut d = heard("K1ABC W9XYZ -09");
+    d.snr = -12;
+    run.observe(std::slice::from_ref(&d), 1);
+    assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC R-12");
+    run.after_tx();
+    run.observe(&[heard("K1ABC W9XYZ RR73")], 3);
+    assert_eq!(rows(&run), ["W9XYZ rx[RST=-09] tx[RST=-12,GRID=FN42]"]);
+}
