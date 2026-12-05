@@ -1583,12 +1583,375 @@ const AUDIO_REBUILD_DEBOUNCE_MS: f64 = 5_000.0;
 /// poll. One meter is read per interval (round-robin over SWR/ALC/Po/COMP), so at 150 ms each
 /// meter refreshes ~1.7×/s: live enough to set mic gain against the moving ALC bar, while never
 /// more than one blocking CAT read lands per loop tick. RX health polling is suspended while
-/// keyed, so this reuses that bus headroom.
+/// keyed, so this reuses that bus headroom. A fast Icom link reads twice as often, Po and ALC
+/// most of all ([`TX_METER_FAST_CYCLE`]).
 const TX_METER_POLL_MS: f64 = 150.0;
 /// The transmit meters the keyed poll round-robins over, in cycle order. Named once so the
 /// poll, the capability ladder and its reset cannot disagree about the order.
 const TX_METERS: [&str; 4] = ["SWR", "ALC", "RFPOWER_METER_WATTS", "COMP_METER"];
 const N_TX_METERS: usize = TX_METERS.len();
+
+/// The FAST transmit-meter cycle (#616 — an IC-7300's Po and ALC bars lagged SSB speech): indices
+/// into [`TX_METERS`], one read per [`TX_METER_FAST_POLL_MS`]. SWR, Po, ALC, COMP, Po, ALC, Po,
+/// ALC — Po and ALC three times a cycle (about every 200 ms, the pace of syllables), SWR and COMP
+/// once. Eight slots at half the interval is the old cycle's length, so SWR and COMP keep exactly
+/// the cadence they had (about 600 ms).
+///
+/// ⛔ SWR'S CADENCE IS NOT A FREE PARAMETER. The high-SWR cutoff halts on TWO consecutive SWR
+/// readings, and its immunity to a spike (an ATU stepping, a relay, a keyup) is the time between
+/// them (`Engine::observe_swr_for_cutoff`). Reading SWR faster would make it trip on shorter
+/// spikes; reading it slower would make it slower into a real fault. Both cycles start with SWR,
+/// so switching between them at a cycle boundary keeps SWR on the same beat.
+const TX_METER_FAST_CYCLE: [usize; 8] = [0, 2, 1, 3, 2, 1, 2, 1];
+/// One read per this interval on a link that takes the fast cycle: twice the old rate, still
+/// never more than one blocking read per loop tick.
+const TX_METER_FAST_POLL_MS: f64 = TX_METER_POLL_MS / 2.0;
+/// The slowest serial CAT link the fast cycle is used on. Below it a CI-V meter read's bytes alone
+/// take a noticeable share of the interval; those links keep the old cycle.
+const TX_METER_FAST_MIN_BAUD: u32 = 38_400;
+/// A meter read on the fast cycle that takes longer than this counts toward giving the fast
+/// cycle up for the link ([`TX_METER_FAST_SLOW_READS`], [`RadioLoop::tx_meter_fast_off`]). CI-V
+/// at 115,200 answers in about 10 to 20 ms; a link slower than twice that (a virtual port with a
+/// network round trip behind it, a busy daemon) would spend most of the halved interval blocked
+/// in this loop, the one that unkeys the radio.
+const TX_METER_FAST_READ_MAX_MS: f64 = 40.0;
+/// This many fast-cycle meter reads IN A ROW slower than [`TX_METER_FAST_READ_MAX_MS`] give the
+/// fast cycle up for the link. Not one: a single slow moment (a USB-serial adapter waking, the
+/// radio busy in an ATU cycle, a descheduled thread) would otherwise turn it off for the rest of
+/// the session. Each of those reads is still bounded by its own deadline.
+const TX_METER_FAST_SLOW_READS: u8 = 3;
+
+/// Does this CAT link take the fast transmit-meter cycle ([`TX_METER_FAST_CYCLE`])? An Icom (a
+/// model of Hamlib's Icom backend) on a serial or USB port at [`TX_METER_FAST_MIN_BAUD`] or
+/// faster, through either of the two programs that speak CI-V to it there: Hamlib's rigctld, or
+/// Nexus's built-in Icom connection (the native CI-V daemon, `icom_native_cat`). The port must
+/// read as a serial port ([`tempo_app::settings::looks_like_serial_port`]), so a host and port
+/// typed into the serial field never qualifies. Every other radio, a network link, the Icom
+/// network connection, OmniRig, TCI, a slow serial link (`Transport::is_slow_serial_link`:
+/// 19,200 baud or slower, or a Xiegu) and a port that is not a serial port keep the old cycle:
+/// the cadence change is benched on an IC-7300 and nothing else. A port that passes all of this
+/// but is a virtual one on Unix ([`crate::ports::virtual_port_node`]) is turned away by the loop
+/// as the fast cycle would start (`RadioLoop::tx_meter_fast_off`), not here: that answer reads
+/// the filesystem.
+///
+/// ⚠️ NOT `Rig::slow_transport`. That flag sets the link's reply deadlines, and the built-in Icom
+/// connection carries it for a reason that is not the radio's speed: the daemon's serve path can
+/// queue behind its own engine for up to about 1.3 s, and a shorter deadline would read every busy
+/// moment as a dead link. Its deadlines stay as they are. Whether this link's meter reads are
+/// actually quick is measured instead ([`TX_METER_FAST_READ_MAX_MS`]).
+fn tx_meter_fast_link(t: &Transport) -> bool {
+    let serial = t.rig_conn.is_empty() || t.rig_conn.eq_ignore_ascii_case("serial");
+    crate::rigmodels::hamlib_icom_backend(t.rig_model)
+        && serial
+        && tempo_app::settings::looks_like_serial_port(&t.serial_port)
+        && t.baud >= TX_METER_FAST_MIN_BAUD
+        && !t.is_slow_serial_link()
+}
+
+/// The length of the cycle `fast` names: a cycle is only ever switched at its own boundary.
+fn tx_meter_cycle_len(fast: bool) -> usize {
+    if fast {
+        TX_METER_FAST_CYCLE.len()
+    } else {
+        N_TX_METERS
+    }
+}
+
+/// Which meter (an index into [`TX_METERS`]) the `n`th read of a keyed spell asks for: the fast
+/// cycle, or the old round-robin over all four.
+fn tx_meter_slot(fast: bool, n: usize) -> usize {
+    if fast {
+        TX_METER_FAST_CYCLE[n % TX_METER_FAST_CYCLE.len()]
+    } else {
+        n % N_TX_METERS
+    }
+}
+
+/// The interval between two transmit-meter reads on the cycle `fast` names.
+fn tx_meter_interval_ms(fast: bool) -> f64 {
+    if fast {
+        TX_METER_FAST_POLL_MS
+    } else {
+        TX_METER_POLL_MS
+    }
+}
+
+#[cfg(test)]
+mod tx_meter_cycle_tests {
+    use super::*;
+
+    const SWR: usize = 0;
+    const ALC: usize = 1;
+    const PO: usize = 2;
+    const COMP: usize = 3;
+
+    /// The slots (read numbers) at which `meter` is read over `reads` reads of one cycle.
+    fn slots_of(fast: bool, meter: usize, reads: usize) -> Vec<usize> {
+        (0..reads)
+            .filter(|&n| tx_meter_slot(fast, n) == meter)
+            .collect()
+    }
+
+    /// The widest gap, in ms, between two reads of `meter` on the cycle `fast` names.
+    fn widest_gap_ms(fast: bool, meter: usize) -> f64 {
+        let slots = slots_of(fast, meter, 4 * tx_meter_cycle_len(fast));
+        let widest = slots.windows(2).map(|w| w[1] - w[0]).max().unwrap();
+        widest as f64 * tx_meter_interval_ms(fast)
+    }
+
+    /// The old cycle is untouched: SWR, ALC, Po, COMP, one every 150 ms.
+    #[test]
+    fn the_old_cycle_is_the_round_robin_it_was() {
+        let order: Vec<usize> = (0..8).map(|n| tx_meter_slot(false, n)).collect();
+        assert_eq!(order, vec![SWR, ALC, PO, COMP, SWR, ALC, PO, COMP]);
+        assert_eq!(tx_meter_interval_ms(false), 150.0);
+    }
+
+    /// #616: on the fast cycle Po and ALC are read three times as often as SWR and COMP, and each
+    /// at least every 225 ms where the old cycle gave each every 600 ms.
+    #[test]
+    fn the_fast_cycle_reads_po_and_alc_most() {
+        let cycle = tx_meter_cycle_len(true);
+        for meter in [PO, ALC] {
+            assert_eq!(slots_of(true, meter, cycle).len(), 3, "meter {meter}");
+            assert!(
+                widest_gap_ms(true, meter) <= 225.0,
+                "meter {meter} waits {} ms",
+                widest_gap_ms(true, meter)
+            );
+            assert_eq!(widest_gap_ms(false, meter), 600.0);
+        }
+    }
+
+    /// Nothing starves: every meter is read in every cycle's worth of consecutive reads, from any
+    /// starting point, on both cycles.
+    #[test]
+    fn no_meter_starves_on_either_cycle() {
+        for fast in [false, true] {
+            let len = tx_meter_cycle_len(fast);
+            for start in 0..len {
+                for meter in [SWR, ALC, PO, COMP] {
+                    assert!(
+                        (start..start + len).any(|n| tx_meter_slot(fast, n) == meter),
+                        "fast={fast}: meter {meter} missing from reads {start}..{}",
+                        start + len
+                    );
+                }
+            }
+        }
+    }
+
+    /// ⛔ SWR and COMP keep EXACTLY their old cadence, and both cycles open on SWR, so a switch at a
+    /// cycle boundary keeps SWR on its beat: the high-SWR cutoff's two readings stay as far apart
+    /// as they were.
+    #[test]
+    fn swr_and_comp_keep_their_old_cadence() {
+        for meter in [SWR, COMP] {
+            assert_eq!(slots_of(true, meter, tx_meter_cycle_len(true)).len(), 1);
+            assert_eq!(widest_gap_ms(true, meter), widest_gap_ms(false, meter));
+        }
+        assert_eq!(
+            tx_meter_cycle_len(true) as f64 * tx_meter_interval_ms(true),
+            tx_meter_cycle_len(false) as f64 * tx_meter_interval_ms(false),
+            "the two cycles last the same time"
+        );
+        assert_eq!(tx_meter_slot(true, 0), SWR);
+        assert_eq!(tx_meter_slot(false, 0), SWR);
+    }
+
+    /// Which links take the fast cycle, row by row. Only an Icom on a serial or USB port at
+    /// 38,400 baud or more, through Hamlib or Nexus's built-in Icom connection.
+    #[test]
+    fn the_fast_cycle_is_for_a_fast_local_icom_link_only() {
+        // (row, model, conn, serial port, baud, built-in Icom connection, expected)
+        let rows = [
+            (
+                "IC-7300 USB 115200",
+                3073,
+                "serial",
+                "COM4",
+                115_200,
+                false,
+                true,
+            ),
+            (
+                "IC-7300 built-in",
+                3073,
+                "serial",
+                "COM4",
+                115_200,
+                true,
+                true,
+            ),
+            (
+                "IC-7300 /dev path",
+                3073,
+                "serial",
+                "/dev/ttyUSB0",
+                115_200,
+                false,
+                true,
+            ),
+            (
+                "IC-7300 legacy empty conn",
+                3073,
+                "",
+                "COM4",
+                115_200,
+                false,
+                true,
+            ),
+            (
+                "IC-7300 at 38400",
+                3073,
+                "serial",
+                "COM4",
+                38_400,
+                false,
+                true,
+            ),
+            (
+                "IC-7300 built-in at 38400",
+                3073,
+                "serial",
+                "COM4",
+                38_400,
+                true,
+                true,
+            ),
+            (
+                "IC-7300 at 19200",
+                3073,
+                "serial",
+                "COM4",
+                19_200,
+                false,
+                false,
+            ),
+            (
+                "IC-7300 built-in at 19200",
+                3073,
+                "serial",
+                "COM4",
+                19_200,
+                true,
+                false,
+            ),
+            (
+                "IC-7300 at 9600",
+                3073,
+                "serial",
+                "COM4",
+                9_600,
+                false,
+                false,
+            ),
+            (
+                "host:port as the port",
+                3073,
+                "serial",
+                "radio.lan:4532",
+                115_200,
+                false,
+                false,
+            ),
+            (
+                "built-in, host:port",
+                3073,
+                "serial",
+                "COM4:4532",
+                115_200,
+                true,
+                false,
+            ),
+            ("no port", 3073, "serial", "", 115_200, false, false),
+            (
+                "IC-705 over the network",
+                3085,
+                "network",
+                "COM4",
+                115_200,
+                false,
+                false,
+            ),
+            (
+                "Icom network connection",
+                3085,
+                "icomlan",
+                "COM4",
+                115_200,
+                true,
+                false,
+            ),
+            (
+                "Icom through OmniRig",
+                3073,
+                "omnirig",
+                "COM4",
+                115_200,
+                false,
+                false,
+            ),
+            (
+                "Icom through TCI",
+                3073,
+                "tci",
+                "COM4",
+                115_200,
+                false,
+                false,
+            ),
+            (
+                "Xiegu G90 at 115200",
+                3088,
+                "serial",
+                "COM4",
+                115_200,
+                false,
+                false,
+            ),
+            (
+                "Yaesu FT-991 at 38400",
+                1035,
+                "serial",
+                "COM4",
+                38_400,
+                false,
+                false,
+            ),
+            (
+                "Kenwood TS-590 at 115200",
+                2031,
+                "serial",
+                "COM4",
+                115_200,
+                false,
+                false,
+            ),
+            (
+                "Icom marine (30xxx)",
+                30001,
+                "serial",
+                "COM4",
+                115_200,
+                false,
+                false,
+            ),
+        ];
+        for (row, model, conn, port, baud, native, want) in rows {
+            let s = tempo_app::settings::Settings {
+                rig_model: model,
+                rig_conn: conn.into(),
+                serial_port: port.into(),
+                baud,
+                icom_native_cat: native,
+                ..Default::default()
+            };
+            let t = Transport::from_settings(&s);
+            assert_eq!(tx_meter_fast_link(&t), want, "{row}");
+        }
+    }
+}
 
 /// Read one transmit meter as the bars take it (SWR ratio, ALC 0 to 1, Po watts, COMP dB): Hamlib's
 /// `l NAME`, except the ALC of a radio that [`crate::rigmodels::raw_alc_query`] names. There the
@@ -5702,6 +6065,21 @@ struct RadioLoop {
     /// Round-robin index over the four TX meters (SWR/ALC/Po/COMP) — one read per throttled
     /// cycle, so a slow rig can never block the loop with four back-to-back reads.
     tx_meter_idx: usize,
+    /// The cycle the keyed meter poll is on: [`TX_METER_FAST_CYCLE`] (true) or the round-robin.
+    /// Chosen only at a cycle boundary (`tx_meter_idx` a multiple of the cycle's length), so a
+    /// switch never skips a meter or moves SWR off its beat.
+    tx_meter_fast: bool,
+    /// This link gave the fast cycle up: [`TX_METER_FAST_SLOW_READS`] of its meter reads in a
+    /// row took longer than [`TX_METER_FAST_READ_MAX_MS`], or its port is a virtual one
+    /// ([`crate::ports::virtual_port_node`]). For the rest of the link's life, reset
+    /// with the meter ladder when the rig is rebuilt or re-confirmed.
+    tx_meter_fast_off: bool,
+    /// How many fast-cycle meter reads in a row have been slower than
+    /// [`TX_METER_FAST_READ_MAX_MS`]; a quick one clears it. Reset with `tx_meter_fast_off`.
+    tx_meter_slow_reads: u8,
+    /// This link has been looked at as the fast cycle first started: its port checked for a
+    /// virtual one, and the fast cycle announced in the log. Reset with `tx_meter_fast_off`.
+    tx_meter_fast_checked: bool,
     /// Proof-of-transmission watch for the current over — see [`TxRfWatch`]. Notifies; never gates.
     tx_rf: TxRfWatch,
     /// The rig's own PTT as last read via `t` — TRUE means the transmitter is keyed by
@@ -6385,6 +6763,10 @@ impl RadioLoop {
             last_ptt_poll: 0.0,
             key_watch_until: None,
             tx_meter_idx: 0,
+            tx_meter_fast: false,
+            tx_meter_fast_off: false,
+            tx_meter_slow_reads: 0,
+            tx_meter_fast_checked: false,
             last_freq_poll: now_unix_ms(),
             last_smeter_poll: 0.0,
             sub_last_read: None,
@@ -10466,6 +10848,9 @@ impl RadioLoop {
         self.tx_meter_retry_backoff = [FUNC_RETRY_BACKOFF_BASE; N_TX_METERS];
         self.tx_alc_raw = None;
         self.tx_po_share = false;
+        self.tx_meter_fast_off = false;
+        self.tx_meter_slow_reads = 0;
+        self.tx_meter_fast_checked = false;
         // The audio device must be (re)opened for the new radio even if its device name matches
         // (e.g. both "system default") — force it, since `audio_differs` alone would skip an
         // empty-vs-empty compare and leave the OLD radio's sound-card stream running.
@@ -12879,6 +13264,9 @@ impl RadioLoop {
                     self.tx_meter_retry_backoff = [FUNC_RETRY_BACKOFF_BASE; N_TX_METERS];
                     self.tx_alc_raw = None;
                     self.tx_po_share = false;
+                    self.tx_meter_fast_off = false;
+                    self.tx_meter_slow_reads = 0;
+                    self.tx_meter_fast_checked = false;
                     // The level give-ups are a rate limit, not a verdict: a write refused while
                     // the link was half-open must be retried once the link is proven alive.
                     self.rf_power_giveup = None;
@@ -13062,6 +13450,9 @@ impl RadioLoop {
                             self.tx_meter_retry_backoff = [FUNC_RETRY_BACKOFF_BASE; N_TX_METERS];
                             self.tx_alc_raw = None;
                             self.tx_po_share = false;
+                            self.tx_meter_fast_off = false;
+                            self.tx_meter_slow_reads = 0;
+                            self.tx_meter_fast_checked = false;
                             self.agc_giveup = None; // the refusal may have been the dead link
                             self.rf_power_giveup = None; // …and so may these three have been
                             self.mic_gain_giveup = None;
@@ -18233,8 +18624,9 @@ impl RadioLoop {
                     rig.transport_deadline_ms(),
                     raw_alc_over_deadline_ms(rig),
                 );
+                let interval = tx_meter_interval_ms(self.tx_meter_fast);
                 if let Some(plan) =
-                    plan.filter(|_| lead_ok && now - self.last_tx_meter_poll >= TX_METER_POLL_MS)
+                    plan.filter(|_| lead_ok && now - self.last_tx_meter_poll >= interval)
                 {
                     // RFPOWER_METER_WATTS (not RFPOWER_METER): Hamlib's plain RFPOWER_METER is a
                     // normalized 0..1, only the _WATTS variant is true watts — and the native
@@ -18245,8 +18637,54 @@ impl RadioLoop {
                     // time left to its end, and a hold with no end of its own (live PTT, a radio
                     // keyed at the radio) by the link's deadline, every one ending by it.
                     let deadline = Some(plan.deadline);
-                    let i = self.tx_meter_idx % N_TX_METERS;
+                    // #616: on a fast Icom link (`tx_meter_fast_link`: a serial or USB port at
+                    // 38,400 baud or more, through Hamlib or the built-in Icom connection) Po and
+                    // ALC are read three times as often as SWR and COMP (`TX_METER_FAST_CYCLE`),
+                    // at twice the old rate. The cycle is chosen at its own boundary only, so a
+                    // switch skips no meter.
+                    if self
+                        .tx_meter_idx
+                        .is_multiple_of(tx_meter_cycle_len(self.tx_meter_fast))
+                    {
+                        self.tx_meter_idx = 0;
+                        let mut fast = !self.tx_meter_fast_off && tx_meter_fast_link(&self.applied);
+                        // Once per link, as the fast cycle would first start: a virtual port (a
+                        // pseudo-terminal another program such as wfview forwards, maybe across a
+                        // network) looks like a fast serial Icom by its settings, and keeps the
+                        // old cycle for the link's life. Asked once, not every cycle, because the
+                        // answer reads the filesystem. Unix only: a Windows virtual COM pair
+                        // cannot be told from a real port, and there only the slow-read count
+                        // below stands guard.
+                        if fast && !self.tx_meter_fast_checked {
+                            self.tx_meter_fast_checked = true;
+                            if crate::ports::virtual_port_node(&self.applied.serial_port).is_some()
+                            {
+                                fast = false;
+                                self.tx_meter_fast_off = true;
+                                tempo_core::applog::info(
+                                    "cat",
+                                    &format!(
+                                        "transmit meters: {} is a virtual port, so they stay at \
+                                         one meter every {TX_METER_POLL_MS:.0} ms on this link",
+                                        self.applied.serial_port
+                                    ),
+                                );
+                            } else {
+                                tempo_core::applog::info(
+                                    "cat",
+                                    &format!(
+                                        "transmit meters: Po and ALC read three times as often \
+                                         as SWR and COMP, one meter every \
+                                         {TX_METER_FAST_POLL_MS:.0} ms"
+                                    ),
+                                );
+                            }
+                        }
+                        self.tx_meter_fast = fast;
+                    }
+                    let i = tx_meter_slot(self.tx_meter_fast, self.tx_meter_idx);
                     self.tx_meter_idx = self.tx_meter_idx.wrapping_add(1);
+                    let asked = Instant::now();
                     self.last_tx_meter_poll = now;
                     // ⭐ #331. A meter this rig has been PROVEN not to answer is not asked
                     // again — the ladder every other reader in this loop already has. The
@@ -18254,6 +18692,7 @@ impl RadioLoop {
                     // keep their cadence and a rig that answers none of them is simply left
                     // alone while it transmits. See `tx_meter_supported`.
                     let mut reading = None;
+                    let read_asked = self.tx_meter_supported[i] != Some(false);
                     let model = self.applied.rig_model;
                     // Only on a link that has answered the receive-time probe: never found out
                     // during an over (see `tx_alc_raw`).
@@ -18318,6 +18757,30 @@ impl RadioLoop {
                             // A real answer clears the backoff: a meter that works now must
                             // recover full responsiveness if it ever drops.
                             self.tx_meter_retry_backoff[i] = FUNC_RETRY_BACKOFF_BASE;
+                        }
+                    }
+                    // Reads too slow for the fast cycle, `TX_METER_FAST_SLOW_READS` in a row,
+                    // give it up for this link; the switch back to the old one lands at the
+                    // cycle's boundary, as every switch does. A meter not asked (parked by its
+                    // ladder) says nothing about the link either way.
+                    let took_ms = asked.elapsed().as_secs_f64() * 1000.0;
+                    if self.tx_meter_fast && !self.tx_meter_fast_off && read_asked {
+                        if took_ms > TX_METER_FAST_READ_MAX_MS {
+                            self.tx_meter_slow_reads = self.tx_meter_slow_reads.saturating_add(1);
+                        } else {
+                            self.tx_meter_slow_reads = 0;
+                        }
+                        if self.tx_meter_slow_reads >= TX_METER_FAST_SLOW_READS {
+                            self.tx_meter_fast_off = true;
+                            tempo_core::applog::info(
+                                "cat",
+                                &format!(
+                                    "transmit meters: {TX_METER_FAST_SLOW_READS} reads in a row \
+                                     took over {TX_METER_FAST_READ_MAX_MS:.0} ms (the last \
+                                     {took_ms:.0} ms), so they go back to one meter every \
+                                     {TX_METER_POLL_MS:.0} ms on this link"
+                                ),
+                            );
                         }
                     }
                     let (swr, alc, po, comp) = match i {
@@ -45189,6 +45652,374 @@ mod tests {
                  {n} times. reads={reads:?}"
             );
         }
+    }
+
+    /// What [`keyed_icom_over`] saw: every transmit-meter read with the loop time of its tick (an
+    /// index into [`TX_METERS`]), and the loop time the high-SWR cutoff first halted the over.
+    struct KeyedOver {
+        reads: Vec<(f64, usize)>,
+        halted_at: Option<f64>,
+    }
+
+    impl KeyedOver {
+        /// How many times each of [`TX_METERS`] was read, in that order.
+        fn counts(&self) -> [usize; N_TX_METERS] {
+            let mut n = [0; N_TX_METERS];
+            for &(_, i) in &self.reads {
+                n[i] += 1;
+            }
+            n
+        }
+        /// The loop times SWR was read at.
+        fn swr_at(&self) -> Vec<f64> {
+            self.reads
+                .iter()
+                .filter(|&&(_, i)| i == 0)
+                .map(|&(t, _)| t)
+                .collect()
+        }
+    }
+
+    /// Four seconds of a mic-keyed over on an IC-7300 on a serial link, the loop stepped every
+    /// 20 ms of loop time as the real one is. The settings are Hamlib at 115,200 baud on
+    /// `/dev/ttyUSB0` until `settings` changes them, and the link is marked a slow transport
+    /// exactly as the open marks it (the built-in Icom connection and a slow serial link are).
+    /// Every meter answers 1.5; the `n`th transmit-meter read (from 0) answers after `read_ms(n)`.
+    fn keyed_icom_over(
+        settings: impl FnOnce(&mut tempo_app::settings::Settings),
+        read_ms: impl Fn(usize) -> u64 + Send + 'static,
+    ) -> KeyedOver {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            let mut s = e.settings().clone();
+            s.rig_model = 3073; // IC-7300
+            s.rig_conn = "serial".into();
+            s.serial_port = "/dev/ttyUSB0".into();
+            s.baud = 115_200;
+            settings(&mut s);
+            e.apply_settings(s);
+        }
+        let meter_reads = std::sync::atomic::AtomicUsize::new(0);
+        let (addr, log) = mock_rigctld_hooked(14_250_000, true, "1\n", move |l| {
+            if TX_METERS.iter().any(|m| l == format!("l {m}")) {
+                let n = meter_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let ms = read_ms(n);
+                if ms > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                }
+            }
+        });
+        let mut state = loop_state_for(&engine);
+        state.applied = Transport::from_settings(engine.lock().unwrap().settings());
+        let mut rig = Rig::rigctld(&addr);
+        // As `open_rig`'s spawn marks it.
+        rig.set_slow_transport(
+            native_civ_addr(&state.applied).is_some() || state.applied.is_slow_serial_link(),
+        );
+        let mut backend = MockBackend::new();
+        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let mut station = StationSinks::new();
+        let mut out = KeyedOver {
+            reads: Vec::new(),
+            halted_at: None,
+        };
+        let mut seen = 0;
+        let mut t = 0.0;
+        for _ in 0..200 {
+            t += 20.0;
+            state
+                .step(
+                    &engine,
+                    &mut backend,
+                    &mut rig,
+                    &sinks,
+                    t,
+                    &mut ra,
+                    &mut rr,
+                    &mut station,
+                )
+                .unwrap();
+            let lines = log.lock().unwrap().clone();
+            for l in &lines[seen..] {
+                if let Some(i) = TX_METERS.iter().position(|m| *l == format!("l {m}")) {
+                    out.reads.push((t, i));
+                }
+            }
+            seen = lines.len();
+            if out.halted_at.is_none()
+                && engine
+                    .lock()
+                    .unwrap()
+                    .snapshot()
+                    .radio
+                    .cat_detail
+                    .contains("transmit halted")
+            {
+                out.halted_at = Some(t);
+            }
+        }
+        assert!(state.rig_keyed, "control: the radio must actually be keyed");
+        out
+    }
+
+    /// Whether `counts` is one meter in turn: every meter read about as often as every other.
+    fn one_meter_in_turn(counts: [usize; N_TX_METERS]) -> bool {
+        let (lo, hi) = (counts.iter().min().unwrap(), counts.iter().max().unwrap());
+        hi - lo <= 1 && *lo >= 2
+    }
+
+    /// Whether `counts` is the fast cycle: Po and ALC about three times per SWR read, COMP with SWR.
+    fn po_and_alc_three_times_as_often(counts: [usize; N_TX_METERS]) -> bool {
+        let [swr, alc, po, comp] = counts;
+        swr >= 2 && po >= 3 * swr - 1 && alc >= 3 * swr - 1 && comp.abs_diff(swr) <= 1
+    }
+
+    /// ⭐ #616 — *"IC-7300 TX meters slow on SSB"*. One meter was read every 150 ms round-robin,
+    /// so Po and ALC each moved about every 600 ms, slower than the syllables the operator sets
+    /// the mic gain against. On a fast Icom link they are now read three times for every SWR
+    /// read, and SWR (whose cadence the high-SWR cutoff counts on) is read exactly as often as
+    /// it was.
+    #[test]
+    fn a_fast_icom_link_reads_po_and_alc_three_times_as_often_as_swr() {
+        let fast = keyed_icom_over(|_| {}, |_| 0).counts();
+        let old = keyed_icom_over(|s| s.baud = 19_200, |_| 0).counts();
+        assert!(
+            po_and_alc_three_times_as_often(fast),
+            "Po and ALC must be read about three times per SWR read on a 115,200 Icom link — \
+             [SWR, ALC, Po, COMP] = {fast:?}"
+        );
+        assert!(
+            fast[0].abs_diff(old[0]) <= 1,
+            "SWR is read as often as on the old cycle — fast {fast:?}, old {old:?}"
+        );
+        // The control: a 19,200 link keeps the old round-robin, every meter alike.
+        assert!(
+            one_meter_in_turn(old),
+            "a 19,200 link keeps one meter in turn every 150 ms — {old:?}"
+        );
+    }
+
+    /// #616 on Nexus's built-in Icom connection (native CI-V), the one the scope needs and the
+    /// one an IC-7300 owner is steered to. Its open marks the link a slow transport, for the
+    /// daemon's serve path, and that kept it on the old cycle: Po and ALC are read three times as
+    /// often there too.
+    #[test]
+    fn the_built_in_icom_connection_reads_po_and_alc_three_times_as_often_too() {
+        let native = keyed_icom_over(|s| s.icom_native_cat = true, |_| 0).counts();
+        assert!(
+            po_and_alc_three_times_as_often(native),
+            "the built-in Icom connection at 115,200 — [SWR, ALC, Po, COMP] = {native:?}"
+        );
+        // The control: the same connection at 19,200 keeps one meter in turn.
+        let slow = keyed_icom_over(
+            |s| {
+                s.icom_native_cat = true;
+                s.baud = 19_200;
+            },
+            |_| 0,
+        )
+        .counts();
+        assert!(
+            one_meter_in_turn(slow),
+            "the built-in Icom connection at 19,200 — {slow:?}"
+        );
+    }
+
+    /// A port name that is not a serial port (a host and port typed into the serial field, or no
+    /// port at all) never takes the fast cycle, whatever the baud says.
+    #[test]
+    fn a_port_that_is_not_a_serial_port_keeps_the_old_cycle() {
+        for port in ["radio.lan:4532", "192.168.1.20:50001", ""] {
+            let counts = keyed_icom_over(|s| s.serial_port = port.into(), |_| 0).counts();
+            assert!(
+                one_meter_in_turn(counts),
+                "serial port {port:?} — [SWR, ALC, Po, COMP] = {counts:?}"
+            );
+        }
+    }
+
+    /// The fast cycle gives itself up on a link whose reads are slow (a virtual serial port with
+    /// a network behind it looks like a 115,200 Icom), and the loop goes back to the old
+    /// round-robin instead of spending most of the halved interval blocked.
+    #[test]
+    fn a_slow_answering_icom_link_goes_back_to_the_old_cycle() {
+        for native in [false, true] {
+            let counts = keyed_icom_over(|s| s.icom_native_cat = native, |_| 60).counts();
+            let [swr, alc, po, comp] = counts;
+            // The first three reads are too slow, and the fast cycle they opened runs to its
+            // boundary; from there, one meter in turn. Left on the fast cycle, Po and ALC would
+            // be read about three times per SWR read.
+            assert!(
+                swr >= 3 && comp >= 3,
+                "control: a long enough over — {counts:?}"
+            );
+            assert!(
+                po <= swr + 3 && alc <= swr + 3,
+                "built-in {native}: reads of 60 ms must put the link back on one meter in turn \
+                 — [SWR, ALC, Po, COMP] = {counts:?}"
+            );
+        }
+    }
+
+    /// One slow moment (a USB-serial wake-up, the radio busy in an ATU cycle, a descheduled
+    /// thread) does not give the fast cycle up for the rest of the session: only three slow reads
+    /// in a row do. Two here, mid-cycle.
+    #[test]
+    fn two_slow_reads_in_a_row_keep_the_fast_cycle() {
+        for native in [false, true] {
+            let counts = keyed_icom_over(
+                |s| s.icom_native_cat = native,
+                |n| if n == 3 || n == 4 { 60 } else { 0 },
+            )
+            .counts();
+            assert!(
+                po_and_alc_three_times_as_often(counts),
+                "built-in {native}: two slow reads must not give the fast cycle up — \
+                 [SWR, ALC, Po, COMP] = {counts:?}"
+            );
+        }
+    }
+
+    /// IN A ROW, not in all: slow reads with a quick one between each never give the fast cycle
+    /// up, however many there are. A count that only ever grew would turn the fast cycle off
+    /// after any three slow moments in a session.
+    #[test]
+    fn slow_reads_that_are_not_back_to_back_keep_the_fast_cycle() {
+        for native in [false, true] {
+            let counts = keyed_icom_over(
+                |s| s.icom_native_cat = native,
+                |n| if n % 2 == 1 && n <= 15 { 60 } else { 0 },
+            )
+            .counts();
+            assert!(
+                po_and_alc_three_times_as_often(counts),
+                "built-in {native}: eight slow reads, never two together, must keep the fast \
+                 cycle — [SWR, ALC, Po, COMP] = {counts:?}"
+            );
+        }
+    }
+
+    /// A wfview-style virtual port (a pseudo-terminal, `/dev/pts/N`) looks like a 115,200 Icom
+    /// by its settings, and may have a network behind it: it keeps one meter in turn from the
+    /// first over, on both connections. (A `rig-pty1` symlink outside `/dev` never reads as a
+    /// serial port at all.) The control: a real device path on the same settings takes the fast
+    /// cycle.
+    #[cfg(all(target_os = "linux", feature = "serial"))]
+    #[test]
+    fn a_virtual_serial_port_keeps_the_old_cycle() {
+        let (_master, slave) = crate::ports::tests::open_pty();
+        for native in [false, true] {
+            let port = slave.clone();
+            let counts = keyed_icom_over(
+                move |s| {
+                    s.icom_native_cat = native;
+                    s.serial_port = port;
+                },
+                |_| 0,
+            )
+            .counts();
+            assert!(
+                one_meter_in_turn(counts),
+                "built-in {native}: virtual port {slave} — [SWR, ALC, Po, COMP] = {counts:?}"
+            );
+            let real = keyed_icom_over(|s| s.icom_native_cat = native, |_| 0).counts();
+            assert!(
+                po_and_alc_three_times_as_often(real),
+                "control, built-in {native}: /dev/ttyUSB0 — {real:?}"
+            );
+        }
+    }
+
+    /// ⛔ A SWITCH MID-OVER KEEPS SWR ON ITS BEAT. The link answers quickly for two cycles, then
+    /// slowly: the fast cycle gives itself up and the loop goes back to one meter in turn at the
+    /// cycle's boundary. SWR (whose two readings in a row the high-SWR cutoff halts on) is read
+    /// at the same spacing throughout: 600 ms on paper, 640 ms on the loop's 20 ms ticks, before,
+    /// across and after the switch.
+    #[test]
+    fn swr_keeps_its_spacing_when_the_cycle_changes_mid_over() {
+        for native in [false, true] {
+            let over = keyed_icom_over(
+                |s| s.icom_native_cat = native,
+                |n| if n >= 10 { 60 } else { 0 },
+            );
+            let order: Vec<usize> = over.reads.iter().map(|&(_, i)| i).collect();
+            // The control: two fast cycles, then the old one.
+            assert!(order.len() > 24, "control: a long enough over — {order:?}");
+            let fast: Vec<usize> = (0..16).map(|n| tx_meter_slot(true, n)).collect();
+            let old: Vec<usize> = (0..order.len() - 16)
+                .map(|n| tx_meter_slot(false, n))
+                .collect();
+            assert_eq!(
+                order[..16],
+                fast[..],
+                "built-in {native}: the fast cycle first"
+            );
+            assert_eq!(
+                order[16..],
+                old[..],
+                "built-in {native}: then one meter in turn, from SWR"
+            );
+            let swr = over.swr_at();
+            for w in swr.windows(2) {
+                let gap = w[1] - w[0];
+                assert!(
+                    (600.0..=640.0).contains(&gap),
+                    "built-in {native}: SWR read {gap} ms after the last — SWR at {swr:?}"
+                );
+            }
+        }
+    }
+
+    /// ⛔ THE HIGH-SWR CUTOFF TRIPS AS IT DID. On the built-in Icom connection the cutoff can be
+    /// on (its SWR scale is verified), so the fast cycle there must leave it exactly as it was:
+    /// halted on the second SWR reading over the limit, at the same moment as on the old cycle.
+    /// Through Hamlib the cutoff cannot be on at all, fast cycle or not.
+    #[test]
+    fn the_high_swr_cutoff_trips_at_its_old_time_on_the_fast_cycle() {
+        // Every meter answers 1.5, over the lowest threshold there is.
+        let cutoff = |native: bool, baud: u32| {
+            move |s: &mut tempo_app::settings::Settings| {
+                s.icom_native_cat = native;
+                s.baud = baud;
+                s.swr_stop_enabled = true;
+                s.swr_stop_threshold = 1.0;
+            }
+        };
+        let fast = keyed_icom_over(cutoff(true, 115_200), |_| 0);
+        let old = keyed_icom_over(cutoff(true, 19_200), |_| 0);
+        assert!(
+            po_and_alc_three_times_as_often(fast.counts()),
+            "control: the fast cycle is on — {:?}",
+            fast.counts()
+        );
+        assert!(
+            one_meter_in_turn(old.counts()),
+            "control: the old cycle — {:?}",
+            old.counts()
+        );
+        for (name, over) in [("fast", &fast), ("old", &old)] {
+            let halted = over.halted_at.expect("the cutoff must halt the over");
+            let swr_before = over.swr_at().iter().filter(|&&t| t <= halted).count();
+            assert_eq!(
+                swr_before,
+                2,
+                "{name}: halted on the second SWR reading — SWR at {:?}, halted at {halted}",
+                over.swr_at()
+            );
+        }
+        assert_eq!(
+            fast.halted_at, old.halted_at,
+            "the cutoff halts at the same moment on both cycles"
+        );
+        // Through Hamlib, the fast cycle runs and the cutoff stays off, as before.
+        let hamlib = keyed_icom_over(cutoff(false, 115_200), |_| 0);
+        assert!(
+            po_and_alc_three_times_as_often(hamlib.counts()),
+            "control: the fast cycle through Hamlib — {:?}",
+            hamlib.counts()
+        );
+        assert_eq!(hamlib.halted_at, None, "no cutoff through Hamlib");
     }
 
     /// The strip's view of an over in the snapshot: (SWR, ALC, Po, COMP, busy reason).

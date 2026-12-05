@@ -752,6 +752,9 @@ pub(crate) mod tests_support {
         /// Raw 0..255 Po (forward power) meter, `15 11`. Zero by default: a radio not
         /// transmitting.
         pub po_raw: u16,
+        /// Raw 0..255 SWR, ALC and COMP meters (`15 12`, `15 13`, `15 14`), one value for all
+        /// three. `None` by default: the fixture refuses them, as it always has.
+        pub tx_meters_raw: Option<u16>,
         /// Does this radio answer Icom's BAND-DIRECTED command `29` ("regardless of
         /// active/inactive the Main or Sub band, you can directly specify the Main or Sub
         /// band", IC-7610 CI-V Reference Guide A7380-7EX-4, p. 9)? True only at the IC-7610's
@@ -1239,6 +1242,11 @@ pub(crate) mod tests_support {
                 let [hi, lo] = bcd2(r.po_raw);
                 Some((0x15, vec![0x11, hi, lo]))
             }
+            // SWR, ALC and COMP (`15 12/13/14`), only when a test gives them a value.
+            (0x15, Some(sub @ 0x12..=0x14)) if r.tx_meters_raw.is_some() => {
+                let [hi, lo] = bcd2(r.tx_meters_raw.unwrap_or(0));
+                Some((0x15, vec![sub, hi, lo]))
+            }
             // THE `0x14` LEVEL FAMILY — see [`Regs::levels`]. A bare
             // sub-command reads; a sub-command plus two BCD bytes writes.
             (0x14, Some(sub)) => {
@@ -1457,6 +1465,7 @@ pub(crate) mod tests_support {
                         smeter_raw: 120, // S9 — what every existing reading expects
                         sub_smeter_raw: 60,
                         po_raw: 0,
+                        tx_meters_raw: None,
                         cmd29: addr == 0x98, // the IC-7610 has `29`; the IC-9700 does not
                         dial_by_band: addr == 0x98, // `25`/`26` name MAIN/SUB on the IC-7610 only
                         ten_ghz_12_digits: addr == 0xAC, // the IC-905's 10 GHz band

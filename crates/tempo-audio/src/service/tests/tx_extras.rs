@@ -623,7 +623,21 @@ mod icom_native {
 
     impl Scene {
         fn new(model: Option<IcomModel>) -> Self {
+            Self::with_settings(model, |_| {})
+        }
+
+        /// [`Scene::new`], with the radio's settings changed by `settings` first.
+        fn with_settings(
+            model: Option<IcomModel>,
+            settings: impl FnOnce(&mut tempo_app::settings::Settings),
+        ) -> Self {
             let engine = engine_for(3073); // IC-7300
+            {
+                let mut e = engine.lock().unwrap();
+                let mut s = e.settings().clone();
+                settings(&mut s);
+                e.apply_settings(s);
+            }
             let settings = engine.lock().unwrap().settings().clone();
             let (radio, _push) = FakeRadio::new(ADDR);
             let regs = radio.regs();
@@ -896,6 +910,96 @@ mod icom_native {
         assert_eq!(
             keyed_sets, 1,
             "one write, then none to the unkey: {dump:#?}"
+        );
+    }
+
+    /// Four seconds of an over through the real native daemon on a serial-looking port at
+    /// `baud`, keyed with Nexus's own PTT: every transmit-meter frame (`15 11/12/13/14`) that
+    /// reached the radio, with the time (from the first step after the key) of the loop step
+    /// that sent it.
+    fn native_over(baud: u32) -> Vec<(Duration, u8)> {
+        let mut s = Scene::with_settings(Some(IcomModel::Ic7300), |s| {
+            s.icom_native_cat = true;
+            s.rig_conn = "serial".into();
+            s.serial_port = "COM4".into();
+            s.baud = baud;
+        });
+        // As `open_rig` marks the built-in connection.
+        s.rig.set_slow_transport(true);
+        {
+            let mut r = s.regs.lock().unwrap();
+            r.po_raw = 50;
+            r.tx_meters_raw = Some(30);
+        }
+        s.key();
+        let start = Instant::now();
+        let mut seen = s.regs.lock().unwrap().wire.len();
+        let mut reads = Vec::new();
+        while start.elapsed() < Duration::from_secs(4) {
+            s.step();
+            let at = start.elapsed();
+            {
+                let r = s.regs.lock().unwrap();
+                for f in &r.wire[seen..] {
+                    if let (Some(0x15), Some(&sub @ 0x11..=0x14)) = (f.get(4), f.get(5)) {
+                        reads.push((at, sub));
+                    }
+                }
+                seen = r.wire.len();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(s.ptt_at(false).is_empty(), "control: still keyed");
+        reads
+    }
+
+    /// How many of `reads` asked each meter: [SWR, ALC, Po, COMP].
+    fn meter_counts(reads: &[(Duration, u8)]) -> [usize; 4] {
+        let n = |sub: u8| reads.iter().filter(|&&(_, s)| s == sub).count();
+        [
+            n(commands::METER_SWR),
+            n(commands::METER_ALC),
+            n(commands::METER_PO),
+            n(commands::METER_COMP),
+        ]
+    }
+
+    /// ⭐ #616 THROUGH THE REAL NATIVE DAEMON: on Nexus's built-in Icom connection at 115,200 on a
+    /// serial port, the radio is asked Po and ALC about three times for every SWR read, and SWR
+    /// (whose two readings in a row the high-SWR cutoff halts on) no faster than every 600 ms, as
+    /// before. The control: the same link at 19,200 asks one meter in turn.
+    #[test]
+    fn on_the_native_icom_link_po_and_alc_reach_the_radio_three_times_as_often_as_swr() {
+        let fast = native_over(115_200);
+        let [swr, alc, po, comp] = meter_counts(&fast);
+        assert!(
+            swr >= 4,
+            "control: a long enough over — {:?}",
+            meter_counts(&fast)
+        );
+        assert!(
+            po + 1 >= 3 * swr && alc + 1 >= 3 * swr && comp.abs_diff(swr) <= 1,
+            "Po and ALC about three times per SWR read, COMP with SWR — [SWR, ALC, Po, COMP] = \
+             {:?}",
+            meter_counts(&fast)
+        );
+        let swr_at: Vec<Duration> = fast
+            .iter()
+            .filter(|&&(_, s)| s == commands::METER_SWR)
+            .map(|&(t, _)| t)
+            .collect();
+        for w in swr_at.windows(2) {
+            let gap = w[1] - w[0];
+            assert!(
+                gap >= Duration::from_millis(560) && gap <= Duration::from_millis(1_000),
+                "SWR asked {gap:?} after the last, where it was every 600 ms — {swr_at:?}"
+            );
+        }
+        let old = meter_counts(&native_over(19_200));
+        let (lo, hi) = (old.iter().min().unwrap(), old.iter().max().unwrap());
+        assert!(
+            *lo >= 3 && hi - lo <= 1,
+            "control: one meter in turn at 19,200 — [SWR, ALC, Po, COMP] = {old:?}"
         );
     }
 }
