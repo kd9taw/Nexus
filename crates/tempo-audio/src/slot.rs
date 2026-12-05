@@ -504,6 +504,9 @@ pub(crate) struct SplitApply {
     /// The refusal is Fake It's: the radio's split reads ON, or was last seen on and has not read
     /// off since ([`FakeItSplit`]), so the operator is told to turn SPLIT off on the radio.
     pub split_reads_on: bool,
+    /// With `split_reads_on`: the ON is only remembered ([`FakeItSplit::on_only_remembered`]), so
+    /// the operator is pointed at the CAT connection too.
+    pub split_on_remembered: bool,
     /// The refusal is a Stop TX pressed during the writes ([`tempo_app::engine::StopTx`]): nothing
     /// keys, and it is the stop's own halt, not a split the radio refused.
     pub stopped: bool,
@@ -576,6 +579,7 @@ pub(crate) fn apply_tx_dial_shift(
         refused: None,
         split_off_unconfirmed: false,
         split_reads_on: false,
+        split_on_remembered: false,
         stopped: false,
     };
     let shift = eng.take_tx_dial_shift();
@@ -626,6 +630,7 @@ pub(crate) fn apply_tx_dial_shift(
         return SplitApply {
             refused: Some("the radio's split reads on".to_string()),
             split_reads_on: true,
+            split_on_remembered: fake_it_split.on_only_remembered(),
             ..none
         };
     }
@@ -1244,7 +1249,12 @@ pub fn slot_tx_phase(
         if let Some(why) = split.refused.as_ref().filter(|_| !split.stopped) {
             // The radio did not take the TX dial: no key, TX halted, and the split put back as
             // after any over (the native loop does it on its next idle tick).
-            eng.halt_tx_for_refused_split(why, split.split_off_unconfirmed, split.split_reads_on);
+            eng.halt_tx_for_refused_split(
+                why,
+                split.split_off_unconfirmed,
+                split.split_reads_on,
+                split.split_on_remembered,
+            );
         }
         // ⛔ A STOP TX PRESSED DURING THE WRITES KEYS NOTHING, checked once more just before the
         // key ([`tempo_app::engine::StopTx`]); its own halt follows when the stop gets the engine.

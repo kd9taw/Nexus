@@ -24543,6 +24543,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             split_failed: false,
             split_off_unconfirmed: false,
             split_reads_on: false,
+            split_on_remembered: false,
         });
     }
 
@@ -24566,12 +24567,15 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// `split_reads_on`: the over was refused because Split Operation Fake It read the radio's split
     /// ON, as WSJT-X 3.0.2's Fake It stops TX on it ("Emulated split mode requires rig to be in
     /// simplex mode", `Transceiver/EmulateSplitTransceiver.cpp:50-53`), and the operator is told to
-    /// turn SPLIT off on the radio.
+    /// turn SPLIT off on the radio. `split_on_remembered`, with it: that ON is only remembered (the
+    /// read the over made got no answer or could not be sent), so the operator is pointed at the CAT
+    /// connection too.
     pub fn halt_tx_for_refused_split(
         &mut self,
         why: &str,
         split_off_unconfirmed: bool,
         split_reads_on: bool,
+        split_on_remembered: bool,
     ) {
         let voice_mem_halt = self.voice_mem_halt;
         self.quiet_tx_log = true;
@@ -24599,6 +24603,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             split_failed: true,
             split_off_unconfirmed,
             split_reads_on,
+            split_on_remembered,
         });
     }
 
@@ -24712,6 +24717,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             split_failed: false,
             split_off_unconfirmed: false,
             split_reads_on: false,
+            split_on_remembered: false,
         });
     }
 

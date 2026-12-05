@@ -7339,6 +7339,9 @@ export interface SlotKeyRefused {
   /** With splitFailed: Split operation Fake It read the radio's SPLIT on, so the lane says to turn
    *  it off on the radio. Absent otherwise. */
   splitReadsOn?: boolean
+  /** With splitReadsOn: that ON is only remembered (Nexus could not read the split for this
+   *  over), so the lane points at the CAT connection too. Absent otherwise. */
+  splitOnRemembered?: boolean
 }
 
 /** Why Nexus's own Flex client kept a slot over's key off the air (mirror of the Rust

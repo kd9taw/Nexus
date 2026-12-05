@@ -84,6 +84,19 @@ describe('the status lane after a refused slot key', () => {
     expect(lane!.detail).not.toContain('CAT connection')
   })
 
+  it('says a SPLIT only remembered on was last seen on and points at the CAT connection and Test CAT', () => {
+    const why = "the radio's split reads on"
+    const lane = slotKeyRefusedLane({ at: AT, why, splitFailed: true, splitReadsOn: true, splitOnRemembered: true })
+    expect(lane!.tier).toBe('critical')
+    expect(lane!.message).toBe(EN['shell.lane.slotKeyRefused.message'])
+    expect(lane!.detail).toBe(EN['shell.lane.slotKeyRefused.splitRemembered'].replace('{{time}}', '14:32:05'))
+    expect(lane!.detail).toContain('last seen on')
+    expect(lane!.detail).toContain('Turn SPLIT off on the radio')
+    expect(lane!.detail).toContain('CAT connection')
+    expect(lane!.detail).toContain('Test CAT')
+    expect(lane!.detail).not.toContain('reports its SPLIT is on')
+  })
+
   it('says the radio was still on the DAX Nexus set once native audio was off, in its own sentence', () => {
     const lane = slotKeyRefusedLane({
       at: AT,

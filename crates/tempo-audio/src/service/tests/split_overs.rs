@@ -5705,6 +5705,12 @@ fn fake_it_refuses_a_key_when_the_split_reads_on() {
                     .is_some_and(|w| w.contains("Fake It") && w.contains("turn SPLIT off")),
                 "{ask:?}: the PTT line does not say the radio's SPLIT is on: {line:?}"
             );
+            // The radio answered ON: the line says it reports it, not that it was last seen.
+            assert!(
+                line.as_deref()
+                    .is_some_and(|w| w.contains("SPLIT is on") && !w.contains("last seen on")),
+                "{ask:?}: the PTT line does not say the radio reports its SPLIT on: {line:?}"
+            );
         }
         if matches!(ask, KeyAsk::SlotOver | KeyAsk::LateStart) {
             let e = b.engine.lock().unwrap();
@@ -5715,8 +5721,8 @@ fn fake_it_refuses_a_key_when_the_split_reads_on() {
                 .slot_key_refused
                 .expect("nothing says why the over was not sent");
             assert!(
-                refused.split_failed && refused.split_reads_on,
-                "{ask:?}: not told as the radio's split on: {refused:?}"
+                refused.split_failed && refused.split_reads_on && !refused.split_on_remembered,
+                "{ask:?}: not told as the radio's split on, as it answered: {refused:?}"
             );
         }
     }
@@ -6429,6 +6435,9 @@ const LINKS_NOW: [LinkNow; 5] = [
 struct KeyCame {
     keyed: Vec<String>,
     refused_for_split: bool,
+    /// The refusal says the split was last seen on and Nexus cannot read it now, not that the radio
+    /// reports it on.
+    told_remembered: bool,
 }
 
 /// Fake It on 12 m, the radio in its 10 m split when `seen_on` (out of split otherwise), the split
@@ -6546,15 +6555,28 @@ fn key_with_the_link(path: KeyPath, link: LinkNow, seen_on: bool) -> KeyCame {
         KeyPath::SlotOver | KeyPath::LateStart => snap
             .radio
             .slot_key_refused
+            .as_ref()
             .is_some_and(|r| r.split_reads_on),
         _ => snap
             .radio
             .audio_error
+            .as_deref()
             .is_some_and(|w| w.contains("Fake It") && w.contains("turn SPLIT off")),
+    };
+    let told_remembered = match path {
+        KeyPath::SlotOver | KeyPath::LateStart => snap
+            .radio
+            .slot_key_refused
+            .is_some_and(|r| r.split_on_remembered),
+        _ => snap
+            .radio
+            .audio_error
+            .is_some_and(|w| w.contains("last seen on") && w.contains("Test CAT")),
     };
     KeyCame {
         keyed,
         refused_for_split,
+        told_remembered,
     }
 }
 
@@ -6604,6 +6626,12 @@ fn a_split_seen_on_refuses_every_key_path_whatever_the_link() {
             if !control.keyed.is_empty() && !on.refused_for_split {
                 bad.push(format!(
                     "{link:?} {path:?}: not refused for the radio's split"
+                ));
+            }
+            // Every read unanswered: the ON is only remembered, and the refusal says so.
+            if on.refused_for_split && !on.told_remembered {
+                bad.push(format!(
+                    "{link:?} {path:?}: told the radio reports its split on, with no read answered"
                 ));
             }
         }

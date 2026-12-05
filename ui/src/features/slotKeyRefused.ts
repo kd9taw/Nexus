@@ -21,7 +21,8 @@ import { t } from '../i18n'
  *  go of its own split: Split Operation's other choices are refused too until that is cleared, so
  *  the lane says how to clear it instead. And one it kept off the air because Split Operation Fake
  *  It read the radio's SPLIT on: Fake It is already the setting the split advice would offer, so the
- *  lane says to turn SPLIT off on the radio instead. */
+ *  lane says to turn SPLIT off on the radio instead; and, when that ON is only remembered because
+ *  Nexus cannot read the split now, to check the CAT connection or press Test CAT as well. */
 export function slotKeyRefusedLane(
   r: SlotKeyRefused | null | undefined,
 ): Omit<StatusItem, 'id'> | null {
@@ -35,6 +36,8 @@ export function slotKeyRefusedLane(
       ? t('shell.lane.slotKeyRefused.txAudio', { time, why: r.why })
       : r.splitFailed && r.splitOffUnconfirmed
         ? t('shell.lane.slotKeyRefused.splitOff', { time })
+      : r.splitFailed && r.splitReadsOn && r.splitOnRemembered
+        ? t('shell.lane.slotKeyRefused.splitRemembered', { time })
       : r.splitFailed && r.splitReadsOn
         ? t('shell.lane.slotKeyRefused.splitReadsOn', { time })
       : r.splitFailed

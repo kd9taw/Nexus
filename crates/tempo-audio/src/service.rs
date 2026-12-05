@@ -35,7 +35,7 @@ use tempo_core::timing::{now_unix_ms, SlotClock};
 
 use crate::backend::AudioBackend;
 use crate::device::CpalBackend;
-use crate::fake_it_split::{FakeItSplit, Forget};
+use crate::fake_it_split::{FakeItSplit, LinkChange};
 use crate::frames::RxRing;
 use crate::rig::tuning::{
     hamlib_mode_width, newcat_split_tx_write, passband_for, retune_passband, same_named_band,
@@ -4681,6 +4681,24 @@ const PTT_FAKE_IT_SPLIT_ON: (AudioErrorKind, &str) = (
     "Not keyed: Split Operation is Fake It and the radio's SPLIT is on — turn SPLIT off on the \
      radio, or set Split Operation to Rig.",
 );
+/// …and the PTT line when that ON is only remembered ([`FakeItSplit::on_only_remembered`]): the
+/// read the key made got no answer or could not be sent, so the radio is not saying its SPLIT is on
+/// now, and turning it off on the radio is not enough while Nexus cannot read it.
+const PTT_FAKE_IT_SPLIT_REMEMBERED: (AudioErrorKind, &str) = (
+    AudioErrorKind::Ptt,
+    "Not keyed: Split Operation is Fake It, the radio's SPLIT was last seen on, and Nexus cannot \
+     read it now — turn SPLIT off on the radio, then check the CAT connection or press Test CAT.",
+);
+
+/// The PTT line for a key Fake It refused for the radio's split: on as the radio reports it now, or
+/// only as last seen.
+fn ptt_fake_it_split(split: &FakeItSplit) -> (AudioErrorKind, &'static str) {
+    if split.on_only_remembered() {
+        PTT_FAKE_IT_SPLIT_REMEMBERED
+    } else {
+        PTT_FAKE_IT_SPLIT_ON
+    }
+}
 
 /// How late a key Nexus gave up on must reach the radio before the PTT line says so, in place of
 /// the line that already says the key was not confirmed: the window a key that works may take to
@@ -9149,7 +9167,7 @@ impl RadioLoop {
                 "tx",
                 &format!("{what} not keyed: {FAKE_IT_SPLIT_READS_ON} (dropped)"),
             );
-            self.report_ptt_as(engine, Some(PTT_FAKE_IT_SPLIT_ON));
+            self.report_ptt_as(engine, Some(ptt_fake_it_split(&self.fake_it_split)));
             return Err(FAKE_IT_SPLIT_READS_ON.into());
         }
         if rig.keyed {
@@ -9189,7 +9207,7 @@ impl RadioLoop {
         if let Err(why) = &ready {
             if why == FAKE_IT_SPLIT_READS_ON {
                 tempo_core::applog::info("tx", &format!("{what} not keyed: {why} (dropped)"));
-                self.report_ptt_as(engine, Some(PTT_FAKE_IT_SPLIT_ON));
+                self.report_ptt_as(engine, Some(ptt_fake_it_split(&self.fake_it_split)));
             } else {
                 tempo_core::applog::info(
                     "tx",
@@ -10393,7 +10411,7 @@ impl RadioLoop {
     fn reset_for_handoff(&mut self) {
         self.remote_connection = None;
         // Another radio: a split Fake It last saw on was the old one's (`Self::fake_it_split`).
-        self.fake_it_split.forget(Forget::RadioChange);
+        self.fake_it_split.link_changed(LinkChange::Handoff);
         // Another radio: what was put on, or owed to, the old one's VFO B is not this one's.
         self.operator_split_mode = None;
         self.operator_split_mode_owed = None;
@@ -11309,7 +11327,7 @@ impl RadioLoop {
                     rig.split_release_pending = release_owed;
                     // The operator reconnecting the radio: a split Fake It last saw on is asked
                     // afresh on the link rebuilt after the probe (`Self::fake_it_split`).
-                    self.fake_it_split.forget(Forget::OperatorReconnect);
+                    self.fake_it_split.link_changed(LinkChange::TestCatHold);
                     self.rig_asserted = false;
                     self.cat_hold_active = true;
                     let mut eng = engine_lock(engine);
@@ -11522,12 +11540,17 @@ impl RadioLoop {
                 // opened no link, reopened to the same radio with the same settings, keeps
                 // refusing until a read answers off. Forgotten only for another radio, or for the
                 // operator reconnecting this one: a saved change to its connection settings, or a
-                // Test CAT that reopens it.
-                if !same_radio {
-                    self.fake_it_split.forget(Forget::RadioChange);
-                } else if want.rig_differs(&self.applied) || reprobe_req {
-                    self.fake_it_split.forget(Forget::OperatorReconnect);
-                }
+                // Test CAT that reopens it (`fake_it_split::forget_at`).
+                self.fake_it_split.link_changed(LinkChange::Rebuild(
+                    crate::fake_it_split::Rebuild {
+                        same_radio,
+                        settings_changed: want.rig_differs(&self.applied),
+                        test_cat: reprobe_req,
+                        after_test_cat_hold: resume_after_hold,
+                        helper_died: daemon_died,
+                        silent_link: suspect_rebuild,
+                    },
+                ));
                 self.rig_asserted = false; // fresh rig: unclaimed caches make the retune re-assert this tick
                 *rig = new_rig;
                 // …and nothing known or owed about its VFO B's mode.
@@ -19594,6 +19617,7 @@ impl RadioLoop {
                                 why,
                                 split.split_off_unconfirmed,
                                 split.split_reads_on,
+                                split.split_on_remembered,
                             );
                         }
                         // A key the radio refuses plays nothing here and halts TX, as at the

@@ -9703,6 +9703,7 @@ export const JA: PartialCatalog = {
   "shell.lane.slotKeyRefused.split": "{{time}} UTC、無線機がスプリット周波数を受け付けなかったため（{{why}}）、Nexus は無線機をキーイングしませんでした。何も送信されず、TX はオフになりました。設定の「スプリット運用」で Fake It か「なし」を試し、そのあと TX をもう一度オンにしてください。",
   "shell.lane.slotKeyRefused.splitOff": "{{time}} UTC、無線機の SPLIT がオフであることを Nexus が確認できなかったため、Nexus は無線機をキーイングしませんでした。何も送信されず、TX はオフになりました。無線機の SPLIT をオフにし、Nexus で無線機をいったん切断して接続し直してください（設定 ▸ 無線機 ▸ 無線機とCAT で無線機モデルを「なし」にして保存し、そのあと無線機を選び直して保存）。そのあと TX をもう一度オンにしてください。",
   "shell.lane.slotKeyRefused.splitReadsOn": "{{time}} UTC、「スプリット運用」が Fake It（1 つの VFO から送信）なのに、無線機が SPLIT オンと報告したため、Nexus は無線機をキーイングしませんでした。何も送信されず、TX はオフになりました。無線機の SPLIT をオフにして（または設定の「スプリット運用」を「リグ」にして）、そのあと TX をもう一度オンにしてください。",
+  "shell.lane.slotKeyRefused.splitRemembered": "{{time}} UTC、「スプリット運用」が Fake It（1 つの VFO から送信）で、無線機の SPLIT は最後に読んだときオンでした。Nexus は今それを読めないため、無線機をキーイングしませんでした。何も送信されず、TX はオフになりました。無線機の SPLIT をオフにしてから、CAT 接続を確認するか「CATテスト」を押し、そのあと TX をもう一度オンにしてください。",
   "shell.lane.slotUnkeyFailed.message": "PTT オフ失敗 — 送信停止",
   "shell.lane.slotUnkeyFailed.detail": "{{time}} UTC に無線機が PTT オフを受け付けませんでした（{{why}}）。そのため TX はオフになりました。まだ送信している可能性があります。今すぐ無線機を確認してください。Nexus は無線機が受け付けるまで PTT オフを送り続けます。無線機が受信に戻ったら、TX をもう一度オンにしてください。",
   "shell.lane.slotAudioLost.message": "送信打ち切り — 送信停止",

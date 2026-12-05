@@ -15208,6 +15208,12 @@ export const EN = {
   // (Split operation Rig).
   'shell.lane.slotKeyRefused.splitReadsOn':
     'Nexus did not key the radio at {{time}} UTC: Split operation is Fake It, which transmits from one VFO, and the radio reports its SPLIT is on. Nothing was sent and TX was turned off. Turn SPLIT off on the radio (or set Split operation to Rig in Settings), then turn TX on again.',
+  // …and the same refusal when that ON is only remembered: the read the over made got no answer or
+  // could not be sent (no CAT link, a link that cannot report split), so the radio is not saying its
+  // SPLIT is on now. Nexus keeps refusing until it can read SPLIT off, or the operator reconnects the
+  // radio, so the advice adds the CAT connection and Test CAT to turning SPLIT off.
+  'shell.lane.slotKeyRefused.splitRemembered':
+    'Nexus did not key the radio at {{time}} UTC: Split operation is Fake It, which transmits from one VFO, and the radio\'s SPLIT was last seen on. Nexus cannot read it now, so nothing was sent and TX was turned off. Turn SPLIT off on the radio, then check the CAT connection or press Test CAT, then turn TX on again.',
   // The radio did not accept the unkey that ended a slot over: the station halted TX the same way,
   // keeps sending the unkey until the radio takes it, and the lane keeps this until TX is turned on
   // again. `{{why}}` is the radio's own answer, as data.

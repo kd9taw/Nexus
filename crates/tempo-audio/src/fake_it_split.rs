@@ -10,18 +10,20 @@
 //! ⛔ A SPLIT LAST SEEN ON REFUSES EVERY KEY UNTIL A READ ANSWERS THAT IT IS OFF, WHATEVER THE
 //! LINK. The radio loop owns one [`FakeItSplit`] for the radio it drives (`RadioLoop`), outside
 //! every `Rig`, and each Fake It key gate asks it before anything that could let the key go,
-//! whether there is a CAT link or not: the slot over and the late start
-//! (`slot::apply_tx_dial_shift`, where only refusals come before it), and every other key, first
-//! of all, ahead of a carrier already up (`RadioLoop::split_ready_for_a_non_slot_key`: Tune, PTT,
-//! CW and the CW ID, the ATU tune-up, APRS, the voice keyer, RTTY, PSK, JTTY, SSTV, the
-//! microphones, a Remote's or a LAN client's key). With no link (a CAT helper that would not
+//! whether there is a CAT link or not. Fake It applies on the FT screens only, so that is where the
+//! gate refuses: the slot over and the late start (`slot::apply_tx_dial_shift`, where only refusals
+//! come before it), and every other key there, first of all, ahead of a carrier already up
+//! (`RadioLoop::split_ready_for_a_non_slot_key`: Tune, PTT, the CW ID, the ATU tune-up, APRS, the
+//! voice keyer, the microphones, a Remote's or a LAN client's key). The other screens' keys pass
+//! through the same gate, which lets them go there. With no link (a CAT helper that would not
 //! start again, a port gone, a radio keyed by VOX or a SignaLink-style interface beside its CAT
 //! cable) no read can answer, so it refuses.
 //!
 //! It used to live on the `Rig`, and every way the loop drops, replaces or bypasses a connection
 //! had to remember to carry it: four ways in a row were found that did not, each keying out of
-//! VFO B. Here forgetting is the act that has to be written, at exactly three places, and a place
-//! that forgets to forget only refuses until the next read answers.
+//! VFO B. Here forgetting is the act that has to be written, decided in one place ([`forget_at`])
+//! for every change the radio loop makes to the radio's connection, and a place that forgets to
+//! forget only refuses until the next read answers.
 //!
 //! Fake It's other rules are the reader's, on `Rig`: when a split read that does not answer is
 //! taken as off and not asked again on that connection (`Rig::split_unreadable`, as WSJT-X's
@@ -43,10 +45,13 @@ pub struct FakeItSplit {
     /// How many split reads Fake It has sent to this radio, at a key or while receiving: the radio
     /// loop counts them against the receive period.
     reads: u64,
+    /// The latest read got an answer. A refusal made while it did not stands on what was last seen,
+    /// not on what the radio says now ([`Self::on_only_remembered`]).
+    last_read_answered: bool,
 }
 
 /// Why a split last seen ON is forgotten, other than a read answering that it is off.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
 pub(crate) enum Forget {
     /// The operator reconnected the radio: a saved change to its connection settings, Test CAT's
@@ -54,6 +59,74 @@ pub(crate) enum Forget {
     OperatorReconnect,
     /// Another radio: another rig model, another of the operator's radios, a handoff.
     RadioChange,
+}
+
+/// A change the radio loop makes to the radio's connection, as Fake It's memory reads it
+/// ([`forget_at`]).
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+pub(crate) enum LinkChange {
+    /// Another radio taken over from the one the loop drove (`RadioLoop::reset_for_handoff`).
+    Handoff,
+    /// Test CAT holds the serial port for its speed search.
+    TestCatHold,
+    /// The CAT link torn down and opened again, for every reason it was.
+    Rebuild(Rebuild),
+}
+
+/// Why the radio loop rebuilt the CAT link. More than one can hold at once. The last three are
+/// what the link did by itself: [`forget_at`] reads none of them, on purpose. They are carried so
+/// the decision is handed every cause and its table names each, and so reading one is a change
+/// that shows.
+#[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+pub(crate) struct Rebuild {
+    /// The link is rebuilt to the radio it served: the same rig model, and the same one of the
+    /// operator's radios.
+    pub(crate) same_radio: bool,
+    /// The operator saved a change to the radio's connection settings.
+    pub(crate) settings_changed: bool,
+    /// The operator pressed Test CAT, which reopens the connection.
+    pub(crate) test_cat: bool,
+    /// The link Test CAT's hold let go of is opened again.
+    #[allow(dead_code)] // never read by the decision: see the struct's doc
+    pub(crate) after_test_cat_hold: bool,
+    /// The CAT helper (rigctld) stopped.
+    #[allow(dead_code)] // never read by the decision: see the struct's doc
+    pub(crate) helper_died: bool,
+    /// The link stayed silent, or an open opened no link, and is asked again.
+    #[allow(dead_code)] // never read by the decision: see the struct's doc
+    pub(crate) silent_link: bool,
+}
+
+/// ⛔ WHETHER A CHANGE TO THE RADIO'S CONNECTION FORGETS A SPLIT LAST SEEN ON, and why: places 2
+/// and 3 of [`FakeItSplit::store`], decided here and nowhere else. Another radio and the operator
+/// reconnecting this one forget it. Nothing the link does by itself does: a CAT helper that
+/// stopped, a silent link, an open that opened no link, reopened to the same radio with the same
+/// settings, keeps refusing until a read answers off. The rebuild after a Test CAT hold forgets
+/// nothing more: the hold already did.
+#[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+pub(crate) fn forget_at(change: LinkChange) -> Option<Forget> {
+    match change {
+        LinkChange::Handoff => Some(Forget::RadioChange),
+        LinkChange::TestCatHold => Some(Forget::OperatorReconnect),
+        LinkChange::Rebuild(Rebuild {
+            same_radio,
+            settings_changed,
+            test_cat,
+            after_test_cat_hold: _,
+            helper_died: _,
+            silent_link: _,
+        }) => {
+            if !same_radio {
+                Some(Forget::RadioChange)
+            } else if settings_changed || test_cat {
+                Some(Forget::OperatorReconnect)
+            } else {
+                None
+            }
+        }
+    }
 }
 
 impl FakeItSplit {
@@ -94,9 +167,18 @@ impl FakeItSplit {
         }
     }
 
+    /// The radio loop changed the radio's connection: forget a split last seen ON if [`forget_at`]
+    /// says this change does.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn link_changed(&mut self, change: LinkChange) {
+        if let Some(why) = forget_at(change) {
+            self.forget(why);
+        }
+    }
+
     /// Forget a split last seen ON for `why`: places 2 and 3 of [`Self::store`].
     #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
-    pub(crate) fn forget(&mut self, why: Forget) {
+    fn forget(&mut self, why: Forget) {
         if self.on {
             tempo_core::applog::info(
                 "tx",
@@ -116,7 +198,9 @@ impl FakeItSplit {
     /// that gets no answer, or is not sent (no link, keyed, a link that cannot report split),
     /// leaves the split as last seen. `true` when it is now seen ON.
     pub(crate) fn read(&mut self, rig: &mut Rig) -> bool {
-        match rig.fake_it_read_split(self.on) {
+        let read = rig.fake_it_read_split(self.on);
+        self.last_read_answered = matches!(read, SplitRead::Answered(_));
+        match read {
             SplitRead::Answered(on) => {
                 self.reads += 1;
                 self.unanswered = false;
@@ -139,6 +223,14 @@ impl FakeItSplit {
         self.on && self.read(rig)
     }
 
+    /// Whether a split seen ON stands only on what was last seen: the latest read (the one a refused
+    /// key just made) got no answer or was not sent (no link, a link that cannot report split).
+    /// The radio is then not reporting its SPLIT on now, and turning it off on the radio does not
+    /// end the refusal until a read can answer: the operator is pointed at the CAT connection.
+    pub(crate) fn on_only_remembered(&self) -> bool {
+        self.on && !self.last_read_answered
+    }
+
     /// Whether Fake It refuses a key now, on the digital screens: a split last seen ON
     /// ([`Self::refuses_while_on`]); otherwise the split is read, unless it is settled off on this
     /// connection ([`Rig::split_off_confirmed`]: a read answered off, or the link could not report
@@ -151,5 +243,137 @@ impl FakeItSplit {
             return false;
         }
         self.read(rig)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ⛔ THE FORGET TABLE ([`forget_at`]): every change the radio loop makes to the connection, and
+    /// what it does to a split last seen ON. A CAT helper that stopped or a silent link, with
+    /// nothing else changed, forgets nothing, whatever the operator would rather: only a read that
+    /// answers off ends that refusal.
+    #[test]
+    fn only_another_radio_or_the_operator_reconnecting_forgets_a_split_seen_on() {
+        let same = Rebuild {
+            same_radio: true,
+            ..Rebuild::default()
+        };
+        let other = Rebuild {
+            same_radio: false,
+            ..Rebuild::default()
+        };
+        use Forget::{OperatorReconnect as Reconnect, RadioChange as Radio};
+        let table: [(&str, LinkChange, Option<Forget>); 14] = [
+            (
+                "CAT helper died",
+                LinkChange::Rebuild(Rebuild {
+                    helper_died: true,
+                    ..same
+                }),
+                None,
+            ),
+            (
+                "silent link",
+                LinkChange::Rebuild(Rebuild {
+                    silent_link: true,
+                    ..same
+                }),
+                None,
+            ),
+            (
+                "helper died and silent link",
+                LinkChange::Rebuild(Rebuild {
+                    helper_died: true,
+                    silent_link: true,
+                    ..same
+                }),
+                None,
+            ),
+            (
+                "rebuild after the Test CAT hold",
+                LinkChange::Rebuild(Rebuild {
+                    after_test_cat_hold: true,
+                    ..same
+                }),
+                None,
+            ),
+            (
+                "saved connection change",
+                LinkChange::Rebuild(Rebuild {
+                    settings_changed: true,
+                    ..same
+                }),
+                Some(Reconnect),
+            ),
+            (
+                "Test CAT reopen",
+                LinkChange::Rebuild(Rebuild {
+                    test_cat: true,
+                    ..same
+                }),
+                Some(Reconnect),
+            ),
+            (
+                "Test CAT on a silent link",
+                LinkChange::Rebuild(Rebuild {
+                    test_cat: true,
+                    silent_link: true,
+                    ..same
+                }),
+                Some(Reconnect),
+            ),
+            (
+                "saved change while the helper died",
+                LinkChange::Rebuild(Rebuild {
+                    settings_changed: true,
+                    helper_died: true,
+                    ..same
+                }),
+                Some(Reconnect),
+            ),
+            ("Test CAT hold", LinkChange::TestCatHold, Some(Reconnect)),
+            (
+                "another model or radio",
+                LinkChange::Rebuild(other),
+                Some(Radio),
+            ),
+            (
+                "another radio, helper died",
+                LinkChange::Rebuild(Rebuild {
+                    helper_died: true,
+                    ..other
+                }),
+                Some(Radio),
+            ),
+            (
+                "another radio, silent link",
+                LinkChange::Rebuild(Rebuild {
+                    silent_link: true,
+                    ..other
+                }),
+                Some(Radio),
+            ),
+            (
+                "another radio, saved change",
+                LinkChange::Rebuild(Rebuild {
+                    settings_changed: true,
+                    ..other
+                }),
+                Some(Radio),
+            ),
+            ("handoff", LinkChange::Handoff, Some(Radio)),
+        ];
+        for (name, change, want) in table {
+            assert_eq!(forget_at(change), want, "{name}");
+            // …and through the radio loop's door, on a split seen ON.
+            let mut split = FakeItSplit {
+                on: true,
+                ..FakeItSplit::default()
+            };
+            split.link_changed(change);
+            assert_eq!(split.on, want.is_none(), "{name}: still seen on");
+        }
     }
 }
