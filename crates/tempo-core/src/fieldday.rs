@@ -4528,6 +4528,21 @@ pub struct FieldDayStation {
     pub transcript: Vec<String>,
 }
 
+/// A station's contact in hand ([`FieldDayStation::hold`]).
+#[derive(Clone)]
+struct InHand {
+    state: FdState,
+    pending: Option<Msg>,
+    dxcall: Option<String>,
+    peer_exch: Option<(String, String, String)>,
+    peer_grid: Option<String>,
+    picked: bool,
+    started_unix: Option<u64>,
+    sent_rst: Option<String>,
+    peer_rst: Option<String>,
+    peer_eu: Option<EuVhf>,
+}
+
 /// How many [`FieldDayStation::row_starts`] a station keeps: far more than the contacts one slot
 /// can log, and a bound, so a weekend's run does not grow it.
 const ROW_STARTS_KEPT: usize = 32;
@@ -4731,18 +4746,7 @@ impl FieldDayStation {
     /// A refusal the messages make ([`take_refusal`](Self::take_refusal)) is kept for the
     /// engine to say, and the station is put back as it was too.
     pub fn pick_caller(&mut self, de: &str, d: &Decode, slot: u64) -> bool {
-        let kept = (
-            self.state,
-            self.pending.clone(),
-            self.dxcall.clone(),
-            self.peer_exch.clone(),
-            self.peer_grid.clone(),
-            self.picked,
-            self.started_unix,
-            self.sent_rst.clone(),
-            self.peer_rst.clone(),
-            self.peer_eu.clone(),
-        );
+        let kept = self.hold();
         self.rearm(true);
         self.observe(std::slice::from_ref(d), slot);
         let answered = self.refusal.is_none()
@@ -4754,19 +4758,130 @@ impl FieldDayStation {
             self.transcript.push(format!("picked caller {de}"));
             return true;
         }
-        (
-            self.state,
-            self.pending,
-            self.dxcall,
-            self.peer_exch,
-            self.peer_grid,
-            self.picked,
-            self.started_unix,
-            self.sent_rst,
-            self.peer_rst,
-            self.peer_eu,
-        ) = kept;
+        self.put_back(kept);
         false
+    }
+
+    /// ⭐ **The operator's double-click on a line from the station this run is working**, as
+    /// WSJT-X 3.0.2's double-click on its QSO partner's message moves the contact in hand forward
+    /// (`processMessage`, widgets/mainwindow.cpp): its report or exchange is answered with `R`
+    /// and mine (Tx3, 9283-9293; a bare report in Field Day's, the RTTY Roundup's or EU VHF's
+    /// messages with my exchange, Tx2, 9267-9273); its `R` and report or exchange with RR73
+    /// (Tx4, 9250-9261 and 9276-9280; the contest messages' own at 9144, 9153 and 9162); its RR73 or RRR with 73 (Tx5, 9187-9214, "even in contest mode"); and
+    /// its 73 is ignored (8979-8981). Its opening call (its grid, its unrogered Field Day
+    /// exchange) starts the contact again from there, as a caller's does
+    /// ([`pick_caller`](Self::pick_caller)).
+    ///
+    /// The line is read by the run's own arms, in the step that answers it, so the over is the
+    /// one the run sends that line heard by itself, and what the contact already received (the
+    /// grid, the exchange, the reports) is kept. The contact is logged where the run logs it:
+    /// when the arm has the whole exchange. A close clicked before the run has the other
+    /// station's report gets its 73 and is not logged; a line clicked again after the contact
+    /// was logged sends its over again and logs nothing twice.
+    ///
+    /// `None` where `de` is not the station being worked (the caller path applies). `Some(false)`
+    /// where the click changes nothing (a 73, or a line no step answers); `Some(true)` where the
+    /// contact moved.
+    pub fn partner_click(&mut self, de: &str, d: &Decode, slot: u64) -> Option<bool> {
+        if self.state == FdState::CallingCq || !self.from_dx(de) {
+            return None;
+        }
+        let m = Msg::parse(&d.message);
+        if matches!(m, Msg::Bye73 { .. }) {
+            return Some(false);
+        }
+        let to = crate::message::unhash_call(de).to_string();
+        let kept = self.hold();
+        let rows = self.log.qsos().len();
+        // Logged already: the over the line asks for goes again, and nothing is logged twice.
+        if kept.state == FdState::Done {
+            let again = match &m {
+                Msg::Rr73 { .. } | Msg::Rrr { .. } => Some(self.bye73(&to)),
+                Msg::RReport { .. } => Some(self.rr73(&to)),
+                _ => None,
+            };
+            return Some(again.is_some_and(|over| {
+                self.pending = Some(over);
+                true
+            }));
+        }
+        // The step that answers the line: the report or exchange is answered in AwaitExchange,
+        // the close in AwaitConfirm, only once the run has the whole exchange (it is already
+        // there).
+        let mut steps = vec![FdState::AwaitExchange];
+        if kept.state == FdState::AwaitConfirm {
+            steps.push(FdState::AwaitConfirm);
+        }
+        for step in steps {
+            self.state = step;
+            self.observe(std::slice::from_ref(d), slot);
+            let moved =
+                self.pending != kept.pending || self.state != step || self.log.qsos().len() > rows;
+            if moved && self.refusal.is_none() {
+                self.transcript.push(format!("partner {de} clicked"));
+                return Some(true);
+            }
+            self.put_back(kept.clone());
+        }
+        let over = match &m {
+            // A close before the run has the other station's report: 73, not logged.
+            Msg::Rr73 { .. } | Msg::Rrr { .. } => Some((self.bye73(&to), FdState::Done)),
+            // A bare report where the exchange is the messages' own: my exchange (Tx2).
+            Msg::Report { snr, .. } => match self.messages {
+                FtMessages::FieldDay => {
+                    Some((self.my_exch_msg(&to, false), FdState::AwaitExchange))
+                }
+                FtMessages::RttyRoundup => self
+                    .roundup_over(&to, false, *snr)
+                    .map(|o| (o, FdState::AwaitExchange)),
+                FtMessages::EuVhf => self
+                    .eu_vhf_over(&to, false, *snr)
+                    .map(|o| (o, FdState::AwaitExchange)),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some((over, state)) = over {
+            self.pending = Some(over);
+            self.state = state;
+            self.transcript.push(format!("partner {de} clicked"));
+            return Some(true);
+        }
+        // Its opening call: the contact starts again from it, as a caller's.
+        if self.pick_caller(de, d, slot) {
+            return Some(true);
+        }
+        self.put_back(kept);
+        Some(false)
+    }
+
+    /// The contact in hand, kept to put back where a click turns out to answer nothing.
+    fn hold(&self) -> InHand {
+        InHand {
+            state: self.state,
+            pending: self.pending.clone(),
+            dxcall: self.dxcall.clone(),
+            peer_exch: self.peer_exch.clone(),
+            peer_grid: self.peer_grid.clone(),
+            picked: self.picked,
+            started_unix: self.started_unix,
+            sent_rst: self.sent_rst.clone(),
+            peer_rst: self.peer_rst.clone(),
+            peer_eu: self.peer_eu.clone(),
+        }
+    }
+
+    fn put_back(&mut self, h: InHand) {
+        self.state = h.state;
+        self.pending = h.pending;
+        self.dxcall = h.dxcall;
+        self.peer_exch = h.peer_exch;
+        self.peer_grid = h.peer_grid;
+        self.picked = h.picked;
+        self.started_unix = h.started_unix;
+        self.sent_rst = h.sent_rst;
+        self.peer_rst = h.peer_rst;
+        self.peer_eu = h.peer_eu;
     }
 
     /// Whether the contact in hand is one the operator picked ([`answer_cq`](Self::answer_cq)):

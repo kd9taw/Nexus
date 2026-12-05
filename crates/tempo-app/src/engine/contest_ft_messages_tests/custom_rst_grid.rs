@@ -194,17 +194,17 @@ fn a_double_click_on_a_caller_to_the_runs_cq_works_it_in_the_contest() {
     );
 }
 
-/// A double-click on a line from the station the run is working that no caller's opening reads
-/// as (its RR73 to us, already answered) changes nothing in the contest: it is worked outside it,
-/// as before. The clicked line is the control that the hand-off takes callers only.
+/// A double-click on a line that is neither from the station being worked nor a caller's call
+/// to this station (a station calling someone else) is worked outside the contest, as before: the
+/// control that the hand-off takes only the run's own traffic.
 #[test]
-fn a_double_click_on_a_line_that_is_no_callers_call_is_worked_as_before() {
+fn a_double_click_on_a_line_to_another_station_is_worked_as_before() {
     install("custom_eng_rstgrid_close", "ENG-RSTGRID-CLOSE");
     let d = Dir::new("rstgrid-close");
     let mut e = running("custom_eng_rstgrid_close", &d);
-    let close = format!("{ME} {DX} 73");
-    e.ingest_decodes_for_test(&[heard_at(&close, DX_SNR, 1500.0)], 2);
-    let r = e.work_station(DX, None, Some(&close), Some(DX_SNR), Some(1500.0));
+    let theirs = format!("W1AW {DX} {DX_GRID}");
+    e.ingest_decodes_for_test(&[heard_at(&theirs, DX_SNR, 1500.0)], 2);
+    let r = e.work_station(DX, None, Some(&theirs), Some(DX_SNR), Some(1500.0));
     assert_eq!(r, Ok(()));
     assert!(
         matches!(e.mode, Mode::Qso { .. }),

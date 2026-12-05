@@ -1,0 +1,302 @@
+//! ⭐ In a contest's Running, a double-click on a line from the station being worked moves that
+//! contact forward, as WSJT-X 3.0.2's double-click on its QSO partner's message does
+//! (`processMessage`, widgets/mainwindow.cpp): its report or exchange is answered with `R` and
+//! mine (Tx3), its `R` and report or exchange with RR73 (Tx4), its RR73 with 73 (Tx5), and its 73
+//! is ignored (8979-8981). The run stays the contest's Running every time, the exchange already
+//! received is kept, and the contact is in the contest log, once.
+//!
+//! In each set of the contest messages that FT8 runs here: the standard messages (TX QSO Party,
+//! and an operator's own RST + grid contest), ARRL Field Day's, an ARRL VHF contest's (NA VHF),
+//! and an operator's own contests in the RTTY Roundup's and EU VHF's messages. Driven through
+//! `work_station`, the verb the cockpit's double-click calls.
+//!
+//! ⚠️ The user layer is process-global: each test installs under its own id and token.
+
+use super::*;
+use tempo_core::fd_rules::custom::{self, CustomDef, CustomField, CustomWindow};
+
+/// 2026-11-14T00:00Z.
+const NOW: u64 = 1_794_614_400;
+
+fn install(id: &str, fields: &[&str]) {
+    let d = CustomDef {
+        format: custom::FORMAT.into(),
+        version: custom::VERSION,
+        id: id.into(),
+        name: format!("Engine {id}"),
+        short: String::new(),
+        cabrillo_contest: id.to_ascii_uppercase().replace('_', "-"),
+        modes: vec!["FT8".into(), "FT4".into()],
+        window: CustomWindow::Weekend {
+            month: 8,
+            weekend: "nth_full".into(),
+            n: 2,
+            start_hour_utc: 0,
+            duration_hours: 48,
+        },
+        exchange: fields
+            .iter()
+            .map(|f| CustomField {
+                field: f.to_string(),
+                label: String::new(),
+            })
+            .collect(),
+        ft_cq: None,
+        ft_roundup: true,
+        dupe: "band".into(),
+        points: Default::default(),
+    };
+    let refused = tempo_core::fd_rules::install_custom(std::slice::from_ref(&d), NOW);
+    assert!(refused.is_empty(), "{refused:?}");
+}
+
+/// One contest's contact with W9XYZ, a caller to the run's CQ.
+struct Case {
+    contest: &'static str,
+    /// The operator's own contest's exchange, installed first; `None` for a shipped contest.
+    custom: Option<&'static [&'static str]>,
+    grid: &'static str,
+    /// W9XYZ's lines, each folded into the run before it is clicked: the caller's opening call,
+    /// and where the run answers that with something other than `R` and mine, the exchange that
+    /// follows it.
+    opening: &'static [&'static str],
+    /// W9XYZ's report or exchange, unrogered: the line clicked, already heard by the run.
+    exchange: &'static str,
+    /// My answer to it: `R` and my report or exchange (Tx3).
+    roger: &'static str,
+    /// W9XYZ's `R` and report or exchange, which the run waiting for its RR73 passes by.
+    rogered: &'static str,
+    /// The contest log's row of the contact: the call and its received exchange.
+    row: &'static str,
+}
+
+const CASES: &[Case] = &[
+    // The standard messages: a caller that opens with its report is answered with R and mine.
+    Case {
+        contest: "txqp",
+        custom: None,
+        grid: MY_GRID,
+        opening: &["K1ABC W9XYZ -07"],
+        exchange: "K1ABC W9XYZ -07",
+        roger: "W9XYZ K1ABC R-12",
+        rogered: "K1ABC W9XYZ R-07",
+        row: "W9XYZ RST=-07",
+    },
+    // ARRL Field Day: a caller's exchange is answered with R and mine.
+    Case {
+        contest: "arrlfd",
+        custom: None,
+        grid: MY_GRID,
+        opening: &["K1ABC W9XYZ 1D WI"],
+        exchange: "K1ABC W9XYZ 1D WI",
+        roger: "W9XYZ K1ABC R 2B EMA",
+        rogered: "K1ABC W9XYZ R 1D WI",
+        row: "W9XYZ CLASS=1D,SECTION=WI",
+    },
+    // An ARRL VHF contest (NA VHF): a caller's grid is answered with R and mine.
+    Case {
+        contest: "arrlvhf_jan",
+        custom: None,
+        grid: MY_GRID,
+        opening: &["K1ABC W9XYZ EN37"],
+        exchange: "K1ABC W9XYZ EN37",
+        roger: "W9XYZ K1ABC R FN42",
+        rogered: "K1ABC W9XYZ R EN37",
+        row: "W9XYZ GRID=EN37",
+    },
+    // An operator's own RST + serial contest, in the RTTY Roundup's messages.
+    Case {
+        contest: "custom_eng_click_ru",
+        custom: Some(&["rst", "serial"]),
+        grid: MY_GRID,
+        opening: &["K1ABC W9XYZ 559 0013"],
+        exchange: "K1ABC W9XYZ 559 0013",
+        roger: "W9XYZ K1ABC R 549 0001",
+        rogered: "K1ABC W9XYZ R 559 0013",
+        row: "W9XYZ RST=559,NR=13",
+    },
+    // An operator's own RST + serial + six-character grid contest, in EU VHF's messages: a
+    // caller's grid is answered with my exchange, and its exchange with R and mine.
+    Case {
+        contest: "custom_eng_click_eu",
+        custom: Some(&["rst", "serial", "grid6"]),
+        grid: "FN42ab",
+        opening: &["K1ABC W9XYZ EN37", "<K1ABC> <W9XYZ> 570013 EN37AB"],
+        exchange: "<K1ABC> <W9XYZ> 570013 EN37AB",
+        roger: "<W9XYZ> <K1ABC> R 540001 FN42AB",
+        rogered: "<K1ABC> <W9XYZ> R 570013 EN37AB",
+        row: "W9XYZ RST=57,NR=13,GRID=EN37AB",
+    },
+];
+
+/// The run on FT8 in `c`'s contest, its CQ keyed, W9XYZ's opening lines folded in, each over it
+/// answered keyed; the next slot is returned. The last over keyed must be `c.roger`.
+fn worked(c: &Case) -> (Engine, u64) {
+    if let Some(fields) = c.custom {
+        install(c.contest, fields);
+    }
+    let mut e = engine_for(c.contest, c.grid);
+    e.set_tier(Tier::Ft8);
+    e.start_running().expect("the run starts");
+    e.set_tx_enabled(true);
+    keyed(&mut e, 0).expect("the CQ");
+    let mut slot = 2;
+    let mut last = None;
+    for line in c.opening {
+        e.ingest_decodes_for_test(&[heard(line)], slot);
+        last = keyed(&mut e, slot);
+        slot += 2;
+    }
+    assert_eq!(
+        last.as_deref(),
+        Some(c.roger),
+        "{}: the run's own answer",
+        c.contest
+    );
+    (e, slot)
+}
+
+/// Double-click `line`, from W9XYZ, as the cockpit does.
+fn click(e: &mut Engine, line: &str) {
+    let r = e.work_station(DX, None, Some(line), Some(DX_SNR), Some(1500.0));
+    assert_eq!(r, Ok(()), "{line}");
+    assert!(
+        matches!(e.mode, Mode::FieldDay { running: true, .. }),
+        "{line}: still the contest's Running, {}",
+        mode_line(e)
+    );
+}
+
+/// The partner's report or exchange, clicked: `R` and mine again (Tx3), still in the contest, and
+/// the contact, closed by its RR73, is logged once with the exchange it sent.
+#[test]
+fn a_click_on_the_partners_exchange_sends_r_and_mine() {
+    for c in CASES {
+        let (mut e, slot) = worked(c);
+        click(&mut e, c.exchange);
+        assert_eq!(
+            keyed(&mut e, slot).as_deref(),
+            Some(c.roger),
+            "{}",
+            c.contest
+        );
+        e.ingest_decodes_for_test(&[heard(&format!("{ME} {DX} RR73"))], slot + 2);
+        assert_eq!(rows_of(&e), [c.row], "{}", c.contest);
+        assert!(e.stored_log().is_empty(), "{}: not the Logbook", c.contest);
+    }
+}
+
+/// The partner's `R` and report or exchange, which the run waiting for an RR73 passes by,
+/// clicked: logged, and RR73 (Tx4), still in the contest.
+#[test]
+fn a_click_on_the_partners_rogered_exchange_logs_it_and_sends_rr73() {
+    for c in CASES {
+        let (mut e, slot) = worked(c);
+        e.ingest_decodes_for_test(&[heard(c.rogered)], slot);
+        assert_eq!(
+            rows_of(&e),
+            Vec::<String>::new(),
+            "{}: the run passed it by",
+            c.contest
+        );
+        click(&mut e, c.rogered);
+        assert_eq!(rows_of(&e), [c.row], "{}", c.contest);
+        let rr73 = format!("{DX} {ME} RR73");
+        assert_eq!(
+            keyed(&mut e, slot).as_deref(),
+            Some(rr73.as_str()),
+            "{}",
+            c.contest
+        );
+    }
+}
+
+/// The partner's RR73, clicked after the run logged it and sent its 73: 73 again (Tx5, "even in
+/// contest mode"), still in the contest, and the contact is not logged a second time.
+#[test]
+fn a_click_on_the_partners_rr73_sends_73_and_logs_nothing_twice() {
+    for c in CASES {
+        let (mut e, slot) = worked(c);
+        let rr73 = format!("{ME} {DX} RR73");
+        e.ingest_decodes_for_test(&[heard(&rr73)], slot);
+        assert_eq!(rows_of(&e), [c.row], "{}", c.contest);
+        let bye = format!("{DX} {ME} 73");
+        assert_eq!(
+            keyed(&mut e, slot).as_deref(),
+            Some(bye.as_str()),
+            "{}",
+            c.contest
+        );
+        click(&mut e, &rr73);
+        assert_eq!(
+            keyed(&mut e, slot + 2).as_deref(),
+            Some(bye.as_str()),
+            "{}",
+            c.contest
+        );
+        assert_eq!(rows_of(&e), [c.row], "{}: logged once", c.contest);
+    }
+}
+
+/// The partner's 73, clicked: nothing changes — the over waiting, the mode, TX and the log are as
+/// they were (WSJT-X returns before anything, 8979-8981).
+#[test]
+fn a_click_on_the_partners_73_changes_nothing() {
+    for c in CASES {
+        let (mut e, slot) = worked(c);
+        let bye = format!("{ME} {DX} 73");
+        e.ingest_decodes_for_test(&[heard(&bye)], slot);
+        let (mode, next, tx, rows) = (
+            mode_line(&e),
+            e.contest_tx_now(),
+            e.tx_enabled(),
+            rows_of(&e),
+        );
+        click(&mut e, &bye);
+        assert_eq!(mode_line(&e), mode, "{}", c.contest);
+        assert_eq!(e.contest_tx_now(), next, "{}", c.contest);
+        assert_eq!(e.tx_enabled(), tx, "{}", c.contest);
+        assert_eq!(rows_of(&e), rows, "{}", c.contest);
+    }
+}
+
+/// ⭐ The standard messages, the grid kept: a caller's grid, my report, its report back (the run
+/// answers R and mine), and that report clicked: R and mine again, and the contact logged with
+/// the grid the caller opened with. Starting the contact again from the clicked report would
+/// have lost it.
+#[test]
+fn a_click_on_the_partners_report_keeps_the_grid_it_sent() {
+    install("custom_eng_click_rstgrid", &["rst", "grid4"]);
+    let mut e = engine_for("custom_eng_click_rstgrid", MY_GRID);
+    e.set_tier(Tier::Ft8);
+    e.start_running().expect("the run starts");
+    e.set_tx_enabled(true);
+    keyed(&mut e, 0).expect("the CQ");
+    e.ingest_decodes_for_test(&[heard("K1ABC W9XYZ EN37")], 2);
+    assert_eq!(keyed(&mut e, 2).as_deref(), Some("W9XYZ K1ABC -12"));
+    e.ingest_decodes_for_test(&[heard("K1ABC W9XYZ -07")], 4);
+    assert_eq!(keyed(&mut e, 4).as_deref(), Some("W9XYZ K1ABC R-12"));
+    click(&mut e, "K1ABC W9XYZ -07");
+    assert_eq!(keyed(&mut e, 6).as_deref(), Some("W9XYZ K1ABC R-12"));
+    e.ingest_decodes_for_test(&[heard("K1ABC W9XYZ RR73")], 8);
+    assert_eq!(rows_of(&e), ["W9XYZ RST=-07,GRID=EN37"]);
+}
+
+/// The standard messages: the partner's RR73 before the run has its report (my report sent, no
+/// answer heard), which the run passes by, clicked: 73 (Tx5), still in the contest, and NOT
+/// logged — the run logs a contact when it has the whole exchange.
+#[test]
+fn a_click_on_an_rr73_before_the_exchange_is_whole_sends_73_and_logs_nothing() {
+    install("custom_eng_click_early", &["rst", "grid4"]);
+    let mut e = engine_for("custom_eng_click_early", MY_GRID);
+    e.set_tier(Tier::Ft8);
+    e.start_running().expect("the run starts");
+    e.set_tx_enabled(true);
+    keyed(&mut e, 0).expect("the CQ");
+    e.ingest_decodes_for_test(&[heard("K1ABC W9XYZ EN37")], 2);
+    assert_eq!(keyed(&mut e, 2).as_deref(), Some("W9XYZ K1ABC -12"));
+    e.ingest_decodes_for_test(&[heard("K1ABC W9XYZ RR73")], 4);
+    click(&mut e, "K1ABC W9XYZ RR73");
+    assert_eq!(keyed(&mut e, 4).as_deref(), Some("W9XYZ K1ABC 73"));
+    assert_eq!(rows_of(&e), Vec::<String>::new(), "not logged");
+}

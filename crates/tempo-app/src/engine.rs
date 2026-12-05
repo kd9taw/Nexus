@@ -22085,11 +22085,16 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// message makes it the DX call and sends what its auto-sequencer sends a new caller
     /// (`processMessage`, mainwindow.cpp 3.0.2 8918-9453), in its contest activity's messages.
     ///
+    /// ⭐ **A double-click on a line from the station the run is working moves that contact
+    /// forward** ([`FieldDayStation::partner_click`]), as WSJT-X's double-click on its QSO
+    /// partner's message does, and a 73 to this station is ignored: neither leaves the contest.
+    ///
     /// `None`, and the click works the station as before ([`Self::call_station_ctx`]), outside
     /// the contest's Running, where the contest's own FT8/FT4 messages do not apply
     /// ([`Self::contest_ft_messages`]: a contest that bans the mode keeps leaving the contest), and
-    /// for a line that is no caller the run answers (a close, a message to another station), or
-    /// whose decode is no longer in the history.
+    /// for a line from another station that is no caller the run answers (a close to us from a
+    /// station not being worked, a message to another station), or whose decode is no longer in
+    /// the history.
     fn pick_contest_caller(
         &mut self,
         dxcall: &str,
@@ -22100,6 +22105,13 @@ Pick the one you operate from on the Contesting tab in Settings.",
             return None;
         }
         self.contest_ft_messages()?;
+        // A 73 to this station is ignored, as WSJT-X ignores a double-click on the final 73
+        // (`processMessage`, mainwindow.cpp 3.0.2 8979-8981): nothing is sent and the run stays.
+        if let Msg::Bye73 { to, .. } = Msg::parse(text) {
+            if tempo_core::message::same_call(&to, &self.settings.mycall) {
+                return Some(Ok(()));
+            }
+        }
         // The clicked line's decode, which the run reads as it reads a caller: its SNR makes the
         // report, its slot the period the caller sends in.
         let (slot, decode) = self
@@ -22111,8 +22123,18 @@ Pick the one you operate from on the Contesting tab in Settings.",
         let Mode::FieldDay { station, .. } = &mut self.mode else {
             return None;
         };
-        if !station.pick_caller(dxcall, &decode, slot) {
-            return station.take_refusal().map(Err);
+        // A line from the station the run is working moves that contact forward, and never
+        // leaves the contest ([`FieldDayStation::partner_click`]); any other is a caller's.
+        match station.partner_click(dxcall, &decode, slot) {
+            Some(true) => {}
+            Some(false) => {
+                return Some(station.take_refusal().map_or(Ok(()), Err));
+            }
+            None => {
+                if !station.pick_caller(dxcall, &decode, slot) {
+                    return station.take_refusal().map(Err);
+                }
+            }
         }
         // As a click on a CQ in the contest ([`Self::answer_cq_in_contest`]): the caller's period
         // decides ours, RX (and TX unless held) moves onto it, and TX is armed as a double-click
