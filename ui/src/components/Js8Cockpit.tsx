@@ -2105,6 +2105,8 @@ export function Js8Cockpit({
           },
           label: t('js8.header.power.label'),
           title: t('js8.header.power.title'),
+          // − / + for one-percent steps on the square-law slider (#626), as FT's Drive.
+          steps: true,
         }}
       />
     ) : null

@@ -1169,6 +1169,9 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
             },
             label: t('rtty.header.power.label'),
             title: t('rtty.header.power.title'),
+            // − / + for one-percent steps (#626), live once the rig has reported its output.
+            steps: true,
+            reported: snap.radio.rfPower != null,
             onPointerDown: () => {
               powerDrag.current = true
             },

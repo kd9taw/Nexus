@@ -798,6 +798,9 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
             },
             label: t('psk.header.power.label'),
             title: t('psk.header.power.title'),
+            // − / + for one-percent steps (#626), live once the rig has reported its output.
+            steps: true,
+            reported: snap.radio.rfPower != null,
             onPointerDown: () => {
               powerDrag.current = true
             },

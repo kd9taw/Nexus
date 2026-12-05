@@ -21908,7 +21908,7 @@ body.pane-dragging {
   min-width: 30px;
   text-align: right;
 }
-/* FT's Drive − / + (CockpitPower `steps`, #626): one percent on screen a press. Their own width, beside the readout. */
+/* The power slider's − / + (CockpitPower `steps`, #626: FT, RTTY, PSK, JS8): one percent on screen a press. Their own width, beside the readout. */
 .cockpit-pwr-steps {
   display: inline-flex;
   flex: none;

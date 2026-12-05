@@ -91,17 +91,18 @@
   align-items: center;
   gap: var(--space-1);
 }
-/* METERS: the slider keeps its own width on one line; the bars take what the line leaves them (their grid's tracks
+/* METERS: the slider (and its − / +) keeps its own width on one line; the bars take what the line leaves them (their grid's tracks
    yield). The cell's room is the strip's free room shared with the readout, the meters taking three parts in four:
    a meter read on the air outranks the words beside it. */
 .cockpit-txstrip-meters:has(> .dstrip-meters) {
   flex-grow: 3;
 }
-.dstrip-meters > .cockpit-pwr {
+.dstrip-meters > .cockpit-pwr,
+.dstrip-meters > .cockpit-pwr-steps {
   flex: none;
   white-space: nowrap;
 }
-.dstrip-meters > :not(.cockpit-pwr, .amp-strip) {
+.dstrip-meters > :not(.cockpit-pwr, .cockpit-pwr-steps, .amp-strip) {
   flex: 1 1 0;
   min-width: 0;
 }
@@ -115,6 +116,20 @@
 }
 .board-frame[data-frame-tier='md'] .dstrip-state[data-strip='rtty'] .rtty-auto-status {
   width: 4.5em;
+}
+/* AT MD THE POWER SLIDER'S − / + (#626) TAKE THEIR ROOM FROM THE SLIDER, not from the bars: the meters cell had none to
+   spare there (RTTY's bars were already cut at 1366×768 and had 2 px at 1440×900), so the slider is shorter and the
+   buttons narrower: the slider, its reading and the two buttons together take what the slider and its reading took
+   before them (measured in Chrome at 1366×768 and 1440×900). The buttons are the fine control; the slider the coarse. */
+.board-frame[data-frame-tier='md'] .dstrip-meters > .cockpit-pwr:has(+ .cockpit-pwr-steps) input[type='range'] {
+  width: 40px;
+}
+.board-frame[data-frame-tier='md'] .dstrip-meters > .cockpit-pwr-steps {
+  gap: 1px;
+}
+.board-frame[data-frame-tier='md'] .dstrip-meters > .cockpit-pwr-steps > button {
+  min-width: 18px;
+  padding-inline: 2px;
 }
 /* BELOW MD (sm, xs) THE STRIP TAKES TWO LINES OR MORE: the meters cell's zero basis would leave the slider and the bars
    no room at all there, so it takes a line of its own (the cluster, the mode's switches and the state on the first). */
