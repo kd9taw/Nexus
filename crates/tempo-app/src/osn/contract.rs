@@ -98,7 +98,8 @@ impl Server {
         }
         for k in &keys {
             let v = obj.get(k).unwrap_or(&Value::Null);
-            if !(v.is_null() && nullable.contains(k)) && !test(k, v) {
+            let null_allowed = v.is_null() && nullable.contains(k);
+            if !null_allowed && !test(k, v) {
                 return Err(format!("{k}: refused ({v})"));
             }
         }
