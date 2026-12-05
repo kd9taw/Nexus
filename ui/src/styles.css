@@ -13696,9 +13696,13 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    nav rail, the TX cluster, the caption at its widest and room for COMP's level bar, PROC and the
    bandwidth chip) and less the dashboard rail where one is open (DashRail publishes its width on the
    shell), up to the three largest faces. COMP and the temperatures fill the columns after it as they do
-   beside the bars, and take the caption's swing. */
+   beside the bars, and take the caption's swing. THE WINDOW'S SHARE IS A CEILING, NEVER A FLOOR (#613): the
+   track shrinks (`minmax(0, …)`) to what the cell leaves after COMP and the temperatures, whose columns keep
+   their content's width first (cockpit-panes.css `--txstrip-meters-col-floor`). As a fixed track it ran past
+   the strip's end wherever more than the cluster and the caption stood beside it — Phone's frame strip, with
+   its Split and XIT and its readout of what goes out, 324 px past at 1600×900 with COMP off the window. */
 .ph-txmeters.inline.strip.needle {
-  grid-template-columns: clamp(20em, calc(var(--vw-eff, 100vw) - var(--dash-rail-taken, 0px) - 57em), 43em);
+  grid-template-columns: minmax(0, clamp(20em, calc(var(--vw-eff, 100vw) - var(--dash-rail-taken, 0px) - 57em), 43em));
 }
 .ph-txmeters.inline.strip.needle .ph-txneedle {
   min-width: 0;
@@ -16639,6 +16643,17 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .settings-cards .settings-featgroup-title + * {
   break-before: avoid;
 }
+/* …and so does the note under a card's heading, its description (#612): a card that continues into the
+   next column (data-tall) breaks between its fields, never between its description and its first field,
+   where the heading and the note stood alone at a column's foot with every field in the next column
+   (DXKeeper on Services at 1880×900). Only the card's own notes, the three card shapes `data-tall`
+   marks; a note among the fields, inside their grid, may still end a column. Never the last child, whose
+   break-after would pass to the card's own end and hold it to the card after it. */
+.settings-cards > .settings-section > .settings-note:not(:last-child),
+.settings-cards > .settings-section[data-cards] > * > .settings-note:not(:last-child),
+.settings-cards > .settings-section[data-cards] > .settings-subsections > .settings-section > .settings-note:not(:last-child) {
+  break-after: avoid;
+}
 /* A disclosure's title (Advanced) is neutral: the accent is for selection and focus. */
 .settings-panel .settings-group-toggle {
   color: var(--text);
@@ -19149,6 +19164,13 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 }
 [data-viewport='xs'] {
   --space-scale: 0.86;
+}
+/* Under the comfort floor the transmit strip's TX-state caption takes its word's own width: its floor
+   (cockpit-panes.css `.cockpit-txstrip-state`) is from md up only, and on these tiers it would put RTTY's
+   readout on a second line of the strip. A token, so the structural sheet keeps its flat selectors. */
+[data-viewport='sm'],
+[data-viewport='xs'] {
+  --txstrip-state-floor: 0px;
 }
 
 /* Whole-shell narrow collapse, keyed on EFFECTIVE width (sm/xs = effW < 1100),

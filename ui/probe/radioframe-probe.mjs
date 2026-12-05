@@ -91,6 +91,19 @@
 //       position of the frame, and a real click on it saves Phone's ESM off. In the keys cell it got no room at all,
 //       so the operator could neither see that Enter plays a message (which keys the rig) nor switch it off there.
 //
+//   (m) THE TX STRIP'S NEEDLE METERS STAY IN THE STRIP (part `stage`, the screen it runs; #613): with the needle meter
+//       style, in the Strip and the Console arrangements, at the floor screen, 1440×900, 1536×864, 1600×900, 1680×1050,
+//       Full HD, 2560×1440 and the ultra-wide, with Split on (Phone's strip then carries Split, XIT and the readout of
+//       what goes out): nothing in the meters cell, nor the large meters pane's toggle after it, ends past the strip's
+//       right edge or the window's, nor past the cell's own; each face's reading stands whole inside its face (a face
+//       narrower than its reading draws a dial of nothing and cuts the number); every control in the cell (COMP's
+//       level, PROC, the bandwidth step) is the topmost thing at its centre; and Stop TX, Tune and the keep row's key (PTT, CW's Send) are whole and topmost. The
+//       faces' column was the window's share as a fixed track: it ran 214-377 px past Phone's strip at every one of
+//       those windows, COMP's level bar off the window.
+//       Through the TX cycle (TX off, receiving, transmitting, pushed as the station sends them) the TX-state caption, the
+//       meters cell and the faces keep one width; and at the floor screen every one of the caption's over words in the
+//       nine catalogues, drawn at its own width, fits the caption's floor.
+//
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
 //   · the window's width class taken a step down (what the frame's own width did before) must move Stop TX (e);
@@ -115,6 +128,9 @@
 //     the way from ⋯ to a tool (k); and at 514×342 with
 //     a folded slot's reveal counting the strip at the foot again (no scroll margin), CQ's tools must cover a strip
 //     control, be buried, and a click at ● must not record (k);
+//   · at 1600×900 the faces' column a fixed window-sized track again (and the cell's equal share, no column floor) must
+//     run the meters past the strip (m); at the floor screen the cell's equal share alone must cut a face's reading
+//     (m); and at 1600×900 the TX-state caption at its words' own widths must move the meters cell through an over (m);
 //   · Phone at 514×342 with the frame's re-centre after a head control's focus switched off must leave head controls
 //     under the strip (l); and at 400×457 with that and the frame's foot padding not counting the strip, too (l).
 //
@@ -419,6 +435,7 @@ const UNTICK = (label) => `(async () => {
   return was
 })()`
 let airControl = false
+let meterControl = false
 /** Press the global bar's Dashboard button. */
 const STAGE_OPEN = `(() => { const d = [...document.querySelectorAll('button')].find((x) => /dashboard/i.test((x.getAttribute('aria-label') || '') + ' ' + (x.title || '') + ' ' + (x.textContent || '')) && !x.closest('main')); if (d) d.click(); return !!d })()`
 try {
@@ -541,6 +558,134 @@ try {
     airControl = controlMoved.length === VIEWS.length * 2 && controlMoved.every(Boolean)
     console.log(`radioframe: CONTROL — the on-air refusal taken away: ${airControl ? 'the Band Activity tick moved Stop TX at every window (caught)' : `NOT caught (${controlMoved.map((m) => (m ? 'moved' : 'held')).join('/')})`}`)
   } else { stageControl = true; airControl = true }
+  // (m) THE TX STRIP'S NEEDLE METERS STAY IN THE STRIP, the faces readable, every control in reach (#613).
+  if (!process.env.RADIOFRAME_SIZES && runs('stage')) {
+    const METER_SIZES = [FLOOR, offMatrix(1440, 900), offMatrix(1536, 864), offMatrix(1600, 900), offMatrix(1680, 1050), FHD, offMatrix(2560, 1440), UWQHD]
+    const SPILL_CSS = '.ph-txmeters.inline.strip.needle { grid-template-columns: clamp(20em, calc(var(--vw-eff, 100vw) - var(--dash-rail-taken, 0px) - 57em), 43em) !important } .cockpit-txstrip-meters-needle { flex-grow: 1 !important; --txstrip-meters-col-floor: 0 !important }'
+    const SHARE_CSS = '.cockpit-txstrip-meters-needle { flex-grow: 1 !important }'
+    const IN_STRIP = (keySel) => `(() => {
+      const KEY_SEL = ${JSON.stringify(keySel)}
+      const fr = [...document.querySelectorAll('main.board-frame[data-frame]')].find((f) => f.offsetParent !== null)
+      const strip = fr?.querySelector(':scope > .cockpit-txstrip'), cell = strip?.querySelector('.cockpit-txstrip-meters-needle')
+      if (!strip || !cell) return null
+      const S = strip.getBoundingClientRect(), C = cell.getBoundingClientRect()
+      const name = (e) => String(e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent || e.getAttribute('class') || e.tagName).trim().slice(0, 24)
+      const past = []
+      for (const e of [...cell.querySelectorAll('*'), strip.querySelector('.txmeters-pane-toggle')].filter(Boolean)) {
+        const r = e.getBoundingClientRect()
+        if (r.width < 1 || r.height < 1) continue
+        const limit = cell.contains(e) ? Math.min(S.right, C.right, innerWidth) : Math.min(S.right, innerWidth)
+        if (r.right > limit + 0.5) past.push(name(e) + ' +' + (r.right - limit).toFixed(0))
+      }
+      const cut = [...cell.querySelectorAll('.ph-txneedle')].flatMap((f) => {
+        const F = f.getBoundingClientRect(), b = f.querySelector('.ph-txneedle-band')?.getBoundingClientRect()
+        return b && (b.left < F.left - 0.5 || b.right > F.right + 0.5) ? [(f.querySelector('.ph-txneedle-label')?.textContent ?? '?') + ' ' + F.width.toFixed(0) + '/' + b.width.toFixed(0)] : []
+      })
+      const buried = [...cell.querySelectorAll('button, input, select, [role="slider"], [role="button"]')].flatMap((e) => {
+        const r = e.getBoundingClientRect()
+        if (r.width < 1) return []
+        const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return t && (t === e || e.contains(t)) ? [] : [name(e)]
+      })
+      // Whole in the window and the topmost thing at its centre (a stop control's mirror in the stop layer counts as itself).
+      const seen = (el) => {
+        if (!el) return false
+        const b = el.getBoundingClientRect(), t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+        return b.width > 0 && b.top >= -0.5 && b.bottom <= innerHeight + 0.5 && b.left >= -0.5 && b.right <= innerWidth + 0.5 && !!t && (t === el || el.contains(t) || !!t.closest('[data-stop-mirror]'))
+      }
+      const stop = seen(strip.querySelector('.op-btn.stop')), tune = seen(strip.querySelector('.op-btn.tune')), key = seen(fr.querySelector(KEY_SEL))
+      return { past, cut, buried, stop, tune, key, faces: cell.querySelectorAll('.ph-txneedle').length, faceW: Math.round(cell.querySelector('.ph-txneedle')?.getBoundingClientRect().width ?? 0), cellW: Math.round(C.width) }
+    })()`
+    // THE TX CYCLE MOVES NOTHING: the strip's cells measured with TX off, receiving and transmitting (the snapshot pushed
+    // as the station would send it); the TX-state caption is one width through all three (`.cockpit-txstrip-state`).
+    const SWING = `(() => {
+      const fr = [...document.querySelectorAll('main.board-frame[data-frame]')].find((f) => f.offsetParent !== null)
+      const strip = fr?.querySelector(':scope > .cockpit-txstrip')
+      const w = (sel) => +(strip?.querySelector(sel)?.getBoundingClientRect().width ?? -1).toFixed(2)
+      return { cap: w(':scope > .cq-statecap'), word: strip?.querySelector(':scope > .cq-statecap')?.textContent ?? '', cell: w('.cockpit-txstrip-meters'), faces: w('.ph-txneedles') }
+    })()`
+    // EVERY OVER WORD IN EVERY CATALOGUE FITS THE CAPTION'S FLOOR: each of TX off, receiving and transmitting, in the nine
+    // catalogues, drawn in a copy of the caption at its own width, is no wider than the caption standing in the strip.
+    const OVER_WORDS = []
+    for (const l of ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']) {
+      const src = await readFile(join(UI, 'src', 'i18n', `${l}.ts`), 'utf8')
+      for (const k of ['txOff', 'receiving', 'transmitting']) {
+        const m = src.match(new RegExp(`['"]operate\\.strip\\.state\\.${k}['"]:\\s*(['"])(.*?)\\1`))
+        if (!m) reds.push(`check (m): the ${l} catalogue has no operate.strip.state.${k}: the caption's words cannot be checked`)
+        else OVER_WORDS.push({ l, k, text: m[2] })
+      }
+    }
+    const WORDS_FIT = `(() => {
+      const fr = [...document.querySelectorAll('main.board-frame[data-frame]')].find((f) => f.offsetParent !== null)
+      const cap = fr?.querySelector(':scope > .cockpit-txstrip > .cq-statecap')
+      if (!cap) return null
+      const box = cap.getBoundingClientRect().width
+      const wider = []
+      for (const w of ${JSON.stringify(OVER_WORDS)}) for (const cls of ['off', 'rx', 'tx']) {
+        const c = cap.cloneNode(false); c.classList.remove('off', 'rx', 'tx'); c.classList.add(cls); c.lang = w.l; c.textContent = w.text
+        c.style.minWidth = '0'; c.style.width = 'max-content'; c.style.position = 'absolute'; c.style.visibility = 'hidden'
+        cap.parentElement.appendChild(c)
+        const own = c.getBoundingClientRect().width
+        c.remove()
+        if (own > box + 0.5) wider.push(w.l + ' "' + w.text + '" ' + own.toFixed(1) + ' > ' + box.toFixed(1))
+      }
+      return { box: +box.toFixed(1), n: ${OVER_WORDS.length} * 3, wider: [...new Set(wider)] }
+    })()`
+    const metersPage = async (route, keySel, sz, arrangement, css, words = false) => {
+      const store = { 'nexus-txmeter-style': 'needle', [`nexus.${route}.arrangement`]: arrangement, 'probe.radio': JSON.stringify({ splitTxMhz: 14.21 }) }
+      const p = await openPage(route, keySel, [sz, '100'], css, null, store)
+      const m = p.ok ? await p.evaluate(IN_STRIP(keySel)) : null
+      if (m) {
+        m.swing = []
+        for (const radio of [{ txEnabled: false, rigKeyed: false, transmitting: false }, { txEnabled: true }, { rigKeyed: true, transmitting: true }]) {
+          await p.evaluate(`globalThis.__push(${JSON.stringify(radio)}), 1`)
+          await sleep(400)
+          m.swing.push(await p.evaluate(SWING))
+        }
+        await p.evaluate(`globalThis.__push(${JSON.stringify({ rigKeyed: false, transmitting: false })}), 1`)
+        if (words) m.words = await p.evaluate(WORDS_FIT)
+      }
+      await p.close()
+      return m
+    }
+    /** The cells' widths through the TX cycle, as one line; and whether any of them moved. */
+    const swung = (m) => ['cap', 'cell', 'faces'].filter((k) => Math.max(...m.swing.map((x) => x[k])) - Math.min(...m.swing.map((x) => x[k])) > 0.5)
+    for (const [name, route, keySel] of VIEWS) {
+      for (const arrangement of ['strip', 'console']) {
+        for (const sz of METER_SIZES) {
+          const at = `${name} ${sz.name ?? `${sz.w}×${sz.h}`} 100 (${arrangement}, needle meters)`
+          const m = await metersPage(route, keySel, sz, arrangement, null, sz === FLOOR && arrangement === 'strip')
+          if (!m) { drew = false; console.log(`radioframe: ${at}: the screen never drew its frame or its strip's needle meters`); continue }
+          if (m.faces !== 3) reds.push(`${at}: ${m.faces} needle faces in the strip, not 3: the check proves nothing here`)
+          if (m.past.length) reds.push(`${at}: the meters run past the strip: ${m.past.slice(0, 4).join(', ')}`)
+          if (m.cut.length) reds.push(`${at}: a face is narrower than its reading: ${m.cut.join(', ')}`)
+          if (m.buried.length) reds.push(`${at}: a meters control is not the topmost thing at its centre: ${m.buried.join(', ')}`)
+          if (!m.stop) reds.push(`${at}: Stop TX not whole and topmost`)
+          if (!m.tune) reds.push(`${at}: Tune not whole and topmost`)
+          if (!m.key) reds.push(`${at}: ${route === 'phone' ? 'PTT' : 'Send'} not whole and topmost`)
+          const moved = swung(m)
+          if (new Set(m.swing.map((x) => x.word)).size !== 3) reds.push(`${at}: the caption did not say three things through the TX cycle (${m.swing.map((x) => x.word).join(' / ')}): the check proves nothing here`)
+          if (moved.length) reds.push(`${at}: the TX cycle changed ${moved.join(', ')}: ${m.swing.map((x) => `${x.word} cap ${x.cap} cell ${x.cell} faces ${x.faces}`).join(' → ')}`)
+          if (m.words) {
+            if (m.words.wider.length) reds.push(`${at}: an over word is wider than the TX-state caption's floor: ${m.words.wider.join(', ')}`)
+            console.log(`radioframe: ${at}: ${m.words.n} over words of nine catalogues within the caption's ${m.words.box} px, ${m.words.wider.length} wider`)
+          }
+          console.log(`radioframe: ${at}: cell ${m.cellW} px, faces ${m.faceW} px each, ${m.past.length + m.cut.length + m.buried.length + moved.length} problems; through off/rx/tx: ${m.swing.map((x) => `cap ${x.cap} cell ${x.cell}`).join(' | ')}`)
+        }
+      }
+    }
+    const [name, route, keySel] = VIEWS[0]
+    const spill = await metersPage(route, keySel, offMatrix(1600, 900), 'strip', SPILL_CSS)
+    // The equal share on Phone at the floor screen, whichever screen this part runs: CW's strip carries less beside its
+    // meters, and an equal share still leaves its faces their readings there.
+    const share = await metersPage('phone', '.ph-ptt', FLOOR, 'strip', SHARE_CSS)
+    // …and the caption at its words' own widths again: the TX cycle must move the meters.
+    const free = await metersPage(route, keySel, offMatrix(1600, 900), 'strip', '.cockpit-txstrip-state { min-width: 0 !important }')
+    const freeMoved = free ? swung(free) : []
+    console.log(`radioframe: CONTROL — ${name} at 1600×900, the caption at its words' widths: ${freeMoved.includes('cell') ? `caught (${free.swing.map((x) => x.cell).join(' → ')})` : 'NOT caught'}`)
+    meterControl = (spill?.past.length ?? 0) > 0 && (share?.cut.length ?? 0) > 0 && freeMoved.includes('cell')
+    console.log(`radioframe: CONTROL — ${name}, the faces a fixed window-sized track at 1600×900: ${spill?.past.length ? `caught (${spill.past.slice(0, 2).join(', ')})` : 'NOT caught'}; Phone's cell an equal share at 1366×768: ${share?.cut.length ? `caught (${share.cut.join(', ')})` : 'NOT caught'}`)
+  } else meterControl = true
   // (f) THE KEYER'S LABELS in the dock's row: every one whole at Full HD; CQ and 73 whole and every Play at least its
   // width before the 36 px Stop at the floor screen. The control: the slots squeezed into half the keyer's width.
   const DEFAULT_MESSAGES = [[1, 'CQ'], [2, 'My Call'], [3, 'Report'], [4, 'QRZ?'], [5, '73'], [6, 'Again'], [8, 'AGN']].map(([slot, label]) => ({ slot, label, file: '' }))
@@ -1017,7 +1162,10 @@ try {
   // The second control: a folded slot's reveal counting the strip at the frame's foot again, as the frame's padding does
   // for the head (the strip stands at one edge at a time), which left a slot brought into view under the strip parked at
   // the top at 514×342 (radioScreen.css, the folded slots' scroll margin).
-  const STRIP_CONTROL_CSS = `main.board-frame[data-frame="phone"] .ph-keyer-dock :is(.vk-slot, .vk-slot button) { scroll-margin-bottom: 0 !important }`
+  // The TX-state caption at its words' own width too: at its floor (`.cockpit-txstrip-state`, 14em) the caption itself stands
+  // where Split stood at 514×342, so the buried tools lay under words rather than a strip control and the control's "cover
+  // the strip" row could not fire; the fault planted is the scroll margin's, and the strip is put back as it was planted.
+  const STRIP_CONTROL_CSS = `main.board-frame[data-frame="phone"] .ph-keyer-dock :is(.vk-slot, .vk-slot button) { scroll-margin-bottom: 0 !important } .cockpit-txstrip-state { min-width: 0 !important }`
   const W1280 = offMatrix(1280, 720)
   for (const [sz, css] of !KEYER_CHECKS ? [] : [[FLOOR, null], [FHD, null], [W1280, null], ...SIZES.slice(0, 4).map(([z]) => [z, null]), [FLOOR, GEO_CONTROL_CSS], [SIZES[0][0], STRIP_CONTROL_CSS]]) {
     const base = `Phone ${sz.name} 100${css === GEO_CONTROL_CSS ? ' (CONTROL: the tools open in the slot row)' : css ? ' (CONTROL: a slot reveal counts the strip at the foot)' : ''}`
@@ -1359,6 +1507,7 @@ if (!foldControl) console.log('radioframe: CONTROL NOT CAUGHT: the keyer below P
 if (!reachControl) console.log('radioframe: CONTROL NOT CAUGHT: a planted fault in the strip or the dock was found fine, so checks (a) and (b) cannot fail')
 if (!stageControl) console.log('radioframe: CONTROL NOT CAUGHT: the width class a step down moved nothing, so check (e) cannot fail')
 if (!airControl) console.log('radioframe: CONTROL NOT CAUGHT: the on-air refusal taken away, the Band Activity tick moved nothing, so check (l) cannot fail')
-const exit = !drew ? 2 : reds.length > 0 || !foldControl || !reachControl || !stageControl || !airControl ? 1 : 0
+if (!meterControl) console.log('radioframe: CONTROL NOT CAUGHT: the faces a fixed window-sized track, or the cell an equal share, was found fine, so check (m) cannot fail')
+const exit = !drew ? 2 : reds.length > 0 || !foldControl || !reachControl || !stageControl || !airControl || !meterControl ? 1 : 0
 console.log(`radioframe: ${exit === 0 ? "PASS" : "FAIL"}${PART ? ` (part ${PART})` : ""} (${VIEWS.length} screens × ${SIZES.length} windows, ${reds.length} red)`)
 process.exit(exit)

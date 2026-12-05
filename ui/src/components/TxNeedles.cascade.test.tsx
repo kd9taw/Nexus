@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { chainOf, parseRules, winnerAt, type Mode } from '../cssCascade'
+import { chainOf, parseRules, tokensAt, winnerAt, type Mode } from '../cssCascade'
 import { CockpitTxStrip } from './CockpitTxStrip'
 import { OperateQsoStrip } from './OperateQsoStrip'
 import { TxMeters } from './TxMeters'
@@ -80,9 +80,11 @@ function mount(host: Host, radio: RadioStatus, needle = true, viewport?: string)
 describe('the TX strip: the faces take a first column across both rows, and never wrap', () => {
   it('the strip’s grid gives the faces a column of their own width', () => {
     const { group, needles } = mount('strip', KEYED)
-    // From the window (less the dashboard rail), never the cell: the cell's width changes with the TX
-    // state caption, every over.
-    expect(win(group, 'grid-template-columns')).toBe('clamp(20em, calc(var(--vw-eff, 100vw) - var(--dash-rail-taken, 0px) - 57em), 43em)')
+    // At most the window's share (less the dashboard rail), never more than the cell has (#613): a fixed
+    // window-sized track ran 324 px past Phone's strip at 1600×900, where the strip's transmit settings and
+    // its readout share the room with the meters. A shrinkable track, so the faces take what the cell
+    // leaves after the readings beside them, up to the window's share.
+    expect(win(group, 'grid-template-columns')).toBe('minmax(0, clamp(20em, calc(var(--vw-eff, 100vw) - var(--dash-rail-taken, 0px) - 57em), 43em))')
     // The strip's own two rows and column flow still hold: COMP and the temperatures follow on.
     expect(win(group, 'grid-template-rows')).toBe('repeat(2, auto)')
     expect(win(group, 'grid-auto-flow')).toBe('column')
@@ -264,8 +266,8 @@ describe('the faces’ cells make room for them, with Needle only', () => {
         />
       </div>,
     ).container.querySelector('.cq-telemetry')!
-  const txStrip = () =>
-    render(<CockpitTxStrip radio={IDLE} onStopTx={noop} meters={<span />} />).container.querySelector('.cockpit-txstrip-meters')!
+  const txStrip = (needleMeters = true) =>
+    render(<CockpitTxStrip radio={IDLE} onStopTx={noop} meters={<span />} needleMeters={needleMeters} />).container.querySelector('.cockpit-txstrip-meters')!
 
   it('FT is digital: with Needle stored, Operate’s cell is still the bars’ fixed width (no analog face in a digital cockpit)', () => {
     localStorage.setItem(TX_METER_STYLE_KEY, 'needle')
@@ -291,6 +293,16 @@ describe('the faces’ cells make room for them, with Needle only', () => {
 
   it('the control: with bars the TX strip’s cell stops at its bars’ content', () => {
     expect(win(txStrip(), 'max-width')).toBe('max-content')
+  })
+
+  it('a digital screen’s strip (bars whatever Settings says) stays the bars’ cell with Needle stored (#613)', () => {
+    // RTTY, PSK, JTTY, JS8, SSTV and Tempo draw bars in the strip whatever the style; the needle cell's ceiling
+    // and its larger share of the strip would only take the alarm's and the readout's room for empty space.
+    localStorage.setItem(TX_METER_STYLE_KEY, 'needle')
+    const cell = txStrip(false)
+    expect(cell.classList.contains('cockpit-txstrip-meters-needle')).toBe(false)
+    expect(win(cell, 'max-width')).toBe('max-content')
+    expect(win(cell, 'flex-grow')).toBeNull()
   })
 })
 
@@ -341,5 +353,27 @@ describe('the dial is drawn to its own shape', () => {
     // No CSS transform competes with the attribute (a CSS one would win over it, engine by engine).
     expect(win(line, 'transform')).toBeNull()
     expect(win(line, 'transform-origin')).toBeNull()
+  })
+})
+
+describe('the TX strip’s state caption: one width through the TX cycle from md up (#613)', () => {
+  // Its floor is a length in em of its own text, wide enough for the longest of its over words in all nine
+  // catalogues (cockpit-panes.css `.cockpit-txstrip-state`). Below md (under the comfort floor) it takes its word's
+  // own width: there the floor put RTTY's readout on a second line of the strip (rttyfit, 1366×768 @125 %).
+  const caption = (vp: string) =>
+    render(
+      <div data-viewport={vp}>
+        <CockpitTxStrip radio={IDLE} onStopTx={() => {}} />
+      </div>,
+    ).container.querySelector('.cq-statecap')!
+  it.each(['md', 'lg', 'xl', 'xxl', 'xxxl'])('at %s the caption keeps its floor', (vp) => {
+    const cap = caption(vp)
+    expect(win(cap, 'min-width')).toBe('var(--txstrip-state-floor, 14em)')
+    expect(tokensAt(RULES, MODE, chainOf(cap)).get('--txstrip-state-floor')).toBeUndefined()
+  })
+  it.each(['xs', 'sm'])('at %s the caption is its word’s own width', (vp) => {
+    const cap = caption(vp)
+    expect(win(cap, 'min-width')).toBe('var(--txstrip-state-floor, 14em)')
+    expect(tokensAt(RULES, MODE, chainOf(cap)).get('--txstrip-state-floor')).toBe('0px')
   })
 })

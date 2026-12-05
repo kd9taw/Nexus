@@ -198,6 +198,26 @@ describe('the cards: balanced columns in the one scroller', () => {
     expect(value(chain('md', SCROLL, CARDS, tall, el('legend')), 'break-after')).toBe('avoid')
   })
 
+  it('never leaves a card\'s description at a column\'s foot with its fields in the next (#612)', () => {
+    // A card that continues into the next column (data-tall) may break between its fields, but its
+    // heading and the note under it travel with the first field: at 1880×900 on Services the
+    // DXKeeper card's title and description stood alone at the foot of one column, every field in
+    // the next. The note is the card's own child in each of the three card shapes.
+    const plain = el('fieldset', ['settings-section'], { id: 'settings-dxkeeper', 'data-tall': '' })
+    const grouped = el('fieldset', ['settings-section'], { id: 'settings-js8', 'data-cards': 'true' })
+    const card = el('div', ['settings-featgroup'], { 'data-tall': '' })
+    const subs = el('div', ['settings-subsections'])
+    const sub = el('fieldset', ['settings-section'], { id: 'settings-ft8', 'data-tall': '' })
+    const note = el('p', ['settings-note'])
+    for (const tier of TIERS) {
+      expect(value(chain(tier, SCROLL, CARDS, plain, note), 'break-after'), `${tier} plain card`).toBe('avoid')
+      expect(value(chain(tier, SCROLL, CARDS, grouped, card, note), 'break-after'), `${tier} group card`).toBe('avoid')
+      expect(value(chain(tier, SCROLL, CARDS, grouped, subs, sub, note), 'break-after'), `${tier} sub-section card`).toBe('avoid')
+    }
+    // Control: a note among a card's fields (inside its grid) is no description and may end a column.
+    expect(value(chain('lg', SCROLL, CARDS, plain, el('div', ['settings-grid']), note), 'break-after')).not.toBe('avoid')
+  })
+
   it('draws a disclosure\'s title neutral, the search results as wide as the box, and the Ctrl+K hint at 11 px', () => {
     const toggle = chain('lg', SCROLL, CARDS, SECTION, el('div', ['settings-group']), el('button', ['settings-featgroup-title', 'settings-group-toggle'], { 'aria-expanded': 'false' }))
     expect(value(toggle, 'color')).not.toBe('var(--accent)')

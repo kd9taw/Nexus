@@ -252,6 +252,8 @@ describe('the fence: styles.css never names a structural class', () => {
     // The 1080p pass (2026-11-01): the compact dock's meters cell and in-row status, the keyboard docks'
     // key floor, the folded top bar and now-bar, the header's ⋯ and the shorter CW speed slider. Each is a flat class a component adds; a styles.css rule naming
     // one could undo the fold or the tier from the sheet that has lost these fights before.
+    // The strip's TX-state caption box (#613): one width through the TX cycle, a styles.css width would undo it.
+    'cockpit-txstrip-state',
     'cockpit-txstrip-meters', 'cockpit-txstrip-meters-needle', 'txmeters-pane', 'txmeters-pane-meter', 'cockpit-txstrip-catnote', 'cq-catnote', 'dock-status-inrow', 'dock-fkeys', 'tier-menu-folded', 'topbar-now', 'now-bar-inbar',
     // The listening level's button in the top bar (#468), the RX meter itself: a styles.css padding or
     // border on it would widen the bar's line, which has no slack at 1366x768 on FT.
@@ -2043,8 +2045,38 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
     const gap = classChainWinner(grid, 'gap')?.value.trim().split(/\s+/).pop()
     const cols = classChainWinner(grid, 'grid-auto-columns')
     expect(cols?.value, 'each column stops at half of Operate’s cell, less the gap between them')
-      .toBe(`minmax(0, calc((${operate} - ${gap}) / 2))`)
+      .toBe(`minmax(var(--txstrip-meters-col-floor, 0), calc((${operate} - ${gap}) / 2))`)
     expect(cols?.sheet, 'the column cap is cockpit-panes.css’s; a styles.css rule on the meters would outrank it').toBe('cockpit-panes.css')
+    // Its floor: none beside bars, which shrink with their column. Beside the needle faces (#613), whose column
+    // gives way to what the cell has, COMP's and the temperatures' columns keep their content's width, so COMP's
+    // level bar, PROC and bandwidth chip are never pushed past the strip's end by a zero track.
+    expect(classChainWinner([['cockpit-txstrip-meters'], ['ph-txmeters', 'inline', 'strip', 'cockpit-txstrip-meters-grid']], '--txstrip-meters-col-floor'), 'no floor beside bars').toBeNull()
+    expect(classChainWinner([['cockpit-txstrip-meters', 'cockpit-txstrip-meters-needle']], '--txstrip-meters-col-floor')?.value, 'beside the faces').toBe('min-content')
+    // …and the needle cell grows by 3 from the same zero basis, so the faces get the room they draw in (at an equal
+    // share they were 29 px each at 1366x768 in Phone's frame strip, narrower than their readings) and the line
+    // breaker still sees a zero-wide cell.
+    const needleCell = [['cockpit-txstrip'], ['cockpit-txstrip-meters', 'cockpit-txstrip-meters-needle']]
+    expect(classChainWinner(needleCell, 'flex-grow')?.value).toBe('3')
+    expect(classChainWinner(needleCell, 'flex')?.value, 'the zero basis stands').toBe('1 1 0')
+    expect(classChainWinner(needleCell, 'flex-basis'), 'no basis of its own').toBeNull()
+    expect(classChainWinner(needleCell, 'min-width')?.value, 'no floor for the line breaker to see').toBe('0')
+  })
+
+  it('the TX-state caption is one width through the TX cycle, in the sheet’s units (#613)', () => {
+    // "▼ Receiving" and "▲ TRANSMITTING" were 106 and 146 px: every key and unkey handed the difference to the
+    // zero-basis cells beside it, so the needle faces changed size on every over (416 → 392 px at 1600x900).
+    // A floor in em, the caption's own text size, wide enough for the longest of its over words in all nine
+    // catalogues (Italian's "▲ IN TRASMISSIONE", 13.2em measured in Chrome), border and padding included.
+    const cap = [['cockpit-txstrip'], ['cq-statecap', 'rx', 'cockpit-txstrip-state']]
+    // From md up (the token is set to 0 on xs and sm in styles.css: TxNeedles.cascade.test.tsx resolves it per tier).
+    const floor = /^var\(--txstrip-state-floor, (\d+(?:\.\d+)?)em\)$/.exec(classChainWinner(cap, 'min-width')?.value ?? '')
+    expect(floor, 'a floor in em, behind its tier token').not.toBeNull()
+    expect(parseFloat(floor![1])).toBeGreaterThanOrEqual(13.5)
+    expect(classChainWinner(cap, 'box-sizing')?.value).toBe('border-box')
+    expect(classChainWinner(cap, 'text-align')?.value).toBe('center')
+    // …never a fixed width: a word wider than the floor on some platform's font grows the box rather than cut.
+    expect(classChainWinner(cap, 'width')).toBeNull()
+    expect(classChainWinner(cap, 'max-width')).toBeNull()
     expect(STYLES_RULES.concat(RULES).filter((r) => /\bch-txalarm-yield\b/.test(r.selector)).map((r) => r.selector), 'no rule stops the alarm growing').toEqual([])
   })
 })
