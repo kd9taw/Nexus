@@ -35790,6 +35790,10 @@ contact yourself."
                         // one-shot abort now (a plain disarm lets the over finish),
                         // so every watchdog kill must arm it explicitly.
                         self.slot_tx_abort = true;
+                        // …and what chat still has queued goes as TX Off drops it. Left
+                        // queued, the next TX On sent a broadcast from its middle (#619).
+                        self.tx_queue.clear();
+                        self.broadcast_queue.clear();
                         // ⭐ RETURN, don't fall through. This used to disarm TX and then
                         // build and return the wave anyway, so the loop keyed the radio
                         // and cut it ~20 ms later on the next tick — a brief spurious
@@ -35824,6 +35828,8 @@ contact yourself."
                         self.tx_watchdog = true;
                         self.tx_enabled = false;
                         self.slot_tx_abort = true; // watchdog = hard kill (see above)
+                        self.tx_queue.clear(); // …and the chat queues go, as above
+                        self.broadcast_queue.clear();
                         self.app.set_transmitting(false);
                         return None;
                     }
@@ -35968,6 +35974,9 @@ contact yourself."
                             );
                             self.tx_watchdog = true;
                             self.tx_enabled = false;
+                            // What chat still has queued goes as TX Off drops it (#619).
+                            self.tx_queue.clear();
+                            self.broadcast_queue.clear();
                         }
                     }
                 }
@@ -55025,8 +55034,10 @@ mod tests {
         );
         assert!(!e.snapshot().radio.tx_watchdog);
 
-        // An operator action also restarts the timer mid-stream.
-        e.poll_tx(4); // re-arm the timer
+        // An operator action also restarts the timer mid-stream. The trip dropped the rest of
+        // the broadcasts (#619), so a new one is sent to have an over that re-arms the timer.
+        e.broadcast("CQ TEST");
+        assert!(!e.poll_tx(4).is_empty(), "the new broadcast keys"); // re-arm the timer
         assert!(e.tx_watchdog_start.is_some());
         e.reset_tx_watchdog();
         assert!(
@@ -85081,6 +85092,86 @@ mod tests {
         assert!(
             !e.take_slot_tx_abort(),
             "the call-cap trip must not prime the mid-over cut"
+        );
+    }
+
+    /// The wall-clock TX watchdog ends a Tempo chat broadcast part-way as TX Off does: the rest
+    /// of the message is dropped at the trip, so turning TX back on sends nothing old. It used to
+    /// stay queued until something else cleared it, and the next TX On sent the broadcast from
+    /// its middle (#619).
+    #[test]
+    fn a_chat_watchdog_trip_drops_the_rest_of_a_broadcast_and_turning_tx_on_sends_nothing_old() {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_tier(Tier::TempoFast);
+        e.settings.tx_watchdog_min = 6;
+        e.broadcast("THIS ONE TAKES SEVERAL OVERS TO SAY");
+        assert!(
+            e.broadcast_queue.len() > 2,
+            "premise: several overs: {:?}",
+            e.broadcast_queue
+        );
+        let own = u64::from(!e.tx_even());
+        assert!(e.plan_tx(own).is_some(), "control: its first over keyed");
+        assert!(
+            !e.broadcast_queue.is_empty(),
+            "premise: the rest of the broadcast is still queued"
+        );
+        // The limit has passed since the last operator act; the next own slot's plan trips.
+        e.tx_watchdog_start = Some(now_unix_secs() - 6 * 60);
+        assert!(e.plan_tx(own + 2).is_none(), "the trip keys nothing");
+        assert!(
+            e.tx_watchdog && !e.tx_enabled(),
+            "premise: the watchdog tripped"
+        );
+        assert!(
+            e.broadcast_queue.is_empty() && e.tx_queue.is_empty(),
+            "the trip drops what was still queued: {:?} {:?}",
+            e.broadcast_queue,
+            e.tx_queue
+        );
+        // TX On straight after the trip.
+        e.set_tx_enabled(true);
+        for s in own + 4..own + 16 {
+            assert!(
+                e.plan_tx(s).is_none(),
+                "turning TX back on sends nothing old (slot {s})"
+            );
+        }
+        // Control: a broadcast the operator sends after the trip goes out as ever.
+        e.broadcast("73");
+        assert!(
+            e.plan_tx(own + 16).is_some(),
+            "control: a new broadcast keys"
+        );
+    }
+
+    /// The call cap's watchdog trip drops the chat queues too, as TX Off does: whatever stopped
+    /// transmitting, nothing queued before it waits for the next TX On (#619).
+    #[test]
+    fn a_call_cap_watchdog_trip_drops_the_chat_queues_as_tx_off_does() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        let mut s = e.settings().clone();
+        s.directed_max_calls = Some(2);
+        s.tx_watchdog_min = 6;
+        e.apply_settings(s);
+        e.set_tx_enabled(true);
+        e.call_station("W9XYZ");
+        let slot = cap_a_directed_call(&mut e, 2);
+        e.broadcast_queue.push_back("A12DE K2DEF".into());
+        e.tx_queue.push_back("A13HELLO".into());
+        e.tx_watchdog_start = Some(now_unix_secs().saturating_sub(9_999));
+        for s in slot..slot + 4 {
+            assert!(e.poll_tx(s).is_empty(), "a capped station keys nothing");
+        }
+        assert!(
+            e.tx_watchdog && !e.tx_enabled(),
+            "premise: the call-cap trip"
+        );
+        assert!(
+            e.broadcast_queue.is_empty() && e.tx_queue.is_empty(),
+            "the trip drops the chat queues: {:?} {:?}",
+            e.broadcast_queue,
+            e.tx_queue
         );
     }
 
