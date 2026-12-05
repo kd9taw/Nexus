@@ -10312,12 +10312,14 @@ impl RadioLoop {
         // ⭐ THE FT SCREENS SET THE MODE TWICE, AND NO READ DECIDES IT (#620, FTdx10; the
         // operator's rule: "always set mode twice"). Hamlib's newcat backend turns a dial write
         // onto another band into the radio's band-stack key (`BSnn;`, then a 500 ms wait), and
-        // the band stack recalls that band's stored mode, USB for a band last worked on Phone.
-        // The read below could not see it: Hamlib can answer `m` from its cache of the mode
-        // Nexus had just set, so the radio sat in USB while every read said DATA. WSJT-X 3.0.2
-        // (`HamlibTransceiver::do_frequency`) writes the frequency, reads the mode, and where it
-        // differs sets mode, frequency and mode again, the second "because some rigs change mode
-        // according to frequency". Here no read gates it, because the read is what failed; the
+        // the band stack can recall that band's stored mode over the one Nexus set, USB for a
+        // band last worked on Phone. The read below did not see it on the FTdx10, and why is not
+        // proven from Hamlib's source (a recall landing after Hamlib's own post-band read is one
+        // way). WSJT-X 3.0.2 (`HamlibTransceiver::do_frequency`) writes the frequency, reads the
+        // mode, and where it differs sets mode, frequency and mode again, the second "because
+        // some rigs change mode according to frequency". Here no read of Nexus's gates it,
+        // because that read is what missed it; on Hamlib the second mode command (no width asked
+        // for) makes Hamlib read the radio's mode itself and write only where it differs. The
         // order stays mode first, then the dial (the pitch-walk fix), so after a band-crossing
         // dial on the FT screens the section's word goes again, and the dial after it.
         //
@@ -32947,8 +32949,8 @@ mod tests {
     }
 
     /// [`band_stacking_rigctld_stub`] whose `m` answers, with `cached_reads`, the mode last
-    /// COMMANDED rather than the rig's own: Hamlib's mode cache, which a band stack's recall can
-    /// sit behind (#620, FTdx10 on Hamlib 4.7.1's newcat backend).
+    /// COMMANDED rather than the rig's own: a read that misses a band stack's recall, as the
+    /// FTdx10's did on Hamlib 4.7.1's newcat backend (#620).
     #[allow(clippy::type_complexity)] // (addr, wire log, live mode) — a test-only triple
     fn band_stacking_rigctld_stub_reading(
         start_hz: u64,
@@ -36751,9 +36753,10 @@ mod tests {
     }
 
     /// ⭐ #620 (FTdx10): an FT band change left the radio in USB. Hamlib's newcat backend turns a
-    /// frequency write onto another band into the radio's band-stack key (`BSnn;`), which recalls
-    /// that band's stored mode, and the `m` read Nexus checked with can answer Hamlib's cache of
-    /// the mode Nexus had just set, so the override went unseen. The operator's rule: always set
+    /// frequency write onto another band into the radio's band-stack key (`BSnn;`), which can
+    /// recall that band's stored mode over the one Nexus set, and the `m` read Nexus checked with
+    /// did not see it (modelled here by a stub whose read answers the mode last commanded). The
+    /// second mode command makes Hamlib check the radio itself. The operator's rule: always set
     /// the mode twice. On the FT screens, after a band-crossing dial, the DATA mode is sent again
     /// and the dial after it, with no read deciding it (WSJT-X's `HamlibTransceiver::do_frequency`
     /// sets mode, frequency, mode where its read differs; here the read is what failed).
