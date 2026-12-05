@@ -11,7 +11,7 @@
 //!   due ([`tempo_app::osn_outbox::upload_pass`]).
 //!
 //! **Never on the engine thread or the UI thread, and nothing waits for a request.** The engine
-//! is read with `try_lock`: a busy engine costs this pass, never a wait. The client's own lock is
+//! is read with `engine_try_lock`: a busy engine costs this pass, never a wait. The client's own lock is
 //! never held across a request, so the engine's hooks reach it at once even while a request
 //! hangs, and each kind of request has its own thread, so at most one of each is in flight. Every
 //! request has a [`REQUEST_TIMEOUT_S`] limit for the whole of it.
@@ -27,7 +27,7 @@
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use tempo_app::engine::Engine;
+use tempo_app::engine::{engine_try_lock, Engine};
 use tempo_app::osn::{
     lock, score_pass, server_url, Context, Osn, OsnShared, Poster, Reply, REQUEST_TIMEOUT_S,
 };
@@ -123,7 +123,7 @@ pub fn spawn(engine: SharedEngine) {
                 let mut pass = 0u64;
                 loop {
                     std::thread::sleep(EVERY);
-                    let read = match engine.try_lock() {
+                    let read = match engine_try_lock(&engine) {
                         Ok(eng) => Some(context(&eng)),
                         Err(std::sync::TryLockError::Poisoned(p)) => Some(context(&p.into_inner())),
                         Err(std::sync::TryLockError::WouldBlock) => None,
@@ -333,7 +333,7 @@ mod tests {
             r#"{"kind":"call","v":1,"call":"Q0TEST","app":"nexus/9.9.9","t":1100,"band":"20m","mode":"FT8","me":"EN52","dx":"JA1XYZ","snr":null,"snrAge":null,"ntx":3,"init":"tail","p":0.25,"shown":false,"ok":true,"logged":true}"#.to_string(),
         ];
         outbox.append(&lines).unwrap();
-        let text = outbox.text();
+        let text = outbox.contents();
         let osn = client(true, false);
         upload_pass(&osn, &outbox, &Http::new(), &url, || 2000);
         let seen = seen.lock().unwrap();
@@ -348,7 +348,7 @@ mod tests {
             text.trim_end().replace('\n', ","),
             "the bytes on disk"
         );
-        assert!(outbox.text().is_empty() && outbox.counted_sent() == 1);
+        assert!(outbox.contents().is_empty() && outbox.counted_sent() == 1);
         assert!(lock(&osn).status_line().starts_with("Last sent"));
     }
 
@@ -381,7 +381,7 @@ mod tests {
         );
         // The worker wrote the one log line for this change itself; none is owed again.
         assert_eq!(o.take_log_line(), None);
-        assert!(outbox.text().is_empty());
+        assert!(outbox.contents().is_empty());
     }
 
     /// A server that accepts and never answers: the request ends at the whole-request limit, and

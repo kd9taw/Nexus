@@ -77,7 +77,7 @@ impl Outbox {
     }
 
     /// The outbox exactly as it is on disk: what the operator is shown.
-    pub fn text(&self) -> String {
+    pub fn contents(&self) -> String {
         std::fs::read_to_string(&self.file).unwrap_or_default()
     }
 
@@ -95,7 +95,7 @@ impl Outbox {
             return Ok(());
         }
         let _held = self.hold();
-        let text = self.text();
+        let text = self.contents();
         let mut all: Vec<&str> = text.lines().collect();
         all.extend(lines.iter().map(String::as_str));
         let from = all.len().saturating_sub(MAX_LINES);
@@ -111,7 +111,7 @@ impl Outbox {
     /// Drops lines whose `t` is more than [`MAX_AGE_S`] before `now`.
     pub fn prune(&self, now: u64) -> io::Result<()> {
         let _held = self.hold();
-        let text = self.text();
+        let text = self.contents();
         let young = |l: &&str| {
             serde_json::from_str::<serde_json::Value>(l)
                 .ok()
@@ -127,7 +127,7 @@ impl Outbox {
 
     /// The next lines to send, oldest first.
     pub fn batch(&self) -> Vec<String> {
-        self.text()
+        self.contents()
             .lines()
             .take(BATCH)
             .map(str::to_string)
@@ -193,7 +193,7 @@ impl Outbox {
     /// Removes `batch` from the front of the outbox, only if the file still starts with it.
     /// Called with the lock held.
     fn settle(&self, batch: &[String]) -> io::Result<()> {
-        let text = self.text();
+        let text = self.contents();
         let lines: Vec<&str> = text.lines().collect();
         if lines.len() < batch.len() || !lines.iter().zip(batch).all(|(a, b)| a == b) {
             return Ok(());
@@ -242,7 +242,7 @@ pub fn upload_pass(
     server: &str,
     now: impl Fn() -> u64,
 ) {
-    if outbox.text().is_empty() || !lock(osn).begin_upload(now()) {
+    if outbox.contents().is_empty() || !lock(osn).begin_upload(now()) {
         return;
     }
     let mut sent = Sent::Nothing;
@@ -292,7 +292,7 @@ mod tests {
         let o = Outbox::new(&dir("bytes"));
         let lines: Vec<String> = (0..3).map(|i| line(1000 + i, "K1ABC")).collect();
         o.append(&lines).unwrap();
-        let text = o.text();
+        let text = o.contents();
         let m = Mutex::new(osn(true, false));
         let mock = Mock::answering(vec![ok(r#"{"accepted":3,"refused":[]}"#)]);
         upload_pass(&m, &o, &mock, "http://mock", || 2000);
@@ -307,7 +307,7 @@ mod tests {
             asked[0].1.contains(text.lines().next().unwrap()),
             "byte for byte"
         );
-        assert_eq!(o.text(), "", "accepted: removed");
+        assert_eq!(o.contents(), "", "accepted: removed");
     }
 
     #[test]
@@ -316,7 +316,7 @@ mod tests {
         let lines: Vec<String> = (0..510).map(|i| line(i, "K1ABC")).collect();
         o.append(&lines[..499]).unwrap();
         o.append(&lines[499..]).unwrap();
-        let text = o.text();
+        let text = o.contents();
         assert_eq!(text.lines().count(), MAX_LINES);
         assert_eq!(text.lines().next(), Some(lines[10].as_str()));
         assert_eq!(text.lines().last(), Some(lines[509].as_str()));
@@ -334,7 +334,7 @@ mod tests {
         let m = Mutex::new(osn(true, false));
         let mock = Mock::answering(vec![status(503, "")]);
         upload_pass(&m, &o, &mock, "http://mock", || now);
-        assert!(!o.text().contains("OLD1A") && o.text().contains("EDGE1A"));
+        assert!(!o.contents().contains("OLD1A") && o.contents().contains("EDGE1A"));
         assert!(!mock.asked.borrow()[0].1.contains("OLD1A"), "never posted");
     }
 
@@ -352,7 +352,7 @@ mod tests {
         assert_eq!(asked.len(), 2, "one at once, then five minutes later");
         assert_eq!(asked[0].1, body(&lines[..50]));
         assert_eq!(asked[1].1, body(&lines[50..100]));
-        assert_eq!(o.text().lines().count(), 20);
+        assert_eq!(o.contents().lines().count(), 20);
     }
     const UPLOAD_EVERY: u64 = crate::osn::UPLOAD_EVERY_S;
 
@@ -400,7 +400,7 @@ mod tests {
             o.append(&lines).unwrap();
             let got = o.finish(&lines, reply.clone()).unwrap();
             assert_eq!(got, sent, "{reply:?}");
-            assert_eq!(o.text().is_empty(), removed, "{reply:?}");
+            assert_eq!(o.contents().is_empty(), removed, "{reply:?}");
         }
     }
 
@@ -444,7 +444,7 @@ mod tests {
         o.append(&[line(1001, "JA1XYZ")]).unwrap(); // written while the request was out
         o.finish(&batch, ok("{}")).unwrap();
         assert_eq!(
-            o.text(),
+            o.contents(),
             format!("{}\n", line(1001, "JA1XYZ")),
             "the newer line stays"
         );
@@ -453,7 +453,7 @@ mod tests {
         o.clear().unwrap();
         o.append(&[line(1002, "DL1AAA")]).unwrap();
         o.finish(&batch, ok("{}")).unwrap();
-        assert_eq!(o.text(), format!("{}\n", line(1002, "DL1AAA")));
+        assert_eq!(o.contents(), format!("{}\n", line(1002, "DL1AAA")));
     }
 
     #[test]
@@ -541,7 +541,7 @@ mod tests {
         }
         assert!(lock(&m).shown_scores(1120).is_empty(), "gone at the ttl");
         assert!(
-            o.text().is_empty(),
+            o.contents().is_empty(),
             "the call had no fresh reply: no record"
         );
         assert!(!d.join(FILE_NAME).exists());
