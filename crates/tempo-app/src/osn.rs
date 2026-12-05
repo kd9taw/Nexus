@@ -222,6 +222,9 @@ pub struct ShownScore {
     pub call: String,
     pub band: String,
     pub p: f32,
+    /// When it is forgotten, in seconds since 1970: the reply's `ttl` from when it arrived. A
+    /// display holding it must drop it then, whether or not it has asked again.
+    pub until: u64,
 }
 
 /// What became of an upload ([`crate::osn_outbox::Outbox::finish`]).
@@ -275,6 +278,9 @@ pub struct Osn {
     link: Link,
     logged_link: Link,
     line: String,
+    /// The moment the status line names ("Last sent 14:02 UTC"), so a screen can say it in both
+    /// clocks; `None` while the line names no time.
+    line_at: Option<u64>,
 }
 
 impl Osn {
@@ -297,6 +303,7 @@ impl Osn {
             link: Link::Idle,
             logged_link: Link::Idle,
             line: String::new(),
+            line_at: None,
         }
     }
 
@@ -423,6 +430,7 @@ impl Osn {
                 call: call.clone(),
                 band: band.clone(),
                 p: h.p,
+                until: h.until,
             })
             .collect();
         out.sort_by(|a, b| (&a.call, &a.band).cmp(&(&b.call, &b.band)));
@@ -522,6 +530,7 @@ impl Osn {
                 self.backoff.ok();
                 self.replies.push_back(now);
                 self.set_link(Link::Ok, format!("Scores received {}", hhmm(now)));
+                self.line_at = Some(now);
             }
             (None, result) => {
                 self.backoff.failed();
@@ -631,7 +640,10 @@ impl Osn {
         let wait = minutes(UPLOAD_EVERY_S);
         match *sent {
             Sent::Nothing => {}
-            Sent::Accepted { .. } => self.set_link(Link::Ok, format!("Last sent {}", hhmm(now))),
+            Sent::Accepted { .. } => {
+                self.set_link(Link::Ok, format!("Last sent {}", hhmm(now)));
+                self.line_at = Some(now);
+            }
             Sent::Malformed { records, status } => self.set_link(
                 Link::Refused(status),
                 format!(
@@ -653,6 +665,7 @@ impl Osn {
     /// The outbox could not be written: said on the status line.
     pub fn outbox_failed(&mut self, why: &str) {
         self.line = format!("A record could not be written to the outbox: {why}");
+        self.line_at = None;
     }
 
     // ---- what the operator is told ----
@@ -660,6 +673,12 @@ impl Osn {
     /// What happened last, in plain words, for the Settings section. Empty while nothing has.
     pub fn status_line(&self) -> &str {
         &self.line
+    }
+
+    /// The moment [`Self::status_line`] names, in seconds since 1970, when it names one (its
+    /// `HH:MM UTC` is this moment), so a screen can give it in both clocks.
+    pub fn status_at(&self) -> Option<u64> {
+        self.line_at
     }
 
     /// The one log line owed for a change of state since the last call, if any: written once per
@@ -670,16 +689,19 @@ impl Osn {
         }
         self.logged_link = self.link;
         Some(match self.link {
-            Link::Idle => "trial switched off".to_string(),
-            Link::Ok => "the trial server is answering".to_string(),
-            Link::Unreachable => "the trial server cannot be reached; backing off".to_string(),
-            Link::Refused(status) => format!("the trial server answered {status}"),
+            Link::Idle => "the Open Spotting Network is switched off".to_string(),
+            Link::Ok => "the Open Spotting Network server is answering".to_string(),
+            Link::Unreachable => {
+                "the Open Spotting Network server cannot be reached; backing off".to_string()
+            }
+            Link::Refused(status) => format!("the Open Spotting Network server answered {status}"),
         })
     }
 
     fn set_link(&mut self, link: Link, line: String) {
         self.link = link;
         self.line = line;
+        self.line_at = None;
     }
 }
 
@@ -1094,7 +1116,8 @@ pub(crate) mod tests {
             [ShownScore {
                 call: "K1ABC".into(),
                 band: "20m".into(),
-                p: 0.62
+                p: 0.62,
+                until: 1120
             }],
             "JA1XYZ's score is hidden and DL1AAA has none: neither is there"
         );
@@ -1280,16 +1303,22 @@ pub(crate) mod tests {
             o.status_line(),
             "Could not reach the server; trying again in 8 minutes"
         );
+        assert_eq!(o.status_at(), None, "a line with no time names no moment");
         assert_eq!(
             o.take_log_line().as_deref(),
-            Some("the trial server cannot be reached; backing off")
+            Some("the Open Spotting Network server cannot be reached; backing off")
         );
         assert_eq!(o.take_log_line(), None, "three failures, one line");
         reply_at(&mut o, 2000);
         assert_eq!(o.status_line(), "Scores received 00:33 UTC");
         assert_eq!(
+            o.status_at(),
+            Some(2000),
+            "the moment its time is, for both clocks"
+        );
+        assert_eq!(
             o.take_log_line().as_deref(),
-            Some("the trial server is answering")
+            Some("the Open Spotting Network server is answering")
         );
         assert_eq!(o.take_log_line(), None);
     }

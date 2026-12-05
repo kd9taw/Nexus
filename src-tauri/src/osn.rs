@@ -24,7 +24,7 @@
 //! The server is [`tempo_app::osn::DEFAULT_SERVER`]; `NEXUS_OSN_SERVER` points the worker at a
 //! test server instead. No test here reaches the real one: they run against a local stand-in.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use tempo_app::engine::{engine_try_lock, Engine};
@@ -51,6 +51,13 @@ fn user_agent() -> String {
 pub fn shared() -> &'static OsnShared {
     static SHARED: OnceLock<OsnShared> = OnceLock::new();
     SHARED.get_or_init(|| Osn::shared(env!("CARGO_PKG_VERSION")))
+}
+
+/// The outbox, one per process: the uploader and the Settings section read and change this one,
+/// so "Delete unsent records" holds the same guard as an append or an upload's removal.
+pub fn outbox() -> &'static Arc<Outbox> {
+    static OUTBOX: OnceLock<Arc<Outbox>> = OnceLock::new();
+    OUTBOX.get_or_init(|| Arc::new(Outbox::new(&crate::shared_data_dir())))
 }
 
 /// The real POST, through the reqwest client Nexus already uses. Built on first use, so a run
@@ -90,7 +97,8 @@ impl Poster for Http {
             .send()
             .map_err(|e| e.to_string())?;
         let status = resp.status().as_u16();
-        let body = propagation::live::body::read_capped(resp, REPLY_CAP, "trial server")?;
+        let body =
+            propagation::live::body::read_capped(resp, REPLY_CAP, "Open Spotting Network server")?;
         Ok(Reply { status, body })
     }
 }
@@ -112,7 +120,7 @@ pub fn context(eng: &Engine) -> Context {
 pub fn spawn(engine: SharedEngine) {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
-        let outbox = std::sync::Arc::new(Outbox::new(&crate::shared_data_dir()));
+        let outbox = outbox().clone();
         lock(shared()).set_counted_sent(outbox.counted_sent());
         let server = server_url();
         let (o, s) = (outbox.clone(), server.clone());
@@ -147,7 +155,7 @@ pub fn spawn(engine: SharedEngine) {
             if let Some(e) = started {
                 tempo_core::applog::warn(
                     "osn",
-                    &format!("the trial's {what} thread not started ({e})"),
+                    &format!("the Open Spotting Network {what} thread not started ({e})"),
                 );
             }
         }
@@ -156,6 +164,102 @@ pub fn spawn(engine: SharedEngine) {
 
 fn now() -> u64 {
     crate::now_unix().max(0) as u64
+}
+
+// ---- what the screens read ----
+
+/// A score the operator may see, as the chips take it: `left_s` is how many seconds it is good
+/// for from this answer, so a chip goes when its time is up even if the next read is late, and
+/// whatever the two computers' clocks say when another one drives this station.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OsnChip {
+    /// The station's base callsign.
+    pub call: String,
+    pub band: String,
+    pub p: f32,
+    pub left_s: u64,
+}
+
+/// What the chips read: the scores the operator may see and the credit line of the reply they
+/// came in. Both empty unless "Show scores" is on (`Osn::shown_scores`, `Osn::attribution`), so
+/// a score the server said to hide never reaches the screen.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OsnScores {
+    pub scores: Vec<OsnChip>,
+    pub attribution: String,
+}
+
+/// What the Settings section shows: the status line, how many records the server has accepted,
+/// and the outbox exactly as it is on disk (the file that is posted).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OsnView {
+    pub status: String,
+    /// The moment `status` names (its `HH:MM UTC`), for the screen to give in both clocks.
+    pub status_at: Option<u64>,
+    /// Records the server has accepted, a running count.
+    pub counted_sent: u32,
+    pub outbox: String,
+}
+
+fn scores_at(osn: &Mutex<Osn>, now: u64) -> OsnScores {
+    let o = lock(osn);
+    OsnScores {
+        scores: o
+            .shown_scores(now)
+            .into_iter()
+            .map(|s| OsnChip {
+                left_s: s.until.saturating_sub(now),
+                call: s.call,
+                band: s.band,
+                p: s.p,
+            })
+            .collect(),
+        attribution: o.attribution().to_string(),
+    }
+}
+
+fn view_of(osn: &Mutex<Osn>, outbox: &Outbox) -> OsnView {
+    let (status, status_at) = {
+        let o = lock(osn);
+        (o.status_line().to_string(), o.status_at())
+    };
+    OsnView {
+        status,
+        status_at,
+        counted_sent: outbox.counted_sent(),
+        outbox: outbox.contents(),
+    }
+}
+
+/// The scores the chips may show now, with the credit line. Reads; sends nothing.
+#[tauri::command]
+pub fn osn_scores() -> OsnScores {
+    scores_at(shared(), now())
+}
+
+/// The Settings section's status line, count of records sent and outbox. Reads; sends nothing.
+#[tauri::command(async)]
+pub fn osn_view() -> OsnView {
+    view_of(shared(), outbox())
+}
+
+/// The station details the Open Spotting Network would be sent, read-only, exactly as they would be
+/// posted, built from the operator's own Station settings (the network never asks for them): `None`
+/// while nothing would be sent. PLACEHOLDER: answers `None` until the station-details request lands,
+/// which replaces this body with its own preview; the Settings section already shows what it answers.
+#[tauri::command(async)]
+pub fn osn_station_preview() -> Option<String> {
+    None
+}
+
+/// "Delete unsent records": removes the outbox, then answers as [`osn_view`] does.
+#[tauri::command(async)]
+pub fn osn_delete_unsent() -> Result<OsnView, String> {
+    outbox().clear().map_err(|e| e.to_string())?;
+    Ok(view_of(shared(), outbox()))
 }
 
 /// One wake of the records thread: take in the engine's state if it could be read, keep what has
@@ -463,5 +567,72 @@ mod tests {
         records_pass(&osn, &outbox, &http, &url, None, 1, || 1000);
         assert!(http.client.get().is_some());
         assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// A stand-in that answers one score request with `reply`, settled into `osn` at `now`.
+    fn scored(osn: &Mutex<Osn>, reply: &'static str, now: u64) {
+        let (url, _) = server(vec![(200, reply)]);
+        score_pass(osn, &Http::new(), &url, || now);
+    }
+
+    const MIXED: &str = r#"{"v":1,"asOf":1,"ttl":120,"me":null,"scores":[{"call":"K1ABC","p":0.62,"show":true},{"call":"JA1XYZ","p":0.4,"show":false},{"call":"DL1AAA","p":null,"show":false}],"attribution":"Data from PSK Reporter"}"#;
+
+    /// The chips' read: only the scores the server said to show, each with the seconds it is good
+    /// for, and the credit line; a hidden score and no score are both simply absent.
+    #[test]
+    fn the_chips_read_only_shown_scores_with_their_time_left() {
+        let osn = client(true, true);
+        lock(&osn).on_decoded(1000, "CQ JA1XYZ PM95", -12, "20m", "FT8");
+        lock(&osn).on_decoded(1000, "CQ DL1AAA JO62", -12, "20m", "FT8");
+        scored(&osn, MIXED, 1000);
+        let read = scores_at(&osn, 1030);
+        assert_eq!(
+            read.scores,
+            [OsnChip {
+                call: "K1ABC".into(),
+                band: "20m".into(),
+                p: 0.62,
+                left_s: 90
+            }]
+        );
+        assert_eq!(read.attribution, "Data from PSK Reporter");
+        // The wire form the UI reads.
+        assert_eq!(
+            serde_json::to_value(&read).unwrap(),
+            serde_json::json!({"scores":[{"call":"K1ABC","band":"20m","p":0.62f32,"leftS":90}],"attribution":"Data from PSK Reporter"})
+        );
+        assert!(scores_at(&osn, 1120).scores.is_empty(), "gone at its ttl");
+        // CONTROL: the same reply with "Show scores" off reaches no screen at all.
+        let off = client(true, false);
+        scored(&off, MIXED, 1000);
+        assert_eq!(
+            lock(&off).held_score("K1ABC", "20m", 1000).map(|s| s.shown),
+            Some(false),
+            "held for the record"
+        );
+        let read = scores_at(&off, 1000);
+        assert!(read.scores.is_empty() && read.attribution.is_empty());
+    }
+
+    /// The Settings section's outbox is the file, byte for byte, and Delete unsent records removes it.
+    #[test]
+    fn the_settings_view_shows_the_outbox_file_as_it_is() {
+        let d = dir("view");
+        let outbox = Outbox::new(&d);
+        let lines = [
+            r#"{"v":1,"kind":"call","dx":"K1ABC","t":1}"#.to_string(),
+            r#"{"v":1,"kind":"qsy","dx":"JA1XYZ","t":2}"#.to_string(),
+        ];
+        outbox.append(&lines).unwrap();
+        let osn = client(true, false);
+        let view = view_of(&osn, &outbox);
+        let file = std::fs::read(d.join(tempo_app::osn_outbox::FILE_NAME)).unwrap();
+        assert_eq!(view.outbox.as_bytes(), &file[..]);
+        assert!(view.outbox.contains("JA1XYZ"));
+        assert_eq!(view.counted_sent, 0);
+        outbox.clear().unwrap();
+        let view = view_of(&osn, &outbox);
+        assert_eq!(view.outbox, "");
+        assert!(!d.join(tempo_app::osn_outbox::FILE_NAME).exists());
     }
 }
