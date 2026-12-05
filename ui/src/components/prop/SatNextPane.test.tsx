@@ -2,8 +2,19 @@
 //
 // THE NEXT PASS, as a board draws it: one sentence, the countdown, where it rises, peaks and sets, and its
 // track across the sky. It reads the same pass list as the pass time line (features/conditions/satPlan).
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll, afterAll } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 const fx = vi.hoisted(() => ({ view: null as unknown, detail: null as unknown, asked: [] as string[] }))
 vi.mock('../../api', async (importOriginal) => ({
@@ -68,7 +79,7 @@ describe('the Next pass box', () => {
     fx.detail = DETAIL
     const { container } = await mount()
     expect(container.querySelector('.satnext-line')!.textContent).toBe('RS-44 rises in 12 min: 17 min long, 61° at its highest.')
-    expect(figures(container)).toEqual({ 'Rises in': '12:04', Highest: '61° at 15:31Z, az 98°', Rises: '15:23Z, 12° N', Sets: '15:40Z, 208° SW' })
+    expect(figures(container)).toEqual({ 'Rises in': '12:04', Highest: '61° at 15:31 UTC · 15:31 local, az 98°', Rises: '15:23 UTC · 15:23 local, 12° N', Sets: '15:40 UTC · 15:40 local, 208° SW' })
     expect(fx.asked).toEqual(['RS-44'])
   })
 

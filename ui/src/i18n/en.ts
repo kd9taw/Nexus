@@ -3991,8 +3991,8 @@ export const EN = {
   'map.sats.filter.all': 'All',
 
   // ---- The polar-cap chip (map and globe). {{scale}} is NOAA's S level digit; {{db}} the strongest
-  // absorption drawn, dB at 30 MHz; {{protons}} one of the map.pca.protons* fragments; {{time}} UTC
-  // `HH:MMZ`; {{h}} whole hours. Two sources, never mixed: NOAA's D-RAP grid, or Nexus's model
+  // absorption drawn, dB at 30 MHz; {{protons}} one of the map.pca.protons* fragments; {{time}} the
+  // time in UTC and local (zoneTime.pair); {{h}} whole hours. Two sources, never mixed: NOAA's D-RAP grid, or Nexus's model
   // (NOAA's D-RAP method over GOES protons) whose cap edge is Nexus's own approximation.
   'map.pca.head': '☢ S{{scale}} proton event · polar caps up to ~{{db}} dB at 30 MHz — polar paths degraded',
   'map.pca.headWeak': '☢ S{{scale}} proton event · polar caps under 0.5 dB at 30 MHz',
@@ -4007,7 +4007,7 @@ export const EN = {
     'Polar-cap absorption from a solar proton event. NOAA D-RAP: NOAA’s own map, with its real proton cutoff. Modelled: NOAA’s D-RAP method over the GOES proton flux; the dashed cap edge is Nexus’s approximation (66° − 1.2·Kp geomagnetic), not NOAA’s cutoff model.',
   'map.pca.edge.label': 'cap edge (approx.)',
 
-  // ---- The aurora chip and edge lines (map and globe). {{time}} UTC `HH:MMZ`; {{kp}} one of the
+  // ---- The aurora chip and edge lines (map and globe). {{time}} UTC and local; {{kp}} one of the
   // prop.kpNow.* phrases; {{why}} a prop.kpNow.* phrase or map.aurora.why.watch; {{g}} NOAA's G digit.
   'map.aurora.chip.storm': '🌌 Aurora layer on for the storm ({{why}})',
   'map.aurora.why.watch': 'NOAA G{{g}} watch',
@@ -4343,9 +4343,9 @@ export const EN = {
   // stamp ("29 Oct 20:00Z"), {{day}} a date ("29 Oct"), {{ap}} a whole number.
   'prop.spaceWx.src.sfi': 'NOAA · Penticton 10.7 cm solar flux, measured {{time}}',
   'prop.spaceWx.src.kp': 'NOAA · estimated planetary Kp (1-minute), {{time}}',
-  // The Kp now, with what it is: NOAA's measured 3-hour Kp ({{from}}–{{to}}, `HHZ`) or its 1-minute
-  // estimate at {{time}} (`HH:MMZ`). {{kp}} keeps its decimal point.
-  'prop.kpNow.measured': 'Kp {{kp}} measured {{from}}–{{to}}',
+  // The Kp now, with what it is: NOAA's measured 3-hour Kp ({{time}}: its period, in UTC and local
+  // hours) or its 1-minute estimate at {{time}} (UTC and local). {{kp}} keeps its decimal point.
+  'prop.kpNow.measured': 'Kp {{kp}} measured {{time}}',
   'prop.kpNow.est': 'Kp {{kp}} est. {{time}}',
   'prop.kpNow.estUndated': 'Kp {{kp}} est.',
   'prop.spaceWx.src.xray': 'NOAA · GOES X-ray flux, {{time}}',
@@ -4669,7 +4669,7 @@ export const EN = {
   'dxped.window.openUntil': 'OPEN NOW · {{band}} until {{time}}',
   'dxped.window.openAllDay': 'OPEN NOW · {{band}}',
   'dxped.window.opensIn': '{{band}} · opens in {{when}}',
-  'dxped.window.opensAt': '{{band}} · opens {{time}} UTC',
+  'dxped.window.opensAt': '{{band}} · opens {{time}}',
   'dxped.window.none': 'no opening today',
   'dxped.window.unknown': 'not modelled yet',
   'dxped.need.atno': 'Never worked',
@@ -4708,9 +4708,9 @@ export const EN = {
   'dxped.say.need.newModeNamed': 'A new mode for you: {{modes}}.',
   'dxped.say.need.confirm': 'Worked, not yet confirmed.',
   'dxped.say.need.worked': 'Already worked on every announced band.',
-  'dxped.say.open': 'Open now on {{band}} until {{time}} UTC.',
+  'dxped.say.open': 'Open now on {{band}} until {{time}}.',
   'dxped.say.openAllDay': 'Open now on {{band}}.',
-  'dxped.say.opens': 'Your next window is {{band}}, opening at {{time}} UTC.',
+  'dxped.say.opens': 'Your next window is {{band}}, opening at {{time}}.',
   'dxped.say.none': 'No modelled opening in the next 24 hours.',
   'dxped.say.starts': 'Starts in {{days}} d, on {{date}}.',
   'dxped.say.best': 'Modelled best band: {{best}}.',
@@ -5360,7 +5360,7 @@ export const EN = {
   'bestTimes.grid.label': 'Their grid',
   'bestTimes.grid.use': 'Use',
   'bestTimes.now.try': 'Now: try {{band}}',
-  'bestTimes.now.until': '{{word}}, until about {{time}} UTC.',
+  'bestTimes.now.until': '{{word}}, until about {{time}}.',
   'bestTimes.now.allDay': '{{word}}, all day.',
   'bestTimes.now.runnerUp': '{{band}} possible, weaker.',
   'bestTimes.now.longShot': 'Now: a long shot on {{band}}',
@@ -5368,11 +5368,12 @@ export const EN = {
   'bestTimes.now.passedOver': '{{band}} would lead, but a flare or proton event is estimated to cost it about {{db}} dB now.',
   'bestTimes.now.absorbed': 'A flare or proton event is estimated to cost {{band}} about {{db}} dB now.',
   'bestTimes.next.title': 'Next best',
-  'bestTimes.next.when': '{{day}} {{from}}–{{to}} UTC',
-  'bestTimes.next.local': '{{time}} your time',
+  'bestTimes.next.when': '{{day}} {{time}}',
   'zoneTime.pair': '{{utc}} UTC · {{local}}',
   'zoneTime.local': '{{time}} local',
   'zoneTime.local.otherDay': '{{time}} local, {{day}}',
+  'zoneTime.axis.utc': 'UTC',
+  'zoneTime.axis.local': 'local',
   'bestTimes.next.none': 'The model finds no workable hour for {{mode}} in the next day.',
   'bestTimes.day.today': 'today',
   'bestTimes.day.tomorrow': 'tomorrow',
@@ -5394,7 +5395,7 @@ export const EN = {
   'bestTimes.lastSpotted': 'Last spotted {{min}} min ago on {{band}}.',
   'bestTimes.lastSpotted.noBand': 'Last spotted {{min}} min ago.',
   'bestTimes.chart.aria': 'Band by UTC hour',
-  'bestTimes.chart.cell': '{{band}} at {{time}} UTC: {{text}}',
+  'bestTimes.chart.cell': '{{band}} at {{time}}: {{text}}',
   'bestTimes.chart.short': 'short path',
   'bestTimes.chart.long': 'long path',
   'bestTimes.chart.unlicensed': 'not on your licence',
@@ -5863,7 +5864,8 @@ export const EN = {
   // THE CONTEST SETUP (ContestSetupWizard.tsx): a dialog with steps, like the first-run setup. It saves
   // nothing until Start, and Start enters the contest in S&P: it never calls CQ. {{contest}},
   // {{running}} are contests' own names; {{mode}} an on-air mode, {{exchange}} what is sent, and
-  // {{start}}, {{end}}, {{when}} UTC times written as a contest calendar writes them — all invariant.
+  // {{start}}, {{end}}, {{when}} a UTC date as a contest calendar writes it, then the time in UTC and
+  // local (zoneTime.pair).
   'contestSetup.title': 'Set up a contest',
   'contestSetup.titleChange': 'Change contest setup',
   'contestSetup.steps.aria': 'Step {{n}} of {{total}}: {{title}}',
@@ -7441,7 +7443,7 @@ export const EN = {
   'sat.columns.split.label': 'Schedule column / pass column',
   'sat.schedule.sortBy': 'Sort by {{label}}',
   'sat.schedule.column.bird': 'Bird',
-  'sat.schedule.column.aos': 'AOS local',
+  'sat.schedule.column.aos': 'AOS',
   'sat.schedule.column.maxEl': 'Max el',
   'sat.schedule.column.dur': 'Dur',
   'sat.schedule.column.path': 'Path',
@@ -11996,7 +11998,6 @@ export const EN = {
   'connect.clock.utc.aria': 'UTC {{time}}',
   'connect.clock.local.aria': 'Local time {{time}}',
   'connect.clock.sun': '{{grid}} · Sunrise {{rise}} · Sunset {{set}}',
-  'connect.clock.sun.local': "On this computer's clock: sunrise {{rise}}, sunset {{set}}",
   'connect.clock.sun.up': 'Sun up all day',
   'connect.clock.sun.down': 'Sun down all day',
   'connect.clock.noGrid': "Set your grid in Settings for today's sunrise and sunset.",
@@ -12223,10 +12224,10 @@ export const EN = {
   'pathDay.legend.modelled': 'Modelled monthly median, not a measurement',
   'pathDay.best.lead': 'Best: {{text}}.',
   'pathDay.best.sep': '; ',
-  'pathDay.best.short': '{{band}} {{from}}–{{to}} by the short path',
-  'pathDay.best.long': '{{band}} {{from}}–{{to}} by the long path',
-  'pathDay.best.either': '{{band}} {{from}}–{{to}} either way',
-  'pathDay.best.plain': '{{band}} {{from}}–{{to}}',
+  'pathDay.best.short': '{{band}} {{time}} by the short path',
+  'pathDay.best.long': '{{band}} {{time}} by the long path',
+  'pathDay.best.either': '{{band}} {{time}} either way',
+  'pathDay.best.plain': '{{band}} {{time}}',
   'pathDay.best.none': 'No band is modelled open on this path today.',
   'pathDay.scrub.map': 'Map at {{time}}',
   'pathDay.scrub.back': 'Now',
@@ -12327,7 +12328,7 @@ export const EN = {
   'connect.basic.greyline.in.hours': '{{hours}}h {{mins}}m',
   'connect.basic.greyline.in.mins': '{{mins}}m',
   'connect.basic.bandHours.none': 'No workable bands modelled in the next 24 h.',
-  'connect.basic.bandHours.peak': '{{band}} peaks {{hour}}Z ({{pct}}%).',
+  'connect.basic.bandHours.peak': '{{band}} peaks {{hour}} ({{pct}}%).',
   'connect.basic.muf.noData': 'No live ionosonde data right now.',
   'connect.basic.muf.noneNearby': 'No ionosonde MUF reported nearby.',
   'connect.basic.muf.nearby': 'Measured MUF nearby: {{mhz}} MHz ({{mins}} min old).',
@@ -16341,9 +16342,9 @@ export const EN = {
   'rotor.pane.moon.failed':
     'Could not follow the Moon: {{error}}',
   'rotor.pane.moon.window.now':
-    'EME window with {{call}}: open now, until {{end}}Z',
+    'EME window with {{call}}: open now, until {{end}}',
   'rotor.pane.moon.window.next':
-    'Next EME window with {{call}}: {{start}}–{{end}}Z',
+    'Next EME window with {{call}}: {{time}}',
   'rotor.pane.moon.window.none':
     'No EME window with {{call}} in the next 48 hours',
   'rotor.pane.slew.failed': 'Rotator: {{error}}',
@@ -16982,8 +16983,8 @@ export const EN = {
   'connect.pane.satTimeline.title': 'Pass time line',
   'connect.pane.satTimeline.basic': 'Satellite passes over your grid, on a line of the next 8 hours.',
   'connect.satline.digital': 'digital',
-  'connect.satline.row.title': '{{name}}: up {{aos}} to {{los}} UTC, {{maxEl}}° at its highest',
-  'connect.satline.note': 'A bar is as long as its pass and stronger the higher the bird gets. Times are UTC. Arm and track a pass in Satellites.',
+  'connect.satline.row.title': '{{name}}: up {{aos}} to {{los}}, {{maxEl}}° at its highest',
+  'connect.satline.note': 'A bar is as long as its pass and stronger the higher the bird gets. Times are UTC, with local time under them. Arm and track a pass in Satellites.',
   'connect.pane.satNext.title': 'Next pass',
   'connect.pane.satNext.basic': 'The next satellite pass over your grid: when it rises, how high it gets and its track across the sky.',
   'connect.satNext.line.rises': '{{name}} rises in {{mins}} min: {{dur}} min long, {{maxEl}}° at its highest.',

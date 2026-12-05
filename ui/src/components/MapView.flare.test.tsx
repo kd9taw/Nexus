@@ -10,8 +10,19 @@
 //
 // jsdom has no 2-D canvas, so each canvas gets a context that RECORDS every stroke with the stroke ink
 // and dash pattern at that moment. MapView is the REAL component; the clock is fixed.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { render, cleanup, act, fireEvent } from '@testing-library/react'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 vi.mock('../api', () => ({
   getAurora: vi.fn(async () => null),
@@ -229,7 +240,7 @@ describe('the chip’s GOES line has a time on the snapshot path', () => {
   it('with no fast lane, the class carries the snapshot’s GOES sample time', async () => {
     const r = await mount({ xrayLong: M5, flareNoaa: null, prop: snap(at) })
     expect(chip(r.container)!.querySelector('.flare-chip-src')!.textContent).toBe(
-      t('map.flare.src.goes', { xtime: '17:58Z' }),
+      t('map.flare.src.goes', { xtime: '17:58 UTC · 17:58 local' }),
     )
   })
 

@@ -77,7 +77,7 @@ const POINTS_WORDS: Record<'CW' | 'PH' | 'DIG', () => string> = {
   PH: () => t('customContest.rules.points.ph'),
   DIG: () => t('customContest.rules.points.dig'),
 }
-/** Month names are date formatting, tokens like the setup's own `utcStamp`. */
+/** Month names are date formatting, tokens like the setup's own `contestStamp`. */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 /** The longest a contest may run (the shared validator's bound). */
 const MAX_HOURS = 72

@@ -33,7 +33,7 @@ import { gridToLatLon } from '../../grid'
 import { packFor, useStreetMaps } from '../../features/streetMaps'
 import { keepIntentSetup, loadIntentSetup, saveIntentSetup, type MapChoice } from '../../features/intentMapSettings'
 import { surfaceId } from '../../features/windowScope'
-import { fmtZ } from '../../propViz'
+import { zonePair } from '../../features/zoneTime'
 import { GlobeGuard } from '../GlobeGuard'
 import { MapView, type MapIntent } from '../MapView'
 import { intentMapLayers } from '../../features/mapLayerTable'
@@ -202,7 +202,7 @@ export function ConditionsMap({
         {/* The 3-D globe draws now only, so the note (and the scrubbed map) is the 2-D map's. */}
         {dayScrub && !map3d && (
           <span className="connect-map-note pd-map-note" role="status">
-            {t('pathDay.scrub.map', { time: fmtZ(dayScrub.hour) })}{' '}
+            {t('pathDay.scrub.map', { time: zonePair(Math.floor(dayScrub.ms / 3_600_000) * 3600) })}{' '}
             <button type="button" className="pd-map-now" onClick={() => onDayScrub?.(null)}>
               {t('pathDay.scrub.back')}
             </button>

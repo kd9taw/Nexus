@@ -13,6 +13,7 @@ import { sampleLut } from './colormaps'
 import { t } from './i18n'
 import { STATUS, type StatusMeta } from './statusMeta'
 import { fmtDistanceKm, type Units } from './units'
+import { zonePair } from './features/zoneTime'
 import type {
   ActivityTier,
   BandModeled,
@@ -123,11 +124,6 @@ export function heatColor(score: number, alpha = 1): string {
   return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`
 }
 
-/** UTC hour (0–23) → "14Z". */
-export function fmtZ(hour: number): string {
-  return `${String(((hour % 24) + 24) % 24).padStart(2, '0')}Z`
-}
-
 /** Current UTC hour (0–23). Not pure — kept out of the tested set. */
 export function nowUtcHour(): number {
   return new Date().getUTCHours()
@@ -175,8 +171,8 @@ export function bandTiming(hourly: number[], nowMs: number): string {
     if (open(nowH + ahead)) {
       const mins = ahead * 60 - nowMin
       const when = mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ''}`
-      const z = `${String((nowH + ahead) % 24).padStart(2, '0')}00Z`
-      return t('prop.bandTiming.opensIn', { when, at: z })
+      const at = zonePair(Math.floor(nowMs / 3_600_000) * 3600 + ahead * 3600)
+      return t('prop.bandTiming.opensIn', { when, at })
     }
   }
   return ''
@@ -285,14 +281,6 @@ export function snapXray(wx: SpaceWxView | null | undefined, nowMs: number): num
 export function xrayFastFresh(x: XrayNow | null | undefined, nowMs: number): number | null {
   if (!x) return null
   return nowMs / 1000 - x.asOf < WX_STALE_SECS.xray ? x.flux : null
-}
-
-/** A sample time as the hovers print it: "29 Oct 20:00Z" (the day in the reader's locale). */
-export function wxStampLabel(unix: number): string {
-  const d = new Date(unix * 1000)
-  const day = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
-  const hm = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
-  return `${day} ${hm}Z`
 }
 
 /** A-index (24 h average of geomagnetic activity — the day's character, where Kp is
@@ -479,13 +467,11 @@ export function satTooltip(
   const pass = sats?.passes.find((pp) => pp.name === name && pp.losUnix > nowSecs)
   let when = t('prop.satTooltip.noPass')
   if (pass) {
-    const at = new Date(pass.aosUnix * 1000)
-    const hhmm = `${at.getHours().toString().padStart(2, '0')}:${at.getMinutes().toString().padStart(2, '0')}`
     when =
       pass.aosUnix <= nowSecs
         ? t('prop.satTooltip.inPass', { maxEl: Math.round(pass.maxElDeg) })
         : t('prop.satTooltip.nextPass', {
-            at: hhmm,
+            at: zonePair(pass.aosUnix),
             mins: Math.max(1, Math.round((pass.aosUnix - nowSecs) / 60)),
             maxEl: Math.round(pass.maxElDeg),
           })

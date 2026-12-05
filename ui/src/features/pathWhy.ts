@@ -17,6 +17,7 @@
 import { t } from '../i18n'
 import type { BandOutlook, PathGeoHour, PathHour, PathPrediction } from '../types'
 import { nowClauses, nowDetail } from './pathNow'
+import { zonePair } from './zoneTime'
 
 /** A band counts as open now from this hourly score (the heatmap's Fair threshold). */
 const OPEN_NOW = 0.3
@@ -110,12 +111,6 @@ export function kpSourceWords(s: PathGeoHour['kpSource']): string {
   return s === 'current' ? t('pathWhy.kpSource.current') : t('pathWhy.kpSource.unknown')
 }
 
-/** "1800Z" — the clock format of the outlook's windows. */
-export function utcHourLabel(unix: number): string {
-  const d = new Date(unix * 1000)
-  return `${String(d.getUTCHours()).padStart(2, '0')}${String(d.getUTCMinutes()).padStart(2, '0')}Z`
-}
-
 /** Kp as printed: whole numbers bare, thirds to one decimal. */
 function kpLabel(kp: number): string {
   return Number.isInteger(kp) ? String(kp) : kp.toFixed(1)
@@ -143,7 +138,7 @@ export function pathWhyLine(f: PathWhyFacts | null): string | null {
   let text = [lead, ...parts].join(t('pathWhy.sep'))
   if (f.storm) {
     const kp = kpLabel(f.storm.kp)
-    const time = utcHourLabel(f.storm.unix)
+    const time = zonePair(f.storm.unix)
     // Already inside the edge: an aurora deepens it. Outside: the forecast pushes it over.
     text +=
       t('pathWhy.sepWarn') +

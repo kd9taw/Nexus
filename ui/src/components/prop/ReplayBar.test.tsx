@@ -4,11 +4,22 @@
 // reading it drew from with that reading's own time (or that there is none), the footprint always
 // "estimated from GOES", and the line that says everything else is live. The button that starts it
 // is disabled, saying why, without a held trace.
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeAll, afterAll } from 'vitest'
 import { render, cleanup, fireEvent } from '@testing-library/react'
 import { ReplayBar, ReplayButton } from './ReplayBar'
 import { t } from '../../i18n'
-import { wxStampLabel } from '../../propViz'
+import { zoneStamp } from '../../features/zoneTime'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 afterEach(cleanup)
 
@@ -41,7 +52,7 @@ describe('the replay bar', () => {
   it('reads REPLAY with the replayed time and how long ago', () => {
     const r = bar()
     const head = r.container.querySelector('.replay-chip-head')!.textContent
-    expect(head).toBe(t('map.replay.head', { time: wxStampLabel(AT / 1000), ago: '2h ago' }))
+    expect(head).toBe(t('map.replay.head', { time: zoneStamp(AT / 1000), ago: '2h ago' }))
     expect(head).toContain('REPLAY')
     expect(r.container.querySelector('[role="status"]')).not.toBeNull()
     expect(r.container.textContent).toContain(t('map.replay.live'))
@@ -49,7 +60,7 @@ describe('the replay bar', () => {
 
   it('names the reading it drew from, with its own time, and calls the footprint an estimate', () => {
     const r = bar()
-    expect(r.container.textContent).toContain(t('map.replay.flux', { cls: 'M5.0', time: '15:50Z' }))
+    expect(r.container.textContent).toContain(t('map.replay.flux', { cls: 'M5.0', time: '15:50 UTC · 15:50 local' }))
     expect(r.container.querySelector('[data-source]')!.getAttribute('data-source')).toBe('goes')
     expect(r.container.textContent).toContain(t('map.replay.est'))
     expect(r.container.textContent).not.toContain('D-RAP')
@@ -65,7 +76,7 @@ describe('the replay bar', () => {
     const r = bar()
     const s = r.container.querySelector('.replay-slider') as HTMLInputElement
     expect([Number(s.min), Number(s.max), Number(s.step)]).toEqual([WIN.loMs, WIN.hiMs, 300_000])
-    expect(s.getAttribute('aria-valuetext')).toBe(wxStampLabel(AT / 1000))
+    expect(s.getAttribute('aria-valuetext')).toBe(zoneStamp(AT / 1000))
     expect(r.container.querySelector('.flare-spark-cursor')).not.toBeNull()
   })
 

@@ -3,12 +3,23 @@
 // THE BOARD'S QUESTION AND ITS ANSWER — the one line under the board picker. Each factory board asks one
 // question; the answer is made of the sentences its own boxes already say, so the line and a box can never
 // disagree, and what was not measured is not answered.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeAll, afterAll } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { chainOf, parseRules, winnerAt } from '../../cssCascade'
 import type { FieldDayStatus, MufStation, PropagationSnapshot, SatView, SpotRow } from '../../types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 const sats = vi.hoisted(() => ({ view: null as unknown }))
 vi.mock('../../api', async (importOriginal) => ({
@@ -145,7 +156,7 @@ describe('the line under the board picker', () => {
     const { container } = render(<BoardAnswerLine board="sats" ctx={ctx('sats')} />)
     await act(async () => {})
     expect(getSatellites).toHaveBeenCalledTimes(1)
-    expect(container.querySelector('.conditions-answer')!.textContent).toMatch(/^Next: ISS \d{4}Z, max 38° NW→SE\.$/)
+    expect(container.querySelector('.conditions-answer')!.textContent).toMatch(/^Next: ISS \d\d:\d\d UTC · \d\d:\d\d local, max 38° NW→SE\.$/)
   })
 
   it('on Satellites it names the pass the board’s boxes name: the ★ birds’ first pass inside the eight hours', async () => {

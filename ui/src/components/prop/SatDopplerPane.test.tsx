@@ -3,8 +3,19 @@
 // FREQUENCIES WITH DOPPLER, as a board draws it: how far the downlink moves across the next pass, then each
 // live transmitter's legs at the rise, the closest approach and the set. features/conditions/satDoppler
 // holds the arithmetic; the range rates are the station's.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll, afterAll } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 const fx = vi.hoisted(() => ({ view: null as unknown, detail: null as unknown }))
 vi.mock('../../api', async (importOriginal) => ({
@@ -52,7 +63,7 @@ describe('Frequencies with Doppler', () => {
     fx.detail = DETAIL
     const { container } = await mount()
     expect(container.querySelector('.satdop-line')!.textContent).toBe('Across this pass the 435.640 MHz downlink of RS-44 moves 17.4 kHz: high at the rise, low at the set.')
-    expect([...container.querySelectorAll('.satdop-head th')].map((h) => h.textContent)).toEqual(['', 'Rises 15:23Z', 'Closest 15:31Z', 'Sets 15:40Z'])
+    expect([...container.querySelectorAll('.satdop-head th')].map((h) => h.textContent)).toEqual(['', 'Rises 15:23 UTC · 15:23 local', 'Closest 15:31 UTC · 15:31 local', 'Sets 15:40 UTC · 15:40 local'])
     const blocks = [...container.querySelectorAll('.satdop-tx')]
     // What can be worked comes before the beacon.
     expect(blocks.map((b) => b.querySelector('.satdop-name')!.textContent)).toEqual(['Mode V/U Linear Transponder · SSB · inverting', 'CW Beacon · CW'])

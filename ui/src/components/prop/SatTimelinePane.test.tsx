@@ -2,8 +2,19 @@
 //
 // THE PASS TIME LINE, as a board draws it: the next pass in a sentence, then one bar per pass on the next
 // eight hours. features/conditions/satPlan holds which passes and where each bar stands.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll, afterAll } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 const fx = vi.hoisted(() => ({ view: null as unknown }))
 vi.mock('../../api', async (importOriginal) => ({
@@ -62,7 +73,10 @@ describe('the pass time line', () => {
     expect(parseFloat(bars[0].style.width)).toBeCloseTo(((17 * 60) / span) * 100, 1)
     expect(Number(bars[0].style.opacity)).toBeGreaterThan(Number(bars[2].style.opacity))
     // The line's hours, in UTC, from now.
-    expect([...container.querySelectorAll('.satline-tick')].map((t) => t.textContent)).toEqual(['15:11', '17:11', '19:11', '21:11'])
+    // Each mark is the UTC time with this computer's under it (the file pins UTC, so they agree).
+    const ticks = [...container.querySelectorAll('.satline-tick')]
+    expect(ticks.map((t) => t.firstElementChild!.textContent)).toEqual(['15:11', '17:11', '19:11', '21:11'])
+    expect(ticks.map((t) => t.querySelector('.satline-tick-local')!.textContent)).toEqual(['15:11', '17:11', '19:11', '21:11'])
   })
 
   it('with no elements, or nothing inside the eight hours, it is the box’s one line', async () => {

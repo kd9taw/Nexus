@@ -21,13 +21,13 @@ import {
   solarWindAgeSecs,
   SOLAR_WIND_STALE_SECS,
   wxReading,
-  wxStampLabel,
   type Impact,
   type WxKey,
 } from '../../propViz'
 import { Tooltip, TooltipProvider } from '../ui/Tooltip'
 import { t, type MessageKey } from '../../i18n'
 import { dayLabel } from './SolarTrends'
+import { zoneStamp } from '../../features/zoneTime'
 
 const SEV_VAR: Record<Impact['sev'], string> = {
   quiet: 'var(--band-open)',
@@ -159,11 +159,11 @@ function BzGauge({ sw, gloss }: { sw: SolarWind | null; gloss?: boolean }) {
 function sourceLine(wx: SpaceWxView, key: WxKey, at: number): string {
   switch (key) {
     case 'sfi':
-      return t('prop.spaceWx.src.sfi', { time: wxStampLabel(at) })
+      return t('prop.spaceWx.src.sfi', { time: zoneStamp(at) })
     case 'kp':
-      return t('prop.spaceWx.src.kp', { time: wxStampLabel(at) })
+      return t('prop.spaceWx.src.kp', { time: zoneStamp(at) })
     case 'xray':
-      return t('prop.spaceWx.src.xray', { time: wxStampLabel(at) })
+      return t('prop.spaceWx.src.xray', { time: zoneStamp(at) })
     case 'a': {
       const line = t('prop.spaceWx.src.a', { day: dayLabel(at) })
       return wx.apNow != null ? `${line} · ${t('prop.spaceWx.src.apNow', { ap: wx.apNow.toFixed(0) })}` : line

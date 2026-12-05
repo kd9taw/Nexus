@@ -54,7 +54,7 @@ import {
 import { CustomContestActions, CustomContestBuilder, UnusableContestRow } from './CustomContestBuilder'
 import { enteredSlotLabel, enteredTyped, reloadCustomContests, useCustomContests } from '../features/customContests'
 import { patchSettings } from '../settings/patch'
-import { ContestSoonLine, SOON_SECS, contestSoon, useContestSetupAsk, utcStamp } from './ContestSoon'
+import { ContestSoonLine, SOON_SECS, contestSoon, useContestSetupAsk, contestStamp } from './ContestSoon'
 import { CONTESTS, contestName, contestRoleWords, isFieldDay } from '../fdEvent'
 import { blockerText, startBlocker } from '../features/contestStart'
 import { locationWarningText } from '../features/contestLocation'
@@ -67,7 +67,7 @@ import { upperTyped } from '../typedInput'
 export const CONTEST_SETUP_SAVED_EVENT = 'nexus:contest-setup-saved'
 
 // The quiet line's own helpers live with the line (components/ContestSoon), which a panel draws without this module.
-export { SOON_SECS, contestSoon, utcStamp }
+export { SOON_SECS, contestSoon, contestStamp }
 
 /** ARRL Field Day's power, asked once: the Cabrillo power category and the score's multiplier both
  *  follow from it. ×5 needs QRP AND battery or other natural power; QRP on mains is ×2. */
@@ -700,8 +700,8 @@ export function ContestSetupWizard({
                         {w && (
                           <span className="contest-setup-pick-when">
                             {w.startUnix <= now
-                              ? t('contestSetup.pick.running', { end: utcStamp(w.endUnix) })
-                              : t('contestSetup.pick.window', { start: utcStamp(w.startUnix), end: utcStamp(w.endUnix) })}
+                              ? t('contestSetup.pick.running', { end: contestStamp(w.endUnix) })
+                              : t('contestSetup.pick.window', { start: contestStamp(w.startUnix), end: contestStamp(w.endUnix) })}
                           </span>
                         )}
                       </button>
@@ -731,8 +731,8 @@ export function ContestSetupWizard({
                     {w && (
                       <span className="contest-setup-pick-when">
                         {w.startUnix <= now
-                          ? t('contestSetup.pick.running', { end: utcStamp(w.endUnix) })
-                          : t('contestSetup.pick.window', { start: utcStamp(w.startUnix), end: utcStamp(w.endUnix) })}
+                          ? t('contestSetup.pick.running', { end: contestStamp(w.endUnix) })
+                          : t('contestSetup.pick.window', { start: contestStamp(w.startUnix), end: contestStamp(w.endUnix) })}
                       </span>
                     )}
                   </button>

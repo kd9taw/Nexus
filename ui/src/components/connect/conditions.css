@@ -248,9 +248,10 @@
   align-items: center;
   column-gap: var(--space-2);
 }
+/* Two lines: the UTC hour mark, and the same instant on this computer's clock under it. */
 .satline-ticks {
   position: relative;
-  height: 1.3em;
+  height: 2.6em;
 }
 .satline-tick {
   position: absolute;
@@ -259,6 +260,12 @@
   font-size: var(--fs-micro);
   color: var(--text-dim);
   white-space: nowrap;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3em;
+}
+.satline-tick-local {
+  color: var(--text-faint);
 }
 .satline-rows {
   margin: 0;
@@ -391,7 +398,7 @@
 }
 .coming-row {
   display: grid;
-  grid-template-columns: 3em 3.4em minmax(0, 1fr) max-content;
+  grid-template-columns: max-content 3.4em minmax(0, 1fr) max-content;
   align-items: baseline;
   column-gap: var(--space-2);
   min-height: 22px;

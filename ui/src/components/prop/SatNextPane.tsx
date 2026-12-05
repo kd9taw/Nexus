@@ -14,6 +14,7 @@
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). Bird names, UTC times, bearings,
 // elevations and the compass points are data.
 import { t } from '../../i18n'
+import { zonePair } from '../../features/zoneTime'
 import type { SatPass } from '../../types'
 import { useSatDetail, useSatPlan } from '../../features/conditions/useSatPlan'
 
@@ -34,10 +35,6 @@ export function skyPoint(azDeg: number, elDeg: number): [number, number] {
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 const octant = (az: number) => COMPASS[Math.round((((az % 360) + 360) % 360) / 45) % 8]
 const p2 = (n: number) => String(n).padStart(2, '0')
-const hhmmZ = (unix: number) => {
-  const d = new Date(unix * 1000)
-  return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}Z`
-}
 /** A countdown, minutes and seconds (hours folded into the minutes). */
 const mmss = (secs: number) => `${p2(Math.floor(Math.max(0, secs) / 60))}:${p2(Math.max(0, secs) % 60)}`
 
@@ -90,9 +87,9 @@ export function SatNextPane() {
   const peak = track ? track.reduce((a, b) => (b[2] > a[2] ? b : a)) : null
   const figs: [string, string][] = [
     up ? [t('connect.satNext.setsIn'), mmss(next.losUnix - now)] : [t('connect.satNext.risesIn'), mmss(next.aosUnix - now)],
-    [t('connect.satNext.highest'), peak ? `${maxEl}° ${t('connect.satNext.at', { time: hhmmZ(peak[0]), az: Math.round(peak[1]) })}` : `${maxEl}°`],
-    [t('connect.satNext.rises'), `${hhmmZ(next.aosUnix)}, ${Math.round(next.aosAzDeg)}° ${octant(next.aosAzDeg)}`],
-    [t('connect.satNext.sets'), `${hhmmZ(next.losUnix)}, ${Math.round(next.losAzDeg)}° ${octant(next.losAzDeg)}`],
+    [t('connect.satNext.highest'), peak ? `${maxEl}° ${t('connect.satNext.at', { time: zonePair(peak[0]), az: Math.round(peak[1]) })}` : `${maxEl}°`],
+    [t('connect.satNext.rises'), `${zonePair(next.aosUnix)}, ${Math.round(next.aosAzDeg)}° ${octant(next.aosAzDeg)}`],
+    [t('connect.satNext.sets'), `${zonePair(next.losUnix)}, ${Math.round(next.losAzDeg)}° ${octant(next.losAzDeg)}`],
   ]
   return (
     <div className="satnext">

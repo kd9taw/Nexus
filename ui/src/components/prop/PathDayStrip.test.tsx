@@ -4,9 +4,20 @@
 // (the route the model favours, its modelled figure, the polar underline, the MUF ceiling), the Kp
 // ribbon's three sources drawn three ways, the hours that scrub the map, the long-path label
 // wherever a long-path figure can show, and the regions in the operator's order.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react'
 import type { PathDay, PathDayCell, PathPrediction, PathRegions } from '../../types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 const fx = vi.hoisted(() => ({ regions: null as unknown, zones: [] as { zone: number; qsos: number }[] }))
 vi.mock('../../api', async (importOriginal) => {
@@ -89,9 +100,9 @@ describe('the selected station strip', () => {
     expect(c20[0].classList.contains('ceil')).toBe(true)
     expect(cellsOf(b40)[0].classList.contains('ceil')).toBe(false)
     expect(c20[12].classList.contains('now')).toBe(true)
-    expect(container.textContent).toContain('20m 00Z–12Z by the short path')
-    expect(container.textContent).toContain('20m 12Z–00Z by the long path')
-    expect(container.textContent).toContain('Best: 20m 00Z–12Z by the short path; 20m 12Z–00Z by the long path.')
+    expect(container.textContent).toContain('20m 00:00–12:00 UTC · 00:00–12:00 local by the short path')
+    expect(container.textContent).toContain('20m 12:00–00:00 UTC · 12:00–00:00 local by the long path')
+    expect(container.textContent).toContain('Best: 20m 00:00–12:00 UTC · 00:00–12:00 local by the short path; 20m 12:00–00:00 UTC · 12:00–00:00 local by the long path.')
     expect(container.querySelector('.route-lp-badge')?.textContent).toBe('modelled, unvalidated for long path')
     expect(c20[20].title).toContain('long path 70%')
     expect(c20[20].title).toContain('the model favours the long path (likely)')
@@ -117,7 +128,7 @@ describe('the selected station strip', () => {
     stormIf.maxGmlatShort = 40
     stormIf.maxGmlatLong = 65
     stormIf.hours = stormIf.hours.map((h, i) => ({ ...h, polarLong: i === 18 }))
-    expect(at(stormIf, 18)).toContain('Auroral zone if Kp 5.3 (forecast from 1800Z)')
+    expect(at(stormIf, 18)).toContain('Auroral zone if Kp 5.3 (forecast from 18:00 UTC · 18:00 local)')
     expect(at(stormIf, 20)).not.toMatch(/auroral zone|polar cap/i)
   })
 
@@ -140,7 +151,7 @@ describe('the selected station strip', () => {
     expect(kp[3].className).toContain('measured')
     expect(kp[18].className).toContain('forecast')
     expect(kp[18].className).toContain('bad')
-    expect(kp[18].title).toBe('18Z: Kp 5.3, forecast')
+    expect(kp[18].title).toBe('18:00 UTC · 18:00 local: Kp 5.3, forecast')
     expect(kp[23].className).toContain('current')
     expect(kp[23].title).toContain('latest reading, no forecast for this hour')
     expect(kp[3].title).toContain('measured')
@@ -157,7 +168,7 @@ describe('the selected station strip', () => {
     const kp = [...container.querySelectorAll('.pd-kpcell')] as HTMLElement[]
     expect(kp[5].className).toContain('unknown')
     expect(kp[5].className).not.toMatch(/good|warn|bad/)
-    expect(kp[5].title).toBe('05Z: unknown (no Kp reading)')
+    expect(kp[5].title).toBe('05:00 UTC · 05:00 local: unknown (no Kp reading)')
   })
 
   it('an hour scrubs the map to the middle of that hour, and the same hour goes back to now', () => {
@@ -181,7 +192,7 @@ describe('the selected station strip', () => {
     const { container, getByRole } = render(<PathDayPane pred={pred(day(false))} scrub={null} />)
     expect((getByRole('button', { name: 'LP' }) as HTMLButtonElement).disabled).toBe(true)
     expect(container.querySelector('.route-lp-badge')).toBeNull()
-    expect(container.textContent).toContain('Best: 20m 00Z–12Z.')
+    expect(container.textContent).toContain('Best: 20m 00:00–12:00 UTC · 00:00–12:00 local.')
     expect(container.textContent).not.toMatch(/long path/)
   })
 
@@ -202,7 +213,7 @@ describe('the selected station strip', () => {
     const c20 = cellsOf(rows(container)[0])
     expect(c20[12].classList.contains('now-hit')).toBe(true)
     expect(c20[12].classList.contains('now-flare')).toBe(true)
-    expect(c20[12].title).toContain('Now: ~14 dB of flare absorption on 20m (estimated from GOES 11:59Z)')
+    expect(c20[12].title).toContain('Now: ~14 dB of flare absorption on 20m (estimated from GOES 11:59 UTC · 11:59 local)')
     // The modelled colour stays as it is under the hatch.
     expect(c20[12].style.background).toBe(heatColor(0.7))
     // Only the current hour, only the band hit.

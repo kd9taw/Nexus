@@ -7,7 +7,7 @@
 // And the chip stack it lives in: the STACK is the positioned box, so the flare chip unfolding pushes the
 // proton chip down instead of covering it (resolved from the sheet with the shared cascade resolver, on the
 // elements the component actually renders — not a regex over the CSS).
-import { describe, it, expect, afterEach, beforeEach } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, beforeAll, afterAll } from 'vitest'
 import { render, cleanup, fireEvent } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -17,6 +17,17 @@ import { flareHafAt, flareRecoveryMin } from '../../mapGeo'
 import { t } from '../../i18n'
 import { chainOf, expandWith, parseRules, tokensAt, winnerAt } from '../../cssCascade'
 import type { DrapGrid, FlareEvent } from '../../types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 beforeEach(() => localStorage.clear())
 afterEach(cleanup)
@@ -86,14 +97,14 @@ describe('FlareChip words', () => {
   it("keeps NOAA's \"ended\" through the decay", () => {
     const decay: [number, number][] = [[NOW_S - 600, 6e-5], [NOW_S - 240, 5.5e-5], [NOW_S - 60, 5e-5]]
     const text = chip(noaa({ event: ended, recent: decay })).container.textContent ?? ''
-    expect(text).toContain(t('map.flare.noaa.ended', { end: '17:55Z', begin: '17:38Z' }))
+    expect(text).toContain(t('map.flare.noaa.ended', { end: '17:55 UTC · 17:55 local', begin: '17:38 UTC · 17:38 local' }))
     expect(text).not.toContain(t('map.flare.est.rising'))
   })
   it('CONTROL: a trace that turns up again after the end reads Rising (estimated)', () => {
     const upAgain: [number, number][] = [[NOW_S - 600, 6e-5], [NOW_S - 240, 4e-5], [NOW_S - 60, 5e-5]]
     const text = chip(noaa({ event: ended, recent: upAgain })).container.textContent ?? ''
     expect(text).toContain(t('map.flare.est.rising'))
-    expect(text).not.toContain('17:55Z')
+    expect(text).not.toContain('17:55 UTC · 17:55 local')
   })
 
   // NOAA's event is too old to quote (over three hours ago): the direction word comes from the
@@ -142,22 +153,22 @@ describe('FlareChip words', () => {
   it("names NOAA's grid and its valid time, and NOAA's event times", () => {
     const { container } = chip(noaa())
     const text = container.textContent ?? ''
-    expect(text).toContain(t('map.flare.src.noaa', { time: '17:59Z', xtime: '17:59Z' }))
-    expect(text).toContain(t('map.flare.noaa.peakedClass', { begin: '17:38Z', peak: '17:52Z', cls: 'M5.1' }))
+    expect(text).toContain(t('map.flare.src.noaa', { time: '17:59 UTC · 17:59 local', xtime: '17:59 UTC · 17:59 local' }))
+    expect(text).toContain(t('map.flare.noaa.peakedClass', { begin: '17:38 UTC · 17:38 local', peak: '17:52 UTC · 17:52 local', cls: 'M5.1' }))
     expect(container.querySelector('.flare-chip-src')!.getAttribute('data-source')).toBe('noaa')
   })
 
   it('says "estimated from GOES" when there is no current NOAA grid, and uses the trace\'s direction word', () => {
     const { container } = chip(noaa({ drap: null, event: null }))
     const text = container.textContent ?? ''
-    expect(text).toContain(t('map.flare.src.goes', { xtime: '17:59Z' }))
+    expect(text).toContain(t('map.flare.src.goes', { xtime: '17:59 UTC · 17:59 local' }))
     expect(text).toContain(t('map.flare.est.falling'))
     expect(text).not.toContain('NOAA D-RAP')
   })
 
   it('says how old the GOES sample is once it stops being now', () => {
     const { container } = chip(noaa({ drap: null, xrayAt: NOW_S - 7 * 60 }))
-    expect(container.querySelector('.flare-chip-src')!.textContent).toContain('17:53Z, ')
+    expect(container.querySelector('.flare-chip-src')!.textContent).toContain('17:53 UTC · 17:53 local, ')
   })
 
   it('unfolds to the bands, the recovery source and the sparkline', () => {
@@ -194,7 +205,7 @@ describe('FlareChip: no countdown while the flare is still rising', () => {
     const r = chip(noaa({ event: rising, drap: grid(NOW_S + 30 * 60) }))
     open(r)
     const text = r.container.textContent ?? ''
-    expect(text, 'CONTROL: NOAA’s rising words are shown').toContain(t('map.flare.noaa.rising', { begin: '17:38Z' }))
+    expect(text, 'CONTROL: NOAA’s rising words are shown').toContain(t('map.flare.noaa.rising', { begin: '17:38 UTC · 17:38 local' }))
     expect(text).not.toContain(t('map.flare.recovery.noaa', { mins: 30 }))
     expect(text).not.toContain(t('map.flare.recovery.fit', { mins: Math.round(flareRecoveryMin(M5)!) }))
   })
@@ -209,10 +220,10 @@ describe('FlareChip: no countdown while the flare is still rising', () => {
 describe("FlareChip: the class's GOES time on the snapshot path", () => {
   const src = (r: ReturnType<typeof chip>) => r.container.querySelector('.flare-chip-src')!.textContent
   it("with no fast lane, quotes the snapshot's sample time", () => {
-    expect(src(chip(null, { snapAt: NOW_S - 120 }))).toBe(t('map.flare.src.goes', { xtime: '17:58Z' }))
+    expect(src(chip(null, { snapAt: NOW_S - 120 }))).toBe(t('map.flare.src.goes', { xtime: '17:58 UTC · 17:58 local' }))
   })
   it("the fast lane's own time wins when it is there", () => {
-    expect(src(chip(noaa({ drap: null }), { snapAt: NOW_S - 600 }))).toBe(t('map.flare.src.goes', { xtime: '17:59Z' }))
+    expect(src(chip(noaa({ drap: null }), { snapAt: NOW_S - 600 }))).toBe(t('map.flare.src.goes', { xtime: '17:59 UTC · 17:59 local' }))
   })
   it("the dev override's simulated flux has no sample time", () => {
     localStorage.setItem('nexus.dev.xray', String(M5))

@@ -1,6 +1,17 @@
-import { describe, it, expect } from 'vitest'
-import { pathWhyDetail, pathWhyFacts, pathWhyLine, utcHourLabel } from './pathWhy'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { pathWhyDetail, pathWhyFacts, pathWhyLine } from './pathWhy'
 import type { BandOutlook, PathGeoHour, PathHour, PathPrediction } from '../types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 // 2026-05-15 12:00 UTC — the request time every fixture is built around.
 const T12 = 1_778_846_400
@@ -75,7 +86,7 @@ describe('the path why line — what a flare or a proton event does now', () => 
     p.overlay = flare(8.6)
     const f = pathWhyFacts(p)
     expect(pathWhyLine(f)).toBe(
-      "20m short path, 2 F2 hops, ~9 dB of flare absorption on 20m (estimated from NOAA's D-RAP grid 11:59Z), recovery ~12:42Z (NOAA's own estimate).",
+      "20m short path, 2 F2 hops, ~9 dB of flare absorption on 20m (estimated from NOAA's D-RAP grid 11:59 UTC · 11:59 local), recovery ~12:42 UTC · 12:42 local (NOAA's own estimate).",
     )
     const rows = pathWhyDetail(f, 71)
     expect(rows).toContain("D-region crossings: 4 (hops: 2, the model's mode this hour)")
@@ -102,7 +113,7 @@ describe('the path why line', () => {
     }))
     const line = pathWhyLine(pathWhyFacts(pred([band('40m', 0.5), band('20m', 0.8, TWO_F2)], geo)))
     expect(line).toBe(
-      '20m short path, 2 F2 hops, crosses the polar cap — an aurora (Kp 5.3 forecast at 1800Z) may weaken it.',
+      '20m short path, 2 F2 hops, crosses the polar cap — an aurora (Kp 5.3 forecast at 18:00 UTC · 18:00 local) may weaken it.',
     )
     // Never a prediction stated as fact.
     expect(line).not.toMatch(/\bwill\b/)
@@ -114,7 +125,7 @@ describe('the path why line', () => {
     expect(f?.polarNow).toBe(false)
     expect(f?.storm).toEqual({ kp: 7, unix: T12 + 7 * 3600 })
     expect(pathWhyLine(f)).toBe(
-      '20m short path, 2 F2 hops — a storm (Kp 7 forecast at 1900Z) may push the auroral zone over it.',
+      '20m short path, 2 F2 hops — a storm (Kp 7 forecast at 19:00 UTC · 19:00 local) may push the auroral zone over it.',
     )
   })
 
@@ -256,10 +267,5 @@ describe('the path why line', () => {
       'Mode 4F2, take-off 6.1° (an estimate: beyond 7000 km P.533 assumes this hop geometry from the distance alone, so it is the same every hour)',
     )
     expect(pathWhyDetail(f, 30)[0]).not.toMatch(/monthly median/)
-  })
-
-  it('formats the hour as the outlook windows do', () => {
-    expect(utcHourLabel(T12 + 6 * 3600)).toBe('1800Z')
-    expect(utcHourLabel(T12 - 12 * 3600)).toBe('0000Z')
   })
 })

@@ -13,6 +13,7 @@ import type { NeedKind } from '../../types'
 import type { NextWindow } from '../../features/dxpedBoard'
 import { needMeta } from '../../propViz'
 import { getLocale, t } from '../../i18n'
+import { zonePair } from '../../features/zoneTime'
 
 const DATE_FMT: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', timeZone: 'UTC' }
 
@@ -39,12 +40,6 @@ export function runDates(startUnix: number, endUnix: number): string {
   return from === to ? from : `${from} – ${to}`
 }
 
-/** A UTC time of day, `17:20`. */
-export function utcTime(unix: number): string {
-  const d = new Date(unix * 1000)
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
-}
-
 /** A wait, `3 h 29 m` or `45 m`: digits and unit letters, the same in every language. */
 export function waitText(secs: number): string {
   const mins = Math.max(1, Math.round(secs / 60))
@@ -58,7 +53,7 @@ export function windowWords(n: NextWindow, nowUnix: number): { text: string; sta
   switch (n.kind) {
     case 'open':
       return {
-        text: n.untilUnix == null ? t('dxped.window.openAllDay', { band: n.band }) : t('dxped.window.openUntil', { band: n.band, time: utcTime(n.untilUnix) }),
+        text: n.untilUnix == null ? t('dxped.window.openAllDay', { band: n.band }) : t('dxped.window.openUntil', { band: n.band, time: zonePair(n.untilUnix) }),
         state: 'open',
       }
     case 'opens': {
@@ -66,7 +61,7 @@ export function windowWords(n: NextWindow, nowUnix: number): { text: string; sta
       // Within six hours it is a wait; further off it is an hour of the clock.
       return wait <= 6 * 3600
         ? { text: t('dxped.window.opensIn', { band: n.band, when: waitText(wait) }), state: 'soon' }
-        : { text: t('dxped.window.opensAt', { band: n.band, time: utcTime(n.atUnix) }), state: 'later' }
+        : { text: t('dxped.window.opensAt', { band: n.band, time: zonePair(n.atUnix) }), state: 'later' }
     }
     case 'card':
       return n.open ? { text: t('dxped.window.openAllDay', { band: n.band }), state: 'open' } : { text: `${n.band} · ${n.hint}`, state: 'later' }

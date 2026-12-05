@@ -15,7 +15,7 @@
 // Shown only while there is something to say; nothing at all on a quiet sky or with no feed.
 import { useEffect, useState } from 'react'
 import type { ArrivalOutlook } from '../../types'
-import { wxStampLabel } from '../../propViz'
+import { zoneStamp } from '../../features/zoneTime'
 import { dayLabel } from './SolarTrends'
 import { ARRIVAL_OUTLOOK, useFeed } from '../../features/connectFeeds'
 import { t } from '../../i18n'
@@ -58,28 +58,28 @@ export function arrivalChipText(o: ArrivalOutlook | null | undefined, now: numbe
         ? t('map.arrival.watch.ahead', { g: watch.maxG, days: watchDays(watch.window), in: inLabel(start - now) })
         : t('map.arrival.watch.now', { g: watch.maxG, last: dayLabel(end - DAY) }),
     )
-    title.push(t('map.arrival.title.watch', { code: watch.code, serial: watch.serial, issued: wxStampLabel(watch.issued) }))
+    title.push(t('map.arrival.title.watch', { code: watch.code, serial: watch.serial, issued: zoneStamp(watch.issued) }))
     if (watch.comment) title.push(t('map.arrival.title.comment', { comment: watch.comment }))
     const m = o.model
     if (m) {
       if (m.arrival) {
         lines.push(
           t('map.arrival.model.arrival', {
-            from: wxStampLabel(m.arrival.start),
-            to: wxStampLabel(m.arrival.end),
+            from: zoneStamp(m.arrival.start),
+            to: zoneStamp(m.arrival.end),
             speed: Math.round(m.arrival.speedTo),
           }),
         )
       } else if (m.peak) {
-        lines.push(t('map.arrival.model.peak', { speed: Math.round(m.peak.speed), when: wxStampLabel(m.peak.at) }))
+        lines.push(t('map.arrival.model.peak', { speed: Math.round(m.peak.speed), when: zoneStamp(m.peak.at) }))
       }
       title.push(
-        m.runAt != null ? t('map.arrival.title.model', { run: wxStampLabel(m.runAt) }) : t('map.arrival.title.modelNoRun'),
+        m.runAt != null ? t('map.arrival.title.model', { run: zoneStamp(m.runAt) }) : t('map.arrival.title.modelNoRun'),
       )
     }
   }
   if (jump) {
-    lines.push(t('map.arrival.l1.jump', { at: wxStampLabel(jump.at), earth: wxStampLabel(jump.arrives) }))
+    lines.push(t('map.arrival.l1.jump', { at: zoneStamp(jump.at), earth: zoneStamp(jump.arrives) }))
     title.push(t('map.arrival.title.l1'))
   }
   const latest = o.l1?.latest
@@ -87,8 +87,8 @@ export function arrivalChipText(o: ArrivalOutlook | null | undefined, now: numbe
     title.push(
       t('map.arrival.title.l1Now', {
         speed: Math.round(latest.speed),
-        at: wxStampLabel(latest.at),
-        earth: wxStampLabel(latest.arrives),
+        at: zoneStamp(latest.at),
+        earth: zoneStamp(latest.arrives),
       }),
     )
   }

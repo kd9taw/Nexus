@@ -11,16 +11,10 @@
 
 import { t } from '../../i18n'
 import { flareClass } from '../../mapGeo'
-import { wxStampLabel } from '../../propViz'
+import { zonePair, zoneStamp } from '../../features/zoneTime'
 import { REPLAY_STEP_SECS, type ReplayWindow } from '../../replay'
 import { agoLabel } from './SpaceWxGauges'
 import { FlareSparkline } from './FlareChip'
-
-/** `HH:MMZ`. */
-function hm(unix: number): string {
-  const d = new Date(unix * 1000)
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`
-}
 
 export function ReplayBar({
   atMs,
@@ -50,14 +44,14 @@ export function ReplayBar({
   return (
     <div className="flare-chip replay-chip" role="status" aria-live="polite" data-replay="">
       <div className="replay-chip-head">
-        {t('map.replay.head', { time: wxStampLabel(at), ago: agoLabel(Math.max(0, nowMs / 1000 - at)) })}
+        {t('map.replay.head', { time: zoneStamp(at), ago: agoLabel(Math.max(0, nowMs / 1000 - at)) })}
       </div>
       {/* The way out sits at the top, so a short map cell (the stack scrolls) never hides it. */}
       <button type="button" className="flare-preview replay-back" onClick={onBack}>
         {t('map.replay.back')}
       </button>
       <div className="flare-chip-line" data-flux={flux ? '' : undefined}>
-        {flux ? t('map.replay.flux', { cls: flareClass(flux.flux), time: hm(flux.at) }) : t('map.replay.noFlux')}
+        {flux ? t('map.replay.flux', { cls: flareClass(flux.flux), time: zonePair(flux.at) }) : t('map.replay.noFlux')}
       </div>
       {footDrawn && (
         <div className="flare-chip-line flare-chip-src" data-source="goes">
@@ -83,7 +77,7 @@ export function ReplayBar({
           value={atMs}
           onChange={(e) => onScrub(Number(e.target.value))}
           aria-label={t('map.replay.slider.aria')}
-          aria-valuetext={wxStampLabel(at)}
+          aria-valuetext={zoneStamp(at)}
         />
       )}
       <div className="flare-chip-line flare-chip-dim">{t('map.replay.live')}</div>

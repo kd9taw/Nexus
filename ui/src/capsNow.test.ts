@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import {
   AURORA_STALE_SECS,
   KP_MEASURED_WITHIN_SECS,
@@ -16,6 +16,17 @@ import {
 } from './capsNow'
 import { t } from './i18n'
 import type { AuroraOval, DrapGrid, KpForecast, PcaView, SpaceWxView } from './types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 const NOW = Date.UTC(2026, 9, 31, 1, 30) // 01:30Z
 const now = NOW / 1000
@@ -47,7 +58,7 @@ describe('kpNow: NOAA’s measured Kp first, the estimate only without one, noth
   it('a period that ended within 3 hours is the Kp now, measured', () => {
     const k = kpNow(wx({ kp: 6.33 }), fc([[P21 - 3 * H, 2, 'observed'], [P21, 4.67, 'observed'], [P21 + 3 * H, 6, 'estimated']]), NOW)
     expect(k).toEqual({ kp: 4.67, source: 'measured', at: P21, until: P21 + 3 * H })
-    expect(kpLabel(k!)).toBe(t('prop.kpNow.measured', { kp: '4.7', from: '21Z', to: '00Z' }))
+    expect(kpLabel(k!)).toBe(t('prop.kpNow.measured', { kp: '4.7', time: '21–00 UTC · 21–00 local' }))
     expect(kpWord(k!)).toBe('21Z–00Z')
   })
 
@@ -55,7 +66,7 @@ describe('kpNow: NOAA’s measured Kp first, the estimate only without one, noth
     const late = NOW + 2 * H * 1000 // 03:30Z: the period ended 3 h 30 min ago
     const k = kpNow(wx({ kp: 6.33, kpAt: late / 1000 - 60 }), fc([[P21, 4.67, 'observed']]), late)
     expect(k).toMatchObject({ kp: 6.33, source: 'estimated' })
-    expect(kpLabel(k!)).toBe(t('prop.kpNow.est', { kp: '6.3', time: '03:29Z' }))
+    expect(kpLabel(k!)).toBe(t('prop.kpNow.est', { kp: '6.3', time: '03:29 UTC · 03:29 local' }))
     expect(kpWord(k!)).toBe(t('dash.kp.est'))
     // exactly at the boundary it is still measured
     const edge = (P21 + 3 * H + KP_MEASURED_WITHIN_SECS) * 1000

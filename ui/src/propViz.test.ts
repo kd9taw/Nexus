@@ -1,10 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import {
   workabilityVar,
   tierVar,
   needMeta,
   heatColor,
-  fmtZ,
   sfiImpact,
   kpImpact,
   xrayImpact,
@@ -21,6 +20,17 @@ import {
   satTooltip,
 } from './propViz'
 import type { Insight, MapSpot, SatPass, SatView } from './types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 describe('propViz', () => {
   it('maps workability words to tokens (good=open, closed=closed)', () => {
@@ -48,12 +58,6 @@ describe('propViz', () => {
     const lum = (s: string) =>
       (s.match(/\d+/g) || []).map(Number).reduce((a, b) => a + b, 0)
     expect(lum(heatColor(0.9))).toBeGreaterThan(lum(heatColor(0.1)))
-  })
-
-  it('formats UTC hours and clamps/wraps', () => {
-    expect(fmtZ(14)).toBe('14Z')
-    expect(fmtZ(0)).toBe('00Z')
-    expect(fmtZ(25)).toBe('01Z')
   })
 
   it('space-weather impacts cross thresholds with sane severity', () => {
@@ -129,7 +133,7 @@ describe('bandTiming', () => {
     expect(bandTiming(arr({ 12: 0.8, 13: 0.5 }), noon)).toBe('open now · ~2h left')
   })
   it('counts down to the next open hour', () => {
-    expect(bandTiming(arr({ 15: 0.6 }), noon)).toBe('opens in ~3h (1500Z)')
+    expect(bandTiming(arr({ 15: 0.6 }), noon)).toBe('opens in ~3h (15:00 UTC · 15:00 local)')
   })
   it('is empty when the band never clears Fair, or hourly is missing', () => {
     expect(bandTiming(arr({ 12: 0.2 }), noon)).toBe('')
@@ -251,7 +255,7 @@ describe('satTooltip', () => {
     const v = (aos: number) => sats({ birds: [], passes: [pass('RS-44', aos)] })
     expect(satTooltip('RS-44', false, v(NOW - 60), NOW, true, 'metric')).toContain('IN PASS now · max 62°')
     expect(satTooltip('RS-44', false, v(NOW + 480), NOW, true, 'metric')).toMatch(
-      /next pass \d\d:\d\d \(in 8 min\) · max 62°/,
+      /next pass \d\d:\d\d UTC · \d\d:\d\d local \(in 8 min\) · max 62°/,
     )
   })
 

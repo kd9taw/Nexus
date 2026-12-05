@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, beforeAll, afterAll } from 'vitest'
 import type { PathHourOverlay, SpaceNow } from '../types'
 import { flareFootprint, flareUnderSun } from '../flareNow'
 import {
   bandNowOf,
-  clockZ,
+  sourceClock,
   nowClauses,
   nowDetail,
   nowHit,
@@ -11,6 +11,17 @@ import {
   overlaySegments,
   spaceNowLines,
 } from './pathNow'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 /** 2026-05-15 12:00 UTC. */
 const NOW = 1_778_846_400
@@ -57,27 +68,27 @@ describe('pathNow — the flare and proton clauses on a path', () => {
     const c = nowClauses(NOAA_FLARE, '20m', NOW)
     expect(c).toHaveLength(1)
     expect(c[0]).toContain('~9 dB of flare absorption on 20m')
-    expect(c[0]).toContain("estimated from NOAA's D-RAP grid 11:59Z")
-    expect(c[0]).toContain("12:42Z (NOAA's own estimate)")
+    expect(c[0]).toContain("estimated from NOAA's D-RAP grid 11:59 UTC · 11:59 local")
+    expect(c[0]).toContain("12:42 UTC · 12:42 local (NOAA's own estimate)")
   })
 
   it('names where each band’s figure came from when the split took the GOES estimate', () => {
     const at = (flareFrom: 'noaa' | 'goes' | 'both') =>
       nowClauses({ ...NOAA_FLARE, source: { ...NOAA_FLARE.source, xrayAt: NOW - 180, flareCapGeomag: 50 }, bands: [{ band: '20m', hops: 2, hopsModelled: true, flareDb: 8.6, flareFrom }] }, '20m', NOW).join(' ')
     // Wholly from our GOES estimate: GOES with its time, never "NOAA's D-RAP grid".
-    expect(at('goes')).toContain('(estimated from GOES 11:57Z)')
+    expect(at('goes')).toContain('(estimated from GOES 11:57 UTC · 11:57 local)')
     expect(at('goes')).not.toContain('D-RAP')
     // Partly: both, each with its own time.
-    expect(at('both')).toContain("(estimated from NOAA's D-RAP grid 11:59Z and GOES 11:57Z)")
+    expect(at('both')).toContain("(estimated from NOAA's D-RAP grid 11:59 UTC · 11:59 local and GOES 11:57 UTC · 11:57 local)")
     // Where the grid stood throughout, NOAA's grid.
-    expect(at('noaa')).toContain("(estimated from NOAA's D-RAP grid 11:59Z)")
+    expect(at('noaa')).toContain("(estimated from NOAA's D-RAP grid 11:59 UTC · 11:59 local)")
     expect(at('noaa')).not.toContain('and GOES')
   })
 
   it('never names NOAA for the GOES estimate, and names the rule of thumb as such', () => {
     const c = nowClauses(GOES_FLARE, '20m', NOW).join(' ')
     expect(c).toContain('~12 dB')
-    expect(c).toContain('estimated from GOES 11:58Z')
+    expect(c).toContain('estimated from GOES 11:58 UTC · 11:58 local')
     expect(c).not.toContain('D-RAP')
     expect(c).toContain("NOAA's rule of thumb from the X-ray level")
     expect(c).not.toContain("NOAA's own estimate")
@@ -100,7 +111,7 @@ describe('pathNow — the flare and proton clauses on a path', () => {
     const c = nowClauses(S2, '20m', NOW).join(' ')
     expect(c).toContain('~6 dB of polar-cap absorption on 20m')
     expect(c).toContain('S2 proton event')
-    expect(c).toContain('GOES protons 11:55Z')
+    expect(c).toContain('GOES protons 11:55 UTC · 11:55 local')
   })
 
   it('a proton figure needs NOAA’s S level and the sample’s time to speak', () => {
@@ -160,10 +171,9 @@ describe('pathNow — the flare and proton clauses on a path', () => {
     expect(nowHit(undefined, '20m', NOW)).toBeNull()
   })
 
-  it('times are UTC clock times, dated when not today', () => {
-    expect(clockZ(NOW + 3 * 60, NOW)).toBe('12:03Z')
-    expect(clockZ(NOW + 86_400, NOW)).toMatch(/16.*12:00Z|12:00Z/)
-    expect(clockZ(NOW + 86_400, NOW)).not.toBe('12:00Z')
+  it('times are UTC and local clock times, dated when not today', () => {
+    expect(sourceClock(NOW + 3 * 60, NOW)).toMatch(/^12:03 UTC · \d\d:\d\d local/)
+    expect(sourceClock(NOW + 86_400, NOW)).toMatch(/16.* 12:00 UTC · /)
   })
 })
 
@@ -184,9 +194,9 @@ describe('spaceNowLines — the outlook’s and the strip’s "now" line', () =>
     }
     const [line] = spaceNowLines(s, NOW)
     expect(line).toContain('Flare X1.0 (R3): 60m and below out on the dayside')
-    expect(line).toContain("until ~13:20Z (NOAA's own estimate)")
+    expect(line).toContain("until ~13:20 UTC · 13:20 local (NOAA's own estimate)")
     // NOAA's HAF with its valid time, and the GOES sample behind the class with its own.
-    expect(line).toContain('NOAA D-RAP 11:59Z · GOES 11:57Z')
+    expect(line).toContain('NOAA D-RAP 11:59 UTC · 11:59 local · GOES 11:57 UTC · 11:57 local')
   })
 
   it('a GOES estimate is labelled as one, and a weakened-only flare says weakened', () => {
@@ -203,7 +213,7 @@ describe('spaceNowLines — the outlook’s and the strip’s "now" line', () =>
     }
     const [line] = spaceNowLines(s, NOW)
     expect(line).toContain('20m and below weakened on the dayside')
-    expect(line).toContain('estimated from GOES 11:59Z')
+    expect(line).toContain('estimated from GOES 11:59 UTC · 11:59 local')
     expect(line).not.toContain('D-RAP')
     expect(line).toContain("rule of thumb")
   })
@@ -214,12 +224,12 @@ describe('spaceNowLines — the outlook’s and the strip’s "now" line', () =>
       NOW,
     )
     expect(lines[0]).toContain('S2 proton event')
-    expect(lines[0]).toContain('GOES 11:55Z')
+    expect(lines[0]).toContain('GOES 11:55 UTC · 11:55 local')
     // NOAA's issue time travels with the watch.
-    expect(lines[1]).toContain('G1 watch (NOAA, issued 11:00Z) from')
+    expect(lines[1]).toContain('G1 watch (NOAA, issued 11:00 UTC · 11:00 local) from')
     const inForce = spaceNowLines({ watch: { g: 2, from: NOW - 3600, to: NOW + 12 * 3600, issued: NOW - 86_400 } }, NOW)
     // Issued the day before: dated.
-    expect(inForce[0]).toMatch(/^G2 watch \(NOAA, issued \S+ \S+ 12:00Z\) in force until /)
+    expect(inForce[0]).toMatch(/^G2 watch \(NOAA, issued \S+ \S+ 12:00 UTC · 12:00 local\) in force until /)
     expect(spaceNowLines(undefined, NOW)).toEqual([])
     expect(spaceNowLines({}, NOW)).toEqual([])
   })

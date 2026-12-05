@@ -11,8 +11,19 @@
 // - a current OVATION draws its dots and its own edge; a stale or missing one draws no dots and no
 //   line at all, and the row and chip say why.
 // Each has a control, so a test cannot pass by the map drawing nothing.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { render, cleanup, act, fireEvent } from '@testing-library/react'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 const feeds = vi.hoisted(() => ({
   aurora: null as unknown,
@@ -36,7 +47,7 @@ import { MapView } from './MapView'
 import { getAurora, getPca } from '../api'
 import { t } from '../i18n'
 import { kpLabel } from '../capsNow'
-import { wxStampLabel } from '../propViz'
+import { zoneStamp } from '../features/zoneTime'
 import type { AuroraOval, DrapGrid, PcaView, PropagationSnapshot } from '../types'
 import type { FlareNoaa } from '../flareNow'
 
@@ -203,7 +214,7 @@ describe('the polar cap on the 2-D map', () => {
     const chip = capChip(r.container)!
     expect(chip.getAttribute('data-source')).toBe('model')
     expect(chip.textContent).toContain(t('map.pca.head', { scale: 2, db: '1.4' }))
-    expect(chip.textContent).toContain(t('map.pca.src.model', { protons: t('map.pca.protons', { time: '01:25Z' }), deg: 60 }))
+    expect(chip.textContent).toContain(t('map.pca.src.model', { protons: t('map.pca.protons', { time: '01:25 UTC · 01:25 local' }), deg: 60 }))
     expect(chip.textContent).toContain(t('map.pca.recovery', { h: 24 }))
   })
 
@@ -212,7 +223,7 @@ describe('the polar cap on the 2-D map', () => {
     feeds.pca = { ...PCA, cutoffDeg: null, edge: null }
     const r = await mount()
     expect(strokes(r.container, CAP_INK)).toEqual([])
-    expect(capChip(r.container)!.textContent).toContain(t('map.pca.src.modelNoKp', { protons: t('map.pca.protons', { time: '01:25Z' }) }))
+    expect(capChip(r.container)!.textContent).toContain(t('map.pca.src.modelNoKp', { protons: t('map.pca.protons', { time: '01:25 UTC · 01:25 local' }) }))
   })
 
   it('beside NOAA’s current grid the cap is NOAA’s, with no approximate edge; a stale grid hands it back', async () => {
@@ -222,7 +233,7 @@ describe('the polar cap on the 2-D map', () => {
     expect(strokes(r.container, CAP_INK), 'no approximate line beside NOAA’s cap').toEqual([])
     const chip = capChip(r.container)!
     expect(chip.getAttribute('data-source')).toBe('noaa')
-    expect(chip.textContent).toContain(t('map.pca.src.noaa', { time: '01:29Z', protons: t('map.pca.protons', { time: '01:25Z' }) }))
+    expect(chip.textContent).toContain(t('map.pca.src.noaa', { time: '01:29 UTC · 01:29 local', protons: t('map.pca.protons', { time: '01:25 UTC · 01:25 local' }) }))
     cleanup()
     const s = await mount({ xrayLong: 2e-7, flareNoaa: lane(capGrid(600)) })
     expect(capChip(s.container)!.getAttribute('data-source')).toBe('model')
@@ -235,7 +246,7 @@ describe('the polar cap on the 2-D map', () => {
     const r = await mount()
     const chip = capChip(r.container)!
     expect(chip.hasAttribute('data-stale')).toBe(true)
-    expect(chip.textContent).toContain(t('map.pca.protonsOld', { time: '01:10Z', ago: t('prop.opening.ago.mins', { mins: 20 }) }))
+    expect(chip.textContent).toContain(t('map.pca.protonsOld', { time: '01:10 UTC · 01:10 local', ago: t('prop.opening.ago.mins', { mins: 20 }) }))
     expect(chip.textContent).not.toContain(t('map.pca.recovery', { h: 24 }))
   })
 
@@ -247,7 +258,7 @@ describe('the polar cap on the 2-D map', () => {
       expect(capFills(r.container), 'no cap shading').toEqual([])
       expect(strokes(r.container, CAP_INK), 'no cap edge').toEqual([])
       expect(capChip(r.container), 'no "S2 proton event" chip').toBeNull()
-      expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.stale', { time: wxStampLabel(NOW_S - 7200) }))
+      expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.stale', { time: zoneStamp(NOW_S - 7200) }))
       cleanup()
     }
   })
@@ -393,8 +404,8 @@ describe('the aurora oval: OVATION while current, nothing when it is stale or mi
     const r = await mount({ prop: snap(6) })
     expect(strokes(r.container, AURORA_INK)).toEqual([])
     expect(auroraFills(r.container)).toEqual([])
-    expect(auroraRow(r.container).textContent).toContain(t('map.layer.aurora.stale', { time: wxStampLabel(f) }))
-    expect(auroraChip(r.container)!.textContent).toContain(t('map.aurora.chip.stale', { time: '00:30Z' }))
+    expect(auroraRow(r.container).textContent).toContain(t('map.layer.aurora.stale', { time: zoneStamp(f) }))
+    expect(auroraChip(r.container)!.textContent).toContain(t('map.aurora.chip.stale', { time: '00:30 UTC · 00:30 local' }))
   })
 
   it('no OVATION forecast at all draws nothing, and says so', async () => {
@@ -460,8 +471,8 @@ describe('round 3: the storm rule and the untick, on the 2-D map', () => {
     feeds.aurora = { points: [{ lat: 66, lon: -100, prob: 50 }], observedAt: NOW_S - 4000, forecastAt: NOW_S - 3600 }
     const r = await mount()
     expect(auroraFills(r.container)).toEqual([])
-    expect(auroraRow(r.container).textContent).toContain(t('map.layer.aurora.stale', { time: wxStampLabel(NOW_S - 3600) }))
-    expect(auroraChip(r.container)!.textContent).toContain(t('map.aurora.chip.stale', { time: '00:30Z' }))
+    expect(auroraRow(r.container).textContent).toContain(t('map.layer.aurora.stale', { time: zoneStamp(NOW_S - 3600) }))
+    expect(auroraChip(r.container)!.textContent).toContain(t('map.aurora.chip.stale', { time: '00:30 UTC · 00:30 local' }))
   })
 
   it('an older station’s UNDATED oval draws no dots, and says its time is unknown', async () => {
@@ -599,7 +610,7 @@ describe('round 6: the held event ends on this clock, and the row says the shack
     expect(capChip(r.container), 'and still gone 2 h on').toBeNull()
     expect(marks(r.container).length, 'CONTROL: the map redrew').toBeGreaterThan(0)
     expect(capFills(r.container)).toEqual([])
-    expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.stale', { time: wxStampLabel(NOW_S - 25 * 60) }))
+    expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.stale', { time: zoneStamp(NOW_S - 25 * 60) }))
   })
 
   it('K3: an older station (no flag, no reason) with a fresh S2: nothing drawn, and not called out of date', async () => {
@@ -609,7 +620,7 @@ describe('round 6: the held event ends on this clock, and the row says the shack
     expect(capChip(r.container)).toBeNull()
     expect(capFills(r.container)).toEqual([])
     expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.unknown'))
-    expect(pcaRow(r.container).textContent).not.toContain(t('map.layer.pca.stale', { time: wxStampLabel(NOW_S - 300) }))
+    expect(pcaRow(r.container).textContent).not.toContain(t('map.layer.pca.stale', { time: zoneStamp(NOW_S - 300) }))
   })
 
   it('a reading dated 3 min ahead of the clock: nothing drawn, and the row says it is dated ahead', async () => {
@@ -618,7 +629,7 @@ describe('round 6: the held event ends on this clock, and the row says the shack
     const r = await mount()
     expect(capChip(r.container)).toBeNull()
     expect(capFills(r.container)).toEqual([])
-    expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.ahead', { time: wxStampLabel(NOW_S + 180) }))
+    expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.ahead', { time: zoneStamp(NOW_S + 180) }))
   })
 })
 
@@ -639,7 +650,7 @@ describe('round 7: the held event goes AT its until, not at the next 60 s tick',
       await vi.advanceTimersByTimeAsync(2_000)
     })
     expect(capChip(r.container), 'gone at until + 1 s, before the next tick').toBeNull()
-    expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.stale', { time: wxStampLabel(NOW_S + 90 - 30 * 60) }))
+    expect(pcaRow(r.container).textContent).toContain(t('map.layer.pca.stale', { time: zoneStamp(NOW_S + 90 - 30 * 60) }))
   })
 })
 

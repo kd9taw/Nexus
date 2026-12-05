@@ -4,11 +4,22 @@
 // starts the follow, the state it reports, the one Stop it answers to (the same stopSatTrack a pass
 // does), and the EME window with line 2's station. The pointing itself is the backend's
 // (`run_moon_track`, tested in src-tauri against a rotctld socket).
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { RotorPane } from './RotorPane'
 import { t } from '../../i18n'
 import type { CallBearing, MoonStatus, MoonTrack, RotatorState } from '../../types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -109,7 +120,7 @@ describe('the Moon on the Rotor pane', () => {
     await waitFor(
       () =>
         expect(
-          screen.queryByText(t('rotor.pane.moon.window.next', { call: 'EC1DD', start: '09:10', end: '13:40' })),
+          screen.queryByText(t('rotor.pane.moon.window.next', { call: 'EC1DD', time: '09:10–13:40 UTC · 09:10–13:40 local' })),
         ).not.toBeNull(),
       { timeout: 6_000 },
     )

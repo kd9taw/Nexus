@@ -5,12 +5,23 @@
 // line only when a contest on the picker starts within seven days and none runs; the Running button
 // saying plainly what it does on an FT mode; and the end checklist carrying the running log's missing
 // Cabrillo lines and the Summary.
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach, beforeAll, afterAll } from 'vitest'
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react'
 import { ContestView } from './ContestView'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 import type { FieldDayStatus } from '../types'
 import type { ContestWindow, FdRulesetDto } from '../api'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 let station: Record<string, unknown> = {}
 let windows: ContestWindow[] = []
@@ -123,7 +134,7 @@ describe('the quiet "this weekend" line', () => {
     windows = [inDays(3)]
     await openOn(null)
     const line = document.querySelector('.contest-soon')!
-    expect(line.textContent).toMatch(/^New York QSO Party this weekend: it starts [A-Z][a-z]{2} \d{1,2} \d{4}Z\. Set up…$/)
+    expect(line.textContent).toMatch(/^New York QSO Party this weekend: it starts [A-Z][a-z]{2} \d{1,2} \d\d:\d\d UTC · \d\d:\d\d local\. Set up…$/)
     fireEvent.click(screen.getByRole('button', { name: 'Set up…' }))
     await settle()
     // The setup opens on that contest.

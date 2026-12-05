@@ -8,8 +8,19 @@
 // - the slider never reaches before six hours ago or past the trace's newest reading;
 // - back to now restores now.
 // MapView is the REAL component; the clock is fixed; each canvas records its strokes.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { render, cleanup, act, fireEvent } from '@testing-library/react'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 vi.mock('../api', () => ({
   getAurora: vi.fn(async () => null),
@@ -22,7 +33,7 @@ vi.mock('../api', () => ({
 }))
 
 import { MapView } from './MapView'
-import { wxStampLabel } from '../propViz'
+import { zoneStamp } from '../features/zoneTime'
 import { bandRings, flareFootprint, type FlareNoaa } from '../flareNow'
 import { flareHafAt } from '../mapGeo'
 import { bandColor } from '../bandColors'
@@ -169,7 +180,7 @@ describe('the replay button', () => {
     const c = replayChip(r.container)!
     expect(c, 'no replay bar').not.toBeNull()
     expect(c.querySelector('.replay-chip-head')!.textContent).toBe(
-      t('map.replay.head', { time: wxStampLabel(PEAK_S), ago: '2h ago' }),
+      t('map.replay.head', { time: zoneStamp(PEAK_S), ago: '2h ago' }),
     )
     expect(c.textContent).toContain('REPLAY')
   })
@@ -188,7 +199,7 @@ describe('the replayed flare', () => {
       expect(hit, `${ring.band} ${ring.db} dB ring of the replayed M5 not stroked`).toBe(true)
     }
     const c = replayChip(r.container)!
-    expect(c.textContent).toContain(t('map.replay.flux', { cls: 'M5.0', time: '16:00Z' }))
+    expect(c.textContent).toContain(t('map.replay.flux', { cls: 'M5.0', time: '16:00 UTC · 16:00 local' }))
     expect(c.querySelector('[data-source]')!.getAttribute('data-source')).toBe('goes')
   })
 
