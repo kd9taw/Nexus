@@ -441,6 +441,7 @@ fn the_reports_board() -> (LogNeeds, Vec<NeedAlert>) {
             mode: "FT8".into(),
             freq_mhz: None,
             admitted_at: None,
+            rule: "",
             evidence: Some("decoded by YOUR radio on this band".into()),
             grid: None,
             us_state: None,

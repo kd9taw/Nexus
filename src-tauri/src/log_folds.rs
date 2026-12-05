@@ -2456,6 +2456,7 @@ mod tests {
             mode: "CW".into(),
             freq_mhz: None,
             admitted_at: None,
+            rule: "",
             evidence: None,
             grid: None,
             us_state: state.map(|s| (s.to_string(), propagation::StateSource::License)),

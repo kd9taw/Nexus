@@ -149,6 +149,9 @@ pub struct Heard {
     pub freq_mhz: Option<f64>,
     /// Unix seconds of the most recent admitting evidence (drives "N min ago").
     pub admitted_at: Option<i64>,
+    /// Which rule admitted the station ([`rule`]): the evidence's kind, where `evidence` is its
+    /// words. Set where the record is made.
+    pub rule: &'static str,
     /// Human evidence line: WHO heard/spotted this and from where — the board
     /// shows its work so the operator never has to wonder if a row is real.
     pub evidence: Option<String>,
@@ -162,6 +165,36 @@ pub struct Heard {
     /// ([`crate::iota::in_comment`]) or a callbook answer for exactly this call. Drives the
     /// NewIota need; any spelling, [`crate::iota::canonical`] reads it.
     pub iota: Option<String>,
+}
+
+/// Which rule put a station on the Needed board (and so on Pounce): a short fixed name, at most
+/// [`rule::MAX_LEN`] printable characters, carried on [`Heard::rule`] and [`NeedAlert::rule`].
+/// [`NeedAlert::evidence`] says the same in words for the operator; this is for a program, the
+/// Open Spotting Network trial's band-change record.
+pub mod rule {
+    /// The longest a rule's name may be.
+    pub const MAX_LEN: usize = 24;
+    /// Decoded by the operator's own radio on the band.
+    pub const DECODED_HERE: &str = "decodedHere";
+    /// Spotted on the DX cluster or the Reverse Beacon Network.
+    pub const CLUSTER: &str = "cluster";
+    /// Heard by receivers near the operator ([`super::heard_near_me`]).
+    pub const NEAR_RX: &str = "nearRx";
+    /// The operator's own signal reaches the station's area ([`super::workable_by_getting_out`]).
+    pub const GETS_OUT: &str = "getsOut";
+    /// A park or summit activation ([`super::activation_alert`]).
+    pub const ACTIVATION: &str = "activation";
+    /// On the operator's watch list ([`super::watched_alert`]).
+    pub const WATCHED: &str = "watched";
+    /// Every name above.
+    pub const ALL: [&str; 6] = [
+        DECODED_HERE,
+        CLUSTER,
+        NEAR_RX,
+        GETS_OUT,
+        ACTIVATION,
+        WATCHED,
+    ];
 }
 
 /// Where a station's US state came from, so the Needed board's STATE chip can say which.
@@ -220,6 +253,11 @@ pub struct NeedAlert {
     pub freq_mhz: Option<f64>,
     /// Unix seconds of the most recent admitting evidence.
     pub admitted_at: Option<i64>,
+    /// Which rule put the station on the board ([`rule`]), as a short fixed name: the Open
+    /// Spotting Network trial records it with a band change made from the row. Empty only on a
+    /// row no board shows (a bare [`score`]).
+    #[serde(default)]
+    pub rule: String,
     /// "heard by K9LC (EN52, {km:26.4}) + N9CO ({km:61.8})" / "spotted by K9IMM via RBN". A
     /// distance in it is a [`km_token`], which the UI writes in the operator's units.
     pub evidence: Option<String>,
@@ -318,6 +356,7 @@ pub fn heard_from_freq(call: &str, freq_mhz: f64, mode: &str) -> Option<Heard> {
         mode: mode.to_string(),
         freq_mhz: Some(freq_mhz),
         admitted_at: None, // the caller (cluster path) stamps these
+        rule: rule::CLUSTER,
         evidence: None,
         grid: None,     // cluster/RBN spots carry no grid
         us_state: None, // …nor a US state (needs a callsign lookup)
@@ -662,7 +701,8 @@ pub fn score_heard(
         tags,
         priority,
         headline,
-        admitted_at: None, // rank() fills from the Heard
+        admitted_at: None,   // rank() fills from the Heard
+        rule: String::new(), // rank() fills from the Heard
         evidence: None,
         // The operating-mode class for routing/badging. `rank` attaches the exact
         // frequency from the Heard (score is frequency-agnostic award logic).
@@ -728,6 +768,7 @@ pub fn rank(spots: &[Heard], needs: &dyn OperatorNeeds, slots: &AwardSlots) -> V
             .map(|mut a| {
                 a.freq_mhz = s.freq_mhz;
                 a.admitted_at = s.admitted_at;
+                a.rule = s.rule.to_string();
                 a.evidence = s.evidence.clone();
                 a.state_from = s.us_state.as_ref().map(|(_, from)| *from);
                 a.state = s.us_state.as_ref().map(|(state, _)| state.clone());
@@ -1001,6 +1042,7 @@ pub fn activation_alert(
         exact_mode: exact_mode(&heard),
         freq_mhz: None,
         admitted_at: None,
+        rule: String::new(), // set below
         evidence: None,
         grid_rarity: spot
             .grid
@@ -1019,6 +1061,7 @@ pub fn activation_alert(
     // The award's row names the scored mode itself where it names FT8, FT4 or RTTY; this row is
     // the class, as it always was.
     alert.mode = mode.label().to_string();
+    alert.rule = rule::ACTIVATION.to_string();
     // The row's state, when it has one, is the park's or the summit's, on the merged row as well.
     alert.state_from = state.map(|_| StateSource::Park);
     alert.state = state.map(str::to_string);
@@ -1127,6 +1170,7 @@ pub fn watched_alert(
         exact_mode: exact_mode(mode),
         freq_mhz: None,
         admitted_at: None,
+        rule: String::new(), // set below
         evidence: None,
         grid_rarity: grid.and_then(crate::gridrarity::grid_rarity),
         grid: grid.map(str::to_string),
@@ -1139,6 +1183,7 @@ pub fn watched_alert(
         county_need: None,
         iota: None,
     });
+    alert.rule = rule::WATCHED.to_string();
     mark_watched(&mut alert);
     alert
 }
@@ -1379,6 +1424,7 @@ pub fn heard_near_me(reports: &[PathSpot], me: (f64, f64)) -> Vec<Heard> {
                 mode: e.mode.unwrap_or_else(|| "FT8".to_string()),
                 freq_mhz: None, // reception geometry is band-level, not freq-precise
                 admitted_at: (e.latest > 0).then_some(e.latest),
+                rule: rule::NEAR_RX,
                 evidence: Some(ev),
                 grid: e.tx_grid,
                 us_state: None, // reception geometry carries no US state
@@ -1445,6 +1491,7 @@ pub fn workable_by_getting_out(reports: &[PathSpot], my_call: &str) -> Vec<Heard
                     mode: p.mode.clone().unwrap_or_else(|| "FT8".to_string()),
                     freq_mhz: None, // reception geometry is band-level, not freq-precise
                     admitted_at: Some(p.time),
+                    rule: rule::GETS_OUT,
                     evidence: Some(format!(
                         "your signal reaches their area (via {})",
                         p.rx_call
@@ -1503,6 +1550,7 @@ mod tests {
             mode: "CW".into(),
             freq_mhz: Some(14.025),
             admitted_at: None,
+            rule: "",
             evidence: None,
             grid: None,
             us_state: None,
@@ -1656,6 +1704,7 @@ mod tests {
             mode: "FT8".into(),
             freq_mhz: None,
             admitted_at: None,
+            rule: "",
             evidence: None,
             grid: None,
             us_state: None,
@@ -2406,6 +2455,78 @@ mod tests {
         assert_eq!(park.grid.as_deref(), Some("FN31"));
     }
 
+    /// Each place a Needed row is made names the rule that put it there, and a ranked row carries
+    /// its record's rule (the Open Spotting Network trial's band-change record reads it). Every
+    /// name is short, printable and distinct.
+    #[test]
+    fn every_row_source_names_its_rule() {
+        let path = |tx: &str, tx_grid: Option<&str>, rx: &str, rx_grid: &str| PathSpot {
+            time: 0,
+            tx_call: tx.into(),
+            tx_grid: tx_grid.map(Into::into),
+            rx_call: rx.into(),
+            rx_grid: Some(rx_grid.into()),
+            band: Band::from_label("20m").unwrap(),
+            mode: Some("FT8".into()),
+            snr: None,
+            freq_mhz: None,
+        };
+        let near = heard_near_me(
+            &[path("EA1ABC", None, "N9CO", "EN52")],
+            maidenhead_to_latlon("EN61").unwrap(),
+        );
+        assert_eq!(near[0].rule, rule::NEAR_RX);
+        let out = workable_by_getting_out(
+            &[
+                path("KD9TAW", None, "EA1RX", "IN80"),
+                path("EA5DX", Some("IM98"), "G0XYZ", "IO91"),
+            ],
+            "KD9TAW",
+        );
+        assert_eq!(out[0].rule, rule::GETS_OUT);
+        let spot = heard_from_freq("DL1XYZ", 14.074, "FT8").unwrap();
+        assert_eq!(spot.rule, rule::CLUSTER);
+
+        let n = LogNeeds::new();
+        let (z, g, st) = (HashSet::new(), HashSet::new(), HashSet::new());
+        let slots = slots(&z, &g, &st);
+        let ranked = rank(&[spot, near[0].clone()], &n, &slots);
+        let row = |call: &str| ranked.iter().find(|a| a.call == call).unwrap();
+        assert_eq!(
+            (row("DL1XYZ").rule.as_str(), row("EA1ABC").rule.as_str()),
+            (rule::CLUSTER, rule::NEAR_RX)
+        );
+        assert_eq!(
+            serde_json::to_value(row("EA1ABC")).unwrap()["rule"],
+            "nearRx",
+            "the board sees it"
+        );
+        let park = activation_alert(
+            &ota("POTA", "K-1234", "W1ABC", 14_250.0, "SSB"),
+            &n,
+            &slots,
+            true,
+            true,
+        )
+        .unwrap();
+        assert_eq!(park.rule, rule::ACTIVATION);
+        let watched = watched_alert("3Y0J", "20m", "CW", None, &n, &slots, true);
+        assert_eq!(watched.rule, rule::WATCHED);
+
+        let mut names = rule::ALL.to_vec();
+        for name in &names {
+            assert!(
+                !name.is_empty()
+                    && name.len() <= rule::MAX_LEN
+                    && name.bytes().all(|b| b.is_ascii_graphic()),
+                "{name}"
+            );
+        }
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), rule::ALL.len(), "distinct");
+    }
+
     /// A watched station the log has already worked still gets its row — the watch-list hit is
     /// the opportunity — and one that is also a need keeps its award, behind the watch tag.
     #[test]
@@ -2526,6 +2647,7 @@ mod tests {
             mode: "CW".into(),
             freq_mhz: Some(14.025),
             admitted_at: None,
+            rule: "",
             evidence: None,
             grid: None,
             us_state: None,
@@ -2568,6 +2690,7 @@ mod tests {
                 mode: "CW".into(),
                 freq_mhz: Some(14.025),
                 admitted_at: None,
+                rule: "",
                 evidence: None,
                 grid: None,
                 us_state: None,
@@ -2579,6 +2702,7 @@ mod tests {
                 mode: "FT8".into(),
                 freq_mhz: None,
                 admitted_at: None,
+                rule: "",
                 evidence: None,
                 grid: None,
                 us_state: None,
@@ -2658,6 +2782,7 @@ mod tests {
             mode: mode.into(),
             freq_mhz: Some(mhz),
             admitted_at: None,
+            rule: "",
             evidence: None,
             grid: None,
             us_state: None,
@@ -2685,6 +2810,7 @@ mod tests {
                 mode: "RTTY".into(),
                 freq_mhz: Some(14.085),
                 admitted_at: None,
+                rule: "",
                 evidence: None,
                 grid: None,
                 us_state: None,
@@ -2696,6 +2822,7 @@ mod tests {
                 mode: "FT8".into(),
                 freq_mhz: Some(14.074),
                 admitted_at: None,
+                rule: "",
                 evidence: None,
                 grid: None,
                 us_state: None,
@@ -4200,6 +4327,7 @@ mod tests {
             mode: "SSB".into(),
             freq_mhz: Some(14.250),
             admitted_at: None,
+            rule: "",
             evidence: None,
             grid: None,
             us_state: Some(("VT".into(), StateSource::License)),
@@ -4238,6 +4366,7 @@ mod tests {
             exact_mode: None,
             freq_mhz: Some(14.160),
             admitted_at: None,
+            rule: String::new(),
             evidence: None,
             grid_rarity: None,
             grid: None,
@@ -4290,6 +4419,7 @@ mod tests {
                 tags,
                 freq_mhz: None,
                 admitted_at: None,
+                rule: String::new(),
                 evidence: None,
                 grid_rarity: None,
                 grid: None,
