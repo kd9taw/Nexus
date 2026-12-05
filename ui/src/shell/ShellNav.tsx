@@ -421,8 +421,10 @@ export function AreaNav() {
   const here = areaOf(c.view)
   const openArea = menus.open ? areas.find((a) => a.id === menus.open!.area) : undefined
   const openItems = openArea ? orderedSections(openArea, saved).filter(isOn) : []
+  // THE TABS' DESCRIPTIONS OPEN BELOW THEM AND LET THE POINTER THROUGH (#627): opened to the side, one covered the
+  // tab beside it, and a tooltip that stays open under the pointer caught the move to that tab.
   return (
-    <TooltipProvider>
+    <TooltipProvider passThrough>
       <nav className="shell-areas" aria-label={t('frame.areas.aria')}>
         {areas.map((area) => {
           const target = sectionToOpen(area, saved, last, isOn)
@@ -483,7 +485,7 @@ export function AreaNav() {
           return hasMenu ? (
             button
           ) : (
-            <Tooltip key={area.id} content={title}>
+            <Tooltip key={area.id} side="bottom" content={title}>
               {button}
             </Tooltip>
           )
@@ -529,15 +531,16 @@ export function SectionNav({ over }: { over?: ReactNode }) {
   const clubBoardOn = c.fdActive && c.onClubBoard != null
   // Under the edit bar a tab keeps its box and is otherwise not there: unseen, unfocusable, not announced.
   const unseen = over ? { tabIndex: -1, 'aria-hidden': true, disabled: true, style: { visibility: 'hidden' as const } } : {}
+  // Below the tab and letting the pointer through, as the areas' (AreaNav).
   return (
-    <TooltipProvider>
+    <TooltipProvider passThrough>
       <nav className="shell-sections" data-fit-content="" aria-label={t('frame.sections.aria', { area: areaLabel(area) })} data-editing={over ? '' : undefined}>
         {sections.filter(isOn).map((view) => {
           const { label, title } = sectionWords(view, c.contest)
           const active = view === c.view
           return (
             <Fragment key={view}>
-              <Tooltip content={title}>
+              <Tooltip side="bottom" content={title}>
                 <button
                   type="button"
                   {...drag.props(view)}
@@ -561,7 +564,7 @@ export function SectionNav({ over }: { over?: ReactNode }) {
                   re-flowed the row on a narrow window, and the row's Stop TX moved a line while
                   the operator was on the very screen that holds the switch. */}
               {view === 'fieldDay' && (
-                <Tooltip content={clubBoardOn ? t('nav.fdClub.title') : t('frame.clubBoard.off')}>
+                <Tooltip side="bottom" content={clubBoardOn ? t('nav.fdClub.title') : t('frame.clubBoard.off')}>
                   <button
                     type="button"
                     className={`shell-section shell-section-window${clubBoardOn ? '' : ' unavailable'}`}
