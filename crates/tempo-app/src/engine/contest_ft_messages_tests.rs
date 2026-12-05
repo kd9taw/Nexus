@@ -23,6 +23,9 @@ use crate::test_util::StoredLog;
 /// An operator's own contest in the WSJT-X contest messages its exchange matches, through the
 /// cockpit's verbs.
 mod custom_contest;
+/// An operator's own contest of an RST and a grid, in the standard messages: each contact in the
+/// contest log with its frequency and reports.
+mod custom_rst_grid;
 /// A station already in the contest's log, worked again on FT8: logged a dupe, worth nothing.
 mod picked_dupe;
 /// The contest's Running stops after each contact until the operator calls CQ again.

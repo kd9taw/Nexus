@@ -21440,6 +21440,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
             station.set_messages(FtMessages::for_contest(ruleset, air_mode), *running);
             station.set_wsjtx_field_day(FtMessages::wsjtx_field_day(ruleset, air_mode));
         }
+        // ⭐ The dial and the on-air frequency, which the fresh station above was built without:
+        // only a QSY, a radio switch or a Save stamped them, so a contest worked where the rig
+        // already sat logged every contact with no frequency — its Cabrillo QSO lines at the band
+        // edge (`14000`) and its rows merged into the Logbook with no FREQ.
+        self.sync_fd_band();
         // Restore the durable FD journal into the fresh station — entering Field
         // Day used to build an EMPTY log, so a restart (or a run↔S&P toggle)
         // mid-event dropped every contact and the next exit flush overwrote the
@@ -37844,6 +37849,13 @@ contact yourself."
         let mut fd_logged = false;
         // Hound: TX frequency to adopt for the R+report (the Fox's freq).
         let mut hound_move_tx: Option<f32> = None;
+        // The contest's sequencer logs its contacts below: stamp the log with the dial and the
+        // on-air frequency as they are now, as a contact logged by hand is (`fd_log_contact`) and
+        // as the general log stamps its own. The TX audio offset moves with every click on the
+        // waterfall and no QSY follows it.
+        if matches!(self.mode, Mode::FieldDay { .. }) {
+            self.sync_fd_band();
+        }
         match &mut self.mode {
             Mode::Chat => {}
             Mode::Qso { station, .. } => {
