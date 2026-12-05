@@ -137,7 +137,7 @@ describe('on Windows', () => {
     fireEvent.click(allow()!)
     await waitFor(() =>
       expect(stateLine()).toBe(
-        "Nexus's club sync rules are in Windows Firewall for Private and Public networks: TCP 42073, UDP 42074 and TCP 7373.",
+        "Nexus's club sync rules are in Windows Firewall for Private and Public networks: TCP 42073, UDP 42074 and TCP 7373. They let any computer in, public Wi-Fi included, and stay until you press Remove Nexus's firewall rules.",
       ),
     )
     expect(api.get('clubFirewallPress').mock.calls).toEqual([['allow']])

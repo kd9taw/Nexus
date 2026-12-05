@@ -437,10 +437,12 @@ a club sync worked.*
   before you send it in. Every laptop in the club must run the same Nexus
   release: an older one is turned away when it joins, and told to update.
 
-Hosting is the one time Nexus listens beyond the local computer, and only
-while the toggle is on. There is no join password — a club site LAN is
-trusted; the connection can only carry log rows, never key a transmitter or
-change a setting. The N3FJP/N1MM pushes above keep working alongside if you
+Hosting listens only while the toggle is on, but then anyone who can reach
+this computer can connect to it, on any network it is on, not only the club's:
+a hotel or campground Wi-Fi included. There is no join password, so anyone who
+reaches it can join and add contacts to the club log; the connection can only
+carry log rows, never key a transmitter or change a setting. Turn hosting off
+when you are not at a club site. The N3FJP/N1MM pushes above keep working alongside if you
 want both.
 
 **Any contest on the picker, with two exceptions.** The club log runs the
@@ -471,6 +473,8 @@ Before any club event:
   you change it). They are named "Nexus club sync - …". The line beside the
   button says whether they are in place; a second press, or a changed Host
   port, replaces them, and **Remove Nexus's firewall rules** takes them out.
+  The rules let any computer in, on Private and Public networks, and they stay
+  until you remove them.
   With Windows Firewall off there is nothing to allow, and club sync works as
   it is. If Windows itself blocks Nexus, which is what a Cancel at its own
   question leaves (and a block wins over any allow), or blocks every incoming
@@ -494,7 +498,9 @@ Before any club event:
 
 Turn on **Spectator scoreboard** (Settings ▸ Contesting ▸ Field Day Club Sync)
 and any browser on the site network can show the club's board: a TV or a
-projector with nothing installed. The Settings row shows the address to open. The
+projector with nothing installed. While it is on, anyone who can reach this
+computer can open the board, on any network it is on, so turn it off when you
+are not at a club site. The Settings row shows the address to open. The
 board is made to be read from across a room, at 1080p and at 4K:
 
 - the **claimed score**, made the contest's own way (QSO points times the power

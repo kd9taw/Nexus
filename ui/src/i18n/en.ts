@@ -6857,7 +6857,7 @@ export const EN = {
 
   'settings.fdClub.legend': 'Field Day Club Sync',
   'settings.fdClub.host.label': 'Host a club event',
-  'settings.fdClub.host.hint': 'Merges every position\'s contacts into one club log on this PC — and opens a port on your local network (the only time Nexus listens beyond this computer).',
+  'settings.fdClub.host.hint': 'Merges every position\'s contacts into one club log on this PC. While it is on, anyone who can reach this computer can connect to it, on any network it is on, public Wi-Fi included. Turn it off when you are not at a club site.',
   'settings.fdClub.firewall.hint': 'A club event uses TCP {{host}} (the Host port), UDP {{search}} (Find club events) and TCP {{board}} (the club TV scoreboard). A firewall that is on must let Nexus in on them.',
   // Windows only: the button that adds Nexus's own three rules through one administrator prompt,
   // and the lines that say where they stand (`features/clubFirewall.ts`).
@@ -6867,9 +6867,9 @@ export const EN = {
   'settings.fdClub.firewall.busy': 'Waiting for Windows…',
   'settings.fdClub.firewall.unread': 'Nexus could not read Windows Firewall on this laptop.',
   'settings.fdClub.firewall.off': 'Windows Firewall is off on this laptop for Private and Public networks, so there is nothing to allow.',
-  'settings.fdClub.firewall.missing': 'Nexus has no club sync rule in Windows Firewall on this laptop yet.',
+  'settings.fdClub.firewall.missing': 'Nexus has no club sync rule in Windows Firewall on this laptop yet. The rules let any computer in, on Private and Public networks (public Wi-Fi included), and they stay until you remove them.',
   'settings.fdClub.firewall.stale': 'Nexus\'s club sync rules in Windows Firewall are out of date (made for another port, or another copy of Nexus). Press Allow Nexus through Windows Firewall again.',
-  'settings.fdClub.firewall.inPlace': 'Nexus\'s club sync rules are in Windows Firewall for Private and Public networks: TCP {{host}}, UDP {{search}} and TCP {{board}}.',
+  'settings.fdClub.firewall.inPlace': 'Nexus\'s club sync rules are in Windows Firewall for Private and Public networks: TCP {{host}}, UDP {{search}} and TCP {{board}}. They let any computer in, public Wi-Fi included, and stay until you press Remove Nexus\'s firewall rules.',
   'settings.fdClub.firewall.blocked.private': 'Windows also blocks Nexus on Private networks with a rule of its own (what Cancel at its question leaves), and a block wins over every allow. Delete it in Windows Defender Firewall ▸ Advanced settings ▸ Inbound Rules: the Nexus rules with a block sign.',
   'settings.fdClub.firewall.blocked.public': 'Windows also blocks Nexus on Public networks with a rule of its own (what Cancel at its question leaves), and a block wins over every allow. Delete it in Windows Defender Firewall ▸ Advanced settings ▸ Inbound Rules: the Nexus rules with a block sign.',
   'settings.fdClub.firewall.blocked.both': 'Windows also blocks Nexus on Private and Public networks with rules of its own (what Cancel at its question leaves), and a block wins over every allow. Delete them in Windows Defender Firewall ▸ Advanced settings ▸ Inbound Rules: the Nexus rules with a block sign.',
@@ -6883,7 +6883,7 @@ export const EN = {
   'settings.fdClub.firewall.press.path': 'Nexus cannot name its own program in a rule from the folder it runs from (a % in its name, or a character Windows\' command line would misread). Allow Nexus by hand under Windows Security ▸ Firewall & network protection ▸ Allow an app through firewall, on Private and Public networks.',
   'settings.fdClub.firewall.press.port': 'A rule cannot name port 0: set the Host port and the scoreboard\'s port first.',
   'settings.fdClub.firewall.press.failed': 'Nexus could not ask Windows: {{detail}}',
-  'settings.fdClub.host.note': 'Positions on this network can now find and join this event. There is no join password — a club site LAN is trusted, and anyone on it could add rows to the club log, which you will see. If this PC dies, enable hosting on any other position: everyone re-joins and nothing is lost.',
+  'settings.fdClub.host.note': 'Positions on this network can now find and join this event. There is no join password: anyone who can reach this computer, on any network it is on, can join and add contacts to the club log, which you will see. If this PC dies, enable hosting on any other position: everyone re-joins and nothing is lost.',
   'settings.fdClub.host.aria.enable': 'Enable club event hosting',
   'settings.fdClub.host.aria.disable': 'Disable club event hosting',
   'settings.fdClub.eventName.label': 'Event name',
@@ -6923,7 +6923,7 @@ export const EN = {
   'settings.connectWeb.hint':
     'Serves the full Conditions view — the map with every layer, the panes, live openings — read-only, to any browser on your network: a shack TV, a tablet, a phone. Nothing can be changed from it.',
   'settings.connectWeb.exposes':
-    'While this is on, anyone on your network can see your callsign, grid square and the propagation picture — including the callsigns of stations heard and spotted. Your log, your needs board and the frequency you are on are never sent.',
+    'While this is on, anyone who can reach this computer, on any network it is on (public Wi-Fi included), can see your callsign, grid square and the propagation picture — including the callsigns of stations heard and spotted. Your log, your needs board and the frequency you are on are never sent. Turn it off when you take this computer away from home.',
   'settings.connectWeb.aria.enable': 'Serve Conditions on the local network',
   'settings.connectWeb.aria.disable': 'Stop serving Conditions on the local network',
   'settings.connectWeb.port.label': 'Port',
@@ -6932,7 +6932,7 @@ export const EN = {
   'settings.connectWeb.url.copy': 'Copy',
   'settings.connectWeb.url.pending': 'Starting…',
   'settings.fdBoard.label': 'Spectator scoreboard',
-  'settings.fdBoard.hint': 'Serves a read-only scoreboard page for a TV or projector on this network — nothing to install on the TV, and viewers can only look. The first enable may pop a Windows Firewall prompt; allow it or viewers see nothing.',
+  'settings.fdBoard.hint': 'Serves a read-only scoreboard page for a TV or projector — nothing to install on the TV, and viewers can only look. While it is on, anyone who can reach this computer can open the page, on any network it is on, public Wi-Fi included. Turn it off when you are not at a club site. The first enable may pop a Windows Firewall prompt; allow it or viewers see nothing.',
   'settings.fdBoard.aria.enable': 'Enable the spectator scoreboard',
   'settings.fdBoard.aria.disable': 'Disable the spectator scoreboard',
   'settings.fdBoard.port.label': 'Board port',
