@@ -29,7 +29,7 @@ use crate::civ::broker::CivDaemon;
 use crate::civ::commands::IcomModel;
 use crate::civ::engine::tests_support::{FakeRadio, Regs};
 use crate::civ::frame::{bcd_to_freq, Frame, CONTROLLER};
-use crate::rig::remote_tests::{retuning_peer, Peer};
+use crate::rig::remote_tests::{retuning_peer, Peer, PEER_CLOSES, PEER_RESETS};
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -594,6 +594,12 @@ struct Vfos {
     split_read_delay_ms: u64,
     /// The split read (`s`) never answered at all, everything else answered as ever.
     split_read_silent: bool,
+    /// The split read (`s`) answered with its flag line alone, this many ms late, and no VFO line.
+    split_read_flag_only_ms: Option<u64>,
+    /// The split read (`s`) closes the connection (`"close"`) or resets it (`"reset"`), once.
+    split_read_cut: Option<&'static str>,
+    /// This many dial reads (`f`) never answered, everything else answered as ever.
+    f_silent: u32,
     /// `\dump_caps` says the split can be read natively (`SplitDetect::Native`); otherwise it is
     /// answered `RPRT -1` and the split read is not trusted.
     split_read_native: bool,
@@ -721,6 +727,15 @@ fn hamlib_bench_on(engine: Arc<Mutex<Engine>>, dial: u64, own_split: Option<u64>
                 Some(format!("{}\nVFOB\n", u8::from(v.split)))
             }
             "s" if v.split_read_silent => Some(String::new()),
+            "s" if v.split_read_cut.is_some() => match v.split_read_cut.take() {
+                Some("reset") => Some(PEER_RESETS.to_string()),
+                _ => Some(PEER_CLOSES.to_string()),
+            },
+            "s" if v.split_read_flag_only_ms.is_some() => {
+                let ms = v.split_read_flag_only_ms.unwrap_or(0);
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                Some(format!("{}\n", u8::from(v.split)))
+            }
             "s" if v.split_read_no_answer => Some("RPRT -5\n".to_string()),
             "s" if v.split_read_rprt.is_some() => {
                 Some(format!("RPRT {}\n", v.split_read_rprt.unwrap_or(-5)))
@@ -736,6 +751,10 @@ fn hamlib_bench_on(engine: Arc<Mutex<Engine>>, dial: u64, own_split: Option<u64>
                 Some("RPRT -9\n".to_string())
             }
             "i" => Some(format!("{}\n", v.b)),
+            "f" if v.f_silent > 0 => {
+                v.f_silent -= 1;
+                Some(String::new())
+            }
             "f" => {
                 if let Some(k) = v.knob.pop() {
                     radio.dial = k;
@@ -6145,29 +6164,42 @@ fn fake_it_slot_split_step_reads_only_on_the_digital_screens() {
     }
 }
 
-/// ⛔ A NEW CONNECTION FORGETS FAKE IT'S SPLIT READ, as WSJT-X forgets the split it saw and asks
-/// again when it reopens its rig (`TransceiverBase.cpp:264-265`, `HamlibTransceiver.cpp:651`).
-/// A split read on, then the connection dropped: nothing is held against the next connection,
-/// and its key reads again (off now) and keys. A link that could not answer the read, then
-/// dropped: the next connection asks again.
+/// ⛔ ONLY THE OPERATOR RECONNECTING THE RADIO, OR ANOTHER RADIO, FORGETS A SPLIT FAKE IT LAST READ
+/// ON. A dropped connection keeps it: the next connection's read gets no answer, and the key is
+/// still refused, until a read answers off. The loop reopening the same radio by itself (a silent
+/// link) keeps it too; a saved change to the radio's connection, Test CAT and another radio model
+/// start without it. A link that could not answer the read, then dropped: the next connection asks
+/// again, as WSJT-X asks again when it reopens its rig (`HamlibTransceiver.cpp:651`).
 #[test]
-fn a_new_connection_forgets_fake_its_split_read() {
+fn only_an_operator_reconnect_or_another_radio_forgets_fake_its_split_read_on() {
     let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
     let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
     assert!(
         b.rig.fake_it_split_reads_on(),
         "premise: the split reads on"
     );
-    assert!(b.rig.split_reads_on, "premise: held");
     b.rig.reconnect_for_test();
-    assert!(!b.rig.split_reads_on, "the read on outlived the connection");
-    b.radio.vfos.lock().unwrap().split = false;
+    assert!(
+        b.rig.split_reads_on,
+        "a dropped connection forgot the split read on"
+    );
+    b.radio.vfos.lock().unwrap().split_read_rprt = Some(-5);
     let before = b.radio.sent().len();
     assert!(
-        !b.rig.fake_it_split_reads_on(),
-        "refused on the new connection"
+        b.rig.fake_it_split_reads_on(),
+        "keyed on the new connection with the read unanswered"
     );
     assert_eq!(b.radio.sent()[before..], ["s ?"], "not read again");
+    {
+        let mut v = b.radio.vfos.lock().unwrap();
+        v.split_read_rprt = None;
+        v.split = false;
+    }
+    assert!(
+        !b.rig.fake_it_split_reads_on(),
+        "refused after a read answered off"
+    );
+    assert!(!b.rig.split_reads_on, "a read of off kept the on");
 
     b.rig.reconnect_for_test();
     b.radio.vfos.lock().unwrap().split_read_rprt = Some(-5);
@@ -6196,6 +6228,53 @@ fn a_new_connection_forgets_fake_its_split_read() {
         ["s ?"],
         "not asked on the new connection"
     );
+
+    for (what, keeps) in [
+        ("the loop reopening a silent link", true),
+        ("a saved baud change", false),
+        ("Test CAT", false),
+        ("another radio model", false),
+    ] {
+        let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+        let _ = b.ticks(5);
+        assert!(
+            b.rig.fake_it_split_reads_on(),
+            "{what}: premise: the split reads on"
+        );
+        assert!(b.rig.split_reads() > 0, "{what}: premise: read");
+        match what {
+            "the loop reopening a silent link" => {
+                b.state.cat_ok = Some(false);
+                b.state.cat_dead_probes = CAT_DEAD_PROBES_BEFORE_REBUILD;
+                b.state.cat_rebuild_at = 0.0;
+            }
+            "a saved baud change" => save_settings(&mut b, |s| s.baud = 19_200),
+            "Test CAT" => {
+                b.engine.lock().unwrap().hold_cat_port();
+                let _ = b.ticks(1);
+                assert!(
+                    !b.rig.has_control(),
+                    "{what}: premise: the port handed over"
+                );
+                b.engine.lock().unwrap().release_cat_port();
+            }
+            _ => save_settings(&mut b, |s| s.rig_model = 1035),
+        }
+        let address = b.radio.peer.address.clone();
+        let _ = b.ticks_reopening(1, &address);
+        assert!(
+            b.rig.has_control() && b.rig.split_reads() == 0,
+            "{what}: premise: a new link"
+        );
+        assert_eq!(b.rig.split_reads_on, keeps, "{what}: the split read on");
+        b.radio.vfos.lock().unwrap().split_read_rprt = Some(-5);
+        assert_eq!(
+            b.rig.fake_it_split_reads_on(),
+            keeps,
+            "{what}: refused with the read unanswered"
+        );
+    }
 }
 
 /// ⛔ A CLUSTER SPLIT-ON-WORK OWNS VFO B, AND FAKE IT LEAVES IT ON. Fake It on 12 m with a spot's
@@ -6605,4 +6684,190 @@ fn fake_it_split_read_waits_for_a_quiet_tick_after_the_poll() {
         split_read_due(&b, now, lead),
         "not due again with nothing owed"
     );
+}
+
+/// ⛔ A SPLIT LAST READ ON OUTLIVES A DIAL POLL THAT GETS NO ANSWER. A link slow enough to miss the
+/// split read misses the dial poll too, and the poll's miss drops the connection: that drop must not
+/// forget the on, or the next read that gets no answer keys out of VFO B. Fake It on 12 m, the radio
+/// in its 10 m split: the over is refused; then the split read and one dial poll get no answer in
+/// time, and the operator calls CQ again: nothing keys.
+#[test]
+fn fake_it_a_split_read_on_then_a_timed_out_poll_and_read_keys_nothing() {
+    for how in SPLIT_READ_TIMEOUTS {
+        let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+        let _ = b.ticks(1_500);
+        assert!(
+            !b.engine.lock().unwrap().tx_enabled(),
+            "{how}: premise: the first over refused"
+        );
+        assert!(b.rig.split_reads_on, "{how}: premise: read on");
+        time_out_split_reads(&mut b, how);
+        b.radio.vfos.lock().unwrap().f_silent = 1;
+        let drops = b.rig.connection_drops();
+        b.call_cq_now();
+        let _ = b.ticks(1_500);
+        assert_eq!(
+            b.radio.vfos.lock().unwrap().f_silent,
+            0,
+            "{how}: premise: a dial poll got no answer"
+        );
+        assert!(
+            b.rig.connection_drops() > drops,
+            "{how}: premise: the connection dropped"
+        );
+        let at = b.radio.vfos.lock().unwrap().tx_at_key.clone();
+        assert!(
+            at.is_empty(),
+            "{how}: keyed with the radio's split last read on, at {at:?}"
+        );
+        assert!(
+            b.rig.split_reads_on,
+            "{how}: the split read on was forgotten"
+        );
+    }
+}
+
+/// A split read that never went out (answers to late keys still owed ahead of it, past its
+/// deadline) asked the radio nothing: it decides as the split was last seen, refusing when that was
+/// on, and neither marks the link unreadable nor settles the split, so the next read asks.
+#[test]
+fn fake_it_a_split_read_behind_owed_answers_learns_nothing() {
+    for on in [false, true] {
+        let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, on.then_some(STALE_10M_VFO_B));
+        assert_eq!(b.rig.fake_it_split_reads_on(), on, "on {on}: premise");
+        b.rig.split_off_confirmed = false;
+        b.rig.set_owed_answers_for_test(1);
+        let before = b.radio.sent().len();
+        let refused = b.rig.fake_it_read_split();
+        assert!(
+            b.radio.sent()[before..].is_empty(),
+            "on {on}: premise: nothing asked"
+        );
+        assert_eq!(refused, on, "on {on}: not decided as last seen");
+        assert_eq!(b.rig.split_reads_on, on, "on {on}: the last seen");
+        assert!(
+            !b.rig.split_unreadable,
+            "on {on}: marked unreadable with nothing asked"
+        );
+        assert!(
+            !b.rig.split_off_confirmed,
+            "on {on}: settled off with nothing asked"
+        );
+        b.rig.set_owed_answers_for_test(0);
+        let before = b.radio.sent().len();
+        assert_eq!(b.rig.fake_it_read_split(), on, "on {on}: the next read");
+        assert_eq!(
+            b.radio.sent()[before..],
+            ["s ?"],
+            "on {on}: not asked again"
+        );
+    }
+}
+
+/// A connection closed or reset under the split read is no answer about the split: a split last
+/// seen on still refuses, last seen off keys, the link is not marked unreadable, and the next
+/// connection asks again.
+#[test]
+fn fake_it_a_connection_closed_or_reset_under_the_split_read() {
+    for cut in ["close", "reset"] {
+        for on in [false, true] {
+            let what = format!("{cut}, last seen on {on}");
+            let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+            let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, on.then_some(STALE_10M_VFO_B));
+            assert_eq!(b.rig.fake_it_split_reads_on(), on, "{what}: premise");
+            b.rig.split_off_confirmed = false;
+            b.radio.vfos.lock().unwrap().split_read_cut = Some(cut);
+            let drops = b.rig.connection_drops();
+            let refused = b.rig.fake_it_read_split();
+            assert!(
+                b.rig.connection_drops() > drops,
+                "{what}: premise: the connection went"
+            );
+            assert_eq!(refused, on, "{what}: not decided as last seen");
+            assert_eq!(b.rig.split_reads_on, on, "{what}: the last seen");
+            assert!(
+                !b.rig.split_unreadable,
+                "{what}: marked unreadable on a lost connection"
+            );
+            let before = b.radio.sent().len();
+            assert_eq!(b.rig.fake_it_read_split(), on, "{what}: the next read");
+            assert_eq!(
+                b.radio.sent()[before..],
+                ["s ?"],
+                "{what}: not asked on the next connection"
+            );
+        }
+    }
+}
+
+/// While a split last seen on goes unanswered, every over is refused and the split is asked once
+/// a receive period, the read at a key included, not on every poll: each unanswered read holds the
+/// loop for a deadline and a reconnect. Then the radio's SPLIT is turned off and the read answers:
+/// the next over keys, from 12 m.
+#[test]
+fn fake_it_a_split_last_seen_on_and_unanswered_is_asked_once_a_period() {
+    let engine = cq_engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+    let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+    let _ = b.ticks(1_500);
+    assert!(
+        !b.engine.lock().unwrap().tx_enabled(),
+        "premise: the first over refused"
+    );
+    assert!(b.rig.split_reads_on, "premise: read on");
+    time_out_split_reads(&mut b, "never answered");
+    while b.t.rem_euclid(15_000.0) >= 20.0 {
+        let _ = b.ticks(1);
+    }
+    let mut asked = 0;
+    for period in 0..4 {
+        b.call_cq_now();
+        let before = b.radio.sent().len();
+        let _ = b.ticks(750);
+        let reads = b.radio.sent()[before..]
+            .iter()
+            .filter(|l| *l == "s ?")
+            .count();
+        assert!(reads <= 1, "period {period}: split read {reads} times");
+        asked += reads;
+        let at = b.radio.vfos.lock().unwrap().tx_at_key.clone();
+        assert!(at.is_empty(), "period {period}: keyed at {at:?}");
+    }
+    assert!(asked >= 3, "asked in only {asked} of 4 periods");
+    {
+        let mut v = b.radio.vfos.lock().unwrap();
+        v.split_read_silent = false;
+        v.split = false;
+    }
+    b.call_cq_now();
+    let _ = b.ticks(1_500);
+    let at = b.radio.vfos.lock().unwrap().tx_at_key.clone();
+    assert!(
+        !at.is_empty()
+            && at
+                .iter()
+                .all(|hz| crate::rig::tuning::same_named_band(*hz, FT8_12M_DIAL)),
+        "not keyed on 12 m once the split read off: {at:?}"
+    );
+    assert!(
+        !b.rig.split_on_unanswered,
+        "still asking once a period after the read answered"
+    );
+}
+
+/// The split read's flag line in shortly before its deadline, the VFO line never: an answer, as when
+/// it comes earlier, not "no answer". It used to be no answer, and with nothing seen before, a radio
+/// that said its split was on was marked unreadable and keyed.
+#[test]
+fn fake_it_a_split_flag_in_just_before_the_deadline_is_an_answer() {
+    for on in [true, false] {
+        let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
+        let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, on.then_some(STALE_10M_VFO_B));
+        let deadline = b.rig.transport_deadline_ms();
+        b.radio.vfos.lock().unwrap().split_read_flag_only_ms = Some(deadline - 70);
+        assert_eq!(b.rig.fake_it_read_split(), on, "on {on}: the read");
+        assert!(!b.rig.split_unreadable, "on {on}: taken for no answer");
+        assert_eq!(b.rig.split_reads_on, on, "on {on}: the last seen");
+    }
 }

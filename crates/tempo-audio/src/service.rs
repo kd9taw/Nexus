@@ -5675,6 +5675,10 @@ struct RadioLoop {
     /// The heavy CAT poll (`Self::rig_poll_ticks`) after which Fake It last read the split while the
     /// radio received (`Self::split_off_due`): one read for each of those polls.
     split_read_poll: Option<u32>,
+    /// Fake It's split reads as last counted ([`Rig::split_reads`]), and the receive period
+    /// (`slot_index`) of the tick that first saw that count: while a split last seen on goes
+    /// unanswered ([`Rig::split_on_unanswered`]), one read a period (`Self::split_off_due`).
+    split_reads_seen: (u64, Option<u64>),
     /// The rig's OWN split state, observed while Nexus was not holding split, as
     /// `(split_on, tx_vfo, tx_freq_hz)` — what the teardown RESTORES, off the FT screens only and
     /// only on the dial's own band ([`Self::split_to_put_back`]).
@@ -6393,6 +6397,7 @@ impl RadioLoop {
             split_preset: None,
             split_off_seen: (false, 0),
             split_read_poll: None,
+            split_reads_seen: (0, None),
             rig_split_restore: None,
             rig_split_put_back: None,
             split_detect: None,
@@ -9279,6 +9284,12 @@ impl RadioLoop {
     /// the radio changes (`Rig::split_unreadable`, as WSJT-X's `split_query_works_ = false`,
     /// `:1152-1159`).
     ///
+    /// ⚠️ ONCE A RECEIVE PERIOD WHILE A SPLIT LAST SEEN ON GOES UNANSWERED
+    /// ([`Rig::split_on_unanswered`]): every over is refused meanwhile, and asking on every poll
+    /// held the loop for a deadline and a reconnect each time, so the dial, a Tune or a PTT press
+    /// waited behind it. A read at a key counts as the period's read. One read a period still sees
+    /// the SPLIT turned off before the next over.
+    ///
     /// Never on the poll's own tick, whose reads have already held the tick up: on the next quiet
     /// tick. Never closer to the next slot boundary than [`fake_it_split_read_lead_ms`], so a read
     /// that gets no answer is over (on a slow link, its daemon done with the radio too) before a
@@ -9318,6 +9329,8 @@ impl RadioLoop {
             && !self.audio_rig_split;
         fake_it_reads_split(eng)
             && self.split_read_poll != Some(self.rig_poll_ticks)
+            && !(rig.split_on_unanswered
+                && self.split_reads_seen.1 == Some(self.clock.slot_index(now)))
             && self.last_rig_poll < now
             && quiet
             && free
@@ -11477,8 +11490,19 @@ impl RadioLoop {
                     self.key_watch_until =
                         Some(self.key_watch_until.map_or(until, |u| u.max(until)));
                 }
+                // ⛔ SO DOES A SPLIT FAKE IT LAST READ ON (`Rig::split_reads_on`), unless the
+                // operator asked for this link: a CAT helper that died or a silent link reopened
+                // to the same radio with the same settings keeps refusing until a read answers,
+                // as any other drop of the connection does. A saved change, a Test CAT press and
+                // another radio start without it (Test CAT's port hold has already put in a `Rig`
+                // with no link, which holds nothing).
+                let split_seen_on = rig.split_reads_on
+                    && same_radio
+                    && !want.rig_differs(&self.applied)
+                    && !reprobe_req;
                 self.rig_asserted = false; // fresh rig: unclaimed caches make the retune re-assert this tick
                 *rig = new_rig;
+                rig.split_reads_on = split_seen_on;
                 // …and nothing known or owed about its VFO B's mode.
                 self.operator_split_mode = None;
                 self.operator_split_mode_owed = None;
@@ -18566,10 +18590,15 @@ impl RadioLoop {
         // ⭐ SPLIT OPERATION FAKE IT: THE RADIO'S SPLIT READ ON EVERY CAT POLL WHILE RECEIVING, as
         // WSJT-X's poll reads it (`Self::split_off_due`), so the next key goes by the latest read.
         // Read only, never written, as WSJT-X. Outside the engine lock, as the pre-set.
+        // A read at a key counts towards its receive period as one here does.
+        if rig.split_reads() != self.split_reads_seen.0 {
+            self.split_reads_seen = (rig.split_reads(), Some(self.clock.slot_index(now)));
+        }
         if !preset_ran && self.split_off_due(&eng, rig, now, lead_ms, reconnected) {
             drop(eng);
             self.split_read_poll = Some(self.rig_poll_ticks);
             rig.fake_it_read_split();
+            self.split_reads_seen = (rig.split_reads(), Some(self.clock.slot_index(now)));
             eng = engine_lock(engine);
             preset_ran = true;
         }

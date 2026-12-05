@@ -157,6 +157,11 @@ fn idle_position_refusal_preserves_uncertainty_from_an_earlier_write() {
     assert_eq!(*peer.lines.lock().unwrap(), ["f", "m", "t", "s"]);
 }
 
+/// A reply that closes the connection instead of answering ([`Peer`]).
+pub(crate) const PEER_CLOSES: &str = "\u{4}close";
+/// A reply that resets the connection instead of answering ([`Peer`]).
+pub(crate) const PEER_RESETS: &str = "\u{4}reset";
+
 pub(crate) struct Peer {
     pub(crate) address: String,
     pub(crate) lines: Arc<Mutex<Vec<String>>>,
@@ -199,6 +204,16 @@ impl Peer {
                             let answer = reply(line.trim_end());
                             // Only a COMPLETE command is consumed; a retry above keeps its half.
                             line.clear();
+                            // The connection closed under the command (the client reads EOF),
+                            // or reset (a close with no linger sends RST).
+                            if answer == PEER_CLOSES {
+                                break;
+                            }
+                            if answer == PEER_RESETS {
+                                let _ = socket2::SockRef::from(socket.get_ref())
+                                    .set_linger(Some(Duration::ZERO));
+                                break;
+                            }
                             if socket.get_mut().write_all(answer.as_bytes()).is_err() {
                                 break;
                             }

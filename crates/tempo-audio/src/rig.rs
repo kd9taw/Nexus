@@ -761,16 +761,33 @@ pub struct Rig {
     pub(crate) split_off_confirmed: bool,
     /// The last split read that answered ([`Self::fake_it_read_split`]) said ON: Fake It keys
     /// nothing, and a read that then fails keeps it so, as WSJT-X keeps the split it last saw.
-    /// Forgotten with the connection ([`Self::drop_connection`]), as WSJT-X forgets the split it
-    /// saw when it reopens its rig (`Transceiver/TransceiverBase.cpp:264-265`), but not by a drop
-    /// under a split read ([`Self::fake_it_read_split`]): a split seen on refuses until a read
-    /// answers.
+    ///
+    /// ⛔ ONLY A READ THAT ANSWERS OFF, THE OPERATOR RECONNECTING THE RADIO OR A CHANGE OF RADIO
+    /// FORGETS IT. No drop of the connection does ([`Self::drop_connection`]): a command that
+    /// fails or gets no answer in time, a connection closed or reset under a read, or the split
+    /// read's own drop. A link slow enough to miss the split read misses the dial poll too, and a
+    /// drop by that poll that forgot it let the next unanswered read key out of VFO B. A new
+    /// `Rig` starts without it; the radio loop carries it onto the `Rig` it opens again for the
+    /// same radio when the operator did not ask for it (a CAT helper that died, a silent link).
+    /// WSJT-X forgets the split it saw when it reopens its rig after any failure
+    /// (`Transceiver/TransceiverBase.cpp:264-265`); Nexus keeps it, so a split seen on refuses
+    /// until a read answers.
     pub(crate) split_reads_on: bool,
+    /// The last split read ([`Self::fake_it_read_split`]) got no answer while the split was last
+    /// seen on: every over is refused, and the radio loop asks only once a receive period
+    /// (`RadioLoop::split_off_due`) until a read answers, so the link stays free for the dial
+    /// poll and the keys.
+    pub(crate) split_on_unanswered: bool,
+    /// How many split reads Fake It has sent ([`Self::fake_it_read_split`]), at a key or while
+    /// receiving: the radio loop counts them against the receive period
+    /// ([`Self::split_on_unanswered`]).
+    split_reads: u64,
     /// This connection did not answer a split read (an `RPRT` code, or no answer in time), taken
     /// as off: Fake It does not ask it again, as WSJT-X's poll stops asking a rig that cannot
     /// report split (`split_query_works_ = false`, `Transceiver/HamlibTransceiver.cpp:1152-1159`)
     /// until it reopens it (`:651`). Forgotten when the connection is dropped by anything but that
-    /// read ([`Self::drop_connection`], [`Self::fake_it_read_split`]).
+    /// read ([`Self::drop_connection`], [`Self::fake_it_read_split`]): the split is then asked
+    /// again, which only ever refuses more.
     pub(crate) split_unreadable: bool,
     /// True when the CAT link is a NETWORK transport (rigctld → SmartSDR / remote radio), where a
     /// reply can legitimately take seconds. Serial rigs answer in milliseconds, so a serial link
@@ -1122,6 +1139,8 @@ impl Rig {
             split_confirmed: None,
             split_off_confirmed: false,
             split_reads_on: false,
+            split_on_unanswered: false,
+            split_reads: 0,
             split_unreadable: false,
             slow_transport: false,
             network_chain: false,
@@ -1374,11 +1393,11 @@ impl Rig {
         self.split_confirmed = None;
         self.connection_drops += 1;
         self.split_off_confirmed = false;
-        // Fake It's split read starts again on the next connection, as WSJT-X's state does when it
-        // reopens its rig (`Transceiver/TransceiverBase.cpp:264-265`,
-        // `Transceiver/HamlibTransceiver.cpp:651`), unless the drop came under a split read
-        // ([`Self::fake_it_read_split`] puts back what that read decides).
-        self.split_reads_on = false;
+        // A link that could not answer Fake It's split read is asked again on the next connection,
+        // as WSJT-X asks again when it reopens its rig (`Transceiver/HamlibTransceiver.cpp:651`),
+        // unless the drop came under that read ([`Self::fake_it_read_split`] puts it back).
+        // ⛔ A SPLIT LAST SEEN ON IS NOT FORGOTTEN HERE ([`Self::split_reads_on`]): no drop is the
+        // operator reconnecting the radio.
         self.split_unreadable = false;
     }
 
@@ -1387,6 +1406,12 @@ impl Rig {
     /// the first of them opened).
     pub(crate) fn connection_drops(&self) -> u64 {
         self.connection_drops
+    }
+
+    /// How many split reads Fake It has sent ([`Self::fake_it_read_split`]).
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn split_reads(&self) -> u64 {
+        self.split_reads
     }
 
     /// Whether answers to late key lines are still owed on this connection
@@ -1992,6 +2017,11 @@ impl Rig {
             // A read that must end by its deadline waits only for what is left of it.
             if end_by_deadline {
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
+                // The first line in and the deadline reached inside its straggler's window: the
+                // lines that did arrive, exactly as when that window ends first.
+                if left.is_zero() && tail_deadline.is_some() {
+                    break String::from_utf8_lossy(out).to_string();
+                }
                 if left.is_zero() {
                     return Err(too_late(out));
                 }
@@ -2054,6 +2084,9 @@ impl Rig {
                 break String::from_utf8_lossy(out).to_string();
             }
             if std::time::Instant::now() >= deadline {
+                if end_by_deadline && tail_deadline.is_some() {
+                    break String::from_utf8_lossy(out).to_string();
+                }
                 return Err(too_late(out));
             }
         };
@@ -2977,14 +3010,19 @@ impl Rig {
     ///   CAT poll: WSJT-X has already closed its rig on that "on" (a Fake It failure), and its
     ///   reopen asks again.
     ///
-    /// ⛔ A READ THAT GETS NO ANSWER IN TIME DROPS THE CONNECTION ([`Self::command_lines`]), AND
-    /// THAT DROP IS THE READ'S OWN, NOT A REOPEN: what the drop forgot is put back, so a split last
-    /// seen on still refuses and a link that does not answer the read is not asked again, through
-    /// the new connection the next command opens. Only a drop of the connection by anything else
-    /// (a command that fails, a reconnect) lets the split be asked again, and a change of radio,
-    /// which is a new `Rig`. A read whose connection was closed or could not be opened under it
-    /// decides as last seen and is asked again on the next connection, as a reopened WSJT-X rig is;
-    /// a split last seen on still refuses until a read answers.
+    /// ⛔ A SPLIT LAST SEEN ON REFUSES UNTIL A READ ANSWERS, through every drop of the connection
+    /// (a timed-out dial poll, a connection closed or reset, this read's own): only the operator
+    /// reconnecting the radio or a change of radio forgets it ([`Self::split_reads_on`]). While
+    /// it goes unanswered ([`Self::split_on_unanswered`]) the radio loop asks once a receive
+    /// period, and every key asks.
+    ///
+    /// A read that gets no answer in time drops the connection ([`Self::command_lines`]), and that
+    /// drop is the read's own, not a reopen: a link that does not answer the read is not asked
+    /// again, through the new connection the next command opens. Only a drop of the connection by
+    /// anything else (a command that fails, a reconnect) lets it be asked again, and a change of
+    /// radio, which is a new `Rig`. A read whose connection was closed or could not be opened
+    /// under it, or that never went out (answers to late keys still owed ahead of it, past its
+    /// deadline), is no answer about the split: it decides as last seen, and is asked again.
     ///
     /// ⛔ IT ENDS BY ITS DEADLINE ([`Self::command_ending_by`]'s strict form, for the two-line
     /// answer): the radio loop starts it no closer to a slot boundary than that, so a read that
@@ -3002,14 +3040,20 @@ impl Rig {
             return last_seen_on;
         }
         let drops = self.connection_drops;
+        self.split_reads += 1;
         let read = self.command_lines("s\n", None, None, 2, true, false);
         // The connection went under the read without Nexus giving up on it: closed, broken, or
         // never opened. Not an answer about the split, so the next connection asks.
         let lost =
             self.connection_drops != drops && read.as_ref().is_err_and(|e| !deadline_passed(e));
+        // The read never went out: every failure after the line is written drops the connection
+        // (`command_lines`), and one before it (answers to late keys still owed, past the read's
+        // deadline) does not. The radio was not asked, so nothing is learned about it.
+        let unsent = self.connection_drops == drops && read.is_err();
         match read.ok().as_deref().and_then(split_reply) {
             Some((on, _)) => {
                 self.split_reads_on = on;
+                self.split_on_unanswered = false;
                 self.split_off_confirmed = !on;
                 if on {
                     tempo_core::applog::info(
@@ -3020,10 +3064,11 @@ impl Rig {
                 on
             }
             None => {
-                // A drop under the read forgot it (`drop_connection`): a split seen on refuses
-                // until a read answers.
+                // A split seen on refuses until a read answers (and a split settled off since by
+                // a write the radio took is last seen off).
                 self.split_reads_on = last_seen_on;
-                if !last_seen_on && !lost {
+                self.split_on_unanswered = last_seen_on;
+                if !last_seen_on && !lost && !unsent {
                     self.split_unreadable = true;
                     self.split_off_confirmed = true;
                 }
@@ -3036,6 +3081,8 @@ impl Rig {
                             "on, asked again later"
                         } else if lost {
                             "off, the connection lost, asked again on the next"
+                        } else if unsent {
+                            "off, not asked behind answers still owed, asked again later"
                         } else {
                             "off, not asked again on this connection"
                         }
