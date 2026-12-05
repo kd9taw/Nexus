@@ -25,7 +25,7 @@
 //
 // The band and mode names, the frequencies and a spot's own words are not catalogue strings (BandStrip's
 // header says which and why); every other word comes from the catalogue, through keys the strip already has.
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { AppSnapshot, FieldDayStatus, NeedTag, RadioStatus, SpotRow } from '../types'
 import { bandLabelForMhz, bandRangeForLabel } from '../band'
@@ -36,6 +36,7 @@ import { BandPlanBar } from '../features/widgets/radio/BandPlanBar'
 import { bandPlanFor } from '../features/widgets/radio/bandPlan'
 import { useStationPlanLines } from '../features/widgets/radio/RadioWidgets'
 import { t } from '../i18n'
+import { useLocale } from '../i18n/useLocale'
 import { spotFlag } from './BandStrip'
 import { LEGEND_NEEDS, SpotLegend } from './SpotLegend'
 import { Menu } from './ui/Menu'
@@ -193,12 +194,21 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
   const [legend, setLegend] = useState(false)
   const legendBtn = useRef<HTMLButtonElement | null>(null)
 
+  // Every station of this band and mode, as the strip counted them: one outside what is drawn (CW zoomed to
+  // its segment, a station above it) stands at the edge it is beyond. Worked out again only when the spots or
+  // what colours them changed, not on each snapshot poll that renders the dial (#611): the feed keeps twenty
+  // minutes of spots, and each flag spells its tooltip out.
+  const drawn = markers && plan != null
+  const locale = useLocale()
+  const { onBand, flags } = useMemo(() => {
+    const onBand = drawn ? [...spots, ...(tciSpots ?? [])].filter((s) => s.mode === spotMode && s.band === band) : []
+    return { onBand, flags: onBand.map((s) => ({ s, ...spotFlag(s, { needByCall, typeByCall, marker }) })) }
+    // `locale`: the tooltips are spelled in it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawn, spots, tciSpots, spotMode, band, needByCall, typeByCall, marker, locale])
+
   if (!lines) return null
 
-  // Every station of this band and mode, as the strip counted them: one outside what is drawn (CW zoomed to
-  // its segment, a station above it) stands at the edge it is beyond.
-  const onBand = markers && plan ? [...spots, ...(tciSpots ?? [])].filter((s) => s.mode === spotMode && s.band === band) : []
-  const flags = onBand.map((s) => ({ s, ...spotFlag(s, { needByCall, typeByCall, marker }) }))
   const groups = plan ? groupMarkers(flags, (f) => Math.min(1, Math.max(0, (f.s.freqMhz - plan.lo) / (plan.hi - plan.lo))), width || UNMEASURED_PX) : []
   const act = (s: SpotRow) => {
     // ⛔ A program's spot only tunes: never the Work, whatever it names.

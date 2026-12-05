@@ -15,6 +15,10 @@
 //      filter chip, every column heading and the first rows must be held by each box that clips it, inside the
 //      window, and the topmost thing where it stands; nothing may scroll sideways; and scrolling the list must
 //      bring its last row on screen.
+//   2b. A LONG FEED (2400 spots, twenty minutes of a busy band) at the default size: the board opens with at most
+//      400 rows drawn (it draws the rest as they are scrolled to), and scrolling to the end, again and again, draws
+//      every row the head counts and brings the last one on screen. A board that draws every row at once is red
+//      here: two thousand rows redrawn on each poll starved the waterfall beside them (#611).
 //   3. THE CONTROL, run every time: the smallest window 120 px narrower, at the same floor, where the columns
 //      cannot fit. It must come back NOT on screen; if it does not, the check cannot fail and the probe says so.
 //
@@ -113,6 +117,36 @@ const REACH = `(async () => {
   const seen = r.top >= g.top - 0.5 && r.bottom <= g.bottom + 0.5 && r.bottom <= innerHeight + 0.5 && top != null && last.contains(top)
   grid.scrollTop = 0
   return seen
+})()`
+
+/** The long feed of step 2b, and the most rows its board may draw before it is scrolled. */
+const LONG_FEED = 2400
+const MAX_DRAWN_AT_OPEN = 400
+/** Scroll the list to its end until nothing more is drawn: the rows drawn as it opened, the rows drawn at the end,
+ *  the count in the head, and whether the last row is then on screen. */
+const SCROLL_ALL = `(async () => {
+  const grid = document.querySelector('main.spots-panel .sp-grid')
+  if (!grid) return null
+  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const atOpen = grid.querySelectorAll('.sp-row').length
+  let drawn = atOpen
+  for (let i = 0; i < 60; i++) {
+    grid.scrollTop = grid.scrollHeight
+    await frames()
+    await new Promise((r) => setTimeout(r, 50))
+    const now = grid.querySelectorAll('.sp-row').length
+    if (now === drawn && !grid.querySelector('.sp-more')) break
+    drawn = now
+  }
+  grid.scrollTop = grid.scrollHeight
+  await frames()
+  const rows = grid.querySelectorAll('.sp-row')
+  const last = rows[rows.length - 1]
+  const r = last.getBoundingClientRect()
+  const g = grid.getBoundingClientRect()
+  const top = document.elementFromPoint(r.left + Math.min(r.width, g.width) / 4, r.top + r.height / 2)
+  const reach = r.top >= g.top - 0.5 && r.bottom <= g.bottom + 0.5 && r.bottom <= innerHeight + 0.5 && top != null && last.contains(top)
+  return { atOpen, drawn: rows.length, counted: Number(document.querySelector('main.spots-panel .np-count')?.textContent), reach }
 })()`
 
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-spots-probe-'))
@@ -223,6 +257,27 @@ try {
       }
     }
 
+    // 2b. A LONG FEED: twenty minutes of a busy band. The board draws the first rows and the rest as the list is
+    // scrolled to them (SpotsPanel `drawnMax`), so it opens with a bounded number of rows drawn, and scrolling to the
+    // end, again and again, draws every row the head counts and brings the last one on screen.
+    {
+      const win = await open(def.w, def.h, `panel=spots&theme=dark&n=${LONG_FEED}`)
+      const m = await settled(win)
+      const long = m ? await win.evaluate(SCROLL_ALL) : null
+      await win.close()
+      console.log(`spots-probe: a feed of ${LONG_FEED} at ${def.w}×${def.h}: ${JSON.stringify(long)}`)
+      if (!long || long.counted < LONG_FEED / 2) {
+        console.error(`spots-probe: the long feed never drew its board: ${JSON.stringify(long)}`)
+        code = 2
+      } else if (long.atOpen > MAX_DRAWN_AT_OPEN || long.drawn !== long.counted || !long.reach) {
+        console.error(
+          `spots-probe: RED, a feed of ${LONG_FEED} — ${long.atOpen} rows drawn as it opened (at most ${MAX_DRAWN_AT_OPEN}), ` +
+            `${long.drawn} of the ${long.counted} counted drawn after scrolling to the end, last row ${long.reach ? '' : 'NOT '}reached`,
+        )
+        code = code || 1
+      }
+    }
+
     // 3. THE CONTROL: narrower than the smallest window, at the same floor, the columns cannot fit.
     const narrow = await open(min.w - 120, min.h, 'panel=spots&theme=dark')
     const c = await settled(narrow)
@@ -236,7 +291,8 @@ try {
       console.log(
         `spots-probe: PASS — the board fits its declared ${natural.w}×${natural.h} at 100%; the head, every filter chip, every column ` +
           `heading and the first rows on screen, nothing sideways and the last row reached, at ${def.w}×${def.h} (100%) and ` +
-          `${min.w}×${min.h} (the 65% floor) in both themes; and the control below the smallest clipped`,
+          `${min.w}×${min.h} (the 65% floor) in both themes; a feed of ${LONG_FEED} opened with at most ${MAX_DRAWN_AT_OPEN} ` +
+          `rows drawn and scrolled to its last; and the control below the smallest clipped`,
       )
     }
     process.exitCode = code

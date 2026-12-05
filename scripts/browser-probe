@@ -91,7 +91,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop spots       the Spots window: the board's natural footprint measured at 100%,
                         then the window at its default and smallest sizes in both themes,
                         asserting the head, every filter chip, every column heading and the
-                        first rows are on screen and the last row is reached by scrolling,
+                        first rows are on screen and the last row is reached by scrolling;
+                        a feed of 2400 opens with at most 400 rows drawn and scrolls to its last;
                         with a control below the smallest that must come back clipped
                         (ui/probe/spots-probe.mjs; it builds nothing)
   --desktop callcard    the station card and the Best times card beside the transmit controls: a call just above
