@@ -111,6 +111,8 @@ mod log_history;
 mod log_queries;
 /// The Logbook's clean-up tools: duplicates and their merge, bulk edit, and the check's fixes.
 mod log_tools;
+/// The Open Spotting Network trial's worker: score requests and outcome uploads, off by default.
+mod osn;
 /// Parsec presence mode's watcher thread: stop latched transmissions when the operator's Parsec
 /// session drops (off by default; started on Windows only).
 mod parsec_presence;
@@ -58188,6 +58190,9 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
     }
     // The APRS cockpit's ISS channel: the ISS's position, for the engine's Doppler correction.
     aprs_iss_doppler::spawn(d.engine.clone());
+    // The Open Spotting Network trial's worker. Both of its settings are off by default, and off
+    // it makes no request at all: no socket, no DNS lookup (`osn`).
+    osn::spawn(d.engine.clone());
     // Nexus's needed spots for a TCI radio's own panadapter: read from the Needed board's list
     // while the radio in use has its "Spots on the SDR panadapter" on (`tci_spots`).
     #[cfg(feature = "radio")]

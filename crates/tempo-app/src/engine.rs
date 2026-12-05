@@ -17592,8 +17592,10 @@ impl Engine {
         Err(crate::station::LOG_BUSY.into())
     }
 
-    /// Whether a Field Day session is running.
-    pub(crate) fn in_field_day(&self) -> bool {
+    /// Whether a Field Day session is running: any contest session, Field Day or not, since every
+    /// contest runs in this mode. Public for the shell's Open Spotting Network worker, which pauses
+    /// the trial while one runs.
+    pub fn in_field_day(&self) -> bool {
         matches!(self.mode, Mode::FieldDay { .. })
     }
 
