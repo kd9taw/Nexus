@@ -461,6 +461,10 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
   (Costas arrays, LDPC(174,87) parity tables from WSJT-X, alphabets, command and group tables,
   the JSC dictionary) are credited in **[NOTICE](NOTICE)**. No JS8Call code is copied.
 - **TempoFast / TempoDeep** — the native weak-signal waveforms by **KD9TAW**.
+- **[Open Spotting Network](https://github.com/kd9taw/open-spotting-network)** (Apache-2.0) —
+  **KD9TAW**. Its shared rules library, `osn-outcome`, decides what counts as a call and how it
+  ended for the network's trial, the same way in every program that takes part. Nexus uses it
+  unmodified, pinned to one published commit (see **[NOTICE](NOTICE)**).
 - **Translations** — the **[Russian](translations/ru/)** translation is by **loloka**; the
   **[Simplified Chinese](translations/zh/)** and **[Traditional Chinese](translations/zh-hant/)**
   (Taiwan wording) translations are by **BG5EQA**.
