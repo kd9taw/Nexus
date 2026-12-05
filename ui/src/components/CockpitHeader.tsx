@@ -61,6 +61,9 @@ export interface CockpitHeaderPower {
   /** How far one mouse-wheel notch moves the slider (#384); a wheel burst is a drag, between the
    *  two ends above. Omitted: the wheel does nothing here, as in every cockpit but Phone. */
   wheelStep?: number
+  /** − and + after the readout, each moving the percentage ON SCREEN by exactly one, clamped to 0–100 (#626): the
+   *  square law makes one slider step a different number of percent at each end of the travel. FT's Drive only. */
+  steps?: boolean
 }
 
 export interface CockpitHeaderProps {
@@ -393,7 +396,16 @@ export function CockpitDial({
  *  line's (the FT screen has no header). */
 export function CockpitPower({ power }: { power: CockpitHeaderPower }) {
   const powerValue = power.value
-  return (
+  const label = power.label ?? t('cockpit.header.power.label')
+  // The percentage the readout shows, and what a step moves: never the level under it, so one press is one percent on
+  // screen whatever the level's own fraction was.
+  const shown = powerValue == null ? null : power.unit === '%' ? Math.round(powerValue) : Math.round(powerValue * 100)
+  const step = (by: 1 | -1) => {
+    if (shown == null) return
+    const next = Math.min(100, Math.max(0, shown + by))
+    if (next !== shown) power.onChange(power.unit === 'drive' ? next / 100 : next)
+  }
+  const slider = (
     <label
       className={`cockpit-pwr${power.unit === '%' ? ' ph-power' : ''}`}
       title={
@@ -434,8 +446,26 @@ export function CockpitPower({ power }: { power: CockpitHeaderPower }) {
         aria-label={power.label ?? t('cockpit.header.power.label')}
       />
       <span className="cockpit-pwr-val">
-        {powerValue == null ? '—' : power.unit === '%' ? `${Math.round(powerValue)}%` : `${Math.round(powerValue * 100)}%`}
+        {shown == null ? '—' : `${shown}%`}
       </span>
     </label>
+  )
+  if (!power.steps) return slider
+  const lower = t('cockpit.header.power.stepDown', { label })
+  const raise = t('cockpit.header.power.stepUp', { label })
+  // Outside the <label>: inside it, the first button would be the control the label names, and a click on the word
+  // would press it. Same handler as the slider; a configuration step that keys nothing.
+  return (
+    <>
+      {slider}
+      <span className="cockpit-pwr-steps">
+        <button type="button" disabled={shown == null} aria-label={lower} title={lower} onClick={() => step(-1)}>
+          {'\u2212'}
+        </button>
+        <button type="button" disabled={shown == null} aria-label={raise} title={raise} onClick={() => step(1)}>
+          +
+        </button>
+      </span>
+    </>
   )
 }

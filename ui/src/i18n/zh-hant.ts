@@ -971,6 +971,8 @@ export const ZH_HANT: PartialCatalog = {
   "cockpit.header.bandEdge.down": "已在 {{band}} 波段邊緣停下，{{edge}} MHz——再次捲動以繼續向下調諧",
   "cockpit.header.power.label": "功率",
   "cockpit.header.power.title": "{{label}}——微調使你的電台 ALC 剛好歸零",
+  "cockpit.header.power.stepDown": "{{label}}降低 1%",
+  "cockpit.header.power.stepUp": "{{label}}提高 1%",
   "cockpit.header.more.label": "更多控制項",
   "cockpit.header.more.title": "記憶、旋轉器、異頻與錄音都收在此按鈕後，讓標題列保持一行",
   "cockpit.header.cat.ok.title": "CAT 連結正常",

@@ -10446,6 +10446,8 @@ export const JA: PartialCatalog = {
   "cockpit.header.bandEdge.down": "{{band}}のバンド端 {{edge}} MHzで停止しました — もう一度スクロールで下へ続行",
   "cockpit.header.power.label": "出力",
   "cockpit.header.power.title": "{{label}} — リグのALCがちょうどゼロになるよう調整してください",
+  "cockpit.header.power.stepDown": "{{label}}を1%下げる",
+  "cockpit.header.power.stepUp": "{{label}}を1%上げる",
   "cockpit.header.more.label": "その他の操作",
   "cockpit.header.more.title": "メモリー、ローテーター、スプリット、録音をこのボタンにまとめ、ヘッダーを1行に保ちます",
   "cockpit.header.cat.ok.title": "CATリンク正常",

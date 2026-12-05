@@ -3,9 +3,12 @@
 import * as RT from '@radix-ui/react-tooltip'
 import type { ReactNode } from 'react'
 
-export function TooltipProvider({ children }: { children: ReactNode }) {
+/** `passThrough`: each tooltip closes the moment the pointer leaves its trigger instead of staying open while the
+ *  pointer is on the tooltip, so a row of triggers (the navigation's tabs) never has a tooltip standing between the
+ *  pointer and the next one. */
+export function TooltipProvider({ children, passThrough }: { children: ReactNode; passThrough?: boolean }) {
   return (
-    <RT.Provider delayDuration={350} skipDelayDuration={200}>
+    <RT.Provider delayDuration={350} skipDelayDuration={200} disableHoverableContent={passThrough}>
       {children}
     </RT.Provider>
   )

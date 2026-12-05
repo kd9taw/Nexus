@@ -978,6 +978,8 @@ export const IT: PartialCatalog = {
   "cockpit.header.bandEdge.down": "Fermo al limite della banda {{band}}, {{edge}} MHz: scorri ancora per continuare a scendere",
   "cockpit.header.power.label": "Potenza",
   "cockpit.header.power.title": "{{label}}: regola in modo che l'ALC della radio sia appena a zero",
+  "cockpit.header.power.stepDown": "{{label}}: 1% in meno",
+  "cockpit.header.power.stepUp": "{{label}}: 1% in più",
   "cockpit.header.more.label": "Altri controlli",
   "cockpit.header.more.title": "Memorie, rotore, split e registrazione, raccolti dietro questo pulsante perché l'intestazione resti su una riga",
   "cockpit.header.cat.ok.title": "Collegamento CAT OK",
