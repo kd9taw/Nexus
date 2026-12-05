@@ -12,7 +12,7 @@
 // forecast can never be read as a reading. Same rule the rest of the propagation
 // stack follows.
 import { ARRIVAL_OUTLOOK, KP_FORECAST, useFeed } from '../../features/connectFeeds'
-import { wxStampLabel } from '../../propViz'
+import { zonePair, zoneStamp } from '../../features/zoneTime'
 import type { KpForecast, KpPoint } from '../../types'
 import { t, type MessageKey } from '../../i18n'
 
@@ -44,12 +44,11 @@ function kpTone(kp: number): string {
   return 'var(--state-good, #30a46c)'
 }
 
-/** "Tue 15z" — the period label. UTC, because that is what the feed and the operator
- *  both work in. */
+/** "Tue 15:00 UTC · 10:00 local" — the period label: the UTC day the feed works in, then the
+ *  hour in both zones. */
 function slot(unix: number): string {
-  const d = new Date(unix * 1000)
-  const day = d.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' })
-  return `${day} ${String(d.getUTCHours()).padStart(2, '0')}z`
+  const day = new Date(unix * 1000).toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' })
+  return `${day} ${zonePair(unix)}`
 }
 
 export function KpOutlookPane() {
@@ -98,7 +97,7 @@ export function KpOutlookPane() {
         className="kp-lines"
         title={
           rationale
-            ? t('connect.kp.rationale.title', { issued: wxStampLabel(rationale.issued), text: rationale.text })
+            ? t('connect.kp.rationale.title', { issued: zoneStamp(rationale.issued), text: rationale.text })
             : undefined
         }
       >

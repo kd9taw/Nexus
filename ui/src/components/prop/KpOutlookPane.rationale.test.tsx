@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({ getKpForecast: vi.fn(), getArrivalOutlook: vi.fn
 vi.mock('../../api', () => api)
 
 import { KpOutlookPane } from './KpOutlookPane'
-import { wxStampLabel } from '../../propViz'
+import { zoneStamp } from '../../features/zoneTime'
 
 const FC = {
   points: [
@@ -35,7 +35,7 @@ describe('the Kp outlook rationale hover', () => {
       watch: null, model: null, l1: null, rationale: { issued: ISSUED, text: TEXT },
     })
     const el = await lines()
-    expect(el?.getAttribute('title')).toBe(`NOAA forecaster, issued ${wxStampLabel(ISSUED)}: ${TEXT}`)
+    expect(el?.getAttribute('title')).toBe(`NOAA forecaster, issued ${zoneStamp(ISSUED)}: ${TEXT}`)
   })
 
   it('has no hover when the rationale is not known', async () => {

@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { NeedAlert, PathDay, PathDayCell, PathDayHour, PathPrediction, ZoneTally } from '../../types'
 import { t } from '../../i18n'
-import { fmtZ, heatColor } from '../../propViz'
+import { heatColor } from '../../propViz'
 import { getLogStats } from '../../api'
 import { PATH_REGIONS, refreshFeed, useFeed } from '../../features/connectFeeds'
 import { ModelBasis } from './ModelBasis'
@@ -30,7 +30,8 @@ import {
   type DayMode,
 } from '../../features/pathDay'
 import { ROUTE_LP, ROUTE_SP } from '../../features/pathRibbon'
-import { POLAR_CAP_DEG, utcHourLabel } from '../../features/pathWhy'
+import { POLAR_CAP_DEG } from '../../features/pathWhy'
+import { localClock, utcHourUnix, zonePair, zoneRange } from '../../features/zoneTime'
 import { nowHit, nowHitKind } from '../../features/pathNow'
 
 /** The hour a strip is scrubbed to: its UTC hour and the middle of that hour (ms) for the map. */
@@ -109,17 +110,23 @@ function kpText(kp: number): string {
   return Number.isInteger(kp) ? String(kp) : kp.toFixed(1)
 }
 
+/** The instant a column stands for: its hour's own (the next occurrence of that UTC hour), or
+ * today's where the day carries no hour. */
+function hourUnix(hours: readonly PathDayHour[], h: number): number {
+  return hours[h]?.unix ?? utcHourUnix(h, Math.floor(Date.now() / 1000))
+}
+
 /** The hover words for one cell: both routes' figures, the model's call, polar, above the MUF. */
 /** What a crossing is, worded as the why line and the route chip word it: the polar cap proper
  * when the route reaches 70° geomagnetic, else the auroral zone. A route outside the zone now that
- * this hour's FORECAST Kp would bring in reads "Auroral zone if Kp N (forecast from HHZ)". */
+ * this hour's FORECAST Kp would bring in reads "Auroral zone if Kp N (forecast from 18:00 UTC · …)". */
 function crossingWords(day: PathDay, route: 'short' | 'long' | null, hour: PathDayHour | undefined): string {
   const max = route === 'long' ? day.maxGmlatLong : day.maxGmlatShort
   if (max != null && max >= POLAR_CAP_DEG) return t('pathWhy.polar')
   const now = day.hours[day.nowHour]
   const inNow = route === 'long' ? now?.polarLong === true : now?.polarShort === true
   if (!inNow && hour && hour.kpSource === 'forecast' && hour.kp != null)
-    return t('pathRoute.chip.stormIf', { kp: kpText(hour.kp), time: utcHourLabel(hour.unix) })
+    return t('pathRoute.chip.stormIf', { kp: kpText(hour.kp), time: zonePair(hour.unix) })
   return t('pathWhy.auroralZone')
 }
 
@@ -136,13 +143,13 @@ function cellTitle(day: PathDay, band: string, h: number, c: PathDayCell, hour: 
   else if (c.verdict === 'unknown') parts.push(t('pathDay.cell.closed'))
   if (v.polar) parts.push(crossingWords(day, v.polarRoute, hour))
   if (aboveMuf) parts.push(t('pathDay.cell.aboveMuf'))
-  return t('pathDay.cell.title', { band, time: fmtZ(h), text: parts.join(t('pathWhy.sep')) })
+  return t('pathDay.cell.title', { band, time: zonePair(hourUnix(day.hours, h)), text: parts.join(t('pathWhy.sep')) })
 }
 
-function greyTitle(h: PathDayHour, hour: number): string {
+function greyTitle(h: PathDayHour): string {
   const text =
     h.greyMe && h.greyDx ? t('pathWhy.grey.both') : h.greyMe ? t('pathWhy.grey.me') : t('pathWhy.grey.dx')
-  return t('pathDay.grey.title', { time: fmtZ(hour), text })
+  return t('pathDay.grey.title', { time: zonePair(h.unix), text })
 }
 
 /** A row of the grid: its label and 24 cells. */
@@ -200,9 +207,10 @@ function Grid({
     onScrub(h === scrub || !at ? null : { hour: h, ms: (at.unix + 1800) * 1000 })
   }
   const col = (h: number) => `${h === nowHour ? ' now' : ''}${h === scrub ? ' scrub' : ''}`
+  const at = (h: number) => zonePair(hourUnix(hours, h))
   return (
     <div className={`pd-grid${className ? ` ${className}` : ''}`} role="group" aria-label={t('pathDay.aria')}>
-      <span className="pd-corner" />
+      <span className="pd-corner pd-axis-label">{t('zoneTime.axis.utc')}</span>
       {HOURS.map((h) => (
         <button
           key={h}
@@ -210,12 +218,18 @@ function Grid({
           className={`pd-hour${MAJOR.includes(h) ? ' major' : ''}${col(h)}`}
           onClick={() => pick(h)}
           disabled={!onScrub}
-          title={h === scrub ? t('pathDay.scrub.back') : t('pathDay.hour.title', { time: fmtZ(h) })}
-          aria-label={h === scrub ? t('pathDay.scrub.back') : t('pathDay.hour.title', { time: fmtZ(h) })}
+          title={h === scrub ? t('pathDay.scrub.back') : t('pathDay.hour.title', { time: at(h) })}
+          aria-label={h === scrub ? t('pathDay.scrub.back') : t('pathDay.hour.title', { time: at(h) })}
           aria-pressed={h === scrub}
         >
           {MAJOR.includes(h) ? h : ''}
         </button>
+      ))}
+      <span className="pd-corner pd-axis-label">{t('zoneTime.axis.local')}</span>
+      {HOURS.map((h) => (
+        <span key={h} className={`pd-localhour${MAJOR.includes(h) ? ' major' : ''}`} aria-hidden="true">
+          {MAJOR.includes(h) ? localClock(hourUnix(hours, h), 'hour') : ''}
+        </span>
       ))}
       {rows.map((r) => (
         <div key={r.key} className="pd-row">
@@ -249,7 +263,7 @@ function Grid({
             <span
               key={h}
               className={`pd-greycell${col(h)}`}
-              title={on ? (greyEnds === 'me' ? t('pathDay.grey.title', { time: fmtZ(h), text: t('pathWhy.grey.me') }) : greyTitle(x, h)) : undefined}
+              title={on ? (greyEnds === 'me' ? t('pathDay.grey.title', { time: at(h), text: t('pathWhy.grey.me') }) : greyTitle(x)) : undefined}
             >
               {on ? GREY_GLYPH : ''}
             </span>
@@ -270,8 +284,8 @@ function Grid({
               className={`pd-kpcell ${k.fill}${k.tone ? ` ${k.tone}` : ''}${col(h)}`}
               title={
                 x.kp == null || k.tone == null
-                  ? t('pathDay.grey.title', { time: fmtZ(h), text: source })
-                  : t('pathDay.kp.title', { time: fmtZ(h), kp: kpText(x.kp), source })
+                  ? t('pathDay.grey.title', { time: at(h), text: source })
+                  : t('pathDay.kp.title', { time: at(h), kp: kpText(x.kp), source })
               }
             />
           )
@@ -333,16 +347,20 @@ function Legend({ hasLong, showLong, now }: { hasLong: boolean; showLong: boolea
   )
 }
 
-/** "Best: 20m 12Z–16Z by the long path; 40m 20Z–00Z by the short path." */
+/** "Best: 20m 12:00–16:00 UTC · 07:00–11:00 local by the long path; …" */
 export function daySummaryLine(day: PathDay, mode: DayMode): string {
   const runs = daySummary(day, mode)
   if (runs.length === 0) return t('pathDay.best.none')
   const words = runs.map((r) => {
-    const v = { band: r.band, from: fmtZ(r.from), to: fmtZ(r.to) }
-    if (day.mufLong == null) return t('pathDay.best.plain', { band: v.band, from: v.from, to: v.to })
-    if (r.route === 'short') return t('pathDay.best.short', { band: v.band, from: v.from, to: v.to })
-    if (r.route === 'long') return t('pathDay.best.long', { band: v.band, from: v.from, to: v.to })
-    return t('pathDay.best.either', { band: v.band, from: v.from, to: v.to })
+    const from = hourUnix(day.hours, r.from)
+    // A run's end is an hour (mod 24); a run of all 24 ends where it starts.
+    const hours = ((r.to - r.from + 23) % 24) + 1
+    const band = r.band
+    const time = zoneRange(from, from + hours * 3600)
+    if (day.mufLong == null) return t('pathDay.best.plain', { band, time })
+    if (r.route === 'short') return t('pathDay.best.short', { band, time })
+    if (r.route === 'long') return t('pathDay.best.long', { band, time })
+    return t('pathDay.best.either', { band, time })
   })
   return t('pathDay.best.lead', { text: words.join(t('pathDay.best.sep')) })
 }

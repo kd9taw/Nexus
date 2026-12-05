@@ -13,7 +13,7 @@
 import { useState } from 'react'
 import { t } from '../../i18n'
 import { flareClass, flareRScale } from '../../mapGeo'
-import { wxStampLabel } from '../../propViz'
+import { zonePair, zoneStamp } from '../../features/zoneTime'
 import {
   flareHere,
   flarePhase,
@@ -28,12 +28,6 @@ import { devXrayOverride } from '../../flareAlert'
 import { bucketOf } from '../../replay'
 import type { SolarRegionsView } from '../../types'
 import { SunRegionsDisc } from './SunRegionsDisc'
-
-/** `HH:MMZ` — chip times are always today's or the last few hours'. */
-function hm(unix: number): string {
-  const d = new Date(unix * 1000)
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`
-}
 
 export function FlareChip({
   xrayLong,
@@ -80,12 +74,12 @@ export function FlareChip({
   const phase = flarePhase(noaa?.event, nowMs, xrayLong, noaa?.recent, noaa?.xrayAt)
   const phaseLine = phase.noaa
     ? phase.kind === 'ended'
-      ? t('map.flare.noaa.ended', { end: hm(phase.endAt!), begin: hm(phase.beginAt!) })
+      ? t('map.flare.noaa.ended', { end: zonePair(phase.endAt!), begin: zonePair(phase.beginAt!) })
       : phase.kind === 'peaked'
         ? phase.peakClass
-          ? t('map.flare.noaa.peakedClass', { begin: hm(phase.beginAt!), peak: hm(phase.peakAt!), cls: phase.peakClass })
-          : t('map.flare.noaa.peaked', { begin: hm(phase.beginAt!), peak: hm(phase.peakAt!) })
-        : t('map.flare.noaa.rising', { begin: hm(phase.beginAt!) })
+          ? t('map.flare.noaa.peakedClass', { begin: zonePair(phase.beginAt!), peak: zonePair(phase.peakAt!), cls: phase.peakClass })
+          : t('map.flare.noaa.peaked', { begin: zonePair(phase.beginAt!), peak: zonePair(phase.peakAt!) })
+        : t('map.flare.noaa.rising', { begin: zonePair(phase.beginAt!) })
     : phase.kind === 'rising'
       ? t('map.flare.est.rising')
       : phase.kind === 'falling'
@@ -97,16 +91,16 @@ export function FlareChip({
   // flux is simulated and has no sample time.
   const xrayAt = noaa?.xrayAt ?? (devXrayOverride() == null ? snapAt : null)
   const xrayAge = xrayAt != null ? Math.max(0, nowMs / 1000 - xrayAt) : null
-  const xtime = xrayAt == null ? null : xrayAge! >= XRAY_LIVE_SECS ? `${hm(xrayAt)}, ${agoLabel(xrayAge!)}` : hm(xrayAt)
+  const xtime = xrayAt == null ? null : xrayAge! >= XRAY_LIVE_SECS ? `${zonePair(xrayAt)}, ${agoLabel(xrayAge!)}` : zonePair(xrayAt)
   const src =
     foot.source === 'noaa'
-      ? t('map.flare.src.noaa', { time: hm(foot.validAt!), xtime: xtime ?? '—' })
+      ? t('map.flare.src.noaa', { time: zonePair(foot.validAt!), xtime: xtime ?? '—' })
       : xtime
         ? t('map.flare.src.goes', { xtime })
         : t('map.flare.src.goesOnly')
   const srcTitle = [
     foot.source === 'noaa'
-      ? t('map.flare.src.noaa.title', { time: wxStampLabel(foot.validAt!) })
+      ? t('map.flare.src.noaa.title', { time: zoneStamp(foot.validAt!) })
       : t('map.flare.src.goes.title'),
     foot.gapMhz != null && foot.gapMhz > 2 ? t('map.flare.src.gap.title', { mhz: foot.gapMhz.toFixed(1) }) : null,
     t('map.flare.lightspeed'),
@@ -214,9 +208,9 @@ export function FlareSparkline({
       viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
       preserveAspectRatio="none"
       role="img"
-      aria-label={t('map.flare.spark.aria', { from: hm(t0), to: hm(t1) })}
+      aria-label={t('map.flare.spark.aria', { from: zonePair(t0), to: zonePair(t1) })}
     >
-      <title>{t('map.flare.spark.aria', { from: hm(t0), to: hm(t1) })}</title>
+      <title>{t('map.flare.spark.aria', { from: zonePair(t0), to: zonePair(t1) })}</title>
       <line className="flare-spark-ref" x1={0} x2={SPARK_W} y1={y(1e-5)} y2={y(1e-5)} />
       <line className="flare-spark-ref x" x1={0} x2={SPARK_W} y1={y(1e-4)} y2={y(1e-4)} />
       {begin && <line className="flare-spark-mark" x1={begin} x2={begin} y1={0} y2={SPARK_H} />}

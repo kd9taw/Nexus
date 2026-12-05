@@ -54,6 +54,7 @@ const COVERS: Cover[] = [
   { note: "The beacon moved to the dock's beacon line", row: 'beacon' },
   { note: '2m joined the always-on band chips', none: 'One chip where two tabs each drew their own, in the same row: nothing to find.' },
   { note: 'The setup wizard gained a Layout step', none: "The setup wizard's own step count: a new install's, with nothing to unlearn." },
+  { note: 'The pass row the detail opens from now reads its time in UTC and local', none: "The same controls in the same place, reached from a pass row whose name now carries both times: nothing to find." },
 ]
 
 /** The place-change reasons of `rows` that no cover tells. */

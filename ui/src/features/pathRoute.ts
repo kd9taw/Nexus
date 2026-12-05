@@ -13,7 +13,8 @@
 
 import { t } from '../i18n'
 import type { PathGeometry, PathHourOverlay, PathPrediction, PathSegmentNow, RouteCall } from '../types'
-import { kpSourceWords, pathWhyFacts, utcHourLabel } from './pathWhy'
+import { kpSourceWords, pathWhyFacts } from './pathWhy'
+import { zonePair } from './zoneTime'
 import { overlaySegments } from './pathNow'
 
 export type RouteName = 'short' | 'long'
@@ -153,7 +154,7 @@ function chipFacts(p: PathPrediction | null | undefined, route: RouteName) {
   if (!f || (!f.polarNow && !f.storm)) return null
   const storm = f.storm && {
     kp: Number.isInteger(f.storm.kp) ? String(f.storm.kp) : f.storm.kp.toFixed(1),
-    time: utcHourLabel(f.storm.unix),
+    time: zonePair(f.storm.unix),
   }
   return { ...f, storm }
 }

@@ -1948,7 +1948,8 @@ button.nb-chip:hover {
 .heatmap-row {
   margin-bottom: 1px;
 }
-.heatmap-tick {
+.heatmap-tick,
+.heatmap-corner {
   text-align: left;
   color: var(--text-faint);
   font-size: calc(9px * var(--text-scale));
@@ -1956,6 +1957,15 @@ button.nb-chip:hover {
 }
 .heatmap-tick.major {
   color: var(--text-dim);
+}
+.heatmap-tick {
+  white-space: nowrap;
+}
+/* "UTC" / "local" beside the two hour rows. */
+.heatmap-corner {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }
 .heatmap-band {
   font-family: var(--font-mono);
@@ -3594,7 +3604,9 @@ body.resizing-row {
   color: var(--text-dim);
   font-weight: 400;
 }
-.pd-hour {
+.pd-hour,
+.pd-localhour,
+.pd-axis-label {
   height: 12px;
   min-width: 0;
   padding: 0;
@@ -3606,8 +3618,21 @@ body.resizing-row {
   text-align: left;
   cursor: pointer;
 }
-.pd-hour.major {
+.pd-hour.major,
+.pd-localhour.major {
   color: var(--text-dim);
+}
+/* The local-time row under the UTC hours: the same column, read on this computer's clock, and the
+   "UTC" / "local" in the corner beside each hour row. Display only — the scrub stays on the UTC
+   row. A tick's overflow is visible so a half-hour zone's "05:30" may run into the empty columns
+   beside it; the corner's is clipped to its column. */
+.pd-localhour,
+.pd-axis-label {
+  cursor: default;
+  white-space: nowrap;
+}
+.pd-axis-label {
+  overflow: hidden;
 }
 .pd-hour:disabled {
   cursor: default;

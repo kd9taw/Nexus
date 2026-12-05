@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import {
   contestBucket,
   upcomingContests,
@@ -6,6 +6,17 @@ import {
   contestsLine,
   type ContestEvent,
 } from './ContestCalendarPane'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 // A fixed reference clock so the bucketing thresholds are deterministic.
 const NOW = 1_783_382_400 // 2026-07-07 00:00:00 Z
@@ -46,14 +57,28 @@ describe('upcomingContests', () => {
   })
 })
 
-describe('formatRange (UTC)', () => {
-  it('collapses the end date for a same-day window', () => {
-    // 2026-07-07 00:00Z → 02:00Z
-    expect(formatRange(ev('x', 1_783_382_400, 1_783_389_600))).toBe('Jul 7 0000Z → 0200Z')
+describe('formatRange (UTC and local)', () => {
+  // Chicago, so local differs from UTC: in a UTC zone both sides print the same digits.
+  let prior: string | undefined
+  beforeAll(() => {
+    prior = process.env.TZ
+    process.env.TZ = 'America/Chicago'
+  })
+  afterAll(() => {
+    if (prior === undefined) delete process.env.TZ
+    else process.env.TZ = prior
+  })
+  it('collapses the end date for a same-day window, and names the local day when it differs', () => {
+    // 2026-07-07 00:00Z → 02:00Z: Monday evening in Chicago (CDT, UTC−5).
+    expect(formatRange(ev('x', 1_783_382_400, 1_783_389_600))).toBe(
+      'Jul 7 00:00 UTC · 19:00 local, Mon → 02:00 UTC · 21:00 local, Mon',
+    )
   })
   it('shows both dates for a multi-day window', () => {
     // 2026-07-11 12:00Z → 2026-07-12 12:00Z
-    expect(formatRange(ev('x', 1_783_771_200, 1_783_857_600))).toBe('Jul 11 1200Z → Jul 12 1200Z')
+    expect(formatRange(ev('x', 1_783_771_200, 1_783_857_600))).toBe(
+      'Jul 11 12:00 UTC · 07:00 local → Jul 12 12:00 UTC · 07:00 local',
+    )
   })
 })
 
@@ -63,7 +88,7 @@ describe('contestsLine', () => {
   })
   it('leads with a running contest', () => {
     const line = contestsLine([ev('IARU HF', NOW - HOUR, NOW + 6 * HOUR)], NOW)
-    expect(line).toBe('On now: IARU HF (until 0600Z).')
+    expect(line).toBe('On now: IARU HF (until 06:00 UTC · 06:00 local).')
   })
   it('otherwise names the next contest and its lead time', () => {
     const line = contestsLine([ev('Sprint', NOW + 8 * HOUR, NOW + 10 * HOUR)], NOW)

@@ -86,6 +86,7 @@ import type { CallBearing, MoonStatus, MoonTrack, RotatorState, SatTrackStatus }
 import { magneticDeg } from '../../grid'
 import { pushToast } from '../../toast'
 import { t } from '../../i18n'
+import { zonePair, zoneRange } from '../../features/zoneTime'
 import { pollSingleFlight } from '../../singleFlight'
 import { follow, gap, pending, ROTATOR_POLL_MS, type Pending } from '../../features/rotorTargets'
 import { FRESH, observe, shown as liveView, type Liveness } from '../../features/rotorLiveness'
@@ -107,11 +108,6 @@ function moonState(tr: MoonTrack): string {
   if (tr.state === 'belowHorizon') return t('rotor.pane.moon.below')
   if (tr.state === 'rotorLost') return t('rotor.pane.moon.lost')
   return tr.elevation ? t('rotor.pane.moon.following') : t('rotor.pane.moon.following.azOnly')
-}
-
-/** A unix time as the UTC clock the operator logs by. */
-function utcHm(unix: number): string {
-  return new Date(unix * 1000).toISOString().slice(11, 16)
 }
 
 /** The abbreviation the bearing field asks for. A token, named so the catalog guard reads it as a decision. */
@@ -616,11 +612,10 @@ export function RotorPane({ entryCall = null, station = null }: { entryCall?: st
                   {moon.window == null
                     ? t('rotor.pane.moon.window.none', { call: aimCall })
                     : moon.window.openNow
-                      ? t('rotor.pane.moon.window.now', { call: aimCall, end: utcHm(moon.window.end) })
+                      ? t('rotor.pane.moon.window.now', { call: aimCall, end: zonePair(moon.window.end) })
                       : t('rotor.pane.moon.window.next', {
                           call: aimCall,
-                          start: utcHm(moon.window.start),
-                          end: utcHm(moon.window.end),
+                          time: zoneRange(moon.window.start, moon.window.end),
                         })}
                 </span>
               )}

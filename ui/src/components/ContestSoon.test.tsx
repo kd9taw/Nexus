@@ -80,6 +80,6 @@ describe('the quiet line in a panel', () => {
   it('the panel\'s module does not import the setup or the settings seam', () => {
     const text = readFileSync(resolve(process.cwd(), 'src/components/ContestSoon.tsx'), 'utf8')
     const imports = [...text.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1])
-    expect(imports.sort()).toEqual(['../api', '../fdEvent', '../i18n', 'react'])
+    expect(imports.sort()).toEqual(['../api', '../fdEvent', '../features/zoneTime', '../i18n', 'react'])
   })
 })

@@ -99,9 +99,9 @@ describe('a real reading carries its time, and its age once old', () => {
   it('reads fresh readings as before, each with its sample time on hover', () => {
     const { container } = render(<SpaceWxGauges wx={live()} />)
     expect(gauge(container, 'SFI')).toMatchObject({ value: '89', line: sfiImpact(89).text, inked: true })
-    expect(gauge(container, 'Kp').title).toContain('02:40Z')
-    expect(gauge(container, 'X-ray').title).toContain('02:42Z')
-    expect(gauge(container, 'SFI').title).toContain('20:00Z')
+    expect(gauge(container, 'Kp').title).toContain('02:40 UTC')
+    expect(gauge(container, 'X-ray').title).toContain('02:42 UTC')
+    expect(gauge(container, 'SFI').title).toContain('20:00 UTC')
   })
 
   it('a Kp past its cadence shows its age, dimmed, with no impact word', () => {
@@ -126,7 +126,7 @@ describe('a real reading carries its time, and its age once old', () => {
     // Penticton's 17:00 UT reading, taken when the file carried no noon row.
     const { container } = render(<SpaceWxGauges wx={live({ sfiAt: DAY + 17 * 3600 })} />)
     const title = gauge(container, 'SFI').title
-    expect(title).toContain('17:00Z')
+    expect(title).toContain('17:00 UTC')
     expect(title).not.toMatch(/noon/i)
   })
 

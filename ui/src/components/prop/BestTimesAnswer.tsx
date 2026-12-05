@@ -106,7 +106,6 @@ export function BestTimesAnswer(p: BestTimesAnswerProps) {
             <div key={r.key} className="bt-row">
               <span className="bt-band">{r.band}</span>
               <span>{r.when}</span>
-              <span className="bt-dim">{r.local}</span>
               <span>{r.word}</span>
               {r.tags.length > 0 && <span className="bt-dim">{r.tags.join(' · ')}</span>}
             </div>

@@ -17,6 +17,7 @@ import { doubleBeep } from '../alerts'
 import { pushToast } from '../toast'
 import { durableGet, durableSet } from './durableStore'
 import { t } from '../i18n'
+import { zonePair } from './zoneTime'
 import type { SatPass } from '../types'
 
 const ALARMS_KEY = 'nexus.sats.alarms'
@@ -164,11 +165,6 @@ export function resetSatAlarms(): void {
   stopSatAlarmLoop()
 }
 
-const HHMM = (unix: number) => {
-  const d = new Date(unix * 1000)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
-
 /**
  * The scheduler tick — call on each pass-schedule poll. For every armed bird
  * whose next pass's AOS minus lead has arrived (and the pass isn't over), fire
@@ -201,10 +197,10 @@ export function checkSatAlarms(passes: SatPass[] | null, nowMs: number, onOpen?:
     const maxEl = Math.round(p.maxElDeg)
     const message =
       nowSecs >= p.aosUnix
-        ? t('sat.alarm.up', { name: p.name, los: HHMM(p.losUnix), maxEl })
+        ? t('sat.alarm.up', { name: p.name, los: zonePair(p.losUnix), maxEl })
         : t('sat.alarm.rises', {
             name: p.name,
-            aos: HHMM(p.aosUnix),
+            aos: zonePair(p.aosUnix),
             mins: Math.max(1, Math.round((p.aosUnix - nowSecs) / 60)),
             maxEl,
           })

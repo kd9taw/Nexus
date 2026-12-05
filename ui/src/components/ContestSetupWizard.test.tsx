@@ -4,13 +4,24 @@
 // the patch seam with Contest mode on, and the check that the engine really entered the contest —
 // with Contest mode turned off again, and the reason said, when it did not. Plus the quiet "this
 // weekend" rule and Field Day's one power question.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { ContestSetupWizard, contestSoon, enteredContest, fdPowerAnswer, fdPowerFrom, SOON_SECS } from './ContestSetupWizard'
 import type { AppSnapshot, Settings } from '../types'
 import type { ContestWindow, FdRulesetDto } from '../api'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 /** The ARRL RTTY Roundup's banned modes, as the rules seed ships them. */
 const RRU_BANNED: string[] = (
@@ -226,7 +237,7 @@ describe('the steps', () => {
     await open()
     const soon = screen.getByRole('radiogroup', { name: 'Running now or this week' })
     expect(within(soon).getAllByRole('radio').map((r) => r.textContent)).toEqual([
-      'Illinois QSO PartyOct 24 1200Z to Oct 25 1200Z',
+      'Illinois QSO PartyOct 24 12:00 UTC · 12:00 local to Oct 25 12:00 UTC · 12:00 local',
     ])
     expect(within(soon).getByRole('radio').getAttribute('aria-checked')).toBe('true')
     // Later ones follow, soonest first.

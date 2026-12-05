@@ -22,7 +22,8 @@ import { ModelBasis } from '../prop/ModelBasis'
 import { dxpedLink, dxpedLinkTitle } from '../prop/dxpedLink'
 import { t } from '../../i18n'
 import type { DxpedWindow, NeedKind } from '../../types'
-import { needChip, runDates, utcDate, utcTime } from './dxpedWords'
+import { needChip, runDates, utcDate } from './dxpedWords'
+import { zonePair } from '../../features/zoneTime'
 
 /** The ITU recommendation's number — a citation, not a word. */
 const ENGINE_P533 = 'P.533'
@@ -65,8 +66,8 @@ export function pickSentences(p: DxpedPick, nowUnix: number): string[] {
   const outlook = p.row?.outlook ?? announcedOutlook(p.window?.outlook?.length ? p.window.outlook : (p.entry?.outlook ?? []), p.entry?.bands ?? [])
   if (p.row) {
     const n = p.row.next
-    if (n.kind === 'open') out.push(n.untilUnix == null ? t('dxped.say.openAllDay', { band: n.band }) : t('dxped.say.open', { band: n.band, time: utcTime(n.untilUnix) }))
-    else if (n.kind === 'opens') out.push(t('dxped.say.opens', { band: n.band, time: utcTime(n.atUnix) }))
+    if (n.kind === 'open') out.push(n.untilUnix == null ? t('dxped.say.openAllDay', { band: n.band }) : t('dxped.say.open', { band: n.band, time: zonePair(n.untilUnix) }))
+    else if (n.kind === 'opens') out.push(t('dxped.say.opens', { band: n.band, time: zonePair(n.atUnix) }))
     else if (n.kind === 'none') out.push(t('dxped.say.none'))
     else if (n.kind === 'card' && n.open) out.push(t('dxped.say.openAllDay', { band: n.band }))
   } else if (p.entry) {

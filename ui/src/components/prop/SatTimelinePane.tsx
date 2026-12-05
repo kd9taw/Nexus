@@ -14,6 +14,7 @@
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). Bird names, UTC times and
 // elevations are data.
 import { t } from '../../i18n'
+import { localClock, utcClock, zonePair } from '../../features/zoneTime'
 import { useSatPlan } from '../../features/conditions/useSatPlan'
 import { PLAN_HOURS, barOf, type PlannedPass } from '../../features/conditions/satPlan'
 import { satPassesLine } from './SatPassesPane'
@@ -23,11 +24,6 @@ const SEP = ' · '
 
 /** The line's hour marks: every two hours from now. */
 const TICK_HOURS = [0, 2, 4, 6]
-
-const hhmm = (unix: number) => {
-  const d = new Date(unix * 1000)
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
-}
 
 /** What a bird is worked with, in the Satellites section's words; a beacon-only bird says so. */
 function classWords(classes: string[] | null): string[] {
@@ -53,7 +49,8 @@ export function SatTimelinePane() {
         <span className="satline-ticks">
           {TICK_HOURS.map((h) => (
             <span className="satline-tick" key={h} style={{ left: `${(h / PLAN_HOURS) * 100}%` }}>
-              {hhmm(now + h * 3600)}
+              <span>{utcClock(now + h * 3600)}</span>
+              <span className="satline-tick-local">{localClock(now + h * 3600)}</span>
             </span>
           ))}
         </span>
@@ -63,7 +60,7 @@ export function SatTimelinePane() {
         {passes.map((p) => {
           const b = barOf(p, now)
           return (
-            <li className="satline-row" key={`${p.name}-${p.aosUnix}`} title={t('connect.satline.row.title', { name: p.name, aos: hhmm(p.aosUnix), los: hhmm(p.losUnix), maxEl: Math.round(p.maxElDeg) })}>
+            <li className="satline-row" key={`${p.name}-${p.aosUnix}`} title={t('connect.satline.row.title', { name: p.name, aos: zonePair(p.aosUnix), los: zonePair(p.losUnix), maxEl: Math.round(p.maxElDeg) })}>
               <span className="satline-name">{p.name}</span>
               <span className="satline-track">
                 <span className="satline-bar" style={{ left: `${(b.left * 100).toFixed(2)}%`, width: `${(b.width * 100).toFixed(2)}%`, opacity: b.strength.toFixed(2) }} />

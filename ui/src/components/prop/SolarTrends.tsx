@@ -35,6 +35,7 @@ import { useEffect, useState } from 'react'
 import type { DailySolarIndex, DailySolarIndices, SsnToday } from '../../types'
 import { SOLAR_INDICES, useFeed } from '../../features/connectFeeds'
 import { t } from '../../i18n'
+import { zonePair } from '../../features/zoneTime'
 
 /** The index names — technical tokens, the same on every ham's screen (SpaceWxGauges' rule). */
 const SFI = 'SFI'
@@ -138,16 +139,10 @@ export function todaySoFar(ix: DailySolarIndices, nowMs = Date.now()): SsnToday 
   return t0.dayUnix > newestDay ? t0 : null
 }
 
-/** `HH:MMZ`, as the space-weather chips beside this box write a time (FlareChip, CapsChips). */
-function hmZ(unix: number): string {
-  const d = new Date(unix * 1000)
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`
-}
-
 /** The running count's words: the value and fetch time ("SSN today 95 · 21:04Z"), the note that
  * may shorten ("(so far)"), and the hover. */
 export function todayWords(today: SsnToday): { text: string; note: string; title: string } {
-  const time = hmZ(today.fetchedAt)
+  const time = zonePair(today.fetchedAt)
   return {
     text: t('connect.solar.today', { index: SSN, value: today.ssn.toFixed(0), time }),
     note: t('connect.solar.today.note'),

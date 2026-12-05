@@ -12,9 +12,20 @@
 //     field): the newest day that has one, shown as that day's, and a dash when there is none.
 // The stay-behind toggle is the pop-out's, and is tested there (DetachedPanel.dashboard.test.tsx)
 // and here for its own half: it shows only where the platform offers it.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll, afterAll } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { DailySolarIndex, DailySolarIndices, PropagationSnapshot } from '../types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 vi.mock('../api', () => ({
   getWindowBehind: vi.fn(),
@@ -209,7 +220,7 @@ describe('the bar', () => {
     expect(indexValue('SSN')).toBe('121')
     expect(indexDay('SSN')).toBe(dayLabel(f.days[29].dayUnix))
     const caption = t('connect.solar.caption', { from: dayLabel(f.days[0].dayUnix), to: dayLabel(f.days[29].dayUnix) })
-    const todayLine = `${t('connect.solar.today', { index: 'SSN', value: '95', time: '17:00Z' })} ${t('connect.solar.today.note')}`
+    const todayLine = `${t('connect.solar.today', { index: 'SSN', value: '95', time: '17:00 UTC · 17:00 local' })} ${t('connect.solar.today.note')}`
     expect(indexItem('SSN')?.getAttribute('title')).toBe(`${caption}\n${todayLine}`)
   })
 

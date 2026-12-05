@@ -21,6 +21,7 @@ import { pushToast } from '../toast'
 import { durableGet, durableSet } from './durableStore'
 import type { DxpedWindow } from '../types'
 import { t } from '../i18n'
+import { zonePair } from './zoneTime'
 
 const ALARMS_KEY = 'nexus.dxped.alarms'
 const FIRED_KEY = 'nexus.dxped.alarms.fired'
@@ -189,11 +190,6 @@ export function resetAlarms(): void {
   stopAlarmLoop()
 }
 
-const HHMM = (unix: number) => {
-  const d = new Date(unix * 1000)
-  return `${String(d.getUTCHours()).padStart(2, '0')}${String(d.getUTCMinutes()).padStart(2, '0')}Z`
-}
-
 /**
  * The scheduler tick — call on each prop poll (~30 s). For every armed alarm
  * whose window start minus lead has arrived (and window not long past), fire the
@@ -244,7 +240,7 @@ export function checkDxpedAlarms(
       nowSecs >= fireStart
         ? t('dxped.alarm.openNow')
         : t('dxped.alarm.opensAt', {
-            at: HHMM(fireStart),
+            at: zonePair(fireStart),
             mins: Math.max(1, Math.round((fireStart - nowSecs) / 60)),
           })
     pushToast(

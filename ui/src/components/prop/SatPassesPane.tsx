@@ -18,6 +18,7 @@
 // octants, the elevations and the durations are data and stay here.
 import { useEffect, useState } from 'react'
 import { t } from '../../i18n'
+import { zonePair } from '../../features/zoneTime'
 import type { SatView } from '../../types'
 import { getSatellites } from '../../api'
 import { satBirdHealth, satExcludedHealth } from '../../features/satHealth'
@@ -43,8 +44,7 @@ function timeLabel(unix: number, now: number): string {
   const mins = Math.round((unix - now) / 60)
   if (mins <= 0) return t('sat.passesPane.now')
   if (mins < 60) return t('sat.passesPane.inMins', { mins })
-  const d = new Date(unix * 1000)
-  return `${String(d.getUTCHours()).padStart(2, '0')}${String(d.getUTCMinutes()).padStart(2, '0')}Z`
+  return zonePair(unix)
 }
 
 /** One plain sentence for the Basic projection (exported for paneFormat). */

@@ -1,5 +1,5 @@
 // COMING UP — what the band model expects to open and to close over the next twelve hours: the next change
-// in a sentence, then each band's next change with its UTC hour.
+// in a sentence, then each band's next change with its hour, in UTC and local.
 //
 // What it guarantees:
 //   · THE 24h BAND×HOUR BOX'S FORECAST (features/conditions/coming), for the bands the board is about
@@ -13,8 +13,16 @@
 import type { PaneContext } from '../connect/paneContext'
 import { bandsOfIntent } from '../connect/paneFormat'
 import { COMING_HOURS, comingChanges, type Coming } from '../../features/conditions/coming'
-import { fmtZ, nowUtcHour } from '../../propViz'
+import { nowUtcHour } from '../../propViz'
+import { utcHourUnix, zonePair } from '../../features/zoneTime'
 import { t } from '../../i18n'
+
+/** A change's UTC hour as an instant: its next occurrence from the current hour on. */
+function changeAt(hour: number): string {
+  const now = Math.floor(Date.now() / 1000)
+  const at = utcHourUnix(hour, now)
+  return zonePair(hour < nowUtcHour() ? at + 86_400 : at)
+}
 
 /** The board's bands' next changes, or null with no forecast. */
 function comingOf(c: Pick<PaneContext, 'bandOutlook' | 'intent'>): Coming[] | null {
@@ -31,8 +39,8 @@ export function comingAnswer(c: Pick<PaneContext, 'bandOutlook' | 'intent'>): st
   const first = list[0]
   if (!first) return t('connect.coming.answer.none', { hours: COMING_HOURS })
   return first.change === 'opens'
-    ? t('connect.coming.answer.opens', { band: first.band, time: fmtZ(first.hour) })
-    : t('connect.coming.answer.closes', { band: first.band, time: fmtZ(first.hour) })
+    ? t('connect.coming.answer.opens', { band: first.band, time: changeAt(first.hour) })
+    : t('connect.coming.answer.closes', { band: first.band, time: changeAt(first.hour) })
 }
 
 export function ComingPane({ ctx }: { ctx: PaneContext }) {
@@ -43,7 +51,7 @@ export function ComingPane({ ctx }: { ctx: PaneContext }) {
         <ul className="coming-rows">
           {list.map((c) => (
             <li className="coming-row" key={c.band} data-change={c.change}>
-              <span className="coming-time">{fmtZ(c.hour)}</span>
+              <span className="coming-time">{changeAt(c.hour)}</span>
               <button type="button" className="coming-band" aria-pressed={ctx.focusBand === c.band} onClick={() => ctx.toggleFocusBand(c.band)}>
                 {c.band}
               </button>

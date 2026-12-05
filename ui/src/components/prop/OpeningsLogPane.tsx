@@ -11,20 +11,13 @@ import { getOpeningsLog } from '../../api'
 import { t } from '../../i18n'
 import { fmtDistanceKm, useUnits } from '../../units'
 import { vhfEpisodes } from '../../features/conditions/vhfOnly'
+import { zoneStamp } from '../../features/zoneTime'
 
 /** Compact duration: 47m / 2h05. */
 function durLabel(secs: number): string {
   const mins = Math.max(1, Math.round(secs / 60))
   if (mins < 60) return `${mins}m`
   return `${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, '0')}`
-}
-
-/** UTC date + start time: "Jul 17 2143Z". */
-function whenLabel(unix: number): string {
-  const d = new Date(unix * 1000)
-  const mon = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })
-  const hm = `${String(d.getUTCHours()).padStart(2, '0')}${String(d.getUTCMinutes()).padStart(2, '0')}Z`
-  return `${mon} ${d.getUTCDate()} ${hm}`
 }
 
 /** Stable CSS suffix for a mode label ("Sporadic-E" → "es", "Tropo" → "tropo"). */
@@ -157,7 +150,7 @@ export function OpeningsLogPane({ vhfOnly = false }: { vhfOnly?: boolean } = {})
             <li key={`${e.band}-${e.startedUtc}-${i}`} className="openings-log-row">
               <span className="openings-log-band">{e.band}</span>
               <span className={`opening-mode opening-mode--${modeClass(e.mode)}`}>{e.mode}</span>
-              <span className="openings-log-when">{whenLabel(e.startedUtc)}</span>
+              <span className="openings-log-when">{zoneStamp(e.startedUtc)}</span>
               <span
                 className="openings-log-dur"
                 title={e.onsetKnown ? undefined : t('prop.openingsLog.duration.partial.title')}

@@ -2,24 +2,35 @@
 //
 // The "coming" chip: NOAA's watch is the headline and the countdown, the model a second line under
 // a watch only, a measured jump at L1 the only "arrived" — and nothing at all on a quiet sky.
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeAll, afterAll } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 const api = vi.hoisted(() => ({ getArrivalOutlook: vi.fn() }))
 vi.mock('../../api', () => api)
 
 import { ArrivalChip, arrivalChipText, inLabel } from './ArrivalChip'
 import { dayLabel } from './SolarTrends'
-import { wxStampLabel } from '../../propViz'
+import { zoneStamp } from '../../features/zoneTime'
 import type { ArrivalOutlook, ArrivalModel } from '../../types'
 
 const DAY = 86_400
 const T0 = 1_793_404_800 // 2026-10-31 00:00 UTC
-// The date words follow the computer's locale (the app's dayLabel/wxStampLabel); the tests read
+// The date words follow the computer's locale (the app's dayLabel/zoneStamp); the tests read
 // them through the same helpers and pin the rest of each sentence.
 const OCT31 = dayLabel(T0)
 const NOV1 = dayLabel(T0 + DAY)
-const at = (secs: number) => wxStampLabel(secs)
+const at = (secs: number) => zoneStamp(secs)
 
 const NONE: ArrivalOutlook = { watch: null, model: null, l1: null, rationale: null }
 const WATCH = {
@@ -100,9 +111,9 @@ describe('arrivalChipText', () => {
 })
 
 describe('the stamps the chip uses', () => {
-  it('are UTC, to the minute, with a Z', () => {
-    expect(at(JUMP.at)).toMatch(/02:14Z$/)
-    expect(at(JUMP.arrives)).toMatch(/03:10Z$/)
+  it('are UTC and local, to the minute', () => {
+    expect(at(JUMP.at)).toMatch(/02:14 UTC · 02:14 local$/)
+    expect(at(JUMP.arrives)).toMatch(/03:10 UTC · 03:10 local$/)
   })
 })
 

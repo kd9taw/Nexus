@@ -14,6 +14,7 @@
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). Bird names, the catalogue's
 // transmitter descriptions and modes, frequencies and UTC times are data.
 import { t } from '../../i18n'
+import { zonePair } from '../../features/zoneTime'
 import { useSatDetail, useSatPlan } from '../../features/conditions/useSatPlan'
 import { dopplerRows } from '../../features/conditions/satDoppler'
 
@@ -23,11 +24,6 @@ const SEP = ' · '
 /** How far the station's pass may start from the planned one and still be the same pass, seconds. */
 const SAME_PASS_SECS = 180
 
-const p2 = (n: number) => String(n).padStart(2, '0')
-const hhmmZ = (unix: number) => {
-  const d = new Date(unix * 1000)
-  return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}Z`
-}
 /** A frequency as MHz to 100 Hz: what a dial shows. */
 const mhz = (hz: number) => (hz / 1e6).toFixed(4)
 
@@ -53,9 +49,9 @@ export function SatDopplerPane() {
         <thead>
           <tr className="satdop-head">
             <th scope="col" />
-            <th scope="col">{`${t('connect.satNext.rises')} ${hhmmZ(rates[0][0])}`}</th>
-            <th scope="col">{`${t('connect.satDoppler.closest')} ${hhmmZ(rates[1][0])}`}</th>
-            <th scope="col">{`${t('connect.satNext.sets')} ${hhmmZ(rates[2][0])}`}</th>
+            <th scope="col">{`${t('connect.satNext.rises')} ${zonePair(rates[0][0])}`}</th>
+            <th scope="col">{`${t('connect.satDoppler.closest')} ${zonePair(rates[1][0])}`}</th>
+            <th scope="col">{`${t('connect.satNext.sets')} ${zonePair(rates[2][0])}`}</th>
           </tr>
         </thead>
         {rows.map((r, i) => (

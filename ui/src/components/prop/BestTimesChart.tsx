@@ -1,6 +1,6 @@
-// Best times, the chart side (the pane only): band by UTC hour, highest band on top, in the path
-// strip's grid and colour ramp (PathDayStrip's `.pd-*` classes). Each cell is the hour's WORD for the
-// asked mode, coloured by its place on the ramp — never a figure, and its hover says only the word
+// Best times, the chart side (the pane only): band by UTC hour (this computer's hours in a row under
+// them), highest band on top, in the path strip's grid and colour ramp (PathDayStrip's `.pd-*`
+// classes). Each cell is the hour's WORD for the asked mode, coloured by its place on the ramp — never a figure, and its hover says only the word
 // and the route (▸ short, ◂ long). A band the licence keeps the operator off in this mode is dimmed.
 // Under the bands: the grey-line row and the Kp ribbon, as the strip draws them.
 //
@@ -11,6 +11,7 @@ import { t } from '../../i18n'
 import { heatColor } from '../../propViz'
 import { kpCell, ROUTE_GLYPH } from '../../features/pathDay'
 import { cellTitle } from '../../features/bestTimes'
+import { localClock, utcHourUnix } from '../../features/zoneTime'
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h)
 const MAJOR = [0, 6, 12, 18]
@@ -23,13 +24,22 @@ const RAMP: Record<Workability, number> = { Closed: 0.04, Marginal: 0.22, Fair: 
 export function BestTimesChart({ answer }: { answer: BestTimes }) {
   const now = answer.nowHour
   const col = (h: number) => (h === now ? ' now' : '')
+  // The instant each column stands for: the hour's own (its next occurrence), or today's.
+  const nowUnix = Math.floor(Date.now() / 1000)
+  const at = (h: number) => answer.hours[h]?.unix ?? utcHourUnix(h, nowUnix)
   return (
     <div className="bt-chart">
       <div className="pd-grid" role="group" aria-label={t('bestTimes.chart.aria')}>
-        <span className="pd-corner" />
+        <span className="pd-corner pd-axis-label">{t('zoneTime.axis.utc')}</span>
         {HOURS.map((h) => (
           <span key={h} className={`pd-hour${MAJOR.includes(h) ? ' major' : ''}${col(h)}`}>
             {MAJOR.includes(h) ? h : ''}
+          </span>
+        ))}
+        <span className="pd-corner pd-axis-label">{t('zoneTime.axis.local')}</span>
+        {HOURS.map((h) => (
+          <span key={h} className={`pd-localhour${MAJOR.includes(h) ? ' major' : ''}`}>
+            {MAJOR.includes(h) ? localClock(at(h), 'hour') : ''}
           </span>
         ))}
         {answer.chart.map((b) => (
@@ -40,7 +50,7 @@ export function BestTimesChart({ answer }: { answer: BestTimes }) {
                 key={h}
                 className={`pd-cell${col(h)}`}
                 style={{ background: heatColor(RAMP[c.word]) } as CSSProperties}
-                title={cellTitle(b.band, h, c.word, c.route, b.licensed)}
+                title={cellTitle(b.band, at(h), c.word, c.route, b.licensed)}
               >
                 {c.route ? ROUTE_GLYPH[c.route] : ''}
               </span>

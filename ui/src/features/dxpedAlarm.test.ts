@@ -162,7 +162,7 @@ describe('checkDxpedAlarms', () => {
     // Real moment is THEIR 12:00Z start → fires at 11:45+.
     checkDxpedAlarms(windows, atUtc(11, 50))
     expect(toasts).toHaveBeenCalledTimes(1)
-    expect(toasts.mock.calls[0][0]).toContain('1200Z')
+    expect(toasts.mock.calls[0][0]).toContain('12:00 UTC')
     resetAlarms()
   })
 
@@ -179,7 +179,7 @@ describe('checkDxpedAlarms', () => {
     expect(toasts).not.toHaveBeenCalled()
     checkDxpedAlarms(windows, atUtc(11, 50)) // inside the lead: fires
     expect(toasts).toHaveBeenCalledTimes(1)
-    expect(toasts.mock.calls[0][0]).toContain('1200Z')
+    expect(toasts.mock.calls[0][0]).toContain('12:00 UTC')
     resetAlarms()
   })
 

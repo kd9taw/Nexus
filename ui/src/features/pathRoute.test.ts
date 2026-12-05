@@ -1,6 +1,17 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { nearAntipode, polarChip, polarChipTitle, ribbonRoutes, routeHint, routeHintDetail, routeHintLine } from './pathRoute'
 import type { BandOutlook, PathGeoHour, PathGeometry, PathPrediction, RouteCall } from '../types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 // 2026-05-15 12:00 UTC — the request time every fixture is built around.
 const T12 = 1_778_846_400
@@ -187,7 +198,7 @@ describe('the polar chip', () => {
       ...(h === 18 ? { kp: 5.33, kpSource: 'forecast' as const } : {}),
     }))
     const p = pred([LONG_ONLY], geo(260, 16_000), reach(geo(80, 24_000, hs), 75))
-    expect(polarChip(p, 'long')).toBe('Polar path · Kp 5.3 forecast from 1800Z')
+    expect(polarChip(p, 'long')).toBe('Polar path · Kp 5.3 forecast from 18:00 UTC · 18:00 local')
     // The short route of this fixture never touches the cap: no chip for it.
     expect(polarChip(p, 'short')).toBeNull()
   })
@@ -220,9 +231,9 @@ describe('the polar chip', () => {
     // Clear now; the 1800Z forecast Kp 5 pushes the edge over the route.
     const hs = hours((h) => (h === 18 ? { kp: 5, kpSource: 'forecast' as const, polarFrac: 0.15 } : {}))
     const p = pred([LONG_ONLY], reach(geo(260, 16_000, hs), 62))
-    expect(polarChip(p, 'short')).toBe('Auroral zone if Kp 5 (forecast from 1800Z)')
+    expect(polarChip(p, 'short')).toBe('Auroral zone if Kp 5 (forecast from 18:00 UTC · 18:00 local)')
     expect(polarChipTitle(p, 'short')).toBe(
-      'The space-weather forecast puts the auroral zone over this route from 1800Z (Kp 5, forecast). The model has no storms.',
+      'The space-weather forecast puts the auroral zone over this route from 18:00 UTC · 18:00 local (Kp 5, forecast). The model has no storms.',
     )
   })
 

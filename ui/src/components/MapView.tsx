@@ -109,7 +109,8 @@ import {
   type Projection,
   type MapView3,
 } from '../mapGeo'
-import { needMeta, satTooltip, spotTooltip, wxStampLabel } from '../propViz'
+import { needMeta, satTooltip, spotTooltip } from '../propViz'
+import { zoneStamp } from '../features/zoneTime'
 import { fmtDistanceKm, useUnits } from '../units'
 import { modeClassOf } from '../features/needs'
 import { t, type MessageKey } from '../i18n'
@@ -3789,7 +3790,7 @@ export function MapView({
       const at = noaaNow?.xrayAt ?? prop?.spaceWx?.xrayAt ?? null
       const xline =
         xrayEff != null && at != null
-          ? t('map.hover.sun', { cls: flareClass(xrayEff), time: wxStampLabel(at) })
+          ? t('map.hover.sun', { cls: flareClass(xrayEff), time: zoneStamp(at) })
           : t('map.hover.sun.none')
       // NOAA's active regions, with the day they are from — only while the list is held.
       const shown = regionsShown(solarRegions, nowMs)
@@ -4375,9 +4376,9 @@ export function MapView({
                       {capPic.why === 'quiet'
                         ? t('map.layer.pca.quiet')
                         : capPic.why === 'stale' && capPic.protonsAt != null
-                          ? t('map.layer.pca.stale', { time: wxStampLabel(capPic.protonsAt) })
+                          ? t('map.layer.pca.stale', { time: zoneStamp(capPic.protonsAt) })
                           : capPic.why === 'ahead' && capPic.protonsAt != null
-                            ? t('map.layer.pca.ahead', { time: wxStampLabel(capPic.protonsAt) })
+                            ? t('map.layer.pca.ahead', { time: zoneStamp(capPic.protonsAt) })
                             : capPic.why === 'undated'
                               ? t('map.layer.pca.undated')
                               : t('map.layer.pca.unknown')}
@@ -4387,7 +4388,7 @@ export function MapView({
                     // Nothing is drawn, and the row says why: out of date (for when), undated, or no forecast held.
                     <span className="map-layer-note" data-stale="">
                       {auroraPic.why === 'stale'
-                        ? t('map.layer.aurora.stale', { time: wxStampLabel(auroraPic.forecastAt) })
+                        ? t('map.layer.aurora.stale', { time: zoneStamp(auroraPic.forecastAt) })
                         : auroraPic.why === 'undated'
                           ? t('map.layer.aurora.undated')
                           : t('map.layer.aurora.none')}
@@ -4550,12 +4551,12 @@ const AURORA_PAST_SECS = 30 * 60
  *  `Forecast Time`), from the solar wind observed at its `Observation Time` (on hover). Past
  *  AURORA_PAST_SECS it dims and says how long ago that was. */
 export function AuroraForecastNote({ forecastAt, observedAt }: { forecastAt: number; observedAt: number | null }) {
-  const time = wxStampLabel(forecastAt)
+  const time = zoneStamp(forecastAt)
   const past = Math.floor(Date.now() / 1000 - forecastAt)
   const old = past >= AURORA_PAST_SECS
   const title =
     observedAt != null
-      ? `${t('map.layer.aurora.forecast.title', { time })} · ${t('map.layer.aurora.observed', { time: wxStampLabel(observedAt) })}`
+      ? `${t('map.layer.aurora.forecast.title', { time })} · ${t('map.layer.aurora.observed', { time: zoneStamp(observedAt) })}`
       : t('map.layer.aurora.forecast.title', { time })
   return (
     <span className="map-layer-note" data-stale={old ? '' : undefined} title={title}>

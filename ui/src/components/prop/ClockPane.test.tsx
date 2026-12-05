@@ -36,8 +36,8 @@ afterEach(() => {
 
 const digits = (c: HTMLElement, which: 'utc' | 'local') =>
   c.querySelector(`.clock-${which} .clock-digits text`)?.textContent
-/** HH:MMZ from the ISO string — an independent formatter, so the test does not share the box's. */
-const z = (ms: number) => `${new Date(ms).toISOString().slice(11, 16)}Z`
+/** HH:MM UTC from the ISO string — an independent formatter, so the test does not share the box's. */
+const z = (ms: number) => `${new Date(ms).toISOString().slice(11, 16)} UTC`
 
 describe('the Clock box', () => {
   it('precondition: this file runs in a zone that is not UTC', () => {
@@ -66,7 +66,7 @@ describe('the Clock box', () => {
     expect(container.querySelector('.clock-local .clock-date')?.textContent).toMatch(/29/)
   })
 
-  it("gives the grid and today's sunrise and sunset there, in UTC", () => {
+  it("gives the grid and today's sunrise and sunset there, in UTC and local", () => {
     const { container } = render(<ClockPane myGrid="EN52" />)
     const sun = container.querySelector('.clock-sun')?.textContent ?? ''
     const here = gridToLatLon('EN52')!
@@ -74,6 +74,10 @@ describe('the Clock box', () => {
     expect(sun).toContain('EN52')
     expect(sun).toContain(z(today.riseMs!))
     expect(sun).toContain(z(today.setMs!))
+    // The same instants on the Chicago clock (CDT, UTC−5), read independently.
+    const local = (ms: number) => new Date(ms - 5 * 3_600_000).toISOString().slice(11, 16)
+    expect(sun).toContain(`${local(today.riseMs!)} local`)
+    expect(sun).toContain(`${local(today.setMs!)} local`)
   })
 
   it('asks for a grid rather than guess a place', () => {

@@ -12,9 +12,20 @@
 //     chase star, the wake-me alarm and its lead time, Show on map, the operation's page, the SuperFox
 //     warning ahead of every Work button;
 //   · the Calendar/Details switch is gone, and a filter that matches nothing says so.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, act } from '@testing-library/react'
 import type { BandOutlook, CalendarEntry, DxpedWindow, NeedKind, PropagationSnapshot, WorkableCard } from '../types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 const api = vi.hoisted(() => ({
   getDxpedWindows: vi.fn(async (): Promise<DxpedWindow[]> => []),
@@ -52,7 +63,7 @@ const entry = (call: string, entity: string, start: number, end: number, need: N
   bearingDeg: 137,
   distanceKm: 14_200,
   outlook: [],
-  best: '20m Good 1800–2000Z',
+  best: '20m Good 1800–20:00 UTC · 20:00 local',
   need,
   ...extra,
 })
@@ -93,8 +104,8 @@ function snap(over: Partial<PropagationSnapshot['dxpeditions']> = {}): Pick<Prop
   }
 }
 const WINDOWS: DxpedWindow[] = [
-  { call: 'VP8G', engine: 'p533', best: '15m Good 1400–1700Z', outlook: [outlook('15m', [14, 15, 16])] },
-  { call: '3Y0K', engine: 'p533', best: '20m Good 1800–2000Z', outlook: [outlook('20m', [18, 19])] },
+  { call: 'VP8G', engine: 'p533', best: '15m Good 1400–17:00 UTC · 17:00 local', outlook: [outlook('15m', [14, 15, 16])] },
+  { call: '3Y0K', engine: 'p533', best: '20m Good 1800–20:00 UTC · 20:00 local', outlook: [outlook('20m', [18, 19])] },
   { call: 'J8W', engine: 'p533', best: '17m Good', outlook: [outlook('17m', [13, 14, 15, 16, 17, 18, 19, 20])] },
 ]
 
@@ -190,7 +201,7 @@ describe('the selected operation', () => {
   it('is never empty at rest: it opens on the first row, with the answer as a sentence', async () => {
     await mount()
     expect(detail().getByRole('heading', { name: /VP8G/ })).toBeTruthy()
-    expect(detail().getByText('A new band for you. Open now on 15m until 17:00 UTC.')).toBeTruthy()
+    expect(detail().getByText('A new band for you. Open now on 15m until 17:00 UTC · 17:00 local.')).toBeTruthy()
     // 3 days on the air already, 7 to go; both bearings from the one the station measured.
     expect(detail().getByText(/7 d left/)).toBeTruthy()
     expect(detail().getByText('137° short · 317° long · 14200 km')).toBeTruthy()
@@ -199,7 +210,7 @@ describe('the selected operation', () => {
   it('follows a pick from the table and from the time line', async () => {
     await mount()
     fireEvent.click(onAir().getByRole('button', { name: '3Y0K' }))
-    expect(detail().getByText('Never worked. Your next window is 20m, opening at 18:00 UTC.')).toBeTruthy()
+    expect(detail().getByText('Never worked. Your next window is 20m, opening at 18:00 UTC · 18:00 local.')).toBeTruthy()
     expect(detail().getByText('#2 most wanted')).toBeTruthy()
     fireEvent.click(coming().getByRole('button', { name: /FT4GL/ }))
     expect(detail().getByRole('heading', { name: /FT4GL/ })).toBeTruthy()

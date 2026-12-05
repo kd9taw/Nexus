@@ -7,6 +7,7 @@
 // component and never sees a null from it.
 import { useEffect, useState } from 'react'
 import { t, type MessageKey } from '../i18n'
+import { zonePair } from '../features/zoneTime'
 import { ContestSoonLine } from './ContestSoon'
 
 /** One upcoming contest (mirrors the Rust `ContestEvent`, camelCase over the wire). */
@@ -40,21 +41,23 @@ export function upcomingContests(list: ContestEvent[], now: number): ContestEven
   return list.filter((e) => e.endUnix > now).sort((a, b) => a.startUnix - b.startUnix)
 }
 
-function stamp(unix: number): { date: string; hhmm: string } {
+/** A contest time's UTC date (a token) and its time in UTC and local. */
+function stamp(unix: number): { date: string; time: string } {
   const d = new Date(unix * 1000)
   return {
     date: `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`,
-    hhmm: `${String(d.getUTCHours()).padStart(2, '0')}${String(d.getUTCMinutes()).padStart(2, '0')}Z`,
+    time: zonePair(unix),
   }
 }
 
-/** "Jul 11 1200Z → Jul 12 1200Z", collapsing the end date when it shares the start's day. */
+/** "Jul 11 12:00 UTC · 07:00 local → Jul 12 12:00 UTC · 07:00 local", collapsing the end date
+ *  when it shares the start's UTC day. */
 export function formatRange(ev: ContestEvent): string {
   const s = stamp(ev.startUnix)
   const e = stamp(ev.endUnix)
   return s.date === e.date
-    ? `${s.date} ${s.hhmm} → ${e.hhmm}`
-    : `${s.date} ${s.hhmm} → ${e.date} ${e.hhmm}`
+    ? `${s.date} ${s.time} → ${e.time}`
+    : `${s.date} ${s.time} → ${e.date} ${e.time}`
 }
 
 /**
@@ -69,7 +72,7 @@ export function contestsLine(list: ContestEvent[] | null, now: number): string {
   const up = upcomingContests(list, now)
   if (up.length === 0) return t('contests.line.none')
   const live = up.find((e) => contestBucket(e, now) === 'now')
-  if (live) return t('contests.line.onNow', { name: live.name, until: stamp(live.endUnix).hhmm })
+  if (live) return t('contests.line.onNow', { name: live.name, until: stamp(live.endUnix).time })
   const next = up[0]
   const date = stamp(next.startUnix).date
   const until = next.startUnix - now

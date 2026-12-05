@@ -14,6 +14,7 @@
 import { documentLang, getLocale, t } from '../i18n'
 import type { BestMode, BestTimesView, BestWindow, SpotRow, Workability } from '../types'
 import { fmtDistanceKm, type Units } from '../units'
+import { zonePair, zoneRange } from './zoneTime'
 
 export const BEST_MODES: readonly BestMode[] = ['FT8', 'FT4', 'CW', 'SSB']
 /** Windows on the card; the pane shows all the shack sends (five at most). */
@@ -131,17 +132,6 @@ export function basisLine(v: BestTimesView): string | null {
   }
 }
 
-/** "20:00": the top of an hour in UTC. */
-export function utcHm(unix: number): string {
-  const d = new Date(unix * 1000)
-  return `${String(d.getUTCHours()).padStart(2, '0')}:00`
-}
-
-/** The same instant in the operator's own time, as their system writes a time. */
-export function localHm(unix: number): string {
-  return new Date(unix * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-}
-
 const utcDay = (unix: number) => Math.floor(unix / 86_400)
 
 /** "today" or "tomorrow" (UTC days) for a window's start. */
@@ -173,7 +163,7 @@ export function nowLines(v: BestTimesView): { head: string; detail: string | nul
   let detail = n.allDay
     ? t('bestTimes.now.allDay', { word })
     : n.untilUnix != null
-      ? t('bestTimes.now.until', { word, time: utcHm(n.untilUnix) })
+      ? t('bestTimes.now.until', { word, time: zonePair(n.untilUnix) })
       : word
   if (n.runnerUp) detail = `${detail} ${t('bestTimes.now.runnerUp', { band: n.runnerUp.band })}`
   return { head: t('bestTimes.now.try', { band: n.band }), detail, notes }
@@ -183,10 +173,8 @@ export function nowLines(v: BestTimesView): { head: string; detail: string | nul
 export interface WindowRow {
   key: string
   band: string
-  /** "today 22:00–23:00 UTC" */
+  /** "today 22:00–23:00 UTC · 17:00–18:00 local" */
   when: string
-  /** "4:00 PM your time" */
-  local: string
   word: string
   /** greyline, long shot, long path, a Kp forecast: short tags. */
   tags: string[]
@@ -203,8 +191,7 @@ export function windowRows(v: BestTimesView, nowUnix: number, cap?: number): Win
     return {
       key: `${w.band}-${w.fromUnix}`,
       band: w.band,
-      when: t('bestTimes.next.when', { day: dayWord(w.fromUnix, nowUnix), from: utcHm(w.fromUnix), to: utcHm(w.toUnix) }),
-      local: t('bestTimes.next.local', { time: localHm(w.fromUnix) }),
+      when: t('bestTimes.next.when', { day: dayWord(w.fromUnix, nowUnix), time: zoneRange(w.fromUnix, w.toUnix) }),
       word: wordText(w.word),
       tags,
     }
@@ -262,10 +249,10 @@ export function lastSpottedLine(call: string, rows: readonly SpotRow[] | undefin
 }
 
 /** A chart cell's hover: the band, the hour, the word, the route; never a figure. */
-export function cellTitle(band: string, hour: number, word: Workability, route: 'short' | 'long' | undefined, licensed: boolean): string {
+export function cellTitle(band: string, hourUnix: number, word: Workability, route: 'short' | 'long' | undefined, licensed: boolean): string {
   const parts = [wordText(word)]
   if (route === 'short') parts.push(t('bestTimes.chart.short'))
   if (route === 'long') parts.push(t('bestTimes.chart.long'))
   if (!licensed) parts.push(t('bestTimes.chart.unlicensed'))
-  return t('bestTimes.chart.cell', { band, time: `${String(hour).padStart(2, '0')}:00`, text: parts.join(' · ') })
+  return t('bestTimes.chart.cell', { band, time: zonePair(hourUnix), text: parts.join(' · ') })
 }

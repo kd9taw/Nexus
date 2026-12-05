@@ -13,12 +13,13 @@
 // whatever the platform's monospace face measures.
 //
 // Sunrise and sunset are TODAY's at the grid in Settings (`sunDay`: the Greyline pane's and the
-// map's own geometry), printed in UTC like every time in Connect, with this computer's times on
-// hover. With no grid the box says so instead of guessing a place.
+// map's own geometry), each printed in UTC and on this computer's clock, as every predicted time
+// is. With no grid the box says so instead of guessing a place.
 import { useEffect, useState } from 'react'
 import { gridToLatLon } from '../../grid'
 import { sunDay, type SunDay } from '../../mapGeo'
 import { t } from '../../i18n'
+import { zonePair } from '../../features/zoneTime'
 
 /** The time standard's name — a token, the same in every language (the top bar's own rule). */
 const UTC = 'UTC'
@@ -26,16 +27,6 @@ const UTC = 'UTC'
 const two = (n: number) => String(n).padStart(2, '0')
 /** HH:MM:SS in ASCII digits: a clock reading is an invariant token, never locale-formatted. */
 const hms = (h: number, m: number, s: number) => `${two(h)}:${two(m)}:${two(s)}`
-/** "11:52Z" — a terminator as the Greyline pane prints one. */
-function hhmmZ(ms: number): string {
-  const d = new Date(ms)
-  return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}Z`
-}
-/** "06:52" on this computer's clock. */
-function hhmmLocal(ms: number): string {
-  const d = new Date(ms)
-  return `${two(d.getHours())}:${two(d.getMinutes())}`
-}
 
 /** This computer's zone as the platform abbreviates it ("CDT", "GMT+2"), or '' where it gives
  * none. Read per render: the zone can change under a running app (travel, a DST switch). */
@@ -76,8 +67,8 @@ function Digits({ text, label }: { text: string; label: string }) {
   )
 }
 
-/** The sunrise/sunset line, and its hover text in this computer's times. */
-function sunLine(grid: string, sun: SunDay | null): { text: string; title?: string } {
+/** The sunrise/sunset line, each time in UTC and local. */
+function sunLine(grid: string, sun: SunDay | null): { text: string } {
   if (!sun) return { text: t('connect.clock.noGrid') }
   if (sun.polar === 'up') return { text: `${grid} · ${t('connect.clock.sun.up')}` }
   if (sun.polar === 'down') return { text: `${grid} · ${t('connect.clock.sun.down')}` }
@@ -85,12 +76,8 @@ function sunLine(grid: string, sun: SunDay | null): { text: string; title?: stri
   return {
     text: t('connect.clock.sun', {
       grid,
-      rise: sun.riseMs == null ? none : hhmmZ(sun.riseMs),
-      set: sun.setMs == null ? none : hhmmZ(sun.setMs),
-    }),
-    title: t('connect.clock.sun.local', {
-      rise: sun.riseMs == null ? none : hhmmLocal(sun.riseMs),
-      set: sun.setMs == null ? none : hhmmLocal(sun.setMs),
+      rise: sun.riseMs == null ? none : zonePair(sun.riseMs / 1000),
+      set: sun.setMs == null ? none : zonePair(sun.setMs / 1000),
     }),
   }
 }
@@ -132,9 +119,7 @@ export function ClockPane({ myGrid }: { myGrid: string }) {
         </div>
         <Digits text={local} label={t('connect.clock.local.aria', { time: local })} />
       </div>
-      <p className="clock-sun" title={sun.title}>
-        {sun.text}
-      </p>
+      <p className="clock-sun">{sun.text}</p>
     </div>
   )
 }

@@ -14,6 +14,7 @@
 // The codebase's store pattern (module state + listeners + useSyncExternalStore): one per window.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { t } from '../i18n'
+import { zonePair } from '../features/zoneTime'
 import { contestWindows, getSnapshot, type ContestWindow } from '../api'
 import { CONTESTS, contestName } from '../fdEvent'
 
@@ -22,11 +23,11 @@ const DAY = 86_400
 export const SOON_SECS = 7 * DAY
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-/** A UTC time as a contest calendar writes it: "Oct 25 1400Z". Tokens, never translated. */
-export function utcStamp(unix: number): string {
+/** A contest time: the UTC date as a contest calendar writes it (a token, never translated), then
+ *  the time in UTC and local — "Oct 25 14:00 UTC · 09:00 local". */
+export function contestStamp(unix: number): string {
   const d = new Date(unix * 1000)
-  const hhmm = `${String(d.getUTCHours()).padStart(2, '0')}${String(d.getUTCMinutes()).padStart(2, '0')}Z`
-  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} ${hhmm}`
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} ${zonePair(unix)}`
 }
 
 /** The contest this week, for the quiet line: the soonest one on the picker that STARTS within seven
@@ -121,7 +122,7 @@ export function ContestSoonLine({ onSetUp }: { onSetUp?: (event: string) => void
   const open = onSetUp ?? (hosted ? askContestSetup : null)
   return (
     <p className="contest-soon" role="status">
-      {t('contestSetup.soon', { contest: contestName(soon.id), when: utcStamp(soon.startUnix) })}
+      {t('contestSetup.soon', { contest: contestName(soon.id), when: contestStamp(soon.startUnix) })}
       {open && (
         <>
           {' '}

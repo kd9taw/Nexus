@@ -92,6 +92,7 @@ import { tleRefreshMessage } from '../features/tleMessages'
 import { heatPulse } from '../features/pulse'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
+import { zonePair, zoneRange } from '../features/zoneTime'
 import { pollSingleFlight } from '../singleFlight'
 import { T } from '../i18n/T'
 import { MapView } from './MapView'
@@ -237,10 +238,6 @@ function wind8(az: number): string {
   return w[Math.round(((az % 360) + 360) % 360 / 45) % 8]
 }
 
-const hhmm = (unix: number) => {
-  const d = new Date(unix * 1000)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
 
 /** "in 38 min" / "in 3.2 h" / "NOW" for a pass relative to now (secs). */
 function countdown(p: SatPass, nowSecs: number): string {
@@ -270,7 +267,7 @@ const SKED_DAYS = 14
  * it, in the operator's units, so it lives here rather than as a number inside the catalog sentence. */
 const SKED_FOOTPRINT_LIMIT_KM = 3300
 
-/** `2026-09-29` from unix seconds, in the same LOCAL zone `hhmm` prints in.
+/** `2026-09-29` from unix seconds, in this computer's LOCAL zone.
  * ISO order rather than a locale month name: this is a tick label on a list of
  * times, and an operator agreeing a sked by email writes the date this way. */
 const ymd = (unix: number) => {
@@ -418,7 +415,7 @@ function SkedBand({ favKey, nowSecs, tab = false }: { favKey: string; nowSecs: n
                       >
                         <span className="sats-sked-day">{newDay ? day : ''}</span>
                         <span className="sats-sked-when">
-                          {hhmm(w.startUnix)}–{hhmm(w.endUnix)}
+                          {zoneRange(w.startUnix, w.endUnix)}
                         </span>
                         <span className="sats-sked-dur">{mins}m</span>
                         <b className="sats-sked-bird">{w.satName}</b>
@@ -503,7 +500,7 @@ function whyLine(p: SatPass, nowSecs: number): string {
           t('sat.why.reported', { status: p.status.toUpperCase() })
         : ''
   return t('sat.why', {
-    when: p.aosClamped ? t('sat.why.alreadyUp') : `${hhmm(p.aosUnix)} ${countdown(p, nowSecs)}`,
+    when: p.aosClamped ? t('sat.why.alreadyUp') : `${zonePair(p.aosUnix)} ${countdown(p, nowSecs)}`,
     el,
     quality: qualityWord(el),
     dur: `${dur}${p.aosClamped ? '+' : ''}`,
@@ -1051,7 +1048,7 @@ function SkyDome({
             {t('sat.dome.aos.title', {
               az: deg(pass.aosAzDeg),
               wind: wind8(pass.aosAzDeg),
-              time: hhmm(pass.aosUnix),
+              time: zonePair(pass.aosUnix),
             })}
           </title>
         </path>
@@ -1065,7 +1062,7 @@ function SkyDome({
             {t('sat.dome.los.title', {
               az: deg(pass.losAzDeg),
               wind: wind8(pass.losAzDeg),
-              time: hhmm(pass.losUnix),
+              time: zonePair(pass.losUnix),
             })}
           </title>
         </path>
@@ -1235,16 +1232,16 @@ function PassTimeline({
         {live && <div className="sat-tl-now" style={{ left: pct(nowSecs) }} />}
       </div>
       <div className="sat-tl-labels">
-        <span>{t('sat.timeline.aos', { time: hhmm(pass.aosUnix) })}</span>
+        <span>{t('sat.timeline.aos', { time: zonePair(pass.aosUnix) })}</span>
         <span className="sat-tl-tca-label">
           {/* TCA leads the peak when the track knows one — one label, with the
               optional half interpolated, never two glued fragments. */}
           {t('sat.timeline.peak', {
-            tca: tcaUnix != null ? t('sat.timeline.tca', { time: hhmm(tcaUnix) }) : '',
+            tca: tcaUnix != null ? t('sat.timeline.tca', { time: zonePair(tcaUnix) }) : '',
             maxEl: Math.round(pass.maxElDeg),
           })}
         </span>
-        <span>{t('sat.timeline.los', { time: hhmm(pass.losUnix) })}</span>
+        <span>{t('sat.timeline.los', { time: zonePair(pass.losUnix) })}</span>
       </div>
       <div className="sat-tl-state">
         {live
@@ -3772,7 +3769,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
                       the catalog can say — absent class, no pill. */}
                   {pill && <span className="sat-mode-pill">{pill}</span>}
                 </td>
-                <td>{hhmm(p.aosUnix)}</td>
+                <td>{zonePair(p.aosUnix)}</td>
                 <td className="sat-count">{countdown(p, nowSecs)}</td>
                 <td>{Math.round(p.maxElDeg)}°</td>
                 <td>{Math.max(1, Math.round((p.losUnix - p.aosUnix) / 60))} m</td>
@@ -3912,7 +3909,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
                           {t('sat.why.alreadyUp')}
                         </span>
                       ) : (
-                        hhmm(p.aosUnix)
+                        zonePair(p.aosUnix)
                       )}
                     </td>
                     <td className="sat-count">{countdown(p, nowSecs)}</td>
@@ -4314,7 +4311,7 @@ export function SatellitesView({ focusSat, focusNorad, snap, onPopOut, onOpenLog
             ) : nextBeyond ? (
               <div className="sat-passline">
                 {t('sat.passline.beyond', {
-                  time: hhmm(nextBeyond.aosUnix),
+                  time: zonePair(nextBeyond.aosUnix),
                   countdown: countdown(nextBeyond, nowSecs),
                 })}
               </div>

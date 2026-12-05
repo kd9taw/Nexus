@@ -1,7 +1,7 @@
 // Best times' words (features/bestTimes): each state with no answer, the basis line on every answer
 // and "Rough." only for a country centre, the answer's now / next / week lines, and — in every
 // language — no percent sign anywhere.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { installCatalog, setLocale, type PartialCatalog } from '../i18n'
 import type { BestTimes, BestTimesView } from '../types'
 import {
@@ -73,7 +73,7 @@ function allLines(v: BestTimesView): string[] {
     n?.head,
     n?.detail,
     ...(n?.notes ?? []),
-    ...windowRows(v, NOW).flatMap((r) => [r.when, r.local, r.word, ...r.tags]),
+    ...windowRows(v, NOW).flatMap((r) => [r.when, r.word, ...r.tags]),
     noWindowLine(v),
     ...weekLines(v),
     modelLine(v, NOW),
@@ -83,6 +83,17 @@ function allLines(v: BestTimesView): string[] {
 }
 
 afterEach(() => setLocale('en'))
+
+// Times print in UTC and local: pin a zone that is not UTC (CDT, UTC−5, in May), so a local side
+// that printed UTC again cannot pass.
+const PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'America/Chicago'
+})
+afterAll(() => {
+  if (PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = PRIOR_TZ
+})
 
 describe('the states with no answer', () => {
   it('each says its own line, and none comes with a basis', () => {
@@ -135,7 +146,7 @@ describe('the answer', () => {
   it('says now first, on the hour, with the runner-up', () => {
     const n = nowLines(view())!
     expect(n.head).toBe('Now: try 20m')
-    expect(n.detail).toBe('Good, until about 20:00 UTC. 17m possible, weaker.')
+    expect(n.detail).toBe('Good, until about 20:00 UTC · 15:00 local. 17m possible, weaker.')
     expect(nowLines(view({ answer: answer({ now: { kind: 'try', band: '20m', word: 'Excellent', allDay: true } }) }))!.detail).toBe(
       'Excellent, all day.',
     )
@@ -153,9 +164,12 @@ describe('the answer', () => {
     expect(n.notes[0]).toMatch(/^20m would lead, but .* about 12 dB now\.$/)
   })
 
-  it('lists windows by day and UTC hour, with their tags', () => {
+  it('lists windows by day and hour, in UTC and local, with their tags', () => {
     const rows = windowRows(view(), NOW)
-    expect(rows.map((r) => r.when)).toEqual(['today 22:00–23:00 UTC', 'tomorrow 05:00–07:00 UTC'])
+    expect(rows.map((r) => r.when)).toEqual([
+      'today 22:00–23:00 UTC · 17:00–18:00 local',
+      'tomorrow 05:00–07:00 UTC · 00:00–02:00 local',
+    ])
     expect(rows[1].tags).toEqual(['greyline', 'long path', 'Kp 5 forecast'])
     expect(windowRows(view(), NOW, 1)).toHaveLength(1)
   })

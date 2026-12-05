@@ -4,8 +4,19 @@
 // within the last 3 hours, is drawn with that period ("5 21Z–00Z") and wins over the 1-minute estimate;
 // otherwise the estimate is drawn with "est."; a stand-in stays a dash with no word, and an old estimate
 // keeps the honesty rule's own hover. Each with a control.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll, afterAll } from 'vitest'
 import type { KpForecast, SpaceWxView } from '../types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 vi.mock('../api', () => ({
   getWindowBehind: vi.fn(),
@@ -48,14 +59,14 @@ describe('the bar’s Kp', () => {
   it('a measured period that ended within 3 hours is drawn with that period, and wins over the estimate', () => {
     const k = kpOf(live(), fc(4.67))
     expect(k).toMatchObject({ value: '5', day: '21Z–00Z', warn: true })
-    expect(k.title).toContain(t('prop.kpNow.measured', { kp: '4.7', from: '21Z', to: '00Z' }))
+    expect(k.title).toContain(t('prop.kpNow.measured', { kp: '4.7', time: '21–00 UTC · 21–00 local' }))
     expect(k.title).toContain(kpImpact(4.67).text)
   })
 
   it('without one, the estimate is drawn with "est." and its time on hover', () => {
     const k = kpOf(live(), fc(4.67, P21 - 6 * 3600))
     expect(k).toMatchObject({ value: '6', day: t('dash.kp.est'), warn: true })
-    expect(k.title).toContain(t('prop.kpNow.est', { kp: '6.3', time: '01:28Z' }))
+    expect(k.title).toContain(t('prop.kpNow.est', { kp: '6.3', time: '01:28 UTC · 01:28 local' }))
     // and with no forecast at all
     expect(kpOf(live(), null)).toMatchObject({ value: '6', day: t('dash.kp.est') })
   })

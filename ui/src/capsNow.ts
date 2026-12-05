@@ -41,6 +41,7 @@ import { drapFresh } from './flareNow'
 import { flareHafAt } from './mapGeo'
 import { wxUsable } from './propViz'
 import { t } from './i18n'
+import { zonePair, zoneRange } from './features/zoneTime'
 
 const DEG = Math.PI / 180
 const HOUR = 3600
@@ -106,21 +107,16 @@ function estimatedKp(wx: SpaceWxView | null | undefined, nowMs: number): KpNow |
   return null
 }
 
-/** `HH:MMZ`. */
-function hm(unix: number): string {
-  const d = new Date(unix * 1000)
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`
-}
 /** `HHZ`, for a 3-hour period's ends. */
 function hz(unix: number): string {
   return `${String(new Date(unix * 1000).getUTCHours()).padStart(2, '0')}Z`
 }
 
-/** "Kp 6.0 est. 22:36Z" / "Kp 6.0 measured 21–00Z" (`digits` decimals). */
+/** "Kp 6.0 est. 22:36 UTC · 16:36 local" / "Kp 6.0 measured 21–00 UTC · 15–18 local" (`digits` decimals). */
 export function kpLabel(k: KpNow, digits = 1): string {
   const kp = k.kp.toFixed(digits)
-  if (k.source === 'measured') return t('prop.kpNow.measured', { kp, from: hz(k.at!), to: hz(k.until!) })
-  return k.at != null ? t('prop.kpNow.est', { kp, time: hm(k.at) }) : t('prop.kpNow.estUndated', { kp })
+  if (k.source === 'measured') return t('prop.kpNow.measured', { kp, time: zoneRange(k.at!, k.until!, 'hour') })
+  return k.at != null ? t('prop.kpNow.est', { kp, time: zonePair(k.at) }) : t('prop.kpNow.estUndated', { kp })
 }
 
 /** The bar's short word after the Kp value: "est." or the measured period "21–00Z". */

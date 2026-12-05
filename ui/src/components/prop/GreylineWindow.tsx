@@ -6,12 +6,9 @@ import { nextTerminatorMs, solarElevationDeg } from '../../mapGeo'
 import { gridToLatLon, bearingDeg } from '../../grid'
 import { t } from '../../i18n'
 import { T } from '../../i18n/T'
+import { zonePair } from '../../features/zoneTime'
 import type { PaneContext } from '../connect/paneContext'
 
-function fmtZ(ms: number): string {
-  const d = new Date(ms)
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`
-}
 
 export function GreylineWindow({ ctx }: { ctx: PaneContext }) {
   const ll = ctx.myGrid ? gridToLatLon(ctx.myGrid) : null
@@ -35,9 +32,9 @@ export function GreylineWindow({ ctx }: { ctx: PaneContext }) {
         {/* Two whole sentences: "Sunrise"/"Sunset" is the SUBJECT, and a translator has to
             be free to put it where their language wants it. */}
         {next.kind === 'rise' ? (
-          <T k="prop.greyline.next.rise" tags={{ b: <strong /> }} vals={{ when, at: fmtZ(next.atMs) }} />
+          <T k="prop.greyline.next.rise" tags={{ b: <strong /> }} vals={{ when, at: zonePair(next.atMs / 1000) }} />
         ) : (
-          <T k="prop.greyline.next.set" tags={{ b: <strong /> }} vals={{ when, at: fmtZ(next.atMs) }} />
+          <T k="prop.greyline.next.set" tags={{ b: <strong /> }} vals={{ when, at: zonePair(next.atMs / 1000) }} />
         )}
       </p>
       {greyBands.length > 0 && (

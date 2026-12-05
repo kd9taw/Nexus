@@ -13,12 +13,7 @@ import { t } from '../../i18n'
 import { agoLabel } from './SpaceWxGauges'
 import { sScale, PROTONS_STALE_SECS, type AuroraPicture, type CapPicture } from '../../capsNow'
 import type { PcaView } from '../../types'
-
-/** `HH:MMZ`. */
-function hm(unix: number): string {
-  const d = new Date(unix * 1000)
-  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`
-}
+import { zonePair } from '../../features/zoneTime'
 
 export function PcaChip({ pca, pic, nowMs }: { pca: PcaView; pic: CapPicture; nowMs: number }) {
   const s = sScale(pca)
@@ -32,11 +27,11 @@ export function PcaChip({ pca, pic, nowMs }: { pca: PcaView; pic: CapPicture; no
     at == null
       ? t('map.pca.protonsUndated')
       : stale
-        ? t('map.pca.protonsOld', { time: hm(at), ago: agoLabel(age!) })
-        : t('map.pca.protons', { time: hm(at) })
+        ? t('map.pca.protonsOld', { time: zonePair(at), ago: agoLabel(age!) })
+        : t('map.pca.protons', { time: zonePair(at) })
   const src =
     pic.source === 'noaa'
-      ? t('map.pca.src.noaa', { time: hm(pic.validAt!), protons })
+      ? t('map.pca.src.noaa', { time: zonePair(pic.validAt!), protons })
       : pca.cutoffDeg != null
         ? t('map.pca.src.model', { protons, deg: Math.round(pca.cutoffDeg) })
         : t('map.pca.src.modelNoKp', { protons })
@@ -61,9 +56,9 @@ export function PcaChip({ pca, pic, nowMs }: { pca: PcaView; pic: CapPicture; no
 export function AuroraChip({ pic, stormWhy }: { pic: AuroraPicture; stormWhy: string | null }) {
   const line =
     pic.mode === 'ovation'
-      ? t('map.aurora.chip.ovation', { time: hm(pic.forecastAt) })
+      ? t('map.aurora.chip.ovation', { time: zonePair(pic.forecastAt) })
       : pic.why === 'stale'
-        ? t('map.aurora.chip.stale', { time: hm(pic.forecastAt) })
+        ? t('map.aurora.chip.stale', { time: zonePair(pic.forecastAt) })
         : pic.why === 'undated'
           ? t('map.aurora.chip.undated')
           : t('map.aurora.chip.none')

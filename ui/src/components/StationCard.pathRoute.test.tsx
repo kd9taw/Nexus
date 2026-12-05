@@ -4,9 +4,20 @@
 // one outlook request the why line uses) and the Path card. The long path is labelled modelled and
 // unvalidated wherever it is part of the answer; the heuristic engine, which models no long path,
 // shows nothing.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
 import { render, waitFor } from '@testing-library/react'
 import type { PathGeometry, PathPrediction, Station } from '../types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 const T12 = 1_778_846_400 // 2026-05-15 12:00 UTC
 
@@ -112,7 +123,7 @@ describe('the heading hint on the station card', () => {
     )
     // The long route crosses the cap and a storm is forecast: the chip names it as a forecast.
     expect(container.querySelector('.station-route .route-polar-chip')?.textContent).toBe(
-      'Polar path · Kp 6 forecast from 1800Z',
+      'Polar path · Kp 6 forecast from 18:00 UTC · 18:00 local',
     )
     // The reason and the numbers, one hover away.
     const title = container.querySelector('.station-route')!.getAttribute('title')!

@@ -6,9 +6,20 @@
 // file presented as current, yesterday's sunspot count presented undated, a trend drawn from
 // nothing. The file's rows carry their own dates, so the block can always say how old its
 // newest day is — and it must.
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeAll, afterAll } from 'vitest'
 import { render, cleanup, waitFor, act } from '@testing-library/react'
 import type { DailySolarIndex, DailySolarIndices } from '../../types'
+
+// Times print in UTC and local (features/zoneTime). This file pins UTC so both sides read alike
+// and the expected strings stay plain; zoneTime.test.ts proves the local side in other zones.
+const ZONE_PRIOR_TZ = process.env.TZ
+beforeAll(() => {
+  process.env.TZ = 'UTC'
+})
+afterAll(() => {
+  if (ZONE_PRIOR_TZ === undefined) delete process.env.TZ
+  else process.env.TZ = ZONE_PRIOR_TZ
+})
 
 const api = vi.hoisted(() => ({
   getSolarIndices: vi.fn((): Promise<DailySolarIndices> => Promise.resolve({ days: [] })),
@@ -119,7 +130,7 @@ describe('the 30-day trends', () => {
 describe("today's sunspot number so far", () => {
   const FETCHED = TODAY + 3600 + 4 * 60
   /** The fetch time as the box writes it: UTC HH:MMZ, as the space-weather chips write theirs. */
-  const Z = (unix: number) => new Date(unix * 1000).toISOString().slice(11, 16) + 'Z'
+  const Z = (unix: number) => `${new Date(unix * 1000).toISOString().slice(11, 16)} UTC · ${new Date(unix * 1000).toISOString().slice(11, 16)} local`
   const todayEl = (c: HTMLElement) => c.querySelector('.swx-trend-today')
 
   it("shows today's value and UTC fetch time on a line of its own, beside yesterday's final count", async () => {
@@ -184,7 +195,7 @@ describe("today's sunspot number so far", () => {
     await waitFor(() => expect(todayEl(b.container)).not.toBeNull())
   })
 
-  it('takes the count down at 00:00 UTC on screen, without waiting for the next fetch', async () => {
+  it('takes the count down at 00:00 UTC · 00:00 local on screen, without waiting for the next fetch', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const day = Date.UTC(2026, 10, 16) / 1000

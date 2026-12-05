@@ -4,7 +4,7 @@
 //
 // THE RULES THE WORDS KEEP.
 // - Every figure on a path is OUR estimate from NOAA's inputs, so it always says "estimated from
-//   NOAA's D-RAP grid HH:MMZ" or "estimated from GOES HH:MMZ" — never NOAA's own figure. Only the
+//   NOAA's D-RAP grid <time>" or "estimated from GOES <time>" (UTC and local) — never NOAA's own figure. Only the
 //   recovery time NOAA's grid gives is "NOAA's own estimate"; the fit is "NOAA's rule of thumb".
 // - Every clause carries its source's own time (the grid's valid time, the GOES sample's).
 // - Below 1 dB nothing is said; past OUT_DB the figure is not quoted (the D-RAP law runs to
@@ -15,7 +15,7 @@
 
 import { t } from '../i18n'
 import { flareClass } from '../mapGeo'
-import { dayLabel } from '../components/prop/SolarTrends'
+import { zonePair, zoneStamp } from './zoneTime'
 import type { BandNow, PathHourOverlay, PathSegmentNow, SpaceNow } from '../types'
 
 /** From this many dB a path figure is worth a clause (the 1 dB the map's rings start at). */
@@ -23,11 +23,10 @@ export const SPEAK_DB = 1
 /** Past this many dB a band is out, and the figure is not quoted. */
 export const OUT_DB = 30
 
-/** `HH:MMZ` for a time on the same UTC day as `nowSec`, else the day in front. */
-export function clockZ(unix: number, nowSec: number): string {
-  const d = new Date(unix * 1000)
-  const hm = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`
-  return Math.floor(unix / 86_400) === Math.floor(nowSec / 86_400) ? hm : `${dayLabel(unix)} ${hm}`
+/** A source's time in UTC and local, for a time on the same UTC day as `nowSec`; else with the
+ *  day in front. */
+export function sourceClock(unix: number, nowSec: number): string {
+  return Math.floor(unix / 86_400) === Math.floor(nowSec / 86_400) ? zonePair(unix) : zoneStamp(unix)
 }
 
 /** One band's overlay, or null (no overlay, or a band it has no figure for). */
@@ -40,19 +39,19 @@ export function bandNowOf(o: PathHourOverlay | null | undefined, band: string | 
  *  says for that band (`flareFrom`), so a figure the split took from GOES is never called NOAA's. */
 function flareSource(o: PathHourOverlay, b: BandNow, nowSec: number): string {
   const s = o.source
-  const xtime = clockZ(s.xrayAt ?? o.unix, nowSec)
+  const xtime = sourceClock(s.xrayAt ?? o.unix, nowSec)
   const grid = s.haf === 'noaa' && s.drapValidAt != null
   // An older shack sends no `flareFrom`: its figure is the footprint's own source.
   const from = b.flareFrom ?? (grid ? 'noaa' : 'goes')
   if (!grid || from === 'goes') return t('pathNow.src.goes', { time: xtime })
-  const time = clockZ(s.drapValidAt!, nowSec)
+  const time = sourceClock(s.drapValidAt!, nowSec)
   return from === 'both' ? t('pathNow.src.noaaGoes', { time, xtime }) : t('pathNow.src.noaa', { time })
 }
 
 function recoveryWords(o: PathHourOverlay, nowSec: number): string | null {
   const r = o.source.recovery
   if (!r) return null
-  const time = clockZ(r.at, nowSec)
+  const time = sourceClock(r.at, nowSec)
   return r.source === 'noaa' ? t('pathNow.recovery.noaa', { time }) : t('pathNow.recovery.fit', { time })
 }
 
@@ -72,7 +71,7 @@ function pcaClause(o: PathHourOverlay, b: BandNow, nowSec: number): string | nul
   const db = b.pcaDb
   const s = o.source.sScale
   if (db == null || db < SPEAK_DB || s == null || o.source.protonsAt == null) return null
-  const source = t('pathNow.src.protons', { time: clockZ(o.source.protonsAt, nowSec) })
+  const source = t('pathNow.src.protons', { time: sourceClock(o.source.protonsAt, nowSec) })
   return db > OUT_DB
     ? t('pathNow.pcaOut', { db: OUT_DB, band: b.band, s, source })
     : t('pathNow.pca', { db: Math.round(db), band: b.band, s, source })
@@ -137,12 +136,12 @@ export function spaceNowLines(s: SpaceNow | null | undefined, nowSec: number): s
     const cls = flareClass(f.xrayLong)
     const source =
       f.haf === 'noaa' && f.drapValidAt != null
-        ? t('spaceNow.src.noaa', { time: clockZ(f.drapValidAt, nowSec), xtime: clockZ(f.xrayAt, nowSec) })
-        : t('spaceNow.src.goes', { time: clockZ(f.xrayAt, nowSec) })
+        ? t('spaceNow.src.noaa', { time: sourceClock(f.drapValidAt, nowSec), xtime: sourceClock(f.xrayAt, nowSec) })
+        : t('spaceNow.src.goes', { time: sourceClock(f.xrayAt, nowSec) })
     const until = f.recovery
       ? f.recovery.source === 'noaa'
-        ? t('spaceNow.until.noaa', { time: clockZ(f.recovery.at, nowSec) })
-        : t('spaceNow.until.fit', { time: clockZ(f.recovery.at, nowSec) })
+        ? t('spaceNow.until.noaa', { time: sourceClock(f.recovery.at, nowSec) })
+        : t('spaceNow.until.fit', { time: sourceClock(f.recovery.at, nowSec) })
       : ''
     lines.push(
       f.out
@@ -150,13 +149,13 @@ export function spaceNowLines(s: SpaceNow | null | undefined, nowSec: number): s
         : t('spaceNow.flare.weak', { cls, r: f.r, band: f.weak ?? '', until, source }),
     )
   }
-  if (s.protons) lines.push(t('spaceNow.protons', { s: s.protons.s, time: clockZ(s.protons.at, nowSec) }))
+  if (s.protons) lines.push(t('spaceNow.protons', { s: s.protons.s, time: sourceClock(s.protons.at, nowSec) }))
   if (s.watch) {
     const w = s.watch
     lines.push(
       w.from > nowSec
-        ? t('spaceNow.watch.ahead', { g: w.g, issued: clockZ(w.issued, nowSec), time: clockZ(w.from, nowSec) })
-        : t('spaceNow.watch.now', { g: w.g, issued: clockZ(w.issued, nowSec), time: clockZ(w.to, nowSec) }),
+        ? t('spaceNow.watch.ahead', { g: w.g, issued: sourceClock(w.issued, nowSec), time: sourceClock(w.from, nowSec) })
+        : t('spaceNow.watch.now', { g: w.g, issued: sourceClock(w.issued, nowSec), time: sourceClock(w.to, nowSec) }),
     )
   }
   return lines

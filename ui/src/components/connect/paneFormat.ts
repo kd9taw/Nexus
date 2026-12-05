@@ -25,6 +25,7 @@ import {
   type Azimuth,
 } from '../../grid'
 import { fmtDistanceKm } from '../../units'
+import { utcHourUnix, zonePair } from '../../features/zoneTime'
 import { bandWordState, dualStateLabel, kpImpact, sortInsights, wxUsable } from '../../propViz'
 import { buildChaseTargets, chaseSummaryLine } from '../../features/chase'
 import { buildChaseFeed, chaseFeedLine as feedSummary } from '../../features/chaseFeed'
@@ -371,7 +372,7 @@ export function bandHoursLine(c: PaneContext): string {
   if (!best.band) return t('connect.basic.bandHours.none')
   return t('connect.basic.bandHours.peak', {
     band: best.band,
-    hour: best.hour,
+    hour: zonePair(utcHourUnix(best.hour, Math.floor(Date.now() / 1000))),
     pct: Math.round(best.p * 100),
   })
 }
