@@ -4386,7 +4386,7 @@ export const JA: PartialCatalog = {
   "settings.fdClub.firewall.busy": "Windows を待っています…",
   "settings.fdClub.firewall.unread": "このノートPCの Windows ファイアウォールを Nexus が読み取れませんでした。",
   "settings.fdClub.firewall.off": "このノートPCの Windows ファイアウォールはプライベート ネットワークとパブリック ネットワークでオフなので、許可するものはありません。",
-  "settings.fdClub.firewall.missing": "このノートPCの Windows ファイアウォールには、Nexus のクラブ同期の規則がまだありません。この規則は、プライベート ネットワークとパブリック ネットワーク（公衆Wi-Fiを含む）で、どのコンピュータからの接続も通します。削除するまで残ります。",
+  "settings.fdClub.firewall.missing": "このノートPCの Windows ファイアウォールには、Nexus のクラブ同期の規則がまだありません。「Windows ファイアウォールで Nexus を許可」が追加する規則は、プライベート ネットワークとパブリック ネットワーク（公衆Wi-Fiを含む）で、どのコンピュータからの接続も通します。削除するまで残ります。",
   "settings.fdClub.firewall.stale": "Windows ファイアウォールにある Nexus のクラブ同期の規則が古くなっています（別のポートか、別の Nexus 用に作られたもの）。もう一度「Windows ファイアウォールで Nexus を許可」を押してください。",
   "settings.fdClub.firewall.inPlace": "Nexus のクラブ同期の規則は、プライベート ネットワークとパブリック ネットワーク向けに Windows ファイアウォールにあります: TCP {{host}}、UDP {{search}}、TCP {{board}}。公衆Wi-Fiを含め、どのコンピュータからの接続も通し、「Nexus のファイアウォール規則を削除」を押すまで残ります。",
   "settings.fdClub.firewall.blocked.private": "Windows はさらに独自の規則でプライベート ネットワーク上の Nexus をブロックしています（確認で「キャンセル」したときに残るもの）。ブロックはどの許可よりも優先されます。Windows Defender ファイアウォール ▸ 詳細設定 ▸ 受信の規則 で、ブロックの印が付いた Nexus の規則を削除してください。",

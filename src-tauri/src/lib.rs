@@ -57658,9 +57658,11 @@ fn start_on_the_logbook(
 
     // Field Day club sync: one manager thread in the CAT-broker mold above —
     // poll settings 1 s, hot-apply both roles. HOST role (fd_host_enable) =
-    // the club listener on 0.0.0.0:fd_host_port (the app's one deliberate
-    // non-loopback inbound socket — data-plane only, see tempo_net::fdsync's
-    // module header; enabling the setting IS the LAN opt-in) + the once-a-
+    // the club listener on 0.0.0.0:fd_host_port (a deliberate non-loopback
+    // inbound socket, one of several: the scoreboard, Conditions, Remote over
+    // this network and log intake listen too — data-plane only, see
+    // tempo_net::fdsync's module header; enabling the setting IS the opt-in,
+    // and it answers on every network this computer is on) + the once-a-
     // second discovery beacon + a loopback self-client, so the host's own
     // contacts take the identical path as everyone else's ("a host is just
     // another position"). POSITION role (fd_join_addr set) = one persistent

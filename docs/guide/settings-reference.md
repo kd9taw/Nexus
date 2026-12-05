@@ -2945,6 +2945,7 @@ the event and add contacts to the club log. The Windows Firewall rules let any
 computer in, on Private and Public networks, and they stay until you press
 **Remove Nexus's firewall rules**. Turn hosting and the scoreboard off when you
 are not at a club site.
+
 ![The Field Day Club Sync group: "Host a club event" switched off, Event name reading "N9WH Field Day 2026", Host port 42073, an empty "Join event at" box showing a host:port placeholder, a "Find club events" button, and Spectator scoreboard switched off.](../img/manual/settings-field-day-club-sync.webp)
 
 *Field Day Club Sync in Nexus 1.10.3, with hosting off. One position at the site

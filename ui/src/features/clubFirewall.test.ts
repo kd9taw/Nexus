@@ -44,7 +44,7 @@ describe("where Nexus's rules stand", () => {
       "Nexus's club sync rules are in Windows Firewall for Private and Public networks: TCP 50000, UDP 42074 and TCP 7474. They let any computer in, public Wi-Fi included, and stay until you press Remove Nexus's firewall rules.",
     )
     expect(said({ ...IN_PLACE, state: 'missing', ours: false })).toEqual([
-      ['state', 'Nexus has no club sync rule in Windows Firewall on this laptop yet. The rules let any computer in, on Private and Public networks (public Wi-Fi included), and they stay until you remove them.', false],
+      ['state', 'Nexus has no club sync rule in Windows Firewall on this laptop yet. The rules Allow adds let any computer in, on Private and Public networks (public Wi-Fi included), and they stay until you remove them.', false],
     ])
     expect(said({ ...IN_PLACE, state: 'stale' })).toEqual([
       [

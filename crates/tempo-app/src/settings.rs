@@ -2117,9 +2117,11 @@ pub struct Settings {
     #[serde(default)]
     pub fd_operator: String,
     /// Host a Nexus↔Nexus club event on this box. **This toggle IS the LAN
-    /// opt-in**: while on, the fdsync listener binds 0.0.0.0 (the app's one
-    /// deliberate non-loopback inbound socket — data-plane only, see
-    /// `tempo_net::fdsync`) and a discovery beacon broadcasts once a second.
+    /// opt-in**: while on, the fdsync listener binds 0.0.0.0 (a deliberate
+    /// non-loopback inbound socket, one of several — the scoreboard,
+    /// Conditions, Remote over this network and log intake listen too;
+    /// data-plane only, see `tempo_net::fdsync`), answering on every network
+    /// this computer is on, and a discovery beacon broadcasts once a second.
     /// Default OFF; everything else keeps the loopback discipline.
     #[serde(default)]
     pub fd_host_enable: bool,

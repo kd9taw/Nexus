@@ -6867,7 +6867,7 @@ export const EN = {
   'settings.fdClub.firewall.busy': 'Waiting for Windows…',
   'settings.fdClub.firewall.unread': 'Nexus could not read Windows Firewall on this laptop.',
   'settings.fdClub.firewall.off': 'Windows Firewall is off on this laptop for Private and Public networks, so there is nothing to allow.',
-  'settings.fdClub.firewall.missing': 'Nexus has no club sync rule in Windows Firewall on this laptop yet. The rules let any computer in, on Private and Public networks (public Wi-Fi included), and they stay until you remove them.',
+  'settings.fdClub.firewall.missing': 'Nexus has no club sync rule in Windows Firewall on this laptop yet. The rules Allow adds let any computer in, on Private and Public networks (public Wi-Fi included), and they stay until you remove them.',
   'settings.fdClub.firewall.stale': 'Nexus\'s club sync rules in Windows Firewall are out of date (made for another port, or another copy of Nexus). Press Allow Nexus through Windows Firewall again.',
   'settings.fdClub.firewall.inPlace': 'Nexus\'s club sync rules are in Windows Firewall for Private and Public networks: TCP {{host}}, UDP {{search}} and TCP {{board}}. They let any computer in, public Wi-Fi included, and stay until you press Remove Nexus\'s firewall rules.',
   'settings.fdClub.firewall.blocked.private': 'Windows also blocks Nexus on Private networks with a rule of its own (what Cancel at its question leaves), and a block wins over every allow. Delete it in Windows Defender Firewall ▸ Advanced settings ▸ Inbound Rules: the Nexus rules with a block sign.',

@@ -8932,7 +8932,7 @@ export const ZH: PartialCatalog = {
   "settings.fdClub.firewall.busy": "正在等待 Windows…",
   "settings.fdClub.firewall.unread": "Nexus 无法读取本机的 Windows 防火墙。",
   "settings.fdClub.firewall.off": "本机的 Windows 防火墙在专用和公用网络上均已关闭，因此无需放行。",
-  "settings.fdClub.firewall.missing": "Nexus 在本机的 Windows 防火墙中还没有俱乐部同步规则。这些规则在专用和公用网络（包括公共 Wi-Fi）上放行任何电脑，并会一直保留，直到你移除它们。",
+  "settings.fdClub.firewall.missing": "Nexus 在本机的 Windows 防火墙中还没有俱乐部同步规则。“允许 Nexus 通过 Windows 防火墙”添加的规则在专用和公用网络（包括公共 Wi-Fi）上放行任何电脑，并会一直保留，直到你移除它们。",
   "settings.fdClub.firewall.stale": "Nexus 在 Windows 防火墙中的俱乐部同步规则已过期（为其他端口或另一个 Nexus 副本创建）。请再次点击“允许 Nexus 通过 Windows 防火墙”。",
   "settings.fdClub.firewall.inPlace": "Nexus 的俱乐部同步规则已在 Windows 防火墙的专用和公用网络中生效：TCP {{host}}、UDP {{search}} 和 TCP {{board}}。它们放行任何电脑，包括公共 Wi-Fi 上的，并会一直保留，直到你按下“移除 Nexus 的防火墙规则”。",
   "settings.fdClub.firewall.blocked.private": "Windows 还会用自己的规则在专用网络上阻止 Nexus（即在其询问时点“取消”所留下的那条），而阻止优先于任何放行。请到“Windows Defender 防火墙 ▸ 高级设置 ▸ 入站规则”中删除带阻止标志的 Nexus 规则。",
