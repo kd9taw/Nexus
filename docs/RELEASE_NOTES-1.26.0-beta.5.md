@@ -22,7 +22,7 @@ wrong, **Help ▸ Report a problem** (new in this beta, below) makes the file to
   yet confirmed on a real FTdx10.
 - **An Icom's Po and ALC meters keep up with your voice (#616).** On an IC-7300 the Po and ALC bars moved about every
   0.6 s, too slow to set mic gain against ALC. On an Icom connected by USB or serial at 38,400 baud or faster they now
-  update about every 0.2 s, through Hamlib or Nexus's own Icom connection. Not yet checked on a real IC-7300.
+  update about every 0.2 s, through Hamlib or Nexus's own Icom connection. Checked on an IC-7300 before release.
 - **JS8: when the TX watchdog stops a message part-way, the rest is dropped, not sent later (#615).** Turning TX back
   on no longer sends an APRS-IS message from the middle. Send it again when you are ready.
 - **The Phone and CW TX meters stay on screen (#613).** With the needle meters on a window up to about 1920 px wide, the
