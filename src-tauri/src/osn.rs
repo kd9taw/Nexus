@@ -27,7 +27,7 @@
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use tempo_app::engine::{engine_try_lock, Engine};
+use tempo_app::engine::{engine_lock, engine_try_lock, Engine};
 use tempo_app::osn::{
     lock, score_pass, server_url, Context, Osn, OsnShared, Poster, Reply, REQUEST_TIMEOUT_S,
 };
@@ -112,6 +112,8 @@ pub fn context(eng: &Engine) -> Context {
 pub fn spawn(engine: SharedEngine) {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
+        // The engine's hooks report to the same client (engine, then client: the lock order).
+        engine_lock(&engine).set_osn(shared().clone());
         let outbox = std::sync::Arc::new(Outbox::new(&crate::shared_data_dir()));
         lock(shared()).set_counted_sent(outbox.counted_sent());
         let server = server_url();
