@@ -8,7 +8,8 @@
 //!   [`tempo_app::osn_outcome::TICK_S`]), and makes the score request when one is due
 //!   ([`tempo_app::osn::score_pass`]).
 //! - **"nexus-osn-upload"** wakes every [`EVERY`] and sends a batch of the outbox when one is
-//!   due ([`tempo_app::osn_outbox::upload_pass`]).
+//!   due ([`tempo_app::osn_outbox::upload_pass`]), then the station details when they are
+//!   ([`tempo_app::osn::station_pass`]): built from the operator's own Settings, never asked for.
 //!
 //! **Never on the engine thread or the UI thread, and nothing waits for a request.** The engine
 //! is read with `engine_try_lock`: a busy engine costs this pass, never a wait. The client's own lock is
@@ -29,12 +30,14 @@ use std::time::Duration;
 
 use tempo_app::engine::{engine_try_lock, Engine};
 use tempo_app::osn::{
-    lock, score_pass, server_url, Context, Osn, OsnShared, Poster, Reply, REQUEST_TIMEOUT_S,
+    lock, score_pass, server_url, station_pass, Context, Osn, OsnShared, Poster, Reply,
+    StationFacts, REQUEST_TIMEOUT_S,
 };
 use tempo_app::osn_outbox::{tick_pass, upload_pass, Outbox};
 use tempo_app::osn_outcome::TICK_S;
 
 use crate::SharedEngine;
+use tauri::State;
 
 /// How often each thread wakes.
 pub const EVERY: Duration = Duration::from_secs(1);
@@ -105,7 +108,21 @@ pub fn context(eng: &Engine) -> Context {
         band: Some(s.band.clone()).filter(|b| !b.trim().is_empty()),
         mode: eng.tier().label().to_string(),
         selected: eng.qso_dxcall().map(str::to_string),
+        station: StationFacts::from_settings(s),
     }
+}
+
+/// The station details the trial would be sent, exactly as they would be posted, built from the
+/// operator's own Station settings (the trial never asks for them): Settings ▸ Station power, the
+/// active station profile's antenna, the antenna gain, and the radio's rotator. They are posted
+/// only while taking part. `None` while Nexus has no callsign and locator the trial takes. Reads;
+/// sends nothing.
+#[tauri::command]
+pub async fn osn_station_preview(state: State<'_, SharedEngine>) -> Result<Option<String>, String> {
+    crate::with_engine(&state, |eng| {
+        tempo_app::osn::station_preview(eng.settings())
+    })
+    .await
 }
 
 /// Start both threads, once per run.
@@ -139,6 +156,7 @@ pub fn spawn(engine: SharedEngine) {
                 loop {
                     std::thread::sleep(EVERY);
                     upload_pass(shared(), &outbox, &http, &server, now);
+                    station_pass(shared(), &http, &server, now);
                     log_changes(shared());
                 }
             });
@@ -269,6 +287,7 @@ mod tests {
             band: Some("20m".into()),
             mode: "FT8".into(),
             selected: None,
+            station: StationFacts::default(),
         }
     }
 
@@ -463,5 +482,47 @@ mod tests {
         records_pass(&osn, &outbox, &http, &url, None, 1, || 1000);
         assert!(http.client.get().is_some());
         assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// The Settings section's preview is the body the worker posts, byte for byte: both are built
+    /// from the same Settings by the same function, and the stand-in sees exactly that.
+    #[test]
+    fn the_station_preview_is_what_is_posted_byte_for_byte() {
+        let mut s = tempo_app::settings::Settings {
+            mycall: "Q0TEST".into(),
+            mygrid: "EN52wa".into(),
+            station_power_w: Some(100.0),
+            ant_tx_gain_dbi: 6.5,
+            rotator_model: 202,
+            ..Default::default()
+        };
+        s.ensure_station_profiles();
+        s.station_profiles[0].antenna = "Hex beam at 12 m".into();
+        let preview = tempo_app::osn::station_preview(&s).expect("a preview");
+        assert_eq!(
+            preview,
+            r#"{"v":1,"call":"Q0TEST","powerW":100.0,"antenna":{"kind":"yagi","note":"Hex beam at 12 m","heightM":null,"direction":"rotatable","gainDbi":6.5,"mount":null,"radials":null},"grid":"EN52"}"#
+        );
+        let (url, seen) = server(vec![(204, "")]);
+        let osn = Mutex::new(Osn::new("9.9.9"));
+        lock(&osn).configure(Context {
+            switches: Switches {
+                take_part: true,
+                show_scores: false,
+            },
+            call: s.mycall.clone(),
+            grid: s.mygrid.clone(),
+            band: Some("20m".into()),
+            mode: "FT8".into(),
+            selected: None,
+            station: StationFacts::from_settings(&s),
+        });
+        station_pass(&osn, &Http::new(), &url, || 1000);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[0].line, "POST /v0/station HTTP/1.1");
+        assert_eq!(seen[0].body, preview);
+        // Taken: not posted again.
+        station_pass(&osn, &Http::new(), &url, || 5000);
+        assert_eq!(seen.len(), 1);
     }
 }

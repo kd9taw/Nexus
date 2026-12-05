@@ -58469,6 +58469,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         get_snapshot,
         get_decode_refill,
         remote_monitor::get_remote_monitor_frame,
+        osn::osn_station_preview,
         remote_service::get_remote_station_status,
         get_stream_watched,
         remote_service::remote_station_action,
