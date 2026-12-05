@@ -31,12 +31,14 @@
 //      stop layer where an overlay covers it, components/StopLayer.tsx) and one real click on it must stop once.
 //      Whatever is drawn outside the app (a portal) is listed; where a portal covers Stop TX the same opener is
 //      opened again without the stop layer and what escapes is printed.
-//      ONE MENU IS EXEMPT, BY THE OPERATOR'S RULING (2026-12-05): FT's mode menu, More modes ▾ in FT's radio line, drops
-//      straight below its button and may be drawn over Stop TX while it is open (it opens with `overStops`,
-//      ui/src/components/ui/MenuParts.tsx, and carries `data-over-stops`). Where that menu is the one open, check 6
-//      does not hold it to Stop TX's coverage; instead it must be the menu of More modes ▾ in the radio line and its
-//      top must stand at or under its button's foot, and each such case is printed as a note. Any other opener whose
-//      menu carries `data-over-stops` is a red, and so is a run in which the exemption was never exercised.
+//      TWO MENUS ARE EXEMPT, BY THE OPERATOR'S RULINGS (2026-12-05), both in FT's radio line: the mode menu (More
+//      modes ▾) and the band menu (the band picker that leads the line). Each drops straight below its button and may
+//      be drawn over Stop TX while it is open (it opens with `overStops`, ui/src/components/ui/MenuParts.tsx, and
+//      carries `data-over-stops`). Where one of them is the menu open, check 6 does not hold it to Stop TX's
+//      coverage; instead its button must be one of those two in FT's radio line and its top must stand at or under
+//      that button's foot, and each such case is printed as a note. Any other opener whose menu carries
+//      `data-over-stops` is a red (the digital screens' band menus included), and so is a run in which either
+//      exemption was never exercised.
 // CHECKS 1–3 AND H ALSO RUN IN THE SIMPLE LAYOUT (src/features/layout.ts), every frame at 1280×720 and 1366×768 on the
 // empty and the fullest board, with FT's strip and dock in the forms Simple gives them (a red if not; the other frames' docks are the page's stand-ins).
 // THE CONTROLS, run every time, each of which must be caught or the probe says its check cannot fail:
@@ -48,8 +50,9 @@
 //     band is the strip's own report, so Stop TX, Tune and the latch must stand wholly inside it (MEASURE);
 //   · `plant=portal`: a widget whose ⋯ menu is portaled to <body> over Stop TX with no overlay role, so nothing
 //     mirrors Stop TX above it (check 6);
-//   · `overstops`: in FT at 2560×1440, the radio line's band menu opened with a real click, then marked
-//     `data-over-stops` and moved over Stop TX: the exemption must not swallow it (check 6's exemption);
+//   · `overstops`: in FT at 2560×1440, the first menu opener that is neither exempt button, opened with a real
+//     click, then marked `data-over-stops` and moved over Stop TX: the exemption must not swallow it (check 6's
+//     exemption);
 //   · `heavy-second`: the band scope second in its cell at one tier, remounted by the switch (check 5).
 //
 // exit: 0 every case clear · 1 a red, or a control that could not fail · 2 a page never drew its board
@@ -78,8 +81,10 @@ const E = 0.75
 /** Portals that may stand over Stop TX without a mirror in the stop layer, each with the reason. EMPTY: any
  *  portal drawn over any point of a transmit control, with no mirror, is a red. */
 const PORTALS_OVER_STOP_ALLOWED = []
-/** FT's mode menu's button: the one menu that may open over Stop TX (check 6's exemption). */
-const MODE_MENU = 'button.rl-more-modes'
+/** The buttons of the two menus that may open over Stop TX (check 6's exemption), both in FT's radio line: [name,
+ *  selector]. The band picker's is FT's alone: the digital screens' radio lines draw an `.rl-band` too. */
+const OVER_MENUS = [['More modes', 'button.rl-more-modes'], ['band', '.radio-line:not(.digital-line) .rl-band button.band-menu-trigger']]
+const OVER_SEL = OVER_MENUS.map(([, sel]) => sel).join(', ')
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-boardsafety-probe-'))
@@ -480,7 +485,9 @@ async function openOne(size, frame, i, query, disclose = null, markOver = false)
     // The disclosure first, with a real click, so the openers it folds away are openers (DISCLOSURES).
     const pick = disclose
       ? `${OPENERS}.filter((b) => b.closest('.board-widget')?.dataset.widget === ${JSON.stringify(disclose.widget)} && !new RegExp(${JSON.stringify(disclose.button)}, 'i').test(b.textContent.trim()))`
-      : OPENERS
+      : markOver
+        ? `${OPENERS}.filter((b) => b.matches('[aria-haspopup="menu"]') && !b.matches(${JSON.stringify(OVER_SEL)})).sort((a, b) => (b.closest('.board-widget')?.dataset.widget === 'radioLine') - (a.closest('.board-widget')?.dataset.widget === 'radioLine'))`
+        : OPENERS
     if (disclose) {
       const pre = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.board-widget[data-widget=${JSON.stringify(disclose.widget)}] button')].find((x) => new RegExp(${JSON.stringify(disclose.button)}, 'i').test(x.textContent.trim())); if (!b) return null; b.scrollIntoView({ block: 'nearest' }); const q = b.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2] })()`)
       if (pre) {
@@ -518,15 +525,15 @@ async function openOne(size, frame, i, query, disclose = null, markOver = false)
       })()`)
       await sleep(300)
     }
-    // The open menu marked as opening over the stops, if any: whether its button is FT's mode menu's and whether it
-    // drops below that button.
+    // The open menu marked as opening over the stops, if any: which exempt button in FT's radio line opened it (null for
+    // any other) and whether it drops below that button.
     const over = await page.evaluate(`(() => {
       const m = document.querySelector('[data-over-stops]')
       if (!m) return null
       const id = m.getAttribute('aria-labelledby')
       const t = id ? document.getElementById(id) : null
       return {
-        mode: !!t && t.matches(${JSON.stringify(MODE_MENU)}) && t.closest('.board-widget')?.dataset.widget === 'radioLine',
+        exempt: !t || t.closest('.board-widget')?.dataset.widget !== 'radioLine' ? null : (${JSON.stringify(OVER_MENUS)}.find(([, sel]) => t.matches(sel)) ?? [null])[0],
         below: !!t && m.getBoundingClientRect().top >= t.getBoundingClientRect().bottom - 0.5,
       }
     })()`)
@@ -553,16 +560,17 @@ async function openOne(size, frame, i, query, disclose = null, markOver = false)
   }
 }
 
-/** Check 6's exemption: the reds of an open menu marked `data-over-stops` (openOne's `over`); none for FT's mode menu
- *  dropped below its button, as the ruling says. */
+/** Check 6's exemption: the reds of an open menu marked `data-over-stops` (openOne's `over`); none for FT's mode or
+ *  band menu dropped below its button, as the ruling says. */
 const overReds = (r) => {
-  if (!r.over.mode || r.opener.widget !== 'radioLine') return [`a menu that is not FT's mode menu (${MODE_MENU} in the radio line) opens over the stop controls`]
-  return r.over.below ? [] : ["FT's mode menu's top is not under its button"]
+  if (!r.over.exempt || r.opener.widget !== 'radioLine') return [`a menu that is not FT's mode or band menu (${OVER_SEL} in the radio line) opens over the stop controls`]
+  return r.over.below ? [] : [`FT's ${r.over.exempt} menu's top is not under its button`]
 }
 
 async function openers(disclose = null) {
   let opened = 0
   let exempted = 0
+  const exemptedBy = Object.fromEntries(OVER_MENUS.map(([name]) => [name, 0]))
   const escapes = []
   const exempt = []
   for (const size of SIZES) {
@@ -586,6 +594,7 @@ async function openers(disclose = null) {
           for (const why of reds) fail(with_, why)
           if (!reds.length) {
             exempted++
+            exemptedBy[r.over.exempt]++
             exempt.push(`${at}: ${r.opener.widget} "${r.opener.name}" dropped below its button; Stop TX ${r.covered ? `covered while it is open (${Math.round(r.top.share * 100)} % its own, centre ${r.top.centre ? 'its own' : `under ${r.onTop}`})` : 'clear of it'}`)
             continue
           }
@@ -600,7 +609,7 @@ async function openers(disclose = null) {
       }
     }
   }
-  return { opened, escapes, exempted, exempt }
+  return { opened, escapes, exempted, exemptedBy, exempt }
 }
 
 const t0 = Date.now()
@@ -626,8 +635,8 @@ try {
   // Notes, not reds: each is a menu that opens over Stop TX and that the stop layer answers (the case above passed).
   for (const e of menus.escapes) console.log(`boardsafety-probe: note, a menu opens over Stop TX and the stop layer mirrors it: ${e}`)
   // Check 6's exemption, reported, and exercised or it is dead (a renamed trigger) and proves nothing.
-  for (const e of menus.exempt) console.log(`boardsafety-probe: note, FT's mode menu may open over Stop TX (the operator's ruling, 2026-12-05): ${e}`)
-  if (menus.exempted === 0) fail('openers', `FT's mode menu (${MODE_MENU}) was never opened over the stops, so its exemption was never checked`)
+  for (const e of menus.exempt) console.log(`boardsafety-probe: note, FT's mode and band menus may open over Stop TX (the operator's rulings, 2026-12-05): ${e}`)
+  for (const [name, sel] of OVER_MENUS) if (menus.exemptedBy[name] === 0) fail('openers', `FT's ${name} menu (${sel}) was never opened over the stops, so its exemption was never checked`)
   // The same for the openers a widget folds behind a disclosure: FT Band Activity's Hide calls and Countries.
   const behind = await openers(DISCLOSURES[0])
   if (behind.opened < 2) fail('disclosed openers', `only ${behind.opened} openers behind Band Activity's Filters opened anything: the step is reading nothing`)
@@ -690,20 +699,21 @@ try {
     console.error('boardsafety-probe: CONTROL FAILED — a menu over Stop TX behind a disclosure was not reached; the disclosure step cannot fail')
     code = code || 1
   }
-  // CONTROL: the radio line's band menu (FT's first opener at 2560×1440), marked as opening over the stops and moved
-  // over Stop TX, must be red by the exemption's verdict: it may hold FT's mode menu alone.
+  // CONTROL: another menu (FT's first menu opener at 2560×1440 that is neither exempt button, the radio line's own
+  // first), marked as opening over the stops and moved over Stop TX, must be red by the exemption's verdict: it may hold
+  // FT's mode and band menus alone.
   const oc = await openOne(QHD, 'ft', 0, {}, null, true)
   const ocReds = oc?.over && oc.opener ? overReds(oc) : []
   console.log(`boardsafety-probe: CONTROL overstops: ${JSON.stringify(oc && { opener: oc.opener, over: oc.over, covered: oc.covered, reds: ocReds })}`)
-  if (!oc?.over || oc.over.mode || /more modes/i.test(oc.opener?.name ?? '') || !ocReds.length || !oc.covered) {
-    console.error("boardsafety-probe: CONTROL FAILED — another menu marked as opening over the stops, moved over Stop TX, was not red; the mode menu's exemption could swallow it")
+  if (!oc?.over || oc.over.exempt || !ocReds.length || !oc.covered) {
+    console.error("boardsafety-probe: CONTROL FAILED — another menu marked as opening over the stops, moved over Stop TX, was not red; the mode and band menus' exemption could swallow it")
     code = code || 1
   }
 
   if (red.length) code = code || 1
   console.log(`boardsafety-probe: ${putBackRows} boards drawn under a head the gate put the radio line back into`)
   if (putBackRows === 0) fail('put-back', 'the case is vacuous: no board was drawn with the radio line put back as its head\'s first row')
-  if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; ${scrolled} cases with the frame scrolling; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers and ${behind.opened} behind a disclosure opened over Stop TX and it still stopped once (FT's mode menu, the one menu that may open over it, dropped below its button in ${menus.exempted} cases); each planted overlap, dock over FT's parked line, under-reported parked height, portal, portal behind a disclosure, other menu marked as opening over the stops and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
+  if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; ${scrolled} cases with the frame scrolling; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers and ${behind.opened} behind a disclosure opened over Stop TX and it still stopped once (FT's mode and band menus, the two menus that may open over it, dropped below their buttons in ${menus.exempted} cases: ${OVER_MENUS.map(([n]) => `${n} ${menus.exemptedBy[n]}`).join(', ')}); each planted overlap, dock over FT's parked line, under-reported parked height, portal, portal behind a disclosure, other menu marked as opening over the stops and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
   else if (red.length) console.error(`boardsafety-probe: ${red.length} RED, in ${Math.round((Date.now() - t0) / 1000)} s`)
   process.exitCode = code
 } finally {
