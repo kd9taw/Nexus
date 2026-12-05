@@ -3863,6 +3863,9 @@ export interface NeedAlert {
   freqMhz: number | null
   /** Unix seconds of the most recent admitting evidence — drives "N min ago". */
   admittedAt?: number | null
+  /** Which rule put the station on the board, as a short fixed name ('nearRx', 'cluster'): what
+   *  the Open Spotting Network trial's band-change record names (`osnBandClick`). */
+  rule?: string
   /** The board shows its work: "heard by K9LC (EN52, 26 km) + N9CO (62 km)". Each distance in it
    *  arrives as a km token (`{km:26.4}`), written in the operator's units by `fmtKmTokens`. */
   evidence?: string | null

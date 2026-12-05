@@ -3714,6 +3714,20 @@ export async function setOperatingMode(
   )
 }
 
+/** The Open Spotting Network trial's band-change record: the operator sent the radio to `call`'s
+ * band from `surface`, where `rule` had put the station. Fired beside the click's own work and never
+ * awaited: it changes nothing, the shack drops it with the trial off, and a failure is nobody's
+ * business while operating, so it is swallowed. */
+export function osnBandClick(
+  call: string,
+  band: string,
+  mode: string,
+  surface: 'needed' | 'spots' | 'pounce' | 'map',
+  rule: string,
+): void {
+  invoke<void>('osn_band_click', { call, band, mode, surface, rule }).catch(() => {})
+}
+
 /** Work a spotted station (the Needed click): set the operating mode AND QSY to the spot's
  * exact frequency atomically — one round-trip, so the rig can't end up in the new mode at the
  * old dial and the UI never sees a half-applied state. `mode` is the section, and comes back as

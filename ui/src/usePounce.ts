@@ -38,6 +38,10 @@ export interface PounceAlert {
   tags: NeedTag[]
   entity: string
   atUnix: number
+  /** The mode the station was heard in, where the spot named one; `mode` is its class. */
+  exactMode?: string | null
+  /** Which rule put the station on the board it fired from (the trial's band-change record). */
+  rule?: string
 }
 
 /** Distinct from every other earcon in the app: three rising tones, so it is unmistakable
