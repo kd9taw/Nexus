@@ -12,6 +12,8 @@
 //! - [`Outcomes::on_decoded`]: a message the operator's own radio decoded. A sign-off (RR73, RRR
 //!   or 73) addressed to the operator is also [`osn_outcome::Tracker::on_sign_off`].
 //! - [`Outcomes::on_logged`]: a contact written to the log, at the contact's own time.
+//! - [`Outcomes::on_band_click`]: the operator sent the radio to a station's band from a list
+//!   ([`osn_outcome::Tracker::on_band_click`]); the library decides whether it is a band change.
 //! - [`Outcomes::tick`]: time passing; settled records, each given once.
 //!
 //! **No side effects.** Nothing here touches a radio, a file, the network or a clock: times are
@@ -55,6 +57,14 @@ pub fn is_reportable_call(s: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'/')
         && s.bytes().any(|b| b.is_ascii_uppercase())
         && s.bytes().any(|b| b.is_ascii_digit())
+}
+
+/// The lists a band change can be made from, as a record names them.
+pub const SURFACES: [&str; 4] = ["needed", "spots", "pounce", "map"];
+
+/// A rule's name as a record may carry it: 1 to 24 printable characters, no spaces.
+pub fn is_rule_name(s: &str) -> bool {
+    (1..=24).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_graphic())
 }
 
 /// A callsign from an over or a decode, as the trial wants it: unhashed, in capitals, and only
@@ -136,6 +146,33 @@ impl Outcomes {
             return;
         };
         self.tracker.on_logged(qso_time, &call, band, mode);
+    }
+
+    /// At `t` the operator sent the radio to `call`'s `band` from `surface` (one of [`SURFACES`]),
+    /// where `rule` had put the station. `score_for` is asked, with the station's base call, for
+    /// the score Nexus holds for it on that band (usually none: scores are asked for the band the
+    /// radio is on). A click in another mode than FT8 or FT4, on a call not shaped like one, from
+    /// a surface not listed, or with a rule that is no name, is not reported.
+    #[allow(clippy::too_many_arguments)]
+    pub fn on_band_click(
+        &mut self,
+        t: u64,
+        call: &str,
+        band: &str,
+        mode: &str,
+        surface: &str,
+        rule: &str,
+        score_for: impl FnOnce(&str) -> Option<Score>,
+    ) {
+        let (Some(mode), Some(call)) = (reported_mode(mode), station(call)) else {
+            return;
+        };
+        if !SURFACES.contains(&surface) || !is_rule_name(rule) || band.trim().is_empty() {
+            return;
+        }
+        let score = score_for(&base_call(&call));
+        self.tracker
+            .on_band_click(t, &call, band, mode, surface, rule, score);
     }
 
     /// The records settled by `now`, each given once.

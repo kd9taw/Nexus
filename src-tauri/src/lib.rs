@@ -58448,6 +58448,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         update_install_block,
         prepare_update_install,
         restart_app,
+        osn::osn_band_click,
         client_mode::client_status,
         client_mode::client_still_here,
         client_mode::client_take_control,
