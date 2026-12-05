@@ -4511,8 +4511,13 @@ pub struct FieldDayStation {
     signed_as: Option<String>,
     /// The report this station sent the station being worked in a contest message that carries
     /// one (the RTTY Roundup's `579`), from the SNR it heard that station at, as WSJT-X makes
-    /// it: the row's sent RST. Cleared when the station re-arms.
+    /// it: the row's sent RST. In the standard messages it is the report in dB as it went on the
+    /// air (`-15`), which is what WSJT-X logs as `rst_sent`. Cleared when the station re-arms.
     sent_rst: Option<String>,
+    /// The report the station being worked sent in the standard messages, in dB as the decoder
+    /// printed it (`-07`), remembered until the contact is logged: the row's received RST, as
+    /// WSJT-X logs it as `rst_rcvd`. Cleared when the station re-arms.
+    peer_rst: Option<String>,
     /// A caller's EU VHF exchange, remembered until their RR73 lets us log it.
     peer_eu: Option<EuVhf>,
     /// Why the last over the contest messages called for was not sent
@@ -4586,6 +4591,7 @@ impl FieldDayStation {
             row_starts: Vec::new(),
             signed_as: None,
             sent_rst: None,
+            peer_rst: None,
             peer_eu: None,
             refusal: None,
             log: FieldDayLog::new(mycall, session, band),
@@ -4616,6 +4622,7 @@ impl FieldDayStation {
             row_starts: Vec::new(),
             signed_as: None,
             sent_rst: None,
+            peer_rst: None,
             peer_eu: None,
             refusal: None,
             log: FieldDayLog::new(mycall, session, band),
@@ -4648,6 +4655,7 @@ impl FieldDayStation {
         self.peer_exch = None;
         self.peer_grid = None;
         self.sent_rst = None;
+        self.peer_rst = None;
         self.peer_eu = None;
         if running {
             self.state = FdState::CallingCq;
@@ -4949,9 +4957,11 @@ impl FieldDayStation {
     }
 
     /// The contest's fields a contact with a station on `grid` exchanges: its GRID received
-    /// and mine sent where the contest exchanges one, the way a typed entry records them, and
-    /// nothing otherwise — the standard messages carry none of the exchange. One builder for
-    /// the row [`log_worked`](Self::log_worked) writes.
+    /// and mine sent where the contest exchanges one, and its RST each way where the contest
+    /// exchanges one and the messages carried a report (the standard messages' report in dB,
+    /// [`sent_rst`](Self::sent_rst) and [`peer_rst`](Self::peer_rst)), in the exchange's own
+    /// order, the way a typed entry records them; nothing else — the standard messages carry no
+    /// other part of an exchange. One builder for the row [`log_worked`](Self::log_worked) writes.
     fn exchanged(
         &self,
         grid: Option<&str>,
@@ -4959,18 +4969,28 @@ impl FieldDayStation {
         Vec<crate::contest::FieldValue>,
         Vec<crate::contest::FieldValue>,
     ) {
-        let rx = grid
-            .and_then(|g| self.log.session.exchange.copied("GRID", g))
-            .into_iter()
-            .collect();
-        let tx = self
-            .log
-            .session
-            .my_exchange
-            .iter()
-            .filter(|v| v.key == "GRID")
-            .cloned()
-            .collect();
+        let session = &self.log.session;
+        let mut rx = Vec::new();
+        let mut tx = Vec::new();
+        for f in session.exchange.fields {
+            let (got, sent) = if f.key == "GRID" {
+                let mine = session.my_exchange.iter().find(|v| v.key == "GRID");
+                (grid, mine.map(|v| v.raw.as_str()))
+            } else if is_rst_slot(session, f.key) {
+                // Only a slot the role sends and receives, as the grid's sent half is only
+                // one the session sends.
+                let sends = session.my_exchange.iter().any(|v| v.key == f.key);
+                let receives = session.role().receives.contains(&f.key);
+                (
+                    self.peer_rst.as_deref().filter(|_| receives),
+                    self.sent_rst.as_deref().filter(|_| sends),
+                )
+            } else {
+                continue;
+            };
+            rx.extend(got.and_then(|v| session.exchange.copied(f.key, v)));
+            tx.extend(sent.and_then(|v| session.exchange.value(f.key, v)));
+        }
         (rx, tx)
     }
 
@@ -5280,6 +5300,8 @@ impl FieldDayStation {
                 {
                     self.engage(de);
                     self.peer_grid = Some(grid.clone());
+                    self.peer_rst = None;
+                    self.sent_rst = Some(crate::message::fmt_report(rpt));
                     self.pending = Some(Msg::Report {
                         to: de.clone(),
                         de: self.my_call_beside(),
@@ -5301,6 +5323,8 @@ impl FieldDayStation {
                     };
                     self.engage(de);
                     self.peer_grid = None;
+                    self.peer_rst = None;
+                    self.sent_rst = Some(crate::message::fmt_report(rpt));
                     self.pending = Some(Msg::Report {
                         to: his,
                         de: self.my_call_beside(),
@@ -5312,10 +5336,12 @@ impl FieldDayStation {
                 }
                 // Running: a caller that sent its report without its grid → R and mine. Not a
                 // caller from `<...>`.
-                (FdState::CallingCq, Msg::Report { to, de, .. })
+                (FdState::CallingCq, Msg::Report { to, de, snr })
                     if self.to_my_whole_call(to) && !de.contains("<...>") =>
                 {
                     self.engage(de);
+                    self.peer_rst = Some(heard_report(*snr));
+                    self.sent_rst = Some(crate::message::fmt_report(rpt));
                     self.pending = Some(Msg::RReport {
                         to: de.clone(),
                         de: self.my_call_beside(),
@@ -5326,9 +5352,11 @@ impl FieldDayStation {
                         .push(format!("caller {de} report → R + report"));
                 }
                 // The report after my grid → R and mine.
-                (FdState::AwaitExchange, Msg::Report { to, de, .. })
+                (FdState::AwaitExchange, Msg::Report { to, de, snr })
                     if self.to_me(to) && self.from_dx(de) =>
                 {
+                    self.peer_rst = Some(heard_report(*snr));
+                    self.sent_rst = Some(crate::message::fmt_report(rpt));
                     self.pending = Some(Msg::RReport {
                         to: de.clone(),
                         de: self.my_call_beside(),
@@ -5337,9 +5365,10 @@ impl FieldDayStation {
                     self.state = FdState::AwaitConfirm;
                 }
                 // `R` and a report after my report → log, and close with RR73.
-                (FdState::AwaitExchange, Msg::RReport { to, de, .. })
+                (FdState::AwaitExchange, Msg::RReport { to, de, snr })
                     if self.to_me(to) && self.from_dx(de) =>
                 {
+                    self.peer_rst = Some(heard_report(*snr));
                     let grid = self.peer_grid.take();
                     self.log_worked(de, grid.as_deref(), slot);
                     self.pending = Some(self.rr73(de));
@@ -5902,6 +5931,14 @@ fn roundup_of(text: &str) -> Option<Roundup> {
         rst: rst.to_string(),
         exch: exch.to_string(),
     })
+}
+
+/// A signal report a standard message carried, as the decoder prints it and WSJT-X logs it as
+/// `rst_rcvd`: sign and two digits (`-07`, `+04`). Unlike
+/// [`fmt_report`](crate::message::fmt_report), which makes the report this station SENDS, it is
+/// not clamped: it is what was received.
+fn heard_report(snr: i32) -> String {
+    format!("{snr:+03}")
 }
 
 /// Whether `key` is a slot `session`'s exchange declares an RST.
@@ -7822,7 +7859,7 @@ mod tests {
                     ("W9XYZ K1ABC R-05", "K1ABC W9XYZ RR73"),
                     ("W9XYZ K1ABC 73", ""),
                 ][..],
-                row(&[], &[]),
+                row(&["RST=-07"], &["RST=-05"]),
                 "CQ K2DEF FN31",
             ),
         ] {
@@ -8445,8 +8482,9 @@ mod tests {
     }
 
     /// ⭐ A contest WSJT-X has no activity for, both roles: the standard messages, the
-    /// report being the SNR the other station was decoded at. The row carries the call and
-    /// nothing of the contest's exchange, because none of it went either way.
+    /// report being the SNR the other station was decoded at. The row carries the call and the
+    /// one part of the contest's exchange that went either way, the RST, as the reports in dB
+    /// that the messages carried (WSJT-X's `rst_sent` and `rst_rcvd`).
     #[test]
     fn a_contest_without_an_activity_runs_the_standard_messages() {
         let mut run = ft8_station("txqp", "FN42", true);
@@ -8459,7 +8497,14 @@ mod tests {
             (run.state, next(&run)),
             (FdState::Done, "W9XYZ K1ABC RR73".into())
         );
-        assert_eq!(last_row(&run), ("W9XYZ".into(), vec![], vec![]));
+        assert_eq!(
+            last_row(&run),
+            (
+                "W9XYZ".into(),
+                vec!["RST=-07".into()],
+                vec!["RST=-05".into()]
+            )
+        );
 
         let mut sp = ft8_station("ohqp", "FN42", false);
         click(&mut sp, "CQ W9XYZ EN37");
@@ -8472,7 +8517,14 @@ mod tests {
             (sp.state, next(&sp)),
             (FdState::Done, "W9XYZ K1ABC 73".into())
         );
-        assert_eq!(last_row(&sp), ("W9XYZ".into(), vec![], vec![]));
+        assert_eq!(
+            last_row(&sp),
+            (
+                "W9XYZ".into(),
+                vec!["RST=-07".into()],
+                vec!["RST=-05".into()]
+            )
+        );
         // Back to listening, S&P does not answer the same station's next CQ.
         sp.after_tx();
         sp.rearm(false);
