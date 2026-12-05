@@ -24570,8 +24570,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
             tx_audio_failed: false,
             split_failed: false,
             split_off_unconfirmed: false,
-            split_off_unanswered: false,
-            split_off_reads_on: false,
+            split_reads_on: false,
+            split_on_remembered: false,
         });
     }
 
@@ -24592,27 +24592,33 @@ Pick the one you operate from on the Contesting tab in Settings.",
     ///
     /// `split_off_unconfirmed`: the over was refused because Nexus could not confirm the radio's
     /// SPLIT is off after letting go of its own split, and the operator is told how to clear it.
-    /// `split_off_unanswered`: the over was refused because the radio did not answer Fake It or
-    /// None's split off and its split did not read off, and the operator is pointed at the CAT
-    /// link, not at Split Operation. `split_off_reads_on`: with it, the radio's split read back
-    /// ON, and the operator is told to turn SPLIT off on the radio instead.
+    /// `split_reads_on`: the over was refused because Split Operation Fake It read the radio's split
+    /// ON, as WSJT-X 3.0.2's Fake It stops TX on it ("Emulated split mode requires rig to be in
+    /// simplex mode", `Transceiver/EmulateSplitTransceiver.cpp:50-53`), and the operator is told to
+    /// turn SPLIT off on the radio. `split_on_remembered`, with it: that ON is only remembered (the
+    /// read the over made got no answer or could not be sent), so the operator is pointed at the CAT
+    /// connection too.
     pub fn halt_tx_for_refused_split(
         &mut self,
         why: &str,
         split_off_unconfirmed: bool,
-        split_off_unanswered: bool,
-        split_off_reads_on: bool,
+        split_reads_on: bool,
+        split_on_remembered: bool,
     ) {
         let voice_mem_halt = self.voice_mem_halt;
         self.quiet_tx_log = true;
         self.halt_tx();
         self.quiet_tx_log = false;
         self.voice_mem_halt = voice_mem_halt;
+        let what = if split_reads_on {
+            "Split Operation Fake It needs the radio out of split"
+        } else {
+            "the radio did not take the split TX frequency"
+        };
         tempo_core::applog::info(
             "tx",
             &format!(
-                "{} not keyed: the radio did not take the split TX frequency ({why}, Split \
-                 Operation {:?}); transmit halted",
+                "{} not keyed: {what} ({why}, Split Operation {:?}); transmit halted",
                 self.tier().label(),
                 self.settings.split_mode,
             ),
@@ -24624,8 +24630,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
             tx_audio_failed: false,
             split_failed: true,
             split_off_unconfirmed,
-            split_off_unanswered,
-            split_off_reads_on,
+            split_reads_on,
+            split_on_remembered,
         });
     }
 
@@ -24738,8 +24744,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
             tx_audio_failed: true,
             split_failed: false,
             split_off_unconfirmed: false,
-            split_off_unanswered: false,
-            split_off_reads_on: false,
+            split_reads_on: false,
+            split_on_remembered: false,
         });
     }
 

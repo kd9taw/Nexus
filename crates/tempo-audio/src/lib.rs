@@ -66,6 +66,9 @@ pub mod control_line;
 /// The table lives in `tempo-app`, where the engine can consult it (the engine cannot depend
 /// on this crate); re-exported here so `crate::dualrx` reads as it always did.
 pub use tempo_app::dualrx;
+/// Split Operation Fake It's memory of the radio's SPLIT, kept with the radio, not its connection:
+/// a split last seen on refuses every key until a read answers off, whatever the link.
+pub mod fake_it_split;
 /// Nexus's own FlexRadio client as a CAT daemon (Beta, opt-in per radio): the SmartSDR session,
 /// the rigctld shim for the transmit slice, and the slices' report and intents. Needs tempo-net,
 /// so it rides the `device` feature like the other Flex code.

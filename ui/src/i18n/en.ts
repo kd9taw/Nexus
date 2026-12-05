@@ -15203,17 +15203,19 @@ export const EN = {
   // Split operation is set to, until the radio says SPLIT is off or the operator disconnects it.
   'shell.lane.slotKeyRefused.splitOff':
     'Nexus did not key the radio at {{time}} UTC: Nexus could not confirm the radio\'s SPLIT is off, so nothing was sent and TX was turned off. Turn SPLIT off on the radio, then disconnect and reconnect the radio in Nexus (Settings ▸ Radio ▸ Rig & CAT: set Rig Model to None and Save, then choose your radio again and Save), then turn TX on again.',
-  // Nexus kept the key off the air itself because the radio did not answer Split operation Fake It
-  // or None's split off before the key, and its split did not read off either (no answer, on, or a
-  // rig whose split cannot be read). It is already Fake It or None, so the advice is the CAT link,
-  // not the setting. `{{why}}` is the rig link's own answer, as data.
-  'shell.lane.slotKeyRefused.splitOffNoAnswer':
-    'Nexus did not key the radio at {{time}} UTC: the radio did not answer the command that turns its SPLIT off, and Nexus could not confirm SPLIT is off ({{why}}). Nothing was sent and TX was turned off. Check the CAT connection to the radio, then turn TX on again.',
-  // As splitOffNoAnswer, but the radio's split, read back, said ON: the CAT link answered and the
-  // radio really is in split, so the advice is to turn SPLIT off on the radio (or let Nexus run the
-  // split, Split operation Rig), not the CAT connection. `{{why}}` is the rig link's own answer.
-  'shell.lane.slotKeyRefused.splitOffReadsOn':
-    'Nexus did not key the radio at {{time}} UTC: the radio\'s SPLIT is on, and the radio did not answer the command that turns it off ({{why}}). Nothing was sent and TX was turned off. Turn SPLIT off on the radio (or set Split operation to Rig in Settings), then turn TX on again.',
+  // Nexus kept the key off the air itself because Split operation is Fake It, which transmits from
+  // the radio's one VFO, and the radio reports its SPLIT is on: WSJT-X 3.0.2's Fake It stops TX the
+  // same way ("Emulated split mode requires rig to be in simplex mode"). Nexus sends nothing to turn
+  // it off, as WSJT-X, so the advice is to turn SPLIT off on the radio, or let Nexus run the split
+  // (Split operation Rig).
+  'shell.lane.slotKeyRefused.splitReadsOn':
+    'Nexus did not key the radio at {{time}} UTC: Split operation is Fake It, which transmits from one VFO, and the radio reports its SPLIT is on. Nothing was sent and TX was turned off. Turn SPLIT off on the radio (or set Split operation to Rig in Settings), then turn TX on again.',
+  // …and the same refusal when that ON is only remembered: the read the over made got no answer or
+  // could not be sent (no CAT link, a link that cannot report split), so the radio is not saying its
+  // SPLIT is on now. Nexus keeps refusing until it can read SPLIT off, or the operator reconnects the
+  // radio, so the advice adds the CAT connection and Test CAT to turning SPLIT off.
+  'shell.lane.slotKeyRefused.splitRemembered':
+    'Nexus did not key the radio at {{time}} UTC: Split operation is Fake It, which transmits from one VFO, and the radio\'s SPLIT was last seen on. Nexus cannot read it now, so nothing was sent and TX was turned off. Turn SPLIT off on the radio, then check the CAT connection or press Test CAT, then turn TX on again.',
   // The radio did not accept the unkey that ended a slot over: the station halted TX the same way,
   // keeps sending the unkey until the radio takes it, and the lane keeps this until TX is turned on
   // again. `{{why}}` is the radio's own answer, as data.
