@@ -20,8 +20,9 @@
 //! - **One request a minute, backing off on failure**: 1, 2, 4, 8, then 10 minutes, back to one
 //!   on the next success ([`Backoff`]). At most one score request is in flight, and nothing
 //!   waits for it: the lock this state lives behind is never held across a request.
-//! - **`keep` follows taking part**, and stops once the allowance of [`ALLOWANCE`] counted
-//!   records has been accepted.
+//! - **`keep` follows taking part**, for as long as the operator takes part. There is no cap on
+//!   records or on `keep` (the owner's ruling): the count of records the server accepted is kept
+//!   for display only ([`crate::osn_outbox::Outbox::counted_sent`]) and never stops anything.
 //! - **Scores are held by base callsign and band for the reply's `ttl`**, then forgotten. A score
 //!   the server says not to show is held, so a record can carry it, and never reaches the display
 //!   layer ([`Osn::shown_scores`]); a station with no score and one whose score is hidden look the
@@ -33,9 +34,34 @@
 //! - **Losing the network is quiet**: no dialog, no toast. One status line says what happened
 //!   last ([`Osn::status_line`]), and one log line is written per change of state, not per
 //!   attempt ([`Osn::take_log_line`]).
+//! - **Station details are never asked for.** The trial takes a station's own description (power
+//!   and antenna, `POST /v0/station`); Nexus sends it from what the operator has already told
+//!   Nexus ([`StationFacts`]): Settings ▸ Station power, the active station profile's antenna
+//!   (the `MY_ANTENNA` text, its kind read from its words by [`antenna_kind`]), the antenna gain
+//!   the propagation engine uses, and whether the radio has a rotator. Whatever Nexus does not
+//!   hold is left out, never guessed. They go only while taking part, once for each different
+//!   description, no more often than every [`UPLOAD_EVERY_S`]
+//!   ([`Osn::station_request`]); [`station_preview`] is the same bytes for the Settings section.
 //!
 //! Lock order: the engine's hooks reach [`Osn`] with the engine locked (engine, then this). The
 //! shell's worker therefore never locks the engine while holding this lock.
+//!
+//! # Keeping up with the Open Spotting Network
+//!
+//! The client contract (the three requests, their fields and limits, the reference client's
+//! pacing) is pinned twice. The shared rules crate is pinned by commit in `tempo-app`'s
+//! `Cargo.toml`. Everything else is pinned by `tests/fixtures/osn/contract.json`, written from the
+//! OSN repository at the commit it records (`osnCommit`), and held by the tests in
+//! `osn/contract.rs`: every body Nexus sends must pass the server's checks as that file states
+//! them, and Nexus's limits and pacing must equal the reference client's.
+//!
+//! To move to a newer OSN commit: run `scripts/osn-parity` (it clones the repository and reports
+//! what changed in the server's routes and checks, the reference client's request builders, the
+//! consent text and the crate since the recorded commits; exit 1 is drift). For each change,
+//! update `contract.json` by hand from the new code (and Nexus where it must follow), set its
+//! `osnCommit`, and run `cargo test -p tempo-app osn`. If `crates/osn-outcome` changed, also move
+//! the `rev` in `Cargo.toml` (and `cargo update -p osn-outcome` in both lock files) and run the
+//! licence checklist again. `scripts/osn-parity` then exits 0.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -62,9 +88,6 @@ pub const RECENT_S: u64 = 300;
 pub const MAX_TARGETS: usize = 100;
 /// A call record is kept only if a score reply arrived this long or less before its `t`.
 pub const FRESH_REPLY_S: u64 = 180;
-/// Once this many counted records have been accepted, Nexus writes no more records and stops
-/// asking the server to keep its replies.
-pub const ALLOWANCE: u32 = 100;
 /// How far back reply times are remembered: a call record can settle as late as the library
 /// keeps an attempt open, and its fresh reply can be that much older again.
 const REPLY_MEMORY_S: u64 = ::osn_outcome::RECOUNT_S + FRESH_REPLY_S;
@@ -102,6 +125,194 @@ pub fn my_identity(call: &str, grid: &str) -> Option<(String, String)> {
     (tempo_core::message::is_callsign(&call) && grid_ok).then_some((call, grid4))
 }
 
+// ---- station details ----
+
+/// The antenna kinds the trial server takes, spelled as it spells them.
+pub const ANTENNA_KINDS: [&str; 7] = [
+    "dipole", "vertical", "yagi", "loop", "endfed", "magloop", "other",
+];
+/// The longest antenna note the server takes, counted as it counts: UTF-16 code units.
+pub const NOTE_MAX: usize = 80;
+/// The station power the server takes, in watts. A figure outside it is left out, not bent.
+const POWER_W: std::ops::RangeInclusive<f64> = 0.01..=2000.0;
+/// The antenna gain the server takes, in dBi.
+const GAIN_DBI: std::ops::RangeInclusive<f64> = -30.0..=40.0;
+
+/// What Nexus already holds about the station, from which the trial's station details are made.
+/// Nothing here is asked for by the trial: each is a value the operator set for Nexus's own use.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StationFacts {
+    /// Settings ▸ Station power, in watts (the active station profile's).
+    pub power_w: Option<f64>,
+    /// The active station profile's antenna, as typed (it is logged as `MY_ANTENNA`). Empty
+    /// without profiles or without an antenna in the active one.
+    pub antenna: String,
+    /// The TX antenna gain the propagation engine uses, in dBi. 0 is its untouched default, so it
+    /// says nothing about the antenna and is not sent.
+    pub gain_dbi: f64,
+    /// The radio in use has a rotator.
+    pub rotator: bool,
+}
+
+impl StationFacts {
+    /// The facts as `s` holds them now.
+    pub fn from_settings(s: &crate::settings::Settings) -> Self {
+        StationFacts {
+            power_w: s.station_power_w,
+            antenna: s
+                .active_station_profile()
+                .map(|p| p.antenna.clone())
+                .unwrap_or_default(),
+            gain_dbi: s.ant_tx_gain_dbi,
+            rotator: s.rotator_model > 0 || !s.rotator_host.trim().is_empty(),
+        }
+    }
+}
+
+/// The station details `s` would be sent as, byte for byte: what the Settings section shows and,
+/// while taking part, what is posted. `None` without a callsign and locator the trial takes.
+pub fn station_preview(s: &crate::settings::Settings) -> Option<String> {
+    station_body(&s.mycall, &s.mygrid, &StationFacts::from_settings(s))
+}
+
+/// The body of `POST /v0/station` for `call` at `grid`, from `facts`, in the reference client's
+/// shape: every field present, `null` where Nexus holds nothing. Only the four-character locator.
+pub fn station_body(call: &str, grid: &str, facts: &StationFacts) -> Option<String> {
+    let (call, grid) = my_identity(call, grid)?;
+    let text = facts.antenna.trim();
+    let antenna = (!text.is_empty()).then(|| {
+        let kind = antenna_kind(text);
+        AntennaBody {
+            kind,
+            note: antenna_note(text),
+            height_m: None,
+            // A vertical radiates all round. A beam, or an antenna Nexus cannot name, turns when the
+            // radio has a rotator. Otherwise Nexus does not know which way it points.
+            direction: match kind {
+                "vertical" => Some("omni"),
+                "yagi" | "other" if facts.rotator => Some("rotatable"),
+                _ => None,
+            },
+            gain_dbi: Some(facts.gain_dbi)
+                .filter(|g| *g != 0.0 && g.is_finite() && GAIN_DBI.contains(g)),
+            mount: None,
+            radials: None,
+        }
+    });
+    let body = StationBody {
+        v: 1,
+        call: &call,
+        power_w: facts
+            .power_w
+            .filter(|w| w.is_finite() && POWER_W.contains(w)),
+        antenna,
+        grid: &grid,
+    };
+    Some(serde_json::to_string(&body).expect("station details are plain data"))
+}
+
+/// `POST /v0/station`, field for field as the reference client sends it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StationBody<'a> {
+    v: u8,
+    call: &'a str,
+    power_w: Option<f64>,
+    antenna: Option<AntennaBody>,
+    grid: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AntennaBody {
+    kind: &'static str,
+    note: String,
+    height_m: Option<f64>,
+    direction: Option<&'static str>,
+    gain_dbi: Option<f64>,
+    mount: Option<&'static str>,
+    radials: Option<u32>,
+}
+
+/// The words that name each kind, as whole words (or a plural): the operator's own description
+/// is read, never completed. A magnetic loop is also a loop by its words, and is a magloop.
+const KIND_WORDS: [(&str, &[&str]); 6] = [
+    (
+        "dipole",
+        &[
+            "dipole",
+            "inverted v",
+            "inverted vee",
+            "inv v",
+            "g5rv",
+            "zs6bkw",
+            "windom",
+            "ocf",
+            "ocfd",
+            "doublet",
+        ],
+    ),
+    ("vertical", &["vertical", "ground plane", "groundplane"]),
+    (
+        "yagi",
+        &["yagi", "beam", "hexbeam", "moxon", "lpda", "log periodic"],
+    ),
+    ("magloop", &["mag loop", "magloop", "magnetic loop"]),
+    ("loop", &["loop", "skyloop"]),
+    ("endfed", &["end fed", "endfed", "efhw", "efrw"]),
+];
+
+/// Which of [`ANTENNA_KINDS`] an antenna description names: the one kind its words name, and
+/// `"other"` when they name none or more than one. The description travels in the note either
+/// way, so nothing the operator wrote is lost by "other".
+pub fn antenna_kind(text: &str) -> &'static str {
+    let words: String = text
+        .chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    let words = format!(
+        " {} ",
+        words.split_whitespace().collect::<Vec<_>>().join(" ")
+    );
+    let says =
+        |name: &str| words.contains(&format!(" {name} ")) || words.contains(&format!(" {name}s "));
+    let mut named: Vec<&'static str> = KIND_WORDS
+        .iter()
+        .filter(|(_, names)| names.iter().any(|n| says(n)))
+        .map(|(kind, _)| *kind)
+        .collect();
+    if named.contains(&"magloop") {
+        named.retain(|k| *k != "loop");
+    }
+    match named.as_slice() {
+        [one] => one,
+        _ => "other",
+    }
+}
+
+/// The description as a note the server takes: one line, only characters it accepts (letters,
+/// marks, numbers, punctuation, symbols, spaces), at most [`NOTE_MAX`] UTF-16 units. Nexus checks
+/// with what it can tell for certain: ASCII text, letters and numbers in any script, and the
+/// degree sign. Anything else (an invisible format character, a symbol Nexus cannot place) is
+/// dropped rather than risk the server refusing the whole description.
+fn antenna_note(text: &str) -> String {
+    let mut note = String::new();
+    let mut units = 0;
+    for c in text.trim().chars() {
+        let c = if c.is_whitespace() { ' ' } else { c };
+        if !(c == ' ' || c == '°' || c.is_ascii_graphic() || c.is_alphanumeric()) {
+            continue;
+        }
+        if units + c.len_utf16() > NOTE_MAX {
+            break;
+        }
+        units += c.len_utf16();
+        note.push(c);
+    }
+    note.trim_end().to_string()
+}
+
 /// The trial's two switches as they EFFECTIVELY are: the operator's, with every forced-off case
 /// folded in ([`crate::settings::Settings::osn_switches`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -130,6 +341,8 @@ pub struct Context {
     pub mode: String,
     /// The station now selected for calling, if any.
     pub selected: Option<String>,
+    /// What Nexus holds about the station, for the station details.
+    pub station: StationFacts,
 }
 
 /// One HTTP reply.
@@ -273,8 +486,13 @@ pub struct Osn {
     score_in_flight: Option<String>,
     next_upload_at: u64,
     upload_in_flight: bool,
-    /// Counted records the server has accepted, as the allowance file says.
-    counted_sent: u32,
+    /// The station details the server last took, and the last it refused as malformed: neither is
+    /// sent again until the details change.
+    station_sent: Option<String>,
+    station_refused: Option<String>,
+    /// The station details being posted.
+    station_in_flight: Option<String>,
+    next_station_at: u64,
     link: Link,
     logged_link: Link,
     line: String,
@@ -299,7 +517,10 @@ impl Osn {
             score_in_flight: None,
             next_upload_at: 0,
             upload_in_flight: false,
-            counted_sent: 0,
+            station_sent: None,
+            station_refused: None,
+            station_in_flight: None,
+            next_station_at: 0,
             link: Link::Idle,
             logged_link: Link::Idle,
             line: String::new(),
@@ -346,20 +567,19 @@ impl Osn {
             self.next_score_at = 0;
             self.score_in_flight = None;
             self.next_upload_at = 0;
+            self.station_sent = None;
+            self.station_refused = None;
+            self.station_in_flight = None;
+            self.next_station_at = 0;
             self.set_link(Link::Idle, String::new());
         }
         self.ctx = ctx;
     }
 
-    /// The allowance file's count, read by the shell.
-    pub fn set_counted_sent(&mut self, n: u32) {
-        self.counted_sent = n;
-    }
-
-    /// Whether score requests ask the server to keep its reply: while taking part, until the
-    /// allowance is used up.
+    /// Whether score requests ask the server to keep its reply: while taking part. There is no
+    /// cap: however many records the server has taken, it goes on keeping its replies.
     pub fn keep(&self) -> bool {
-        self.ctx.switches.take_part && self.counted_sent < ALLOWANCE
+        self.ctx.switches.take_part
     }
 
     // ---- what the engine did (the hooks) ----
@@ -578,8 +798,8 @@ impl Osn {
     /// Time passing, every [`crate::osn_outcome::TICK_S`] seconds: expired scores are forgotten,
     /// and the records settled by `now` that are KEPT come back as outbox lines, each exactly as
     /// the library serialised it. A record is kept only while taking part, only (for a call)
-    /// with a score reply in the [`FRESH_REPLY_S`] seconds before its `t`, and only while the
-    /// allowance is not used up. A record not kept is gone: nothing is stored for later.
+    /// with a score reply in the [`FRESH_REPLY_S`] seconds before its `t`. There is no cap on how
+    /// many. A record not kept is gone: nothing is stored for later.
     pub fn tick(&mut self, now: u64) -> Vec<String> {
         self.held.retain(|_, h| now < h.until);
         self.heard.retain(|_, t| now.saturating_sub(*t) <= RECENT_S);
@@ -602,7 +822,7 @@ impl Osn {
     }
 
     fn keeps(&self, record: &Record) -> bool {
-        if !self.ctx.switches.take_part || self.counted_sent >= ALLOWANCE {
+        if !self.ctx.switches.take_part {
             return false;
         }
         match record {
@@ -629,11 +849,9 @@ impl Osn {
         true
     }
 
-    /// The upload begun earlier ended at `now` with `sent`, and the allowance file now says
-    /// `counted_sent`.
-    pub fn upload_done(&mut self, now: u64, sent: &Sent, counted_sent: u32) {
+    /// The upload begun earlier ended at `now` with `sent`.
+    pub fn upload_done(&mut self, now: u64, sent: &Sent) {
         self.upload_in_flight = false;
-        self.counted_sent = counted_sent;
         if !self.ctx.switches.take_part {
             return;
         }
@@ -659,6 +877,51 @@ impl Osn {
                 Link::Unreachable,
                 format!("Could not reach the server; trying again in {wait}"),
             ),
+        }
+    }
+
+    // ---- station details ----
+
+    /// The station details to post at `now`, if they are due: taking part, none in flight, the last attempt at least [`UPLOAD_EVERY_S`] ago, and details that
+    /// differ from those the server last took or refused. `None` otherwise.
+    pub fn station_request(&mut self, now: u64) -> Option<String> {
+        if !self.keep() || self.station_in_flight.is_some() || now < self.next_station_at {
+            return None;
+        }
+        let body = station_body(&self.ctx.call, &self.ctx.grid, &self.ctx.station)?;
+        if self.station_sent.as_ref() == Some(&body) || self.station_refused.as_ref() == Some(&body)
+        {
+            return None;
+        }
+        self.station_in_flight = Some(body.clone());
+        self.next_station_at = now + UPLOAD_EVERY_S;
+        Some(body)
+    }
+
+    /// The reply to the station details posted earlier. Taken: not sent again
+    /// until they change. Refused as malformed: the same, and said once. Anything else (no reply,
+    /// 429, 5xx): tried again after [`UPLOAD_EVERY_S`], quietly, since the score requests already
+    /// say whether the server is there. A reply after switching off is dropped.
+    pub fn station_done(&mut self, result: Result<Reply, String>) {
+        let Some(body) = self.station_in_flight.take() else {
+            return;
+        };
+        if !self.keep() {
+            return;
+        }
+        match result {
+            Ok(r) if (200..300).contains(&r.status) => self.station_sent = Some(body),
+            Ok(r) if matches!(r.status, 400 | 413 | 422) => {
+                self.station_refused = Some(body);
+                self.set_link(
+                    Link::Refused(r.status),
+                    format!(
+                        "The server refused the station details ({}); they are sent again only once they change",
+                        r.status
+                    ),
+                );
+            }
+            _ => {}
         }
     }
 
@@ -743,10 +1006,23 @@ pub fn score_pass(osn: &Mutex<Osn>, poster: &dyn Poster, server: &str, now: impl
     }
 }
 
+/// One pass of the station details: build them under the lock, post them with the lock released,
+/// and take the reply under the lock again.
+pub fn station_pass(osn: &Mutex<Osn>, poster: &dyn Poster, server: &str, now: impl Fn() -> u64) {
+    let body = lock(osn).station_request(now());
+    if let Some(body) = body {
+        let result = poster.post_json(&format!("{server}/v0/station"), &body);
+        lock(osn).station_done(result);
+    }
+}
+
 /// The lock, past a poisoned one: a panic elsewhere must not stop the feature quietly forever.
 pub fn lock(osn: &Mutex<Osn>) -> std::sync::MutexGuard<'_, Osn> {
     osn.lock().unwrap_or_else(|p| p.into_inner())
 }
+
+#[cfg(test)]
+mod contract;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -804,6 +1080,7 @@ pub(crate) mod tests {
             band: Some("20m".into()),
             mode: "FT8".into(),
             selected: None,
+            station: StationFacts::default(),
         }
     }
 
@@ -1040,7 +1317,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn keep_follows_taking_part_and_stops_at_the_allowance() {
+    fn keep_follows_taking_part() {
         for (take_part, show, keep) in [
             (true, false, true),
             (false, true, false),
@@ -1050,10 +1327,6 @@ pub(crate) mod tests {
             hear(&mut o, 1000, &["K1ABC"]);
             assert_eq!(body(&mut o, 1000)["keep"], keep, "{take_part} {show}");
         }
-        let mut o = osn(true, true);
-        o.set_counted_sent(ALLOWANCE);
-        hear(&mut o, 1000, &["K1ABC"]);
-        assert_eq!(body(&mut o, 1000)["keep"], false);
     }
 
     #[test]
@@ -1239,7 +1512,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn nothing_is_kept_without_taking_part_or_past_the_allowance() {
+    fn nothing_is_kept_without_taking_part() {
         let mut o = osn(false, true);
         reply_at(&mut o, 1000);
         assert!(
@@ -1247,13 +1520,8 @@ pub(crate) mod tests {
             "show scores alone writes nothing"
         );
         let mut o = osn(true, false);
-        o.set_counted_sent(ALLOWANCE);
         reply_at(&mut o, 1000);
-        assert!(a_call(&mut o, 1010).is_empty());
-        let mut o = osn(true, false);
-        o.set_counted_sent(ALLOWANCE - 1);
-        reply_at(&mut o, 1000);
-        assert_eq!(a_call(&mut o, 1010).len(), 1, "CONTROL: one under");
+        assert_eq!(a_call(&mut o, 1010).len(), 1, "CONTROL: taking part");
     }
 
     #[test]
@@ -1321,5 +1589,367 @@ pub(crate) mod tests {
             Some("the Open Spotting Network server is answering")
         );
         assert_eq!(o.take_log_line(), None);
+    }
+
+    /// The owner's ruling: there is no cap. However many counted records the server has taken,
+    /// records go on being written and `keep` goes on being asked for, while taking part.
+    #[test]
+    fn there_is_no_cap_on_records_or_keep() {
+        let dir = std::env::temp_dir().join(format!("nexus-osn-nocap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let outbox = crate::osn_outbox::Outbox::new(&dir);
+        // 150 counted records already accepted.
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(crate::osn_outbox::COUNT_NAME), "150").unwrap();
+        let m = Mutex::new(osn(true, false));
+        let mock = Mock::answering(vec![ok(REPLY), ok(r#"{"accepted":1,"refused":[]}"#)]);
+        hear(&mut lock(&m), 1000, &["K1ABC"]);
+        score_pass(&m, &mock, "http://mock", || 1000);
+        let asked: serde_json::Value = serde_json::from_str(&mock.asked.borrow()[0].1).unwrap();
+        assert_eq!(asked["keep"], true, "keep is still asked for past 100");
+        let lines = a_call(&mut lock(&m), 1010);
+        assert_eq!(lines.len(), 1, "a record is still written past 100");
+        outbox.append(&lines).unwrap();
+        crate::osn_outbox::upload_pass(&m, &outbox, &mock, "http://mock", || 1200);
+        assert_eq!(mock.asked.borrow().len(), 2, "and sent");
+        assert_eq!(
+            outbox.counted_sent(),
+            151,
+            "the running count goes on, for display"
+        );
+        hear(&mut lock(&m), 1300, &["K1ABC"]);
+        assert_eq!(body(&mut lock(&m), 1300)["keep"], true);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- station details ----
+
+    fn yagi() -> StationFacts {
+        StationFacts {
+            power_w: Some(100.0),
+            antenna: "3-el Yagi at 15 m".into(),
+            gain_dbi: 7.5,
+            rotator: true,
+        }
+    }
+
+    fn body_of(facts: &StationFacts) -> serde_json::Value {
+        serde_json::from_str(&station_body("W9XYZ", "EN52wa", facts).expect("a body")).unwrap()
+    }
+
+    #[test]
+    fn station_details_come_from_what_nexus_already_holds_in_the_reference_clients_shape() {
+        assert_eq!(
+            station_body(" w9xyz ", "EN52wa", &yagi()).as_deref(),
+            Some(
+                r#"{"v":1,"call":"W9XYZ","powerW":100.0,"antenna":{"kind":"yagi","note":"3-el Yagi at 15 m","heightM":null,"direction":"rotatable","gainDbi":7.5,"mount":null,"radials":null},"grid":"EN52"}"#
+            )
+        );
+        // Nothing held: every field still there, null, as the reference client sends it.
+        assert_eq!(
+            station_body("W9XYZ", "EN52", &StationFacts::default()).as_deref(),
+            Some(r#"{"v":1,"call":"W9XYZ","powerW":null,"antenna":null,"grid":"EN52"}"#)
+        );
+        assert_eq!(station_body("NOCALL", "EN52", &yagi()), None);
+        assert_eq!(station_body("W9XYZ", "EN5", &yagi()), None);
+    }
+
+    #[test]
+    fn the_antenna_kind_is_read_from_the_words_and_never_guessed() {
+        for (text, kind) in [
+            ("Dipole at 10 m", "dipole"),
+            ("Inverted-V for 40", "dipole"),
+            ("OCF dipole", "dipole"),
+            ("G5RV", "dipole"),
+            ("two dipoles", "dipole"),
+            ("Hustler 6BTV vertical", "vertical"),
+            ("1/4 wave ground plane", "vertical"),
+            ("3-el Yagi", "yagi"),
+            ("Hex beam", "yagi"),
+            ("Moxon", "yagi"),
+            ("80 m delta loop", "loop"),
+            ("Skyloop", "loop"),
+            ("Magnetic loop", "magloop"),
+            ("MFJ mag loop", "magloop"),
+            ("End-fed half wave", "endfed"),
+            ("EFHW-8010", "endfed"),
+            // None named, or more than one: "other", with the words in the note.
+            ("Wire in the attic", "other"),
+            ("Yagi + dipole for 40", "other"),
+            ("EFHW sloping as a vertical", "other"),
+            // A word inside another word names nothing.
+            ("Beamwidth tester", "other"),
+            ("Dipolex", "other"),
+        ] {
+            assert_eq!(antenna_kind(text), kind, "{text}");
+            assert!(ANTENNA_KINDS.contains(&antenna_kind(text)));
+        }
+    }
+
+    #[test]
+    fn what_nexus_does_not_hold_or_the_server_would_refuse_is_left_out() {
+        let with = |f: fn(&mut StationFacts)| {
+            let mut facts = yagi();
+            f(&mut facts);
+            body_of(&facts)
+        };
+        for power in [0.0, 0.001, 2000.5, 5000.0, f64::NAN, -10.0] {
+            let mut facts = yagi();
+            facts.power_w = Some(power);
+            assert!(body_of(&facts)["powerW"].is_null(), "{power}");
+        }
+        assert_eq!(with(|f| f.power_w = Some(0.01))["powerW"], 0.01);
+        assert_eq!(with(|f| f.power_w = Some(2000.0))["powerW"], 2000.0);
+        // 0 dBi is the propagation engine's untouched default: it says nothing.
+        assert!(with(|f| f.gain_dbi = 0.0)["antenna"]["gainDbi"].is_null());
+        assert!(with(|f| f.gain_dbi = 41.0)["antenna"]["gainDbi"].is_null());
+        assert_eq!(with(|f| f.gain_dbi = -3.0)["antenna"]["gainDbi"], -3.0);
+        assert!(with(|f| f.antenna = "   ".into())["antenna"].is_null());
+        // Direction: a vertical radiates all round; a beam turns when the radio has a rotator;
+        // otherwise Nexus does not know, so it says nothing.
+        assert_eq!(
+            with(|f| {
+                f.antenna = "vertical".into();
+                f.rotator = false
+            })["antenna"]["direction"],
+            "omni"
+        );
+        assert!(with(|f| f.rotator = false)["antenna"]["direction"].is_null());
+        assert_eq!(
+            with(|f| f.antenna = "attic wire".into())["antenna"]["direction"],
+            "rotatable"
+        );
+        assert!(with(|f| f.antenna = "dipole".into())["antenna"]["direction"].is_null());
+        // Height, mounting and radials: Nexus does not hold them.
+        let a = &body_of(&yagi())["antenna"];
+        assert!(a["heightM"].is_null() && a["mount"].is_null() && a["radials"].is_null());
+    }
+
+    #[test]
+    fn the_note_is_one_line_the_server_takes_and_at_most_80_of_its_units() {
+        let note = |text: &str| {
+            let mut facts = yagi();
+            facts.antenna = text.into();
+            body_of(&facts)["antenna"]["note"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(note("  Dipole\tat 10 m\n"), "Dipole at 10 m");
+        // Characters that are not drawn, or change how text is drawn, are dropped.
+        assert_eq!(note("a\u{200b}b\u{202e}c\u{2066}d"), "abcd");
+        assert_eq!(
+            note("Draht, 20 m über Grund, 45°"),
+            "Draht, 20 m über Grund, 45°"
+        );
+        assert_eq!(
+            note("loop \u{2603}"),
+            "loop",
+            "a symbol Nexus cannot place is dropped"
+        );
+        assert_eq!(note("アンテナ 20m ñ"), "アンテナ 20m ñ");
+        assert_eq!(note(&"x".repeat(100)).len(), NOTE_MAX);
+        // Counted as the server counts: a character outside the basic plane is two units.
+        let long = format!("{}{}", "x".repeat(79), "\u{1d400}");
+        assert_eq!(note(&long), "x".repeat(79));
+    }
+
+    #[test]
+    fn station_facts_are_read_from_station_power_the_active_profiles_antenna_gain_and_rotator() {
+        let mut s = crate::settings::Settings {
+            mycall: "W9XYZ".into(),
+            mygrid: "EN52wa".into(),
+            station_power_w: Some(50.0),
+            ant_tx_gain_dbi: 2.1,
+            ..Default::default()
+        };
+        assert_eq!(
+            StationFacts::from_settings(&s),
+            StationFacts {
+                power_w: Some(50.0),
+                antenna: String::new(),
+                gain_dbi: 2.1,
+                rotator: false
+            },
+            "no profiles: no antenna"
+        );
+        s.ensure_station_profiles();
+        s.station_profiles.push(crate::settings::StationProfile {
+            id: "p1".into(),
+            name: "Portable".into(),
+            antenna: "EFHW".into(),
+            ..Default::default()
+        });
+        s.station_profiles[0].antenna = "Hex beam".into();
+        assert_eq!(
+            StationFacts::from_settings(&s).antenna,
+            "Hex beam",
+            "Home's"
+        );
+        s.active_station_profile = "p1".into();
+        assert_eq!(
+            StationFacts::from_settings(&s).antenna,
+            "EFHW",
+            "the active one's"
+        );
+        s.rotator_model = 202;
+        assert!(StationFacts::from_settings(&s).rotator);
+        s.rotator_model = 0;
+        s.rotator_host = "127.0.0.1:4533".into();
+        assert!(StationFacts::from_settings(&s).rotator);
+        assert_eq!(
+            station_preview(&s),
+            station_body("W9XYZ", "EN52", &StationFacts::from_settings(&s)),
+            "the preview is the body"
+        );
+    }
+
+    /// A trial client taking part, with `facts`.
+    fn describing(facts: StationFacts) -> Osn {
+        let mut o = Osn::new("1.2.3");
+        o.configure(Context {
+            station: facts,
+            ..ctx(true, false)
+        });
+        o
+    }
+
+    fn status(status: u16) -> Result<Reply, String> {
+        Ok(Reply {
+            status,
+            body: String::new(),
+        })
+    }
+
+    #[test]
+    fn station_details_go_only_while_taking_part_once_per_change_and_no_faster_than_five_minutes() {
+        let mut o = describing(yagi());
+        let first = o
+            .station_request(1000)
+            .expect("due at once while taking part");
+        assert_eq!(Some(first.clone()), station_body("W9XYZ", "EN52", &yagi()));
+        assert_eq!(o.station_request(1001), None, "one in flight");
+        o.station_done(status(204));
+        assert_eq!(o.station_request(5000), None, "the server has these");
+        // The operator changes the station power in Settings.
+        let mut more = yagi();
+        more.power_w = Some(400.0);
+        o.configure(Context {
+            station: more,
+            ..ctx(true, false)
+        });
+        assert_eq!(
+            o.station_request(5000)
+                .as_deref()
+                .map(|b| b.contains("400.0")),
+            Some(true)
+        );
+        o.station_done(status(204));
+        let mut less = yagi();
+        less.power_w = Some(5.0);
+        o.configure(Context {
+            station: less,
+            ..ctx(true, false)
+        });
+        assert_eq!(o.station_request(5299), None, "five minutes since the last");
+        assert!(o.station_request(5300).is_some());
+        // Not taking part: never.
+        {
+            let mut o = Osn::new("1.2.3");
+            o.configure(Context {
+                station: yagi(),
+                ..ctx(false, true)
+            });
+            for now in [0, 1000, 100_000] {
+                assert_eq!(o.station_request(now), None);
+            }
+        }
+        // Off, then on again: the details go again, once.
+        o.configure(ctx(false, false));
+        o.configure(Context {
+            station: yagi(),
+            ..ctx(true, false)
+        });
+        assert!(o.station_request(6000).is_some());
+    }
+
+    #[test]
+    fn refused_details_are_not_sent_again_and_a_failure_waits_five_minutes() {
+        let mut o = describing(yagi());
+        o.station_request(1000).unwrap();
+        o.station_done(status(400));
+        assert_eq!(
+            o.status_line(),
+            "The server refused the station details (400); they are sent again only once they change"
+        );
+        assert_eq!(
+            o.take_log_line().as_deref(),
+            Some("the trial server answered 400")
+        );
+        assert_eq!(
+            o.station_request(100_000),
+            None,
+            "the same details again: never"
+        );
+        o.configure(Context {
+            station: StationFacts::default(),
+            ..ctx(true, false)
+        });
+        assert!(o.station_request(100_000).is_some(), "changed: sent");
+        // No reply, 429 or 5xx: tried again after five minutes, quietly.
+        for failure in [Err("unreachable".to_string()), status(429), status(503)] {
+            let mut o = describing(yagi());
+            o.station_request(1000).unwrap();
+            o.station_done(failure);
+            assert_eq!(
+                o.status_line(),
+                "",
+                "the score requests say whether the server is there"
+            );
+            assert_eq!(o.station_request(1299), None);
+            assert!(o.station_request(1300).is_some());
+        }
+        // A reply after switching off is dropped and changes nothing.
+        let mut o = describing(yagi());
+        o.station_request(1000).unwrap();
+        o.configure(ctx(false, false));
+        o.station_done(status(400));
+        assert_eq!(o.status_line(), "");
+    }
+
+    #[test]
+    fn the_station_pass_posts_the_body_to_the_station_route_and_off_posts_nothing() {
+        let mock = Mock::answering(vec![status(204)]);
+        let m = Mutex::new(describing(yagi()));
+        station_pass(&m, &mock, "http://mock", || 1000);
+        station_pass(&m, &mock, "http://mock", || 2000);
+        let asked = mock.asked.borrow().clone();
+        assert_eq!(
+            asked,
+            [(
+                "http://mock/v0/station".to_string(),
+                station_body("W9XYZ", "EN52", &yagi()).unwrap()
+            )]
+        );
+        let mock = Mock::default();
+        let m = Mutex::new(osn(false, false));
+        lock(&m).configure(Context {
+            station: yagi(),
+            ..ctx(false, false)
+        });
+        station_pass(&m, &mock, "http://mock", || 1000);
+        assert!(mock.asked.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_callsign_the_server_would_refuse_turns_the_trial_off() {
+        // The server takes a sender's call of 3 to 11 characters; a longer one would have every
+        // request refused. Nexus's own callsign rule stops at 10, so none is ever made: this holds
+        // that down if the rule is ever widened.
+        assert_eq!(my_identity("VP2E/W9XYZ/P", "EN52"), None);
+        assert_eq!(
+            my_identity("VP2E/W9XYZ", "EN52"),
+            Some(("VP2E/W9XYZ".into(), "EN52".into()))
+        );
     }
 }
