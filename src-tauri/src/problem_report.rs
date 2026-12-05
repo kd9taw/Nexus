@@ -1022,9 +1022,12 @@ impl<'a> Scrubber<'a> {
             let masked = !mine || !self.include_mycall;
             // A prefix (`PJ4/`) already written goes with a masked call.
             if masked && out.ends_with('/') {
+                // The prefix starts after the found character, which may be several bytes long.
                 let head = out[..out.len() - 1]
-                    .rfind(|c: char| !c.is_ascii_alphanumeric())
-                    .map(|p| p + 1)
+                    .char_indices()
+                    .rev()
+                    .find(|&(_, c)| !c.is_ascii_alphanumeric())
+                    .map(|(p, c)| p + c.len_utf8())
                     .unwrap_or(0);
                 let prefix = &out[head..out.len() - 1];
                 if (1..=4).contains(&prefix.len())
@@ -1286,8 +1289,11 @@ fn generic_home_paths(s: &str) -> (String, u64) {
             let windows = s[i..seg_start].contains('\\');
             let end = segment_end(rest, windows);
             if end > 0 {
-                // Drop what was already copied of the path's head (a drive or `/mnt/c`).
-                out.truncate(out.len() - start_back);
+                // Drop what was already copied of the path's head (a drive or `/mnt/c`), when it
+                // was copied as written: an earlier `/home/<name>` may already have become `~`.
+                if out.ends_with(&s[i - start_back..i]) {
+                    out.truncate(out.len() - start_back);
+                }
                 out.push('~');
                 n += 1;
                 i = seg_start + end;

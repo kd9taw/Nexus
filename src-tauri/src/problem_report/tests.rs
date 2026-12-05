@@ -1454,3 +1454,107 @@ fn message_text_stays_in_the_log_on_disk_and_out_of_the_report() {
     }
     assert_eq!(std::fs::read_to_string(&paths.diag_log).unwrap(), log);
 }
+
+/// A non-ASCII character just before `/CALL` (a folder named in French, Russian or Japanese) is
+/// scrubbed like an ASCII folder: the call masked, the folder kept, and no panic on the way.
+#[test]
+fn a_non_ascii_folder_before_a_call_is_scrubbed_like_an_ascii_one() {
+    let (ascii, _) = scrub("adif: wrote /home/qzxacct/Downloads/W1AW.adi");
+    assert_eq!(ascii, "adif: wrote ~/Downloads/<CALL-1>.adi");
+    for folder in ["Téléchargements", "Загрузки", "ダウンロード"] {
+        let (out, removed) = scrub(&format!("adif: wrote /home/qzxacct/{folder}/W1AW.adi"));
+        assert_eq!(out, format!("adif: wrote ~/{folder}/<CALL-1>.adi"));
+        assert_eq!(removed.other_callsigns, 1, "{out}");
+    }
+    // A prefix right after a multi-byte character still goes with the masked call.
+    for lead in ["é", "Ж", "ダ"] {
+        let (out, _) = scrub(&format!("qso: {lead}PJ4/W1AW"));
+        assert_eq!(out, format!("qso: {lead}<CALL-1>"));
+    }
+    let (ascii, _) = scrub("qso: -PJ4/W1AW");
+    assert_eq!(ascii, "qso: -<CALL-1>");
+}
+
+/// A Windows or WSL home head (`C:`, `/mnt/c`) whose letters an earlier `/home/<name>` already
+/// turned into `~` is not cut a second time: no panic, with or without multi-byte text before it.
+#[test]
+fn a_home_head_already_replaced_is_not_cut_again() {
+    for lead in ["", "éé", "Жж", "ダ"] {
+        let (out, removed) = scrub(&format!("x {lead}/home/mnt/c/Users/bob/y"));
+        assert_eq!(out, format!("x {lead}~/c~/y"));
+        assert_eq!(removed.user_paths, 2, "{out}");
+    }
+    // A head copied as written is still dropped with the account.
+    let (out, _) = scrub("x éé/mnt/c/Users/bob/y");
+    assert_eq!(out, "x éé~/y");
+}
+
+/// The scrubber never panics, whatever the text: a few hundred lines built from ASCII,
+/// multi-byte characters, separators, calls and the shapes each rule looks for.
+#[test]
+fn the_scrubber_never_panics_on_mixed_text() {
+    const PIECES: &[&str] = &[
+        "a",
+        "Z",
+        "9",
+        " ",
+        "/",
+        "-",
+        ".",
+        ":",
+        "\\",
+        "@",
+        "=",
+        "\n",
+        "    ",
+        "é",
+        "Ж",
+        "ダ",
+        "😀",
+        "W1AW",
+        "PJ4",
+        "K1ABC",
+        "KD9XYZ",
+        "/P",
+        "-9",
+        "FN31pr",
+        "/home/",
+        "/Users/",
+        "/mnt/c",
+        "mnt",
+        "C:",
+        "\\Users\\",
+        "qzxacct",
+        "QZXHOST-PC",
+        "example.org",
+        "203.0.113.7",
+        "2001:db8::1",
+        "aa:bb:cc:dd:ee:ff",
+        "lat=",
+        "41.712",
+        ", -72.727",
+        "N",
+        "E",
+        "2026-12-02 21:20:00Z  INFO   js8: ",
+        "to me: ",
+        "clubKEYqzx1234",
+    ];
+    let id = identity();
+    let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
+    let mut next = move || {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as usize
+    };
+    for _ in 0..600 {
+        let n = 1 + next() % 14;
+        let text: String = (0..n).map(|_| PIECES[next() % PIECES.len()]).collect();
+        for include_mycall in [false, true] {
+            let t = text.clone();
+            let id = &id;
+            let r = std::panic::catch_unwind(move || Scrubber::new(id, include_mycall).scrub(&t));
+            assert!(r.is_ok(), "the scrubber panicked on {text:?}");
+        }
+    }
+}
