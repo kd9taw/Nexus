@@ -32,6 +32,15 @@
 // AND EVERY MENU KEEPS CLEAR OF THE STOP CONTROLS: `MenuContent` and `MenuSubContent` lay themselves out round every
 // stop control's box (menuClear.ts), so Stop TX is never drawn on a menu's row. `menu-stop-click.test.tsx` holds every
 // submenu in ui/src to `MenuSubContent` too.
+//
+// ONE MENU OPENS OVER THEM INSTEAD, BY THE OPERATOR'S RULING (2026-12-05): FT's mode menu (the radio line's More modes ▾,
+// features/widgets/ft/RadioLine.tsx). "I want to go back to the FT mode dropdown that goes below the dropdown bar. I don't
+// care if it covers the stop tx button, that is fine." Its `MenuContent` takes `overStops`: no fit (it drops straight
+// below its button, as Radix places it, with no shift, cap or pointer) and `data-over-stops`, which gives it a z-index
+// above the stop layer (styles.css) for as long as it is open. Esc or a press outside closes it and Stop TX is back. The
+// stop layer still mirrors Stop TX where the menu covers it (StopLayer.tsx), under the menu: a part of Stop TX the menu
+// leaves in sight is its mirror, and a press there stops. No other menu takes `overStops`; stop-layer.test.ts and the
+// menu-stop probe each allow this one alone.
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { forwardRef, useCallback, useRef, type MutableRefObject, type Ref } from 'react'
 import { keepClearOfStops } from './menuClear'
@@ -50,12 +59,14 @@ export function MenuRoot(props: Omit<RM.DropdownMenuProps, 'modal'>) {
  *  place for Radix's, write its translate away and drop the menu back over Stop TX until the next frame. So a null
  *  only lets the fit go once the commit is over and the node has not come back (a microtask: React detaches and
  *  re-attaches refs in one synchronous commit); the same node back keeps the fit it has, a new node gets a new one. */
-function useClearOfStops(ref: Ref<HTMLDivElement>) {
+function useClearOfStops(ref: Ref<HTMLDivElement>, off = false) {
   const held = useRef<{ el: HTMLDivElement; release: () => void; gone: boolean } | null>(null)
   return useCallback(
     (el: HTMLDivElement | null) => {
       const had = held.current
-      if (el == null) {
+      if (off) {
+        // A menu that opens over the stops (`overStops`) is never fitted.
+      } else if (el == null) {
         if (had) {
           had.gone = true
           queueMicrotask(() => {
@@ -73,7 +84,7 @@ function useClearOfStops(ref: Ref<HTMLDivElement>) {
       if (typeof ref === 'function') ref(el)
       else if (ref) (ref as MutableRefObject<HTMLDivElement | null>).current = el
     },
-    [ref],
+    [ref, off],
   )
 }
 
@@ -82,18 +93,20 @@ export const MenuSubContent = forwardRef<HTMLDivElement, RM.DropdownMenuSubConte
   return <RM.SubContent ref={useClearOfStops(ref)} {...props} />
 })
 
-/** A Radix DropdownMenu content whose close gives the keyboard back without scrolling anything. */
-export const MenuContent = forwardRef<HTMLDivElement, RM.DropdownMenuContentProps>(function MenuContent(
-  { onCloseAutoFocus, onInteractOutside, ...props },
+/** A Radix DropdownMenu content whose close gives the keyboard back without scrolling anything. `overStops`: FT's mode
+ *  menu alone, by the operator's ruling (the header): not kept clear of the stop controls, and drawn above them. */
+export const MenuContent = forwardRef<HTMLDivElement, RM.DropdownMenuContentProps & { overStops?: boolean }>(function MenuContent(
+  { onCloseAutoFocus, onInteractOutside, overStops = false, ...props },
   ref,
 ) {
   // Fresh per opening: the content unmounts when the menu closes.
   const outside = useRef(false)
-  const clearRef = useClearOfStops(ref)
+  const clearRef = useClearOfStops(ref, overStops)
   return (
     <RM.Content
       ref={clearRef}
       {...props}
+      data-over-stops={overStops ? '' : undefined}
       onInteractOutside={(e) => {
         onInteractOutside?.(e)
         if (!e.defaultPrevented) outside.current = true

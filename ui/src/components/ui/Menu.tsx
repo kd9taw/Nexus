@@ -44,6 +44,8 @@ interface MenuProps {
   trigger: ReactNode
   items: MenuEntry[]
   className?: string
+  /** FT's mode menu alone: opens over the stop controls instead of keeping clear of them (MenuParts.tsx). */
+  overStops?: boolean
 }
 
 const SUB_ARROW = '▸'
@@ -95,7 +97,7 @@ function Items({ items, className }: { items: MenuEntry[]; className?: string })
   })
 }
 
-export function Menu({ trigger, items, className }: MenuProps) {
+export function Menu({ trigger, items, className, overStops }: MenuProps) {
   const [open, setOpen] = useState(false)
   return (
     <MenuRoot open={open} onOpenChange={setOpen}>
@@ -106,6 +108,7 @@ export function Menu({ trigger, items, className }: MenuProps) {
           sideOffset={4}
           align="end"
           collisionPadding={8}
+          overStops={overStops}
           onCloseAutoFocus={(e) => {
             // An item that opened a dialog has put the keyboard in it by the time the menu finishes
             // closing; taking it back to the button would leave it behind the dialog. Anywhere else

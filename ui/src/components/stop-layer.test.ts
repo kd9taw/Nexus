@@ -72,8 +72,16 @@ describe('Stop TX above every overlay: the stop layer outranks them all', () => 
       for (const m of readFileSync(p, 'utf8').matchAll(/zIndex:\s*(-?\d+)/g)) declared.push([p.slice(SRC.length + 1), Number(m[1])])
     }
     expect(declared.length, 'premise: the sweep found the sheets').toBeGreaterThan(50)
+    // ONE EXCEPTION, BY THE OPERATOR'S RULING (2026-12-05): FT's mode menu opens over Stop TX (ui/MenuParts.tsx
+    // `overStops`). That rule, and no other, may stand above the stop layer; a second one is a red here.
     const above = declared.filter(([, v]) => v >= layer)
-    expect(above, `z-indexes at or above the stop layer's ${layer}`).toEqual([])
+    expect(above.map(([where]) => where), `z-indexes at or above the stop layer's ${layer}`).toEqual(['styles.css .ui-menu[data-over-stops]'])
+  })
+
+  it('the FT mode menu alone stands above it, and only while it is drawn as the open menu it is', () => {
+    const layer = z(el('<div class="stop-layer"></div>'))
+    expect(z(el('<div class="ui-menu" role="menu" data-over-stops=""></div>'))).toBeGreaterThan(layer)
+    expect(z(el('<div class="ui-menu band-menu" role="menu"></div>'))).toBeLessThan(layer)
   })
 })
 
