@@ -130,7 +130,6 @@ pub fn spawn(engine: SharedEngine) {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
         let outbox = std::sync::Arc::new(Outbox::new(&crate::shared_data_dir()));
-        lock(shared()).set_counted_sent(outbox.counted_sent());
         let server = server_url();
         let (o, s) = (outbox.clone(), server.clone());
         let records = std::thread::Builder::new()

@@ -69,13 +69,32 @@
     "callKeys": ["v", "kind", "call", "app", "t", "band", "mode", "me", "dx", "snr", "snrAge", "ntx", "init", "p", "shown", "ok", "logged"],
     "qsyKeys": ["v", "kind", "call", "app", "t", "band", "mode", "me", "dx", "surface", "rule", "p", "shown", "ok", "logged", "decoded"]
   },
+  "countRule": {
+    "_": "Which accepted records the reference client counts (companion/src-tauri/src/outbox.rs, line_counts): a band change, or a call that did not answer the operator's CQ, that carried a score. Nexus counts the same, for display only.",
+    "examples": [
+      { "line": "{\"kind\":\"call\",\"init\":\"me\",\"p\":0.5}", "counts": true },
+      { "line": "{\"kind\":\"call\",\"init\":\"tail\",\"p\":0.5}", "counts": true },
+      { "line": "{\"kind\":\"call\",\"init\":\"cq\",\"p\":0.5}", "counts": false },
+      { "line": "{\"kind\":\"call\",\"init\":\"me\",\"p\":null}", "counts": false },
+      { "line": "{\"kind\":\"qsy\",\"p\":0.4}", "counts": true },
+      { "line": "{\"kind\":\"qsy\",\"p\":null}", "counts": false },
+      { "line": "not json", "counts": false }
+    ]
+  },
+  "knownDifferences": [
+    {
+      "what": "the cap on records",
+      "companion": "stops writing records, and asking the server to keep its replies, once 100 counted records have been accepted (outbox.rs CAP; core.rs sending)",
+      "nexus": "no cap: while the operator takes part, records are written and sent and keep is asked for; the count is shown only",
+      "why": "intended: Nexus collects production data for as long as the operator takes part, and the server enforces no cap, only its hourly limits"
+    }
+  ],
   "client": {
     "scoreEveryS": 60,
     "longestWaitS": 600,
     "uploadEveryS": 300,
     "replyFreshS": 180,
     "recentS": 300,
-    "allowance": 100,
     "batch": 50,
     "timeoutS": 20
   }

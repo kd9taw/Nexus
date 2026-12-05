@@ -20,8 +20,9 @@
 //! - **One request a minute, backing off on failure**: 1, 2, 4, 8, then 10 minutes, back to one
 //!   on the next success ([`Backoff`]). At most one score request is in flight, and nothing
 //!   waits for it: the lock this state lives behind is never held across a request.
-//! - **`keep` follows taking part**, and stops once the allowance of [`ALLOWANCE`] counted
-//!   records has been accepted.
+//! - **`keep` follows taking part**, for as long as the operator takes part. There is no cap on
+//!   records or on `keep` (the owner's ruling): the count of records the server accepted is kept
+//!   for display only ([`crate::osn_outbox::Outbox::counted_sent`]) and never stops anything.
 //! - **Scores are held by base callsign and band for the reply's `ttl`**, then forgotten. A score
 //!   the server says not to show is held, so a record can carry it, and never reaches the display
 //!   layer ([`Osn::shown_scores`]); a station with no score and one whose score is hidden look the
@@ -38,8 +39,8 @@
 //!   Nexus ([`StationFacts`]): Settings ▸ Station power, the active station profile's antenna
 //!   (the `MY_ANTENNA` text, its kind read from its words by [`antenna_kind`]), the antenna gain
 //!   the propagation engine uses, and whether the radio has a rotator. Whatever Nexus does not
-//!   hold is left out, never guessed. They go only while taking part with the allowance not used
-//!   up, once for each different description, no more often than every [`UPLOAD_EVERY_S`]
+//!   hold is left out, never guessed. They go only while taking part, once for each different
+//!   description, no more often than every [`UPLOAD_EVERY_S`]
 //!   ([`Osn::station_request`]); [`station_preview`] is the same bytes for the Settings section.
 //!
 //! Lock order: the engine's hooks reach [`Osn`] with the engine locked (engine, then this). The
@@ -87,9 +88,6 @@ pub const RECENT_S: u64 = 300;
 pub const MAX_TARGETS: usize = 100;
 /// A call record is kept only if a score reply arrived this long or less before its `t`.
 pub const FRESH_REPLY_S: u64 = 180;
-/// Once this many counted records have been accepted, Nexus writes no more records and stops
-/// asking the server to keep its replies.
-pub const ALLOWANCE: u32 = 100;
 /// How far back reply times are remembered: a call record can settle as late as the library
 /// keeps an attempt open, and its fresh reply can be that much older again.
 const REPLY_MEMORY_S: u64 = ::osn_outcome::RECOUNT_S + FRESH_REPLY_S;
@@ -485,8 +483,6 @@ pub struct Osn {
     score_in_flight: Option<String>,
     next_upload_at: u64,
     upload_in_flight: bool,
-    /// Counted records the server has accepted, as the allowance file says.
-    counted_sent: u32,
     /// The station details the server last took, and the last it refused as malformed: neither is
     /// sent again until the details change.
     station_sent: Option<String>,
@@ -515,7 +511,6 @@ impl Osn {
             score_in_flight: None,
             next_upload_at: 0,
             upload_in_flight: false,
-            counted_sent: 0,
             station_sent: None,
             station_refused: None,
             station_in_flight: None,
@@ -574,15 +569,10 @@ impl Osn {
         self.ctx = ctx;
     }
 
-    /// The allowance file's count, read by the shell.
-    pub fn set_counted_sent(&mut self, n: u32) {
-        self.counted_sent = n;
-    }
-
-    /// Whether score requests ask the server to keep its reply: while taking part, until the
-    /// allowance is used up.
+    /// Whether score requests ask the server to keep its reply: while taking part. There is no
+    /// cap: however many records the server has taken, it goes on keeping its replies.
     pub fn keep(&self) -> bool {
-        self.ctx.switches.take_part && self.counted_sent < ALLOWANCE
+        self.ctx.switches.take_part
     }
 
     // ---- what the engine did (the hooks) ----
@@ -799,8 +789,8 @@ impl Osn {
     /// Time passing, every [`crate::osn_outcome::TICK_S`] seconds: expired scores are forgotten,
     /// and the records settled by `now` that are KEPT come back as outbox lines, each exactly as
     /// the library serialised it. A record is kept only while taking part, only (for a call)
-    /// with a score reply in the [`FRESH_REPLY_S`] seconds before its `t`, and only while the
-    /// allowance is not used up. A record not kept is gone: nothing is stored for later.
+    /// with a score reply in the [`FRESH_REPLY_S`] seconds before its `t`. There is no cap on how
+    /// many. A record not kept is gone: nothing is stored for later.
     pub fn tick(&mut self, now: u64) -> Vec<String> {
         self.held.retain(|_, h| now < h.until);
         self.heard.retain(|_, t| now.saturating_sub(*t) <= RECENT_S);
@@ -823,7 +813,7 @@ impl Osn {
     }
 
     fn keeps(&self, record: &Record) -> bool {
-        if !self.ctx.switches.take_part || self.counted_sent >= ALLOWANCE {
+        if !self.ctx.switches.take_part {
             return false;
         }
         match record {
@@ -850,11 +840,9 @@ impl Osn {
         true
     }
 
-    /// The upload begun earlier ended at `now` with `sent`, and the allowance file now says
-    /// `counted_sent`.
-    pub fn upload_done(&mut self, now: u64, sent: &Sent, counted_sent: u32) {
+    /// The upload begun earlier ended at `now` with `sent`.
+    pub fn upload_done(&mut self, now: u64, sent: &Sent) {
         self.upload_in_flight = false;
-        self.counted_sent = counted_sent;
         if !self.ctx.switches.take_part {
             return;
         }
@@ -882,8 +870,7 @@ impl Osn {
 
     // ---- station details ----
 
-    /// The station details to post at `now`, if they are due: taking part with the allowance not
-    /// used up, none in flight, the last attempt at least [`UPLOAD_EVERY_S`] ago, and details that
+    /// The station details to post at `now`, if they are due: taking part, none in flight, the last attempt at least [`UPLOAD_EVERY_S`] ago, and details that
     /// differ from those the server last took or refused. `None` otherwise.
     pub fn station_request(&mut self, now: u64) -> Option<String> {
         if !self.keep() || self.station_in_flight.is_some() || now < self.next_station_at {
@@ -1308,7 +1295,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn keep_follows_taking_part_and_stops_at_the_allowance() {
+    fn keep_follows_taking_part() {
         for (take_part, show, keep) in [
             (true, false, true),
             (false, true, false),
@@ -1318,10 +1305,6 @@ pub(crate) mod tests {
             hear(&mut o, 1000, &["K1ABC"]);
             assert_eq!(body(&mut o, 1000)["keep"], keep, "{take_part} {show}");
         }
-        let mut o = osn(true, true);
-        o.set_counted_sent(ALLOWANCE);
-        hear(&mut o, 1000, &["K1ABC"]);
-        assert_eq!(body(&mut o, 1000)["keep"], false);
     }
 
     #[test]
@@ -1506,7 +1489,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn nothing_is_kept_without_taking_part_or_past_the_allowance() {
+    fn nothing_is_kept_without_taking_part() {
         let mut o = osn(false, true);
         reply_at(&mut o, 1000);
         assert!(
@@ -1514,13 +1497,8 @@ pub(crate) mod tests {
             "show scores alone writes nothing"
         );
         let mut o = osn(true, false);
-        o.set_counted_sent(ALLOWANCE);
         reply_at(&mut o, 1000);
-        assert!(a_call(&mut o, 1010).is_empty());
-        let mut o = osn(true, false);
-        o.set_counted_sent(ALLOWANCE - 1);
-        reply_at(&mut o, 1000);
-        assert_eq!(a_call(&mut o, 1010).len(), 1, "CONTROL: one under");
+        assert_eq!(a_call(&mut o, 1010).len(), 1, "CONTROL: taking part");
     }
 
     #[test]
@@ -1582,6 +1560,37 @@ pub(crate) mod tests {
             Some("the trial server is answering")
         );
         assert_eq!(o.take_log_line(), None);
+    }
+
+    /// The owner's ruling: there is no cap. However many counted records the server has taken,
+    /// records go on being written and `keep` goes on being asked for, while taking part.
+    #[test]
+    fn there_is_no_cap_on_records_or_keep() {
+        let dir = std::env::temp_dir().join(format!("nexus-osn-nocap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let outbox = crate::osn_outbox::Outbox::new(&dir);
+        // 150 counted records already accepted.
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(crate::osn_outbox::COUNT_NAME), "150").unwrap();
+        let m = Mutex::new(osn(true, false));
+        let mock = Mock::answering(vec![ok(REPLY), ok(r#"{"accepted":1,"refused":[]}"#)]);
+        hear(&mut lock(&m), 1000, &["K1ABC"]);
+        score_pass(&m, &mock, "http://mock", || 1000);
+        let asked: serde_json::Value = serde_json::from_str(&mock.asked.borrow()[0].1).unwrap();
+        assert_eq!(asked["keep"], true, "keep is still asked for past 100");
+        let lines = a_call(&mut lock(&m), 1010);
+        assert_eq!(lines.len(), 1, "a record is still written past 100");
+        outbox.append(&lines).unwrap();
+        crate::osn_outbox::upload_pass(&m, &outbox, &mock, "http://mock", || 1200);
+        assert_eq!(mock.asked.borrow().len(), 2, "and sent");
+        assert_eq!(
+            outbox.counted_sent(),
+            151,
+            "the running count goes on, for display"
+        );
+        hear(&mut lock(&m), 1300, &["K1ABC"]);
+        assert_eq!(body(&mut lock(&m), 1300)["keep"], true);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // ---- station details ----
@@ -1766,7 +1775,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// A trial client taking part, with `facts`, its allowance not used up.
+    /// A trial client taking part, with `facts`.
     fn describing(facts: StationFacts) -> Osn {
         let mut o = Osn::new("1.2.3");
         o.configure(Context {
@@ -1815,22 +1824,13 @@ pub(crate) mod tests {
         });
         assert_eq!(o.station_request(5299), None, "five minutes since the last");
         assert!(o.station_request(5300).is_some());
-        // Not taking part, or the allowance used up: never.
-        for mut o in [
-            {
-                let mut o = Osn::new("1.2.3");
-                o.configure(Context {
-                    station: yagi(),
-                    ..ctx(false, true)
-                });
-                o
-            },
-            {
-                let mut o = describing(yagi());
-                o.set_counted_sent(ALLOWANCE);
-                o
-            },
-        ] {
+        // Not taking part: never.
+        {
+            let mut o = Osn::new("1.2.3");
+            o.configure(Context {
+                station: yagi(),
+                ..ctx(false, true)
+            });
             for now in [0, 1000, 100_000] {
                 assert_eq!(o.station_request(now), None);
             }

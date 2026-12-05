@@ -370,7 +370,6 @@ fn nexus_paces_and_limits_itself_as_the_reference_client_does() {
     assert_eq!(UPLOAD_EVERY_S, n(&client["uploadEveryS"]));
     assert_eq!(FRESH_REPLY_S, n(&client["replyFreshS"]));
     assert_eq!(RECENT_S, n(&client["recentS"]));
-    assert_eq!(u64::from(ALLOWANCE), n(&client["allowance"]));
     assert_eq!(REQUEST_TIMEOUT_S, n(&client["timeoutS"]));
     assert_eq!(crate::osn_outbox::BATCH as u64, n(&client["batch"]));
     assert_eq!(
@@ -382,6 +381,54 @@ fn nexus_paces_and_limits_itself_as_the_reference_client_does() {
     assert!(3600 / UPLOAD_EVERY_S <= n(&c["station"]["perHourFromOneAddress"]));
     // Score requests: never more than the server answers in an hour from one address.
     assert!(3600 / SCORE_EVERY_S <= n(&c["score"]["perHourFromOneAddress"]));
+}
+
+/// The count shown in Settings counts what the reference client counts, record for record.
+#[test]
+fn the_count_follows_the_reference_clients_rule() {
+    let c = contract();
+    let examples = c["countRule"]["examples"].as_array().unwrap();
+    assert!(examples.len() >= 6);
+    for e in examples {
+        let line = e["line"].as_str().unwrap();
+        assert_eq!(
+            crate::osn_outbox::line_counts(line),
+            e["counts"].as_bool().unwrap(),
+            "{line}"
+        );
+    }
+}
+
+/// The reference client's cap of 100 is a known, intended difference: Nexus has none. Past any
+/// number of accepted records, Nexus still asks the server to keep its replies and still keeps
+/// records, while taking part.
+#[test]
+fn the_companions_cap_is_a_known_difference_and_nexus_has_none() {
+    let c = contract();
+    let known = c["knownDifferences"].as_array().unwrap();
+    assert!(
+        known.iter().any(|d| d["what"] == "the cap on records"
+            && d["nexus"].as_str().unwrap().starts_with("no cap")),
+        "the cap is recorded as a known difference"
+    );
+    assert!(
+        c["client"].get("allowance").is_none(),
+        "and not as pacing Nexus must equal"
+    );
+    let mut o = Osn::new("1.2.3");
+    o.configure(ctx(true, false));
+    for i in 0..300u64 {
+        let t = 1000 + i * 400;
+        let dx = format!("K{i}AB");
+        o.on_decoded(t, &format!("CQ {dx} FN42"), -3, "20m", "FT8");
+        let body: Value = serde_json::from_str(&o.score_request(t).unwrap().body).unwrap();
+        assert_eq!(body["keep"], true, "request {i}");
+        o.score_done(t, ok(REPLY));
+        o.on_keyed(t + 10, &format!("{dx} W9XYZ EN52"), "20m", "FT8");
+        o.on_keyed(t + 40, &format!("{dx} W9XYZ R-12"), "20m", "FT8");
+        o.on_logged(t + 100, &dx, "20m", "FT8");
+        assert_eq!(o.tick(t + 110).len(), 1, "record {i}");
+    }
 }
 
 /// Each request goes to the route the server serves it on.

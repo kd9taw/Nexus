@@ -15,8 +15,10 @@
 //! - What a reply means is the table in [`Outbox::finish`]. A batch is removed only if the file
 //!   still STARTS with it ([`Outbox`]'s settle), so a record written meanwhile, or the operator
 //!   deleting the outbox meanwhile, is never mistaken for the batch.
-//! - The allowance: the running total of COUNTED records the server accepted lives in
+//! - The count: the running total of COUNTED records the server accepted lives in
 //!   [`COUNT_NAME`] beside the outbox, not in settings, so resetting settings does not reset it.
+//!   It is for the Settings section to show, and only that: there is no cap, so it never stops a
+//!   record being written or sent (the owner's ruling).
 //!
 //! Every write goes through one lock and replaces the file whole (written beside it, then
 //! renamed), so the record writer and the uploader, which run on different threads, never
@@ -30,7 +32,7 @@ use crate::osn::{lock, Osn, Poster, Reply, Sent};
 
 /// The outbox, in the data folder.
 pub const FILE_NAME: &str = "osn-outbox.jsonl";
-/// The allowance count, beside it: counted records the server has accepted, as a number.
+/// The count, beside it: counted records the server has accepted, as a number.
 pub const COUNT_NAME: &str = "osn-sent-counted";
 /// The most lines the outbox holds.
 pub const MAX_LINES: usize = 500;
@@ -44,7 +46,7 @@ pub fn body(batch: &[String]) -> String {
     format!("{{\"records\":[{}]}}", batch.join(","))
 }
 
-/// Whether an outbox line is a record the allowance counts: one the library's
+/// Whether an outbox line is a record the count counts: one the library's
 /// `Record::counts` counts (every band change; a call unless it answered the operator's CQ) that
 /// carries a score. Read back from the line, which is all the uploader has; held to
 /// `Record::counts` by `the_count_read_from_a_line_is_the_librarys`.
@@ -56,7 +58,7 @@ pub fn line_counts(line: &str) -> bool {
     counts && v["p"].is_number()
 }
 
-/// The outbox and its allowance count, in one folder.
+/// The outbox and its count, in one folder.
 pub struct Outbox {
     file: PathBuf,
     count_file: PathBuf,
@@ -138,7 +140,7 @@ impl Outbox {
     ///
     /// | Reply | Do |
     /// | --- | --- |
-    /// | 200 `{"accepted":n,"refused":[{"i":..}]}` | remove the batch; add the counted records not refused to the allowance |
+    /// | 200 `{"accepted":n,"refused":[{"i":..}]}` | remove the batch; add the counted records not refused to the count |
     /// | 400, 413, 422 | the batch itself is malformed and sending it again changes nothing: remove it |
     /// | 429 | an hourly limit: keep it and try at the next upload |
     /// | 404, 5xx, anything else | the server's problem: keep it |
@@ -258,8 +260,7 @@ pub fn upload_pass(
             }
         };
     }
-    let counted = outbox.counted_sent();
-    lock(osn).upload_done(now(), &sent, counted);
+    lock(osn).upload_done(now(), &sent);
 }
 
 #[cfg(test)]
@@ -405,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn the_allowance_adds_the_counted_records_not_refused() {
+    fn the_count_adds_the_counted_records_not_refused() {
         let o = Outbox::new(&dir("allow"));
         let cq = line(1002, "G4AAA").replace(r#""init":"me""#, r#""init":"cq""#);
         let null_p = line(1003, "VK2ABC").replace(r#""p":0.5"#, r#""p":null"#);

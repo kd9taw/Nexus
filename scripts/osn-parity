@@ -22,6 +22,10 @@
 // a change matters to Nexus is a person's, so nothing is filtered out here. To follow a change,
 // see the module header of crates/tempo-app/src/osn.rs.
 //
+// Where Nexus differs from the reference client on purpose, the fixture lists it under
+// `knownDifferences`; every run prints that list, and none of it is drift. (When the reference
+// client changes to match, its files change, which IS reported, and the entry comes out.)
+//
 // Usage:
 //   scripts/osn-parity                     the newest commit against the pins
 //   scripts/osn-parity --to <commit>       a given commit instead
@@ -78,15 +82,17 @@ function parseArgs(argv) {
   return opts
 }
 
-/** The two pins, read from the Nexus checkout at `root`. */
+/** The two pins, read from the Nexus checkout at `root`, and the known differences. */
 export function readPins(root) {
-  const fixture = JSON.parse(readFileSync(resolve(root, FIXTURE), 'utf8')).osnCommit
+  const json = JSON.parse(readFileSync(resolve(root, FIXTURE), 'utf8'))
+  const fixture = json.osnCommit
   const cargo = readFileSync(resolve(root, CARGO), 'utf8')
   const line = cargo.split('\n').find((l) => /^\s*osn-outcome\s*=/.test(l))
   const crate = line && /\brev\s*=\s*"([0-9a-f]+)"/.exec(line)?.[1]
   if (!/^[0-9a-f]{40}$/.test(fixture ?? '')) throw new Usage(`${FIXTURE} has no full osnCommit`)
   if (!crate) throw new Usage(`${CARGO} pins osn-outcome by no rev`)
-  return { fixture, crate }
+  const known = Array.isArray(json.knownDifferences) ? json.knownDifferences : []
+  return { fixture, crate, known }
 }
 
 function git(dir, ...args) {
@@ -150,6 +156,14 @@ function main() {
       if (opts.diff) console.log(git(clone, 'diff', from, to, '--', ...part.paths))
     }
     console.log('')
+    if (pins.known.length) {
+      console.log('Known, intended differences from the reference client (not drift):')
+      for (const d of pins.known) {
+        console.log(`  - ${d.what}: companion ${d.companion}; Nexus ${d.nexus}.`)
+        if (d.why) console.log(`    why: ${d.why}`)
+      }
+      console.log('')
+    }
     if (!changed.length) {
       console.log('No contract drift: every part is as Nexus last followed it.')
       return 0

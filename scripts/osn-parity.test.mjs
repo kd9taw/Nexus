@@ -84,6 +84,25 @@ test('no change since the pins exits 0', () => {
   assert.match(r.out, /No contract drift/)
 })
 
+test('known differences are printed on every run and are not drift', () => {
+  const t = setup()
+  writeFileSync(
+    join(t.nexus, 'crates/tempo-app/tests/fixtures/osn/contract.json'),
+    JSON.stringify({
+      osnCommit: t.first,
+      knownDifferences: [{ what: 'the cap on records', companion: 'stops at 100', nexus: 'no cap', why: 'intended' }],
+    }),
+  )
+  let r = run(t)
+  assert.equal(r.status, 0, r.out)
+  assert.match(r.out, /Known, intended differences[\s\S]*the cap on records: companion stops at 100; Nexus no cap/)
+  // Still drift when a contract file changes.
+  commit(t.osn, { 'companion/src-tauri/src/outbox.rs': 'no cap any more\n' }, 'drop the cap')
+  r = run(t)
+  assert.equal(r.status, 1, r.out)
+  assert.match(r.out, /the cap on records/)
+})
+
 test('a change outside the contract exits 0', () => {
   const t = setup()
   commit(t.osn, { 'README.md': 'more\n', 'companion/src-tauri/src/listener.rs': 'changed\n' }, 'docs')
