@@ -10524,6 +10524,7 @@ export const ZH: PartialCatalog = {
   "zoneTime.pair": "{{utc}} UTC · {{local}}",
   "zoneTime.local": "本地 {{time}}",
   "zoneTime.local.otherDay": "本地 {{time}}（{{day}}）",
+  "localEcho.text": "= {{local}}",
   "bestTimes.next.none": "模型在接下来一天内找不到 {{mode}} 可用的时段。",
   "bestTimes.day.today": "今天",
   "bestTimes.day.tomorrow": "明天",

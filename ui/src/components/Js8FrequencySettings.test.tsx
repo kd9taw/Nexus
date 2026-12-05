@@ -185,3 +185,22 @@ describe('return to the last used frequency and the band schedule', () => {
     vi.restoreAllMocks()
   })
 })
+
+/** The local echo a box points at with aria-describedby ('' while it shows nothing). */
+const echoOf = (box: HTMLElement) => document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent ?? null
+
+describe('the schedule times echo on the local clock', () => {
+  it('as typed, and nothing while the box is not a time', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 9, 15, 13, 5))
+    await mount()
+    fireEvent.change(screen.getByLabelText(t('settings.js8.schedule.add.mhz.aria')), { target: { value: '14.078' } })
+    fireEvent.click(screen.getByRole('button', { name: t('settings.js8.schedule.add.action') }))
+    const from = screen.getByLabelText(t('settings.js8.schedule.from.aria', { n: 1 })) as HTMLInputElement
+    expect(echoOf(from)).toMatch(/^= \d\d:\d\d local/)
+    fireEvent.change(from, { target: { value: '2' } })
+    expect(echoOf(from)).toBe('')
+    fireEvent.change(from, { target: { value: '02:30' } })
+    expect(echoOf(from)).toMatch(/^= \d\d:\d\d local/)
+    vi.restoreAllMocks()
+  })
+})

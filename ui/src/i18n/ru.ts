@@ -5064,6 +5064,7 @@ export const RU: PartialCatalog = {
   "zoneTime.pair": "{{utc}} UTC · {{local}}",
   "zoneTime.local": "{{time}} местное",
   "zoneTime.local.otherDay": "{{time}} местное, {{day}}",
+  "localEcho.text": "= {{local}}",
   "bestTimes.next.none": "Модель не находит ни одного рабочего часа для {{mode}} в ближайшие сутки.",
   "bestTimes.day.today": "сегодня",
   "bestTimes.day.tomorrow": "завтра",

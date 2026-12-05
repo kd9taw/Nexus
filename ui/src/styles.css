@@ -11952,6 +11952,41 @@ input.cw-pitch::-webkit-inner-spin-button {
 .le-ov-mode {
   max-width: 100px;
 }
+/* LocalEcho: a UTC time box's instant on this computer's clock ("= 20:00 local, Mon"), under the
+   box's label. The pair is wrapped in `.local-echo-field` (the field's place in its row or grid)
+   because the echo must sit OUTSIDE the <label>: inside, its words would join the box's name. It
+   is the box's description instead (aria-describedby). It wraps rather than widen a tight field,
+   and takes no room while it says nothing. */
+.local-echo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.wizard-fields > .local-echo-field {
+  flex: 1;
+  min-width: 180px;
+}
+/* The memory editor's row and the log strip's override row align their fields at the bottom, so
+   an echo UNDER the time would lift that box above its neighbours: there it sits to the right of
+   the box instead. */
+.mv-editor > .local-echo-field,
+.le-override-fields > .local-echo-field {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.mv-editor > .local-echo-field > .local-echo,
+.le-override-fields > .local-echo-field > .local-echo {
+  padding-bottom: 0.45em;
+}
+.local-echo {
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+.local-echo:empty {
+  display: none;
+}
 .le-ov-warn {
   flex: 1 1 100%;
   font-size: var(--fs-micro);
@@ -30843,6 +30878,13 @@ button.sat-chip:disabled {
 }
 .js8-hop-row {
   grid-template-columns: minmax(90px, 130px) 6em 6em minmax(0, 1fr) auto;
+}
+/* A schedule time and its local echo, stacked in the time's column. */
+.js8-hhmm-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 .js8-hop-add {
   display: grid;

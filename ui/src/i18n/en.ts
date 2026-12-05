@@ -5373,6 +5373,7 @@ export const EN = {
   'zoneTime.pair': '{{utc}} UTC · {{local}}',
   'zoneTime.local': '{{time}} local',
   'zoneTime.local.otherDay': '{{time}} local, {{day}}',
+  'localEcho.text': '= {{local}}',
   'bestTimes.next.none': 'The model finds no workable hour for {{mode}} in the next day.',
   'bestTimes.day.today': 'today',
   'bestTimes.day.tomorrow': 'tomorrow',

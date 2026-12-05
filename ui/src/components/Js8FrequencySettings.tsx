@@ -8,7 +8,7 @@
 //     with nobody at the radio, so it is off by default and its hint says so.
 // Everything here is a form field: Save sends it with the rest of Settings. The dials are DATA
 // (`toFixed`), never prose.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { Js8Freq, Js8Hop, Settings } from '../types'
 import { js8DefaultFrequencies, saveTextToDownloads } from '../api'
 import { confirmDialog } from '../confirm'
@@ -23,6 +23,8 @@ import {
   parseJs8FrequencyFile,
   parseMhz,
 } from '../features/js8Frequencies'
+import { dailyEchoUnix } from '../features/localEcho'
+import { LocalEcho } from './LocalEcho'
 
 /** The dial the refusal shows as an example: a frequency, an invariant token. */
 const MHZ_EXAMPLE = '7.078'
@@ -127,6 +129,9 @@ function HhmmInput({
   onCommit: (min: number) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
+  const echoId = useId()
+  // The echo follows what is typed, and shows nothing while that is not a time.
+  const shown = draft === null ? value : hhmmToMinutes(draft)
   const commit = () => {
     if (draft === null) return
     const min = hhmmToMinutes(draft)
@@ -134,23 +139,27 @@ function HhmmInput({
     setDraft(null)
   }
   return (
-    <input
-      disabled={disabled}
-      className="settings-input js8-hhmm"
-      type="text"
-      inputMode="numeric"
-      aria-label={ariaLabel}
-      title={title}
-      placeholder={HHMM_PLACEHOLDER}
-      maxLength={5}
-      value={draft ?? minutesToHhmm(value)}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') commit()
-      }}
-      autoComplete="off"
-    />
+    <span className="js8-hhmm-cell">
+      <input
+        disabled={disabled}
+        className="settings-input js8-hhmm"
+        type="text"
+        inputMode="numeric"
+        aria-label={ariaLabel}
+        aria-describedby={echoId}
+        title={title}
+        placeholder={HHMM_PLACEHOLDER}
+        maxLength={5}
+        value={draft ?? minutesToHhmm(value)}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') commit()
+        }}
+        autoComplete="off"
+      />
+      <LocalEcho id={echoId} unix={shown === null ? null : dailyEchoUnix(shown, Date.now())} />
+    </span>
   )
 }
 

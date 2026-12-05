@@ -237,3 +237,19 @@ describe('the row being added is marked in both views', () => {
     ).toBeTruthy()
   })
 })
+
+/** The local echo a box points at with aria-describedby ('' while it shows nothing). */
+const echoOf = (box: HTMLElement) => document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent ?? null
+
+describe('the net start time echoes on the local clock', () => {
+  it('shows the next meeting as local time once a time is set', () => {
+    const { container } = render(view())
+    fireEvent.click(screen.getByText('Nets'))
+    clickNew()
+    const start = container.querySelector('.mv-add input[type="time"]') as HTMLInputElement
+    expect(start, 'no start time box in the net editor').toBeTruthy()
+    fireEvent.change(start, { target: { value: '02:00' } })
+    const now = container.querySelector('.mv-add input[type="time"]') as HTMLInputElement
+    expect(echoOf(now)).toMatch(/^= \d\d:\d\d local/)
+  })
+})

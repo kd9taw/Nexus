@@ -3582,6 +3582,7 @@ export const JA: PartialCatalog = {
   "zoneTime.pair": "{{utc}} UTC · {{local}}",
   "zoneTime.local": "現地 {{time}}",
   "zoneTime.local.otherDay": "現地 {{time}}（{{day}}）",
+  "localEcho.text": "= {{local}}",
   "bestTimes.next.none": "モデルでは今後1日に {{mode}} で交信できる時間帯がありません。",
   "bestTimes.day.today": "今日",
   "bestTimes.day.tomorrow": "明日",

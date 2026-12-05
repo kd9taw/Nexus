@@ -45,6 +45,8 @@ import { useLogAnswer } from '../features/logSource'
 import { emptyAnswer } from '../features/logAnswers'
 import { fmtUtc } from '../features/logQuery'
 import { UTC_DATE_FORMAT, UTC_TIME_FORMATS } from '../features/utcLog'
+import { logEchoUnix, logEndEchoUnix } from '../features/localEcho'
+import { LocalEcho } from './LocalEcho'
 import {
   addedColumnText,
   columnName,
@@ -321,20 +323,36 @@ function CardBody({
     .filter(Boolean)
     .join(' · ')
 
-  const box = (k: keyof CardDraft, label: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <label className="logbook-field">
-      <span>{label}</span>
-      <input
-        className="settings-input"
-        value={draft[k]}
-        onChange={(e) => set(k, e.target.value)}
-        autoComplete="off"
-        spellCheck={false}
-        readOnly={!canSave}
-        {...extra}
-      />
-    </label>
-  )
+  /** `echo`, for a UTC time box: the instant it means, drawn beside it on the local clock. */
+  const box = (
+    k: keyof CardDraft,
+    label: string,
+    extra: React.InputHTMLAttributes<HTMLInputElement> = {},
+    echo?: number | null,
+  ) => {
+    const field = (
+      <label className="logbook-field">
+        <span>{label}</span>
+        <input
+          className="settings-input"
+          value={draft[k]}
+          onChange={(e) => set(k, e.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+          readOnly={!canSave}
+          aria-describedby={echo === undefined ? undefined : `${id}-${k}-echo`}
+          {...extra}
+        />
+      </label>
+    )
+    if (echo === undefined) return field
+    return (
+      <div className="local-echo-field">
+        {field}
+        <LocalEcho id={`${id}-${k}-echo`} unix={echo} />
+      </div>
+    )
+  }
   const program = (k: 'theirProgram' | 'myProgram', label: string) => (
     <label className="logbook-field">
       <span>{label}</span>
@@ -456,8 +474,8 @@ function CardBody({
           <div className="logbook-form-grid">
             {box('call', t('logbook.field.call.label'))}
             {box('date', t('logbook.field.date.label'), { placeholder: UTC_DATE_FORMAT, maxLength: 10, className: 'settings-input mono' })}
-            {box('timeOn', t('logbook.field.time.label'), { placeholder: UTC_TIME_FORMATS.short, maxLength: 8, className: 'settings-input mono', title: q.timeKnown === false ? t('contactCard.dateOnly') : undefined })}
-            {box('timeOff', t('logbook.field.end.label'), { placeholder: UTC_TIME_FORMATS.short, maxLength: 8, className: 'settings-input mono' })}
+            {box('timeOn', t('logbook.field.time.label'), { placeholder: UTC_TIME_FORMATS.short, maxLength: 8, className: 'settings-input mono', title: q.timeKnown === false ? t('contactCard.dateOnly') : undefined }, logEchoUnix(draft.date, draft.timeOn))}
+            {box('timeOff', t('logbook.field.end.label'), { placeholder: UTC_TIME_FORMATS.short, maxLength: 8, className: 'settings-input mono' }, logEndEchoUnix(draft.date, draft.timeOn, draft.timeOff))}
             {box('band', t('logbook.field.band.label'))}
             {box('freq', t('logbook.field.freq.label'), { inputMode: 'decimal', className: 'settings-input mono' })}
             {box('mode', t('logbook.field.mode.label'))}

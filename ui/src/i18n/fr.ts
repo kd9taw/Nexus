@@ -5517,6 +5517,7 @@ export const FR: PartialCatalog = {
   "zoneTime.pair": "{{utc}} UTC · {{local}}",
   "zoneTime.local": "{{time}} heure locale",
   "zoneTime.local.otherDay": "{{time}} heure locale, {{day}}",
+  "localEcho.text": "= {{local}}",
   "bestTimes.next.none": "Le modèle ne trouve aucune heure exploitable en {{mode}} dans les prochaines 24 heures.",
   "bestTimes.day.today": "aujourd'hui",
   "bestTimes.day.tomorrow": "demain",
