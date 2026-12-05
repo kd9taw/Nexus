@@ -22050,7 +22050,13 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// ([`Self::sp_field_day_messages`]): the contest's S&P answers no CQ by itself, so this is
     /// how each of its contacts starts there.
     ///
-    /// The Remote page calls `call_station_ctx` directly, unchanged.
+    /// ⭐ **And a double-click on a station answering the contest's Running CQ works it in the
+    /// contest** ([`Self::pick_contest_caller`]), in every contest run whose own FT8/FT4 messages
+    /// apply.
+    ///
+    /// Every way in takes this verb: the cockpit's double-click, a pop-out's, an alert's Work, a
+    /// logger's Reply ([`Self::answer_udp_reply`]) and a Remote or LAN computer's `call_station`,
+    /// each behind its own gates in front of it.
     pub fn work_station(
         &mut self,
         dxcall: &str,
