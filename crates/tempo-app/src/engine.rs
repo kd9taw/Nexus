@@ -38614,7 +38614,8 @@ contact yourself."
     /// every section, and contest and Field Day rows take their `FREQ` from it (since
     /// `f29a1f8f`), so a phone contact at 14.250 USB logged 14.2515, at 7.250 LSB 7.2485, and CW
     /// at 14.030 logged 14.0315; an auto-sequenced RTTY contact has logged the dial ± the FT
-    /// offset since 0.12.0. Cabrillo writes the dial and was always right.
+    /// offset since 0.12.0. Cabrillo writes the dial for those, and was always right; an FT-family
+    /// contest contact's Cabrillo line carries this offset too, as WSJT-X writes it.
     fn logged_signal_offset(&self) -> (f64, bool) {
         use crate::settings::OperatingMode;
         match self.settings.operating_mode {
@@ -90117,12 +90118,12 @@ mod logged_frequency_tests {
             .collect()
     }
 
-    /// Cabrillo is written from the dial (for Field Day, the band) and never from the on-air
-    /// frequency the log records. Two FT8 stations differing ONLY in their TX audio offset:
-    /// their journals' `FREQ` differ — the control that the on-air value really moved — and
-    /// their Cabrillo does not.
+    /// An FT contact's Cabrillo frequency is the on-air frequency the log records, in whole kHz
+    /// (the dial plus the TX audio offset, truncated, as WSJT-X writes it). Two FT8 stations
+    /// differing ONLY in their TX audio offset: their journals' `FREQ` differ — the control that
+    /// the on-air value really moved — and their Cabrillo lines give 14074 and 14076.
     #[test]
-    fn cabrillo_never_moves_with_the_on_air_frequency() {
+    fn an_ft_contacts_cabrillo_moves_with_its_on_air_frequency() {
         let ft8_at = |offset_hz: f32| {
             let c = Case {
                 name: "FT8 at 14.074",
@@ -90148,12 +90149,16 @@ mod logged_frequency_tests {
             journal(&high),
             "control: the on-air frequency moved with the offset"
         );
-        assert_eq!(
-            cabrillo_qso_lines(&low),
-            cabrillo_qso_lines(&high),
-            "Cabrillo moved with the on-air frequency"
-        );
-        assert_eq!(cabrillo_qso_lines(&low).len(), 1, "one QSO line each");
+        let khz = |e: &Engine| {
+            let lines = cabrillo_qso_lines(e);
+            assert_eq!(lines.len(), 1, "one QSO line each: {lines:?}");
+            lines[0]
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert_eq!((khz(&low), khz(&high)), ("14074".into(), "14076".into()));
     }
 
     /// A station with the path grader on writes exactly the Cabrillo entry (and the contest's own

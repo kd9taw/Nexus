@@ -216,14 +216,18 @@ pub struct LoggedQso {
     /// before this existed, a path with no dial). A contest's Cabrillo writes it in
     /// place of the band edge when it lies inside the row's own band: CQ WW RTTY X.1,
     /// *"Stations competing for World and Continent awards must provide accurate
-    /// frequencies for all contacts in the log."*
+    /// frequencies for all contacts in the log."* An FT-family row writes its
+    /// [`on_air_hz`](Self::on_air_hz) instead, in whole kHz, as WSJT-X does.
     pub freq_khz: u32,
     /// ⭐ **The frequency actually RADIATED** — the dial with the sideband-signed TX audio
     /// offset applied, in MHz. `0.0` = not known.
     ///
     /// ⚠️ **NOT the same fact as [`freq_khz`](Self::freq_khz), and that is deliberate.**
     /// Cabrillo's convention is the VFO readout, which is what a sponsor's cross-check
-    /// expects and what `cabrillo_with` writes. ADIF `FREQ` means the frequency the
+    /// expects and what `cabrillo_with` writes for CW, phone and RTTY. An FT-family contact
+    /// is the exception: WSJT-X writes the dial plus the TX audio offset (`m_freqNominal +
+    /// TxFreqSpinBox`, truncated to whole kHz), so `cabrillo_with` writes this value there,
+    /// truncated the same way. ADIF `FREQ` means the frequency the
     /// transmission was ON, which for any AFSK/digital mode is the dial plus the audio
     /// offset (minus it on LSB). Collapsing the two made every digital contest contact
     /// export at the bare dial — 14.074000 — while the SAME operator's ordinary FT8 rows
@@ -3742,7 +3746,9 @@ impl FieldDayLog {
     /// ⭐ **Field Day's file is exactly what it has always been.** The optional headers are
     /// written only for a ruleset whose `cabrillo.headers` names them (neither Field Day
     /// event does), and the dial frequency on a QSO line is never used for Field Day: both
-    /// files are pinned byte for byte by the §8(a) goldens.
+    /// files are pinned byte for byte by the §8(a) goldens. The one exception, in every
+    /// contest, is an FT-family contact, which writes its on-air frequency in whole kHz — the
+    /// dial plus its TX audio offset — as WSJT-X writes it.
     pub fn cabrillo_with(
         &self,
         freq_khz: u32,
@@ -3780,16 +3786,25 @@ impl FieldDayLog {
             // Field Day requires the worked list sorted BY BAND.
             let mapped = band_to_cabrillo_freq(&q.band);
             let raw = q.band.trim();
-            let freq: String = match (mapped, raw.is_empty()) {
+            // ⭐ An FT-family contact's frequency is the dial plus its TX audio offset, in
+            // whole kHz, truncated: WSJT-X 3.0.2 hands the log `m_freqNominal +
+            // TxFreqSpinBox` (`widgets/mainwindow.cpp`) and writes `frequency / 1000`
+            // (`models/CabrilloLog.cpp`, `cabrillo_frequency_string`), in every contest it
+            // has. The row's on-air value is exactly that sum (`Engine::log_frequencies`).
+            let ft_khz = (is_ft_family(&q.submode) && q.sat.is_none())
+                .then(|| u32::try_from(q.on_air_hz / 1000).unwrap_or(0))
+                .filter(|&khz| khz_in_band(khz, &q.band));
+            let freq: String = match (ft_khz, mapped, raw.is_empty()) {
+                (Some(khz), _, _) => khz.to_string(),
                 // ⭐ The dial the contact was logged on, when the row knows it and it lies
                 // inside the row's own band (CQ WW RTTY X.1 asks award contenders for
                 // "accurate frequencies for all contacts"). Never for Field Day (see
                 // `cabrillo_with`), and never a dial outside the band, which would be a
                 // confident lie about where the contact was made.
                 _ if !field_day && khz_in_band(q.freq_khz, &q.band) => q.freq_khz.to_string(),
-                (Some(f), _) => f.to_string(),
-                (None, false) => raw.to_string(),
-                (None, true) => freq_khz.to_string(),
+                (None, Some(f), _) => f.to_string(),
+                (None, None, false) => raw.to_string(),
+                (None, None, true) => freq_khz.to_string(),
             };
             // ⭐ THE EXCHANGE COLUMNS COME FROM THIS ROW, never from the log or the
             // session. `self.myexch.class`/`.section` sat here until batch 3 and were
@@ -4021,6 +4036,16 @@ fn band_to_cabrillo_freq(band: &str) -> Option<&'static str> {
 /// Is `khz` inside the amateur allocation `band` names? HF only: at 50 MHz and up the
 /// Cabrillo field is a band TOKEN (`50`, `144`), never kilohertz, so no dial is written
 /// there whatever it says.
+/// Whether a row's recorded mode (`LoggedQso::submode`, uppercase) is one of the FT family —
+/// the WSJT-X modes Nexus keys and its own FT1 and DX1 tiers — whose signal sits at the TX
+/// audio offset above the dial, so whose Cabrillo frequency is the dial plus that offset.
+fn is_ft_family(submode: &str) -> bool {
+    matches!(
+        submode,
+        "FT8" | "FT4" | "FT2" | "Q65" | "MSK144" | "FST4" | "JT65" | "TEMPOFAST" | "TEMPODEEP"
+    )
+}
+
 fn khz_in_band(khz: u32, band: &str) -> bool {
     let (lo, hi) = match band.trim().to_ascii_lowercase().as_str() {
         "160m" => (1_800, 2_000),
@@ -10949,6 +10974,76 @@ mod edit_tests {
             .map(|q| (q.call.as_str(), q.rcvd("QTH")))
             .collect();
         assert_eq!(rows, [("K9AAB", "COOK"), ("K9AAB", "DUPG")]);
+    }
+
+    /// ⭐ **An FT-family contact's Cabrillo frequency is the dial plus its TX audio offset, in
+    /// whole kHz, as WSJT-X writes it** — `m_freqNominal + TxFreqSpinBox` handed to the log
+    /// (3.0.2 `widgets/mainwindow.cpp`, `on_logQSOButton_clicked`), stored as `frequency` and
+    /// written as `frequency / 1000` (`models/CabrilloLog.cpp`, `cabrillo_frequency_string`):
+    /// whole kHz, truncated, never rounded up. Every contest, Field Day included. CW, phone and
+    /// RTTY lines keep the dial (or, in Field Day, the band) exactly as before.
+    #[test]
+    fn an_ft_contact_writes_its_on_air_khz_in_cabrillo() {
+        let line = |cab: &str, call: &str| -> String {
+            cab.lines()
+                .find(|l| l.starts_with("QSO:") && l.contains(call))
+                .unwrap_or_else(|| panic!("{call} has a line: {cab}"))
+                .split_whitespace()
+                .nth(1)
+                .unwrap()
+                .to_string()
+        };
+        let mut l = contest("ilqp", "IL", "KANE");
+        let at =
+            |l: &mut FieldDayLog, call: &str, dial: u32, on_air: u64, mode: &str, sub: &str| {
+                l.dial_khz = dial;
+                l.on_air_hz = on_air;
+                l.session.working(call, T0);
+                assert!(l.log_fields_at(
+                    call,
+                    &pairs(&[("RST", "599"), ("QTH", "COOK")]),
+                    mode,
+                    sub,
+                    0,
+                    T0
+                ));
+                l.session.logged(call);
+            };
+        at(&mut l, "K9AAA", 14_074, 14_075_600, "DIG", "FT8"); // 1600 Hz up
+        at(&mut l, "K9AAB", 14_080, 14_082_999, "DIG", "FT4"); // truncated, not rounded
+        at(&mut l, "K9AAC", 14_074, 14_074_400, "DIG", "TempoFast");
+        at(&mut l, "K9AAD", 14_025, 14_025_000, "CW", "");
+        at(&mut l, "K9AAE", 14_085, 14_087_125, "DIG", "RTTY"); // the mark: the dial stays
+        at(&mut l, "K9AAF", 14_074, 0, "DIG", "FT8"); // no on-air value: the dial, as before
+        let cab = l.cabrillo(14_000).expect("exports");
+        let got: Vec<String> = ["K9AAA", "K9AAB", "K9AAC", "K9AAD", "K9AAE", "K9AAF"]
+            .iter()
+            .map(|c| line(&cab, c))
+            .collect();
+        assert_eq!(
+            got,
+            ["14075", "14082", "14074", "14025", "14085", "14074"],
+            "{cab}"
+        );
+
+        // Field Day: an FT8 contact's on-air kHz, a CW contact's band, as before.
+        let mut fd = FieldDayLog::new(
+            "W9XYZ",
+            ContestSession::field_day(FdEvent::ArrlFd, "3A", "WI"),
+            "20m",
+        );
+        fd.dial_khz = 14_074;
+        fd.on_air_hz = 14_075_600;
+        assert!(fd.log_submode_at("K1ABC", "2A", "CT", "DIG", "FT8", 1, T0));
+        fd.dial_khz = 14_025;
+        fd.on_air_hz = 14_025_000;
+        assert!(fd.log_submode_at("K1ABD", "2A", "CT", "CW", "", 2, T0 + 60));
+        let cab = fd.cabrillo(14_000).expect("exports");
+        assert_eq!(
+            (line(&cab, "K1ABC"), line(&cab, "K1ABD")),
+            ("14075".to_string(), "14000".to_string()),
+            "{cab}"
+        );
     }
 
     /// A new band drops the frequencies read on the old one, and the same band keeps them. A new

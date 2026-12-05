@@ -92,9 +92,9 @@ fn cabrillo_lines(e: &Engine) -> Vec<String> {
 }
 
 /// ⭐ **A caller the run takes by itself** (the tester's second case): the contest row holds both
-/// reports, both grids and the dial it was worked on; the Cabrillo line carries the dial in kHz
-/// and the reports (`QSO: 14074 DG … K1ABC -12 FN42 W9XYZ -07 EN37`), not the band edge with no
-/// reports; and the Logbook's copy after the Merge has its frequency (the dial plus the TX audio
+/// reports, both grids and the dial it was worked on; the Cabrillo line carries the dial plus the
+/// TX audio offset in whole kHz, as WSJT-X writes it, and the reports
+/// (`QSO: 14075 DG … K1ABC -12 FN42 W9XYZ -07 EN37`), not the band edge with no reports; and the Logbook's copy after the Merge has its frequency (the dial plus the TX audio
 /// offset, as the general log records an FT8 contact) and both reports.
 #[test]
 fn a_caller_the_run_takes_is_logged_with_its_frequency_and_reports_everywhere() {
@@ -126,7 +126,7 @@ fn a_caller_the_run_takes_is_logged_with_its_frequency_and_reports_everywhere() 
     );
     assert_eq!(
         cabrillo_lines(&e),
-        ["QSO: 14074 DG K1ABC -12 FN42 W9XYZ -07 EN37"]
+        ["QSO: 14075 DG K1ABC -12 FN42 W9XYZ -07 EN37"]
     );
 
     let r = e.fd_merge_to_general().expect("the contest runs");
