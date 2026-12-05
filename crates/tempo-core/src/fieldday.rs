@@ -4719,6 +4719,56 @@ impl FieldDayStation {
         self.transcript.push(format!("answer CQ {de}"));
     }
 
+    /// ⭐ **Answer `de`'s call in `d`, picked by the operator**: a running station's double-click on a
+    /// station answering its CQ, as WSJT-X's double-click on a caller's message makes that caller
+    /// the DX call and sends what its auto-sequencer sends a new caller (`processMessage`,
+    /// mainwindow.cpp 3.0.2 8918-9453). The contact in hand, if any, is left, and `d` is taken as
+    /// the run calling CQ takes a caller ([`observe`](Self::observe)), so the over that goes out
+    /// is the one the run would have sent had this caller been the first it heard.
+    ///
+    /// `false`, with nothing changed, where `d` is no call from `de` the run answers (a message
+    /// to another station, a close, a call it passes by): the station keeps the contact it had.
+    /// A refusal the messages make ([`take_refusal`](Self::take_refusal)) is kept for the
+    /// engine to say, and the station is put back as it was too.
+    pub fn pick_caller(&mut self, de: &str, d: &Decode, slot: u64) -> bool {
+        let kept = (
+            self.state,
+            self.pending.clone(),
+            self.dxcall.clone(),
+            self.peer_exch.clone(),
+            self.peer_grid.clone(),
+            self.picked,
+            self.started_unix,
+            self.sent_rst.clone(),
+            self.peer_rst.clone(),
+            self.peer_eu.clone(),
+        );
+        self.rearm(true);
+        self.observe(std::slice::from_ref(d), slot);
+        let answered = self.refusal.is_none()
+            && self
+                .dxcall
+                .as_deref()
+                .is_some_and(|dx| crate::message::same_call(dx, de));
+        if answered {
+            self.transcript.push(format!("picked caller {de}"));
+            return true;
+        }
+        (
+            self.state,
+            self.pending,
+            self.dxcall,
+            self.peer_exch,
+            self.peer_grid,
+            self.picked,
+            self.started_unix,
+            self.sent_rst,
+            self.peer_rst,
+            self.peer_eu,
+        ) = kept;
+        false
+    }
+
     /// Whether the contact in hand is one the operator picked ([`answer_cq`](Self::answer_cq)):
     /// "Disable Tx after sending 73" turns TX off after it, as WSJT-X does after a double-clicked
     /// contact, where the run keeps TX on to call CQ again.

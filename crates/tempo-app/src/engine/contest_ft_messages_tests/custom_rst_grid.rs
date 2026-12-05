@@ -1,7 +1,8 @@
 //! ⭐ An operator's own FT contest whose exchange is an RST and a four-character grid — the
-//! standard messages carry both — worked through the Operate cockpit's verbs. Each contact is in
-//! the contest log with the reports and the grids, on the dial it was worked on, and reaches the
-//! Logbook at the Merge with its frequency and its reports.
+//! standard messages carry both — worked through the Operate cockpit's verbs: the contest's
+//! Running taking a caller by itself, and the operator double-clicking a caller to pick it. Each
+//! contact is in the contest log with the reports and the grids, on the dial it was worked on,
+//! and reaches the Logbook at the Merge with its frequency and its reports.
 //!
 //! ⚠️ The user layer is process-global: each test installs under its own id and token.
 
@@ -11,6 +12,11 @@ use tempo_core::fd_rules::custom::{self, CustomDef, CustomField, CustomWindow};
 
 /// 2026-11-14T00:00Z.
 const NOW: u64 = 1_794_614_400;
+
+/// A second caller, answering the same CQ in the same period.
+const OTHER: &str = "N0AAA";
+const OTHER_GRID: &str = "EM48";
+const OTHER_SNR: i32 = -3;
 
 fn install(id: &str, token: &str) {
     let d = CustomDef {
@@ -137,4 +143,72 @@ fn a_caller_the_run_takes_is_logged_with_its_frequency_and_reports_everywhere() 
     assert_eq!(q.rst_sent.as_deref(), Some("-12"));
     assert_eq!(q.rst_rcvd.as_deref(), Some("-07"));
     assert_eq!(q.grid.as_deref(), Some(DX_GRID));
+}
+
+/// ⭐ **A double-click on a caller to the run's CQ works it in the contest** (the tester's first
+/// case). Two stations answer the CQ in one period; the run takes the first it heard, and the
+/// operator double-clicks the other. The run answers the one clicked, as it answers a caller it
+/// takes by itself (`N0AAA K1ABC -03`), stays the contest's Running, and the contact goes to the
+/// contest log with its exchange — not to the Logbook, from a QSO outside the contest, with none.
+#[test]
+fn a_double_click_on_a_caller_to_the_runs_cq_works_it_in_the_contest() {
+    install("custom_eng_rstgrid_click", "ENG-RSTGRID-CLICK");
+    let d = Dir::new("rstgrid-click");
+    let mut e = running("custom_eng_rstgrid_click", &d);
+    let theirs = format!("{ME} {OTHER} {OTHER_GRID}");
+    e.ingest_decodes_for_test(
+        &[
+            heard_at(&format!("{ME} {DX} {DX_GRID}"), DX_SNR, 1500.0),
+            heard_at(&theirs, OTHER_SNR, 1720.0),
+        ],
+        2,
+    );
+    let r = e.work_station(
+        OTHER,
+        Some(OTHER_GRID),
+        Some(&theirs),
+        Some(OTHER_SNR),
+        Some(1720.0),
+    );
+    assert_eq!(r, Ok(()));
+    assert!(
+        matches!(e.mode, Mode::FieldDay { running: true, .. }),
+        "still the contest's Running: {}",
+        mode_line(&e)
+    );
+    assert_eq!(keyed(&mut e, 2).as_deref(), Some("N0AAA K1ABC -03"));
+    e.ingest_decodes_for_test(
+        &[heard_at(&format!("{ME} {OTHER} R-09"), OTHER_SNR, 1720.0)],
+        4,
+    );
+    assert_eq!(keyed(&mut e, 4).as_deref(), Some("N0AAA K1ABC RR73"));
+
+    let rows = contest_rows(&e);
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    assert_eq!(rows[0].call, OTHER);
+    assert_eq!(fields(&rows[0].rx), "RST=-09,GRID=EM48");
+    assert_eq!(fields(&rows[0].tx), "RST=-03,GRID=FN42");
+    assert!(
+        e.stored_log().is_empty(),
+        "nothing went to the Logbook directly"
+    );
+}
+
+/// A double-click on a line from the station the run is working that no caller's opening reads
+/// as (its RR73 to us, already answered) changes nothing in the contest: it is worked outside it,
+/// as before. The clicked line is the control that the hand-off takes callers only.
+#[test]
+fn a_double_click_on_a_line_that_is_no_callers_call_is_worked_as_before() {
+    install("custom_eng_rstgrid_close", "ENG-RSTGRID-CLOSE");
+    let d = Dir::new("rstgrid-close");
+    let mut e = running("custom_eng_rstgrid_close", &d);
+    let close = format!("{ME} {DX} 73");
+    e.ingest_decodes_for_test(&[heard_at(&close, DX_SNR, 1500.0)], 2);
+    let r = e.work_station(DX, None, Some(&close), Some(DX_SNR), Some(1500.0));
+    assert_eq!(r, Ok(()));
+    assert!(
+        matches!(e.mode, Mode::Qso { .. }),
+        "worked outside the contest, as before: {}",
+        mode_line(&e)
+    );
 }

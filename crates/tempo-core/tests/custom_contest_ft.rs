@@ -865,3 +865,43 @@ fn a_caller_whose_first_over_is_a_report_is_logged_with_both_reports() {
     run.observe(&[heard("K1ABC W9XYZ RR73")], 3);
     assert_eq!(rows(&run), ["W9XYZ rx[RST=-09] tx[RST=-12,GRID=FN42]"]);
 }
+
+// ---- The operator picks a caller to the run's CQ --------------------------------------------------
+
+/// ⭐ **A running station picks the caller the operator double-clicked**, leaving the one it took
+/// by itself, and answers it as it would have answered it first (`N0AAA K1ABC -03`). A click on a
+/// line from that caller that is no caller's call (its 73) changes nothing: the contact in hand
+/// and the over waiting stay as they were.
+#[test]
+fn a_running_station_answers_the_caller_the_operator_picks() {
+    let rs = install("custom_air_pick", "AIR-PICK", &["rst", "grid4"], None);
+    let mut run = station(rs, true, "K1ABC", "FN42", "", "");
+    let mut first = heard("K1ABC W9XYZ EN52");
+    first.snr = -12;
+    let mut other = heard("K1ABC N0AAA EM48");
+    other.snr = -3;
+    run.observe(&[first, other.clone()], 1);
+    assert_eq!(
+        run.dxcall.as_deref(),
+        Some("W9XYZ"),
+        "the run takes the first"
+    );
+    assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC -12");
+
+    assert!(!run.pick_caller("N0AAA", &heard("K1ABC N0AAA 73"), 1));
+    assert_eq!(run.dxcall.as_deref(), Some("W9XYZ"), "nothing changed");
+    assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC -12");
+
+    assert!(run.pick_caller("N0AAA", &other, 1));
+    assert_eq!(run.dxcall.as_deref(), Some("N0AAA"));
+    assert_eq!(run.outgoing().unwrap().to_text(), "N0AAA K1ABC -03");
+    run.after_tx();
+    let mut r = heard("K1ABC N0AAA R-09");
+    r.snr = -3;
+    run.observe(&[r], 3);
+    assert_eq!(run.outgoing().unwrap().to_text(), "N0AAA K1ABC RR73");
+    assert_eq!(
+        rows(&run),
+        ["N0AAA rx[RST=-09,GRID=EM48] tx[RST=-03,GRID=FN42]"]
+    );
+}

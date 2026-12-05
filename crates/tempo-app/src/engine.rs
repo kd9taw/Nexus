@@ -22064,7 +22064,67 @@ Pick the one you operate from on the Contesting tab in Settings.",
         {
             return self.answer_cq_in_contest(messages, &de, &grid, text, dx_freq);
         }
+        if let Some(picked) = reply_msg.and_then(|t| self.pick_contest_caller(dxcall, t, dx_freq)) {
+            return picked;
+        }
         self.call_station_ctx(dxcall, dxgrid, reply_msg, reply_snr, dx_freq)
+    }
+
+    /// ⭐ **A double-click on a station answering the contest's Running CQ works it in the
+    /// contest** ([`Self::work_station`]): the run answers that caller as it answers the first
+    /// one it hears ([`FieldDayStation::pick_caller`]), in the contest's messages, and the contact
+    /// goes to the contest log. This left the contest for FT8 QSO mode, so the contact went to
+    /// the Logbook with none of the exchange and never reached the contest log, while the same
+    /// caller taken by the run went to the contest log. WSJT-X's double-click on a caller's
+    /// message makes it the DX call and sends what its auto-sequencer sends a new caller
+    /// (`processMessage`, mainwindow.cpp 3.0.2 8918-9453), in its contest activity's messages.
+    ///
+    /// `None`, and the click works the station as before ([`Self::call_station_ctx`]), outside
+    /// the contest's Running, where the contest's own FT8/FT4 messages do not apply
+    /// ([`Self::contest_ft_messages`]: a contest that bans the mode keeps leaving the contest), and
+    /// for a line that is no caller the run answers (a close, a message to another station), or
+    /// whose decode is no longer in the history.
+    fn pick_contest_caller(
+        &mut self,
+        dxcall: &str,
+        text: &str,
+        dx_freq: Option<f32>,
+    ) -> Option<Result<(), String>> {
+        if !matches!(self.mode, Mode::FieldDay { running: true, .. }) {
+            return None;
+        }
+        self.contest_ft_messages()?;
+        // The clicked line's decode, which the run reads as it reads a caller: its SNR makes the
+        // report, its slot the period the caller sends in.
+        let (slot, decode) = self
+            .decode_history
+            .iter()
+            .rev()
+            .find(|(_, d)| d.message.eq_ignore_ascii_case(text.trim()))
+            .map(|(s, d)| (*s, d.clone()))?;
+        let Mode::FieldDay { station, .. } = &mut self.mode else {
+            return None;
+        };
+        if !station.pick_caller(dxcall, &decode, slot) {
+            return station.take_refusal().map(Err);
+        }
+        // As a click on a CQ in the contest ([`Self::answer_cq_in_contest`]): the caller's period
+        // decides ours, RX (and TX unless held) moves onto it, and TX is armed as a double-click
+        // arms it.
+        self.apply_cycle_parity(slot % 2 == 0);
+        if let Some(hz) = dx_freq.filter(|h| *h > 0.0) {
+            self.set_rx_offset(hz);
+            if !self.hold_tx_freq {
+                self.set_tx_offset(hz);
+            }
+        }
+        if self.settings.double_click_sets_tx {
+            self.set_tx_enabled(true);
+        }
+        self.pending_tx_disable = false;
+        self.immediate_tx = true;
+        self.reset_tx_watchdog();
+        Some(Ok(()))
     }
 
     /// A logger's WSJT-X UDP Reply (GridTracker, JTAlert): [`Self::work_station`] on the clicked
