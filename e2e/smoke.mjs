@@ -188,45 +188,28 @@ try {
   )
   console.log('PASS 3a: main UI mounted (areas nav + Settings button present)')
 
-  // The "What moved" guide opens by itself, once, for an install that was set up
-  // before this launch — which the wizardSeen mark above makes this profile. Read
-  // it and put it away the way an operator does: "Got it".
-  const movedTitle = await waitFor(
-    'the What-moved guide',
-    `return document.querySelectorAll('.ui-dialog.shell-moved').length === 1
-       ? document.querySelector('.ui-dialog.shell-moved .ui-dialog-title')?.textContent ?? 'untitled'
+  // The welcome to the new design opens by itself, once, for an install that was
+  // in use before this layout. "In use before" is the wizardSeen mark, which this
+  // profile carries; and since the mark was written above rather than by the
+  // wizard finishing (finishing marks the welcome seen too), the welcome's own
+  // mark is absent. Read it and put it away the way an operator does: its
+  // "Start operating" button, where the keyboard starts.
+  const welcomeTitle = await waitFor(
+    'the welcome screen',
+    `return document.querySelectorAll('.ui-dialog.shell-welcome').length === 1
+       ? document.querySelector('.ui-dialog.shell-welcome .ui-dialog-title')?.textContent ?? 'untitled'
        : ''`,
     15_000,
   )
-  const gotIt = await exec(
-    `const b = document.querySelector('.ui-dialog.shell-moved .shell-moved-actions button')
+  const started = await exec(
+    `const b = document.querySelector('.ui-dialog.shell-welcome .shell-welcome-foot .wizard-go')
      if (!b) return ''
      b.click()
      return b.textContent`,
   )
-  if (!/got it/i.test(gotIt ?? '')) throw new Error(`What-moved "Got it" button not found (got ${JSON.stringify(gotIt)})`)
-  await waitFor('the What-moved guide to close', `return !document.querySelector('.ui-dialog.shell-moved')`, 5_000)
-  console.log(`PASS 3b: What-moved guide shown once (${JSON.stringify(movedTitle.trim())}) and dismissed with "Got it"`)
-
-  // The "Make Nexus yours" card follows it, once, for the same install (one set up
-  // before the wizard had its Look and feel step), and never while the guide is
-  // still open. Put it away with its second button, which leaves the look alone.
-  const lookTitle = await waitFor(
-    'the Make-Nexus-yours card',
-    `return document.querySelectorAll('.ui-dialog.shell-look').length === 1
-       ? document.querySelector('.ui-dialog.shell-look .ui-dialog-title')?.textContent ?? 'untitled'
-       : ''`,
-    15_000,
-  )
-  const kept = await exec(
-    `const b = document.querySelector('.ui-dialog.shell-look .shell-look-actions .wizard-skip')
-     if (!b) return ''
-     b.click()
-     return b.textContent`,
-  )
-  if (!/keep it as it is/i.test(kept ?? '')) throw new Error(`Make-Nexus-yours "Keep it as it is" button not found (got ${JSON.stringify(kept)})`)
-  await waitFor('the Make-Nexus-yours card to close', `return !document.querySelector('.ui-dialog.shell-look')`, 5_000)
-  console.log(`PASS 3b2: Make-Nexus-yours card shown once (${JSON.stringify(lookTitle.trim())}) and dismissed`)
+  if (!/start operating/i.test(started ?? '')) throw new Error(`welcome "Start operating" button not found (got ${JSON.stringify(started)})`)
+  await waitFor('the welcome screen to close', `return !document.querySelector('.ui-dialog.shell-welcome')`, 5_000)
+  console.log(`PASS 3b: welcome screen shown once (${JSON.stringify(welcomeTitle.trim())}) and dismissed with "Start operating"`)
 
   await exec(`document.querySelector('${SETTINGS}').click()`)
   await waitFor(
@@ -234,12 +217,9 @@ try {
     `return !!document.querySelector('.settings-panel')`,
     15_000,
   )
-  // Once means once: the guide is marked read and does not come back over Settings.
-  if (await exec(`return !!document.querySelector('.ui-dialog.shell-moved')`)) {
-    throw new Error('What-moved guide reopened after "Got it"')
-  }
-  if (await exec(`return !!document.querySelector('.ui-dialog.shell-look')`)) {
-    throw new Error('Make-Nexus-yours card reopened after it was dismissed')
+  // Once means once: closing the welcome marks it seen, and it does not come back over Settings.
+  if (await exec(`return !!document.querySelector('.ui-dialog.shell-welcome')`)) {
+    throw new Error('welcome screen reopened after "Start operating"')
   }
   console.log('PASS 3c: Settings opened without killing the app')
 
