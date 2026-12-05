@@ -15,7 +15,8 @@
 //! - What a reply means is the table in [`Outbox::finish`]. A batch is removed only if the file
 //!   still STARTS with it ([`Outbox`]'s settle), so a record written meanwhile, or the operator
 //!   deleting the outbox meanwhile, is never mistaken for the batch.
-//! - The count: the running total of COUNTED records the server accepted lives in
+//! - The count: the running total of every record the server accepted (the owner's ruling: scored
+//!   or not, a CQ answer or not, unlike the reference client, which counts only some) lives in
 //!   [`COUNT_NAME`] beside the outbox, not in settings, so resetting settings does not reset it.
 //!   It is for the Settings section to show, and only that: there is no cap, so it never stops a
 //!   record being written or sent (the owner's ruling).
@@ -32,7 +33,8 @@ use crate::osn::{lock, Osn, Poster, Reply, Sent};
 
 /// The outbox, in the data folder.
 pub const FILE_NAME: &str = "osn-outbox.jsonl";
-/// The count, beside it: counted records the server has accepted, as a number.
+/// The count, beside it: the records the server has accepted, as a number. (The name is from
+/// when only some were counted; a running total written then goes on from where it was.)
 pub const COUNT_NAME: &str = "osn-sent-counted";
 /// The most lines the outbox holds.
 pub const MAX_LINES: usize = 500;
@@ -44,18 +46,6 @@ pub const BATCH: usize = 50;
 /// The request body for a batch: the lines themselves, joined, not re-encoded.
 pub fn body(batch: &[String]) -> String {
     format!("{{\"records\":[{}]}}", batch.join(","))
-}
-
-/// Whether an outbox line is a record the count counts: one the library's
-/// `Record::counts` counts (every band change; a call unless it answered the operator's CQ) that
-/// carries a score. Read back from the line, which is all the uploader has; held to
-/// `Record::counts` by `the_count_read_from_a_line_is_the_librarys`.
-pub fn line_counts(line: &str) -> bool {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
-        return false;
-    };
-    let counts = v["kind"] == "qsy" || (v["kind"] == "call" && v["init"] != "cq");
-    counts && v["p"].is_number()
 }
 
 /// The outbox and its count, in one folder.
@@ -83,7 +73,7 @@ impl Outbox {
         std::fs::read_to_string(&self.file).unwrap_or_default()
     }
 
-    /// Counted records the server has accepted so far.
+    /// Records the server has accepted so far.
     pub fn counted_sent(&self) -> u32 {
         std::fs::read_to_string(&self.count_file)
             .ok()
@@ -140,7 +130,7 @@ impl Outbox {
     ///
     /// | Reply | Do |
     /// | --- | --- |
-    /// | 200 `{"accepted":n,"refused":[{"i":..}]}` | remove the batch; add the counted records not refused to the count |
+    /// | 200 `{"accepted":n,"refused":[{"i":..}]}` | remove the batch; add the records not refused to the count |
     /// | 400, 413, 422 | the batch itself is malformed and sending it again changes nothing: remove it |
     /// | 429 | an hourly limit: keep it and try at the next upload |
     /// | 404, 5xx, anything else | the server's problem: keep it |
@@ -163,19 +153,15 @@ impl Outbox {
                     })
                     .unwrap_or_default();
                 let _held = self.hold();
-                let counted = batch
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, l)| !refused.contains(i) && line_counts(l))
-                    .count() as u32;
-                if counted > 0 {
-                    let total = self.counted_sent() + counted;
+                // An index named twice, or one outside the batch, refuses nothing more.
+                let accepted = (0..batch.len()).filter(|i| !refused.contains(i)).count();
+                if accepted > 0 {
+                    let total = self.counted_sent() + accepted as u32;
                     std::fs::write(&self.count_file, total.to_string())?;
                 }
                 self.settle(batch)?;
-                let refused = refused.iter().filter(|i| **i < batch.len()).count();
                 Ok(Sent::Accepted {
-                    accepted: batch.len() - refused,
+                    accepted,
                     of: batch.len(),
                 })
             }
@@ -405,8 +391,10 @@ mod tests {
         }
     }
 
+    /// The owner's ruling: the count is every record the server accepted, scored or not, a CQ
+    /// answer or not. A refused index named twice, or one outside the batch, refuses nothing more.
     #[test]
-    fn the_count_adds_the_counted_records_not_refused() {
+    fn the_count_adds_every_record_the_server_accepted() {
         let o = Outbox::new(&dir("allow"));
         let cq = line(1002, "G4AAA").replace(r#""init":"me""#, r#""init":"cq""#);
         let null_p = line(1003, "VK2ABC").replace(r#""p":0.5"#, r#""p":null"#);
@@ -421,19 +409,19 @@ mod tests {
         let sent = o
             .finish(
                 &lines,
-                ok(r#"{"accepted":4,"refused":[{"i":1,"why":"too old"}]}"#),
+                ok(r#"{"accepted":4,"refused":[{"i":1,"why":"too old"},{"i":1},{"i":9}]}"#),
             )
             .unwrap();
         assert_eq!(sent, Sent::Accepted { accepted: 4, of: 5 });
         assert_eq!(
             o.counted_sent(),
-            2,
-            "K1ABC and DL1AAA: not the refused, the CQ, the null"
+            4,
+            "all but the refused JA1XYZ: the CQ answer and the unscored one too"
         );
         o.append(&[line(2000, "K1ABC")]).unwrap();
         o.finish(&o.batch(), ok("{}")).unwrap();
-        assert_eq!(o.counted_sent(), 3, "a running total");
-        assert_eq!(std::fs::read_to_string(o.count_file.clone()).unwrap(), "3");
+        assert_eq!(o.counted_sent(), 5, "a running total");
+        assert_eq!(std::fs::read_to_string(o.count_file.clone()).unwrap(), "5");
     }
 
     #[test]
@@ -470,45 +458,6 @@ mod tests {
         lock(&m).configure(ctx(true, false));
         upload_pass(&m, &o, &mock, "http://mock", || 2000);
         assert_eq!(mock.asked.borrow().len(), 1, "CONTROL");
-    }
-
-    #[test]
-    fn the_count_read_from_a_line_is_the_librarys() {
-        use crate::osn_outcome::{Outcomes, Score};
-        let mut out = Outcomes::new("W9XYZ", "EN52", "nexus/t");
-        let some = |_: &str| {
-            Some(Score {
-                p: 0.4,
-                shown: false,
-            })
-        };
-        // Me, tail, and CQ-answered calls, with and without a score.
-        out.on_keyed(1000, "K1ABC W9XYZ EN52", "20m", "FT8", some);
-        out.on_keyed(1030, "K1ABC W9XYZ R-1", "20m", "FT8", some);
-        out.on_decoded(1000, "W9XYZ JA1XYZ PM95", -5, "20m", "FT8");
-        out.on_keyed(1015, "JA1XYZ W9XYZ -05", "20m", "FT8", |_| None);
-        out.on_keyed(1045, "JA1XYZ W9XYZ -05", "20m", "FT8", |_| None);
-        out.on_keyed(1100, "CQ W9XYZ EN52", "20m", "FT8", |_| None);
-        out.on_decoded(1110, "W9XYZ DL1AAA JO62", -5, "20m", "FT8");
-        out.on_keyed(1120, "DL1AAA W9XYZ -05", "20m", "FT8", some);
-        out.on_keyed(1150, "DL1AAA W9XYZ -05", "20m", "FT8", some);
-        let records = out.tick(9000);
-        assert_eq!(records.len(), 3);
-        for r in &records {
-            let p = match r {
-                crate::osn_outcome::Record::Call(c) => c.p,
-                crate::osn_outcome::Record::Qsy(q) => q.p,
-            };
-            let line = serde_json::to_string(r).unwrap();
-            assert_eq!(line_counts(&line), r.counts() && p.is_some(), "{line}");
-        }
-        assert!(records
-            .iter()
-            .any(|r| line_counts(&serde_json::to_string(r).unwrap())));
-        assert!(
-            records.iter().any(|r| !r.counts()),
-            "a CQ answer is among them"
-        );
     }
 
     // ---- step 6: offline ----

@@ -74,7 +74,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'lookupParkLive', 'lotwFixSatBands', 'lotwSatBandFixes', 'lotwSatNames', 'lotwTestConnection', 'markLotwUploaded',
   'markQslCardById', 'markQslSentById', 'markSetupWizardSeen', 'mergeLogDuplicates', 'n3fjpTestConnection',
   'noteActivationExported', 'notifyErase', 'openDownloadPage', 'openDxpedPage', 'openExternalUrl',
-  'openLanStationsWindow', 'openPanelWindow', 'openQrzPage', 'openQslLabels', 'osNotify', 'parkStateReview',
+  'openLanStationsWindow', 'openPanelWindow', 'openQrzPage', 'openQslLabels', 'osNotify', 'osnAntennaKind', 'parkStateReview',
   'parksCount', 'pathGradingStatus', 'pickBand', 'pickDataFolder', 'pickJs8SoundFile', 'playJs8SoundHere',
   'pointRotator', 'pointRotatorAtCall', 'pointRotatorElevation', 'postSpot', 'prepareUpdateInstall',
   'previewCustomContest', 'previewCw', 'previewFdRuleset', 'previewImport', 'probeCatPorts', 'pskAfcReset',

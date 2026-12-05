@@ -3523,3 +3523,30 @@ fn the_best_caller_pick_weighs_only_callers_to_the_whole_call() {
         (Some("K9XYZ"), "K9XYZ KD9TAW -11".to_string())
     );
 }
+
+/// The antenna type is for the Open Spotting Network's station details only: a contact logged
+/// under a profile that chose one is written to ADIF exactly as under the same profile without
+/// one. ADIF has no field for it, and none is made up.
+#[test]
+fn an_antenna_type_changes_nothing_a_contact_is_written_with() {
+    let adif = |kind: &str| {
+        let mut e = station();
+        let id = e
+            .save_station_profile(StationProfile {
+                antenna_kind: kind.into(),
+                ..portable()
+            })
+            .unwrap();
+        e.switch_station_profile(&id).unwrap();
+        let mut r = log(&mut e, "W1AW");
+        // Each engine names its own log: the id is not the profile's to change.
+        r.id = None;
+        (
+            tempo_core::logbook::adif_record(&r),
+            tempo_core::logbook::adif_record_own_log(&r),
+        )
+    };
+    let (plain, own) = adif("");
+    assert!(plain.contains("<MY_ANTENNA:4>EFHW"), "{plain}");
+    assert_eq!(adif("endfed"), (plain, own));
+}

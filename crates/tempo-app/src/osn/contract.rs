@@ -223,7 +223,9 @@ fn every_station_body_nexus_makes_passes_the_servers_checks() {
         &format!("{}\u{1d400}", "x".repeat(79)),
     ];
     let mut kinds = std::collections::BTreeSet::new();
-    for text in texts {
+    // Not chosen (the kind read from the words), then each type a station profile can choose.
+    let chosen = std::iter::once(None).chain(ANTENNA_KINDS.iter().copied().map(Some));
+    for (text, antenna_kind) in chosen.flat_map(|k| texts.iter().map(move |t| (t, k))) {
         for power in [
             None,
             Some(0.0),
@@ -238,6 +240,7 @@ fn every_station_body_nexus_makes_passes_the_servers_checks() {
                     let facts = StationFacts {
                         power_w: power,
                         antenna: text.to_string(),
+                        antenna_kind,
                         gain_dbi: gain,
                         rotator,
                     };
@@ -383,20 +386,36 @@ fn nexus_paces_and_limits_itself_as_the_reference_client_does() {
     assert!(3600 / SCORE_EVERY_S <= n(&c["score"]["perHourFromOneAddress"]));
 }
 
-/// The count shown in Settings counts what the reference client counts, record for record.
+/// The count shown in Settings is every record the server accepted, a known, intended difference
+/// from the reference client, which counts only some (its rule is kept in `countRule`): every
+/// example line, the ones it leaves out included, is counted once the server accepts it.
 #[test]
-fn the_count_follows_the_reference_clients_rule() {
+fn the_count_is_every_accepted_record_a_known_difference_from_the_reference_client() {
     let c = contract();
+    let known = c["knownDifferences"].as_array().unwrap();
+    assert!(
+        known
+            .iter()
+            .any(|d| d["what"] == "the count of records sent"
+                && d["nexus"].as_str().unwrap().starts_with("every record")),
+        "the count is recorded as a known difference"
+    );
     let examples = c["countRule"]["examples"].as_array().unwrap();
-    assert!(examples.len() >= 6);
-    for e in examples {
-        let line = e["line"].as_str().unwrap();
-        assert_eq!(
-            crate::osn_outbox::line_counts(line),
-            e["counts"].as_bool().unwrap(),
-            "{line}"
-        );
-    }
+    assert!(examples.iter().any(|e| e["counts"] == false), "premise");
+    let lines: Vec<String> = examples
+        .iter()
+        .map(|e| e["line"].as_str().unwrap().to_string())
+        .collect();
+    let dir = std::env::temp_dir().join(format!("nexus-osn-count-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let outbox = crate::osn_outbox::Outbox::new(&dir);
+    outbox.append(&lines).unwrap();
+    outbox
+        .finish(&lines, ok(r#"{"accepted":7,"refused":[]}"#))
+        .unwrap();
+    assert_eq!(outbox.counted_sent() as usize, lines.len());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The reference client's cap of 100 is a known, intended difference: Nexus has none. Past any

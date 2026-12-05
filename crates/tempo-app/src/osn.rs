@@ -21,8 +21,8 @@
 //!   on the next success ([`Backoff`]). At most one score request is in flight, and nothing
 //!   waits for it: the lock this state lives behind is never held across a request.
 //! - **`keep` follows taking part**, for as long as the operator takes part. There is no cap on
-//!   records or on `keep` (the owner's ruling): the count of records the server accepted is kept
-//!   for display only ([`crate::osn_outbox::Outbox::counted_sent`]) and never stops anything.
+//!   records or on `keep` (the owner's ruling): the count of every record the server accepted is
+//!   kept for display only ([`crate::osn_outbox::Outbox::counted_sent`]) and never stops anything.
 //! - **Scores are held by base callsign and band for the reply's `ttl`**, then forgotten. A score
 //!   the server says not to show is held, so a record can carry it, and never reaches the display
 //!   layer ([`Osn::shown_scores`]); a station with no score and one whose score is hidden look the
@@ -37,7 +37,8 @@
 //! - **Station details are never asked for.** The trial takes a station's own description (power
 //!   and antenna, `POST /v0/station`); Nexus sends it from what the operator has already told
 //!   Nexus ([`StationFacts`]): Settings ▸ Station power, the active station profile's antenna
-//!   (the `MY_ANTENNA` text, its kind read from its words by [`antenna_kind`]), the antenna gain
+//!   (the `MY_ANTENNA` text, and the antenna type chosen in the profile, else the kind read from
+//!   the text's words by [`antenna_kind`]), the antenna gain
 //!   the propagation engine uses, and whether the radio has a rotator. Whatever Nexus does not
 //!   hold is left out, never guessed. They go only while taking part, once for each different
 //!   description, no more often than every [`UPLOAD_EVERY_S`]
@@ -147,6 +148,9 @@ pub struct StationFacts {
     /// The active station profile's antenna, as typed (it is logged as `MY_ANTENNA`). Empty
     /// without profiles or without an antenna in the active one.
     pub antenna: String,
+    /// The antenna type chosen in the active station profile, when one of [`ANTENNA_KINDS`] is;
+    /// `None` reads the kind from [`Self::antenna`]'s words.
+    pub antenna_kind: Option<&'static str>,
     /// The TX antenna gain the propagation engine uses, in dBi. 0 is its untouched default, so it
     /// says nothing about the antenna and is not sent.
     pub gain_dbi: f64,
@@ -157,12 +161,12 @@ pub struct StationFacts {
 impl StationFacts {
     /// The facts as `s` holds them now.
     pub fn from_settings(s: &crate::settings::Settings) -> Self {
+        let profile = s.active_station_profile();
         StationFacts {
             power_w: s.station_power_w,
-            antenna: s
-                .active_station_profile()
-                .map(|p| p.antenna.clone())
-                .unwrap_or_default(),
+            antenna: profile.map(|p| p.antenna.clone()).unwrap_or_default(),
+            antenna_kind: profile
+                .and_then(|p| ANTENNA_KINDS.iter().copied().find(|k| *k == p.antenna_kind)),
             gain_dbi: s.ant_tx_gain_dbi,
             rotator: s.rotator_model > 0 || !s.rotator_host.trim().is_empty(),
         }
@@ -180,8 +184,10 @@ pub fn station_preview(s: &crate::settings::Settings) -> Option<String> {
 pub fn station_body(call: &str, grid: &str, facts: &StationFacts) -> Option<String> {
     let (call, grid) = my_identity(call, grid)?;
     let text = facts.antenna.trim();
-    let antenna = (!text.is_empty()).then(|| {
-        let kind = antenna_kind(text);
+    // The type the operator chose in the station profile, else the one its words name. A chosen
+    // type is sent with no description too: the note may be empty.
+    let antenna = (!text.is_empty() || facts.antenna_kind.is_some()).then(|| {
+        let kind = facts.antenna_kind.unwrap_or_else(|| antenna_kind(text));
         AntennaBody {
             kind,
             note: antenna_note(text),
@@ -1599,9 +1605,86 @@ pub(crate) mod tests {
         StationFacts {
             power_w: Some(100.0),
             antenna: "3-el Yagi at 15 m".into(),
+            antenna_kind: None,
             gain_dbi: 7.5,
             rotator: true,
         }
+    }
+
+    /// The antenna type chosen in the station profile is sent over the one read from the words,
+    /// and is sent even with no antenna text (an empty note, which the server takes); not chosen,
+    /// the kind is read from the words as before.
+    #[test]
+    fn a_chosen_antenna_type_is_sent_over_the_one_read_from_the_words() {
+        let with = |text: &str, kind: Option<&'static str>, rotator: bool| {
+            body_of(&StationFacts {
+                antenna: text.into(),
+                antenna_kind: kind,
+                rotator,
+                ..yagi()
+            })["antenna"]
+                .clone()
+        };
+        let a = with("Wire in the attic", Some("endfed"), false);
+        assert_eq!(
+            (a["kind"].as_str(), a["note"].as_str()),
+            (Some("endfed"), Some("Wire in the attic"))
+        );
+        let a = with("", Some("dipole"), false);
+        assert_eq!(
+            (a["kind"].as_str(), a["note"].as_str()),
+            (Some("dipole"), Some(""))
+        );
+        assert_eq!(
+            with("Hex beam", None, false)["kind"],
+            "yagi",
+            "not chosen: from the words"
+        );
+        assert!(with("", None, false).is_null(), "neither: no antenna");
+        // A beam with a rotator turns; a chosen vertical radiates all round.
+        assert_eq!(with("", Some("yagi"), true)["direction"], "rotatable");
+        assert!(with("", Some("yagi"), false)["direction"].is_null());
+        assert_eq!(
+            with("Hex beam", Some("vertical"), true)["direction"],
+            "omni"
+        );
+    }
+
+    /// The facts take the active profile's chosen type only when it is one of the server's kinds:
+    /// a hand-edited file naming anything else falls back to the words.
+    #[test]
+    fn the_facts_take_the_active_profiles_chosen_type_when_it_is_a_server_kind() {
+        let mut s = crate::settings::Settings {
+            mycall: "W9XYZ".into(),
+            mygrid: "EN52".into(),
+            ..Default::default()
+        };
+        s.ensure_station_profiles();
+        s.station_profiles[0].antenna = "Hex beam".into();
+        assert_eq!(
+            StationFacts::from_settings(&s).antenna_kind,
+            None,
+            "not chosen"
+        );
+        s.station_profiles[0].antenna_kind = "loop".into();
+        assert_eq!(StationFacts::from_settings(&s).antenna_kind, Some("loop"));
+        s.station_profiles[0].antenna_kind = "beam".into();
+        assert_eq!(
+            StationFacts::from_settings(&s).antenna_kind,
+            None,
+            "not a server kind"
+        );
+    }
+
+    /// 0 dBi is "not given" whatever the antenna type, chosen or read from the words.
+    #[test]
+    fn zero_dbi_is_not_given_with_a_chosen_type_too() {
+        let facts = StationFacts {
+            antenna_kind: Some("vertical"),
+            gain_dbi: 0.0,
+            ..yagi()
+        };
+        assert!(body_of(&facts)["antenna"]["gainDbi"].is_null());
     }
 
     fn body_of(facts: &StationFacts) -> serde_json::Value {
@@ -1739,6 +1822,7 @@ pub(crate) mod tests {
             StationFacts {
                 power_w: Some(50.0),
                 antenna: String::new(),
+                antenna_kind: None,
                 gain_dbi: 2.1,
                 rotator: false
             },

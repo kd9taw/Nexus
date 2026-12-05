@@ -396,6 +396,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("open_qrz_page",                  RunsHere,    "Opens a web page in this computer's browser."),
     ("open_qsl_labels",                RunsHere,    "Opens a sheet of QSL labels in this computer's browser to print; reads and changes no contact."),
     ("os_notify",                      RunsHere,    "A notification on this computer."),
+    ("osn_antenna_kind",               RunsAtShack, "The antenna type a description names, as the shack's Open Spotting Network request would send it; stores and sends nothing."),
     ("osn_station_preview",            RunsAtShack, "The station details the shack's Open Spotting Network request would send, from its Station settings; sends nothing."),
     ("override_next_tx",               StartsTx,    "Chooses the next FT transmission and arms it."),
     ("park_state_review",              RunsAtShack, "Reads the shack's logbook for contacts whose park names another state."),

@@ -5,11 +5,12 @@
 //
 // ⚠️ ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts): every operator-visible string comes
 // from the catalog. The call, grid, park and IOTA references are tokens and stay as typed.
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { t } from '../i18n'
 import type { Settings, StationProfile } from '../types'
 import { HOME_STATION_PROFILE } from '../types'
 import {
+  osnAntennaKind,
   qrzTestConnection,
   removeStationProfile,
   saveStationProfile,
@@ -39,6 +40,7 @@ function fromStation(form: Settings): StationProfile {
     powerW: form.stationPowerW ?? null,
     rig: '',
     antenna: '',
+    antennaKind: '',
     lotwLocation: '',
   }
 }
@@ -69,6 +71,66 @@ const NUMBER_FIELDS: { key: NumberKey; label: () => string }[] = [
   { key: 'ituZone', label: () => t('settings.stationProfiles.ituZone') },
   { key: 'powerW', label: () => t('settings.stationProfiles.power') },
 ]
+
+/** The antenna type, for the Open Spotting Network trial's station details only: the trial server's
+ *  kinds, in its order (`tempo_app::osn::ANTENNA_KINDS`), each read through a literal key. */
+const ANTENNA_KINDS: { kind: string; label: () => string }[] = [
+  { kind: 'dipole', label: () => t('settings.stationProfiles.antennaKind.dipole') },
+  { kind: 'vertical', label: () => t('settings.stationProfiles.antennaKind.vertical') },
+  { kind: 'yagi', label: () => t('settings.stationProfiles.antennaKind.yagi') },
+  { kind: 'loop', label: () => t('settings.stationProfiles.antennaKind.loop') },
+  { kind: 'endfed', label: () => t('settings.stationProfiles.antennaKind.endfed') },
+  { kind: 'magloop', label: () => t('settings.stationProfiles.antennaKind.magloop') },
+  { kind: 'other', label: () => t('settings.stationProfiles.antennaKind.other') },
+]
+
+/** The antenna type: optional, Not set by default. Not set stores nothing, and the trial is told the
+ *  type read from the antenna description, which is shown here to accept or leave. */
+function AntennaKind({ antenna, kind, onChange }: { antenna: string; kind: string; onChange: (kind: string) => void }) {
+  const [read, setRead] = useState<string | null>(null)
+  const text = antenna.trim()
+  useEffect(() => {
+    if (!text) {
+      setRead(null)
+      return
+    }
+    let live = true
+    osnAntennaKind(text)
+      .then((k) => live && setRead(k))
+      .catch(() => live && setRead(null))
+    return () => {
+      live = false
+    }
+  }, [text])
+  const suggested = kind === '' && text ? ANTENNA_KINDS.find((k) => k.kind === read) : undefined
+  return (
+    <div className="settings-field">
+      <span className="settings-label">{t('settings.stationProfiles.antennaKind')}</span>
+      <select
+        className="settings-input"
+        aria-label={t('settings.stationProfiles.antennaKind')}
+        value={kind}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">{t('settings.stationProfiles.antennaKind.notSet')}</option>
+        {ANTENNA_KINDS.map((k) => (
+          <option key={k.kind} value={k.kind}>
+            {k.label()}
+          </option>
+        ))}
+      </select>
+      {suggested && (
+        <span className="settings-hint">
+          {t('settings.stationProfiles.antennaKind.suggested', { kind: suggested.label() })}{' '}
+          <button type="button" className="settings-linkbtn" onClick={() => onChange(suggested.kind)}>
+            {t('settings.stationProfiles.antennaKind.use')}
+          </button>
+        </span>
+      )}
+      <span className="settings-hint">{t('settings.stationProfiles.antennaKind.hint')}</span>
+    </div>
+  )
+}
 
 /** #503: a saved profile's own QRZ Logbook API key. Kept in the system keychain through its own
  *  writer, never in the profile the form saves; masked, never read back. Without one, the
@@ -212,18 +274,27 @@ export function StationProfiles({ form, readOnly, onChanged }: Props) {
       {!readOnly && editing && (
         <div className="settings-grid" role="group" aria-label={t('settings.stationProfiles.title')}>
           {TEXT_FIELDS.filter((f) => !(f.key === 'name' && editing.id === HOME_STATION_PROFILE)).map((f) => (
-            <label className="settings-field" key={f.key}>
-              <span className="settings-label">{f.label()}</span>
-              <input
-                className="settings-input"
-                type="text"
-                value={editing[f.key]}
-                onChange={(e) => setEditing({ ...editing, [f.key]: e.target.value })}
-                autoComplete="off"
-                spellCheck={false}
-              />
-              {f.hint && <span className="settings-hint">{f.hint()}</span>}
-            </label>
+            <Fragment key={f.key}>
+              <label className="settings-field">
+                <span className="settings-label">{f.label()}</span>
+                <input
+                  className="settings-input"
+                  type="text"
+                  value={editing[f.key]}
+                  onChange={(e) => setEditing({ ...editing, [f.key]: e.target.value })}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                {f.hint && <span className="settings-hint">{f.hint()}</span>}
+              </label>
+              {f.key === 'antenna' && (
+                <AntennaKind
+                  antenna={editing.antenna}
+                  kind={editing.antennaKind ?? ''}
+                  onChange={(antennaKind) => setEditing({ ...editing, antennaKind })}
+                />
+              )}
+            </Fragment>
           ))}
           {NUMBER_FIELDS.map((f) => (
             <label className="settings-field" key={f.key}>
