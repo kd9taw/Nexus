@@ -11,7 +11,9 @@
 //     result read back from the station.
 //   · THE COUNT is a plain running total of the records the server has accepted: there is no limit.
 //   · THE CREDIT LINE IS THE REPLY'S OWN TEXT, never a copy in the code.
-import { useCallback, useEffect, useState } from 'react'
+//   · SET AT THE STATION ONLY: from a computer driving the station both switches are read-only and say
+//     so. Taking part is consent given at the shack, and a save from afar keeps the shack's switches.
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { deleteOsnUnsent, getOsnScores, getOsnStationPreview, getOsnView } from '../api'
 import { documentLang, getLocale, t } from '../i18n'
 import { utcClock, zonePair } from '../features/zoneTime'
@@ -36,9 +38,13 @@ interface Props {
   onChange: (next: OsnSwitches) => void
   /** Settings ▸ Station, where the station details come from. */
   onOpenStation?: () => void
+  /** From a computer driving the station: both switches are set at the station only (taking part is
+   *  consent given at the shack), so each shows read-only, and `setAtStation` says so. */
+  locked?: boolean
+  setAtStation?: ReactNode
 }
 
-export function OsnSettingsSection({ value, onChange, onOpenStation }: Props) {
+export function OsnSettingsSection({ value, onChange, onOpenStation, locked = false, setAtStation }: Props) {
   const osn = value ?? OFF
   const [view, setView] = useState<OsnView | null>(null)
   const [credit, setCredit] = useState('')
@@ -68,6 +74,8 @@ export function OsnSettingsSection({ value, onChange, onOpenStation }: Props) {
       <label className="settings-toggle">
         <span className="settings-label">{label}</span>
         <button
+          disabled={locked}
+          data-setting="osn"
           type="button"
           role="switch"
           aria-checked={osn[key]}
@@ -78,6 +86,7 @@ export function OsnSettingsSection({ value, onChange, onOpenStation }: Props) {
         </button>
       </label>
       <span className="settings-hint">{hint}</span>
+      {setAtStation}
     </div>
   )
   return (
