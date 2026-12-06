@@ -744,3 +744,40 @@ fn a_bursty_card_decodes_every_period() {
         );
     }
 }
+
+/// A spot carries the START of the period its decode was heard in, as WSJT-X 3.0.2 does: its
+/// `pskPost` builds the spot time from the decode line's own `hhmmss` (widgets/mainwindow.cpp
+/// :7568-7580), the same period start `postDecode` sends as the UDP Decode's Time, and
+/// `PSKReporterIPFIX.cpp:185` writes it as the record's flowStartSeconds. A full pass folds
+/// seconds into the next period, and the spot used to carry that moment instead.
+#[test]
+fn a_spot_carries_the_start_of_the_period_it_was_heard_in() {
+    let engine = wsjt_engine(Tier::Ft8);
+    let seen = run(
+        &engine,
+        &[0..=4],
+        |p, _| match p {
+            1 | 3 => Card::Fixture,
+            _ => Card::Silence,
+        },
+        false,
+        None,
+        false,
+    );
+    let start = |p: f64| ((T0 + p * PERIOD) / 1000.0) as u32;
+    assert!(
+        !seen.spots.is_empty(),
+        "premise: the station's spots are queued"
+    );
+    let off: Vec<_> = seen
+        .spots
+        .iter()
+        .filter(|(_, t)| *t != start(1.0) && *t != start(3.0))
+        .collect();
+    assert!(
+        off.is_empty(),
+        "every spot carries period 1's start ({}) or period 3's ({}): {off:?}",
+        start(1.0),
+        start(3.0)
+    );
+}

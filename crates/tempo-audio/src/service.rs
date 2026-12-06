@@ -22055,6 +22055,11 @@ fn emit_rx_decodes(
         eng.settings().mygrid.as_str(),
     );
     let period_start = eng.last_decode_period_start_unix();
+    // A spot's time is the period's start, as the UDP Decode's is ([`udp_decode_time_ms`]):
+    // WSJT-X 3.0.2 reads both from the decode line's own `hhmmss` (`pskPost`,
+    // widgets/mainwindow.cpp:7568-7580, and `postDecode`). The moment of posting put a decode
+    // seconds into its period, or into the next one.
+    let heard_secs = period_start.map_or(now_secs, |s| s as u32);
     // ON-AIR text only — never the hound-rewritten internal form.
     for d in eng.wire_decodes() {
         // The same line heard again in the next period is audio decoded twice, never the air:
@@ -22093,7 +22098,9 @@ fn emit_rx_decodes(
         // A JS8 line is not FT8 grammar (`CALL: …`, frames of a longer message): its spots come
         // from the engine, which reads JS8's messages as JS8Call does (`take_js8_psk_spots`).
         if sinks.psk.is_some() && eng.tier() != Tier::Js8 {
-            queue_spot(psk_spots, psk_cache, d, tier, cur_dial, now_secs, me);
+            queue_spot(
+                psk_spots, psk_cache, d, tier, cur_dial, heard_secs, now_secs, me,
+            );
         }
     }
 }
@@ -22158,7 +22165,7 @@ fn build_spot(
     d: &tempo_core::modes::Decode,
     mode: &str,
     cur_dial: u64,
-    now_secs: u32,
+    time_secs: u32,
     me: (&str, &str),
 ) -> Option<Spot> {
     if d.nap != 0 && d.qual < 0.17 {
@@ -22208,22 +22215,25 @@ fn build_spot(
         snr: d.snr,
         mode: mode.to_string(),
         grid,
-        time_secs: now_secs,
+        time_secs,
     })
 }
 
-/// Queue decode `d`'s spot ([`build_spot`]) unless WSJT-X's cache would drop it: a call spotted
-/// in the last five minutes below 49 MHz ([`SpotCache::admit`]).
+/// Queue decode `d`'s spot ([`build_spot`]), stamped `heard_secs` (the start of its period),
+/// unless WSJT-X's cache would drop it: a call spotted in the last five minutes below 49 MHz
+/// ([`SpotCache::admit`]), judged at `now_secs`, the wall clock, as WSJT-X's `time(NULL)` is.
+#[allow(clippy::too_many_arguments)]
 fn queue_spot(
     spots: &mut Vec<Spot>,
     cache: &mut SpotCache,
     d: &tempo_core::modes::Decode,
     mode: &str,
     cur_dial: u64,
+    heard_secs: u32,
     now_secs: u32,
     me: (&str, &str),
 ) {
-    if let Some(spot) = build_spot(d, mode, cur_dial, now_secs, me) {
+    if let Some(spot) = build_spot(d, mode, cur_dial, heard_secs, me) {
         if cache.admit(&spot.call, spot.freq_hz, u64::from(now_secs)) {
             spots.push(spot);
         }
@@ -29561,6 +29571,7 @@ mod tests {
                 d,
                 mode,
                 *dial,
+                *t,
                 *t,
                 ("KD9TAW", "EN52"),
             );
