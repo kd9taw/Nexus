@@ -23,7 +23,7 @@ import { GlobalBar, SectionRow, type ShellTx } from './ShellBars'
 import { SideStage } from './SideStage'
 import { Welcome, type WelcomeChange } from './Welcome'
 import { markWelcomeSeen, readWelcomeState, shouldOfferWelcome } from './welcomeRule'
-import { markOsnSeen, osnIdentified, readOsnReasked, readOsnSeen, shouldOfferOsnStep } from './osnRule'
+import { markOsnSeen, osnIdentified, readOsnSeen, shouldOfferOsnStep } from './osnRule'
 
 /** What App hands the welcome screen (Welcome.tsx): what changed on this computer at this launch, and
  *  the ways on that are App's to open. */
@@ -37,11 +37,6 @@ export interface WelcomeHere {
   osn?: {
     /** Both settings on: called only for a Continue with the box ticked. */
     onJoin: () => void
-    /** Both settings off: called for any other answer to the once-more ask (`unconsented`). */
-    onDecline?: () => void
-    /** The station's switches are on from before the step showed what is sent, so it sends nothing
-     *  until it is asked again (osnRule.ts). */
-    unconsented?: boolean
     /** Something of the first run is on screen (the setup wizard, its guide or walk-through), or
      *  Settings is open (Finish may open it): the step waits for it to close. */
     held: boolean
@@ -89,13 +84,11 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // dialog of its own once the welcome is decided, at most once per launch. `osnPage` is fixed as a
   // dialog opens, so an answer given on it cannot change the page under the operator.
   const [osnSeen, setOsnSeen] = useState(readOsnSeen)
-  const [osnReasked, setOsnReasked] = useState(readOsnReasked)
   const [osnPage, setOsnPage] = useState<'first' | 'only' | null>(null)
   const osnTried = useRef(false)
   // Only on an install whose setup is done (the wizard's mark, read now: it is written when a new
   // install's wizard closes, at this very launch), so an install still being set up is never asked.
-  const osnUnanswered = !osnSeen || (welcome?.osn?.unconsented === true && !osnReasked)
-  const osnDue = welcome?.osn != null && osnUnanswered && readWelcomeState().usedBefore && osnIdentified(c?.mycall, c?.mygrid)
+  const osnDue = welcome?.osn != null && !osnSeen && readWelcomeState().usedBefore && osnIdentified(c?.mycall, c?.mygrid)
   useEffect(() => {
     if (!ready || asked) return
     // Never by itself on a computer driving another station (the Remote page among them): what it
@@ -139,12 +132,9 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     setShown('osn')
   }, [asked, shown, osnDue, contestRunning, onAir, osnHeld])
   const answerOsn = (join: boolean) => {
-    const reask = welcome?.osn?.unconsented === true
     markOsnSeen()
     setOsnSeen(true)
-    setOsnReasked(true)
     if (join) welcome?.osn?.onJoin()
-    else if (reask) welcome?.osn?.onDecline?.()
   }
   /** Help ▸ Welcome: the step leads it too while the step is still unanswered. */
   const openFromHelp = () => {

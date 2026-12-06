@@ -422,9 +422,6 @@ const SHARED = [
   // The Open Spotting Network step was answered (shell/osnRule.ts): once per install, apart from the
   // welcome's mark so it reaches those who closed the welcome before it existed.
   'nexus.shell.osnSeen',
-  // …and answered since it shows what is sent: the once-more ask of a station whose switches are on
-  // from before that (shell/osnRule.ts) is behind it. Once per install, written with `osnSeen`.
-  'nexus.shell.osnConsentAsked',
   // The one-time zoom reset on the redesigned layout's first launch was decided (useZoomResetNotice):
   // once per install, the main window's to write. Not durable: a lost mark could only ask once more.
   'nexus.shell.zoomResetDone',

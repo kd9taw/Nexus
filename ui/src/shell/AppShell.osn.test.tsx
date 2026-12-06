@@ -55,10 +55,8 @@ const OSN = 'nexus.shell.osnSeen'
 
 const join = vi.fn()
 let held = false
-let unconsented = false
-const decline = vi.fn()
 const shell = () => (
-  <AppShell tx={{} as never} welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, onDecline: decline, unconsented, held } }}>
+  <AppShell tx={{} as never} welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held } }}>
     <div />
   </AppShell>
 )
@@ -84,9 +82,7 @@ beforeEach(() => {
   chrome = QUIET
   remote = false
   held = false
-  unconsented = false
   join.mockClear()
-  decline.mockClear()
 })
 afterEach(cleanup)
 
@@ -285,49 +281,13 @@ describe('never over operating, never on another computer', () => {
   })
 })
 
-describe('once more, for a station whose switches are on from before the step showed what is sent', () => {
-  /** Answered the step in a 1.26 beta (its old mark only) with a switch on, never given consent. */
-  const earlyJoiner = () => {
+describe('an earlier yes counts (operator ruling): the step is not asked again', () => {
+  it('of a station that answered it before this version, its switches on from then', () => {
     betaUser()
     localStorage.setItem(OSN, '1')
-    unconsented = true
-  }
-
-  it('is asked again, on its own; a yes gives consent and turns nothing off', () => {
-    earlyJoiner()
     render(shell())
-    expect(alone()).not.toBeNull()
-    expect(box().checked).toBe(true)
-    press(EN['osn.step.continue'])
-    expect(join).toHaveBeenCalledTimes(1)
-    expect(decline).not.toHaveBeenCalled()
-  })
-
-  it('a no, or Escape, turns both off; and it is not asked a third time', () => {
-    earlyJoiner()
-    render(shell())
-    fireEvent.keyDown(alone() as HTMLElement, { key: 'Escape' })
     expect(alone()).toBeNull()
-    expect(decline).toHaveBeenCalledTimes(1)
     expect(join).not.toHaveBeenCalled()
-    relaunch()
-    expect(alone()).toBeNull()
-  })
-
-  it('CONTROL: answered before, with consent given or both off, it is not asked again', () => {
-    betaUser()
-    localStorage.setItem(OSN, '1')
-    render(shell())
-    expect(alone()).toBeNull()
-  })
-
-  it('a new answer to the step is the answer to this too', () => {
-    betaUser()
-    render(shell())
-    press(EN['osn.step.continue'])
-    unconsented = true
-    relaunch()
-    expect(alone()).toBeNull()
   })
 })
 

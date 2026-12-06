@@ -4835,7 +4835,9 @@ pub struct OsnSettings {
     pub show_scores: bool,
     /// ⛔ The operator turned the network on from a screen that shows what is sent: the welcome's
     /// step, answered with its box ticked, or a switch turned on in Settings ▸ App ▸ Open Spotting
-    /// Network. Set by those two screens alone, and never put back to false by them. Until it is
+    /// Network. Set by those two screens alone, and never put back to false by them — apart from
+    /// one load of a file from before them, where an earlier yes counts (an operator ruling,
+    /// [`Settings::count_an_earlier_osn_yes`]). Until it is
     /// true, both switches are off whatever the file says ([`Settings::osn_switches`]), so a file,
     /// an import or a profile that carries them on sends nothing before the operator has seen
     /// what is sent.
@@ -8087,6 +8089,17 @@ impl Settings {
         self.js8_hb_networking = self.js8_hb_ack || self.js8_hb_interval_min > 0;
     }
 
+    /// The Open Spotting Network consent of a settings file from before the consent screen (it has
+    /// no `osn.consented` key): consented if either switch is on. This is a ruling of the operator
+    /// (2026-12-06), "an earlier yes counts": a station that turned the network on before this
+    /// version keeps sending with no new step, while every fresh decision goes only through the two
+    /// screens that show what is sent ([`OsnSettings::consented`]). Called by `load` for such a file
+    /// alone, so it runs once: the next save writes the key, and a key that is there, true or false,
+    /// is never overruled. A file whose switches are both off gains no consent.
+    pub fn count_an_earlier_osn_yes(&mut self) {
+        self.osn.consented = self.osn.take_part || self.osn.show_scores;
+    }
+
     /// The one-time move to P.533, in memory: every "heuristic" moves and is due the note; "p533"
     /// and a name this build does not know stay as they are. Either way the move is recorded as
     /// made, so a "heuristic" chosen later is never moved. False when it was already made.
@@ -9245,6 +9258,9 @@ impl Settings {
         // …and whether it says if JS8 heartbeat networking is on, for the same reason: a file
         // without the key is from before the switch (`choose_js8_hb_networking_for_old_settings`).
         let mut hb_networking_saved = false;
+        // …and whether it says if the operator consented to the Open Spotting Network: a file
+        // without the key is from before the consent screen (`count_an_earlier_osn_yes`).
+        let mut osn_consent_saved = false;
         // …and which radios have never had "Data modes use plain SSB" saved: a key absent from the
         // file is a radio from before the switch, which starts where its model says
         // (`plain_ssb_default_where_unsaved`), while a saved `false` is the operator's and stands.
@@ -9304,6 +9320,19 @@ impl Settings {
                     hb_networking_saved = serde_json::from_str::<HbNetworking>(&text)
                         .ok()
                         .and_then(|c| c.on)
+                        .is_some();
+                    #[derive(Deserialize)]
+                    struct OsnConsent {
+                        consented: Option<bool>,
+                    }
+                    #[derive(Deserialize)]
+                    struct OsnConsentSaved {
+                        osn: Option<OsnConsent>,
+                    }
+                    osn_consent_saved = serde_json::from_str::<OsnConsentSaved>(&text)
+                        .ok()
+                        .and_then(|c| c.osn)
+                        .and_then(|o| o.consented)
                         .is_some();
                     #[derive(Deserialize)]
                     struct PlainSsbRadio {
@@ -9446,6 +9475,12 @@ impl Settings {
         // overruled.
         if !hb_networking_saved {
             s.choose_js8_hb_networking_for_old_settings();
+        }
+        // Migration (2026-12-06): Open Spotting Network consent, for a file from before the
+        // consent screen — see `count_an_earlier_osn_yes`. A file that has the key was written by
+        // a build that asks, and is never overruled.
+        if !osn_consent_saved {
+            s.count_an_earlier_osn_yes();
         }
         // A saved RTTY low tone outside its range (a hand-edited file, or one written before the
         // Settings box was bounded) is repaired to the standard here, so the file does not keep it.
@@ -16113,6 +16148,97 @@ mod tests {
             [load(true, 10, Some(false)), load(false, 0, Some(true))],
             [false, true],
             "a file with the key keeps its own choice"
+        );
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    /// Open Spotting Network consent, an operator ruling: an earlier yes counts. A file from before
+    /// the consent screen (no `osn.consented` key) with a switch on loads consented and keeps
+    /// sending with no new step; with both off it gains nothing. A fresh install, and a file that
+    /// has the key, send nothing until one of the two screens sets it, whatever the switches say.
+    #[test]
+    fn an_earlier_osn_yes_counts_and_a_fresh_decision_goes_through_the_screens() {
+        use crate::osn::Switches;
+        let path = scratch_dir("osnyes").join("settings.json");
+        let write = |take_part: bool, show_scores: bool, saved: Option<bool>| {
+            let s = Settings {
+                mycall: "W9XYZ".into(),
+                mygrid: "EN52".into(),
+                osn: OsnSettings {
+                    take_part,
+                    show_scores,
+                    consented: false,
+                },
+                ..Settings::default()
+            };
+            let mut v = serde_json::to_value(&s).unwrap();
+            let osn = v["osn"].as_object_mut().unwrap();
+            match saved {
+                Some(c) => {
+                    osn.insert("consented".into(), c.into());
+                }
+                None => assert!(
+                    osn.remove("consented").is_some(),
+                    "the key was there to remove, or this writes a current file and proves nothing"
+                ),
+            }
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        };
+        let both = Switches {
+            take_part: true,
+            show_scores: true,
+        };
+        let off = Switches::default();
+        // An old install with its switches on: consented on load, and it keeps sending.
+        write(true, true, None);
+        let old = Settings::load(&path);
+        assert!(old.osn.consented, "an earlier yes counts");
+        assert_eq!(old.osn_switches(false), both);
+        write(false, true, None);
+        assert_eq!(
+            Settings::load(&path).osn_switches(false),
+            Switches {
+                take_part: false,
+                show_scores: true
+            },
+            "either switch on is a yes"
+        );
+        // Once: the next save writes the key, and the reload keeps it.
+        old.save(&path).unwrap();
+        let again = Settings::load(&path);
+        assert!(again.osn.consented);
+        assert_eq!(again.osn_switches(false), both);
+        // An old install with both off gains no consent; a switch turned on later sends nothing.
+        write(false, false, None);
+        let mut quiet = Settings::load(&path);
+        assert!(!quiet.osn.consented);
+        quiet.osn.take_part = true;
+        quiet.osn.show_scores = true;
+        assert_eq!(quiet.osn_switches(false), off, "no screen answered");
+        // A file that has the key keeps it: switches on with consent not given send nothing.
+        write(true, true, Some(false));
+        assert_eq!(Settings::load(&path).osn_switches(false), off);
+        write(true, true, Some(true));
+        assert_eq!(Settings::load(&path).osn_switches(false), both, "CONTROL");
+        // A fresh install: no file, nothing consented, nothing sent until a screen sets it.
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        let mut fresh = Settings::load(&path);
+        fresh.mycall = "W9XYZ".into();
+        fresh.mygrid = "EN52".into();
+        assert!(!fresh.osn.consented);
+        fresh.osn.take_part = true;
+        fresh.osn.show_scores = true;
+        assert_eq!(
+            fresh.osn_switches(false),
+            off,
+            "a fresh install, no screen answered"
+        );
+        fresh.osn.consented = true;
+        assert_eq!(
+            fresh.osn_switches(false),
+            both,
+            "CONTROL: a screen answered"
         );
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }

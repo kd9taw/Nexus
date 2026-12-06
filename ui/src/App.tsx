@@ -129,7 +129,7 @@ import { stageRadio } from './features/selfFed/radio'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markWelcomeSeen } from './shell/welcomeRule'
-import { OSN_DECLINE, OSN_JOIN } from './shell/osnRule'
+import { OSN_JOIN } from './shell/osnRule'
 import { welcomeChanges } from './shell/welcomeChanges'
 import { StationList, type StationFilter } from './components/StationList'
 import { TempoFrame } from './components/TempoFrame'
@@ -3227,14 +3227,6 @@ function App() {
     const saved = await withErrorToast(() => patchSettings(() => ({ ...OSN_JOIN, osn: { ...OSN_JOIN.osn } })), t('settings.save.failed'))
     if (saved) setSettings(await getSettings())
   }, [])
-  // …and its no, asked again of a station whose switches are on from before the step showed what is
-  // sent (`osn.consented` false): both turned off, so Settings shows what the station does, which is
-  // send nothing.
-  const declineOsn = useCallback(async () => {
-    const saved = await withErrorToast(() => patchSettings(() => ({ ...OSN_DECLINE, osn: { ...OSN_DECLINE.osn } })), t('settings.save.failed'))
-    if (saved) setSettings(await getSettings())
-  }, [])
-  const osnUnconsented = settings?.osn != null && (settings.osn.takePart || settings.osn.showScores) && settings.osn.consented !== true
 
   const handleSettingsSaved = useCallback(() => {
     getSnapshot().then(setSnap).catch(() => {})
@@ -4674,12 +4666,7 @@ function App() {
         onChooseLayout: () => openSettingsAt('workspace'),
         // Held while Settings is open too: Finish may open Settings ▸ Confirmations, and the step waits
         // until Settings closes rather than stand over it.
-        osn: {
-          onJoin: () => void joinOsn(),
-          onDecline: () => void declineOsn(),
-          unconsented: osnUnconsented,
-          held: showWizard || showGuide || showWalk || view === 'settings',
-        },
+        osn: { onJoin: () => void joinOsn(), held: showWizard || showGuide || showWalk || view === 'settings' },
       }}
       top={
         <>
