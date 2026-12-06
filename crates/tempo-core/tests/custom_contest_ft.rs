@@ -905,3 +905,151 @@ fn a_running_station_answers_the_caller_the_operator_picks() {
         ["N0AAA rx[RST=-09,GRID=EM48] tx[RST=-03,GRID=FN42]"]
     );
 }
+
+/// A decode of `text` at `snr` dB.
+fn heard_at(text: &str, snr: i32) -> modes::Decode {
+    let mut d = heard(text);
+    d.snr = snr;
+    d
+}
+
+/// ⭐ **A double-click on the partner's bare report in the RTTY Roundup's messages answers it with
+/// my exchange, its report made from the SNR the line was DECODED at**, not the report the partner
+/// wrote in it, as WSJT-X 3.0.2 makes its Tx2 from the double-clicked decode's SNR column
+/// (`auto n = message.report ().toInt ()`, widgets/mainwindow.cpp 9429, `report()` "returns a
+/// string of the SNR field", Decoder/decodedtext.cpp 233; `genStdMsgs`, 9444). The partner sends
+/// -20 and is decoded at +10: `579` goes out and is logged as sent, never `529`.
+#[test]
+fn a_clicked_bare_report_in_the_roundup_messages_sends_the_decoded_snr() {
+    let rs = install(
+        "custom_air_ru_click",
+        "AIR-RU-CLICK",
+        &["rst", "serial"],
+        None,
+    );
+    let mut run = station(rs, true, "K1ABC", "FN42", "", "");
+    run.after_tx();
+    run.observe(&[heard_at("K1ABC W9XYZ EN52", -7)], 1);
+    assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC 549 0001");
+    run.after_tx();
+    let line = heard_at("K1ABC W9XYZ -20", 10);
+    assert_eq!(run.partner_click("W9XYZ", &line, 3), Some(true));
+    assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC 579 0001");
+    run.after_tx();
+    run.observe(&[heard_at("K1ABC W9XYZ R 559 0001", 10)], 5);
+    assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC RR73");
+    assert_eq!(rows(&run), ["W9XYZ rx[RST=559,NR=1] tx[RST=579,NR=1]"]);
+}
+
+/// ⭐ The same in EU VHF's messages: the report's two digits come from the SNR the partner's bare
+/// report was decoded at (+10, `57`), not the -20 written in it (`52`).
+#[test]
+fn a_clicked_bare_report_in_the_eu_vhf_messages_sends_the_decoded_snr() {
+    let rs = install(
+        "custom_air_euvhf_click",
+        "AIR-EUVHF-CLICK",
+        &["rst", "serial", "grid6"],
+        None,
+    );
+    let mut run = station(rs, true, "K1ABC", "IO91nm", "", "");
+    run.after_tx();
+    run.observe(&[heard_at("K1ABC W9XYZ JO22", -7)], 1);
+    assert_eq!(
+        run.outgoing().unwrap().to_text(),
+        "<W9XYZ> <K1ABC> 540001 IO91NM"
+    );
+    run.after_tx();
+    let line = heard_at("K1ABC W9XYZ -20", 10);
+    assert_eq!(run.partner_click("W9XYZ", &line, 3), Some(true));
+    assert_eq!(
+        run.outgoing().unwrap().to_text(),
+        "<W9XYZ> <K1ABC> 570001 IO91NM"
+    );
+    run.after_tx();
+    run.observe(&[heard_at("<K1ABC> <W9XYZ> R 550001 JO22AB", 10)], 5);
+    assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC RR73");
+    assert_eq!(
+        rows(&run),
+        ["W9XYZ rx[RST=55,NR=1,GRID=JO22AB] tx[RST=57,NR=1,GRID=IO91NM]"]
+    );
+}
+
+/// ⭐ **After the contact is logged, a double-click on the partner's rogered exchange in a contest's
+/// own messages answers it with RR73 again (Tx4), and logs nothing twice**, as WSJT-X 3.0.2's
+/// double-click on that line does: `if(w2=="R") { setTxMsg(4); ...` in EU VHF (widgets/
+/// mainwindow.cpp 9144) and the RTTY Roundup (9153), `if(t0=="R") { setTxMsg(4); ...` in Field
+/// Day (9162). In Field Day's, the RTTY Roundup's and EU VHF's messages.
+#[test]
+fn a_click_on_the_partners_rogered_exchange_after_the_log_sends_rr73_again() {
+    let fd = install(
+        "custom_air_fd_again",
+        "AIR-FD-AGAIN",
+        &["fd_class", "arrl_section"],
+        None,
+    );
+    let ru = install(
+        "custom_air_ru_again",
+        "AIR-RU-AGAIN",
+        &["rst", "serial"],
+        None,
+    );
+    let eu = install(
+        "custom_air_euvhf_again",
+        "AIR-EUVHF-AGAIN",
+        &["rst", "serial", "grid6"],
+        None,
+    );
+    // (ruleset, my grid, my class, the caller's opening, its rogered exchange, the row)
+    let cases = [
+        (
+            fd,
+            "FN42",
+            "2B",
+            "K1ABC W9XYZ EN52",
+            "K1ABC W9XYZ R 1D WI",
+            "W9XYZ rx[CLASS=1D,SECTION=WI] tx[CLASS=2B,SECTION=EMA]",
+        ),
+        (
+            ru,
+            "FN42",
+            "",
+            "K1ABC W9XYZ EN52",
+            "K1ABC W9XYZ R 559 0001",
+            "W9XYZ rx[RST=559,NR=1] tx[RST=549,NR=1]",
+        ),
+        (
+            eu,
+            "IO91nm",
+            "",
+            "K1ABC W9XYZ JO22",
+            "<K1ABC> <W9XYZ> R 550001 JO22AB",
+            "W9XYZ rx[RST=55,NR=1,GRID=JO22AB] tx[RST=54,NR=1,GRID=IO91NM]",
+        ),
+    ];
+    for (rs, grid, class, opening, rogered, row) in cases {
+        let section = if class.is_empty() { "" } else { "EMA" };
+        let mut run = station(rs, true, "K1ABC", grid, class, section);
+        run.after_tx();
+        run.observe(&[heard_at(opening, -7)], 1);
+        run.after_tx();
+        run.observe(&[heard_at(rogered, -7)], 3);
+        assert_eq!(
+            run.outgoing().unwrap().to_text(),
+            "W9XYZ K1ABC RR73",
+            "{opening}"
+        );
+        assert_eq!(rows(&run), [row], "{opening}");
+        run.after_tx();
+        assert_eq!(
+            run.partner_click("W9XYZ", &heard_at(rogered, -7), 5),
+            Some(true),
+            "{opening}"
+        );
+        assert_eq!(
+            run.outgoing().map(|m| m.to_text()).as_deref(),
+            Some("W9XYZ K1ABC RR73"),
+            "{opening}: RR73 again"
+        );
+        assert_eq!(rows(&run), [row], "{opening}: logged once");
+    }
+}

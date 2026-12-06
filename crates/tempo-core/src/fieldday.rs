@@ -4820,9 +4820,20 @@ impl FieldDayStation {
         let rows = self.log.qsos().len();
         // Logged already: the over the line asks for goes again, and nothing is logged twice.
         if kept.state == FdState::Done {
+            // The contest messages' own rogered exchange is answered with RR73 (Tx4) as WSJT-X
+            // answers it, whatever the contact's progress: `if(w2=="R") { setTxMsg(4); …` in EU
+            // VHF (9144) and the RTTY Roundup (9153), `if(t0=="R") { setTxMsg(4); …` in Field Day
+            // (9162).
+            let rogered_exchange = match self.messages {
+                FtMessages::FieldDay => matches!(m, Msg::FieldDay { roger: true, .. }),
+                FtMessages::RttyRoundup => roundup_of(&d.message).is_some_and(|r| r.roger),
+                FtMessages::EuVhf => eu_vhf_of(&d.message).is_some_and(|e| e.roger),
+                _ => false,
+            };
             let again = match &m {
                 Msg::Rr73 { .. } | Msg::Rrr { .. } => Some(self.bye73(&to)),
                 Msg::RReport { .. } => Some(self.rr73(&to)),
+                _ if rogered_exchange => Some(self.rr73(&to)),
                 _ => None,
             };
             return Some(again.is_some_and(|over| {
@@ -4851,16 +4862,19 @@ impl FieldDayStation {
         let over = match &m {
             // A close before the run has the other station's report: 73, not logged.
             Msg::Rr73 { .. } | Msg::Rrr { .. } => Some((self.bye73(&to), FdState::Done)),
-            // A bare report where the exchange is the messages' own: my exchange (Tx2).
-            Msg::Report { snr, .. } => match self.messages {
+            // A bare report where the exchange is the messages' own: my exchange (Tx2), its
+            // report made from the SNR the line was decoded at, as WSJT-X makes it from the
+            // double-clicked decode's SNR (`message.report ()`, 9429; decodedtext.cpp 233), never
+            // from the report written in the line.
+            Msg::Report { .. } => match self.messages {
                 FtMessages::FieldDay => {
                     Some((self.my_exch_msg(&to, false), FdState::AwaitExchange))
                 }
                 FtMessages::RttyRoundup => self
-                    .roundup_over(&to, false, *snr)
+                    .roundup_over(&to, false, d.snr)
                     .map(|o| (o, FdState::AwaitExchange)),
                 FtMessages::EuVhf => self
-                    .eu_vhf_over(&to, false, *snr)
+                    .eu_vhf_over(&to, false, d.snr)
                     .map(|o| (o, FdState::AwaitExchange)),
                 _ => None,
             },
