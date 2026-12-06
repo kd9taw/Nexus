@@ -11965,20 +11965,22 @@ impl RadioLoop {
                     self.key_watch_until =
                         Some(self.key_watch_until.map_or(until, |u| u.max(until)));
                 }
-                // ⛔ A SPLIT FAKE IT LAST SAW ON GOES WITH THE RADIO, NOT THE LINK
-                // (`Self::fake_it_split`): a CAT helper that died, a silent link or an open that
-                // opened no link, reopened to the same radio with the same settings, keeps
-                // refusing until a read answers off. Forgotten only for another radio, or for the
-                // operator reconnecting this one: a saved change to its connection settings, or a
-                // Test CAT that reopens it (`fake_it_split::forget_at`).
+                // ⛔ A SPLIT FAKE IT LAST SAW ON GOES WITH THE RADIO LOOP, NOT THE LINK
+                // (`Self::fake_it_split`): a CAT helper that died, a silent link, an open that
+                // opened no link, or the CAT broker starting or stopping on this radio's port,
+                // reopened to the same radio with the same settings, keeps refusing until a read
+                // answers off. Forgotten only for another radio, or for the operator reconnecting
+                // this one: a saved change to its connection settings, or a Test CAT that reopens
+                // it (`fake_it_split::forget_at`).
                 self.fake_it_split.link_changed(LinkChange::Rebuild(
                     crate::fake_it_split::Rebuild {
                         same_radio,
-                        settings_changed: want.rig_differs(&self.applied),
+                        settings_changed: want.connection_differs(&self.applied),
                         test_cat: reprobe_req,
                         after_test_cat_hold: resume_after_hold,
                         helper_died: daemon_died,
                         silent_link: suspect_rebuild,
+                        own_listener_moved: want.own_listener_moved(&self.applied),
                     },
                 ));
                 self.rig_asserted = false; // fresh rig: unclaimed caches make the retune re-assert this tick
@@ -23125,8 +23127,17 @@ impl Transport {
     }
 
     /// True if a field that requires (re)launching rigctld / rebuilding the Rig
-    /// changed (PTT method, rig model, serial port, baud, rigctld TCP port).
+    /// changed (PTT method, rig model, serial port, baud, rigctld TCP port), or one of Nexus's own
+    /// listeners moved into or out of this link's way ([`Self::own_listener_moved`]).
     fn rig_differs(&self, o: &Transport) -> bool {
+        self.connection_differs(o) || self.own_listener_moved(o)
+    }
+
+    /// [`Self::rig_differs`] for what the operator saves about this radio's connection, without
+    /// [`Self::own_listener_moved`]. Split Operation Fake It reads this as "the operator
+    /// reconnected the radio" (`fake_it_split::Rebuild::settings_changed`); the CAT broker
+    /// starting or stopping on this radio's port is not that.
+    fn connection_differs(&self, o: &Transport) -> bool {
         self.ptt_method != o.ptt_method
             // The audio source is part of how PTT keys, so it rebuilds exactly as the PTT method
             // does. Compared by what it DOES, so an unknown word and "front" are the same key.
@@ -23162,10 +23173,17 @@ impl Transport {
             // says why, or dials again once it no longer does).
             || self.tci_target() != o.tci_target()
             || self.tci_dials_nexus_by_name() != o.tci_dials_nexus_by_name()
-            // Where the CAT broker is, compared only where it is in the way (#431): a broker that
-            // stepped aside to another port (in a second radio window, at every launch) moved
-            // nothing this link talks to, and rebuilding killed and restarted its rigctld.
-            || self.broker_in_the_way() != o.broker_in_the_way()
+    }
+
+    /// One of Nexus's own listeners moved into or out of this link's way: the CAT broker starting,
+    /// stopping or moving onto or off this radio's port, or a clash at its NET rigctl address
+    /// ([`AddressRefusal`]). The link is rebuilt for it ([`Self::rig_differs`]), but nothing about
+    /// this radio's own connection was saved.
+    fn own_listener_moved(&self, o: &Transport) -> bool {
+        // Where the CAT broker is, compared only where it is in the way (#431): a broker that
+        // stepped aside to another port (in a second radio window, at every launch) moved
+        // nothing this link talks to, and rebuilding killed and restarted its rigctld.
+        self.broker_in_the_way() != o.broker_in_the_way()
             || self.address_refusal != o.address_refusal
     }
 
