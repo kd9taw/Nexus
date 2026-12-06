@@ -542,7 +542,7 @@ mod tests {
         let body: serde_json::Value = serde_json::from_str(&seen[0].body).unwrap();
         assert_eq!(
             body,
-            serde_json::json!({"v":1,"call":"Q0TEST","grid":"EN52","band":"20m","mode":"FT8","targets":["K1ABC"],"keep":true})
+            serde_json::json!({"v":1,"call":"Q0TEST","grid":"EN52","band":"20m","mode":"FT8","targets":[{"call":"K1ABC","snr":-10}],"keep":true})
         );
         assert_eq!(
             lock(&osn).shown_scores(1000).len(),

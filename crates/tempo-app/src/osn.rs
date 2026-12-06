@@ -87,8 +87,11 @@ pub const SCORE_EVERY_S: u64 = 60;
 pub const LONGEST_WAIT_S: u64 = 600;
 /// Outcome records are sent no more often than this.
 pub const UPLOAD_EVERY_S: u64 = 300;
-/// A station decoded within this long, on the current band and mode, is asked about.
+/// A station decoded within this long, on the current band and mode, is asked about, with the dB
+/// of that decode.
 pub const RECENT_S: u64 = 300;
+/// The dB a score request may carry for a station; outside it the station goes as a bare callsign.
+pub const TARGET_DB: std::ops::RangeInclusive<i32> = -40..=60;
 /// The most stations one score request names.
 pub const MAX_TARGETS: usize = 100;
 /// A call record is kept only if a score reply arrived this long or less before its `t`.
@@ -427,10 +430,27 @@ struct ScoreBody<'a> {
     grid: &'a str,
     band: &'a str,
     mode: &'a str,
-    targets: &'a [String],
+    targets: &'a [Target],
     /// Whether the server may keep its own copy of the reply: only while taking part, which is
     /// what a record is checked against.
     keep: bool,
+}
+
+/// One station a score request asks about: its callsign, with the dB of the operator's latest
+/// decode of it on the request's band and mode when Nexus holds one ([`Osn::targets`]).
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Target {
+    Call(String),
+    Heard { call: String, snr: i32 },
+}
+
+impl Target {
+    fn call(&self) -> &str {
+        match self {
+            Target::Call(call) | Target::Heard { call, .. } => call,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -516,8 +536,9 @@ pub struct Osn {
     ctx: Context,
     /// The tracker, only while taking part, made for one callsign and locator.
     outcomes: Option<(Outcomes, (String, String))>,
-    /// When each station was last decoded, by call as decoded, band and mode.
-    heard: HashMap<(String, String, &'static str), u64>,
+    /// When each station was last decoded, by call as decoded, band and mode, and that decode's
+    /// dB until the radio's band or mode changes ([`Osn::configure`]).
+    heard: HashMap<(String, String, &'static str), (u64, Option<i32>)>,
     /// Scores held, by base call and band.
     held: HashMap<(String, String), Held>,
     attribution: String,
@@ -585,7 +606,13 @@ impl Osn {
     /// Take in what the engine says now. A tracker exists only while taking part, and a new one is
     /// made when the callsign or locator changes (open attempts are lost, which is right). With
     /// both switches off everything held is forgotten, so turning the feature off leaves nothing.
+    /// A change of band or mode drops every decode's dB: none is ever sent across one.
     pub fn configure(&mut self, mut ctx: Context) {
+        if ctx.band != self.ctx.band || ctx.mode != self.ctx.mode {
+            for (_, snr) in self.heard.values_mut() {
+                *snr = None;
+            }
+        }
         let me = my_identity(&ctx.call, &ctx.grid);
         if me.is_none() {
             ctx.switches = Switches::default();
@@ -652,7 +679,8 @@ impl Osn {
         });
         if let (Some(from), Some(mode)) = (from, reported_mode(mode)) {
             if is_reportable_call(&from) {
-                self.heard.insert((from, band.to_string(), mode), t);
+                self.heard
+                    .insert((from, band.to_string(), mode), (t, Some(snr)));
             }
         }
         if let Some((outcomes, _)) = self.outcomes.as_mut() {
@@ -758,7 +786,7 @@ impl Osn {
             keep: self.keep(),
         })
         .expect("a score request is plain data");
-        let asked = targets.iter().map(|t| base_call(t)).collect();
+        let asked = targets.iter().map(|t| base_call(t.call())).collect();
         self.score_in_flight = Some((band, asked));
         // Provisional, so nothing asks again while this one is out; the reply resets it.
         self.next_score_at = now + self.backoff.delay();
@@ -767,19 +795,30 @@ impl Osn {
 
     /// The stations to ask about: decoded on `band` in `mode` in the last [`RECENT_S`] seconds,
     /// most recent first, at most [`MAX_TARGETS`], and the station selected for calling if it is
-    /// not among them. Only calls the server accepts.
-    fn targets(&self, now: u64, band: &str, mode: &str) -> Vec<String> {
-        let mut recent: Vec<(&String, u64)> = self
+    /// not among them. Only calls the server accepts. Each carries the dB of its latest decode on
+    /// that band and mode while one is held and within [`TARGET_DB`]; otherwise it goes bare.
+    fn targets(&self, now: u64, band: &str, mode: &str) -> Vec<Target> {
+        let mut recent: Vec<(&String, u64, Option<i32>)> = self
             .heard
             .iter()
-            .filter(|((_, b, m), t)| b == band && *m == mode && now.saturating_sub(**t) <= RECENT_S)
-            .map(|((call, _, _), t)| (call, *t))
+            .filter(|((_, b, m), (t, _))| {
+                b == band && *m == mode && now.saturating_sub(*t) <= RECENT_S
+            })
+            .map(|((call, _, _), (t, snr))| (call, *t, *snr))
             .collect();
         recent.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-        let mut targets: Vec<String> = recent
+        let mut targets: Vec<Target> = recent
             .into_iter()
             .take(MAX_TARGETS)
-            .map(|(c, _)| c.clone())
+            .map(
+                |(call, _, snr)| match snr.filter(|db| TARGET_DB.contains(db)) {
+                    Some(snr) => Target::Heard {
+                        call: call.clone(),
+                        snr,
+                    },
+                    None => Target::Call(call.clone()),
+                },
+            )
             .collect();
         let selected = self
             .ctx
@@ -792,8 +831,8 @@ impl Osn {
             })
             .filter(|c| is_reportable_call(c));
         if let Some(selected) = selected {
-            if !targets.contains(&selected) {
-                targets.push(selected);
+            if !targets.iter().any(|t| t.call() == selected) {
+                targets.push(Target::Call(selected));
             }
         }
         targets
@@ -891,7 +930,8 @@ impl Osn {
     /// many. A record not kept is gone: nothing is stored for later.
     pub fn tick(&mut self, now: u64) -> Vec<String> {
         self.held.retain(|_, h| now < h.until);
-        self.heard.retain(|_, t| now.saturating_sub(*t) <= RECENT_S);
+        self.heard
+            .retain(|_, (t, _)| now.saturating_sub(*t) <= RECENT_S);
         while self
             .replies
             .front()
@@ -1427,7 +1467,11 @@ pub(crate) mod tests {
         let v = body(&mut o, 1100);
         assert_eq!(
             v["targets"],
-            serde_json::json!(["JA1XYZ", "K1ABC", "VK2ABC"])
+            serde_json::json!([
+                {"call": "JA1XYZ", "snr": -10},
+                {"call": "K1ABC", "snr": -10},
+                "VK2ABC"
+            ])
         );
         assert_eq!(
             (v["band"].as_str(), v["mode"].as_str()),
@@ -1449,7 +1493,8 @@ pub(crate) mod tests {
         let targets = v["targets"].as_array().unwrap();
         assert_eq!(targets.len(), MAX_TARGETS);
         assert_eq!(
-            targets[0], "K149AB",
+            targets[0],
+            serde_json::json!({"call": "K149AB", "snr": -3}),
             "the most recent first, and not added again"
         );
     }
@@ -2355,7 +2400,10 @@ pub(crate) mod tests {
         o.heard.clear();
         hear(&mut o, 1100, &["K1ABC/P"]);
         let asked = body(&mut o, 1100);
-        assert_eq!(asked["targets"], serde_json::json!(["K1ABC/P"]));
+        assert_eq!(
+            asked["targets"],
+            serde_json::json!([{"call": "K1ABC/P", "snr": -10}])
+        );
         o.score_done(
             1100,
             ok(r#"{"v":1,"asOf":1,"ttl":120,"me":null,"scores":[
@@ -2497,5 +2545,110 @@ pub(crate) mod tests {
         o.score_done(1000, ok(REPLY));
         let record: serde_json::Value = serde_json::from_str(&a_call(&mut o, 1119)[0]).unwrap();
         assert_eq!(record["p"].as_f64(), Some(0.62));
+    }
+
+    // ---- the operator's own dB in a score request ----
+
+    fn heard_at(o: &mut Osn, t: u64, call: &str, snr: i32) {
+        o.on_decoded(t, &format!("CQ {call} FN42"), snr, "20m", "FT8");
+    }
+
+    /// Each station decoded on the request's band and mode carries the dB of its LATEST decode;
+    /// one Nexus has not decoded (the selected station) goes as a bare callsign.
+    #[test]
+    fn a_request_mixes_bare_callsigns_and_decoded_stations_with_their_db() {
+        let mut o = osn(false, true);
+        heard_at(&mut o, 1000, "K1ABC", -12);
+        heard_at(&mut o, 1010, "JA1XYZ/P", 3);
+        heard_at(&mut o, 1015, "K1ABC", -7); // the latest decode is the one sent
+        o.configure(Context {
+            selected: Some("VK2ABC".into()),
+            ..ctx(false, true)
+        });
+        let r = o.score_request(1100).expect("a request is due");
+        assert_eq!(
+            r.body,
+            r#"{"v":1,"call":"W9XYZ","grid":"EN52","band":"20m","mode":"FT8","targets":[{"call":"K1ABC","snr":-7},{"call":"JA1XYZ/P","snr":3},"VK2ABC"],"keep":false}"#
+        );
+    }
+
+    /// A band change drops every dB held: back on the first band, a station decoded there before
+    /// the change is asked about as a bare callsign until it is decoded again.
+    #[test]
+    fn no_db_after_a_band_change() {
+        let mut o = osn(false, true);
+        heard_at(&mut o, 1000, "K1ABC", -12);
+        o.configure(Context {
+            band: Some("40m".into()),
+            ..ctx(false, true)
+        });
+        o.configure(ctx(false, true));
+        assert_eq!(body(&mut o, 1010)["targets"], serde_json::json!(["K1ABC"]));
+        // CONTROL: decoded again after the change, it carries the new decode's dB.
+        let mut o = osn(false, true);
+        heard_at(&mut o, 1000, "K1ABC", -12);
+        o.configure(ctx(false, true)); // the same band and mode: nothing dropped
+        assert_eq!(
+            body(&mut o, 1010)["targets"],
+            serde_json::json!([{"call": "K1ABC", "snr": -12}])
+        );
+    }
+
+    #[test]
+    fn no_db_after_a_mode_change() {
+        let mut o = osn(false, true);
+        heard_at(&mut o, 1000, "K1ABC", -12);
+        o.configure(Context {
+            mode: "FT4".into(),
+            ..ctx(false, true)
+        });
+        o.configure(ctx(false, true));
+        assert_eq!(body(&mut o, 1010)["targets"], serde_json::json!(["K1ABC"]));
+        // A mode Nexus does not report in between drops it too.
+        let mut o = osn(false, true);
+        heard_at(&mut o, 1000, "K1ABC", -12);
+        o.configure(Context {
+            mode: "CW".into(),
+            ..ctx(false, true)
+        });
+        o.configure(ctx(false, true));
+        assert_eq!(body(&mut o, 1010)["targets"], serde_json::json!(["K1ABC"]));
+    }
+
+    /// A decode at most 300 s old gives its dB; one 301 s old gives none (the station selected for
+    /// calling is still asked about, bare).
+    #[test]
+    fn no_db_from_a_decode_older_than_300_seconds() {
+        for (now, want) in [
+            (1300, serde_json::json!([{"call": "K1ABC", "snr": -12}])),
+            (1301, serde_json::json!(["K1ABC"])),
+        ] {
+            let mut o = osn(false, true);
+            heard_at(&mut o, 1000, "K1ABC", -12);
+            o.configure(Context {
+                selected: Some("K1ABC".into()),
+                ..ctx(false, true)
+            });
+            assert_eq!(body(&mut o, now)["targets"], want, "at {now}");
+        }
+    }
+
+    /// A dB outside -40..=60 is never sent: the station goes as a bare callsign.
+    #[test]
+    fn a_db_outside_minus_40_to_60_sends_the_bare_callsign() {
+        let mut o = osn(false, true);
+        heard_at(&mut o, 1000, "K1AAA", -41);
+        heard_at(&mut o, 1001, "K2AAA", -40);
+        heard_at(&mut o, 1002, "K3AAA", 60);
+        heard_at(&mut o, 1003, "K4AAA", 61);
+        assert_eq!(
+            body(&mut o, 1010)["targets"],
+            serde_json::json!([
+                "K4AAA",
+                {"call": "K3AAA", "snr": 60},
+                {"call": "K2AAA", "snr": -40},
+                "K1AAA"
+            ])
+        );
     }
 }

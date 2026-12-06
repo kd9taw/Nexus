@@ -57,6 +57,8 @@
     "keys": ["v", "call", "grid", "band", "mode", "targets", "keep"],
     "modes": ["FT8", "FT4"],
     "maxTargets": 100,
+    "_targets": "The operator's own dB per station (2026-12-06), read from src/intake.ts at commit b78c938fbb299946a70ade94c9ed5dabe5922458, newer than osnCommit: a targets item is a callsign, or an object with the keys call and snr only, call a callsign and snr null, absent or a whole number in targetSnr. One bad item refuses the request.",
+    "targetSnr": [-40, 60],
     "reply": "{\"v\":1,\"asOf\":1800000000,\"ttl\":120,\"me\":null,\"scores\":[{\"call\":\"K1ABC\",\"p\":0.62,\"show\":true},{\"call\":\"JA1XYZ\",\"p\":null,\"show\":false}],\"attribution\":\"Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE.\"}"
   },
   "outcome": {

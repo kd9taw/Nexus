@@ -149,9 +149,19 @@ impl Server {
                 (1..=8).contains(&b.len()) && b.bytes().all(|c| (0x20..=0x7e).contains(&c))
             }),
             "mode" => one_of(v, &sc["modes"]),
-            "targets" => v
-                .as_array()
-                .is_some_and(|t| t.len() <= max && t.iter().all(is_call)),
+            "targets" => v.as_array().is_some_and(|t| {
+                t.len() <= max
+                    && t.iter().all(|item| {
+                        is_call(item)
+                            || item.as_object().is_some_and(|o| {
+                                o.keys().all(|k| k == "call" || k == "snr")
+                                    && o.get("call").is_some_and(is_call)
+                                    && o.get("snr").is_none_or(|db| {
+                                        db.is_null() || whole(db, range(&sc["targetSnr"]))
+                                    })
+                            })
+                    })
+            }),
             "keep" => v.is_boolean(),
             _ => false,
         })
@@ -199,6 +209,26 @@ fn the_checks_take_what_the_server_takes_and_refuse_what_it_refuses() {
         good.replace(r#""keep":true"#, r#""keep":true,"id":"x""#),
         good.replace("EN52", "EN5"),
     ] {
+        assert!(server.score(&bad).is_err(), "should be refused: {bad}");
+    }
+    // An item may carry the operator's dB, whole and within the range, and nothing else.
+    for db in [r#"-40"#, r#"60"#, r#"-12"#, r#"null"#] {
+        let item = good.replace(
+            r#""K1ABC""#,
+            &format!(r#"{{"call":"K1ABC","snr":{db}}},"K2ABC""#),
+        );
+        assert_eq!(server.score(&item), Ok(()), "{item}");
+    }
+    for item in [
+        r#"{"call":"K1ABC","snr":-41}"#,
+        r#"{"call":"K1ABC","snr":61}"#,
+        r#"{"call":"K1ABC","snr":-12.5}"#,
+        r#"{"call":"K1ABC","snr":"-12"}"#,
+        r#"{"call":"k1abc","snr":-12}"#,
+        r#"{"call":"K1ABC","snr":-12,"age":10}"#,
+        r#"{"snr":-12}"#,
+    ] {
+        let bad = good.replace(r#""K1ABC""#, item);
         assert!(server.score(&bad).is_err(), "should be refused: {bad}");
     }
 }
