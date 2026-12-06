@@ -9,7 +9,7 @@
 //!
 //! - At most [`MAX_LINES`] lines: a new record that would exceed it drops the oldest.
 //! - Before each upload, lines whose `t` is more than [`MAX_AGE_S`] old are dropped (the server
-//!   refuses anything older than seven days).
+//!   refuses anything older than seven days), and so is a line that is not JSON ([`Outbox::prune`]).
 //! - Uploads send the oldest [`BATCH`] lines, no more often than every five minutes, only while
 //!   taking part and only when there is something to send ([`upload_pass`]).
 //! - What a reply means is the table in [`Outbox::finish`]. A batch is removed only if the file
@@ -100,17 +100,21 @@ impl Outbox {
         self.remove()
     }
 
-    /// Drops lines whose `t` is more than [`MAX_AGE_S`] before `now`.
+    /// Drops lines whose `t` is more than [`MAX_AGE_S`] before `now`, and lines that are not
+    /// JSON at all (only a damaged file holds one). The server judges each record of a batch on
+    /// its own and names one it refuses in a 200 reply, but a line that is not JSON makes the
+    /// whole body unreadable, and its 400 would cost every good record posted with it.
     pub fn prune(&self, now: u64) -> io::Result<()> {
         let _held = self.hold();
         let text = self.contents();
-        let young = |l: &&str| {
-            serde_json::from_str::<serde_json::Value>(l)
-                .ok()
-                .and_then(|v| v["t"].as_u64())
-                .is_none_or(|t| t.saturating_add(MAX_AGE_S) >= now)
+        let keep = |l: &&str| {
+            serde_json::from_str::<serde_json::Value>(l).is_ok_and(|v| {
+                v["t"]
+                    .as_u64()
+                    .is_none_or(|t| t.saturating_add(MAX_AGE_S) >= now)
+            })
         };
-        let kept: Vec<&str> = text.lines().filter(young).collect();
+        let kept: Vec<&str> = text.lines().filter(keep).collect();
         if kept.len() == text.lines().count() {
             return Ok(());
         }
@@ -132,7 +136,7 @@ impl Outbox {
     /// | --- | --- |
     /// | 200 `{"accepted":n,"refused":[{"i":..}]}` | remove the batch; add the records not refused to the count |
     /// | 400, 413, 422 | the batch itself is malformed and sending it again changes nothing: remove it |
-    /// | 429 | an hourly limit: keep it and try at the next upload |
+    /// | 429 | an hourly limit: keep it and try at the next upload, not before its `Retry-After` |
     /// | 404, 5xx, anything else | the server's problem: keep it |
     /// | no reply | keep it |
     ///
@@ -173,7 +177,10 @@ impl Outbox {
                     status: r.status,
                 })
             }
-            Ok(r) => Ok(Sent::Kept { status: r.status }),
+            Ok(r) => Ok(Sent::Kept {
+                status: r.status,
+                retry_after: r.retry_after,
+            }),
             Err(_) => Ok(Sent::Unreachable),
         }
     }
@@ -271,6 +278,7 @@ mod tests {
         Ok(Reply {
             status,
             body: body.to_string(),
+            ..Default::default()
         })
     }
 
@@ -375,11 +383,46 @@ mod tests {
                     status: 422,
                 },
             ),
-            (status(429, ""), false, Sent::Kept { status: 429 }),
-            (status(404, ""), false, Sent::Kept { status: 404 }),
-            (status(500, ""), false, Sent::Kept { status: 500 }),
-            (status(503, ""), false, Sent::Kept { status: 503 }),
-            (status(204, ""), false, Sent::Kept { status: 204 }),
+            (
+                status(429, ""),
+                false,
+                Sent::Kept {
+                    status: 429,
+                    retry_after: None,
+                },
+            ),
+            (
+                status(404, ""),
+                false,
+                Sent::Kept {
+                    status: 404,
+                    retry_after: None,
+                },
+            ),
+            (
+                status(500, ""),
+                false,
+                Sent::Kept {
+                    status: 500,
+                    retry_after: None,
+                },
+            ),
+            (
+                status(503, ""),
+                false,
+                Sent::Kept {
+                    status: 503,
+                    retry_after: None,
+                },
+            ),
+            (
+                status(204, ""),
+                false,
+                Sent::Kept {
+                    status: 204,
+                    retry_after: None,
+                },
+            ),
             (Err("timed out".to_string()), false, Sent::Unreachable),
         ] {
             let o = Outbox::new(&dir("table"));
@@ -458,6 +501,90 @@ mod tests {
         lock(&m).configure(ctx(true, false));
         upload_pass(&m, &o, &mock, "http://mock", || 2000);
         assert_eq!(mock.asked.borrow().len(), 1, "CONTROL");
+    }
+
+    /// A stand-in judging a batch as the server does: a body that is not JSON is refused whole
+    /// (400); otherwise every record is judged on its own, and one it refuses is named by index in
+    /// a 200 reply while the others are taken.
+    struct Judge {
+        asked: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl Poster for Judge {
+        fn post_json(&self, _url: &str, body: &str) -> Result<Reply, String> {
+            self.asked.borrow_mut().push(body.to_string());
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
+                return status(
+                    400,
+                    r#"{"accepted":0,"refused":[],"why":"body is not JSON"}"#,
+                );
+            };
+            let records = v["records"].as_array().unwrap();
+            let refused: Vec<usize> = (0..records.len())
+                .filter(|i| records[*i]["band"].as_str().is_none())
+                .collect();
+            ok(&format!(
+                r#"{{"accepted":{},"refused":[{}]}}"#,
+                records.len() - refused.len(),
+                refused
+                    .iter()
+                    .map(|i| format!(r#"{{"i":{i},"why":"band"}}"#))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ))
+        }
+    }
+
+    /// One bad line no longer costs the batch: a line that is not JSON (a damaged file) would make
+    /// the whole body unreadable, so it is dropped before posting and the rest are sent and taken;
+    /// a record the server refuses on its own goes alone.
+    #[test]
+    fn one_bad_record_does_not_cost_the_others_in_its_batch() {
+        let o = Outbox::new(&dir("onebad"));
+        let mut lines: Vec<String> = (0..5).map(|i| line(1000 + i, "K1ABC")).collect();
+        lines.insert(2, r#"{"kind":"call","t":1001,"dx":"#.to_string()); // cut short
+        lines.insert(4, line(1003, "JA1XYZ").replace(r#""band":"20m","#, "")); // refused alone
+        o.append(&lines).unwrap();
+        let m = Mutex::new(osn(true, false));
+        let judge = Judge {
+            asked: Default::default(),
+        };
+        upload_pass(&m, &o, &judge, "http://mock", || 2000);
+        let asked = judge.asked.borrow();
+        assert_eq!(asked.len(), 1);
+        assert!(
+            !asked[0].contains(lines[2].as_str()),
+            "the damaged line is not posted"
+        );
+        assert_eq!(o.counted_sent(), 5, "the five good records were taken");
+        assert_eq!(o.contents(), "", "and nothing is left to send");
+    }
+
+    /// A 429's `Retry-After` holds the next upload back until it passes, beyond the five minutes.
+    #[test]
+    fn a_429s_retry_after_holds_the_uploads() {
+        let o = Outbox::new(&dir("retry"));
+        o.append(&[line(1000, "K1ABC")]).unwrap();
+        let m = Mutex::new(osn(true, false));
+        let mock = Mock::answering(vec![
+            Ok(Reply {
+                status: 429,
+                retry_after: Some(1800),
+                ..Default::default()
+            }),
+            ok(r#"{"accepted":1,"refused":[]}"#),
+        ]);
+        for now in 2000..2000 + 1800 {
+            upload_pass(&m, &o, &mock, "http://mock", || now);
+        }
+        assert_eq!(mock.asked.borrow().len(), 1, "nothing until it passes");
+        assert_eq!(
+            lock(&m).status_line(),
+            "The server answered 429; the records are kept and sent again in 30 minutes"
+        );
+        upload_pass(&m, &o, &mock, "http://mock", || 3800);
+        assert_eq!(mock.asked.borrow().len(), 2);
+        assert_eq!(o.contents(), "");
     }
 
     // ---- step 6: offline ----

@@ -459,7 +459,7 @@ fn each_request_goes_to_its_route() {
         ok(REPLY),
         Ok(Reply {
             status: 204,
-            body: String::new(),
+            ..Default::default()
         }),
     ]);
     let m = Mutex::new(Osn::new("1.2.3"));

@@ -19,11 +19,14 @@
 //!   one the operator has set; no identifier beyond the callsign is ever sent.
 //! - **One request a minute, backing off on failure**: 1, 2, 4, 8, then 10 minutes, back to one
 //!   on the next success ([`Backoff`]). At most one score request is in flight, and nothing
-//!   waits for it: the lock this state lives behind is never held across a request.
+//!   waits for it: the lock this state lives behind is never held across a request. A 429's
+//!   `Retry-After` holds that kind of request (scores, records or station details: the server
+//!   counts each apart) until it passes, at most [`MAX_RETRY_AFTER_S`].
 //! - **`keep` follows taking part**, for as long as the operator takes part. There is no cap on
 //!   records or on `keep` (the owner's ruling): the count of every record the server accepted is
 //!   kept for display only ([`crate::osn_outbox::Outbox::counted_sent`]) and never stops anything.
-//! - **Scores are held by base callsign and band for the reply's `ttl`**, then forgotten. A score
+//! - **Scores are held by base callsign and band for the reply's `ttl`** (at most [`MAX_TTL_S`]),
+//!   then forgotten, and only for the stations the request asked about. A score
 //!   the server says not to show is held, so a record can carry it, and never reaches the display
 //!   layer ([`Osn::shown_scores`]); a station with no score and one whose score is hidden look the
 //!   same there.
@@ -73,7 +76,8 @@ use crate::osn_outcome::{base_call, is_reportable_call, reported_mode, Outcomes,
 
 /// The trial server. Not a setting: tests point the client elsewhere with [`SERVER_ENV`].
 pub const DEFAULT_SERVER: &str = "https://api.openspotting.org";
-/// The environment variable that overrides [`DEFAULT_SERVER`], for tests only.
+/// The environment variable that overrides [`DEFAULT_SERVER`], for tests only: an https server, or
+/// a plain http one on this machine ([`server_url`]).
 pub const SERVER_ENV: &str = "NEXUS_OSN_SERVER";
 /// The longest any one request may take, from connecting to the last byte of the reply.
 pub const REQUEST_TIMEOUT_S: u64 = 20;
@@ -89,6 +93,11 @@ pub const RECENT_S: u64 = 300;
 pub const MAX_TARGETS: usize = 100;
 /// A call record is kept only if a score reply arrived this long or less before its `t`.
 pub const FRESH_REPLY_S: u64 = 180;
+/// The longest a reply's scores are held, whatever `ttl` it names (the server names 120 s).
+pub const MAX_TTL_S: u64 = 3600;
+/// The longest a 429's `Retry-After` holds a kind of request back. The server's limits count by
+/// the clock hour, so it never names more; a longer one is read as this.
+pub const MAX_RETRY_AFTER_S: u64 = 3600;
 /// How far back reply times are remembered: a call record can settle as late as the library
 /// keeps an attempt open, and its fresh reply can be that much older again.
 const REPLY_MEMORY_S: u64 = ::osn_outcome::RECOUNT_S + FRESH_REPLY_S;
@@ -96,18 +105,37 @@ const REPLY_MEMORY_S: u64 = ::osn_outcome::RECOUNT_S + FRESH_REPLY_S;
 /// The shared state, as the engine's hooks and the shell's worker reach it.
 pub type OsnShared = Arc<Mutex<Osn>>;
 
-/// The server to use: [`SERVER_ENV`] when it is set and not empty (tests), else
-/// [`DEFAULT_SERVER`]. Never a trailing `/`.
+/// The server to use: [`SERVER_ENV`] when it is set to an `https://` address, or to a plain
+/// `http://` one on this machine (`127.0.0.1`, `localhost`, `[::1]`: a test's stand-in), else
+/// [`DEFAULT_SERVER`]. The callsign and locator never go elsewhere unencrypted. Never a trailing `/`.
 pub fn server_url() -> String {
     server_from(std::env::var(SERVER_ENV).ok())
 }
 
 fn server_from(var: Option<String>) -> String {
     var.map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+        .filter(|s| s.starts_with("https://") || is_local_http(s))
         .unwrap_or_else(|| DEFAULT_SERVER.to_string())
         .trim_end_matches('/')
         .to_string()
+}
+
+/// `url` is plain http to this machine: its host is exactly `127.0.0.1`, `localhost` or `[::1]`,
+/// with at most a port, and no user part.
+fn is_local_http(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or_default();
+    let (host, port) = match authority.strip_prefix("[::1]") {
+        Some(port) => ("[::1]", port),
+        None => authority.split_at(authority.find(':').unwrap_or(authority.len())),
+    };
+    ["127.0.0.1", "localhost", "[::1]"].contains(&host)
+        && (port.is_empty()
+            || port
+                .strip_prefix(':')
+                .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
 }
 
 /// The operator's callsign and four-character locator as the trial is told them, or `None` when
@@ -352,15 +380,19 @@ pub struct Context {
 }
 
 /// One HTTP reply.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reply {
     pub status: u16,
     pub body: String,
+    /// A 429's `Retry-After`, as seconds from when the reply arrived (the shell reads both of
+    /// its forms); `None` for any other reply, or a 429 without one Nexus can read.
+    pub retry_after: Option<u64>,
 }
 
 /// The shell's HTTP: one JSON POST. `Err` is no reply at all: no network, no such host, a
 /// timeout. Implementations send `content-type: application/json` and the user agent
-/// `nexus/<version>`, and nothing else that could identify the machine (no cookies).
+/// `nexus/<version>`, and nothing else that could identify the machine (no cookies); follow no
+/// redirect; and fill [`Reply::retry_after`] from a 429.
 pub trait Poster {
     fn post_json(&self, url: &str, body: &str) -> Result<Reply, String>;
 }
@@ -456,8 +488,12 @@ pub enum Sent {
     Accepted { accepted: usize, of: usize },
     /// The server refused the batch as malformed, with this status; it was removed.
     Malformed { records: usize, status: u16 },
-    /// The server answered something else (429, 404, 5xx): the batch is kept.
-    Kept { status: u16 },
+    /// The server answered something else (429, 404, 5xx): the batch is kept. `retry_after` is
+    /// the reply's ([`Reply::retry_after`]).
+    Kept {
+        status: u16,
+        retry_after: Option<u64>,
+    },
     /// No reply at all: the batch is kept.
     Unreachable,
 }
@@ -488,8 +524,9 @@ pub struct Osn {
     replies: VecDeque<u64>,
     backoff: Backoff,
     next_score_at: u64,
-    /// The band of the score request in flight.
-    score_in_flight: Option<String>,
+    /// The band of the score request in flight, and the base calls it asked about: only those are
+    /// taken from its reply.
+    score_in_flight: Option<(String, Vec<String>)>,
     next_upload_at: u64,
     upload_in_flight: bool,
     /// The station details the server last took, and the last it refused as malformed: neither is
@@ -720,7 +757,8 @@ impl Osn {
             keep: self.keep(),
         })
         .expect("a score request is plain data");
-        self.score_in_flight = Some(band);
+        let asked = targets.iter().map(|t| base_call(t)).collect();
+        self.score_in_flight = Some((band, asked));
         // Provisional, so nothing asks again while this one is out; the reply resets it.
         self.next_score_at = now + self.backoff.delay();
         Some(ScoreRequest { body })
@@ -763,7 +801,7 @@ impl Osn {
     /// The reply to the score request made earlier, arriving at `now`. A reply that comes back
     /// after the feature was switched off is dropped unread.
     pub fn score_done(&mut self, now: u64, result: Result<Reply, String>) {
-        let Some(band) = self.score_in_flight.take() else {
+        let Some((band, asked)) = self.score_in_flight.take() else {
             return;
         };
         if !self.ctx.switches.any() {
@@ -773,17 +811,20 @@ impl Osn {
             Ok(r) if r.status == 200 => serde_json::from_str::<ScoreReply>(&r.body).ok(),
             _ => None,
         };
-        match (parsed, result) {
+        let wait = match (parsed, result) {
             (Some(reply), _) => {
-                self.apply(now, &band, reply);
+                self.apply(now, &band, &asked, reply);
                 self.backoff.ok();
                 self.replies.push_back(now);
                 self.set_link(Link::Ok, format!("Scores received {}", hhmm(now)));
                 self.line_at = Some(now);
+                self.backoff.delay()
             }
             (None, result) => {
                 self.backoff.failed();
-                let wait = minutes(self.backoff.delay());
+                // A 429 says how long the server's limit lasts: nothing is asked before then.
+                let wait = self.backoff.delay().max(retry_after(&result));
+                let said = minutes(wait);
                 // While taking part, say what this costs: with no fresh reply a call makes no record
                 // (the server would hold no copy to check it against), as the companion says.
                 let cost = if self.ctx.switches.take_part {
@@ -795,23 +836,31 @@ impl Osn {
                     Ok(r) => self.set_link(
                         Link::Refused(r.status),
                         format!(
-                            "The server answered {}{cost}; trying again in {wait}",
+                            "The server answered {}{cost}; trying again in {said}",
                             r.status
                         ),
                     ),
                     Err(_) => self.set_link(
                         Link::Unreachable,
-                        format!("Could not reach the server{cost}; trying again in {wait}"),
+                        format!("Could not reach the server{cost}; trying again in {said}"),
                     ),
                 }
+                wait
             }
-        }
-        self.next_score_at = now + self.backoff.delay();
+        };
+        self.next_score_at = now.saturating_add(wait);
     }
 
-    fn apply(&mut self, now: u64, band: &str, reply: ScoreReply) {
+    /// Takes a reply's scores for the stations in `asked` (base calls); an entry for any other
+    /// station is not the answer to this request and is ignored. Held for the reply's `ttl`, at
+    /// most [`MAX_TTL_S`].
+    fn apply(&mut self, now: u64, band: &str, asked: &[String], reply: ScoreReply) {
+        let until = now.saturating_add(reply.ttl.min(MAX_TTL_S));
         for entry in reply.scores {
             let key = (base_call(&entry.call), band.to_string());
+            if !asked.contains(&key.0) {
+                continue;
+            }
             match entry.p.filter(|p| (0.0..=1.0).contains(p)) {
                 Some(p) => {
                     self.held.insert(
@@ -819,7 +868,7 @@ impl Osn {
                         Held {
                             p,
                             show: entry.show,
-                            until: now + reply.ttl,
+                            until,
                         },
                     );
                 }
@@ -908,10 +957,21 @@ impl Osn {
                     if records == 1 { "" } else { "s" }
                 ),
             ),
-            Sent::Kept { status } => self.set_link(
-                Link::Refused(status),
-                format!("The server answered {status}; the records are kept and sent again in {wait}"),
-            ),
+            Sent::Kept {
+                status,
+                retry_after,
+            } => {
+                // A 429 says how long the server's limit lasts: nothing is sent before then.
+                let hold = held_for(status, retry_after);
+                self.next_upload_at = self.next_upload_at.max(now.saturating_add(hold));
+                let wait = minutes(UPLOAD_EVERY_S.max(hold));
+                self.set_link(
+                    Link::Refused(status),
+                    format!(
+                        "The server answered {status}; the records are kept and sent again in {wait}"
+                    ),
+                )
+            }
             Sent::Unreachable => self.set_link(
                 Link::Unreachable,
                 format!("Could not reach the server; trying again in {wait}"),
@@ -939,15 +999,20 @@ impl Osn {
 
     /// The reply to the station details posted earlier. Taken: not sent again
     /// until they change. Refused as malformed: the same, and said once. Anything else (no reply,
-    /// 429, 5xx): tried again after [`UPLOAD_EVERY_S`], quietly, since the score requests already
-    /// say whether the server is there. A reply after switching off is dropped.
-    pub fn station_done(&mut self, result: Result<Reply, String>) {
+    /// 429, 5xx): tried again after [`UPLOAD_EVERY_S`], or once a 429's `Retry-After` has passed
+    /// if that is later, quietly, since the score requests already say whether the server is
+    /// there. A reply after switching off is dropped.
+    pub fn station_done(&mut self, now: u64, result: Result<Reply, String>) {
         let Some(body) = self.station_in_flight.take() else {
             return;
         };
         if !self.keep() {
             return;
         }
+        // A 429 says how long the server's limit lasts: not sent again before then.
+        self.next_station_at = self
+            .next_station_at
+            .max(now.saturating_add(retry_after(&result)));
         match result {
             Ok(r) if (200..300).contains(&r.status) => self.station_sent = Some(body),
             Ok(r) if matches!(r.status, 400 | 413 | 422) => {
@@ -1022,6 +1087,22 @@ fn held_score(
         })
 }
 
+/// How long a 429 reply says to wait before asking again, at most [`MAX_RETRY_AFTER_S`]; 0 for
+/// any other reply, a 429 without a `Retry-After` Nexus can read, or no reply.
+fn retry_after(result: &Result<Reply, String>) -> u64 {
+    result
+        .as_ref()
+        .map_or(0, |r| held_for(r.status, r.retry_after))
+}
+
+/// [`retry_after`] for a reply with `status` and the `Retry-After` the shell read.
+fn held_for(status: u16, retry_after: Option<u64>) -> u64 {
+    match retry_after {
+        Some(s) if status == 429 => s.min(MAX_RETRY_AFTER_S),
+        _ => 0,
+    }
+}
+
 /// `t` as `HH:MM UTC`.
 fn hhmm(t: u64) -> String {
     let day = t % 86_400;
@@ -1051,7 +1132,7 @@ pub fn station_pass(osn: &Mutex<Osn>, poster: &dyn Poster, server: &str, now: im
     let body = lock(osn).station_request(now());
     if let Some(body) = body {
         let result = poster.post_json(&format!("{server}/v0/station"), &body);
-        lock(osn).station_done(result);
+        lock(osn).station_done(now(), result);
     }
 }
 
@@ -1100,6 +1181,7 @@ pub(crate) mod tests {
         Ok(Reply {
             status: 200,
             body: body.to_string(),
+            ..Default::default()
         })
     }
 
@@ -1288,6 +1370,38 @@ pub(crate) mod tests {
         );
     }
 
+    /// The override takes https, and plain http only on this machine (a test's stand-in); any
+    /// other is ignored and the trial server is used.
+    #[test]
+    fn the_server_override_takes_https_or_a_local_test_server_only() {
+        for kept in [
+            "https://test.example",
+            "https://test.example:8443/",
+            "http://127.0.0.1:8787",
+            "http://localhost:8787",
+            "http://localhost",
+            "http://[::1]:8787",
+        ] {
+            assert_eq!(server_from(Some(kept.into())), kept.trim_end_matches('/'));
+        }
+        for refused in [
+            "http://test.example",
+            "http://localhost.test.example:8787",
+            "http://127.0.0.1.test.example",
+            "http://user@127.0.0.1:8787",
+            "HTTP://test.example",
+            "ftp://test.example",
+            "test.example",
+            "//test.example",
+        ] {
+            assert_eq!(
+                server_from(Some(refused.into())),
+                DEFAULT_SERVER,
+                "{refused}"
+            );
+        }
+    }
+
     // ---- step 3: the score client ----
 
     #[test]
@@ -1386,11 +1500,11 @@ pub(crate) mod tests {
             Err("unreachable".into()),
             Ok(Reply {
                 status: 503,
-                body: String::new(),
+                ..Default::default()
             }),
             Ok(Reply {
                 status: 429,
-                body: String::new(),
+                ..Default::default()
             }),
             ok("not json"),
             Err("timeout".into()),
@@ -1420,7 +1534,8 @@ pub(crate) mod tests {
     #[test]
     fn scores_are_held_by_base_call_and_band_and_hidden_ones_never_reach_the_display() {
         let mut o = osn(true, true);
-        hear(&mut o, 1000, &["K1ABC"]);
+        // Both asked about: a reply is taken only for the stations its request named.
+        hear(&mut o, 1000, &["K1ABC", "JA1XYZ/P", "DL1AAA"]);
         o.score_request(1000).unwrap();
         o.score_done(1000, ok(REPLY));
         assert_eq!(
@@ -1614,7 +1729,7 @@ pub(crate) mod tests {
             1000,
             Ok(Reply {
                 status: 503,
-                body: String::new(),
+                ..Default::default()
             }),
         );
         assert_eq!(
@@ -2052,7 +2167,7 @@ pub(crate) mod tests {
     fn status(status: u16) -> Result<Reply, String> {
         Ok(Reply {
             status,
-            body: String::new(),
+            ..Default::default()
         })
     }
 
@@ -2064,7 +2179,7 @@ pub(crate) mod tests {
             .expect("due at once while taking part");
         assert_eq!(Some(first.clone()), station_body("W9XYZ", "EN52", &yagi()));
         assert_eq!(o.station_request(1001), None, "one in flight");
-        o.station_done(status(204));
+        o.station_done(1000, status(204));
         assert_eq!(o.station_request(5000), None, "the server has these");
         // The operator changes the station power in Settings.
         let mut more = yagi();
@@ -2079,7 +2194,7 @@ pub(crate) mod tests {
                 .map(|b| b.contains("400.0")),
             Some(true)
         );
-        o.station_done(status(204));
+        o.station_done(5000, status(204));
         let mut less = yagi();
         less.power_w = Some(5.0);
         o.configure(Context {
@@ -2112,7 +2227,7 @@ pub(crate) mod tests {
     fn refused_details_are_not_sent_again_and_a_failure_waits_five_minutes() {
         let mut o = describing(yagi());
         o.station_request(1000).unwrap();
-        o.station_done(status(400));
+        o.station_done(1000, status(400));
         assert_eq!(
             o.status_line(),
             "The server refused the station details (400); they are sent again only once they change"
@@ -2135,7 +2250,7 @@ pub(crate) mod tests {
         for failure in [Err("unreachable".to_string()), status(429), status(503)] {
             let mut o = describing(yagi());
             o.station_request(1000).unwrap();
-            o.station_done(failure);
+            o.station_done(1000, failure);
             assert_eq!(
                 o.status_line(),
                 "",
@@ -2148,7 +2263,7 @@ pub(crate) mod tests {
         let mut o = describing(yagi());
         o.station_request(1000).unwrap();
         o.configure(ctx(false, false));
-        o.station_done(status(400));
+        o.station_done(1000, status(400));
         assert_eq!(o.status_line(), "");
     }
 
@@ -2186,5 +2301,132 @@ pub(crate) mod tests {
             my_identity("VP2E/W9XYZ", "EN52"),
             Some(("VP2E/W9XYZ".into(), "EN52".into()))
         );
+    }
+
+    // ---- what a reply may do ----
+
+    /// A reply naming `ttl` and the one score K1ABC 0.62 (shown).
+    fn lasting(ttl: &str) -> String {
+        format!(
+            r#"{{"v":1,"asOf":1,"ttl":{ttl},"me":null,"scores":[{{"call":"K1ABC","p":0.62,"show":true}}],"attribution":"a"}}"#
+        )
+    }
+
+    /// The server's `ttl` is capped at [`MAX_TTL_S`]: a reply cannot keep a chip on screen
+    /// beyond it, and a huge one cannot overflow the expiry.
+    #[test]
+    fn a_replys_ttl_is_capped_at_an_hour_and_cannot_overflow() {
+        for ttl in [&u64::MAX.to_string(), "1000000000"] {
+            let mut o = osn(false, true);
+            hear(&mut o, 1000, &["K1ABC"]);
+            o.score_request(1000).unwrap();
+            o.score_done(1000, ok(&lasting(ttl)));
+            let until: Vec<u64> = o.shown_scores(1000).iter().map(|s| s.until).collect();
+            assert_eq!(until, [1000 + MAX_TTL_S], "ttl {ttl}");
+            o.tick(1000 + MAX_TTL_S);
+            assert!(o.held.is_empty(), "forgotten at the cap, ttl {ttl}");
+        }
+        // CONTROL: a ttl inside the cap is the server's.
+        let mut o = osn(false, true);
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(1000, ok(&lasting("120")));
+        assert_eq!(o.shown_scores(1000)[0].until, 1120);
+    }
+
+    /// Only the stations the request asked about are taken from its reply: an entry for any
+    /// other station neither adds a score nor removes one held.
+    #[test]
+    fn a_reply_is_taken_only_for_the_calls_the_request_asked_about() {
+        let mut o = osn(true, true);
+        hear(&mut o, 1000, &["K1ABC", "JA1XYZ"]);
+        o.score_request(1000).unwrap();
+        o.score_done(1000, ok(REPLY));
+        assert!(o.held_score("JA1XYZ", "20m", 1000).is_some(), "asked: held");
+        // Now only K1ABC/P is asked about; the reply also names two stations nobody asked about,
+        // one with a score and one with none.
+        o.heard.clear();
+        hear(&mut o, 1100, &["K1ABC/P"]);
+        let asked = body(&mut o, 1100);
+        assert_eq!(asked["targets"], serde_json::json!(["K1ABC/P"]));
+        o.score_done(
+            1100,
+            ok(r#"{"v":1,"asOf":1,"ttl":120,"me":null,"scores":[
+                {"call":"K1ABC/P","p":0.7,"show":true},
+                {"call":"Z9ZZZ","p":0.9,"show":true},
+                {"call":"JA1XYZ","p":null,"show":false}],"attribution":"a"}"#),
+        );
+        assert_eq!(
+            o.shown_scores(1100)
+                .iter()
+                .map(|s| (s.call.as_str(), s.p))
+                .collect::<Vec<_>>(),
+            [("K1ABC", 0.7)],
+            "the asked station by its base call; the unasked one is not taken"
+        );
+        assert_eq!(o.held_score("Z9ZZZ", "20m", 1100), None);
+        assert_eq!(
+            o.held_score("JA1XYZ", "20m", 1100),
+            Some(Score {
+                p: 0.3,
+                shown: false
+            }),
+            "an unasked 'no score' removes nothing held"
+        );
+    }
+
+    /// A 429 whose `Retry-After` the shell read: no score request before it passes, however
+    /// short the backoff, and never longer than [`MAX_RETRY_AFTER_S`].
+    #[test]
+    fn a_429s_retry_after_holds_the_score_requests() {
+        for (after, wait) in [(1800, 1800), (u64::MAX, MAX_RETRY_AFTER_S), (30, 120)] {
+            let mut o = osn(false, true);
+            hear(&mut o, 1000, &["K1ABC"]);
+            o.score_request(1000).unwrap();
+            o.score_done(
+                1000,
+                Ok(Reply {
+                    status: 429,
+                    retry_after: Some(after),
+                    ..Default::default()
+                }),
+            );
+            hear(&mut o, 1000 + wait - 1, &["K1ABC"]);
+            assert_eq!(o.score_request(1000 + wait - 1), None, "after {after}");
+            assert!(o.score_request(1000 + wait).is_some(), "after {after}");
+        }
+        // The status line names the real wait.
+        let mut o = osn(false, true);
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(
+            1000,
+            Ok(Reply {
+                status: 429,
+                retry_after: Some(1800),
+                ..Default::default()
+            }),
+        );
+        assert_eq!(
+            o.status_line(),
+            "The server answered 429; trying again in 30 minutes"
+        );
+    }
+
+    /// The same for the station details: a 429's `Retry-After` holds them past the five minutes.
+    #[test]
+    fn a_429s_retry_after_holds_the_station_details() {
+        let mut o = describing(yagi());
+        o.station_request(1000).unwrap();
+        o.station_done(
+            1000,
+            Ok(Reply {
+                status: 429,
+                retry_after: Some(1800),
+                ..Default::default()
+            }),
+        );
+        assert_eq!(o.station_request(2799), None);
+        assert!(o.station_request(2800).is_some());
     }
 }

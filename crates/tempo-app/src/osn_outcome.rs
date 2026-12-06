@@ -35,9 +35,13 @@ use tempo_core::message::Msg;
 /// How often [`Outcomes::tick`] is called, in seconds.
 pub const TICK_S: u64 = 5;
 
-/// The `app` every record carries: `nexus/<version>`.
+/// The `app` every record carries, and the user agent: `nexus/<version>`, with the dots of a
+/// prerelease dropped, so the beta `1.26.0-beta.6` is `nexus/1.26.0-beta6`.
 pub fn app_name(version: &str) -> String {
-    format!("nexus/{version}")
+    match version.split_once('-') {
+        Some((base, pre)) => format!("nexus/{base}-{}", pre.replace('.', "")),
+        None => format!("nexus/{version}"),
+    }
 }
 
 /// The mode as the trial names it, for the two modes it reports: exactly `"FT8"` or `"FT4"`.
@@ -155,7 +159,8 @@ impl Outcomes {
     /// where `rule` had put the station. `score_for` is asked, with the station's base call, for
     /// the score Nexus holds for it on that band (usually none: scores are asked for the band the
     /// radio is on). A click in another mode than FT8 or FT4, on a call not shaped like one, from
-    /// a surface not listed, or with a rule that is no name, is not reported.
+    /// a surface not listed, with a rule that is no name, or on a band that is not one of the
+    /// engine's band names ([`crate::bandplan::BAND_NAMES`]), is not reported.
     #[allow(clippy::too_many_arguments)]
     pub fn on_band_click(
         &mut self,
@@ -170,7 +175,10 @@ impl Outcomes {
         let (Some(mode), Some(call)) = (reported_mode(mode), station(call)) else {
             return;
         };
-        if !SURFACES.contains(&surface) || !is_rule_name(rule) || band.trim().is_empty() {
+        if !SURFACES.contains(&surface)
+            || !is_rule_name(rule)
+            || !crate::bandplan::BAND_NAMES.contains(&band)
+        {
             return;
         }
         let score = score_for(&base_call(&call));
@@ -403,6 +411,38 @@ mod tests {
             line,
             r#"{"kind":"call","v":1,"call":"W9XYZ","app":"nexus/1.2.3","t":1000,"band":"20m","mode":"FT8","me":"EN52","dx":"K1ABC","snr":-12,"snrAge":10,"ntx":2,"init":"me","p":0.5,"shown":true,"ok":true,"logged":true}"#
         );
+    }
+
+    /// A band change names a band the engine knows, or none is made: a band the server would
+    /// refuse is never recorded.
+    #[test]
+    fn a_band_click_names_a_known_band_or_makes_no_record() {
+        for (band, made) in [
+            ("17m", true),
+            ("70cm", true),
+            ("1.25m", true),
+            ("", false),
+            ("banana", false),
+            ("40m-dx", false),
+            (" 20m", false),
+            ("20M", false),
+            ("123456789", false),
+        ] {
+            let mut o = outcomes();
+            o.on_band_click(1000, "K1ABC", band, "FT8", "spots", "cluster", none);
+            let out = o.tick(1000 + 3600);
+            assert_eq!(out.len(), usize::from(made), "{band:?}");
+        }
+    }
+
+    /// The `app` every record carries and the user agent: a prerelease's dots are dropped, so a
+    /// beta names itself `nexus/1.26.0-beta6`; a release is its plain version.
+    #[test]
+    fn the_app_name_drops_the_dots_of_a_prerelease() {
+        assert_eq!(app_name("1.26.0-beta.6"), "nexus/1.26.0-beta6");
+        assert_eq!(app_name("1.26.0-rc.1.2"), "nexus/1.26.0-rc12");
+        assert_eq!(app_name("1.7.0-test1"), "nexus/1.7.0-test1");
+        assert_eq!(app_name("1.26.0"), "nexus/1.26.0");
     }
 
     #[test]

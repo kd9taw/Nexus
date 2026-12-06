@@ -61,6 +61,7 @@ fn reply_at(osn: &OsnShared, t: u64, call: &str) {
             body: format!(
                 r#"{{"v":1,"asOf":{t},"ttl":120,"me":null,"scores":[{{"call":"{call}","p":null,"show":false}}],"attribution":""}}"#
             ),
+            ..Default::default()
         }),
     );
 }
