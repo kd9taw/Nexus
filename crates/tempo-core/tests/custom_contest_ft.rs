@@ -1056,10 +1056,9 @@ fn a_click_on_the_partners_rogered_exchange_after_the_log_sends_rr73_again() {
 
 /// ⭐ **After the contact is logged, a double-click on the partner's line to ANOTHER station is
 /// answered with nothing**: its rogered exchange, its RR73 and its `R` and report to K2DEF leave the
-/// over and TX alone. WSJT-X 3.0.2 answers those lines only when they are addressed to my base call
-/// (`message_words.at(2).contains(m_baseCall)`, widgets/mainwindow.cpp 9107-9110); its
-/// double-click waives only the check that the sender is the QSO partner (`m_bDoubleClicked`,
-/// 9109), never that one. In Field Day's, the RTTY Roundup's and EU VHF's messages.
+/// over and TX alone. A Nexus choice that differs from WSJT-X 3.0.2, which works that station again
+/// and turns TX on (widgets/mainwindow.cpp 9362, 9450), because it would call a station already
+/// logged. In Field Day's, the RTTY Roundup's and EU VHF's messages.
 #[test]
 fn a_click_on_the_partners_line_to_another_station_after_the_log_sends_nothing() {
     let fd = install(
@@ -1176,7 +1175,8 @@ fn a_click_on_the_partners_rogered_grid_after_the_log_sends_rr73_again() {
             Some("W9XYZ K1ABC RR73")
         );
         assert_eq!(rows(&sp), logged, "logged once");
-        // The same line to another station is answered with nothing (9107-9110).
+        // The same line to another station is answered with nothing (a Nexus choice; WSJT-X
+        // works that station again).
         sp.after_tx();
         assert_eq!(
             sp.partner_click("W9XYZ", &heard_at("K2DEF W9XYZ R EN37", -7), 7, false),
@@ -1212,11 +1212,9 @@ fn a_click_from_sp_never_takes_the_runners_line_as_a_callers() {
 /// ⭐ **Mid-contact, a double-click on the partner's RR73 or RRR to ANOTHER station changes
 /// nothing**: no 73 goes to the partner, the contact is neither closed nor dropped, and the over
 /// waiting (my exchange) stays queued. This is the tail-end move: I called W9XYZ, it worked K2DEF
-/// instead, and I double-click its `K2DEF W9XYZ RR73` to call again. WSJT-X 3.0.2 answers a close
-/// only on a line addressed to my base call (`message_words.at(2).contains(m_baseCall)`,
-/// widgets/mainwindow.cpp 9108; the line is tested for my call at 9050); on any other line its
-/// `else if (!(m_bAutoReply && (m_QSOProgress > CALLING)))` arm (9315) answers nothing to a 73
-/// (`else if (!is_73) {    // don't respond to sign off messages`, 9322). In Run and S&P, in Field
+/// instead, and I double-click its `K2DEF W9XYZ RR73` to call again. A Nexus choice that differs
+/// from WSJT-X 3.0.2, which works that station again and turns TX on (widgets/mainwindow.cpp 9362,
+/// 9450), because it would call a station the operator did not mean to. In Run and S&P, in Field
 /// Day's and the RTTY Roundup's messages.
 #[test]
 fn a_click_on_the_partners_close_to_another_station_mid_contact_changes_nothing() {
@@ -1266,7 +1264,8 @@ fn a_click_on_the_partners_close_to_another_station_mid_contact_changes_nothing(
 
 /// ⭐ **A band change forgets the contact just logged and closed** (operator decision,
 /// 2026-12-06): that partner's rogered exchange double-clicked on the new band is no longer
-/// answered with the close again. The memory of it keeps no time limit otherwise. In Run and S&P,
+/// answered with the close again. A Nexus choice that differs from WSJT-X, which would send the
+/// old close again, because the old band's contact is over. The memory of it keeps no time limit otherwise. In Run and S&P,
 /// in Field Day's and the RTTY Roundup's messages.
 #[test]
 fn a_band_change_forgets_the_contact_just_closed() {

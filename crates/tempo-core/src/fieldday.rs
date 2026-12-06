@@ -4724,8 +4724,9 @@ impl FieldDayStation {
     /// the one logged and closed before it is forgotten too (`closed`), so that station's line
     /// heard on the new band is never answered with the old band's close again (operator
     /// decision, 2026-12-06). Otherwise that memory keeps no time limit, as WSJT-X's own no-relog
-    /// rule keeps none; the band change is the Nexus choice (WSJT-X's no-relog rule,
-    /// `m_sentFirst73`, mainwindow.cpp 8105-8106, survives a band change).
+    /// rule keeps none. The band change is a Nexus choice that differs from WSJT-X, whose no-relog
+    /// rule (`m_sentFirst73`, mainwindow.cpp 8105-8106) survives a band change and would send the
+    /// old close again, logging nothing, because the old band's contact is over.
     pub fn band_change(&mut self, running: bool) {
         self.rearm(running);
         self.closed = None;
@@ -4889,9 +4890,9 @@ impl FieldDayStation {
         }
         let over = match &m {
             // A close to me before the run has the other station's report: 73, not logged. A
-            // close to another station answers nothing, as in WSJT-X, which answers a close only
-            // on a line to my base call (widgets/mainwindow.cpp 9108) and nothing to a 73 on any
-            // other (9315, 9322).
+            // close to another station answers nothing: a Nexus choice that differs from WSJT-X,
+            // which works that station again and turns TX on (widgets/mainwindow.cpp 9362, 9450),
+            // because that would call a station the operator did not mean to.
             Msg::Rr73 { to: me, .. } | Msg::Rrr { to: me, .. } if self.to_me(me) => {
                 Some((self.bye73(&to), FdState::Done))
             }
@@ -4935,7 +4936,9 @@ impl FieldDayStation {
     /// report gets RR73 (Tx4, 9250-9261); the contest messages' own rogered exchange gets RR73
     /// whatever the contact's progress: `if(w2=="R") { setTxMsg(4); …` in EU VHF (9144) and the
     /// RTTY Roundup (9153), `if(t0=="R") { setTxMsg(4); …` in Field Day (9162); NA VHF's and WW
-    /// Digi's `R` and grid gets RR73 too (9175, 9204-9208).
+    /// Digi's `R` and grid gets RR73 too (9175, 9204-9208). A line to another station is `None`
+    /// here and answered with nothing: a Nexus choice that differs from WSJT-X, which works that
+    /// station again (9362, 9450), because it would call a station already logged.
     ///
     /// Nothing is logged twice: WSJT-X logs on the FIRST 73 it sends, `m_sentFirst73 = is_73 &&
     /// !message_is_73 (m_lastMessageType, …)` (8105-8107), and its last over was the close.

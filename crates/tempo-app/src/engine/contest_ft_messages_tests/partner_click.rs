@@ -459,7 +459,8 @@ fn the_partners_repeated_rogered_exchange_heard_before_the_next_cq_logs_nothing_
 /// 2026-12-06): the run's RR73 to W9XYZ keyed on 20 m, the band changed to 40 m, TX on again, and
 /// W9XYZ's rogered exchange heard there is no repeat of the contact closed on 20 m: it is never
 /// answered with that close again, logging nothing on 40 m. Whatever the run makes of it is a
-/// contact of the new band.
+/// contact of the new band. A Nexus choice that differs from WSJT-X, which would send the old
+/// close again, because the old band's contact is over.
 #[test]
 fn after_a_band_change_the_old_partners_repeat_is_not_the_closed_contact() {
     for c in CLOSED {
