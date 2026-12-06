@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -288,6 +288,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         Tune, the Esc/Stop macro, the TX latch and the scope's nudges are on
                         screen, with a planted margin that must be caught
                         (ui/probe/rttyfit-probe.mjs; it builds nothing)
+  --desktop stripfit    the RTTY, PSK, JS8, JTTY and SSTV screens in the real app in all nine
+                        languages, at 1366×768, 1440×900 and 1600×900: each TX strip holds its
+                        cells, the power, its − / + and every bar whole (no bar under 24 px but RTTY's), and
+                        Stop TX and Tune are on screen and topmost there and at 1366×768 at 175 %,
+                        with a narrowed meters cell and a box over the strip that must be caught
+                        (ui/probe/stripfit-probe.mjs; it builds nothing)
   --desktop digishell   the SSTV, RTTY and PSK screens in the real app, from 900×600 and 700×800
                         at 175 % and 1366×768 at 175 % up to 1920×1080, and CW, Phone, JS8 and JTTY at the small sizes, at
                         seven scroll positions top to end: nothing in the cockpit header covers a
@@ -598,7 +604,7 @@ USAGE
 # runs as its two halves below.) The order here is not the deal; DESKTOP_SHARDS is.
 DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorner digishell boardeditwide boardsafety overlaystop radioframe
   header txmeters alarmcell satstop waterfalls radioframestagecw ftdock topbar ftline boardedit logbook rosterdbl
-  journeys areamenu opchip stopabove rttyfit settings sstvlayout txmeterspane perf besttimes radiosetup
+  journeys areamenu opchip stopabove rttyfit stripfit settings sstvlayout txmeterspane perf besttimes radiosetup
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
@@ -626,7 +632,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
 #    5 1307: ftline 494, radioframestagecw 428, header 237, space 96, contestlog 33, mail 19
 #    6 1305: boardsafety 652, alarmcell 338, stopabove 231, radioswitch 57, contactcard 27
 #    7 1300: radioframestage 1005, journeys 165, radiosetup 79, headheight 51
-#    8 1299: stopvisible1 880, sstvlayout 257, logwaiting 112, atu 50, cqdxmenu*
+#    8 1299: stopvisible1 880, sstvlayout 257, logwaiting 112, atu 50, cqdxmenu*, stripfit*
 #    9 1299: overlaystop 641, topbarnow 355, firstrun 175, profiles 72, besttimes 56
 #   10 1344: digishell 628, satstop 362, logbook 184, freestage 70, perf 55, reportdialog 45*
 #   11 1358: menustop 1031, boardedit4k 135, txmeters 85, cardcell 61*, aprsmap 46
@@ -644,7 +650,7 @@ DESKTOP_SHARDS=(
   "ftline radioframestagecw header space contestlog mail"
   "boardsafety alarmcell stopabove radioswitch contactcard"
   "radioframestage journeys radiosetup headheight"
-  "stopvisible1 sstvlayout logwaiting atu cqdxmenu"
+  "stopvisible1 sstvlayout logwaiting atu cqdxmenu stripfit"
   "overlaystop topbarnow firstrun profiles besttimes"
   "digishell satstop logbook freestage perf reportdialog"
   "menustop boardedit4k txmeters aprsmap cardcell"
@@ -778,6 +784,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = topbarnow ] && exec node "$ROOT/ui/probe/topbarnow-probe.mjs"
   [ "$DESKTOP" = header ] && exec node "$ROOT/ui/probe/header-probe.mjs"
   [ "$DESKTOP" = rttyfit ] && exec node "$ROOT/ui/probe/rttyfit-probe.mjs"
+  [ "$DESKTOP" = stripfit ] && exec node "$ROOT/ui/probe/stripfit-probe.mjs"
   [ "$DESKTOP" = digishell ] && exec node "$ROOT/ui/probe/digishell-probe.mjs"
   [ "$DESKTOP" = alarmcell ] && exec node "$ROOT/ui/probe/alarmcell-probe.mjs"
   [ "$DESKTOP" = ftline ] && exec node "$ROOT/ui/probe/ftline-probe.mjs"

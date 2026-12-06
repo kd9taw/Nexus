@@ -147,19 +147,28 @@
      the strip's line breaker puts the cell on a line of its own, whole, instead of cutting it;
    · at md, the power's word stands down (60 px; the slider keeps its accessible name and its tooltip, as Answer keeps
      the heard call in its tooltip above), and the gaps in the cell and in each bar are the small step.
-   From 1366×768 up the line has that room in all nine languages, so the strip stays one line, as PSK's and JS8's do
-   (each bar 28 px at 1366×768 in English, 65 at 1440×900; measured in Chrome). */
+   From 1366×768 up the line has that room in all nine languages, so the strip stays one line, as PSK's does
+   (each bar 28 px at 1366×768 in English, 65 at 1440×900; measured in Chrome).
+   JS8 TAKES THE SAME RULES: its STATE cell (the idle watchdog's chip and Drop queue) is long where the words are, and
+   at 1366×768 the meters' share was narrower than they are: the bars 2 px, cut, and the strip 11 px past its end in
+   German, the bars cut in Russian. With these it holds one line from 1366×768 up in all nine languages (each bar 57 px
+   at 1366×768 in German, 73 in English; measured in Chrome, probe/stripfit-probe.mjs). */
 .board-frame[data-frame='rtty'][data-frame-tier='md'] .cockpit-txstrip-meters:has(> .dstrip-meters),
-.board-frame[data-frame='rtty'][data-frame-tier='lg'] .cockpit-txstrip-meters:has(> .dstrip-meters) {
+.board-frame[data-frame='rtty'][data-frame-tier='lg'] .cockpit-txstrip-meters:has(> .dstrip-meters),
+.board-frame[data-frame='js8'][data-frame-tier='md'] .cockpit-txstrip-meters:has(> .dstrip-meters),
+.board-frame[data-frame='js8'][data-frame-tier='lg'] .cockpit-txstrip-meters:has(> .dstrip-meters) {
   flex-grow: 12;
   min-width: min-content;
   --txstrip-meters-col-floor: min-content;
 }
-.board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters > .cockpit-pwr > span:first-child {
+.board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters > .cockpit-pwr > span:first-child,
+.board-frame[data-frame='js8'][data-frame-tier='md'] .dstrip-meters > .cockpit-pwr > span:first-child {
   display: none;
 }
 .board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters,
-.board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters .ph-txmeter {
+.board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters .ph-txmeter,
+.board-frame[data-frame='js8'][data-frame-tier='md'] .dstrip-meters,
+.board-frame[data-frame='js8'][data-frame-tier='md'] .dstrip-meters .ph-txmeter {
   gap: var(--space-1);
 }
 /* BELOW MD (sm, xs) THE STRIP TAKES TWO LINES OR MORE: the meters cell's zero basis would leave the slider and the bars
