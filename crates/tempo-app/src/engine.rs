@@ -22136,12 +22136,18 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// forward** ([`FieldDayStation::partner_click`]), as WSJT-X's double-click on its QSO
     /// partner's message does, and a 73 to this station is ignored: neither leaves the contest.
     ///
+    /// ⭐ **The same from the contest's S&P**: a double-click on a line from the station it is
+    /// working (or has just logged, [`FieldDayStation::partner_click`]) moves that contact on in the
+    /// contest, and a 73 to this station is ignored, as WSJT-X's double-click runs the same
+    /// `processMessage` on its partner's line whichever station called CQ. A line from any other
+    /// station still works it as before.
+    ///
     /// `None`, and the click works the station as before ([`Self::call_station_ctx`]), outside
-    /// the contest's Running, where the contest's own FT8/FT4 messages do not apply
+    /// the contest, where the contest's own FT8/FT4 messages do not apply
     /// ([`Self::contest_ft_messages`]: a contest that bans the mode keeps leaving the contest), and
     /// for a line from another station that is no caller the run answers (a close to us from a
-    /// station not being worked, a message to another station), or whose decode is no longer in
-    /// the history.
+    /// station not being worked, a message to another station; in S&P, any line from another
+    /// station), or whose decode is no longer in the history.
     ///
     /// `Some(Ok(false))` where the click is ignored and changes nothing (a 73 to this station, a
     /// line from the station being worked that no step answers); `Some(Ok(true))` where it acted.
@@ -22151,9 +22157,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
         text: &str,
         dx_freq: Option<f32>,
     ) -> Option<Result<bool, String>> {
-        if !matches!(self.mode, Mode::FieldDay { running: true, .. }) {
+        let Mode::FieldDay { running, .. } = self.mode else {
             return None;
-        }
+        };
         self.contest_ft_messages()?;
         // A 73 to this station is ignored, as WSJT-X ignores a double-click on the final 73
         // (`processMessage`, mainwindow.cpp 3.0.2 8979-8981): nothing is sent and the run stays.
@@ -22175,11 +22181,13 @@ Pick the one you operate from on the Contesting tab in Settings.",
         };
         // A line from the station the run is working moves that contact forward, and never
         // leaves the contest ([`FieldDayStation::partner_click`]); any other is a caller's.
-        match station.partner_click(dxcall, &decode, slot) {
+        match station.partner_click(dxcall, &decode, slot, running) {
             Some(true) => {}
             Some(false) => {
                 return Some(station.take_refusal().map_or(Ok(false), Err));
             }
+            // S&P: a line from another station works it as before.
+            None if !running => return None,
             None => {
                 if !station.pick_caller(dxcall, &decode, slot) {
                     return station.take_refusal().map(Err);

@@ -454,3 +454,94 @@ fn the_partners_repeated_rogered_exchange_heard_before_the_next_cq_logs_nothing_
         assert_eq!(rows_of(&e), [c.row], "{}: logged once", c.contest);
     }
 }
+
+/// Double-click `line`, from W9XYZ, as the cockpit does, from the contest's S&P: the click is taken
+/// and the station is still in the contest's S&P.
+fn sp_click(e: &mut Engine, line: &str) {
+    let r = e.work_station(DX, None, Some(line), Some(DX_SNR), Some(1500.0));
+    assert_eq!(r, Ok(()), "{line}");
+    assert!(
+        matches!(e.mode, Mode::FieldDay { running: false, .. }),
+        "{line}: still the contest's S&P, {}",
+        mode_line(e)
+    );
+}
+
+/// ⭐ **From the contest's S&P, a double-click on the runner's line moves the contact on in the
+/// contest, as WSJT-X's double-click on its QSO partner's line does, and never leaves it.** WSJT-X
+/// 3.0.2 has no separate S&P path: the double-click runs `processMessage` on the line whichever
+/// station called CQ, and the runner's rogered exchange to me gets Tx4 (`if(w2=="R") {
+/// setTxMsg(4); …` in the RTTY Roundup, widgets/mainwindow.cpp 9153; `if(t0=="R") { setTxMsg(4);
+/// …` in Field Day, 9162), in its contest activity. Here: answered the runner's CQ, its rogered
+/// exchange heard (RR73 queued, logged), that line double-clicked: RR73, logged once, still S&P;
+/// RR73 keyed and the station back to listening, the runner repeats it (it missed the RR73) and it
+/// is double-clicked: RR73 again, nothing logged twice, still S&P; its 73 double-clicked: nothing.
+/// It used to leave the contest for an ordinary QSO.
+#[test]
+fn a_click_on_the_runners_line_from_sp_stays_in_the_contest() {
+    install("custom_eng_sp_click_ru", &["rst", "serial"]);
+    // (contest, the runner's CQ, my answer, its rogered exchange, the row)
+    let cases = [
+        (
+            "arrlfd",
+            "CQ FD W9XYZ EN37",
+            "W9XYZ K1ABC 2B EMA",
+            "K1ABC W9XYZ R 1D WI",
+            "W9XYZ CLASS=1D,SECTION=WI",
+        ),
+        (
+            "custom_eng_sp_click_ru",
+            "CQ W9XYZ EN37",
+            "W9XYZ K1ABC 549 0001",
+            "K1ABC W9XYZ R 559 0013",
+            "W9XYZ RST=559,NR=13",
+        ),
+    ];
+    for (contest, cq, mine, rogered, row) in cases {
+        let mut e = engine_for(contest, MY_GRID);
+        e.set_tier(Tier::Ft8);
+        e.set_mode("fieldday-sp").expect("S&P starts");
+        e.set_tx_enabled(true);
+        super::click(&mut e, cq, 2);
+        assert_eq!(keyed(&mut e, 2).as_deref(), Some(mine), "{contest}");
+        e.ingest_decodes_for_test(&[heard(rogered)], 4);
+        assert_eq!(rows_of(&e), [row], "{contest}: logged");
+        let rr73 = format!("{DX} {ME} RR73");
+        sp_click(&mut e, rogered);
+        assert_eq!(
+            keyed(&mut e, 4).as_deref(),
+            Some(rr73.as_str()),
+            "{contest}"
+        );
+        assert_eq!(rows_of(&e), [row], "{contest}: logged once");
+        // "Disable Tx after sending 73" (on by default) after the RR73 of a contact picked from S&P.
+        assert!(e.take_pending_tx_disable(), "{contest}: TX off after it");
+        e.set_tx_enabled(true);
+        // No fold in our TX slot: the next is the runner's period, which repeats the line.
+        e.ingest_decodes_for_test(&[heard(rogered)], 6);
+        assert!(listening(&e), "{contest}: S&P listens again");
+        sp_click(&mut e, rogered);
+        assert_eq!(
+            keyed(&mut e, 6).as_deref(),
+            Some(rr73.as_str()),
+            "{contest}: RR73 again"
+        );
+        assert_eq!(rows_of(&e), [row], "{contest}: logged once");
+        // As after the first: WSJT-X turns TX off after every 73 or RR73 it sends with
+        // auto-sequencing on (`if(is_73 and (m_config.disable_TX_on_73() or b))`, 8127-8135).
+        assert!(
+            e.take_pending_tx_disable(),
+            "{contest}: TX off after it again"
+        );
+        let bye = format!("{ME} {DX} 73");
+        e.ingest_decodes_for_test(&[heard(&bye)], 8);
+        let next = e.contest_tx_now();
+        sp_click(&mut e, &bye);
+        assert_eq!(
+            e.contest_tx_now(),
+            next,
+            "{contest}: its 73 changes nothing"
+        );
+        assert_eq!(rows_of(&e), [row], "{contest}");
+    }
+}

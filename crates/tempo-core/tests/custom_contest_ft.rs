@@ -933,7 +933,7 @@ fn a_clicked_bare_report_in_the_roundup_messages_sends_the_decoded_snr() {
     assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC 549 0001");
     run.after_tx();
     let line = heard_at("K1ABC W9XYZ -20", 10);
-    assert_eq!(run.partner_click("W9XYZ", &line, 3), Some(true));
+    assert_eq!(run.partner_click("W9XYZ", &line, 3, true), Some(true));
     assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC 579 0001");
     run.after_tx();
     run.observe(&[heard_at("K1ABC W9XYZ R 559 0001", 10)], 5);
@@ -960,7 +960,7 @@ fn a_clicked_bare_report_in_the_eu_vhf_messages_sends_the_decoded_snr() {
     );
     run.after_tx();
     let line = heard_at("K1ABC W9XYZ -20", 10);
-    assert_eq!(run.partner_click("W9XYZ", &line, 3), Some(true));
+    assert_eq!(run.partner_click("W9XYZ", &line, 3, true), Some(true));
     assert_eq!(
         run.outgoing().unwrap().to_text(),
         "<W9XYZ> <K1ABC> 570001 IO91NM"
@@ -1041,7 +1041,7 @@ fn a_click_on_the_partners_rogered_exchange_after_the_log_sends_rr73_again() {
         assert_eq!(rows(&run), [row], "{opening}");
         run.after_tx();
         assert_eq!(
-            run.partner_click("W9XYZ", &heard_at(rogered, -7), 5),
+            run.partner_click("W9XYZ", &heard_at(rogered, -7), 5, true),
             Some(true),
             "{opening}"
         );
@@ -1123,7 +1123,7 @@ fn a_click_on_the_partners_line_to_another_station_after_the_log_sends_nothing()
         let logged = rows(&run);
         for line in [to_other, "K2DEF W9XYZ RR73", "K2DEF W9XYZ R-05"] {
             assert_eq!(
-                run.partner_click("W9XYZ", &heard_at(line, -7), 5),
+                run.partner_click("W9XYZ", &heard_at(line, -7), 5, true),
                 Some(false),
                 "{line}"
             );
@@ -1168,7 +1168,7 @@ fn a_click_on_the_partners_rogered_grid_after_the_log_sends_rr73_again() {
         assert_eq!(logged.len(), 1, "{logged:?}");
         sp.after_tx();
         assert_eq!(
-            sp.partner_click("W9XYZ", &heard_at(rogered, -7), 5),
+            sp.partner_click("W9XYZ", &heard_at(rogered, -7), 5, false),
             Some(true)
         );
         assert_eq!(
@@ -1179,9 +1179,32 @@ fn a_click_on_the_partners_rogered_grid_after_the_log_sends_rr73_again() {
         // The same line to another station is answered with nothing (9107-9110).
         sp.after_tx();
         assert_eq!(
-            sp.partner_click("W9XYZ", &heard_at("K2DEF W9XYZ R EN37", -7), 7),
+            sp.partner_click("W9XYZ", &heard_at("K2DEF W9XYZ R EN37", -7), 7, false),
             Some(false)
         );
         assert_eq!(sp.outgoing(), None);
     }
+}
+
+/// From S&P, a double-click on a line from the runner that no step of the contact answers leaves
+/// the contact exactly as it was: the run's last resort, taking the line as a new caller's to its
+/// CQ (`pick_caller`), is the run's alone, so S&P never becomes a run calling CQ. ⚠️ Not WSJT-X
+/// parity for the runner's grid to me: WSJT-X answers it with Tx3 in NA VHF (widgets/mainwindow.cpp
+/// 9111-9113); left for the operator to decide.
+#[test]
+fn a_click_from_sp_never_takes_the_runners_line_as_a_callers() {
+    let rs = install(
+        "custom_air_navhf_sp",
+        "AIR-NAVHF-SP",
+        &["grid4"],
+        Some("TEST"),
+    );
+    let mut sp = station(rs, false, "K1ABC", "FN42", "", "");
+    sp.answer_cq("W9XYZ", "EN37", -7);
+    let (state, next) = (sp.state, sp.outgoing());
+    assert_eq!(
+        sp.partner_click("W9XYZ", &heard_at("K1ABC W9XYZ EN37", -7), 3, false),
+        Some(false)
+    );
+    assert_eq!((sp.state, sp.outgoing()), (state, next));
 }

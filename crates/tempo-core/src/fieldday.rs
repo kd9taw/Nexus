@@ -4552,8 +4552,9 @@ pub struct FieldDayStation {
     /// The station of the contact this one logged and closed, while that closing over is still
     /// the last thing it sent ([`rearm`](Self::rearm) notes it, the next over keyed forgets it,
     /// [`after_tx`](Self::after_tx)). Its line asking for the close again is answered as in
-    /// `Done`, and logs nothing twice ([`again`](Self::again)).
-    closed: Option<String>,
+    /// `Done`, and logs nothing twice ([`again`](Self::again)). With it, whether the operator
+    /// picked that contact ([`picked`](Self::picked)), which it is again when reopened.
+    closed: Option<(String, bool)>,
     pub log: FieldDayLog,
     pub transcript: Vec<String>,
 }
@@ -4700,7 +4701,7 @@ impl FieldDayStation {
     /// listening. The contest log is kept, so it remains the dupe/score source.
     pub fn rearm(&mut self, running: bool) {
         if self.state == FdState::Done {
-            self.closed = self.dxcall.clone();
+            self.closed = self.dxcall.clone().map(|c| (c, self.picked));
         }
         self.picked = false;
         self.dxcall = None;
@@ -4817,10 +4818,21 @@ impl FieldDayStation {
     /// station's report gets its 73 and is not logged; a line clicked again after the contact
     /// was logged sends its over again and logs nothing twice.
     ///
+    /// `running`: the station runs (calls CQ) rather than searching and pouncing. WSJT-X's
+    /// double-click runs the same `processMessage` on its partner's line in either, so S&P moves
+    /// its contact on in the same steps; only the run's last resort, the line taken as a new
+    /// caller's ([`pick_caller`](Self::pick_caller)), is the run's alone.
+    ///
     /// `None` where `de` is not the station being worked (the caller path applies). `Some(false)`
     /// where the click changes nothing (a 73, or a line no step answers); `Some(true)` where the
     /// contact moved.
-    pub fn partner_click(&mut self, de: &str, d: &Decode, slot: u64) -> Option<bool> {
+    pub fn partner_click(
+        &mut self,
+        de: &str,
+        d: &Decode,
+        slot: u64,
+        running: bool,
+    ) -> Option<bool> {
         // The contact logged and closed before the station moved on: its line asking for the
         // close again is answered as in Done ([`again`](Self::again)); any other is a caller's.
         if self.reopen(de, d) {
@@ -4891,8 +4903,8 @@ impl FieldDayStation {
             self.transcript.push(format!("partner {de} clicked"));
             return Some(true);
         }
-        // Its opening call: the contact starts again from it, as a caller's.
-        if self.pick_caller(de, d, slot) {
+        // Its opening call: the run's contact starts again from it, as a caller's.
+        if running && self.pick_caller(de, d, slot) {
             return Some(true);
         }
         self.put_back(kept);
@@ -4957,7 +4969,7 @@ impl FieldDayStation {
     /// the station having moved on to its CQ or to listening: the contact is `Done` again, with
     /// that over to send. `false`, with nothing changed, for any other line.
     fn reopen(&mut self, de: &str, d: &Decode) -> bool {
-        let Some(closed) = self.closed.clone() else {
+        let Some((closed, picked)) = self.closed.clone() else {
             return false;
         };
         if !matches!(self.state, FdState::CallingCq | FdState::Listening)
@@ -4973,6 +4985,7 @@ impl FieldDayStation {
         }
         self.state = FdState::Done;
         self.dxcall = Some(closed);
+        self.picked = picked;
         self.pending = Some(over);
         self.transcript.push(format!("closed {de} asked again"));
         true
@@ -5337,7 +5350,7 @@ impl FieldDayStation {
         // its CQ: the close goes again and nothing is logged twice ([`reopen`](Self::reopen)),
         // ahead of any caller, as WSJT-X's auto-sequencer answers its DX call's line.
         if self.state == FdState::CallingCq {
-            if let Some(closed) = self.closed.clone() {
+            if let Some((closed, _)) = self.closed.clone() {
                 if decodes.iter().any(|d| self.reopen(&closed, d)) {
                     return;
                 }
