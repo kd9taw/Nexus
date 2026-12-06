@@ -23,7 +23,7 @@
 //     is the same request the pointer makes, so each is refused on the air where it is made.
 //   · A PLACEMENT'S ⚙ IS GENERATED from the options its widget declares (the owner hands them over with their values)
 //     and is not drawn for a widget that declares none. It is a menu of the app's own (components/ui/Menu), which
-//     stands in the stop layer's order like every menu: Stop TX is on top of it.
+//     keeps clear of the stop controls like every menu.
 //   · WHAT IS PART OF THE SCREEN HAS NO ✕ (the radio line: `permanent`), and Delete does nothing on it.
 //   · IT ASKS, THE OWNER DECIDES (features/boards/boardEditMode). On the air the caps are quiet and every request is
 //     refused where it is made.

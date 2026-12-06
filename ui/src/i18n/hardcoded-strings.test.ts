@@ -53,6 +53,9 @@ import { EN, type MessageKey } from './index'
  * proven on a real shipped sentence rather than on a fixture.
  */
 const MIGRATED = [
+  'components/OsnScoreChip.tsx',
+  'components/OsnSettings.tsx',
+  'shell/OsnStep.tsx',
   'components/RttyBaudPicker.tsx',
   'components/ListenLevel.tsx',
   'remote-web/AudioListen.tsx',

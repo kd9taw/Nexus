@@ -65,7 +65,16 @@ export async function markSetupWizardSeen(): Promise<any> {
 export async function setLicenseClass(): Promise<any> { return snapshot }
 // Escape closing a dialog also reaches the app's window-level Esc, a stop control, which answers with a snapshot.
 export async function haltTx(): Promise<any> { return snapshot }
-export async function setSettings(): Promise<any> { return snapshot }
+// What the Open Spotting Network step saved, as the backend would take it (only its yes saves anything).
+const osnSaved: unknown[] = []
+;(window as any).__probeOsn = () => osnSaved
+export async function setSettings(s?: any): Promise<any> {
+  if (s?.osn) {
+    osnSaved.push(s.osn)
+    settings.osn = s.osn
+  }
+  return snapshot
+}
 export async function detectRigs(): Promise<any> { return [] }
 export async function discoverFlex(): Promise<any> { return [] }
 export async function tciProbe(): Promise<any> { return { host: '127.0.0.1', resolved: true, tried: [], found: null } }

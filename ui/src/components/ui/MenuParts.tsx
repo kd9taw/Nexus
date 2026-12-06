@@ -26,8 +26,8 @@
 //     the event, takes the return over, as the ATU and JS8 menus do.
 //
 // What this does NOT settle: a click reaches Stop TX only where no menu is DRAWN over it. That is stacking, not
-// modality, and Stop TX standing above every overlay (menus and dialogs alike) is its own change; the menu-stop
-// probe names the one case it found (the band pill's menu over the top bar's Stop TX at xs on the Logbook).
+// modality. Nothing draws Stop TX through a menu or a dialog (the operator's ruling): where one covers it, Esc or a
+// press outside closes it, and Stop TX is there again.
 //
 // AND EVERY MENU KEEPS CLEAR OF THE STOP CONTROLS: `MenuContent` and `MenuSubContent` lay themselves out round every
 // stop control's box (menuClear.ts), so Stop TX is never drawn on a menu's row. `menu-stop-click.test.tsx` holds every
@@ -38,10 +38,8 @@
 // → BandMenu, given `overStops` by the radio line alone). "I want to go back to the FT mode dropdown that goes below the
 // dropdown bar. I don't care if it covers the stop tx button, that is fine." and then the same for the band list. Their
 // `MenuContent` takes `overStops`: no fit (it drops straight below its button, as Radix places it, with no shift, cap or
-// pointer) and `data-over-stops`, which gives it a z-index above the stop layer (styles.css) for as long as it is open.
-// Esc or a press outside closes it and Stop TX is back. The stop layer still mirrors Stop TX where the menu covers it
-// (StopLayer.tsx), under the menu: a part of Stop TX the menu leaves in sight is its mirror, and a press there stops. No
-// other menu takes `overStops` (every other band picker draws FrequencyControl or BandMenu without it); the menu-stop
+// pointer) and `data-over-stops`, which marks it for the probes. Where it covers Stop TX, Stop TX is covered: nothing is
+// drawn through it. Esc or a press outside closes it and Stop TX is back. No other menu takes `overStops` (every other band picker draws FrequencyControl or BandMenu without it); the menu-stop
 // and board-safety probes allow these two buttons alone.
 import * as RM from '@radix-ui/react-dropdown-menu'
 import { forwardRef, useCallback, useRef, type MutableRefObject, type Ref } from 'react'
@@ -96,7 +94,7 @@ export const MenuSubContent = forwardRef<HTMLDivElement, RM.DropdownMenuSubConte
 })
 
 /** A Radix DropdownMenu content whose close gives the keyboard back without scrolling anything. `overStops`: FT's mode
- *  menu and FT's band menu alone, by the operator's rulings (the header): not kept clear of the stop controls, and drawn above them. */
+ *  menu and FT's band menu alone, by the operator's rulings (the header): not kept clear of the stop controls. */
 export const MenuContent = forwardRef<HTMLDivElement, RM.DropdownMenuContentProps & { overStops?: boolean }>(function MenuContent(
   { onCloseAutoFocus, onInteractOutside, overStops = false, ...props },
   ref,

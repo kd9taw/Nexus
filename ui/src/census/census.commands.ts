@@ -300,6 +300,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   markQslCardById: 'outward',
   markQslSentById: 'outward',
   markSetupWizardSeen: 'outward',
+  deleteOsnUnsent: 'outward', // removes the Open Spotting Network's unsent records
   mergeLogDuplicates: 'outward',
   n3fjpTestConnection: 'outward',
   noteActivationExported: 'outward',
@@ -312,6 +313,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   openPanelWindow: 'outward',
   openQrzPage: 'outward',
   openQslLabels: 'outward',
+  osnBandClick: 'outward', // tells the trial's client of a band change; tunes and keys nothing
   osNotify: 'outward',
   pickDataFolder: 'outward',
   pickJs8SoundFile: 'outward',
@@ -549,6 +551,9 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getClusterNodes: 'read',
   getConfirmationDiagnostics: 'read',
   getConnectionLog: 'read',
+  getOsnScores: 'read',
+  getOsnStationPreview: 'read',
+  getOsnView: 'read',
   getContests: 'read',
   getCredentialsStatus: 'read',
   getCtyStatus: 'read',
@@ -654,6 +659,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   lookupParkLive: 'read',
   lotwSatBandFixes: 'read',
   lotwSatNames: 'read',
+  osnAntennaKind: 'read', // names the antenna type a description reads as; stores and sends nothing
   parkStateReview: 'read',
   parksCount: 'read',
   pathGradingStatus: 'read',

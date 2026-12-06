@@ -7,8 +7,7 @@
 // the canvas holding a generated board (features/boards/boardGen.testkit, the same boards the jsdom sweep
 // draws), and a dock: FT's is the REAL dock (components/FtDock over the cockpit's Tx machine,
 // components/useFtTxMachine, on a station snapshot the probe can change), every other frame's a stand-in with
-// the send box, the section's key and its stop. Every widget is the real WidgetView over a live station's stores. The stop layer (components/StopLayer) is mounted as main.tsx
-// mounts it, unless `&layer=0`.
+// the send box, the section's key and its stop. Every widget is the real WidgetView over a live station's stores.
 //
 // The probe talks to the page through `window.__boards`: which board to draw (`show(name)`), how many
 // times each transmit handler ran, the transmit commands anything asked the backend for (`txCalls()`),
@@ -40,7 +39,6 @@ import { OperateQsoStrip } from '../components/OperateQsoStrip'
 import { FtDock, dockHasMeters } from '../components/FtDock'
 import { useFtTxMachine, type FtTxMachine } from '../components/useFtTxMachine'
 import { TxMetersCell } from '../components/TxMeters'
-import { StopLayer } from '../components/StopLayer'
 import { CallCardHost } from '../components/CallCard'
 import { BestTimesCardHost } from '../components/BestTimesCard'
 import type { AppSnapshot, DecodeRow, NeedAlert, PropagationSnapshot, QsoStatus, RadioStatus, SpotRow, Station, TxAlarm } from '../types'
@@ -63,7 +61,6 @@ const params = new URLSearchParams(location.search)
 const frame = params.get('frame') as OperatingFrameId
 if (!(OPERATING_FRAME_IDS as readonly string[]).includes(frame)) throw new Error(`no operating frame "${frame}"`)
 const plant = params.get('plant')
-const layer = params.get('layer') !== '0'
 /** `&tall=1`: a radio line taller than a short window, so the frame itself scrolls (its deficit valve). */
 const tall = params.get('tall') === '1'
 /** `&zoom=`: the app's own UI zoom (Settings ▸ Appearance), on top of the window. */
@@ -419,6 +416,5 @@ createRoot(document.getElementById('root')!).render(
     {/* The cards a call on a board opens, hosted as App hosts them. */}
     <CallCardHost snap={{ radio: { band: '20m', operatingMode: 'digital', sideband: 'USB' }, link: { tier: 'FT8' }, logTick: 1 } as unknown as AppSnapshot} spots={[SPOT]} needAlertsByCall={new Map([['K1CW', [NEED]]])} />
     <BestTimesCardHost spots={[SPOT]} />
-    {layer && <StopLayer />}
   </>,
 )

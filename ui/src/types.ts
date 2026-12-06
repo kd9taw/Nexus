@@ -3863,6 +3863,9 @@ export interface NeedAlert {
   freqMhz: number | null
   /** Unix seconds of the most recent admitting evidence — drives "N min ago". */
   admittedAt?: number | null
+  /** Which rule put the station on the board, as a short fixed name ('nearRx', 'cluster'): what
+   *  the Open Spotting Network trial's band-change record names (`osnBandClick`). */
+  rule?: string
   /** The board shows its work: "heard by K9LC (EN52, 26 km) + N9CO (62 km)". Each distance in it
    *  arrives as a km token (`{km:26.4}`), written in the operator's units by `fmtKmTokens`. */
   evidence?: string | null
@@ -6812,6 +6815,46 @@ export interface Settings {
    *  install (there was no settings file); absent or `true` = an existing station, which the
    *  wizard never opens for by itself. Write it with `markSetupWizardSeen` (api.ts), its one writer. */
   setupWizardSeen?: boolean
+  /** The Open Spotting Network (Settings ▸ App ▸ Open Spotting Network). Both off as they ship
+   *  and when absent: nothing is asked, kept or sent until one is on. The welcome screen's step turns
+   *  both on only when the operator continues past it with its box ticked (shell/osnRule.ts). Mirrors
+   *  the Rust `OsnSettings`; what is EFFECTIVELY on (paused in every contest, off without a callsign
+   *  and a four-character locator) is the backend's to say. */
+  osn?: OsnSettings
+}
+
+/** Mirrors the Rust `OsnSettings`. */
+export interface OsnSettings {
+  /** "Share how my calls end": ask for scores with the server keeping its reply, and write and send
+   *  one record of how each call ended. */
+  takePart: boolean
+  /** "Show scores": ask for scores, and show those the server says to show. */
+  showScores: boolean
+}
+
+/** One score the operator may see (`osn_scores`): the station's base callsign, the band, the score
+ *  from 0 to 1, and how many seconds from this answer it is good for. */
+export interface OsnChip {
+  call: string
+  band: string
+  p: number
+  leftS: number
+}
+
+/** The chips' read: only scores the server said to show, and only while "Show scores" is on. */
+export interface OsnScores {
+  scores: OsnChip[]
+  attribution: string
+}
+
+/** The Settings section's read (`osn_view`): the outbox is the file that is posted, exactly. */
+export interface OsnView {
+  status: string
+  /** The moment `status` names (its "HH:MM UTC"), in unix seconds, or null: shown in both clocks. */
+  statusAt?: number | null
+  /** Records the server has accepted, a running count. */
+  countedSent: number
+  outbox: string
 }
 
 /** Mirrors the Rust `ExperienceLevel`. */
@@ -7008,6 +7051,10 @@ export interface StationProfile {
   powerW: number | null
   rig: string
   antenna: string
+  /** The antenna's type, for the Open Spotting Network trial's station details only: one of the
+   *  trial server's kinds (`ANTENNA_KINDS`), or blank/absent = not chosen, when the type read from
+   *  `antenna` is sent instead. Never logged. Absent on the wire while not chosen. */
+  antennaKind?: string
   /** The TQSL Station Location its contacts are signed with on a LoTW upload; blank = the
    *  station's own (Settings ▸ Logging). */
   lotwLocation: string

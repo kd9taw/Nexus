@@ -1453,6 +1453,17 @@ principal third-party components, not a substitute for that gate:
 - **hound** (voice-keyer WAV read/write) — Apache-2.0 OR MIT OR Zlib.
 - **socket2** (shared-UDP socket options for radio sharing) — MIT OR Apache-2.0.
 - **serde** / **serde_json** (serialization) — MIT OR Apache-2.0.
+- **osn-outcome** (the Open Spotting Network trial's shared rules: what counts as a call, when it
+  is settled, and the record a taking-part client sends; used unmodified) — Apache-2.0, by
+  KD9TAW, the repository's maintainer (it states no copyright line, and names no author in its
+  manifest). Taken from git, not a registry: `crates/osn-outcome` of
+  <https://github.com/kd9taw/open-spotting-network>, pinned to commit
+  `38de3056b31a12f04a9c13e98a4adb483eee38c2`, the one git source deny.toml allows. Its files
+  carry no per-file headers; the licence is the crate's own `LICENSE` (the Apache License 2.0,
+  identical to the repository's) and its manifest's `license = "Apache-2.0"`. Its only
+  dependency, serde, is above. Apache-2.0 section 4(a) asks for a copy of the License with the
+  library; it travels in every installer in `resources/rust/THIRD-PARTY.txt` (below). The crate
+  carries no NOTICE file.
 - **rusqlite** / **libsqlite3-sys** (the logbook's SQLite storage; `libsqlite3-sys`'s `bundled`
   feature carries and statically links the SQLite C amalgamation) — MIT, and MIT. It arrives
   with **hashlink**, **hashbrown**, **fallible-iterator** and **fallible-streaming-iterator** —
@@ -1770,6 +1781,14 @@ operators and communities who provide them:
   street map's index file, map data, fonts and icons. Nexus contacts it only when the
   operator asks to size, download or update a street map, never at startup. Its map data
   **IS redistributed** — see *Redistributed OpenStreetMap data (street maps)* below.
+- **The Open Spotting Network server** (`api.openspotting.org`, an open amateur radio research
+  and data project, <https://openspotting.org>; its code is Apache-2.0, and what it publishes,
+  the scores, is CC BY 4.0) — station scores, and the call records an operator who takes part
+  sends. Nexus contacts it only while one of its two settings
+  is on (both off as shipped; the welcome screen's step turns them on only on the operator's
+  Continue with its box ticked), never during a contest. The scores carry the server's own
+  attribution of the data they are built from (PSK Reporter), which Nexus shows as given; none
+  of its data is redistributed with the app.
 
 ---
 
@@ -1804,7 +1823,8 @@ The bundled and linked components combine into the GPLv3 whole:
   files in the amalgamation carry no header and are taken as public domain by inheritance — an
   inference, recorded as one above. SQLCipher's BSD-3-Clause tree and SQLite's session
   extension both travel inside the crate but are never enabled, compiled or shipped.
-- Apache-2.0 (OpenSSL 3, linked on Linux and bundled in the AppImage) is
+- Apache-2.0 (OpenSSL 3, linked on Linux and bundled in the AppImage; the
+  `osn-outcome` crate, statically linked) is
   compatible with GPLv3, though not with GPLv2; Nexus is GPL-3.0-only, so it
   combines into the GPLv3 whole. OpenSSL 3 no longer carries the old
   OpenSSL/SSLeay license that conflicted with the GPL.

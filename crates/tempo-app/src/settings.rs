@@ -4366,6 +4366,13 @@ pub struct Settings {
     )]
     pub voice_esm_roles: Option<EsmRoleMap>,
 
+    /// The Open Spotting Network trial ([`OsnSettings`]): both switches off by default, and
+    /// nothing is asked, stored or sent until the operator turns one on. On the wire as
+    /// `osn.takePart` and `osn.showScores`. What they do EFFECTIVELY, with the forced-off cases
+    /// folded in, is [`Settings::osn_switches`]; read that, never these.
+    #[serde(default)]
+    pub osn: OsnSettings,
+
     /// ⛔ **THE FORWARD-COMPATIBILITY CATCH-ALL. Not a setting — do not read it.** Every
     /// key `settings.json` carries that this build has no field for, held verbatim so the
     /// next `save` writes it back out.
@@ -4812,6 +4819,20 @@ pub enum JtdxPreset {
     Ludicrous,
     /// [`Settings::jtdx_custom`], knob by knob.
     Custom,
+}
+
+/// The Open Spotting Network trial's two switches, as the operator set them. **Both off by
+/// default**, and a file that names neither reads as both off: the trial is opt-in, and nothing
+/// is asked, stored or sent until the operator turns one on. Never read these directly to decide
+/// whether to act; [`Settings::osn_switches`] folds in the cases that force both off.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OsnSettings {
+    /// "Take part in the trial": ask the server for scores with `keep` on, and write and send a
+    /// record of how each call ended.
+    pub take_part: bool,
+    /// "Show scores": ask the server for scores, and show those the server says to show.
+    pub show_scores: bool,
 }
 
 /// The JTDX-style decoder's knobs, as Custom keeps them ([`modes::JtdxKnobs`], with serde).
@@ -7991,6 +8012,7 @@ impl Default for Settings {
             macros: Macros::default(),
             voice_messages: default_voice_messages(),
             voice_esm_roles: None,
+            osn: OsnSettings::default(),
             // A fresh install has no file, so nothing unknown to carry.
             unknown: serde_json::Map::new(),
         }
@@ -8107,6 +8129,24 @@ impl Settings {
     /// mode, and only the reception reports we consume to build the Needed board stop.
     pub fn pskr_evidence_active(&self) -> bool {
         !self.unassisted_mode
+    }
+
+    /// The Open Spotting Network trial's switches EFFECTIVELY on ([`crate::osn::Switches`]): the
+    /// operator's two, PAUSED while any contest runs, assisted or unassisted, Field Day included
+    /// (the owner's ruling, stricter than dropping PSK Reporter evidence in Unassisted alone): no
+    /// score request and no record then. A contest runs while contest mode is engaged
+    /// ([`Self::fd_active`]), while a contest session is running (`contest_session`, the
+    /// engine's to say: every contest, Field Day or not, runs as one), and while an Unassisted
+    /// entry is declared. Both are off as well until Nexus has a valid callsign and a locator of
+    /// at least four characters, since a request names both and a record carries both.
+    pub fn osn_switches(&self, contest_session: bool) -> crate::osn::Switches {
+        let identified = crate::osn::my_identity(&self.mycall, &self.mygrid).is_some();
+        let contest = self.fd_active || contest_session || self.unassisted_mode;
+        let allowed = identified && !contest;
+        crate::osn::Switches {
+            take_part: allowed && self.osn.take_part,
+            show_scores: allowed && self.osn.show_scores,
+        }
     }
 
     /// Is Super Check Partial EFFECTIVELY on? The operator's switch, minus Unassisted mode. A list

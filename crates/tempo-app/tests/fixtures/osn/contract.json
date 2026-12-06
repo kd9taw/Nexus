@@ -1,0 +1,107 @@
+{
+  "_provenance": "The Open Spotting Network client contract, written by hand for Nexus's tests from the OSN repository (https://github.com/kd9taw/open-spotting-network, Apache-2.0) at osnCommit. No code is copied: these are field names, limits and statuses read from the server's routes (src/index.ts) and checks (src/intake.ts), the reference client's pacing (companion/src-tauri/src), and example bodies from the two projects' tests (companion/src-tauri/tests/core.rs, test/intake.test.ts). scripts/osn-parity reports what changed upstream since osnCommit; crates/tempo-app/src/osn.rs says how to move it.",
+  "osnCommit": "7b6ce8cf7379ba7322b9e5d9166c9fe65a86cc1b",
+  "routes": { "station": "/v0/station", "score": "/v0/score", "outcome": "/v0/outcome" },
+  "maxBodyBytes": 65536,
+  "callPattern": "3 to 11 of A-Z 0-9 /, at least one letter and one digit",
+  "station": {
+    "okStatus": 204,
+    "perHourFromOneAddress": 20,
+    "keys": ["v", "call", "powerW", "antenna", "grid"],
+    "nullable": ["powerW", "antenna", "grid"],
+    "powerW": [0.01, 2000],
+    "grid": "4 or 6 characters: A-R A-R 0-9 0-9, then optionally two of A-X in either case",
+    "antenna": {
+      "keys": ["kind", "note", "heightM", "direction", "gainDbi", "mount", "radials"],
+      "nullable": ["heightM", "direction", "gainDbi", "mount", "radials"],
+      "kinds": ["dipole", "vertical", "yagi", "loop", "endfed", "magloop", "other"],
+      "directions": ["omni", "fixed", "rotatable"],
+      "mounts": ["ground", "raised"],
+      "heightM": [0, 300],
+      "gainDbi": [-30, 40],
+      "radials": [0, 500],
+      "noteMaxUtf16": 80,
+      "note": "letters, marks, numbers, punctuation, symbols and space separators only; may be empty, never null"
+    },
+    "accepted": [
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":25.0,\"antenna\":{\"kind\":\"endfed\",\"note\":\"sloping\",\"heightM\":8.0,\"direction\":\"fixed\",\"gainDbi\":null,\"mount\":null,\"radials\":null},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":null,\"grid\":\"EN52wa\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":{\"kind\":\"vertical\",\"note\":\"\",\"heightM\":null,\"direction\":null,\"gainDbi\":null,\"mount\":\"ground\",\"radials\":16},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":2000,\"antenna\":{\"kind\":\"other\",\"note\":\"Draht, 20 m über Grund\",\"heightM\":300,\"direction\":\"omni\",\"gainDbi\":-30,\"mount\":null,\"radials\":0},\"grid\":null}"
+    ],
+    "refused": [
+      "{\"v\":2,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":null,\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":null,\"grid\":\"EN52\",\"name\":\"Pat\"}",
+      "{\"v\":1,\"call\":\"not a call\",\"powerW\":null,\"antenna\":null,\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":2001,\"antenna\":null,\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":0,\"antenna\":null,\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":\"100\",\"antenna\":null,\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":{\"kind\":\"beam\",\"note\":\"\"},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":{\"kind\":\"yagi\",\"note\":null},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":{\"kind\":\"yagi\",\"note\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":{\"kind\":\"yagi\",\"note\":\"a\\nb\"},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":{\"kind\":\"yagi\",\"note\":\"a\\u200bb\"},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":{\"kind\":\"yagi\",\"note\":\"\",\"gain\":7},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":{\"kind\":\"yagi\",\"note\":\"\",\"heightM\":301},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":{\"kind\":\"yagi\",\"note\":\"\",\"direction\":\"north\"},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":{\"kind\":\"yagi\",\"note\":\"\",\"gainDbi\":41},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":{\"kind\":\"vertical\",\"note\":\"\",\"mount\":\"tower\"},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":{\"kind\":\"vertical\",\"note\":\"\",\"radials\":2.5},\"grid\":\"EN52\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":null,\"grid\":\"EN5\"}",
+      "{\"v\":1,\"call\":\"W9XYZ\",\"powerW\":null,\"antenna\":null,\"grid\":\"EN52td37\"}"
+    ]
+  },
+  "score": {
+    "okStatus": 200,
+    "perHourFromOneAddress": 240,
+    "keys": ["v", "call", "grid", "band", "mode", "targets", "keep"],
+    "modes": ["FT8", "FT4"],
+    "maxTargets": 100,
+    "reply": "{\"v\":1,\"asOf\":1800000000,\"ttl\":120,\"me\":null,\"scores\":[{\"call\":\"K1ABC\",\"p\":0.62,\"show\":true},{\"call\":\"JA1XYZ\",\"p\":null,\"show\":false}],\"attribution\":\"Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE.\"}"
+  },
+  "outcome": {
+    "okStatus": 200,
+    "malformedStatuses": [400, 413, 422],
+    "limitStatus": 429,
+    "perHourFromOneCallsignAtOneAddress": 200,
+    "maxRecords": 50,
+    "oldestS": 604800,
+    "callKeys": ["v", "kind", "call", "app", "t", "band", "mode", "me", "dx", "snr", "snrAge", "ntx", "init", "p", "shown", "ok", "logged"],
+    "qsyKeys": ["v", "kind", "call", "app", "t", "band", "mode", "me", "dx", "surface", "rule", "p", "shown", "ok", "logged", "decoded"]
+  },
+  "countRule": {
+    "_": "Which accepted records the reference client counts (companion/src-tauri/src/outbox.rs, line_counts): a band change, or a call that did not answer the operator's CQ, that carried a score. Nexus counts every accepted record instead (knownDifferences, the count of records sent); these examples are kept to see the reference client's rule change.",
+    "examples": [
+      { "line": "{\"kind\":\"call\",\"init\":\"me\",\"p\":0.5}", "counts": true },
+      { "line": "{\"kind\":\"call\",\"init\":\"tail\",\"p\":0.5}", "counts": true },
+      { "line": "{\"kind\":\"call\",\"init\":\"cq\",\"p\":0.5}", "counts": false },
+      { "line": "{\"kind\":\"call\",\"init\":\"me\",\"p\":null}", "counts": false },
+      { "line": "{\"kind\":\"qsy\",\"p\":0.4}", "counts": true },
+      { "line": "{\"kind\":\"qsy\",\"p\":null}", "counts": false },
+      { "line": "not json", "counts": false }
+    ]
+  },
+  "knownDifferences": [
+    {
+      "what": "the cap on records",
+      "companion": "stops writing records, and asking the server to keep its replies, once 100 counted records have been accepted (outbox.rs CAP; core.rs sending)",
+      "nexus": "no cap: while the operator takes part, records are written and sent and keep is asked for; the count is shown only",
+      "why": "intended: Nexus collects production data for as long as the operator takes part, and the server enforces no cap, only its hourly limits"
+    },
+    {
+      "what": "the count of records sent",
+      "companion": "counts an accepted record only when it is a band change, or a call that did not answer the operator's CQ, and carried a score (countRule)",
+      "nexus": "every record the server accepted is counted, scored or not, a CQ answer or not; the count is shown only",
+      "why": "intended (the owner's ruling): the operator is shown how many of their records the trial took"
+    }
+  ],
+  "client": {
+    "scoreEveryS": 60,
+    "longestWaitS": 600,
+    "uploadEveryS": 300,
+    "replyFreshS": 180,
+    "recentS": 300,
+    "batch": 50,
+    "timeoutS": 20
+  }
+}

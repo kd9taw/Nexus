@@ -6,8 +6,7 @@
 // screen, at the laptop floor, full HD and the ultra-wide, and asserts:
 //   (a) ENTERING EDIT MODE MOVES NOTHING OF THE FRAME'S TRANSMIT CHROME: Stop TX, the transmit strip, the dock and the
 //       shell's second row are the same boxes (to 0.5 px) before, in, and after edit mode;
-//   (b) STOP TX IS WHOLE IN THE WINDOW AND THE TOPMOST THING AT ITS CENTRE in edit mode (its mirror in the stop layer
-//       counts as itself), off the air and on it;
+//   (b) STOP TX IS WHOLE IN THE WINDOW AND THE TOPMOST THING AT ITS CENTRE in edit mode, off the air and on it;
 //   (c) EVERY CAP IS INSIDE ITS REGION (the head or the canvas) and meets neither the strip nor the dock; the strip and
 //       the dock hold no cap and nothing in them is inert;
 //   (d) DONE IS WHOLE IN THE WINDOW AND TOPMOST: edit mode can always be left;
@@ -154,8 +153,7 @@ const HELPERS = (frame) => `(() => {
     const whole = r.width > 0 && r.top >= -0.5 && r.left >= -0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5
     if (!whole) return { whole, top: false }
     const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-    const m = t?.closest?.('[data-stop-mirror]')
-    const top = !!t && (t === el || el.contains(t) || (!!m && Math.abs(m.getBoundingClientRect().left - r.left) < 1 && Math.abs(m.getBoundingClientRect().top - r.top) < 1))
+    const top = !!t && (t === el || el.contains(t))
     return { whole, top }
   }
   const strip = () => fr()?.querySelector(':scope > .cockpit-txstrip, :scope > .cockpit-ftstrip') ?? [...(fr()?.children ?? [])].find((k) => k.querySelector('.op-btn.stop'))
@@ -177,8 +175,7 @@ const HELPERS = (frame) => `(() => {
       const x0 = Math.max(b.x, c.x), x1 = Math.min(b.x + b.w, c.x + c.w), y0 = Math.max(b.y, c.y), y1 = Math.min(b.y + b.h, c.y + c.h)
       // Five points of the overlap (its middle and towards each corner): one point can fall on a gap of the surface.
       return [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].some(([fx, fy]) => { const t = document.elementFromPoint(x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy)
-        // A stop control's mirror in the stop layer is the strip's own, on top: not the board painting over it.
-        return !!t && !el.contains(t) && !t.closest('[data-stop-mirror]') && !!t.closest('.board-head, .board-canvas') }) }),
+        return !!t && !el.contains(t) && !!t.closest('.board-head, .board-canvas') }) }),
     stop: () => seen(stop()),
     menu: () => box(document.querySelector('.board-menu-btn')),
     item: () => box([...document.querySelectorAll('[role="menuitem"]')].find((i) => /Edit this board/.test(i.textContent ?? ''))),
@@ -241,7 +238,7 @@ const HELPERS = (frame) => `(() => {
           const x0 = Math.max(vis.x, c.x), x1 = Math.min(vis.x + vis.w, c.x + c.w), y0 = Math.max(vis.y, c.y), y1 = Math.min(vis.y + vis.h, c.y + c.h)
           return [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].some(([fx, fy]) => { const t = document.elementFromPoint(x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy); return t === g || g.contains(t) }) }) } finally { g.style.removeProperty('pointer-events') } }) } },
     centres: () => { const s = stop().getBoundingClientRect(), d = dock().getBoundingClientRect(); const ts = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2), td = document.elementFromPoint(d.left + d.width / 2, d.top + Math.min(d.height / 2, 20))
-      return { stop: [s.left + s.width / 2, s.top + s.height / 2], dock: [d.left + d.width / 2, d.top + Math.min(d.height / 2, 20)], stopTop: !!ts && (ts === stop() || stop().contains(ts) || !!ts.closest('[data-stop-mirror]')), dockTop: !!td && (dock().contains(td) || !!td.closest('[data-stop-mirror]')) } },
+      return { stop: [s.left + s.width / 2, s.top + s.height / 2], dock: [d.left + d.width / 2, d.top + Math.min(d.height / 2, 20)], stopTop: !!ts && (ts === stop() || stop().contains(ts)), dockTop: !!td && dock().contains(td) } },
     // A point on a parked surface (the strip's or the dock's own element is topmost there) with the canvas or a panel
     // under it: scanned over the window. Null where nothing is parked over the canvas.
     parkedPoint: () => { const chrome = (el) => !!el && (strip().contains(el) || dock().contains(el)); const c = fr().querySelector(':scope > .board-canvas')
@@ -369,11 +366,11 @@ async function enterEdit(p) {
   if (!item) return false
   await p.click(item)
   for (let i = 0; i < 12; i++) { if (await p.evaluate('window.__be.editing()')) break; await sleep(100) }
-  // On the smallest window Stop TX can stand where the item is, and Stop TX is on top of every menu (the stop layer):
-  // the click is then Stop TX's, by design. The item is still the keyboard's: Enter on it.
+  // A click on the item that began nothing is a red (nothing is drawn through a menu, so nothing should take it); the
+  // item is still the keyboard's: Enter on it, so the rest of the case runs.
   if (!(await p.evaluate('window.__be.editing()')) && (await p.evaluate('window.__be.item()'))) {
-    // Said, with what took the click: it must be a stop control's own (its mirror in the stop layer), or it is a red.
-    coveredItem = await p.evaluate(`(() => { const b = window.__be.item(); const t = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2); const m = t?.closest?.('[data-stop-mirror]'); return { mirror: !!m, text: (m ?? t)?.textContent?.trim().slice(0, 24) ?? null, cls: String((m ?? t)?.className ?? '').slice(0, 60) } })()`)
+    // Said, with what took the click.
+    coveredItem = await p.evaluate(`(() => { const b = window.__be.item(); const t = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2); return { text: t?.textContent?.trim().slice(0, 24) ?? null, cls: String(t?.className ?? '').slice(0, 60) } })()`)
     await p.evaluate(`(() => { const i = [...document.querySelectorAll('[role="menuitem"]')].find((x) => /Edit this board/.test(x.textContent ?? '')); i?.focus(); return 1 })()`)
     await p.key('Enter', 'Enter', 13)
   }
@@ -482,10 +479,7 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
     const enterPlain = await enterOn()
     if (!(await enterEdit(p))) { red(`${at}: edit mode did not begin from Boards ▸ Edit this board…` + (process.env.BOARDEDIT_DEBUG === '1' ? ' ' + JSON.stringify(await p.evaluate(`({ menu: window.__be.menu(), item: window.__be.item(), off: window.__be.itemOff(), items: [...document.querySelectorAll('[role="menuitem"]')].length, top: (() => { const b = window.__be.menu(); if (!b) return null; const t = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2); return t?.className })(), vw: innerWidth, vh: innerHeight })`)) : '')); continue }
     console.log(`${at}: Boards menu ${boardsMenu?.whole ? 'opened whole' : 'opened capped'}; Edit this board… took ${boardsMenu?.wheels ?? '?'} turns of the wheel`)
-    if (coveredItem) {
-      if (!coveredItem.mirror) red(`${at}: a click on "Edit this board…" did not begin edit mode, and what stood over it is no stop control: ${JSON.stringify(coveredItem)}`)
-      else console.log(`${at}: note: "Edit this board…" stands under ${coveredItem.text}'s place in the stop layer (a stop control is on top of every menu); edit mode was begun from the keyboard`)
-    }
+    if (coveredItem) red(`${at}: a click on "Edit this board…" did not begin edit mode: ${JSON.stringify(coveredItem)}`)
     const inEdit = await p.evaluate('window.__be.boxes()')
     for (const part of ['stop', 'strip', 'dock', 'row', 'frame']) if (!same(before[part], inEdit[part])) red(`${at}: entering edit mode moved the ${part}: ${fmt(before[part])} → ${fmt(inEdit[part])}`)
     const stop = await p.evaluate('window.__be.stop()')
@@ -1158,7 +1152,7 @@ if (LANGS) {
       if (!began || !(await p.evaluate('window.__be.editing()'))) { red(`${at}: edit mode did not begin`); continue }
       const inEdit = await p.evaluate('window.__be.boxes()')
       if (!same(before.stop, inEdit.stop) || !same(before.row, inEdit.row)) red(`${at}: in edit mode Stop TX ${fmt(before.stop)} → ${fmt(inEdit.stop)}, the row ${fmt(before.row)} → ${fmt(inEdit.row)}`)
-      const bar = await p.evaluate(`(() => { const b = document.querySelector('.shell-row .shell-edit'); if (!b) return null; const q = b.getBoundingClientRect(); return [...b.querySelectorAll('button')].map((x) => { const r = x.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { words: (x.textContent || x.getAttribute('aria-label') || '').trim(), whole: r.width > 0 && r.left >= q.left - 0.5 && r.right <= q.right + 0.5 && r.left >= -0.5 && r.right <= innerWidth + 0.5, cut: x.scrollWidth > x.clientWidth + 1, top: top === x || x.contains(top) || !!top?.closest('[data-stop-mirror]') } }) })()`)
+      const bar = await p.evaluate(`(() => { const b = document.querySelector('.shell-row .shell-edit'); if (!b) return null; const q = b.getBoundingClientRect(); return [...b.querySelectorAll('button')].map((x) => { const r = x.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { words: (x.textContent || x.getAttribute('aria-label') || '').trim(), whole: r.width > 0 && r.left >= q.left - 0.5 && r.right <= q.right + 0.5 && r.left >= -0.5 && r.right <= innerWidth + 0.5, cut: x.scrollWidth > x.clientWidth + 1, top: top === x || x.contains(top) } }) })()`)
       if (!bar || bar.length < 4) { red(`${at}: the edit bar has ${bar ? bar.length : 'no'} buttons`); continue }
       for (const b of bar) if (!b.whole || b.cut || !b.top) red(`${at}: the edit bar's "${b.words}" is ${!b.whole ? 'not whole inside the bar' : b.cut ? 'cut short' : 'covered'}`)
       const add = await p.evaluate('window.__be.add()')

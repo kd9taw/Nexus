@@ -1,24 +1,21 @@
-// STOP TX ABOVE EVERY OVERLAY, in real Chrome: `scripts/browser-probe --desktop stopabove`.
+// STOP TX AND THE OVERLAYS OVER IT, in real Chrome: `scripts/browser-probe --desktop stopabove`.
 //
-// The operator's ruling, "always clickable on top": Stop TX and the docks' stop controls stand above every overlay
-// and stay clickable, a click on them stops, and the overlay stays open (components/StopLayer.tsx). jsdom cannot
-// stack or hit-test, so this is where the click itself is proved. The page is probe/stopabove.html: the real TopBar
-// as the Logbook gives it, inside the real `.app`, with the real StopLayer and one overlay over it (src/probe/
-// stopabove.tsx). For every overlay kind — a ui/Dialog, a ConfirmHost question, the prompt to log, the launch radio
-// picker, an aria-modal Logbook scrim, and the band pill's menu (opened with a real click, and drawn over Stop TX
-// at xs) — at 700×800 (xs) and 2560×1440 (xl), it asserts:
-//   1. STOP TX IS ON TOP WHERE IT IS DRAWN: on a 5 × 3 grid across the button, the topmost thing at some point is
-//      Stop TX or its mirror in the stop layer, and the mirror (when there is one) stands exactly where the button
-//      does, to the pixel — Stop TX does not move, and it is where it was before the overlay opened;
-//   2. ONE REAL CLICK THERE STOPS ONCE: halts +1;
-//   3. THE OVERLAY STAYS OPEN, and the keyboard stays where it was (in the dialog, for the ones that had it) — for a
-//      press on a mirror. A menu that does not cover Stop TX (the band pill's at xl) leaves it no mirror: that click
-//      is Stop TX's own, and the menu closes and lets it through.
-//   4. THE MIRROR IS A SECOND STOP TX AND IS HELD TO IT: one TAP stops once too; no node of the mirror is exposed in
-//      Chrome's accessibility tree; and it follows its button before the next frame (disabled at once, enabled again
-//      at once, gone at once when the button goes behind [hidden]).
-// THE CONTROL, run at every case where a mirror took the click: the same page with the stop layer taken away (`.stop-layer { display: none }`).
-// The same click must stop NOTHING; if it stops, the check cannot fail and the probe says so instead of passing.
+// The operator's ruling: nothing shows Stop TX through a menu or a dialog. An overlay open over Stop TX covers it, like
+// any other control; the operator closes it (Esc, or its own way) and Stop TX is there again. jsdom cannot stack or
+// hit-test, so this is where both halves are proved. The page is probe/stopabove.html: the real TopBar as the Logbook
+// gives it, inside the real `.app`, with one overlay over it (src/probe/stopabove.tsx). For every overlay kind — a
+// ui/Dialog, a ConfirmHost question, the prompt to log, the launch radio picker, an aria-modal Logbook scrim, the band
+// pill's menu and the NOW panel (each opened with a real click) — at every size below, it asserts:
+//   1. WITH NOTHING OPEN, STOP TX IS ON TOP AND STOPS: its centre and every point of a 5 × 3 grid across it are Stop TX,
+//      topmost, and one real click there stops once;
+//   2. AN OVERLAY THAT COVERS THE WINDOW (every kind but the two menus) COVERS STOP TX: no point of that grid is Stop TX,
+//      and a real click at its centre stops nothing. While a menu is open nothing is asserted about Stop TX;
+//   3. STOP TX DOES NOT MOVE: its box with the overlay open is its box with nothing open;
+//   4. CLOSED, IT IS GONE AND STOP TX IS BACK: the overlay closed its own way is no longer drawn, and Stop TX is on top
+//      at its centre and every grid point again, where it was, and one real click there stops once.
+// THE CONTROLS, at the ui/Dialog case of each size: Stop TX lifted above the overlay (the shape of the show-through
+// this ruling removed) must come back as drawn through by check 2; and a plain box planted over Stop TX after the
+// close must come back red by check 4. If either reads clear, the check cannot fail and the probe says so.
 //
 // THE FILLED IOTA BOX, in the two log forms that have no box of their own: the prompt to log (`overlay=logconfirm`,
 // opened with its box filled) and the log strip (`overlay=strip`, a call typed with real key input), each with the
@@ -71,8 +68,26 @@ const OVERLAYS = [
   // The global bar's folded NOW chips, opened from its Now button: a panel under the bar, over the row.
   ['nowpanel', `document.querySelector('.shell-now-panel') != null`],
 ]
-const NO_LAYER = '.stop-layer { display: none !important }'
 const STOP = '.shell-row .op-btn.stop'
+/** Check 2's control: Stop TX lifted above every overlay and taking presses through a locked page. */
+const LIFT = `${STOP} { position: relative !important; z-index: 2147483600 !important; pointer-events: auto !important }`
+/** Check 4's control: a plain box over Stop TX after the overlay has closed. */
+const PLANT = `(() => {
+  const b = document.querySelector(${JSON.stringify(STOP)}).getBoundingClientRect()
+  const d = document.createElement('div')
+  d.className = 'probe-plant'
+  Object.assign(d.style, { position: 'fixed', left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px', zIndex: '2147483600', background: 'transparent' })
+  document.body.appendChild(d)
+  return 1
+})()`
+/** How each overlay is closed, its own way: Esc, or a press on one of its own controls (null: Esc). */
+const CLOSE = {
+  logconfirm: '.logconfirm-discard',
+  radiopicker: '.radio-picker-btn',
+  scrim: '.logconfirm-backdrop',
+}
+/** The overlays that may stand beside Stop TX rather than over it: nothing is asserted about Stop TX while one is open. */
+const MENUS = new Set(['bandmenu', 'nowpanel'])
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const BOX = `(() => {
@@ -81,21 +96,21 @@ const BOX = `(() => {
   const q = b.getBoundingClientRect()
   return [q.left, q.top, q.width, q.height].map((v) => Math.round(v * 10) / 10)
 })()`
-/** A point of Stop TX where it, or its mirror, is the topmost thing; and the mirror's box. */
+/** Stop TX's centre and a 5 × 3 grid across it: how many of those points it is the topmost thing at, and what is
+ *  topmost at the first point it is not. */
 const ON_TOP = `(() => {
   const b = document.querySelector(${JSON.stringify(STOP)})
   if (!b) return null
   const q = b.getBoundingClientRect()
-  const m = document.querySelector('.stop-layer [data-stop-mirror]')
-  const mq = m?.getBoundingClientRect()
-  let point = null, onTop = null
-  for (let j = 1; j <= 3 && !point; j++) for (let i = 1; i <= 5 && !point; i++) {
-    const x = q.left + (q.width * i) / 6, y = q.top + (q.height * j) / 4
+  const pts = [[q.left + q.width / 2, q.top + q.height / 2]]
+  for (let j = 1; j <= 3; j++) for (let i = 1; i <= 5; i++) pts.push([q.left + (q.width * i) / 6, q.top + (q.height * j) / 4])
+  let own = 0, onTop = null
+  for (const [x, y] of pts) {
     const t = document.elementFromPoint(x, y)
-    if (t && (t === b || b.contains(t) || (m && (t === m || m.contains(t))))) point = [x, y]
-    else if (!onTop) onTop = t ? (t.className || t.tagName) : null
+    if (t && (t === b || b.contains(t))) own++
+    else if (!onTop) onTop = t ? String(t.className || t.tagName) : null
   }
-  return { point, onTop, mirror: mq ? [mq.left, mq.top, mq.width, mq.height].map((v) => Math.round(v * 10) / 10) : null }
+  return { own, of: pts.length, centre: pts[0], onTop }
 })()`
 
 const cacheDir = await mkdtemp(join(tmpdir(), 'nexus-stopabove-probe-'))
@@ -107,7 +122,7 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function run([win], [overlay, isOpen], control) {
+async function run([win], [overlay, isOpen], control = null) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (method, params) => browser.call(method, params, sessionId)
@@ -141,12 +156,23 @@ async function run([win], [overlay, isOpen], control) {
     await call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
   }
+  const halts = () => evaluate('window.__probeHalts()')
+  /** One real click at Stop TX's centre: how many stops it made. */
+  const clickStop = async (top) => {
+    const before = await halts()
+    await click(top.centre)
+    await sleep(400)
+    return (await halts()) - before
+  }
+  const style = (css) => evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
   try {
     await call('Emulation.setDeviceMetricsOverride', metrics(win))
-    // The box Stop TX has with no overlay at all: the overlay must not move it.
+    // CHECK 1, and the box Stop TX has with nothing open: the overlay must not move it.
     await call('Page.navigate', { url: `${origin}/probe/stopabove.html?${LANG_Q}overlay=none` })
     if (!(await until(`document.documentElement.getAttribute('data-viewport') && ${BOX}`))) return { error: 'the page never drew Stop TX' }
     const bare = await settled()
+    const bareTop = await evaluate(ON_TOP)
+    const bareHalts = await clickStop(bareTop)
     await call('Page.navigate', { url: `${origin}/probe/stopabove.html?${LANG_Q}overlay=${overlay}` })
     if (!(await until(`document.documentElement.getAttribute('data-viewport') && ${BOX}`))) return { error: 'the page never drew Stop TX' }
     const vp = await evaluate(`document.documentElement.getAttribute('data-viewport')`)
@@ -175,65 +201,42 @@ async function run([win], [overlay, isOpen], control) {
       await click(at)
     }
     if (!(await until(isOpen, 30))) return { vp, error: 'the overlay never opened' }
-    if (control) await evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(NO_LAYER)}; document.head.appendChild(s); return 1 })()`)
+    if (control === 'lift') await style(LIFT)
     const box = await settled()
-    const top = await evaluate(ON_TOP)
-    const focusBefore = await evaluate(`document.activeElement ? (document.activeElement.className || document.activeElement.tagName) : null`)
-    // A covered button is clicked at its centre, so a red also says what that click did.
-    const point = top.point ?? [box[0] + box[2] / 2, box[1] + box[3] / 2]
-    const before = await evaluate('window.__probeHalts()')
-    await click(point)
-    await sleep(400)
-    const out = {
-      vp,
-      bare,
-      box,
-      ...top,
-      reach: top.point != null,
-      point: point.map(Math.round),
-      halts: (await evaluate('window.__probeHalts()')) - before,
-      stillOpen: await evaluate(isOpen),
-      focusBefore,
-      focusAfter: await evaluate(`document.activeElement ? (document.activeElement.className || document.activeElement.tagName) : null`),
+    // CHECK 2: open, what is on top where Stop TX is drawn, and what a click there does.
+    const open = await evaluate(ON_TOP)
+    const openHalts = MENUS.has(overlay) ? null : await clickStop(open)
+    // CHECK 4: closed its own way. A click on a covering overlay may already have closed it (a Radix dialog's press
+    // outside does); closing an overlay that is gone is a no-op.
+    if (await evaluate(isOpen).catch(() => false)) {
+      const sel = CLOSE[overlay]
+      if (sel) {
+        const at = await standing(sel)
+        if (at) await click(at)
+      } else {
+        await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+        await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      }
     }
-    if (control || !top.mirror) return out
-    // THE MIRROR IS A SECOND STOP TX, so three more things, on the mirror the click just used:
-    // (a) one TAP is one stop, as one click was;
-    const tapBefore = await evaluate('window.__probeHalts()')
-    await call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
-    await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point[0], y: point[1] }] })
-    await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await sleep(400)
-    out.tapHalts = (await evaluate('window.__probeHalts()')) - tapBefore
-    await call('Emulation.setTouchEmulationEnabled', { enabled: false })
-    // (b) screen readers see no second Stop TX: no exposed node of the accessibility tree is the mirror or inside it;
-    await call('Accessibility.enable', {})
-    const { nodes } = await call('Accessibility.getFullAXTree', {})
-    const { result } = await call('Runtime.evaluate', { expression: `document.querySelector('.stop-layer')` })
-    const { node } = await call('DOM.describeNode', { objectId: result.objectId, depth: -1 })
-    const inLayer = new Set()
-    const walk = (n) => { inLayer.add(n.backendNodeId); for (const c of n.children ?? []) walk(c) }
-    walk(node)
-    out.mirrorExposed = nodes.filter((n) => !n.ignored && inLayer.has(n.backendDOMNodeId)).length
-    // (c) the mirror follows its button before the next frame: disabled, it is disabled; behind [hidden], it is gone.
-    out.follows = await evaluate(`(async () => {
-      const b = document.querySelector(${JSON.stringify(STOP)})
-      const mirror = () => document.querySelector('.stop-layer [data-stop-mirror]')
-      b.disabled = true
-      await Promise.resolve()
-      const disabled = mirror()?.disabled === true
-      b.disabled = false
-      await Promise.resolve()
-      const enabled = mirror()?.disabled === false
-      b.closest('.app').hidden = true
-      await Promise.resolve()
-      return { disabled, enabled, goneHidden: mirror() == null }
-    })()`)
-    return out
+    let closed = false
+    for (let i = 0; i < 30 && !closed; i++) {
+      await sleep(100)
+      closed = !(await evaluate(isOpen).catch(() => true))
+    }
+    if (control === 'plant') await evaluate(PLANT)
+    const after = await settled()
+    const afterTop = await evaluate(ON_TOP)
+    const afterHalts = await clickStop(afterTop)
+    return { vp, bare, bareTop, bareHalts, box, open, openHalts, closed, after, afterTop, afterHalts }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
 }
+
+/** Check 2's reds: an overlay that covers the window drew Stop TX through it. */
+const drawnThrough = (r) => r.open.own > 0 || r.openHalts !== 0
+/** Check 4's reds: Stop TX not wholly on top, or not stopping once, after the close. */
+const notBack = (r) => r.afterTop.own !== r.afterTop.of || r.afterHalts !== 1
 
 const same = (a, b) => a && b && a.every((v, i) => Math.abs(v - b[i]) <= 1)
 
@@ -581,7 +584,7 @@ try {
   for (const size of SIZES) {
     for (const ov of OVERLAYS) {
       const tag = `${size[0].name} ${ov[0]}`
-      const r = await run(size, ov, false)
+      const r = await run(size, ov)
       console.log(`stopabove-probe: ${tag}: ${JSON.stringify(r)}`)
       if (r.skipped) { skippedNow.push(size[0].name); continue }
       if (r.error) {
@@ -592,32 +595,30 @@ try {
       ran += 1
       const red = []
       if (r.vp !== size[1]) red.push(`the window came out ${r.vp}, not ${size[1]}`)
-      if (!r.reach) red.push(`Stop TX is not on top anywhere (${r.onTop} is)`)
+      if (r.bareTop.own !== r.bareTop.of) red.push(`with nothing open Stop TX is on top at ${r.bareTop.own} of ${r.bareTop.of} points (${r.bareTop.onTop} is)`)
+      if (r.bareHalts !== 1) red.push(`with nothing open one click on Stop TX stopped ${r.bareHalts} times, not once`)
+      if (!MENUS.has(ov[0]) && drawnThrough(r)) red.push(`Stop TX is drawn through the overlay: on top at ${r.open.own} of ${r.open.of} points, and a click there stopped ${r.openHalts} times`)
       if (!same(r.box, r.bare)) red.push(`Stop TX moved with the overlay open: ${r.bare} → ${r.box}`)
-      if (r.mirror && !same(r.mirror, r.box)) red.push(`the mirror is not where Stop TX is: ${r.mirror} vs ${r.box}`)
-      if (r.halts !== 1) red.push(`one click on Stop TX stopped ${r.halts} times, not once`)
-      // A press on the mirror leaves the overlay and the keyboard alone. A menu that does not cover Stop TX gets no
-      // mirror: the click is Stop TX's own, and the menu closes and lets it through (MenuParts.tsx), as it should.
-      if (r.mirror && !r.stillOpen) red.push('the overlay closed')
-      if (r.mirror && r.focusAfter !== r.focusBefore) red.push(`the keyboard moved: ${r.focusBefore} → ${r.focusAfter}`)
-      if (!r.mirror && ov[0] !== 'bandmenu' && ov[0] !== 'nowpanel') red.push('no mirror under an overlay that covers the window')
-      if (r.mirror) {
-        if (r.tapHalts !== 1) red.push(`one tap on the mirror stopped ${r.tapHalts} times, not once`)
-        if (r.mirrorExposed !== 0) red.push(`${r.mirrorExposed} node(s) of the mirror are exposed to screen readers`)
-        if (!r.follows?.disabled || !r.follows?.enabled) red.push(`the mirror did not follow its button's disabled state at once (${JSON.stringify(r.follows)})`)
-        if (!r.follows?.goneHidden) red.push('the mirror outlived its button behind [hidden]')
-      }
+      if (!r.closed) red.push('the overlay did not close its own way')
+      if (!same(r.after, r.bare)) red.push(`Stop TX is not where it was after the close: ${r.bare} → ${r.after}`)
+      if (notBack(r)) red.push(`after the close Stop TX is on top at ${r.afterTop.own} of ${r.afterTop.of} points (${r.afterTop.onTop} is), and one click stopped ${r.afterHalts} times`)
       if (red.length) {
         console.error(`stopabove-probe: RED at ${tag} — ${red.join('; ')}`)
         code = code || 1
         continue
       }
-      // A menu that does not cover Stop TX gave the click to Stop TX itself, which no stop layer is in the way of.
-      if (!r.mirror) continue
-      const c = await run(size, ov, true)
-      console.log(`stopabove-probe: CONTROL ${tag}: ${JSON.stringify(c)}`)
-      if (c.error || c.halts !== 0) {
-        console.error(`stopabove-probe: CONTROL FAILED at ${tag} — with the stop layer taken away the click still stopped (${c.error ?? `halts ${c.halts}`}); the check cannot fail`)
+      if (ov[0] !== 'dialog') continue
+      // THE CONTROLS, at the dialog case: each must trip its check.
+      const lift = await run(size, ov, 'lift')
+      console.log(`stopabove-probe: CONTROL lift ${tag}: ${JSON.stringify(lift)}`)
+      if (lift.error || !drawnThrough(lift)) {
+        console.error(`stopabove-probe: CONTROL FAILED at ${tag} — Stop TX lifted above the dialog still read as covered (${lift.error ?? 'not drawn through'}); the check cannot fail`)
+        code = code || 1
+      }
+      const plant = await run(size, ov, 'plant')
+      console.log(`stopabove-probe: CONTROL plant ${tag}: ${JSON.stringify(plant)}`)
+      if (plant.error || !notBack(plant)) {
+        console.error(`stopabove-probe: CONTROL FAILED at ${tag} — a box planted over Stop TX after the close still read as on top and stopping (${plant.error ?? 'clear'}); the check cannot fail`)
         code = code || 1
       }
     }
@@ -630,7 +631,7 @@ try {
     console.error('stopabove-probe: no case ran')
     code = code || 1
   }
-  if (code === 0) console.log(`stopabove-probe: PASS — ${ran} cases: with ${OVERLAYS.map(([o]) => o).join(', ')} open, Stop TX is on top where it is drawn, unmoved, one real click and one tap each stop once, the mirror is unseen by screen readers and follows its button at once, the overlay stays open and the keyboard stays where it was, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')}; each control (no stop layer) caught. The filled IOTA box of the prompt to log and of the log strip at ${IOTA_SIZES.map((s) => `${s.name} ${Math.round(s.zoom * 100)}%`).join(', ')}: filled, its long group name whole and covering nothing, the source shown, no sideways scroll (the page none; the prompt none at all; the strip no more than without the box), Log in the window and on top; each unwrapped-name control caught. The prompt to log's Prop mode at ${PROPMODE_SIZES.map(propAt).join('; ')}: the whole row, wide enough for its longest name, no sideways scroll, Log and Discard in view as it opens, Log in the window and on top. The island picker beside it, with a 200-character island picked: Log, Stop TX and every other control in the window and no narrower than without the picker, no sideways scroll added, the picker inside its form, on top, at least 6em wide and titled; each uncontained-picker control caught`)
+  if (code === 0) console.log(`stopabove-probe: PASS — ${ran} cases: with nothing open Stop TX is on top at its centre and every grid point and one real click stops once; with ${OVERLAYS.filter(([o]) => !MENUS.has(o)).map(([o]) => o).join(', ')} open it is covered (on top nowhere, a click there stops nothing); with ${[...MENUS].join(' or ')} open nothing is asserted about it; it never moves; each overlay closes its own way and Stop TX is back on top, where it was, and stops once on one click; at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(', ')}; each control (Stop TX lifted through the dialog; a box planted over it after the close) caught. The filled IOTA box of the prompt to log and of the log strip at ${IOTA_SIZES.map((s) => `${s.name} ${Math.round(s.zoom * 100)}%`).join(', ')}: filled, its long group name whole and covering nothing, the source shown, no sideways scroll (the page none; the prompt none at all; the strip no more than without the box), Log in the window and on top; each unwrapped-name control caught. The prompt to log's Prop mode at ${PROPMODE_SIZES.map(propAt).join('; ')}: the whole row, wide enough for its longest name, no sideways scroll, Log and Discard in view as it opens, Log in the window and on top. The island picker beside it, with a 200-character island picked: Log, Stop TX and every other control in the window and no narrower than without the picker, no sideways scroll added, the picker inside its form, on top, at least 6em wide and titled; each uncontained-picker control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

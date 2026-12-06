@@ -129,6 +129,7 @@ import { stageRadio } from './features/selfFed/radio'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markWelcomeSeen } from './shell/welcomeRule'
+import { OSN_JOIN } from './shell/osnRule'
 import { welcomeChanges } from './shell/welcomeChanges'
 import { StationList, type StationFilter } from './components/StationList'
 import { TempoFrame } from './components/TempoFrame'
@@ -191,6 +192,7 @@ import {
   testCat,
   setOperatingMode,
   workSpot,
+  osnBandClick,
   getLicensedBandPlan,
   getPskState,
   pskSetMode,
@@ -1926,6 +1928,7 @@ function App() {
       const kind =
         a.mode === 'CW' ? 'cw' : a.mode === 'Phone' ? 'phone' : ('digital' as const)
       if (a.freqMhz) {
+        osnBandClick(a.call, a.band, workTier(a) ?? a.mode, 'pounce', a.rule ?? '')
         workSpot(kind as 'digital' | 'phone' | 'cw', a.freqMhz, a.band, a.call)
           .then((snap) => setSnap(snap))
           .catch(() => pushToast(t('shell.pounce.qsy.failed', { call: a.call }), 'error'))
@@ -2890,7 +2893,19 @@ function App() {
     (s: SpotRow) => {
       // `spotNeed` forwards the SPECIFIC digital submode (FT4/FT8) so handleWorkNeeded's
       // tier-switch guard fires — else clicking an FT4 spot QSYs but leaves the decoder on FT8.
-      handleWorkNeeded(spotNeed(s))
+      const need = spotNeed(s)
+      // The trial's band-change record: every row of the Spots list is a cluster/RBN spot.
+      osnBandClick(s.call, s.band, workTier(need) ?? need.mode, 'spots', 'cluster')
+      handleWorkNeeded(need)
+    },
+    [handleWorkNeeded],
+  )
+  // A Work from the Needed board itself: the trial's band-change record names the rule that put
+  // the row there. Kept apart from `handleWorkNeeded`, which the map, Spots and hunt paths share.
+  const handleWorkNeededRow = useCallback(
+    (alert: NeedAlert) => {
+      osnBandClick(alert.call, alert.band, workTier(alert) ?? alert.mode, 'needed', alert.rule ?? '')
+      return handleWorkNeeded(alert)
     },
     [handleWorkNeeded],
   )
@@ -3202,6 +3217,14 @@ function App() {
   // FT's Alt+R / Ctrl+R (WSJT-X: Tx4 to RR73 / RRR) save the one setting Tx4's RRR/RR73 follows, the field Settings sets.
   const handleSetPreferRrr = useCallback(async (on: boolean) => {
     const saved = await withErrorToast(() => patchSettings(() => ({ preferRrr: on })), t('settings.save.failed'))
+    if (saved) setSettings(await getSettings())
+  }, [])
+
+  // The Open Spotting Network step's yes (shell/osnRule.ts): both settings on, saved over the settings
+  // as the backend holds them (the patch seam), then read back. Only its Continue with the box ticked
+  // calls this; a failed save says so, and both stay off.
+  const joinOsn = useCallback(async () => {
+    const saved = await withErrorToast(() => patchSettings(() => ({ ...OSN_JOIN, osn: { ...OSN_JOIN.osn } })), t('settings.save.failed'))
     if (saved) setSettings(await getSettings())
   }, [])
 
@@ -3688,7 +3711,7 @@ function App() {
     myGrid: snap.mygrid,
     onQsy: qsyToNeed,
     onSelect: handleSelect,
-    onWork: handleWorkNeeded,
+    onWork: handleWorkNeededRow,
     onPoint:
       ((settings?.rotatorModel ?? 0) > 0 || settings?.rotatorHost?.trim())
         ? handlePointAntenna
@@ -4641,6 +4664,7 @@ function App() {
         }),
         onChooseTheme: () => openSettingsAt('theme'),
         onChooseLayout: () => openSettingsAt('workspace'),
+        osn: { onJoin: () => void joinOsn(), held: showWizard || showGuide || showWalk },
       }}
       top={
         <>

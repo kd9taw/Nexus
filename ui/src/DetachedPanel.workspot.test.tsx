@@ -82,6 +82,8 @@ vi.mock('./api', () => ({
   workSpot: vi.fn(() => Promise.resolve(null)),
   setFrequency: vi.fn(() => Promise.resolve(null)),
   setHuntTarget: vi.fn(() => Promise.resolve(null)),
+  // A Work from the map also tells the Open Spotting Network trial (fire-and-forget).
+  osnBandClick: vi.fn(),
   // The dashboard bar's Stay behind toggle asks once on mount; not offered here.
   getWindowBehind: vi.fn(() => Promise.resolve({ supported: false, on: false })),
   setWindowBehind: vi.fn(() => Promise.resolve({ supported: false, on: false })),

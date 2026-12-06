@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+//
+// SETTINGS ▸ APP ▸ OPEN SPOTTING NETWORK (components/OsnSettings.tsx): two switches, each on its
+// own; the outbox is the file, byte for byte, as the station reads it (src-tauri osn.rs tests that the
+// station's read IS the file); "Delete unsent records" removes it; the status line (in both clocks), the count and
+// the credit line come from the station.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { EN } from '../i18n'
+import { zonePair } from '../features/zoneTime'
+import type { OsnSettings, OsnView } from '../types'
+
+// Two records as the outbox holds them: one JSON line each, with a trailing newline, characters a
+// careless renderer would change (quotes, a slash, an accented letter, two spaces) and a blank-free end.
+const FILE =
+  '{"v":1,"kind":"call","call":"Q0TEST","dx":"K1ABC/P","t":1796400000,"note":"a  b é"}\n' +
+  '{"v":1,"kind":"qsy","call":"Q0TEST","dx":"JA1XYZ","surface":"needed","rule":"nearRx","t":1796400060}\n'
+// 1796392920 is 14:02 UTC.
+let view: OsnView = { status: 'Last sent 14:02 UTC', statusAt: 1796392920, countedSent: 1234, outbox: FILE }
+const deleted = vi.fn(async () => (view = { ...view, outbox: '' }))
+vi.mock('../api', () => ({
+  getOsnView: vi.fn(async () => view),
+  getOsnScores: vi.fn(async () => ({ scores: [], attribution: 'Data from PSK Reporter.' })),
+  deleteOsnUnsent: () => deleted(),
+  getOsnStationPreview: vi.fn(async () => station),
+}))
+let station: string | null = null
+
+import { OsnSettingsSection } from './OsnSettings'
+
+afterEach(cleanup)
+
+async function mount(value: OsnSettings | undefined = undefined, onChange = vi.fn()) {
+  const out = render(<OsnSettingsSection value={value} onChange={onChange} />)
+  await act(async () => {})
+  return { ...out, onChange }
+}
+const sw = (name: string) => screen.getByRole('switch', { name })
+
+describe('Settings ▸ Open Spotting Network', () => {
+  it('shows the outbox exactly as the file is', async () => {
+    const { container } = await mount()
+    const box = container.querySelector('pre.osn-outbox') as HTMLElement
+    expect(box.textContent).toBe(FILE)
+    expect(box.innerHTML).not.toMatch(/<(?!\/?pre)/) // text only, no markup inside
+  })
+
+  it('the two switches are separate, both off when absent, and each changes only itself', async () => {
+    const { onChange } = await mount(undefined)
+    const take = sw(EN['osn.settings.takePart.label'])
+    const show = sw(EN['osn.settings.showScores.label'])
+    expect([take.getAttribute('aria-checked'), show.getAttribute('aria-checked')]).toEqual(['false', 'false'])
+    fireEvent.click(take)
+    expect(onChange).toHaveBeenLastCalledWith({ takePart: true, showScores: false })
+    cleanup()
+    const again = await mount({ takePart: true, showScores: false })
+    fireEvent.click(sw(EN['osn.settings.showScores.label']))
+    expect(again.onChange).toHaveBeenLastCalledWith({ takePart: true, showScores: true })
+  })
+
+  it('says the status line in both clocks, how many records are sent, and the reply’s credit line', async () => {
+    await mount()
+    // The time in both clocks, as the rest of Nexus gives one.
+    expect(screen.getByRole('status').textContent).toBe(`Last sent ${zonePair(1796392920)}`)
+    expect(screen.getByRole('status').textContent).toMatch(/^Last sent 14:02 UTC · \d\d:\d\d local/)
+    // A plain running count: there is no limit.
+    expect(screen.getByText('Records sent: 1,234')).toBeTruthy()
+    expect(screen.getByText('Data from PSK Reporter.')).toBeTruthy()
+  })
+
+  it('station details are shown read-only from the Station settings, with the way there, and no field to type in', async () => {
+    const open = vi.fn()
+    station = '{"v":1,"call":"Q0TEST","power":100}'
+    const { container } = render(<OsnSettingsSection value={undefined} onChange={() => {}} onOpenStation={open} />)
+    await act(async () => {})
+    expect(screen.getByText(station)).toBeTruthy()
+    expect(container.querySelectorAll('input, textarea, select')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: EN['osn.settings.station.open'] }))
+    expect(open).toHaveBeenCalledTimes(1)
+    cleanup()
+    station = null
+    await mount()
+    expect(screen.getByText(EN['osn.settings.station.none'])).toBeTruthy()
+  })
+
+  it('Delete unsent records removes the file, and the box says nothing is waiting', async () => {
+    const { container } = await mount()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: EN['osn.settings.delete'] })))
+    expect(deleted).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('pre.osn-outbox')).toBeNull()
+    expect(screen.getByText(EN['osn.settings.outbox.empty'])).toBeTruthy()
+    expect((screen.getByRole('button', { name: EN['osn.settings.delete'] }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})

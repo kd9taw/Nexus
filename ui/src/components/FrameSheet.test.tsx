@@ -18,7 +18,7 @@ import { BandActivityWidget, RxFrequencyWidget, WaterfallWidget } from '../featu
 import { FtFrameProvider } from '../features/widgets/ft/ftFrame'
 import { FULL_FEEDS, FULL_FT, FULL_LENT, resetWidgetStores } from '../features/widgets/widgets.testkit'
 import { TX_SURFACES } from '../features/txSurfaces'
-import { STOP_CONTROL } from './StopLayer'
+import { STOP_CONTROL } from './stopControl'
 import { widgetById } from '../features/widgets/registry'
 import type { BoardSettings } from '../features/boards/boardSchema'
 

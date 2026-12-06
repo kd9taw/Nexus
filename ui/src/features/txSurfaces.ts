@@ -1,6 +1,6 @@
 // THE WINDOW'S TRANSMIT SURFACES, which nothing drawn over the cockpit may cover: the call card
 // (CallCard.tsx) and the pop-up column (Toasts.tsx, features/toastRoom.ts) keep off them.
-import { STOP_CONTROL } from '../components/StopLayer'
+import { STOP_CONTROL } from '../components/stopControl'
 
 /** The transmit surfaces by their classes: the TX strip under each cockpit's scope, the TX dock and its keep row,
  *  FT's QSO strip, SSTV's pinned transmit bar, the top bar's cluster and any Stop button. `TX_AVOID` below adds every
@@ -19,7 +19,7 @@ export const TX_SURFACES = '.cockpit-txstrip, .cockpit-txdock, .cockpit-txdock-k
  *  every row of a folded dock: the other rows then scroll with the panes, and keeping off them would leave a
  *  pop-up no room at the end of the scroll.
  *
- *  EVERY STOP CONTROL BY ITS MARKER (StopLayer.tsx `STOP_CONTROL`, the one place the selector is written:
+ *  EVERY STOP CONTROL BY ITS MARKER (stopControl.ts `STOP_CONTROL`, the one place the selector is written:
  *  Stop TX wherever it is drawn, the docks' Esc/Stop, RTTY's sequencer Abort, SSTV's Stop), wherever it sits. A RULE, not a list of the rows
  *  stops happen to sit in: RTTY's Abort stands in a dock row outside the keep row, and folded that row
  *  scrolls with the panes under no other surface here, so a pop-up stood over Abort. A stop added anywhere

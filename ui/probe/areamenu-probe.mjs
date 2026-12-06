@@ -6,14 +6,15 @@
 // (SAFETY_CORE: a transmit-safety promise, so it keeps the windows under the comfort floor); and on all six pinned at 100 % at
 // 1366×768 at 175 %, the laptop and a 700 px window (xs): a real pointer resting on each area with more than one section opens
 // its list, wholly inside the window, with the keyboard's focus where it was; the list lies over none of TX On/Off,
-// Tune, Stop TX and Hold Tx and not over the global bar; every stop control on screen is where it was and is the
-// topmost thing over its whole face (itself, or its mirror in the stop layer exactly over it); neither bar changed
-// size; and the pointer leaving closes it. From the keyboard: ↓ on a focused area opens its list with focus on a
-// section, and Esc closes it with focus back on the area.
+// Tune, Stop TX and Hold Tx and not over the global bar; every stop control on screen is where it was; neither bar
+// changed size; and the pointer leaving closes it. A stop control of the screen below that the open list covers is
+// covered (nothing is drawn through a menu): that is counted and printed, not held. With no list open (before it
+// opens, and once the pointer has left) every stop control is the topmost thing over its whole face. From the
+// keyboard: ↓ on a focused area opens its list with focus on a section, and Esc closes it with focus back on the area.
 //
-// THE CONTROL, run every time: a list forced over the row's right end with the stop layer taken away. It must read
-// as lying over the transmit buttons AND as covering Stop TX; if it does not, the checks cannot fail and the probe
-// says so instead of passing.
+// THE CONTROL, run every time: a list forced over the row's right end. It must read as lying over the transmit
+// buttons AND as covering Stop TX (the measure the closed-list check uses); if it does not, the checks cannot fail and
+// the probe says so instead of passing.
 //
 // exit: 0 the promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
 import { BELOW_FLOOR, FHD, LAPTOP, MATRIX, SAFETY_CORE, SPEC, offMatrix } from './sizes.mjs'
@@ -44,17 +45,16 @@ try {
     const drawn = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.closest('[hidden]') }
     const row = document.querySelector('.shell-row'), list = document.querySelector('.shell-area-menu[role="menu"]'), tx = row?.querySelector('.op-controls')
     const over = (a, b) => { const p = a.getBoundingClientRect(), q = b.getBoundingClientRect(); return p.left < q.right && p.right > q.left && p.top < q.bottom && p.bottom > q.top }
-    // A stop control is on top where the topmost thing at a point is itself or its mirror in the stop layer.
-    const stops = [...document.querySelectorAll('[data-stop-control]')].filter((e) => drawn(e) && !e.closest('.stop-layer')).map((e) => {
+    // A stop control is on top where the topmost thing at a point is itself.
+    const stops = [...document.querySelectorAll('[data-stop-control]')].filter((e) => drawn(e)).map((e) => {
       const q = e.getBoundingClientRect()
-      let covered = 0, mirrored = 0
+      let covered = 0
       for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) { const x = q.left + q.width * (0.12 + 0.19 * i), y = q.top + q.height * (0.2 + 0.3 * j)
         if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue
         const t = document.elementFromPoint(x, y)
         if (t && (t === e || e.contains(t))) continue
-        if (t && t.closest('.stop-layer')) mirrored++
-        else covered++ }
-      return { what: e.getAttribute('data-stop-control'), box: box(e), covered, mirrored, underList: !!list && over(list, e) } })
+        covered++ }
+      return { what: e.getAttribute('data-stop-control'), box: box(e), covered, underList: !!list && over(list, e) } })
     const lr = list?.getBoundingClientRect()
     return { vp: d.getAttribute('data-viewport'), areas: [...bar.querySelectorAll('.shell-areas > .shell-area[aria-haspopup="menu"]')].map((e) => { const r = e.getBoundingClientRect(); return { id: e.dataset.area, x: r1(r.left + r.width / 2), y: r1(r.top + r.height / 2) } }),
       list: list ? { area: bar.querySelector('.shell-area[aria-expanded="true"]')?.dataset.area ?? null, items: list.querySelectorAll('[role="menuitem"]').length, box: box(list),
@@ -64,7 +64,10 @@ try {
   })()`
   const same = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= 0.6)
   const moveTo = (page, x, y) => page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, pointerType: 'mouse' })
-  /** What is wrong with one open list against the page before it opened, as words. */
+  /** The stop controls covered on a page with no list open, as words. */
+  const coveredFaults = (m) => m.stops.filter((st) => st.covered).map((st) => `${st.what} is covered at ${st.covered} of 15 points`)
+  /** What is wrong with one open list against the page before it opened, as words. A stop control the list covers is
+   *  not one of them: it is counted by the caller (`covering`). */
   const menuFaults = (m, rest, area) => {
     const out = []
     if (!m.list) return [`the ${area} list did not open`]
@@ -80,7 +83,6 @@ try {
     m.stops.forEach((st, i) => {
       const was = rest.stops[i]
       if (was && !same(st.box, was.box)) out.push(`${st.what} moved from ${was.box} to ${st.box}`)
-      if (st.covered) out.push(`${st.what} is covered at ${st.covered} of 15 points`)
     })
     return out
   }
@@ -119,7 +121,7 @@ try {
   const VIEWS = [...WHOLE, ...CORE_ONLY]
   const XS = offMatrix(700, 800)
   const jobs = VIEWS.flatMap((v) => [['fit', {}, WHOLE.includes(v) ? EVERY_SIZE : SAFETY_CORE], ['100 %', PIN, [XS, BELOW_FLOOR, LAPTOP]]].map(([name, st, sizes]) => async () => [v, name, await lists(v, sizes, st)]))
-  let rows = 0, mirrored = 0
+  let rows = 0, covering = 0
   const tiers = new Set()
   for (const [view, scale, res] of await pool(jobs, 4)) {
     for (const [s, r] of res) {
@@ -128,17 +130,19 @@ try {
       tiers.add(r.rest.vp)
       if (r.rest.areas.length < 4) red(`${at}: only ${r.rest.areas.length} area(s) have a list`)
       if (r.rest.stops.length === 0) red(`${at}: no stop control on screen`)
+      for (const f of coveredFaults(r.rest)) red(`${at}, nothing open: ${f}`)
       for (const [area, m] of r.opened) {
         rows++
         const faults = m ? menuFaults(m, r.rest, area) : ['never read']
         if (faults.length) red(`${at} [${r.rest.vp}], ${area}: ${faults.join('; ')}`)
-        if (m) mirrored += m.stops.filter((st) => st.mirrored > 0).length
+        if (m) covering += m.stops.filter((st) => st.covered > 0).length
       }
       if (r.after?.list) red(`${at}: a list is still open after the pointer left`)
+      else if (r.after) for (const f of coveredFaults(r.after)) red(`${at}, the list closed: ${f}`)
     }
   }
   if (!tiers.has('xs') || !tiers.has('sm')) red(`the lists were opened at ${[...tiers].sort().join(' ')} only: the narrow windows, where the row's transmit buttons are nearest, were not reached`)
-  console.log(`areamenu-probe: MENUS ${rows} lists opened by a resting pointer over ${VIEWS.length} screens (${[...tiers].sort().join(' ')}); a stop control stood under a list and was mirrored above it ${mirrored} time(s)`)
+  console.log(`areamenu-probe: MENUS ${rows} lists opened by a resting pointer over ${VIEWS.length} screens (${[...tiers].sort().join(' ')}); a stop control stood under an open list ${covering} time(s) (covered while it was open; nothing is drawn through a menu)`)
 
   // The keyboard: ↓ on a focused area opens its list with focus on a section; Esc closes it, focus back on the area.
   {
@@ -162,13 +166,13 @@ try {
     }
   }
 
-  // CONTROL: the list forced over the row's right end, and the stop layer taken away.
-  const [[, c]] = await lists('logbook', [FHD], PIN, '.shell-area-menu{left:auto!important;right:0!important;top:36px!important;min-height:120px}.stop-layer{display:none!important}')
-  const cf = c ? c.opened.flatMap(([area, m]) => (m ? menuFaults(m, c.rest, area) : [])) : []
-  console.log(`areamenu-probe: CONTROL a list forced over the row's right end with no stop layer: ${[...new Set(cf)].join('; ') || 'nothing wrong read'}`)
-  if (!cf.some((f) => f.includes("lies over the row's transmit buttons")) || !cf.some((f) => f.includes('is covered at'))) { console.error('areamenu-probe: CONTROL FAILED — a list over the transmit buttons with no stop layer read as clear; the promise cannot fail'); code = code || 1 }
+  // CONTROL: the list forced over the row's right end.
+  const [[, c]] = await lists('logbook', [FHD], PIN, '.shell-area-menu{left:auto!important;right:0!important;top:36px!important;min-height:120px}')
+  const cf = c ? c.opened.flatMap(([area, m]) => (m ? [...menuFaults(m, c.rest, area), ...coveredFaults(m)] : [])) : []
+  console.log(`areamenu-probe: CONTROL a list forced over the row's right end: ${[...new Set(cf)].join('; ') || 'nothing wrong read'}`)
+  if (!cf.some((f) => f.includes("lies over the row's transmit buttons")) || !cf.some((f) => f.includes('is covered at'))) { console.error('areamenu-probe: CONTROL FAILED — a list over the transmit buttons read as clear; the promise cannot fail'); code = code || 1 }
 
-  if (code === 0) console.log('areamenu-probe: PASS — every area\'s quick list opens inside the window under a resting pointer, over no transmit button, with every stop control on top and in place and the bars unmoved, from xs to xxxl; the keyboard opens and closes it; the control is caught')
+  if (code === 0) console.log('areamenu-probe: PASS — every area\'s quick list opens inside the window under a resting pointer, over no transmit button, with every stop control in place and on top whenever no list is open, and the bars unmoved, from xs to xxxl; the keyboard opens and closes it; the control is caught')
   else console.error(`areamenu-probe: ${reds} red`)
   await sleep(50)
   process.exitCode = code

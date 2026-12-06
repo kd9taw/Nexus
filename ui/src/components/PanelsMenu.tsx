@@ -74,7 +74,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { t } from '../i18n'
 import type { PanelState } from '../features/panelState'
 import { useDashRailSwitch } from './dashRailSwitch'
-import { STOP_CONTROL } from './StopLayer'
+import { STOP_CONTROL } from './stopControl'
 
 export interface PanelsMenuItem {
   id: string

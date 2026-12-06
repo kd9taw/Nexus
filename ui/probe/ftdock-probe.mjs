@@ -13,7 +13,7 @@
 //       report, the next row armed, contacts waiting to log, a contest's CQ in Tx6, a long Tx5 and Tx6, a long lookup
 //       line, an alarm, everything at once): its box, to 0.5 px, at the top of the frame's scroll and at its end;
 //   (b) STOP TX IS WHOLE IN THE WINDOW AND TOPMOST in every state, at both ends of the scroll (its centre its own and
-//       90 % of 45 points across it; its mirror in the stop layer counts as itself);
+//       90 % of 45 points across it);
 //   (c) DEEP SCROLL: scrolled through the frame's whole range 6 px at a time, idle and with everything up, Stop TX stays
 //       whole and topmost at EVERY position, and every point sampled across its line (every 7 px of the line's width,
 //       at its top, middle and foot) lands on the strip: never on a Tx row, nor on anything else of the dock;
@@ -106,9 +106,9 @@ const MEASURE = `(() => {
 })()`
 
 /** In the page, once: `whole(el)` — '' when el is wholly in the window and topmost (its centre its own and 90 % of a 9×5
- *  grid of its points; a mirror in the stop layer counts as itself), else why not. */
+ *  grid of its points), else why not. */
 const HELPERS = `(() => {
-  const own = (el, t) => !!t && (el === t || el.contains(t) || (el.matches('[data-stop-control]') && !!t.closest('.stop-layer [data-stop-mirror]')))
+  const own = (el, t) => !!t && (el === t || el.contains(t))
   const label = (t) => t ? ((typeof t.className === 'string' && t.className ? t.className : t.tagName) + '').slice(0, 40) : 'nothing'
   window.__ftReach = {
     whole(el) {
@@ -162,7 +162,6 @@ const SWEEP = `(async () => {
       samples++
       const hit = document.elementFromPoint(x, py)
       if (hit && strip.contains(hit)) continue
-      if (hit && hit.closest('.stop-layer [data-stop-mirror]')) continue
       const row = hit && hit.closest('.ftdock-row')
       through.push((row ? 'Tx row ' + name(row.querySelector('.ftdock-fire')) : (hit && dock.contains(hit) ? 'the dock ' : '') + ((hit && typeof hit.className === 'string' && hit.className) || hit?.tagName || 'nothing').slice(0, 30)) + ' @' + Math.round(x) + ',' + Math.round(py) + ' scroll ' + frame.scrollTop)
     }

@@ -49,6 +49,8 @@ import { T } from '../i18n/T'
 import { pushToast, withErrorToast } from '../toast'
 import { pollSingleFlight } from '../singleFlight'
 import { RarityChip } from './RarityChip'
+import { OsnCredit, OsnScoreChip } from './OsnScoreChip'
+import { scoreFor, useOsnScores } from '../features/osnScores'
 import { NEED_CHIP, stateChipTitle } from '../features/needVisuals'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { azimuthLabel, azimuthTitle, azimuthTo } from '../grid'
@@ -412,6 +414,8 @@ export function NeededPanel({
   pane,
   section,
 }: NeededPanelProps) {
+  // The Open Spotting Network's scores this window may show: none unless "Show scores" is on.
+  const osn = useOsnScores()
   // An evidence line's distances ("heard by K9LC (EN52, 26 km)") in the operator's units.
   const units = useUnits()
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
@@ -963,6 +967,9 @@ export function NeededPanel({
                       ↗
                     </button>
                   )}
+                  {/* Last in the cell, after the ↗, so a long call clips the chip, never the button. Scores
+                      are for FT8 and FT4 calls: a digital need only, on its own band. */}
+                  {a.mode === 'Digital' && <OsnScoreChip p={scoreFor(osn, a.call, a.band)} />}
                 </span>
                 {/* Entity, then its beam heading — the order every other logger uses.
                     Two spans, not one string: the name has to keep ellipsising in a
@@ -1002,6 +1009,7 @@ export function NeededPanel({
           })
         )}
       </div>
+      <OsnCredit book={osn} />
     </Root>
   )
 }

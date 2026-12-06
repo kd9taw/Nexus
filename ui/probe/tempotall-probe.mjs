@@ -113,7 +113,7 @@ const MEASURE = `(() => {
   const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); const z = zoom(e); return { top: b.top, bottom: b.bottom, h: b.height / z, w: b.width / z, cx: b.left + b.width / 2, cy: b.top + b.height / 2 } }
   const vh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--vh-eff')) || innerHeight
   const canvas = frame.querySelector(':scope > .board-canvas')
-  const stop = [...frame.querySelectorAll('.op-btn.stop:not([data-stop-mirror])')].find((b) => b.getBoundingClientRect().width > 0)
+  const stop = [...frame.querySelectorAll('.op-btn.stop')].find((b) => b.getBoundingClientRect().width > 0)
   const s = r(stop)
   const top = s ? document.elementFromPoint(s.cx, s.cy) : null
   return {

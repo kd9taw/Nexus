@@ -499,8 +499,7 @@ function NowChips({ c, fold }: { c: ShellChrome; fold: 'none' | 'rest' | 'all' }
         <ChevronDown size={12} aria-hidden="true" />
       </button>
       {open && (
-        // A dialog to the stop layer (components/StopLayer): a stop control this panel covers gets its
-        // mirror above it, as under every overlay. Not modal: the page behind stays live.
+        // A dialog, not modal: the page behind stays live, and a press outside the panel lands where it was aimed.
         <div id={panelId} className="shell-now-panel" role="dialog" aria-label={t('frame.now.title')}>
           {chips(fold === 'rest' ? 'rest' : 'all')}
         </div>
@@ -585,8 +584,7 @@ function FoldedTiming({ radio, dtSec, countdown = true, open, setOpen, unseen }:
         <ChevronDown size={12} aria-hidden="true" />
       </button>
       {open && (
-        // A dialog to the stop layer, as the NOW panel is: a stop control it covers gets its mirror
-        // above it. Not modal: the page behind stays live.
+        // A dialog, as the NOW panel is. Not modal: the page behind stays live.
         <div id={panelId} className="shell-timing-panel" role="dialog" aria-label={t('frame.timing.title')}>
           <SlotTiming radio={radio} dtSec={dtSec} countdown={countdown} />
         </div>

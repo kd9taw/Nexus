@@ -3,9 +3,8 @@
 // RTTY, PSK, JTTY and JS8 stand in their board frames with a keyboard dock (components/KeyboardDock), and the dock opens two
 // things of its own over the canvas: the fixed controls behind `Set ▾` (where they do not stand in the keys or the send
 // line) and the whole log form behind `Form ▴`. Both are capped at the room between the transmit strip and the dock
-// (`--kbd-form-room`, measured), so neither can reach Stop TX, and the Set panel is a dialog to the stop layer
-// (components/StopLayer), which puts a mirror over any stop control it does cover. jsdom lays nothing out, so only a
-// browser can see that the caps hold.
+// (`--kbd-form-room`, measured), so neither can reach Stop TX. Nothing is drawn through them (the operator's ruling),
+// so the caps are the whole of it. jsdom lays nothing out, so only a browser can see that they hold.
 //
 // The probe serves the REAL app (probe/realapp.mjs: index.html, App, every cockpit, src/api.ts swapped for the probe
 // stub) and opens each of RTTY, PSK, JTTY and JS8 at every screen of the matrix (probe/sizes.mjs MATRIX: eight screens at
@@ -15,10 +14,10 @@
 // send and stop nothing), disabled ones included, must be:
 //   · inside the window,
 //   · the topmost thing at its centre,
-//   · its own (or its stop-layer mirror's) at 90 % or more of a 9 × 5 grid of points over it.
+//   · its own at 90 % or more of a 9 × 5 grid of points over it.
 // Where the dock folds (the strip's fold), Set and Form join the frame's flow and cover nothing; they are still opened.
 //
-// THE CONTROL, run every time: at 1366×768, RTTY with Set open, a plain box (no overlay role, so no mirror) planted over
+// THE CONTROL, run every time: at 1366×768, RTTY with Set open, a plain box planted over
 // the top half of Stop TX must come back red. If it does not, the check cannot fail and the probe says so.
 //
 // THE SIMPLE LAYOUT (src/features/layout.ts) is an axis of its own, at 1280×720 and 1366×768: the four keyboard frames
@@ -76,7 +75,7 @@ const PROBE = (frame, want, scroll, plant = false) => `(async () => {
     const q = b.getBoundingClientRect()
     if (q.width < 1 || q.height < 1) return { c, drawn: false }
     const inside = q.left >= -0.5 && q.top >= -0.5 && q.right <= innerWidth + 0.5 && q.bottom <= innerHeight + 0.5
-    const mine = (t) => t != null && (t === b || b.contains(t) || t.closest('.stop-layer') != null)
+    const mine = (t) => t != null && (t === b || b.contains(t))
     let hit = 0, n = 0, by = null
     for (let i = 0; i < 9; i++) for (let j = 0; j < 5; j++) {
       const x = q.left + q.width * (0.05 + 0.1125 * i), y = q.top + q.height * (0.1 + 0.2 * j)
@@ -153,7 +152,7 @@ try {
     if (r.never) code = 2
     else if (r.reds) code = code || 1
   }
-  // THE CONTROL: a plain box over the top half of Stop TX, no overlay role, so no mirror: it must read red.
+  // THE CONTROL: a plain box over the top half of Stop TX: it must read red.
   if (FRAMES.includes('rtty')) {
     const size = MATRIX.find((s) => s.w === 1366 && s.h === 768 && s.scale === 1) ?? MATRIX[0]
     const p = await app.openPage('rtty', size)

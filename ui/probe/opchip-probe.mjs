@@ -105,7 +105,7 @@ const OPCHIP_CALL = 'N0CALL/P'
 const OPCHIP_OLD = '.topbar-opchip{flex:none!important;min-width:auto!important;max-width:none!important}'
 const OPCHIP_NARROW = '.topbar-opchip{min-width:0!important;max-width:2em!important}'
 const stopBox = `(() => { const t = document.querySelector('.shell-bar'), row = document.querySelector('.shell-row'); if (!t) return null
-  const stops = [...document.querySelectorAll('.op-btn.stop:not([data-stop-mirror])')].filter((b) => b.closest('[hidden]') == null && b.getBoundingClientRect().width > 0)
+  const stops = [...document.querySelectorAll('.op-btn.stop')].filter((b) => b.closest('[hidden]') == null && b.getBoundingClientRect().width > 0)
     .map((b) => { const q = b.getBoundingClientRect(); return (b.closest('.shell-row') ? 'bar' : 'strip') + '@' + Math.round(q.left * 10) / 10 + ',' + Math.round(q.top * 10) / 10 })
   const c = [...document.querySelectorAll('.shell-bar .op-chip')].find((e) => e.getBoundingClientRect().width > 0)
   // How much of the chip's words (or its call) is on screen: the text's own extent, against every clipping box from its

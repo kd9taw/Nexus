@@ -169,6 +169,13 @@ def shipped_crates():
     return found
 
 
+def git_home(source):
+    """Where a crate taken from a git repository lives, at the commit the lockfile pins: such a crate
+    is on no registry, so a crates.io address would name a page that does not exist."""
+    found = re.fullmatch(r"git\+(https://[^?#]+?)(?:\.git)?(?:\?[^#]*)?#([0-9a-f]{40})", source or "")
+    return f"{found[1]}/tree/{found[2]}" if found else None
+
+
 def entry(package, allowed, rank, upstream, used):
     name, version, expression = package["name"], package["version"], package["license"]
     key = f"{name} {version}"
@@ -196,7 +203,8 @@ def entry(package, allowed, rank, upstream, used):
         pin = pinned(package, key, taken, root, upstream, used)
     elected = " AND ".join(sorted(taken, key=rank.get))
     lines = [RULE, f"{key} — {expression}" + (f" ({elected} elected)" if len(every) > 1 else ""),
-             package.get("repository") or f"https://crates.io/crates/{name}/{version}"]
+             package.get("repository") or git_home(package["source"])
+             or f"https://crates.io/crates/{name}/{version}"]
     for f, ids in carried.items():
         if not ids or ids & taken:
             lines += ["", f, "", block(texts[f])]

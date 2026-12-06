@@ -321,6 +321,8 @@ mod tests {
                     tags: Vec::new(),
                     entity: String::new(),
                     at_unix: i as i64,
+                    exact_mode: None,
+                    rule: String::new(),
                 },
             );
         }

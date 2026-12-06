@@ -47,6 +47,8 @@ import { useWatchMatch, watchColorStyle, type WatchColor } from '../watchlist'
 import { useSignalOrder } from '../features/signalOrder'
 import { decodeSignals, leadSignal } from '../features/needSignals'
 import type { SignalId } from '../tokens/signals'
+import { OsnCredit, OsnScoreChip } from './OsnScoreChip'
+import { scoreFor, useOsnScores } from '../features/osnScores'
 
 /**
  * The pane's invariant vocabulary — never translated, never locale-formatted.
@@ -329,6 +331,8 @@ export function OperateDecodes({
   myGrid = '',
   myCall,
 }: Props) {
+  // The Open Spotting Network's scores this window may show: none unless "Show scores" is on.
+  const osn = useOsnScores()
   // Cockpit-owned history when provided (survives layout remounts); private otherwise.
   const localHistRef = useRef<DecodeHistory | null>(null)
   if (history == null && localHistRef.current == null) {
@@ -1174,11 +1178,14 @@ export function OperateDecodes({
                 menuOpen={menu?.id === d.id}
                 cqDxHome={menu?.id === d.id ? cqDxMenu : undefined}
                 signalOrder={signalOrder}
+                // A late period's row is scored on the band it was heard on, never the new one.
+                osnScore={scoreFor(osn, d.from, d.heard?.band ?? band)}
               />
             </Fragment>
           )
         })}
       </div>
+      <OsnCredit book={osn} />
     </section>
   )
 }
@@ -1226,6 +1233,9 @@ interface DecodeRowViewProps {
   /** #618 — what the open menu offers for "CQ DX from my country" (CallRowMenu `cqDxHome`); set
    *  only on the row whose menu is open. */
   cqDxHome?: { entity: string | null; continent: string | null }
+  /** The Open Spotting Network score shown for this station on this row's band, or null: no score
+   *  and a hidden one alike (features/osnScores.ts). A number, so the memo holds. */
+  osnScore?: number | null
 }
 
 /**
@@ -1252,6 +1262,7 @@ const DecodeRowView = memo(function DecodeRowView({
   menuOpen,
   cqDxHome,
   signalOrder,
+  osnScore = null,
 }: DecodeRowViewProps) {
   const hlStyle = hlEntry
     ? {
@@ -1439,6 +1450,7 @@ const DecodeRowView = memo(function DecodeRowView({
             </span>
           )}
           <RarityChip rarity={d.gridRarity} />
+          <OsnScoreChip p={osnScore} />
           {d.lotwUser && (
             <span
               className="lotw-mark"

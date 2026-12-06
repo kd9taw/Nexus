@@ -76,7 +76,7 @@ describe('one at a time', () => {
   })
 })
 
-describe('a press outside closes; a press on a transmit surface, a sheet or a stop mirror never does', () => {
+describe('a press outside closes; a press on a transmit surface or a sheet never does', () => {
   it('outside: the canvas', () => {
     const { container, getByTestId } = render(<Host />)
     fireEvent.click(container.querySelector('[data-sheet-button="tx"]')!)
@@ -90,23 +90,6 @@ describe('a press outside closes; a press on a transmit surface, a sheet or a st
     for (const el of [container.querySelector('[data-stop-control]')!, getByTestId('dockbtn'), getByTestId('in-sheet'), container.querySelector('[data-sheet-button="tx"]')!]) {
       fireEvent.pointerDown(el)
       expect(open(container), el.textContent ?? '').toBe('tx')
-    }
-  })
-
-  it('not outside: a stop mirror in the stop layer (the press that halts through an overlay)', () => {
-    const { container } = render(<Host />)
-    fireEvent.click(container.querySelector('[data-sheet-button="strip"]')!)
-    const layer = document.createElement('div')
-    layer.className = 'stop-layer'
-    const mirror = document.createElement('button')
-    layer.appendChild(mirror)
-    document.body.appendChild(layer)
-    try {
-      fireEvent.pointerDown(mirror)
-      expect(open(container)).toBe('strip')
-      expect(pressIsOutside(mirror)).toBe(false)
-    } finally {
-      layer.remove()
     }
   })
 

@@ -34,8 +34,8 @@
 //   · IT NEVER LIES OVER THE ROW'S TRANSMIT BUTTONS (`placeAreaMenu`): it hangs under the bar at its
 //     area; where that would touch TX On/Off, Tune, Stop TX or Hold Tx it moves left of them, and where
 //     the window has no room for that it hangs under the row instead. It moves nothing: it is drawn
-//     over the screen, out of the bar's line. A stop control of the cockpit below that it covers is
-//     mirrored above it by the stop layer, as under every menu (`role="menu"`, components/StopLayer).
+//     over the screen, out of the bar's line. A stop control of the cockpit below that it covers is covered
+//     until it closes (Esc, or a press outside it), as under every menu.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ButtonHTMLAttributes } from 'react'
 import { t } from '../i18n'
 import type { View } from '../features/registry'

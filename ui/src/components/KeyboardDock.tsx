@@ -94,8 +94,7 @@ export function KeyboardDock({ screen, keys, keyCount, fixed, fixedOnLine = fals
         {fixed != null && home === 'keys' && <div className="kbd-fixed">{fixed}</div>}
       </div>
       {fixed != null && home === 'send' && setOpen && (
-        // A dialog to the stop layer (components/StopLayer): a stop control this panel covers gets its mirror above
-        // it, as under every overlay. Not modal: the page behind stays live. Its height is capped at the room under
+        // A dialog, not modal: the page behind stays live, and a press outside the panel lands where it was aimed. Its height is capped at the room under
         // the transmit strip, as the open log form's is (keyboardDock.css).
         <div id={setPanelId} className="kbd-set-panel" role="dialog" aria-label={t('digital.dock.set.aria')} ref={setPanel}>
           {fixed}

@@ -15,7 +15,7 @@
 //   · App is never rendered in a concurrent lane from here (no transition, deferred value, Suspense
 //     or lazy): the self-fed slices are correct only while App's renders always commit.
 //   · The transmit handlers pass through as props (`tx`), untouched.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isOnAir } from '../types'
 import { useShellChrome } from '../features/selfFed/shell'
 import { drivesAnotherStation } from '../features/durableStore'
@@ -23,6 +23,7 @@ import { GlobalBar, SectionRow, type ShellTx } from './ShellBars'
 import { SideStage } from './SideStage'
 import { Welcome, type WelcomeChange } from './Welcome'
 import { markWelcomeSeen, readWelcomeState, shouldOfferWelcome } from './welcomeRule'
+import { markOsnSeen, osnIdentified, readOsnSeen, shouldOfferOsnStep } from './osnRule'
 
 /** What App hands the welcome screen (Welcome.tsx): what changed on this computer at this launch, and
  *  the ways on that are App's to open. */
@@ -32,6 +33,14 @@ export interface WelcomeHere {
   onChooseTheme: () => void
   /** Full or Simple (Settings ▸ Appearance ▸ Workspace). */
   onChooseLayout: () => void
+  /** The Open Spotting Network step (osnRule.ts). Absent: the step is never shown here. */
+  osn?: {
+    /** Both settings on: called only for a Continue with the box ticked. */
+    onJoin: () => void
+    /** Something of the first run is on screen (the setup wizard, its guide or walk-through): the
+     *  step waits for it to close. */
+    held: boolean
+  }
 }
 
 interface Props {
@@ -66,11 +75,20 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // THE WELCOME SCREEN (welcomeRule.ts): by itself once, at launch, for an operator who used Nexus
   // before this layout; never over a running contest or a transmission (it waits for the next launch).
   // From Help at any time. `auto` is "opened by itself": only that one is taken away by operating.
-  const [shown, setShown] = useState<'auto' | 'help' | null>(null)
+  const [shown, setShown] = useState<'auto' | 'help' | 'osn' | null>(null)
   const [asked, setAsked] = useState(false)
   const ready = c != null
   const contestRunning = c?.mode === 'fieldDay'
   const onAir = c != null && isOnAir(c.radio)
+  // THE OPEN SPOTTING NETWORK STEP (osnRule.ts): the welcome's first page where both are due, else a
+  // dialog of its own once the welcome is decided, at most once per launch. `osnPage` is fixed as a
+  // dialog opens, so an answer given on it cannot change the page under the operator.
+  const [osnSeen, setOsnSeen] = useState(readOsnSeen)
+  const [osnPage, setOsnPage] = useState<'first' | 'only' | null>(null)
+  const osnTried = useRef(false)
+  // Only on an install whose setup is done (the wizard's mark, read now: it is written when a new
+  // install's wizard closes, at this very launch), so an install still being set up is never asked.
+  const osnDue = welcome?.osn != null && !osnSeen && readWelcomeState().usedBefore && osnIdentified(c?.mycall, c?.mygrid)
   useEffect(() => {
     if (!ready || asked) return
     // Never by itself on a computer driving another station (the Remote page among them): what it
@@ -82,23 +100,52 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     if (!drives && state.seen && state.usedBefore && scaleResetPending == null) return
     setAsked(true)
     const open = !drives && shouldOfferWelcome({ ...state, resetPending: scaleResetPending === true, contestRunning, onAir })
-    if (open) setShown('auto')
+    if (open) {
+      setOsnPage(osnDue ? 'first' : null)
+      if (osnDue) osnTried.current = true
+      setShown('auto')
+    }
     onWelcomeDecided?.(open)
     // `onWelcomeDecided` is told once, with the launch's decision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, asked, contestRunning, onAir, scaleResetPending])
   // Operating that begins while the welcome stands by itself takes it away at once, unmarked: a dialog
   // nobody asked for must not stand over a transmission or a running contest, and the next launch
-  // offers it again. Opened from Help it stays, with Stop TX above it (components/StopLayer.tsx).
+  // offers it again. Opened from Help it stays, over Stop TX until it is closed (Esc closes it).
   useEffect(() => {
-    if (shown !== 'auto' || !(contestRunning || onAir)) return
+    if (!(shown === 'auto' || shown === 'osn') || !(contestRunning || onAir)) return
     setShown(null)
-    onWelcomeClose?.('taken')
+    if (shown === 'auto') onWelcomeClose?.('taken')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, contestRunning, onAir])
+  // The step on its own: once the welcome is decided and nothing is open, for an install that has not
+  // answered it (one that saw the welcome in a 1.26 beta, or a new one once its first run is done).
+  // DECIDED ONCE, as the welcome is: at the first moment it is due, operating (a contest running, the
+  // station on the air) puts it off to the next launch rather than until operating pauses, which on FT8
+  // is the gap between two overs of a contact.
+  const osnHeld = welcome?.osn?.held === true
+  useEffect(() => {
+    if (!asked || shown != null || osnTried.current || osnHeld || !osnDue || drivesAnotherStation()) return
+    osnTried.current = true
+    if (!shouldOfferOsnStep({ seen: false, identified: true, contestRunning, onAir, held: false })) return
+    setOsnPage('only')
+    setShown('osn')
+  }, [asked, shown, osnDue, contestRunning, onAir, osnHeld])
+  const answerOsn = (join: boolean) => {
+    markOsnSeen()
+    setOsnSeen(true)
+    if (join) welcome?.osn?.onJoin()
+  }
+  /** Help ▸ Welcome: the step leads it too while the step is still unanswered. */
+  const openFromHelp = () => {
+    if (shown != null) return
+    setOsnPage(osnDue ? 'first' : null)
+    setShown('help')
+  }
   const closeWelcome = () => {
     if (shown == null) return
-    markWelcomeSeen()
+    // The step alone is not the welcome: closing it marks only the step (answerOsn has).
+    if (shown !== 'osn') markWelcomeSeen()
     setShown(null)
     if (shown === 'auto') onWelcomeClose?.('closed')
   }
@@ -106,7 +153,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     <div className="app">
       {top}
       <GlobalBar />
-      <SectionRow tx={tx} onOpenWelcome={() => setShown((was) => was ?? 'help')} />
+      <SectionRow tx={tx} onOpenWelcome={openFromHelp} />
       {notices}
       {/* `data-dash-rail` while the dashboard rail takes width beside the cockpit: Operate's QSO strip
           keeps its two-row arrangement then (styles.css `.cq-break`). */}
@@ -126,6 +173,8 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
         onOpenGuide={() => c?.onOpenGuide()}
         onOpenWalk={c?.onOpenWalk}
         onOpenReport={c?.onOpenReport}
+        osn={shown == null ? null : osnPage}
+        onOsnAnswer={answerOsn}
       />
     </div>
   )

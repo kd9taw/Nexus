@@ -198,7 +198,7 @@ describe('the column takes its measured room, clear of the TX surfaces (#445)', 
     try {
       const stop = document.createElement('button')
       stop.className = 'sats-track-stop'
-      // It is kept clear as a stop control, by its marker (SatellitesView writes it; StopLayer.test pins that).
+      // It is kept clear as a stop control, by its marker (SatellitesView writes it).
       stop.setAttribute('data-stop-control', 'sat-track-stop')
       document.body.appendChild(stop)
       const { viewport } = mount('bottom-right')

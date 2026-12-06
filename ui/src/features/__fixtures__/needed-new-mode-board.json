@@ -12,6 +12,7 @@
     "mode": "FT8",
     "park": null,
     "priority": 30,
+    "rule": "nearRx",
     "stateFrom": null,
     "tags": [
       "NewMode"
@@ -31,6 +32,7 @@
     "mode": "Digital",
     "park": null,
     "priority": 30,
+    "rule": "nearRx",
     "stateFrom": null,
     "tags": [
       "NewMode"
@@ -50,6 +52,7 @@
     "mode": "JTTY",
     "park": null,
     "priority": 30,
+    "rule": "nearRx",
     "stateFrom": null,
     "tags": [
       "NewMode"
@@ -69,6 +72,7 @@
     "mode": "Phone",
     "park": null,
     "priority": 30,
+    "rule": "nearRx",
     "stateFrom": null,
     "tags": [
       "NewMode"

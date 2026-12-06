@@ -33,7 +33,7 @@ import { ShellSlotHost } from '../shell/shellSlots'
 import type { CwPanelId, PhonePanelId } from '../features/panelState'
 import { publishFeedBoards } from '../features/selfFed/feeds'
 import { __resetLayoutForTests } from '../features/layout'
-import { STOP_CONTROL } from './StopLayer'
+import { STOP_CONTROL } from './stopControl'
 
 vi.setConfig({ testTimeout: 30_000 })
 

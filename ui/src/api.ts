@@ -3714,6 +3714,20 @@ export async function setOperatingMode(
   )
 }
 
+/** The Open Spotting Network trial's band-change record: the operator sent the radio to `call`'s
+ * band from `surface`, where `rule` had put the station. Fired beside the click's own work and never
+ * awaited: it changes nothing, the shack drops it with the trial off, and a failure is nobody's
+ * business while operating, so it is swallowed. */
+export function osnBandClick(
+  call: string,
+  band: string,
+  mode: string,
+  surface: 'needed' | 'spots' | 'pounce' | 'map',
+  rule: string,
+): void {
+  invoke<void>('osn_band_click', { call, band, mode, surface, rule }).catch(() => {})
+}
+
 /** Work a spotted station (the Needed click): set the operating mode AND QSY to the spot's
  * exact frequency atomically — one round-trip, so the rig can't end up in the new mode at the
  * old dial and the UI never sees a half-applied state. `mode` is the section, and comes back as
@@ -4230,6 +4244,13 @@ export async function saveStationProfile(profile: StationProfile): Promise<AppSn
   return invoke<AppSnapshot>('save_station_profile', { profile })
 }
 
+/** The antenna type an antenna description names, as the Open Spotting Network trial would be
+ *  told it while a station profile chooses none: one of `ANTENNA_KINDS`, `other` when the words
+ *  name none or more than one. Reads; stores and sends nothing. */
+export async function osnAntennaKind(text: string): Promise<string> {
+  return invoke<string>('osn_antenna_kind', { text })
+}
+
 /** Remove one "My station" profile; Home and the one the station is on stay. */
 export async function removeStationProfile(id: string): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('remove_station_profile', { id })
@@ -4262,6 +4283,27 @@ export async function dismissPropEngineNote(): Promise<AppSnapshot> {
  *  recorded beside the station's settings, so it never opens by itself again. */
 export async function markSetupWizardSeen(): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('mark_setup_wizard_seen')
+}
+
+/** The Open Spotting Network scores the chips may show, with the credit line. A read: sends nothing. */
+export function getOsnScores(): Promise<import('./types').OsnScores> {
+  return invoke('osn_scores')
+}
+
+/** Settings ▸ Open Spotting Network: the status line, the count of the allowance and the outbox file. */
+export function getOsnView(): Promise<import('./types').OsnView> {
+  return invoke('osn_view')
+}
+
+/** The station details the Open Spotting Network would be sent, read-only, from the Station settings:
+ *  null while nothing would be sent. */
+export function getOsnStationPreview(): Promise<string | null> {
+  return invoke('osn_station_preview')
+}
+
+/** "Delete unsent records": removes the outbox file. Answers as `getOsnView` does. */
+export function deleteOsnUnsent(): Promise<import('./types').OsnView> {
+  return invoke('osn_delete_unsent')
 }
 
 /** Where a (band, mode class) WOULD route right now — the rule editor's "test" affordance.

@@ -101,3 +101,7 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# The one git source: the Open Spotting Network trial's shared rules library (`osn-outcome`,
+# Apache-2.0), which every client of the trial uses so all measure a call the same way. The
+# manifest pins a full commit hash, never a branch; this allows the repository and nothing else.
+allow-git = ["https://github.com/kd9taw/open-spotting-network"]

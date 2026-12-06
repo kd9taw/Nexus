@@ -13,12 +13,15 @@ const removeStationProfile = vi.fn(async (..._a: unknown[]) => ({}))
 const setStationProfileQrzKey = vi.fn(async (..._a: unknown[]) => {})
 const stationProfileQrzKeyStored = vi.fn(async (..._a: unknown[]) => false)
 const qrzTestConnection = vi.fn(async (..._a: unknown[]) => 'KD9TAW/P (Portable) — 3 QSOs in the online logbook')
+// The backend's own reading of an antenna description (`tempo_app::osn::antenna_kind`).
+const osnAntennaKind = vi.fn(async (text: string) => (/beam/i.test(text) ? 'yagi' : 'other'))
 vi.mock('../api', () => ({
   saveStationProfile: (...a: unknown[]) => saveStationProfile(...a),
   removeStationProfile: (...a: unknown[]) => removeStationProfile(...a),
   setStationProfileQrzKey: (...a: unknown[]) => setStationProfileQrzKey(...a),
   stationProfileQrzKeyStored: (...a: unknown[]) => stationProfileQrzKeyStored(...a),
   qrzTestConnection: (...a: unknown[]) => qrzTestConnection(...a),
+  osnAntennaKind: (text: string) => osnAntennaKind(text),
 }))
 
 import { StationProfiles } from './StationProfiles'
@@ -31,13 +34,14 @@ afterEach(() => {
   stationProfileQrzKeyStored.mockReset()
   stationProfileQrzKeyStored.mockImplementation(async () => false)
   qrzTestConnection.mockClear()
+  osnAntennaKind.mockClear()
 })
 
 const station = {
   mycall: 'KD9TAW', mygrid: 'EN52', opState: 'WI', stationPowerW: 100,
 } as unknown as Settings
 
-const blank = { county: '', cqZone: null, ituZone: null, iota: '', park: '', rig: '', antenna: '', lotwLocation: '' }
+const blank = { county: '', cqZone: null, ituZone: null, iota: '', park: '', rig: '', antenna: '', antennaKind: '', lotwLocation: '' }
 
 describe('My station profiles', () => {
   it('adds a profile that starts as the station is now, through its own writer', async () => {
@@ -94,6 +98,50 @@ describe('My station profiles', () => {
       id: 'p1', name: 'Portable', call: 'KD9TAW/P', grid: 'EN43', state: 'WI', powerW: 10,
       ...blank, lotwLocation: 'Portable EN43',
     })
+  })
+
+  // The antenna type: a plain choice of the trial server's kinds, or Not set. Not set stores
+  // nothing, and the type read from the antenna description is offered, to accept or not.
+  it('chooses an antenna type, offering the one read from the antenna description', async () => {
+    const form = {
+      ...station,
+      activeStationProfile: 'home',
+      stationProfiles: [
+        { id: 'home', name: '', call: 'KD9TAW', grid: 'EN52', state: 'WI', powerW: 100, ...blank, antenna: 'Hex beam' },
+      ],
+    } as unknown as Settings
+    const onChanged = vi.fn()
+    render(<StationProfiles form={form} readOnly={false} onChanged={onChanged} />)
+    fireEvent.click(screen.getByText('Edit'))
+    const select = screen.getByLabelText('Antenna type') as HTMLSelectElement
+    expect(select.value).toBe('')
+    expect(Array.from(select.options).map((o) => o.value)).toEqual([
+      '', 'dipole', 'vertical', 'yagi', 'loop', 'endfed', 'magloop', 'other',
+    ])
+    expect(select.options[0].textContent).toBe('Not set')
+    await waitFor(() => expect(osnAntennaKind).toHaveBeenCalledWith('Hex beam'))
+    expect(await screen.findByText(/read from your antenna description: Yagi or other beam/)).toBeTruthy()
+    // Saved untouched: nothing chosen, nothing stored.
+    fireEvent.click(screen.getByText('Save profile'))
+    await waitFor(() => expect(saveStationProfile).toHaveBeenCalledTimes(1))
+    expect(saveStationProfile.mock.calls[0][0]).toMatchObject({ antennaKind: '' })
+    // Accepting the suggestion chooses it.
+    fireEvent.click(screen.getByText('Edit'))
+    fireEvent.click(await screen.findByText('Use it'))
+    expect((screen.getByLabelText('Antenna type') as HTMLSelectElement).value).toBe('yagi')
+    expect(screen.queryByText('Use it')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Antenna type'), { target: { value: 'loop' } })
+    fireEvent.click(screen.getByText('Save profile'))
+    await waitFor(() => expect(saveStationProfile).toHaveBeenCalledTimes(2))
+    expect(saveStationProfile.mock.calls[1][0]).toMatchObject({ antenna: 'Hex beam', antennaKind: 'loop' })
+  })
+
+  it('offers no type without an antenna description', () => {
+    render(<StationProfiles form={station} readOnly={false} onChanged={vi.fn()} />)
+    fireEvent.click(screen.getByText('Add a profile…'))
+    expect((screen.getByLabelText('Antenna type') as HTMLSelectElement).value).toBe('')
+    expect(screen.queryByText('Use it')).toBeNull()
+    expect(osnAntennaKind).not.toHaveBeenCalled()
   })
 
   // #503: a profile's own QRZ Logbook key, kept in the system keychain through its own writer,

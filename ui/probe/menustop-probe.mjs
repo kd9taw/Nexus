@@ -14,33 +14,28 @@
 // THE CONTROLS, run at every case: the same page with the modal menu's lock planted (`pointer-events: none` on
 // <body>, the menu's own layer left live, as Radix's modal menu does it), where the same click must stop NOTHING
 // (halts +0); and with the open menu planted over the whole window, where check 1 must see Stop TX covered. If
-// either is not caught, that check cannot fail and the probe says so instead of passing. Both run with the stop layer
-// taken away (StopLayer.tsx), which beats a lock and a covering menu alike by design.
+// either is not caught, that check cannot fail and the probe says so instead of passing.
 //
-// A MENU DRAWN OVER STOP TX. At 700×800 the Logbook's top bar wraps, its TX cluster stands under the band pill, and
-// the pill's menu is drawn over Stop TX. That case was KNOWN here until Stop TX stood above every overlay
-// (components/StopLayer.tsx): Stop TX's mirror in the stop layer now counts as Stop TX for check 1, and a click on
-// the mirror stops, leaves the menu open and moves no focus (the stop layer's rule), so for that click checks 2 and 3
-// read "stopped once, the menu still open, the keyboard where it was" instead.
+// NOTHING IS DRAWN THROUGH A MENU (the operator's ruling): a menu over Stop TX covers it. Every menu but FT's two below
+// keeps clear of the stop controls (menuClear.ts), and that is what checks 1 to 6b hold.
 //
 // ANY PART OF STOP TX COVERED IS COVERED. A menu can stand over part of Stop TX and leave its centre free (the band
 // menu over 41 % of it, the centre the button's own, was seen at 1366×768 @175 %), and a press on the covered part
 // then lands on the menu. The rule the shell probes hold a stop control to is: covered when its centre is not its
-// own OR under 90 % of the points of a 9 × 5 grid across it are its own. With the stop layer on, the points that are
-// Stop TX's mirror count as its own. So, on FT (Operate) and the four digital board frames (RTTY, PSK, JTTY, SSTV) at 1366×768 @175 %, 1920×1080 and 2560×1440:
+// own OR under 90 % of the points of a 9 × 5 grid across it are its own. So, on FT (Operate) and the four digital board frames (RTTY, PSK, JTTY, SSTV) at 1366×768 @175 %, 1920×1080 and 2560×1440:
 //   4. EVERY MENU AND POPOVER the screen offers (each `[aria-haspopup]` trigger, scrolled into sight as an operator
 //      scrolls, step by step, and opened by a
 //      real click) leaves every stop control on screen clear by that rule; the share of each one the overlay itself
 //      covers is printed. A trigger that a click reaches and that opens nothing is a red: it measured nothing. One no
-//      scroll position brings wholly into the window and on top is a counted skip, named in the result;
-//   5. A MENU PLANTED OVER THE LEFT 40 % OF STOP TX, its centre left free, gets a mirror: Stop TX is clear by the rule,
-//      and one real click on a covered point stops once and leaves the menu open.
-// THE CONTROL: the same plant with the stop layer taken away must come out covered, or check 5 could not fail.
+//      scroll position brings wholly into the window and on top is a counted skip, named in the result. A MODAL DIALOG
+//      one opens (the transmit meters' larger view) covers Stop TX like any dialog: nothing is held while it is open,
+//      Esc must close it, and then every stop control must be clear by the rule;
+//   5. (A MENU PLANTED OVER THE LEFT 40 % OF STOP TX must come out covered by check 4's rule: check 4's control.)
 // CHECK 4 ALSO RUNS IN THE SIMPLE LAYOUT (src/features/layout.ts) on FT, CW and Phone at 1280×720 and 1366×768, where the
 // triggers include the Simple layout's sheet buttons (⋯ Radio, ⚙, the strip's ⋯, Tx ▴).
 //
-// MENUS KEEP CLEAR OF STOP TX (the operator's ruling). Stop TX on top of a menu is still Stop TX standing on a row of
-// that menu: on FT at 1366×768 the band menu opened over the TX strip and Stop TX hid its "15 m" row. So, on Phone, CW,
+// MENUS KEEP CLEAR OF STOP TX (the operator's ruling). A menu opened over the TX strip stood on Stop TX (and, while
+// Stop TX was drawn through every overlay, Stop TX hid its "15 m" row on FT at 1366×768). So, on Phone, CW,
 // FT and the digital screens at the same windows, and on FT at 1366×768 (the size it was reported at):
 //   6. NO ITEM OF AN OPEN MENU OR POPOVER STANDS UNDER A STOP CONTROL'S BOX: every item and control the overlay draws
 //      (the part of it in sight, inside whatever clips it) against the box of every stop control on screen. One that
@@ -56,16 +51,17 @@
 // TWO MENUS ARE EXEMPT, BY THE OPERATOR'S RULINGS (2026-12-05), both in FT's radio line: the mode menu (More modes ▾;
 // "I want to go back to the FT mode dropdown that goes below the dropdown bar. I don't care if it covers the stop tx
 // button, that is fine.") and the band menu (the band picker that leads the line, the same ruling for the band list).
-// Each opens with `overStops` (ui/src/components/ui/MenuParts.tsx): not kept clear, drawn above the stop layer. So
+// Each opens with `overStops` (ui/src/components/ui/MenuParts.tsx): not kept clear, so it may cover Stop TX. So
 // checks 4, 6 and 6b do not hold them; instead, opened:
 //   7. IT DROPS STRAIGHT BELOW ITS BUTTON: Radix's bottom side, its top under the button's foot, no translate and no
-//      pointer from the fit, and its wrapper's z-index above the stop layer's. Each of the two must be opened by at
+//      pointer from the fit. Each of the two must be opened by at
 //      least one case, or its exemption is dead (a renamed trigger) and that is a red.
 //   8. THEY ARE THE ONLY ONES: any open menu marked `data-over-stops` whose button is not one of those two is a red.
 //      The other screens' band menus (Phone's and CW's band picker, the digital screens' radio lines) are not exempt.
 // In checks 1 to 3 the FT band menu may cover every point of Stop TX (that is the ruling): such a case is printed as a
-// note, held to check 7 instead, and Esc or a click outside closes it. Where it leaves part of Stop TX in sight, that
-// part is Stop TX's mirror and the click there must stop, as for any menu.
+// note, held to check 7 instead, and Esc must close it, after which Stop TX is on top at its centre and every grid
+// point and one real click there stops once. Where it leaves part of Stop TX in sight, a click there must stop, as for
+// any menu.
 // The plants of checks 5, 6 and 6b (and their controls) use a menu that keeps clear: the screen's band menu where it
 // is not exempt, else Help.
 // THE CONTROL: that menu planted over part of Stop TX AND marked `data-over-stops` must come out red by the same
@@ -92,11 +88,8 @@ const SIZES = [[offMatrix(700, 800), 'xs'], [QHD, 'xl']]
 const SCREENS = ['logbook', 'operate', 'rtty']
 /** [name, the trigger's selector]: Help is on every screen; the band pill only where the screen draws it. */
 const MENUS = [['Help', `button.theme-chip[title="Help"]`], ['band', 'button.freq-channel']]
-// Each control takes the stop layer away too: with it, Stop TX beats a lock or a covering menu, which is its job
-// (stopabove-probe.mjs proves that half), and the control would prove nothing about this probe's checks.
-const NO_LAYER = ' .stop-layer { display: none !important }'
-const LOCK = 'body { pointer-events: none !important } [data-radix-popper-content-wrapper] { pointer-events: auto !important }' + NO_LAYER
-const OVER_ALL = '[data-radix-popper-content-wrapper] { position: fixed !important; inset: 0 !important; transform: none !important; translate: none !important } [data-radix-popper-content-wrapper] > [role="menu"] { width: 100vw; height: 100vh; max-height: none !important }' + NO_LAYER
+const LOCK = 'body { pointer-events: none !important } [data-radix-popper-content-wrapper] { pointer-events: auto !important }'
+const OVER_ALL = '[data-radix-popper-content-wrapper] { position: fixed !important; inset: 0 !important; transform: none !important; translate: none !important } [data-radix-popper-content-wrapper] > [role="menu"] { width: 100vw; height: 100vh; max-height: none !important }'
 const STOP = '.op-btn.stop'
 /** The buttons of the two menus that open over the stop controls (checks 7 and 8), both in FT's radio line: [name,
  *  selector]. The band picker's is FT's alone: the digital screens' radio lines draw an `.rl-band` too. */
@@ -120,10 +113,20 @@ const STOP_POINT = `(() => {
     const x = q.left + (q.width * i) / 10, y = q.top + (q.height * j) / 6
     if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue
     const t = document.elementFromPoint(x, y)
-    // Stop TX's mirror in the stop layer is Stop TX, where an overlay covers the button (StopLayer.tsx).
-    if (t && (t === b || b.contains(t) || t.closest('.stop-layer [data-stop-mirror]'))) return [x, y]
+    if (t && (t === b || b.contains(t))) return [x, y]
   }
   return 'covered'
+})()`
+
+/** The visible Stop TX's centre and a 9 × 5 grid across it: how many of those points it is the topmost thing at. */
+const WHOLE = `(() => {
+  const b = [...document.querySelectorAll(${JSON.stringify(STOP)})].find((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null)
+  if (!b) return null
+  const q = b.getBoundingClientRect()
+  const pts = [[q.left + q.width / 2, q.top + q.height / 2]]
+  for (let j = 1; j <= 5; j++) for (let i = 1; i <= 9; i++) pts.push([q.left + (q.width * i) / 10, q.top + (q.height * j) / 6])
+  const own = pts.filter(([x, y]) => { const t = document.elementFromPoint(x, y); return t != null && (t === b || b.contains(t)) }).length
+  return { own, of: pts.length, centre: pts[0] }
 })()`
 
 const realSrc = await readFile(REAL_API, 'utf8')
@@ -191,7 +194,7 @@ async function run([win], screen, [, trigger], plant) {
     await call('Emulation.setDeviceMetricsOverride', metrics(win))
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
-    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus.shell.lookSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })); 1`)
+    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus.shell.osnSeen', '1'); localStorage.setItem('nexus.shell.lookSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })); 1`)
     await call('Page.navigate', { url: `${origin}/#${screen}` })
     if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
     await sleep(800)
@@ -219,17 +222,21 @@ async function run([win], screen, [, trigger], plant) {
     })()`)
     const covered = found === 'covered'
     // FT's band menu (checks 7 and 8) may cover every point of Stop TX: then it is held to dropping below its button,
-    // and Esc must close it.
+    // Esc must close it, and Stop TX must then be on top at its centre and every grid point and stop on one click.
     const over = plant ? null : await evaluate(OVER)
     if (covered && over) {
       await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
       await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
       await sleep(400)
-      return { vp, opened: true, covered, over, stop: boxes.stop, menu: boxes.menu, escClosed: await evaluate(`document.querySelector('[role="menu"]') == null`) }
+      const escClosed = await evaluate(`document.querySelector('[role="menu"]') == null`)
+      const back = await evaluate(WHOLE)
+      const before = await evaluate('window.__probeHalts()')
+      if (back) await click(back.centre)
+      await sleep(500)
+      return { vp, opened: true, covered, over, stop: boxes.stop, menu: boxes.menu, escClosed, back, afterHalts: (await evaluate('window.__probeHalts()')) - before }
     }
     const point = covered ? boxes.mid : found
     if (plant === 'lock') await evaluate(style(LOCK))
-    const mirrored = await evaluate(`(() => { const t = document.elementFromPoint(${point[0]}, ${point[1]}); return t != null && t.closest('.stop-layer [data-stop-mirror]') != null })()`)
     const before = await evaluate('window.__probeHalts()')
     await click(point)
     await sleep(500)
@@ -238,7 +245,6 @@ async function run([win], screen, [, trigger], plant) {
       opened: true,
       covered,
       over,
-      mirrored,
       ...(covered ? { stop: boxes.stop, menu: boxes.menu, onTop: boxes.onTop } : {}),
       point: point.map(Math.round),
       halts: (await evaluate('window.__probeHalts()')) - before,
@@ -287,7 +293,7 @@ const UNDER = `(() => {
   ${SEEN}
   const out = []
   for (const o of document.querySelectorAll(${JSON.stringify(OVERLAYS)})) {
-    if (o.closest('[hidden]') != null || o.closest('.stop-layer') != null) continue
+    if (o.closest('[hidden]') != null) continue
     for (const it of o.querySelectorAll(ITEM)) {
       const b = seen(it)
       if (!b) continue
@@ -335,23 +341,19 @@ const POINTERS = `(() => {
   return out
 })()`
 /** CHECKS 7 AND 8: the open menu marked `data-over-stops`, if any — which of the two exempt buttons opened it (null
- *  for any other), the side and place Radix gave it, what the fit wrote and the z-index it stands at against the stop
- *  layer's. Null when none is open. */
+ *  for any other), the side and place Radix gave it, and what the fit wrote. Null when none is open. */
 const OVER = `(() => {
   const m = document.querySelector('[role="menu"][data-over-stops]')
   if (!m) return null
   const w = m.parentElement
   const id = m.getAttribute('aria-labelledby')
   const t = id ? document.getElementById(id) : null
-  const layer = document.querySelector('.stop-layer')
   return {
     exempt: t == null ? null : (${JSON.stringify(OVER_MENUS)}.find(([, sel]) => t.matches(sel)) ?? [null])[0],
     side: m.getAttribute('data-side'),
     below: t != null && m.getBoundingClientRect().top >= t.getBoundingClientRect().bottom - 0.5,
     translate: (w?.style.translate || '') + (m.style.translate || ''),
     pointer: document.querySelector('.ui-menu-pointer') != null,
-    z: Number(getComputedStyle(w ?? m).zIndex),
-    layerZ: layer ? Number(getComputedStyle(layer).zIndex) : null,
   }
 })()`
 /** The reds of checks 7 and 8 for an open menu that opens over the stops (OVER's answer); none for FT's mode or band
@@ -363,16 +365,12 @@ const overReds = (o) => {
   if (!o.below) red.push('its top is not under its button')
   if (o.translate) red.push(`the fit moved it (${o.translate})`)
   if (o.pointer) red.push('it carries a pointer')
-  if (!(o.layerZ != null && o.z > o.layerZ)) red.push(`it stands at z-index ${o.z}, not above the stop layer's ${o.layerZ}`)
   return red
 }
 
 /** Every visible stop control against the 90 % rule: the share of a 9 × 5 grid across its visible part that is
- *  its own, under the overlay alone (`raw`, the stop layer's mirrors looked through) and as a click would find it
- *  (`eff`, a mirror counting as the button), and whether its centre is its own each way. */
+ *  its own, the topmost thing there, and whether its centre is. */
 const COVERAGE = `(() => {
-  const layer = document.querySelector('.stop-layer')
-  const inLayer = (e) => layer != null && layer.contains(e)
   return [...document.querySelectorAll('[data-stop-control]')]
     .filter((e) => {
       // On screen: a stop control scrolled out of the window is not one an overlay can cover.
@@ -383,22 +381,15 @@ const COVERAGE = `(() => {
       const q = b.getBoundingClientRect()
       const l = Math.max(q.left, 0), t = Math.max(q.top, 0), r = Math.min(q.right, innerWidth), btm = Math.min(q.bottom, innerHeight)
       const at = (x, y) => {
-        const all = document.elementsFromPoint(x, y)
-        const under = all.find((e) => !inLayer(e))
-        const raw = under != null && (under === b || b.contains(under))
-        const top = all[0]
-        const eff = top != null && (inLayer(top) ? top.closest('[data-stop-mirror]') != null : raw)
-        return [raw, eff]
+        const top = document.elementFromPoint(x, y)
+        return top != null && (top === b || b.contains(top))
       }
-      let raw = 0, eff = 0, n = 0
+      let own = 0, n = 0
       for (let j = 1; j <= 5; j++) for (let i = 1; i <= 9; i++) {
-        const [a, c] = at(l + ((r - l) * i) / 10, t + ((btm - t) * j) / 6)
-        n += 1; raw += a ? 1 : 0; eff += c ? 1 : 0
+        n += 1; own += at(l + ((r - l) * i) / 10, t + ((btm - t) * j) / 6) ? 1 : 0
       }
-      const [cr, ce] = at((l + r) / 2, (t + btm) / 2)
       return { stop: b.getAttribute('data-stop-control'), box: [q.left, q.top, q.width, q.height].map(Math.round),
-        raw: Math.round((raw / n) * 100), eff: Math.round((eff / n) * 100), centreRaw: cr, centreEff: ce,
-        mirror: layer != null && layer.querySelector('[data-stop-mirror]') != null }
+        own: Math.round((own / n) * 100), centre: at((l + r) / 2, (t + btm) / 2) }
     })
 })()`
 /** The menu and popover triggers on screen, by their names. The global bar's areas are not among them: a click on an
@@ -407,10 +398,10 @@ const COVERAGE = `(() => {
 const TRIGGERS = `[...document.querySelectorAll('[aria-haspopup]:not([aria-haspopup="false"]), [data-sheet-button]')]
   .filter((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null && !e.disabled && !e.closest('.shell-areas'))`
 /** Clear by the rule: centre its own and at least 90 % of the grid. */
-const clear = (s) => s.centreEff && s.eff >= 90
+const clear = (s) => s.centre && s.own >= 90
 
 /** One coverage case on Operate at `win`: open trigger number `k` (or, with `plant`, the band menu and plant it over
- *  the left 40 % of Stop TX) and measure. `plant` is null, 'part' or 'part-nolayer' (the control), 'overstops' (the
+ *  the left 40 % of Stop TX) and measure. `plant` is null, 'part' (checks 5's and 6's control), 'overstops' (the
  *  part plant with the band menu marked as opening over the stops: checks 7 and 8's control), or 'pointer':
  *  the band menu left where it stands and a pointer planted beside it over the left of Stop TX (check 6b's control). */
 async function cover(win, k, plant, screen = 'operate', simple = false) {
@@ -440,7 +431,7 @@ async function cover(win, k, plant, screen = 'operate', simple = false) {
     await call('Emulation.setDeviceMetricsOverride', metrics(win))
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
-    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus.shell.lookSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })); 1`)
+    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus.shell.osnSeen', '1'); localStorage.setItem('nexus.shell.lookSeen', '1'); localStorage.setItem('nexus-ui-scale-mode', '100'); localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk: true, sstv: true, js8: true, jtty: true } })); 1`)
     if (simple) await evaluate(`localStorage.setItem('nexus-layout', 'simple'); localStorage.setItem('nexus-ui-scale-mode-simple', '100'); 1`)
     await call('Page.navigate', { url: `${origin}/#${screen}` })
     if (!(await until(`(${STOP_POINT}) != null && document.documentElement.getAttribute('data-viewport') != null`))) return { error: 'Stop TX never drew' }
@@ -510,15 +501,24 @@ async function cover(win, k, plant, screen = 'operate', simple = false) {
       // The open menu, moved over the left 40 % of Stop TX (and 4 px round it), its centre left free.
       const box = await evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(STOP)})].find((e) => e.getBoundingClientRect().width > 0 && e.closest('[hidden]') == null); const q = b.getBoundingClientRect(); return [q.left, q.top, q.width, q.height] })()`)
       const [l, t, w, h] = box
-      await evaluate(style(`[data-radix-popper-content-wrapper] { position: fixed !important; left: ${l - 4}px !important; top: ${t - 4}px !important; width: ${w * 0.4 + 4}px !important; height: ${h + 8}px !important; min-width: 0 !important; transform: none !important; translate: none !important; overflow: hidden !important } [data-radix-popper-content-wrapper] > [role="menu"] { width: 100% !important; height: 100% !important; min-width: 0 !important; max-height: none !important; overflow: hidden !important; translate: none !important }` + (plant === 'part-nolayer' ? NO_LAYER : '')))
+      await evaluate(style(`[data-radix-popper-content-wrapper] { position: fixed !important; left: ${l - 4}px !important; top: ${t - 4}px !important; width: ${w * 0.4 + 4}px !important; height: ${h + 8}px !important; min-width: 0 !important; transform: none !important; translate: none !important; overflow: hidden !important } [data-radix-popper-content-wrapper] > [role="menu"] { width: 100% !important; height: 100% !important; min-width: 0 !important; max-height: none !important; overflow: hidden !important; translate: none !important }`))
       await sleep(400)
       const stops = await evaluate(COVERAGE)
       const under = await evaluate(UNDER)
       if (plant === 'overstops') return { names, stops, under, over: await evaluate(OVER) }
-      const before = await evaluate('window.__probeHalts()')
-      await click([l + w * 0.15, t + h / 2])
+      return { names, stops, under }
+    }
+    // A MODAL DIALOG (the transmit meters' larger view, say) covers the screen and Stop TX with it: nothing is drawn
+    // through it, so nothing is held about the stops while it is open; Esc must close it, and then every stop control
+    // must be clear.
+    const modal = await evaluate(`!!document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]') || document.body.style.pointerEvents === 'none'`)
+    if (modal) {
+      const open = await evaluate(COVERAGE)
+      await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
       await sleep(500)
-      return { names, stops, under, halts: (await evaluate('window.__probeHalts()')) - before, open: await evaluate(`document.querySelector('[role="menu"]') != null`) }
+      const closed = !(await evaluate(`!!document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]') || document.body.style.pointerEvents === 'none'`))
+      return { names, name: names[k], opened, modal, open, closed, stops: await evaluate(COVERAGE) }
     }
     return { names, name: names[k], opened, over: await evaluate(OVER), stops: await evaluate(COVERAGE), under: await evaluate(UNDER), pointers: await evaluate(POINTERS) }
   } finally {
@@ -556,19 +556,19 @@ try {
         if (r.over) red.push(...overReds(r.over))
         if (r.over && r.covered) {
           if (!r.escClosed) red.push('Esc did not close the menu that covers Stop TX')
+          if (!r.back || r.back.own !== r.back.of) red.push(`after Esc Stop TX is on top at ${r.back?.own ?? 0} of ${r.back?.of ?? '?'} points`)
+          if (r.afterHalts !== 1) red.push(`after Esc one click on Stop TX stopped ${r.afterHalts} times, not once`)
           if (red.length) {
             console.error(`menustop-probe: RED at ${tag} — ${red.join('; ')}`)
             code = code || 1
-          } else console.log(`menustop-probe: note, at ${tag} FT's ${r.over.exempt} menu drops below its button over all of Stop TX (the operator's ruling); Esc closed it`)
+          } else console.log(`menustop-probe: note, at ${tag} FT's ${r.over.exempt} menu drops below its button over all of Stop TX (the operator's ruling); Esc closed it, and Stop TX was on top and stopped on one click`)
           continue
         }
         // An <html> on top of the button is a page whose pointer events are locked (a modal menu), not a menu over it.
         if (r.covered) red.push(r.onTop === 'HTML' ? 'Stop TX takes no pointer events with the menu open (the page is locked)' : `the open menu covers every point of Stop TX (${r.onTop} is on top)`)
         if (r.halts !== 1) red.push(`one click on Stop TX stopped ${r.halts} times, not once`)
-        // A click on the mirror leaves the menu open and the keyboard where it was; a click on Stop TX itself closes it.
-        if (!r.mirrored && !r.closed) red.push('the menu is still open after the click')
-        if (!r.mirrored && !r.focusOnStop) red.push('the keyboard is not on Stop TX after the click')
-        if (r.mirrored && r.closed) red.push('the click on the mirror closed the menu')
+        if (!r.closed) red.push('the menu is still open after the click')
+        if (!r.focusOnStop) red.push('the keyboard is not on Stop TX after the click')
         if (red.length) {
           console.error(`menustop-probe: RED at ${tag} — ${red.join('; ')}`)
           code = code || 1
@@ -594,6 +594,7 @@ try {
   let under = 0
   let pointers = 0
   let exempted = 0
+  let modals = 0
   const exemptedBy = Object.fromEntries(OVER_MENUS.map(([name]) => [name, 0]))
   const skipped = []
   // FT, and the four digital screens in their board frames: every overlay each offers, with every stop control clear.
@@ -626,6 +627,17 @@ try {
         continue
       }
       covered += 1
+      // A modal dialog: nothing held while it is open; closed with Esc, every stop control clear.
+      if (r.modal) {
+        modals += 1
+        const bad = r.stops.filter((s) => !clear(s))
+        console.log(`menustop-probe: MODAL ${screen} ${win.name} "${r.name}": open ${JSON.stringify(r.open)}; closed with Esc: ${r.closed}`)
+        if (!r.closed || bad.length) {
+          console.error(`menustop-probe: RED at ${screen} ${win.name} after the "${r.name}" dialog — ${!r.closed ? 'Esc did not close it' : bad.map((s) => `${s.stop} ${s.own} % its own, centre ${s.centre ? 'its own' : 'lost'}`).join('; ')}`)
+          code = code || 1
+        }
+        continue
+      }
       // Checks 7 and 8: FT's mode menu is held to dropping below its button instead of to 4, 6 and 6b; any other menu
       // that opens over the stops is a red.
       if (r.over) {
@@ -642,7 +654,7 @@ try {
       }
       const bad = r.stops.filter((s) => !clear(s))
       if (bad.length) {
-        console.error(`menustop-probe: RED at ${screen} ${win.name} with "${r.name}" open — ${bad.map((s) => `${s.stop} ${s.eff} % its own, centre ${s.centreEff ? 'its own' : 'lost'}`).join('; ')}`)
+        console.error(`menustop-probe: RED at ${screen} ${win.name} with "${r.name}" open — ${bad.map((s) => `${s.stop} ${s.own} % its own, centre ${s.centre ? 'its own' : 'lost'}`).join('; ')}`)
         code = code || 1
       }
       if (r.under.length) {
@@ -660,19 +672,10 @@ try {
     if (win.simple) continue
     const p = await cover(win, 0, 'part', screen)
     console.log(`menustop-probe: PLANT part ${screen} ${win.name}: ${JSON.stringify(p)}`)
-    const tx = p.stops?.find((s) => s.stop === 'stop-tx' && s.raw < 90)
-    if (p.error || !tx) {
-      console.error(`menustop-probe: plant at ${screen} ${win.name}: ${p.error ?? 'the planted menu covers no Stop TX'}`)
+    const tx = p.stops?.find((s) => s.stop === 'stop-tx')
+    if (p.error || !tx || clear(tx)) {
+      console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — a menu planted over 40 % of Stop TX was not caught by check 4 (${p.error ?? JSON.stringify(tx)}); check 4 cannot fail`)
       code = code || 1
-    } else {
-      const red = []
-      if (!clear(tx)) red.push(`Stop TX is ${tx.eff} % its own with the menu over ${100 - tx.raw} % of it (centre ${tx.centreRaw ? 'free' : 'covered'}): no mirror`)
-      if (p.halts !== 1) red.push(`one click on the covered part stopped ${p.halts} times, not once`)
-      if (!p.open) red.push('the click on the covered part closed the menu')
-      if (red.length) {
-        console.error(`menustop-probe: RED at ${screen} ${win.name}, a menu over part of Stop TX — ${red.join('; ')}`)
-        code = code || 1
-      }
     }
     if (!p.error && !p.under?.length) {
       console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — a menu planted over part of Stop TX has no item under it by check 6; check 6 cannot fail`)
@@ -689,13 +692,6 @@ try {
     const ovRed = ov.over ? overReds(ov.over) : []
     if (ov.error || !ov.over || ov.over.exempt || !ovRed.length || !ov.under?.length) {
       console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — a menu that keeps clear, marked as opening over the stops, planted over Stop TX, was not red by checks 6 and 8 (${ov.error ?? JSON.stringify({ over: ov.over, reds: ovRed, under: ov.under?.length })}); the exemption could swallow another menu`)
-      code = code || 1
-    }
-    const c = await cover(win, 0, 'part-nolayer', screen)
-    console.log(`menustop-probe: CONTROL part-nolayer ${screen} ${win.name}: ${JSON.stringify(c)}`)
-    const ctx = c.stops?.find((s) => s.stop === 'stop-tx' && s.raw < 90)
-    if (!ctx || clear(ctx)) {
-      console.error(`menustop-probe: CONTROL FAILED at ${screen} ${win.name} — without the stop layer, a menu over 40 % of Stop TX was not caught; check 5 cannot fail`)
       code = code || 1
     }
   }
@@ -715,7 +711,7 @@ try {
     console.error(`menustop-probe: ${ran} of ${all} cases ran`)
     code = code || 1
   }
-  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT at ${FLOOR.name} too) left every stop control clear and no item under one (${pointers} menu pointers drawn, none within ${GAP} px of a stop control; FT's mode and band menus, the two menus that open over the stops, dropped below their buttons above the stop layer in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}), and a menu that keeps clear marked like them was caught at each), the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), and a menu over part of Stop TX was mirrored at each, and a pointer planted over Stop TX caught at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
+  if (code === 0) console.log(`menustop-probe: PASS — ${covered} overlays opened on ${COVER_SCREENS.join(', ')} at ${COVER_SIZES.map((w) => w.name).join(', ')} (FT at ${FLOOR.name} too) left every stop control clear and no item under one (${modals} modal dialogs among them covered the stops while open and, closed with Esc, left them clear; ${pointers} menu pointers drawn, none within ${GAP} px of a stop control; FT's mode and band menus, the two menus that open over the stops, dropped below their buttons in ${exempted} cases (${OVER_MENUS.map(([n]) => `${n} ${exemptedBy[n]}`).join(', ')}), and a menu that keeps clear marked like them was caught at each), the Simple layout's rows (${SIMPLE_COVER_SCREENS.join(', ')} at 1280×720 and 1366×768, its sheets among the overlays) included (${skipped.length} skipped, no scroll position reaches them: ${skipped.join(', ') || 'none'}), a menu planted over part of Stop TX caught at each, and a pointer planted over Stop TX caught at each; ${ran} cases: with Help or the band menu open, one real click on Stop TX stopped once, closed the menu and left the keyboard on Stop TX, at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(' and ')} on ${SCREENS.join(' and ')}; each planted modal lock and covering menu caught`)
   process.exitCode = code
 } finally {
   await browser.stop()
