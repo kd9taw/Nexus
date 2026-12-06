@@ -4549,6 +4549,11 @@ pub struct FieldDayStation {
     /// ([`FtMessages::exchange_refusal`] and the packer's verdict), until the engine takes it
     /// ([`take_refusal`](Self::take_refusal)).
     refusal: Option<String>,
+    /// The station of the contact this one logged and closed, while that closing over is still
+    /// the last thing it sent ([`rearm`](Self::rearm) notes it, the next over keyed forgets it,
+    /// [`after_tx`](Self::after_tx)). Its line asking for the close again is answered as in
+    /// `Done`, and logs nothing twice ([`again`](Self::again)).
+    closed: Option<String>,
     pub log: FieldDayLog,
     pub transcript: Vec<String>,
 }
@@ -4634,6 +4639,7 @@ impl FieldDayStation {
             peer_rst: None,
             peer_eu: None,
             refusal: None,
+            closed: None,
             log: FieldDayLog::new(mycall, session, band),
             transcript: Vec::new(),
         }
@@ -4665,6 +4671,7 @@ impl FieldDayStation {
             peer_rst: None,
             peer_eu: None,
             refusal: None,
+            closed: None,
             log: FieldDayLog::new(mycall, session, band),
             transcript: Vec::new(),
         }
@@ -4681,6 +4688,9 @@ impl FieldDayStation {
     pub fn after_tx(&mut self) {
         if self.state == FdState::Done {
             self.pending = None;
+        } else {
+            // Something other than the close went out: the contact closed before is behind it.
+            self.closed = None;
         }
     }
 
@@ -4689,6 +4699,9 @@ impl FieldDayStation {
     /// after a single QSO — Run → back to calling its CQ, S&P → back to
     /// listening. The contest log is kept, so it remains the dupe/score source.
     pub fn rearm(&mut self, running: bool) {
+        if self.state == FdState::Done {
+            self.closed = self.dxcall.clone();
+        }
         self.picked = false;
         self.dxcall = None;
         self.started_unix = None;
@@ -4808,6 +4821,11 @@ impl FieldDayStation {
     /// where the click changes nothing (a 73, or a line no step answers); `Some(true)` where the
     /// contact moved.
     pub fn partner_click(&mut self, de: &str, d: &Decode, slot: u64) -> Option<bool> {
+        // The contact logged and closed before the station moved on: its line asking for the
+        // close again is answered as in Done ([`again`](Self::again)); any other is a caller's.
+        if self.reopen(de, d) {
+            return Some(true);
+        }
         if self.state == FdState::CallingCq || !self.from_dx(de) {
             return None;
         }
@@ -4819,35 +4837,11 @@ impl FieldDayStation {
         let kept = self.hold();
         let rows = self.log.qsos().len();
         // Logged already: the over the line asks for goes again, and nothing is logged twice.
-        // Only a line addressed to my call is answered, as WSJT-X answers one only when its
-        // first call is my base call (`message_words.at(2).contains(m_baseCall)`, 9108-9111): the
-        // double-click waives the check on the sender (9110), never this one.
         if kept.state == FdState::Done {
-            // The contest messages' own rogered exchange is answered with RR73 (Tx4) as WSJT-X
-            // answers it, whatever the contact's progress: `if(w2=="R") { setTxMsg(4); …` in EU
-            // VHF (9144) and the RTTY Roundup (9153), `if(t0=="R") { setTxMsg(4); …` in Field Day
-            // (9162).
-            let rogered_exchange = match self.messages {
-                FtMessages::FieldDay => {
-                    matches!(&m, Msg::FieldDay { roger: true, to, .. } if self.to_me(to))
-                }
-                FtMessages::RttyRoundup => {
-                    roundup_of(&d.message).is_some_and(|r| r.roger && self.to_me(&r.to))
-                }
-                FtMessages::EuVhf => {
-                    eu_vhf_of(&d.message).is_some_and(|e| e.roger && self.to_me(&e.to))
-                }
-                _ => false,
-            };
-            let again = match &m {
-                Msg::Rr73 { to: me, .. } | Msg::Rrr { to: me, .. } if self.to_me(me) => {
-                    Some(self.bye73(&to))
-                }
-                Msg::RReport { to: me, .. } if self.to_me(me) => Some(self.rr73(&to)),
-                _ if rogered_exchange => Some(self.rr73(&to)),
-                _ => None,
-            };
-            return Some(again.is_some_and(|over| {
+            let again = self
+                .again(d)
+                .filter(|(from, _)| crate::message::same_call(from, de));
+            return Some(again.is_some_and(|(_, over)| {
                 self.pending = Some(over);
                 true
             }));
@@ -4903,6 +4897,78 @@ impl FieldDayStation {
         }
         self.put_back(kept);
         Some(false)
+    }
+
+    /// ⭐ **The over a line asks for again once its contact is logged**, and the station that sent
+    /// it; `None` for any other line. Only a line addressed to my call, as WSJT-X answers one only
+    /// when its first call is my base call (`message_words.at(2).contains(m_baseCall)`,
+    /// widgets/mainwindow.cpp 9108-9111): the double-click waives the check on the sender (9110),
+    /// never this one. RR73 or RRR gets 73 (Tx5, "even in contest mode", 9187-9214); `R` and a
+    /// report gets RR73 (Tx4, 9250-9261); the contest messages' own rogered exchange gets RR73
+    /// whatever the contact's progress: `if(w2=="R") { setTxMsg(4); …` in EU VHF (9144) and the
+    /// RTTY Roundup (9153), `if(t0=="R") { setTxMsg(4); …` in Field Day (9162).
+    ///
+    /// Nothing is logged twice: WSJT-X logs on the FIRST 73 it sends, `m_sentFirst73 = is_73 &&
+    /// !message_is_73 (m_lastMessageType, …)` (8105-8107), and its last over was the close.
+    fn again(&self, d: &Decode) -> Option<(String, Msg)> {
+        let m = Msg::parse(&d.message);
+        let rogered_exchange = match self.messages {
+            FtMessages::FieldDay => match &m {
+                Msg::FieldDay {
+                    roger: true,
+                    to,
+                    de,
+                    ..
+                } if self.to_me(to) => Some(de.clone()),
+                _ => None,
+            },
+            FtMessages::RttyRoundup => roundup_of(&d.message)
+                .filter(|r| r.roger && self.to_me(&r.to))
+                .map(|r| r.de),
+            FtMessages::EuVhf => eu_vhf_of(&d.message)
+                .filter(|e| e.roger && self.to_me(&e.to))
+                .map(|e| e.de),
+            _ => None,
+        };
+        let to = |de: &str| crate::message::unhash_call(de).to_string();
+        match &m {
+            Msg::Rr73 { to: me, de } | Msg::Rrr { to: me, de } if self.to_me(me) => {
+                Some((de.clone(), self.bye73(&to(de))))
+            }
+            Msg::RReport { to: me, de, .. } if self.to_me(me) => {
+                Some((de.clone(), self.rr73(&to(de))))
+            }
+            _ => rogered_exchange.map(|de| {
+                let over = self.rr73(&to(&de));
+                (de, over)
+            }),
+        }
+    }
+
+    /// Answer `d` as in `Done` ([`again`](Self::again)) where it comes from `de`, the station of
+    /// the contact this one logged and closed with nothing keyed since (`closed`),
+    /// the station having moved on to its CQ or to listening: the contact is `Done` again, with
+    /// that over to send. `false`, with nothing changed, for any other line.
+    fn reopen(&mut self, de: &str, d: &Decode) -> bool {
+        let Some(closed) = self.closed.clone() else {
+            return false;
+        };
+        if !matches!(self.state, FdState::CallingCq | FdState::Listening)
+            || !crate::message::same_call(&closed, de)
+        {
+            return false;
+        }
+        let Some((from, over)) = self.again(d) else {
+            return false;
+        };
+        if !crate::message::same_call(&from, de) {
+            return false;
+        }
+        self.state = FdState::Done;
+        self.dxcall = Some(closed);
+        self.pending = Some(over);
+        self.transcript.push(format!("closed {de} asked again"));
+        true
     }
 
     /// The contact in hand, kept to put back where a click turns out to answer nothing.
@@ -5260,6 +5326,16 @@ impl FieldDayStation {
 
     /// Process the signals decoded this slot and advance the exchange.
     pub fn observe(&mut self, decodes: &[Decode], slot: u64) {
+        // The station of the contact just closed, asking for the close again while the run calls
+        // its CQ: the close goes again and nothing is logged twice ([`reopen`](Self::reopen)),
+        // ahead of any caller, as WSJT-X's auto-sequencer answers its DX call's line.
+        if self.state == FdState::CallingCq {
+            if let Some(closed) = self.closed.clone() {
+                if decodes.iter().any(|d| self.reopen(&closed, d)) {
+                    return;
+                }
+            }
+        }
         match self.messages {
             FtMessages::NaVhf | FtMessages::WwDigi => return self.observe_na_vhf(decodes, slot),
             FtMessages::RttyRoundup => return self.observe_roundup(decodes, slot),

@@ -332,3 +332,125 @@ fn a_reply_on_a_line_the_run_ignores_leaves_tx_as_it_was() {
     assert!(e.tx_enabled(), "a Reply that acts still arms");
     assert_eq!(e.contest_tx_now().as_deref(), Some(c.roger));
 }
+
+/// A contact the run closes with its own RR73: the caller opens with its grid, the run sends its
+/// exchange, the caller rogers it.
+struct Closed {
+    contest: &'static str,
+    custom: Option<&'static [&'static str]>,
+    grid: &'static str,
+    opening: &'static str,
+    /// The run's exchange, its answer to the opening.
+    mine: &'static str,
+    /// The caller's `R` and exchange, which the run answers with RR73 and logs.
+    rogered: &'static str,
+    row: &'static str,
+}
+
+const CLOSED: &[Closed] = &[
+    Closed {
+        contest: "arrlfd",
+        custom: None,
+        grid: MY_GRID,
+        opening: "K1ABC W9XYZ EN37",
+        mine: "W9XYZ K1ABC 2B EMA",
+        rogered: "K1ABC W9XYZ R 1D WI",
+        row: "W9XYZ CLASS=1D,SECTION=WI",
+    },
+    Closed {
+        contest: "custom_eng_again_ru",
+        custom: Some(&["rst", "serial"]),
+        grid: MY_GRID,
+        opening: "K1ABC W9XYZ EN37",
+        mine: "W9XYZ K1ABC 549 0001",
+        rogered: "K1ABC W9XYZ R 559 0013",
+        row: "W9XYZ RST=559,NR=13",
+    },
+    Closed {
+        contest: "custom_eng_again_eu",
+        custom: Some(&["rst", "serial", "grid6"]),
+        grid: "FN42ab",
+        opening: "K1ABC W9XYZ EN37",
+        mine: "<W9XYZ> <K1ABC> 540001 FN42AB",
+        rogered: "<K1ABC> <W9XYZ> R 570013 EN37AB",
+        row: "W9XYZ RST=57,NR=13,GRID=EN37AB",
+    },
+];
+
+/// The run in `c`'s contest, its contact with W9XYZ logged and its RR73 keyed, then W9XYZ's
+/// rogered exchange heard AGAIN (it missed the RR73) in the next fold, the first after our TX slot,
+/// and the radio loop's deferred TX off taken: the run is calling its CQ again with TX off. The
+/// next slot is returned.
+fn closed_and_repeated(c: &Closed) -> (Engine, u64) {
+    if let Some(fields) = c.custom {
+        install(c.contest, fields);
+    }
+    let mut e = engine_for(c.contest, c.grid);
+    e.set_tier(Tier::Ft8);
+    e.start_running().expect("the run starts");
+    e.set_tx_enabled(true);
+    keyed(&mut e, 0).expect("the CQ");
+    e.ingest_decodes_for_test(&[heard(c.opening)], 2);
+    assert_eq!(keyed(&mut e, 2).as_deref(), Some(c.mine), "{}", c.contest);
+    e.ingest_decodes_for_test(&[heard(c.rogered)], 4);
+    let rr73 = format!("{DX} {ME} RR73");
+    assert_eq!(
+        keyed(&mut e, 4).as_deref(),
+        Some(rr73.as_str()),
+        "{}",
+        c.contest
+    );
+    assert_eq!(rows_of(&e), [c.row], "{}", c.contest);
+    // No decode folds during our own TX slot: the next is W9XYZ's period, its repeat.
+    e.ingest_decodes_for_test(&[heard(c.rogered)], 6);
+    if e.take_pending_tx_disable() {
+        e.set_tx_enabled(false);
+    }
+    assert_eq!(rows_of(&e), [c.row], "{}: the repeat in Done", c.contest);
+    assert!(!e.tx_enabled(), "{}: the run stopped", c.contest);
+    (e, 6)
+}
+
+/// ⭐ **The partner's rogered exchange repeated after the run logged it and moved on, double-clicked:
+/// RR73 again, nothing logged twice, still in the contest.** WSJT-X 3.0.2 answers that line with
+/// Tx4 (`if(w2=="R") { setTxMsg(4); …` in EU VHF and the RTTY Roundup, widgets/mainwindow.cpp
+/// 9144 and 9153; `if(t0=="R") { setTxMsg(4); …` in Field Day, 9162), and logs only on the FIRST
+/// 73 it sends: `m_sentFirst73 = is_73 && !message_is_73 (m_lastMessageType, …)` (8105-8107), and
+/// its last over was that RR73.
+#[test]
+fn a_click_on_the_partners_repeated_rogered_exchange_after_the_run_moved_on_logs_nothing_twice() {
+    for c in CLOSED {
+        let (mut e, slot) = closed_and_repeated(c);
+        click(&mut e, c.rogered);
+        let rr73 = format!("{DX} {ME} RR73");
+        assert_eq!(rows_of(&e), [c.row], "{}: logged once", c.contest);
+        assert_eq!(
+            keyed(&mut e, slot).as_deref(),
+            Some(rr73.as_str()),
+            "{}: RR73 again",
+            c.contest
+        );
+        assert_eq!(rows_of(&e), [c.row], "{}: logged once", c.contest);
+    }
+}
+
+/// ⭐ The same repeat heard by the run AFTER the operator calls CQ again (Enable TX) but before
+/// that CQ has gone out: RR73 again, nothing logged twice. WSJT-X's last over is still that RR73,
+/// so its next RR73 is no first 73 (8105-8107) and logs nothing.
+#[test]
+fn the_partners_repeated_rogered_exchange_heard_before_the_next_cq_logs_nothing_twice() {
+    for c in CLOSED {
+        let (mut e, slot) = closed_and_repeated(c);
+        e.set_tx_enabled(true);
+        e.ingest_decodes_for_test(&[heard(c.rogered)], slot + 2);
+        assert_eq!(rows_of(&e), [c.row], "{}: logged once", c.contest);
+        let rr73 = format!("{DX} {ME} RR73");
+        assert_eq!(
+            keyed(&mut e, slot + 2).as_deref(),
+            Some(rr73.as_str()),
+            "{}: RR73 again",
+            c.contest
+        );
+        assert_eq!(rows_of(&e), [c.row], "{}: logged once", c.contest);
+    }
+}
