@@ -10,8 +10,7 @@
 // WHAT THIS MODULE GUARANTEES
 //   · OPENING MOVES NOTHING. Every sheet is out of the flow: no box of the head, the strip, the canvas or the dock
 //     changes size or place when one opens or closes.
-//   · A SHEET IS AN OVERLAY TO THE STOP LAYER: a non-modal `role="dialog"` with a name. A stop control that one ever
-//     did cover would get its mirror (components/StopLayer), and one click on it would halt.
+//   · A SHEET IS A NON-MODAL `role="dialog"` with a name.
 //   · AN ANCHORED SHEET NEVER COVERS THE STRIP OR THE DOCK: it is capped at the measured room between them
 //     (features/boards/useSheetRoom), and with no measurement it has no height. A canvas drawer and a panel's sheet
 //     are inside the canvas or the head, which are stacking contexts under both.

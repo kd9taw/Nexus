@@ -79,7 +79,7 @@ describe('the prompt to log measures its room again when a stop moves', () => {
     expect(pad(), 'the card stayed where the stop now is').toEqual(['48px', '8px'])
     expect(measures - before, 'one stop move is one measure').toBe(1)
 
-    // The card's own move (its backdrop's padding, the stop layer's mirrors) measures nothing more.
+    // The card's own move (its backdrop's padding) measures nothing more.
     await frames()
     expect(measures - before, 'the card measured again after its own move').toBe(1)
     expect(document.activeElement, 'focus left the box the operator was in').toBe(comment)

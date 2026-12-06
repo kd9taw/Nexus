@@ -1,10 +1,11 @@
 // REPORT A PROBLEM IN A REAL BROWSER, for `scripts/browser-probe --desktop reportdialog` (ui/probe/reportdialog-
 // probe.mjs drives it). jsdom neither lays out, stacks nor hit-tests, so this is where two of the feature's promises
-// are proved: Stop TX stays clickable over the dialog and Esc still stops (and then closes it), and every control of
+// are proved: the dialog covers Stop TX (nothing is drawn through it), Esc still stops and closes it, Stop TX is then on
+// top and clickable, and every control of
 // the dialog can be reached, with no label cut and the action row whole, at small windows in long languages.
 //
 // The shell's real bars as the Logbook has them (Stop TX in the row, transmitting), inside the real `.app` with the
-// real useViewport, on the app's stylesheets, with the real StopLayer and the app's Esc stop (useEscStop), and the real
+// real useViewport, on the app's stylesheets, with the app's Esc stop (useEscStop), and the real
 // ReportProblemDialog over it, as App opens it. The report commands are answered here with a report shaped like
 // Rust's (long log lines, a section that could not be read); every other command is refused. `&lang=` the page's
 // language, `&zoom=` the UI scale (`--ui-zoom`). `window.__probeHalts()` counts the stops (Stop TX's clicks and Esc).
@@ -14,7 +15,6 @@ import '../shell/shell.css'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ChromeBars as TopBar } from '../shell/chrome.testkit'
-import { StopLayer } from '../components/StopLayer'
 import { ReportProblemDialog } from '../components/ReportProblemDialog'
 import { installCatalog, setLocale } from '../i18n'
 import { DE } from '../i18n/de'
@@ -92,7 +92,7 @@ function Probe() {
   useViewport(zoom)
   const [shown, setShown] = useState(true)
   open = shown
-  // The app's Esc: a stop through any overlay (App binds the same hook).
+  // The app's Esc: a stop with a dialog open too (App binds the same hook).
   useEscStop(true, () => (halts += 1))
   const noop = () => {}
   return (
@@ -107,7 +107,6 @@ function Probe() {
         <main className="probe-below" style={{ flex: 1 }} />
       </div>
       {shown && <ReportProblemDialog screen="Operate / FT8" onClose={() => setShown(false)} />}
-      <StopLayer />
     </>
   )
 }

@@ -16,7 +16,7 @@
 //     `<main>`, in the frame table's order, the canvas between them.
 //   · NAMES: every stop-line control of the section (Stop TX, Tune, the TX latch where the section
 //     arms TX on the strip, the dock's stop) is found by the stop-line sweeps' own accessible-name
-//     matchers, exactly once, enabled, outside the canvas; Stop TX carries the stop layer's marker.
+//     matchers, exactly once, enabled, outside the canvas; Stop TX carries the stop marker.
 //   · THE NAME GUARD OVER THE CANVAS: no control anywhere in the canvas is named for a transmit or a
 //     stop (features/widgets/txSweep.testkit, the registry sweep's own reading) and none carries the
 //     stop marker; no board key or widget id is a transmit word (boardSchema `namesTxControl`).
@@ -48,7 +48,7 @@ vi.mock('../../api', async (importOriginal) =>
 import * as api from '../../api'
 import { CockpitTxStrip } from '../../components/CockpitTxStrip'
 import { OperateQsoStrip } from '../../components/OperateQsoStrip'
-import { STOP_CONTROL } from '../../components/StopLayer'
+import { STOP_CONTROL } from '../../components/stopControl'
 import type { RadioStatus } from '../../types'
 import { SHARED_PANES } from '../sharedPanes'
 import { WIDGETS, boardSpecOf, buildWidgets, widgetById } from '../widgets/registry'
@@ -79,7 +79,7 @@ const radio = {
 } as unknown as RadioStatus
 
 /** Each section's dock, by the names its cockpit draws today: the send box (where the keyboard lives
- *  while operating), the section's key, and its stop where the dock has one (with the stop layer's
+ *  while operating), the section's key, and its stop where the dock has one (with the stop
  *  marker, as the cockpits write it). */
 const DOCKS: Record<OperatingFrameId, { key: string; stop?: { name: string; marker: string } }> = {
   phone: { key: 'Push to talk' },
@@ -238,7 +238,7 @@ function stopLineProblems(frame: OperatingFrameId, board: Board): string[] {
     }
   }
   const stop = buttons.find((b) => /^stop tx$/i.test(nameOf(b)))
-  if (stop && stop.getAttribute('data-stop-control') !== 'stop-tx') out.push('Stop TX lost the stop layer’s marker')
+  if (stop && stop.getAttribute('data-stop-control') !== 'stop-tx') out.push('Stop TX lost the stop marker')
   // The name guard over the canvas: what each widget draws, read as the registry's sweep reads it.
   if (canvas) {
     for (const w of canvas.querySelectorAll<HTMLElement>('.board-widget')) out.push(...txControls(w.dataset.widget ?? '?', w))
@@ -581,7 +581,7 @@ describe('every widget with its menus, tabs and disclosures OPENED, read over th
     // A portal that appears is a red here until it is opened over Stop TX in Chrome and listed. The ones listed:
     // FT Band Activity's Hide calls filter menu and the radio line's two menus (each a Radix menu with its focus
     // guard), opened through the app's one non-modal menu (components/ui/MenuParts: menu-stop-click.test.tsx, and
-    // in Chrome the menustop probe and the stop layer that stands Stop TX above every overlay).
+    // in Chrome the menustop probe).
     expect([...portals].sort()).toEqual(FT_FILTER_MENU_PORTALS)
   })
 

@@ -7,7 +7,7 @@
 // (index.html, App) with src/api.ts swapped for the waterfalls probe's stub, at the small windows the digishell probe held
 // these two screens at, the safety screens (probe/sizes.mjs SAFETY_CORE) and the ultra-wide, and asserts:
 //   (a) AT SEVEN SCROLL POSITIONS (the top, every sixth of the way, the end): Stop TX is whole in the window and the
-//       topmost thing at its centre (its mirror in the stop layer counts as itself), and so is the keep row's key (Phone's
+//       topmost thing at its centre, and so is the keep row's key (Phone's
 //       PTT, CW's Send);
 //   (b) REACH: every control of the strip and the dock (button, input, select, role=button) can be brought whole into
 //       the window and be the topmost thing at its centre: scrolled through the frame's whole range 6 px at a time, or,
@@ -222,15 +222,14 @@ const browser = await chrome()
 /** In the page: helpers on `window.__rf` for the frame of `route`. */
 const HELPERS = (route, keySel) => `(() => {
   const fr = () => document.querySelector('main.board-frame[data-frame="${route}"]')
-  // Whole in the window and the topmost thing at its centre; Stop TX's mirror in the stop layer counts as itself.
+  // Whole in the window and the topmost thing at its centre.
   const seen = (el) => {
     if (!el) return { whole: false, top: false }
     const r = el.getBoundingClientRect()
     const whole = r.width > 0 && r.top >= -0.5 && r.left >= -0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5
     if (!whole) return { whole, top: false }
     const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-    const m = t?.closest?.('[data-stop-mirror]')
-    const top = !!t && (t === el || el.contains(t) || (!!m && Math.abs(m.getBoundingClientRect().left - r.left) < 1 && Math.abs(m.getBoundingClientRect().top - r.top) < 1))
+    const top = !!t && (t === el || el.contains(t))
     return { whole, top }
   }
   const stop = () => fr()?.querySelector(':scope > .cockpit-txstrip .op-btn.stop')
@@ -403,7 +402,7 @@ const STAGE = `(() => {
  *  large TX meters pane. From the transmit review's probe. */
 const POS = `(() => {
   const fr = [...document.querySelectorAll('main.board-frame[data-frame]')].find((f) => f.offsetParent !== null)
-  const one = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); const m = t?.closest?.('[data-stop-mirror]'); return { x: +b.left.toFixed(1), y: +b.top.toFixed(1), whole: b.top >= -0.5 && b.bottom <= innerHeight + 0.5 && b.left >= -0.5 && b.right <= innerWidth + 0.5, top: !!t && (t === el || el.contains(t) || !!m) } }
+  const one = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); const t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return { x: +b.left.toFixed(1), y: +b.top.toFixed(1), whole: b.top >= -0.5 && b.bottom <= innerHeight + 0.5 && b.left >= -0.5 && b.right <= innerWidth + 0.5, top: !!t && (t === el || el.contains(t)) } }
   return { w: fr.getBoundingClientRect().width, stop: one(fr.querySelector(':scope > .cockpit-txstrip .op-btn.stop')), key: one(fr.querySelector('.ph-ptt, .cw-send-btn')), lock: one(fr.querySelector('.ph-lock')), meters: !!fr.querySelector('[data-pane="txMetersPane"]'), scrollRange: fr.scrollHeight - fr.clientHeight, dbg: { vp: document.documentElement.getAttribute('data-viewport'), tier: fr.getAttribute('data-tier'), headH: Math.round(fr.querySelector('.board-head')?.getBoundingClientRect().height ?? -1), arr: [...new Set([...fr.querySelectorAll('[data-arranged]')].map((e) => e.dataset.arranged))].join(','), cells: [...fr.querySelectorAll('.board-head .board-cell')].map((c) => [...c.querySelectorAll('[data-widget]')].map((w) => w.dataset.widget).join('+') + ':' + Math.round(c.getBoundingClientRect().width) + 'x' + Math.round(c.getBoundingClientRect().height)).join(' '), headCols: getComputedStyle(fr.querySelector('.board-head') ?? fr).gridTemplateColumns, canvasH: Math.round(fr.querySelector('.board-canvas')?.getBoundingClientRect().height ?? -1), attrs: [...fr.attributes].map((a) => a.name + '=' + a.value).join(' ').slice(0, 300) } }
 })()`
 const TOGGLE_METERS = `(async () => {
@@ -587,11 +586,11 @@ try {
         const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
         return t && (t === e || e.contains(t)) ? [] : [name(e)]
       })
-      // Whole in the window and the topmost thing at its centre (a stop control's mirror in the stop layer counts as itself).
+      // Whole in the window and the topmost thing at its centre.
       const seen = (el) => {
         if (!el) return false
         const b = el.getBoundingClientRect(), t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
-        return b.width > 0 && b.top >= -0.5 && b.bottom <= innerHeight + 0.5 && b.left >= -0.5 && b.right <= innerWidth + 0.5 && !!t && (t === el || el.contains(t) || !!t.closest('[data-stop-mirror]'))
+        return b.width > 0 && b.top >= -0.5 && b.bottom <= innerHeight + 0.5 && b.left >= -0.5 && b.right <= innerWidth + 0.5 && !!t && (t === el || el.contains(t))
       }
       const stop = seen(strip.querySelector('.op-btn.stop')), tune = seen(strip.querySelector('.op-btn.tune')), key = seen(fr.querySelector(KEY_SEL))
       return { past, cut, buried, stop, tune, key, faces: cell.querySelectorAll('.ph-txneedle').length, faceW: Math.round(cell.querySelector('.ph-txneedle')?.getBoundingClientRect().width ?? 0), cellW: Math.round(C.width) }

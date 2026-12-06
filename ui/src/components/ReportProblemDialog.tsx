@@ -12,9 +12,9 @@
 //     lines (features/problemReport `previewText`), and says so; the file has all of it.
 //   · THE BUG FORM'S ADDRESS HOLDS FOUR SHORT FIELDS (features/problemReport `bugFormUrl`), never the log.
 //   · A SECTION THAT COULD NOT BE READ SAYS WHY, AND THE REST STILL SAVES.
-//   · NOTHING IN IT KEYS, SENDS OR STOPS, AND IT DRAWS NO SCRIM OF ITS OWN: it is a ui/Dialog, so Stop TX
-//     stays clickable over it (components/StopLayer) and Esc is still a stop (useEscStop) before it closes
-//     the dialog. Saving uses no system file window, which would stand over Stop TX.
+//   · NOTHING IN IT KEYS, SENDS OR STOPS, AND IT DRAWS NO SCRIM OF ITS OWN: it is a ui/Dialog, which covers
+//     Stop TX where it stands over it, until it closes; Esc is still a stop (useEscStop) where the cockpit
+//     under it has one, and it closes the dialog. Saving uses no system file window.
 //   · THE KEYBOARD GOES BACK to the control it was opened from (`useFocusReturn`).
 //
 // LAYOUT: two columns in a wrapping flex row (the list, the text), so a narrow window stacks them with

@@ -21,8 +21,10 @@
 // click and its ✕ is reached the same way), after two panels are sent to the top edge (none may stand above the
 // table, and the stop is read without scrolling), again after a panel is taken off it, and with four pop-ups up;
 // and with each dialog and menu the screen can open (the import dialog, the rename and tags dialogs, Satellites' own arm
-// confirm, and every control on the page that opens a menu) one real click on it stops the track once, asks for the
-// station's halt zero times, and leaves a dialog open (it is a stop control: the stop layer mirrors it); and with the
+// confirm, and every control on the page that opens a menu): nothing is drawn through a dialog (the operator's
+// ruling), so with a dialog open one real click where the ■ stop is drawn stops nothing; once the dialog or menu is
+// closed (Cancel, or Esc), the ■ stop is back and one real click on it stops the track once and asks for the station's
+// halt zero times; and with the
 // activity offer in the second row (which may not make the row taller or take the keyboard) and after its Switch; the section's own table has no edit cap and nothing in it is
 // inert; one press of the ■ stop stops the track exactly once.
 //
@@ -73,7 +75,7 @@ export async function getSettings(): Promise<any> { return { ...settingsFixture,
 
 const LOCALES = ['en', 'de', 'ru']
 const LOCALE_SIZES = new Set([FLOOR.name, BELOW_FLOOR.name, FHD.name])
-const LIFT_CSS = '*:not(.stop-layer) { pointer-events: auto !important }'
+const LIFT_CSS = '* { pointer-events: auto !important }'
 const PLANT = `(() => { const b = document.querySelector('.sats-track-stop').getBoundingClientRect(); const d = document.createElement('div');
   d.style.cssText = 'position:fixed;z-index:99999;background:red;left:' + b.left + 'px;top:' + b.top + 'px;width:' + b.width + 'px;height:' + b.height + 'px'; document.body.appendChild(d); 1 })()`
 
@@ -223,9 +225,9 @@ try {
             // …and away again: they stand over the board's lower right, where a panel's own controls are, for half a minute.
             await p.evaluate(`document.querySelectorAll('.ui-toast-close').forEach((b) => b.click()); 1`)
             await sleep(400)
-            // ABOVE A DIALOG, LIKE STOP TX (the operator's ruling). With the import dialog open, and then the rename
-            // dialog, one REAL click where the ■ stop is drawn stops the track exactly once, and the dialog stays open:
-            // a dialog locks the page under it, so without the stop layer's mirror that click reaches nothing.
+            // UNDER A DIALOG, LIKE STOP TX (the operator's ruling: nothing is drawn through a dialog or a menu). With a
+            // dialog open, one REAL click where the ■ stop is drawn stops nothing (the dialog takes it); closed, the ■
+            // stop is back and one real click on it stops the track exactly once. With a menu open nothing is held.
             const stopsNow = () => p.evaluate('globalThis.__satStops ?? 0')
             const haltsNow = () => p.evaluate('globalThis.__halts ?? 0')
             const stopBack = async () => { for (let i = 0; i < 40; i++) { if (await p.evaluate(`(() => { const b = document.querySelector('.sats-track-stop'); return !!b && b.getBoundingClientRect().width > 0 })()`)) return true; await sleep(250) } return false }
@@ -237,18 +239,27 @@ try {
               await sleep(500)
               if (!(await dialogUp(role))) { failed++; lines.push(`RED  ${size.name} ${loc}  the ${name} ${role} did not open`); return }
               const n0 = await stopsNow()
-              const h0 = await haltsNow()
-              await clickStop()
-              const got = (await stopsNow()) - n0
-              const halted = (await haltsNow()) - h0
-              if (halted !== 0) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} dialog open, the click on the ■ stop asked for the station's halt ${halted} times: it stops the track and nothing else`) }
-              const still = await dialogUp(role)
-              if (got !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} ${role} open, one real click on the ■ stop stopped the track ${got} times`) }
-              // A dialog stays open under the press. A menu the stop is clear of closes and lets the press through: either is right.
-              else if (!still && role === 'dialog') { failed++; lines.push(`RED  ${size.name} ${loc}  the click on the ■ stop closed the ${name} dialog`) }
-              else { dialogRows++; overlays.add(`${role}: ${name}`) }
+              if (role === 'dialog') {
+                const h0 = await haltsNow()
+                await clickStop()
+                const through = (await stopsNow()) - n0
+                if (through !== 0) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} dialog open, a click where the ■ stop is drawn stopped the track ${through} times: it is drawn through the dialog`) }
+                const halted = (await haltsNow()) - h0
+                if (halted !== 0) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} dialog open, a click where the ■ stop is drawn asked for the station's halt ${halted} times`) }
+              }
+              // (A menu closes on Esc, and Esc is the screen's stop: the halt it asks for is Esc's own, not counted.)
               await shut()
               await sleep(300)
+              if (await dialogUp(role)) { failed++; lines.push(`RED  ${size.name} ${loc}  the ${name} ${role} did not close`); return }
+              if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop is not on screen after the ${name} ${role} closed`); return }
+              const n1 = await stopsNow()
+              const h1 = await haltsNow()
+              await clickStop()
+              const got = (await stopsNow()) - n1
+              const halted = (await haltsNow()) - h1
+              if (halted !== 0) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} ${role} closed, the click on the ■ stop asked for the station's halt ${halted} times: it stops the track and nothing else`) }
+              if (got !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} ${role} closed, one real click on the ■ stop stopped the track ${got} times`) }
+              else { dialogRows++; overlays.add(`${role}: ${name}`) }
             }
             await underDialog(
               'import',
@@ -359,11 +370,11 @@ try {
 if (!drew) { console.log('satstop: the Satellites screen never drew'); process.exit(2) }
 console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} sizes`)
 console.log(`palette: a panel added by a real click on ${addRows} sizes`)
-console.log(`dialogs and menus: the ■ stop clicked ${dialogRows} times with one open: ${[...overlays].sort().join(' · ')}`)
+console.log(`dialogs and menus: the ■ stop clicked ${dialogRows} times once one had closed (and, under each dialog, a click there stopped nothing): ${[...overlays].sort().join(' · ')}`)
 if (skipped.size) console.log(`menus not pressed at some sizes, their control being off screen until the board is scrolled: ${[...skipped].sort().join(' · ')}`)
 if (offerRows === 0) { failed++; console.log('RED the case is vacuous: no activity offer was shown and taken') }
 if (haltRows === 0) { failed++; console.log('RED the case is vacuous: no press of the ■ stop was checked for a halt') }
-if (dialogRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never clicked with a dialog open') }
+if (dialogRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never clicked after a dialog') }
 if (toastRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never read with pop-ups up') }
 if (topRows === 0) { failed++; console.log('RED the case is vacuous: no panel was sent to the top edge of the Satellites board') }
 if (addRows === 0) { failed++; console.log('RED the case is vacuous: no panel was added from the palette by a real click') }

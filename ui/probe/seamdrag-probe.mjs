@@ -226,7 +226,7 @@ async function heldHeader(size, plant = false) {
     const HEAD = `[...document.querySelectorAll('.board-frame .board-head .radio-line')].find((h) => h.closest('[hidden]') == null && h.getBoundingClientRect().height > 0)`
     const settle = async () => { await p.frame(); await sleep(150); await p.frame() }
     const tall = async (px) => { await p.ev(`(() => { const h = ${HEAD}; h.style.minHeight = ''; if (${px}) h.style.minHeight = (h.getBoundingClientRect().height + ${px}) + 'px'; return 1 })()`); await settle() }
-    const stop = () => p.ev(`(() => { const b = [...document.querySelectorAll('.op-btn.stop:not([data-stop-mirror])')].find((b) => b.closest('[hidden]') == null && b.getBoundingClientRect().width > 0); return b ? Math.round(b.getBoundingClientRect().top) : null })()`)
+    const stop = () => p.ev(`(() => { const b = [...document.querySelectorAll('.op-btn.stop')].find((b) => b.closest('[hidden]') == null && b.getBoundingClientRect().width > 0); return b ? Math.round(b.getBoundingClientRect().top) : null })()`)
     await tall(28)
     await tall(0)
     const control = await stop()

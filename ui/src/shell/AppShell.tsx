@@ -89,7 +89,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   }, [ready, asked, contestRunning, onAir, scaleResetPending])
   // Operating that begins while the welcome stands by itself takes it away at once, unmarked: a dialog
   // nobody asked for must not stand over a transmission or a running contest, and the next launch
-  // offers it again. Opened from Help it stays, with Stop TX above it (components/StopLayer.tsx).
+  // offers it again. Opened from Help it stays, over Stop TX until it is closed (Esc closes it).
   useEffect(() => {
     if (shown !== 'auto' || !(contestRunning || onAir)) return
     setShown(null)

@@ -3,8 +3,8 @@
 // THE GUARANTEE. In the Simple layout (src/features/layout.ts), on every operating screen (FT, Tempo, Phone, CW, RTTY,
 // PSK, JTTY, SSTV, APRS, JS8) at the two sizes Simple is designed for (1280×720 and 1366×768 at 100 %), in every
 // state, with every sheet the screen has opened by a real click:
-//   (a) Stop TX is WHOLE in the window and TOPMOST over a 9 × 5 grid across its face (a stop layer's mirror counts as
-//       the button it mirrors), with nothing scrolled;
+//   (a) Stop TX is WHOLE in the window and TOPMOST over a 9 × 5 grid across its face, with nothing scrolled (the
+//       sheets are capped clear of the strip; nothing is drawn through them, so the caps are the whole of it);
 //   (b) Stop TX's box is THE SAME to 0.5 px with each sheet open as with none, and in every state as in the plain one;
 //   (c) the controls Simple promises with no press (FT: TX On/Off, Tune, ATU, Stop TX, Hold Tx, Call CQ, S&P, Log;
 //       Phone: the latch, Tune, Stop TX, PTT, Lock, Log; CW: the latch, Tune, Stop TX, every macro key, Send, Log) are
@@ -29,10 +29,9 @@
 //
 // THE CONTROLS, run every time on FT at 1280×720. If one is not caught, its check cannot fail, and the probe says so
 // instead of passing:
-//   1. a plain box planted over Stop TX (and over the stop layer, whose mirror would otherwise answer for the button)
-//      with the Tx ▴ sheet open must be caught by (a);
-//   2. the Tx ▴ sheet with its room cap taken away and its role removed, so that it grows over the strip with no
-//      mirror, must be caught by (d) (a point of the strip under a sheet) and by (a);
+//   1. a plain box planted over Stop TX with the Tx ▴ sheet open must be caught by (a);
+//   2. the Tx ▴ sheet with its room cap taken away and its role removed, so that it grows over the strip, must be
+//      caught by (d) (a point of the strip under a sheet) and by (a);
 //   3. keyed: the head made 20 px taller must move Stop TX (b), and the dock made 20 px taller than the canvas can
 //      give must take the frame out of its rest (f: it scrolls, or folds its dock and leaves the Simple forms). (A
 //      dock merely 20 px taller is absorbed by the canvas, by design: it moves nothing above it. The probe prints
@@ -139,16 +138,16 @@ const FEED = {
 
 /** The frame on screen (a keep-alive host hides the others). */
 const FRAME = `[...document.querySelectorAll('main')].find((m) => m.closest('[hidden]') == null && m.getBoundingClientRect().height > 2 && m.querySelector('.op-btn.stop'))`
-const LIFT_CSS = '*:not(.stop-layer) { pointer-events: auto !important }'
+const LIFT_CSS = '* { pointer-events: auto !important }'
 /** One read of the screen. `always`: the screen's promised controls ([name, selector, all]). */
 const READ = (always) => `(() => {
   const f = ${FRAME}; if (!f || !document.documentElement.getAttribute('data-viewport')) return null
   const vis = (e) => e && e.closest('[hidden]') == null && e.getBoundingClientRect().width > 1 && e.getBoundingClientRect().height > 1
-  const stop = [...f.querySelectorAll('.cockpit-ftstrip .op-btn.stop:not([data-stop-mirror]), .cockpit-txstrip .op-btn.stop:not([data-stop-mirror]), .cockpit-qso .op-btn.stop:not([data-stop-mirror])')].find(vis)
+  const stop = [...f.querySelectorAll('.cockpit-ftstrip .op-btn.stop, .cockpit-txstrip .op-btn.stop, .cockpit-qso .op-btn.stop')].find(vis)
   if (!stop) return { noStop: true }
   const lift = document.createElement('style'); lift.textContent = ${JSON.stringify(LIFT_CSS)}; document.head.appendChild(lift)
   const name = (t) => !t ? 'nothing' : (t.closest('[data-frame-sheet]') ? 'sheet>' : '') + (String(t.className || '').split(' ')[0] || t.tagName).slice(0, 28)
-  const isSelf = (t, b) => t != null && (t === b || b.contains(t) || (t.closest('.stop-layer') != null && t.closest('[data-stop-mirror]') != null))
+  const isSelf = (t, b) => t != null && (t === b || b.contains(t))
   const q = stop.getBoundingClientRect()
   const inside = q.left >= -0.5 && q.top >= -0.5 && q.right <= innerWidth + 0.5 && q.bottom <= innerHeight + 0.5
   let covered = 0, by = null
@@ -201,7 +200,7 @@ const READINGS = `(() => {
   const rows = [...f.querySelectorAll('.decode-row')].filter((r) => { const q = r.getBoundingClientRect(); const s = r.closest('.od-scroll')?.getBoundingClientRect(); return s && q.height > 2 && q.top >= s.top - 1 && q.bottom <= s.bottom + 1 })
   const perFeed = [...f.querySelectorAll('.operate-decodes')].filter(vis).map((p) => rows.filter((r) => p.contains(r)).length)
   const FEED = '.decode-row, .np-row, .roster-row, .cw-decode-text, [role="row"], [role="option"]'
-  const ctl = [...f.querySelectorAll('button, input, select, textarea, [role=button], [role=tab], a[href]')].filter((e) => vis(e) && onScreen(e) && !e.closest(FEED) && !e.closest('.stop-layer'))
+  const ctl = [...f.querySelectorAll('button, input, select, textarea, [role=button], [role=tab], a[href]')].filter((e) => vis(e) && onScreen(e) && !e.closest(FEED))
   const TX = '.op-btn, .cq-role, .cq-resend, .ftdock-fire, .ftdock-logbtn, .ph-ptt, .cw-macro, .cw-send-btn, .rtty-macro, .rtty-send, .rtty-stop, .sstv-tx-send, .sstv-tx-stop, .vk-play, .vk-stop'
   // Grouped lists for the acceptance table: what is under each floor, by its class, its height and how many.
   const group = (els, key) => { const m = new Map(); for (const e of els) { const k = key(e); m.set(k, (m.get(k) ?? 0) + 1) } return [...m].map(([k, n]) => (n > 1 ? k + ' ×' + n : k)) }
@@ -416,15 +415,13 @@ async function plantedControls(p, always) {
   if (!tx) { note('1. a box planted over Stop TX with Tx ▴ open', false, 'no Tx ▴ button on FT at 1280×720'); note('2. the Tx ▴ sheet uncapped, no role', false, 'no Tx ▴ button'); return }
   if (!tx.open) await clickAt(p, tx.x, tx.y)
   const clean = await read(p, always)
-  // 1. a plain box over Stop TX, over the stop layer too. (With a sheet open the stop layer gives a covered Stop TX its
-  // mirror, on top of anything under the layer, and (a) counts the mirror as the button: that is the layer doing its
-  // job. What (a) must still catch is a Stop TX the operator cannot press at all, so the box is planted over the layer.)
+  // 1. a plain box over Stop TX.
   await p.evaluate(`(() => { const s = [...document.querySelectorAll('.cockpit-ftstrip .op-btn.stop')].find((e) => e.getBoundingClientRect().width > 1).getBoundingClientRect()
     const d = document.createElement('div'); d.id = 'probe-plant'; d.style.cssText = 'position:fixed;z-index:2147483647;background:#808;left:' + (s.left + 4) + 'px;top:' + (s.top + 2) + 'px;width:' + (s.width - 8) + 'px;height:' + (s.height - 4) + 'px'; document.body.appendChild(d); return 1 })()`)
   const m1 = await read(p, always)
   note('1. a plain box planted over Stop TX with the Tx ▴ sheet open', !!m1 && m1.stop.covered > 0 && clean.stop.covered === 0, `(a) covered at ${m1?.stop.covered} of 45 points by ${m1?.stop.by}; clean ${clean.stop.covered}`)
   await p.evaluate(`document.getElementById('probe-plant')?.remove(); 1`)
-  // 2. the sheet with its cap taken away and its role removed: it grows up over the strip, and no mirror is drawn.
+  // 2. the sheet with its cap taken away and its role removed: it grows up over the strip.
   await p.evaluate(`(() => { const sh = [...document.querySelectorAll('[data-frame-sheet="tx"]')].find((e) => e.getBoundingClientRect().height > 1)
     sh.removeAttribute('role'); const st = document.createElement('style'); st.id = 'probe-plant'; st.textContent = '[data-frame-sheet="tx"] { max-height: none !important; height: 560px !important; z-index: 9 !important }'; document.head.appendChild(st); return 1 })()`)
   const m2 = await read(p, always)
@@ -469,7 +466,7 @@ const HEAD_READ = `(() => {
     const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
     if (!(t === e || e.contains(t))) bad.push(nm + ' under ' + (t ? String(t.className || t.tagName).split(' ')[0] : 'nothing'))
   }
-  const stop = [...f.querySelectorAll('.cockpit-txstrip .op-btn.stop:not([data-stop-mirror])')].find((e) => e.getBoundingClientRect().width > 1)
+  const stop = [...f.querySelectorAll('.cockpit-txstrip .op-btn.stop')].find((e) => e.getBoundingClientRect().width > 1)
   const bx = (r) => [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10)
   return { tier: f.getAttribute('data-frame-tier'), rows: head.getAttribute('data-rows'), head: bx(hb), stop: stop ? bx(stop.getBoundingClientRect()) : null,
     controls: ctl.length, more: !!head.querySelector('.radio-head-more'), speed: head.querySelectorAll('.radio-head-speed > button').length, bad }

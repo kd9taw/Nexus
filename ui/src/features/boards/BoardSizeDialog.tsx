@@ -10,8 +10,8 @@
 //     engine as a dry run), a strip's fixed height, a feed with nothing to trade height with. A button at its end is
 //     off (and says so to assistive technology); while edits are paused every step is off, and the edit bar behind
 //     the dialog says why, in its one line.
-//   · IT IS THE APP'S DIALOG (components/ui/Dialog), which stands under Stop TX in the stop layer's order like every
-//     dialog. It takes no key of its own: Esc closes it and still halts.
+//   · IT IS THE APP'S DIALOG (components/ui/Dialog), like every dialog. It takes no key of its own: Esc closes it and
+//     still halts.
 import { useState } from 'react'
 import { t } from '../../i18n'
 import { Dialog } from '../../components/ui/Dialog'

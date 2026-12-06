@@ -259,11 +259,11 @@ describe('the stop line, computed against the real cockpits', () => {
     30_000,
   )
 
-  // STOP TX ABOVE EVERY OVERLAY (components/StopLayer.tsx) finds the controls it keeps clickable by `data-stop-control`,
-  // so a Stop TX or a dock stop drawn without it would sit under a dialog again, unclickable, with nothing red. Every
-  // case's Stop TX and dock stop (Esc Stop, SSTV's Stop) must carry it; Tune, PTT and the TX latch are not stops of
+  // THE STOP MARKER (components/stopControl.ts): the menus' fit, the surfaces that keep off the transmit controls and
+  // the shell probes find the stop controls by `data-stop-control`, so a Stop TX or a dock stop drawn without it would
+  // have a menu or a pop-up laid over it, with nothing red. Every case's Stop TX and dock stop (Esc Stop, SSTV's Stop) must carry it; Tune, PTT and the TX latch are not stops of
   // that kind (the latch's other click turns transmit ON) and must not.
-  it.each(CASES.map((c) => [c.cockpit, c] as const))('%s: every Stop TX and dock stop is one the stop layer keeps on top', async (_name, c) => {
+  it.each(CASES.map((c) => [c.cockpit, c] as const))('%s: every Stop TX and dock stop carries the stop marker', async (_name, c) => {
     c.render(panelsWith<string>([]))
     await settle()
     const on = stopsOnScreen(c.stopControls)
@@ -273,8 +273,8 @@ describe('the stop line, computed against the real cockpits', () => {
         expect(el.hasAttribute('data-stop-control'), `${c.cockpit}: "${label}" ${stop ? 'lacks' : 'carries'} data-stop-control`).toBe(stop)
       }
     }
-    // And the other way round: whatever carries the marker on this screen is a stop and nothing else — the stop
-    // layer draws a marked control above every dialog, so a marked Tune, PTT, latch or macro would key from there.
+    // And the other way round: whatever carries the marker on this screen is a stop and nothing else — what reads the
+    // marker treats a marked control as a stop, so a marked Tune, PTT, latch or macro would be taken for one.
     const marked = [...document.querySelectorAll('[data-stop-control]')].map((e) => (e.textContent ?? '').replace(/\s+/g, ' ').trim())
     for (const name of marked) expect(name, `${c.cockpit}: a non-stop control carries data-stop-control`).toMatch(/^(stop tx|esc ?stop|esc ?abort|stop)$/i)
     cleanup()
@@ -499,7 +499,7 @@ describe('RTTY: the macro editor never stands between the operator and a stop', 
 
   // RTTY's sequencer row is drawn only with Auto on, so the per-cockpit marker census above never sees it: idle, it
   // holds the keying keys (Auto CQ, which STARTS a transmission, and Answer); mid-sequence, the Abort. The Abort must
-  // carry `data-stop-control` (the stop layer keeps it on top of a dialog); CQ and Answer must not.
+  // carry `data-stop-control` (the stop marker); CQ and Answer must not.
   async function sequencer(seqState: string) {
     answering({ ...rttyState, auto: true, seqState } as RttyState)
     const from = asked()

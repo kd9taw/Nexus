@@ -99,7 +99,7 @@ describe('THE STOP LINE ON TEMPO', () => {
       </main>,
     )
     holdsTheLine(`Tempo, ${_name}`)
-    // Stop TX is the strip's, and carries the stop layer's marker.
+    // Stop TX is the strip's, and carries the stop marker.
     const stop = within(document.querySelector('.cockpit-txstrip')!).getByRole('button', { name: /^stop tx$/i })
     expect(stop.getAttribute('data-stop-control')).toBe('stop-tx')
   })

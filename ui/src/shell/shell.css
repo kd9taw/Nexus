@@ -419,8 +419,7 @@
   color: var(--text);
   background: var(--pill-sel-bg, var(--bg-elev-2));
 }
-/* The folded chips' panel: under the bar, over the screen (nothing below it moves). A stop control it
-   covers is mirrored above it by the stop layer, as under every overlay. */
+/* The folded chips' panel: under the bar, over the screen (nothing below it moves). */
 .shell-now-panel {
   position: absolute;
   top: calc(100% + 8px);
@@ -841,8 +840,7 @@
    hold it beside the transmit buttons): the button's face is the clock chip, and the panel hangs
    under the ROW, at its right end, over the screen, so nothing below it moves. Under the row and
    not under the button: where the row has wrapped, the transmit buttons are on the line below the
-   button, and the panel must never lie over them. A stop control of the screen that it covers is
-   mirrored above it by the stop layer, as under every overlay. */
+   button, and the panel must never lie over them. */
 .shell-row {
   position: relative;
 }
@@ -984,11 +982,10 @@
 
 /* ── the welcome screen (Welcome.tsx) ───────────────────────────────────────────────────────────
    One dialog, read by scrolling. THE BOX's width and height are raw viewport units on the box alone (the
-   portaled dialog measures the real window; its content carries the app's zoom, ui/Dialog.tsx).
-   `--welcome-max-h`: the box ends above a Stop TX standing at its foot (Welcome.tsx useStopClear). */
+   portaled dialog measures the real window; its content carries the app's zoom, ui/Dialog.tsx). */
 .ui-dialog.shell-welcome {
   width: min(860px, calc(100vw - 2 * var(--space-4)));
-  max-height: min(84vh, var(--welcome-max-h, 84vh));
+  max-height: 84vh;
   /* The foot is the box's last thing and carries the box's bottom padding itself, so nothing that
      scrolls shows under it. */
   padding-bottom: 0;
@@ -1017,9 +1014,7 @@
   margin-top: var(--space-3);
   font-size: var(--fs-body);
 }
-/* A sentence and the buttons that answer it. THE BUTTONS ARE ONE COLUMN, on the right; where Stop TX's
-   mirror stands over the right half of the box they are on the left (`data-stop-side`), so the mirror
-   may lie over the words and never over a button. */
+/* A sentence and the buttons that answer it. THE BUTTONS ARE ONE COLUMN, on the right. */
 .shell-welcome-line {
   display: flex;
   align-items: flex-start;
@@ -1047,13 +1042,6 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
-}
-.ui-dialog.shell-welcome[data-stop-side='right'] .shell-welcome-line,
-.ui-dialog.shell-welcome[data-stop-side='right'] .shell-welcome-foot-row {
-  flex-direction: row-reverse;
-}
-.ui-dialog.shell-welcome[data-stop-side='right'] .shell-welcome-acts {
-  justify-content: flex-start;
 }
 /* Where things went: a group per screen, each a table of What / Where it was / Where it is now. */
 .shell-welcome-group {

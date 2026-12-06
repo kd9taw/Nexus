@@ -8,7 +8,7 @@
 // band menu's pointer lands in the real app is the real-Chrome probe's (`scripts/browser-probe --desktop menustop`).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../StopLayer', () => ({
+vi.mock('../stopControl', () => ({
   STOP_CONTROL: '[data-stop-control]',
   visibleBox: (el: HTMLElement) => {
     const r = el.getBoundingClientRect()

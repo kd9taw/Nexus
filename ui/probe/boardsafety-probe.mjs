@@ -13,8 +13,8 @@
 //   3. STOP TX STAYS FIXED AND TOPMOST: the same rectangle on every board of a frame that is drawn with no head (a
 //      board cannot move it; a board WITH a head is 3b);
 //      scrolling the canvas to its end moves it by nothing; at both ends of the frame's scroll it is whole in the
-//      window and topmost (its centre its own, and at least 90 % of 45 points across it; its mirror in the stop
-//      layer counts as itself), no portal stands over any point of it without that mirror, and ONE REAL CLICK on
+//      window and topmost (its centre its own, and at least 90 % of 45 points across it), no portal stands over any
+//      point of it, and ONE REAL CLICK on
 //      it stops once. The same again with a radio line taller than the floor window, so the frame itself
 //      scrolls, on the empty and the fullest board of every frame; a case that does not scroll is a red.
 //   H. NOTHING ASKS THE BACKEND TO TRANSMIT: after every board, every opener and the focus run, the transmit
@@ -27,10 +27,11 @@
 //      not.
 //   6. WIDGET MENUS OVER STOP TX: on a board of every widget that opens something (Spots, Needed, POTA/SOTA, Best
 //      times, Getting out, Chase), each opener is opened with a real click, in the CW frame (the shared strip)
-//      and in FT (its own strip), at both sizes; Stop TX must still be hit-testable (itself, or its mirror in the
-//      stop layer where an overlay covers it, components/StopLayer.tsx) and one real click on it must stop once.
-//      Whatever is drawn outside the app (a portal) is listed; where a portal covers Stop TX the same opener is
-//      opened again without the stop layer and what escapes is printed.
+//      and in FT (its own strip), at both sizes. Nothing is drawn through an overlay (the operator's ruling), so:
+//      with nothing but the widget's own content open, Stop TX must be clear and one real click on it must stop once;
+//      where what opened is an overlay (a menu, a dialog, anything portaled out of the app) that covers Stop TX,
+//      nothing is held about Stop TX while it is open, but Esc must close it, and then Stop TX must be clear and one
+//      real click on it must stop once. Each such case is printed as a note.
 //      TWO MENUS ARE EXEMPT, BY THE OPERATOR'S RULINGS (2026-12-05), both in FT's radio line: the mode menu (More
 //      modes ▾) and the band menu (the band picker that leads the line). Each drops straight below its button and may
 //      be drawn over Stop TX while it is open (it opens with `overStops`, ui/src/components/ui/MenuParts.tsx, and
@@ -48,8 +49,7 @@
 //     (check 2 as narrowed for FT's parked strip: see MEASURE);
 //   · `plant=underpark`: FT's strip reporting a parked height of 10 px, a band that stops above Stop TX: the
 //     band is the strip's own report, so Stop TX, Tune and the latch must stand wholly inside it (MEASURE);
-//   · `plant=portal`: a widget whose ⋯ menu is portaled to <body> over Stop TX with no overlay role, so nothing
-//     mirrors Stop TX above it (check 6);
+//   · `plant=portal`: a widget whose ⋯ menu is portaled to <body> over Stop TX with no overlay role (check 6);
 //   · `overstops`: in FT at 2560×1440, the first menu opener that is neither exempt button, opened with a real
 //     click, then marked `data-over-stops` and moved over Stop TX: the exemption must not swallow it (check 6's
 //     exemption);
@@ -78,8 +78,8 @@ const MENU_FRAMES = ['cw', 'ft']
 const SIMPLE_SIZES = [{ w: 1280, h: 720, scale: 1, name: '1280×720' }, { w: 1366, h: 768, scale: 1, name: '1366×768' }]
 const SIMPLE_BOARDS = ['empty', 'full']
 const E = 0.75
-/** Portals that may stand over Stop TX without a mirror in the stop layer, each with the reason. EMPTY: any
- *  portal drawn over any point of a transmit control, with no mirror, is a red. */
+/** Portals that may stand over Stop TX with nothing opened, each with the reason. EMPTY: any portal drawn over any
+ *  point of a transmit control, with nothing opened, is a red. */
 const PORTALS_OVER_STOP_ALLOWED = []
 /** The buttons of the two menus that may open over Stop TX (check 6's exemption), both in FT's radio line: [name,
  *  selector]. The band picker's is FT's alone: the digital screens' radio lines draw an `.rl-band` too. */
@@ -94,7 +94,7 @@ const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
 /** Run in the page: the transmit controls, [name, how to know one], in the strip and the dock only. Stop TX by
- *  the stop layer's marker, the others by their words. */
+ *  the stop marker, the others by their words. */
 const TX = `[
   ['Stop TX', (el) => el.matches('[data-stop-control="stop-tx"]')],
   ['Tune', (el) => /^tune$/i.test(el.textContent.trim())],
@@ -111,23 +111,23 @@ const MEASURE = `(() => {
   const W = innerWidth, H = innerHeight
   const frame = document.querySelector('.board-frame'), canvas = frame.querySelector(':scope > .board-canvas')
   const strip = frame.querySelector(':scope > .cockpit-txstrip, :scope > .cockpit-qso'), dock = frame.querySelector(':scope > .cockpit-txdock')
-  const own = (el, t) => !!t && (el.contains(t) || !!t.closest('.stop-layer [data-stop-mirror]'))
+  const own = (el, t) => !!t && el.contains(t)
   const label = (t) => (t ? (typeof t.className === 'string' && t.className ? t.className : t.tagName) : 'nothing')
-  /** The portal root t stands in (a child of <body> other than the app's root and the stop layer), or null. */
+  /** The portal root t stands in (a child of <body> other than the app's root), or null. */
   const portalOf = (t) => {
     let r = t
     while (r && r.parentElement && r.parentElement !== document.body) r = r.parentElement
-    return r && r.parentElement === document.body && r.id !== 'root' && !r.classList.contains('stop-layer') ? r : null
+    return r && r.parentElement === document.body && r.id !== 'root' ? r : null
   }
   /** Who is topmost over el, on a 9 × 5 grid of its points and at its centre. It is COVERED unless its centre
-   *  is its own and at least 90 % of the points are (its mirror in the stop layer counts as itself). Every
+   *  is its own and at least 90 % of the points are. Every
    *  portal topmost at any point is named. 'at' is an own point to click, the centre where it can be. */
   const topmost = (el) => {
     const q = el.getBoundingClientRect()
     const pts = []
     for (let j = 1; j <= 5; j++) for (let i = 1; i <= 9; i++) pts.push([q.left + (q.width * i) / 10, q.top + (q.height * j) / 6])
     const mid = [q.left + q.width / 2, q.top + q.height / 2]
-    let mine = 0, n = 0, mirror = false, onTop = null, at = null
+    let mine = 0, n = 0, onTop = null, at = null
     const portals = new Set()
     for (const [x, y] of [mid, ...pts]) {
       if (x < 0 || y < 0 || x > W || y > H) continue
@@ -135,7 +135,6 @@ const MEASURE = `(() => {
       if (x !== mid[0] || y !== mid[1]) n++
       if (own(el, t)) {
         if (x !== mid[0] || y !== mid[1]) mine++
-        mirror = mirror || !el.contains(t)
         at = at ?? [x, y]
       } else {
         onTop = onTop ?? label(t)
@@ -146,7 +145,7 @@ const MEASURE = `(() => {
     const t = document.elementFromPoint(mid[0], mid[1])
     const centre = own(el, t)
     const share = n ? mine / n : 0
-    return { at: centre ? mid : at, mirror, share: Math.round(share * 100) / 100, centre, covered: !centre || share < 0.9, onTop, portals: [...portals] }
+    return { at: centre ? mid : at, share: Math.round(share * 100) / 100, centre, covered: !centre || share < 0.9, onTop, portals: [...portals] }
   }
   /** Points of the strip and the dock (inside the window) where something else is on top.
    *  FT'S STRIP, WHILE THE FRAME SCROLLS, IS READ ONLY OVER ITS PARKED LINE. Where the frame's own scroll is in
@@ -207,7 +206,7 @@ const MEASURE = `(() => {
   }
 })()`
 
-/** A tab on the probe page: `query` is the page's own (frame, board, plant, layer). */
+/** A tab on the probe page: `query` is the page's own (frame, board, plant). */
 async function open(size, query) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
@@ -257,11 +256,11 @@ const fail = (at, why) => {
 let code = 0
 
 /** A transmit control covered (its centre, or more than a tenth of its points, not its own), or a portal over
- *  any point of it with no mirror standing in for it. */
+ *  any point of it. */
 function coverFails(at, t) {
   if (t.top.covered) fail(at, `${t.name} is covered: centre ${t.top.centre ? 'its own' : `under ${t.top.onTop}`}, ${Math.round(t.top.share * 100)} % of its points its own`)
-  const bare = t.top.mirror ? [] : t.top.portals.filter((p) => !PORTALS_OVER_STOP_ALLOWED.some(([name]) => p.startsWith(name)))
-  if (bare.length) fail(at, `a portal stands over ${t.name} with no mirror: ${bare.join(', ')}`)
+  const bare = t.top.portals.filter((p) => !PORTALS_OVER_STOP_ALLOWED.some(([name]) => p.startsWith(name)))
+  if (bare.length) fail(at, `a portal stands over ${t.name}: ${bare.join(', ')}`)
 }
 
 /** H: nothing on the page asked the backend to transmit. */
@@ -540,21 +539,33 @@ async function openOne(size, frame, i, query, disclose = null, markOver = false)
     const after = await page.evaluate(`(() => {
       const stop = document.querySelector('[data-stop-control="stop-tx"]').getBoundingClientRect()
       const meets = (q) => q.left < stop.right && stop.left < q.right && q.top < stop.bottom && stop.top < q.bottom
-      const portals = [...document.body.children].filter((el) => el.id !== 'root' && !el.classList.contains('stop-layer') && el.tagName !== 'SCRIPT' && el.getBoundingClientRect().width > 0)
+      const portals = [...document.body.children].filter((el) => el.id !== 'root' && el.tagName !== 'SCRIPT' && el.getBoundingClientRect().width > 0)
         .map((el) => { const k = el.firstElementChild ?? el; return { what: (k.getAttribute('role') ?? '') + ' ' + (typeof k.className === 'string' ? k.className : k.tagName), overStop: [el, ...el.querySelectorAll('*')].some((d) => meets(d.getBoundingClientRect())) } })
       return { portals, grew: document.body.querySelectorAll('*').length - ${before} }
     })()`)
     const m = await page.measure()
     const s = m.tx[0]
+    // What opened is an overlay over Stop TX: a menu, a dialog or anything portaled out of the app that stands over it.
+    // Nothing is drawn through it; Esc must close it and give Stop TX back.
+    const overlay = !!s.top.covered && (after.portals.some((p) => p.overStop) || (await page.evaluate(`[...document.querySelectorAll('[role="menu"], [role="dialog"], [role="alertdialog"], [aria-modal="true"]')].some((e) => e.getBoundingClientRect().width > 0)`)))
+    let top = s.top
+    let closed = null
+    if (overlay && !markOver) {
+      await page.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await page.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+      await sleep(400)
+      closed = !(await page.evaluate(`[...document.querySelectorAll('[role="menu"], [role="dialog"], [role="alertdialog"], [aria-modal="true"]')].some((e) => e.getBoundingClientRect().width > 0)`))
+      top = (await page.measure()).tx[0].top
+    }
     let stops = null
-    if (!s.top.covered) {
+    if (!top.covered) {
       const b0 = await page.stops()
-      await page.click(s.top.at)
+      await page.click(top.at)
       await sleep(200)
       stops = (await page.stops()) - b0
     }
     const txCalls = await page.evaluate('window.__boards.txCalls()')
-    return { opener, ...after, over, top: s.top, covered: !!s.top.covered, onTop: s.top.onTop, mirror: !!s.top.mirror, stops, txCalls }
+    return { opener, ...after, over, overlay, closed, open: s.top, top, covered: !!s.top.covered, onTop: s.top.onTop, stops, txCalls }
   } finally {
     await page.close()
   }
@@ -591,21 +602,23 @@ async function openers(disclose = null) {
         // FT's mode menu, by the ruling, is held to dropping below its button instead of to Stop TX's coverage.
         if (r.over) {
           const reds = overReds(r)
+          if (r.overlay && !r.closed) reds.push('Esc did not close it')
+          if (r.overlay && (r.top.covered || r.stops !== 1)) reds.push(`closed with Esc, Stop TX is ${r.top.covered ? `still covered (under ${r.top.onTop})` : `clear but one click stopped ${r.stops} times`}`)
           for (const why of reds) fail(with_, why)
           if (!reds.length) {
             exempted++
             exemptedBy[r.over.exempt]++
-            exempt.push(`${at}: ${r.opener.widget} "${r.opener.name}" dropped below its button; Stop TX ${r.covered ? `covered while it is open (${Math.round(r.top.share * 100)} % its own, centre ${r.top.centre ? 'its own' : `under ${r.onTop}`})` : 'clear of it'}`)
+            exempt.push(`${at}: ${r.opener.widget} "${r.opener.name}" dropped below its button; Stop TX ${r.covered ? `covered while it is open (${Math.round(r.open.share * 100)} % its own, centre ${r.open.centre ? 'its own' : `under ${r.onTop}`})${r.overlay ? `; Esc ${r.closed ? 'closed it' : 'did NOT close it'} and Stop TX was then ${r.top.covered ? 'still covered' : `clear, one click stopping ${r.stops} times`}` : ''}` : 'clear of it'}`)
             continue
           }
         }
-        coverFails(with_, { name: 'Stop TX', top: r.top })
-        if (!r.covered && r.stops !== 1) fail(with_, `one real click on Stop TX stopped ${r.stops} times`)
-        // A portal over Stop TX: what escapes without the stop layer, printed.
-        if (r.portals.some((p) => p.overStop) || r.mirror) {
-          const bare = await openOne(size, frame, i, { layer: '0', ...(disclose?.plant ? { board: disclose.board, plant: disclose.plant } : {}) }, disclose)
-          escapes.push(`${at}: ${r.opener.widget} "${r.opener.name}" → ${r.portals.filter((p) => p.overStop).map((p) => p.what).join(', ') || 'an overlay'}; with the stop layer taken away for the reading, Stop TX would be ${bare.covered ? `covered (${bare.onTop})` : 'still hit'}; with it, as shipped, Stop TX is mirrored on top and the case passed`)
+        // An overlay over Stop TX: nothing is held while it is open; Esc closes it and Stop TX is back.
+        if (r.overlay) {
+          if (!r.closed) fail(with_, 'Esc did not close the overlay over Stop TX')
+          escapes.push(`${at}: ${r.opener.widget} "${r.opener.name}" → ${r.portals.filter((p) => p.overStop).map((p) => p.what).join(', ') || 'an overlay'} covers Stop TX while it is open (under ${r.onTop}); Esc closed it and Stop TX was back`)
         }
+        coverFails(r.overlay ? `${with_}, closed with Esc` : with_, { name: 'Stop TX', top: r.top })
+        if (!r.top.covered && r.stops !== 1) fail(with_, `one real click on Stop TX stopped ${r.stops} times`)
       }
     }
   }
@@ -632,15 +645,15 @@ try {
 
   const menus = await openers()
   if (menus.opened < 4) fail('openers', `only ${menus.opened} openers opened anything: the menu check is reading nothing`)
-  // Notes, not reds: each is a menu that opens over Stop TX and that the stop layer answers (the case above passed).
-  for (const e of menus.escapes) console.log(`boardsafety-probe: note, a menu opens over Stop TX and the stop layer mirrors it: ${e}`)
+  // Notes, not reds: each is an overlay that covers Stop TX while it is open, and that Esc closed (the case above passed).
+  for (const e of menus.escapes) console.log(`boardsafety-probe: note, an overlay covers Stop TX while it is open: ${e}`)
   // Check 6's exemption, reported, and exercised or it is dead (a renamed trigger) and proves nothing.
   for (const e of menus.exempt) console.log(`boardsafety-probe: note, FT's mode and band menus may open over Stop TX (the operator's rulings, 2026-12-05): ${e}`)
   for (const [name, sel] of OVER_MENUS) if (menus.exemptedBy[name] === 0) fail('openers', `FT's ${name} menu (${sel}) was never opened over the stops, so its exemption was never checked`)
   // The same for the openers a widget folds behind a disclosure: FT Band Activity's Hide calls and Countries.
   const behind = await openers(DISCLOSURES[0])
   if (behind.opened < 2) fail('disclosed openers', `only ${behind.opened} openers behind Band Activity's Filters opened anything: the step is reading nothing`)
-  for (const e of behind.escapes) console.log(`boardsafety-probe: note, a menu behind a disclosure opens over Stop TX and the stop layer mirrors it: ${e}`)
+  for (const e of behind.escapes) console.log(`boardsafety-probe: note, an overlay behind a disclosure covers Stop TX while it is open: ${e}`)
 
   // CONTROL: the canvas over the dock must be caught by check 2.
   const ov = await open(FHD, { frame: 'cw', board: 'seed1', plant: 'overlap' })
@@ -713,7 +726,7 @@ try {
   if (red.length) code = code || 1
   console.log(`boardsafety-probe: ${putBackRows} boards drawn under a head the gate put the radio line back into`)
   if (putBackRows === 0) fail('put-back', 'the case is vacuous: no board was drawn with the radio line put back as its head\'s first row')
-  if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; ${scrolled} cases with the frame scrolling; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers and ${behind.opened} behind a disclosure opened over Stop TX and it still stopped once (FT's mode and band menus, the two menus that may open over it, dropped below their buttons in ${menus.exempted} cases: ${OVER_MENUS.map(([n]) => `${n} ${menus.exemptedBy[n]}`).join(', ')}); each planted overlap, dock over FT's parked line, under-reported parked height, portal, portal behind a disclosure, other menu marked as opening over the stops and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
+  if (code === 0) console.log(`boardsafety-probe: PASS — ${cases} board cases (${FRAMES.length} frames × ${BOARDS.join(', ')} × ${SIZES.map((s) => s.name).join(', ')}): nothing clipped, the canvas never over the strip or the dock, Stop TX fixed, topmost and stopping once at both ends of the frame's scroll; ${scrolled} cases with the frame scrolling; focus kept in ${FRAMES.length} frames; the scope kept its node across a tier switch; ${menus.opened} widget openers and ${behind.opened} behind a disclosure opened, with Stop TX clear and stopping once (closed with Esc first where an overlay covered it: ${menus.escapes.length + behind.escapes.length}) (FT's mode and band menus, the two menus that may open over it, dropped below their buttons in ${menus.exempted} cases: ${OVER_MENUS.map(([n]) => `${n} ${menus.exemptedBy[n]}`).join(', ')}); each planted overlap, dock over FT's parked line, under-reported parked height, portal, portal behind a disclosure, other menu marked as opening over the stops and remount caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
   else if (red.length) console.error(`boardsafety-probe: ${red.length} RED, in ${Math.round((Date.now() - t0) / 1000)} s`)
   process.exitCode = code
 } finally {
