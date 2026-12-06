@@ -92,6 +92,8 @@ export function subscribeSnapshot(): () => void { return () => {} }
 export async function getSnapshot(): Promise<any> { return snapshot }
 export async function setOperatingMode(): Promise<any> { return snapshot }
 export async function setArea(): Promise<any> { return snapshot }
+// Operate picked in the top bar (the walk's way out of Settings) sets the tier, answered with a snapshot too.
+export async function setTier(): Promise<any> { return snapshot }
 export async function clientStatus(): Promise<any> { return null }
 export async function askLog(): Promise<any> { throw new Error('no log') }
 export async function getAwards(): Promise<any> { return { achievements: [] } }

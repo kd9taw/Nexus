@@ -85,6 +85,8 @@ vi.mock('./api', async (importOriginal) => {
     // with a SNAPSHOT; the auto-stub's `{}` would be fed straight into setSnap.
     haltTx: vi.fn(async () => snapshot),
     setArea: vi.fn(async () => snapshot),
+    // Operate picked in the top bar sets the tier, answered with a snapshot too.
+    setTier: vi.fn(async () => snapshot),
     appVersion: vi.fn(async () => '0.0.0-test'),
     openPanelWindow: vi.fn(async () => {}),
     setLicenseClass: vi.fn(async () => snapshot),
@@ -184,6 +186,35 @@ describe('the first-run experience question in the app', () => {
     await waitFor(() => expect((calls(setSettings)[calls(setSettings).length - 1]?.[0] as { osn?: unknown }).osn).toEqual({ takePart: true, showScores: true }))
     // Done is recorded in the settings file, its one writer.
     expect(calls(markSetupWizardSeen).length).toBe(1)
+  })
+
+  it('Finish with Settings ▸ Confirmations asked for: the network step waits until Settings closes, then opens once', async () => {
+    Element.prototype.scrollIntoView = () => {}
+    Element.prototype.scrollTo = () => {}
+    await mount()
+    await screen.findByRole('heading', { name: EN['setup.about.title'] })
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${EN['setup.about.experienced']}`) }))
+    // About you → Look and feel → station → rig → log, where the offer to open Settings is.
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(EN['setup.services.openAfter.label']) }))
+    // → layout → the last step.
+    for (let i = 0; i < 2; i++) fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Finish/ }))
+    // Settings ▸ Confirmations opens, and the step does not stand over it.
+    await waitFor(() => expect(document.getElementById('settings-confirmations')).not.toBeNull())
+    await new Promise((r) => setTimeout(r, 300))
+    expect(screen.queryByRole('dialog', { name: EN['osn.step.title'] })).toBeNull()
+    expect(document.getElementById('settings-confirmations')).not.toBeNull()
+    // Settings closed (an area picked in the top bar): now the step opens, on its own and ticked.
+    fireEvent.click(document.querySelector('.shell-areas [data-area="operate"]') as HTMLElement)
+    await waitFor(() => expect(document.getElementById('settings-confirmations')).toBeNull())
+    const step = await screen.findByRole('dialog', { name: EN['osn.step.title'] })
+    expect((within(step).getByRole('checkbox') as HTMLInputElement).checked).toBe(true)
+    fireEvent.keyDown(step, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: EN['osn.step.title'] })).toBeNull())
+    // Closed without Continue: nothing turned on, and it is not asked again.
+    expect(calls(setSettings).some(([s]) => (s as { osn?: { takePart?: boolean } }).osn?.takePart === true)).toBe(false)
+    expect(localStorage.getItem('nexus.shell.osnSeen')).toBe('1')
   })
 
   it('skipping on a new install records the wizard as done, and answers nothing', async () => {

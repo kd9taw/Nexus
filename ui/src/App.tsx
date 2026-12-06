@@ -4664,7 +4664,9 @@ function App() {
         }),
         onChooseTheme: () => openSettingsAt('theme'),
         onChooseLayout: () => openSettingsAt('workspace'),
-        osn: { onJoin: () => void joinOsn(), held: showWizard || showGuide || showWalk },
+        // Held while Settings is open too: Finish may open Settings ▸ Confirmations, and the step waits
+        // until Settings closes rather than stand over it.
+        osn: { onJoin: () => void joinOsn(), held: showWizard || showGuide || showWalk || view === 'settings' },
       }}
       top={
         <>

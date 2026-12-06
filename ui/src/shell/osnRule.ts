@@ -6,7 +6,8 @@
 //     operator once whatever they saw before it existed: an operator updating from 1.25 meets it as
 //     the welcome's first page; one who already closed the welcome in a 1.26 beta meets it alone, at
 //     the next launch, without the rest of the welcome again; a new install meets it alone once the
-//     setup wizard (and the guide or walk-through it may open) has closed.
+//     setup wizard (and the guide or walk-through it may open) has closed, and Settings too, which
+//     the wizard's Finish may open: the step never stands over Settings.
 //   · ONLY ON AN INSTALL WHOSE SETUP IS DONE (the setup wizard's own mark, which the welcome reads as
 //     "used before"), AND ONCE NEXUS HAS A CALLSIGN AND A LOCATOR of at least four characters: the
 //     network uses both, and asking before the operator has given them would ask about nothing.
@@ -48,7 +49,7 @@ export function osnIdentified(call: string | undefined, grid: string | undefined
 }
 
 /** Whether to show the step by itself now. `held`: something of the first run is still on screen (the
- *  setup wizard, the guide or the walk-through it opened). */
+ *  setup wizard, the guide or the walk-through it opened), or Settings is open. */
 export function shouldOfferOsnStep(s: { seen: boolean; identified: boolean; contestRunning: boolean; onAir: boolean; held: boolean }): boolean {
   return !s.seen && s.identified && !s.contestRunning && !s.onAir && !s.held
 }
