@@ -297,6 +297,15 @@ fn native_civ_addr(t: &Transport) -> Option<u8> {
     native_civ_model(t).map(|m| t.civ_addr.unwrap_or_else(|| m.default_civ_addr()))
 }
 
+/// Does this link read the speech compressor's level as Icom's `14 0E` byte over 255
+/// ([`crate::civ::commands::comp_level_from_read`])? Every radio of Hamlib's Icom backend
+/// ([`crate::rigmodels::hamlib_icom_backend`]), through Hamlib or Nexus's own Icom link, which
+/// read the same byte the same way. Not over TCI or OmniRig, which answer from their own program,
+/// not that byte.
+fn comp_level_in_civ_steps(t: &Transport) -> bool {
+    crate::rigmodels::hamlib_icom_backend(t.rig_model) && !t.is_tci() && !t.is_omnirig()
+}
+
 /// The CI-V address to hand rigctld (`-c`) for this transport: the operator's (#528) on a model of
 /// Hamlib's Icom backend, else `None`, which leaves Hamlib on the model's own address as every
 /// release has. Gated on the backend because `civaddr` is the Icom backend's parameter; the
@@ -13809,6 +13818,13 @@ impl RadioLoop {
                         {
                             let ok = match rig.read_level("COMP") {
                                 Ok(frac) => {
+                                    // #633: an Icom's level is one of eleven steps, read as
+                                    // the byte inside it; shown as the step the radio shows.
+                                    let frac = if comp_level_in_civ_steps(&self.applied) {
+                                        crate::civ::commands::comp_level_from_read(frac)
+                                    } else {
+                                        frac
+                                    };
                                     let mut eng = engine_lock(engine);
                                     eng.observe_rig_comp_level(frac);
                                     true
@@ -24700,6 +24716,7 @@ mod tests {
     mod bound_monitor;
     mod civ_coverage;
     mod clock_repair_tests;
+    mod comp_level;
     mod contest_logged;
     mod contest_reply;
     mod contest_status;

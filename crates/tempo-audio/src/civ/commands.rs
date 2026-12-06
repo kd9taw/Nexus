@@ -555,6 +555,26 @@ pub fn parse_dsp_level_raw(f: &Frame, sub: u8) -> Option<u16> {
     }
 }
 
+/// The steps above zero on the speech compressor's level, [`LVL_COMP`]: Icom's CI-V reference
+/// gives `14 0E` as `0000=0 to 0255=10` (the IC-7300 and IC-9700 command tables), where the other
+/// `14` levels Nexus reads are a continuous `0000=0% to 0255=100%`.
+pub const COMP_LEVEL_STEPS: u16 = 10;
+
+/// The speech compressor's level as the radio shows it, from the 0..1 fraction a read returns:
+/// the `14 0E` byte over 255, which is what Hamlib's Icom backend hands back (`icom_get_level`,
+/// `val->f = icom_val / 255`) and what the broker serves ([`parse_dsp_level_raw`]).
+///
+/// The byte is eleven equal parts, one per step 0 to [`COMP_LEVEL_STEPS`], and a radio answers
+/// with a byte inside the part its knob is on, not at the scale's ends: an IC-7300 read about
+/// 4 % at 0 and 96 % at 10, the middles of the first and last parts (11.6 and 243.4 of 255).
+/// Shown as the step's place on the 0..10 scale, 0.0 to 1.0 in tenths. Writes are untouched:
+/// 0 and 1 send 0 and 255, the ends of the first and last parts.
+pub fn comp_level_from_read(frac: f32) -> f32 {
+    let raw = (frac.clamp(0.0, 1.0) * 255.0).round() as u16;
+    let step = (raw * (COMP_LEVEL_STEPS + 1) / 256).min(COMP_LEVEL_STEPS);
+    f32::from(step) / f32::from(COMP_LEVEL_STEPS)
+}
+
 /// ATTENUATOR — the receiver's input pad, on its OWN CI-V command rather than the `0x14`
 /// level family, one byte carrying the attenuation **in BCD decibels** (`0x00` = off).
 ///
@@ -2318,6 +2338,38 @@ mod tests {
         // the percent path.
         assert_eq!(level_sub("NOTCHF"), None);
         assert_eq!(level_sub("NOTCHF_RAW"), None);
+    }
+
+    /// #633: the compressor level read back is the radio's step, `0000=0 to 0255=10` in eleven
+    /// equal parts of the byte. Each part's two ends and its middle read as that step, so 4 % at
+    /// the knob's 0 and 96 % at its 10 (the IC-7300's readings) show 0 and 10.
+    #[test]
+    fn a_compressor_level_read_is_the_step_its_byte_falls_in() {
+        let read = |raw: u16| comp_level_from_read(f32::from(raw) / 255.0);
+        // (first byte, middle, last byte) of each step's part: 256 × k / 11 rounded up.
+        for step in 0..=COMP_LEVEL_STEPS {
+            let first = (256 * step).div_ceil(11);
+            let last = (256 * (step + 1)).div_ceil(11) - 1;
+            for raw in [first, (first + last) / 2, last] {
+                assert_eq!(
+                    read(raw),
+                    f32::from(step) / 10.0,
+                    "byte {raw} is step {step}"
+                );
+            }
+        }
+        // The reporter's readings, at the precision each link reads them.
+        for (frac, shown) in [
+            (0.04, 0.0),
+            (11.0 / 255.0, 0.0),
+            (0.96, 1.0),
+            (244.0 / 255.0, 1.0),
+        ] {
+            assert_eq!(comp_level_from_read(frac), shown, "{frac}");
+        }
+        // The writes' own ends land on the ends.
+        assert_eq!(comp_level_from_read(0.0), 0.0);
+        assert_eq!(comp_level_from_read(1.0), 1.0);
     }
 
     #[test]
