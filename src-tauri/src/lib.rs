@@ -58476,6 +58476,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         osn::osn_scores,
         osn::osn_view,
         osn::osn_delete_unsent,
+        osn::osn_antenna_kind,
         osn::osn_station_preview,
         remote_service::get_remote_station_status,
         get_stream_watched,

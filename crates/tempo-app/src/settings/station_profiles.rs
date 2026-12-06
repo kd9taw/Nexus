@@ -108,6 +108,13 @@ pub struct StationProfile {
     pub rig: String,
     /// `MY_ANTENNA`.
     pub antenna: String,
+    /// The antenna's type, for the Open Spotting Network trial's station details only: one of
+    /// [`crate::osn::ANTENNA_KINDS`], spelled as the trial server spells it, or blank when the
+    /// operator has not chosen one. Blank, the trial is told the type read from [`Self::antenna`]
+    /// (`crate::osn::antenna_kind`). Nothing else reads it, and it is never logged: ADIF has no
+    /// field for it. Written only when chosen, so a profile without one is stored as before.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub antenna_kind: String,
     /// The TQSL Station Location its contacts are signed with on a LoTW upload; blank signs them
     /// with the station's own (Settings ▸ Logging). A name in TQSL, never a secret.
     pub lotw_location: String,
@@ -153,6 +160,11 @@ impl StationProfile {
         self.power_w = self.power_w.filter(|w| w.is_finite() && *w > 0.0);
         self.rig = self.rig.trim().to_string();
         self.antenna = self.antenna.trim().to_string();
+        let kind = self.antenna_kind.trim().to_ascii_lowercase();
+        if !kind.is_empty() && !crate::osn::ANTENNA_KINDS.contains(&kind.as_str()) {
+            return Err(format!("'{kind}' isn't an antenna type."));
+        }
+        self.antenna_kind = kind;
         self.lotw_location = self.lotw_location.trim().to_string();
         Ok(self)
     }
@@ -540,6 +552,38 @@ mod tests {
         )
         .unwrap();
         assert_eq!(older.lotw_location, "");
+    }
+
+    /// A profile's antenna type is one of the trial server's kinds or not set, kept in the form the
+    /// server spells it; it is written only when chosen, so a profile without one, and every
+    /// profile written before it existed, is stored and loaded as it was.
+    #[test]
+    fn the_antenna_type_is_a_server_kind_or_not_set_and_is_written_only_when_chosen() {
+        let with = |kind: &str| {
+            StationProfile {
+                antenna_kind: kind.into(),
+                ..portable()
+            }
+            .normalized()
+        };
+        assert_eq!(with(" Yagi ").unwrap().antenna_kind, "yagi");
+        assert_eq!(with("").unwrap().antenna_kind, "");
+        for kind in crate::osn::ANTENNA_KINDS {
+            assert_eq!(with(kind).unwrap().antenna_kind, kind);
+        }
+        assert!(with("beam").is_err(), "not one of the server's kinds");
+
+        let none = serde_json::to_string(&portable()).unwrap();
+        assert!(!none.contains("antennaKind"), "{none}");
+        let chosen = serde_json::to_string(&with("endfed").unwrap()).unwrap();
+        assert!(chosen.contains(r#""antennaKind":"endfed""#), "{chosen}");
+        let back: StationProfile = serde_json::from_str(&chosen).unwrap();
+        assert_eq!(back.antenna_kind, "endfed");
+        let older: StationProfile = serde_json::from_str(
+            r#"{"id":"p1","name":"Portable","call":"KD9TAW/P","grid":"EN53","antenna":"EFHW"}"#,
+        )
+        .unwrap();
+        assert_eq!(older.antenna_kind, "", "an older profile loads with none");
     }
 
     #[test]

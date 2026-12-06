@@ -659,6 +659,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   lookupParkLive: 'read',
   lotwSatBandFixes: 'read',
   lotwSatNames: 'read',
+  osnAntennaKind: 'read', // names the antenna type a description reads as; stores and sends nothing
   parkStateReview: 'read',
   parksCount: 'read',
   pathGradingStatus: 'read',

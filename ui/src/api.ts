@@ -4244,6 +4244,13 @@ export async function saveStationProfile(profile: StationProfile): Promise<AppSn
   return invoke<AppSnapshot>('save_station_profile', { profile })
 }
 
+/** The antenna type an antenna description names, as the Open Spotting Network trial would be
+ *  told it while a station profile chooses none: one of `ANTENNA_KINDS`, `other` when the words
+ *  name none or more than one. Reads; stores and sends nothing. */
+export async function osnAntennaKind(text: string): Promise<string> {
+  return invoke<string>('osn_antenna_kind', { text })
+}
+
 /** Remove one "My station" profile; Home and the one the station is on stay. */
 export async function removeStationProfile(id: string): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('remove_station_profile', { id })

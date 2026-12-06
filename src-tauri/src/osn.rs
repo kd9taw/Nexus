@@ -142,6 +142,14 @@ pub async fn osn_station_preview(state: State<'_, SharedEngine>) -> Result<Optio
     .await
 }
 
+/// The antenna type `text` names, as the trial is told it while the station profile chooses none
+/// (`tempo_app::osn::antenna_kind`): the Station settings offer it as a suggestion. Reads nothing
+/// of the station's; stores and sends nothing.
+#[tauri::command]
+pub fn osn_antenna_kind(text: String) -> String {
+    tempo_app::osn::antenna_kind(&text).to_string()
+}
+
 /// Start both threads, once per run.
 pub fn spawn(engine: SharedEngine) {
     static STARTED: std::sync::Once = std::sync::Once::new();
@@ -521,7 +529,7 @@ mod tests {
             text.trim_end().replace('\n', ","),
             "the bytes on disk"
         );
-        assert!(outbox.contents().is_empty() && outbox.counted_sent() == 1);
+        assert!(outbox.contents().is_empty() && outbox.counted_sent() == 2);
         assert!(lock(&osn).status_line().starts_with("Last sent"));
     }
 

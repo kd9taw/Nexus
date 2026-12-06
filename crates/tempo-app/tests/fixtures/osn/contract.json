@@ -70,7 +70,7 @@
     "qsyKeys": ["v", "kind", "call", "app", "t", "band", "mode", "me", "dx", "surface", "rule", "p", "shown", "ok", "logged", "decoded"]
   },
   "countRule": {
-    "_": "Which accepted records the reference client counts (companion/src-tauri/src/outbox.rs, line_counts): a band change, or a call that did not answer the operator's CQ, that carried a score. Nexus counts the same, for display only.",
+    "_": "Which accepted records the reference client counts (companion/src-tauri/src/outbox.rs, line_counts): a band change, or a call that did not answer the operator's CQ, that carried a score. Nexus counts every accepted record instead (knownDifferences, the count of records sent); these examples are kept to see the reference client's rule change.",
     "examples": [
       { "line": "{\"kind\":\"call\",\"init\":\"me\",\"p\":0.5}", "counts": true },
       { "line": "{\"kind\":\"call\",\"init\":\"tail\",\"p\":0.5}", "counts": true },
@@ -87,6 +87,12 @@
       "companion": "stops writing records, and asking the server to keep its replies, once 100 counted records have been accepted (outbox.rs CAP; core.rs sending)",
       "nexus": "no cap: while the operator takes part, records are written and sent and keep is asked for; the count is shown only",
       "why": "intended: Nexus collects production data for as long as the operator takes part, and the server enforces no cap, only its hourly limits"
+    },
+    {
+      "what": "the count of records sent",
+      "companion": "counts an accepted record only when it is a band change, or a call that did not answer the operator's CQ, and carried a score (countRule)",
+      "nexus": "every record the server accepted is counted, scored or not, a CQ answer or not; the count is shown only",
+      "why": "intended (the owner's ruling): the operator is shown how many of their records the trial took"
     }
   ],
   "client": {

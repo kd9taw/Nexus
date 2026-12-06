@@ -7051,6 +7051,10 @@ export interface StationProfile {
   powerW: number | null
   rig: string
   antenna: string
+  /** The antenna's type, for the Open Spotting Network trial's station details only: one of the
+   *  trial server's kinds (`ANTENNA_KINDS`), or blank/absent = not chosen, when the type read from
+   *  `antenna` is sent instead. Never logged. Absent on the wire while not chosen. */
+  antennaKind?: string
   /** The TQSL Station Location its contacts are signed with on a LoTW upload; blank = the
    *  station's own (Settings ▸ Logging). */
   lotwLocation: string
