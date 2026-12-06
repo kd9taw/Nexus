@@ -16,8 +16,10 @@
 //      HOLDS WHAT IT CARRIES: it does not scroll sideways, each of its cells stands inside it, and in the meters cell
 //      the power, its − / + and every bar stand whole inside the cell (rttyfit's check 4, on every screen and language),
 //      and every bar's track is at least as long as its name (TRACK_MIN): JS8's were 2 px, a bar that reads nothing.
-//      NOT RTTY'S BARS' LENGTH: at 1600×900 they are 4–9 px in German, Spanish, French, Italian and Russian (its cell
-//      is floored at its content and keeps the power's word at lg), so RTTY is held to whole bars only. Tempo's are held
+//      RTTY'S ONLY AT LG: at 1600×900 they were 4–9 px in German, Spanish, French, Italian and Russian, 21 in English
+//      (its sequencer's cells take their whole widths there); at md (1366×768) they are 16–29 px, under TRACK_MIN in
+//      six languages, and RTTY's md strip has no room left that is not a control or a word (an open layout question),
+//      so there RTTY is held to whole bars only. Tempo's are held
 //      to it at md (1366×768, 1440×900); at 1600×900 its mode cell draws its words, its meters take a second line of the
 //      strip in seven languages, and in Chinese they stay on the first, whole, at 19 px.
 //   2. STOP TX AND TUNE ARE ON SCREEN AND TOPMOST at their centre, with the screen at the top of its scroll, at the
@@ -39,7 +41,7 @@ const FIT = [FLOOR, MID, offMatrix(1600, 900)]
 /** A bar's name is 24 px; a track shorter than that is not read by its length. */
 const TRACK_MIN = 24
 /** Whose bars are held to TRACK_MIN, and at which frame tiers. */
-const TRACK_HELD = { PSK: ['md', 'lg'], JS8: ['md', 'lg'], JTTY: ['md', 'lg'], SSTV: ['md', 'lg'], Tempo: ['md'] }
+const TRACK_HELD = { RTTY: ['lg'], PSK: ['md', 'lg'], JS8: ['md', 'lg'], JTTY: ['md', 'lg'], SSTV: ['md', 'lg'], Tempo: ['md'] }
 const REACH_ONLY = [BELOW_FLOOR]
 const METERS_PLANT = '.board-frame[data-frame="js8"] .cockpit-txstrip-meters { flex: none !important; min-width: 0 !important; width: 200px !important }'
 const COVER_PLANT = '.board-frame[data-frame="js8"] .cockpit-txstrip::after { content: ""; position: fixed; inset: 0; z-index: 2147483647 }'
