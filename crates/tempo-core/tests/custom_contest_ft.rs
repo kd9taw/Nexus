@@ -1053,3 +1053,82 @@ fn a_click_on_the_partners_rogered_exchange_after_the_log_sends_rr73_again() {
         assert_eq!(rows(&run), [row], "{opening}: logged once");
     }
 }
+
+/// ⭐ **After the contact is logged, a double-click on the partner's line to ANOTHER station is
+/// answered with nothing**: its rogered exchange, its RR73 and its `R` and report to K2DEF leave the
+/// over and TX alone. WSJT-X 3.0.2 answers those lines only when they are addressed to my base call
+/// (`message_words.at(2).contains(m_baseCall)`, widgets/mainwindow.cpp 9108-9111); its
+/// double-click waives only the check that the sender is the QSO partner (`m_bDoubleClicked`,
+/// 9110), never that one. In Field Day's, the RTTY Roundup's and EU VHF's messages.
+#[test]
+fn a_click_on_the_partners_line_to_another_station_after_the_log_sends_nothing() {
+    let fd = install(
+        "custom_air_fd_other",
+        "AIR-FD-OTHER",
+        &["fd_class", "arrl_section"],
+        None,
+    );
+    let ru = install(
+        "custom_air_ru_other",
+        "AIR-RU-OTHER",
+        &["rst", "serial"],
+        None,
+    );
+    let eu = install(
+        "custom_air_euvhf_other",
+        "AIR-EUVHF-OTHER",
+        &["rst", "serial", "grid6"],
+        None,
+    );
+    // (ruleset, my grid, my class, the caller's opening, its rogered exchange, the same to K2DEF)
+    let cases = [
+        (
+            fd,
+            "FN42",
+            "2B",
+            "K1ABC W9XYZ EN52",
+            "K1ABC W9XYZ R 1D WI",
+            "K2DEF W9XYZ R 1D WI",
+        ),
+        (
+            ru,
+            "FN42",
+            "",
+            "K1ABC W9XYZ EN52",
+            "K1ABC W9XYZ R 559 0001",
+            "K2DEF W9XYZ R 559 0002",
+        ),
+        (
+            eu,
+            "IO91nm",
+            "",
+            "K1ABC W9XYZ JO22",
+            "<K1ABC> <W9XYZ> R 550001 JO22AB",
+            "<K2DEF> <W9XYZ> R 550002 JO22AB",
+        ),
+    ];
+    for (rs, grid, class, opening, rogered, to_other) in cases {
+        let section = if class.is_empty() { "" } else { "EMA" };
+        let mut run = station(rs, true, "K1ABC", grid, class, section);
+        run.after_tx();
+        run.observe(&[heard_at(opening, -7)], 1);
+        run.after_tx();
+        run.observe(&[heard_at(rogered, -7)], 3);
+        assert_eq!(
+            run.outgoing().unwrap().to_text(),
+            "W9XYZ K1ABC RR73",
+            "{opening}"
+        );
+        run.after_tx();
+        let logged = rows(&run);
+        for line in [to_other, "K2DEF W9XYZ RR73", "K2DEF W9XYZ R-05"] {
+            assert_eq!(
+                run.partner_click("W9XYZ", &heard_at(line, -7), 5),
+                Some(false),
+                "{line}"
+            );
+            assert_eq!(run.outgoing(), None, "{line}: nothing queued");
+            assert_eq!(rows(&run), logged, "{line}");
+        }
+    }
+}

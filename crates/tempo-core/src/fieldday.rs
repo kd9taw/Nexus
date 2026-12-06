@@ -4819,20 +4819,31 @@ impl FieldDayStation {
         let kept = self.hold();
         let rows = self.log.qsos().len();
         // Logged already: the over the line asks for goes again, and nothing is logged twice.
+        // Only a line addressed to my call is answered, as WSJT-X answers one only when its
+        // first call is my base call (`message_words.at(2).contains(m_baseCall)`, 9108-9111): the
+        // double-click waives the check on the sender (9110), never this one.
         if kept.state == FdState::Done {
             // The contest messages' own rogered exchange is answered with RR73 (Tx4) as WSJT-X
             // answers it, whatever the contact's progress: `if(w2=="R") { setTxMsg(4); …` in EU
             // VHF (9144) and the RTTY Roundup (9153), `if(t0=="R") { setTxMsg(4); …` in Field Day
             // (9162).
             let rogered_exchange = match self.messages {
-                FtMessages::FieldDay => matches!(m, Msg::FieldDay { roger: true, .. }),
-                FtMessages::RttyRoundup => roundup_of(&d.message).is_some_and(|r| r.roger),
-                FtMessages::EuVhf => eu_vhf_of(&d.message).is_some_and(|e| e.roger),
+                FtMessages::FieldDay => {
+                    matches!(&m, Msg::FieldDay { roger: true, to, .. } if self.to_me(to))
+                }
+                FtMessages::RttyRoundup => {
+                    roundup_of(&d.message).is_some_and(|r| r.roger && self.to_me(&r.to))
+                }
+                FtMessages::EuVhf => {
+                    eu_vhf_of(&d.message).is_some_and(|e| e.roger && self.to_me(&e.to))
+                }
                 _ => false,
             };
             let again = match &m {
-                Msg::Rr73 { .. } | Msg::Rrr { .. } => Some(self.bye73(&to)),
-                Msg::RReport { .. } => Some(self.rr73(&to)),
+                Msg::Rr73 { to: me, .. } | Msg::Rrr { to: me, .. } if self.to_me(me) => {
+                    Some(self.bye73(&to))
+                }
+                Msg::RReport { to: me, .. } if self.to_me(me) => Some(self.rr73(&to)),
                 _ if rogered_exchange => Some(self.rr73(&to)),
                 _ => None,
             };
