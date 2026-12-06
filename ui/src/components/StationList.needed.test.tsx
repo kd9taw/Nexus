@@ -105,10 +105,10 @@ describe('the Classic station list and a need that is only a confirmation (#350)
     expect(calls).not.toContain('PLAIN1')
   })
 
-  it('without the filter, the station just worked is listed with its LoTW chip', () => {
+  it('without the filter, the station just worked is listed with its confirm chip', () => {
     mount()
     expect(shownCalls()).toContain('JUSTWORKED1')
     const card = screen.getByTitle('Double-click to work JUSTWORKED1')
-    expect(card.querySelector('.need-chip.need-confirm')?.textContent).toBe('LoTW')
+    expect(card.querySelector('.need-chip.need-confirm')?.textContent).toBe('UNCONF')
   })
 })

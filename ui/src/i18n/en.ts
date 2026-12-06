@@ -3485,11 +3485,18 @@ export const EN = {
   'needed.filter.newGrid': 'New grid',
   'needed.filter.newState': 'New state',
   'needed.filter.newPark': 'New park',
-  'needed.filter.confirm': 'Needs confirm',
+  'needed.filter.confirm': 'Unconfirmed',
   'needed.filter.dxped': 'DXped',
   // `{{mode}}` is a mode-class name — the tooltip is prose, the mode is not.
   'needed.filter.mode.show.title': 'Show {{mode}} needs',
   'needed.filter.mode.hide.title': 'Hide {{mode}} needs',
+  // #628: the Hide chips. `{{what}}` is a programme's name (POTA, SOTA, WWFF) or the new-park chip's word.
+  'needed.filters.hide.aria': 'Hidden outright',
+  'needed.filter.hide.program': 'Hide {{what}}',
+  'needed.filter.hide.newPark': 'Hide new parks',
+  'needed.filter.hide.off.title':
+    'Take every row tagged {{what}} off the board, whatever else it needs. The chips before these only add rows.',
+  'needed.filter.hide.on.title': 'Rows tagged {{what}} are hidden. Click to show them again.',
   'needed.search.placeholder': 'Search call · entity · mode · band · freq…  (PA* works)',
   'needed.search.label': 'Search needs',
   'needed.filters.states.aria': 'US states shown',
@@ -3650,8 +3657,8 @@ export const EN = {
   'need.chip.newPark.short': 'PARK',
   'need.chip.newPark.title':
     'A park or summit you have not worked in this activation. An activator comes back to the same reference again and again and each visit is a fresh contact, so this clears when you log them today and returns next time they are out.',
-  'need.chip.confirm.label': 'LoTW',
-  'need.chip.confirm.short': 'LoTW',
+  'need.chip.confirm.label': 'UNCONFIRMED',
+  'need.chip.confirm.short': 'UNCONF',
   'need.chip.confirm.title':
     'Worked on this band but not yet confirmed — a LoTW match or a paper card closes it; eQSL and QRZ do not count toward awards',
   'need.chip.dxped.label': 'DXPED',

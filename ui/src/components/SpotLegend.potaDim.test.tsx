@@ -104,14 +104,14 @@ function offToken(rules: Rule[]): string[] {
 }
 
 describe('the spot key under Band activity and the band map', () => {
-  it('shows "New park" and then "POTA activator" side by side, between MODE and LoTW, on both', () => {
+  it('shows "New park" and then "POTA activator" side by side, between MODE and the confirm chip (UNCONF, #628), on both', () => {
     const found = legends()
     expect(found.map((l) => l.name)).toEqual(['Band activity', 'the band map'])
     for (const { name, items } of found) {
       const words = items.map(word)
       const at = words.indexOf('MODE')
       expect(at, `${name}: the key is there`).toBeGreaterThan(0)
-      expect(words.slice(at, at + 4), name).toEqual(['MODE', 'New park', 'POTA activator', 'LoTW'])
+      expect(words.slice(at, at + 4), name).toEqual(['MODE', 'New park', 'POTA activator', 'UNCONF'])
       const [park, dim] = [items[at + 1], items[at + 2]]
       expect(colourClasses(park), `${name}: New park`).toEqual(['need-pota'])
       expect(colourClasses(dim), `${name}: POTA activator`).toEqual(['pota-dim'])

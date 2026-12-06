@@ -855,7 +855,7 @@ describe('a need chip reads in every theme, wherever it sits', () => {
     expect(has(/^the Needed view \.np-row\.need-pota \.need-pota "(NEW PARK|POTA)" light skin=bright: #16a34a on #b3d9c8 = 2\.15:1$/), 'NEW PARK and POTA').toBe(true)
     expect(has(/^the Needed view \.np-row\.need-entity \.need-dxped "DXPED" light skin=bright: #38bdf8 on #bfe0f2 = 1\.55:1$/), 'DXPED on the board').toBe(true)
     expect(has(/^Operate Call Roster \.or-row\.need-pota \.need-pota "PARK" light skin=bright: #16a34a on #c4e7d3 = 2\.4[67]:1$/), 'PARK on the roster').toBe(true)
-    expect(has(/^Tempo Stations rail \.station-card\.worked\.needed\.need-confirm \.need-confirm "LoTW" light skin=bright: #8491a3 on #d7dbe2 = 2\.3[01]:1$/), 'LoTW, dimmed').toBe(true)
+    expect(has(/^Tempo Stations rail \.station-card\.worked\.needed\.need-confirm \.need-confirm "UNCONF" light skin=bright: #8491a3 on #d7dbe2 = 2\.3[01]:1$/), 'UNCONF (the confirm chip), dimmed').toBe(true)
     expect(has(/^the Satellites view \.sat-earn \.need-grid "GRID ×5" light skin=bright: #047857 on #c0dcd6 = 3\.7[78]:1$/), 'GRID on the Next-up strip').toBe(true)
   }, 120_000)
 

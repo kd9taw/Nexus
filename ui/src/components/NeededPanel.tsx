@@ -39,6 +39,8 @@ import {
   type ModeClass,
   type ModeSet,
   NEED_TYPE_VALUES,
+  HIDEABLE_NEED_TYPES,
+  type HideableNeedType,
 } from '../neededFilters'
 import { pointRotator, readRotator, openQrzPage } from '../api'
 import { stopSteeringTracker } from './rotorPointAt'
@@ -179,6 +181,10 @@ function loadFilters(key: string, initial: NeededFilters = DEFAULT_FILTERS): Nee
       // so an upgrade never hides a row the board showed before.
       licensedOnly: parsed.licensedOnly === true,
       states: Array.isArray(parsed.states) ? parsed.states.filter((s) => typeof s === 'string') : [],
+      // #628's Hide chips: absent in an older record ⇒ nothing hidden; an unknown value is dropped.
+      hiddenTypes: Array.isArray(parsed.hiddenTypes)
+        ? HIDEABLE_NEED_TYPES.filter((h) => (parsed.hiddenTypes as unknown[]).includes(h))
+        : [],
     }
   } catch {
     return { ...initial }
@@ -465,6 +471,16 @@ export function NeededPanel({
     })
   }, [filterKey])
 
+  const toggleHidden = useCallback((value: HideableNeedType) => {
+    setFilters((prev) => {
+      const next: NeededFilters = prev.hiddenTypes.includes(value)
+        ? { ...prev, hiddenTypes: prev.hiddenTypes.filter((h) => h !== value) }
+        : { ...prev, hiddenTypes: HIDEABLE_NEED_TYPES.filter((h) => h === value || prev.hiddenTypes.includes(h)) }
+      saveFilters(filterKey, next)
+      return next
+    })
+  }, [filterKey])
+
   const toggleBand = useCallback((band: string) => {
     setFilters((prev) => {
       const next: NeededFilters = prev.bands.includes(band)
@@ -517,6 +533,7 @@ export function NeededPanel({
 
   const hasActiveFilters =
     filters.needTypes.length > 0 ||
+    filters.hiddenTypes.length > 0 ||
     filters.bands.length > 0 ||
     MODE_CLASSES.some((c) => !filters.modes[c]) ||
     filters.licensedOnly ||
@@ -752,6 +769,28 @@ export function NeededPanel({
                   onClick={() => toggleNeedType(value)}
                 >
                   {needTypeLabel(value)}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* #628: Hide chips. The chips above only add rows; each of these takes every row carrying its
+              tag off the board, whatever else the station needs. */}
+          <div className="np-filter-group" role="group" aria-label={t('needed.filters.hide.aria')}>
+            {HIDEABLE_NEED_TYPES.map((value) => {
+              const on = filters.hiddenTypes.includes(value)
+              const what = needTypeLabel(value)
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  className={`np-chip np-chip-hide${on ? ' active' : ''}`}
+                  data-hide={value}
+                  aria-pressed={on}
+                  onClick={() => toggleHidden(value)}
+                  title={on ? t('needed.filter.hide.on.title', { what }) : t('needed.filter.hide.off.title', { what })}
+                >
+                  {value === 'newPark' ? t('needed.filter.hide.newPark') : t('needed.filter.hide.program', { what })}
                 </button>
               )
             })}
