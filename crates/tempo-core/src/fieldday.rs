@@ -4902,11 +4902,12 @@ impl FieldDayStation {
     /// ⭐ **The over a line asks for again once its contact is logged**, and the station that sent
     /// it; `None` for any other line. Only a line addressed to my call, as WSJT-X answers one only
     /// when its first call is my base call (`message_words.at(2).contains(m_baseCall)`,
-    /// widgets/mainwindow.cpp 9108-9111): the double-click waives the check on the sender (9110),
+    /// widgets/mainwindow.cpp 9107-9110): the double-click waives the check on the sender (9109),
     /// never this one. RR73 or RRR gets 73 (Tx5, "even in contest mode", 9187-9214); `R` and a
     /// report gets RR73 (Tx4, 9250-9261); the contest messages' own rogered exchange gets RR73
     /// whatever the contact's progress: `if(w2=="R") { setTxMsg(4); …` in EU VHF (9144) and the
-    /// RTTY Roundup (9153), `if(t0=="R") { setTxMsg(4); …` in Field Day (9162).
+    /// RTTY Roundup (9153), `if(t0=="R") { setTxMsg(4); …` in Field Day (9162); NA VHF's and WW
+    /// Digi's `R` and grid gets RR73 too (9175, 9204-9208).
     ///
     /// Nothing is logged twice: WSJT-X logs on the FIRST 73 it sends, `m_sentFirst73 = is_73 &&
     /// !message_is_73 (m_lastMessageType, …)` (8105-8107), and its last over was the close.
@@ -4928,7 +4929,13 @@ impl FieldDayStation {
             FtMessages::EuVhf => eu_vhf_of(&d.message)
                 .filter(|e| e.roger && self.to_me(&e.to))
                 .map(|e| e.de),
-            _ => None,
+            // NA VHF's and WW Digi's `R` and grid: WSJT-X reads the `R` as the third word, so its
+            // contest grid branch (Tx3 for an unrogered grid, 9111) is not taken and the line gets
+            // Tx4 past ROGER_REPORT (`"R" == word_3`, 9175; `^R(?!R73|RR)`, 9204-9208).
+            FtMessages::NaVhf | FtMessages::WwDigi => rogered_grid_of(&d.message)
+                .filter(|(to, _, _)| self.to_me(to))
+                .map(|(_, de, _)| de),
+            FtMessages::Standard => None,
         };
         let to = |de: &str| crate::message::unhash_call(de).to_string();
         match &m {

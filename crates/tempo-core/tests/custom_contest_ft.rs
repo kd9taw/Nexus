@@ -1057,9 +1057,9 @@ fn a_click_on_the_partners_rogered_exchange_after_the_log_sends_rr73_again() {
 /// ⭐ **After the contact is logged, a double-click on the partner's line to ANOTHER station is
 /// answered with nothing**: its rogered exchange, its RR73 and its `R` and report to K2DEF leave the
 /// over and TX alone. WSJT-X 3.0.2 answers those lines only when they are addressed to my base call
-/// (`message_words.at(2).contains(m_baseCall)`, widgets/mainwindow.cpp 9108-9111); its
+/// (`message_words.at(2).contains(m_baseCall)`, widgets/mainwindow.cpp 9107-9110); its
 /// double-click waives only the check that the sender is the QSO partner (`m_bDoubleClicked`,
-/// 9110), never that one. In Field Day's, the RTTY Roundup's and EU VHF's messages.
+/// 9109), never that one. In Field Day's, the RTTY Roundup's and EU VHF's messages.
 #[test]
 fn a_click_on_the_partners_line_to_another_station_after_the_log_sends_nothing() {
     let fd = install(
@@ -1130,5 +1130,58 @@ fn a_click_on_the_partners_line_to_another_station_after_the_log_sends_nothing()
             assert_eq!(run.outgoing(), None, "{line}: nothing queued");
             assert_eq!(rows(&run), logged, "{line}");
         }
+    }
+}
+
+/// ⭐ **In NA VHF's (and WW Digi's) messages, the partner's rogered grid double-clicked after the
+/// contact is logged is answered with RR73 again (Tx4), and nothing is logged twice.** WSJT-X
+/// 3.0.2 reads `R` as the line's third word (`messageWords`, Decoder/decodedtext.cpp `tokens_re`:
+/// `word3` then the grid as `word4`), so its contest grid branch (`message_words.at(4).contains
+/// (grid_regexp)`, widgets/mainwindow.cpp 9111, which sends Tx3 for an UNrogered grid) is not taken;
+/// the line falls to `("R" == word_3 && m_QSOProgress != REPORT)` (9175) and then
+/// `else if (word_3.contains (QRegularExpression {"^R(?!R73|RR)"}) && m_QSOProgress !=
+/// ROGER_REPORT) { m_ntx=4; …` (9204-9208): after logging its progress is past ROGER_REPORT.
+/// Worked from S&P: my grid to the runner's CQ, its `R` and grid, my RR73, logged.
+#[test]
+fn a_click_on_the_partners_rogered_grid_after_the_log_sends_rr73_again() {
+    let vhf = install(
+        "custom_air_navhf_again",
+        "AIR-NAVHF-AGAIN",
+        &["grid4"],
+        Some("TEST"),
+    );
+    let ww = install(
+        "custom_air_ww_again",
+        "AIR-WW-AGAIN",
+        &["grid4"],
+        Some("WW"),
+    );
+    for rs in [vhf, ww] {
+        let mut sp = station(rs, false, "K1ABC", "FN42", "", "");
+        sp.answer_cq("W9XYZ", "EN37", -7);
+        assert_eq!(sp.outgoing().unwrap().to_text(), "W9XYZ K1ABC FN42");
+        sp.after_tx();
+        let rogered = "K1ABC W9XYZ R EN37";
+        sp.observe(&[heard_at(rogered, -7)], 3);
+        assert_eq!(sp.outgoing().unwrap().to_text(), "W9XYZ K1ABC RR73");
+        let logged = rows(&sp);
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        sp.after_tx();
+        assert_eq!(
+            sp.partner_click("W9XYZ", &heard_at(rogered, -7), 5),
+            Some(true)
+        );
+        assert_eq!(
+            sp.outgoing().map(|m| m.to_text()).as_deref(),
+            Some("W9XYZ K1ABC RR73")
+        );
+        assert_eq!(rows(&sp), logged, "logged once");
+        // The same line to another station is answered with nothing (9107-9110).
+        sp.after_tx();
+        assert_eq!(
+            sp.partner_click("W9XYZ", &heard_at("K2DEF W9XYZ R EN37", -7), 7),
+            Some(false)
+        );
+        assert_eq!(sp.outgoing(), None);
     }
 }
