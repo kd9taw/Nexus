@@ -711,6 +711,7 @@ mod tests {
             exact_mode: None,
             freq_mhz: Some(14.025),
             admitted_at: Some(1),
+            rule: String::new(),
             evidence: None,
             grid_rarity: None,
             grid: None,

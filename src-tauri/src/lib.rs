@@ -111,6 +111,8 @@ mod log_history;
 mod log_queries;
 /// The Logbook's clean-up tools: duplicates and their merge, bulk edit, and the check's fixes.
 mod log_tools;
+/// The Open Spotting Network trial's worker: score requests and outcome uploads, off by default.
+mod osn;
 /// Parsec presence mode's watcher thread: stop latched transmissions when the operator's Parsec
 /// session drops (off by default; started on Windows only).
 mod parsec_presence;
@@ -1178,6 +1180,7 @@ fn own_decode_heards(
             mode: tier_mode.to_string(),
             freq_mhz: None, // own decodes are band-level here
             admitted_at: None,
+            rule: propagation::needalert::rule::DECODED_HERE,
             evidence: Some("decoded by YOUR radio on this band".to_string()),
             // own decode's Maidenhead grid, else the one its contact would be credited with → NewGrid
             grid: s
@@ -1207,6 +1210,7 @@ fn jtty_heards(heard: &[tempo_app::dto::JttyHeard]) -> Vec<propagation::Heard> {
             mode: "JTTY".to_string(),
             freq_mhz: Some(h.freq_hz as f64 / 1e6),
             admitted_at: Some(h.at_utc_ms / 1000),
+            rule: propagation::needalert::rule::DECODED_HERE,
             evidence: Some("decoded by YOUR radio in JTTY, in two separate messages".to_string()),
             grid: h.grid.clone(),
             us_state: us_state_hint(&h.call, h.grid.as_deref()),
@@ -37270,6 +37274,7 @@ fn cluster_spot_heards(
                 // The spot's REAL receive time — stamping poll-time made
                 // every cluster row read "just now" forever.
                 admitted_at: (cs.received_unix > 0).then_some(cs.received_unix as i64),
+                rule: propagation::needalert::rule::CLUSTER,
                 evidence: Some(format!(
                     "spotted by {} via cluster/RBN",
                     spotters.join(" + ")
@@ -58188,6 +58193,9 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
     }
     // The APRS cockpit's ISS channel: the ISS's position, for the engine's Doppler correction.
     aprs_iss_doppler::spawn(d.engine.clone());
+    // The Open Spotting Network trial's worker. Both of its settings are off by default, and off
+    // it makes no request at all: no socket, no DNS lookup (`osn`).
+    osn::spawn(d.engine.clone());
     // Nexus's needed spots for a TCI radio's own panadapter: read from the Needed board's list
     // while the radio in use has its "Spots on the SDR panadapter" on (`tci_spots`).
     #[cfg(feature = "radio")]
@@ -58440,6 +58448,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         update_install_block,
         prepare_update_install,
         restart_app,
+        osn::osn_band_click,
         client_mode::client_status,
         client_mode::client_still_here,
         client_mode::client_take_control,
@@ -66844,6 +66853,7 @@ mod tests {
             [("W9XYZ".to_string(), "FN42".to_string())].into();
         let heard = own_decode_heards(&[st(None)], 100, 15.0, "20m", "FT8", 120, &credited);
         assert_eq!(heard[0].grid.as_deref(), Some("FN42"));
+        assert_eq!(heard[0].rule, propagation::needalert::rule::DECODED_HERE);
         let mut needs = propagation::LogNeeds::new();
         needs.add("W9XYZ", "40m", "FT8", Some("FN42"), None, false);
         let alerts = propagation::rank_needs(&heard, &needs, &needs.slots());
@@ -67009,6 +67019,9 @@ mod tests {
             h("W1AW", 7_079_480, "40m", None),
             h("VE3XYZ", 5_000_000, "", None),
         ]);
+        assert!(heard
+            .iter()
+            .all(|x| x.rule == propagation::needalert::rule::DECODED_HERE));
         let rows: Vec<_> = heard
             .iter()
             .map(|x| {
@@ -67110,6 +67123,7 @@ mod tests {
         );
         assert_eq!(heard.len(), 1, "the row a US skimmer copied must survive");
         assert_eq!(heard[0].call, "JI2XLN");
+        assert_eq!(heard[0].rule, propagation::needalert::rule::CLUSTER);
         let ev = heard[0].evidence.as_deref().unwrap_or_default();
         assert!(
             ev.contains("W3LPL"),
@@ -76224,6 +76238,7 @@ mod tests {
             mode: "CW".into(),
             freq_mhz: None,
             admitted_at: None,
+            rule: "",
             evidence: None,
             grid: None,
             us_state: state.map(|st| (st.into(), Grid)),
@@ -76281,6 +76296,7 @@ mod tests {
             mode: "CW".into(),
             freq_mhz: None,
             admitted_at: None,
+            rule: "",
             evidence: None,
             grid: None,
             us_state: None,

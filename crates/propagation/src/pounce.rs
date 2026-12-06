@@ -76,6 +76,13 @@ pub struct Pounce {
     pub entity: String,
     /// Unix seconds when it fired.
     pub at_unix: i64,
+    /// The mode the station was heard in, where the spot named one ([`NeedAlert::exact_mode`]):
+    /// `mode` above is its class.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact_mode: Option<String>,
+    /// Which rule put the station on the board it fired from ([`NeedAlert::rule`]).
+    #[serde(default)]
+    pub rule: String,
 }
 
 /// Edge detector. Holds only what it needs to answer "is this NEW news?".
@@ -161,6 +168,8 @@ impl PounceGate {
             tags: alert.tags.clone(),
             entity: alert.entity.clone(),
             at_unix: now,
+            exact_mode: alert.exact_mode.clone(),
+            rule: alert.rule.clone(),
         })
     }
 
@@ -199,6 +208,7 @@ mod tests {
             priority: 100,
             headline: String::new(),
             admitted_at: None,
+            rule: String::new(),
             evidence: None,
             grid_rarity: None,
             grid: None,

@@ -312,6 +312,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   openPanelWindow: 'outward',
   openQrzPage: 'outward',
   openQslLabels: 'outward',
+  osnBandClick: 'outward', // tells the trial's client of a band change; tunes and keys nothing
   osNotify: 'outward',
   pickDataFolder: 'outward',
   pickJs8SoundFile: 'outward',

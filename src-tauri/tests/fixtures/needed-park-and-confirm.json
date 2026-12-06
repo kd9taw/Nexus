@@ -15,6 +15,7 @@
       "reference": "US-0001"
     },
     "priority": 20,
+    "rule": "cluster",
     "stateFrom": null,
     "tags": [
       "NewPark",
@@ -39,6 +40,7 @@
       "reference": "US-0001"
     },
     "priority": 20,
+    "rule": "activation",
     "stateFrom": null,
     "tags": [
       "NewPark",

@@ -6195,6 +6195,11 @@ pub struct Engine {
     /// Parsec presence mode — the state machine the watcher's verdicts drive, and the last
     /// stop it made. See `engine/parsec_presence.rs`.
     parsec: parsec_presence::ParsecPresence,
+    /// The Open Spotting Network trial's client, told what the engine did (an FT8/FT4 over handed
+    /// to the radio, a decode, a contact logged) and nothing else: [`Self::set_osn`]. `None` until
+    /// the shell hands it over, and in every test that does not. The hooks only READ engine state;
+    /// the client decides nothing here and writes nothing back. Lock order: the engine, then this.
+    osn: Option<crate::osn::OsnShared>,
 }
 
 /// Samples of recent audio kept for the live waterfall spectrum (~0.34 s at
@@ -8659,7 +8664,16 @@ impl Engine {
             sstv_tx_progress: None,
             sstv_tx_notice: None,
             parsec: parsec_presence::ParsecPresence::default(),
+            osn: None,
         }
+    }
+
+    /// Hand the engine the Open Spotting Network trial's client, once at launch. From then on an
+    /// FT8/FT4 over handed to the radio, each decode and each contact logged are reported to it,
+    /// and only that: it is told, never asked, and nothing it holds reaches what is transmitted or
+    /// logged. With the trial off the client keeps no tracker, so the reports are dropped there.
+    pub fn set_osn(&mut self, osn: crate::osn::OsnShared) {
+        self.osn = Some(osn);
     }
 
     pub fn settings(&self) -> &Settings {
@@ -17592,8 +17606,10 @@ impl Engine {
         Err(crate::station::LOG_BUSY.into())
     }
 
-    /// Whether a Field Day session is running.
-    pub(crate) fn in_field_day(&self) -> bool {
+    /// Whether a Field Day session is running: any contest session, Field Day or not, since every
+    /// contest runs in this mode. Public for the shell's Open Spotting Network worker, which pauses
+    /// the trial while one runs.
+    pub fn in_field_day(&self) -> bool {
         matches!(self.mode, Mode::FieldDay { .. })
     }
 
@@ -20351,6 +20367,17 @@ impl Engine {
         let is_dup = self.station.is_duplicate(&rec);
         if is_dup {
             return LogWriteOutcome::Duplicate;
+        }
+        // The trial is told the contact went into the log, at the contact's own end time (a
+        // contact confirmed before logging can be written long after it ended), on its own band
+        // and mode. Imports do not come through here.
+        if let Some(osn) = &self.osn {
+            crate::osn::lock(osn).on_logged(
+                rec.time_off_unix.unwrap_or(rec.when_unix),
+                &rec.call,
+                &rec.band,
+                &rec.mode,
+            );
         }
         // WHICH STATION MADE IT. `station_callsign` has been modelled, parsed on import,
         // emitted on write and carried through the DTO since the logbook was written — and was
@@ -36313,6 +36340,17 @@ contact yourself."
         // while the reply is not yet heard) keys without being built again (`prebuilt_wave`).
         self.keep_prebuilt_wave(&plan.waveform, &wave);
         self.note_ft_on_air(plan, wave.len());
+        // The trial is told of the over handed to the radio here, by its text (it keeps FT8 and FT4
+        // only). It counts as sent from this point: a later PTT refusal, a dropped late key or Stop
+        // TX can mean it never aired. Nothing about the over changes.
+        if let (Some(osn), TxWaveform::Native { text, .. }) = (&self.osn, &plan.waveform) {
+            crate::osn::lock(osn).on_keyed(
+                crate::alltxt::period_start_unix(plan.slot, self.active_slot_secs()),
+                text,
+                &self.settings.band,
+                self.app.tier().label(),
+            );
+        }
         self.tx_message = wsjtx_msgsent(plan.tier, &plan.waveform);
         vec![wave]
     }
@@ -37677,6 +37715,17 @@ contact yourself."
         }
         while self.decode_history.len() > DECODE_HISTORY_DEPTH {
             self.decode_history.pop_front();
+        }
+        // The trial is told of each decode, stamped with the period the audio came from (the
+        // same rule as ALL.TXT's stamp above).
+        if let Some(osn) = &self.osn {
+            let t =
+                crate::alltxt::period_start_unix(slot.saturating_sub(1), self.active_slot_secs());
+            let mode = self.app.tier().label();
+            let mut osn = crate::osn::lock(osn);
+            for d in &decodes {
+                osn.on_decoded(t, &d.message, d.snr, &self.settings.band, mode);
+            }
         }
         // JS8: parse the typed words behind these rows into the message layer (activity
         // rows, heard table, inbox). Text consumers above already had their turn.

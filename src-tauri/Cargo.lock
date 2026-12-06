@@ -3428,6 +3428,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "osn-outcome"
+version = "0.1.0"
+source = "git+https://github.com/kd9taw/open-spotting-network?rev=38de3056b31a12f04a9c13e98a4adb483eee38c2#38de3056b31a12f04a9c13e98a4adb483eee38c2"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "pango"
 version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5542,6 +5550,7 @@ dependencies = [
  "js8",
  "jtty",
  "modes",
+ "osn-outcome",
  "ring",
  "serde",
  "serde_json",
