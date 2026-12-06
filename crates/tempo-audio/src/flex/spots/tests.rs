@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
-use tempo_flexsim::session::{Pattern, Rule};
-use tempo_flexsim::{Config as SimConfig, Session as SimSession, Simulator};
+use tempo_flexsim::session::{Item, Pattern, Rule};
+use tempo_flexsim::{Config as SimConfig, Fault, Session as SimSession, Simulator};
 use tempo_net::flex::encode::Station;
 use tempo_net::flex::session;
 
@@ -46,8 +46,9 @@ fn offer(generation: u64, spots: Vec<PanadapterSpot>) -> PanadapterSpots {
 fn texts(ops: &[Op]) -> Vec<String> {
     ops.iter()
         .map(|op| match op {
-            Op::Remove(_, Some(index)) => format!("spot remove {index}"),
-            Op::Remove(call, None) => format!("- {call}"),
+            Op::Subscribe => "sub spot all".to_string(),
+            Op::Remove(_, index) => format!("spot remove {index}"),
+            Op::Forget(call) => format!("- {call}"),
             Op::Add(up) => render(&up.command()).unwrap().text().to_string(),
         })
         .collect()
@@ -81,8 +82,29 @@ fn state(
                 )
             })
             .collect(),
+        subscribed: at.checked_sub(SETTLE),
         ..State::default()
     }
+}
+
+/// The radio's status as it reports `s`'s spots: each index Nexus's.
+fn nexus(s: &State) -> Radio {
+    s.shown
+        .values()
+        .filter_map(|shown| shown.index)
+        .map(|index| {
+            let spot = SpotDelta {
+                source: Some(SPOT_SOURCE.into()),
+                ..SpotDelta::default()
+            };
+            (index, spot)
+        })
+        .collect()
+}
+
+/// The plan, the radio reporting every one of ours as Nexus's.
+fn planned(s: &State, now: Instant, now_unix: i64) -> Vec<Op> {
+    plan(s, &nexus(s), now, now_unix)
 }
 
 const K1ABC: &str = "spot add rx_freq=14.025000 callsign=K1ABC mode=CW color=#FFF23EC0 \
@@ -103,13 +125,13 @@ fn an_offer_puts_each_spot_up_and_no_offer_sends_nothing() {
         1,
         vec![spot("K1ABC", 14_025_000, now), spot("W1AW", 7_030_000, now)],
     );
-    assert!(plan(&state(None, t, &[], t), t, now).is_empty(), "off");
+    assert!(planned(&state(None, t, &[], t), t, now).is_empty(), "off");
     assert_eq!(
-        texts(&plan(&state(Some(two.clone()), t, &[], t), t, now)),
+        texts(&planned(&state(Some(two.clone()), t, &[], t), t, now)),
         [K1ABC, W1AW]
     );
     assert_eq!(
-        texts(&plan(
+        texts(&planned(
             &state(Some(two), t, &[(up("K1ABC", 14_025_000), 37)], t),
             t,
             now
@@ -139,7 +161,7 @@ fn what_goes_is_removed_first_and_what_moved_is_put_up_again() {
             spot("G3XYZ", 21_025_000, now),
         ],
     );
-    let ops = texts(&plan(&state(Some(next), t, &shown, t), t, now));
+    let ops = texts(&planned(&state(Some(next), t, &shown, t), t, now));
     assert_eq!(&ops[..2], ["spot remove 5", "spot remove 4"], "{ops:?}");
     assert_eq!(ops.len(), 4, "{ops:?}");
     assert!(ops[2].contains("callsign=W1AW") && ops[2].contains("rx_freq=7.031000"));
@@ -155,7 +177,7 @@ fn a_spot_comes_off_once_its_station_has_not_been_heard_for_fifteen_minutes() {
     let shown = [(up("K1ABC", 14_025_000), 7)];
     let at = |heard| offer(1, vec![spot("K1ABC", 14_025_000, heard)]);
     assert_eq!(
-        texts(&plan(
+        texts(&planned(
             &state(Some(at(now - MAX_AGE_SECS - 1)), t, &shown, t),
             t,
             now
@@ -163,7 +185,7 @@ fn a_spot_comes_off_once_its_station_has_not_been_heard_for_fifteen_minutes() {
         ["spot remove 7"]
     );
     assert!(
-        plan(&state(Some(at(now - MAX_AGE_SECS)), t, &shown, t), t, now).is_empty(),
+        planned(&state(Some(at(now - MAX_AGE_SECS)), t, &shown, t), t, now).is_empty(),
         "control: still inside the window"
     );
 }
@@ -179,22 +201,22 @@ fn an_offer_withdrawn_or_lapsed_takes_ours_down() {
     let o = offer(1, vec![spot("K1ABC", 14_025_000, now)]);
     let off = state(None, t, &shown, t);
     assert_eq!(
-        texts(&plan(&off, t, now)),
+        texts(&planned(&off, t, now)),
         ["spot remove 1", "spot remove 2"]
     );
     let lapsed = state(Some(o.clone()), t, &shown, t);
     assert_eq!(
-        texts(&plan(&lapsed, t + LEASE, now)),
+        texts(&planned(&lapsed, t + LEASE, now)),
         ["spot remove 1", "spot remove 2"]
     );
     assert_eq!(
-        texts(&plan(&lapsed, t + LEASE - Duration::from_millis(1), now)),
+        texts(&planned(&lapsed, t + LEASE - Duration::from_millis(1), now)),
         ["spot remove 2"],
         "control: inside the lease only W1AW goes"
     );
     let mut lost = state(None, t, &shown, t);
     lost.shown.get_mut("W1AW").unwrap().index = None;
-    assert_eq!(texts(&plan(&lost, t, now)), ["spot remove 1", "- W1AW"]);
+    assert_eq!(texts(&planned(&lost, t, now)), ["spot remove 1", "- W1AW"]);
 }
 
 /// One still wanted is put up again before the radio's lifetime takes it: removed and added at
@@ -208,10 +230,13 @@ fn a_spot_still_wanted_is_put_up_again_before_its_lifetime_is_over() {
     let shown = [(up("K1ABC", 14_025_000), 9)];
     let s = state(Some(o), t + REFRESH, &shown, t);
     assert!(
-        plan(&s, t + REFRESH - Duration::from_millis(1), now).is_empty(),
+        planned(&s, t + REFRESH - Duration::from_millis(1), now).is_empty(),
         "control: not yet due"
     );
-    assert_eq!(texts(&plan(&s, t + REFRESH, now)), ["spot remove 9", K1ABC]);
+    assert_eq!(
+        texts(&planned(&s, t + REFRESH, now)),
+        ["spot remove 9", K1ABC]
+    );
 }
 
 /// At most the cap go up, the best first, one per call; a call that is not a callsign, and a
@@ -226,7 +251,7 @@ fn at_most_the_cap_go_the_best_first_one_per_call() {
     spots.insert(0, spot("K1AAA", 7_000_000, now));
     spots.insert(0, spot("not a call", 7_001_000, now));
     spots.insert(0, spot("W1AW", 0, now));
-    let ops = plan(&state(Some(offer(1, spots)), t, &[], t), t, now);
+    let ops = planned(&state(Some(offer(1, spots)), t, &[], t), t, now);
     assert_eq!(ops.len(), TCI_SPOTS_MAX);
     let first = texts(&ops[..1]);
     assert!(
@@ -236,6 +261,126 @@ fn at_most_the_cap_go_the_best_first_one_per_call() {
     assert!(texts(&ops)
         .iter()
         .all(|t| !t.contains("W1AW") && !t.contains("not")));
+}
+
+/// Nothing goes up before the radio took `sub spot all`, nor for a [`SETTLE`] after it (its report
+/// of the spots already up may follow the reply); a refused subscription is not asked again for
+/// [`REFUSED_WAIT`]. CONTROL: settled, the spots go up.
+#[test]
+fn the_subscription_comes_first_and_the_spots_a_settle_after_it() {
+    let t = Instant::now();
+    let now = 1_000_000;
+    let o = offer(1, vec![spot("K1ABC", 14_025_000, now)]);
+    let mut s = state(Some(o), t, &[], t);
+    s.subscribed = None;
+    assert_eq!(texts(&planned(&s, t, now)), ["sub spot all"]);
+    s.subscribe_after = Some(t + REFUSED_WAIT);
+    assert!(planned(&s, t, now).is_empty(), "refused: asked again later");
+    s.subscribed = Some(t);
+    assert!(planned(&s, t, now).is_empty(), "not settled");
+    assert_eq!(texts(&planned(&s, t + SETTLE, now)), [K1ABC], "control");
+}
+
+/// A station another program shows on the same frequency is not put up (the `spot add` would
+/// take that program's spot over), nor is one whose source the radio did not report. CONTROL: the
+/// same call on another frequency, and the same spot reported as Nexus's, go up.
+#[test]
+fn a_station_another_program_shows_is_not_put_up() {
+    let t = Instant::now();
+    let now = 1_000_000;
+    let o = offer(1, vec![spot("K1ABC", 14_025_000, now)]);
+    let s = state(Some(o), t, &[], t);
+    let radio = |mhz: f64, source: Option<&str>| -> Radio {
+        let spot = SpotDelta {
+            rx_freq_mhz: Some(mhz),
+            callsign: Some("k1abc".into()),
+            source: source.map(str::to_string),
+            ..SpotDelta::default()
+        };
+        [(5, spot)].into_iter().collect()
+    };
+    assert!(plan(&s, &radio(14.025, Some("Cluster")), t, now).is_empty());
+    assert!(plan(&s, &radio(14.025, None), t, now).is_empty());
+    assert_eq!(
+        texts(&plan(&s, &radio(14.026, Some("Cluster")), t, now)),
+        [K1ABC]
+    );
+    assert_eq!(
+        texts(&plan(&s, &radio(14.025, Some("Nexus")), t, now)),
+        [K1ABC]
+    );
+}
+
+/// One of ours comes off by its index only while the radio reports that index as Nexus's: one it
+/// does not report is held for [`CONFIRM`] (its status may still be on the way), then forgotten;
+/// one reported as another program's is forgotten at once. Nothing is sent for either.
+#[test]
+fn only_an_index_the_radio_reports_as_nexuss_is_removed() {
+    let t = Instant::now();
+    let now = 1_000_000;
+    let s = state(None, t, &[(up("K1ABC", 14_025_000), 3)], t);
+    assert_eq!(texts(&planned(&s, t, now)), ["spot remove 3"], "control");
+    let none = Radio::new();
+    assert!(plan(&s, &none, t, now).is_empty(), "unconfirmed: held");
+    assert_eq!(texts(&plan(&s, &none, t + CONFIRM, now)), ["- K1ABC"]);
+    let theirs: Radio = [(
+        3,
+        SpotDelta {
+            source: Some("Cluster".into()),
+            ..SpotDelta::default()
+        },
+    )]
+    .into_iter()
+    .collect();
+    assert_eq!(texts(&plan(&s, &theirs, t, now)), ["- K1ABC"]);
+    // Past the radio's own lifetime the radio has dropped it: forgotten, never removed.
+    let old = t + Duration::from_secs(u64::from(LIFETIME_SECS));
+    assert_eq!(texts(&plan(&s, &none, old, now)), ["- K1ABC"]);
+}
+
+/// A call the radio refused waits [`REFUSED_WAIT`] and holds back nothing else. CONTROL: past the
+/// wait it is asked again.
+#[test]
+fn a_refused_call_waits_and_holds_back_nothing_else() {
+    let t = Instant::now();
+    let now = 1_000_000;
+    let o = offer(
+        1,
+        vec![spot("K1ABC", 14_025_000, now), spot("W1AW", 7_030_000, now)],
+    );
+    let mut s = state(Some(o), t, &[], t);
+    s.refused.insert("K1ABC".into(), t + REFUSED_WAIT);
+    assert_eq!(texts(&planned(&s, t, now)), [W1AW]);
+    s.renewed = Some(t + REFUSED_WAIT);
+    assert_eq!(texts(&planned(&s, t + REFUSED_WAIT, now)), [K1ABC, W1AW]);
+}
+
+/// The radio reporting one of ours with a trigger action other than `None` is found; `None` in
+/// any case, or no trigger action reported, is not. Once stopped, the plan only takes ours down.
+#[test]
+fn a_trigger_action_on_is_found_and_stops_the_spots() {
+    let t = Instant::now();
+    let now = 1_000_000;
+    let o = offer(1, vec![spot("K1ABC", 14_025_000, now)]);
+    let mut s = state(Some(o), t, &[(up("K1ABC", 14_025_000), 3)], t);
+    let with = |action: Option<&str>| -> Radio {
+        let spot = SpotDelta {
+            source: Some(SPOT_SOURCE.into()),
+            trigger_action: action.map(str::to_string),
+            ..SpotDelta::default()
+        };
+        [(3, spot)].into_iter().collect()
+    };
+    assert_eq!(
+        trigger_on(&s, &with(Some("Tune")), t).as_deref(),
+        Some("Tune")
+    );
+    assert_eq!(trigger_on(&s, &with(Some("none")), t), None);
+    assert_eq!(trigger_on(&s, &with(Some("None")), t), None);
+    assert_eq!(trigger_on(&s, &with(None), t), None);
+    assert!(planned(&s, t, now).is_empty(), "control: up and wanted");
+    s.stopped = true;
+    assert_eq!(texts(&planned(&s, t, now)), ["spot remove 3"]);
 }
 
 /// The radio's reply names the spot's index (`R<seq>|0|<index>`); a reply with none is no index.
@@ -269,20 +414,80 @@ fn rules(pattern: &str, answers: &[(&str, &str)]) -> (Pattern, Vec<Rule>) {
     )
 }
 
-/// The bundled session, its `spot add` answered with indexes 1, 2, 3, … (or as `add` says) and
-/// its `spot remove` with success.
-fn sim(add: &[(&str, &str)]) -> Simulator {
+/// `command` exactly, answered with `code` and `message`, then the status `lines`.
+fn exact(command: &str, code: &str, message: &str, lines: &[&str]) -> (Pattern, Vec<Rule>) {
+    (
+        Pattern::Exact(command.to_string()),
+        vec![Rule {
+            code: code.to_string(),
+            message: message.to_string(),
+            items: lines.iter().map(|l| Item::Send((*l).to_string())).collect(),
+        }],
+    )
+}
+
+/// The radio's status for one of Nexus's spots: what a radio that took `trigger_action=None`
+/// reports.
+fn ours(index: &str) -> String {
+    format!("S0|spot {index} source=Nexus trigger_action=None")
+}
+
+/// The bundled session, its `sub spot all` answered with `subscribed` (each a status line, the
+/// spots already up), its `spot add` answered with indexes 1, 2, 3, … (or as `add` says), each
+/// reported as Nexus's, and its `spot remove <index>` with success and the removal, then `more`.
+fn sim_with(
+    add: &[(&str, &str)],
+    subscribed: &[&str],
+    more: Vec<(Pattern, Vec<Rule>)>,
+    faults: Vec<Fault>,
+) -> Simulator {
     let mut s = SimSession::v4_gui_client();
-    s.rules.push(rules("spot add ", add));
+    s.rules.push(exact("sub spot all", "0", "", subscribed));
+    s.rules.push((
+        Pattern::Prefix("spot add ".to_string()),
+        add.iter()
+            .map(|(code, message)| Rule {
+                code: (*code).to_string(),
+                message: (*message).to_string(),
+                items: if *code == "0" {
+                    vec![Item::Send(ours(message))]
+                } else {
+                    Vec::new()
+                },
+            })
+            .collect(),
+    ));
     s.rules.push(rules("spot remove ", &[("0", "")]));
+    for (code, index) in add {
+        if *code == "0" {
+            let remove = format!("spot remove {index}");
+            s.rules
+                .retain(|(p, _)| *p != Pattern::Exact(remove.clone()));
+            s.rules.push(exact(
+                &remove,
+                "0",
+                "",
+                &[&format!("S0|spot {index} removed")],
+            ));
+        }
+    }
+    for r in more {
+        s.rules.retain(|(p, _)| *p != r.0);
+        s.rules.push(r);
+    }
     Simulator::start(
         s,
         SimConfig {
+            faults,
             keepalive_timeout: Duration::from_secs(120),
             ..SimConfig::default()
         },
     )
     .expect("the simulator starts")
+}
+
+fn sim(add: &[(&str, &str)]) -> Simulator {
+    sim_with(add, &[], Vec::new(), Vec::new())
 }
 
 fn daemon(sim: &Simulator) -> FlexDaemon {
@@ -317,7 +522,19 @@ fn renew_until(
     what: &str,
     done: impl Fn(&[String]) -> bool,
 ) {
-    let until = Instant::now() + WAIT;
+    renew_within(d, o, sim, what, WAIT, done);
+}
+
+/// Renew `o` until `done` holds on the simulator, at most `limit`.
+fn renew_within(
+    d: &FlexDaemon,
+    o: &Option<PanadapterSpots>,
+    sim: &Simulator,
+    what: &str,
+    limit: Duration,
+    done: impl Fn(&[String]) -> bool,
+) {
+    let until = Instant::now() + limit;
     while !done(&spot_commands(sim)) {
         assert!(
             Instant::now() < until,
@@ -366,8 +583,8 @@ fn spots_go_up_as_spot_add_and_come_off_by_index_and_at_close() {
     );
 }
 
-/// ⭐ PROMISE 2 and 3: a radio that refuses every spot (firmware with no spots) is asked once, not
-/// once a tick, and the session lives on: the CAT it carries still answers. CONTROL: the same
+/// ⭐ PROMISE 2 and 3: a radio that refuses every spot is asked once for each, not once a tick, and
+/// the session lives on: the CAT it carries still answers. CONTROL: the same
 /// offer to a radio that takes spots puts both up at once.
 #[test]
 fn a_refused_spot_is_not_asked_again_at_once_and_never_ends_the_session() {
@@ -382,8 +599,8 @@ fn a_refused_spot_is_not_asked_again_at_once_and_never_ends_the_session() {
     renew(&d, &two, 2_500);
     assert_eq!(
         spot_commands(&sim),
-        [K1ABC],
-        "one try, then a minute's wait"
+        [K1ABC, W1AW],
+        "one try each, then a minute's wait"
     );
     assert!(d.is_alive(), "a refused spot never ends the session");
     let before = sim.commands().len();
@@ -399,9 +616,9 @@ fn a_refused_spot_is_not_asked_again_at_once_and_never_ends_the_session() {
     assert_eq!(spot_commands(&ok), [K1ABC, W1AW]);
 }
 
-/// ⭐ PROMISE 3: putting spots up and taking them down sends nothing but `spot add` and `spot
-/// remove`; nothing that tunes, keys, or changes a mode, and every spot goes up with the trigger
-/// action off. Measured against the same session with the switch never on.
+/// ⭐ PROMISE 3: putting spots up and taking them down sends nothing but `sub spot all` (once),
+/// `spot add` and `spot remove`; nothing that tunes, keys, or changes a mode, and every spot goes
+/// up with the trigger action off. Measured against the same session with the switch never on.
 #[test]
 fn spots_send_nothing_but_spot_commands() {
     let quiet = sim(&[("0", "1")]);
@@ -445,19 +662,224 @@ fn spots_send_nothing_but_spot_commands() {
             }
         })
         .collect();
-    let others: Vec<&String> = all.iter().filter(|c| !c.starts_with("spot ")).collect();
+    let spotting = |c: &&String| c.starts_with("spot ") || c.as_str() == "sub spot all";
+    let others: Vec<&String> = all.iter().filter(|c| !spotting(c)).collect();
     assert_eq!(
         others,
         baseline.iter().collect::<Vec<_>>(),
         "nothing else changed"
     );
-    let spots: Vec<&String> = all.iter().filter(|c| c.starts_with("spot ")).collect();
-    assert_eq!(spots.len(), 4, "{spots:?}");
-    for c in &spots {
+    let spots: Vec<&String> = all.iter().filter(spotting).collect();
+    assert_eq!(spots.len(), 5, "{spots:?}");
+    assert_eq!(spots[0], "sub spot all", "once, before the first spot");
+    for c in &spots[1..] {
         assert!(
             c.starts_with("spot remove ")
                 || (c.starts_with("spot add ") && c.ends_with(" trigger_action=None")),
             "{c}"
         );
     }
+}
+
+// ── Another program's spots, and what the radio reports of ours ──────────────────────────────
+
+const K1ABC_CLUSTER: &str =
+    "S0|spot 5 rx_freq=14.025000 callsign=K1ABC source=Cluster lifetime_seconds=0";
+
+/// ⭐ Another program's spot is never rewritten or removed. FlexRadio's `TCPIP-spot`: "Adding a new
+/// spot with the same RX Frequency and Callsign will simply update the existing Spot's fields";
+/// so with K1ABC already up from another program on the same frequency, a `spot add` for it would
+/// take that spot over (the radio answers with its index, 5) and a later `spot remove 5` would
+/// delete it. Nexus sends neither: the station is on the panadapter already. CONTROL: W1AW, which
+/// no one else shows, goes up and, the radio reporting it as Nexus's, comes off at switch-off.
+#[test]
+fn another_programs_spot_on_the_same_call_and_frequency_is_never_touched() {
+    let sim = sim_with(
+        &[("0", "6")],
+        &[K1ABC_CLUSTER],
+        vec![exact(
+            K1ABC,
+            "0",
+            "5",
+            &["S0|spot 5 source=Nexus lifetime_seconds=900 trigger_action=None"],
+        )],
+        Vec::new(),
+    );
+    let d = daemon(&sim);
+    let now = unix_now();
+    let two = Some(offer(
+        1,
+        vec![spot("K1ABC", 14_025_000, now), spot("W1AW", 7_030_000, now)],
+    ));
+    renew_until(&d, &two, &sim, "W1AW up", |c| c.iter().any(|c| c == W1AW));
+    renew(&d, &two, 1_500);
+    assert_eq!(spot_commands(&sim), [W1AW], "K1ABC is the other program's");
+    renew_until(&d, &None, &sim, "W1AW off", |c| {
+        c.iter().any(|c| c == "spot remove 6")
+    });
+    renew(&d, &None, 500);
+    drop(d);
+    assert_eq!(
+        spot_commands(&sim),
+        [W1AW, "spot remove 6"],
+        "nothing for index 5, ever"
+    );
+}
+
+/// ⭐ An index the radio no longer reports as Nexus's is never removed: the radio dropped ours (its
+/// lifetime, a restart) and gave the index to another program's spot. W1AW, still wanted, may be
+/// put up again meanwhile, and the radio gives that one index 2. CONTROL: the previous test's
+/// W1AW, still reported as Nexus's, is removed.
+#[test]
+fn an_index_the_radio_gave_to_another_programs_spot_is_not_removed() {
+    let reused = Rule {
+        code: "0".into(),
+        message: "1".into(),
+        items: [
+            ours("1"),
+            "S0|spot 1 removed".into(),
+            "S0|spot 1 rx_freq=21.025000 callsign=G3XYZ source=Cluster".into(),
+        ]
+        .into_iter()
+        .map(Item::Send)
+        .collect(),
+    };
+    let again = Rule {
+        code: "0".into(),
+        message: "2".into(),
+        items: vec![Item::Send(ours("2"))],
+    };
+    let sim = sim_with(
+        &[],
+        &[],
+        vec![
+            (Pattern::Exact(W1AW.into()), vec![reused, again]),
+            exact("spot remove 1", "0", "", &["S0|spot 1 removed"]),
+            exact("spot remove 2", "0", "", &["S0|spot 2 removed"]),
+        ],
+        Vec::new(),
+    );
+    let d = daemon(&sim);
+    let now = unix_now();
+    let one = Some(offer(1, vec![spot("W1AW", 7_030_000, now)]));
+    renew_until(&d, &one, &sim, "W1AW up", |c| c.iter().any(|c| c == W1AW));
+    let until = Instant::now() + WAIT;
+    while d
+        .session()
+        .read(|s| s.model.spots.get(&1).and_then(|s| s.source.clone()) != Some("Cluster".into()))
+    {
+        assert!(
+            Instant::now() < until,
+            "the index never went to the other program"
+        );
+        renew(&d, &one, 20);
+    }
+    renew(&d, &None, 1_500);
+    drop(d);
+    let sent = spot_commands(&sim);
+    assert_eq!(sent[0], W1AW);
+    assert!(
+        !sent.iter().any(|c| c == "spot remove 1"),
+        "index 1 is not ours any more: {sent:?}"
+    );
+}
+
+/// ⭐ A radio that reports one of ours with its trigger action on (it did not take `None`, so a
+/// click would tune a slice) gets it removed at once, and no spot is sent again on this session,
+/// whatever is offered. CONTROL: the first test's spots, reported with `None`, stay up until the
+/// switch goes off.
+#[test]
+fn a_spot_the_radio_reports_with_its_trigger_action_on_comes_off_and_no_more_are_sent() {
+    let sim = sim_with(
+        &[],
+        &[],
+        vec![
+            exact(
+                K1ABC,
+                "0",
+                "1",
+                &["S0|spot 1 rx_freq=14.025000 callsign=K1ABC source=Nexus trigger_action=Tune"],
+            ),
+            exact("spot remove 1", "0", "", &["S0|spot 1 removed"]),
+        ],
+        Vec::new(),
+    );
+    let d = daemon(&sim);
+    let now = unix_now();
+    let one = Some(offer(1, vec![spot("K1ABC", 14_025_000, now)]));
+    renew_until(&d, &one, &sim, "K1ABC off again", |c| {
+        c.iter().any(|c| c == "spot remove 1")
+    });
+    let more = Some(offer(
+        2,
+        vec![spot("K1ABC", 14_025_000, now), spot("W1AW", 7_030_000, now)],
+    ));
+    renew(&d, &more, 2_500);
+    assert_eq!(spot_commands(&sim), [K1ABC, "spot remove 1"]);
+    assert!(d.is_alive(), "the session goes on");
+}
+
+/// ⭐ A refused spot holds back neither the spots after it nor the switch-off: W1AW goes up in the
+/// same pass as K1ABC's refusal, K1ABC is not asked again at once, and the switch going off
+/// inside the refusal's wait takes W1AW down within a couple of seconds.
+#[test]
+fn a_refused_spot_holds_back_neither_the_spots_after_it_nor_the_switch_off() {
+    let sim = sim_with(
+        &[("0", "2")],
+        &[],
+        vec![exact(K1ABC, "50000015", "", &[])],
+        Vec::new(),
+    );
+    let d = daemon(&sim);
+    let now = unix_now();
+    let two = Some(offer(
+        1,
+        vec![spot("K1ABC", 14_025_000, now), spot("W1AW", 7_030_000, now)],
+    ));
+    renew_until(&d, &two, &sim, "W1AW up after K1ABC's refusal", |c| {
+        c.iter().any(|c| c == W1AW)
+    });
+    renew(&d, &two, 1_500);
+    assert_eq!(spot_commands(&sim), [K1ABC, W1AW], "K1ABC asked once");
+    renew_within(
+        &d,
+        &None,
+        &sim,
+        "W1AW off at switch-off",
+        Duration::from_millis(2_500),
+        |c| c.iter().any(|c| c == "spot remove 2"),
+    );
+}
+
+/// ⭐ A run of failures is logged once: spots the radio never answers are retried, and the line
+/// "spots not sent" appears once for the whole run, not once a try.
+#[test]
+fn a_run_of_failures_is_logged_once() {
+    let sim = sim_with(
+        &[("0", "1")],
+        &[],
+        Vec::new(),
+        vec![Fault::Unanswered {
+            starting: "spot add rx_freq=14.025000 callsign=K1ABC".into(),
+            then_silent: false,
+        }],
+    );
+    let d = daemon(&sim);
+    let now = unix_now();
+    let one = Some(offer(1, vec![spot("K1ABC", 14_025_000, now)]));
+    renew_within(
+        &d,
+        &one,
+        &sim,
+        "three tries",
+        Duration::from_secs(15),
+        |c| c.len() >= 3,
+    );
+    let not_sent = |d: &FlexDaemon| {
+        lock(&d.spots.logged)
+            .iter()
+            .filter(|l| l.contains("spots not sent"))
+            .count()
+    };
+    assert_eq!(not_sent(&d), 1, "{:?}", lock(&d.spots.logged));
 }

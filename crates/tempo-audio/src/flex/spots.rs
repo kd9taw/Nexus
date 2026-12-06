@@ -11,31 +11,50 @@
 //! stops being the one in use (the [`LEASE`] lapses) and when the client closes.
 //!
 //! **A click on one does nothing.** Every spot goes up with `trigger_action=None`; the radio's
-//! default, `Tune`, would move a slice, maybe the one that transmits. Nothing here tunes, keys,
-//! or changes a mode: the only commands it sends are `spot add` and `spot remove`.
+//! default, `Tune`, would move a slice, maybe the one that transmits. Should the radio's status
+//! report one of ours with any other trigger action (the firmware did not take the value), that
+//! spot and every other of ours come off at once and none goes up again on this session, logged
+//! once. Nothing here tunes, keys, or changes a mode: the only commands it sends are
+//! `sub spot all`, `spot add` and `spot remove`.
+//!
+//! **Another program's spots are never touched.** FlexRadio's `TCPIP-spot`: "Adding a new spot with
+//! the same RX Frequency and Callsign will simply update the existing Spot's fields with the
+//! information provided." So Nexus first subscribes to every program's spots (`sub spot all`,
+//! which changes nothing on the radio) and keeps the radio's view of each, with its `source`
+//! ([`tempo_net::flex::model::StatusModel::spots`]). A station another program already shows on
+//! the same frequency (to the hertz) with the same call is not put up at all: that program shows
+//! it. And an index is removed only while the radio's status reports it as `source=Nexus`; one
+//! of ours the radio no longer reports so (its lifetime ran out, the radio restarted, the index is
+//! another program's now) is only forgotten. One whose status has not arrived yet is held for
+//! [`CONFIRM`] before it is forgotten, since the API does not order a reply against its status.
 //!
 //! ## The pieces, and the thread each runs on
 //! - **The radio loop** calls [`tick`] every tick with the active radio's Flex client, if it has
 //!   one: it offers the engine's spots ([`FlexDaemon::offer_spots`], a store under a lock). It
 //!   never waits on the session.
-//! - **The spots' own thread** ("flex-spots", started the first time the switch is on) puts the
-//!   offer on the panadapter through the session, one command at a time, each waiting for its
-//!   reply ([`REPLY_WAIT`] at most), and takes it off again. A command the session would not send,
-//!   or that went unanswered, ends the pass, and the next is tried a [`LOOK`] later; one the radio
-//!   refused ends it for [`REFUSED_WAIT`] (firmware older than SmartSDR v2.3 has no spots), so a
-//!   radio that never takes a spot is asked once a minute, never once a tick. None of it is ever
-//!   a reason to end the session: the CAT the session carries goes on as before.
+//! - **The spots' own thread** ("flex-spots", started the first time the switch is on) subscribes,
+//!   waits a [`SETTLE`] for the radio's report of the spots already up, then puts the offer on the
+//!   panadapter through the session, one command at a time, each waiting for its reply
+//!   ([`REPLY_WAIT`] at most), and takes it off again. A command the session would not send, or
+//!   that went unanswered, ends the pass, and the next is tried a [`LOOK`] later; a run of them is
+//!   logged once. A spot the radio refused is not asked again for [`REFUSED_WAIT`] and holds back
+//!   nothing else: the rest of the pass goes on, and removals never wait. A refused subscription
+//!   (firmware older than SmartSDR v2.3 has no spots) is asked again after [`REFUSED_WAIT`], and
+//!   nothing goes up without it. None of it is ever a reason to end the session: the CAT the
+//!   session carries goes on as before.
 //!
 //! ## On the wire (FlexRadio's SmartSDR API documentation, `TCPIP-spot`)
 //! `spot add rx_freq=<MHz> callsign=<call> mode=<mode> color=#AARRGGBB source=Nexus
 //! lifetime_seconds=<s> comment=<text> trigger_action=None`, answered with the spot's index, and
 //! `spot remove <index>`. There is no `spot clear`, so Nexus removes each of its own by the index
-//! the radio gave it, and only its own; another program's spots are never touched. Every spot
-//! carries a lifetime ([`LIFETIME_SECS`]), so one Nexus could not take down (it crashed, the
-//! network went) leaves by itself, and one still wanted is put up again before its lifetime is
-//! over ([`REFRESH`]). A spot that changes is removed and put up again. Everything goes out
-//! through the encoder's types (`tempo_net::flex::encode::Spot`): a call that is not a callsign is
-//! not sent at all, and the comment keeps printable characters only, no `|`, `=` or `"`.
+//! the radio gave it. `TCPIP-sub` does not list `sub spot`; the form, and the status it brings
+//! (`spot <index> <key=value …>`, `spot <index> removed`), are those another GPL client of the
+//! same API reads ([`tempo_net::flex::status::SpotDelta`]). Every spot carries a lifetime
+//! ([`LIFETIME_SECS`]), so one Nexus could not take down (it crashed, the network went) leaves by
+//! itself, and one still wanted is put up again before its lifetime is over ([`REFRESH`]). A spot
+//! that changes is removed and put up again. Everything goes out through the encoder's types
+//! (`tempo_net::flex::encode::Spot`): a call that is not a callsign is not sent at all, and the
+//! comment keeps printable characters only, no `|`, `=` or `"`.
 //!
 //! Nexus's own design, not a port.
 
@@ -48,8 +67,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tempo_app::engine::tci_spots::{PanadapterSpot, PanadapterSpots};
 use tempo_app::engine::{engine_lock, Engine};
 use tempo_app::settings::TCI_SPOTS_MAX;
-use tempo_net::flex::encode::{render, Command, Mode, Spot, SpotCall, SpotText, SPOT_CALL_MAX};
+use tempo_net::flex::encode::{
+    render, Command, Mode, Spot, SpotCall, SpotText, Topic, SPOT_CALL_MAX, SPOT_SOURCE,
+};
 use tempo_net::flex::session::{ConnError, Connection};
+use tempo_net::flex::status::SpotDelta;
 use tempo_net::flex::wire::Reply;
 
 pub use crate::tci::spots::{LEASE, MAX_AGE_SECS};
@@ -70,8 +92,16 @@ const LOOK: Duration = Duration::from_secs(1);
 /// How long one spot command waits for the radio's reply.
 pub const REPLY_WAIT: Duration = Duration::from_secs(2);
 
-/// How long the spots' thread waits after the radio refused a spot.
+/// How long a spot the radio refused waits before it is put up again; the spots' status too.
 pub const REFUSED_WAIT: Duration = Duration::from_secs(60);
+
+/// How long one of ours may go unreported by the radio's status before Nexus forgets it rather
+/// than remove it: long enough for its status to follow the reply, which the API does not order.
+const CONFIRM: Duration = Duration::from_secs(5);
+
+/// How long after the subscription before the first spot goes up, so the radio's report of the
+/// spots already up (which the API does not order against the reply) has arrived.
+const SETTLE: Duration = Duration::from_secs(1);
 
 /// The longest mode label sent with a spot.
 const MODE_MAX: usize = 8;
@@ -155,6 +185,9 @@ fn wanted(spots: &[PanadapterSpot], now_unix: i64) -> Vec<Up> {
     up
 }
 
+/// The radio's spots as its status reports them (`sub spot all`), every program's, by index.
+type Radio = BTreeMap<u32, SpotDelta>;
+
 /// One of ours on the panadapter: as it went out, the index the radio gave it (`None` when its
 /// reply named none Nexus could read: that one leaves by its lifetime), and when.
 #[derive(Debug, Clone)]
@@ -167,10 +200,76 @@ struct Shown {
 /// What the spots' thread sends next, in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Op {
-    /// `spot remove <index>` for one of ours, by its call; nothing goes out for one with no index.
-    Remove(String, Option<u32>),
+    /// `sub spot all`: the radio's spots, every program's, before Nexus puts up one of its own.
+    Subscribe,
+    /// `spot remove <index>` for one of ours, by its call: only while the radio reports that index
+    /// as Nexus's.
+    Remove(String, u32),
+    /// Nothing on the wire: one of ours the radio no longer reports as Nexus's (gone by its
+    /// lifetime, or its index another program's now), or with no index, is only forgotten.
+    Forget(String),
     /// `spot add …`.
     Add(Up),
+}
+
+/// Whose one of ours is now, by the radio's status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    /// The radio reports its index as Nexus's: it may be removed.
+    Ours,
+    /// Not reported yet, and put up less than [`CONFIRM`] ago: its status may still be on the way.
+    Unconfirmed,
+    /// Not Nexus's: never removed by its index.
+    Lost,
+}
+
+fn whose(shown: &Shown, radio: &Radio, now: Instant) -> Whose {
+    let Some(index) = shown.index else {
+        return Whose::Lost;
+    };
+    match radio.get(&index) {
+        Some(spot) if spot.source.as_deref() == Some(SPOT_SOURCE) => Whose::Ours,
+        Some(_) => Whose::Lost,
+        None if now.saturating_duration_since(shown.since) < CONFIRM => Whose::Unconfirmed,
+        None => Whose::Lost,
+    }
+}
+
+/// The op that takes `shown` (by `call`) off: `None` while it is [`Whose::Unconfirmed`].
+fn off(call: &str, shown: &Shown, radio: &Radio, now: Instant) -> Option<Op> {
+    match (whose(shown, radio, now), shown.index) {
+        (Whose::Ours, Some(index)) => Some(Op::Remove(call.to_string(), index)),
+        (Whose::Unconfirmed, _) => None,
+        _ => Some(Op::Forget(call.to_string())),
+    }
+}
+
+/// Whether another program already shows `up`'s station: a spot not Nexus's (or of no reported
+/// source) with its call on its frequency, to the hertz. `TCPIP-spot`: "Adding a new spot with the
+/// same RX Frequency and Callsign will simply update the existing Spot's fields", so a `spot add`
+/// would take that spot over.
+fn shown_by_another(up: &Up, radio: &Radio) -> bool {
+    radio.values().any(|spot| {
+        spot.source.as_deref() != Some(SPOT_SOURCE)
+            && spot
+                .callsign
+                .as_deref()
+                .is_some_and(|c| c.trim().eq_ignore_ascii_case(up.call.as_str()))
+            && spot
+                .rx_freq_mhz
+                .is_some_and(|mhz| (mhz * 1e6).round() as i64 == up.hz)
+    })
+}
+
+/// The trigger action the radio reports for one of ours when it is not `None`: the radio did not
+/// take Nexus's value, so a click on that spot would tune a slice.
+fn trigger_on(s: &State, radio: &Radio, now: Instant) -> Option<String> {
+    s.shown.values().find_map(|shown| {
+        let spot = radio.get(&shown.index?)?;
+        let action = spot.trigger_action.as_deref()?;
+        (whose(shown, radio, now) == Whose::Ours && !action.trim().eq_ignore_ascii_case("None"))
+            .then(|| action.to_string())
+    })
 }
 
 /// What the spots know: the radio loop's offer and ours on the panadapter.
@@ -181,6 +280,15 @@ struct State {
     renewed: Option<Instant>,
     /// Ours on the panadapter, by call.
     shown: BTreeMap<String, Shown>,
+    /// When the radio took `sub spot all`: nothing is put up before, nor for a [`SETTLE`] after.
+    subscribed: Option<Instant>,
+    /// The subscription is not asked for again before this (the radio refused it).
+    subscribe_after: Option<Instant>,
+    /// Calls the radio refused, not put up again before the time each names.
+    refused: BTreeMap<String, Instant>,
+    /// The radio reported one of ours with its trigger action on: every one of ours comes down and
+    /// none goes up again on this session.
+    stopped: bool,
     /// The client is closing: the thread sends nothing more.
     stopping: bool,
 }
@@ -194,38 +302,59 @@ impl State {
                 .is_some_and(|at| now.saturating_duration_since(at) < LEASE)
     }
 
-    fn take_down(&self) -> Vec<Op> {
+    fn take_down(&self, radio: &Radio, now: Instant) -> Vec<Op> {
         self.shown
             .iter()
-            .map(|(call, shown)| Op::Remove(call.clone(), shown.index))
+            .filter_map(|(call, shown)| off(call, shown, radio, now))
             .collect()
     }
 }
 
 /// What to send to make the panadapter what the offer says, at `now` (`now_unix` on the wall
-/// clock), in order: a lapsed or withdrawn offer takes all of ours down; otherwise what went,
-/// changed or is due its [`REFRESH`] is removed first, so the panadapter never holds more than
-/// [`TCI_SPOTS_MAX`] of ours, then what is not up is put up.
-fn plan(s: &State, now: Instant, now_unix: i64) -> Vec<Op> {
-    let Some(offer) = s.offer.as_ref().filter(|_| s.live(now)) else {
-        return s.take_down();
+/// clock), the radio's spots being `radio`, in order: a lapsed or withdrawn offer takes all of
+/// ours down; otherwise what went, changed or is due its [`REFRESH`] is removed first, so the
+/// panadapter never holds more than [`TCI_SPOTS_MAX`] of ours, then what is not up is put up:
+/// after the subscription, and never a station another program shows already, or one the radio
+/// refused within [`REFUSED_WAIT`].
+fn plan(s: &State, radio: &Radio, now: Instant, now_unix: i64) -> Vec<Op> {
+    let Some(offer) = s.offer.as_ref().filter(|_| s.live(now) && !s.stopped) else {
+        return s.take_down(radio, now);
     };
+    if s.subscribed.is_none() {
+        let asked = s.subscribe_after.is_some_and(|t| now < t);
+        return if asked {
+            Vec::new()
+        } else {
+            vec![Op::Subscribe]
+        };
+    }
     let want = wanted(&offer.spots, now_unix);
     let stands = |shown: &Shown| {
         now.saturating_duration_since(shown.since) < REFRESH && want.contains(&shown.up)
     };
-    let mut ops: Vec<Op> = s
-        .shown
-        .iter()
-        .filter(|(_, shown)| !stands(shown))
-        .map(|(call, shown)| Op::Remove(call.clone(), shown.index))
-        .collect();
-    ops.extend(
-        want.iter()
-            .filter(|u| !s.shown.get(u.call.as_str()).is_some_and(stands))
-            .cloned()
-            .map(Op::Add),
-    );
+    let mut ops = Vec::new();
+    // A call still up, unconfirmed, is not put up a second time.
+    let mut held: Vec<&str> = Vec::new();
+    for (call, shown) in s.shown.iter().filter(|(_, shown)| !stands(shown)) {
+        match off(call, shown, radio, now) {
+            Some(op) => ops.push(op),
+            None => held.push(call),
+        }
+    }
+    let settled = s
+        .subscribed
+        .is_some_and(|at| now.saturating_duration_since(at) >= SETTLE);
+    if settled {
+        ops.extend(
+            want.iter()
+                .filter(|u| !s.shown.get(u.call.as_str()).is_some_and(stands))
+                .filter(|u| !held.contains(&u.call.as_str()))
+                .filter(|u| s.refused.get(u.call.as_str()).is_none_or(|t| now >= *t))
+                .filter(|u| !shown_by_another(u, radio))
+                .cloned()
+                .map(Op::Add),
+        );
+    }
     ops
 }
 
@@ -234,7 +363,7 @@ fn plan(s: &State, now: Instant, now_unix: i64) -> Vec<Op> {
 enum Sent {
     /// Done: ours on the panadapter is as the op left it.
     Done,
-    /// The radio refused it: the pass ends for [`REFUSED_WAIT`]. Its code, for the log.
+    /// The radio refused it. Its code, for the log.
     Refused(u32),
     /// Not sent, or not answered: the pass ends for a [`LOOK`].
     Failed(ConnError),
@@ -246,9 +375,19 @@ pub(crate) struct Shared {
     state: Mutex<State>,
     wake: Condvar,
     thread: Mutex<Option<JoinHandle<()>>>,
+    /// Every line [`Shared::note`] wrote, for the tests.
+    #[cfg(test)]
+    logged: Mutex<Vec<String>>,
 }
 
 impl Shared {
+    /// One line for the "cat" log.
+    fn note(&self, line: String) {
+        tempo_core::applog::info("cat", &line);
+        #[cfg(test)]
+        lock(&self.logged).push(line);
+    }
+
     /// The radio loop's offer, renewed. Wakes the thread when the offer changed, or stood again
     /// after a lapse.
     fn offer(&self, offer: Option<PanadapterSpots>) {
@@ -270,11 +409,22 @@ impl Shared {
     /// Send `op` through `conn` and record what it left on the panadapter.
     fn send(&self, conn: &Connection, op: &Op, wait: Duration) -> Sent {
         match op {
-            Op::Remove(call, None) => {
+            Op::Subscribe => match conn.request(Command::Subscribe(Topic::Spot), wait) {
+                Ok(reply) if reply.is_success() => {
+                    lock(&self.state).subscribed = Some(Instant::now());
+                    Sent::Done
+                }
+                Ok(reply) => {
+                    lock(&self.state).subscribe_after = Some(Instant::now() + REFUSED_WAIT);
+                    Sent::Refused(reply.code)
+                }
+                Err(e) => Sent::Failed(e),
+            },
+            Op::Forget(call) => {
                 lock(&self.state).shown.remove(call);
                 Sent::Done
             }
-            Op::Remove(call, Some(index)) => {
+            Op::Remove(call, index) => {
                 match conn.request(Command::SpotRemove { index: *index }, wait) {
                     // Removed, or the radio no longer has it (its lifetime ran out, it restarted):
                     // either way it is not ours on the panadapter any more.
@@ -287,25 +437,43 @@ impl Shared {
             }
             Op::Add(up) => match conn.request(up.command(), wait) {
                 Ok(reply) if reply.is_success() => {
-                    let shown = Shown {
-                        up: up.clone(),
-                        index: index_of(&reply),
-                        since: Instant::now(),
-                    };
-                    lock(&self.state)
-                        .shown
-                        .insert(up.call.as_str().to_string(), shown);
+                    let index = index_of(&reply);
+                    // The radio named an index its status already gives another program: the
+                    // add merged into that program's spot. It is never Nexus's to remove.
+                    let theirs = index.is_some_and(|i| {
+                        conn.read(|snap| {
+                            snap.model
+                                .spots
+                                .get(&i)
+                                .is_some_and(|s| s.source.as_deref() != Some(SPOT_SOURCE))
+                        })
+                    });
+                    if !theirs {
+                        let shown = Shown {
+                            up: up.clone(),
+                            index,
+                            since: Instant::now(),
+                        };
+                        lock(&self.state)
+                            .shown
+                            .insert(up.call.as_str().to_string(), shown);
+                    }
                     Sent::Done
                 }
-                Ok(reply) => Sent::Refused(reply.code),
+                Ok(reply) => {
+                    lock(&self.state)
+                        .refused
+                        .insert(up.call.as_str().to_string(), Instant::now() + REFUSED_WAIT);
+                    Sent::Refused(reply.code)
+                }
                 Err(e) => Sent::Failed(e),
             },
         }
     }
 
     /// Stop the thread, then take ours off the panadapter while the session is still up: the
-    /// client's close, after its transmitter's stops. The first command that fails ends it; the
-    /// rest leave by their lifetime.
+    /// client's close, after its transmitter's stops. Only what the radio reports as Nexus's is
+    /// removed. The first command that fails ends it; the rest leave by their lifetime.
     pub(crate) fn close(&self, conn: &Connection) {
         lock(&self.state).stopping = true;
         self.wake.notify_all();
@@ -313,7 +481,8 @@ impl Shared {
         if let Some(thread) = thread {
             let _ = thread.join();
         }
-        let ops = lock(&self.state).take_down();
+        let radio = conn.read(|snap| snap.model.spots.clone());
+        let ops = lock(&self.state).take_down(&radio, Instant::now());
         for op in ops {
             if self.send(conn, &op, REPLY_WAIT) != Sent::Done {
                 return;
@@ -329,59 +498,82 @@ fn index_of(reply: &Reply) -> Option<u32> {
 
 /// The spots' thread: plans, sends, and records what went out, until the client closes or its
 /// session goes.
-fn put_up(shared: &Shared, conn: &Weak<Connection>, radio: SocketAddr) {
-    let mut not_before: Option<Instant> = None;
-    let mut refusal_logged = false;
+fn put_up(shared: &Shared, conn: &Weak<Connection>, radio_addr: SocketAddr) {
+    // After a failure, the next pass waits a LOOK.
+    let mut paused_until: Option<Instant> = None;
+    // A run of failures, and one of refusals, is logged once: at its first.
+    let mut failing = false;
+    let mut refusing = false;
     loop {
-        let ops = {
-            let mut s = lock(&shared.state);
-            loop {
-                if s.stopping {
-                    return;
-                }
-                let now = Instant::now();
-                if not_before.is_none_or(|t| now >= t) {
-                    let ops = plan(&s, now, unix_now());
-                    if !ops.is_empty() {
-                        break ops;
-                    }
-                }
-                s = shared
-                    .wake
-                    .wait_timeout(s, LOOK)
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .0;
-            }
-        };
         let Some(conn) = conn.upgrade() else {
             return;
         };
-        not_before = None;
+        let radio = conn.read(|snap| snap.model.spots.clone());
+        let ops = {
+            let mut s = lock(&shared.state);
+            if s.stopping {
+                return;
+            }
+            let now = Instant::now();
+            if !s.stopped {
+                if let Some(action) = trigger_on(&s, &radio, now) {
+                    s.stopped = true;
+                    shared.note(format!(
+                        "Flex ({radio_addr}): the radio shows a spot of Nexus's with \
+                         trigger_action={action}, not None, so a click on it would tune a slice; \
+                         Nexus's spots come off and none are sent again until the radio \
+                         reconnects"
+                    ));
+                }
+            }
+            let ops = if paused_until.is_some_and(|t| now < t) {
+                Vec::new()
+            } else {
+                plan(&s, &radio, now, unix_now())
+            };
+            if ops.is_empty() {
+                drop(conn);
+                let _ = shared
+                    .wake
+                    .wait_timeout(s, LOOK)
+                    .unwrap_or_else(PoisonError::into_inner);
+                continue;
+            }
+            ops
+        };
+        paused_until = None;
         for op in ops {
             if lock(&shared.state).stopping {
                 return;
             }
             match shared.send(&conn, &op, REPLY_WAIT) {
-                Sent::Done => {}
-                Sent::Refused(code) => {
-                    if !std::mem::replace(&mut refusal_logged, true) {
-                        tempo_core::applog::info(
-                            "cat",
-                            &format!(
-                                "Flex ({radio}): the radio refused a spot for its panadapter \
-                                 (0x{code:08X}); trying again in a minute"
-                            ),
-                        );
+                Sent::Done => {
+                    failing = false;
+                    if matches!(op, Op::Add(_) | Op::Subscribe) {
+                        refusing = false;
                     }
-                    not_before = Some(Instant::now() + REFUSED_WAIT);
-                    break;
+                }
+                Sent::Refused(code) => {
+                    failing = false;
+                    if !std::mem::replace(&mut refusing, true) {
+                        let what = if op == Op::Subscribe {
+                            "the spots' status (firmware before SmartSDR v2.3 has no spots)"
+                        } else {
+                            "a spot for its panadapter"
+                        };
+                        shared.note(format!(
+                            "Flex ({radio_addr}): the radio refused {what} (0x{code:08X}); \
+                             trying again in a minute"
+                        ));
+                    }
                 }
                 Sent::Failed(e) => {
-                    tempo_core::applog::info(
-                        "cat",
-                        &format!("Flex ({radio}): spots not sent to the panadapter ({e:?})"),
-                    );
-                    not_before = Some(Instant::now() + LOOK);
+                    if !std::mem::replace(&mut failing, true) {
+                        shared.note(format!(
+                            "Flex ({radio_addr}): spots not sent to the panadapter ({e:?})"
+                        ));
+                    }
+                    paused_until = Some(Instant::now() + LOOK);
                     break;
                 }
             }

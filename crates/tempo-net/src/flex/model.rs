@@ -23,8 +23,8 @@ use std::collections::BTreeMap;
 
 use super::status::{
     AtuDelta, ClientAction, ClientDelta, Decoded, InterlockConfig, InterlockDelta, InterlockSample,
-    MeterDef, PanDelta, ProfileDelta, RadioDelta, SliceDelta, StreamDelta, TransmitDelta,
-    WaterfallDelta,
+    MeterDef, PanDelta, ProfileDelta, RadioDelta, SliceDelta, SpotDelta, StreamDelta,
+    TransmitDelta, WaterfallDelta,
 };
 
 /// Whose an object is.
@@ -102,6 +102,9 @@ pub struct StatusModel {
     pub streams: BTreeMap<u32, StreamDelta>,
     /// The radio's mic inputs, from the `mic list` reply.
     pub mic_inputs: Option<Vec<String>>,
+    /// The spots on the radio's panadapters, every program's, by index: reported only once
+    /// something subscribed (`sub spot all`).
+    pub spots: BTreeMap<u32, SpotDelta>,
 }
 
 impl StatusModel {
@@ -167,6 +170,17 @@ impl StatusModel {
                     self.streams.remove(id);
                 } else {
                     self.streams.entry(*id).or_default().merge(delta);
+                }
+            }
+            Decoded::Spot {
+                index,
+                delta,
+                removed,
+            } => {
+                if *removed {
+                    self.spots.remove(index);
+                } else {
+                    self.spots.entry(*index).or_default().merge(delta);
                 }
             }
             Decoded::Other => {}
@@ -388,5 +402,25 @@ mod tests {
         );
         assert!(m.clients.is_empty());
         assert!(m.our_streams(Some(OURS)).is_empty());
+    }
+
+    #[test]
+    fn spots_are_kept_by_index_merged_and_removed() {
+        let mut m = StatusModel::default();
+        feed(
+            &mut m,
+            &[
+                "S0|spot 5 rx_freq=14.025000 callsign=K1ABC source=Cluster",
+                "S0|spot 5 trigger_action=None",
+                "S0|spot 6 rx_freq=7.030000 callsign=W1AW source=Nexus",
+                "S0|spot 6 triggered pan=0x40000000",
+                "S0|spot 6 removed",
+            ],
+        );
+        assert_eq!(m.spots.keys().copied().collect::<Vec<_>>(), [5]);
+        let s = &m.spots[&5];
+        assert_eq!(s.source.as_deref(), Some("Cluster"));
+        assert_eq!(s.trigger_action.as_deref(), Some("None"), "merged");
+        assert_eq!(s.rx_freq_mhz, Some(14.025));
     }
 }

@@ -64,8 +64,9 @@
 //! ## Spots on the radio's panadapter (opt-in per radio: `flex_spots`)
 //! The Needed board's stations go on the radio's own panadapter as spots ([`spots`]), the TCI
 //! client's list on the same terms, each with the radio's trigger action off, so a click on one
-//! there tunes nothing. Only `spot add` and `spot remove`; teardown takes ours down after the
-//! stops and before the slices go.
+//! there tunes nothing. Only `sub spot all`, `spot add` and `spot remove`, and only ever a spot
+//! the radio reports as Nexus's is removed; teardown takes ours down after the stops and before
+//! the slices go.
 //!
 //! ## Not yet
 //! No panadapter stream from this session (the older native pan still opens its own), no

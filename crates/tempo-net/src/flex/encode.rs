@@ -80,6 +80,8 @@ pub enum Topic {
     Client,
     Radio,
     Xvtr,
+    /// Every program's spots on the panadapters (`TCPIP-spot`).
+    Spot,
 }
 
 impl Topic {
@@ -95,6 +97,7 @@ impl Topic {
             Topic::Client => "client",
             Topic::Radio => "radio",
             Topic::Xvtr => "xvtr",
+            Topic::Spot => "spot",
         }
     }
 }
@@ -266,6 +269,9 @@ pub struct Spot {
     /// seconds. Never 0, which the radio takes as "keep it for ever".
     pub lifetime_seconds: u32,
 }
+
+/// The `source=` of every spot Nexus puts up: how its status names a spot as Nexus's.
+pub const SPOT_SOURCE: &str = "Nexus";
 
 /// The longest lifetime a spot is given, in seconds: a day.
 pub const SPOT_LIFETIME_MAX: u32 = 86_400;
@@ -803,7 +809,7 @@ pub fn render(command: &Command) -> Result<Rendered, EncodeError> {
                 text.push_str(&format!(" mode={}", mode.as_str()));
             }
             text.push_str(&format!(
-                " color=#{:08X} source=Nexus lifetime_seconds={}",
+                " color=#{:08X} source={SPOT_SOURCE} lifetime_seconds={}",
                 spot.argb, spot.lifetime_seconds
             ));
             if !spot.comment.as_str().is_empty() {
@@ -910,6 +916,7 @@ pub(super) mod tests {
             Command::Subscribe(Topic::Client),
             Command::Subscribe(Topic::Radio),
             Command::Subscribe(Topic::Xvtr),
+            Command::Subscribe(Topic::Spot),
             Command::Info,
             Command::Version,
             Command::SliceList,
@@ -1096,6 +1103,7 @@ pub(super) mod tests {
             "client set enforce_network_mtu=1 network_mtu=1450"
         );
         assert_eq!(text(Command::Subscribe(Topic::Tx)), "sub tx all");
+        assert_eq!(text(Command::Subscribe(Topic::Spot)), "sub spot all");
         assert_eq!(
             text(Command::SliceTune {
                 slice: 0,
