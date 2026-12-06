@@ -20,7 +20,7 @@ import { NEED_CHIP } from '../../needVisuals'
 import { useSignalHighlights } from '../../signalHighlights'
 import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../../hideCalls'
 import { isIgnored } from '../../../txMessages'
-import { useWatchMatch } from '../../../watchlist'
+import { useWatchMatch, watchColorStyle, type WatchFilter, type WatchSubject } from '../../../watchlist'
 import { useRovingList } from '../../../useRovingList'
 import { PaneCloseButton } from '../../../components/panes/PaneCloseButton'
 import { useFtNeeds, useFtRoster } from '../../selfFed/ft'
@@ -35,7 +35,7 @@ import './neededBand.css'
 const NO_IGNORES: ReadonlySet<string> = new Set()
 
 /** The cards for the frame's band, from the stores (see the header). */
-function useNeededCards(): { cards: NeededCard[]; band: string } | null {
+function useNeededCards(): { cards: NeededCard[]; band: string; watchOf: (s: WatchSubject) => WatchFilter | null } | null {
   const r = useFtRoster()
   const needs = useFtNeeds()
   const frame = useFtFrame()
@@ -60,7 +60,7 @@ function useNeededCards(): { cards: NeededCard[]; band: string } | null {
       putAway: (call) => isIgnored(ignored, call) || isCallHidden(call, hides.entries) || isCallHiddenScoped(call, r.band, hides.scoped, now),
     })
   }, [r, needs, enabledKey, watchOf, ignored, hides.entries, hides.scoped])
-  return cards && r ? { cards, band: r.band } : null
+  return cards && r ? { cards, band: r.band, watchOf } : null
 }
 
 /** The widget (see the header). */
@@ -121,6 +121,9 @@ export function NeededBandWidget(_: CockpitWidgetProps) {
                 }}
                 onDoubleClick={() => work(c)}
                 title={t('neededBand.card.title', { call: c.call })}
+                // #634 — a watched card wears its watch entry's colour (the WATCH chip and the signal bar
+                // read `--need-watch`), as the roster does.
+                style={c.watch ? watchColorStyle(got.watchOf({ call: c.call, entity: c.entity, grid: c.grid })?.color) : undefined}
               >
                 <span className="nb-line">
                   <span className="nb-call">{c.call}</span>

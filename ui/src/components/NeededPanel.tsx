@@ -63,6 +63,7 @@ import { FilterSearch, PrivilegesChip, StateChips } from './SharedFilterChips'
 import { HideCallsPicker } from './HideCallsPicker'
 import { isCallHidden, isCallHiddenScoped, useHideCalls } from '../features/hideCalls'
 import { useSessionState } from '../useSessionState'
+import { useWatchMatch, watchColorStyle } from '../watchlist'
 
 /** Defensive chip lookup — an unknown future tag renders visibly, never throws. */
 function chipFor(tag: NeedTag): { label: string; cls: string; title: string } {
@@ -431,6 +432,11 @@ export function NeededPanel({
   const units = useUnits()
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
   const callMenu = useCallMenu()
+  // #634 — a watched row wears its watch entry's colour, as the Call Roster, the Stations list and Spots
+  // do: the one matcher they ask, painted through the one token (`watchColorStyle` re-points
+  // `--need-watch` on the row, and its WATCH chip reads it from there). A need alert carries no grid, so
+  // a grid entry's row keeps the default lime.
+  const watchOf = useWatchMatch()
   // What that menu's Hide puts away (#599): the FT lists' hide lists, read the same way — the call, and the
   // row's band where a hide names one. Display only; the Hide calls chip in the head is the way back.
   const hides = useHideCalls()
@@ -973,6 +979,7 @@ export function NeededPanel({
                   a.tags[0] ? chipFor(a.tags[0]).cls : 'confirm'
                 }`}
                 title={fullTooltip}
+                style={a.tags.includes('Wanted') ? watchColorStyle(watchOf({ call: a.call, entity: a.entity })?.color) : undefined}
                 onClick={() => {
                   roving.setActive(i)
                   onSelect(a.call)
