@@ -94,9 +94,18 @@ const ROWS = `(() => { const p = ${PANE}; if (!p) return null; return [...p.quer
 const rowAt = (call) => `(() => { const p = ${PANE}; const row = [...p.querySelectorAll('.decode-row')].find((r) => (r.querySelector('.decode-msg')?.textContent ?? '').includes(${JSON.stringify(call)}))
   if (!row) return null; row.scrollIntoView({ block: 'nearest' }); const q = row.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`
 /** A menu entry by its text, in the last open menu that has it: its centre, whether it is inside the window, and
- *  whether it is the topmost thing there. */
-const entry = (role, re) => `(() => { const re = new RegExp(${JSON.stringify(re)}); const all = [...document.querySelectorAll('[role=menu] [role=${role}]')].filter((e) => re.test(e.textContent ?? ''))
-  const e = all[all.length - 1]; if (!e) return null; const q = e.getBoundingClientRect(); const x = q.left + q.width / 2, y = q.top + q.height / 2
+ *  whether it is the topmost thing there — read only once the menu has left Radix's parking place and its box has
+ *  held still across two frames, null before. A menu (and a submenu) mounts for a frame or two parked at
+ *  `translate(0, -200%)`, above the window's top-left corner, before it is placed beside its trigger (measured: the
+ *  row menu parked 7–20 ms, then placed and never moved again). A read in that window measured the entry at y < 0
+ *  and called a menu that then drew on screen "outside the window", and the pointer went to the parked coordinates,
+ *  so the submenu never opened. A menu placed off screen still holds still, and is still red. */
+const entry = (role, re) => `(async () => { const re = new RegExp(${JSON.stringify(re)}); const find = () => { const all = [...document.querySelectorAll('[role=menu] [role=${role}]')].filter((e) => re.test(e.textContent ?? '')); return all[all.length - 1] }
+  const e = find(); if (!e) return null; if (/-200%/.test(e.closest('[data-radix-popper-content-wrapper]')?.style.transform ?? '')) return null
+  const was = e.getBoundingClientRect()
+  for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(() => r()))
+  const q = e.getBoundingClientRect(); if (find() !== e || q.left !== was.left || q.top !== was.top || q.width !== was.width || q.height !== was.height) return null
+  const x = q.left + q.width / 2, y = q.top + q.height / 2
   const inside = q.left >= 0 && q.top >= 0 && q.right <= innerWidth && q.bottom <= innerHeight && q.width > 0 && q.height > 0
   const hit = document.elementFromPoint(x, y); return { x, y, inside, top: !!hit && (hit === e || e.contains(hit)), text: e.textContent } })()`
 
