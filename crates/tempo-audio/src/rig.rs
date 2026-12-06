@@ -848,6 +848,10 @@ pub struct Rig {
     /// width ([`tuning::hamlib_mode_width`]) and the FTX-1's AGC codes
     /// ([`crate::rigmodels::hamlib_agc_to_wire`]). Set where the link is opened.
     hamlib_model: u32,
+    /// This link reads the speech compressor's level as Icom's `14 0E` byte over 255, one of
+    /// eleven steps (#633; [`crate::civ::commands::comp_level_from_read`]), so every `l COMP` it
+    /// reads is turned into the step there ([`Self::level_as_read`]). Set where the link is opened.
+    comp_level_in_civ_steps: bool,
     #[cfg(test)]
     before_remote_write: Option<Box<dyn FnOnce() + Send>>,
     /// A test's own reply deadline (ms) in place of the transport's 700 ms / 2.5 s, for a scene
@@ -1152,6 +1156,7 @@ impl Rig {
             split_writes: 0,
             never_send: &[],
             hamlib_model: 0,
+            comp_level_in_civ_steps: false,
             #[cfg(test)]
             before_remote_write: None,
             #[cfg(test)]
@@ -1230,6 +1235,25 @@ impl Rig {
     /// that radio's driver needs ([`tuning::hamlib_mode_width`]).
     pub fn set_hamlib_model(&mut self, model: u32) {
         self.hamlib_model = model;
+    }
+    /// Name this link as one that reads the speech compressor's level as Icom's eleven `14 0E`
+    /// steps (#633), so every COMP read it makes shows the step ([`Self::level_as_read`]).
+    pub fn set_comp_level_in_civ_steps(&mut self, steps: bool) {
+        self.comp_level_in_civ_steps = steps;
+    }
+    /// A level `name` read off this link as `value`, on the scale the operator sees: on a link
+    /// that reads COMP in Icom's steps ([`Self::set_comp_level_in_civ_steps`]), the step its byte
+    /// falls in; every other level, and COMP on every other link, as read. THE one place a COMP
+    /// read becomes a step: [`Self::read_level`] (the heavy poll) and [`Self::read_meter_within`]
+    /// (the Remote level's prior-state and confirming reads, the radio handoff's) both pass here,
+    /// and they are the only two readers of `l <level>` on a link. A value outside 0..1 is left
+    /// as it is, so a check that refuses it still sees it.
+    fn level_as_read(&self, name: &str, value: f32) -> f32 {
+        if self.comp_level_in_civ_steps && name == "COMP" && (0.0..=1.0).contains(&value) {
+            crate::civ::commands::comp_level_from_read(value)
+        } else {
+            value
+        }
     }
     /// Why `line` must not be sent on this link, or `None` when it may. Asked where EVERY
     /// single-line command passes ([`Self::command_lines`]) — the heavy poll, the tune level,
@@ -2610,6 +2634,7 @@ impl Rig {
             .lines()
             .find_map(|l| l.trim().parse::<f32>().ok())
             .filter(|v| v.is_finite() && (0.0..=1.0).contains(v))
+            .map(|v| self.level_as_read(name, v))
             .ok_or_else(|| std::io::Error::other("no level in reply"))
     }
 
@@ -2676,7 +2701,7 @@ impl Rig {
             .find_map(|l| l.trim().parse::<f32>().ok())
             .filter(|v| v.is_finite() && *v >= 0.0)
         {
-            return MeterRead::Value(v);
+            return MeterRead::Value(self.level_as_read(name, v));
         }
         if reply.lines().any(|l| METER_REFUSALS.contains(&l.trim())) {
             MeterRead::Refused

@@ -13818,13 +13818,7 @@ impl RadioLoop {
                         {
                             let ok = match rig.read_level("COMP") {
                                 Ok(frac) => {
-                                    // #633: an Icom's level is one of eleven steps, read as
-                                    // the byte inside it; shown as the step the radio shows.
-                                    let frac = if comp_level_in_civ_steps(&self.applied) {
-                                        crate::civ::commands::comp_level_from_read(frac)
-                                    } else {
-                                        frac
-                                    };
+                                    // #633: already the step on an Icom (`Rig::level_as_read`).
                                     let mut eng = engine_lock(engine);
                                     eng.observe_rig_comp_level(frac);
                                     true
@@ -24556,6 +24550,9 @@ fn probe_cat(rig: &mut Rig, t: &Transport) -> CatProbe {
     rig.set_never_send(t.hamlib_never_send());
     // …and which Hamlib model it drives, for the width a Remote mode write carries.
     rig.set_hamlib_model(t.rig_model);
+    // …and whether it reads the compressor's level in Icom's steps, for every COMP read it makes
+    // (#633): the heavy poll's, the Remote level's and the radio handoff's alike.
+    rig.set_comp_level_in_civ_steps(comp_level_in_civ_steps(t));
     match rig.read_freq() {
         Ok(hz) => CatProbe {
             ok: Some(true),

@@ -62,6 +62,11 @@ fn comp_shown(model: u32, comp: &'static str) -> Option<f32> {
     }
     let mut backend = MockBackend::new();
     let mut rig = Rig::rigctld(&rigctld_with_comp(comp));
+    // Opened the way every CAT link is, where it learns its radio's model.
+    let _ = probe_cat(
+        &mut rig,
+        &Transport::from_settings(engine.lock().unwrap().settings()),
+    );
     let mut state = loop_state_for(&engine);
     read_back_scene(&engine, &mut state);
     let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
@@ -86,8 +91,8 @@ fn comp_shown(model: u32, comp: &'static str) -> Option<f32> {
 const IC7300: u32 = 3073;
 
 /// The reporter's two readings, as each link sends them: Hamlib's Icom backend the byte over 255
-/// (`icom_get_level`: `val->f = (float) icom_val / 255`), Nexus's own Icom link the same to two
-/// places. The knob at 0 shows 0 %, at 10 shows 100 %, and in the middle its step.
+/// (`icom_get_level`: `val->f = (float) icom_val / 255`), Nexus's own Icom link the same (to two
+/// places before it went to six). The knob at 0 shows 0 %, at 10 shows 100 %, and in the middle its step.
 #[test]
 fn an_icom_compressor_level_reads_as_the_radios_own_step() {
     for (comp, step) in [
