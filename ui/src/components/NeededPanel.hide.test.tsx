@@ -68,4 +68,20 @@ describe('#628 the Hide chips', () => {
     expect(b.c.querySelector('.np-chip.active')?.textContent).toBeTruthy()
     expect([...b.c.querySelectorAll('.np-chip-hide')].every((x) => x.getAttribute('aria-pressed') === 'false')).toBe(true)
   })
+
+  it('a type is never both picked and hidden: turning one on turns the other off', () => {
+    const b = board()
+    const pick = (label: string) => [...b.c.querySelectorAll<HTMLButtonElement>('.np-filters .np-chip:not(.np-chip-hide)')].find((x) => x.textContent === label)!
+    b.open()
+    for (const [label, what] of [['POTA', 'pota'], ['SOTA', 'sota'], ['WWFF', 'wwff'], ['New park', 'newPark']] as const) {
+      fireEvent.click(pick(label))
+      expect(saved().needTypes, label).toContain(what)
+      fireEvent.click(b.hide(what))
+      expect(saved().hiddenTypes, label).toContain(what)
+      expect(saved().needTypes, `${label}: Hide turned the pick off`).not.toContain(what)
+      fireEvent.click(pick(label))
+      expect(saved().needTypes, label).toContain(what)
+      expect(saved().hiddenTypes, `${label}: the pick turned Hide off`).not.toContain(what)
+    }
+  })
 })

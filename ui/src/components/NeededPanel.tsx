@@ -470,7 +470,12 @@ export function NeededPanel({
           ? { ...prev, needTypes: [] }
           : prev.needTypes.includes(value)
             ? { ...prev, needTypes: prev.needTypes.filter((t) => t !== value) }
-            : { ...prev, needTypes: [...prev.needTypes, value] }
+            : {
+                ...prev,
+                needTypes: [...prev.needTypes, value],
+                // A type picked is never also hidden: Hide would win and the pick would show nothing.
+                hiddenTypes: prev.hiddenTypes.filter((h) => h !== value),
+              }
       saveFilters(filterKey, next)
       return next
     })
@@ -480,7 +485,12 @@ export function NeededPanel({
     setFilters((prev) => {
       const next: NeededFilters = prev.hiddenTypes.includes(value)
         ? { ...prev, hiddenTypes: prev.hiddenTypes.filter((h) => h !== value) }
-        : { ...prev, hiddenTypes: HIDEABLE_NEED_TYPES.filter((h) => h === value || prev.hiddenTypes.includes(h)) }
+        : {
+            ...prev,
+            hiddenTypes: HIDEABLE_NEED_TYPES.filter((h) => h === value || prev.hiddenTypes.includes(h)),
+            // ...and a type hidden is no longer picked.
+            needTypes: prev.needTypes.filter((t) => t !== value),
+          }
       saveFilters(filterKey, next)
       return next
     })
