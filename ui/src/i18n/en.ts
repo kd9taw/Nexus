@@ -5133,6 +5133,12 @@ export const EN = {
   'alerts.action.work': 'Work',
   'alerts.action.answer': 'Answer',
   'alerts.cq': 'CQ from {{call}}{{where}}{{snr}}',
+  // A park newly on the air (#631), named; several are counted, with the first five named.
+  'alerts.parks.one': 'Park newly on the air: {{park}}',
+  'alerts.parks.many': {
+    one: '{{count}} park newly on the air: {{parks}}',
+    other: '{{count}} parks newly on the air: {{parks}}',
+  },
   // The spoken batch summary. Two statements: the count, then the CQ callers — `{{calls}}`
   // is a comma-joined list of callsigns with their entities, built by the call site.
   'alerts.batch.decodes': {
@@ -5186,7 +5192,7 @@ export const EN = {
   'settings.alerts.cq.hint': 'Alert on any decoded CQ. Off by default — CQs are constant.',
   'settings.alerts.potaNewActivation.label': 'New POTA activation',
   'settings.alerts.potaNewActivation.hint':
-    "Beep when a park is freshly spotted on the air (the map's Parks on the air layer). Off by default.",
+    "Beep and show a pop-up naming the park when a park is freshly spotted on the air (the map's Parks on the air layer). The pop-up follows Pop-up notifications. Off by default.",
   // One band-scope vocabulary, read by all three selects — the same four choices mean the
   // same thing on each, and a translator writes them once.
   'settings.alerts.scope.off': 'Off',
