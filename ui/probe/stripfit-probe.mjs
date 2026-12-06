@@ -26,9 +26,11 @@
 //      floor and under it (1366×768 at 175 %, a 780×438 window, where the strip takes more than one line).
 // NOT COVERED: FT's, Phone's, CW's and APRS's strips; the alarm's words and the strip's
 // height through an alarm (alarmcell); every scroll position (digishell, stopvisible).
-// THE CONTROLS, run every time: JS8's meters cell held 200 px wide at 1366×768 must read as cut (check 1), and a box
-// planted over the strip at 1366×768 must read as covering Stop TX (check 2). If either is not caught, the check cannot
-// fail and the probe says so instead of passing.
+// A screen whose meters cell is missing, or holds no bars, at a size of check 1 is red, not skipped.
+// THE CONTROLS, run every time: JS8's meters cell held 200 px wide at 1366×768 must read as cut and as bars under
+// TRACK_MIN (check 1); JS8's meters cell taken away at 1366×768 must read as red (check 1); and a box planted over the
+// strip at 1366×768 must read as covering Stop TX (check 2). If any is not caught, the check cannot fail and the probe
+// says so instead of passing.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew its strip
 import { startApp, pool } from './realapp.mjs'
@@ -44,6 +46,7 @@ const TRACK_MIN = 24
 const TRACK_HELD = { RTTY: ['lg'], PSK: ['md', 'lg'], JS8: ['md', 'lg'], JTTY: ['md', 'lg'], SSTV: ['md', 'lg'], Tempo: ['md'] }
 const REACH_ONLY = [BELOW_FLOOR]
 const METERS_PLANT = '.board-frame[data-frame="js8"] .cockpit-txstrip-meters { flex: none !important; min-width: 0 !important; width: 200px !important }'
+const GONE_PLANT = '.board-frame[data-frame="js8"] .cockpit-txstrip-meters { display: none !important }'
 const COVER_PLANT = '.board-frame[data-frame="js8"] .cockpit-txstrip::after { content: ""; position: fixed; inset: 0; z-index: 2147483647 }'
 
 const MEASURE = (frame) => `(() => {
@@ -71,6 +74,7 @@ const MEASURE = (frame) => `(() => {
       over: cell.scrollWidth - cell.clientWidth,
       cut: [...cell.querySelectorAll('.ph-txmeter, .cockpit-pwr, .cockpit-pwr-steps')].filter(vis)
         .filter((e) => !inside(e, c) || e.scrollWidth > e.clientWidth + 1).map(name),
+      tracks: [...cell.querySelectorAll('.ph-txmeter-track')].filter(vis).length,
       track: Math.min(...[...cell.querySelectorAll('.ph-txmeter-track')].filter(vis).map((e) => Math.round(e.getBoundingClientRect().width))),
     } : null,
     stops: [['Stop TX', '.op-btn.stop'], ['Tune', '.op-btn.tune']].map(([n, sel]) => [n, reach(strip.querySelector(sel))]),
@@ -82,9 +86,12 @@ function reds(where, m, fit, track) {
   if (fit) {
     if (m.over > 1) out.push(`${where}: the strip scrolls sideways (${m.over} px past its end)`)
     if (m.cellsOut.length) out.push(`${where}: strip cells outside the strip: ${m.cellsOut.join(', ')}`)
+    // A screen with no meters cell, or a cell with no bars, is red: its bars cannot be held to anything.
+    if (!m.meters) out.push(`${where}: no meters cell in the strip`)
+    else if (m.meters.tracks === 0) out.push(`${where}: no meters' bars in the meters cell`)
     if (m.meters && (m.meters.over > 1 || m.meters.cut.length))
       out.push(`${where}: the meters are cut (${m.meters.over} px past the cell; cut or outside it: ${m.meters.cut.join(', ') || 'none'})`)
-    if (track && m.meters && m.meters.track < TRACK_MIN) out.push(`${where}: a bar's track is ${m.meters.track} px, under ${TRACK_MIN}`)
+    if (track && m.meters && m.meters.tracks > 0 && m.meters.track < TRACK_MIN) out.push(`${where}: a bar's track is ${m.meters.track} px, under ${TRACK_MIN}`)
   }
   for (const [n, ok] of m.stops) if (!ok) out.push(`${where}: ${n} is not on screen and topmost`)
   return out
@@ -124,6 +131,11 @@ try {
   const mc = await measure('js8', 'js8', FLOOR, 'en', METERS_PLANT)
   if (mc && reds('control', mc, true, true).some((l) => l.includes('meters are cut'))) console.log(`stripfit-probe: CONTROL — JS8's meters cell planted 200 px wide at ${FLOOR.name} read as cut (caught)`)
   else red(`CONTROL FAILED — JS8's meters cell planted 200 px wide at ${FLOOR.name} passed check 1 (${JSON.stringify(mc?.meters)}); the check cannot fail`)
+  if (mc && reds('control', mc, true, true).some((l) => l.includes('track is'))) console.log(`stripfit-probe: CONTROL — JS8's meters cell planted 200 px wide at ${FLOOR.name} read as bars under ${TRACK_MIN} px (caught)`)
+  else red(`CONTROL FAILED — JS8's meters cell planted 200 px wide at ${FLOOR.name} passed the bar-length check (${JSON.stringify(mc?.meters)}); the check cannot fail`)
+  const gc = await measure('js8', 'js8', FLOOR, 'en', GONE_PLANT)
+  if (gc && reds('control', gc, true, true).some((l) => l.includes('no meters'))) console.log(`stripfit-probe: CONTROL — JS8's meters cell taken away at ${FLOOR.name} read as red (caught)`)
+  else red(`CONTROL FAILED — JS8's meters cell taken away at ${FLOOR.name} passed check 1 (${JSON.stringify(gc?.meters)}); a missing cell is skipped`)
   const cc = await measure('js8', 'js8', FLOOR, 'en', COVER_PLANT)
   if (cc && reds('control', cc, false, true).some((l) => l.includes('Stop TX'))) console.log(`stripfit-probe: CONTROL — a box planted over JS8's strip at ${FLOOR.name} covers Stop TX (caught)`)
   else red(`CONTROL FAILED — a box planted over JS8's strip at ${FLOOR.name} left Stop TX reading as reachable; check 2 cannot fail`)
