@@ -7,17 +7,22 @@
 // left. RTTY's had the same shape in every language and is held by rttyfit's check 4, in English; nothing held the
 // others' in the languages where the words are long.
 //
-// The probe serves the REAL app (probe/realapp.mjs) and opens RTTY, PSK, JS8, JTTY and SSTV with fresh storage in all
+// TEMPO'S (the MSG workspace) ran 10–45 px past its end at 1366×768 in every language, its bars 2 px: it carries Hold,
+// the CQ run, Call CQ, the heartbeat and Roam, and its drive slider has no − / + whose rule would have shortened it.
+//
+// The probe serves the REAL app (probe/realapp.mjs) and opens RTTY, PSK, JS8, JTTY, SSTV and Tempo with fresh storage in all
 // nine languages, and asserts:
 //   1. FROM THE COMFORT FLOOR UP (1366×768, 1440×900, the md frames, and 1600×900, the narrowest lg one) THE STRIP
 //      HOLDS WHAT IT CARRIES: it does not scroll sideways, each of its cells stands inside it, and in the meters cell
 //      the power, its − / + and every bar stand whole inside the cell (rttyfit's check 4, on every screen and language),
 //      and every bar's track is at least as long as its name (TRACK_MIN): JS8's were 2 px, a bar that reads nothing.
 //      NOT RTTY'S BARS' LENGTH: at 1600×900 they are 4–9 px in German, Spanish, French, Italian and Russian (its cell
-//      is floored at its content and keeps the power's word at lg), so RTTY is held to whole bars only.
+//      is floored at its content and keeps the power's word at lg), so RTTY is held to whole bars only. Tempo's are held
+//      to it at md (1366×768, 1440×900); at 1600×900 its mode cell draws its words, its meters take a second line of the
+//      strip in seven languages, and in Chinese they stay on the first, whole, at 19 px.
 //   2. STOP TX AND TUNE ARE ON SCREEN AND TOPMOST at their centre, with the screen at the top of its scroll, at the
 //      floor and under it (1366×768 at 175 %, a 780×438 window, where the strip takes more than one line).
-// NOT COVERED: Tempo's strip (the MSG workspace), FT's, Phone's, CW's and APRS's; the alarm's words and the strip's
+// NOT COVERED: FT's, Phone's, CW's and APRS's strips; the alarm's words and the strip's
 // height through an alarm (alarmcell); every scroll position (digishell, stopvisible).
 // THE CONTROLS, run every time: JS8's meters cell held 200 px wide at 1366×768 must read as cut (check 1), and a box
 // planted over the strip at 1366×768 must read as covering Stop TX (check 2). If either is not caught, the check cannot
@@ -27,18 +32,20 @@
 import { startApp, pool } from './realapp.mjs'
 import { BELOW_FLOOR, FLOOR, MID, offMatrix } from './sizes.mjs'
 
-const SCREENS = [['RTTY', 'rtty'], ['PSK', 'psk'], ['JS8', 'js8'], ['JTTY', 'jtty'], ['SSTV', 'sstv']]
+/** [name, route, the board frame's name]. Tempo's route is the MSG workspace's chat. */
+const SCREENS = [['RTTY', 'rtty', 'rtty'], ['PSK', 'psk', 'psk'], ['JS8', 'js8', 'js8'], ['JTTY', 'jtty', 'jtty'], ['SSTV', 'sstv', 'sstv'], ['Tempo', 'chat', 'tempo']]
 const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 const FIT = [FLOOR, MID, offMatrix(1600, 900)]
 /** A bar's name is 24 px; a track shorter than that is not read by its length. */
 const TRACK_MIN = 24
-const TRACK_HELD = new Set(['PSK', 'JS8', 'JTTY', 'SSTV'])
+/** Whose bars are held to TRACK_MIN, and at which frame tiers. */
+const TRACK_HELD = { PSK: ['md', 'lg'], JS8: ['md', 'lg'], JTTY: ['md', 'lg'], SSTV: ['md', 'lg'], Tempo: ['md'] }
 const REACH_ONLY = [BELOW_FLOOR]
 const METERS_PLANT = '.board-frame[data-frame="js8"] .cockpit-txstrip-meters { flex: none !important; min-width: 0 !important; width: 200px !important }'
 const COVER_PLANT = '.board-frame[data-frame="js8"] .cockpit-txstrip::after { content: ""; position: fixed; inset: 0; z-index: 2147483647 }'
 
-const MEASURE = (route) => `(() => {
-  const shell = document.querySelector('main.board-frame[data-frame="${route}"]')
+const MEASURE = (frame) => `(() => {
+  const shell = document.querySelector('main.board-frame[data-frame="${frame}"]')
   const vis = (e) => e && e.closest('[hidden]') == null && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0
   const strip = shell && [...shell.querySelectorAll('.cockpit-txstrip')].find(vis)
   if (!strip) return null
@@ -85,39 +92,40 @@ const app = await startApp('stripfit')
 let code = 0
 let drew = true
 const red = (line) => { code = 1; console.log(`RED  ${line}`) }
-async function measure(route, size, loc, css = null) {
+async function measure(route, frame, size, loc, css = null) {
   const page = await app.openPage(route, size, { 'probe.radio': JSON.stringify({ rfPower: 0.5, txLevel: 0.5, atu: true }), 'nexus.locale': loc })
   try {
     // A plant goes in once the screen has drawn its strip (before that the page may have no head yet), and the strip
-    // is read again after it.
-    let m = await app.settle(page, MEASURE(route))
+    // is read again after it. The first pages wait on the dev server's first compile, so the strip is given about
+    // 40 s to draw (a loaded box once took longer than settle's default 12 s, and four pages read as never drawn).
+    let m = await app.settle(page, MEASURE(frame), 260)
     if (m && css) {
       await page.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
-      m = await app.settle(page, MEASURE(route))
+      m = await app.settle(page, MEASURE(frame))
     }
     return m && (await page.activeView()) === route ? m : null
   } finally { await page.close() }
 }
 try {
   const jobs = []
-  for (const [name, route] of SCREENS) for (const loc of LOCALES) for (const size of [...FIT, ...REACH_ONLY]) jobs.push(async () => {
+  for (const [name, route, frame] of SCREENS) for (const loc of LOCALES) for (const size of [...FIT, ...REACH_ONLY]) jobs.push(async () => {
     const where = `${name} at ${size.name} in ${loc}`
-    const m = await measure(route, size, loc)
+    const m = await measure(route, frame, size, loc)
     if (!m) { drew = false; console.log(`NEVER DREW  ${where}`); return }
     const fit = FIT.includes(size)
-    const r = reds(where, m, fit, TRACK_HELD.has(name))
+    const r = reds(where, m, fit, (TRACK_HELD[name] ?? []).includes(m.tier))
     for (const line of r) red(line)
     if (!r.length) console.log(`ok   ${where} (${m.tier})${fit ? `, strip ${m.over} px over, meters ${m.meters ? `${m.meters.over} px over, shortest bar ${m.meters.track} px` : 'none'}` : ''}, Stop TX and Tune reachable`)
   })
   await pool(jobs, 4)
   // THE CONTROLS.
-  const mc = await measure('js8', FLOOR, 'en', METERS_PLANT)
+  const mc = await measure('js8', 'js8', FLOOR, 'en', METERS_PLANT)
   if (mc && reds('control', mc, true, true).some((l) => l.includes('meters are cut'))) console.log(`stripfit-probe: CONTROL — JS8's meters cell planted 200 px wide at ${FLOOR.name} read as cut (caught)`)
   else red(`CONTROL FAILED — JS8's meters cell planted 200 px wide at ${FLOOR.name} passed check 1 (${JSON.stringify(mc?.meters)}); the check cannot fail`)
-  const cc = await measure('js8', FLOOR, 'en', COVER_PLANT)
+  const cc = await measure('js8', 'js8', FLOOR, 'en', COVER_PLANT)
   if (cc && reds('control', cc, false, true).some((l) => l.includes('Stop TX'))) console.log(`stripfit-probe: CONTROL — a box planted over JS8's strip at ${FLOOR.name} covers Stop TX (caught)`)
   else red(`CONTROL FAILED — a box planted over JS8's strip at ${FLOOR.name} left Stop TX reading as reachable; check 2 cannot fail`)
 } finally { await app.stop() }
 if (!drew) { console.log('stripfit-probe: a screen never drew its strip'); process.exit(2) }
-if (code === 0) console.log(`stripfit-probe: PASS — ${SCREENS.map(([n]) => n).join(', ')} in all ${LOCALES.length} languages: from the comfort floor up (${FIT.map((s) => s.name).join(', ')}) each strip holds its cells and its meters whole, every bar of ${[...TRACK_HELD].join(', ')} at least ${TRACK_MIN} px; Stop TX and Tune on screen and topmost there and at ${REACH_ONLY.map((s) => s.name).join(', ')}; both controls caught. Not covered: Tempo, FT, Phone, CW, APRS`)
+if (code === 0) console.log(`stripfit-probe: PASS — ${SCREENS.map(([n]) => n).join(', ')} in all ${LOCALES.length} languages: from the comfort floor up (${FIT.map((s) => s.name).join(', ')}) each strip holds its cells and its meters whole, every bar of ${Object.entries(TRACK_HELD).map(([n, t]) => `${n} (${t.join('/')})`).join(', ')} at least ${TRACK_MIN} px; Stop TX and Tune on screen and topmost there and at ${REACH_ONLY.map((s) => s.name).join(', ')}; both controls caught. Not covered: FT, Phone, CW, APRS`)
 process.exit(code)
