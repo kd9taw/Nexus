@@ -10406,6 +10406,21 @@ select optgroup {
   background: color-mix(in srgb, var(--text-faint) 14%, transparent);
   border: 1px solid transparent;
 }
+/* A large board's squares each name their code (a state's postal code, a zone's number: two characters at most), in
+   the micro size; the column floor is two of those characters plus the cell's border and a breath, so the code always
+   fits its square and a larger text scale widens the squares rather than spilling out of them. */
+.jy-cells.coded {
+  grid-template-columns: repeat(auto-fill, minmax(calc(2ch + 8px), 1fr));
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+}
+.jy-cells.coded .jy-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  color: var(--text-dim);
+}
 .jy-cells.labelled .jy-cell {
   aspect-ratio: auto;
   padding: var(--space-1) 2px;
@@ -10418,14 +10433,16 @@ select optgroup {
 /* A cell's state is a TINT of its colour on the card, never a block of it: a collection is a hundred cells and more,
    and a block of the good-state colour on each made the page glare. Worked: a tint of the accent. Confirmed: a tint
    of the good-state colour inside an edge of it (a shape, so confirmed is never hue alone). The lettering is the
-   full ink on both; the labelled cells' rule is one class heavier, so these name the labelled cell too. */
+   full ink on both; the labelled and coded cells' rules are one class heavier, so these name those cells too. */
 .jy-cell.worked,
-.jy-cells.labelled .jy-cell.worked {
+.jy-cells.labelled .jy-cell.worked,
+.jy-cells.coded .jy-cell.worked {
   background: color-mix(in srgb, var(--accent) 30%, var(--bg-elev));
   color: var(--text);
 }
 .jy-cell.confirmed,
-.jy-cells.labelled .jy-cell.confirmed {
+.jy-cells.labelled .jy-cell.confirmed,
+.jy-cells.coded .jy-cell.confirmed {
   background: color-mix(in srgb, var(--state-good) 30%, var(--bg-elev));
   border-color: var(--state-good);
   color: var(--text);
