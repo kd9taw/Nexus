@@ -331,11 +331,11 @@ describe('the filters and a need that is only a confirmation (#350)', () => {
     expect(shown('STATETOO1'), 'a new state').toBe(true)
   })
 
-  it('with the filters off, the station just worked still wears its confirm chip', () => {
+  it('with the filters off, the station just worked still wears its LoTW chip', () => {
     mountWith({ neededOnly: false, hideWorked: false })
     const row = screen.getByText('JUSTWORKED1').closest('[role="row"]') as HTMLElement
     expect(row, 'the row is on the list').not.toBeNull()
-    expect(row.querySelector('.need-chip.need-confirm')?.textContent).toBe('UNCONF')
+    expect(row.querySelector('.need-chip.need-confirm')?.textContent).toBe('LoTW')
   })
 })
 

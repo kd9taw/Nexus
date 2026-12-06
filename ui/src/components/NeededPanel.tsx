@@ -66,6 +66,11 @@ import { useSessionState } from '../useSessionState'
 
 /** Defensive chip lookup — an unknown future tag renders visibly, never throws. */
 function chipFor(tag: NeedTag): { label: string; cls: string; title: string } {
+  // #628: the Confirm chip says this board's filter word, so a row reads as matching the chip that let it in. The
+  // vocabulary's LoTW stays everywhere else: the FT Call Roster's Need cell at the comfort floor has no room for more.
+  if (tag === 'Confirm') {
+    return { label: t('needed.chip.confirm'), cls: NEED_CHIP.Confirm.cls, title: NEED_CHIP.Confirm.title }
+  }
   return (
     NEED_CHIP[tag] ?? { label: String(tag).toUpperCase(), cls: 'confirm', title: String(tag) }
   )

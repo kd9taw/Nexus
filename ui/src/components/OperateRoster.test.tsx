@@ -281,7 +281,7 @@ describe('OperateRoster composes the surface gate with strongest-need ranking', 
   it('ranks from the strongest CLOSABLE need, not the strongest overall', () => {
     renderWith('30m', 'FT8')
     expect(screen.queryByText('MODE')).toBeNull() // the CW need is withheld here
-    expect(screen.queryByText('UNCONF')).not.toBeNull() // the closable one survives (the confirm chip)
+    expect(screen.queryByText('LoTW')).not.toBeNull() // the closable one survives (the confirm chip)
     // The row names the need it actually ranked from.
     expect(screen.queryByLabelText(/needed Confirm/)).not.toBeNull()
     expect(screen.queryByLabelText(/needed NewMode/)).toBeNull()

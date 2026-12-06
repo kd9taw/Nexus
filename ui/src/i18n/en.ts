@@ -3486,6 +3486,9 @@ export const EN = {
   'needed.filter.newState': 'New state',
   'needed.filter.newPark': 'New park',
   'needed.filter.confirm': 'Unconfirmed',
+  // #628: the Needed board's row chip for the Confirm tag is the filter chip's word above, in capitals, so a row
+  // reads as matching the chip that let it in. Every other surface keeps the chip vocabulary's dense LoTW.
+  'needed.chip.confirm': 'UNCONFIRMED',
   'needed.filter.dxped': 'DXped',
   // `{{mode}}` is a mode-class name — the tooltip is prose, the mode is not.
   'needed.filter.mode.show.title': 'Show {{mode}} needs',
@@ -3657,8 +3660,8 @@ export const EN = {
   'need.chip.newPark.short': 'PARK',
   'need.chip.newPark.title':
     'A park or summit you have not worked in this activation. An activator comes back to the same reference again and again and each visit is a fresh contact, so this clears when you log them today and returns next time they are out.',
-  'need.chip.confirm.label': 'UNCONFIRMED',
-  'need.chip.confirm.short': 'UNCONF',
+  'need.chip.confirm.label': 'LoTW',
+  'need.chip.confirm.short': 'LoTW',
   'need.chip.confirm.title':
     'Worked on this band but not yet confirmed — a LoTW match or a paper card closes it; eQSL and QRZ do not count toward awards',
   'need.chip.dxped.label': 'DXPED',
