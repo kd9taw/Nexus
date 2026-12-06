@@ -92,7 +92,7 @@ pub use achievements::Achievement;
 pub use advisor::{BandReport, PropAdvisor, PropAdvisory, RegionReport};
 pub use awards::{
     AwardBandNeeds, AwardSummary, Awards, BandAward, BandNeed, ContactExtras, DxccDisagreement,
-    EntityNeed, QslChannels, RecordFields, UsacaProgress,
+    EntityNeed, QslChannels, RecordFields, StateDisagreement, UsacaProgress,
 };
 pub use awards_more::{
     mark_award_needs, DxccChart, DxccChartRow, QslFor, QslSlot, QslWant, WaeCountry, WaeProgress,

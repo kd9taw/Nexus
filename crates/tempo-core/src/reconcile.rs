@@ -178,6 +178,7 @@ fn same_contact(a: &QsoRecord, b: &QsoRecord) -> bool {
         r.extra.retain(|(k, _)| {
             k != "CQZ"
                 && k != crate::logbook::LOTW_DXCC_FIELD
+                && k != crate::logbook::LOTW_STATE_FIELD
                 && k != crate::logbook::EQSL_AG_FIELD
                 && k != "LOTW_QSLRDATE"
                 && k != "EQSL_QSLRDATE"
@@ -539,6 +540,13 @@ pub(crate) fn apply_match(rec: &mut QsoRecord, inc: &QsoRecord, sum: &mut Reconc
             crate::logbook::set_extra(rec, crate::logbook::LOTW_DXCC_FIELD, Some(lotw.to_string()));
         }
     }
+    // LoTW's state likewise.
+    if crate::logbook::record_lotw_state(rec).is_none() {
+        if let Some(lotw) = crate::logbook::record_lotw_state(inc) {
+            let lotw = lotw.to_string();
+            crate::logbook::set_extra(rec, crate::logbook::LOTW_STATE_FIELD, Some(lotw));
+        }
+    }
     // And an eQSL card's Authenticity-Guaranteed mark, with the confirmation it came on: CQ's WAZ
     // credits such a card. Monotonic too — a mark the log holds is never taken away here.
     if inc.qsl_rcvd.eqsl
@@ -639,6 +647,7 @@ pub fn reconcile_lotw<R: StoredRecord>(
         |rec, inc| {
             keep_lotw_dxcc(rec, inc);
             keep_lotw_detail(rec, inc);
+            keep_lotw_state(rec, inc);
         },
     )
 }
@@ -717,6 +726,31 @@ fn keep_lotw_dxcc(rec: &mut QsoRecord, inc: &QsoRecord) {
         rec,
         crate::logbook::LOTW_DXCC_FIELD,
         differs.then(|| lotw.to_string()),
+    );
+}
+
+/// LoTW's state for a contact it confirmed, as [`keep_lotw_dxcc`] keeps its DXCC. Where the log
+/// held none (or a callbook's), [`apply_match`] and [`keep_lotw_detail`] have just filled it from
+/// the row. Where the log holds another, LoTW's is kept beside it
+/// ([`LOTW_STATE_FIELD`](crate::logbook::LOTW_STATE_FIELD)): ARRL credits LoTW's, so WAS counts by
+/// it, while the log's value stays as entered and the Awards view lists the two. A row that agrees
+/// with the log clears one kept before. The log's state is read where its upload carries it
+/// (`record_field`), a merged contest contact's exchange included.
+fn keep_lotw_state(rec: &mut QsoRecord, inc: &QsoRecord) {
+    let Some(lotw) = inc
+        .state
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    else {
+        return;
+    };
+    let differs = crate::logbook::record_field(rec, "STATE")
+        .is_some_and(|logged| !logged.eq_ignore_ascii_case(lotw));
+    crate::logbook::set_extra(
+        rec,
+        crate::logbook::LOTW_STATE_FIELD,
+        differs.then(|| lotw.to_ascii_uppercase()),
     );
 }
 

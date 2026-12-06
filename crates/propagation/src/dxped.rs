@@ -277,6 +277,8 @@ impl LogNeeds {
         }
         let resolved = dxcc::resolve(call);
         let counted = counted_entity(resolved.as_ref(), &rec);
+        // LoTW's state where the record keeps one beside the log's, as the awards count it.
+        let state = crate::awards::counted_state(state, &rec);
         // A worked US state (WAS) — from the log's ADIF STATE, but GATED on a
         // US-family DXCC entity, exactly like the awards engine. Without the gate,
         // a non-US subdivision code that collides with a US postal code (Australian

@@ -3656,6 +3656,17 @@ export interface DxccDisagreement {
   lotwEntity?: string | null
 }
 
+/** A contact LoTW confirmed with another state than the log records for it (kept beside the log's
+ * own, never replacing it). WAS counts it by LoTW's; the log keeps its own. */
+export interface StateDisagreement {
+  call: string
+  whenUnix: number
+  band: string
+  mode: string
+  loggedState: string
+  lotwState: string
+}
+
 /** One DXCC entity a contact can be set to count toward (the station's `dxcc_entities`): its
  * ARRL number, the name Nexus gives it — cty.dat's for a current entity, the ARRL's for a deleted
  * one — and whether it is one of the deleted entities. */
@@ -4600,6 +4611,9 @@ export interface AwardSummary {
   dxccConfirmedTotal?: number
   /** Contacts LoTW confirmed under another DXCC entity than the log records, in log order. */
   dxccDisagreements?: DxccDisagreement[]
+  /** Contacts LoTW confirmed with another state than the log records, in log order. Absent from
+   * a station older than the count by LoTW's state. */
+  stateDisagreements?: StateDisagreement[]
   /** Distinct DXCC entities with ARRL credit granted (official standing). */
   dxccCredited: number
   /** Confirmed-but-not-credited entities (confirmed − credited) — ready to submit. */

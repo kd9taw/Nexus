@@ -1,9 +1,23 @@
 //! LoTW's STATE for a contact it confirms. LoTW's QSL detail carries the state the other station
 //! signed with; a LoTW download fills it into a contact whose State is empty, so the WAS counts
 //! the confirmation. A State the log already holds is kept as entered, as the log's own DXCC is
-//! (`reconcile::keep_lotw_dxcc` keeps LoTW's beside it and never replaces it).
+//! (`reconcile::keep_lotw_dxcc` keeps LoTW's beside it and never replaces it). Where LoTW's
+//! state differs from the logged one, LoTW's is kept beside it in `APP_NEXUS_LOTW_STATE`, as
+//! LoTW's DXCC is kept in `APP_NEXUS_LOTW_DXCC`.
 
-use tempo_core::logbook::{adif_record, Logbook, QsoRecord};
+use tempo_core::logbook::{adif_record, LogOp, Logbook, QsoEdit, QsoRecord};
+
+/// The field LoTW's state is kept in beside the log's, spelled out: it is a persisted ADIF name.
+const KEPT: &str = "APP_NEXUS_LOTW_STATE";
+
+/// What the contact keeps beside its State, as its ADIF holds it.
+fn kept(r: &QsoRecord) -> Vec<&str> {
+    r.extra
+        .iter()
+        .filter(|(k, _)| k == KEPT)
+        .map(|(_, v)| v.as_str())
+        .collect()
+}
 
 /// The contact as logged: a US station, the state's name only in the comment, and `state` in
 /// STATE when it is not empty.
@@ -72,4 +86,66 @@ fn a_lotw_confirmation_keeps_a_logged_state_as_entered() {
         Some("NM"),
         "the logged state stays"
     );
+}
+
+/// ★ LoTW's state, where it differs from the logged one, is kept beside it; the logged State
+/// stays as entered. It rides the log's own ADIF (an export and a re-import keep it), survives an
+/// edit of the contact and a second LoTW download, and a LoTW row that agrees clears it.
+#[test]
+fn a_lotw_state_that_differs_is_kept_beside_the_logged_one() {
+    let mut lb = held("NM");
+    lb.merge_lotw_report(&lotw("AZ"), Some("N0CALL"));
+    assert_eq!(
+        rec(&lb).state.as_deref(),
+        Some("NM"),
+        "the logged state stays"
+    );
+    assert_eq!(kept(rec(&lb)), ["AZ"], "LoTW's beside it");
+
+    // Export and import.
+    let written = adif_record(rec(&lb));
+    assert!(written.contains("<APP_NEXUS_LOTW_STATE:2>AZ"), "{written}");
+    let mut again = Logbook::new();
+    again.import_adif(&format!("<EOH>\n{written}"));
+    assert_eq!(kept(&again.records()[0]), ["AZ"], "an export re-imported");
+    assert_eq!(again.records()[0].state.as_deref(), Some("NM"));
+
+    // An edit of the contact that leaves State alone.
+    let stored = QsoRecord::clone(rec(&lb));
+    let id = stored.id.expect("an id");
+    let mut edit = QsoEdit::project(&stored);
+    edit.comment = Some("Arizona, portable".into());
+    lb.apply(LogOp::Edit {
+        id,
+        rec: Box::new(edit.record(&stored)),
+    });
+    assert_eq!(
+        rec(&lb).comment.as_deref(),
+        Some("Arizona, portable"),
+        "control: the edit landed"
+    );
+    assert_eq!(kept(rec(&lb)), ["AZ"], "an edit keeps it");
+
+    // A second download of the same confirmation keeps one, not two.
+    let s = lb.merge_lotw_report(&lotw("AZ"), Some("N0CALL"));
+    assert_eq!(s.matched, 1, "control: the row matched again");
+    assert_eq!(kept(rec(&lb)), ["AZ"], "a re-sync keeps exactly one");
+    assert_eq!(rec(&lb).state.as_deref(), Some("NM"));
+
+    // LoTW agreeing with the log keeps nothing beside it.
+    lb.merge_lotw_report(&lotw("NM"), Some("N0CALL"));
+    assert!(kept(rec(&lb)).is_empty(), "an agreeing row clears it");
+}
+
+/// A LoTW state that agrees with the logged one (in any case), or fills an empty one, keeps
+/// nothing beside it: the log already holds LoTW's.
+#[test]
+fn a_lotw_state_that_agrees_or_fills_keeps_nothing_beside_it() {
+    let mut lb = held("az");
+    lb.merge_lotw_report(&lotw("AZ"), Some("N0CALL"));
+    assert!(kept(rec(&lb)).is_empty(), "agrees");
+    let mut lb = held("");
+    lb.merge_lotw_report(&lotw("AZ"), Some("N0CALL"));
+    assert_eq!(rec(&lb).state.as_deref(), Some("AZ"), "control: filled");
+    assert!(kept(rec(&lb)).is_empty(), "filled");
 }

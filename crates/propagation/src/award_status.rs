@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::awards::{counted_entity, counted_zone, earns_dxcc_credit, valid_state};
+use crate::awards::{counted_entity, counted_state, counted_zone, earns_dxcc_credit, valid_state};
 use crate::awards::{QslChannels, RecordFields};
 use crate::dxcc;
 use crate::model::Band;
@@ -156,7 +156,10 @@ pub fn entity_of(kind: AwardKind, c: &StatusContact<'_>) -> Option<String> {
             if !counted.is_us_state() {
                 return None;
             }
-            c.state.and_then(valid_state).map(str::to_string)
+            // LoTW's state where the record keeps one, as the award fold counts it.
+            counted_state(c.state, &c.rec)
+                .and_then(valid_state)
+                .map(str::to_string)
         }
         AwardKind::Waz => {
             counted_zone(dxcc::resolve(c.call).as_ref(), &c.rec).map(|z| z.to_string())
@@ -167,7 +170,7 @@ pub fn entity_of(kind: AwardKind, c: &StatusContact<'_>) -> Option<String> {
             .filter(|s| !s.is_empty()),
         AwardKind::Usaca => c
             .cnty
-            .and_then(|cnty| crate::us_counties::county_for(cnty, c.state))
+            .and_then(|cnty| crate::us_counties::county_for(cnty, counted_state(c.state, &c.rec)))
             .and_then(crate::us_counties::county)
             .map(|county| county.label()),
     }

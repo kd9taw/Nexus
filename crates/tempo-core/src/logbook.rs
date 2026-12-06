@@ -257,13 +257,19 @@ pub struct QsoRecord {
 /// value stays as entered; the awards count by LoTW's, and list the difference.
 pub const LOTW_DXCC_FIELD: &str = "APP_NEXUS_LOTW_DXCC";
 
+/// The ADIF field a contact keeps LoTW's STATE in, when LoTW confirmed it with another state than
+/// the log's own `STATE` ([`crate::reconcile::reconcile_lotw`]) — the state's twin of
+/// [`LOTW_DXCC_FIELD`]. The log's value stays as entered; WAS counts LoTW's ([`counted_state`]),
+/// and the Awards view lists the difference.
+pub const LOTW_STATE_FIELD: &str = "APP_NEXUS_LOTW_STATE";
+
 /// eQSL's mark on a card from an Authenticity-Guaranteed member (`APP_EQSL_AG:Y`), kept on the
 /// contact the card confirmed: CQ's WAZ credits such a card, where the ARRL's awards credit no
 /// eQSL at all.
 pub const EQSL_AG_FIELD: &str = "APP_EQSL_AG";
 
 /// The passthrough fields ([`QsoRecord::extra`]) the award folds read beside their columns: the
-/// contact's CQ zone, LoTW's DXCC and eQSL's Authenticity-Guaranteed mark. What a narrow read of
+/// contact's CQ zone, LoTW's DXCC and state and eQSL's Authenticity-Guaranteed mark. What a narrow read of
 /// the store asks for them by (`sqlite::LogDb::each_narrow_with`).
 ///
 /// And `STATE`, which no passthrough holds: asked for here, the narrow read brings a merged
@@ -276,6 +282,7 @@ pub const EQSL_AG_FIELD: &str = "APP_EQSL_AG";
 pub const AWARD_EXTRAS: &[&str] = &[
     "CQZ",
     LOTW_DXCC_FIELD,
+    LOTW_STATE_FIELD,
     EQSL_AG_FIELD,
     "STATE",
     callbook::MAP_ONLY_GRID_FIELD,
@@ -299,6 +306,18 @@ pub fn record_cq_zone(r: &QsoRecord) -> Option<u8> {
 /// LoTW's DXCC for the contact, where it differs from the log's own ([`LOTW_DXCC_FIELD`]).
 pub fn record_lotw_dxcc(r: &QsoRecord) -> Option<u32> {
     extra_value(r, LOTW_DXCC_FIELD)?.parse().ok()
+}
+
+/// LoTW's state for the contact, where it differs from the log's own ([`LOTW_STATE_FIELD`]).
+pub fn record_lotw_state(r: &QsoRecord) -> Option<&str> {
+    extra_value(r, LOTW_STATE_FIELD).filter(|v| !v.is_empty())
+}
+
+/// The state WAS counts the contact in: LoTW's where it confirmed another than the log's
+/// ([`record_lotw_state`]), else the one its upload carries ([`record_field`]). ARRL credits
+/// LoTW's, as the awards count LoTW's DXCC before the log's own number.
+pub fn counted_state(r: &QsoRecord) -> Option<&str> {
+    record_lotw_state(r).or_else(|| record_field(r, "STATE"))
 }
 
 /// Whether the record carries eQSL's Authenticity-Guaranteed mark ([`EQSL_AG_FIELD`]). It

@@ -1266,6 +1266,8 @@ export const FR: PartialCatalog = {
   "awards.dxccDiffer.note": "LoTW a confirmé ces contacts sous une autre entité DXCC que celle de votre journal. Les diplômes comptent l’entité de LoTW ; votre journal n’est pas modifié.",
   "awards.dxccDiffer.row": "Votre journal : {{logged}} · LoTW : {{lotw}}",
   "awards.dxccDiffer.unknown": "DXCC {{code}}",
+  "awards.stateDiffer.head": "LoTW compte un autre État ({{count}})",
+  "awards.stateDiffer.note": "LoTW a confirmé ces contacts avec un autre État que celui de votre journal. Le WAS compte l’État de LoTW ; votre journal n’est pas modifié.",
   "awards.empty.detail": "Enregistrez des contacts ou importez un ADIF (Journal → Importer ADIF) pour commencer à suivre le DXCC.",
   "awards.empty.title": "Aucun contact pour l'instant",
   "awards.fiveBand.note": "la plus faible des 5 bandes classiques (l'ARRL compte chaque bande à part) · {{worked}} contactées",

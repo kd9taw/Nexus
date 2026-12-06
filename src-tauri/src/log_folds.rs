@@ -115,6 +115,7 @@ const AWARDS: Narrow = Narrow {
 const AWARDS_EXTRAS: &[&str] = &[
     "CQZ",
     tempo_core::logbook::LOTW_DXCC_FIELD,
+    tempo_core::logbook::LOTW_STATE_FIELD,
     tempo_core::logbook::EQSL_AG_FIELD,
     "WWFF_REF",
     "QSL_VIA",
@@ -464,14 +465,16 @@ pub(crate) fn awards_for_records<R: std::borrow::Borrow<QsoRecord>>(
     awards.summary()
 }
 
-/// What a contact's record carries for the awards beyond its call: its DXCC number, LoTW's where
-/// that differs, its CQ zone, when it was made, and which channels confirmed it (eQSL's
+/// What a contact's record carries for the awards beyond its call: its DXCC number, LoTW's DXCC
+/// and state where those differ, its CQ zone, when it was made, and which channels confirmed it (eQSL's
 /// Authenticity-Guaranteed mark among them). The one reading [`award_add`], the needs model, the
 /// log statistics and Remote's folds of them all take, so each counts a contact as the awards do.
 pub(crate) fn award_fields(q: &QsoRecord) -> propagation::RecordFields {
     propagation::RecordFields {
         dxcc: q.dxcc,
         lotw_dxcc: tempo_core::logbook::record_lotw_dxcc(q),
+        lotw_state: tempo_core::logbook::record_lotw_state(q)
+            .and_then(propagation::awards::valid_state),
         cqz: tempo_core::logbook::record_cq_zone(q),
         when_unix: q.when_unix,
         qsl: propagation::QslChannels {
@@ -1988,9 +1991,14 @@ mod tests {
             row("K3J", "20010101", "<DXCC:3>123"),
             // The German Democratic Republic, deleted in 1990.
             row("Y24UK", "19890101", "<DXCC:3>229"),
-            // A W1 licensee in California (zone 3), and a KP4 licensee in Florida.
+            // A W1 licensee in California (zone 3), and a KP4 licensee logged in Florida whom
+            // LoTW confirmed signing from Georgia, kept beside the logged state.
             row("K1ABC", "20200101", "<CQZ:1>3<STATE:2>CA"),
-            row("KP4ABC", "20200102", "<DXCC:3>291<STATE:2>FL"),
+            row(
+                "KP4ABC",
+                "20200102",
+                "<DXCC:3>291<STATE:2>FL<APP_NEXUS_LOTW_STATE:2>GA",
+            ),
         ]
         .concat()
     }
@@ -2134,8 +2142,24 @@ mod tests {
         assert_eq!((kept.dxcc_confirmed, kept.dxcc_confirmed_total), (4, 5));
         // Zones 8 (K1N's record), 5 (K1B, K3J), 14 (Y2), 3 (K1ABC's record) and 8 (KP4).
         assert_eq!(kept.waz_confirmed, 4);
-        // CA, and FL by the KP4 contact's DXCC 291.
+        // CA, and GA by the KP4 contact's DXCC 291 — LoTW's state, not the logged FL.
         assert_eq!(kept.was.confirmed, 2);
+        assert!(
+            kept.was.needed.iter().any(|s| s == "FL") && !kept.was.needed.iter().any(|s| s == "GA"),
+            "{:?}",
+            kept.was.needed
+        );
+        assert_eq!(
+            kept.state_disagreements
+                .iter()
+                .map(|x| (
+                    x.call.as_str(),
+                    x.logged_state.as_str(),
+                    x.lotw_state.as_str()
+                ))
+                .collect::<Vec<_>>(),
+            [("KP4ABC", "FL", "GA")]
+        );
         assert_eq!(
             kept.dxcc_disagreements
                 .iter()
@@ -2472,8 +2496,9 @@ mod tests {
             heard("I1ABC", None),
             // Germany: Y24UK was the German Democratic Republic, deleted — no current entity.
             heard("DL1ABC", None),
-            // Florida: KP4ABC's record says the United States.
-            heard("K4ABC", Some("FL")),
+            // Georgia: KP4ABC's record says the United States, and LoTW's state beside its
+            // logged Florida is Georgia, which WAS counts (Florida, logged, is still needed).
+            heard("K4ABC", Some("GA")),
             // Today's K1N, placed by its call: the United States, never Navassa.
             heard("K1N", None),
             // Control: Connecticut, by W1AW's call, which carries no number.
@@ -2635,7 +2660,8 @@ mod tests {
 
     /// ★ A LoTW confirmation of a contact logged with no State (the state's name only in the
     /// comment) fills LoTW's state, and the WAS then counts that state worked and confirmed. A
-    /// contact whose State is filled stays as entered, and the WAS counts the logged state.
+    /// contact whose State is filled stays as entered, LoTW's is kept beside it, and the WAS counts
+    /// LoTW's — the logged state does not also count from that contact.
     #[test]
     fn a_lotw_confirmations_state_counts_for_was_where_the_log_held_none() {
         let held = |state: &str| {
@@ -2665,9 +2691,28 @@ mod tests {
         assert_eq!(was(&lb), (1, 1, false), "Arizona worked and confirmed");
 
         let mut lb = held("<STATE:2>NM");
+        assert_eq!(
+            was(&lb),
+            (1, 0, true),
+            "control: New Mexico worked, as logged"
+        );
         lb.merge_lotw_report(lotw, Some(MY_CALL));
-        assert_eq!(lb.records()[0].state.as_deref(), Some("NM"));
-        assert_eq!(was(&lb), (1, 1, true), "New Mexico counts, as logged");
+        assert_eq!(lb.records()[0].state.as_deref(), Some("NM"), "logged stays");
+        assert_eq!(
+            was(&lb),
+            (1, 1, false),
+            "Arizona, LoTW's, worked and confirmed"
+        );
+        let summary = awards_for_records(lb.records(), MY_CALL);
+        assert!(
+            summary.was.needed.iter().any(|s| s == "NM"),
+            "New Mexico is not counted from this contact"
+        );
+        assert_eq!(
+            summary.state_disagreements.len(),
+            1,
+            "and the two are listed"
+        );
     }
 
     /// A contest contact as the merge puts it in the Logbook: what the other station sent stays
