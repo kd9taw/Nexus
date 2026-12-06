@@ -823,6 +823,13 @@ export function OperateQsoStrip({
   // The TX watchdog ended this call (WSJT-X: a red "Runaway Tx watchdog" and a window alert).
   const watchdogStopped = qso?.watchdogStopped ?? false
   const txCount = qso?.txCount ?? 0
+  // The ×N repeat counter: how many times the current message has gone out, once it passes one.
+  const attempts =
+    txCount > 1 ? (
+      <span className="cq-attempts" title={t('operate.strip.attempts.title', { count: txCount })}>
+        ×{txCount}
+      </span>
+    ) : null
   const rpt = reportLabel(qso?.rxReport)
   const noTx = rxOnly ?? false
   // ATU ON (#344): `CockpitTxStrip`'s rule — a click always tunes; the menu switches the tuner out.
@@ -1059,7 +1066,7 @@ export function OperateQsoStrip({
       <div key="state" data-cell="state" className={`ftstrip-cell ftstrip-state${short ? ' short' : ''}`}>
         {/* THE CONTACT'S WORDS, one box of a fixed width: everything here changes with the contact, and none of it
             can move a neighbour. Overflow is an ellipsis. In the long form two rows (the TX state; then the sequencer,
-            the call, the report and the attempts), so the TX state's word does not take the call's room. */}
+            the call and the report), so the TX state's word does not take the call's room. The attempts follow the words. */}
         <span className="ftstrip-state-words">
           <span className="ftstrip-state-row">
             {radio && (
@@ -1112,13 +1119,12 @@ export function OperateQsoStrip({
             )}
             {dxcall && <span className="cq-dx mono" title={dxcall}>{dxcall}</span>}
             {rpt && <span className="cq-rpt" title={t('operate.strip.report.title')}>{rpt}</span>}
-            {!short && txCount > 1 && (
-              <span className="cq-attempts" title={t('operate.strip.attempts.title', { count: txCount })}>
-                ×{txCount}
-              </span>
-            )}
           </span>
         </span>
+        {/* The ×N counter stands beside the words as its own item, in every form (#630): the words end in an
+            ellipsis, so inside them a long call took the count with it (and the short form, one line, dropped it).
+            The call gives way to it instead. The cell's width is unchanged, so no form's fit moves. */}
+        {attempts}
         <button
           type="button"
           className="cq-resend"
