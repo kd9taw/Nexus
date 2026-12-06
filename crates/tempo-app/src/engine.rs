@@ -21440,6 +21440,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
             station.set_messages(FtMessages::for_contest(ruleset, air_mode), *running);
             station.set_wsjtx_field_day(FtMessages::wsjtx_field_day(ruleset, air_mode));
         }
+        // ⭐ The dial and the on-air frequency, which the fresh station above was built without:
+        // only a QSY, a radio switch or a Save stamped them, so a contest worked where the rig
+        // already sat logged every contact with no frequency — its Cabrillo QSO lines at the band
+        // edge (`14000`) and its rows merged into the Logbook with no FREQ.
+        self.sync_fd_band();
         // Restore the durable FD journal into the fresh station — entering Field
         // Day used to build an EMPTY log, so a restart (or a run↔S&P toggle)
         // mid-event dropped every contact and the next exit flush overwrote the
@@ -22045,7 +22050,13 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// ([`Self::sp_field_day_messages`]): the contest's S&P answers no CQ by itself, so this is
     /// how each of its contacts starts there.
     ///
-    /// The Remote page calls `call_station_ctx` directly, unchanged.
+    /// ⭐ **And a double-click on a station answering the contest's Running CQ works it in the
+    /// contest** ([`Self::pick_contest_caller`]), in every contest run whose own FT8/FT4 messages
+    /// apply.
+    ///
+    /// Every way in takes this verb: the cockpit's double-click, a pop-out's, an alert's Work, a
+    /// logger's Reply ([`Self::answer_udp_reply`]) and a Remote or LAN computer's `call_station`,
+    /// each behind its own gates in front of it.
     pub fn work_station(
         &mut self,
         dxcall: &str,
@@ -22054,18 +22065,124 @@ Pick the one you operate from on the Contesting tab in Settings.",
         reply_snr: Option<i32>,
         dx_freq: Option<f32>,
     ) -> Result<(), String> {
+        self.work_station_acts(dxcall, dxgrid, reply_msg, reply_snr, dx_freq)
+            .map(|_| ())
+    }
+
+    /// [`Self::work_station`], answering whether the click ACTED: `false` where the line is one
+    /// the contest's run ignores ([`Self::pick_contest_caller`]: a 73 to this station, a line
+    /// from the station being worked that no step answers), so the contact in hand and the over
+    /// waiting are exactly as they were. A logger's Reply turns TX on only when this is `true`
+    /// ([`Self::answer_udp_reply`]).
+    fn work_station_acts(
+        &mut self,
+        dxcall: &str,
+        dxgrid: Option<&str>,
+        reply_msg: Option<&str>,
+        reply_snr: Option<i32>,
+        dx_freq: Option<f32>,
+    ) -> Result<bool, String> {
         if let (Some(text), Some((messages, de, grid))) =
             (reply_msg, self.contest_cq(dxcall, reply_msg))
         {
-            return self.answer_cq_in_contest(messages, &de, &grid, text, dx_freq);
+            return self
+                .answer_cq_in_contest(messages, &de, &grid, text, dx_freq)
+                .map(|()| true);
+        }
+        if let Some(picked) = reply_msg.and_then(|t| self.pick_contest_caller(dxcall, t, dx_freq)) {
+            return picked;
         }
         self.call_station_ctx(dxcall, dxgrid, reply_msg, reply_snr, dx_freq)
+            .map(|()| true)
+    }
+
+    /// ⭐ **A double-click on a station answering the contest's Running CQ works it in the
+    /// contest** ([`Self::work_station`]): the run answers that caller as it answers the first
+    /// one it hears ([`FieldDayStation::pick_caller`]), in the contest's messages, and the contact
+    /// goes to the contest log. This left the contest for FT8 QSO mode, so the contact went to
+    /// the Logbook with none of the exchange and never reached the contest log, while the same
+    /// caller taken by the run went to the contest log. WSJT-X's double-click on a caller's
+    /// message makes it the DX call and sends what its auto-sequencer sends a new caller
+    /// (`processMessage`, mainwindow.cpp 3.0.2 8918-9453), in its contest activity's messages.
+    ///
+    /// ⭐ **A double-click on a line from the station the run is working moves that contact
+    /// forward** ([`FieldDayStation::partner_click`]), as WSJT-X's double-click on its QSO
+    /// partner's message does, and a 73 to this station is ignored: neither leaves the contest.
+    ///
+    /// `None`, and the click works the station as before ([`Self::call_station_ctx`]), outside
+    /// the contest's Running, where the contest's own FT8/FT4 messages do not apply
+    /// ([`Self::contest_ft_messages`]: a contest that bans the mode keeps leaving the contest), and
+    /// for a line from another station that is no caller the run answers (a close to us from a
+    /// station not being worked, a message to another station), or whose decode is no longer in
+    /// the history.
+    ///
+    /// `Some(Ok(false))` where the click is ignored and changes nothing (a 73 to this station, a
+    /// line from the station being worked that no step answers); `Some(Ok(true))` where it acted.
+    fn pick_contest_caller(
+        &mut self,
+        dxcall: &str,
+        text: &str,
+        dx_freq: Option<f32>,
+    ) -> Option<Result<bool, String>> {
+        if !matches!(self.mode, Mode::FieldDay { running: true, .. }) {
+            return None;
+        }
+        self.contest_ft_messages()?;
+        // A 73 to this station is ignored, as WSJT-X ignores a double-click on the final 73
+        // (`processMessage`, mainwindow.cpp 3.0.2 8979-8981): nothing is sent and the run stays.
+        if let Msg::Bye73 { to, .. } = Msg::parse(text) {
+            if tempo_core::message::same_call(&to, &self.settings.mycall) {
+                return Some(Ok(false));
+            }
+        }
+        // The clicked line's decode, which the run reads as it reads a caller: its SNR makes the
+        // report, its slot the period the caller sends in.
+        let (slot, decode) = self
+            .decode_history
+            .iter()
+            .rev()
+            .find(|(_, d)| d.message.eq_ignore_ascii_case(text.trim()))
+            .map(|(s, d)| (*s, d.clone()))?;
+        let Mode::FieldDay { station, .. } = &mut self.mode else {
+            return None;
+        };
+        // A line from the station the run is working moves that contact forward, and never
+        // leaves the contest ([`FieldDayStation::partner_click`]); any other is a caller's.
+        match station.partner_click(dxcall, &decode, slot) {
+            Some(true) => {}
+            Some(false) => {
+                return Some(station.take_refusal().map_or(Ok(false), Err));
+            }
+            None => {
+                if !station.pick_caller(dxcall, &decode, slot) {
+                    return station.take_refusal().map(Err);
+                }
+            }
+        }
+        // As a click on a CQ in the contest ([`Self::answer_cq_in_contest`]): the caller's period
+        // decides ours, RX (and TX unless held) moves onto it, and TX is armed as a double-click
+        // arms it.
+        self.apply_cycle_parity(slot % 2 == 0);
+        if let Some(hz) = dx_freq.filter(|h| *h > 0.0) {
+            self.set_rx_offset(hz);
+            if !self.hold_tx_freq {
+                self.set_tx_offset(hz);
+            }
+        }
+        if self.settings.double_click_sets_tx {
+            self.set_tx_enabled(true);
+        }
+        self.pending_tx_disable = false;
+        self.immediate_tx = true;
+        self.reset_tx_watchdog();
+        Some(Ok(true))
     }
 
     /// A logger's WSJT-X UDP Reply (GridTracker, JTAlert): [`Self::work_station`] on the clicked
     /// line, then TX armed whatever "double-click sets Tx" says, as before — but only when that
     /// works the station: a Reply that works nobody ([`Self::click_works_nobody`]) is refused
-    /// and arms nothing.
+    /// and arms nothing, and a Reply on a line the click ignores ([`Self::work_station_acts`])
+    /// is taken and leaves TX exactly as it was, on or off.
     ///
     /// ⚠️ **Deliberately NOT WSJT-X 3.0.2's Reply** (operator decision). WSJT-X's `replyToCQ`
     /// ignores a Reply whose line its Band Activity no longer shows (`mainwindow.cpp:13342`), and
@@ -22101,8 +22218,16 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // A Reply on the station's RR73 or RRR is a click made in the logger, as WSJT-X takes it
         // (`processMessage`): our 73 is offered for the log as after a click here
         // ([`roger_click_73_sent`]; operator ruling, 2026-10-27).
-        self.work_station(dxcall, None, Some(message), Some(snr), dx_freq)?;
-        self.set_tx_enabled(true);
+        //
+        // ⭐ A Reply on a line the click IGNORES leaves TX exactly as it was (operator ruling,
+        // 2026-12-05): a 73 to this station in a contest's run, the partner's line to another
+        // station: the contact and the over waiting are unchanged, so TX is left as the operator
+        // had it. WSJT-X 3.0.2 turns Enable Tx on for a Reply only through `processMessage`'s
+        // `auto_tx_mode(true)` at its end (`widgets/mainwindow.cpp:9450`), which a line it
+        // ignores never reaches (the final 73, :8979-8981).
+        if self.work_station_acts(dxcall, None, Some(message), Some(snr), dx_freq)? {
+            self.set_tx_enabled(true);
+        }
         Ok(())
     }
 
@@ -37844,6 +37969,13 @@ contact yourself."
         let mut fd_logged = false;
         // Hound: TX frequency to adopt for the R+report (the Fox's freq).
         let mut hound_move_tx: Option<f32> = None;
+        // The contest's sequencer logs its contacts below: stamp the log with the dial and the
+        // on-air frequency as they are now, as a contact logged by hand is (`fd_log_contact`) and
+        // as the general log stamps its own. The TX audio offset moves with every click on the
+        // waterfall and no QSY follows it.
+        if matches!(self.mode, Mode::FieldDay { .. }) {
+            self.sync_fd_band();
+        }
         match &mut self.mode {
             Mode::Chat => {}
             Mode::Qso { station, .. } => {
@@ -38514,7 +38646,8 @@ contact yourself."
     /// every section, and contest and Field Day rows take their `FREQ` from it (since
     /// `f29a1f8f`), so a phone contact at 14.250 USB logged 14.2515, at 7.250 LSB 7.2485, and CW
     /// at 14.030 logged 14.0315; an auto-sequenced RTTY contact has logged the dial ± the FT
-    /// offset since 0.12.0. Cabrillo writes the dial and was always right.
+    /// offset since 0.12.0. Cabrillo writes the dial for those, and was always right; an FT-family
+    /// contest contact's Cabrillo line carries this offset too, as WSJT-X writes it.
     fn logged_signal_offset(&self) -> (f64, bool) {
         use crate::settings::OperatingMode;
         match self.settings.operating_mode {
@@ -90017,12 +90150,12 @@ mod logged_frequency_tests {
             .collect()
     }
 
-    /// Cabrillo is written from the dial (for Field Day, the band) and never from the on-air
-    /// frequency the log records. Two FT8 stations differing ONLY in their TX audio offset:
-    /// their journals' `FREQ` differ — the control that the on-air value really moved — and
-    /// their Cabrillo does not.
+    /// An FT contact's Cabrillo frequency is the on-air frequency the log records, in whole kHz
+    /// (the dial plus the TX audio offset, truncated, as WSJT-X writes it). Two FT8 stations
+    /// differing ONLY in their TX audio offset: their journals' `FREQ` differ — the control that
+    /// the on-air value really moved — and their Cabrillo lines give 14074 and 14076.
     #[test]
-    fn cabrillo_never_moves_with_the_on_air_frequency() {
+    fn an_ft_contacts_cabrillo_moves_with_its_on_air_frequency() {
         let ft8_at = |offset_hz: f32| {
             let c = Case {
                 name: "FT8 at 14.074",
@@ -90048,12 +90181,16 @@ mod logged_frequency_tests {
             journal(&high),
             "control: the on-air frequency moved with the offset"
         );
-        assert_eq!(
-            cabrillo_qso_lines(&low),
-            cabrillo_qso_lines(&high),
-            "Cabrillo moved with the on-air frequency"
-        );
-        assert_eq!(cabrillo_qso_lines(&low).len(), 1, "one QSO line each");
+        let khz = |e: &Engine| {
+            let lines = cabrillo_qso_lines(e);
+            assert_eq!(lines.len(), 1, "one QSO line each: {lines:?}");
+            lines[0]
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert_eq!((khz(&low), khz(&high)), ("14074".into(), "14076".into()));
     }
 
     /// A station with the path grader on writes exactly the Cabrillo entry (and the contest's own
