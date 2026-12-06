@@ -1208,3 +1208,58 @@ fn a_click_from_sp_never_takes_the_runners_line_as_a_callers() {
     );
     assert_eq!((sp.state, sp.outgoing()), (state, next));
 }
+
+/// ⭐ **Mid-contact, a double-click on the partner's RR73 or RRR to ANOTHER station changes
+/// nothing**: no 73 goes to the partner, the contact is neither closed nor dropped, and the over
+/// waiting (my exchange) stays queued. This is the tail-end move: I called W9XYZ, it worked K2DEF
+/// instead, and I double-click its `K2DEF W9XYZ RR73` to call again. WSJT-X 3.0.2 answers a close
+/// only on a line addressed to my base call (`message_words.at(2).contains(m_baseCall)`,
+/// widgets/mainwindow.cpp 9108; the line is tested for my call at 9050); on any other line its
+/// `else if (!(m_bAutoReply && (m_QSOProgress > CALLING)))` arm (9315) answers nothing to a 73
+/// (`else if (!is_73) {    // don't respond to sign off messages`, 9322). In Run and S&P, in Field
+/// Day's and the RTTY Roundup's messages.
+#[test]
+fn a_click_on_the_partners_close_to_another_station_mid_contact_changes_nothing() {
+    let fd = install(
+        "custom_air_fd_tailend",
+        "AIR-FD-TAILEND",
+        &["fd_class", "arrl_section"],
+        None,
+    );
+    let ru = install(
+        "custom_air_ru_tailend",
+        "AIR-RU-TAILEND",
+        &["rst", "serial"],
+        None,
+    );
+    for (rs, class) in [(fd, "2B"), (ru, "")] {
+        let section = if class.is_empty() { "" } else { "EMA" };
+        for running in [true, false] {
+            for line in ["K2DEF W9XYZ RR73", "K2DEF W9XYZ RRR"] {
+                let what = format!("{class:?} running={running} {line}");
+                let mut st = station(rs, running, "K1ABC", "FN42", class, section);
+                if running {
+                    st.after_tx();
+                    st.observe(&[heard_at("K1ABC W9XYZ EN52", -7)], 1);
+                } else {
+                    st.answer_cq("W9XYZ", "EN52", -7);
+                }
+                st.after_tx();
+                let (state, next) = (st.state, st.outgoing());
+                assert!(next.is_some(), "{what}: my exchange is waiting");
+                assert_eq!(
+                    st.partner_click("W9XYZ", &heard_at(line, -7), 3, running),
+                    Some(false),
+                    "{what}"
+                );
+                assert_eq!(
+                    (st.state, st.outgoing()),
+                    (state, next),
+                    "{what}: unchanged"
+                );
+                assert_eq!(st.dxcall.as_deref(), Some("W9XYZ"), "{what}");
+                assert!(rows(&st).is_empty(), "{what}: nothing logged");
+            }
+        }
+    }
+}

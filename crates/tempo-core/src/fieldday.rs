@@ -4877,8 +4877,13 @@ impl FieldDayStation {
             self.put_back(kept.clone());
         }
         let over = match &m {
-            // A close before the run has the other station's report: 73, not logged.
-            Msg::Rr73 { .. } | Msg::Rrr { .. } => Some((self.bye73(&to), FdState::Done)),
+            // A close to me before the run has the other station's report: 73, not logged. A
+            // close to another station answers nothing, as in WSJT-X, which answers a close only
+            // on a line to my base call (widgets/mainwindow.cpp 9108) and nothing to a 73 on any
+            // other (9315, 9322).
+            Msg::Rr73 { to: me, .. } | Msg::Rrr { to: me, .. } if self.to_me(me) => {
+                Some((self.bye73(&to), FdState::Done))
+            }
             // A bare report where the exchange is the messages' own: my exchange (Tx2), its
             // report made from the SNR the line was decoded at, as WSJT-X makes it from the
             // double-clicked decode's SNR (`message.report ()`, 9429; decodedtext.cpp 233), never
