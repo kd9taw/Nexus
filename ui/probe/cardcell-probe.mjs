@@ -105,7 +105,7 @@ const HELPERS = (frame) => `(() => {
     ready: () => !!(fr() && stop() && card()),
     editing: () => !!fr()?.querySelector('.board-edit-cap'),
     chrome: () => { fr().scrollTop = 0; const s = stop(); const r = s.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-      return { stop: box(s), strip: box(strip()), dock: box(dock()), top: !!t && (t === s || s.contains(t) || !!t.closest('[data-stop-mirror]')) } },
+      return { stop: box(s), strip: box(strip()), dock: box(dock()), top: !!t && (t === s || s.contains(t)) } },
     widths: () => { const cv = canvas(); const cs = getComputedStyle(cv); const inner = cv.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
       return { canvas: inner, gap: parseFloat(cs.columnGap) || 0, ba: box(cell('bandActivity'))?.w ?? null, rx: box(cell('rxfreq'))?.w ?? null, card: box(cardCell())?.w ?? 0, closed: !!cardCell()?.hasAttribute('data-closed'),
         order: [...cv.querySelectorAll(':scope > .board-cell')].filter((c) => c.getBoundingClientRect().width > 0).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map((c) => c.dataset.cell) } },

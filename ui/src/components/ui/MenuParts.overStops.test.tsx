@@ -5,11 +5,11 @@
 // modes ▾) and the band menu (the band picker that leads the line). The operator: "I want to go back to the FT mode
 // dropdown that goes below the dropdown bar. I don't care if it covers the stop tx button, that is fine." and then the
 // same for the band list. So those two menus open on their buttons' own side, below them, are never moved, capped or
-// pointed by the fit, and stand above the stop layer while open; Esc or a click outside closes them and Stop TX is
-// back. Every other menu keeps its fit: the band menu of every other screen (FrequencyControl without `overStops`, the
+// pointed by the fit, and may cover Stop TX while open (nothing is drawn through them); Esc or a click outside closes
+// them and Stop TX is back. Every other menu keeps its fit: the band menu of every other screen (FrequencyControl without `overStops`, the
 // BandMenu alone) is the control that it still does.
 // jsdom lays nothing out: what is held here is that the fit is never started for those two menus (and is for the
-// others), the side Radix opens them on, and the z-index the cascade gives each against the stop layer's. Where they
+// others), the side Radix opens them on, and that they stand at the menus' own z-index, no higher. Where they
 // land on a real screen is the menu-stop probe's (`scripts/browser-probe --desktop menustop`).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -50,18 +50,18 @@ afterEach(() => {
   fits.started.length = 0
 })
 
-/** The z-index the cascade gives a real `.stop-layer`. */
-function stopLayerZ(): number {
-  const layer = document.createElement('div')
-  layer.className = 'stop-layer'
-  document.body.appendChild(layer)
-  const z = Number(css(layer, 'z-index'))
-  layer.remove()
+/** The z-index the cascade gives a plain `.ui-menu`: every menu's, the FT two included. */
+function menuZ(): number {
+  const m = document.createElement('div')
+  m.className = 'ui-menu'
+  document.body.appendChild(m)
+  const z = Number(css(m, 'z-index'))
+  m.remove()
   return z
 }
 
 describe('the FT mode menu and band menu open over Stop TX; every other menu keeps clear of it', () => {
-  it('More modes ▾ opens below its button, untouched by the fit, above the stop layer', async () => {
+  it('More modes ▾ opens below its button, untouched by the fit, at a menu\'s own z-index', async () => {
     render(<FtTierGroup tier="FT8" periodSecs={15} />)
     fireEvent.pointerDown(screen.getByRole('button', { name: /^More modes/ }), { button: 0, ctrlKey: false })
     const menu = await screen.findByRole('menu')
@@ -72,10 +72,10 @@ describe('the FT mode menu and band menu open over Stop TX; every other menu kee
     expect(document.querySelector('.ui-menu-pointer')).toBeNull()
     const z = Number(css(menu, 'z-index'))
     expect(Number.isFinite(z), 'premise: the mode menu has a z-index').toBe(true)
-    expect(z, 'the FT mode menu stands above the stop layer while it is open').toBeGreaterThan(stopLayerZ())
+    expect(z, 'the FT mode menu stands where every menu stands, no higher').toBe(menuZ())
   })
 
-  it('the FT radio line\'s band menu opens below its button, untouched by the fit, above the stop layer', async () => {
+  it('the FT radio line\'s band menu opens below its button, untouched by the fit, at a menu\'s own z-index', async () => {
     const { container } = render(
       <FrameInfoProvider value={{ tier: 'lg', widgets: new Set(['radioLine', 'waterfall']) }}>
         <FtFrameProvider actions={{ onCall: () => {} }}>
@@ -93,10 +93,10 @@ describe('the FT mode menu and band menu open over Stop TX; every other menu kee
     expect(menu.style.translate).toBe('')
     expect(menu.parentElement?.style.translate ?? '').toBe('')
     expect(document.querySelector('.ui-menu-pointer')).toBeNull()
-    expect(Number(css(menu, 'z-index')), 'the FT band menu stands above the stop layer while it is open').toBeGreaterThan(stopLayerZ())
+    expect(Number(css(menu, 'z-index')), 'the FT band menu stands where every menu stands, no higher').toBe(menuZ())
   })
 
-  it('another screen\'s band picker (FrequencyControl as the cockpits draw it) still keeps clear, under the stop layer', async () => {
+  it('another screen\'s band picker (FrequencyControl as the cockpits draw it) still keeps clear', async () => {
     render(
       <FrequencyControl
         channels={[{ band: '20m', dialMhz: 14.074, group: 'HF', mode: 'USB', label: '20 m · FT8', note: '' }]}
@@ -113,10 +113,9 @@ describe('the FT mode menu and band menu open over Stop TX; every other menu kee
     const menu = await screen.findByRole('menu')
     expect(menu.hasAttribute('data-over-stops')).toBe(false)
     expect(fits.started).toEqual([menu])
-    expect(Number(css(menu, 'z-index'))).toBeLessThan(stopLayerZ())
   })
 
-  it('the band menu (the control) still keeps clear, under the stop layer', async () => {
+  it('the band menu (the control) still keeps clear', async () => {
     render(
       <BandMenu
         items={[{ value: '20m', label: '20 m', conditionBand: '20m' }]}
@@ -130,6 +129,5 @@ describe('the FT mode menu and band menu open over Stop TX; every other menu kee
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Band' }), { button: 0, ctrlKey: false })
     const menu = await screen.findByRole('menu')
     expect(fits.started).toEqual([menu])
-    expect(Number(css(menu, 'z-index'))).toBeLessThan(stopLayerZ())
   })
 })

@@ -5,8 +5,8 @@
 // library's free home and is edited in place, in the stage's own bar, while the cockpit beside it goes on operating.
 // This probe opens the REAL app at 3440×1440 on FT and on RTTY with the stage open, and Conditions at the smallest
 // window and the laptop floor, and asserts:
-//   · ON THE AIR, with the stage's Boards menu open: every stop control on screen is clear (its mirror in the stop
-//     layer counts as itself), one click on Stop TX stops, and no board change is live in the menu;
+//   · ON THE AIR, with the stage's Boards menu open: every stop control on screen is clear (the menu keeps clear of
+//     them; nothing is drawn through it), one click on Stop TX stops, and no board change is live in the menu;
 //   · a new blank board in the stage is drawn in a bare free frame (no transmit strip, no dock, no head, no transmit
 //     control), and Edit begins there: the stage's frame is edited, the edit bar stands in the stage, the cockpit has
 //     no cap, and THE COCKPIT'S SECTION TABS ARE STILL THERE (seen, enabled, with no bar over them);
@@ -80,9 +80,9 @@ const server = await createServer({ root: UI, configFile: join(UI, 'vite.config.
 await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
+/** Every stop control on screen: the share of a 9 × 5 grid across its visible part where it is the topmost thing, and
+ *  whether its centre is. */
 const COVERAGE = `(() => {
-  const layer = document.querySelector('.stop-layer')
-  const inLayer = (e) => layer != null && layer.contains(e)
   return [...document.querySelectorAll('[data-stop-control]')]
     .filter((e) => {
       // On screen: a stop control scrolled out of the window is not one an overlay can cover.
@@ -93,22 +93,15 @@ const COVERAGE = `(() => {
       const q = b.getBoundingClientRect()
       const l = Math.max(q.left, 0), t = Math.max(q.top, 0), r = Math.min(q.right, innerWidth), btm = Math.min(q.bottom, innerHeight)
       const at = (x, y) => {
-        const all = document.elementsFromPoint(x, y)
-        const under = all.find((e) => !inLayer(e))
-        const raw = under != null && (under === b || b.contains(under))
-        const top = all[0]
-        const eff = top != null && (inLayer(top) ? top.closest('[data-stop-mirror]') != null : raw)
-        return [raw, eff]
+        const top = document.elementFromPoint(x, y)
+        return top != null && (top === b || b.contains(top))
       }
-      let raw = 0, eff = 0, n = 0
+      let eff = 0, n = 0
       for (let j = 1; j <= 5; j++) for (let i = 1; i <= 9; i++) {
-        const [a, c] = at(l + ((r - l) * i) / 10, t + ((btm - t) * j) / 6)
-        n += 1; raw += a ? 1 : 0; eff += c ? 1 : 0
+        n += 1; eff += at(l + ((r - l) * i) / 10, t + ((btm - t) * j) / 6) ? 1 : 0
       }
-      const [cr, ce] = at((l + r) / 2, (t + btm) / 2)
       return { stop: b.getAttribute('data-stop-control'), box: [q.left, q.top, q.width, q.height].map(Math.round),
-        raw: Math.round((raw / n) * 100), eff: Math.round((eff / n) * 100), centreRaw: cr, centreEff: ce,
-        mirror: layer != null && layer.querySelector('[data-stop-mirror]') != null }
+        eff: Math.round((eff / n) * 100), centreEff: at((l + r) / 2, (t + btm) / 2) }
     })
 })()`
 

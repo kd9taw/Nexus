@@ -151,7 +151,7 @@ try {
     await sleep(1500)
     const m = await p.evaluate(`(() => { const row = document.querySelector('.shell-row'), gear = row.querySelector('.shell-gear')
       const lines = new Set([...row.children].filter((c) => c.getBoundingClientRect().width > 0).map((c) => Math.round(c.getBoundingClientRect().top))).size
-      const stop = [...document.querySelectorAll('[data-stop-control]')].find((e) => !e.closest('.stop-layer'))?.getBoundingClientRect()
+      const stop = [...document.querySelectorAll('[data-stop-control]')][0]?.getBoundingClientRect()
       return { inRow: !!gear, fit: row.getAttribute('data-fit'), spare: row.clientWidth - row.scrollWidth, height: Math.round(row.getBoundingClientRect().height), lines, stopTop: stop ? Math.round(stop.top) : null } })()`)
     const where = `${view} at ${size.name} in ${locale}`
     if (!folds && !m.inRow) red(`${where}: the gear left the row although it has room (fit ${m.fit})`)
@@ -161,7 +161,7 @@ try {
     // the size's own, best effort, and not the gear's.)
     const without = await p.evaluate(`(async () => { const s = document.createElement('style'); s.id = '__nogear'; s.textContent = '.shell-gear{display:none!important}'; document.head.appendChild(s)
       await new Promise((r) => setTimeout(r, 600)); const row = document.querySelector('.shell-row')
-      const stop = [...document.querySelectorAll('[data-stop-control]')].find((e) => !e.closest('.stop-layer'))?.getBoundingClientRect()
+      const stop = [...document.querySelectorAll('[data-stop-control]')][0]?.getBoundingClientRect()
       const out = { height: Math.round(row.getBoundingClientRect().height), stopTop: stop ? Math.round(stop.top) : null }; s.remove(); return out })()`)
     if (without.height !== m.height || without.stopTop !== m.stopTop)
       red(`${where}: the gear moves the row: ${m.height} px tall with Stop TX at ${m.stopTop}, ${without.height} px and ${without.stopTop} without it`)

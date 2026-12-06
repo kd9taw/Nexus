@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEven
 import type { LoggedQso } from '../types'
 import { t } from '../i18n'
 import { FtStopControl } from './FtStopControl'
-import { STOP_CONTROL } from './StopLayer'
+import { STOP_CONTROL } from './stopControl'
 import { upperTyped } from '../typedInput'
 import { IotaPrefillField, iotaInvalid, iotaToLog, useIotaIslandPick, useIotaPrefill, type IotaOfferData } from './Iota'
 import { withIotaIsland } from '../features/iotaGroups'
@@ -107,11 +107,11 @@ interface Placement {
 /**
  * THE CARD STANDS CLEAR OF EVERY STOP CONTROL (2026-11-13). Centred and capped to the window's height, at 1366×768
  * with Windows or Nexus at 175 % the card stood over each cockpit's Stop TX (and RTTY's, PSK's, JTTY's and SSTV's own
- * stops). The stop layer (StopLayer) draws a stop's mirror over whatever covers it, so the mirror stood over the
- * card's own boxes, and a click meant for one of them was a Stop TX (measured in Chrome on every cockpit).
+ * stops). While Stop TX was drawn through every overlay, it stood over the card's own boxes, and a click meant for one
+ * of them was a Stop TX (measured in Chrome on every cockpit). Nothing is drawn through the prompt now (its backdrop
+ * covers the window, Stop TX included, until it closes), and the card still stands clear, so no stop is under it.
  *
- * So while the card is open it measures every stop control on screen (`STOP_CONTROL`, never the card's own and never a
- * mirror) and keeps to the largest room of the window that holds none of them: above the highest stop, below the
+ * So while the card is open it measures every stop control on screen (`STOP_CONTROL`, never the card's own) and keeps to the largest room of the window that holds none of them: above the highest stop, below the
  * lowest, left of the leftmost, right of the rightmost, or between two of them side by side. The room chosen gives the
  * card the most area: its width up to its own (420 px stock, or what the operator widened it to), the room's whole height. Not its content's height: a card that
  * grows (the IOTA box's island picker) never hops to another room. The room is the backdrop's padding, so the backdrop's
@@ -136,7 +136,7 @@ function useClearOfStops(backdrop: RefObject<HTMLDivElement | null>, card: RefOb
       // The app's zoom: the card is laid out in CSS px inside `.app`, the rects are the window's own.
       const z = b.offsetWidth > 0 ? win.width / b.offsetWidth : 1
       const stops: Rect[] = [...document.querySelectorAll<HTMLElement>(STOP_CONTROL)]
-        .filter((e) => !c.contains(e) && !e.closest('[data-stop-mirror], [hidden]'))
+        .filter((e) => !c.contains(e) && !e.closest('[hidden]'))
         .map((e) => e.getBoundingClientRect())
         .filter((r) => r.width > 0 && r.height > 0 && r.right > win.left && r.left < win.right && r.bottom > win.top && r.top < win.bottom)
       if (stops.length === 0) {
@@ -204,12 +204,12 @@ function useClearOfStops(backdrop: RefObject<HTMLDivElement | null>, card: RefOb
     }
     // A stop that moves or appears without changing size: the cockpit going keyed or alarmed, a strip growing, the
     // font or the zoom changed. Every one of them is a change to the document. Not the prompt's own (the backdrop's
-    // padding when the card moves, what is typed into it) nor the stop layer's mirrors, which follow the card: a
-    // measure that moves the card never asks for another, so it cannot loop.
+    // padding when the card moves, what is typed into it): a measure that moves the card never asks for another, so
+    // it cannot loop.
     const mo = new MutationObserver((records) => {
       for (const r of records) {
         const el = r.target instanceof Element ? r.target : r.target.parentElement
-        if (el && !b.contains(el) && !el.closest('.stop-layer')) {
+        if (el && !b.contains(el)) {
           later()
           return
         }

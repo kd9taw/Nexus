@@ -25,7 +25,7 @@ const SWIPE: Record<PopupCorner, 'left' | 'right'> = {
 
 /** What the column keeps off (features/toastRoom.ts): every transmit surface the call card keeps
  *  off, and the update banner, which stands in the bottom-right corner above everything. The satellite
- *  track's stop is among the first: it is a stop control (components/StopLayer), and every stop control
+ *  track's stop is among the first: it is a stop control (components/stopControl), and every stop control
  *  is kept clear by its marker. A stack of half-minute pass alerts once stood over it on a short window. */
 const TOAST_AVOID = `${TX_AVOID}, .update-banner`
 /** ⊞ Panels, the one control that brings a pane back, kept off where it stands (it is no transmit surface, so not

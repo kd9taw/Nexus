@@ -1,9 +1,9 @@
 // MENUS KEEP CLEAR OF STOP TX (the operator's ruling).
 //
-// Stop TX stands above every overlay (components/StopLayer.tsx), and that rule is untouched. What it left: a menu
-// opened over the TX strip had Stop TX drawn on one of its rows. On FT at 1366×768 the band menu's "15 m" row was under
-// it, and could be neither read nor picked. So every Radix menu, submenu and menu-built popover (they all open through
-// MenuParts.tsx) lays itself out round the stop controls: no part of it stands within GAP of any stop control's box.
+// A menu opened over the TX strip stood over Stop TX (and, while Stop TX was drawn through every overlay, had it on one
+// of its rows: on FT at 1366×768 the band menu's "15 m" row could be neither read nor picked). So every Radix menu,
+// submenu and menu-built popover (they all open through MenuParts.tsx) lays itself out round the stop controls: no
+// part of it stands within GAP of any stop control's box, and Stop TX stays in sight and clickable while it is open.
 //
 // A WHOLE MENU BESIDE THE BUTTON WINS (the operator's ruling, 2026-12-01). The moves, in this order, for a menu that
 // Radix places (the ⊞ panels sheet, which hangs in its cockpit's scroll, has its own fit: `fitMenu`, PanelsMenu.tsx):
@@ -14,8 +14,8 @@
 //   · CAPPED, only where no place shows it whole: it takes the place with the most room (its own button's column
 //     first, if that leaves at least MENU_FLOOR_EM of it) and scrolls inside itself; every row stays reachable, and
 //     it opens scrolled to its ticked row. A capped menu is never shorter than its `least` (about two rows): where no
-//     place gives even that clear, it takes the place with the most window and shows its two rows there (the stop
-//     layer still stands above them, components/StopLayer.tsx), never a menu 0 px tall.
+//     place gives even that clear, it takes the place with the most window and shows its two rows there (over a stop,
+//     which it covers until it closes), never a menu 0 px tall.
 // A submenu, which stands beside its row, moves up or down past the stop instead, or is capped above it.
 //
 // WHERE IT STANDS IS DECIDED FROM WHAT RADIX CANNOT CHANGE IN ANSWER: the button's box, the menu's whole size, the side
@@ -35,7 +35,7 @@
 //   · It does not move or fade: no animation and no transition, with reduced motion or without.
 //
 // Nothing here keys, unkeys or stops a transmission, and no stop control is moved, resized or hidden.
-import { STOP_CONTROL, visibleBox } from '../StopLayer'
+import { STOP_CONTROL, visibleBox } from '../stopControl'
 
 export interface Rect {
   left: number

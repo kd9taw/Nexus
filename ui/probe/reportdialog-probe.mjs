@@ -1,24 +1,23 @@
 // REPORT A PROBLEM in real Chrome: `scripts/browser-probe --desktop reportdialog`.
 //
 // The page is probe/reportdialog.html: the shell's real bars (Stop TX in the row, the radio transmitting) inside the
-// real `.app`, the real StopLayer, the app's Esc stop, and the real Report a problem dialog open over them
+// real `.app`, the app's Esc stop, and the real Report a problem dialog open over them
 // (src/probe/reportdialog.tsx). jsdom cannot lay out, stack or hit-test, so the feature's two geometric promises are
 // held here:
 //
-//   STOP TX OVER THE DIALOG, at 1366×768, two windows dragged below the floor (1024 wide
+//   STOP TX UNDER THE DIALOG, at 1366×768, two windows dragged below the floor (1024 wide
 //   and 900×600, both off the matrix) and 1366×768 at the app's 175 %, in English and German:
-//     1. on a 5 × 3 grid across Stop TX, the topmost thing at some point is Stop TX or its mirror in the stop layer;
-//     2. one real click there stops once, and the dialog stays open;
-//     3. one real Esc stops once too, and the dialog's own Esc then closes it.
-//   Its CONTROL, at every size: the same page with the stop layer taken away. The same click must stop NOTHING (the
-//   dialog's overlay takes it); if it stops, the check cannot fail and the probe says so instead of passing.
+//     1. with the dialog open, the dialog covers Stop TX: on its centre and a 5 × 3 grid across it, Stop TX is the
+//        topmost thing nowhere (nothing is drawn through the dialog);
+//     2. one real Esc stops once, and the same Esc closes the dialog;
+//     3. closed, Stop TX is the topmost thing at its centre and every grid point, and one real click there stops once.
+//   Its CONTROL, at every size: Stop TX lifted above the dialog (the show-through this rule removed) must come back as
+//   drawn through by check 1; if it reads as covered, the check cannot fail and the probe says so instead of passing.
 //
 //   EVERY CONTROL REACHABLE, at the two off-matrix windows, in German and Russian, on both steps of the dialog
 //   (the preview, and the saved step with its no-network help opened):
 //     4. every button, tick-box and disclosure of the dialog, scrolled to the middle of the dialog (as far as it
-//        scrolls), is inside the dialog's box and the window and is the topmost thing at its centre. The stop
-//        layer's Stop TX stands above everything by design, so a control the dialog cannot scroll out from under it
-//        is a red here;
+//        scrolls), is inside the dialog's box and the window and is the topmost thing at its centre;
 //     5. no label is cut: no control or row runs wider than its own box, nothing is drawn with an ellipsis, and the
 //        dialog does not scroll sideways;
 //     6. the action row is whole: every button of it inside the dialog's width, and on screen at once when the row is
@@ -45,7 +44,8 @@ const STOP_SIZES = [[FLOOR, 1], [W1024, 1], [W900, 1], [FLOOR, 1.75]]
 const STOP_LANGS = ['en', 'de']
 const REACH_SIZES = [W1024, W900]
 const REACH_LANGS = ['de', 'ru']
-const NO_LAYER = '.stop-layer { display: none !important }'
+/** The control: Stop TX lifted above the dialog and taking presses through the locked page. */
+const LIFT = '.shell-row .op-btn.stop { position: relative !important; z-index: 2147483600 !important; pointer-events: auto !important }'
 const SQUEEZE = '.report-dialog .confirm-actions { flex-wrap: nowrap !important } .report-dialog .confirm-actions button { white-space: nowrap !important; min-width: 40em !important; flex: none !important }'
 /** The second control: the items' names held on one line in a narrow box, drawn with an ellipsis. */
 const ELLIPSIS = '.report-item-name { white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; max-width: 4em !important }'
@@ -53,20 +53,21 @@ const STOP = '.shell-row .op-btn.stop'
 const DIALOG = '.ui-dialog.report-dialog'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** A point of Stop TX where it, or its mirror, is the topmost thing. */
+/** Stop TX's centre and a 5 × 3 grid across it: how many of those points it is the topmost thing at, and what is
+ *  topmost at the first point it is not. */
 const ON_TOP = `(() => {
   const b = document.querySelector(${JSON.stringify(STOP)})
   if (!b) return null
   const q = b.getBoundingClientRect()
-  const m = document.querySelector('.stop-layer [data-stop-mirror]')
-  let point = null, onTop = null
-  for (let j = 1; j <= 3 && !point; j++) for (let i = 1; i <= 5 && !point; i++) {
-    const x = q.left + (q.width * i) / 6, y = q.top + (q.height * j) / 4
+  const pts = [[q.left + q.width / 2, q.top + q.height / 2]]
+  for (let j = 1; j <= 3; j++) for (let i = 1; i <= 5; i++) pts.push([q.left + (q.width * i) / 6, q.top + (q.height * j) / 4])
+  let own = 0, onTop = null
+  for (const [x, y] of pts) {
     const t = document.elementFromPoint(x, y)
-    if (t && (t === b || b.contains(t) || (m && (t === m || m.contains(t))))) point = [x, y]
+    if (t && (t === b || b.contains(t))) own++
     else if (!onTop) onTop = t ? (String(t.className) || t.tagName) : null
   }
-  return { point, onTop, centre: [q.left + q.width / 2, q.top + q.height / 2], mirror: m != null }
+  return { own, of: pts.length, onTop, centre: pts[0] }
 })()`
 
 /** Every control of the dialog, reached one by one; what failed, by name. */
@@ -154,22 +155,21 @@ async function stopCase(win, zoom, lang, control) {
   try {
     if (!p.drawn) return { error: 'the page never drew' }
     await sleep(600) // the bar settles its fit a frame or two after it draws
-    if (control) await p.style(NO_LAYER)
+    if (control) await p.style(LIFT)
     await sleep(200)
-    const top = await p.evaluate(ON_TOP)
-    const point = top.point ?? top.centre
-    const before = await p.evaluate('window.__probeHalts()')
-    await p.click(point)
-    await sleep(400)
-    const out = { ...top, halts: (await p.evaluate('window.__probeHalts()')) - before, open: await p.evaluate('window.__probeOpen()') }
-    if (control) return out
+    const open = await p.evaluate(ON_TOP)
+    if (control) return { open }
     const escBefore = await p.evaluate('window.__probeHalts()')
     await p.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
     await p.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
     await sleep(500)
-    out.escHalts = (await p.evaluate('window.__probeHalts()')) - escBefore
-    out.closedByEsc = !(await p.evaluate(`document.querySelector(${JSON.stringify(DIALOG)}) != null`))
-    return out
+    const escHalts = (await p.evaluate('window.__probeHalts()')) - escBefore
+    const closedByEsc = !(await p.evaluate(`document.querySelector(${JSON.stringify(DIALOG)}) != null`)) && !(await p.evaluate('window.__probeOpen()'))
+    const after = await p.evaluate(ON_TOP)
+    const before = await p.evaluate('window.__probeHalts()')
+    await p.click(after.centre)
+    await sleep(400)
+    return { open, escHalts, closedByEsc, after, halts: (await p.evaluate('window.__probeHalts()')) - before }
   } finally {
     await p.close()
   }
@@ -213,14 +213,20 @@ try {
         code = 2
         continue
       }
-      if (!r.point || r.halts !== 1 || !r.open || r.escHalts !== 1 || !r.closedByEsc) {
-        console.error(`reportdialog-probe: RED at ${at} — Stop TX not on top (${r.onTop}), or its click did not stop once with the dialog left open, or Esc did not stop once and then close the dialog`)
+      const red = []
+      if (r.open.own !== 0) red.push(`Stop TX is drawn through the dialog (on top at ${r.open.own} of ${r.open.of} points)`)
+      if (r.escHalts !== 1) red.push(`Esc stopped ${r.escHalts} times, not once`)
+      if (!r.closedByEsc) red.push('Esc did not close the dialog')
+      if (r.after.own !== r.after.of) red.push(`closed, Stop TX is on top at ${r.after.own} of ${r.after.of} points (${r.after.onTop} is)`)
+      if (r.halts !== 1) red.push(`closed, one click on Stop TX stopped ${r.halts} times, not once`)
+      if (red.length) {
+        console.error(`reportdialog-probe: RED at ${at} — ${red.join('; ')}`)
         code = code || 1
       }
       const c = await stopCase(win, zoom, lang, true)
-      console.log(`reportdialog-probe: CONTROL stop ${at}, the stop layer taken away: ${JSON.stringify(c)}`)
-      if (c.error || c.halts !== 0) {
-        console.error(`reportdialog-probe: CONTROL FAILED at ${at} — with no stop layer the click still stopped, so the check above cannot fail`)
+      console.log(`reportdialog-probe: CONTROL stop ${at}, Stop TX lifted above the dialog: ${JSON.stringify(c)}`)
+      if (c.error || c.open.own === 0) {
+        console.error(`reportdialog-probe: CONTROL FAILED at ${at} — Stop TX lifted above the dialog still read as covered, so the check above cannot fail`)
         code = code || 1
       }
     }
@@ -253,7 +259,7 @@ try {
     console.error('reportdialog-probe: CONTROL FAILED — names drawn with an ellipsis were not seen as cut, so the check cannot fail')
     code = code || 1
   }
-  if (code === 0) console.log('reportdialog-probe: PASS — Stop TX and Esc stop over the dialog at every size, every control is reachable and whole, and all three controls fail as they must')
+  if (code === 0) console.log('reportdialog-probe: PASS — the dialog covers Stop TX at every size, Esc stops once and closes it, Stop TX is then on top and stops on one click, every control is reachable and whole, and all three controls fail as they must')
   process.exitCode = code
 } finally {
   await browser.stop()

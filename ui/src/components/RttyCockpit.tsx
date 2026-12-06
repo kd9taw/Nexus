@@ -1383,7 +1383,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
 
   // ⚠️ NOT MIGRATED — THE SEQUENCER'S ABORT, on RTTY's stop-line census (features/panelState.ts); it moves in the
   // transmit-path batch. ONE element for the cockpit's dock row (drawn only while a sequence runs) and the board frame's
-  // strip (always drawn), so the stop layer's marker stands on one control. Live exactly while a sequence runs.
+  // strip (always drawn), so the stop marker stands on one control. Live exactly while a sequence runs.
   const abortBtn = (
     <button
       type="button"

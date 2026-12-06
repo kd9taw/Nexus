@@ -586,15 +586,6 @@ html {
   background: var(--raw-000000-a5);
   z-index: 90;
 }
-/* THE STOP LAYER (components/StopLayer.tsx): above every other layer of the app, so a stop control an overlay covers
-   is mirrored here, at its own place, and stays clickable ("always clickable on top"). The layer itself takes no
-   pointer events; only its mirrors do. stop-layer.test.ts computes that this z-index wins over every other one. */
-.stop-layer {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 2147483000;
-}
 .ui-dialog {
   position: fixed;
   top: 12vh;
@@ -635,12 +626,6 @@ html {
   box-shadow: var(--elev-3);
   padding: var(--space-1);
   z-index: 70;
-}
-/* FT'S MODE MENU AND BAND MENU OPEN OVER STOP TX (the operator's rulings, 2026-12-05; ui/MenuParts.tsx `overStops`):
-   above the stop layer, for as long as one is open (it is unmounted closed). Radix's wrapper takes its content's z-index. The one
-   z-index above the stop layer's; stop-layer.test.ts allows this rule alone. */
-.ui-menu[data-over-stops] {
-  z-index: 2147483001;
 }
 /* THE POINTER OF A MENU MOVED OFF ITS BUTTON'S COLUMN (menuClear.ts, its header): a small arrow on the menu's edge,
    aimed at the button that opened it. Its place, size and turn are the fit's (inline, in window px: the portal is
@@ -35427,19 +35412,11 @@ tr.sel .aprs-sym {
    it and a picture of the look on screen now, and nothing that can be pressed; on the right every
    choice, Text size, the cards and where the finer options are. The picture is drawn with the page's
    own tokens, the dial and the scope in display wells as they are in a cockpit, so it follows a pick
-   with everything else. The right column takes every spare pixel.
-   WHY THE SIDE COLUMN HAS A FLOOR AND THE TWO NEVER WRAP: Stop TX stays clickable above this box at
-   its own place (StopLayer), and that place depends on the screen under it: the box's left side over
-   Full FT (where a first run opens), its right side over Simple's Settings (where a re-run opens).
-   Wrapped, the cards would scroll through it. WizardLook reads where the stop layer drew Stop TX: one at
-   the box's foot (its Back, Skip and Next row), the box ends above it (`--look-max-h`); one still over
-   the box, the words-and-picture column stands on its side (`data-stop-side`), as wide as it takes
-   (`--look-floor`). ── */
+   with everything else. The right column takes every spare pixel. ── */
 .ui-dialog.setup-wizard-look {
   top: 4vh;
   width: min(900px, calc(100vw - 2 * var(--space-4)));
-  /* `--look-max-h`: the box ends above a Stop TX at its foot (WizardLook useStopClear, which reads 93vh). */
-  max-height: min(93vh, var(--look-max-h, 93vh));
+  max-height: 93vh;
 }
 .wizard-look {
   display: flex;
@@ -35448,20 +35425,12 @@ tr.sel .aprs-sym {
   margin-bottom: var(--space-2);
 }
 .wizard-look-side {
-  /* 240 px where Stop TX is nowhere near (a length, not rem: with Larger text the words wrap and the
-     cards keep their room). Otherwise THE FLOOR: as wide as it takes for the choices to begin past
-     every Stop TX over the box, MEASURED from the stop layer's own mirrors (WizardLook useStopClear;
-     never a constant from one screen's strip, which held over Full FT and not over Simple). The
-     first-run probe holds it, and its control takes this floor away. */
-  flex: 0 0 max(240px, var(--look-floor, 0px));
+  /* 240 px (a length, not rem: with Larger text the words wrap and the cards keep their room). */
+  flex: 0 0 240px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-}
-/* Stop TX on the box's right: the words and the picture stand there, the choices on the left. */
-.wizard-look[data-stop-side='right'] {
-  flex-direction: row-reverse;
 }
 .wizard-look-side .wizard-title,
 .wizard-look-side .wizard-sub {

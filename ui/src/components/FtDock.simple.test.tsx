@@ -13,7 +13,7 @@ import { BOARD_TIERS, type BoardTier } from '../features/boards/boardGrid'
 import { __resetLayoutForTests } from '../features/layout'
 import { QSO, machine, stable } from './ftFull.fixture.testkit'
 import type { FtTxMachine } from './useFtTxMachine'
-import { STOP_CONTROL } from './StopLayer'
+import { STOP_CONTROL } from './stopControl'
 
 vi.mock('../api', () => ({ openQrzPage: vi.fn(async () => ({})) }))
 

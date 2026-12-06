@@ -20,11 +20,8 @@
 //     Continue tells AppShell the answer, and only a Continue with the box ticked is a yes. Closed on
 //     that page any other way, the answer is no. The rest of the welcome follows its Continue.
 //   · THE KEYBOARD STARTS ON START OPERATING: Enter pressed without reading closes it and undoes nothing.
-//   · NO BUTTON LIES UNDER STOP TX. Stop TX stays clickable above every dialog at its own place
-//     (components/StopLayer.tsx), and that place depends on the screen under the box, so it is READ
-//     from the stop layer's mirrors (`useStopClear`): the buttons of the body stand in one column on
-//     the side of the box the mirror is not on, and a mirror reaching into the foot ends the box above
-//     it. The mirror may lie over words, never over a button.
+//   · IT COVERS WHAT IS UNDER IT, Stop TX included: nothing is drawn through the dialog. Esc or Start
+//     operating closes it, and Stop TX is there again.
 //   · ONE SCROLLER, the dialog's own; the foot stays in view at its end.
 import { useCallback, useRef, useState } from 'react'
 import { Dialog } from '../components/ui/Dialog'
@@ -66,18 +63,10 @@ interface Props {
  *  (externalLinks.ts routes it there in the desktop app). */
 export const RELEASE_NOTES_URL = 'https://hamradiotools.io/whats-new/'
 
-/** The box's greatest height, as a share of the window (styles.css `.ui-dialog`). */
-const MAX_VH = 0.84
-/** The least height the box keeps above a stop at its foot; shorter, and the stop is left over the body. */
-const MIN_H = 200
-
-/** Where Stop TX's mirrors stand over the box, written on the box for the sheet: `data-stop-side` (the
- *  side a mirror is on; the body's buttons take the other) and `--welcome-max-h` (the box ends above a
- *  mirror at its foot). With them, `--welcome-foot-h`: the foot's height, which the box's scroll keeps
- *  clear, so a button the keyboard walks to is never brought to rest under the foot.
- *  Returns the ref of the dialog's body: measured as it is drawn (before paint), and again when the
- *  stop layer, the foot's height or the window changes. */
-function useStopClear(): (body: HTMLDivElement | null) => void {
+/** `--welcome-foot-h` on the box: the foot's height, which the box's scroll keeps clear, so a button the
+ *  keyboard walks to is never brought to rest under the foot. Returns the ref of the dialog's body:
+ *  measured as it is drawn (before paint), and again when the foot's height or the window changes. */
+function useFootHeight(): (body: HTMLDivElement | null) => void {
   const watching = useRef<(() => void) | null>(null)
   return useCallback((body: HTMLDivElement | null) => {
     watching.current?.()
@@ -85,42 +74,17 @@ function useStopClear(): (body: HTMLDivElement | null) => void {
     const box = body?.closest<HTMLElement>('.ui-dialog')
     if (!body || !box) return
     const measure = () => {
-      const b = box.getBoundingClientRect()
-      const over = [...document.querySelectorAll('.stop-layer [data-stop-mirror]')]
-        .map((m) => m.getBoundingClientRect())
-        .filter((q) => q.width > 0 && q.height > 0 && q.left < b.right && b.left < q.right && q.bottom > b.top)
       const foot = box.querySelector('.shell-welcome-foot')?.getBoundingClientRect().height ?? 0
       const footH = `${Math.ceil(foot)}px`
       if (box.style.getPropertyValue('--welcome-foot-h') !== footH) box.style.setProperty('--welcome-foot-h', footH)
-      // The foot's band with the box at its natural height: a mirror reaching into it ends the box above it.
-      const natural = b.top + Math.min(MAX_VH * window.innerHeight, box.scrollHeight)
-      const low = over.filter((q) => q.bottom > natural - foot && q.top < natural && q.top - 1 - b.top >= MIN_H).map((q) => q.top - 1)
-      const end = low.length ? Math.min(...low) : null
-      const want = end == null ? '' : `${Math.floor(end - b.top)}px`
-      if (box.style.getPropertyValue('--welcome-max-h') !== want) {
-        if (want) box.style.setProperty('--welcome-max-h', want)
-        else box.style.removeProperty('--welcome-max-h')
-      }
-      // The body's buttons stand on the right; a mirror on the right half of the box sends them left.
-      const above = over.filter((q) => end == null || q.top < end)
-      const mid = (b.left + b.right) / 2
-      const side = above.some((q) => (q.left + q.right) / 2 > mid) ? 'right' : above.length ? 'left' : ''
-      if ((box.dataset.stopSide ?? '') !== side) {
-        if (side) box.dataset.stopSide = side
-        else delete box.dataset.stopSide
-      }
     }
     measure()
-    const layer = document.querySelector('.stop-layer')
-    const mo = new MutationObserver(measure)
-    if (layer) mo.observe(layer, { childList: true, subtree: true, attributes: true })
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     const foot = box.querySelector('.shell-welcome-foot')
     if (foot) ro?.observe(foot)
     ro?.observe(body)
     window.addEventListener('resize', measure)
     watching.current = () => {
-      mo.disconnect()
       ro?.disconnect()
       window.removeEventListener('resize', measure)
     }
@@ -128,7 +92,7 @@ function useStopClear(): (body: HTMLDivElement | null) => void {
 }
 
 export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme, onChooseLayout, onOpenGuide, onOpenWalk, onOpenReport, osn = null, onOsnAnswer }: Props) {
-  const body = useStopClear()
+  const body = useFootHeight()
   // The step's page and its box, both back to the start each time the dialog opens.
   const [wasOpen, setWasOpen] = useState(open)
   const [pastOsn, setPastOsn] = useState(false)

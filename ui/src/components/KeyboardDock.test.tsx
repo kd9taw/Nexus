@@ -117,7 +117,7 @@ describe('the keyboard dock', () => {
     expect(own.map((b) => b.className).sort()).toEqual(['kbd-log-formbtn', 'kbd-set-btn'])
   })
 
-  it('opens the fixed controls behind Set as a dialog, so the stop layer mirrors any Stop TX it would cover', () => {
+  it('opens the fixed controls behind Set as a dialog', () => {
     const { container, getByRole, queryByRole } = dockAt('md')
     expect(queryByRole('dialog')).toBeNull()
     fireEvent.click(container.querySelector('.kbd-set-btn')!)

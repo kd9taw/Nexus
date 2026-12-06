@@ -11,8 +11,8 @@
 //   · ONLY A PRESS CHANGES IT. A sheet opens on its own button; it closes on that button or on a press outside it.
 //     Nothing here reads the radio, a contact, an alarm or a timer, so no sheet opens, closes or changes while the
 //     station transmits unless the operator presses something. Esc is not read either: Esc halts, as everywhere.
-//   · A PRESS ON A TRANSMIT SURFACE OR A STOP MIRROR IS NOT "OUTSIDE". The frame's strip and dock (where every
-//     transmit control stands) and the stop layer are never the press that closes a sheet, so a press on Stop TX
+//   · A PRESS ON A TRANSMIT SURFACE IS NOT "OUTSIDE". The frame's strip and dock (where every
+//     transmit control stands) are never the press that closes a sheet, so a press on Stop TX
 //     with a sheet open halts once and the sheet stays as it was.
 //   · NOTHING HERE DRAWS, KEYS OR STOPS ANYTHING, and outside a frame there is no sheet: the hook answers closed.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type RefObject } from 'react'
@@ -50,9 +50,8 @@ export function toggled(open: FrameSheetId | null, id: FrameSheetId): FrameSheet
 /** What marks a sheet's own box and its button, so a press in either is never "outside". */
 export const SHEET_ATTR = 'data-frame-sheet'
 export const SHEET_BUTTON_ATTR = 'data-sheet-button'
-/** Where a press never closes a sheet (see the header): the sheet, its button, the transmit strip, the dock, and
- *  the stop layer's mirrors. */
-const NOT_OUTSIDE = `[${SHEET_ATTR}], [${SHEET_BUTTON_ATTR}], .cockpit-txstrip, .cockpit-ftstrip, .cockpit-txdock, .stop-layer`
+/** Where a press never closes a sheet (see the header): the sheet, its button, the transmit strip and the dock. */
+const NOT_OUTSIDE = `[${SHEET_ATTR}], [${SHEET_BUTTON_ATTR}], .cockpit-txstrip, .cockpit-ftstrip, .cockpit-txdock`
 
 /** Whether a press on `target` is outside every sheet (and so closes the open one). Pure over the DOM. */
 export function pressIsOutside(target: EventTarget | null): boolean {

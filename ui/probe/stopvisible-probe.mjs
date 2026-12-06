@@ -147,7 +147,7 @@ export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); queueM
     'export async function getJttyState(): Promise<any> { return { ...jtty, ...(globalThis as any).__jttyOver, ...(globalThis as any).__modeOver?.jtty } }')
 // APRS reads its station list and health on mount: the APRS map probe's answers (a small local net), appended as it does.
 stubPatched += '\n' + (await readFile(join(UI, 'probe', 'aprsmap-api.ts'), 'utf8'))
-// The stops are COUNTED, for the stop layer's check: Stop TX's halt and SSTV's own Stop.
+// The stops are COUNTED, for the modal check and the no-prompt rows: Stop TX's halt and SSTV's own Stop.
 stubPatched += "\nlet __halts = 0, __sstvStops = 0\n;(globalThis as any).__probeStops = () => ({ halts: __halts, sstv: __sstvStops })\nexport async function haltTx(): Promise<any> { __halts += 1; return snapshot }\nexport async function sstvStop(): Promise<any> { __sstvStops += 1; return sstv }\n"
 // An FT contact in progress has the recall card look its partner up; the generated `{}` answers crash it.
 stubPatched += "\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
@@ -197,14 +197,12 @@ const STATES = {
 }
 
 /** What lifts every element into hit-testing while the probe reads (a notice that lets clicks through still hides what
- *  is under it), except the stop layer (components/StopLayer): a transparent, click-through layer over the whole window
- *  that draws nothing while no overlay is open, so it covers nothing an operator sees or clicks. */
-const LIFT_CSS = '*:not(.stop-layer) { pointer-events: auto !important }'
+ *  is under it). */
+const LIFT_CSS = '* { pointer-events: auto !important }'
 /** Every Stop TX on the page: where it is, and whether its whole face is on screen and topmost. */
 const MEASURE = `(() => {
   if (!document.documentElement.getAttribute('data-viewport')) return null
-  // The REAL button only: a stop layer's mirror (a clone, data-stop-mirror) is proven by the clicking check, never counted here.
-  const stops = [...document.querySelectorAll('.op-btn.stop:not([data-stop-mirror])')].filter((b) => b.closest('[hidden]') == null && b.getBoundingClientRect().width > 0)
+  const stops = [...document.querySelectorAll('.op-btn.stop')].filter((b) => b.closest('[hidden]') == null && b.getBoundingClientRect().width > 0)
   if (!stops.length) return { vp: document.documentElement.getAttribute('data-viewport'), stops: [] }
   const lift = document.createElement('style'); lift.textContent = ${JSON.stringify(LIFT_CSS)}; document.head.appendChild(lift)
   const name = (t) => !t ? 'nothing' : (t.closest('.sstv-tx-bar') ? 'sstv-tx-bar>' : t.closest('.cockpit-txdock, .cockpit-txdock-keep') ? 'dock>' : '') + (String(t.className || '').split(' ')[0] || t.tagName).slice(0, 32)
@@ -313,7 +311,7 @@ const PARKED_TOP = '.cockpit-txstrip, .cockpit-header-pinned'
 /** In the page, as a function of the frame: the frame's Stop TX is whole inside the window and the topmost thing at each
  *  point of the matrix's 5 × 3 grid, every element lifted into hit-testing while it reads. */
 const STOP_WHOLE = `((shell) => {
-  const stops = [...shell.querySelectorAll('.op-btn.stop:not([data-stop-mirror])')].filter((b) => b.getBoundingClientRect().width > 0)
+  const stops = [...shell.querySelectorAll('.op-btn.stop')].filter((b) => b.getBoundingClientRect().width > 0)
   const lift = document.createElement('style'); lift.textContent = ${JSON.stringify(LIFT_CSS)}; document.head.appendChild(lift)
   const ok = stops.some((b) => { const q = b.getBoundingClientRect()
     if (q.left < -0.5 || q.top < -0.5 || q.right > innerWidth + 0.5 || q.bottom > innerHeight + 0.5) return false
@@ -687,100 +685,69 @@ let outerControl = null
   }
 }
 
-// THE STOP LAYER OVER A PARKED STRIP AND A SQUEEZED BAR (components/StopLayer): with a modal open over the whole window,
-// a real click at Stop TX's own place on FT's parked line (1366×768 at the OS's 175 %, the smallest window there is now
-// that the app's own scale stops at the comfort-floor ceiling), and at Stop TX and at SSTV's own Stop in its squeezed bar
-// while SSTV is sending under an alarm (searched for, ru first), stops exactly once, through the layer's mirror.
-// The control: the stop layer taken away, the same click stops nothing (the modal takes it).
-async function mirrorCase(route, size, scale, loc, state, sel, kind, css = null) {
-  const p = await openPage(route, size, scale, loc)
+// NOTHING IS DRAWN THROUGH A MODAL (the operator's ruling). With a modal open over the whole window, a real click at
+// Stop TX's own place on FT's parked line (1366×768 at the OS's 175 %) stops nothing: the modal takes it. With the modal
+// gone, the same click stops exactly once.
+// The control: the modal made to let the press through (so the click lands on Stop TX, as a show-through would): the
+// click under it stops. (Lifting the button itself cannot: the parked strip is a stacking context of its own.)
+const MODAL_SEL = 'main.board-frame[data-frame="ft"] .cockpit-qso .op-btn.stop'
+async function modalCase(css = null) {
+  const p = await openPage('operate', px(BELOW_FLOOR), '100', 'en')
   try {
     let m = null
     for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
-    const wait = await apply(p, STATES[state], route)
-    await settle(p, wait)
+    await settle(p, await apply(p, STATES.plain, 'operate'))
     if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
     await p.evaluate(`(() => { const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.className = 'probe-modal'
       d.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.35)'; document.body.appendChild(d); return 1 })()`)
     await frames(p); await frames(p)
-    const at = await p.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b) return null; const q = b.getBoundingClientRect()
-      return { x: q.left + q.width / 2, y: q.top + q.height / 2, disabled: !!b.disabled, mirrors: document.querySelectorAll('.stop-layer > *').length } })()`)
-    if (!at) return { error: 'no ' + sel }
-    const before = await p.evaluate('globalThis.__probeStops()')
-    await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y })
-    await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 })
-    await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 })
-    await sleep(300)
-    const after = await p.evaluate('globalThis.__probeStops()')
-    return { stops: after[kind] - before[kind], mirrors: at.mirrors, disabled: at.disabled, open: await p.evaluate("!!document.querySelector('.probe-modal')"),
-      squeezed: await p.evaluate("[...document.querySelectorAll(\"[data-squeeze='on']\")].some((x) => x.closest('[hidden]') == null)") }
+    const at = await p.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(MODAL_SEL)}); if (!b) return null; const q = b.getBoundingClientRect()
+      return { x: q.left + q.width / 2, y: q.top + q.height / 2, disabled: !!b.disabled } })()`)
+    if (!at) return { error: 'no ' + MODAL_SEL }
+    const click = async () => {
+      const before = await p.evaluate('globalThis.__probeStops()')
+      await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y })
+      await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+      await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+      await sleep(300)
+      return (await p.evaluate('globalThis.__probeStops()')).halts - before.halts
+    }
+    const under = await click()
+    await p.evaluate("document.querySelector('.probe-modal')?.remove(); 1")
+    await frames(p); await frames(p)
+    return { under, after: await click(), disabled: at.disabled }
   } finally {
     await p.close()
   }
 }
-const MIRROR = [
-  ['FT parked line, Stop TX', 'operate', px(BELOW_FLOOR), '100', 'en', 'plain', 'main.board-frame[data-frame="ft"] .cockpit-qso .op-btn.stop', 'halts'],
-  ['SSTV squeezed bar, Stop TX', 'sstv', null, '100', null, 'keyedAlarm', 'main.board-frame[data-frame="sstv"] .cockpit-txstrip .op-btn.stop', 'halts'],
-  ['SSTV squeezed bar, its own Stop (sending)', 'sstv', null, '100', null, 'keyedAlarm', 'main.board-frame[data-frame="sstv"] .sstv-tx-bar .sstv-tx-stop', 'sstv'],
-]
-/** Where SSTV's bar really squeezes while sending under an alarm, the first of these: the shell's room depends on the top
- *  bar and the header, which other changes move (a top bar that no longer grows for a status message squeezes far less),
- *  so the case is searched for, and asserted squeezed, never assumed. */
-// The app's own 175 % no longer reaches a small window (the comfort-floor ceiling), so after the smallest real window the
-// search tries the EFFECTIVE windows it used to measure at the app's 100 %: 900×600, 800×520, 700×500 and 640×480 at 175 %.
-const SQUEEZE_AT = [[px(BELOW_FLOOR), 'ru'], [px(BELOW_FLOOR), 'ja'], [[514, 342], 'ru'], [[514, 342], 'ja'], [[457, 297], 'ru'], [[400, 285], 'ja'], [[365, 274], 'ru']]
-async function squeezedSstv() {
-  for (const [size, loc] of SQUEEZE_AT) {
-    const p = await openPage('sstv', size, '100', loc)
-    try {
-      let m = null
-      for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
-      await settle(p, await apply(p, STATES.keyedAlarm, 'sstv'))
-      if (await p.evaluate("!!document.querySelector(\"main.board-frame[data-frame='sstv'] .sstv-tx-bar[data-squeeze='on']\")")) return [size, loc]
-    } finally {
-      await p.close()
-    }
-  }
-  return null
-}
-const mirrorReds = []
-let mirrorControl = null
-if (process.env.STOPVIS_MIRROR !== '0' && wantViews.includes('FT')) {
-  const sqAt = await squeezedSstv()
-  if (!sqAt) mirrorReds.push(`stop layer — SSTV: no size of ${SQUEEZE_AT.map(([s, l]) => `${lab(s)} ${l}`).join(', ')} at 100 % squeezes the bar while sending under an alarm: the squeezed-bar cases cannot run`)
-  else console.log(`stop layer — SSTV's bar squeezes at ${lab(sqAt[0])} 100 % ${sqAt[1]}`)
-  for (const [what, route, size, scale, loc, ...rest] of MIRROR) {
-    const sstv = route === 'sstv'
-    if (sstv && !sqAt) continue
-    const r = await mirrorCase(route, sstv ? sqAt[0] : size, scale, sstv ? sqAt[1] : loc, ...rest)
-    console.log(`stop layer — ${what}, a modal open: ${JSON.stringify(r)}`)
-    if (r.error || r.stops !== 1 || r.disabled || !r.open || (sstv && !r.squeezed)) mirrorReds.push(`stop layer — ${what}: with a modal open, one real click stopped ${r.stops ?? 0} times (${r.error ?? (r.disabled ? 'the stop was disabled' : !r.open ? 'the modal closed' : sstv && !r.squeezed ? 'the bar was not squeezed' : 'not once')})`)
-  }
-  const c = await mirrorCase(...MIRROR[0].slice(1), '.stop-layer { display: none !important }')
-  mirrorControl = c.stops === 0
-  console.log(`CONTROL — FT parked line with the stop layer taken away: the click stopped ${c.stops} times${mirrorControl ? ' (caught)' : ''}`)
-  for (const r of mirrorReds) console.log('RED ' + r)
+const modalReds = []
+let modalControl = null
+if (process.env.STOPVIS_MODAL !== '0' && wantViews.includes('FT')) {
+  const r = await modalCase()
+  console.log(`modal — FT parked line, Stop TX: ${JSON.stringify(r)}`)
+  if (r.error || r.under !== 0 || r.after !== 1 || r.disabled) modalReds.push(`modal — FT parked line: ${r.error ?? (r.disabled ? 'Stop TX was disabled' : `a click at Stop TX under the modal stopped ${r.under} times (drawn through it), and with the modal gone ${r.after} times, not once`)}`)
+  const c = await modalCase('.probe-modal { pointer-events: none !important }')
+  modalControl = c.under === 1
+  console.log(`CONTROL — FT parked line with the modal letting the press through: the click under it stopped ${c.under} times${modalControl ? ' (caught)' : ''}`)
+  for (const r of modalReds) console.log('RED ' + r)
 }
 
 // THE PROMPT TO LOG BESIDE THE STOPS (2026-11-13). The prompt to log (LogConfirm) is a card over the whole window, capped
 // to the window's height. At 1366×768 at 175 % (the floor, a 780×438 window) that card stood over every cockpit's stop
-// controls, so their stop-layer mirrors were drawn over the card's own boxes: a click meant for the Comment box was a Stop TX.
+// controls, and while Stop TX was drawn through every overlay a click meant for the Comment box was a Stop TX.
 // On every cockpit, at 1366×768 at the OS's 175 % (the app's fit and 100 %) and 1366×768, with a contact waiting to be
 // logged: no stop control (`[data-stop-control]`, other than the card's own) may meet the card, the card is wholly inside the
-// window, and Stop TX must be on screen and reachable — the topmost thing at its centre is Stop TX or its mirror. Whether Log
-// shows without a scroll is printed. THE CONTROL: the card centred over the whole window again must meet one.
+// window, and Stop TX must be on screen (inside the window; the prompt's backdrop covers it until the prompt closes:
+// nothing is drawn through it). Whether Log shows without a scroll is printed. THE CONTROL: the card centred over the whole window again must meet one.
 const PENDING = { call: 'IA5X', grid: 'JN52', band: '20m', mode: 'FT8', rstSent: '-12', rstRcvd: '-09', comment: null, qsoDate: '2026-11-13', timeOn: '14:22:33' }
 const LOGCARD = `(() => {
   const card = document.querySelector('.logconfirm'); if (!card) return null
   const c = card.getBoundingClientRect()
-  const stops = [...document.querySelectorAll('[data-stop-control]:not([data-stop-mirror])')].filter((b) => !card.contains(b) && b.closest('[hidden]') == null && b.getBoundingClientRect().width > 0)
+  const stops = [...document.querySelectorAll('[data-stop-control]')].filter((b) => !card.contains(b) && b.closest('[hidden]') == null && b.getBoundingClientRect().width > 0)
   const rows = stops.map((b) => { const q = b.getBoundingClientRect(); const x = q.left + q.width / 2, y = q.top + q.height / 2
     const meets = q.left < c.right - 0.5 && q.right > c.left + 0.5 && q.top < c.bottom - 0.5 && q.bottom > c.top + 0.5
     const inside = q.left >= -0.5 && q.top >= -0.5 && q.right <= innerWidth + 0.5 && q.bottom <= innerHeight + 0.5
-    const t = inside ? document.elementFromPoint(x, y) : null
-    const m = t?.closest?.('[data-stop-mirror]')
-    const reach = !!t && (t === b || b.contains(t) || (!!m && Math.abs(m.getBoundingClientRect().left - q.left) < 1 && Math.abs(m.getBoundingClientRect().top - q.top) < 1))
-    return { kind: b.getAttribute('data-stop-control'), box: [q.left, q.top, q.width, q.height].map(Math.round), meets, inside, reach } })
+    return { kind: b.getAttribute('data-stop-control'), box: [q.left, q.top, q.width, q.height].map(Math.round), meets, inside } })
   const lb = card.querySelector('.logconfirm-log'), log = lb?.getBoundingClientRect()
   // Log as the prompt opens, before any scroll: inside the card's visible box and the window, and topmost at its centre.
   const logSeen = !!log && log.top >= c.top - 0.5 && log.bottom <= c.bottom + 0.5 && log.bottom <= innerHeight + 0.5 && (() => {
@@ -857,11 +824,11 @@ if (process.env.STOPVIS_LOG !== '0') {
     const r = await logCard(route, size, scale)
     if (!r) { logReds.push(`prompt to log — ${at}: the prompt never drew`); console.log('RED ' + logReds.at(-1)); continue }
     const meets = r.rows.filter((x) => x.meets), tx = r.rows.filter((x) => x.kind === 'stop-tx')
-    console.log(`prompt to log — ${at}: card ${r.card.join(',')}${r.inWindow ? '' : ' (NOT inside the window)'}, Log ${r.log?.join('–')}${r.logSeen ? ' seen' : ' NOT seen without a scroll'}; stops ${r.rows.map((x) => `${x.kind}@${x.box.join(',')}${x.meets ? ' MEETS' : ''}${x.reach ? '' : ' unreachable'}`).join(' ')}`)
+    console.log(`prompt to log — ${at}: card ${r.card.join(',')}${r.inWindow ? '' : ' (NOT inside the window)'}, Log ${r.log?.join('–')}${r.logSeen ? ' seen' : ' NOT seen without a scroll'}; stops ${r.rows.map((x) => `${x.kind}@${x.box.join(',')}${x.meets ? ' MEETS' : ''}${x.inside ? '' : ' off the window'}`).join(' ')}`)
     if (meets.length) logReds.push(`prompt to log — ${at}: the card ${r.card.join(',')} meets ${meets.map((x) => `${x.kind} at ${x.box.join(',')}`).join(', ')}`)
-    if (!tx.some((x) => x.inside && x.reach)) logReds.push(`prompt to log — ${at}: no Stop TX on screen and reachable with the prompt open`)
+    if (!tx.some((x) => x.inside)) logReds.push(`prompt to log — ${at}: no Stop TX on screen with the prompt open`)
     if (!r.inWindow) logReds.push(`prompt to log — ${at}: the card ${r.card.join(',')} is not wholly inside the window`)
-    if (meets.length || !tx.some((x) => x.inside && x.reach) || !r.inWindow) console.log('RED ' + logReds.at(-1))
+    if (meets.length || !tx.some((x) => x.inside) || !r.inWindow) console.log('RED ' + logReds.at(-1))
   }
   // The control: the card's placement taken away, so it is centred over the whole window as before (base's layout).
   // The room is the backdrop's padding and the card's own width and height (LogConfirm), so all three are put back.
@@ -996,7 +963,7 @@ if (dockControl !== true) console.log('CONTROL FAILED: a button planted under th
 if (overlapControl !== true) console.log('CONTROL FAILED: a button drawn into the TX strip’s own place was not read as under it: the overlap Tab check cannot fail')
 if (stopControl !== true) console.log('CONTROL FAILED: a box over Stop TX once the frame scrolled was not caught: the walk’s Stop TX check cannot fail')
 if (outerControl !== true) console.log('CONTROL FAILED: a box round the frame scrolling in its place was not caught: the one-scroller check cannot fail')
-if (mirrorControl === false) console.log('CONTROL FAILED: with the stop layer taken away the click still stopped: the stop layer check cannot fail')
+if (modalControl === false) console.log('CONTROL FAILED: a modal letting the press through did not let the click stop: the modal check cannot fail')
 if (freshControl === false) console.log('CONTROL FAILED: a stale divider value was not caught: the fresh-layout guard cannot fail')
 if (freshReds.length) console.log(`stopvisible: RED — ${freshReds.length} rows where Stop TX stood off a fresh layout`)
 if (logControl === false) console.log('CONTROL FAILED: the prompt to log over the whole window met no stop: the prompt check cannot fail')
@@ -1004,6 +971,6 @@ if (popControl === false) console.log('CONTROL FAILED: a box planted over FT’s
 if (moveControl === false) console.log('CONTROL FAILED: the prompt to log held where it opened met no stop after the change: the moving-stop check cannot fail')
 if (moveReds.length) console.log(`stopvisible: RED — ${moveReds.length} rows where the prompt to log met a stop that moved while it was open:\n  ${moveReds.join('\n  ')}`)
 if (logReds.length) console.log(`stopvisible: RED — ${logReds.length} rows where the prompt to log met a stop control or hid Stop TX:\n  ${logReds.join('\n  ')}`)
-if (reds.length || freshReds.length || mirrorReds.length || logReds.length || moveReds.length || logControl === false || popControl === false || moveControl === false || mirrorControl === false || freshControl === false || control !== true || tabControl !== true || offControl !== true || revealControl !== true || dockControl !== true || overlapControl !== true || stopControl !== true || outerControl !== true) { console.log(`stopvisible: RED — ${reds.length} rows with no Stop TX on screen and topmost, or a Tab walk or reveal red`); process.exit(1) }
-console.log(`stopvisible: PASS — a Stop TX fully on screen and topmost in every row, no Tab stop hidden behind what parks or outside the window on any operating frame, Stop TX whole and the frame the one scroller through every Tab stop and every reveal of what parks, ${wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0' ? 'FT’s Stop TX where a fresh layout puts it after a header change, ' : ''}${wantViews.includes('FT') && process.env.STOPVIS_MIRROR !== '0' ? 'one click through the stop layer stops once over a parked strip and a squeezed bar, ' : ''}the prompt to log meets no stop control and leaves Stop TX reachable, also after a stop moves while it is open; every control was caught`)
+if (reds.length || freshReds.length || modalReds.length || logReds.length || moveReds.length || logControl === false || popControl === false || moveControl === false || modalControl === false || freshControl === false || control !== true || tabControl !== true || offControl !== true || revealControl !== true || dockControl !== true || overlapControl !== true || stopControl !== true || outerControl !== true) { console.log(`stopvisible: RED — ${reds.length} rows with no Stop TX on screen and topmost, or a Tab walk or reveal red`); process.exit(1) }
+console.log(`stopvisible: PASS — a Stop TX fully on screen and topmost in every row, no Tab stop hidden behind what parks or outside the window on any operating frame, Stop TX whole and the frame the one scroller through every Tab stop and every reveal of what parks, ${wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0' ? 'FT’s Stop TX where a fresh layout puts it after a header change, ' : ''}${wantViews.includes('FT') && process.env.STOPVIS_MODAL !== '0' ? 'a modal over FT’s parked line takes the click at Stop TX and, gone, leaves it to stop once, ' : ''}the prompt to log meets no stop control and leaves Stop TX on screen, also after a stop moves while it is open; every control was caught`)
 process.exit(0)

@@ -152,12 +152,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         (ui/probe/mail-probe.mjs)
   --desktop reportdialog Help ▸ Report a problem over the shell's bars, Stop TX
                         transmitting: at 1366×768, 1024×768, 900×600 and 1366×768 at
-                        175 % in English and German a click where Stop TX is drawn stops
-                        once with the dialog left open, and Esc stops once and then closes
-                        it; at 1024×768 and 900×600 in German and Russian every control of
-                        both steps is reached, no label is cut and the action row is whole.
-                        Controls: no stop layer (the click must stop nothing), and an action
-                        row forced past the dialog (must not come back whole)
+                        175 % in English and German the dialog covers Stop TX (nothing
+                        drawn through it), Esc stops once and closes it, and then Stop TX
+                        is on top and one click stops once; at 1024×768 and 900×600 in
+                        German and Russian every control of both steps is reached, no label
+                        is cut and the action row is whole. Controls: Stop TX lifted above
+                        the dialog (must read as drawn through), and an action row forced
+                        past the dialog (must not come back whole)
                         (ui/probe/reportdialog-probe.mjs; it builds nothing)
   --desktop jtty        the JTTY screen (the real cockpit) at the CORE screens:
                         the dock's Messages box, Edit keys and the eight
@@ -224,12 +225,15 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         and a pick reaches the switch, the bar keeps its height, nothing runs
                         sideways or past the window, and Stop TX and Tune do not move, with a
                         planted overflow that must be caught (ui/probe/profiles-probe.mjs)
-  --desktop stopabove   Stop TX above every overlay: with a ui/Dialog, a confirmation, the prompt
-                        to log, the launch radio picker, a Logbook scrim or the band pill's menu
-                        open over the real top bar, at 700×800 (xs) and 2560×1440 (xl), Stop TX
-                        is on top where it is drawn and unmoved, one real click stops once and the
-                        overlay stays open with the keyboard where it was, with the stop layer
-                        taken away as the control; and the prompt to log's and the log strip's
+  --desktop stopabove   Stop TX and the overlays over it: with nothing open Stop TX is on top and
+                        one real click stops once; with a ui/Dialog, a confirmation, the prompt
+                        to log, the launch radio picker or a Logbook scrim open over the real top
+                        bar it is covered (nothing drawn through; a click there stops nothing),
+                        with the band pill's menu or the NOW panel open nothing is held; it never
+                        moves; each overlay closes its own way and Stop TX is back on top and
+                        stops once; at 700×800 (xs) up to 5120×1440, with Stop TX lifted through
+                        the dialog and a box planted over it after the close as the controls;
+                        and the prompt to log's and the log strip's
                         IOTA box filled from a spot under a very long group name at 1366×768 and
                         1920×1080 at 65 % and 175 %, the name whole covering nothing, no sideways
                         scroll added, Log in the window and on top, with a control (the name kept
@@ -239,7 +243,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop overlaystop the RTTY, PSK and JTTY frames at every matrix screen with nothing, the dock's
                         Set panel, its open log form and both open, at the frame's top, middle and
                         end: every stop control inside the window and topmost (its centre and 90 %
-                        of a 9 × 5 grid its own or its mirror's), with a plain box planted over
+                        of a 9 × 5 grid its own), with a plain box planted over
                         Stop TX as the control that must be caught (ui/probe/overlaystop-probe.mjs;
                         it builds nothing)
   --desktop menustop    with a menu open (Help, and the band pill's where the screen draws it),
@@ -248,9 +252,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         on Stop TX, with the modal menu's pointer lock planted as the control
                         that must swallow the click; then on FT at 1366×768 @175 %, 1920×1080 and
                         2560×1440, every menu and popover opened in turn leaves every stop control
-                        clear (its centre and 90 % of a 9 × 5 grid its own or its mirror's), and a
-                        menu planted over a third of Stop TX gets a mirror that stops once, with the
-                        same plant minus the stop layer as the control; and on Phone, CW, FT and the
+                        clear (its centre and 90 % of a 9 × 5 grid its own), with a menu planted
+                        over part of Stop TX as the control; FT's mode and band menus may cover it
+                        (Esc closes them and Stop TX is back and stops once); and on Phone, CW, FT and the
                         digital screens at those windows (FT at 1366×768 too), no item of an open
                         menu or popover stands under a stop control's box, with the planted menu as
                         the control that must be caught, and no menu's pointer stands within the gap
@@ -332,8 +336,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         place on every board, unmoved by the canvas's scroll, topmost and stopping once on
                         one real click at both ends of the frame's scroll; the keyboard kept through a new
                         board and a tier switch; the band scope leading its cell keeps its node across a
-                        tier switch; every widget opener opened over Stop TX in CW and FT, which must still
-                        stop once. A canvas planted over the dock, a widget menu portaled over Stop TX and
+                        tier switch; every widget opener opened in CW and FT, with Stop TX still clear and
+                        stopping once (where an overlay covers it, after Esc closes it). A canvas planted over the dock, a widget menu portaled over Stop TX and
                         the scope second in its cell must each be caught (controls)
                         (ui/probe/boardsafety-probe.mjs; it builds nothing)
   --desktop ftline      FT's QSO strip in the real app at 780×438, 1366×768, 1440×900, 1920×1080 and 2560×1440, at
@@ -519,9 +523,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         opens its list at every matrix and spec screen (the Logbook and CW) and at
                         the representative and the narrowest windows (Contest, FT, SSTV, RTTY); the list
                         is inside the window, over none of TX On/Off, Tune, Stop TX and Hold Tx,
-                        every stop control stays on top and in place, the bars do not change size,
-                        focus does not move; the keyboard opens and closes it; a list forced over
-                        the transmit buttons with no stop layer must be caught (control)
+                        every stop control stays in place and is on top whenever no list is open,
+                        the bars do not change size, focus does not move; the keyboard opens and
+                        closes it; a list forced over the transmit buttons must be caught (control)
                         (ui/probe/areamenu-probe.mjs)
   --desktop settings    Settings in the real app: every registry section, picked from the panel's
                         search, lands in view on its tab; every screen's gear names where it goes
@@ -611,7 +615,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
 # "passed in" time over four green CI runs (46978120319, 47002306192, 47025165911, and 47111867907 on main 8a228966e).
 # stopvisible alone was 1532-1695 s, about 70 % of the cap, so it runs as two halves by view (STOPVIS_VIEWS, below),
 # counted from their sections' timestamps in the slowest run's log: stopvisible1 880 s, stopvisible2 892 s. Each
-# half runs the probe's controls of its own; the FT-only guards (the fresh layout, the stop layer) ride with FT in
+# half runs the probe's controls of its own; the FT-only guards (the fresh layout, the modal over the parked line) ride with FT in
 # stopvisible1, the pop-out's no-prompt rows with stopvisible2. 18256 probe-seconds; per shard (s), and with a
 # minute of setup about 56-57 % of the cap:
 #    0 1320: shell 1320
