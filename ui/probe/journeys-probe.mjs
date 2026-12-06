@@ -12,8 +12,9 @@
 //      QRZ callbook), QRZ's Test on top and its answer on screen, the open-Settings offer on top; a log
 //      picked opens the import preview inside the window with Import on top, and nothing is imported
 //      before Import; after Import and Close the result line is on screen; nothing sideways;
-//   4. FINISH: Settings ▸ Confirmations opens (the offer was ticked), and over the whole walk no call
-//      uploaded a contact or stored a login.
+//   4. FINISH: the Open Spotting Network step opens by itself inside the window with its box ticked, and
+//      is closed with Escape; Settings ▸ Confirmations is open under it (the offer was ticked); over the
+//      whole walk no call uploaded a contact or stored a login.
 // THE CONTROL, run at every size and theme: a 2400 px unbreakable line planted in the services' sentence
 // and in the preview. The probe must see both overflow; if it does not, the check cannot fail and the
 // probe says so instead of passing.
@@ -135,6 +136,14 @@ const RESULT = `(() => { ${HELPERS}
   return r ? { text: r.textContent, on: reach(r) } : null
 })()`
 
+// The Open Spotting Network step a new install meets by itself once the wizard has closed (shell/osnRule.ts),
+// found by its section, never by its words: on screen, inside the window, its box ticked as it opens.
+const OSN = `(() => { ${HELPERS}
+  const d = [...document.querySelectorAll('.ui-dialog')].find((x) => x.querySelector('.shell-osn'))
+  if (!d) return null
+  return { inside: inside(d), ticked: d.querySelector('.shell-osn input[type=checkbox]')?.checked ?? null, sideways: sideways(d) }
+})()`
+
 const SETTINGS = `(() => { ${HELPERS}
   const s = document.getElementById('settings-confirmations')
   if (!s || document.querySelector('.ui-dialog')) return null
@@ -248,9 +257,14 @@ async function run(size, theme, control) {
     await next() // → Layout (Full or Simple: the step the wizard gained; left as it opens)
     await next() // → Finish
     await evaluate(CLICK('/^Finish/'))
+    // The network's step follows; the operator closes it with Escape, which is a no and turns nothing on.
+    const osn = await until(OSN)
+    if (osn) {
+      for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    }
     const settings = await until(SETTINGS)
     const calls = await evaluate(`[...window.__probeCalls(), ...(window.__probeAny ?? [])]`)
-    return { painted, about, rig, setup, log, tested, preview, result, settings, calls }
+    return { painted, about, rig, setup, log, tested, preview, result, osn, settings, calls }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -296,7 +310,9 @@ try {
         if (r.preview.imported) red.push('the preview: imported before Import was pressed')
       }
       if (!r.result?.on || !/Imported 3/.test(r.result?.text ?? '')) red.push(`the result line: ${JSON.stringify(r.result)}`)
-      if (!r.settings?.on) red.push('Settings ▸ Confirmations did not open after Finish')
+      faults(tag, r.osn, red, 'the Open Spotting Network step after Finish')
+      if (r.osn && r.osn.ticked !== true) red.push('the Open Spotting Network step: its box is not ticked as it opens')
+      if (!r.settings?.on) red.push('Settings ▸ Confirmations did not open after Finish (and the network step closed)')
       const sent = (r.calls ?? []).filter((c) => SENDS.test(c))
       if (sent.length) red.push(`uploaded or stored a login: ${sent.join(', ')}`)
       if (!(r.calls ?? []).includes('importLog') || !(r.calls ?? []).includes('qrzTestConnection')) red.push(`the calls seen: ${JSON.stringify(r.calls)}`)
@@ -313,7 +329,7 @@ try {
       }
     }
   }
-  if (code === 0) console.log(`journeys-probe: PASS — About you with its five answers, the "Two or more" hint and the radio setup it opens, where contacts go with QRZ's Test answered, the import preview with nothing imported before Import, the result line, and Settings ▸ Confirmations after Finish, all on screen and nothing sideways, no upload and no login stored, at ${SIZES.map((s) => s.name).join(', ')} in ${THEMES.join(' and ')}; each control caught`)
+  if (code === 0) console.log(`journeys-probe: PASS — About you with its five answers, the "Two or more" hint and the radio setup it opens, where contacts go with QRZ's Test answered, the import preview with nothing imported before Import, the result line, the Open Spotting Network step after Finish with its box ticked, and Settings ▸ Confirmations once it is closed, all on screen and nothing sideways, no upload and no login stored, at ${SIZES.map((s) => s.name).join(', ')} in ${THEMES.join(' and ')}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()
