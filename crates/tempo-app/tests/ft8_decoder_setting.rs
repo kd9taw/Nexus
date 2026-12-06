@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use tempo_app::dto::Tier;
 use tempo_app::engine::{run_decode_job, DecodePass, Engine};
-use tempo_app::settings::{DecoderStyle, JtdxPreset, Settings};
+use tempo_app::settings::{DecoderStyle, JtdxCustom, JtdxPreset, Settings};
 
 /// Both decoders keep process-global state between periods: one test at a time.
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -39,12 +39,21 @@ fn ft8_sample() -> Vec<f32> {
 
 /// The boundary (full) pass over the sample with `style`, as the radio loop builds it.
 fn full_pass(style: DecoderStyle) -> Vec<modes::Decode> {
+    full_pass_on(style, JtdxPreset::Easy)
+}
+
+/// [`full_pass`] with the JTDX-style decoder on `preset` (its Custom knobs: Easy's on one thread).
+fn full_pass_on(style: DecoderStyle, preset: JtdxPreset) -> Vec<modes::Decode> {
     let mut eng = Engine::with_settings(Settings {
         mycall: "KD9TAW".to_string(),
         band: "20m".to_string(),
         dial_mhz: 14.074,
         ft8_decoder: style,
-        jtdx_preset: JtdxPreset::Easy,
+        jtdx_preset: preset,
+        jtdx_custom: JtdxCustom {
+            threads: 1,
+            ..JtdxCustom::default()
+        },
         ..Settings::default()
     });
     eng.set_tier(Tier::Ft8);
@@ -70,13 +79,21 @@ fn the_setting_chooses_the_decoder_of_the_full_pass() {
     );
 }
 
+/// The JTDX-style pass runs Easy's knobs on ONE thread. On several, its result is not
+/// deterministic: WSJT-X 3.0.2's multithreaded decoder runs one slice of the band per thread and
+/// each subtracts what it decoded from a shared audio buffer with no synchronisation, so which weak
+/// or overlapping signals survive depends on how the threads interleave (6 of 40 runs under load
+/// lost a message or more; 0 of 40 pinned to one core). That is upstream's behaviour and the
+/// vendored decoder is left as it is; one thread makes this a claim about the decoder, not about
+/// the scheduler.
 #[test]
 fn the_jtdx_style_full_pass_finds_every_message_the_standard_one_finds_on_the_sample() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let jtdx: std::collections::HashSet<String> = full_pass(DecoderStyle::Jtdx)
-        .iter()
-        .map(|d| d.message.trim().to_string())
-        .collect();
+    let jtdx: std::collections::HashSet<String> =
+        full_pass_on(DecoderStyle::Jtdx, JtdxPreset::Custom)
+            .iter()
+            .map(|d| d.message.trim().to_string())
+            .collect();
     let missed: Vec<String> = full_pass(DecoderStyle::Standard)
         .iter()
         .map(|d| d.message.trim().to_string())
