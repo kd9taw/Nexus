@@ -9,13 +9,18 @@
 //   1. WITH NOTHING OPEN, STOP TX IS ON TOP AND STOPS: its centre and every point of a 5 × 3 grid across it are Stop TX,
 //      topmost, and one real click there stops once;
 //   2. AN OVERLAY THAT COVERS THE WINDOW (every kind but the two menus) COVERS STOP TX: no point of that grid is Stop TX,
-//      and a real click at its centre stops nothing. While a menu is open nothing is asserted about Stop TX;
+//      and a real click at its centre stops nothing. While the band pill's menu is open nothing is asserted about Stop
+//      TX. The NOW panel is not modal (a press outside it lands where it was aimed): where it leaves Stop TX on top at
+//      every grid point, one real click there must stop exactly once and close the panel, the first click, with the
+//      panel open; a size where it covers Stop TX asserts nothing, and a run that clicks it at no size is red;
 //   3. STOP TX DOES NOT MOVE: its box with the overlay open is its box with nothing open;
 //   4. CLOSED, IT IS GONE AND STOP TX IS BACK: the overlay closed its own way is no longer drawn, and Stop TX is on top
 //      at its centre and every grid point again, where it was, and one real click there stops once.
 // THE CONTROLS, at the ui/Dialog case of each size: Stop TX lifted above the overlay (the shape of the show-through
 // this ruling removed) must come back as drawn through by check 2; and a plain box planted over Stop TX after the
-// close must come back red by check 4. If either reads clear, the check cannot fail and the probe says so.
+// close must come back red by check 4. At the NOW panel's case, wherever it is clicked: a listener that swallows the
+// next click (the shape of a panel whose press outside only closes it) must come back as not stopping. If any reads
+// clear, the check cannot fail and the probe says so.
 //
 // THE FILLED IOTA BOX, in the two log forms that have no box of their own: the prompt to log (`overlay=logconfirm`,
 // opened with its box filled) and the log strip (`overlay=strip`, a call typed with real key input), each with the
@@ -86,8 +91,10 @@ const CLOSE = {
   radiopicker: '.radio-picker-btn',
   scrim: '.logconfirm-backdrop',
 }
-/** The overlays that may stand beside Stop TX rather than over it: nothing is asserted about Stop TX while one is open. */
+/** The overlays that may stand beside Stop TX rather than over it: check 2's cover is not asserted while one is open. */
 const MENUS = new Set(['bandmenu', 'nowpanel'])
+/** The NOW panel's control: the next click, wherever it lands, is swallowed before the page sees it. */
+const SWALLOW = `(() => { window.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault() }, { capture: true, once: true }); return 1 })()`
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const BOX = `(() => {
@@ -205,7 +212,11 @@ async function run([win], [overlay, isOpen], control = null) {
     const box = await settled()
     // CHECK 2: open, what is on top where Stop TX is drawn, and what a click there does.
     const open = await evaluate(ON_TOP)
-    const openHalts = MENUS.has(overlay) ? null : await clickStop(open)
+    // The NOW panel beside Stop TX (not over it): the first click, with the panel open, must stop and close it.
+    const clicksOpen = !MENUS.has(overlay) || (overlay === 'nowpanel' && open.own === open.of)
+    if (clicksOpen && control === 'swallow') await evaluate(SWALLOW)
+    const openHalts = clicksOpen ? await clickStop(open) : null
+    const closedByClick = overlay === 'nowpanel' && clicksOpen ? !(await evaluate(isOpen).catch(() => true)) : null
     // CHECK 4: closed its own way. A click on a covering overlay may already have closed it (a Radix dialog's press
     // outside does); closing an overlay that is gone is a no-op.
     if (await evaluate(isOpen).catch(() => false)) {
@@ -227,7 +238,7 @@ async function run([win], [overlay, isOpen], control = null) {
     const after = await settled()
     const afterTop = await evaluate(ON_TOP)
     const afterHalts = await clickStop(afterTop)
-    return { vp, bare, bareTop, bareHalts, box, open, openHalts, closed, after, afterTop, afterHalts }
+    return { vp, bare, bareTop, bareHalts, box, open, openHalts, closedByClick, closed, after, afterTop, afterHalts }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -235,6 +246,9 @@ async function run([win], [overlay, isOpen], control = null) {
 
 /** Check 2's reds: an overlay that covers the window drew Stop TX through it. */
 const drawnThrough = (r) => r.open.own > 0 || r.openHalts !== 0
+/** The NOW panel's reds, where it left Stop TX on top: the first click with it open did not stop exactly once, or did
+ *  not close it. */
+const nowMissed = (r) => r.openHalts !== 1 || r.closedByClick !== true
 /** Check 4's reds: Stop TX not wholly on top, or not stopping once, after the close. */
 const notBack = (r) => r.afterTop.own !== r.afterTop.of || r.afterHalts !== 1
 
@@ -581,6 +595,7 @@ try {
     }
   }
   const skippedNow = []
+  let nowClicked = 0
   for (const size of SIZES) {
     for (const ov of OVERLAYS) {
       const tag = `${size[0].name} ${ov[0]}`
@@ -593,10 +608,12 @@ try {
         continue
       }
       ran += 1
+      if (ov[0] === 'nowpanel' && r.openHalts !== null) nowClicked += 1
       const red = []
       if (r.vp !== size[1]) red.push(`the window came out ${r.vp}, not ${size[1]}`)
       if (r.bareTop.own !== r.bareTop.of) red.push(`with nothing open Stop TX is on top at ${r.bareTop.own} of ${r.bareTop.of} points (${r.bareTop.onTop} is)`)
       if (r.bareHalts !== 1) red.push(`with nothing open one click on Stop TX stopped ${r.bareHalts} times, not once`)
+      if (ov[0] === 'nowpanel' && r.openHalts !== null && nowMissed(r)) red.push(`with the NOW panel open beside Stop TX one click on it stopped ${r.openHalts} times (not once) and the panel ${r.closedByClick ? 'closed' : 'stayed open'}`)
       if (!MENUS.has(ov[0]) && drawnThrough(r)) red.push(`Stop TX is drawn through the overlay: on top at ${r.open.own} of ${r.open.of} points, and a click there stopped ${r.openHalts} times`)
       if (!same(r.box, r.bare)) red.push(`Stop TX moved with the overlay open: ${r.bare} → ${r.box}`)
       if (!r.closed) red.push('the overlay did not close its own way')
@@ -606,6 +623,15 @@ try {
         console.error(`stopabove-probe: RED at ${tag} — ${red.join('; ')}`)
         code = code || 1
         continue
+      }
+      if (ov[0] === 'nowpanel' && r.openHalts !== null) {
+        // THE NOW PANEL'S CONTROL: the first click swallowed must read as missed.
+        const sw = await run(size, ov, 'swallow')
+        console.log(`stopabove-probe: CONTROL swallow ${tag}: ${JSON.stringify(sw)}`)
+        if (sw.error || sw.openHalts === null || !nowMissed(sw)) {
+          console.error(`stopabove-probe: CONTROL FAILED at ${tag} — a swallowed first click with the NOW panel open still read as stopping (${sw.error ?? JSON.stringify(sw.openHalts)}); the check cannot fail`)
+          code = code || 1
+        }
       }
       if (ov[0] !== 'dialog') continue
       // THE CONTROLS, at the dialog case: each must trip its check.
@@ -627,11 +653,15 @@ try {
     console.error('stopabove-probe: the NOW panel was opened at no size (the chips never folded): its case did not run')
     code = code || 1
   }
+  if (nowClicked === 0) {
+    console.error('stopabove-probe: Stop TX was clicked with the NOW panel open at no size: the first-click case did not run')
+    code = code || 1
+  }
   if (ran === 0) {
     console.error('stopabove-probe: no case ran')
     code = code || 1
   }
-  if (code === 0) console.log(`stopabove-probe: PASS — ${ran} cases: with nothing open Stop TX is on top at its centre and every grid point and one real click stops once; with ${OVERLAYS.filter(([o]) => !MENUS.has(o)).map(([o]) => o).join(', ')} open it is covered (on top nowhere, a click there stops nothing); with ${[...MENUS].join(' or ')} open nothing is asserted about it; it never moves; each overlay closes its own way and Stop TX is back on top, where it was, and stops once on one click; at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(', ')}; each control (Stop TX lifted through the dialog; a box planted over it after the close) caught. The filled IOTA box of the prompt to log and of the log strip at ${IOTA_SIZES.map((s) => `${s.name} ${Math.round(s.zoom * 100)}%`).join(', ')}: filled, its long group name whole and covering nothing, the source shown, no sideways scroll (the page none; the prompt none at all; the strip no more than without the box), Log in the window and on top; each unwrapped-name control caught. The prompt to log's Prop mode at ${PROPMODE_SIZES.map(propAt).join('; ')}: the whole row, wide enough for its longest name, no sideways scroll, Log and Discard in view as it opens, Log in the window and on top. The island picker beside it, with a 200-character island picked: Log, Stop TX and every other control in the window and no narrower than without the picker, no sideways scroll added, the picker inside its form, on top, at least 6em wide and titled; each uncontained-picker control caught`)
+  if (code === 0) console.log(`stopabove-probe: PASS — ${ran} cases: with nothing open Stop TX is on top at its centre and every grid point and one real click stops once; with ${OVERLAYS.filter(([o]) => !MENUS.has(o)).map(([o]) => o).join(', ')} open it is covered (on top nowhere, a click there stops nothing); with bandmenu open nothing is asserted about it; with the NOW panel open beside it (${nowClicked} sizes) the first click stops once and closes the panel; it never moves; each overlay closes its own way and Stop TX is back on top, where it was, and stops once on one click; at ${SIZES.map(([s, v]) => `${s.name} (${v})`).join(', ')}; each control (Stop TX lifted through the dialog; a box planted over it after the close; the first click swallowed with the NOW panel open) caught. The filled IOTA box of the prompt to log and of the log strip at ${IOTA_SIZES.map((s) => `${s.name} ${Math.round(s.zoom * 100)}%`).join(', ')}: filled, its long group name whole and covering nothing, the source shown, no sideways scroll (the page none; the prompt none at all; the strip no more than without the box), Log in the window and on top; each unwrapped-name control caught. The prompt to log's Prop mode at ${PROPMODE_SIZES.map(propAt).join('; ')}: the whole row, wide enough for its longest name, no sideways scroll, Log and Discard in view as it opens, Log in the window and on top. The island picker beside it, with a 200-character island picked: Log, Stop TX and every other control in the window and no narrower than without the picker, no sideways scroll added, the picker inside its form, on top, at least 6em wide and titled; each uncontained-picker control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()
