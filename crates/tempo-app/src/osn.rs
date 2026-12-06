@@ -72,7 +72,7 @@ use serde::{Deserialize, Serialize};
 use crate::osn_outcome::{base_call, is_reportable_call, reported_mode, Outcomes, Record, Score};
 
 /// The trial server. Not a setting: tests point the client elsewhere with [`SERVER_ENV`].
-pub const DEFAULT_SERVER: &str = "https://osn.hamradiotools.io";
+pub const DEFAULT_SERVER: &str = "https://api.openspotting.org";
 /// The environment variable that overrides [`DEFAULT_SERVER`], for tests only.
 pub const SERVER_ENV: &str = "NEXUS_OSN_SERVER";
 /// The longest any one request may take, from connecting to the last byte of the reply.
@@ -1280,7 +1280,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_server_is_the_trial_server_unless_a_test_says_otherwise() {
-        assert_eq!(server_from(None), "https://osn.hamradiotools.io");
+        assert_eq!(server_from(None), "https://api.openspotting.org");
         assert_eq!(server_from(Some("  ".into())), DEFAULT_SERVER);
         assert_eq!(
             server_from(Some("http://127.0.0.1:9/".into())),

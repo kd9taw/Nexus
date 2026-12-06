@@ -166,7 +166,7 @@ Network below if you take part.
 
 ### What is the Open Spotting Network, and what does it send?
 
-The [Open Spotting Network](https://github.com/kd9taw/open-spotting-network) is an open amateur
+The [Open Spotting Network](https://openspotting.org) is an open amateur
 radio research and data project. It studies propagation, spotting activity and
 the chance that a call to a station ends in a contact. Nexus can take part, and **taking part is
 on by default from the welcome screen**: Nexus shows one box, "Take part in the Open Spotting
@@ -184,7 +184,9 @@ gain and whether it turns): the network never asks you for anything Nexus alread
 carry your callsign, so they show when you were on the air and whom you called. No audio, no logbook and no exact location are sent, only FT8 and FT4
 calls are recorded, and nothing is sent while a contest is running. The server sees your internet
 address and stores only a scrambled daily marker of it with each record, and keeps its own copy of
-each score it sends you.
+each score it sends you. What the network keeps, and how to have your records removed, is at
+[openspotting.org/your-data](https://openspotting.org/your-data); questions go to
+hello@openspotting.org.
 
 To turn it off, or to see exactly what is waiting to be sent and delete it, open **Settings ▸
 App ▸ Open Spotting Network**: "Share how my calls end" and "Show scores" are separate

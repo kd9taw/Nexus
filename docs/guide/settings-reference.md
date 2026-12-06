@@ -3291,7 +3291,7 @@ Turn on **Receive beta (pre-release) updates** to have the updater offer pre-rel
 
 ### Open Spotting Network
 
-The [Open Spotting Network](https://github.com/kd9taw/open-spotting-network) is an open amateur radio research and
+The [Open Spotting Network](https://openspotting.org) is an open amateur radio research and
 data project. It studies propagation, spotting activity and the chance that a
 call to a station ends in a contact, from what operators share. Nexus takes part only with your
 say-so: both switches below are off as Nexus ships, and the one box on the welcome screen (shown
@@ -3316,6 +3316,9 @@ and only FT8 and FT4 calls are recorded.
   no score. A chip never sorts, filters, alerts or picks a station.
 - **The server** sees your internet address, as any server does, and stores with each record only
   a scrambled marker of it that is the same for one address on one day.
+  What the network keeps, and how to have your records removed, is at
+  [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
+  hello@openspotting.org.
 - **Last activity**, **Records sent** — what happened last, its time in UTC and on your own clock
   (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server; trying again in
   10 minutes"; a lost connection is never a dialog), and how many records the server has accepted.
