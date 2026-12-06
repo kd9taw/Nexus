@@ -75,9 +75,9 @@ pub(crate) enum LinkChange {
 }
 
 /// Why the radio loop rebuilt the CAT link. More than one can hold at once. The last four are
-/// what the link or Nexus did by itself: [`forget_at`] reads none of them, on purpose. They are carried so
-/// the decision is handed every cause and its table names each, and so reading one is a change
-/// that shows.
+/// what the link or Nexus did by itself: [`forget_at`] reads none of them, on purpose. They are
+/// carried so the decision is handed every cause and its table names each, and so reading one is
+/// a change that shows.
 #[derive(Clone, Copy, Debug, Default)]
 #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
 pub(crate) struct Rebuild {
@@ -97,9 +97,11 @@ pub(crate) struct Rebuild {
     /// The link stayed silent, or an open opened no link, and is asked again.
     #[allow(dead_code)] // never read by the decision: see the struct's doc
     pub(crate) silent_link: bool,
-    /// One of Nexus's own listeners moved into or out of the link's way: the CAT broker starting
-    /// or stopping on this radio's port (`Transport::own_listener_moved`). Not a saved change to
-    /// the radio's connection.
+    /// One of Nexus's own listeners moved into or out of the link's way
+    /// (`Transport::own_listener_moved`): the CAT broker starting or stopping on this radio's
+    /// port, a clash at its NET rigctl address from another radio's settings (another radio's CAT
+    /// daemon there), or Nexus's own TCI server starting or stopping where its TCI client dials.
+    /// Not a saved change to the radio's connection.
     #[allow(dead_code)] // never read by the decision: see the struct's doc
     pub(crate) own_listener_moved: bool,
 }
@@ -107,9 +109,10 @@ pub(crate) struct Rebuild {
 /// ⛔ WHETHER A CHANGE TO THE RADIO'S CONNECTION FORGETS A SPLIT LAST SEEN ON, and why: places 2
 /// and 3 of [`FakeItSplit::store`], decided here and nowhere else. Another radio and the operator
 /// reconnecting this one forget it. Nothing the link or Nexus does by itself does: a CAT helper
-/// that stopped, a silent link, an open that opened no link, the CAT broker starting or stopping on
-/// the radio's port, reopened to the same radio with the same settings, keeps refusing until a read answers off. The rebuild after a Test CAT hold forgets
-/// nothing more: the hold already did.
+/// that stopped, a silent link, an open that opened no link, one of Nexus's own listeners (the CAT
+/// broker, another radio's CAT daemon, its TCI server) moving into or out of the link's way,
+/// reopened to the same radio with the same settings, keeps refusing until a read answers off.
+/// The rebuild after a Test CAT hold forgets nothing more: the hold already did.
 #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
 pub(crate) fn forget_at(change: LinkChange) -> Option<Forget> {
     match change {
@@ -165,7 +168,8 @@ impl FakeItSplit {
     ///
     /// No drop, reopen or loss of the connection forgets it: a command that fails or times out, a
     /// connection closed or reset, a CAT helper that died, a silent link reopened, an open that
-    /// opened no link, the CAT broker starting or stopping on the radio's port.
+    /// opened no link, one of Nexus's own listeners moving into or out of the link's way (the CAT
+    /// broker, another radio's CAT daemon, its TCI server).
     fn store(&mut self, on: bool) {
         self.on = on;
         if !on {
@@ -257,9 +261,10 @@ mod tests {
     use super::*;
 
     /// ⛔ THE FORGET TABLE ([`forget_at`]): every change the radio loop makes to the connection, and
-    /// what it does to a split last seen ON. A CAT helper that stopped, a silent link, or the
-    /// CAT broker starting or stopping on the radio's port, with nothing else changed, forgets nothing, whatever the operator would rather: only a read that
-    /// answers off ends that refusal.
+    /// what it does to a split last seen ON. A CAT helper that stopped, a silent link, or one of
+    /// Nexus's own listeners moving into or out of the link's way, with nothing else changed,
+    /// forgets nothing, whatever the operator would rather: only a read that answers off ends that
+    /// refusal.
     #[test]
     fn only_another_radio_or_the_operator_reconnecting_forgets_a_split_seen_on() {
         let same = Rebuild {
@@ -298,7 +303,7 @@ mod tests {
                 None,
             ),
             (
-                "CAT broker started or stopped on the radio's port",
+                "one of Nexus's own listeners moved into or out of the link's way",
                 LinkChange::Rebuild(Rebuild {
                     own_listener_moved: true,
                     ..same

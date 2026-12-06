@@ -11967,11 +11967,12 @@ impl RadioLoop {
                 }
                 // ⛔ A SPLIT FAKE IT LAST SAW ON GOES WITH THE RADIO LOOP, NOT THE LINK
                 // (`Self::fake_it_split`): a CAT helper that died, a silent link, an open that
-                // opened no link, or the CAT broker starting or stopping on this radio's port,
-                // reopened to the same radio with the same settings, keeps refusing until a read
-                // answers off. Forgotten only for another radio, or for the operator reconnecting
-                // this one: a saved change to its connection settings, or a Test CAT that reopens
-                // it (`fake_it_split::forget_at`).
+                // opened no link, or one of Nexus's own listeners (the CAT broker, another radio's
+                // CAT daemon, its TCI server) moving into or out of this radio's way, reopened to
+                // the same radio with the same settings, keeps refusing until a read answers off.
+                // Forgotten only for another radio, or for the operator reconnecting this one: a
+                // saved change to its connection settings, or a Test CAT that reopens it
+                // (`fake_it_split::forget_at`).
                 self.fake_it_split.link_changed(LinkChange::Rebuild(
                     crate::fake_it_split::Rebuild {
                         same_radio,
@@ -23135,8 +23136,8 @@ impl Transport {
 
     /// [`Self::rig_differs`] for what the operator saves about this radio's connection, without
     /// [`Self::own_listener_moved`]. Split Operation Fake It reads this as "the operator
-    /// reconnected the radio" (`fake_it_split::Rebuild::settings_changed`); the CAT broker
-    /// starting or stopping on this radio's port is not that.
+    /// reconnected the radio" (`fake_it_split::Rebuild::settings_changed`); the CAT broker or
+    /// Nexus's TCI server starting or stopping in this radio's way is not that.
     fn connection_differs(&self, o: &Transport) -> bool {
         self.ptt_method != o.ptt_method
             // The audio source is part of how PTT keys, so it rebuilds exactly as the PTT method
@@ -23168,23 +23169,24 @@ impl Transport {
             // The Icom network client's radio, compared only where that connection is in play,
             // like the Flex client's: an address edit on a serial radio restarts nothing.
             || self.icom_lan_target() != o.icom_lan_target()
-            // The TCI client's server, transceiver, dialect and audio, the same way, and whether
-            // Nexus's own TCI server now sits where it dials (that client lets go of the link and
-            // says why, or dials again once it no longer does).
+            // The TCI client's server, transceiver, dialect and audio, the same way.
             || self.tci_target() != o.tci_target()
-            || self.tci_dials_nexus_by_name() != o.tci_dials_nexus_by_name()
     }
 
     /// One of Nexus's own listeners moved into or out of this link's way: the CAT broker starting,
-    /// stopping or moving onto or off this radio's port, or a clash at its NET rigctl address
-    /// ([`AddressRefusal`]). The link is rebuilt for it ([`Self::rig_differs`]), but nothing about
-    /// this radio's own connection was saved.
+    /// stopping or moving onto or off this radio's port, a clash at its NET rigctl address
+    /// ([`AddressRefusal`]), or Nexus's own TCI server starting or stopping where its TCI client
+    /// dials. The link is rebuilt for it ([`Self::rig_differs`]), but nothing about this radio's
+    /// own connection was saved.
     fn own_listener_moved(&self, o: &Transport) -> bool {
         // Where the CAT broker is, compared only where it is in the way (#431): a broker that
         // stepped aside to another port (in a second radio window, at every launch) moved
         // nothing this link talks to, and rebuilding killed and restarted its rigctld.
         self.broker_in_the_way() != o.broker_in_the_way()
             || self.address_refusal != o.address_refusal
+            // Whether Nexus's own TCI server now sits where the TCI client dials (that client
+            // lets go of the link and says why, or dials again once it no longer does).
+            || self.tci_dials_nexus_by_name() != o.tci_dials_nexus_by_name()
     }
 
     /// Where Nexus's own CAT broker (`broker_self_port`) is in this link's way: on its rigctld TCP
