@@ -9571,6 +9571,9 @@ export const IT: PartialCatalog = {
   "settings.rigControl.flexClientNotHere": "Il client Flex nativo non funziona con OmniRig o TCI.",
   "settings.rigControl.flexUnbenched.label": "Consenti a Nexus di inviare CW, Tune e ATU tramite il client Flex nativo (non ancora provato al banco)",
   "settings.rigControl.flexUnbenched.hint": "<b>Non ancora verificato su una Flex reale:</b> prova prima CW, Tune e l'ATU su un carico fittizio. Disattivato per impostazione predefinita. Salva per applicare; Nexus si riconnette alla radio.",
+  // The radio's spots switch under the Flex native client: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.rigControl.flexSpots.label": "Spot sul panadapter della radio (Beta)",
+  "settings.rigControl.flexSpots.hint": "Segna sul panadapter della radio (SmartSDR, Maestro) le stazioni che ti mancano ancora, al massimo 100. Un clic su una di esse non fa nulla: non sintonizza e non trasmette mai. <b>Non ancora verificato su una Flex reale.</b> Disattivato per impostazione predefinita.",
   "settings.rigControl.civLog.label": "Log diagnostico del bus CI-V",
   "settings.rigControl.civLog.failed": "Impossibile attivare o disattivare il log diagnostico CI-V",
   "settings.rigControl.civLog.recording": "<b>Registrazione</b> in <code>{{path}}</code> — continua anche mentre sei in altre schermate, quindi vai ora al cockpit FT8 o Fonia e riproduci il problema (Tune o trasmissione). Torna qui e disattivalo quando hai finito, poi invia quel file. Mostra esattamente cosa passa sul bus durante il guasto.",

@@ -787,7 +787,7 @@ pub const TCI_DEFAULT_HOST: &str = "127.0.0.1";
 pub const TCI_DEFAULT_PORT: u16 = TciDialect::Auto.default_port();
 
 /// The most spots Nexus puts on an SDR program's panadapter at once
-/// ([`RadioProfile::tci_spots`]).
+/// ([`RadioProfile::tci_spots`], and on a Flex radio [`RadioProfile::flex_spots`]).
 pub const TCI_SPOTS_MAX: usize = 100;
 
 fn default_tci_host() -> String {
@@ -3011,6 +3011,14 @@ pub struct Settings {
     /// one.
     #[serde(default)]
     pub tci_spots: bool,
+    /// Put Nexus's spots on the Flex radio's own panadapter (SmartSDR, a Maestro, the radio's own
+    /// screen), through Nexus's own Flex client (`flex_native_cat`): the same needed spots as
+    /// [`Settings::tci_spots`], at most [`TCI_SPOTS_MAX`] at once. OFF by default. A click on one
+    /// there does nothing: every spot goes up with the radio's trigger action off, so it never
+    /// tunes a slice. The per-radio truth is `RadioProfile::flex_spots` and this is the active
+    /// radio's mirror.
+    #[serde(default)]
+    pub flex_spots: bool,
     /// How Nexus reads the radio's SUB receiver back ([`SubReadMode`]; the radio loop's Sub
     /// read-back, `engine::sub_readback`). Operator ruling (2026-12-01): "Add a choice, default
     /// 'On request only'". It only turns reads DOWN: no mode adds a CAT command, and none touches
@@ -6102,6 +6110,10 @@ pub struct RadioProfile {
     pub tci_pan: bool,
     #[serde(default)]
     pub tci_spots: bool,
+    /// Nexus's spots on THIS radio's own panadapter through the Flex client (see
+    /// [`Settings::flex_spots`]). Per-radio, off by default.
+    #[serde(default)]
+    pub flex_spots: bool,
     // --- this radio's cable, keyers, devices, split, scope, service ports and power caps ---
     //
     // PER-RADIO since the unified-config work: each was a flat-only `Settings` field, so a radio
@@ -6304,6 +6316,10 @@ pub struct RadioProfilePatch {
     pub tci_pan: Option<bool>,
     #[serde(default)]
     pub tci_spots: Option<bool>,
+    /// See `RadioProfile::flex_spots`. An `Option` for the TCI fields' reason: a form from before
+    /// it leaves the radio's stored value alone.
+    #[serde(default)]
+    pub flex_spots: Option<bool>,
 }
 
 impl Settings {
@@ -6453,6 +6469,9 @@ impl RadioProfilePatch {
         }
         if let Some(v) = self.tci_spots {
             p.tci_spots = v;
+        }
+        if let Some(v) = self.flex_spots {
+            p.flex_spots = v;
         }
     }
 }
@@ -6660,6 +6679,7 @@ impl Default for RadioProfile {
             tci_audio: true,
             tci_pan: false,
             tci_spots: false,
+            flex_spots: false,
             // The flat fields' own defaults (`Settings::default`), every one.
             cat_rts_state: "low".to_string(),
             cat_dtr_state: "low".to_string(),
@@ -7778,6 +7798,7 @@ impl Default for Settings {
             tci_audio: true,
             tci_pan: false,
             tci_spots: false,
+            flex_spots: false,
             sub_read_mode: SubReadMode::OnRequest,
             radios: Vec::new(), // migrated to a single profile on load()
             active_radio: 0,
@@ -8263,6 +8284,7 @@ impl Settings {
             tci_audio: self.tci_audio,
             tci_pan: self.tci_pan,
             tci_spots: self.tci_spots,
+            flex_spots: self.flex_spots,
             ..RadioProfile::default()
         };
         station_fields_from_flat(&mut p, self);
@@ -8825,6 +8847,7 @@ impl Settings {
         self.tci_audio = p.tci_audio;
         self.tci_pan = p.tci_pan;
         self.tci_spots = p.tci_spots;
+        self.flex_spots = p.flex_spots;
     }
 
     /// Copy the flat mirror back INTO the active profile — so edits made through today's flat rig/
@@ -8886,6 +8909,7 @@ impl Settings {
             tci_audio,
             tci_pan,
             tci_spots,
+            flex_spots,
         ) = (
             self.ptt_method.clone(),
             self.rig_model,
@@ -8938,6 +8962,7 @@ impl Settings {
             self.tci_audio,
             self.tci_pan,
             self.tci_spots,
+            self.flex_spots,
         );
         if let Some(p) = self.radios.iter_mut().find(|p| p.id == active) {
             p.ptt_method = ptt_method;
@@ -8991,6 +9016,7 @@ impl Settings {
             p.tci_audio = tci_audio;
             p.tci_pan = tci_pan;
             p.tci_spots = tci_spots;
+            p.flex_spots = flex_spots;
         }
         if let Some(i) = self.radios.iter().position(|p| p.id == active) {
             let mut p = std::mem::take(&mut self.radios[i]);
@@ -10875,6 +10901,7 @@ mod tests {
             tci_audio: Some(false),
             tci_pan: Some(true),
             tci_spots: Some(true),
+            flex_spots: Some(true),
         };
 
         let sent = serde_json::to_value(&patch).expect("patch serializes");
@@ -11367,6 +11394,7 @@ mod tests {
             tci_audio: None,
             tci_pan: None,
             tci_spots: None,
+            flex_spots: None,
         })
         .expect("patch serializes");
         let patch_keys: Vec<&str> = patch
@@ -11540,6 +11568,7 @@ mod tests {
             tci_audio: None,
             tci_pan: None,
             tci_spots: None,
+            flex_spots: None,
         })
         .expect("patch serializes");
         let rust_keys: Vec<&str> = rust
@@ -11894,6 +11923,7 @@ mod tests {
             tci_audio: Some(p.tci_audio),
             tci_pan: Some(p.tci_pan),
             tci_spots: Some(p.tci_spots),
+            flex_spots: Some(p.flex_spots),
         }
     }
 
@@ -12485,6 +12515,7 @@ mod tests {
             tci_audio: Some(true),
             tci_pan: Some(false),
             tci_spots: Some(false),
+            flex_spots: Some(false),
             ..patch_of(&stored)
         }
         .apply_to(&mut p);

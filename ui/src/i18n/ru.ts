@@ -9771,6 +9771,9 @@ export const RU: PartialCatalog = {
   "settings.rigControl.flexClientNotHere": "Собственный клиент Flex не работает с OmniRig и TCI.",
   "settings.rigControl.flexUnbenched.label": "Разрешить Nexus передавать CW, «Настройку» и ATU через собственный клиент Flex (ещё не проверено на стенде)",
   "settings.rigControl.flexUnbenched.hint": "<b>Ещё не проверено на настоящем Flex:</b> сначала попробуйте CW, «Настройка» и ATU на эквивалент нагрузки. По умолчанию выключено. Сохраните, чтобы применить; Nexus переподключится к трансиверу.",
+  // The radio's spots switch under the Flex native client: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.rigControl.flexSpots.label": "Споты на панораме трансивера (бета)",
+  "settings.rigControl.flexSpots.hint": "Отмечать нужные вам станции на панораме самого трансивера (SmartSDR, Maestro), не более 100. Щелчок по станции там ничего не делает: ни перестройки, ни передачи. <b>Ещё не проверено на настоящем Flex.</b> По умолчанию выключено.",
   "settings.rigControl.civLog.label": "Журнал диагностики шины CI-V",
   "settings.rigControl.civLog.failed": "Не удалось переключить диагностический журнал CI-V",
   "settings.rigControl.civLog.recording": "<b>Идёт запись</b> в <code>{{path}}</code> — она продолжается и на других экранах, поэтому перейдите сейчас на экран FT8 или «Телефон» и воспроизведите проблему («Настройка» или передача). Затем вернитесь и выключите запись, а файл отправьте. В нём точно видно, что происходит на шине во время сбоя.",

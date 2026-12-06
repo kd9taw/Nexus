@@ -9218,6 +9218,9 @@ export const ZH: PartialCatalog = {
   "settings.rigControl.flexClientNotHere": "Flex 原生客户端不在 OmniRig 或 TCI 下运行。",
   "settings.rigControl.flexUnbenched.label": "允许 Nexus 通过 Flex 原生客户端发送 CW、Tune（调谐发射）和使用天调（尚未实测）",
   "settings.rigControl.flexUnbenched.hint": "<b>尚未在真实 Flex 上验证：</b>请先接假负载试 CW、Tune（调谐发射）和天调。默认关闭。保存后生效；Nexus 会重连电台。",
+  // The radio's spots switch under the Flex native client: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.rigControl.flexSpots.label": "电台全景上的报点（Beta）",
+  "settings.rigControl.flexSpots.hint": "在电台自身的全景（SmartSDR、Maestro）上标出你仍需要的电台，最多 100 个。在那里点击不会有任何作用：从不调谐，也从不发射。<b>尚未在真实 Flex 上验证。</b>默认关闭。",
   "settings.rigControl.civLog.label": "CI-V 总线诊断日志",
   "settings.rigControl.civLog.failed": "无法切换 CI-V 诊断日志",
   "settings.rigControl.civLog.recording": "<b>正在录制</b>到 <code>{{path}}</code> — 你去别的界面时它仍在运行，所以现在请到 FT8 或话音操作台复现问题（Tune 或发射）。完成后回来关掉它，然后把该文件发来。它会精确记录故障期间总线上的内容。",

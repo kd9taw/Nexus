@@ -58196,8 +58196,9 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
     // The Open Spotting Network trial's worker. Both of its settings are off by default, and off
     // it makes no request at all: no socket, no DNS lookup (`osn`).
     osn::spawn(d.engine.clone());
-    // Nexus's needed spots for a TCI radio's own panadapter: read from the Needed board's list
-    // while the radio in use has its "Spots on the SDR panadapter" on (`tci_spots`).
+    // Nexus's needed spots for a TCI or Flex radio's own panadapter: read from the Needed board's
+    // list while the radio in use has its "Spots on the SDR panadapter" on (`tci_spots`), or its
+    // Flex spots switch (`flex_spots`).
     #[cfg(feature = "radio")]
     tci_spots::spawn(
         d.engine.clone(),

@@ -4462,6 +4462,9 @@ export interface RadioProfilePatch {
   tciAudio: boolean
   tciPan: boolean
   tciSpots: boolean
+  /** This radio's spots on its own panadapter through the Flex client (`flex_spots`; off by
+   *  default). Optional in Rust, like the TCI fields; this form states it. */
+  flexSpots: boolean
 }
 
 /** Edit one radio's CAT/audio/PTT/rotator/native config IN PLACE without changing the active radio

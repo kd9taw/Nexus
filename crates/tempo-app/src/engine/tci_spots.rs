@@ -1,6 +1,8 @@
 //! Nexus's spots for an SDR program's panadapter: what the station hands the TCI client of the
 //! radio in use when that radio's "Spots on the SDR panadapter" is on (`Settings::tci_spots`, per
-//! radio, off by default).
+//! radio, off by default), and the Flex client of a Flex radio whose spots switch is on
+//! (`Settings::flex_spots`, the same shape; `tempo_audio::flex::spots`, where a click tunes
+//! nothing).
 //!
 //! The spots are the Needed board's own, scored where the board's are (the app shell), each with
 //! the colour of its need; the shell hands them here every few seconds while the radio in use
@@ -78,6 +80,22 @@ impl Engine {
     /// TCI connection, and its "Spots on the SDR panadapter" is on.
     pub fn tci_spots_on(&self) -> bool {
         self.settings.tci_spots && crate::settings::rig_conn_is_tci(&self.settings.rig_conn)
+    }
+
+    /// Whether the radio in use puts Nexus's spots on its own panadapter through Nexus's Flex
+    /// client: that client serves it (`flex_native_cat`, on a radio it can reach), and its spots
+    /// switch is on.
+    pub fn flex_spots_on(&self) -> bool {
+        let s = &self.settings;
+        s.flex_spots
+            && s.flex_native_cat
+            && crate::settings::flex_client_reachable(s.rig_model, &s.rig_conn, &s.flex_radio_ip)
+    }
+
+    /// Whether the radio in use wants the panadapter spots at all, on either client: what the
+    /// station's feed asks before it chooses them.
+    pub fn panadapter_spots_on(&self) -> bool {
+        self.tci_spots_on() || self.flex_spots_on()
     }
 
     /// The spots for the panadapter, best first, as the station chose them just now. A list equal
@@ -433,6 +451,57 @@ mod tests {
             .collect();
         let want: Vec<_> = cases.iter().map(|&(c, on, w)| (c, on, w)).collect();
         assert_eq!(got, want);
+    }
+
+    /// The spots go to a Flex radio's panadapter only through Nexus's own Flex client, with the
+    /// radio's spots switch on; the TCI switch does not send them there, nor the Flex one to TCI.
+    #[test]
+    fn only_a_flex_client_radio_with_its_switch_on_wants_its_spots() {
+        let flex = |native: bool, ip: &str, conn: &str, spots: bool, tci: bool| {
+            let mut e = Engine::new("W9XYZ", "EN61", 0);
+            e.apply_restored_settings(Settings {
+                rig_model: 2036,
+                rig_conn: conn.into(),
+                flex_native_cat: native,
+                flex_radio_ip: ip.into(),
+                flex_spots: spots,
+                tci_spots: tci,
+                ..Settings::default()
+            });
+            (e.flex_spots_on(), e.panadapter_spots_on())
+        };
+        assert_eq!(
+            flex(true, "192.0.2.7", "network", true, false),
+            (true, true)
+        );
+        assert_eq!(
+            flex(true, "192.0.2.7", "network", false, false),
+            (false, false)
+        );
+        assert_eq!(
+            flex(false, "192.0.2.7", "network", true, false),
+            (false, false),
+            "SmartSDR CAT"
+        );
+        assert_eq!(
+            flex(true, "", "network", true, false),
+            (false, false),
+            "no address"
+        );
+        assert_eq!(
+            flex(true, "192.0.2.7", "tci", true, false),
+            (false, false),
+            "on TCI"
+        );
+        assert_eq!(
+            flex(true, "192.0.2.7", "network", false, true),
+            (false, false),
+            "TCI's switch"
+        );
+        let mut e = station("tci", true);
+        e.settings.flex_spots = true;
+        assert!(!e.flex_spots_on(), "a TCI radio is not a Flex client's");
+        assert!(e.panadapter_spots_on());
     }
 
     /// A new list moves the generation on; the same list again does not.

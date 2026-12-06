@@ -1,14 +1,16 @@
 //! Nexus's needed spots for the SDR program's own panadapter, on a radio of the TCI connection
-//! whose "Spots on the SDR panadapter" is on (per radio, off by default).
+//! whose "Spots on the SDR panadapter" is on (per radio, off by default), and for a Flex radio's own
+//! panadapter through Nexus's Flex client, whose spots switch is on (the same list).
 //!
 //! The spots are the Needed board's own list (`read_need_alerts`, the one every reader of the board
 //! shares, contest assistance rules included: an unassisted entry's board has no cluster or skimmer
 //! spots, so its panadapter has none either). Every [`EVERY`], while the radio in use wants them
-//! (`Engine::tci_spots_on`), a thread of its own ("nexus-tci-spots") reads that list with the engine
-//! lock released for the fold, keeps the stations it has a frequency for, one spot per call, the
-//! best first and at most `TCI_SPOTS_MAX`, each in the colour the board draws its need in, and hands
-//! them to the engine (`Engine::set_tci_spots`). The radio loop gives them to the radio's TCI
-//! client, which puts them on the panadapter (`tempo_audio::tci::spots`). When the switch goes off
+//! (`Engine::panadapter_spots_on`), a thread of its own ("nexus-tci-spots") reads that list with
+//! the engine lock released for the fold, keeps the stations it has a frequency for, one spot per
+//! call, the best first and at most `TCI_SPOTS_MAX`, each in the colour the board draws its need
+//! in, and hands them to the engine (`Engine::set_tci_spots`). The radio loop gives them to the
+//! radio's TCI client or Flex client, which puts them on the panadapter (`tempo_audio::tci::spots`,
+//! `tempo_audio::flex::spots`). When the switch goes off
 //! the engine's list is emptied. Nothing here writes to a radio.
 
 use std::time::Duration;
@@ -137,7 +139,7 @@ fn run(
 ) {
     let mut handed = false;
     loop {
-        let on = engine_lock(engine).tci_spots_on();
+        let on = engine_lock(engine).panadapter_spots_on();
         if on {
             // A read the log refuses for now (a contact still being saved) is tried again next
             // time round; the spots already handed stay until then.
