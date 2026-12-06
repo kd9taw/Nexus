@@ -2633,6 +2633,43 @@ mod tests {
             .is_empty());
     }
 
+    /// ★ A LoTW confirmation of a contact logged with no State (the state's name only in the
+    /// comment) fills LoTW's state, and the WAS then counts that state worked and confirmed. A
+    /// contact whose State is filled stays as entered, and the WAS counts the logged state.
+    #[test]
+    fn a_lotw_confirmations_state_counts_for_was_where_the_log_held_none() {
+        let held = |state: &str| {
+            let mut lb = tempo_core::logbook::Logbook::new();
+            lb.import_adif(&format!(
+                "<EOH>\n<CALL:5>K7ABC<DXCC:3>291<BAND:3>15m<MODE:3>SSB<QSO_DATE:8>19860510\
+                 <TIME_ON:6>150000<COMMENT:7>Arizona{state}<EOR>\n"
+            ));
+            lb
+        };
+        let lotw = "ARRL Logbook of the World Status Report\n<PROGRAMID:4>LoTW\n<eoh>\n\
+            <STATION_CALLSIGN:6>KD9TAW<CALL:5>K7ABC<BAND:3>15M<MODE:3>SSB<QSO_DATE:8>19860510\
+            <TIME_ON:6>150000<QSL_RCVD:1>Y<QSLRDATE:8>20220301<DXCC:3>291<STATE:2>AZ<eor>\n\
+            <APP_LoTW_EOF>\n";
+        let was = |lb: &tempo_core::logbook::Logbook| {
+            let w = awards_for_records(lb.records(), MY_CALL).was;
+            (w.worked, w.confirmed, w.needed.contains(&"AZ".to_string()))
+        };
+
+        let mut lb = held("");
+        assert_eq!(was(&lb), (0, 0, true), "control: no state, nothing counted");
+        let s = lb.merge_lotw_report(lotw, Some(MY_CALL));
+        assert_eq!(
+            s.newly_confirmed, 1,
+            "control: the row confirmed the contact"
+        );
+        assert_eq!(was(&lb), (1, 1, false), "Arizona worked and confirmed");
+
+        let mut lb = held("<STATE:2>NM");
+        lb.merge_lotw_report(lotw, Some(MY_CALL));
+        assert_eq!(lb.records()[0].state.as_deref(), Some("NM"));
+        assert_eq!(was(&lb), (1, 1, true), "New Mexico counts, as logged");
+    }
+
     /// A contest contact as the merge puts it in the Logbook: what the other station sent stays
     /// in the contest's own columns — the zone in CQ WW, the county, section and class elsewhere.
     fn merged_contest_contact() -> QsoRecord {
