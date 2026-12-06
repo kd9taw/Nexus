@@ -131,6 +131,37 @@
   min-width: 18px;
   padding-inline: 2px;
 }
+/* RTTY AT MD AND LG: THE METERS CELL HOLDS WHAT IT CARRIES. RTTY's strip has two cells no other keyboard screen's has
+   (the sequencer's switches and its status with Abort: 336 px at md, 438 at lg), and since the TX state caption took
+   its one width through the TX cycle (14em, `.cockpit-txstrip-state`) the meters cell's share of what was left could be
+   narrower than the power, its − / + and two columns of bars: the bars were drawn past their columns and cut at the
+   cell's end (32 px at 1366×768, 3 at 1440×900, 11 at 1600×900), and under the comfort floor (780×438) the power's +
+   and its reading stood off the window. Nothing left of the readout moves (the cluster, the sequencer's cells and
+   Abort keep their places); the room is found right of it:
+   · the meters claim the line's room before the readout does, up to their own width (`max-content`): the readout keeps
+     its floor (the alarm's ⚠, its ✕ and the start of its words), and takes the rest once the meters are whole;
+   · the cell's floor is what it carries at its narrowest: the power, its − / + and two columns of bars, each its name
+     and its reading whole (`min-content`, as the needle cell's column floor in cockpit-panes.css, and for the same
+     reason: the names, the readings and the power's word differ by language and text size, so a length in em held
+     some languages and cut others, measured). Where the line has less room than that (only under the comfort floor)
+     the strip's line breaker puts the cell on a line of its own, whole, instead of cutting it;
+   · at md, the power's word stands down (60 px; the slider keeps its accessible name and its tooltip, as Answer keeps
+     the heard call in its tooltip above), and the gaps in the cell and in each bar are the small step.
+   From 1366×768 up the line has that room in all nine languages, so the strip stays one line, as PSK's and JS8's do
+   (each bar 28 px at 1366×768 in English, 65 at 1440×900; measured in Chrome). */
+.board-frame[data-frame='rtty'][data-frame-tier='md'] .cockpit-txstrip-meters:has(> .dstrip-meters),
+.board-frame[data-frame='rtty'][data-frame-tier='lg'] .cockpit-txstrip-meters:has(> .dstrip-meters) {
+  flex-grow: 12;
+  min-width: min-content;
+  --txstrip-meters-col-floor: min-content;
+}
+.board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters > .cockpit-pwr > span:first-child {
+  display: none;
+}
+.board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters,
+.board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters .ph-txmeter {
+  gap: var(--space-1);
+}
 /* BELOW MD (sm, xs) THE STRIP TAKES TWO LINES OR MORE: the meters cell's zero basis would leave the slider and the bars
    no room at all there, so it takes a line of its own (the cluster, the mode's switches and the state on the first). */
 .board-frame[data-frame-tier='sm'] .cockpit-txstrip-meters:has(> .dstrip-meters),
