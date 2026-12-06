@@ -134,14 +134,15 @@ impl Outbox {
     ///
     /// | Reply | Do |
     /// | --- | --- |
-    /// | 200 `{"accepted":n,"refused":[{"i":..}]}` | remove the batch; add the records not refused to the count |
-    /// | 400, 413, 422 | the batch itself is malformed and sending it again changes nothing: remove it |
-    /// | 429 | an hourly limit: keep it and try at the next upload, not before its `Retry-After` |
-    /// | 404, 5xx, anything else | the server's problem: keep it |
+    /// | 200 `{"accepted":n,"refused":[{"i":..}]}` | remove the whole batch, the refused records too (sending them again gets the same answer); add the records not refused to the count |
+    /// | 400, 413 | the batch itself is malformed and sending it again changes nothing: remove it |
+    /// | 429 | an hourly limit reached part-way: keep only the records refused with a `limit:` reason (the whole batch if the body cannot be read), and send nothing before its `Retry-After` |
+    /// | any other status (404, 422, 5xx) | keep it, and try at the next upload |
     /// | no reply | keep it |
     ///
-    /// A repeat is harmless (the server stores an identical record once), so a batch whose reply
-    /// was lost needs nothing special.
+    /// The server stores a repeated record once but counts it against the hour's allowance, so a
+    /// batch it answered is never sent again; only one with no reply, or a 429's records over the
+    /// limit, are.
     pub fn finish(&self, batch: &[String], result: Result<Reply, String>) -> io::Result<Sent> {
         match result {
             Ok(r) if r.status == 200 => {
@@ -169,12 +170,46 @@ impl Outbox {
                     of: batch.len(),
                 })
             }
-            Ok(r) if matches!(r.status, 400 | 413 | 422) => {
+            Ok(r) if matches!(r.status, 400 | 413) => {
                 let _held = self.hold();
                 self.settle(batch)?;
                 Ok(Sent::Malformed {
                     records: batch.len(),
                     status: r.status,
+                })
+            }
+            Ok(r) if r.status == 429 => {
+                // The server took records until a limit was reached: keep only those it refused
+                // for the limit (`why` begins `limit:`); the rest were taken, or refused for what
+                // they are. A body Nexus cannot read keeps the whole batch.
+                let reply = serde_json::from_str::<serde_json::Value>(&r.body).ok();
+                if let Some(refused) = reply.as_ref().and_then(|v| v["refused"].as_array()) {
+                    let limited: Vec<usize> = refused
+                        .iter()
+                        .filter(|x| x["why"].as_str().is_some_and(|w| w.starts_with("limit:")))
+                        .filter_map(|x| x["i"].as_u64())
+                        .map(|i| i as usize)
+                        .collect();
+                    let named: Vec<usize> = refused
+                        .iter()
+                        .filter_map(|x| x["i"].as_u64())
+                        .map(|i| i as usize)
+                        .collect();
+                    let _held = self.hold();
+                    let taken = (0..batch.len()).filter(|i| !named.contains(i)).count();
+                    if taken > 0 {
+                        let total = self.counted_sent() + taken as u32;
+                        std::fs::write(&self.count_file, total.to_string())?;
+                    }
+                    let keep: Vec<&str> = (0..batch.len())
+                        .filter(|i| limited.contains(i))
+                        .map(|i| batch[i].as_str())
+                        .collect();
+                    self.settle_keeping(batch, &keep)?;
+                }
+                Ok(Sent::Kept {
+                    status: r.status,
+                    retry_after: r.retry_after,
                 })
             }
             Ok(r) => Ok(Sent::Kept {
@@ -188,12 +223,21 @@ impl Outbox {
     /// Removes `batch` from the front of the outbox, only if the file still starts with it.
     /// Called with the lock held.
     fn settle(&self, batch: &[String]) -> io::Result<()> {
+        self.settle_keeping(batch, &[])
+    }
+
+    /// [`Self::settle`], putting `keep` (lines of the batch, in order) back at the front.
+    fn settle_keeping(&self, batch: &[String], keep: &[&str]) -> io::Result<()> {
         let text = self.contents();
         let lines: Vec<&str> = text.lines().collect();
         if lines.len() < batch.len() || !lines.iter().zip(batch).all(|(a, b)| a == b) {
             return Ok(());
         }
-        self.write(&lines[batch.len()..])
+        let rest = keep
+            .iter()
+            .copied()
+            .chain(lines[batch.len()..].iter().copied());
+        self.write(&rest.collect::<Vec<_>>())
     }
 
     /// Replaces the outbox with `lines` (none: removes it). Called with the lock held.
@@ -377,10 +421,10 @@ mod tests {
             ),
             (
                 status(422, ""),
-                true,
-                Sent::Malformed {
-                    records: 2,
+                false,
+                Sent::Kept {
                     status: 422,
+                    retry_after: None,
                 },
             ),
             (
@@ -580,11 +624,49 @@ mod tests {
         assert_eq!(mock.asked.borrow().len(), 1, "nothing until it passes");
         assert_eq!(
             lock(&m).status_line(),
-            "The server answered 429; the records are kept and sent again in 30 minutes"
+            "The server answered 429; the records not taken are kept and sent again in 30 minutes"
         );
         upload_pass(&m, &o, &mock, "http://mock", || 3800);
         assert_eq!(mock.asked.borrow().len(), 2);
         assert_eq!(o.contents(), "");
+    }
+
+    /// A 429 for a batch: the server took some records before the limit. Only those it refused
+    /// with a `limit:` reason stay; the taken ones and the ones refused for what they are go.
+    #[test]
+    fn a_429_for_a_batch_keeps_only_the_records_refused_for_the_limit() {
+        let o = Outbox::new(&dir("partial"));
+        let lines: Vec<String> = (0..4).map(|i| line(1000 + i, "K1ABC")).collect();
+        o.append(&lines).unwrap();
+        o.append(&[line(2000, "JA1XYZ")]).unwrap(); // written while the request was out
+        let got = o
+            .finish(
+                &lines,
+                Ok(Reply {
+                    status: 429,
+                    body: r#"{"accepted":1,"refused":[{"i":1,"why":"band: must be 1 to 8 printable characters"},{"i":2,"why":"limit: 200 records an hour from one callsign at one address"},{"i":3,"why":"limit: 200 records an hour from one callsign at one address"}],"why":"limit: 200 records an hour from one callsign at one address"}"#.into(),
+                    retry_after: Some(900),
+                }),
+            )
+            .unwrap();
+        assert_eq!(
+            got,
+            Sent::Kept {
+                status: 429,
+                retry_after: Some(900)
+            }
+        );
+        assert_eq!(
+            o.contents(),
+            format!("{}\n{}\n{}\n", lines[2], lines[3], line(2000, "JA1XYZ")),
+            "the two over the limit, then the newer line"
+        );
+        assert_eq!(o.counted_sent(), 1, "the one taken");
+        // A 429 whose body cannot be read keeps the whole batch.
+        let o = Outbox::new(&dir("partial2"));
+        o.append(&lines).unwrap();
+        o.finish(&lines, status(429, "not json")).unwrap();
+        assert_eq!(o.contents().lines().count(), 4);
     }
 
     // ---- step 6: offline ----

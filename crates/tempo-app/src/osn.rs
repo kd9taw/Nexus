@@ -486,10 +486,11 @@ pub enum Sent {
     Nothing,
     /// The server read the batch: `accepted` of `of` records were taken.
     Accepted { accepted: usize, of: usize },
-    /// The server refused the batch as malformed, with this status; it was removed.
+    /// The server refused the batch as malformed (400, 413), with this status; it was removed.
     Malformed { records: usize, status: u16 },
-    /// The server answered something else (429, 404, 5xx): the batch is kept. `retry_after` is
-    /// the reply's ([`Reply::retry_after`]).
+    /// The server answered something else (429, 404, 5xx): the batch is kept, after a 429 only
+    /// its records refused for the hour's limit. `retry_after` is the reply's
+    /// ([`Reply::retry_after`]).
     Kept {
         status: u16,
         retry_after: Option<u64>,
@@ -823,7 +824,7 @@ impl Osn {
             (None, result) => {
                 self.backoff.failed();
                 // A 429 says how long the server's limit lasts: nothing is asked before then.
-                let wait = self.backoff.delay().max(retry_after(&result));
+                let wait = self.backoff.delay().max(retry_after(&result, now));
                 let said = minutes(wait);
                 // While taking part, say what this costs: with no fresh reply a call makes no record
                 // (the server would hold no copy to check it against), as the companion says.
@@ -962,13 +963,13 @@ impl Osn {
                 retry_after,
             } => {
                 // A 429 says how long the server's limit lasts: nothing is sent before then.
-                let hold = held_for(status, retry_after);
+                let hold = held_for(status, retry_after, now);
                 self.next_upload_at = self.next_upload_at.max(now.saturating_add(hold));
                 let wait = minutes(UPLOAD_EVERY_S.max(hold));
                 self.set_link(
                     Link::Refused(status),
                     format!(
-                        "The server answered {status}; the records are kept and sent again in {wait}"
+                        "The server answered {status}; the records not taken are kept and sent again in {wait}"
                     ),
                 )
             }
@@ -1012,7 +1013,7 @@ impl Osn {
         // A 429 says how long the server's limit lasts: not sent again before then.
         self.next_station_at = self
             .next_station_at
-            .max(now.saturating_add(retry_after(&result)));
+            .max(now.saturating_add(retry_after(&result, now)));
         match result {
             Ok(r) if (200..300).contains(&r.status) => self.station_sent = Some(body),
             Ok(r) if matches!(r.status, 400 | 413 | 422) => {
@@ -1087,20 +1088,24 @@ fn held_score(
         })
 }
 
-/// How long a 429 reply says to wait before asking again, at most [`MAX_RETRY_AFTER_S`]; 0 for
-/// any other reply, a 429 without a `Retry-After` Nexus can read, or no reply.
-fn retry_after(result: &Result<Reply, String>) -> u64 {
+/// How long after `now` a 429 reply says to send nothing more of its kind, at most
+/// [`MAX_RETRY_AFTER_S`]; 0 for any other reply, or no reply.
+fn retry_after(result: &Result<Reply, String>, now: u64) -> u64 {
     result
         .as_ref()
-        .map_or(0, |r| held_for(r.status, r.retry_after))
+        .map_or(0, |r| held_for(r.status, r.retry_after, now))
 }
 
-/// [`retry_after`] for a reply with `status` and the `Retry-After` the shell read.
-fn held_for(status: u16, retry_after: Option<u64>) -> u64 {
-    match retry_after {
-        Some(s) if status == 429 => s.min(MAX_RETRY_AFTER_S),
-        _ => 0,
+/// [`retry_after`] for a reply with `status` and the `Retry-After` the shell read. A 429 without
+/// one Nexus can read waits for the next whole hour of Unix time, when the server's hourly limits
+/// free, as the public guide says.
+fn held_for(status: u16, retry_after: Option<u64>, now: u64) -> u64 {
+    if status != 429 {
+        return 0;
     }
+    retry_after
+        .unwrap_or(3600 - now % 3600)
+        .min(MAX_RETRY_AFTER_S)
 }
 
 /// `t` as `HH:MM UTC`.
@@ -1503,7 +1508,7 @@ pub(crate) mod tests {
                 ..Default::default()
             }),
             Ok(Reply {
-                status: 429,
+                status: 404,
                 ..Default::default()
             }),
             ok("not json"),
@@ -2247,7 +2252,7 @@ pub(crate) mod tests {
         });
         assert!(o.station_request(100_000).is_some(), "changed: sent");
         // No reply, 429 or 5xx: tried again after five minutes, quietly.
-        for failure in [Err("unreachable".to_string()), status(429), status(503)] {
+        for failure in [Err("unreachable".to_string()), status(404), status(503)] {
             let mut o = describing(yagi());
             o.station_request(1000).unwrap();
             o.station_done(1000, failure);
@@ -2428,5 +2433,67 @@ pub(crate) mod tests {
         );
         assert_eq!(o.station_request(2799), None);
         assert!(o.station_request(2800).is_some());
+    }
+
+    /// A 429 without a `Retry-After` Nexus can read waits for the next whole hour of Unix time,
+    /// when the server's hourly limits free: scores and station details alike.
+    #[test]
+    fn a_429_without_retry_after_waits_for_the_next_whole_hour() {
+        let mut o = osn(false, true);
+        hear(&mut o, 7300, &["K1ABC"]);
+        o.score_request(7300).unwrap();
+        o.score_done(7300, status(429));
+        hear(&mut o, 10_799, &["K1ABC"]);
+        assert_eq!(o.score_request(10_799), None);
+        assert!(o.score_request(10_800).is_some());
+        let mut o = describing(yagi());
+        o.station_request(7300).unwrap();
+        o.station_done(7300, status(429));
+        assert_eq!(o.station_request(10_799), None);
+        assert!(o.station_request(10_800).is_some());
+    }
+
+    /// A record and a score request carry exactly the four-character locator, whatever finer one
+    /// the settings hold.
+    #[test]
+    fn records_and_score_requests_carry_four_locator_characters() {
+        let mut o = osn(true, false);
+        assert_eq!(o.ctx.grid, "EN52wa", "premise: six characters set");
+        hear(&mut o, 1000, &["K1ABC"]);
+        assert_eq!(body(&mut o, 1000)["grid"], "EN52");
+        o.score_done(1000, ok(REPLY));
+        let lines = a_call(&mut o, 1010);
+        assert_eq!(lines.len(), 1);
+        let record: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(record["me"], "EN52");
+    }
+
+    /// A score is forgotten once its reply's `ttl` has passed: a call made after that carries no
+    /// score, and none is shown.
+    #[test]
+    fn a_score_past_its_ttl_is_neither_shown_nor_recorded() {
+        let mut o = osn(true, true);
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(1000, ok(REPLY));
+        // The reply at 1000 is still fresh for a call at 1120 (180 s), its score is not (120 s).
+        assert!(o.shown_scores(1120).iter().all(|s| s.call != "K1ABC"));
+        let lines = a_call(&mut o, 1120);
+        let record: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(
+            (
+                record["dx"].as_str(),
+                record["p"].is_null(),
+                record["shown"].is_null()
+            ),
+            (Some("K1ABC"), true, true)
+        );
+        // CONTROL: a call a second before the ttl carries it.
+        let mut o = osn(true, true);
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(1000, ok(REPLY));
+        let record: serde_json::Value = serde_json::from_str(&a_call(&mut o, 1119)[0]).unwrap();
+        assert_eq!(record["p"].as_f64(), Some(0.62));
     }
 }
