@@ -1017,6 +1017,40 @@
   margin-top: var(--space-3);
   font-size: var(--fs-body);
 }
+/* The Open Spotting Network step (OsnStep.tsx): plain paragraphs, and its one box near the top, drawn as
+   large as the words beside it so unticking it is as easy as the Continue in the foot. */
+.shell-osn p {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+/* The box and its words, as wide as they are and no wider, on the side of the box Stop TX's mirror is not
+   on (`data-stop-side`, as the welcome's buttons): the mirror may lie over words, never over the box. */
+.shell-osn-join {
+  display: flex;
+  width: fit-content;
+  max-width: 70%;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: var(--fs-body);
+  cursor: pointer;
+}
+.shell-osn-join input {
+  width: 1.2em;
+  height: 1.2em;
+  margin: 0;
+  flex: none;
+}
+.ui-dialog.shell-welcome[data-stop-side='left'] .shell-osn-join {
+  margin-left: auto;
+}
+.shell-osn p.shell-osn-change {
+  color: var(--text-dim);
+}
 /* A sentence and the buttons that answer it. THE BUTTONS ARE ONE COLUMN, on the right; where Stop TX's
    mirror stands over the right half of the box they are on the left (`data-stop-side`), so the mirror
    may lie over the words and never over a button. */

@@ -126,7 +126,7 @@ async function run(size, screen, control) {
     await call('Emulation.setDeviceMetricsOverride', metrics(size))
     await call('Page.navigate', { url: `${origin}/probe-blank` })
     await sleep(300)
-    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus.shell.lookSeen', '1'); 1`)
+    await evaluate(`localStorage.clear(); localStorage.setItem('nexus.workspace', 'dx'); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.features.wizardSeen', '1'); localStorage.setItem('nexus.shell.movedSeen', '1'); localStorage.setItem('nexus.shell.osnSeen', '1'); localStorage.setItem('nexus.shell.lookSeen', '1'); 1`)
     await call('Page.navigate', { url: `${origin}/#${screen}` })
     if (!(await until(`document.querySelector('select.station-profile-picker') != null`))) return { error: 'the picker never drew' }
     await sleep(600)

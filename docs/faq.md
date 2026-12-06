@@ -159,9 +159,36 @@ the services you explicitly configure — LoTW, QRZ, ClubLog, eQSL, HRDLog.net �
 those credentials live in the **OS keychain** (Windows Credential Manager, the macOS
 Keychain, or the Secret Service keyring on Linux and the Pi), never in a plaintext
 config file.
-Journey/achievement progress never leaves your computer. Nexus has no telemetry or
-analytics phone-home; the only outbound traffic is the connectors you turn on and, by
-default, PSK Reporter spot uploads (which you can disable).
+Journey/achievement progress never leaves your computer. Nexus has no analytics and no
+phone-home about how you use the program. The outbound traffic is the connectors you turn on,
+PSK Reporter spot uploads (on by default, and you can disable them), and the Open Spotting
+Network below if you take part.
+
+### What is the Open Spotting Network, and what does it send?
+
+The [Open Spotting Network](https://github.com/kd9taw/open-spotting-network) is an open research
+and data project with its roots in amateur radio. It studies propagation, spotting activity and
+the chance that a call to a station ends in a contact. Nexus can take part, and **taking part is
+on by default from the welcome screen**: Nexus shows one box, "Take part in the Open Spotting
+Network", ticked, and both of its settings go on only if you continue with it ticked. Untick it to
+say no. Nothing is turned on before you continue, and an install that never shows that screen
+(a settings reset, the Remote page) stays out.
+
+While it is on, about once a minute Nexus sends the network's server your callsign, your
+four-character locator, your band and mode, and the callsigns you are decoding, and gets back a
+score for those stations. Each time you call a station at least twice, it also sends one record:
+whom you called and when, how strongly you were decoding them, how many times you transmitted, and
+whether a contact was made and logged. It also sends your station details, taken from your
+Station settings (your station power, and the antenna of your active station profile with its
+gain and whether it turns): the network never asks you for anything Nexus already knows. Records
+carry your callsign, so they show when you were on the air and whom you called. No audio, no logbook and no exact location are sent, only FT8 and FT4
+calls are recorded, and nothing is sent while a contest is running. The server sees your internet
+address and stores only a scrambled daily marker of it with each record, and keeps its own copy of
+each score it sends you.
+
+To turn it off, or to see exactly what is waiting to be sent and delete it, open **Settings ▸
+App ▸ Open Spotting Network**: "Share how my calls end" and "Show scores" are separate
+switches there. See the [settings reference](guide/settings-reference.md#open-spotting-network).
 
 ### Is Nexus really free? What's the license?
 

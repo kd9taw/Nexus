@@ -13,7 +13,7 @@
 use serde_json::Value;
 use tempo_app::dto::Tier;
 use tempo_app::engine::Engine;
-use tempo_app::osn::{Context, Osn, OsnShared, Reply, Switches};
+use tempo_app::osn::{Context, Osn, OsnShared, Reply, StationFacts, Switches};
 
 const FT8_S: u64 = 15;
 
@@ -38,6 +38,7 @@ fn ctx(call: &str, grid: &str, take_part: bool, selected: Option<&str>) -> Conte
         band: Some("20m".into()),
         mode: "FT8".into(),
         selected: selected.map(str::to_string),
+        station: StationFacts::default(),
     }
 }
 

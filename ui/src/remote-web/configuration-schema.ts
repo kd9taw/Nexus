@@ -314,6 +314,7 @@ export const SETTINGS_KEYS = [
   'contestQthCounty',
   'contestQthState',
   'cwReverse',
+  'osn',
 ] as const
 export const WITHHELD_SETTINGS_KEYS = [
   'lotwUsername',
@@ -418,6 +419,9 @@ export const NEWER_SETTINGS = {
   // A station that predates the "an amplifier Nexus can't read is inline" switch logs the radio's
   // measured power: that setting off.
   logStationPowerWithAmp: false,
+  // A station that predates the Open Spotting Network neither asks for scores nor sends a record:
+  // both of its switches off, as they ship.
+  osn: { takePart: false, showScores: false },
 } as const
 /** The per-radio withheld list, mirroring Rust RADIO_WITHHELD_KEYS. Empty today by design: it
  *  exists so the first per-radio credential has somewhere to go that is not the wire, and so the
@@ -773,5 +777,6 @@ export const SETTINGS_SHAPES = {
   "contestPower": "string",
   "contestQthCounty": "string",
   "contestQthState": "string",
-  "cwReverse": "boolean"
+  "cwReverse": "boolean",
+  "osn": "object"
 } as const

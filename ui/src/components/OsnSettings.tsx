@@ -1,0 +1,156 @@
+// SETTINGS ▸ APP ▸ OPEN SPOTTING NETWORK — the two switches, what each one sends, the status line,
+// the count of records sent, the records waiting to be sent and the way to delete them.
+//
+// What it guarantees:
+//   · THE TWO SWITCHES ARE SEPARATE and each says in a line what it does; everything each one sends
+//     and the server keeps is the disclosure under them, in full. They are form fields like every other
+//     setting here: nothing changes until Save.
+//   · THE OUTBOX SHOWN IS THE FILE THAT IS POSTED, byte for byte: the station reads the file and this
+//     draws its text untouched, in a box of its own that scrolls.
+//   · "Delete unsent records" removes that file at once (it sends nothing), and the box shows the
+//     result read back from the station.
+//   · THE COUNT is a plain running total of the records the server has accepted: there is no limit.
+//   · THE CREDIT LINE IS THE REPLY'S OWN TEXT, never a copy in the code.
+import { useCallback, useEffect, useState } from 'react'
+import { deleteOsnUnsent, getOsnScores, getOsnStationPreview, getOsnView } from '../api'
+import { documentLang, getLocale, t } from '../i18n'
+import { utcClock, zonePair } from '../features/zoneTime'
+import type { OsnSettings as OsnSwitches, OsnView } from '../types'
+
+/** How often the open section reads the status line and the outbox again. */
+export const OSN_VIEW_POLL_MS = 5000
+
+const OFF: OsnSwitches = { takePart: false, showScores: false }
+
+/** The station's status line with the time it names in both clocks, as the rest of Nexus gives a
+ *  time: "Last sent 14:02 UTC · 08:02 local". The line is the station's words; only its time changes. */
+export function bothClocks(status: string, at: number | null | undefined): string {
+  if (at == null) return status
+  const utc = `${utcClock(at)} UTC`
+  return status.endsWith(utc) ? status.slice(0, -utc.length) + zonePair(at) : status
+}
+
+interface Props {
+  /** The form's value; absent reads as both off, as the station reads it. */
+  value: OsnSwitches | undefined
+  onChange: (next: OsnSwitches) => void
+  /** Settings ▸ Station, where the station details come from. */
+  onOpenStation?: () => void
+}
+
+export function OsnSettingsSection({ value, onChange, onOpenStation }: Props) {
+  const osn = value ?? OFF
+  const [view, setView] = useState<OsnView | null>(null)
+  const [credit, setCredit] = useState('')
+  const [station, setStation] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const read = useCallback(() => {
+    // A read that cannot be made (no station to ask) leaves the section as it is: quiet.
+    try {
+      getOsnView().then((v) => setView(v && typeof v.outbox === 'string' ? v : null), () => {})
+      getOsnScores().then((s) => setCredit(typeof s?.attribution === 'string' ? s.attribution : ''), () => {})
+      getOsnStationPreview().then((p) => setStation(typeof p === 'string' && p !== '' ? p : null), () => {})
+    } catch {
+      /* no data layer here */
+    }
+  }, [])
+  useEffect(() => {
+    read()
+    const id = setInterval(read, OSN_VIEW_POLL_MS)
+    return () => clearInterval(id)
+  }, [read])
+  const remove = () => {
+    setFailed(false)
+    deleteOsnUnsent().then(setView, () => setFailed(true))
+  }
+  const toggle = (key: keyof OsnSwitches, label: string, hint: string) => (
+    <div className="settings-field">
+      <label className="settings-toggle">
+        <span className="settings-label">{label}</span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={osn[key]}
+          className={`toggle${osn[key] ? ' on' : ''}`}
+          onClick={() => onChange({ ...osn, [key]: !osn[key] })}
+        >
+          <span className="toggle-knob" />
+        </button>
+      </label>
+      <span className="settings-hint">{hint}</span>
+    </div>
+  )
+  return (
+    <div className="settings-grid osn-settings">
+      <p className="settings-hint">{t('osn.intro')}</p>
+      {toggle('takePart', t('osn.settings.takePart.label'), t('osn.settings.takePart.short'))}
+      {toggle('showScores', t('osn.settings.showScores.label'), t('osn.settings.showScores.short'))}
+      {/* Everything each switch sends and the server keeps, in full: one click away, so the section
+          stays a screen long (the App tab's length is held by the settings probe). */}
+      <details className="osn-details">
+        <summary>{t('osn.settings.details')}</summary>
+        <p className="settings-hint">{t('osn.settings.takePart.hint')}</p>
+        <p className="settings-hint">{t('osn.settings.showScores.hint')}</p>
+        <p className="settings-hint">{t('osn.settings.counts')}</p>
+        <p className="settings-hint">{t('osn.settings.marker')}</p>
+        <p className="settings-hint">{t('osn.settings.limit')}</p>
+      </details>
+      <div className="settings-field">
+        <span className="settings-label">{t('osn.settings.status.label')}</span>
+        <span className="osn-status" role="status">
+          {view?.status ? bothClocks(view.status, view.statusAt) : t('osn.settings.status.none')}
+        </span>
+        <span className="settings-hint osn-sent">
+          {t('osn.settings.sentCount', { sent: (view?.countedSent ?? 0).toLocaleString(documentLang(getLocale())) })}
+        </span>
+      </div>
+      <div className="settings-field">
+        <span className="settings-label" id="osn-outbox-label">
+          {t('osn.settings.outbox.label')}
+        </span>
+        <span className="settings-hint">{t('osn.settings.outbox.hint')}</span>
+        {view && view.outbox !== '' ? (
+          <pre className="osn-outbox" aria-labelledby="osn-outbox-label" tabIndex={0}>
+            {view.outbox}
+          </pre>
+        ) : (
+          <span className="settings-hint osn-outbox-empty">{t('osn.settings.outbox.empty')}</span>
+        )}
+        <div>
+          <button type="button" className="settings-test-btn" onClick={remove} disabled={!view || view.outbox === ''}>
+            {t('osn.settings.delete')}
+          </button>
+          {failed && (
+            <span className="settings-hint" role="alert">
+              {' '}
+              {t('osn.settings.delete.failed')}
+            </span>
+          )}
+        </div>
+      </div>
+      {/* STATION DETAILS: never asked here. What would be sent is read from the Station settings and
+          shown as it would be sent; the way to change it is the Station tab. */}
+      <div className="settings-field">
+        <span className="settings-label" id="osn-station-label">
+          {t('osn.settings.station.label')}
+        </span>
+        <span className="settings-hint">
+          {t('osn.settings.station.from')}{' '}
+          {onOpenStation && (
+            <button type="button" className="settings-linkbtn" onClick={onOpenStation}>
+              {t('osn.settings.station.open')}
+            </button>
+          )}
+        </span>
+        {station ? (
+          <pre className="osn-outbox" aria-labelledby="osn-station-label" tabIndex={0}>
+            {station}
+          </pre>
+        ) : (
+          <span className="settings-hint">{t('osn.settings.station.none')}</span>
+        )}
+      </div>
+      {credit && <p className="settings-hint osn-settings-credit">{credit}</p>}
+    </div>
+  )
+}

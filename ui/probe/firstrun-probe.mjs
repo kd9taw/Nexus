@@ -36,6 +36,13 @@
 //      not come back. AT THE FLOOR, IN ALL NINE LANGUAGES: the same reach, foot and sideways checks.
 //      OVER SIMPLE, where Stop TX stands elsewhere (the foot of Simple FT, the top right of Simple's Settings):
 //      the same at 1366×768 at 175 % and at the floor;
+//   6. THE OPEN SPOTTING NETWORK STEP (shell/OsnStep.tsx): a new install meets it ALONE once the walk has
+//      closed, and an install set up under the previous layout meets it as the welcome's FIRST page (in all
+//      nine languages at the floor, and over Simple): inside the window, one dialog, the keyboard on its box,
+//      the box TICKED and reachable with its words at least 24 px tall, Continue on screen at the top, the
+//      middle and the end of the scroll, Stop TX over neither at any scroll, nothing sideways. Its Continue
+//      with the box ticked saves both settings on (and nothing is saved before it); then the welcome goes on
+//      as it was. Its control: an unbreakable line planted in its last paragraph must be seen;
 //   4. SETTINGS FOLDED: reopened (as a station reloads), Settings ▸ Appearance shows the fold note with
 //      Show all reachable and its sections folded to their headings; Show all opens them.
 // THE CONTROL, run at every size: the same pages with a 2400 px unbreakable line planted in an About-you
@@ -237,6 +244,62 @@ const WELCOME = (control) => `(async () => { ${HELPERS}
   }
 })()`
 
+// THE OPEN SPOTTING NETWORK STEP: the welcome's first page, or the whole of it on its own.
+const OSN_STEP = (control) => `(async () => { ${HELPERS}
+  const d = document.querySelector('.ui-dialog.shell-welcome')
+  const step = d?.querySelector('.shell-osn')
+  if (!step) return null
+  if (${control}) plant([...step.querySelectorAll('p')].pop())
+  const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const box = step.querySelector('.shell-osn-join input')
+  const label = step.querySelector('.shell-osn-join')
+  const go = d.querySelector('.shell-welcome-foot .wizard-go')
+  const onScreen = (el) => {
+    const q = el.getBoundingClientRect()
+    if (q.width < 1 || q.height < 1 || q.top < 0 || q.left < 0 || q.bottom > innerHeight || q.right > innerWidth) return false
+    const t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
+    return t != null && (t === el || el.contains(t))
+  }
+  const focus = document.activeElement === box
+  const max = d.scrollHeight - d.clientHeight
+  const footAt = []
+  for (const f of [0, 0.5, 1]) { d.scrollTop = Math.round(f * max); await frame(); footAt.push(go ? onScreen(go) : false) }
+  const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+  const under = new Set()
+  for (let y = 0; ; y += 24) {
+    d.scrollTop = Math.min(y, max); await frame()
+    const mirrors = [...document.querySelectorAll('.stop-layer [data-stop-mirror]')].map((m) => m.getBoundingClientRect()).filter((q) => q.width > 0 && q.height > 0)
+    const area = d.getBoundingClientRect()
+    for (const el of [label, go]) {
+      const q = el.getBoundingClientRect()
+      if (q.bottom <= area.top || q.top >= area.bottom) continue
+      if (mirrors.some((m) => meets(m, q))) under.add(el.textContent.trim())
+    }
+    if (y >= max) break
+  }
+  d.scrollTop = 0; await frame()
+  const r = d.getBoundingClientRect()
+  return {
+    inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+    box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+    dialogs: document.querySelectorAll('.ui-dialog').length,
+    // Alone, the dialog's title is the step's and the page draws no heading of its own.
+    alone: !step.querySelector('#shell-osn-title'),
+    title: d.querySelector('.ui-dialog-title')?.textContent.trim() ?? null,
+    focus,
+    ticked: box?.checked ?? null,
+    go: go?.textContent.trim() ?? null,
+    footAt,
+    under: [...under],
+    holes: /\{\{|\}\}/.test(d.textContent),
+    presses: [[label?.textContent.trim(), reach(box), Math.round(label?.getBoundingClientRect().height ?? 0)], [go?.textContent.trim(), reach(go), Math.round(go?.getBoundingClientRect().height ?? 0)]],
+    dialog: Math.max(wider(d) ?? 0, ...[...d.querySelectorAll('*:not(.sr-only)')].map((e) => (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible' ? e.scrollWidth - e.clientWidth : 0))),
+    page: wider(document.scrollingElement),
+  }
+})()`
+// Its Continue, as the operator presses it (the box left as it is).
+const OSN_CONTINUE = `(() => { const d = document.querySelector('.ui-dialog.shell-welcome'); if (!d?.querySelector('.shell-osn')) return false; d.querySelector('.shell-welcome-foot .wizard-go').click(); return true })()`
+
 // Every scroll position of the Look and feel step, from the top to the end, 4 px at a time: the choices
 // under a Stop TX mirror at any of them. With `control`, the side column's floor is taken away first.
 // The plant is the floor taken away, unless a check names another.
@@ -373,6 +436,24 @@ function welcomeFaults(m, { changed = true } = {}) {
   if (m.page > 0) f.push(`the page scrolls sideways by ${m.page} px`)
   return f
 }
+function osnFaults(m, { alone }) {
+  const f = []
+  if (!m.inside) f.push(`the Open Spotting Network step is not inside the window (${m.box})`)
+  if (m.dialogs !== 1) f.push(`${m.dialogs} dialogs open, not the step alone`)
+  if (m.alone !== alone) f.push(alone ? 'the step came with the rest of the welcome' : 'the step was not the welcome\'s first page')
+  if (!m.focus) f.push('the keyboard is not on the step\'s box')
+  if (m.ticked !== true) f.push('the step\'s box is not ticked as it opens')
+  if (m.holes) f.push('a sentence of the step has an unfilled {{word}}')
+  m.footAt.forEach((on, i) => { if (!on) f.push(`the step\'s Continue is not on screen at the ${['top', 'middle', 'end'][i]} of the scroll`) })
+  for (const [name, on, h] of m.presses) {
+    if (!on) f.push(`"${name}" cannot be reached`)
+    if (h < 24) f.push(`"${name}" is ${h} px tall`)
+  }
+  for (const name of m.under) f.push(`Stop TX lies over "${name}"`)
+  if (m.dialog > 0) f.push(`the step scrolls sideways by ${m.dialog} px`)
+  if (m.page > 0) f.push(`the page scrolls sideways by ${m.page} px`)
+  return f
+}
 function walkFaults(m) {
   const f = []
   if (!m.inside) f.push(`the walk is not inside the window (${m.box})`)
@@ -476,8 +557,12 @@ async function run(size, control) {
       await call('Page.navigate', { url: `${origin}/#operate` })
       await until(`!!document.querySelector('.ui-dialog.shell-welcome')`)
       await sleep(800)
+      // The step leads (it was never answered on this run): its control, then on to the welcome.
+      const osn = await evaluate(OSN_STEP(true))
+      await evaluate(OSN_CONTINUE)
+      await sleep(400)
       const welcome = await evaluate(WELCOME(true))
-      return { about, look, stop, walk, welcome }
+      return { about, look, stop, walk, osn, welcome }
     }
     // The pictures on a dark page, then a pick of each kind, then the pictures again on a light page. It ends
     // on Dark, the theme the rest of this probe is measured in.
@@ -501,6 +586,12 @@ async function run(size, control) {
     const walkWhy = walk ? null : await evaluate(`[...document.querySelectorAll('.ui-dialog')].map((d) => d.className + ': ' + d.textContent.slice(0, 80))`)
     if (walk) await evaluate(`(() => { ${HELPERS} const d = ${dialogNamed('/Your first FT8 contact/')}; buttonNamed(d, /^Got it/)?.click(); return 1 })()`)
     const walkGone = await until(`![...document.querySelectorAll('.ui-dialog')].some((d) => /Your first FT8 contact/.test(d.textContent))`, 20)
+    // The first run ends with the Open Spotting Network step, on its own. Nothing is saved for it until its
+    // Continue; with the box ticked, Continue saves both settings on.
+    const osnAlone = await until(OSN_STEP(false), 40)
+    const osnBefore = await evaluate('JSON.stringify(window.__probeOsn())')
+    if (osnAlone) await evaluate(OSN_CONTINUE)
+    const osnSaved = await until(`(() => { const s = window.__probeOsn(); return s.length && !document.querySelector('.ui-dialog.shell-welcome') ? JSON.stringify(s) : null })()`, 20)
     // A station reopening: the answer is stored, the wizard seen. Settings, Appearance tab.
     await call('Page.navigate', { url: `${origin}/#operate` })
     await until(`document.querySelector('.app') != null && !document.querySelector('.app.loading')`, 100)
@@ -522,6 +613,8 @@ async function run(size, control) {
     await evaluate(UNSEE)
     await call('Page.navigate', { url: `${origin}/#operate` })
     let welcome = (await until(`!!document.querySelector('.ui-dialog.shell-welcome')`, 60)) ? true : null
+    // Answered once (above), the step does not lead the welcome.
+    const osnAgain = welcome ? await evaluate(`!!document.querySelector('.ui-dialog.shell-welcome .shell-osn')`) : null
     let chose = null
     let welcomeAgain = null
     if (welcome) {
@@ -536,7 +629,7 @@ async function run(size, control) {
       await sleep(1200)
       welcomeAgain = await evaluate(`document.querySelectorAll('.ui-dialog').length`)
     }
-    return { about, look, stop, picks, lookLight, backToDark, finish, written, guide, errs, walk, walkWhy, walkGone, fold, foldWhy, opened, welcome, chose, welcomeAgain }
+    return { about, look, stop, picks, lookLight, backToDark, finish, written, guide, errs, walk, walkWhy, walkGone, osnAlone, osnBefore, osnSaved, osnAgain, fold, foldWhy, opened, welcome, chose, welcomeAgain }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -617,7 +710,14 @@ async function localeRun(size, locale, { simple = false, hash = '#operate', cont
       if (await evaluate(`!!document.querySelector('.ui-dialog.shell-welcome')`).catch(() => false)) break
     }
     await sleep(800)
-    return (await evaluate(WELCOME(control))) ?? { error: 'the welcome screen never opened' }
+    // The step leads the welcome here (never answered): measured, then past it, as the operator goes.
+    const osn = await evaluate(OSN_STEP(false))
+    if (osn) {
+      await evaluate(OSN_CONTINUE)
+      await sleep(400)
+    }
+    const welcome = await evaluate(WELCOME(control))
+    return welcome ? { ...welcome, osn } : { error: 'the welcome screen never opened' }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -660,6 +760,11 @@ try {
     if (!r.walk) red.push('the walk did not open after the guide closed')
     else red.push(...walkFaults(r.walk))
     if (!r.walkGone) red.push('Got it did not close the walk')
+    if (!r.osnAlone) red.push('the Open Spotting Network step did not open on its own after the walk')
+    else red.push(...osnFaults(r.osnAlone, { alone: true }))
+    if (r.osnBefore !== '[]') red.push(`something was saved for the step before its Continue: ${r.osnBefore}`)
+    if (r.osnSaved !== JSON.stringify([{ takePart: true, showScores: true }])) red.push(`the step's Continue with the box ticked saved ${r.osnSaved}`)
+    if (r.osnAgain) red.push('the step led the welcome again after it was answered')
     if (!r.fold) red.push('Settings ▸ Appearance showed no fold note')
     else {
       if (r.fold.tab !== 'Appearance') red.push(`the ${r.fold.tab} tab, not Appearance`)
@@ -681,6 +786,7 @@ try {
     const c = await run(size, true)
     const caughtAbout = c.about ? aboutFaults(c.about).filter((s) => s.includes('sideways')) : []
     const caughtWalk = c.walk ? walkFaults(c.walk).filter((s) => s.includes('sideways')) : []
+    const caughtOsn = c.osn ? osnFaults(c.osn, { alone: false }).filter((s) => s.includes('sideways')) : []
     const lookSeen = c.look ? lookFaults(c.look) : []
     const caughtLook = lookSeen.filter((s) => s.includes('sideways'))
     const caughtPaint = lookSeen.filter((s) => s.includes('does not paint'))
@@ -698,7 +804,8 @@ try {
     }
     // (Over Full FT no button's way through the scroll crosses Stop TX on either side: the buttons are at the
     // box's top and at its end, the mirror part way down. The side is tested over Simple's Settings, below.)
-    if (!caughtAbout.length || !caughtWalk.length || !caughtLook.length || !caughtWelcome.length) {
+    console.log(`firstrun-probe: CONTROL ${tag}: osn ${JSON.stringify(caughtOsn)}`)
+    if (!caughtAbout.length || !caughtWalk.length || !caughtLook.length || !caughtWelcome.length || !caughtOsn.length) {
       console.error(`firstrun-probe: CONTROL FAILED at ${tag} — a planted overflow was not seen; the check cannot fail`)
       code = code || 1
     }
@@ -740,6 +847,11 @@ try {
     }
     const red = welcomeFaults(r, { changed: false })
     if (locale !== 'en' && r.start === 'Start operating') red.push('the welcome was drawn in English')
+    if (!r.osn) red.push('the Open Spotting Network step did not lead the welcome')
+    else {
+      red.push(...osnFaults(r.osn, { alone: false }))
+      if (locale !== 'en' && r.osn.go === 'Continue') red.push('the step was drawn in English')
+    }
     if (red.length) {
       console.error(`firstrun-probe: RED at ${tag} — ${red.join('; ')}`)
       code = code || 1
@@ -759,6 +871,8 @@ try {
     }
     const red = welcomeFaults(r)
     if (r.layout !== 'simple') red.push(`the screen under the welcome was ${r.layout}, not Simple`)
+    if (!r.osn) red.push('the Open Spotting Network step did not lead the welcome')
+    else red.push(...osnFaults(r.osn, { alone: false }))
     if (red.length) {
       console.error(`firstrun-probe: RED at ${tag} — ${red.join('; ')}`)
       code = code || 1
@@ -777,7 +891,7 @@ try {
     console.error('firstrun-probe: CONTROL FAILED — Stop TX stood over the Look and feel box at no size, so its floor was never tested')
     code = code || 1
   }
-  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable and Stop TX over nothing pressable at any scroll (over Full, and over Simple on a first run and a re-run from Settings), every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll, Stop TX over no button at any scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
+  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable and Stop TX over nothing pressable at any scroll (over Full, and over Simple on a first run and a re-run from Settings), every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the Open Spotting Network step alone after the walk and as the welcome's first page (in every language and over Simple), ticked, the keyboard on its box, its Continue saving both settings on and nothing before it, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll, Stop TX over no button at any scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

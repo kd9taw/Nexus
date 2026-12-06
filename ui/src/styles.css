@@ -1711,6 +1711,52 @@ button.nb-chip:hover {
   margin-left: var(--space-1);
   line-height: 1.2;
 }
+/* THE OPEN SPOTTING NETWORK'S SCORE CHIP (components/OsnScoreChip.tsx): a quiet outlined number beside
+   the call, in the call's own line; it never sizes the row. Its credit line sits under the pane's list,
+   one line at its own height (the list above keeps the pane's spare height), cut short with the whole
+   text in its title. */
+.osn-chip {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 0 3px;
+  margin-left: var(--space-1);
+  /* One line of its own text and no more, so a row with a chip is exactly as tall as one without. */
+  display: inline-block;
+  line-height: 1;
+  vertical-align: middle;
+  white-space: nowrap;
+  flex: none;
+}
+.osn-credit {
+  flex: none;
+  margin: 2px 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Settings ▸ Open Spotting Network: the outbox, the file as it is, in a box of its own that scrolls. */
+.osn-details > summary {
+  cursor: pointer;
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.osn-outbox {
+  margin: var(--space-1) 0;
+  max-height: 8em;
+  overflow: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  white-space: pre;
+}
 /* Satellite Passes pane. */
 /* ★/All filter chip — the choice is shared with the map + globe satellite
  * layers (ONE surface-scoped key; satChase.ts). Chrome mirrors the band strip's

@@ -3289,6 +3289,42 @@ sections cannot be turned off.*
 
 Turn on **Receive beta (pre-release) updates** to have the updater offer pre-release builds — newer features sooner, but less tested; leave it off to stay on stable releases only.
 
+### Open Spotting Network
+
+The [Open Spotting Network](https://github.com/kd9taw/open-spotting-network) is an open research and data project
+with its roots in amateur radio. It studies propagation, spotting activity and the chance that a
+call to a station ends in a contact, from what operators share. Nexus takes part only with your
+say-so: both switches below are off as Nexus ships, and the one box on the welcome screen (shown
+once, ticked, and untickable) turns both on only if you continue with it ticked. Nothing is asked
+or sent while a contest is running, or until Nexus has your callsign and a four-character locator,
+and only FT8 and FT4 calls are recorded.
+
+- **Share how my calls end** — about once a minute Nexus asks the server for scores, sending your
+  callsign, four-character locator, band and mode and the callsigns you are decoding, and the
+  server keeps its own copy of each reply. Each time you call a station at least twice, Nexus
+  writes one record and sends it later: whom you called and when, the band and mode, your
+  four-character locator, how strongly you last decoded them, how many times you transmitted, who
+  started the contact, the score you had for them and whether you could see it, whether a contact
+  was made within ten minutes and whether it was logged, and the version of Nexus. Records carry
+  your callsign. It also sends your station details from your Station settings (station power, and
+  the antenna of the active station profile with its gain and whether it turns). No audio, no logbook and no finer locator ever leave your computer.
+- **Show scores** — the score, the estimated chance as a percentage that a call ends in a contact,
+  beside FT8 and FT4 stations on the Needed board, the station list and Band Activity, for the band
+  each one is on, with the data's credit line under the list. The scores are still being learned,
+  so for now most stations show none; the server also withholds about half of the scores it has,
+  so that calls with and without a score can be compared, and a withheld score looks exactly like
+  no score. A chip never sorts, filters, alerts or picks a station.
+- **The server** sees your internet address, as any server does, and stores with each record only
+  a scrambled marker of it that is the same for one address on one day.
+- **Last activity**, **Records sent** — what happened last, its time in UTC and on your own clock
+  (for example "Last sent 14:02 UTC · 08:02 local", or "Could not reach the server; trying again in
+  10 minutes"; a lost connection is never a dialog), and how many records the server has accepted.
+- **Waiting to be sent** — the outbox file, `osn-outbox.jsonl` in Nexus's data folder, shown
+  exactly as it is: what you see is what is posted. **Delete unsent records** removes it.
+- **Station details sent** — what is sent about your station, read-only, exactly as it would be
+  sent. It comes from your Station settings, with a link there: the network never asks you for
+  your callsign, locator or anything else Nexus already knows.
+
 ### Start at sign-in
 
 Turn on **Start Nexus when I sign in to this computer** to have Nexus open by itself when you

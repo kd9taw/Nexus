@@ -283,6 +283,7 @@ import { cloudlogLocationMismatch } from '../settings/cloudlogLocation'
 import { SettingsStation } from './SettingsStation'
 import { SettingsClusterNodes } from './SettingsClusterNodes'
 import { SettingsStreetMaps } from './SettingsStreetMaps'
+import { OsnSettingsSection } from './OsnSettings'
 import { Js8ApiSettings } from './Js8ApiSettings'
 import { TciServerSettings, sharePortClash } from './TciServerSettings'
 import { getClusterNodes } from '../api'
@@ -5791,6 +5792,21 @@ export function SettingsPanel({
               </button>
               <span className="settings-hint">{t('settings.betaUpdates.hint')}</span>
             </label>
+          </fieldset>
+          )}
+
+          {/* ---- Open Spotting Network (components/OsnSettings.tsx): both switches are form fields ---- */}
+          {tab === 'app' && (
+          <fieldset className="settings-section" id="settings-open-spotting-network" {...fold('open-spotting-network')}>
+            <legend>{t('osn.settings.legend')}</legend>
+            <OsnSettingsSection
+              onOpenStation={() => setTab('station')}
+              value={form.osn}
+              onChange={(osn) => {
+                markDirty()
+                setForm((prev) => (prev ? { ...prev, osn } : prev))
+              }}
+            />
           </fieldset>
           )}
 

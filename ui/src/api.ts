@@ -4278,6 +4278,27 @@ export async function markSetupWizardSeen(): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('mark_setup_wizard_seen')
 }
 
+/** The Open Spotting Network scores the chips may show, with the credit line. A read: sends nothing. */
+export function getOsnScores(): Promise<import('./types').OsnScores> {
+  return invoke('osn_scores')
+}
+
+/** Settings ▸ Open Spotting Network: the status line, the count of the allowance and the outbox file. */
+export function getOsnView(): Promise<import('./types').OsnView> {
+  return invoke('osn_view')
+}
+
+/** The station details the Open Spotting Network would be sent, read-only, from the Station settings:
+ *  null while nothing would be sent. */
+export function getOsnStationPreview(): Promise<string | null> {
+  return invoke('osn_station_preview')
+}
+
+/** "Delete unsent records": removes the outbox file. Answers as `getOsnView` does. */
+export function deleteOsnUnsent(): Promise<import('./types').OsnView> {
+  return invoke('osn_delete_unsent')
+}
+
 /** Where a (band, mode class) WOULD route right now — the rule editor's "test" affordance.
  * Read-only: it never moves a rig. */
 export async function routePreview(

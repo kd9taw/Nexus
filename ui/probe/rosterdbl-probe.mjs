@@ -15,6 +15,9 @@
 //     pane can be any width its seam gives it; a bar that re-wraps at ONE width is the bug).
 //   THE GESTURE (the action): a real double-click whose two clicks land on different rows, because the grid is moved
 //     down one row between them (a box planted above it), works the station the FIRST click landed on.
+//   THE SCORE CHIPS: with an Open Spotting Network score beside every call, each row keeps its height, each chip is
+//     drawn inside its row, the credit line stands under the grid, and a double-click ON a chip works its row (its
+//     control: a chip planted to swallow its clicks must work nothing).
 //   AFTER THE LINK: a click on a row's ↗ (it opens the station's card, and a gesture begun on it is begun on no row),
 //     the card closed, and 600 ms later a real double-click on another row works that row, once.
 // THE CONTROL, run every time: the Spot button let back to its label's own width must be caught by the bar check at
@@ -253,6 +256,72 @@ for (const s of SIZES) for (const scale of SCALES) {
   } finally {
     await p.close()
   }
+}
+
+// THE SCORE CHIPS (components/OsnScoreChip.tsx): an Open Spotting Network score beside every call, published into
+// the app's own store as the station's answer would be. At the laptop's 175 % and at 1920×1080: every row still one
+// row tall, each chip drawn inside its row and its call's cell, the credit line under the grid, and a real
+// double-click ON a chip works that row's station, once (a chip is information only and takes no press). THE
+// CONTROL: the same double-click with the chip planted to swallow its clicks must work nothing.
+async function chipRun(s, scale, swallow) {
+  const p = await openPage(s, scale)
+  try {
+    const before = await p.evaluate(`(() => { const r = ${ROSTER}; return r ? [...r.querySelectorAll('.or-row[role=row]')].filter((x) => x.querySelector('.or-call')).map((x) => { const e = x.querySelector('.or-call').getBoundingClientRect(), l = x.querySelector('.qrz-link')?.getBoundingClientRect()
+      return { h: Math.round(x.getBoundingClientRect().height), link: !!l && l.width > 0 && l.left >= e.left - 0.5 && l.right <= e.right + 0.5 } }) : null })()`)
+    await p.evaluate(`import('/src/features/osnScores.ts').then((m) => { m.publishOsnScores({ scores: ${JSON.stringify(CALLS.map((call, i) => ({ call, band: '20m', p: (i + 1) / 20, leftS: 600 })))}, attribution: 'Data from PSK Reporter by Philip Gladstone.' }); return 1 })`)
+    await frames(p)
+    if (swallow) await p.evaluate(`(() => { for (const c of document.querySelectorAll('.osn-chip')) for (const t of ['mousedown', 'click', 'dblclick']) c.addEventListener(t, (e) => e.stopPropagation()); return 1 })()`)
+    const m = await p.evaluate(`(() => { const r = ${ROSTER}; if (!r) return null
+      // The station rows (the header row names no station).
+      const rows = [...r.querySelectorAll('.or-row[role=row]')].filter((x) => x.querySelector('.or-call'))
+      const out = rows.map((x) => { const c = x.querySelector('.osn-chip'), cell = x.querySelector('.or-call'), link = x.querySelector('.qrz-link'); const q = x.getBoundingClientRect(), k = c?.getBoundingClientRect(), e = cell?.getBoundingClientRect(), l = link?.getBoundingClientRect()
+        return { call: cell?.firstChild?.textContent ?? '', h: Math.round(q.height), chip: c?.textContent ?? null,
+          // A chip may be cut short by a full cell (a long call at a large scale); the ↗ before it never is.
+          seen: !!k && k.width > 0 && k.right <= e.right + 0.5, inRow: !!k && k.top >= q.top - 0.5 && k.bottom <= q.bottom + 0.5,
+          link: !!l && l.width > 0 && l.left >= e.left - 0.5 && l.right <= e.right + 0.5 } })
+      const credit = r.querySelector('.osn-credit'), g = r.querySelector('.or-grid')
+      const cq = credit?.getBoundingClientRect(), gq = g.getBoundingClientRect(), rq = r.getBoundingClientRect()
+      return { out, credit: credit ? { text: credit.textContent, shown: cq.height > 0 && cq.top >= gq.bottom - 0.5 && cq.bottom <= rq.bottom + 0.5 } : null, grid: Math.round(gq.height) } })()`)
+    const chipAt = await p.evaluate(`(() => { const r = ${ROSTER}; const row = [...r.querySelectorAll('.or-row[role=row]')].find((x) => x.querySelector('.or-call')?.textContent.includes('KM7CAB'))
+      const c = row?.querySelector('.osn-chip'); if (!c) return null; c.scrollIntoView({ block: 'nearest' }); const q = c.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`)
+    let worked = null
+    if (chipAt) {
+      await p.press(chipAt, 1)
+      await sleep(60)
+      await p.press(chipAt, 2)
+      await sleep(250)
+      worked = await p.evaluate('globalThis.__worked()')
+    }
+    return { before, m, chipAt, worked }
+  } finally {
+    await p.close()
+  }
+}
+for (const [s, scale] of [[LAPTOP, '175'], [FHD, 'auto']]) {
+  const r = await chipRun(s, scale, false)
+  const tag = `chips ${s.name} ${scale}`
+  if (!r.m) { red(`${tag}: no roster drawn`); continue }
+  const cut = r.m.out.filter((x) => x.chip && !x.seen).map((x) => x.call)
+  console.log(`${tag}: ${r.m.out.filter((x) => x.chip).length}/${r.m.out.length} chips (cut short by a full cell: ${JSON.stringify(cut)}), rows ${JSON.stringify([...new Set(r.m.out.map((x) => x.h))])} px (before ${JSON.stringify([...new Set((r.before ?? []).map((x) => x.h))])}), credit ${JSON.stringify(r.m.credit)}, grid ${r.m.grid} px; a double-click on KM7CAB's chip worked ${JSON.stringify(r.worked)}`)
+  if (r.m.out.length !== CALLS.length) red(`${tag}: ${r.m.out.length} station rows, not ${CALLS.length}`)
+  r.m.out.forEach((x, i) => {
+    if (!x.chip) red(`${tag}: no chip beside ${x.call}`)
+    else if (!x.inRow) red(`${tag}: the chip beside ${x.call} reaches outside its row`)
+    if (r.before?.[i]?.link && !x.link) red(`${tag}: the chip pushed ${x.call}'s ↗ out of its cell`)
+  })
+  if (cut.length > 2) red(`${tag}: chips cut short on ${cut.length} rows (${cut.join(', ')}), not just the long calls`)
+  const tall = r.m.out.filter((x, i) => r.before && x.h !== r.before[i]?.h)
+  if (tall.length) red(`${tag}: a chip changed the height of ${tall.map((x) => x.call).join(', ')}`)
+  if (!r.m.credit?.shown) red(`${tag}: the credit line is not drawn under the grid (${JSON.stringify(r.m.credit)})`)
+  if (r.m.grid < 40) red(`${tag}: the grid is ${r.m.grid} px tall under the credit line`)
+  if (!r.chipAt) red(`${tag}: no chip on KM7CAB to press`)
+  else if (JSON.stringify(r.worked) !== '["KM7CAB"]') red(`${tag}: a double-click on KM7CAB's chip worked ${JSON.stringify(r.worked)}`)
+}
+{
+  const c = await chipRun(FHD, 'auto', true)
+  const ok = c.chipAt && Array.isArray(c.worked) && c.worked.length === 0
+  console.log(`CONTROL — a chip that swallows its clicks: ${ok ? 'caught (the double-click worked nothing)' : `NOT caught (${JSON.stringify(c.worked)})`}`)
+  if (!ok) red('CONTROL: a chip planted to swallow its clicks still worked the row — the chip press check cannot fail')
 }
 
 // THE CONTROL: Spot back to its label's own width must re-wrap the bar at some width.

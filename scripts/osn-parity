@@ -1,0 +1,182 @@
+#!/usr/bin/env node
+// scripts/osn-parity — what changed in the Open Spotting Network client contract since Nexus
+// last followed it.
+//
+// Nexus talks to the OSN trial server (crates/tempo-app/src/osn.rs). What it may send is decided
+// in another repository, which moves on its own. Nexus pins that contract twice:
+//
+//   - the shared rules crate, osn-outcome, by commit (`rev`) in crates/tempo-app/Cargo.toml;
+//   - everything else (routes, fields, limits, the reference client's pacing) by
+//     crates/tempo-app/tests/fixtures/osn/contract.json, written from the OSN repository at the
+//     commit it records (`osnCommit`) and held by the contract tests in crates/tempo-app/src/osn/.
+//
+// This clones the OSN repository and reports, part by part, what changed between those pins and
+// a newer commit (the newest by default):
+//
+//   server routes and checks           src/index.ts, src/intake.ts, src/outcomes.ts
+//   reference client requests, pacing  companion/src-tauri/src/{core,score,outbox,settings,http}.rs
+//   consent text                       companion/ui/index.html
+//   shared rules crate                 crates/osn-outcome/
+//
+// A part counts as changed when any byte of its files did, comments included: the call on whether
+// a change matters to Nexus is a person's, so nothing is filtered out here. To follow a change,
+// see the module header of crates/tempo-app/src/osn.rs.
+//
+// Where Nexus differs from the reference client on purpose, the fixture lists it under
+// `knownDifferences`; every run prints that list, and none of it is drift. (When the reference
+// client changes to match, its files change, which IS reported, and the entry comes out.)
+//
+// Usage:
+//   scripts/osn-parity                     the newest commit against the pins
+//   scripts/osn-parity --to <commit>       a given commit instead
+//   scripts/osn-parity --diff              also print each changed part's full diff
+//   scripts/osn-parity --from <commit>     compare from <commit> instead of both pins
+//   scripts/osn-parity --repo <url|path>   another clone of the repository (default: the public one)
+//   scripts/osn-parity --root <path>       the Nexus checkout whose pins are read (default: this one)
+//
+// Exit: 0 no part changed · 1 contract drift (a part changed) · 2 usage, or the repository or a
+// pinned commit could not be read. A failed read is never reported as "no drift".
+
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { scratchDir } from './scratch-dir.mjs'
+
+const HERE = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const PUBLIC_REPO = 'https://github.com/kd9taw/open-spotting-network'
+const FIXTURE = 'crates/tempo-app/tests/fixtures/osn/contract.json'
+const CARGO = 'crates/tempo-app/Cargo.toml'
+
+/** The parts of the contract, the files that make each, and which pin each is read from. */
+export const PARTS = [
+  { name: 'server routes and checks', pin: 'fixture', paths: ['src/index.ts', 'src/intake.ts', 'src/outcomes.ts'] },
+  {
+    name: "reference client's requests and pacing",
+    pin: 'fixture',
+    paths: ['core', 'score', 'outbox', 'settings', 'http'].map((f) => `companion/src-tauri/src/${f}.rs`),
+  },
+  { name: 'consent text', pin: 'fixture', paths: ['companion/ui/index.html'] },
+  { name: 'shared rules crate (osn-outcome)', pin: 'crate', paths: ['crates/osn-outcome'] },
+]
+
+class Usage extends Error {}
+
+function parseArgs(argv) {
+  const opts = { repo: process.env.NEXUS_OSN_REPO || PUBLIC_REPO, root: HERE, diff: false }
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    const value = () => {
+      const v = argv[++i]
+      if (v === undefined || v.startsWith('--')) throw new Usage(`${a} needs a value`)
+      return v
+    }
+    if (a === '--to') opts.to = value()
+    else if (a === '--from') opts.from = value()
+    else if (a === '--repo') opts.repo = value()
+    else if (a === '--root') opts.root = resolve(value())
+    else if (a === '--diff') opts.diff = true
+    else if (a === '--help' || a === '-h') throw new Usage('')
+    else throw new Usage(`unknown argument ${a}`)
+  }
+  return opts
+}
+
+/** The two pins, read from the Nexus checkout at `root`, and the known differences. */
+export function readPins(root) {
+  const json = JSON.parse(readFileSync(resolve(root, FIXTURE), 'utf8'))
+  const fixture = json.osnCommit
+  const cargo = readFileSync(resolve(root, CARGO), 'utf8')
+  const line = cargo.split('\n').find((l) => /^\s*osn-outcome\s*=/.test(l))
+  const crate = line && /\brev\s*=\s*"([0-9a-f]+)"/.exec(line)?.[1]
+  if (!/^[0-9a-f]{40}$/.test(fixture ?? '')) throw new Usage(`${FIXTURE} has no full osnCommit`)
+  if (!crate) throw new Usage(`${CARGO} pins osn-outcome by no rev`)
+  const known = Array.isArray(json.knownDifferences) ? json.knownDifferences : []
+  return { fixture, crate, known }
+}
+
+function git(dir, ...args) {
+  return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+}
+
+function resolveCommit(dir, ref, what) {
+  try {
+    return git(dir, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`).trim()
+  } catch {
+    throw new Usage(`${what} ${ref} is not a commit in the OSN repository`)
+  }
+}
+
+function main() {
+  let opts
+  try {
+    opts = parseArgs(process.argv.slice(2))
+  } catch (e) {
+    if (e.message) console.error(`osn-parity: ${e.message}`)
+    console.error('usage: scripts/osn-parity [--to <commit>] [--from <commit>] [--diff] [--repo <url|path>] [--root <path>]')
+    return 2
+  }
+  try {
+    const pins = readPins(opts.root)
+    const clone = resolve(scratchDir('osn-parity-'), 'osn')
+    try {
+      execFileSync('git', ['clone', '--quiet', '--no-checkout', opts.repo, clone], { stdio: ['ignore', 'ignore', 'pipe'] })
+    } catch (e) {
+      throw new Usage(`the OSN repository could not be cloned from ${opts.repo}: ${String(e.stderr || e.message).trim()}`)
+    }
+    const to = resolveCommit(clone, opts.to ?? 'HEAD', 'the commit to compare to,')
+    const subject = git(clone, 'log', '-1', '--format=%s (%cs)', to).trim()
+    console.log(`OSN repository: ${opts.repo}`)
+    console.log(`compared to:    ${to.slice(0, 12)}  ${subject}`)
+    console.log(
+      opts.from
+        ? `compared from:  ${opts.from} (every part)`
+        : `pins:           contract fixture ${pins.fixture.slice(0, 12)}, osn-outcome crate ${pins.crate.slice(0, 12)}`,
+    )
+    console.log('')
+    const changed = []
+    for (const part of PARTS) {
+      const fromRef = opts.from ?? pins[part.pin]
+      const from = resolveCommit(clone, fromRef, part.pin === 'crate' && !opts.from ? 'the osn-outcome pin' : 'the recorded commit')
+      try {
+        git(clone, 'merge-base', '--is-ancestor', from, to)
+      } catch {
+        throw new Usage(`${from.slice(0, 12)} is not an ancestor of ${to.slice(0, 12)}: compare to a newer commit`)
+      }
+      const stat = git(clone, 'diff', '--stat', from, to, '--', ...part.paths).trimEnd()
+      if (!stat) {
+        console.log(`ok     ${part.name} (unchanged since ${from.slice(0, 12)})`)
+        continue
+      }
+      changed.push(part.name)
+      console.log(`DRIFT  ${part.name} (changed since ${from.slice(0, 12)})`)
+      const log = git(clone, 'log', '--format=%h %s', `${from}..${to}`, '--', ...part.paths).trimEnd()
+      for (const l of log.split('\n')) console.log(`         commit ${l}`)
+      for (const l of stat.split('\n')) console.log(`        ${l}`)
+      if (opts.diff) console.log(git(clone, 'diff', from, to, '--', ...part.paths))
+    }
+    console.log('')
+    if (pins.known.length) {
+      console.log('Known, intended differences from the reference client (not drift):')
+      for (const d of pins.known) {
+        console.log(`  - ${d.what}: companion ${d.companion}; Nexus ${d.nexus}.`)
+        if (d.why) console.log(`    why: ${d.why}`)
+      }
+      console.log('')
+    }
+    if (!changed.length) {
+      console.log('No contract drift: every part is as Nexus last followed it.')
+      return 0
+    }
+    console.log(`Contract drift in ${changed.length} of ${PARTS.length} parts: ${changed.join('; ')}.`)
+    console.log('Read each change (--diff), follow it in Nexus where it must, then move the pins as')
+    console.log('the module header of crates/tempo-app/src/osn.rs says. Until then this exits 1.')
+    return 1
+  } catch (e) {
+    if (!(e instanceof Usage)) throw e
+    console.error(`osn-parity: ${e.message}`)
+    return 2
+  }
+}
+
+process.exitCode = main()
