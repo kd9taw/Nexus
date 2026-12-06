@@ -1474,6 +1474,7 @@ fn a_save_from_afar_keeps_the_shacks_osn_switches() {
             osn: OsnSettings {
                 take_part: shack_take,
                 show_scores: shack_show,
+                consented: shack_take,
             },
             ..Default::default()
         };
@@ -1481,6 +1482,7 @@ fn a_save_from_afar_keeps_the_shacks_osn_switches() {
             let asked = OsnSettings {
                 take_part,
                 show_scores,
+                consented: !shack_take,
             };
             let mut save = shack.clone();
             save.osn = asked;

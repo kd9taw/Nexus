@@ -183,7 +183,7 @@ describe('the first-run experience question in the app', () => {
     expect(calls(setSettings).some(([s]) => (s as { osn?: unknown }).osn != null)).toBe(false)
     fireEvent.click(within(step).getByRole('button', { name: EN['osn.step.continue'] }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await waitFor(() => expect((calls(setSettings)[calls(setSettings).length - 1]?.[0] as { osn?: unknown }).osn).toEqual({ takePart: true, showScores: true }))
+    await waitFor(() => expect((calls(setSettings)[calls(setSettings).length - 1]?.[0] as { osn?: unknown }).osn).toEqual({ takePart: true, showScores: true, consented: true }))
     // Done is recorded in the settings file, its one writer.
     expect(calls(markSetupWizardSeen).length).toBe(1)
   })
@@ -215,6 +215,24 @@ describe('the first-run experience question in the app', () => {
     // Closed without Continue: nothing turned on, and it is not asked again.
     expect(calls(setSettings).some(([s]) => (s as { osn?: { takePart?: boolean } }).osn?.takePart === true)).toBe(false)
     expect(localStorage.getItem('nexus.shell.osnSeen')).toBe('1')
+  })
+
+  it('a station whose network switches are on from before the consent screen is asked once more; a no turns both off', async () => {
+    settingsAnswer = { ...defaultSettings, setupWizardSeen: true, mycall: 'KD9TAW', mygrid: 'EN52', osn: { takePart: true, showScores: true } }
+    localStorage.setItem('nexus.features.wizardSeen', '1')
+    localStorage.setItem('nexus.shell.welcomeSeen', '1')
+    localStorage.setItem('nexus.shell.movedSeen', '1')
+    localStorage.setItem('nexus.shell.lookSeen', '1')
+    // Answered in a 1.26 beta, before the step showed what is sent.
+    localStorage.setItem('nexus.shell.osnSeen', '1')
+    await mount()
+    const step = await screen.findByRole('dialog', { name: EN['osn.step.title'] })
+    expect(within(step).getByText(EN['osn.consent.address'])).toBeTruthy()
+    fireEvent.keyDown(step, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: EN['osn.step.title'] })).toBeNull())
+    await waitFor(() =>
+      expect((calls(setSettings)[calls(setSettings).length - 1]?.[0] as { osn?: unknown }).osn).toEqual({ takePart: false, showScores: false, consented: false }),
+    )
   })
 
   it('skipping on a new install records the wizard as done, and answers nothing', async () => {

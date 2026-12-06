@@ -4833,6 +4833,13 @@ pub struct OsnSettings {
     pub take_part: bool,
     /// "Show scores": ask the server for scores, and show those the server says to show.
     pub show_scores: bool,
+    /// ⛔ The operator turned the network on from a screen that shows what is sent: the welcome's
+    /// step, answered with its box ticked, or a switch turned on in Settings ▸ App ▸ Open Spotting
+    /// Network. Set by those two screens alone, and never put back to false by them. Until it is
+    /// true, both switches are off whatever the file says ([`Settings::osn_switches`]), so a file,
+    /// an import or a profile that carries them on sends nothing before the operator has seen
+    /// what is sent.
+    pub consented: bool,
 }
 
 /// The JTDX-style decoder's knobs, as Custom keeps them ([`modes::JtdxKnobs`], with serde).
@@ -8138,11 +8145,13 @@ impl Settings {
     /// ([`Self::fd_active`]), while a contest session is running (`contest_session`, the
     /// engine's to say: every contest, Field Day or not, runs as one), and while an Unassisted
     /// entry is declared. Both are off as well until Nexus has a valid callsign and a locator of
-    /// at least four characters, since a request names both and a record carries both.
+    /// at least four characters, since a request names both and a record carries both, and ⛔ until
+    /// the operator turned the network on from a screen that shows what is sent
+    /// ([`OsnSettings::consented`]): nothing leaves before that, whatever the switches say.
     pub fn osn_switches(&self, contest_session: bool) -> crate::osn::Switches {
         let identified = crate::osn::my_identity(&self.mycall, &self.mygrid).is_some();
         let contest = self.fd_active || contest_session || self.unassisted_mode;
-        let allowed = identified && !contest;
+        let allowed = identified && !contest && self.osn.consented;
         crate::osn::Switches {
             take_part: allowed && self.osn.take_part,
             show_scores: allowed && self.osn.show_scores,

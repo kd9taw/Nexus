@@ -1,10 +1,12 @@
 // THE OPEN SPOTTING NETWORK STEP'S PAGE — what the network is, what it gives the operator, what taking
-// part sends, the one box that says yes or no to both settings (osnRule.ts has the rule; Welcome.tsx
-// draws it in its dialog), and a link to the network's own page for anyone who wants to go deeper.
+// part sends, and the one box that says yes or no to both settings (osnRule.ts has the rule; Welcome.tsx
+// draws it in its dialog).
 //
-// Kept short on purpose: what it is, what it gives you and what it sends, a sentence each. The full
-// account (how often, every field of a record, the withheld scores, the internet address) is in
-// Settings ▸ App ▸ Open Spotting Network, which this page names.
+// ⛔ WHAT TAKING PART SENDS IS SHOWN BEFORE ANYTHING IS SENT: the seven points the network's guide for
+// every program requires (`OsnConsentPoints`, drawn here and in Settings ▸ App ▸ Open Spotting Network,
+// the two screens that turn the network on). None may be left out: what a record carries, what goes
+// once a minute, that the server sees the internet address, what is not sent, how to stop, the link to
+// the full account, and how to have records removed.
 //
 // The box is ticked as the page opens: unticking it is one click on the box or its words, as easy as the
 // Continue in the foot. Nothing here writes anything: the dialog's Continue answers, and only a Continue
@@ -12,9 +14,38 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { t } from '../i18n'
 
-/** The network's own page: what it is and how it works, at length. Opened in the system browser (the
- *  app-wide `_blank` interceptor, externalLinks.ts) or, on the Remote page, in a new tab. */
-export const OSN_LEARN_MORE_URL = 'https://openspotting.org'
+/** The network's own account of what is sent and kept, and how to have it removed: the one page the
+ *  consent points link to. Opened in the system browser (the app-wide `_blank` interceptor,
+ *  externalLinks.ts) or, on the Remote page, in a new tab. */
+export const OSN_YOUR_DATA_URL = 'https://openspotting.org/your-data'
+/** That address as the link shows it: a technical token, the same in every language. */
+export const OSN_YOUR_DATA_SHOWN = 'openspotting.org/your-data'
+
+/** The seven points the operator is shown before anything is sent, on either screen that turns the
+ *  network on. `on` says where the switches are, in that screen's own words (point 5). */
+export function OsnConsentPoints({ on }: { on: 'step' | 'settings' }) {
+  return (
+    <div className="osn-consent">
+      <p className="osn-consent-h">
+        <strong>{t('osn.consent.heading')}</strong>
+      </p>
+      <ul>
+        <li>{t('osn.consent.records')}</li>
+        <li>{t('osn.consent.scores')}</li>
+        <li>{t('osn.consent.address')}</li>
+        <li>{t('osn.consent.notSent')}</li>
+        <li>{on === 'step' ? t('osn.consent.stop.step') : t('osn.consent.stop.settings')}</li>
+        <li>
+          {t('osn.consent.full')}{' '}
+          <a href={OSN_YOUR_DATA_URL} target="_blank" rel="noreferrer">
+            {OSN_YOUR_DATA_SHOWN}
+          </a>
+        </li>
+        <li>{t('osn.consent.removal')}</li>
+      </ul>
+    </div>
+  )
+}
 
 interface Props {
   join: boolean
@@ -54,17 +85,11 @@ export function OsnStepPage({ join, onJoin, titled }: Props) {
       {/* On its own, the dialog's description says this. */}
       {titled && <p>{t('osn.step.what')}</p>}
       <p>{t('osn.step.scores')}</p>
-      <p>{t('osn.step.sent')}</p>
+      <OsnConsentPoints on="step" />
       <label className="shell-osn-join">
         <input ref={first} type="checkbox" checked={join} onChange={(e) => onJoin(e.target.checked)} />
         <strong>{t('osn.step.join')}</strong>
       </label>
-      <p className="shell-osn-change">{t('osn.step.change')}</p>
-      <p className="shell-osn-more">
-        <a href={OSN_LEARN_MORE_URL} target="_blank" rel="noreferrer">
-          {t('osn.step.learnMore')}
-        </a>
-      </p>
     </section>
   )
 }

@@ -12393,6 +12393,7 @@
     {"section":"settings","state":"capable › tab: App","role":"link","name":"Shared station log","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: App","role":"link","name":"Start at sign-in","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: App","role":"link","name":"System","shortcut":"","count":1},
+    {"section":"settings","state":"capable › tab: App","role":"link","name":"openspotting.org/your-data","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: App","role":"switch","name":"Disable APRS","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: App","role":"switch","name":"Disable Achievements","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: App","role":"switch","name":"Disable Awards","shortcut":"","count":1},

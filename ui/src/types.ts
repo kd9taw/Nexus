@@ -6830,6 +6830,10 @@ export interface OsnSettings {
   takePart: boolean
   /** "Show scores": ask for scores, and show those the server says to show. */
   showScores: boolean
+  /** The operator turned the network on from a screen that shows what is sent (the welcome's step, or
+   *  a switch in Settings ▸ App ▸ Open Spotting Network). Until then the station sends nothing. Absent
+   *  in a file from before it existed: read as not given. */
+  consented?: boolean
 }
 
 /** One score the operator may see (`osn_scores`): the station's base callsign, the band, the score
