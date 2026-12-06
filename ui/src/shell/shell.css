@@ -1044,6 +1044,12 @@
 .shell-osn p.shell-osn-change {
   color: var(--text-dim);
 }
+/* The link to the network's own page: at least 24 px to hit in window px, as the welcome's links are. */
+.shell-osn-more a {
+  display: inline-flex;
+  align-items: center;
+  min-height: calc(24px / var(--ui-zoom, 1));
+}
 /* A sentence and the buttons that answer it. THE BUTTONS ARE ONE COLUMN, on the right. */
 .shell-welcome-line {
   display: flex;

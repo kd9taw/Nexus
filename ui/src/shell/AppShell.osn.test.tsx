@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { EN } from '../i18n'
 import { OSN_JOIN, markOsnSeen, osnIdentified, readOsnSeen, shouldOfferOsnStep } from './osnRule'
+import { OSN_LEARN_MORE_URL } from './OsnStep'
 
 interface Chrome {
   mode: string
@@ -288,5 +289,44 @@ describe('from Help', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'help-welcome' })))
     expect(welcome()).not.toBeNull()
     expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+})
+
+describe('the page: short, the value first, and a way to read more', () => {
+  const learnMore = () => screen.getByRole('link', { name: EN['osn.step.learnMore'] }) as HTMLAnchorElement
+
+  it('says what it is, what it gives, what it sends, then the box, the way out, and the link, in that order', () => {
+    upgrader()
+    render(shell())
+    const page = (welcome() as HTMLElement).querySelector('.shell-osn') as HTMLElement
+    const words = [EN['osn.step.what'], EN['osn.step.scores'], EN['osn.step.sent'], EN['osn.step.join'], EN['osn.step.change'], EN['osn.step.learnMore']]
+    const text = page.textContent ?? ''
+    const at = words.map((w) => text.indexOf(w))
+    expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true)
+    expect([...at].sort((a, b) => a - b)).toEqual(at)
+    // The long account stays in Settings: nothing more than these six lines and the heading.
+    expect(text).toBe(EN['osn.step.title'] + words.join(''))
+  })
+
+  it('on its own, the dialog says what it is, and the page carries the same link', () => {
+    betaUser()
+    render(shell())
+    expect(screen.getByText(EN['osn.step.what'])).toBeTruthy()
+    expect(learnMore().getAttribute('href')).toBe(OSN_LEARN_MORE_URL)
+  })
+
+  it('links to the network\'s own page in a browser, and following it answers nothing', () => {
+    upgrader()
+    render(shell())
+    const a = learnMore()
+    expect(OSN_LEARN_MORE_URL).toBe('https://openspotting.org')
+    // `_blank` is what routes it to the system browser in the app (externalLinks.ts) and to a new tab
+    // on the Remote page.
+    expect([a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel')]).toEqual([OSN_LEARN_MORE_URL, '_blank', 'noreferrer'])
+    fireEvent.click(a)
+    expect(welcome()).not.toBeNull()
+    expect(box().checked).toBe(true)
+    expect(join).not.toHaveBeenCalled()
+    expect(readOsnSeen()).toBe(false)
   })
 })

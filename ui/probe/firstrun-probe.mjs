@@ -29,8 +29,8 @@
 //   6. THE OPEN SPOTTING NETWORK STEP (shell/OsnStep.tsx): a new install meets it ALONE once the walk has
 //      closed, and an install set up under the previous layout meets it as the welcome's FIRST page (in all
 //      nine languages at the floor, and over Simple): inside the window, one dialog, the keyboard on its box,
-//      the box TICKED and reachable with its words at least 24 px tall, Continue on screen at the top, the
-//      middle and the end of the scroll, nothing sideways. Its Continue with the box ticked saves both
+//      the box TICKED and reachable with its words at least 24 px tall, its learn-more link the same,
+//      Continue on screen at the top, the middle and the end of the scroll, nothing sideways. Its Continue with the box ticked saves both
 //      settings on (and nothing is saved before it); then the welcome goes on as it was. Its control: an
 //      unbreakable line planted in its last paragraph must be seen.
 //   (No check here holds anything about Stop TX under these dialogs: a dialog covers what is under it, Stop TX
@@ -219,6 +219,7 @@ const OSN_STEP = (control) => `(async () => { ${HELPERS}
   const box = step.querySelector('.shell-osn-join input')
   const label = step.querySelector('.shell-osn-join')
   const go = d.querySelector('.shell-welcome-foot .wizard-go')
+  const more = step.querySelector('.shell-osn-more a')
   const onScreen = (el) => {
     const q = el.getBoundingClientRect()
     if (q.width < 1 || q.height < 1 || q.top < 0 || q.left < 0 || q.bottom > innerHeight || q.right > innerWidth) return false
@@ -243,7 +244,7 @@ const OSN_STEP = (control) => `(async () => { ${HELPERS}
     go: go?.textContent.trim() ?? null,
     footAt,
     holes: /\{\{|\}\}/.test(d.textContent),
-    presses: [[label?.textContent.trim(), reach(box), Math.round(label?.getBoundingClientRect().height ?? 0)], [go?.textContent.trim(), reach(go), Math.round(go?.getBoundingClientRect().height ?? 0)]],
+    presses: [[label?.textContent.trim(), reach(box), Math.round(label?.getBoundingClientRect().height ?? 0)], [go?.textContent.trim(), reach(go), Math.round(go?.getBoundingClientRect().height ?? 0)], [more?.textContent.trim(), reach(more), Math.round(more?.getBoundingClientRect().height ?? 0)]],
     dialog: Math.max(wider(d) ?? 0, ...[...d.querySelectorAll('*:not(.sr-only)')].map((e) => (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible' ? e.scrollWidth - e.clientWidth : 0))),
     page: wider(document.scrollingElement),
   }

@@ -3291,8 +3291,8 @@ Turn on **Receive beta (pre-release) updates** to have the updater offer pre-rel
 
 ### Open Spotting Network
 
-The [Open Spotting Network](https://github.com/kd9taw/open-spotting-network) is an open research and data project
-with its roots in amateur radio. It studies propagation, spotting activity and the chance that a
+The [Open Spotting Network](https://github.com/kd9taw/open-spotting-network) is an open amateur radio research and
+data project. It studies propagation, spotting activity and the chance that a
 call to a station ends in a contact, from what operators share. Nexus takes part only with your
 say-so: both switches below are off as Nexus ships, and the one box on the welcome screen (shown
 once, ticked, and untickable) turns both on only if you continue with it ticked. Nothing is asked

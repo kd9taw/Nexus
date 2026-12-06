@@ -166,8 +166,8 @@ Network below if you take part.
 
 ### What is the Open Spotting Network, and what does it send?
 
-The [Open Spotting Network](https://github.com/kd9taw/open-spotting-network) is an open research
-and data project with its roots in amateur radio. It studies propagation, spotting activity and
+The [Open Spotting Network](https://github.com/kd9taw/open-spotting-network) is an open amateur
+radio research and data project. It studies propagation, spotting activity and
 the chance that a call to a station ends in a contact. Nexus can take part, and **taking part is
 on by default from the welcome screen**: Nexus shows one box, "Take part in the Open Spotting
 Network", ticked, and both of its settings go on only if you continue with it ticked. Untick it to

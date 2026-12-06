@@ -135,7 +135,7 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
         onClose()
       }}
       title={osn === 'only' ? t('osn.step.title') : t('frame.welcome.title')}
-      description={osn === 'only' ? t('osn.intro') : intro}
+      description={osn === 'only' ? t('osn.step.what') : intro}
       className="shell-welcome"
       onCloseAutoFocus={returnFocus}
     >
