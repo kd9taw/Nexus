@@ -138,9 +138,14 @@ const RESULT = `(() => { ${HELPERS}
 
 // The Open Spotting Network step a new install meets by itself once the wizard has closed (shell/osnRule.ts),
 // found by its section, never by its words: on screen, inside the window, its box ticked as it opens.
+// Taken only once the dialog ANSWERS THE KEYBOARD, which is a render after it is first drawn: the dialog
+// library counts a dialog as the top layer in an effect, then draws its box again with pointer-events
+// `auto`, and an Escape before that reaches no layer and is dropped. Measured: an Escape sent the instant
+// the section appears leaves the step open; one sent the instant the box reads `auto` closes it. A slow
+// frame (CI's 4K at 200 %) let the walk's Escape land in that gap, and the step stayed over Settings.
 const OSN = `(() => { ${HELPERS}
   const d = [...document.querySelectorAll('.ui-dialog')].find((x) => x.querySelector('.shell-osn'))
-  if (!d) return null
+  if (!d || d.style.pointerEvents !== 'auto') return null
   return { inside: inside(d), ticked: d.querySelector('.shell-osn input[type=checkbox]')?.checked ?? null, sideways: sideways(d) }
 })()`
 
@@ -263,8 +268,10 @@ async function run(size, theme, control) {
       for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
     }
     const settings = await until(SETTINGS)
+    // Told apart in the red line: the step still standing is not the same fault as Settings not opening.
+    const osnStayed = !settings && (await evaluate(`!!document.querySelector('.ui-dialog .shell-osn')`))
     const calls = await evaluate(`[...window.__probeCalls(), ...(window.__probeAny ?? [])]`)
-    return { painted, about, rig, setup, log, tested, preview, result, osn, settings, calls }
+    return { painted, about, rig, setup, log, tested, preview, result, osn, osnStayed, settings, calls }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
@@ -312,7 +319,8 @@ try {
       if (!r.result?.on || !/Imported 3/.test(r.result?.text ?? '')) red.push(`the result line: ${JSON.stringify(r.result)}`)
       faults(tag, r.osn, red, 'the Open Spotting Network step after Finish')
       if (r.osn && r.osn.ticked !== true) red.push('the Open Spotting Network step: its box is not ticked as it opens')
-      if (!r.settings?.on) red.push('Settings ▸ Confirmations did not open after Finish (and the network step closed)')
+      if (r.osnStayed) red.push('the Open Spotting Network step did not close on Escape')
+      else if (!r.settings?.on) red.push('Settings ▸ Confirmations did not open after Finish (and the network step closed)')
       const sent = (r.calls ?? []).filter((c) => SENDS.test(c))
       if (sent.length) red.push(`uploaded or stored a login: ${sent.join(', ')}`)
       if (!(r.calls ?? []).includes('importLog') || !(r.calls ?? []).includes('qrzTestConnection')) red.push(`the calls seen: ${JSON.stringify(r.calls)}`)
