@@ -53,15 +53,19 @@
 // AND THE HEADER-CHANGE GUARD (FT at 100 % and fit, the smallest window (1366×768 at 175 %) and 1366×768, en/ru, CAT lost and the alarms): Stop TX stands
 // where a fresh layout (the window resized away and back) puts it, so the waterfall's divider re-fit to the header.
 //
-// AND THE STOP LAYER (a modal open): one real click at Stop TX on FT's parked line, and at Stop TX and SSTV's own Stop in its
-// squeezed bar while sending, stops exactly once.
+// AND A MODAL OVER FT'S PARKED LINE: nothing is drawn through it (the operator's ruling), so a real click at Stop TX's
+// place under it stops nothing, and with the modal gone the same click stops exactly once.
+//
+// AND SSTV'S SQUEEZED BAR (SSTV sending under an alarm, at a size searched for where the bar squeezes, nothing open): one
+// real click at the TX strip's Stop TX and one at the bar's own Stop each stop exactly once.
 //
 // THE CONTROLS, run every time: a planted box over Stop TX on FT at 900×600 / 100 % must be caught, and so must, for the
 // Tab walk and the reveal: the frame's scroll padding taken away on FT at 1366×768 at the OS's 175 % (a Tab stop behind
 // the parked line), a control planted below the window there (focused outside it), a reveal stopped short of a button there
 // (not revealed), on CW at 1366×768 a button held behind the whole dock and one drawn into the TX
-// strip's own place, and on CW at 1366×768 at the OS's 175 % a box that covers Stop TX once the frame has scrolled and a
-// box round the frame made the scroller in its place. If one is not, its check cannot fail and the probe says so instead
+// strip's own place, on CW at 1366×768 at the OS's 175 % a box that covers Stop TX once the frame has scrolled and a
+// box round the frame made the scroller in its place, a modal letting the press through to FT's Stop TX, and a box
+// planted over SSTV's own Stop in its squeezed bar. If one is not, its check cannot fail and the probe says so instead
 // of passing.
 //
 // SCOPE. The default is the CI matrix below. STOPVIS_FULL=1 runs every size × scale × language; STOPVIS_VIEWS,
@@ -147,7 +151,7 @@ export function subscribeSnapshot(fn: any): () => void { __subs.push(fn); queueM
     'export async function getJttyState(): Promise<any> { return { ...jtty, ...(globalThis as any).__jttyOver, ...(globalThis as any).__modeOver?.jtty } }')
 // APRS reads its station list and health on mount: the APRS map probe's answers (a small local net), appended as it does.
 stubPatched += '\n' + (await readFile(join(UI, 'probe', 'aprsmap-api.ts'), 'utf8'))
-// The stops are COUNTED, for the modal check and the no-prompt rows: Stop TX's halt and SSTV's own Stop.
+// The stops are COUNTED, for the modal check, the squeezed-bar clicks and the no-prompt rows: Stop TX's halt and SSTV's own Stop.
 stubPatched += "\nlet __halts = 0, __sstvStops = 0\n;(globalThis as any).__probeStops = () => ({ halts: __halts, sstv: __sstvStops })\nexport async function haltTx(): Promise<any> { __halts += 1; return snapshot }\nexport async function sstvStop(): Promise<any> { __sstvStops += 1; return sstv }\n"
 // An FT contact in progress has the recall card look its partner up; the generated `{}` answers crash it.
 stubPatched += "\nexport async function resolveEntity(): Promise<any> { return 'United States' }\nexport async function qrzLookup(): Promise<any> { return null }\n"
@@ -732,6 +736,78 @@ if (process.env.STOPVIS_MODAL !== '0' && wantViews.includes('FT')) {
   for (const r of modalReds) console.log('RED ' + r)
 }
 
+// SSTV'S OWN STOP IN ITS SQUEEZED BAR, CLICKED. While SSTV sends under an alarm the shell is at its shortest and the
+// Send/Stop bar squeezes (`data-squeeze='on'`, its own scroll). Where it does, with nothing open, one real click at the TX
+// strip's Stop TX stops once (halt_tx), and one real click at the bar's own Stop stops the picture once (sstv_stop): the
+// matrix reads Stop TX only, and prints whether the bar's Stop is seen, so this is what holds that stop to working.
+// The size is searched for, and the bar asserted squeezed, never assumed: the shell's room depends on the top bar and the
+// header, which other changes move. The app's own 175 % no longer reaches a small window (the comfort-floor ceiling), so
+// after the smallest real window the search tries the EFFECTIVE windows it once measured at the app's 100 %: 900×600,
+// 800×520, 700×500 and 640×480 at 175 %.
+// The control: a box planted over the bar's own Stop; the same click must stop nothing.
+const SQUEEZE_AT = [[px(BELOW_FLOOR), 'ru'], [px(BELOW_FLOOR), 'ja'], [[514, 342], 'ru'], [[514, 342], 'ja'], [[457, 297], 'ru'], [[400, 285], 'ja'], [[365, 274], 'ru']]
+const SQUEEZED_BAR = "main.board-frame[data-frame='sstv'] .sstv-tx-bar[data-squeeze='on']"
+const SSTV_STOPS = [
+  ['Stop TX', 'main.board-frame[data-frame="sstv"] .cockpit-txstrip .op-btn.stop', 'halts'],
+  ['its own Stop', 'main.board-frame[data-frame="sstv"] .sstv-tx-bar .sstv-tx-stop', 'sstv'],
+]
+async function squeezedSstv() {
+  for (const [size, loc] of SQUEEZE_AT) {
+    const p = await openPage('sstv', size, '100', loc)
+    try {
+      let m = null
+      for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
+      await settle(p, await apply(p, STATES.keyedAlarm, 'sstv'))
+      if (await p.evaluate(`!!document.querySelector(${JSON.stringify(SQUEEZED_BAR)})`)) return [size, loc]
+    } finally {
+      await p.close()
+    }
+  }
+  return null
+}
+/** One real click at the centre of `sel` on SSTV, sending under an alarm, at `size` and `loc`: how many `kind` stops it made. */
+async function squeezeCase(size, loc, sel, kind, plant = false) {
+  const p = await openPage('sstv', size, '100', loc)
+  try {
+    let m = null
+    for (let i = 0; i < 160 && !m?.stops.length; i++) { await sleep(250); m = await p.evaluate(MEASURE).catch(() => null) }
+    await settle(p, await apply(p, STATES.keyedAlarm, 'sstv'))
+    const at = await p.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b) return null; const q = b.getBoundingClientRect()
+      return { x: q.left + q.width / 2, y: q.top + q.height / 2, box: [q.left, q.top, q.width, q.height].map(Math.round), disabled: !!b.disabled } })()`)
+    if (!at) return { error: 'no ' + sel }
+    if (plant) await p.evaluate(`(() => { const d = document.createElement('div'); d.className = 'probe-plant'
+      d.style.cssText = 'position:fixed;z-index:2147483600;left:${at.box[0]}px;top:${at.box[1]}px;width:${at.box[2]}px;height:${at.box[3]}px'; document.body.appendChild(d); return 1 })()`)
+    const squeezed = await p.evaluate(`!!document.querySelector(${JSON.stringify(SQUEEZED_BAR)})`)
+    const before = await p.evaluate('globalThis.__probeStops()')
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y })
+    await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+    await sleep(300)
+    const after = await p.evaluate('globalThis.__probeStops()')
+    return { stops: after[kind] - before[kind], box: at.box, disabled: at.disabled, squeezed }
+  } finally {
+    await p.close()
+  }
+}
+const squeezeReds = []
+let squeezeControl = null
+if (process.env.STOPVIS_SQUEEZE !== '0' && wantViews.includes('SSTV')) {
+  const sqAt = await squeezedSstv()
+  if (!sqAt) squeezeReds.push(`squeezed bar — SSTV: no size of ${SQUEEZE_AT.map(([s, l]) => `${lab(s)} ${l}`).join(', ')} at 100 % squeezes the bar while sending under an alarm: the case cannot run`)
+  else {
+    console.log(`squeezed bar — SSTV's bar squeezes at ${lab(sqAt[0])} 100 % ${sqAt[1]}`)
+    for (const [what, sel, kind] of SSTV_STOPS) {
+      const r = await squeezeCase(sqAt[0], sqAt[1], sel, kind)
+      console.log(`squeezed bar — SSTV, ${what}, nothing open: ${JSON.stringify(r)}`)
+      if (r.error || r.stops !== 1 || r.disabled || !r.squeezed) squeezeReds.push(`squeezed bar — SSTV, ${what}: ${r.error ?? (r.disabled ? 'it was disabled' : !r.squeezed ? 'the bar was not squeezed' : `one real click stopped ${r.stops} times, not once`)}`)
+    }
+    const c = await squeezeCase(sqAt[0], sqAt[1], SSTV_STOPS[1][1], 'sstv', true)
+    squeezeControl = !c.error && c.stops === 0
+    console.log(`CONTROL — SSTV's own Stop in its squeezed bar with a box planted over it: the click stopped ${c.stops ?? c.error} times${squeezeControl ? ' (caught)' : ''}`)
+  }
+  for (const r of squeezeReds) console.log('RED ' + r)
+}
+
 // THE PROMPT TO LOG BESIDE THE STOPS (2026-11-13). The prompt to log (LogConfirm) is a card over the whole window, capped
 // to the window's height. At 1366×768 at 175 % (the floor, a 780×438 window) that card stood over every cockpit's stop
 // controls, and while Stop TX was drawn through every overlay a click meant for the Comment box was a Stop TX.
@@ -964,6 +1040,8 @@ if (overlapControl !== true) console.log('CONTROL FAILED: a button drawn into th
 if (stopControl !== true) console.log('CONTROL FAILED: a box over Stop TX once the frame scrolled was not caught: the walk’s Stop TX check cannot fail')
 if (outerControl !== true) console.log('CONTROL FAILED: a box round the frame scrolling in its place was not caught: the one-scroller check cannot fail')
 if (modalControl === false) console.log('CONTROL FAILED: a modal letting the press through did not let the click stop: the modal check cannot fail')
+if (squeezeControl === false) console.log('CONTROL FAILED: a box planted over SSTV’s own Stop in its squeezed bar did not stop the click: the squeezed-bar check cannot fail')
+if (squeezeReds.length) console.log(`stopvisible: RED — ${squeezeReds.length} squeezed-bar rows:\n  ${squeezeReds.join('\n  ')}`)
 if (freshControl === false) console.log('CONTROL FAILED: a stale divider value was not caught: the fresh-layout guard cannot fail')
 if (freshReds.length) console.log(`stopvisible: RED — ${freshReds.length} rows where Stop TX stood off a fresh layout`)
 if (logControl === false) console.log('CONTROL FAILED: the prompt to log over the whole window met no stop: the prompt check cannot fail')
@@ -971,6 +1049,6 @@ if (popControl === false) console.log('CONTROL FAILED: a box planted over FT’s
 if (moveControl === false) console.log('CONTROL FAILED: the prompt to log held where it opened met no stop after the change: the moving-stop check cannot fail')
 if (moveReds.length) console.log(`stopvisible: RED — ${moveReds.length} rows where the prompt to log met a stop that moved while it was open:\n  ${moveReds.join('\n  ')}`)
 if (logReds.length) console.log(`stopvisible: RED — ${logReds.length} rows where the prompt to log met a stop control or hid Stop TX:\n  ${logReds.join('\n  ')}`)
-if (reds.length || freshReds.length || modalReds.length || logReds.length || moveReds.length || logControl === false || popControl === false || moveControl === false || modalControl === false || freshControl === false || control !== true || tabControl !== true || offControl !== true || revealControl !== true || dockControl !== true || overlapControl !== true || stopControl !== true || outerControl !== true) { console.log(`stopvisible: RED — ${reds.length} rows with no Stop TX on screen and topmost, or a Tab walk or reveal red`); process.exit(1) }
-console.log(`stopvisible: PASS — a Stop TX fully on screen and topmost in every row, no Tab stop hidden behind what parks or outside the window on any operating frame, Stop TX whole and the frame the one scroller through every Tab stop and every reveal of what parks, ${wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0' ? 'FT’s Stop TX where a fresh layout puts it after a header change, ' : ''}${wantViews.includes('FT') && process.env.STOPVIS_MODAL !== '0' ? 'a modal over FT’s parked line takes the click at Stop TX and, gone, leaves it to stop once, ' : ''}the prompt to log meets no stop control and leaves Stop TX on screen, also after a stop moves while it is open; every control was caught`)
+if (reds.length || freshReds.length || modalReds.length || squeezeReds.length || logReds.length || moveReds.length || logControl === false || popControl === false || moveControl === false || modalControl === false || squeezeControl === false || freshControl === false || control !== true || tabControl !== true || offControl !== true || revealControl !== true || dockControl !== true || overlapControl !== true || stopControl !== true || outerControl !== true) { console.log(`stopvisible: RED — ${reds.length} rows with no Stop TX on screen and topmost, or a Tab walk or reveal red`); process.exit(1) }
+console.log(`stopvisible: PASS — a Stop TX fully on screen and topmost in every row, no Tab stop hidden behind what parks or outside the window on any operating frame, Stop TX whole and the frame the one scroller through every Tab stop and every reveal of what parks, ${wantViews.includes('FT') && process.env.STOPVIS_FRESH !== '0' ? 'FT’s Stop TX where a fresh layout puts it after a header change, ' : ''}${wantViews.includes('FT') && process.env.STOPVIS_MODAL !== '0' ? 'a modal over FT’s parked line takes the click at Stop TX and, gone, leaves it to stop once, ' : ''}${wantViews.includes('SSTV') && process.env.STOPVIS_SQUEEZE !== '0' ? 'with SSTV’s bar squeezed while sending, one real click on Stop TX and on the bar’s own Stop each stop once, ' : ''}the prompt to log meets no stop control and leaves Stop TX on screen, also after a stop moves while it is open; every control was caught`)
 process.exit(0)
