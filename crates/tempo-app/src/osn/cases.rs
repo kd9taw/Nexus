@@ -1,0 +1,193 @@
+//! The Open Spotting Network's worked cases (`examples/v0/cases/` of its repository), played
+//! through Nexus's own use of the shared library: the engine's hooks on [`Osn`] with the texts the
+//! engine hands them, Nexus's score replies, and the records [`Osn::tick`] keeps. Every program
+//! taking part must give exactly the records each case expects; this holds Nexus to them.
+//!
+//! The cases are read from the library's own checkout at the commit `tempo-app`'s `Cargo.toml`
+//! pins, which cargo fetched to build it, so they always belong to the rules Nexus links and are
+//! never copied into this repository.
+//!
+//! How each event reaches Nexus: `tx` is an over handed to the radio addressed to the station
+//! (`Osn::on_keyed`), `cq` a CQ over, `decode` a decode from the station (addressed to the
+//! operator or a CQ), `signOff` a decoded RR73 addressed to the operator (in Nexus that is a
+//! decode too), `logged` a log entry, `bandClick` a band change from a list, and `scoreReply` a
+//! successful score reply through `Osn::score_request` and `Osn::score_done`. A case's score at a
+//! transmission or click is the score Nexus holds for that station then; it is put in the held
+//! scores as a reply would leave it. The case's `app` is replaced with Nexus's own.
+
+use super::*;
+use serde_json::Value;
+use std::path::PathBuf;
+
+/// The pinned commit of `osn-outcome`, read from `tempo-app`'s `Cargo.toml`.
+fn pinned_rev() -> String {
+    let manifest = include_str!("../../Cargo.toml");
+    let line = manifest
+        .lines()
+        .find(|l| l.starts_with("osn-outcome"))
+        .expect("osn-outcome in Cargo.toml");
+    let rev = line.split("rev = \"").nth(1).expect("a pinned rev");
+    rev[..rev.find('"').expect("a quoted rev")].to_string()
+}
+
+/// `examples/v0/cases` in cargo's checkout of the pinned commit.
+fn cases_dir() -> PathBuf {
+    let home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")))
+        .expect("CARGO_HOME or HOME");
+    let short = &pinned_rev()[..7];
+    let checkouts = home.join("git").join("checkouts");
+    std::fs::read_dir(&checkouts)
+        .unwrap_or_else(|e| panic!("{}: {e}", checkouts.display()))
+        .filter_map(|d| d.ok())
+        .filter(|d| {
+            d.file_name()
+                .to_string_lossy()
+                .starts_with("open-spotting-network-")
+        })
+        .map(|d| d.path().join(short).join("examples/v0/cases"))
+        .find(|p| p.is_dir())
+        .unwrap_or_else(|| {
+            panic!(
+                "no checkout of the OSN repository at {short} under {}",
+                checkouts.display()
+            )
+        })
+}
+
+fn text<'a>(e: &'a Value, key: &str) -> &'a str {
+    e[key]
+        .as_str()
+        .unwrap_or_else(|| panic!("{key} must be text in {e}"))
+}
+
+/// The case's score at this event, held for `station` on `band` as a score reply leaves it.
+fn hold(o: &mut Osn, e: &Value, t: u64, station: &str, band: &str) {
+    if let Some(s) = e.get("score") {
+        o.held.insert(
+            (base_call(station), band.to_string()),
+            Held {
+                p: s["p"].as_f64().expect("score.p") as f32,
+                show: s["shown"].as_bool().expect("score.shown"),
+                until: t + 120,
+            },
+        );
+    }
+}
+
+/// Plays one case through Nexus. What went wrong, or nothing.
+fn play(case: &Value) -> Result<(), String> {
+    let me = &case["station"];
+    let ctx = Context {
+        switches: Switches {
+            take_part: true,
+            show_scores: true,
+        },
+        call: text(me, "call").to_string(),
+        grid: text(me, "locator").to_string(),
+        band: Some("20m".into()),
+        mode: "FT8".into(),
+        selected: None,
+        station: StationFacts::default(),
+    };
+    let mut o = Osn::new("9.9.9");
+    o.configure(ctx.clone());
+    let (my_call, my_grid) = my_identity(&ctx.call, &ctx.grid).ok_or("not an identity")?;
+    let my = base_call(&my_call);
+    for e in case["events"].as_array().expect("events") {
+        let t = e["t"].as_u64().expect("t");
+        let band = e["band"].as_str().unwrap_or("20m");
+        let mode = e["mode"].as_str().unwrap_or("FT8");
+        match text(e, "event") {
+            "cq" => o.on_keyed(t, &format!("CQ {my} {my_grid}"), band, mode),
+            "tx" => {
+                let to = text(e, "to");
+                hold(&mut o, e, t, to, band);
+                o.on_keyed(t, &format!("{to} {my} -10"), band, mode);
+            }
+            "decode" => {
+                let from = text(e, "from");
+                let snr = e["snr"].as_i64().expect("snr") as i32;
+                let msg = if e["toMe"].as_bool().expect("toMe") {
+                    format!("{my} {from} -05")
+                } else {
+                    format!("CQ {from} FN42")
+                };
+                o.on_decoded(t, &msg, snr, band, mode);
+            }
+            "signOff" => {
+                let from = text(e, "from");
+                o.on_decoded(t, &format!("{my} {from} RR73"), -10, band, mode);
+            }
+            "logged" => o.on_logged(t, text(e, "call"), band, mode),
+            "bandClick" => {
+                let call = text(e, "call");
+                hold(&mut o, e, t, call, band);
+                o.on_band_click(t, call, band, mode, text(e, "surface"), text(e, "rule"));
+            }
+            "scoreReply" => {
+                o.configure(Context {
+                    selected: Some("Q9ZZ".into()),
+                    ..ctx.clone()
+                });
+                o.score_request(t)
+                    .ok_or(format!("no score request due at {t}"))?;
+                o.score_done(
+                    t,
+                    Ok(Reply {
+                        status: 200,
+                        body:
+                            r#"{"v":1,"asOf":1,"ttl":120,"me":null,"scores":[],"attribution":""}"#
+                                .into(),
+                        ..Default::default()
+                    }),
+                );
+                o.configure(ctx.clone());
+            }
+            "tick" => {
+                let got: Vec<Value> = o
+                    .tick(t)
+                    .iter()
+                    .map(|l| serde_json::from_str(l).unwrap())
+                    .collect();
+                let mut want = e["expect"].as_array().expect("expect").clone();
+                for r in &mut want {
+                    r["app"] = Value::String(o.app.clone());
+                }
+                if got != want {
+                    return Err(format!(
+                        "tick at {t}: expected {}, got {}",
+                        Value::Array(want),
+                        Value::Array(got)
+                    ));
+                }
+            }
+            other => return Err(format!("unknown event {other}")),
+        }
+    }
+    Ok(())
+}
+
+/// All 25 cases of the pinned commit give exactly the records they expect, played through Nexus.
+#[test]
+fn every_worked_case_gives_exactly_its_records_through_nexus() {
+    let dir = cases_dir();
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    paths.sort();
+    assert_eq!(paths.len(), 25, "the cases in {}", dir.display());
+    let failed: Vec<String> = paths
+        .iter()
+        .filter_map(|p| {
+            let case: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+            play(&case)
+                .err()
+                .map(|why| format!("{}: {why}", p.file_name().unwrap().to_string_lossy()))
+        })
+        .collect();
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}

@@ -1147,6 +1147,8 @@ pub fn lock(osn: &Mutex<Osn>) -> std::sync::MutexGuard<'_, Osn> {
 }
 
 #[cfg(test)]
+mod cases;
+#[cfg(test)]
 mod contract;
 
 #[cfg(test)]
