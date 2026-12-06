@@ -15,6 +15,11 @@
 //      still there).
 //   3. The tuning scope's nudges and words are on screen and its column does not scroll, wherever the cockpit
 //      does not scroll.
+//   4. THE TX STRIP'S METERS ARE WHOLE from the comfort floor up: the meters cell and the strip hold what they carry,
+//      and every bar, the power and its − / + stand whole inside the cell (RTTY's bars were cut 32 px at 1366×768).
+//      Wherever the cockpit does not scroll, the power's − / + and its reading are on screen and take their own click
+//      (under the floor, 780×438, the + and the reading stood off the window). ITS CONTROL: the cell planted 200 px wide
+//      at 1366×768 must be caught as cut.
 // THE CONTROL, run every time: a planted 480 px margin under the head (the waterfall and the tuning scope) at 1366×768 / 100 % must
 // make check 1 fail. If it passes, the check cannot fail and the probe says so instead of passing.
 // AND THE PICTURE (screens of the matrix, the app at the fit and at 125–175 %): the waterfall's picture is at least 40
@@ -53,7 +58,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { BELOW_FLOOR, FHD, FHD_125, FHD_150, FHD_175, FLOOR, FLOOR_125, FLOOR_150, LAPTOP, MID_1536, QHD, UHD_200, metrics, offMatrix } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FHD_125, FHD_150, FHD_175, FLOOR, FLOOR_125, FLOOR_150, LAPTOP, MID, MID_1536, QHD, UHD_200, metrics, offMatrix } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -64,7 +69,7 @@ const STUB_API = join(UI, 'probe', '__rttyfit-api.ts')
  *  rows are drawn at their EFFECTIVE windows pinned at 100 % (the OS's same scaling on those screens: 1280×720,
  *  1092×614, 910×512), held to the ceilings 1.21.0 had at those scales. */
 const SIZES = [
-  [BELOW_FLOOR, null], [FHD_150, null], [FHD_125, null], [FLOOR, null], [MID_1536, null], [FHD, null], [QHD, null], [UHD_200, null],
+  [BELOW_FLOOR, null], [FHD_150, null], [FHD_125, null], [FLOOR, null], [MID, null], [MID_1536, null], [offMatrix(1600, 900), null], [FHD, null], [QHD, null], [UHD_200, null],
   [FHD, '125'], [FHD_150, '100'], [FLOOR_125, '100'], [FLOOR_150, '100'],
 ]
 /** The most the cockpit may scroll at each size, its own CSS px (`scrollHeight - clientHeight` of the shell), with
@@ -75,6 +80,9 @@ const SIZES = [
  *  (117 / 281 / 379); the scope no longer changes RTTY's height, so both are held to the same ceiling. */
 const BEFORE = {
   '1366×768 fit': 0, '1536×864 fit': 0, '1920×1080 fit': 0, '2560×1440 fit': 0,
+  // Added with check 4 (the TX strip's meters): the mid laptop and 1600×900, the narrowest md and lg strips at or above
+  // the comfort floor after 1366×768. Neither scrolls.
+  '1440×900 fit': 0, '1600×900 (off-matrix) fit': 0,
   '1920×1080 125 %': 0,
   // 1.21.0's 1920×1080 / 150 % and 1366×768 / 125 % and 150 %, at their effective windows pinned at 100 % (see SIZES).
   // 1366×768 at 125 % and 150 % are below the supported floor (1366×768 at 100 %, the operator's 2026-11-21 ruling:
@@ -97,6 +105,8 @@ const NO_TUNING = { 'nexus.panels.rtty.main': JSON.stringify({ v: 1, state: { tu
 // RTTY stands in its board frame: the waterfall and the tuning scope are the frame's head (`.board-head`). The frame's
 // canvas absorbs a margin up to its floor before the frame scrolls, so the plant is taller than the canvas at the floor.
 const PLANT = '.board-frame[data-frame="rtty"] > .board-head { margin-bottom: 480px !important }'
+/** Check 4's control: the strip's meters cell held 200 px wide, narrower than what it holds (two columns of bars alone are 168). */
+const METERS_PLANT = '.board-frame[data-frame="rtty"] .cockpit-txstrip-meters { flex: none !important; min-width: 0 !important; width: 200px !important }'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const MEASURE = `(() => {
@@ -125,6 +135,23 @@ const MEASURE = `(() => {
     stops: [['Stop TX', btn(/^stop tx$/i)], ['Tune', btn(/^tune$/i)], ['Esc/Stop macro', btn(/^(esc|stop)\\b/i)],
       ['TX latch', shell.querySelector('.cockpit-txstrip button[aria-pressed]') ?? btn(/^tx (on|off)$/i)]]
       .map(([n, b]) => [n, b ? reach(b) : null]),
+    // Check 4: the TX strip's meters cell (Power, its − / +, the bars). From the comfort floor up nothing in it is cut:
+    // the cell and the strip hold their content, and every bar and the power controls stand whole inside the cell's box.
+    meters: (() => {
+      const strip = [...shell.querySelectorAll('.cockpit-txstrip')].find(vis)
+      const cell = strip && [...strip.querySelectorAll('.cockpit-txstrip-meters')].find(vis)
+      if (!cell) return { floor: innerWidth / z >= 1365 && innerHeight / z >= 767, cell: false }
+      const c = cell.getBoundingClientRect()
+      const cut = [...cell.querySelectorAll('.ph-txmeter, .cockpit-pwr, .cockpit-pwr-steps')].filter(vis)
+        .filter((e) => { const r = e.getBoundingClientRect(); return r.left < c.left - 0.5 || r.right > c.right + 0.5 || e.scrollWidth > e.clientWidth + 1 }).length
+      return {
+        floor: innerWidth / z >= 1365 && innerHeight / z >= 767, cell: true, cut,
+        over: Math.max(cell.scrollWidth - cell.clientWidth, strip.scrollWidth - strip.clientWidth),
+      }
+    })(),
+    // …and wherever the cockpit does not scroll, the power's − / + and its reading are on screen and take their own click.
+    power: [['power −', '.cockpit-pwr-steps button:first-child'], ['power +', '.cockpit-pwr-steps button:last-child'], ['power reading', '.cockpit-pwr-val']]
+      .map(([n, sel]) => { const e = [...shell.querySelectorAll(sel)].find(vis); return [n, e ? reach(e) : null] }),
     tuning: vis(col) ? {
       scrolls: col.scrollHeight > col.clientHeight + 1,
       controls: [...col.querySelectorAll('.rtty-tuning-btn, .rtty-tuning-status')].every((e) => {
@@ -327,7 +354,10 @@ function reds(tag, which, m) {
     if (!which && !m.tuning) out.push(`${name}: no tuning scope on screen`)
     if (m.tuning?.scrolls) out.push(`${name}: the tuning scope's column scrolls`)
     if (m.tuning && !m.tuning.controls) out.push(`${name}: the tuning scope's nudges or words are cut off`)
+    for (const [label, ok] of m.power) if (ok === false || ok === null) out.push(`${name}: the ${label} is ${ok === null ? 'missing' : 'not on screen or covered'}`)
   }
+  if (m.meters.floor && m.meters.cell && (m.meters.over > 1 || m.meters.cut > 0))
+    out.push(`${name}: the TX strip's meters are cut (content ${m.meters.over} px past the cell or the strip, ${m.meters.cut} bars or power controls cut or outside the cell)`)
   return out
 }
 
@@ -359,6 +389,13 @@ try {
   const caught = m ? reds(tagOf(size), 0, m).filter((r) => r.includes('cockpit scrolls')) : []
   if (caught.length === 0) red(`CONTROL FAILED — a planted 480 px margin under the head passed check 1 (cockpit scrolls ${m?.valve}); the check cannot fail`)
   else console.log(`rttyfit-probe: CONTROL — ${caught[0]} (caught)`)
+  // CHECK 4'S CONTROL: the meters cell held 200 px wide at the floor must be caught as cut.
+  {
+    const mc = await measure([FLOOR, null], {}, METERS_PLANT)
+    const hit = mc ? reds(tagOf([FLOOR, null]), 0, mc).filter((r) => r.includes('meters are cut')) : []
+    if (hit.length === 0) red(`CONTROL FAILED — the meters cell planted 200 px wide at 1366×768 passed check 4 (${JSON.stringify(mc?.meters)}); the check cannot fail`)
+    else console.log(`rttyfit-probe: CONTROL — ${hit[0]} (caught)`)
+  }
   for (const size of PICTURE_SIZES) {
     const p = (await measure(size, {}, null, PICTURE))?.after
     if (p == null) { red(`RTTY at ${tagOf(size)}: the waterfall's picture never drew`); continue }
@@ -422,7 +459,7 @@ try {
   const tc = (await measure([offMatrix(700, 800), '175'], {}, TOOLBAR_PLANT + ' ' + NO_FLOOR, TOOLBAR))?.after
   if (!tc?.bad.length) red(`CONTROL FAILED — with the waterfall's box letting its toolbar overflow, no header control was drawn outside the box at 700×800 / 175 % (the head's floor taken away); the toolbar check cannot fail`)
   else console.log(`rttyfit-probe: CONTROL — the toolbar let overflow at 700×800 / 175 %: ${tc.bad.length} outside the box (caught)`)
-  if (code === 0) console.log('rttyfit-probe: PASS — RTTY scrolls no more than 1.21.0 did, at every size, its stop controls on screen wherever it does not scroll, every waterfall header control inside its row once revealed, a waterfall picture of at least 40 layout px, the header’s observer settling within 2 writes, and the controls were caught')
+  if (code === 0) console.log('rttyfit-probe: PASS — RTTY scrolls no more than 1.21.0 did, at every size, its stop controls and the power’s − / + on screen wherever it does not scroll, the TX strip’s meters whole from the comfort floor up, every waterfall header control inside its row once revealed, a waterfall picture of at least 40 layout px, the header’s observer settling within 2 writes, and the controls were caught')
   process.exitCode = process.exitCode || code
 } catch (e) {
   if (!process.exitCode) {
