@@ -455,6 +455,47 @@ fn the_partners_repeated_rogered_exchange_heard_before_the_next_cq_logs_nothing_
     }
 }
 
+/// ⭐ **A band change forgets the contact just logged and closed** (operator decision,
+/// 2026-12-06): the run's RR73 to W9XYZ keyed on 20 m, the band changed to 40 m, TX on again, and
+/// W9XYZ's rogered exchange heard there is no repeat of the contact closed on 20 m: it is never
+/// answered with that close again, logging nothing on 40 m. Whatever the run makes of it is a
+/// contact of the new band.
+#[test]
+fn after_a_band_change_the_old_partners_repeat_is_not_the_closed_contact() {
+    for c in CLOSED {
+        if let Some(fields) = c.custom {
+            install(c.contest, fields);
+        }
+        let mut e = engine_for(c.contest, c.grid);
+        e.set_frequency(14.074, "20m", "USB");
+        e.set_tier(Tier::Ft8);
+        e.start_running().expect("the run starts");
+        e.set_tx_enabled(true);
+        keyed(&mut e, 0).expect("the CQ");
+        e.ingest_decodes_for_test(&[heard(c.opening)], 2);
+        assert_eq!(keyed(&mut e, 2).as_deref(), Some(c.mine), "{}", c.contest);
+        e.ingest_decodes_for_test(&[heard(c.rogered)], 4);
+        let rr73 = format!("{DX} {ME} RR73");
+        assert_eq!(
+            keyed(&mut e, 4).as_deref(),
+            Some(rr73.as_str()),
+            "{}",
+            c.contest
+        );
+        assert_eq!(rows_of(&e), [c.row], "{}", c.contest);
+        e.set_frequency(7.074, "40m", "USB");
+        e.set_tx_enabled(true);
+        e.ingest_decodes_for_test(&[heard(c.rogered)], 6);
+        let next = keyed(&mut e, 6);
+        assert!(
+            next.as_deref() != Some(rr73.as_str()) || rows_of(&e).len() == 2,
+            "{}: the 20 m close sent again on 40 m, unlogged: {next:?}, {:?}",
+            c.contest,
+            rows_of(&e)
+        );
+    }
+}
+
 /// Double-click `line`, from W9XYZ, as the cockpit does, from the contest's S&P: the click is taken
 /// and the station is still in the contest's S&P.
 fn sp_click(e: &mut Engine, line: &str) {

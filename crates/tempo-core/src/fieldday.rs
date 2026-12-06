@@ -4720,6 +4720,17 @@ impl FieldDayStation {
         }
     }
 
+    /// A band change: the contact in hand ends as after a contact ([`rearm`](Self::rearm)), and
+    /// the one logged and closed before it is forgotten too (`closed`), so that station's line
+    /// heard on the new band is never answered with the old band's close again (operator
+    /// decision, 2026-12-06). Otherwise that memory keeps no time limit, as WSJT-X's own no-relog
+    /// rule keeps none; the band change is the Nexus choice (WSJT-X's no-relog rule,
+    /// `m_sentFirst73`, mainwindow.cpp 8105-8106, survives a band change).
+    pub fn band_change(&mut self, running: bool) {
+        self.rearm(running);
+        self.closed = None;
+    }
+
     /// Put `messages` on the air from now on. A change re-arms the station: a contact begun in
     /// one set of messages cannot be finished in another, so Run goes back to calling its
     /// (new) CQ and S&P back to listening. The same set again changes nothing.
@@ -5352,8 +5363,10 @@ impl FieldDayStation {
     /// Process the signals decoded this slot and advance the exchange.
     pub fn observe(&mut self, decodes: &[Decode], slot: u64) {
         // The station of the contact just closed, asking for the close again while the run calls
-        // its CQ: the close goes again and nothing is logged twice ([`reopen`](Self::reopen)),
-        // ahead of any caller, as WSJT-X's auto-sequencer answers its DX call's line.
+        // its CQ: the close goes again and nothing is logged twice ([`reopen`](Self::reopen)).
+        // Answering it ahead of a new caller decoded in the same slot is a Nexus ordering choice
+        // (finish the open contact first), not parity: WSJT-X's auto-sequencer answers whichever
+        // of those decodes it processes first.
         if self.state == FdState::CallingCq {
             if let Some((closed, _)) = self.closed.clone() {
                 if decodes.iter().any(|d| self.reopen(&closed, d)) {

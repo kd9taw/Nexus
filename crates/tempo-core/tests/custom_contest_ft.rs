@@ -1263,3 +1263,55 @@ fn a_click_on_the_partners_close_to_another_station_mid_contact_changes_nothing(
         }
     }
 }
+
+/// ⭐ **A band change forgets the contact just logged and closed** (operator decision,
+/// 2026-12-06): that partner's rogered exchange double-clicked on the new band is no longer
+/// answered with the close again. The memory of it keeps no time limit otherwise. In Run and S&P,
+/// in Field Day's and the RTTY Roundup's messages.
+#[test]
+fn a_band_change_forgets_the_contact_just_closed() {
+    let fd = install(
+        "custom_air_fd_qsy",
+        "AIR-FD-QSY",
+        &["fd_class", "arrl_section"],
+        None,
+    );
+    let ru = install("custom_air_ru_qsy", "AIR-RU-QSY", &["rst", "serial"], None);
+    // (ruleset, my class, its rogered exchange)
+    let cases = [
+        (fd, "2B", "K1ABC W9XYZ R 1D WI"),
+        (ru, "", "K1ABC W9XYZ R 559 0001"),
+    ];
+    for (rs, class, rogered) in cases {
+        let section = if class.is_empty() { "" } else { "EMA" };
+        for running in [true, false] {
+            let what = format!("{class:?} running={running}");
+            let mut st = station(rs, running, "K1ABC", "FN42", class, section);
+            if running {
+                st.after_tx();
+                st.observe(&[heard_at("K1ABC W9XYZ EN52", -7)], 1);
+            } else {
+                st.answer_cq("W9XYZ", "EN52", -7);
+            }
+            st.after_tx();
+            st.observe(&[heard_at(rogered, -7)], 3);
+            assert_eq!(
+                st.outgoing().unwrap().to_text(),
+                "W9XYZ K1ABC RR73",
+                "{what}"
+            );
+            st.after_tx();
+            let logged = rows(&st);
+            assert_eq!(logged.len(), 1, "{what}");
+            st.band_change(running);
+            let next = st.outgoing();
+            assert_eq!(
+                st.partner_click("W9XYZ", &heard_at(rogered, -7), 5, running),
+                None,
+                "{what}: no longer the contact closed"
+            );
+            assert_eq!(st.outgoing(), next, "{what}: no RR73");
+            assert_eq!(rows(&st), logged, "{what}");
+        }
+    }
+}

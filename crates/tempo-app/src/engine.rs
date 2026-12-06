@@ -24616,7 +24616,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
                 if station.dxcall.is_some() {
                     tempo_core::applog::info("tx", "band change: the contest contact ends");
                 }
-                station.rearm(*running);
+                station.band_change(*running);
                 self.reset_tx_watchdog();
                 return;
             }
