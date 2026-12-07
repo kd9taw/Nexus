@@ -2456,6 +2456,123 @@ const CAT_PORT_CHECK_MS: f64 = 10_000.0;
 /// CI-V, which respawns its engine every tick) came straight back.
 const CAT_REOPEN_RETRY_MS: f64 = 10_000.0;
 const CAT_REOPEN_MAX_MS: f64 = 300_000.0;
+/// At most one "CAT link marked down" line in the diagnostic log per this long (ms, loop clock);
+/// the trips inside the window are counted and the count rides on the next line written.
+const CAT_DOWN_LOG_EVERY_MS: f64 = 60_000.0;
+
+/// The diagnostic log's account of a CAT outage: WHY the link was marked down, and what the
+/// silence rebuild after it found. LOGGING ONLY — nothing here decides anything about the link.
+///
+/// Before this, a dropped link was reported only on the CAT status line (which writes no log
+/// line) and to the CI-V capture (a no-op unless the operator turned it on), so a log sent in
+/// after a drop showed the daemon restart and never the cause: a radio that stopped answering,
+/// one that refused the dial read on a live link, and a port gone away all read the same.
+///
+/// The loop clock (`now`, ms) is passed in, so the rate limit is tested without waiting on it.
+#[derive(Default)]
+struct CatDropLog {
+    /// When (loop ms) the last "marked down" line was written.
+    last_down_line_at: Option<f64>,
+    /// Trips since that line that were not written (the rate limit), carried on the next one.
+    unwritten: u32,
+    /// When (loop ms) the breaker last tripped fresh: the start of the outage a rebuild ends.
+    down_since: Option<f64>,
+    /// Tests only: every line written, in order.
+    #[cfg(test)]
+    lines: Vec<String>,
+}
+
+impl CatDropLog {
+    /// The breaker has just tripped fresh on a failed dial read (`e`). Writes one line, unless
+    /// one was written less than [`CAT_DOWN_LOG_EVERY_MS`] ago, so a flapping link cannot flood
+    /// the log.
+    fn marked_down(&mut self, now: f64, e: &std::io::Error, who: &str) {
+        self.down_since = Some(now);
+        if self
+            .last_down_line_at
+            .is_some_and(|at| now - at < CAT_DOWN_LOG_EVERY_MS)
+        {
+            self.unwritten = self.unwritten.saturating_add(1);
+            return;
+        }
+        self.last_down_line_at = Some(now);
+        let held = std::mem::take(&mut self.unwritten);
+        let more = if held == 0 {
+            String::new()
+        } else {
+            format!(" ({held} more since the last of these)")
+        };
+        self.write(
+            tempo_core::applog::Level::Warn,
+            format!(
+                "{who}: CAT link marked down after {FREQ_MISS_LIMIT} failed reads: {}, on the \
+                 dial read (f): {e}{more}",
+                cat_drop_kind(e)
+            ),
+        );
+    }
+
+    /// A silence rebuild has reopened the link; `ok` is what its probe found. Written only for
+    /// an outage [`Self::marked_down`] began: a launch whose open failed, retried on the same
+    /// path, has its own line already, and no drop to measure from.
+    fn rebuilt(&mut self, now: f64, ok: Option<bool>, who: &str) {
+        let Some(since) = self.down_since else {
+            return;
+        };
+        if ok == Some(true) {
+            self.down_since = None; // this outage is over
+        }
+        let down_s = (now - since).max(0.0) / 1000.0;
+        let (level, result) = match ok {
+            Some(true) => (tempo_core::applog::Level::Info, "answering"),
+            Some(false) => (tempo_core::applog::Level::Warn, "still silent"),
+            None => (tempo_core::applog::Level::Warn, "no CAT channel opened"),
+        };
+        self.write(
+            level,
+            format!("{who}: CAT link reopened {down_s:.1} s after it was marked down: {result}"),
+        );
+    }
+
+    /// The breaker's re-probe has found the radio answering: the outage ended without a rebuild.
+    fn link_answered(&mut self) {
+        self.down_since = None;
+    }
+
+    fn write(&mut self, level: tempo_core::applog::Level, line: String) {
+        tempo_core::applog::log(level, "cat", &line);
+        #[cfg(test)]
+        self.lines.push(line);
+    }
+}
+
+/// What kind of failure marked the CAT link down, for the diagnostic log: Hamlib's own code
+/// when the reply carried one (a link fault such as `RPRT -5`, or a refusal such as `RPRT -1`
+/// from a radio still answering), a read that got no reply in time, the port or socket itself
+/// failing, or a reply that was not a frequency.
+fn cat_drop_kind(e: &std::io::Error) -> String {
+    use std::io::ErrorKind::*;
+    let text = e.to_string();
+    let code = text.split("RPRT ").skip(1).find_map(|rest| {
+        let n = rest.trim_start();
+        let end = n
+            .char_indices()
+            .find(|&(i, c)| !(c.is_ascii_digit() || (i == 0 && c == '-')))
+            .map_or(n.len(), |(i, _)| i);
+        n[..end].parse::<i32>().ok()
+    });
+    if let Some(code) = code {
+        return format!("Hamlib RPRT {code}");
+    }
+    match e.kind() {
+        TimedOut | WouldBlock => "timeout (no reply)",
+        ConnectionRefused | ConnectionReset | ConnectionAborted | BrokenPipe | NotConnected
+        | UnexpectedEof | NotFound | PermissionDenied => "port error",
+        _ if crate::rig::cat_unreachable(e) => "port error",
+        _ => "unreadable reply",
+    }
+    .to_string()
+}
 /// Hamlib func tokens for the Expert DSP toggles, in the engine's
 /// `[nb, nr, notch, comp, vox, manual_notch]` order.
 ///
@@ -6274,6 +6391,8 @@ struct RadioLoop {
     /// A silence rebuild has already halted TX in this outage, so the next retry only retries.
     /// Cleared when the link answers, and by a rebuild that had another reason.
     cat_outage_halted: bool,
+    /// The diagnostic log's account of a CAT outage ([`CatDropLog`]).
+    cat_drop_log: CatDropLog,
     /// The wait the next suspect rebuild sets (see [`CAT_REBUILD_BACKOFF_MS`]).
     cat_rebuild_backoff_ms: f64,
     /// Earliest tick a FAILED reopen (no daemon, no control) is retried, and its backoff.
@@ -6866,6 +6985,7 @@ impl RadioLoop {
             cat_down_link_fault: false,
             cat_rebuild_at: 0.0,
             cat_outage_halted: false,
+            cat_drop_log: CatDropLog::default(),
             cat_rebuild_backoff_ms: CAT_REBUILD_BACKOFF_MS,
             cat_reopen_at: 0.0,
             cat_open_refusal: None,
@@ -12064,6 +12184,9 @@ impl RadioLoop {
                         self.cat_reopen_at = tci_reopen_at(key, now, self.cat_reopen_at);
                     }
                 }
+                if only_silence {
+                    self.cat_drop_log.rebuilt(now, ok, &open_want.log_subject());
+                }
                 self.cat_ok = ok;
                 {
                     let mut eng = engine_lock(engine);
@@ -13580,6 +13703,7 @@ impl RadioLoop {
                                               // for the session even though the radio is answering perfectly.
                         if breaker_probe {
                             self.cat_ok = Some(true);
+                            self.cat_drop_log.link_answered();
                             self.cat_retry_ms = CAT_RETRY_BASE_MS;
                             self.cat_retry_at = 0.0;
                             self.smeter_supported = None;
@@ -14780,6 +14904,9 @@ impl RadioLoop {
                                 self.cat_dead_probes = 0;
                                 self.cat_rebuild_at = now;
                                 self.cat_port_check_at = now;
+                                // …and the diagnostic log says why, as the status line does.
+                                let who = self.applied.log_subject();
+                                self.cat_drop_log.marked_down(now, &e, &who);
                             } else {
                                 self.cat_dead_probes = self.cat_dead_probes.saturating_add(1);
                             }
@@ -53625,6 +53752,164 @@ mod tests {
             "consecutive dial-read misses trip the breaker so the loop stops blocking \
              on a dead read every cycle"
         );
+    }
+
+    /// The trip is written to the diagnostic log, once, with WHY: here a CAT port that refuses
+    /// the connection, so a port error, and the command that failed.
+    #[test]
+    fn a_tripped_cat_breaker_writes_one_log_line_naming_the_error_kind() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        let mut backend = MockBackend::new();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let dead_port = listener.local_addr().unwrap().port();
+        drop(listener); // free the port so a connect is refused
+        let mut rig = Rig::rigctld(&format!("127.0.0.1:{dead_port}"));
+        let mut state = loop_state();
+        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let mut station = StationSinks::new();
+        for _ in 0..FREQ_MISS_LIMIT {
+            assert!(
+                state.cat_drop_log.lines.is_empty(),
+                "CONTROL: nothing is written before the breaker trips"
+            );
+            state.last_rig_poll = -1000.0; // force the heavy read-back poll due (at now = 0)
+            state
+                .step(
+                    &engine,
+                    &mut backend,
+                    &mut rig,
+                    &sinks,
+                    0.0,
+                    &mut ra,
+                    &mut rr,
+                    &mut station,
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            state.cat_ok,
+            Some(false),
+            "precondition: the breaker tripped"
+        );
+        let lines = &state.cat_drop_log.lines;
+        assert_eq!(lines.len(), 1, "exactly one line for the trip: {lines:?}");
+        assert!(
+            lines[0].contains("CAT link marked down")
+                && lines[0].contains("port error")
+                && lines[0].contains("dial read (f)"),
+            "the line names the error kind and the failed command: {}",
+            lines[0]
+        );
+    }
+
+    /// The error kinds the line tells apart: a reply that never came, Hamlib's own code (a link
+    /// fault or a refusal, both carrying the code), a port that is gone, and a reply that made
+    /// no sense.
+    #[test]
+    fn the_cat_down_line_names_each_error_kind() {
+        use std::io::{Error, ErrorKind};
+        let kind = |e: Error| cat_drop_kind(&e);
+        assert_eq!(
+            kind(Error::new(ErrorKind::TimedOut, "read timed out")),
+            "timeout (no reply)"
+        );
+        assert_eq!(
+            kind(Error::new(
+                ErrorKind::WouldBlock,
+                "Resource temporarily unavailable"
+            )),
+            "timeout (no reply)"
+        );
+        assert_eq!(
+            kind(Error::new(
+                ErrorKind::TimedOut,
+                "the rig did not answer the frequency read (Hamlib RPRT -5)"
+            )),
+            "Hamlib RPRT -5"
+        );
+        assert_eq!(
+            kind(Error::other(
+                "rig did not return a frequency (reply \"RPRT -1\\n\") — check the serial port"
+            )),
+            "Hamlib RPRT -1"
+        );
+        assert_eq!(
+            kind(Error::new(ErrorKind::ConnectionRefused, "refused")),
+            "port error"
+        );
+        assert_eq!(
+            kind(Error::new(ErrorKind::BrokenPipe, "broken pipe")),
+            "port error"
+        );
+        assert_eq!(
+            kind(Error::other(
+                "rig did not return a frequency (reply \"garbage\")"
+            )),
+            "unreadable reply"
+        );
+    }
+
+    /// A flapping link writes one line a minute at most, and the next line carries the count of
+    /// the trips in between; the rebuild line says what the reopened link found and how long the
+    /// outage ran.
+    #[test]
+    fn the_cat_down_line_is_rate_limited_and_the_rebuild_line_says_the_result() {
+        let e = std::io::Error::new(std::io::ErrorKind::TimedOut, "read timed out");
+        let mut log = CatDropLog::default();
+        log.marked_down(0.0, &e, "FTX-1");
+        assert_eq!(log.lines.len(), 1, "the first trip is written");
+        log.marked_down(5_000.0, &e, "FTX-1");
+        log.marked_down(CAT_DOWN_LOG_EVERY_MS - 1.0, &e, "FTX-1");
+        assert_eq!(
+            log.lines.len(),
+            1,
+            "trips inside the window are counted, not written"
+        );
+        log.marked_down(CAT_DOWN_LOG_EVERY_MS, &e, "FTX-1");
+        assert_eq!(
+            log.lines.len(),
+            2,
+            "the window over, the next trip is written"
+        );
+        assert!(
+            log.lines[1].contains("(2 more since the last of these)"),
+            "and carries the count it held back: {}",
+            log.lines[1]
+        );
+        log.marked_down(CAT_DOWN_LOG_EVERY_MS + 1.0, &e, "FTX-1");
+        assert_eq!(log.lines.len(), 2, "the window starts again from that line");
+
+        // The outage the rebuild ends began at the last fresh trip.
+        log.rebuilt(CAT_DOWN_LOG_EVERY_MS + 9_501.0, Some(false), "FTX-1");
+        log.rebuilt(CAT_DOWN_LOG_EVERY_MS + 70_001.0, Some(true), "FTX-1");
+        assert_eq!(log.lines.len(), 4, "every rebuild result is written");
+        assert!(
+            log.lines[2].contains("still silent") && log.lines[2].contains("9.5 s"),
+            "{}",
+            log.lines[2]
+        );
+        assert!(
+            log.lines[3].contains("answering") && log.lines[3].contains("70.0 s"),
+            "{}",
+            log.lines[3]
+        );
+
+        // The outage is over once the link answers: a reopen with no drop before it (a launch
+        // whose open failed, retried) writes nothing here, and nor does one after a re-probe
+        // found the radio answering.
+        log.rebuilt(CAT_DOWN_LOG_EVERY_MS + 80_000.0, Some(false), "FTX-1");
+        let mut fresh = CatDropLog::default();
+        fresh.rebuilt(1_000.0, Some(false), "FTX-1");
+        fresh.marked_down(2_000.0, &e, "FTX-1");
+        fresh.link_answered();
+        fresh.rebuilt(3_000.0, Some(true), "FTX-1");
+        assert_eq!(
+            log.lines.len(),
+            4,
+            "no outage, no rebuild line: {:?}",
+            log.lines
+        );
+        assert_eq!(fresh.lines.len(), 1, "only the trip: {:?}", fresh.lines);
     }
 
     #[test]
