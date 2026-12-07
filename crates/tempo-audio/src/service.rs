@@ -7025,6 +7025,32 @@ impl RadioLoop {
         }
     }
 
+    /// A dial reading the loop has adopted as a move made AT THE RADIO (its knob, a band key, a
+    /// memory recall): hand it to [`Engine::observe_rig_freq`], and when that changes the mode
+    /// Nexus would set (a new band's sideband, a Phone FM or AM pick a band change drops, an FM
+    /// channel or APRS left behind), take the new mode as already in place instead of sending it.
+    ///
+    /// The steady retune sends the mode whenever it differs from `last_mode`, so a band change at
+    /// the radio used to write the new band's mode the next tick, with nobody in Nexus asking for
+    /// it (#632: Phone on 40 m, LSB, the band changed to 70 cm at an FTX-1 and C4FM picked there,
+    /// and Nexus sent USB). Like a mode picked on the radio's front panel
+    /// (`a_front_panel_mode_change_is_never_reconciled_away`), the hand on the radio stands. A
+    /// band change Nexus makes, and any mode the operator asks Nexus for, still set the mode as
+    /// before, because they move `md` without coming through here.
+    ///
+    /// Only when nothing was owed already (`md` before the read equals `last_mode`): a mode still
+    /// waiting to go (just asked for, retrying, after a radio switch's reset) keeps going. Nothing
+    /// is credited to `rig_asserted`, because nothing was written: the one-shot assert before a
+    /// key ([`Self::ensure_commanded`]) is exactly as it was.
+    fn observe_dial_moved_at_the_radio(&mut self, eng: &mut Engine, hz: u64) {
+        let md_before = eng.rig_mode_effective();
+        eng.observe_rig_freq(hz);
+        let md_after = eng.rig_mode_effective();
+        if !md_before.trim().is_empty() && md_before == self.last_mode && md_after != md_before {
+            self.last_mode = md_after;
+        }
+    }
+
     /// Which kind of CAT link the radio is on, for `crate::txextras` and the COMP write's pace.
     fn txextras_link(&self) -> crate::txextras::Link {
         match self.rigctld_proc.as_ref() {
@@ -13638,7 +13664,7 @@ impl RadioLoop {
                             if let (true, Some(tx_on_a)) = (adopt, after_select) {
                                 eng.observe_rig_freq_after_vfo_select(hz, tx_on_a);
                             } else if adopt {
-                                eng.observe_rig_freq(hz);
+                                self.observe_dial_moved_at_the_radio(&mut eng, hz);
                                 self.split_tx_held(&eng, dial_before);
                             }
                         }
@@ -14937,7 +14963,7 @@ impl RadioLoop {
                         if let (true, Some(tx_on_a)) = (adopt, after_select) {
                             eng.observe_rig_freq_after_vfo_select(hz, tx_on_a);
                         } else if adopt {
-                            eng.observe_rig_freq(hz);
+                            self.observe_dial_moved_at_the_radio(&mut eng, hz);
                             self.split_tx_held(&eng, dial_before);
                         }
                     }
@@ -37231,6 +37257,181 @@ mod tests {
             engine.lock().unwrap().snapshot().radio.rig_mode.as_deref(),
             Some("PKTUSB"),
             "the read-back mirrors the rig's real mode for the cockpit to flag"
+        );
+    }
+
+    /// The radio loop of a scene whose rig is `mock_rigctld_switchable`: run it once per second
+    /// for `secs` seconds from `from_s`, long enough for the dial read-back (and the mode read
+    /// every few heavy polls) to have seen whatever the radio did.
+    fn run_loop_secs(
+        engine: &Arc<Mutex<Engine>>,
+        state: &mut RadioLoop,
+        rig: &mut Rig,
+        from_s: u32,
+        secs: u32,
+    ) {
+        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let mut backend = MockBackend::new();
+        let mut station = StationSinks::new();
+        for i in from_s..from_s + secs {
+            state
+                .step(
+                    engine,
+                    &mut backend,
+                    rig,
+                    &sinks,
+                    i as f64 * 1_000.0,
+                    &mut ra,
+                    &mut rr,
+                    &mut station,
+                )
+                .unwrap();
+        }
+    }
+
+    /// The mode word of every `M` (set mode) command on the wire, in order.
+    fn mode_words_sent(log: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter_map(|l| l.strip_prefix("M "))
+            .map(|rest| rest.split_whitespace().next().unwrap_or("").to_string())
+            .collect()
+    }
+
+    /// #632 (FTX-1 in C4FM on 70 cm): "the radio just jumped to USB." Nexus was on the Phone
+    /// screen on 40 m, where it had set LSB; the operator changed band AT THE RADIO to 438.500
+    /// and picked C4FM there. The read-back moved Nexus's band to 70 cm, Phone's policy for
+    /// 70 cm is USB, and the loop sent `M USB` because it differed from the LSB it had last
+    /// set: a mode write that no Nexus control asked for, which took the radio out of C4FM.
+    ///
+    /// A band change made at the radio is the operator's hand on the radio, like a mode picked
+    /// on its front panel (`a_front_panel_mode_change_is_never_reconciled_away`): Nexus takes
+    /// the new band's mode as its own expectation and writes nothing.
+    #[test]
+    fn a_band_change_made_at_the_radio_sends_no_mode() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", true);
+            e.set_frequency(7.200, "40m", "LSB");
+        }
+        let (addr, log, dial) = mock_rigctld_switchable(7_200_000);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        assert_eq!(
+            mode_words_sent(&log),
+            ["LSB"],
+            "scene guard: Nexus set LSB on 40 m"
+        );
+        log.lock().unwrap().clear();
+
+        // The knob (or band key, or memory) at the radio. Nothing in Nexus asked for this.
+        dial.store(438_500_000, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 40);
+
+        assert_eq!(
+            engine.lock().unwrap().snapshot().radio.band,
+            "70cm",
+            "scene guard: Nexus followed the radio to 70 cm"
+        );
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "a band change made at the radio sends no mode: sent {:?}",
+            mode_words_sent(&log)
+        );
+        assert_eq!(
+            state.last_mode, "USB",
+            "Nexus's expectation is the new band's mode, so nothing is owed"
+        );
+    }
+
+    /// The other half of #632's fix: a band change Nexus itself makes (a band button, a spot, a
+    /// QSY) still sets the new band's mode, and so does any mode the operator asks for after a
+    /// band change made at the radio.
+    #[test]
+    fn a_band_change_from_nexus_still_sets_the_mode_after_one_at_the_radio() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", true);
+            e.set_frequency(14.250, "20m", "USB");
+        }
+        let (addr, log, dial) = mock_rigctld_switchable(14_250_000);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        log.lock().unwrap().clear();
+
+        // At the radio: 20 m → 40 m. No write.
+        dial.store(7_200_000, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 20);
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "a band change at the radio writes no mode: {:?}",
+            mode_words_sent(&log)
+        );
+
+        // From Nexus: back to 20 m. The mode goes with it, as it always has.
+        dial.store(14_250_000, std::sync::atomic::Ordering::SeqCst);
+        engine.lock().unwrap().set_frequency(14.250, "20m", "USB");
+        run_loop_secs(&engine, &mut state, &mut rig, 25, 5);
+        assert_eq!(
+            mode_words_sent(&log),
+            ["USB"],
+            "a band change Nexus makes sets the mode"
+        );
+        log.lock().unwrap().clear();
+
+        // At the radio again (20 m → 40 m), then a mode the operator picks in Nexus.
+        dial.store(7_200_000, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 30, 20);
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "{:?}",
+            mode_words_sent(&log)
+        );
+        engine.lock().unwrap().set_operating_mode("cw", false);
+        run_loop_secs(&engine, &mut state, &mut rig, 50, 5);
+        assert_eq!(
+            mode_words_sent(&log),
+            ["CW"],
+            "a mode the operator asks for after a band change at the radio is still sent"
+        );
+    }
+
+    /// #632 for the digital screens: their mode does not depend on the band (the DATA submode
+    /// on the channel's side), so a band change made at the radio sent no mode before the fix
+    /// and sends none after it.
+    #[test]
+    fn a_band_change_made_at_the_radio_sends_no_mode_in_digital() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("digital", true);
+            e.set_frequency(7.074, "40m", "USB");
+        }
+        let (addr, log, dial) = mock_rigctld_switchable(7_074_000);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        let set = mode_words_sent(&log);
+        assert!(
+            !set.is_empty() && set.iter().all(|m| m == "PKTUSB"),
+            "scene guard: Nexus set DATA-U on 40 m: {set:?}"
+        );
+        log.lock().unwrap().clear();
+        dial.store(14_074_000, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 40);
+        assert_eq!(engine.lock().unwrap().snapshot().radio.band, "20m");
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "{:?}",
+            mode_words_sent(&log)
         );
     }
 

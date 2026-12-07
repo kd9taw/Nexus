@@ -18,7 +18,10 @@ back on there — or take **Everything (expert)**, which includes it.
 
 **Live dial read-back.** The cockpit polls the rig about every 750 ms: spin the
 VFO knob and the displayed frequency follows. On SSB the sideband is automatic —
-LSB below 10 MHz, USB above — so the rig lands on the right sideband for the band.
+LSB below 10 MHz, USB above — so when you change band in Nexus the rig lands on
+the right sideband for the band. When you change band on the radio itself (its
+knob, a band key, a memory), Nexus sends no mode: the radio stays in whatever mode
+it is in there, C4FM or a band-stack recall included.
 The mode chips — **AUTO / USB / LSB / FM** — set what the cockpit commands, and
 AUTO shows the sideband it settled on (`AUTO·USB`, `AUTO·FM`). If the rig's own
 mode knob disagrees, a **rig:** badge appears beside them naming what the radio
