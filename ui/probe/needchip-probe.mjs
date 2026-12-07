@@ -1,10 +1,11 @@
 // THE CONFIRM CHIP'S WORD, in the real app in real Chrome: `scripts/browser-probe --desktop needchip`.
 //
-// A station worked on a band but not yet confirmed carries the Confirm need chip. Its word is the same in the row and
-// on the Needed board's filter chip, in every language (#628), and the dense form of that word is what the FT Call
-// Roster, the Tempo Stations rail, the station list and the band map key show. It replaced "LoTW", four letters, and
-// the roster's Need cell clips whatever does not fit (`.or-need`, overflow hidden, chips that never shrink), so a longer
-// word can push the chips after it, and the rarity pill, out of sight with nothing on screen to say so.
+// A station worked on a band but not yet confirmed carries the Confirm need chip. On the Needed board its word is the
+// board's filter chip's word, in every language (#628), and is longer than "LoTW". The FT Call Roster, the Tempo
+// Stations rail, the station list and the band map key still say "LoTW": the roster's Need cell clips whatever does not
+// fit (`.or-need`, overflow hidden, chips that never shrink), so a longer word there would push the chips after it, and
+// the rarity pill, out of sight with nothing on screen to say so. On the roster and the rail this probe therefore
+// compares "LoTW" with "LoTW" today: it is a tripwire that goes red the day a longer word reaches them.
 //
 // The probe serves the REAL app with src/api.ts swapped for probe/waterfalls-api.ts, a heard roster in the snapshot and
 // need alerts for it (each row a confirmation beside another need, confirm first or last, some with a rarity pill), and
