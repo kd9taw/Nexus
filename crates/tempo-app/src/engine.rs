@@ -36707,6 +36707,7 @@ contact yourself."
             return;
         }
         let before = (ctl.state.rung, ctl.state.threads);
+        let counted_before = ctl.state.pass;
         let budget = JTDX_FULL_PASS_BUDGET;
         let obs = Observation {
             rung: Some(ran.rung),
@@ -36718,6 +36719,9 @@ contact yourself."
         };
         let reason = crate::adaptive::step(&mut ctl.state, &obs, &limits);
         let after = (ctl.state.rung, ctl.state.threads);
+        // A pass the controller did not count (deferred, or the first after a start or a change)
+        // is told about no more than it is counted, on Easy as on the rungs above it (#583).
+        let counted = ctl.state.pass != counted_before;
         let ms = |d: std::time::Duration| d.as_millis().min(u128::from(u32::MAX)) as u32;
         if after != before {
             tempo_core::applog::info(
@@ -36736,7 +36740,7 @@ contact yourself."
         }
         let to = if after.0 < before.0 {
             Some(rung_preset(after.0))
-        } else if before.0 == Rung::Easy && took > budget {
+        } else if counted && before.0 == Rung::Easy && took > budget {
             None
         } else {
             return;

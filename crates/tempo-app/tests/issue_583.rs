@@ -157,3 +157,28 @@ fn rv583_a_late_first_pass_after_a_preset_is_picked_again_keeps_it() {
     }
     first_late_pass_is_forgiven(&mut e, 3, JtdxPreset::Ludicrous, JtdxPreset::Keen);
 }
+
+#[test]
+fn rv583_a_late_first_pass_on_easy_raises_no_running_late_notice() {
+    // Easy is the floor, so a late pass there steps nothing and is said instead; the first pass
+    // after a start or a band change is not counted when late, so nothing is said about it.
+    let mut e = station(JtdxPreset::Easy);
+    full_pass(&mut e, 1, LATE);
+    assert!(
+        e.snapshot().ft8_step_down.is_none(),
+        "a late first pass after a start on Easy was said"
+    );
+    full_pass(&mut e, 2, ON_TIME);
+    e.set_frequency(7.074, "40m", "USB");
+    full_pass(&mut e, 3, LATE);
+    assert!(
+        e.snapshot().ft8_step_down.is_none(),
+        "a late first pass after a band change on Easy was said"
+    );
+    full_pass(&mut e, 4, LATE);
+    let said = e.snapshot().ft8_step_down;
+    assert!(
+        matches!(&said, Some(sd) if sd.to.is_none()),
+        "the next late pass on Easy is said as before: {said:?}"
+    );
+}
