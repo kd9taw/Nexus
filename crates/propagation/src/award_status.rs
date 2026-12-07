@@ -170,7 +170,7 @@ pub fn entity_of(kind: AwardKind, c: &StatusContact<'_>) -> Option<String> {
             .filter(|s| !s.is_empty()),
         AwardKind::Usaca => c
             .cnty
-            .and_then(|cnty| crate::us_counties::county_for(cnty, counted_state(c.state, &c.rec)))
+            .and_then(|cnty| crate::us_counties::county_for(cnty, c.state))
             .and_then(crate::us_counties::county)
             .map(|county| county.label()),
     }

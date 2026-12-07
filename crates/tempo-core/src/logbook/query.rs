@@ -1513,7 +1513,7 @@ impl Tallies {
 const US_ENTITIES: [&str; 3] = ["UNITED STATES", "ALASKA", "HAWAII"];
 
 /// The fifty WAS codes (`WAS_STATES`).
-const WAS_STATES: [&str; 50] = [
+pub(super) const WAS_STATES: [&str; 50] = [
     "AK", "AL", "AR", "AZ", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "IA", "ID", "IL", "IN", "KS",
     "KY", "LA", "MA", "MD", "ME", "MI", "MN", "MO", "MS", "MT", "NC", "ND", "NE", "NH", "NJ", "NM",
     "NV", "NY", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VA", "VT", "WA", "WI",

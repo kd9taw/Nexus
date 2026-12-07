@@ -309,8 +309,15 @@ pub fn record_lotw_dxcc(r: &QsoRecord) -> Option<u32> {
 }
 
 /// LoTW's state for the contact, where it differs from the log's own ([`LOTW_STATE_FIELD`]).
+/// Only one of WAS's fifty codes: anything else in the field (an imported ADIF can carry
+/// anything) is not a state LoTW confirmed, and the contact counts by its logged state, in the
+/// Logbook's statistics as in the awards (which read only a WAS code from it).
 pub fn record_lotw_state(r: &QsoRecord) -> Option<&str> {
-    extra_value(r, LOTW_STATE_FIELD).filter(|v| !v.is_empty())
+    extra_value(r, LOTW_STATE_FIELD).filter(|v| {
+        query::WAS_STATES
+            .iter()
+            .any(|st| st.eq_ignore_ascii_case(v))
+    })
 }
 
 /// The state WAS counts the contact in: LoTW's where it confirmed another than the log's

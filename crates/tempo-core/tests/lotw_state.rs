@@ -149,3 +149,40 @@ fn a_lotw_state_that_agrees_or_fills_keeps_nothing_beside_it() {
     assert_eq!(rec(&lb).state.as_deref(), Some("AZ"), "control: filled");
     assert!(kept(rec(&lb)).is_empty(), "filled");
 }
+
+/// A value in the field that is not one of WAS's fifty codes (an imported ADIF can carry
+/// anything) is not a state LoTW confirmed: the Logbook's statistics count the logged state, as
+/// the Awards do (they read only a WAS code from it), so the two never disagree on it.
+#[test]
+fn a_kept_value_that_is_not_a_was_state_counts_the_logged_one() {
+    for junk in ["ON", "ZZ", "N.M."] {
+        let mut lb = Logbook::new();
+        lb.import_adif(&format!(
+            "<EOH>\n<CALL:5>K7ABC<DXCC:3>291<BAND:3>15m<MODE:3>SSB<QSO_DATE:8>19860510\
+<TIME_ON:6>150000<STATE:2>NM<{KEPT}:{}>{junk}<EOR>\n",
+            junk.len()
+        ));
+        assert_eq!(
+            kept(rec(&lb)),
+            [junk],
+            "premise: the field rides the import"
+        );
+        assert_eq!(
+            tempo_core::logbook::counted_state(rec(&lb)),
+            Some("NM"),
+            "{junk}: the logged state counts"
+        );
+    }
+    // Control: a WAS code there is LoTW's, and counts.
+    let mut lb = Logbook::new();
+    lb.import_adif(&format!(
+        "<EOH>\n<CALL:5>K7ABC<DXCC:3>291<BAND:3>15m<MODE:3>SSB<QSO_DATE:8>19860510\
+<TIME_ON:6>150000<STATE:2>NM<{KEPT}:2>az<EOR>\n"
+    ));
+    assert_eq!(
+        tempo_core::logbook::counted_state(rec(&lb))
+            .map(str::to_ascii_uppercase)
+            .as_deref(),
+        Some("AZ")
+    );
+}

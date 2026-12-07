@@ -903,9 +903,30 @@ impl Awards {
         rec: RecordFields,
         extras: ContactExtras<'_>,
     ) {
-        // LoTW's state, where it confirmed another than the log's, is the one WAS and the
-        // counties count; the two are listed for the operator, as a DXCC disagreement is.
-        if let (Some(lotw), Some(logged)) = (rec.lotw_state, state.map(str::trim)) {
+        // LoTW's state, where it confirmed another than the log's, is the one WAS counts. The
+        // counties keep the logged one: CQ's award takes no LoTW, and a county named alone is
+        // found beside the state it was logged with.
+        let was_state = counted_state(state, &rec);
+        let mut cr = Credited::default();
+        self.fold(
+            call,
+            band,
+            mode,
+            confirmed,
+            credited,
+            card_confirmed,
+            was_state,
+            grid,
+            iota,
+            sat,
+            rec,
+            &mut cr,
+        );
+        // The two are listed for the operator, as a DXCC disagreement is, where WAS counted
+        // LoTW's: a contact outside the US counts no state, so none instead of another.
+        if let (Some(lotw), Some(logged), Some(_)) =
+            (rec.lotw_state, state.map(str::trim), cr.state)
+        {
             if !logged.is_empty() && !logged.eq_ignore_ascii_case(lotw) {
                 self.state_disagreements.push(StateDisagreement {
                     call: call.to_string(),
@@ -917,22 +938,6 @@ impl Awards {
                 });
             }
         }
-        let state = counted_state(state, &rec);
-        let mut cr = Credited::default();
-        self.fold(
-            call,
-            band,
-            mode,
-            confirmed,
-            credited,
-            card_confirmed,
-            state,
-            grid,
-            iota,
-            sat,
-            rec,
-            &mut cr,
-        );
         self.add_county(state, rec.qsl, extras.cnty);
         self.more.add(
             &Contact {
