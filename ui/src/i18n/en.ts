@@ -3976,6 +3976,9 @@ export const EN = {
   'map.full.enter.title': 'Fill the window with the map — hide the panels',
   'map.full.exit.label': 'Exit full screen',
   'map.full.exit.title': 'Bring the panels back (Esc)',
+  'map.full.screen.enter.title': 'Fill the screen with the map',
+  'map.full.screen.exit.title': 'Leave full screen (Esc)',
+  'map.full.screen.failed': 'Could not take the map window to full screen',
 
   // `SP` / `LP` are the ham abbreviations for the two great-circle paths and stay in the
   // component as named constants, exactly as the Q-codes on the logbook row do.

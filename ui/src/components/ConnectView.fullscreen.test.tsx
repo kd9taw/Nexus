@@ -33,8 +33,10 @@ vi.mock('../api', async (importOriginal) => ({
   getLogStats: vi.fn(async () => null),
   getOtaMapSpots: vi.fn(async () => []),
   getPotaActivator: vi.fn(async () => ({ calls: [], parks: [] })),
+  setWindowFullscreen: vi.fn(async () => {}),
 }))
 import { ConnectView } from './ConnectView'
+import { setWindowFullscreen } from '../api'
 import { pastTheSwitch } from './ConnectView.testkit'
 
 // THE BUDGET (2026-10-09). The slowest case here, "hides the header, the rail panes and the bottom strip…", takes
@@ -109,6 +111,10 @@ describe('the map button clears the whole Connect frame, not just the Layers pan
     expect(off.panes).toBe(before.panes)
     expect(off.strip).not.toBeNull()
     expect(off.shell).not.toContain('map-full')
+    // Connect's full screen is the frame going, inside the window — in the main window and in
+    // its dashboard pop-out alike. Only the dedicated map pop-out takes its window to the
+    // system's full screen (MapView's `fullScreenWindow`); Connect never asks for it.
+    expect(vi.mocked(setWindowFullscreen)).not.toHaveBeenCalled()
   })
 
   it('Escape brings the frame back too', async () => {

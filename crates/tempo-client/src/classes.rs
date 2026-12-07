@@ -626,6 +626,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("set_voice_label",                RunsAtShack, "Names one of the shack's voice-keyer slots."),
     ("set_watch_list",                 RunsAtShack, "Operator data kept at the shack."),
     ("set_window_behind",              RunsHere,    "A window on this computer."),
+    ("set_window_fullscreen",          RunsHere,    "A window on this computer."),
     ("set_window_on_top",              RunsHere,    "A window on this computer."),
     ("set_winlink_password",           RefusedHere, "Credentials are set at the shack only."),
     ("set_wrl_key",                    RefusedHere, "Credentials are set at the shack only."),

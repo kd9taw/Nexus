@@ -1647,6 +1647,13 @@ export async function openPanelWindow(panel: string, opts?: { quiet?: boolean })
   await invoke('open_panel_window', opts?.quiet ? { panel, quiet: true } : { panel })
 }
 
+/** Take the CALLING window to the system's full screen, or bring it back. Our own command, with
+ *  no window to name, so it only ever acts on the window that asks; the shell refuses every
+ *  window but the map pop-out. */
+export async function setWindowFullscreen(on: boolean): Promise<void> {
+  await invoke('set_window_fullscreen', { on })
+}
+
 /** The pop-outs that were open when Nexus last quit, by panel name, for the start to open again
  *  (not the waterfall, the contest screen or the SSTV viewer; the shell leaves those out). Desktop
  *  only; a browser has no windows to reopen. */
