@@ -113,8 +113,8 @@ button.
 The row under the bar lists the sections of the area you are in, with that screen's own tools
 at its right end: Help, the slot timing, **Boards ▾** and the rest. Operate's sections are
 the operating screens — Phone, CW, FT, Tempo, RTTY, PSK, JTTY, SSTV, APRS and JS8. Every
-operating screen is drawn the same way: the radio at the top, your panels in the middle, the
-transmit controls at the foot. [Coming from 1.25](whats-moved.md#the-frame-on-every-screen)
+operating screen is drawn the same way: the radio at the top, the transmit strip with Stop TX
+under it, your panels in the middle, the dock at the foot. [Coming from 1.25](whats-moved.md#the-frame-on-every-screen)
 has the table of which section is in which area.
 
 Fourteen panels tear off into their own OS window — see

@@ -229,8 +229,8 @@ slot automatically — there is no Monitor toggle to forget.
 top: (1) the top bar, (2) the row of sections and tools, (3) the radio line, (4) the
 waterfall, (5) the transmit strip, (6) the panels of the board, (7) the dock.*
 
-Every operating screen is drawn the same way: the radio at the top, your panels in the
-middle, the transmit controls at the foot. The things to know:
+Every operating screen is drawn the same way: the radio at the top, the transmit strip
+with Stop TX under it, your panels in the middle, the dock at the foot. The things to know:
 
 - **The top bar** holds the eight areas — Operate, Conditions, Hunt, Log, Events, Station,
   Networks, Settings — then the TX lamp, the dial and mode, CAT, the NOW chips and UTC. The

@@ -120,7 +120,7 @@ under the top bar opens Settings at the settings of the screen you are on.
 
 1. Look up the section's area in the table under [The frame](#the-frame-on-every-screen).
 2. Click the area in the top bar. The area opens on the section you last used there, and its
-   sections are listed in the row below.
+   sections are listed in the row below (Conditions has no row: it opens on its one page).
 3. Click the section in that row.
 
 Resting the pointer on an area for a moment, or pressing the down arrow on it, opens a list of
