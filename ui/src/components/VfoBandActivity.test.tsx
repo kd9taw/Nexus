@@ -17,6 +17,7 @@ vi.mock('../api', async (importOriginal) => ({
   resolveEntity: vi.fn().mockResolvedValue(null),
 }))
 import { VfoBandActivity, groupMarkers, MARKER_GAP_PX } from './VfoBandActivity'
+import { saveWatchlist } from '../watchlist'
 
 // The lane is 700 px wide here: 20 m (350 kHz) at 2 px a kHz, so a marker's width is 9 kHz.
 const LANE_PX = 700
@@ -57,6 +58,17 @@ describe('where a marker stands and what colour it is', () => {
     expect(markFor(container, 'DL5QQ').className).toContain('need-band')
     expect(markFor(container, 'G4AAA').className).toContain('need-confirm')
     expect(markFor(container, 'N4ZZZ').className).not.toMatch(/need-/)
+  })
+
+  it('#634 a watched station’s marker wears its watch entry’s colour; an entry with none keeps the lime', () => {
+    saveWatchlist([{ id: 'w-pink', kind: 'call', value: 'W6E', color: 'pink' }, { id: 'w-plain', kind: 'call', value: 'K1ABC' }])
+    const needByCall = new Map<string, NeedTag>([['W6E', 'Wanted'], ['K1ABC', 'Wanted']])
+    const { container } = render(<VfoBandActivity {...base} radio={radio()} spots={[spot({ call: 'W6E', freqMhz: 14.14 }), spot({ call: 'K1ABC', freqMhz: 14.28 })]} needByCall={needByCall} />)
+    expect(markFor(container, 'W6E').className).toContain('need-watch')
+    expect(markFor(container, 'W6E').style.getPropertyValue('--need-watch')).toBe('var(--watch-pink)')
+    expect(markFor(container, 'K1ABC').className).toContain('need-watch')
+    expect(markFor(container, 'K1ABC').style.getPropertyValue('--need-watch')).toBe('')
+    saveWatchlist([])
   })
 
   it('only this band’s stations of this screen’s mode are drawn; the bar keeps its three named segments and the dial’s caret', () => {

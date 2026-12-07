@@ -38,6 +38,7 @@ import { useStationPlanLines } from '../features/widgets/radio/RadioWidgets'
 import { t } from '../i18n'
 import { useLocale } from '../i18n/useLocale'
 import { spotFlag } from './BandStrip'
+import { useWatchMatch } from '../watchlist'
 import { LEGEND_NEEDS, SpotLegend } from './SpotLegend'
 import { Menu } from './ui/Menu'
 import { clearOfStops, stopBoxes } from './ui/menuClear'
@@ -159,6 +160,7 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
   const lines = useStationPlanLines()
   const privileges = usePrivilegeSpans(radio.operatingMode, true)
   const marker = useContestSpotMarker(fieldDay)
+  const watchOf = useWatchMatch()
   const splitTx = radio.splitTxMhz ?? null
   const modeLabel = spotMode === 'CW' ? CW : SSB
   // VFO B's band: where the rig transmits in split. With no split, or a transmit frequency off the band
@@ -202,10 +204,10 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
   const locale = useLocale()
   const { onBand, flags } = useMemo(() => {
     const onBand = drawn ? [...spots, ...(tciSpots ?? [])].filter((s) => s.mode === spotMode && s.band === band) : []
-    return { onBand, flags: onBand.map((s) => ({ s, ...spotFlag(s, { needByCall, typeByCall, marker }) })) }
+    return { onBand, flags: onBand.map((s) => ({ s, ...spotFlag(s, { needByCall, typeByCall, marker, watchOf }) })) }
     // `locale`: the tooltips are spelled in it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawn, spots, tciSpots, spotMode, band, needByCall, typeByCall, marker, locale])
+  }, [drawn, spots, tciSpots, spotMode, band, needByCall, typeByCall, marker, watchOf, locale])
 
   if (!lines) return null
 
@@ -259,7 +261,7 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
                   key={f.key}
                   type="button"
                   className={`vfo-act-mark${f.needCls}${f.dimCls}${f.program != null ? ' from-tci' : ''}${f.mark?.dupe ? ' contest-dupe' : ''}${f.multTag ? ' is-mult' : ''}${lean}`}
-                  style={{ left, opacity: f.opacity }}
+                  style={{ left, opacity: f.opacity, ...f.watchStyle }}
                   title={f.tip}
                   aria-label={name}
                   {...focus}
@@ -294,7 +296,7 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
                   <button
                     type="button"
                     className={`vfo-act-mark is-cluster${top.needCls}${top.dimCls}${lean}`}
-                    style={{ left, opacity: Math.max(...g.members.map((m) => m.opacity)) }}
+                    style={{ left, opacity: Math.max(...g.members.map((m) => m.opacity)), ...top.watchStyle }}
                     title={words}
                     aria-label={words}
                     {...focus}
@@ -313,7 +315,7 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
                 // row with its need colour beside the call.
                 items={[...g.members]
                   .sort((a, b) => rank(a.need) - rank(b.need))
-                  .map((m) => ({ label: m.s.call, icon: <span className={`vfo-act-dot${m.needCls}${m.dimCls}`} />, hint: m.detail.slice(m.s.call.length).replace(/^ · /, ''), title: m.tip, onSelect: () => act(m.s) }))}
+                  .map((m) => ({ label: m.s.call, icon: <span className={`vfo-act-dot${m.needCls}${m.dimCls}`} style={m.watchStyle} />, hint: m.detail.slice(m.s.call.length).replace(/^ · /, ''), title: m.tip, onSelect: () => act(m.s) }))}
               />
             )
           })}

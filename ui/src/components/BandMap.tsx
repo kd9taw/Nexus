@@ -7,6 +7,7 @@ import { bandRangeForLabel } from '../band'
 import { useWheelTune } from '../useWheelTune'
 import { useScopeTune } from '../useScopeTune'
 import { NEED_CHIP } from '../features/needVisuals'
+import { useWatchMatch, watchColorStyle } from '../watchlist'
 import { spotMarkWords, spotMultTag, useContestSpotMarker } from '../features/contestSpotMarks'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { BEACON_BADGE, SpotLegend, TYPE_BADGE } from './SpotLegend'
@@ -257,6 +258,7 @@ export function BandMap({
   // stops the event, so the track's own right-click (mark a frequency) never sees it; on the track,
   // between labels, that right-click is unchanged.
   const callMenu = useCallMenu()
+  const watchOf = useWatchMatch()
   const onTrackClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       if (tuneEnabled !== true || !win) return
@@ -451,6 +453,8 @@ export function BandMap({
           // A program's spot only tunes, and its tooltip says so.
           const tip = program != null ? t('bandMap.spot.tci.title', { detail }) : t('bandMap.spot.title', { detail })
           const needCls = chip ? ` need-${chip.cls}` : ''
+          // #634 — a watched spot's tick and label wear its watch entry's colour, as Band activity's do.
+          const watchStyle = need === 'Wanted' ? watchColorStyle(watchOf({ call: s.call, entity: s.entity, grid: s.grid })?.color) : undefined
           // The dim POTA colour, by BandStrip's rule: a POTA activator no need colours, read off
           // the P's own entry (operator, 2026-10-03: "Dim POTA color for all").
           const dimCls = !chip && !beacon && type === 'Pota' ? ' pota-dim' : ''
@@ -459,11 +463,11 @@ export function BandMap({
           return (
             <span key={`${program ?? ''}-${s.call}-${s.freqMhz}-${i}`}>
               {/* tick at the TRUE frequency; the clickable label is de-collided nearby */}
-              <span className={`bandmap-tick${needCls}${dimCls}${tciCls}`} style={{ top: `${freqY}%` }} />
+              <span className={`bandmap-tick${needCls}${dimCls}${tciCls}`} style={{ top: `${freqY}%`, ...watchStyle }} />
               <button
                 type="button"
                 className={`bandmap-spot${needCls}${dimCls}${tciCls}${worked ? ' worked' : ''}${mark?.dupe ? ' contest-dupe' : ''}`}
-                style={{ top: `${labelY}%`, opacity }}
+                style={{ top: `${labelY}%`, opacity, ...watchStyle }}
                 title={tip}
                 aria-label={mark ? [s.call, ...markWords].join(' · ') : undefined}
                 // ⛔ A program's spot only tunes: never the Work, whatever it names.

@@ -355,8 +355,22 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
   }
 }
 
+/** How many of a look's parks the pop-up names before it says there are more. */
+const PARKS_NAMED = 5
+
 /** A park newly on the air (the station's new-activation alert, kind `parks`): one double beep
- * however many parks the look found. */
-export function showFreshParks(): void {
+ * however many parks the look found, and one quiet pop-up naming them (#631) — the beep alone was
+ * hard to tell from the watch-list and new-DXCC ones. An alert, so it follows the Pop-up
+ * notifications switch like the others. No button: no other pop-up opens the parks view. */
+export function showFreshParks(references: readonly string[]): void {
   doubleBeep(880)
+  if (references.length === 0) return
+  const text =
+    references.length === 1
+      ? t('alerts.parks.one', { park: references[0] })
+      : t('alerts.parks.many', {
+          count: references.length,
+          parks: references.slice(0, PARKS_NAMED).join(', ') + (references.length > PARKS_NAMED ? ' …' : ''),
+        })
+  pushToast(text, 'info', 8000, { alert: true })
 }

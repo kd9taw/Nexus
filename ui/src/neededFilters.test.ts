@@ -205,3 +205,33 @@ describe('review-pinned edges', () => {
     expect(ageLabel(-5)).toBeNull()
   })
 })
+
+// #628: the need-type chips only ever ADD rows (a row shows when any one of its tags is picked), so a POTA
+// activator who is also a new state got in whatever was done with the POTA chip. The Hide chips take every row
+// carrying one of those tags off the board, whatever else it needs.
+describe('filterAlerts — hidden types', () => {
+  const ROWS: NeedAlert[] = [
+    a('K1ABC', ['Pota', 'NewState'], '20m', 'Phone'),
+    a('N2P',   ['NewPark', 'Pota'],  '20m', 'CW'),
+    a('W7B',   ['Sota'],             '40m', 'CW'),
+    a('OH0X',  ['Wwff', 'NewEntity'], '20m', 'CW'),
+    a('JA1X',  ['NewState'],          '20m', 'CW'),
+  ]
+  const calls = (f: Partial<NeededFilters>) => filterAlerts(ROWS, { ...DEFAULT_FILTERS, ...f }).map((r) => r.call)
+
+  it('nothing is hidden by default', () => {
+    expect(DEFAULT_FILTERS.hiddenTypes).toEqual([])
+    expect(calls({})).toEqual(['K1ABC', 'N2P', 'W7B', 'OH0X', 'JA1X'])
+  })
+  it('a hidden POTA takes a POTA row off even when a picked chip would let it in', () => {
+    expect(calls({ needTypes: ['newState'] })).toEqual(['K1ABC', 'JA1X'])
+    expect(calls({ needTypes: ['newState'], hiddenTypes: ['pota'] })).toEqual(['JA1X'])
+  })
+  it('each of POTA, SOTA, WWFF and new park hides its own rows and no others', () => {
+    expect(calls({ hiddenTypes: ['pota'] })).toEqual(['W7B', 'OH0X', 'JA1X'])
+    expect(calls({ hiddenTypes: ['sota'] })).toEqual(['K1ABC', 'N2P', 'OH0X', 'JA1X'])
+    expect(calls({ hiddenTypes: ['wwff'] })).toEqual(['K1ABC', 'N2P', 'W7B', 'JA1X'])
+    expect(calls({ hiddenTypes: ['newPark'] })).toEqual(['K1ABC', 'W7B', 'OH0X', 'JA1X'])
+    expect(calls({ hiddenTypes: ['pota', 'sota', 'wwff', 'newPark'] })).toEqual(['JA1X'])
+  })
+})

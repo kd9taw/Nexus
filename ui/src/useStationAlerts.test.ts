@@ -146,8 +146,37 @@ describe('each alert shows once, and only the station’s', () => {
     expect(tones).toEqual([])
   })
 
-  it('a park newly on the air is one double beep, whatever the count, and no toast', () => {
+  // #631: the beep alone was hard to tell from the watch-list and new-DXCC ones, and every other
+  // alert that sounds also shows something. One double beep whatever the count, and one pop-up
+  // naming the park(s), an alert, so it follows the Pop-up notifications switch like the others.
+  it('one park newly on the air is one double beep and a pop-up naming the park', () => {
+    showRaisedAlert(raised({ references: ['US-0001'] }, 'parks'), () => {})
+    vi.runAllTimers()
+    expect(tones).toEqual([880, 1320])
+    expect(toasts).toHaveBeenCalledTimes(1)
+    const [text, kind, , opts] = toasts.mock.calls[0]
+    expect(text).toBe('Park newly on the air: US-0001')
+    expect(kind).toBe('info')
+    expect(opts?.alert).toBe(true)
+  })
+
+  it('several parks are one double beep and one pop-up with the count and the parks', () => {
     showRaisedAlert(raised({ references: ['US-0001', 'US-0002', 'US-0003'] }, 'parks'), () => {})
+    vi.runAllTimers()
+    expect(tones).toEqual([880, 1320])
+    expect(toasts).toHaveBeenCalledTimes(1)
+    expect(toasts.mock.calls[0][0]).toBe('3 parks newly on the air: US-0001, US-0002, US-0003')
+    expect(toasts.mock.calls[0][3]?.alert).toBe(true)
+  })
+
+  it('a long list names the first five and says there are more', () => {
+    const refs = ['US-0001', 'US-0002', 'US-0003', 'US-0004', 'US-0005', 'US-0006', 'US-0007']
+    showRaisedAlert(raised({ references: refs }, 'parks'), () => {})
+    expect(toasts.mock.calls[0][0]).toBe('7 parks newly on the air: US-0001, US-0002, US-0003, US-0004, US-0005 …')
+  })
+
+  it('a parks alert with no references still beeps, and pops up nothing it cannot name', () => {
+    showRaisedAlert(raised({}, 'parks'), () => {})
     vi.runAllTimers()
     expect(tones).toEqual([880, 1320])
     expect(toasts).not.toHaveBeenCalled()

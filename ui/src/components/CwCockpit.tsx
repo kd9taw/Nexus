@@ -150,6 +150,7 @@ import { wheelTuneOpen } from '../wheelTuningPolicy'
 import { useScopePassband, useScopeTune } from '../useScopeTune'
 import { PASSBAND_LIMITS } from '../spectrum/markers'
 import { scopeSpots } from '../spectrum/scopeSpots'
+import { useWatchMatch } from '../watchlist'
 import {
   bandWindow,
   CW_SCOPE_VIEWS,
@@ -840,9 +841,14 @@ export function CwCockpit({
     return () => window.clearTimeout(id)
   }, [onAirNow, rigScope, tallStrip])
   // The scope's spot tags: Band Activity's set (CW spots on this band), each with its mark.
+  // A watched spot's tag takes its watch entry's colour, as the band map's does (#634).
+  const watchOf = useWatchMatch()
   const scopeTags = useMemo(
-    () => scopeSpots(spots ?? [], 'CW', snap.radio.band, needByCall, typeByCall),
-    [spots, snap.radio.band, needByCall, typeByCall],
+    () =>
+      scopeSpots(spots ?? [], 'CW', snap.radio.band, needByCall, typeByCall, (s) =>
+        watchOf({ call: s.call, entity: s.entity, grid: s.grid })?.color,
+      ),
+    [spots, snap.radio.band, needByCall, typeByCall, watchOf],
   )
   // The FT-710's span is commandable over plain CAT, so its row is the rig's own ladder rather
   // than a client-side crop — the app then shows exactly what the radio sweeps. Mirror of Phone.

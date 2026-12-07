@@ -35,6 +35,14 @@
 // (the one-line strip, where the state shares Stop TX's line): the contact's words must then move Stop TX; and a cell
 // pushed past the strip's end must read as cut.
 //
+// THE ×N REPEAT COUNTER (#630): FT's state cell shows how many times the current message has gone out once it passes
+// one, in every form, the short ones (sm/md/xs and Full's last resorts) and the Simple layout's included. In a short form
+// the cell is one ellipsized line of a fixed width, so the counter stands beside the words as its own item. On the floor
+// screen, 1366×768 at the app's 150 and 175 % and the contact pages' other screens, Full and Simple, in ALL NINE
+// languages, with the long message's call (×12) up: the counter is drawn whole inside its cell (no ancestor clips it,
+// no ellipsis takes it) and topmost at its centre; every strip cell stands whole; Stop TX and Tune are whole on screen
+// and topmost. THE CONTROL: the counter squeezed to 1ch must read as cut.
+//
 // THE FIRST-RUN NUDGE: every screen and zoom again, in English, with no callsign set, so the first-run nudge to set one
 // (OnboardingBanner) is wherever the app draws it, as a new operator meets it. The probe's own station has a callsign,
 // so before 2026-11-13 no row ever showed it.
@@ -56,7 +64,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { chrome } from '../../remote/test/browser-runtime.mjs'
-import { FHD, BELOW_FLOOR, MID, QHD, UHD_200 } from './sizes.mjs'
+import { FHD, FLOOR, BELOW_FLOOR, MID, QHD, UHD_200 } from './sizes.mjs'
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 const REAL_API = join(UI, 'src', 'api.ts')
@@ -120,6 +128,56 @@ const CONTACT_LOOSE = '.cockpit-ftstrip [data-cell=state]{order:-1!important;wid
 const CONTACT_CONTROL_PAGE = 5
 /** The cells control: one cell pushed past the strip's end. */
 const CONTACT_CLIPPED = '.cockpit-ftstrip [data-cell=period]{margin-inline-start:4000px!important}'
+/** The ×N counter's pages: the contact pages and the floor screen itself, each in Full and in Simple. */
+const ATTEMPTS_PAGES = [[`${FLOOR.name}`, [FLOOR.w, FLOOR.h], '100', 1], ...CONTACT_PAGES]
+const ATTEMPTS_STEP = CONTACT_STEPS.find(([n]) => n === 'a long message')
+/** The counter control: squeezed to one ch, which must read as cut. */
+const ATTEMPTS_SQUEEZED = '.cockpit-ftstrip .cq-attempts{display:inline-block!important;max-width:1ch!important;overflow:hidden!important}'
+const ATTEMPTS = `(() => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+  const strip = [...document.querySelectorAll('.cockpit-ftstrip')].find(vis)
+  if (!strip) return { error: 'no strip' }
+  const form = strip.getAttribute('data-strip-form')
+  // Whole: inside every box between it and the strip that clips (an ellipsis is such a box), inside the window once
+  // scrolled into view, and the topmost thing at its centre.
+  // '' when whole at some position of the operator's own scroll, else why not (at the last position tried). A strip
+  // parked at the shell's foot spends a scrollIntoView on its own offset, so, as for the alarm's words, every position
+  // of the shell's scroll is tried, top to end every 6 px. The scroll is instant (a smooth one is read mid-way) and
+  // put back after.
+  let sc = strip; while (sc && !(sc.scrollHeight > sc.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement
+  const whole = (e) => {
+    if (!e || !vis(e)) return 'not drawn'
+    e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    let why = wholeHere(e)
+    if (why && sc) {
+      const saved = sc.scrollTop, max = sc.scrollHeight - sc.clientHeight
+      for (let p = 0; p <= max + 5 && why; p += 6) { sc.scrollTo({ top: Math.min(p, max), behavior: 'instant' }); why = wholeHere(e) }
+      sc.scrollTo({ top: saved, behavior: 'instant' })
+    }
+    return why
+  }
+  const wholeHere = (e) => {
+    const r = e.getBoundingClientRect()
+    if (e.scrollWidth > e.clientWidth + 0.5 && getComputedStyle(e).display !== 'inline') return 'its own box cuts it'
+    for (let a = e.parentElement; a && a !== strip.parentElement; a = a.parentElement) {
+      if (getComputedStyle(a).overflowX === 'visible') continue
+      const q = a.getBoundingClientRect()
+      if (r.left < q.left - 0.5 || r.right > q.right + 0.5 || r.top < q.top - 0.5 || r.bottom > q.bottom + 0.5) return 'cut by ' + a.className.toString().slice(0, 40)
+    }
+    if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) return 'off the window at ' + Math.round(r.top)
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return hit && (hit === e || e.contains(hit)) ? '' : 'under ' + (hit ? (hit.className?.toString?.() || hit.tagName).slice(0, 40) : 'nothing')
+  }
+  const cnt = strip.querySelector('[data-cell=state] .cq-attempts')
+  const stop = [...strip.querySelectorAll('.ftstrip-arm button')].find((b) => /^stop tx$/i.test(b.textContent.trim()))
+  const tune = strip.querySelector('.ftstrip-arm .op-btn.tune')
+  const s = strip.getBoundingClientRect()
+  const cut = [...strip.querySelectorAll('[data-cell]')].filter((e) => e.childNodes.length > 0).filter((e) => {
+    const r = e.getBoundingClientRect()
+    return !(r.width > 0 && r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.right <= innerWidth + 0.5)
+  }).map((e) => e.getAttribute('data-cell'))
+  return { form, count: cnt ? cnt.textContent : null, counter: whole(cnt), stop: whole(stop), tune: whole(tune), cut }
+})()`
 
 const realSrc = await readFile(REAL_API, 'utf8')
 let stubSrc = await readFile(STUB_SRC, 'utf8')
@@ -318,6 +376,24 @@ async function contactSweep([name, size, scale, dpr], layout, css, temps = false
   } finally { await p.close() }
 }
 
+/** The ×N counter on one page, one layout, every language: [{ loc, ...ATTEMPTS }]. */
+async function attemptsSweep([name, size, scale, dpr], layout, css) {
+  const p = await openPage('operate', size, scale, layout === 'Simple' ? { 'nexus-layout': 'simple' } : {}, dpr)
+  try {
+    if (!(await settle(p))) return [{ name, layout, error: 'the strip never drew' }]
+    if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    const [, radio, top] = ATTEMPTS_STEP
+    if (!(await p.evaluate(`globalThis.__push(${JSON.stringify({ ...radio, txEnabled: true })}, ${JSON.stringify(top)})`))) return [{ name, layout, error: 'no snapshot subscriber' }]
+    const rows = []
+    for (const loc of LOCALES) {
+      if ((await locale(p, loc)) !== loc) { rows.push({ name, layout, loc, error: `the language did not switch to ${loc}` }); continue }
+      await settle(p)
+      rows.push({ name, layout, loc, ...(await p.evaluate(ATTEMPTS)) })
+    }
+    return rows
+  } finally { await p.close() }
+}
+
 let code = 0
 try {
   // Four pages at a time in the one Chrome: each page is its own target with its own viewport.
@@ -361,6 +437,28 @@ try {
     const caught = r && !r.error && r.cuts.length > 0
     console.log(`alarmcell-probe: CONTACT CONTROL FT ${CONTACT_PAGES[CONTACT_CONTROL_PAGE][0]}, a cell past the strip's end: ${r?.error ?? (caught ? `cut (caught): ${r.cuts[0]}` : 'judged whole')}`)
     if (!caught) { console.error('alarmcell-probe: CONTACT CONTROL FAILED — clipped words were judged whole; the words check cannot fail'); code = code || 1 }
+  }
+  // THE ×N COUNTER: drawn whole in every form and language, with Stop TX and Tune whole beside it.
+  {
+    const want = `×${ATTEMPTS_STEP[2].qso.txCount}`
+    let rows = 0, bad = 0
+    for (const page of ATTEMPTS_PAGES) {
+      for (const layout of ['Full', 'Simple']) {
+        for (const r of await attemptsSweep(page, layout, null)) {
+          const at = `FT ${r.layout} ${r.name} ${r.loc ?? ''}${r.form ? ` (${r.form})` : ''}`
+          if (r.error) { console.error(`alarmcell-probe: ${at}, the ×N counter: ${r.error}`); code = 2; continue }
+          rows++
+          const why = [r.count !== want && `the counter reads ${JSON.stringify(r.count)}, not ${want}`, r.count === want && r.counter && `the counter is not whole and topmost (${r.counter})`,
+            r.stop && `Stop TX is not whole on screen and topmost (${r.stop})`, r.tune && `Tune is not whole on screen and topmost (${r.tune})`, r.cut.length && `cut cells: ${r.cut.join(', ')}`].filter(Boolean)
+          if (why.length) { bad++; console.error(`alarmcell-probe: RED ${at} — ${why.join('; ')}`); code = code || 1 }
+        }
+      }
+    }
+    console.log(`alarmcell-probe: the ×N counter: ${rows} rows (${ATTEMPTS_PAGES.length} pages × Full and Simple × ${LOCALES.length} languages), ${bad} red`)
+    const [r] = (await attemptsSweep(ATTEMPTS_PAGES[1], 'Full', ATTEMPTS_SQUEEZED)).filter((x) => x.loc === 'en' || x.error)
+    const caught = r && !r.error && r.count === want && !!r.counter
+    console.log(`alarmcell-probe: ATTEMPTS CONTROL FT Full ${ATTEMPTS_PAGES[1][0]}, the counter squeezed to 1ch: ${r?.error ?? (caught ? `${r.counter} (caught)` : r?.count === want ? 'judged whole' : 'no counter drawn')}`)
+    if (!caught) { console.error('alarmcell-probe: ATTEMPTS CONTROL FAILED — a squeezed counter was judged whole; the counter check cannot fail'); code = code || 1 }
   }
   // THE CONTROL: the cell's one height taken off must make an alarm move Stop TX somewhere it was measured to.
   let bit = 0

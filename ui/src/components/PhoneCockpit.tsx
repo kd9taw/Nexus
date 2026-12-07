@@ -145,6 +145,7 @@ import { wheelTuneOpen } from '../wheelTuningPolicy'
 import { useScopePassband, useScopeTune } from '../useScopeTune'
 import { PASSBAND_LIMITS } from '../spectrum/markers'
 import { scopeSpots } from '../spectrum/scopeSpots'
+import { useWatchMatch } from '../watchlist'
 import {
   bandWindow,
   isRadioScopeSource,
@@ -1048,9 +1049,14 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         .catch(showWhenDriving),
   })
   // The scope's spot tags: Band Activity's set (SSB spots on this band), each with its mark.
+  // A watched spot's tag takes its watch entry's colour, as the band map's does (#634).
+  const watchOf = useWatchMatch()
   const scopeTags = useMemo(
-    () => scopeSpots(spots ?? [], 'Phone', snap.radio.band, needByCall, typeByCall),
-    [spots, snap.radio.band, needByCall, typeByCall],
+    () =>
+      scopeSpots(spots ?? [], 'Phone', snap.radio.band, needByCall, typeByCall, (s) =>
+        watchOf({ call: s.call, entity: s.entity, grid: s.grid })?.color,
+      ),
+    [spots, snap.radio.band, needByCall, typeByCall, watchOf],
   )
   // The FT-710 is the one native scope whose SPAN this app can command over plain CAT, so its
   // control row is the rig's own ladder. Icom/Flex take the RF span chips, which ask the radio for

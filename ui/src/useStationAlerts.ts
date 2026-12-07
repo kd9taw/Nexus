@@ -24,8 +24,8 @@ export function __resetStationAlertsForTest(): void {
 
 /**
  * Show one raised alert, if it is the station's and this window has not shown it: a `needed`
- * alert's toast and sound, or a `parks` alert's beep. Another kind (Pounce's, which has its own
- * banner) or a later shape is not ours. An alert arriving twice under one id — a window reload
+ * alert's toast and sound, or a `parks` alert's beep and pop-up. Another kind (Pounce's, which
+ * has its own banner) or a later shape is not ours. An alert arriving twice under one id — a window reload
  * racing the emit — shows once.
  */
 export function showRaisedAlert(raised: RaisedAlert | null | undefined, onWork?: (a: NeededAlert) => void): void {
@@ -34,8 +34,14 @@ export function showRaisedAlert(raised: RaisedAlert | null | undefined, onWork?:
   if (!raised.alert || shown.has(raised.id)) return
   if (shown.size >= IDS_KEPT) shown.delete(shown.values().next().value as number)
   shown.add(raised.id)
-  if (raised.kind === 'parks') showFreshParks()
+  if (raised.kind === 'parks') showFreshParks(parkReferences(raised.alert))
   else showNeededAlert(raised.alert as NeededAlert, onWork)
+}
+
+/** The parks a `parks` alert names (`{ references: [...] }`); none for any other shape. */
+function parkReferences(alert: unknown): string[] {
+  const refs = (alert as { references?: unknown } | null)?.references
+  return Array.isArray(refs) ? refs.filter((r): r is string => typeof r === 'string') : []
 }
 
 /** Listen for the station's alerts for the life of the window; `onWork` is the toast's button. */

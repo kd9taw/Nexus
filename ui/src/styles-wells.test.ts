@@ -54,6 +54,7 @@ import {
 } from './cssCascade'
 import { SKINS, STANDARD_LIGHT_WELL } from './features/skins'
 import { NEED_CHIP } from './features/needVisuals'
+import { WATCH_COLORS } from './watchlist'
 import type { AppSnapshot, RadioStatus } from './types'
 
 vi.mock('./api', () => ({
@@ -123,9 +124,13 @@ const STATUS = [
 /** The inks the labels and values inside a well are drawn in. */
 const TEXT = ['--text', '--text-dim', '--text-faint'] as const
 /** Every colour a spot tag's mark can take on the Phone and CW scopes (`spectrum/scopeSpots.ts`
- *  `spotInk`): each need's, and the dim POTA colour. Read from the need table, so a need added there
- *  is measured here the day it lands. */
-const NEED_MARKS = [...new Set(Object.values(NEED_CHIP).map((c) => `--need-${c.cls}`)), '--pota-dim']
+ *  `spotInk`): each need's, the dim POTA colour, and a watch entry's own colour (#634). Read from the
+ *  need table and the watch palette, so a colour added to either is measured here the day it lands. */
+const NEED_MARKS = [
+  ...new Set(Object.values(NEED_CHIP).map((c) => `--need-${c.cls}`)),
+  '--pota-dim',
+  ...WATCH_COLORS.map((c) => `--watch-${c}`),
+]
 /** Everything a well must carry over from the dark theme: the inks above, and the surfaces,
  *  accent and focus ring the contents paint with (segment faces, the readout's input, a digit's
  *  focus ring, the waterfall's legend chip), and the need set the scope's spot tags are marked in. */
@@ -463,8 +468,8 @@ describe("the scope's spot tags: every need mark reads on the scope's own floor"
     return chain
   }
 
-  it('the marks are the need table plus the dim POTA colour (the guard measures something)', () => {
-    expect(NEED_MARKS).toEqual(expect.arrayContaining(['--need-entity', '--need-zone', '--need-pota', '--need-sota', '--need-watch', '--pota-dim']))
+  it('the marks are the need table, the dim POTA colour and the watch palette (the guard measures something)', () => {
+    expect(NEED_MARKS).toEqual(expect.arrayContaining(['--need-entity', '--need-zone', '--need-pota', '--need-sota', '--need-watch', '--pota-dim', '--watch-pink']))
     expect(overlays()[overlays().length - 1].classes).toEqual(expect.arrayContaining(['ph-scope-overlays', 'well']))
   })
 

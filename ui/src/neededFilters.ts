@@ -39,7 +39,16 @@ export interface NeededFilters {
   // record written before they existed, so an operator's board never hides more on upgrade.
   licensedOnly: boolean        // "My privileges"
   states: string[]             // US-state multi-select; empty = All
+  // #628: the buckets the operator HIDES outright. The need-type chips only ever add rows, so a POTA
+  // activator who is also a new state got in whatever was done with the POTA chip. Empty (and absent
+  // in a record written before it existed) hides nothing.
+  hiddenTypes: HideableNeedType[]
 }
+
+/** The buckets that can be hidden outright: the programmes' and the new park's, the rows an operator
+ *  who does not chase parks or summits wants off the board whatever else the station needs. */
+export type HideableNeedType = 'pota' | 'sota' | 'wwff' | 'newPark'
+export const HIDEABLE_NEED_TYPES: readonly HideableNeedType[] = ['pota', 'sota', 'wwff', 'newPark']
 
 export const DEFAULT_FILTERS: NeededFilters = {
   needTypes: [],
@@ -47,6 +56,7 @@ export const DEFAULT_FILTERS: NeededFilters = {
   modes: { ...ALL_MODES_ON },
   licensedOnly: false,
   states: [],
+  hiddenTypes: [],
 }
 
 /** NeedTag → filter bucket mapping. TOTAL (`Record`, not `Partial`) on
@@ -90,6 +100,12 @@ export function filterAlerts(alerts: NeedAlert[], filters: NeededFilters, query 
     const freq = a.freqMhz != null ? a.freqMhz.toFixed(4) : ''
     if (search && !search([a.call, a.entity, a.mode, a.exactMode ?? '', a.band, freq])) {
       return false
+    }
+
+    // ---- Hidden buckets: a row carrying any of them is off the board, whatever else it needs ----
+    if (filters.hiddenTypes.length > 0) {
+      const hidden: readonly NeedTypeFilter[] = filters.hiddenTypes
+      if (a.tags.some((t) => hidden.includes(TAG_TO_BUCKET[t]))) return false
     }
 
     // ---- Need-type multi-select (OR across the picked buckets; empty = all) ----

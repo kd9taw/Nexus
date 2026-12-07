@@ -17,6 +17,7 @@ import { spotMarkWords, spotMultTag, useContestSpotMarker } from '../features/co
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { t } from '../i18n'
 import { BEACON_BADGE, SpotLegend, TYPE_BADGE } from './SpotLegend'
+import { useWatchMatch, watchColorStyle, type WatchFilter, type WatchSubject } from '../watchlist'
 
 interface Props {
   /** Current operating band label (e.g. "20m"). */
@@ -94,7 +95,18 @@ function ageLabel(secs: number): string {
  *  its contest mark and its tooltip. One vocabulary, so a station reads the same wherever it stands. */
 export function spotFlag(
   s: SpotRow,
-  { needByCall, typeByCall, marker }: { needByCall?: Map<string, NeedTag>; typeByCall?: Map<string, 'Pota' | 'Sota' | 'Dxped'>; marker: ReturnType<typeof useContestSpotMarker> },
+  {
+    needByCall,
+    typeByCall,
+    marker,
+    watchOf,
+  }: {
+    needByCall?: Map<string, NeedTag>
+    typeByCall?: Map<string, 'Pota' | 'Sota' | 'Dxped'>
+    marker: ReturnType<typeof useContestSpotMarker>
+    /** The watch list's matcher (`useWatchMatch`), for the colour of a watched station's mark. */
+    watchOf?: (s: WatchSubject) => WatchFilter | null
+  },
 ) {
   // A program's spot: its source, the connection Settings ▸ Share by TCI lists it by.
   const program = s.tci ?? null
@@ -115,6 +127,9 @@ export function spotFlag(
   // and a TypeError in render unmounts the whole cockpit subtree.
   const chip = need ? NEED_CHIP[need] : undefined
   const needCls = chip ? ` is-need need-${chip.cls}` : ''
+  // #634 — a mark in the watch colour wears its watch entry's own, as the Call Roster's WATCH tile does
+  // (`watchColorStyle` re-points `--need-watch` on the mark); no entry colour = the default lime.
+  const watchStyle = need === 'Wanted' ? watchColorStyle(watchOf?.({ call: s.call, entity: s.entity, grid: s.grid })?.color) : undefined
   // Flag the activity type (POTA/SOTA/DXped) independent of the colour.
   const type = typeByCall?.get(cu)
   const badge = type ? TYPE_BADGE[type] : null
@@ -148,7 +163,7 @@ export function spotFlag(
   const tip = program != null ? t('bandStrip.spot.tci.title', { detail }) : t('bandStrip.spot.title', { detail })
   // A program's spot's source, for beside its call.
   const source = program != null ? tciSource(program) : null
-  return { program, source, key, opacity, need, beacon, needCls, badge, dimCls, mark, markWords, multTag, detail, tip }
+  return { program, source, key, opacity, need, beacon, needCls, watchStyle, badge, dimCls, mark, markWords, multTag, detail, tip }
 }
 
 /**
@@ -196,6 +211,7 @@ export function BandStrip({
   // implementation that drifts. `enabled` false makes it inert (the read-only case).
   // Called BEFORE the off-plan early return below: hooks must run on every render.
   const marker = useContestSpotMarker(fieldDay)
+  const watchOf = useWatchMatch()
   const trackEl = useRef<HTMLDivElement | null>(null)
   useWheelTune(trackEl, {
     dialMhz,
@@ -323,7 +339,7 @@ export function BandStrip({
           />
         )}
         {phone.map((s) => {
-          const { program, key, opacity, beacon, needCls, badge, dimCls, mark, markWords, multTag, tip } = spotFlag(s, { needByCall, typeByCall, marker })
+          const { program, key, opacity, beacon, needCls, watchStyle, badge, dimCls, mark, markWords, multTag, tip } = spotFlag(s, { needByCall, typeByCall, marker, watchOf })
           const repeat = seen.get(key) ?? 0
           seen.set(key, repeat + 1)
           return (
@@ -331,7 +347,7 @@ export function BandStrip({
               key={repeat ? `${key}#${repeat}` : key}
               type="button"
               className={`bandstrip-spot${program != null ? ' from-tci' : ''}${mark?.dupe ? ' contest-dupe' : ''}`}
-              style={{ left: `${pct(s.freqMhz)}%`, opacity }}
+              style={{ left: `${pct(s.freqMhz)}%`, opacity, ...watchStyle }}
               title={tip}
               aria-label={mark ? [s.call, ...markWords].join(' · ') : undefined}
               // ⛔ A program's spot only tunes: never the Work, whatever it names.

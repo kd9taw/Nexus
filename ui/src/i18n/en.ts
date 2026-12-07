@@ -3485,11 +3485,21 @@ export const EN = {
   'needed.filter.newGrid': 'New grid',
   'needed.filter.newState': 'New state',
   'needed.filter.newPark': 'New park',
-  'needed.filter.confirm': 'Needs confirm',
+  'needed.filter.confirm': 'Unconfirmed',
+  // #628: the Needed board's row chip for the Confirm tag is the filter chip's word above, in capitals, so a row
+  // reads as matching the chip that let it in. Every other surface keeps the chip vocabulary's dense LoTW.
+  'needed.chip.confirm': 'UNCONFIRMED',
   'needed.filter.dxped': 'DXped',
   // `{{mode}}` is a mode-class name — the tooltip is prose, the mode is not.
   'needed.filter.mode.show.title': 'Show {{mode}} needs',
   'needed.filter.mode.hide.title': 'Hide {{mode}} needs',
+  // #628: the Hide chips. `{{what}}` is a programme's name (POTA, SOTA, WWFF) or the new-park chip's word.
+  'needed.filters.hide.aria': 'Hidden outright',
+  'needed.filter.hide.program': 'Hide {{what}}',
+  'needed.filter.hide.newPark': 'Hide new parks',
+  'needed.filter.hide.off.title':
+    'Take every row tagged {{what}} off the board, whatever else it needs. The chips before these only add rows.',
+  'needed.filter.hide.on.title': 'Rows tagged {{what}} are hidden. Click to show them again.',
   'needed.search.placeholder': 'Search call · entity · mode · band · freq…  (PA* works)',
   'needed.search.label': 'Search needs',
   'needed.filters.states.aria': 'US states shown',
@@ -5133,6 +5143,12 @@ export const EN = {
   'alerts.action.work': 'Work',
   'alerts.action.answer': 'Answer',
   'alerts.cq': 'CQ from {{call}}{{where}}{{snr}}',
+  // A park newly on the air (#631), named; several are counted, with the first five named.
+  'alerts.parks.one': 'Park newly on the air: {{park}}',
+  'alerts.parks.many': {
+    one: '{{count}} park newly on the air: {{parks}}',
+    other: '{{count}} parks newly on the air: {{parks}}',
+  },
   // The spoken batch summary. Two statements: the count, then the CQ callers — `{{calls}}`
   // is a comma-joined list of callsigns with their entities, built by the call site.
   'alerts.batch.decodes': {
@@ -5186,7 +5202,7 @@ export const EN = {
   'settings.alerts.cq.hint': 'Alert on any decoded CQ. Off by default — CQs are constant.',
   'settings.alerts.potaNewActivation.label': 'New POTA activation',
   'settings.alerts.potaNewActivation.hint':
-    "Beep when a park is freshly spotted on the air (the map's Parks on the air layer). Off by default.",
+    "Beep and show a pop-up naming the park when a park is freshly spotted on the air (the map's Parks on the air layer). The pop-up follows Pop-up notifications. Off by default.",
   // One band-scope vocabulary, read by all three selects — the same four choices mean the
   // same thing on each, and a translator writes them once.
   'settings.alerts.scope.off': 'Off',
