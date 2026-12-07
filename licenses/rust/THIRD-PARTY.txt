@@ -16795,7 +16795,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ========================================================================
-serde_json 1.0.150 — MIT OR Apache-2.0 (MIT elected)
+serde_json 1.0.157 — MIT OR Apache-2.0 (MIT elected)
 https://github.com/serde-rs/json
 
 LICENSE-MIT
