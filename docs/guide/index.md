@@ -132,7 +132,6 @@ Fourteen panels tear off into their own OS window — see
   one-click "work it."
 - **[Phone (SSB)](phone.md)** — a traditional rig panel: live dial read-back,
   fast colored bandscope, voice keyer, QSO recording.
-- **[FreeDV beside Nexus](freedv.md)** — run FreeDV's own app beside Nexus: it shares the radio, and its contacts land in your log.
 - **[CW](cw.md)** — a casual/ragchew keyboard CW station with F-key macros.
 - **[RTTY](rtty.md)** — a 45.45 baud Baudot teleprinter: per-character decode
   confidence, a click-to-net waterfall, macros, and AFSK or true FSK keying.
@@ -201,6 +200,7 @@ Fourteen panels tear off into their own OS window — see
   the feeds down.
 - **[Troubleshooting](troubleshooting.md)** — the problems that come up: install, CAT, audio, no decodes, TX, feeds.
 - **[FAQ](faq.md)** — short answers to the questions new and experienced operators ask most.
+- **[FreeDV beside Nexus](freedv.md)** — run FreeDV's own app beside Nexus: it shares the radio, and its contacts land in your log.
 
 ## Find it fast
 

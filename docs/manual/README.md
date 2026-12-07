@@ -12,7 +12,7 @@ Where each page of this old manual went:
 | [Getting Started](Getting-Started.md) | [Install & Verify](../install.md) and the [quick start](../quick-start.md) |
 | [Rig and Audio Setup](Rig-and-Audio-Setup.md) | [Settings reference ▸ Rig & CAT](../guide/settings-reference.md#rig--cat) and the [rig setup guides](../rigs/index.md) |
 | [Operate — FT8/FT4](Operate-FT8-FT4.md) | [Operate — FT8/FT4 digital](../guide/operate-digital.md) |
-| [CW](CW.md) | [CW](../guide/cw.md) |
+| [CW](CW.md) | still a full page for now; the [CW chapter](../guide/cw.md) covers the screen |
 | [Phone](Phone.md) | [Phone (SSB)](../guide/phone.md) |
 | [FreeDV](FreeDV.md) | [FreeDV beside Nexus](../guide/freedv.md) |
 | [Needed and Hunting](Needed-and-Hunting.md) | [Needed](../guide/needed-dx.md) |
