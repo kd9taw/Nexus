@@ -68,6 +68,13 @@
   align-items: center;
   min-width: 0;
 }
+/* NO ROTATOR ANSWERING, NO SLOT: RotorStrip draws nothing then, and its cell at the line's end stayed a box of no width,
+   which still took a gap and broke onto a second line of no height wherever the cells before it filled the line exactly
+   (RTTY at 1600×900, 40 → 43 px with no rotor). The strip's own `:empty` rule (radioScreen.css) cannot see it: the cell
+   holds this wrapper. */
+.cockpit-txstrip-tail:has(> .dstrip-rotor:empty) {
+  display: none;
+}
 /* RTTY'S CELLS: the sequencer's arming switches and its status, each one width whatever it says. Answer carries the
    heard call (its tooltip says it whole); the status the sequencer's word, the peer and the exchange. */
 .dstrip-mode[data-strip='rtty'] .rtty-auto-answer {

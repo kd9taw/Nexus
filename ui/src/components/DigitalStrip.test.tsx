@@ -4,6 +4,7 @@
 // cells round it. Proved here before any cockpit stands on it: the cells' order (ARM · MODE · STATE · GOING OUT · NOTE
 // · METERS · ROTOR), a left-out cell leaving the order of the rest; ATU in its slot whether or not the radio reports a
 // tuner; Stop TX the fourth button in every state; the alarm cell always drawn in the note; the rotor in one home.
+import { readFileSync } from 'node:fs'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 import { DigitalStrip, rotorHome } from './DigitalStrip'
@@ -11,6 +12,7 @@ import { FrameInfoProvider } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import { ShellSlotHost } from '../shell/shellSlots'
 import type { RadioStatus } from '../types'
+import { cmpSpec, parseRules } from '../cssCascade'
 
 vi.mock('../api', () => ({ dismissTxAlarm: vi.fn() }))
 
@@ -112,5 +114,36 @@ describe('the digital strip', () => {
       }
     }
   })
-})
 
+  it('gives an empty rotor slot no room on the line: no rotor answering, the tail is not drawn', () => {
+    // RotorStrip draws nothing while no rotator answers. Its slot at the strip's end stayed a box of no width, so a
+    // line the other cells fill exactly broke before it onto a second line of no height, and the strip's row gap made
+    // RTTY's strip 3 px taller with no rotor at all (1600×900: 40 → 43 px). Computed through the real sheets, with the
+    // browser's own selector matching, so a rule the cascade loses, or one that never matches, fails here.
+    const blank = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+    const read = (rel: string) => blank(readFileSync(new URL(rel, import.meta.url), 'utf8'))
+    const rules = parseRules(['../styles.css', '../cockpit-panes.css', './radioScreen.css', './digitalStrip.css'].map(read).join('\n'))
+    const display = (el: Element) => {
+      let win: (typeof rules)[number] | null = null
+      for (const r of rules) {
+        if (!r.decls.some((d) => d.prop === 'display')) continue
+        let hit = false
+        try {
+          hit = el.matches(r.selector)
+        } catch {
+          hit = false
+        }
+        if (hit && (!win || cmpSpec(r.spec, win.spec) >= 0)) win = r
+      }
+      return win?.decls.filter((d) => d.prop === 'display').pop()?.value ?? null
+    }
+    const Silent = () => null
+    for (const [rotor, drawn] of [[<Silent />, false], [<span>ROTOR 123°</span>, true]] as const) {
+      const { container } = stripAt('lg', {}, { rotor })
+      const tail = container.querySelector('.cockpit-txstrip-tail')
+      expect(tail, 'the rotor slot').not.toBeNull()
+      expect(display(tail!) !== 'none', `rotor ${drawn ? 'answering' : 'silent'}: the slot drawn`).toBe(drawn)
+      cleanup()
+    }
+  })
+})
