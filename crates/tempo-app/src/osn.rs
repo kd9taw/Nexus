@@ -884,9 +884,12 @@ impl Osn {
             && self.backoff.delay() == SCORE_EVERY_S
     }
 
-    /// The stations to ask about: decoded on `band` in `mode` in the last [`RECENT_S`] seconds,
-    /// most recent first, and the station selected for calling if it is not among them, at most
-    /// [`MAX_TARGETS`] in all (the oldest gives way to the selected one). Only calls the server
+    /// The stations to ask about: ONLY those decoded on `band` in `mode` in the last
+    /// [`RECENT_S`] seconds, the station selected for calling first (matched by base call) and
+    /// then the rest most recent first, at most [`MAX_TARGETS`] (the oldest are cut, never the
+    /// called station). A selected station with no such decode is left out, not sent bare: a
+    /// station decoded on another band or mode, or longer ago, is not asked about on this one
+    /// (the owner's rule; the guide would allow it). Only calls the server
     /// accepts. Each carries the dB of its latest decode on
     /// that band and mode while one is held and within [`TARGET_DB`]; otherwise it goes bare.
     fn targets(&self, now: u64, band: &str, mode: &str) -> Vec<Target> {
@@ -899,7 +902,14 @@ impl Osn {
             .map(|((call, _, _), (t, snr))| (call, *t, *snr))
             .collect();
         recent.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-        let mut targets: Vec<Target> = recent
+        // The station being called goes first, before the cut, so it is never the one cut.
+        if let Some(selected) = selected_call(&self.ctx).map(|c| base_call(&c)) {
+            if let Some(i) = recent.iter().position(|r| base_call(r.0) == selected) {
+                let called = recent.remove(i);
+                recent.insert(0, called);
+            }
+        }
+        recent
             .into_iter()
             .take(MAX_TARGETS)
             .map(
@@ -911,14 +921,7 @@ impl Osn {
                     None => Target::Call(call.clone()),
                 },
             )
-            .collect();
-        if let Some(selected) = selected_call(&self.ctx) {
-            if !targets.iter().any(|t| t.call() == selected) {
-                targets.truncate(MAX_TARGETS - 1);
-                targets.push(Target::Call(selected));
-            }
-        }
-        targets
+            .collect()
     }
 
     /// The reply to the score request made earlier, arriving at `now`. A reply that comes back
@@ -1581,7 +1584,7 @@ pub(crate) mod tests {
         o.on_decoded(1020, "CQ G4BBB IO91", -3, "20m", "FT4"); // another mode
         o.on_decoded(1020, "CQ <...> IO91", -3, "20m", "FT8"); // not a call
         o.configure(Context {
-            selected: Some("VK2ABC".into()),
+            selected: Some("VK2ABC".into()), // never decoded here: left out
             ..ctx(false, true)
         });
         let v = body(&mut o, 1100);
@@ -1589,8 +1592,7 @@ pub(crate) mod tests {
             v["targets"],
             serde_json::json!([
                 {"call": "JA1XYZ", "snr": -10},
-                {"call": "K1ABC", "snr": -10},
-                "VK2ABC"
+                {"call": "K1ABC", "snr": -10}
             ])
         );
         assert_eq!(
@@ -2679,7 +2681,7 @@ pub(crate) mod tests {
     fn no_early_request_within_twenty_seconds_of_the_last_one() {
         let mut o = asked_then_heard_dl1aaa();
         select(&mut o, "DL1AAA");
-        assert_eq!(o.score_request(1015), None, "15 s after the last request");
+        assert_eq!(o.score_request(1019), None, "19 s after the last request");
         // The call is under way, not starting, so the minute's request covers it.
         select(&mut o, "DL1AAA");
         assert_eq!(
@@ -2897,17 +2899,14 @@ pub(crate) mod tests {
     }
 
     /// Each station decoded on the request's band and mode carries the dB of its LATEST decode;
-    /// one Nexus has not decoded (the selected station) goes as a bare callsign.
+    /// one whose dB cannot be sent (here outside -40..=60) goes as a bare callsign.
     #[test]
     fn a_request_mixes_bare_callsigns_and_decoded_stations_with_their_db() {
         let mut o = osn(false, true);
         heard_at(&mut o, 1000, "K1ABC", -12);
+        heard_at(&mut o, 1005, "VK2ABC", 61);
         heard_at(&mut o, 1010, "JA1XYZ/P", 3);
         heard_at(&mut o, 1015, "K1ABC", -7); // the latest decode is the one sent
-        o.configure(Context {
-            selected: Some("VK2ABC".into()),
-            ..ctx(false, true)
-        });
         let r = o.score_request(1100).expect("a request is due");
         assert_eq!(
             r.body,
@@ -2958,13 +2957,16 @@ pub(crate) mod tests {
         assert_eq!(body(&mut o, 1010)["targets"], serde_json::json!(["K1ABC"]));
     }
 
-    /// A decode at most 300 s old gives its dB; one 301 s old gives none (the station selected for
-    /// calling is still asked about, bare).
+    /// A decode at most 300 s old gives its dB; one 301 s old gives nothing at all: the station,
+    /// even the one selected for calling, is not asked about.
     #[test]
     fn no_db_from_a_decode_older_than_300_seconds() {
         for (now, want) in [
-            (1300, serde_json::json!([{"call": "K1ABC", "snr": -12}])),
-            (1301, serde_json::json!(["K1ABC"])),
+            (
+                1300,
+                Some(serde_json::json!([{"call": "K1ABC", "snr": -12}])),
+            ),
+            (1301, None),
         ] {
             let mut o = osn(false, true);
             heard_at(&mut o, 1000, "K1ABC", -12);
@@ -2972,7 +2974,10 @@ pub(crate) mod tests {
                 selected: Some("K1ABC".into()),
                 ..ctx(false, true)
             });
-            assert_eq!(body(&mut o, now)["targets"], want, "at {now}");
+            let got = o.score_request(now).map(|r| {
+                serde_json::from_str::<serde_json::Value>(&r.body).unwrap()["targets"].clone()
+            });
+            assert_eq!(got, want, "at {now}");
         }
     }
 
@@ -3079,8 +3084,8 @@ pub(crate) mod tests {
         assert!(a_call(&mut o, 999).is_empty());
     }
 
-    /// At most 100 targets, the selected station included: with 100 recent stations and a selected
-    /// one among none of them, the oldest gives way.
+    /// At most 100 targets: with 100 recent stations and a selected one never decoded here, the
+    /// request is the 100 recent ones (the selected one is not added, so none gives way).
     #[test]
     fn a_hundred_recent_stations_and_a_selected_one_make_a_hundred_targets() {
         let mut o = osn(false, true);
@@ -3097,12 +3102,133 @@ pub(crate) mod tests {
         assert_eq!(targets[0], serde_json::json!({"call": "K99AB", "snr": -3}));
         assert_eq!(
             targets[MAX_TARGETS - 1],
-            "VK2ABC",
-            "the selected station stays"
+            serde_json::json!({"call": "K0AB", "snr": -3}),
+            "the oldest stays"
         );
         assert!(
-            !targets.iter().any(|t| t["call"] == "K0AB"),
-            "the oldest gives way"
+            !targets.iter().any(|t| t.to_string().contains("VK2ABC")),
+            "a selected station not decoded here is not added"
+        );
+    }
+
+    // ---- the targets come only from this band and mode; the called station first ----
+
+    /// After a band or a mode change, a request names only stations decoded on the band and mode
+    /// it names: not the station the operator was calling on the band or mode just left, which
+    /// stays the selected (DX) call when the move came from a spot or a Needed click.
+    #[test]
+    fn no_station_from_the_band_or_mode_just_left_is_asked_about() {
+        for (band, mode) in [("40m", "FT8"), ("20m", "FT4")] {
+            let mut o = osn(false, true);
+            heard_at(&mut o, 1000, "K1ABC", -12);
+            o.configure(Context {
+                selected: Some("K1ABC".into()),
+                ..ctx(false, true)
+            });
+            o.configure(Context {
+                band: Some(band.into()),
+                mode: mode.into(),
+                selected: Some("K1ABC".into()),
+                ..ctx(false, true)
+            });
+            o.on_decoded(1010, "CQ G4AAA IO91", -3, band, mode);
+            let v = body(&mut o, 1020);
+            assert_eq!(
+                (&v["band"], &v["mode"]),
+                (&serde_json::json!(band), &serde_json::json!(mode))
+            );
+            assert_eq!(
+                v["targets"],
+                serde_json::json!([{"call": "G4AAA", "snr": -3}]),
+                "{band} {mode}"
+            );
+        }
+        // Nothing decoded on the new band yet: no request at all, not one for K1ABC alone.
+        let mut o = osn(false, true);
+        heard_at(&mut o, 1000, "K1ABC", -12);
+        o.configure(Context {
+            band: Some("40m".into()),
+            selected: Some("K1ABC".into()),
+            ..ctx(false, true)
+        });
+        assert_eq!(o.score_request(1020), None);
+    }
+
+    /// The station being called is asked about only while it was decoded on this band and mode in
+    /// the last 300 s: at 301 s it is left out, not sent bare.
+    #[test]
+    fn a_called_station_decoded_more_than_300_seconds_ago_is_left_out() {
+        for (now, want) in [
+            (
+                1300,
+                serde_json::json!([{"call": "K1ABC", "snr": -12}, {"call": "G4AAA", "snr": -3}]),
+            ),
+            (1301, serde_json::json!([{"call": "G4AAA", "snr": -3}])),
+        ] {
+            let mut o = osn(false, true);
+            heard_at(&mut o, 1000, "K1ABC", -12);
+            heard_at(&mut o, 1200, "G4AAA", -3);
+            o.configure(Context {
+                selected: Some("K1ABC".into()),
+                ..ctx(false, true)
+            });
+            assert_eq!(body(&mut o, now)["targets"], want, "at {now}");
+        }
+    }
+
+    /// A station selected for calling that was never decoded on this band and mode is not sent.
+    #[test]
+    fn a_called_station_not_decoded_here_is_not_sent() {
+        let mut o = osn(false, true);
+        heard_at(&mut o, 1000, "K1ABC", -12);
+        o.configure(Context {
+            selected: Some("VK2ABC".into()),
+            ..ctx(false, true)
+        });
+        assert_eq!(
+            body(&mut o, 1010)["targets"],
+            serde_json::json!([{"call": "K1ABC", "snr": -12}])
+        );
+    }
+
+    /// The station being called goes first, with its own decode's dB, and stays in a request
+    /// that has more than 100 stations to choose from even when it is the oldest of them. Its
+    /// decode under a suffix (`/P`) is the same station.
+    #[test]
+    fn the_called_station_goes_first_and_survives_the_cut_to_a_hundred() {
+        let mut o = osn(false, true);
+        heard_at(&mut o, 1000, "K0AB/P", -5);
+        for i in 1..=150u64 {
+            heard_at(&mut o, 1000 + i, &format!("K{i}AB"), -3);
+        }
+        o.configure(Context {
+            selected: Some("K0AB".into()),
+            ..ctx(false, true)
+        });
+        let v = body(&mut o, 1200);
+        let targets = v["targets"].as_array().unwrap();
+        assert_eq!(targets.len(), MAX_TARGETS);
+        assert_eq!(targets[0], serde_json::json!({"call": "K0AB/P", "snr": -5}));
+        assert_eq!(targets[1], serde_json::json!({"call": "K150AB", "snr": -3}));
+        assert_eq!(
+            targets
+                .iter()
+                .filter(|t| t.to_string().contains("K0AB"))
+                .count(),
+            1,
+            "named once"
+        );
+        // Among the most recent, it is still moved to the front.
+        let mut o = osn(false, true);
+        heard_at(&mut o, 1000, "K1ABC", -12);
+        heard_at(&mut o, 1010, "G4AAA", -3);
+        o.configure(Context {
+            selected: Some("K1ABC".into()),
+            ..ctx(false, true)
+        });
+        assert_eq!(
+            body(&mut o, 1020)["targets"],
+            serde_json::json!([{"call": "K1ABC", "snr": -12}, {"call": "G4AAA", "snr": -3}])
         );
     }
 

@@ -127,10 +127,9 @@ fn play(case: &Value) -> Result<(), String> {
                 o.on_band_click(t, call, band, mode, text(e, "surface"), text(e, "rule"));
             }
             "scoreReply" => {
-                o.configure(Context {
-                    selected: Some("Q9ZZ".into()),
-                    ..ctx.clone()
-                });
+                // A station decoded here a moment ago, so a request has something to ask about.
+                let asked = ("Q9ZZ".to_string(), "20m".to_string(), "FT8");
+                o.heard.insert(asked.clone(), (t, None));
                 o.score_request(t)
                     .ok_or(format!("no score request due at {t}"))?;
                 o.score_done(
@@ -143,7 +142,7 @@ fn play(case: &Value) -> Result<(), String> {
                         ..Default::default()
                     }),
                 );
-                o.configure(ctx.clone());
+                o.heard.remove(&asked);
             }
             "tick" => {
                 let got: Vec<Value> = o
