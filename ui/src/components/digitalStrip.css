@@ -143,8 +143,8 @@
    · the cell's floor is what it carries at its narrowest: the power, its − / + and two columns of bars, each its name
      and its reading whole (`min-content`, as the needle cell's column floor in cockpit-panes.css, and for the same
      reason: the names, the readings and the power's word differ by language and text size, so a length in em held
-     some languages and cut others, measured). Where the line has less room than that (only under the comfort floor)
-     the strip's line breaker puts the cell on a line of its own, whole, instead of cutting it;
+     some languages and cut others, measured). Where the line has less room than that (under the comfort floor, and
+     RTTY at 1600×900 in five languages, below) the strip's line breaker puts the cell on a line of its own, whole, instead of cutting it;
    · at md, the power's word stands down (60 px; the slider keeps its accessible name and its tooltip, as Answer keeps
      the heard call in its tooltip above), and the gaps in the cell and in each bar are the small step;
    · at lg, each of RTTY's bars has a floor of 24 px (below): at 1600×900, the narrowest lg frame, its Answer and
@@ -152,7 +152,8 @@
      in English, a bar that reads nothing. The floor is part of the cell's `min-content`, so where the line cannot hold
      it the cell takes a second line of the strip, whole (as Tempo's does at 1600×900).
    From 1366×768 up the line has that room in all nine languages, so the strip stays one line, as PSK's does
-   (each bar 28 px at 1366×768 in English, 65 at 1440×900; measured in Chrome).
+   (each bar 28 px at 1366×768 in English, 65 at 1440×900; measured in Chrome), except RTTY at 1600×900 in German,
+   Spanish, French, Italian and Russian, where the bars' lg floor puts the meters on a second line.
    JS8 TAKES THE SAME RULES: its STATE cell (the idle watchdog's chip and Drop queue) is long where the words are, and
    at 1366×768 the meters' share was narrower than they are: the bars 2 px, cut, and the strip 11 px past its end in
    German, the bars cut in Russian. With these it holds one line from 1366×768 up in all nine languages (each bar 57 px

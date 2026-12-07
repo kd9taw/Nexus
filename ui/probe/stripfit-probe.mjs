@@ -141,5 +141,5 @@ try {
   else red(`CONTROL FAILED — a box planted over JS8's strip at ${FLOOR.name} left Stop TX reading as reachable; check 2 cannot fail`)
 } finally { await app.stop() }
 if (!drew) { console.log('stripfit-probe: a screen never drew its strip'); process.exit(2) }
-if (code === 0) console.log(`stripfit-probe: PASS — ${SCREENS.map(([n]) => n).join(', ')} in all ${LOCALES.length} languages: from the comfort floor up (${FIT.map((s) => s.name).join(', ')}) each strip holds its cells and its meters whole, every bar of ${Object.entries(TRACK_HELD).map(([n, t]) => `${n} (${t.join('/')})`).join(', ')} at least ${TRACK_MIN} px; Stop TX and Tune on screen and topmost there and at ${REACH_ONLY.map((s) => s.name).join(', ')}; both controls caught. Not covered: FT, Phone, CW, APRS`)
+if (code === 0) console.log(`stripfit-probe: PASS — ${SCREENS.map(([n]) => n).join(', ')} in all ${LOCALES.length} languages: from the comfort floor up (${FIT.map((s) => s.name).join(', ')}) each strip holds its cells and its meters whole, every bar of ${Object.entries(TRACK_HELD).map(([n, t]) => `${n} (${t.join('/')})`).join(', ')} at least ${TRACK_MIN} px; Stop TX and Tune on screen and topmost there and at ${REACH_ONLY.map((s) => s.name).join(', ')}; all four controls caught. Not covered: FT, Phone, CW, APRS`)
 process.exit(code)
