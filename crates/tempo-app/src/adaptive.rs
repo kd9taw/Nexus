@@ -91,15 +91,18 @@
 //! Steps up need the first 45 %, steps down the last 25 %: a rung that held cannot be entered and
 //! left at once. FT4's ladder has the same holds. The rung a session started on holds nothing
 //! when it is left, neither the 8-pass hold nor Ludicrous's 40; a rung climbed back to holds as
-//! above.
+//! above. That is about the holds only: a stuttering pass still closes Ludicrous for 80 passes
+//! (the screen, 2. above), so leaving Ludicrous after a stutter closes it even when the session
+//! started on it.
 //!
 //! **Failing safe.** Three passes in a row past the deadline above Easy, or a broken invariant
 //! (no threads, more than one on Light), falls back to Easy on one thread and holds there 40
 //! passes. The first pass after a start or a band, mode or radio change is not counted when it
 //! is past the deadline (a cold decoder, or a capture the change cut in two), so the three are
-//! counted from the pass after it; on time, it is counted as any other. A ceiling lowered under the threads in use is not a fault: they are clamped to it. On
-//! a box that always stutters, nothing is reported once nothing is left to change, and the
-//! learned reserve stops at one core under the count.
+//! counted from the pass after it; on time, it is counted as any other. A ceiling lowered under
+//! the threads in use is not a fault: they are clamped to it. On a box that always stutters,
+//! nothing is reported once nothing is left to change, and the learned reserve stops at one core
+//! under the count.
 //!
 //! # Not yet (later steps)
 //!

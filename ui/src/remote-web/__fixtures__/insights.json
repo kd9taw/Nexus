@@ -18,6 +18,16 @@
         "lotwEntity": "Navassa Island"
       }
     ],
+    "stateDisagreements": [
+      {
+        "call": "N7ABC",
+        "whenUnix": 1700000000,
+        "band": "20m",
+        "mode": "FT8",
+        "loggedState": "WA",
+        "lotwState": "OR"
+      }
+    ],
     "dxccCredited": 1,
     "readyToSubmit": 1,
     "slotsWorked": 5,
