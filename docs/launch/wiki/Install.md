@@ -32,7 +32,7 @@ come here for the complete picture.
   runtime and **Hamlib** (`rigctld.exe` plus its DLLs), so CAT and rotor control work
   offline out of the box. There is no separate Hamlib, WebView2, or driver download for
   supported radios. (USB bridge-chip drivers are the one exception — see
-  [Troubleshooting → drivers](https://github.com/kd9taw/Nexus/blob/main/docs/troubleshooting.md#driver-hint-usb-bridge-chip-detected-but-the-rig-wont-open).)
+  [Troubleshooting → drivers](https://github.com/kd9taw/Nexus/blob/main/docs/guide/troubleshooting.md#driver-hint-usb-bridge-chip-detected-but-the-rig-wont-open).)
   The same is true on **Linux, the Pi and macOS** since 1.9.0: Hamlib rides inside
   the download, so there is nothing to apt-install or brew-install. If Nexus's own
   copy ever fails to start it falls back to a system Hamlib, and it searches the
@@ -111,7 +111,7 @@ see the macOS section below.)
 Click **More info**, then **Run anyway**.
 
 If you would rather avoid the prompt entirely, you can
-[build from source](https://github.com/kd9taw/Nexus/blob/main/docs/manual/Building-from-Source.md) instead.
+[build from source](https://github.com/kd9taw/Nexus/blob/main/docs/../WINDOWS.md) instead.
 
 ### Where it installs
 

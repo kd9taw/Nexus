@@ -1,191 +1,284 @@
 # Phone (SSB)
 
-The Phone cockpit is a traditional rig-panel experience for voice operating —
-SSB on HF and FM for VHF/UHF and repeaters. It doesn't try to reinvent voice —
-you talk on the rig's own mic — but it gives you the shack-monitor conveniences a
-modern app should: live dial read-back, a fast colored bandscope, a voice keyer
-for the calls you make over and over, and crash-safe QSO recording, all with your
-logbook and license privileges wired in.
+The Phone screen is a rig panel for voice operating: SSB on HF, and FM and AM where you
+use them. You talk on the rig's own microphone. Nexus adds what a shack computer is good
+for: the dial and the meters read back from the radio, a fast scope, the band's spotted
+stations on the dial, a voice keyer for the calls you make over and over, QSO recording,
+and your logbook and licence privileges wired in.
 
 Phone ships enabled — the wizard turns everything on; there is no mode picker to
 miss it in. No goal profile enables it, though, so if you pick one in
 [Settings ▸ App ▸ Features](settings-reference.md#features), switch Phone
 back on there — or take **Everything (expert)**, which includes it.
 
-![The Phone cockpit on 15 m: the dial reads 21.2000 MHz, the mode chips show AUTO-FM selected next to USB, LSB and FM, and a rig: USB badge beside them flags that the radio itself is still on USB. The bandscope fills the upper half — a panadapter trace over a scrolling waterfall, with the Full / Voice / Low / High span chips above it — while Band Activity and the six-slot voice keyer, F1 CQ through F6 Again, stack in the left column and the LOG pane runs down the right. PUSH TO TALK and its Lock tick sit in the dock across the bottom; Panels, the Power slider, Tune and Stop TX ride in the header above the scope.](../img/manual/phone-cockpit.webp)
+Phone is in the **Operate** area: click **Operate** in the top bar, then **Phone** in the
+row under it.
+
+![The Phone screen in its Console arrangement on 20 m.](../img/manual/phone-cockpit.webp)
+
+*Phone on a 1920×1080 window, in Nexus 1.26.0-beta.7. From the top: the screen's tools,
+the radio (bands, mode, meters, the two VFOs, the tuning row and the scope), the transmit
+strip, the panels, and the dock with PTT, the voice keyer and the log line. The calls are
+placeholders.*
 
 ## The tour
 
-**Live dial read-back.** The cockpit polls the rig about every 750 ms: spin the
-VFO knob and the displayed frequency follows. On SSB the sideband is automatic —
-LSB below 10 MHz, USB above — so the rig lands on the right sideband for the band.
-The mode chips — **AUTO / USB / LSB / FM** — set what the cockpit commands, and
-AUTO shows the sideband it settled on (`AUTO·USB`, `AUTO·FM`). If the rig's own
-mode knob disagrees, a **rig:** badge appears beside them naming what the radio
-is actually on; logging and TX follow the commanded mode until you match it up.
-On 60 m a US licence class may talk only upper sideband, so LSB, AM and FM are
-greyed out there, and hovering one says why. If TX is locked on 60 m only
-because the mode is not USB, 🔒 TX LOCKED says "60 m allows only USB phone"
-instead of blaming the frequency.
+Every operating screen is drawn the same way, and Phone is no exception: the radio at the
+top, the **transmit strip** under it, your **panels** in the middle and the **dock** at the
+foot. PTT, Lock, the voice keyer, Tune and Stop TX belong to the strip and the dock. They
+are not panels, so nothing you show, hide or move can put them out of reach.
 
-**The bandscope** is a fast (~30 Hz) colored display split into a panadapter
-trace and a scrolling waterfall, with per-frame AGC so signals stay visible as
-conditions shift. **Span chips** above the scope — Auto / Full / Voice / 1.5k / 800 —
-zoom the view to the part of the passband you care about; Auto follows the filter width.
+### The screen's tools
 
-**The passband and its edge.** Where your radio reports its filter width, the scope shades
-the passband it is listening through, hung on the dial. Drag the far edge (the one away from
-the carrier) to set the width, in the same range and 100 Hz steps as the BW buttons; the
-radio follows within a second or two. In the Auto span the far edge sits on the scope's
-border: grab it there and drag in to narrow the filter, or out past the border to widen it. A
-manual notch the radio reports on shows as a red line. The edge is not offered in FM, in a DATA
-mode, on the Remote page or while anything is transmitting. On a dual-receiver radio whose Sub
-frequency Nexus knows, a cyan **SUB** line marks it on the radio's own scope when it is in view;
-it is only a mark, and a click on it tunes nothing. Tab to the scope and the keys work too: ←
-and → tune (Shift for bigger steps), Enter tunes onto the signal in the passband, [ and ] narrow
-and widen the filter, and ↑ and ↓ scroll back while paused.
+The row under the top bar holds Operate's sections on the left and this screen's tools on
+the right:
 
-**Spots and your privileges on the scope.** The SSB spots Band Activity lists for your band are
-tagged on the scope at their frequencies, coloured as Band Activity colours them and fading over
-half an hour; where too many crowd together the freshest are shown and the rest counted as
-"+N". Click a tag to work that station, as a click in Band Activity does: Nexus tunes to it and
-fills in the log. A tag is only a label while you transmit, on the Remote page, and while CAT is
-down. The scope also tints the frequencies your licence class (Settings ▸ Station) may not
-transmit phone on. The tint only shows the transmit lock: 🔒 TX LOCKED still decides, and it
-judges your whole signal, so a dial just inside the tint's edge can still be locked. An Open
-licence class has no tint.
+- **⚙** opens the Phone settings.
+- **Help** and **Field** are the same on every screen.
+- **Auto | Console | Strip** picks the arrangement (below).
+- **⠿ Arrange** and **Boards ▾** move panels and switch boards; see [Boards](boards.md).
+- **⊞ Panels** shows and hides this screen's panels.
+- **RX** is the receive audio level.
 
-**RF power slider.** Wired to CAT and *follows the rig*: turn the rig's power
-knob and the slider tracks it (it won't sit lying at 100%). Your drags win while
-you're dragging.
+### Console and Strip
 
-**⊞ Panels** in the header shows and hides the panes under the scope. Where there
-is something you would want to know before you tick — nothing on screen behind
-the box, or a consequence to unticking it — the entry says so in a line under it:
+The same panels come in two arrangements.
 
-- **Rig Scope Controls** command the *radio's own* panadapter (span sets the
-  hardware sweep width, ref sets weak-signal visibility), so they appear only
-  while an Icom CI-V or FlexRadio scope is streaming. On the audio bandscope
-  there is nothing to command, and the entry says so. The span chips over the
-  scope are a different thing: they zoom what is already on screen.
-- **DSP Functions** (NB / NR / Auto notch / Manual notch / COMP / VOX) and **RX DSP Levels** (NR
-  level, AGC) only ever offer what your radio reports over CAT. A rig that
-  reports none of them has nothing for those panes to hold, and the entries say
-  so rather than hiding an empty pane behind a silent checkbox.
-- **TX Meters** (SWR / ALC / PO / COMP) read on transmit, and the last over's
-  readings stay on screen after you unkey, dimmed, so you can look at what your
-  drive actually did instead of trying to read a needle while you talk. Until
-  your first over the panel says when it reads. On an FT-991A, FT-710 or FTDX10
-  the ALC bar is the radio's own, and its colours follow the radio's ALC zone,
-  which ends at half scale: amber from 40 %, red from 48 %.
-- **Voice Keyer** puts the F-key message pane away if you work with a mic and
-  never use it. Unticking it stops a message that is playing and throws away a
-  recording you are part-way through making; the entry says both before you tick
-  it, and **Undo last change** — which can put the pane away again — carries the
-  same line before you press it. Whichever way the pane closes, including simply
-  leaving the Phone screen, Nexus tells you what it ended: the over it cut short,
-  or the recording it discarded. Nothing else changes: PTT, Tune and Stop TX are
-  not panels and have no entry, so no layout you save can put them out of reach.
-- **Spots** and **Needed** are the [Spots](spots.md) and [Needed](needed-dx.md)
-  boards as panes of this screen, and they start unticked. Tick one and it takes
-  empty space below the strips: on a wide window Spots goes under Band Activity and
-  the keyer and Needed under Receiver and Transmitter; on a narrower one both go at
-  the bottom of the control column, with a divider between them that you drag to
-  share the height. On a smaller window, make room for them by hiding the keyer or
-  Receiver and Transmitter in ⊞ Panels, or by dragging the scope smaller. Spots
-  opens on the voice spots on the band your radio is on and moves with the radio
-  when you change band. Its Filter chips widen it to other modes and bands, and
-  unticking your own band's chip stops it following. Needed opens on the phone
-  needs, and its chips widen it the same way. Each pane keeps its own filters,
-  apart from the Spots and Needed screens'. A click on a row works the station
-  exactly as it does on those screens, and **Reset layout** unticks both again.
-  Closing either ends nothing.
+- **Console** puts the controls in two side columns (Bands, Mode and Filter · DSP on the left, Levels on the right) with the meters, the two VFOs, the tuning row and the scope between them.
+- **Strip** puts band, mode, meters and the two VFOs in one row across the top and gives the scope the window's whole width. Filter · DSP and Levels move down among the panels, as two tabs.
 
-The line explains the screen; the tick is still yours. Every box in the menu can
-be ticked and unticked whenever you like, and what you choose applies the moment
-that panel has something to show — untick one now and it stays away when your rig
-starts feeding it. Once you have unticked an entry, its line goes with it: the
-pane is off your screen because you said so, and a note still blaming the rig
-would no longer be true. Tick it back and the line returns if it still applies.
-Each entry is a keyboard tab stop and reads its reason with the panel name;
-**Esc** closes the menu and puts focus back on the ⊞ button rather than at the top
-of the app; as everywhere on this screen, the same press also stops transmit. If the list outgrows your window it scrolls inside the menu, so **Undo
-last change** and **Reset layout** stay reachable.
+On **Auto**, Nexus picks by the window: Console on a window at least 1600 px wide and about
+1060 px tall, Strip on anything smaller, counted after the UI scale. Pick **Console** or
+**Strip** yourself and it stays. Nothing is lost either way: a pick only changes where the
+panels stand. Below about 1100 px wide there is one arrangement: the dial, the mode
+buttons, the tuning row and the scope, with the rest in tabs.
 
-**The control column.** Band Activity, the voice keyer and the rig-scope / DSP /
-RX-DSP strips share the leading column, and none of them can shrink. When the
-stack stands taller than the space it has — a small window, or a large UI zoom —
-that column scrolls, so the NR slider, the AGC chips, the DSP toggles and the
-keyer's F-keys are always reachable rather than rendered past the edge. Spots and
-Needed, when ticked, come after the strips and take whatever height they leave,
-which is where a tall window used to have empty space. **PTT**, **Stop TX**
-and **Tune** are not in the pane region at all, so nothing you do in ⊞ Panels can
-hide them or put them in a pane.
+![The Phone screen in its Strip arrangement.](../img/manual/phone-strip.webp)
 
-**The left side.** ⊞ Panels ▸ **Arrange** starts with a **Left side**: a column
-from under the scope and the transmit strip down to the dock, beside the other
-panes, for **Band Activity**, **Spots** and **Needed**. **◀** on one of them in
-Column 1 puts it there, and **▶** takes it back to its column. The scope keeps
-the full width of the window above it. Drag the divider on
-the left side's right edge to make it wider or narrower; Nexus remembers the width,
-and a double-click on the divider (or **Backspace**) puts the default back. The
-left side shows on a window about 1280 px wide or wider, counted after the UI
-scale. On a narrower window those panes stand in their usual columns, your choice
-is kept, and they go back to the left side when the window is wide enough again.
-The voice keyer, the log form and the radio's strips cannot go there. **PTT** and
-the dock below it never move, and **Tune** and **Stop TX** stay in the strip
-right under the scope, at the same height: with the left side showing, the scope
-gets narrower and keeps its height. **Reset layout** empties the left side.
+*The Strip arrangement on the same window, in Nexus 1.26.0-beta.7. Filter · DSP and Levels
+are the two tabs at the lower left.*
 
-**Drag a pane.** A pane can also be picked up by its title bar and dropped onto a
-column, between two panes, or onto the left side when the window is wide enough for
-it; while you drag, a line shows where it will land, and an empty column or an empty
-left side shows a box where it would stand. The voice keyer moves only up and down in
-its column, as its arrows do. **Esc**, or letting go anywhere else, puts the pane
-back, and the same **Esc** stops transmit as always. A drop makes exactly the move the
-arrows in ⊞ Panels ▸ **Arrange** would (they stay, for the keyboard), and the rows
-there drag too. **PTT**, **Stop TX**, **Tune** and the dock cannot be dragged, and
-letting go over them drops nothing.
+### The radio
 
-**Boxes.** Any pane of [Conditions](connect.md) — the Clock, Space Wx, Getting Out, POTA / SOTA,
-the Spots and Needed boards and the rest — can also stand among this screen's panes, in up to six
-boxes. In ⊞ Panels ▸ **Arrange**, each column, and the left side while it can show, ends with
-**+ Add a box**: it puts a box at the foot of that column, showing the first pane that is not
-already on the screen. The picker in the box's title lists every Conditions pane in the Conditions
-groups. A pane already on the screen is marked there, and choosing it moves it into this box;
-choosing **Spots** or **Needed** while this screen's own Spots or Needed pane shows hides that pane,
-because the board is then in the box. **▲ ▼ ◀ ▶** in Arrange move a box like any other pane, and
-its **✕** hides it. Hiding or moving a box ends nothing: the voice keyer keeps its message and a
-half-typed log entry stays as it is. On a small window, where the panes stack, a box with a long
-list keeps to its own height and scrolls inside. Clicking a station in a box selects it in the
-boxes only, never the station you are working; a box's **Work** and **HUNT** move the radio and
-open its screen, and nothing in a box transmits. With six boxes on the screen, **+ Add a box** is
-greyed and says so. No box shows until you add one, and **Reset layout** hides them all again.
-Boxes are not shown on Nexus Remote.
+**Bands.** One button per band; the band you are on is lit. A band outside your licence's
+plan for phone is dimmed. To take a band you never use off the grid, right-click it and
+choose **Hide**, or untick it in [Settings ▸ Station](settings-reference.md#station) under
+My bands.
 
-<!-- TODO: capture screenshot — the bandscope with the Full / Voice / Low / High span chips -->
+**Mode.** **AUTO**, **USB**, **LSB**, **FM** and **AM**. On AUTO the sideband follows the
+band, LSB below 10 MHz (except 60 m, which is USB) and USB above, and the button shows what it settled on
+(`AUTO·USB`). The other four force that mode until you change bands. If the rig's own mode
+disagrees with what Nexus asked for, a **rig:** note appears naming what the radio is
+actually on; logging and TX follow the commanded mode until you match it up. On 60 m a US
+licence class may talk only upper sideband, so LSB, AM and FM are greyed out there, and
+hovering one says why. If TX is locked on 60 m only because the mode is not USB, the lock
+says "60 m allows only USB phone" and does not blame the frequency.
+
+**The meters.** **S / PO meter** is a needle: signal strength on receive, output power on
+transmit. **Meters** is the same in bars, with SWR, ALC and COMP under them. Each is a
+panel of its own in ⊞ Panels.
+
+**VFO A** is the dial. Nexus keeps reading the radio, so spin the rig's knob and the
+frequency follows. To tune from the screen, scroll over a digit, click its top
+half to step it up or its bottom half to step it down, or click **MHz** (or press Enter)
+and type a frequency. The band button beside it opens the band menu. **VFO B** shows where
+the rig transmits when you work split.
+
+**Band activity is on the dials.** Under each VFO's digits is a bar of the band, marked
+CW, DATA and PHONE from the band plan, with a caret where you are. The SSB stations the
+cluster has spotted on that band stand on it as markers at their frequencies, in the
+colours the Spots and Needed boards give them. Click a marker to work that station: Nexus
+tunes to it and puts the call in the log line. Stations too close together to tell apart
+share one marker with a count; click it for the list. Tab reaches the markers, ← and →
+move along them and Enter is the click. The line under the bar names the station under
+the pointer, and **Legend** shows the colour key. **⧉ Band map** opens the vertical band
+map in its own window. The band-plan colours are a guide only and never limit where you
+transmit; your licence does that. **Band Activity** in ⊞ Panels turns the markers off and
+on.
+
+![VFO A with spotted stations marked on its band display.](../img/manual/phone-vfo-markers.webp)
+
+*VFO A in Nexus 1.26.0-beta.7: the band-plan bar, the caret at the dial, and a marker for
+each spotted SSB station. The calls are placeholders.*
+
+**The tuning row.** **◄◄ ◄ ► ►►** step the dial, by the step in the menu beside them and
+by ten times it. **A**, **B** and **⇄** pick and swap the VFOs. **RIT** and **XIT** have
+**−** and **+**; click the name to clear one. **MEM** recalls your starred
+[Memories](memories.md): **＋** saves the frequency you are on and **≡** opens the
+Memories screen. **📢** spots a callsign to the DX cluster. **● REC** records the received
+audio (see [Record a QSO](#record-a-qso)).
+
+**The scope** is a fast display split into a trace and a scrolling waterfall. With a radio
+that streams its own scope (an Icom on CI-V, a FlexRadio) it is the radio's panadapter;
+otherwise it is the receiver's audio passband, and its title says which. **Span chips**
+above the audio scope (Auto / Full / Voice / 1.5k / 800) zoom the view to the part of
+the passband you care about; Auto follows the filter width. To the right are how far the
+strongest signal stands above the noise, **G** and **Z** (visual gain and floor), **⚙**
+for the display settings, the 3D view, pause, the scroll direction and the colour palette.
+
+Where your radio reports its filter width, the scope shades the passband it is listening
+through, hung on the dial. Drag the far edge (the one away from the carrier) to set the
+width, in the same range and 100 Hz steps as the BW buttons; the radio follows within a
+second or two. In the Auto span the far edge sits on the scope's border: grab it there
+and drag in to narrow the filter, or out past the border to widen it. A manual notch the
+radio reports on shows as a red line. The edge is not offered in FM, in a DATA mode, on
+the Remote page or while anything is transmitting. Tab to the scope and the keys work
+too: ← and → tune (Shift for bigger steps), Enter tunes onto the signal in the passband,
+[ and ] narrow and widen the filter, and ↑ and ↓ scroll back while paused.
+
+The spotted SSB stations on your band are tagged on the scope at their frequencies as
+well, fading over half an hour; where too many crowd together the freshest are shown and
+the rest counted as "+N". A click on a tag works that station, as a marker on the dial
+does. A tag is only a label while you transmit, on the Remote page, and while CAT is
+down. The scope also tints the frequencies your licence class may not transmit phone on.
+The tint only shows the transmit lock: the lock itself judges your whole signal, so a dial
+just inside the tint's edge can still be locked. An Open licence class has no tint.
+
+**Filter · DSP.** The filter's shape and width (**BW**, with **−** and **+** in 100 Hz
+steps), then the receive DSP your radio reports over CAT: NB, NR with its level, Auto
+notch, Manual notch, AGC. **Levels** has two groups. **Receive** holds AF, SQL, RF, the
+attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, and the
+monitor level. The RF power slider follows the rig: turn the rig's power knob and the
+slider tracks it, and your drags win while you are dragging. Both panels only ever offer
+what your radio reports. What it does not is named in one line at the foot, "Not on this
+radio: …", so there is no dead control to press.
+
+**Rig Scope Controls**, a panel ticked on the factory board, command the radio's own panadapter
+(span and reference level), so they have something to show only while an Icom CI-V or
+FlexRadio scope is streaming. The span chips over the scope are a different thing: they
+zoom what is already on screen.
+
+**The SUB row.** On a radio with a second receiver that Nexus can read, a **SUB** row
+shows the sub receiver's frequency, band, mode and S reading, and a cyan **SUB** line
+marks it on the radio's own scope when it is in view; the line is only a mark, and a click
+on it tunes nothing. Which radios, what each reports and how often it is read are in
+[Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat) under Read the sub receiver.
+
+**Nothing above the transmit strip changes while you transmit.** A panel in the head (the
+scope, the meters, VFO B) cannot be shown, hidden or moved on the air, and the screen says
+why. Stop TX stands right under them and must not move while you may need it.
+
+### The transmit strip
+
+![The right half of the transmit strip while transmitting.](../img/manual/phone-transmit-strip.webp)
+
+*The right half of the transmit strip on the air, in Nexus 1.26.0-beta.7: SPLIT, VOX, the
+TX▸ readout and the meters.*
+
+Left to right:
+
+- **TX Off / TX On** is a lamp here: it says whether transmit is switched on. On this screen PTT is what switches it on.
+- **Tune** keys a steady carrier for an antenna tuner or an amplifier, and stops itself on the tune watchdog. Click it again to stop.
+- **ATU** appears where the radio reports a built-in tuner.
+- **Stop TX** stops whatever is going out. **Esc** does the same.
+- The state word says whether transmit is off, the rig is receiving, or it is **TRANSMITTING**.
+- **SPLIT** works split: click it, and **−** and **+** move your transmit frequency down and up from the dial, in kHz. **VOX** is here too where the radio reports it.
+- **TX▸** is what goes out when you key: the frequency, the mode, the split and the XIT offset. A green **✓rig** after a value means the radio confirmed it; an amber **⌁cmd** means it is what Nexus last commanded and the radio does not report it back. With no transmit frequency reported the strip says so and does not print your receive dial in its place.
+- **SWR, ALC, PO, COMP** (and **TEMP**, the finals' temperature, where the radio reports it) read on transmit, and the last over's readings stay after you unkey, dimmed, so you can look at what your drive did without watching a meter while you talk. On an FT-991A, FT-710 or FTDX10 the ALC bar is the radio's own, and its colours follow the radio's ALC zone, which ends at half scale: amber from 40 %, red from 48 %.
+
+The button at the strip's right end opens **TX Meters, large**, a panel with the same
+readings at a size you can read from across the room. To draw the meters as needles with a peak mark, pick **Needle**
+under TX meters in [Settings ▸ Appearance ▸ Workspace](settings-reference.md#workspace).
+
+### The panels
+
+The factory board opens with three panels under the strip. A fourth, **Rig Scope Controls**,
+heads the first column only while your radio streams its own scope (CI-V or a FlexRadio):
+
+- **Contact** shows the station whose call is in the log line. Empty, it says "Type a call in the log line to see the station here."
+- **Spots** is the [Spots](spots.md) board as a panel. It opens on the voice spots on the band your radio is on and moves with the radio when you change band. Its Filter chips widen it to other modes and bands. A click on a row works the station exactly as it does on the Spots screen. **Spot me** posts one spot of your own call on this frequency, with the comment beside it.
+- **Recent contacts** lists what you have just logged.
+
+**⊞ Panels** ticks the others in: **Needed** (the [Needed](needed-dx.md) board, opening on
+the phone needs), **Stats**, **FreeDV**, **TX Meters, large** and **Dashboard rail**.
+**Rig Scope Controls** is ticked already. The menu also holds a tick for each part of the
+head: Scope, TX Meters, Receiver (Filter · DSP and the Receive levels), Transmitter (the
+Transmit levels), Band Activity (the markers on the dials), S / PO meter, Meters, VFO B and
+Contact. A line under an entry says
+what you would want to know before you tick: that your radio is not streaming its own
+scope, say, or that the TX meters read only on transmit. **Undo last change** and
+**Reset layout** are at the foot of the menu. A panel's own **✕** hides it, and the tick in ⊞
+Panels brings it back. Each panel keeps its own filters, apart from the Spots and Needed
+screens'.
+
+![The ⊞ Panels menu on the Phone screen.](../img/manual/phone-panels-menu.webp)
+
+*⊞ Panels in Nexus 1.26.0-beta.7. The note under Voice Keyer warns before you untick it.*
+
+The **FreeDV** panel shows whether the FreeDV program is connected and the calls it has
+heard; click a call to put it in the log line. It is switched on in
+[Settings ▸ Radio ▸ Transmit limits & sharing](settings-reference.md#transmit-limits--sharing).
+
+To move, resize or swap panels, or to add a Conditions panel such as the Clock or Space
+weather, use **⠿ Arrange**. The first change makes a board of your own; the factory board
+is never altered, and **Boards ▾ ▸ Restore factory board** goes back to it. The whole of
+that is in [Boards](boards.md).
+
+### The dock
+
+![The left of the Phone dock: PTT, Lock and the voice keyer.](../img/manual/phone-dock.webp)
+
+*PTT, Lock and the voice keyer in Nexus 1.26.0-beta.7. Transmit is off, so PTT offers to
+switch it on. The log line stands to their right.*
+
+**PTT** is the big button at the left, and it says what it will do:
+
+- **■ TX OFF — CLICK TO ENABLE**: transmit is switched off (Stop TX, the TX watchdog or a logging program's halt turns it off). One click switches it back on; then hold to talk.
+- **PUSH TO TALK**: hold it to transmit.
+- **ON AIR — release to stop**: you are transmitting.
+- **🔒 TX LOCKED**: this frequency or mode is outside your licence privileges, and nothing keys.
+
+**Lock** makes PTT hands-free: click once to key, again to unkey.
+
+**The voice keyer** stands beside PTT: one button per message, a hint line, and **■ Stop**.
+See [Use the voice keyer](#use-the-voice-keyer). The **Voice keyer** label at its left
+edge folds it down to that one button, and the log line takes the room. Folding stops a
+message that is playing and throws away a recording in progress; the button says so
+before you press it, and Nexus tells you what it ended.
+
+**The log line** has Call, Sent, Rcvd, Name, QTH and **Log**, with a line under it saying
+what the contact will be logged as (mode, band and frequency). **Form ▴** opens the whole
+log form above the dock: Lookup, Start, Card, State, Country, a park or summit reference,
+a comment, **📢 Spot**, **Clear**, and a way to log a contact made on another radio. A
+half-typed contact survives opening and closing it. **Ctrl+W** or **Alt+W** wipes the
+line; a second Alt+W right after puts it back.
+
+### The Simple layout
+
+In the Simple layout (the layout switch in the top bar) Phone opens on a
+smaller board: one line for the radio (the band menu, the mode, the dial and the S meter)
+over a short scope, with Spots and Recent contacts beside the Contact panel. **⋯ Radio**
+at the end of that line opens the rest of the radio's controls. The transmit strip and the
+dock are the same as in Full, and every other panel is one ⊞ Panels tick away.
 
 ## Core workflows
 
 ### Get on the air and make a call
 
-1. Set the band and frequency — type it, pick a band-plan channel, or just spin
-   the rig's knob and watch the read-back follow.
-2. **Push to talk** one of three ways:
+1. Set the band and frequency: click a band button, type a frequency into the dial, or spin the rig's knob and watch the dial follow.
+2. If PTT reads **■ TX OFF — CLICK TO ENABLE**, click it once. It now reads **PUSH TO TALK**.
+3. Push to talk one of three ways:
    - hold the on-screen **PTT** button,
-   - **hold the Space bar** (works unless you're typing in a field),
-   - or let the configured rig method key it (CAT, serial RTS/DTR, or VOX) — set
-     in [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat).
-   For hands-free operating, toggle **Lock**.
-3. Talk on the rig's microphone. Nexus handles the canned messages, recording,
-   scope, and CAT/PTT — the voice path itself is the rig's own mic.
-4. The cockpit **unconditionally drops PTT when you navigate away**, so there is
-   no stuck-transmitter path.
+   - hold the **Space bar** (with Lock off; it works unless you are typing in a field),
+   - or let the rig's own method key it (CAT, serial RTS/DTR or VOX), set in [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat).
+4. Talk on the rig's microphone. The button reads **ON AIR — release to stop**, the strip reads **TRANSMITTING** and the meters move.
+5. Let go to listen. For hands-free operating, tick **Lock** first.
+
+**Stop TX** in the transmit strip and **Esc** stop a transmission at any time. Leaving the
+Phone screen always drops PTT, so there is no stuck-transmitter path.
+
+### Work a spotted station
+
+1. Click a marker on VFO A's band display, a tag on the scope, or a row in the Spots panel.
+2. The radio moves to the station and its call appears in the log line and the Contact panel.
+3. Make the contact, fill in the report and press **Log**.
+
+Nothing in this transmits: a click tunes and fills the log, and you key.
 
 ### Talk from Remote
 
 From a browser on [Remote](settings-reference.md#remote-access), with the stream
-of this window on, you talk on your own microphone instead of the rig's.
+of this window on, you talk on your own microphone, not the rig's.
 
 1. **Set the rig to take its transmit audio from USB** before you start. The
    menu is usually called the SSB (or voice) audio source, and most radios come
@@ -196,12 +289,12 @@ of this window on, you talk on your own microphone instead of the rig's.
 2. Turn on the stream page's microphone button, which reads **Mic off** until you
    do. Your browser asks for the microphone then, and not before.
 3. Hold PTT: the page's **Hold PTT**, the Space bar over the picture, or this
-   cockpit's **PTT** clicked through the picture. Each one arms an over, and the
+   screen's **PTT** clicked through the picture. Each one arms an over, and the
    rig keys when your audio arrives. With the microphone off, nothing keys, and
-   the page says so. Pressed through the picture, this cockpit's PTT reads
-   **Armed — talk to transmit** until your voice keys the rig, then **ON AIR —
-   release to stop**. Whichever you hold, the **▲ TX** sign by **Stop TX** stays dark
-   until your voice keys the rig, and the page's **Hold PTT**, held, shows the
+   the page says so. Pressed through the picture, this screen's PTT reads
+   **Armed — talk to transmit** until your voice keys the rig, then
+   **ON AIR — release to stop**. Whichever you hold, the transmit strip does not read
+   **TRANSMITTING** until your voice keys the rig, and the page's **Hold PTT**, held, shows the
    accent colour until then and the transmit colour from then on.
 4. If you sound quiet, raise **Mic level**, beside **Mic on**. Talk as you would
    on the air and raise it until your loudest words reach the end of its bar.
@@ -209,8 +302,8 @@ of this window on, you talk on your own microphone instead of the rig's.
    the way, and your browser remembers the setting. It starts at your
    microphone's own level: the page keeps the browser's automatic gain off, so a
    laptop's built-in microphone can be much quieter than a headset. The rig's own
-   level for USB audio still applies: **USB MOD Level** on Icom radios, **RPORT
-   GAIN** in the FTDX10's SSB menu (its DATA menu has its own, for FT8), the USB
+   level for USB audio still applies: **USB MOD Level** on Icom radios,
+   **RPORT GAIN** in the FTDX10's SSB menu (its DATA menu has its own, for FT8), the USB
    audio input level on Kenwood radios.
 
 The over ends when you let go, when your audio stops arriving for 200 ms, when
@@ -223,37 +316,37 @@ station.
 
 ### Work FM and repeaters
 
-1. Set **Phone mode ▸ FM** in
-   [Settings ▸ Phone](settings-reference.md#phone-ssb--fm). The cockpit's mode
-   badge switches to FM and the rig is driven to FM.
+1. Click **FM** in the Mode panel, or set **Phone mode ▸ FM** in
+   [Settings ▸ Phone](settings-reference.md#phone-ssb--fm). The rig is driven to FM.
 2. For a repeater, set the **Repeater shift** (simplex / plus / minus — the
    offset is the band standard, e.g. 600 kHz on 2 m, 5 MHz on 70 cm) and the
    **CTCSS (PL) tone** in the same Settings tab.
 3. Tune to the repeater's output frequency and operate — Nexus applies the shift
-   and access tone through CAT.
+   and access tone through CAT. The transmit strip's **TX▸** shows the frequency
+   you will actually transmit on.
 
 ### Use the voice keyer
 
-The voice keyer has seven slots, on F1–F6 and F8: **CQ, My Call, Report, QRZ?, 73, Again, AGN**.
-**AGN** on F8 is the slot [Enter Sends Message](../manual/Field-Day.md#enter-sends-message-esm)
+A new station has seven messages, on F1–F6 and F8: **CQ, My Call, Report, QRZ?, 73, Again, AGN**.
+**AGN** on F8 is the slot [Enter Sends Message](contesting-pota.md#enter-sends-message-esm)
 plays in a contest when you need a repeat, from the same key as AGN on CW and RTTY.
 
-![The Voice Keyer pane. Under the line "click or press F1–F6 to send · Esc stops" and a ■ Stop button, six slot cards: F1 CQ, F2 My Call, F3 Report, F4 QRZ?, F5 73 and F6 Again. F2 is outlined and carries a ▶ play arrow; the other five read "record". Each card has a ● record button, an import arrow and a ✕.](../img/manual/phone-voice-keyer.webp)
+![The voice keyer in the Phone dock, with one message's tools open.](../img/manual/phone-voice-keyer.webp)
 
-*The voice keyer in Nexus 1.10.3. **F2 My Call** holds a recording, so it shows a
-▶; an empty slot reads **record** instead. **●** records into the slot, the arrow
-imports a WAV, **✕** clears it, and the pane's **■ Stop** ends whatever is
-playing.*
+*The voice keyer in Nexus 1.26.0-beta.7, with the tools of the first message open above
+it: **●** record, **⤓** import and **✕** clear.*
 
-1. **Record in-app** or **import any WAV** (Nexus resamples and downmixes
-   automatically). Choose your recording mic in
-   [Settings ▸ Phone](settings-reference.md#phone-ssb--fm) — on a
-   digital setup the default input is the rig's RX audio, so point "Voice mic
-   (recording)" at your actual microphone. Both controls that start a recording
-   — the **●** button and an empty slot — carry that warning, so it reaches you
-   where you are standing when it matters. Recording the rig's RX audio into a
-   slot is how a canned call goes on the air with the wrong voice in it.
-2. Press a slot to play it. Playback keys PTT for the duration; **Esc** aborts.
+1. **Fill a message.** Click **⋯** at the right end of a message, then **●** to record into it or **⤓** to import any WAV (Nexus resamples and downmixes it). An empty message also starts recording when you click it. **✕** clears a recording.
+2. **Check the microphone first.** Recording takes the input device, and on a digital setup that is the rig's receive audio, not your voice. Point **Voice mic (recording)** at your actual microphone in [Settings ▸ Phone](settings-reference.md#phone-ssb--fm). Both controls that start a recording carry that warning. Recording the rig's receive audio into a message is how a canned call goes on the air with the wrong voice in it.
+3. **Play it.** Click the message or press its F-key. Playback keys PTT for the length of the message. With transmit off, the keyer tells you to click PTT once first.
+4. **Stop it.** **■ Stop** in the keyer, **Esc**, or **Stop TX**.
+
+An imported WAV must be 8,000 to 192,000 samples a second, 1 to 8 channels and no longer
+than 10 minutes; Nexus names which of those a file is outside of and does not import it.
+
+During a contest the keyer's hint line begins with your exchange ("Exchange “1D WI” ·
+record a slot with it for one-key sends"), and the Enter Sends Message switch stands
+first in the log line.
 
 **On a FlexRadio through SmartSDR CAT**, turn on DAX for voice in SmartSDR's P/CW
 panel first. In SSB the Flex transmits from its own mic unless DAX is on, so a
@@ -261,39 +354,42 @@ message keys the radio with no RF. Nexus shows a note saying so the first time a
 message plays, until you dismiss it. See
 [Phone (SSB) on a Flex](../rigs/flexradio.md#phone-ssb-on-a-flex).
 
-If you never use it, untick **Voice Keyer** in ⊞ Panels and the pane goes away.
-Closing the pane is itself a stop: a message that is playing is aborted rather
-than left transmitting behind a pane you just closed. A recording running at that
-moment is thrown away — Nexus says so when it happens, and the menu entry says so
-first. Leaving the Phone screen does the same thing, for the same reason: there is
-no abort button off-screen.
+If you never use the keyer, fold it with the **Voice keyer** label at its left edge, or
+untick **Voice Keyer** in ⊞ Panels. Either is itself a stop: a message that is playing
+is aborted, not left transmitting behind a keyer you just closed, and a recording
+running at that moment is thrown away. Nexus says so when it happens, and both controls
+say so first. Leaving the Phone screen does the same thing, for the same reason.
 
 ### Record a QSO
 
-QSO recording streams the rig's RX audio straight to a timestamped WAV on disk,
-with crash-safe headers and a 2-hour auto-stop, so a long ragchew or a dropped
-session never leaves you with a corrupt file.
+1. Click **● REC** in the tuning row. It starts streaming the rig's receive audio to a timestamped WAV in the recordings folder.
+2. Click it again to stop.
 
-![Settings ▸ Services: a Save a WAV per logged QSO toggle, a sentence naming the folder the files land in, an Open recordings folder link, and beside them a Save received audio (.wav per period) dropdown reading None (default).](../img/manual/phone-qso-recording.webp)
+The file is written with crash-safe headers, and a recording you forget stops itself after
+2 hours, so a long ragchew or a dropped session never leaves you with a corrupt file.
 
-*Where the recordings go, in Nexus 1.10.3 — the path shown is this station's, and
-**Open recordings folder** opens yours. The per-period setting next to it is a
-decoder-debugging tool, not a QSO recorder: "All" writes about 2 GB a day.*
+To keep a short recording of every contact without pressing anything, turn on
+**Save a WAV per logged QSO** in
+[Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds): on each log, Nexus saves about the last 60 seconds of receive audio.
+
+![The Save a WAV per logged QSO switch in Settings.](../img/manual/phone-qso-recording.webp)
+
+*Settings ▸ Services ▸ Integrations & Feeds in Nexus 1.26.0-beta.7. The per-period setting
+under it is a decoder-debugging tool, not a QSO recorder: "All" writes about 2 GB a day.*
 
 ## Field Day and logging
 
-The log strip pre-fills **59 / SSB**. Log a contact and — because the draft is
-seeded from what you were actually running — it says SSB, never an accidental
-"FT8." The **Log** button sits inside the log pane at every window from 1024×768
-up, so committing a contact never means scrolling to find the button that commits
-it. The strip takes its name from the pane head above it (**LOG**), which is also
-what a screen reader reads — the printed repeat and the strip's own inner card
-are gone, and that is where the height came from. Nothing is in a smaller type.
-During [Field Day](contesting-pota.md), the strip becomes an FD entry with
-class and section, sharing dupe checking with the other cockpits, and each
-contact routes to the event log.
+The log line pre-fills **59**, and the line under it says what the contact will be logged
+as, taken from what you are actually running, so it says SSB and the band you are on,
+never an accidental "FT8". During [Field Day](contesting-pota.md) the log form becomes an
+FD entry with class and section, sharing dupe checking with the other screens, and each
+contact goes to the event log; the contest entry stays open while the contest runs.
 
-License-class enforcement hard-blocks PTT outside your privileges — see
+A band change sets an unlogged contact aside, with **Restore**. To have a large move of
+the dial do the same, turn on **Wipe an unlogged call when I QSY** in
+[Settings ▸ Logbook](settings-reference.md#log-line), under Log line.
+
+Licence-class enforcement hard-blocks PTT outside your privileges — see
 [Settings ▸ Station](settings-reference.md#station).
 
 ## Honest limits
@@ -303,14 +399,21 @@ License-class enforcement hard-blocks PTT outside your privileges — see
   not a software voice path to the transmitter. This applies to SSB and FM alike.
   The one exception is [Remote](#talk-from-remote), where your browser's
   microphone is the voice, and the rig has to take its audio from USB for it.
+- **The scope without a radio scope is audio.** It shows what came through the
+  receiver's filter on one sideband, so a voice fills the passband and does not slide
+  across it as you tune. It is not a band-wide panadapter.
+- **The SUB row on an FTDX101 or a TS-990S through Hamlib is not verified on hardware.**
+  **Nor is an SDR program's second transceiver over TCI.**
 
 ## Related guides
 
+- [Boards](boards.md) — arranging this screen's panels
+- [Where things went](whats-moved.md) — for operators coming from 1.25
 - [CW](cw.md)
-- [RTTY](rtty.md) — the teleprinter cockpit on the same rig: typed, not spoken
+- [RTTY](rtty.md) — the teleprinter screen on the same rig: typed, not spoken
 - [SSTV](sstv.md) — pictures in the phone segment, through this same transmitter
 - [APRS](aprs.md) — the packet side of the same 2 m radio
-- [Memories](memories.md) — the bank behind this cockpit's MEM strip
+- [Memories](memories.md) — the bank behind this screen's MEM row
 - [Repeaters](program.md) — building the repeater channels you work here
 - [Operate — FT8/FT4 digital](operate-digital.md)
 - [Field Day & POTA/SOTA](contesting-pota.md)

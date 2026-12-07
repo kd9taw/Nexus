@@ -1,79 +1,179 @@
 # Conditions — map + propagation
 
-Conditions is Nexus's situational-awareness surface: one screen that fuses live
-spots (PSK Reporter and RBN/DX-cluster) with NOAA space weather, draws them on a
-map, and reasons about them with an honest opening detector and a native ITU-R
-P.533 propagation engine. It answers three questions all the time — *is the band
-open, am I getting out, what do I need* — and lets you double-click anything on
-the map to work it.
+Conditions is where you look before you pick a band: one screen that puts live spots (PSK
+Reporter and RBN/DX-cluster) and NOAA space weather on a map, and reasons about them with an
+opening detector and a native ITU-R P.533 propagation engine. It answers three questions all the
+time (is the band open, am I getting out, what do I need) and lets you double-click anything on the
+map to work it.
 
-A design rule runs through the whole section: **evidence or it didn't happen.** A
-band is "open" when stations near *you* are demonstrably heard both ways, not
-when one big station far away has a good morning. Modelled data is always
-labelled "modelled"; the UI never dresses an estimate as a measurement.
+Conditions is a set of **boards**. Each board is for one job (chasing DX, hunting parks, running
+a contest, waiting for a satellite pass) and shows the map and the boxes that job needs.
 
-Conditions has no radio controls. The bar across the top of the other screens (the
-frequency, the band list, TX Off, Tune and Stop TX) is not shown here, so the map
-and its panes get the whole height. To stop a transmission while Conditions is on
-screen, press **Esc**, or go to any other screen and press **Stop TX** there.
-The bar's UTC clock stays: it sits at the end of Conditions' own header in every
-layout, with your local time beside it if you turned that on in **Settings ▸
-Workspace**. In the dashboard window and on the TV page the bar across the top
-carries the big clock instead.
+One rule runs through the whole section: **evidence or it didn't happen.** A band is "open" when
+stations near *you* are demonstrably heard both ways, not when one big station far away has a good
+morning. A box that gives an answer says beside it whether the answer was **measured** or
+**modelled**.
 
-<!-- TODO: capture screenshot — Conditions — the shaded 3-D globe with panes wrapped around it -->
+Nothing on Conditions transmits, and it has no transmit controls: no transmit strip and no Stop TX
+button. A double-click on the map, a box's **▶ Work** and **HUNT** move the radio and open an
+operating screen; they key nothing.
+**To stop a transmission while Conditions is on screen, press Esc.**
+
+![The Conditions screen on its DX chase board: the board bar, the beam map in the middle, and boxes for activity, paths, space weather, reach, who hears you and best times around it.](../img/manual/connect-screen.webp)
+*Conditions on the DX chase board in Nexus 1.26.0-beta.7, in a 1920 × 1080 window. Everything on it
+is a documentation fixture: the callsigns are placeholders and the day was made up.*
+
+## Before you start
+
+- Set your grid square in [Settings ▸ Station](settings-reference.md#station). The beam map, the
+  reach of the bands and every distance are measured from it; without it the map asks for it.
+- Conditions needs the internet for spots and space weather. Without it the boxes say that they
+  have no live data. They never show made-up numbers.
 
 ## The tour
 
+### The board bar
+
+The bar at the top of Conditions holds, from the left:
+
+- **The boards.** On a wide bar the words **I'm here to** stand in front of them: **DX chase**,
+  **POTA/SOTA**, **Contest**, **Satellites**, **Band watch**, **Propagation**, and
+  **More boards**, which holds **6m/VHF** and **Rove/portable**. If you had arranged Conditions yourself
+  before it had boards, your arrangement is kept as one more board, **Your layout**.
+- **The map's controls**: the view (**Globe**, **3D**, **Flat**, **Beam**, and **Street** on the
+  desktop), the map style (**Auto**, **Atlas**, **Dusk**, **Night**), **Layers** with a count of
+  the layers that are on, and the board's pinned layers as chips. See [The map](#the-map).
+- **Boards ▾**, **⊞ Panels** and **⧉ Pop out**.
+
+A line under the bar asks the board's question and answers it in a sentence, for example
+**Which band, which way, right now?** *Best band now: 15m, open to Europe.*
+
+When the bar is too narrow for all of it, the words go first (**I'm here to**, **Map**), then the
+pinned layer chips, then the map style. Each of those is still one click away: the layers in
+**Layers**, the style at the top of the map's own Layers panel. Past that the bar wraps onto a
+second line. It is never cut.
+
+![The left part of the board bar: the boards and the map views, with the board's question and its answer on the line below.](../img/manual/connect-board-bar.webp)
+*The boards, the map views and the answer line on the DX chase board, Nexus 1.26.0-beta.7. At
+this width the words "I'm here to" have given up their room. 3D is greyed because the computer
+that took the picture cannot draw the 3-D globe.*
+
+### The boards
+
+Picking a board sets two things at once: which boxes are on screen and where they stand, and the
+map's view, layers and colouring. Each board remembers its own map, so changing the view on
+**Contest** leaves **DX chase** as you had it.
+
+| Board | Its question | Map it opens on | Boxes on a 1920-wide window |
+|---|---|---|---|
+| **DX chase** | Which band, which way, right now? | Beam | Activity Matrix, Paths to the regions, Space Wx, Reach by band, Getting Out, Best times |
+| **POTA/SOTA** | Which activators can I actually hear? | Beam, zoomed to the region round your grid | Clock, Reach by band, Getting Out, POTA / SOTA, Activation |
+| **Contest** | Where are my rate and my multipliers this hour? | Beam | Available now, Activity Matrix, Greyline, Spots, 24h Band×Hour, Rate, Space Wx, Operators, Contests |
+| **Satellites** | What is the next pass I can work? | 3D (Globe where the 3-D globe cannot draw) | Pass time line, Next pass, Clock, Rotor, Satellite Passes |
+| **Band watch** | Where is it open, and who is on? | Flat | Bands by region, Coming up, Insights, Activity Matrix, Openings Log, NCDXF Beacons |
+| **Propagation** | What is the ionosphere doing? | Flat, with the MUF at your location on a card | Space Wx, Bands for you, Openings, Best times, Getting Out, Greyline |
+| **6m/VHF** | Is the magic band open, and how? | Beam, zoomed to the region | Sporadic-E, Band ladder, Getting Out, Heard near you, Kp outlook, Openings Log |
+| **Rove/portable** | How far am I getting out from here? | Beam, zoomed to the region | Clock, Bands for you, Space Wx, Activation, Getting Out, Amplifier |
+
+More boxes wait as tabs behind the ones listed: on DX chase, for example, **Heard near you**,
+**Bands for you**, **Band Advisor** and **Bands by region** are tabs of the Activity Matrix box,
+and **Selection** is a tab of Best times. A board is arranged separately for a laptop-size
+window, a desktop-size window and an ultra-wide one, so a smaller window stands the same boxes
+differently and an ultra-wide one may add a box. A box keeps its tabs and its text size when the
+window changes size.
+
+On the **6m/VHF** board, Getting Out and Heard near you count 6 m and up only. On every other
+board Getting Out lists everyone who hears you, whichever band.
+
+The factory boards are never changed. What you change on one (a box swapped, a tab added, a box
+closed) is kept beside it for that window, and **⊞ Panels ▸ Reset layout** gives the factory board
+back.
+
+![The Propagation board: a flat map with the MUF at the station on a card, Space Wx, Bands for you and Openings beside it, and Best times, Getting Out and Greyline along the bottom.](../img/manual/connect-propagation-board.webp)
+*The Propagation board in Nexus 1.26.0-beta.7. Fixture data.*
+
 ### The map
 
-One **map picker** at the top of the map chooses the view:
+The map is one panel of the board. Its controls are in two places: the board bar holds the view,
+the style and the layers, and the map's own head holds the zoom and the colouring.
 
-- **Globe** — a 2-D globe you can spin and zoom (where a new view starts),
-- **3D** — the shaded WebGL globe (greyed out on a PC whose graphics can't run
-  it, or have no WebGL2; if the globe stops working while it is shown, the map
-  says so, and the picker and the rest of Conditions carry on),
-- **Flat** — the world map with shaded relief,
-- **Beam** — an azimuthal-equidistant beam map with true great-circle headings
-  from your QTH.
+**The view** (board bar):
 
-Each intent preset remembers its own pick. **Layers** sits in the top-left
-corner of every view and folds away to a pill, the same way the Propagation card does.
+- **Globe**: a 2-D globe you can spin and zoom.
+- **3D**: the shaded WebGL globe. It is greyed out on a computer whose graphics cannot run it or
+  have no WebGL2, and says why. If the globe stops working while it is shown, the map says so and
+  shows Globe; your 3D pick is kept.
+- **Flat**: the world map with shaded relief.
+- **Beam**: an azimuthal-equidistant map with true great-circle headings from your grid.
+- **Street**: see [The street map](#the-street-map).
 
-The **Layers** menu toggles what's drawn on top:
+**The style** (board bar, and the first row of the map's Layers panel) sets how the Globe, Flat and
+Beam maps paint land and sea. **Auto** follows the theme: Atlas on a light theme, Dusk on a dark
+one. **Atlas**, **Dusk** and **Night** keep one whatever the theme. The daylight side is always the
+lighter one. The 3-D globe keeps its photo of the Earth.
 
-- **Greyline** with graded civil / nautical / astronomical twilight,
-- **Sun and moon** — the sun where it is overhead, at the centre of the day side, and the moon
-  where it is overhead, lit as much as the real one and on the side you see lit from your
-  hemisphere (on by default; during an M-class flare the flare layer's animated sun takes the
-  sun's place),
-- **shaded relief** (bundled offline),
-- **band-heat auras**,
-- **live spot dots** — grid-placed, age-faded, and colored by what they're worth
-  to your log,
-- **DXpedition markers** and **range rings**,
-- **modelled MUF** and the **NOAA aurora oval**,
-- **Satellites (amateur)** — mini icons that *move* in real time (interpolated
-  every second), each with a fading trail behind and a dashed projected path
-  ahead (~25 min); a chased bird renders larger with its footprint ring,
-- **Proton polar cap (PCA)** — violet polar shading that appears **only during a
-  real S1+ proton event** (on a quiet sun it honestly draws nothing),
-- **CQ zones** — boundary lines and zone numbers (off by default),
-- **Grid labels** — field letters that densify to 4-character squares as you zoom
-  (off by default).
+![The map style buttons Auto, Atlas, Dusk and Night in the board bar, with the Layers button reading Layers 17/28 beside them.](../img/manual/connect-map-bar.webp)
+*The map style and the Layers button in the board bar, Nexus 1.26.0-beta.7. The pinned layer
+chips have folded into Layers at this width.*
 
-Everything is interactive: hover for a call / entity / band / age / bearing
-tooltip (bearings read like `312°T (316°M)`, magnetic from WMM2025), click for a
-detail rail, and **double-click to work** — the same atomic QSY path as the rest
-of the app.
+**The layers.** **Layers** in the board bar shows how many are on ("Layers 17/28") and opens
+every layer in four groups, each with a tick box and, on the 2-D maps, an opacity slider:
 
-Four **intent presets** — Chase DX, POTA/SOTA, Ragchew, 6m/VHF — configure the
-whole surface in one tap.
+| Group | Layers |
+|---|---|
+| **Sun & sky** | Day / night (greyline), Sun and moon, Aurora oval, Flare blackout (D-RAP), Proton polar cap (PCA) |
+| **Propagation** | Ionosonde MUF, MUF bands (rings), Reach from here (modelled), Band heat (openings), Opening sectors (mode) |
+| **Stations** | Live spots (cluster/RBN), My decodes, Heard-you paths (TX), Heard-by-you paths (RX), Selected path, DXpeditions, Parks on the air, Satellites (amateur), Tracked pass, APRS stations |
+| **Reference** | Coastlines, US states, Grid (20°×10°), Grid labels (AA…RR), CQ zones, ITU zones, Beam heading (rotator), Range rings, My coverage (worked), Relief (World view), City lights |
 
-![The Layers menu open beside the 3-D globe: tick boxes for Spots, My decodes, Heard-me arcs, DXpeditions, Band heat, Opening sectors, Flare blackout, Aurora, MUF, Polar cap (PCA), Greyline, Satellites, Tracked pass, Range rings, CQ zones, My coverage, US states, Graticule and City lights — about half of them ticked. The globe behind shows North America under a dense cluster of green and blue spot dots with the greyline drawn across it.](../img/manual/connect-map-layers.webp)
+A layer the map on screen cannot draw stays in the list, dashed, and says why: **Tracked pass** and
+**City lights** are drawn only in the 3D view, some layers only on the 2-D maps, and
+**ITU zones** has no outlines in this version. The chips after the Layers button are the board's pinned
+layers, the ones that board is about: click a chip to turn its layer on or off.
 
-*The Layers menu in Nexus 1.10.3. Which boxes are ticked is one operator's
-preference, not a recommendation.*
+![The Layers menu open under the board bar: tick boxes and opacity sliders in four groups, Sun & sky, Propagation, Stations and Reference.](../img/manual/connect-map-layers.webp)
+*The Layers menu on the DX chase board, on the beam map, in Nexus 1.26.0-beta.7. Which boxes are
+ticked is that board's starting set, not a recommendation.*
+
+What some of the layers draw:
+
+- **Day / night (greyline)** has graded civil, nautical and astronomical twilight.
+- **Sun and moon** puts each where it is overhead, the moon lit as much as the real one. During
+  an M-class flare the flare layer's animated sun takes the sun's place.
+- **Reach from here (modelled)** draws where each band's first hop comes down from your grid,
+  with the skip zone as the hole in the middle. The Reach by band box gives the same reach as bars.
+- **Ionosonde MUF** shows the measured MUF at each ionosonde and between them. The
+  **Propagation** board adds a card with the MUF at your location and the highest band open.
+- **Live spots** are placed by grid, fade with age, and are coloured by what they are worth to
+  your log, or by signal strength.
+- **Satellites (amateur)** move in real time, each with a fading trail behind and a dashed path
+  ahead (about 25 minutes). A chased bird is drawn larger, with its footprint ring.
+- **Proton polar cap (PCA)** shades the polar caps only during a real S1 or stronger proton
+  event. On a quiet sun it draws nothing.
+- **Beam heading (rotator)** shows where your rotator points and how wide the beam is.
+
+**The map's own head** has **+** and **−** to zoom, **Need** or **Signal** (colour the spots by
+what you still need, or by signal strength), your grid, a chip saying whether the data is live,
+**Reset** (the view and the layers) and **Full screen**. Full screen fills the window with the
+map and hides the boxes and the board bar; **Exit full screen**, or Esc, brings them back.
+
+Two panels fold away to a pill at the map's edges. **Layers**, top left, is the same list of
+layers with the map style at its top; under **Flare blackout** it has **☀ preview** (an X2 flare
+drawn for 60 seconds, a picture only, with no alerts) and **⟲ replay 6 h** (the last six hours of
+the sun, the night side and the flare; every other layer stays live). **Propagation**, on the
+right, has the MUF with its trend, **Band conditions** (each band Open, Marginal or Closed),
+**Outlook** (what is changing, in plain words) and **Modelled band × hour**. The legend along the
+bottom explains the dots and lines that are on.
+
+![The beam map on the DX chase board, centred on the station: spots as dots, dashed lines to the stations that heard it, the reach rings of the bands, the sun, and the Propagation card open on the right.](../img/manual/connect-map.webp)
+*The beam map with its Propagation card open, Nexus 1.26.0-beta.7. The labelled rings round the
+station are the bands' skip zones and first hops. Fixture data: the spots, the paths and the MUF
+were made up for the picture.*
+
+Everything on the map is interactive. Hover for a tooltip with the call, entity, band, age and
+bearing (bearings read like `312°T (316°M)`, magnetic from WMM2025). Click to select a station:
+the **Selection** box and the path boxes then show that station. **Double-click to work it**: the
+radio moves to it and its operating screen opens, exactly as from a spot list.
 
 ### The street map
 
@@ -114,161 +214,41 @@ Map data © OpenStreetMap contributors, under the Open Database Licence (ODbL).
 
 ### The pane grid
 
-Around the globe is an **assignable pane grid** — seven slots
-(left ×2, right ×2, bottom ×3). Each pane frame has a picker in its corner: click
-it and choose what that slot shows. Every pane renders in full; the one-line
-plain-language version of a pane is what you see while it is waiting on data,
-offline, or has nothing to report, not a density setting. (There was a
-**Basic / Expert** switch that chose between the two by hand; it was removed on
-2026-07-26 and there is no such control now.)
+Round the map, a board is a grid of boxes. Every box has the same head:
 
-You don't have to keep all seven. Each pane has a **✕** on its header to close it,
-and the **Panels** menu in the Conditions header lists what's closed so you can bring
-it back, with **Undo** and **Reset layout**. When a pane closes, its neighbour
-takes the space; close both panes on a side and the map takes the width. Drag the
-edge of a side column to make it wider or narrower (200–720 px; the map never goes
-below 280 px), or drag between its two panes. Both handles also work from the
-keyboard, and a double-click puts the default back. What you close and how wide
-you make things is remembered per window, and a saved width is trimmed to fit a
-smaller screen. **Reset layout** puts every pane back open at the usual widths, the
-**Standard** layout, including which pane sits in each slot.
+- **Its tabs**, where the box holds more than one pane. Click a tab to switch, or use ← →, Home
+  and End on it. Each box reopens on the tab it was showing.
+- **The picker**, a small menu naming the pane on show. Pick another and it takes that place. A
+  pane is only ever in one box of a board: picking one that is already elsewhere swaps the two.
+  The menu is grouped by what the boxes are for: **Bands**, **Space weather**, **Activity** and
+  **Station**. Every pane is offered on every board.
+- **⋯**, the box's own menu, described below.
+- **✕** closes the box. Its neighbour takes the space.
 
-**A pane's own menu.** Each pane's header has a **⋯** button beside the ✕ (the
-picker next to it is a little narrower to make room, and in the narrowest columns a
-long pane title can end in "…"). Its
-**A+ Larger text** and **A− Smaller text** make that pane's words bigger or smaller,
-from 80% to 160% of your Text size (Settings ▸ Appearance ▸ Workspace), 10% a
-press; the menu stays open and shows the size, so you can press again. Only the
-words change: the pane keeps its place and size, its header stays as it was, and a
-pane whose text no longer fits scrolls. Each pane keeps its own size in each
-window. A layout from the Panels menu keeps the sizes; **Reset layout** puts every
-pane back at 100%. The same menu has **? … in the manual**, which opens this
-manual in your browser at the part about that pane; a pane this manual does not
-describe yet has no link.
+The **⋯** menu holds:
 
-**Tabs.** A slot can hold more than one pane. **⋯ ▸ Add a tab** lists the panes it
-can take; pick one and it joins the slot, shown, and the slot's title becomes a row
-of tabs (in a narrow column, a row of its own under the picker, ⋯ and ✕). Click a
-tab to switch, or use ← →, Home and End on it. The picker changes
-the pane on the tab that is showing, and **⋯ ▸ Remove … from this slot** takes it
-out. A pane is only ever in one slot: adding one from another slot moves it, and a
-slot's only pane is not offered, since that slot would be empty. Each slot reopens
-on the tab it was showing. A layout from the Panels menu, or **Reset layout**, puts
-one pane back in each slot; **Undo** brings the tabs back.
+- **A− Smaller text** and **A+ Larger text**: that box's words, from 80% to 160% of your Text
+  size ([Settings ▸ Appearance ▸ Workspace](settings-reference.md#workspace)), 10% a press. The
+  menu stays open and shows the size. Only the words change; a box whose text no longer fits
+  scrolls.
+- **Add a tab**: the panes the box can take. Adding one that is in another box moves it here.
+  Another box's only pane is not offered.
+- **Remove … from this slot**: takes the pane on show out of the box. A box's only pane cannot
+  be removed this way; close the box instead.
+- **? … in the manual**: opens this manual in your browser at the part about that pane.
 
-In the dashboard window and on the TV page, a slot with tabs can also show them in
-turn: **⋯ ▸ Rotate the tabs** and pick 10 s, 15 s, 30 s, 1 min or 2 min. It is off
-until you pick one. It waits while the mouse is over the slot, while you are in it
-with the keyboard and while its menu is open, and starts the interval again after.
-The main window's Conditions never rotates, so what you are looking at while you
-operate never changes by itself.
+**⊞ Panels** in the board bar lists the board's boxes with a tick on each one that is open, so a
+closed box comes back with one click. Under the list, **Undo last change** takes back your last
+change to the board, and **Reset layout** puts back the factory board: every box open, in its
+place, with its own tabs and its text at 100%.
 
-**Layouts.** The **Layout** button in the Conditions header, beside **⊞ Panels**, opens
-five ready-made arrangements of the same panes (the Panels menu shows the same
-choices at its top), and names the layout on screen: **Standard** (every pane open, as
-Conditions opened before Frame + bar became the default), one of the five, **Your earlier
-layout** (below), or **Custom** once you have moved or resized anything yourself.
-**Standard** is the first choice in the list, so going back to it is one tap, and **Undo**
-takes that tap back like any other. Unlike **Reset layout**, it keeps your panes' text sizes.
+Many boxes open with their answer in one plain sentence, and then show the gauge, chart or list
+behind it. While a box is waiting on data, is offline or has nothing to report, the sentence is
+all it shows.
 
-| Layout | Left column | Right column | Bottom row | Column width |
-|---|---|---|---|---|
-| Map first | Best band, Band Advisor | Chase, Space Wx | closed | the narrowest, 200 px |
-| List first | Chase, Chase Feed | Getting Out, Openings | closed | wide, 560 px |
-| Dashboard | Space Wx, Band Advisor | Chase, Getting Out | Openings, Band Outlook, Greyline | 400 px |
-| Frame | Band Advisor, Space Wx | Getting Out, Chase | closed, so the map runs the full height (and Satellites turns on) | 400 px |
-| Frame + bar (default) | Bands for you, Openings | Chase, Getting Out | closed, so the map runs the full height | 400 px |
-
-A layout applies only when you pick it, and nothing snaps back afterwards: change a
-pane or a width and the menu reads Custom. Over an arrangement of your own the menu
-says that a pick replaces it, and **Undo** puts it back, widths included. The panes a
-layout closes stay in their slots, so ticking one in the menu brings back what the
-layout parked there. On a smaller window the columns narrow to fit (the map keeps
-its 280 px minimum). With a large zoom on a smaller screen every pane keeps its title
-bar, with its picker and ✕, in view, and when even that does not fit, Conditions scrolls.
-A layout never changes the map's own settings: the Globe, 3D,
-Flat or Beam pick, the layers and the colouring stay as you left them for each intent.
-The one exception is **Frame**, which also turns on **Satellites** on the map and the 3-D
-globe. It never turns a layer off, if you untick Satellites afterwards it stays off, and
-**Undo** turns it back off with the rest of the layout.
-
-**Frame + bar (default)** is how Conditions opens. It puts the dashboard window's bar
-across the top of Conditions: your
-callsign and grid, a big UTC clock beside your local time, and the day's SFI, Kp,
-sunspot number, A, X-ray and solar-wind speed. Its four boxes keep the others one
-click away as tabs: Band Advisor, Bands by region, Activity Matrix and Best band
-behind Bands for you; Sporadic-E, Openings Log, Insights, 24h Band×Hour and Paths to
-the regions behind Openings; Chase Feed, Selection, Path over the day, Contests and
-Satellite Passes behind Chase; Space Wx,
-Kp outlook, Measured MUF, NCDXF Beacons and Greyline behind Getting Out. The closed
-bottom row keeps Band Outlook and the Clock, Rotor and Amplifier, and Band Scope.
-Clicking a tab is not a change of layout. The bar stays while you change things
-yourself; another layout, **Undo** or **Reset layout** takes it away. The map is left
-as you had it, its Propagation card included.
-
-**The switch to Frame + bar, once.** After the update Conditions opens in Frame + bar
-once, in the main window, the dashboard window and on the TV page, whatever layout it
-had. If you had arranged it yourself, your arrangement is kept: **Layout ▸ Your earlier
-layout** brings it back exactly, with its boxes, tabs, widths and splits, in one tap, and
-it stays in the list. If you were on Standard or one of the five layouts, pick it again.
-The switch happens once and never again, even after a reinstall or a restore from a
-backup. A dashboard window you never arranged follows the main window, as it always
-has. The TV page opens in its own Frame + bar, without the boxes it can never fill
-there: Space Wx and the Kp outlook take Chase's place, and the closed row keeps Band
-Outlook, Satellite Passes and the Clock.
-
-**Conditions in its own window.** **⧉ Pop out** in the Conditions header opens Conditions as a
-dashboard window for a second monitor or a screen of its own. It opens at 1600 × 1000,
-or your whole screen if that is smaller, with the full layout, and a bar across the top
-shows your callsign and grid, a big UTC clock beside your local time, and the day's SFI,
-Kp, sunspot number, A, X-ray and solar-wind speed (a dash for each when there is no live
-data, and a note when the numbers are old). In a storm Kp, X-ray and the solar wind turn
-amber when the Space Wx box's gauges reach their warning level (in the light theme the
-number stays dark, underlined in amber). The sunspot number is NOAA's daily count,
-shown with the day it is from, as in the Space Wx box. Close it and it comes back on the
-same monitor, in the same place and at the same size; if that monitor is gone it opens
-in the middle of your main screen, sized to fit. The window keeps its own layout, so a
-layout picked there leaves the main window's Conditions as it was. On Windows the bar also
-has a **Stay behind** button: pressed, the window stays behind your other windows even
-when you click on it, so it can fill a screen behind Nexus without covering the cockpit.
-A click on it still moves the keyboard to it: until you click back into Nexus the keyboard
-is the dashboard's, so Esc stops nothing then. The Stop TX button always works (with
-Conditions in the main window there is none: click back into Nexus and press Esc).
-
-**Beside a cockpit: the dashboard rail.** The same boxes can stand in a column at the right of
-an operating cockpit (Operate, Phone, CW, RTTY, PSK, SSTV, APRS and JS8), so the time, the bands
-and who hears you stay in view while you operate. It is off until you turn it on: tick
-**Dashboard rail** in the cockpit's **⊞ Panels** menu, or press **Dashboard** at the right end
-of the Now-Bar. Each cockpit remembers its own choice, and its own boxes: the rail beside FT can
-show different boxes from the rail beside Phone. The rail opens with the **Clock**, **Bands for
-you**, **Space Wx** and **Getting Out** (after an update, each cockpit's rail starts as the rail you
-had); each box has the same picker as a Conditions slot, so any pane can take its place, its **✕**
-closes it, and the **⊞ Panels** menu in the rail's head brings a closed box back or resets that
-cockpit's rail. A box's **⋯** sets its own text size
-there as on Conditions (tabs stay Conditions'), and the rail's Reset puts every box back at 100%.
-Drag the rail's left edge to make it wider or narrower (200–720 px), or the line between two
-boxes to share the height between them; both also work from the keyboard, and a double-click
-puts the default back. The rail shows only
-on a large window, about 1600 px wide at your zoom (a 1366×768 laptop at its usual 85 %
-qualifies), and the cockpit beside it is never narrower than it is on a 1024×768 screen, so a
-saved width is trimmed to fit. On a smaller window, beside FT, Phone, CW and JS8, the rail's boxes
-stand at the foot of the cockpit's columns instead (FT's side rail, the first column in the others),
-where their picker still changes them, and they go back into the rail when the window is wide
-enough; beside RTTY, PSK, SSTV and APRS the rail stays hidden there. The ⊞ Panels entry keeps your
-choice and says which. The rail has no transmit control, and clicking a station in it
-selects that station in the rail only, never the station your cockpit is working. A **Spots**,
-**Needed** or **POTA / SOTA** box works a station there as it does on Conditions: a click on a spot
-or a need, or on **HUNT**, moves the radio to the station and opens its screen. Nothing transmits. The rail reads the
-same live data Conditions does, and within a window the two share each request, so nothing is
-fetched twice.
-
-**Inside a cockpit: boxes.** In Phone, CW and JS8 the same panes can also stand among the cockpit's
-own, in up to six boxes: ⊞ Panels ▸ **Arrange** ▸ **+ Add a box** at the foot of a column (and of
-Phone's left side). A box has the same picker, and a pane shows once on a screen, the dashboard rail
-beside the cockpit included: choosing one that is already showing moves it, and the place it left
-takes what you had there. While the rail shows a pane, a box that holds it shows another until the
-rail lets it go. Like the rail, a box selects a station in the boxes only and has no
-transmit control. See [Phone](phone.md) for the details.
+![A box with its ⋯ menu open: Text size 100%, Smaller text, Larger text, Add a tab, Remove Activity Matrix from this slot, and Activity Matrix in the manual.](../img/manual/connect-box-menu.webp)
+*The Activity Matrix box on the DX chase board with its ⋯ menu open, Nexus 1.26.0-beta.7. The
+names under the head are the box's tabs; the small menu left of ⋯ is the picker.*
 
 The panes you can assign:
 
@@ -330,26 +310,134 @@ they are (about 315 px), scrolls sideways inside the box. The wall display (the 
 spot or need list, and each box says so there; so does the Needed box on Nexus Remote. However
 many POTA / SOTA lists a window shows, it fetches them once a minute between them.
 
-The default layout puts the conditions reference on the left, the flagship
-**Chase** pane and Band Outlook on the right, and a live "now" ticker (Openings,
-Space Wx, Getting Out) across the bottom.
+![The Reach by band box: one bar per band from 160 m to 10 m, each starting where that band's first hop comes down, under a sentence naming the close-in band.](../img/manual/connect-reach.webp)
+*Reach by band in Nexus 1.26.0-beta.7. Its sentence is tagged MODELLED: the bars come from
+ionosonde readings and a model, not from stations heard. Fixture data.*
+
+![The Paths to the regions box: ten DX regions, each a strip of the 24 UTC hours coloured by how well the model expects the path to work, with a band named beside it.](../img/manual/connect-paths-regions.webp)
+*Paths to the regions in Nexus 1.26.0-beta.7. The marked column is the current hour; **Best**,
+**SP** and **LP** choose the route shown. Fixture data.*
+
+![The Getting Out box: a count of stations hearing you, a compass of their directions, a sort bar and the list with each station's direction, distance, band, SNR and age.](../img/manual/connect-getting-out.webp)
+*Getting Out in Nexus 1.26.0-beta.7. **Start fresh** counts only the reception reports that
+arrive from then on, for trying an antenna; nothing is deleted. The calls are placeholders;
+nobody reported this station.*
+
+### Boards of your own
+
+**Boards ▾** in the board bar makes and manages boards of your own:
+
+- **Duplicate this board** copies the board on screen as a board of yours and switches to it.
+- **New blank board** starts an empty one.
+- **Export** and **Import** save a board as a file and add one from a file.
+- A board of your own can also be renamed, tagged, deleted, edited and opened in a window of its
+  own. While you edit, the edit bar takes the board bar's place.
+
+These are **free boards**: they hold only panels that never transmit, such as the Conditions
+boxes, the maps, Spots, Needed, the waterfall and the meters. Your free boards are listed on
+Conditions and in the side panel beside the operating screens. [Boards](boards.md) describes the
+menu, editing, tags and files in full. A board cannot be switched or edited while the radio is
+transmitting.
+
+### Conditions in its own window
+
+**⧉ Pop out** in the board bar opens Conditions as a dashboard window for a second monitor or a
+screen of its own. It opens at 1600 × 1000, or your whole screen if that is smaller. Close it and
+it comes back on the same monitor, in the same place and at the same size; if that monitor is gone
+it opens in the middle of your main screen, sized to fit.
+
+The window is laid out differently from the main window's boards:
+
+- **A bar across the top** shows your callsign and grid, a big UTC clock beside your local time,
+  and the day's SFI, Kp, sunspot number, A, X-ray and solar-wind speed (a dash for each when there
+  is no live data, and a note when the numbers are old). In a storm Kp, X-ray and the solar wind
+  turn amber when the Space Wx box's gauges reach their warning level.
+- **Four goal chips** (**Chase DX**, **POTA/SOTA**, **Ragchew**, **6m/VHF**) set the map's view,
+  layers and colouring.
+- **Seven slots** hold the boxes: two down each side of the map and three along the bottom. Each
+  has the same head as a box on a board. Drag the edge of a side column to make it wider or
+  narrower (200–720 px; the map never goes below 280 px), or drag between its two boxes. Both
+  handles also work from the keyboard, and a double-click puts the default back.
+- **Layout**, beside **⊞ Panels**, opens the ready-made arrangements below, with **Standard**
+  (every slot open) first, and names the one on screen.
+
+| Layout | Left column | Right column | Bottom row | Column width |
+|---|---|---|---|---|
+| Map first | Best band, Band Advisor | Chase, Space Wx | closed | the narrowest, 200 px |
+| List first | Chase, Chase Feed | Getting Out, Openings | closed | wide, 560 px |
+| Dashboard | Space Wx, Band Advisor | Chase, Getting Out | Openings, Band Outlook, Greyline | 400 px |
+| Frame | Band Advisor, Space Wx | Getting Out, Chase | closed, so the map runs the full height (and Satellites turns on) | 400 px |
+| Frame + bar (default) | Bands for you, Openings | Chase, Getting Out | closed, so the map runs the full height | 400 px |
+
+A layout applies only when you pick it. Change a box or a width and the button reads **Custom**;
+**Undo** in ⊞ Panels puts a replaced arrangement back, widths included. A layout never changes
+the map's own settings, with one exception: **Frame** also turns on **Satellites**.
+
+In this window, and on the TV page, a slot with tabs can also show them in turn:
+**⋯ ▸ Rotate the tabs** and pick 10 s, 15 s, 30 s, 1 min or 2 min. It is off until you pick one. It waits while
+the mouse is over the slot, while you are in it with the keyboard and while its menu is open. The
+main window's Conditions never rotates, so what you are looking at while you operate never changes
+by itself.
+
+On Windows the bar also has a **Stay behind** button: pressed, the window stays behind your other
+windows even when you click on it, so it can fill a screen behind Nexus.
+
+**Esc in this window stops nothing.** A click on the dashboard window moves the keyboard to it,
+and until you click back into Nexus the keyboard is the dashboard's. To stop a transmission, click
+the main window and press Esc there.
+
+The **Spots**, **Needed** and **POTA / SOTA** boxes work in this window as they do in the main
+one, and the main window follows to the screen the station needs.
+
+[Conditions on a TV](settings-reference.md#conditions-on-a-tv) serves the same picture as a web
+page to a browser on your network. The TV page shows no spot or need list.
+
+### The Dashboard beside an operating screen
+
+The same boxes can stand beside the screen you operate from, so the time, the bands and who hears
+you stay in view. Press the **Dashboard** button in the top bar, or tick **Dashboard rail** in
+the screen's **⊞ Panels** menu. It is offered beside FT8/FT4, Phone, CW, RTTY, PSK, SSTV, APRS and
+JS8, and each of them remembers its own choice and its own boxes.
+
+- It opens as a column at the right with the **Clock**, **Bands for you**, **Space Wx** and
+  **Getting Out**. Each box has the picker, **⋯** (its text size and its manual page) and **✕**.
+- **⊞ Panels** in the column's head brings a closed box back or resets the column. The **✕**
+  beside it hides the Dashboard.
+- Drag the column's left edge to make it wider or narrower, or the line between two boxes to
+  share the height. Both also work from the keyboard, and a double-click puts the default back.
+- On an ultra-wide window (from 3200 px) it becomes a full side panel, with a width you can set
+  and a choice in its head: **Dashboard** (these boxes, in two columns) or **Conditions** (the
+  Conditions boards, with picks of their own that never move the Conditions screen).
+- On a window smaller than 1366 × 768 at your zoom the column is not shown. Beside some screens
+  its boxes then stand at the foot of the screen's own columns, and the ⊞ Panels entry says so.
+
+The Dashboard has no transmit control. Clicking a station in it selects that station in the
+Dashboard only, never the station your operating screen is working. A **Spots**, **Needed** or
+**POTA / SOTA** box works a station there as it does on Conditions: a click on a spot or a need,
+or on **HUNT**, moves the radio to the station and opens its screen. Nothing transmits.
+
+![The FT8 screen with the Dashboard open as a column on the right: the Clock, Bands for you, Space Wx and Getting Out.](../img/manual/connect-side-panel.webp)
+*The Dashboard beside FT8/FT4 in a 1920 × 1080 window, Nexus 1.26.0-beta.7. Fixture data.*
+
+To put a Conditions box among an operating screen's own panels instead, edit that screen's board
+and use **＋ Add panel**: see [Boards](boards.md#add-a-panel).
 
 ### The Amplifier pane
 
-If you run a linear — an **SPE Expert** (1.3K-FA / 1.5K-FA / 2K-FA) or an **Elecraft
-KPA500/KPA1500** — put it on its own serial port, set it under
-[Settings ▸ Radio ▸ Amplifier](settings-reference.md#radio), and assign this pane to a
-slot. It shows power out, SWR at the antenna and before the tuner, supply volts and
+If you run a linear — an **SPE Expert** (1.3K-FA / 1.5K-FA / 2K-FA) or an **Elecraft KPA500/KPA1500**
+— put it on its own serial port, set it under
+[Settings ▸ Radio ▸ Amplifier](settings-reference.md#amplifier), and put this pane in a
+box. It shows power out, SWR at the antenna and before the tuner, supply volts and
 current, PA temperature, and the amplifier's own alarms and warnings. Power out and SWR are
 its large readings: like the Clock's digits, they grow with the width of the box.
 
-![The Amplifier pane showing link state, power out, SWR before and after the tuner, PA temperature, volts and current.](../img/manual/connect-amplifier-pane.webp)
+![The Amplifier pane: linked, a large green STANDBY · Not active button, power out and SWR in large digits, and SWR at the tuner, PA temperature, volts and current under them.](../img/manual/connect-amplifier-pane.webp)
 
-*The Amplifier pane in Nexus 1.10.3, before it had its Operate/Standby button. Every reading in
-it is **telemetry the amplifier reported**. The band ladder rides in the cockpit's own amplifier
-strip, where you are transmitting. The temperature prints with a degree sign and no scale letter
-because the SPE protocol does not state the unit. No amplifier was connected for this capture;
-the readings are a documentation fixture.*
+*The Amplifier pane in Nexus 1.26.0-beta.7, on the Rove/portable board. Every reading in
+it is **telemetry the amplifier reported**. The band ladder rides in the operating screen's own
+amplifier strip, where you are transmitting. The temperature prints with a degree sign and no scale
+letter because the SPE protocol does not state the unit. No amplifier was connected for this
+capture; the readings are a documentation fixture.*
 
 **Operate/Standby, big and coloured.** Under the link line the pane has one control: a large
 button that is **red, "OPERATE · Active"** with a lamp symbol while the amplifier is in Operate,
@@ -367,11 +455,11 @@ example, a Remote screen that does not hold the station).
 
 **A press Nexus cannot make safely is dropped without a message**, and the button simply stays as
 it was. Nexus drops one whenever it cannot be sure the radio is not transmitting: something is
-keyed, or the amplifier shows output power. **An Elecraft KPA500 or KPA1500 does not report
-transmitting itself**, so for an Elecraft Nexus also needs a fresh reading of the radio's PTT over
+keyed, or the amplifier shows output power. **An Elecraft KPA500 or KPA1500 does not report transmitting itself**,
+so for an Elecraft Nexus also needs a fresh reading of the radio's PTT over
 CAT: without a CAT connection to your radio (or with no PTT reading in the last second), **every**
 press is dropped — the button says "Sent — waiting for the amplifier" and frees up five seconds
-later having done nothing. The same holds for the strip in the cockpit header. A press is also
+later having done nothing. The same holds for the strip on the operating screens. A press is also
 dropped when the amplifier answering is not the model set in Settings. **Standby is not a stop**: the radio keeps transmitting and its drive passes straight
 through, and the button's tooltip says so.
 
@@ -379,10 +467,10 @@ It has to be **its own port**. A serial port can only be opened once, so an ampl
 typed onto the CAT port does not give you a silent amplifier — it gives you a radio
 that will not connect. Nexus checks for that and warns, naming the radio and the port.
 
-Two things it deliberately does not do. **Readings clear the moment a poll goes
-unanswered**, rather than holding the last value: a stale wattage beside a dead link is
-a fabricated number, and an em dash is not. And an **alarm code this build has never
-seen still shows as a fault** rather than going quiet — the failure direction in front
+Two things it deliberately does not do. **Readings clear the moment a poll goes unanswered**,
+rather than holding the last value: a stale wattage beside a dead link is
+a fabricated number, and an em dash is not. And an **alarm code this build has never seen still shows as a fault**
+rather than going quiet — the failure direction in front
 of a kilowatt has to be toward telling you.
 
 The SPE temperature carries no °C or °F letter, because the protocol does not say which
@@ -390,7 +478,7 @@ it is; the amplifier reports whatever its own front panel is set to. The Elecraf
 carry one, because Elecraft documents it.
 
 **And you can drive it from wherever you are operating.** With an amplifier configured,
-every cockpit header — Phone, CW, Operate, RTTY, PSK and SSTV — carries a compact strip:
+every operating screen (FT8/FT4, Phone, CW, RTTY, PSK and SSTV) carries a compact strip:
 **Standby/Operate**, band **◀ ▶**, and power out. Nothing is added for the stations that
 have no amplifier; the strip simply is not there.
 
@@ -405,7 +493,7 @@ a way to stop a transmission and the strip is not a stop control.
 does not exist in the code, so no future change can reach it by accident.
 
 **Following the radio's band is optional and off by default.** Turn it on under
-[Settings ▸ Radio ▸ Amplifier](settings-reference.md#radio) and the amplifier steps to
+[Settings ▸ Radio ▸ Amplifier](settings-reference.md#amplifier) and the amplifier steps to
 whatever band you tune to. It steps one band at a time and reads where the amplifier
 actually is after each step, so a step it ignored — or one you undid at the front panel
 — is seen and re-issued rather than assumed. On a band your amplifier does not have it
@@ -419,19 +507,26 @@ controllers disagreeing about where the amplifier should be.
 
 ## Core workflows
 
-### Assign a pane to a slot
+### Pick the board for what you are doing
 
-![A pane picker open: the closed control reads "24h Band×Hour", and the list below is grouped — Panels (Conditions, Band Advisor, Selection, Band Outlook, Openings, Openings Log, Space Wx, Getting Out), B2 (Kp outlook, Best Band → Region, Activity Matrix, NCDXF Beacons, Insights, Chase) and B3 (Greyline, 24h Band×Hour highlighted as the current choice, Sporadic-E).](../img/manual/connect-pane-picker.webp)
+1. Open **Conditions** in the top bar. The board you used last is shown; on a new install it is
+   **DX chase**.
+2. Click a board in the board bar, or **More boards** for **6m/VHF** and **Rove/portable**. The
+   boxes and the map change together, and the line under the bar asks the new board's question.
+3. Read the answer on that line, then the first sentence of each box.
 
-*A pane picker open in Nexus 1.10.3, when its headings were Panels, B2 and B3.
-They now say what the boxes under them are for: **Bands**, **Space weather**,
-**Activity** and **Station**, in the picker and in **⋯ ▸ Add a tab** alike. Any
-pane in any group can go in any slot.*
+**Expected result:** the board's button is highlighted, and the map shows the view that board
+opens on (or the one you last picked for it).
 
-1. Click the picker in any pane frame's corner.
-2. Choose a pane from the list. If that pane already lives in another slot, the
-   two **swap** — nothing ever vanishes from the grid.
-3. Your layout persists across sessions — the grid comes back as you left it.
+### Change what a box shows
+
+1. Click the picker in the box's head, the small menu naming the pane on show.
+2. Choose a pane from the list. The box shows it. If that pane was in another box of this board,
+   the two swap places.
+3. To keep both, use **⋯ ▸ Add a tab** instead: the new pane joins the box as a tab.
+
+What you change is kept for this board in this window. **⊞ Panels ▸ Undo last change** takes the
+last change back, and **⊞ Panels ▸ Reset layout** puts back the factory board.
 
 ### Read an opening
 
@@ -440,31 +535,40 @@ baseline (median + MAD z-scores), anchored to your station, and requires
 **reciprocal paths (heard both ways)** before it declares — with anti-flap
 hysteresis and mode-specific dwell times. When it fires, a rule-ordered
 classifier labels the mechanism — **sporadic-E, F2/TEP, aurora** (with skip-hole
-disambiguation), or **tropo** — and the right rail shows the band, direction
-octant, distance, and the participating stations.
+disambiguation), or **tropo** — and the **Openings** box shows the band, the direction
+to point, the distance, how many stations take part and how long ago it opened. The
+**Openings Log** keeps every opening from one session to the next.
+
+The Openings box is on the **Propagation** board, and a tab away on **DX chase**, **Contest**,
+**Band watch** and **6m/VHF**.
 
 ### Chase what's workable now
 
 The **Chase** and **Chase Feed** panes fuse the [Needed board](needed-dx.md) with
 band openness and timing: they surface the stations that are both *needed* and
 *heard*, scored by need × openness × rarity × time-remaining. Each row has a
-why-line and a ▶ **Work** button that QSYs and opens the right cockpit. Chase
+why-line and a ▶ **Work** button that QSYs and opens the right operating screen. Chase
 leads with the top few; Chase Feed is the full ranked table.
+
+Neither is on a factory board: those boards are about conditions, and the spots have their own
+screens under **Hunt**. To have one on Conditions, pick **Chase** or **Chase Feed** in any box's
+picker, or add it as a tab.
 
 ### Track propagation to a specific call
 
-Click a station on the map (or in a pane) and the **Selection** and **Band
-Outlook** panes switch to *that call*: the modelled path, its MUF ceiling, and
-per-band workability. With the P.533 engine, the default, you also get per-mode
-FT8/FT4/CW/SSB "workable now" chips.
+1. Click a station on the map, or a call in a box. The station is selected.
+2. Open the **Selection** box (on DX chase it is the tab beside **Best times**). It shows detail
+   on that station, with a **▶ Work** button.
+3. For the bands, put **Band Outlook** in a box with the picker. With a station selected its
+   heading becomes **Path to** that call, and it lists the modelled path: its MUF ceiling and how
+   workable each band is.
 
-![The Band Outlook pane retitled Path to G4XYZ, listing per-band workability, windows and per-mode chips.](../img/manual/connect-path-prediction.webp)
+With the P.533 engine, the default, Band Outlook also gives per-mode FT8/FT4/CW/SSB "workable
+now" chips, and says whether the model favours the short or the long path and which way to beam.
 
-*Band Outlook in Nexus 1.10.3 with a call selected. The heading becomes **Path to G4XYZ** and
-the engine names itself on the right (**P.533**) — everything in this pane is *modelled*,
-including the FT8/CW/SSB chips. The *observed* half is a different pane: **Getting Out** lists
-the stations that actually reported hearing you. Both are documentation fixtures here — no path
-was solved for a real contact, and nobody reported this station.*
+Everything in those two boxes is *modelled*. The *observed* half is **Getting Out**, which lists
+the stations that actually reported hearing you. **Path over the day** shows the same station's
+path through the 24 UTC hours.
 
 ### Find the best times to work a call
 
@@ -516,8 +620,7 @@ and dimmed in the chart. VHF and up are not predicted.
 In a wide box the band-by-hour chart sits beside the answer, and in a narrow one it goes below.
 The card's **See full day** opens Conditions in its own window with this call, so your operating
 screen and its Stop TX stay where they are. If you have removed the box from that window's layout,
-See full day puts it back. Existing layouts get the box once, as the last tab of the right
-column's top slot, and still read as the layout they were. If you remove it, it stays removed.
+See full day puts it back.
 Nothing in the box or the card transmits.
 
 ### Choose the prediction engine
@@ -531,14 +634,13 @@ the pane shows the heuristic's answer and says "modelled: P.533 could not run" w
 the engine's name goes. A station on the heuristic moves to P.533 once when it
 updates to the version that made it the default; set it back here and it stays.
 
-## The Now-Bar
+## The NOW chips
 
-The persistent **Now-Bar** carries the Conditions intelligence into every section of
-the app: is the band open, am I getting out, what do I need — with feed-health
-pills that distinguish "connected but quiet" from "down," so a silent band never
-looks like a dead feed.
-Beside an operating cockpit on a large window, its last button, **Dashboard**, shows or
-hides the dashboard rail (above).
+The top bar carries the Conditions answers onto every screen: the **Band**, **Out** and **Need**
+chips say whether the band is open, whether you are getting out and what you need, and the
+**NOW** button opens the rest, with a pill for each live feed that tells "connected but quiet"
+from "down", so a silent band never looks like a dead feed. The **Dashboard** button beside them
+shows or hides [the Dashboard](#the-dashboard-beside-an-operating-screen).
 
 ## Honest limits
 
@@ -551,14 +653,19 @@ hides the dashboard rail (above).
 - **The power P.533 assumes is shown under the answer:** your Station power
   setting; else the power your radio measured on your last transmission (with an
   amplifier set up, the amplifier's output); else 100 W, said as such.
-- **The Band Advisor and the DXpedition cards' "work now" status still use the
-  physics-lite heuristic** for a band nobody has been heard on; the Band Advisor
+- **The Band Advisor and the DXpedition cards' "work now" status still use the physics-lite heuristic**
+  for a band nobody has been heard on; the Band Advisor
   says so in its caption.
 - **Band Outlook's words under P.533 follow the modes a band carries** at its best
   hour: Excellent when SSB is usable on three days in four, Good for CW, Fair when
   FT8 is usable on half the days, Marginal at one day in ten. The outlook to DX
   reads the word a band reaches toward at least half the directions. Both are *models*; live spots
   override both.
+- **Reach from here and Reach by band cover the first hop only.** No second hop, no E layer
+  and no absorption are modelled, so a bar ends where one hop ends, not where the band stops.
+- **Coming up is a forecast.** It is read off the band-by-hour model; nothing on it was heard.
+- **There is no tropo forecast.** The Band ladder's tropo column reads "no data" unless an
+  opening is heard.
 - **VOACAP is not integrated.**
 - **PSK Reporter's MQTT band topics carry no SNR**, so SNR-derived features
   degrade gracefully where the data isn't present.
@@ -567,6 +674,7 @@ hides the dashboard rail (above).
 
 ## Related guides
 
+- [Boards](boards.md) — make, edit, tag, export and import boards
 - [Needed — DX that's on the air now](needed-dx.md)
 - [Spots](spots.md) — the same cluster/RBN traffic as a table, unranked
 - [APRS](aprs.md) — the other map in the app, plotting the packet stations your

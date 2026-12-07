@@ -45,9 +45,9 @@ memories; they just lose the membership. **New group…** at the bottom adds one
 **The toolbar** runs across the top of the main pane: a search box scoped to the
 selected view (it matches name, mode, callsign, notes and frequency), the
 **List** / **Grid** switch, **＋ Save 14.074 FT8** — the button is labelled with
-the dial frequency and mode it will capture — **＋ New**, **Import CSV**, **Export
-CSV (n)** where *n* is the number of rows the current view is showing, **↗ Pop
-out**, and **Packs**.
+the dial frequency and mode it will capture — **＋ New**, **Import CSV**, **Export CSV (n)**
+where *n* is the number of rows the current view is showing, **↗ Pop out**,
+and **Packs**.
 
 **The list** is one row per channel: the ★ toggle, then the name, the frequency
 and mode, and a one-line summary of everything else — `−0.600 · 103.5` for a
@@ -188,8 +188,8 @@ sits at the right-hand end of that header row, off this crop.*
 2. Set **Kind ▸ Repeater**, type the output frequency in **RX MHz** and set
    **Mode ▸ FM**.
 3. Set **Offset ▸ − down** (or + up) and the **Offset MHz**. Leave the offset at
-   0 to use the band standard. For a machine with an odd split, choose **Odd
-   split** and enter the absolute **TX MHz**.
+   0 to use the band standard. For a machine with an odd split, choose **Odd split**
+   and enter the absolute **TX MHz**.
 4. Set **Tone ▸ Tone (encode)** and the **CTCSS Hz** the machine wants —
    **TSQL** if you also want your receiver squelched by the same tone, **DTCS**
    for a digital code.
@@ -224,7 +224,7 @@ mileage follows you.
 
 ![A net memory open in the editor, with the days it meets lit and a reminder ticked.](../img/manual/memories-net-editor.webp)
 
-*The net editor in Nexus 1.10.3 on a temporary fixture memory. **Days** has Mo–Fr lit and
+*The net editor in Nexus 1.26.0-beta.7 on a temporary fixture memory. **Days** has Mo–Fr lit and
 **Start (UTC)** holds the meeting time; the row above prints the same schedule back as
 `MoTuWeThFr 23:30z`, and it is UTC, so it does not drift when the clocks change. **Remind me**
 is ticked with a ten-minute lead. The net is invented for this picture.*
@@ -314,8 +314,8 @@ is ticked with a ten-minute lead. The net is invented for this picture.*
   own admission, and reminders only fire while Nexus is running. The live "is
   this net on the air now" cross-check against NetLogger is not built — a memory
   can carry a NetLogger net name, but nothing reads it yet.
-- **The offset and tone fields appear for Repeater, Simplex and Calling kinds
-  only.** A Satellite or Reference channel imported with a tone keeps it, shows it
+- **The offset and tone fields appear for Repeater, Simplex and Calling kinds only.**
+  A Satellite or Reference channel imported with a tone keeps it, shows it
   in the row summary and exports it, but has no editor field to change it — switch
   the kind to edit it.
 - **CHIRP cannot represent every mode Nexus saves.** FT8, FT4, JS8 and PSK31
@@ -331,8 +331,8 @@ is ticked with a ten-minute lead. The net is invented for this picture.*
 
 ## Related guides
 
-- [Repeaters](program.md) — building a repeater list for a location, and **Save
-  list to Memories**, which drops it straight in here
+- [Repeaters](program.md) — building a repeater list for a location, and **Save list to Memories**,
+  which drops it straight in here
 - [Phone (SSB)](phone.md)
 - [CW](cw.md)
 - [Operate — FT8/FT4 digital](operate-digital.md)

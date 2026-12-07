@@ -115,4 +115,4 @@ CAT for frequency/mode and VOX for PTT is a perfectly valid combination.
 ---
 
 *Trouble getting CAT to answer, or the wrong COM port keeps grabbing the rig?
-See [Troubleshooting](../troubleshooting.md).*
+See [Troubleshooting](../guide/troubleshooting.md).*

@@ -87,19 +87,19 @@ board on its own; the Needed board stays DXCC, zone, grid, state and park.
 Each contact carries an award status for **DXCC, WAS, WAZ, IOTA and USA-CA**:
 not submitted, **Submitted** or **Granted**, in the ADIF fields made for it
 (`CREDIT_SUBMITTED`, `CREDIT_GRANTED`) under the award's credit code (`DXCC`,
-`WAS`, `CQWAZ_MIXED`, `IOTA`, `USACA`). Set it on the contact card under **Award
-status**, or for many contacts at once in **Bulk edit**. Setting one clears the
+`WAS`, `CQWAZ_MIXED`, `IOTA`, `USACA`). Set it on the contact card under **Award status**,
+or for many contacts at once in **Bulk edit**. Setting one clears the
 other; nothing else on the contact changes and nothing is sent; Undo takes it
 back. The granted DXCC credit LoTW sends is kept as before.
 
 The **Award status** panel in Awards shows, for the award you pick, the
-entities worked, confirmed, submitted and granted, and the contacts **ready to
-submit**: one per entity confirmed by that award's own rule (DXCC and WAS: LoTW
+entities worked, confirmed, submitted and granted, and the contacts **ready to submit**:
+one per entity confirmed by that award's own rule (DXCC and WAS: LoTW
 or a card; WAZ: those or an Authenticity-Guaranteed eQSL; IOTA: a card or LoTW;
 USA-CA: a card or an Authenticity-Guaranteed eQSL) and neither submitted nor
 granted, either its oldest confirmed contact or its newest. **Export CSV** and
-**Save a page to print** write the list to your Downloads folder. **Mark …
-submitted** marks the whole list Submitted: Nexus says how many contacts it will
+**Save a page to print** write the list to your Downloads folder. **Mark … submitted**
+marks the whole list Submitted: Nexus says how many contacts it will
 change and changes them only when you confirm.
 
 ### Custom awards
@@ -220,8 +220,8 @@ message, an email, or a post.
 
 ![The share card: callsign, Level 17, a QSO and XP line, and a Journey footer over a faint waterfall strip.](../img/manual/journey-share-card.webp)
 
-*The 1200 × 630 PNG that **⤴ Share** puts on your clipboard, rendered by Nexus 1.10.3 from a
-fixture Journey. This is the card itself, not a screen in the app — there is no preview inside
+*The 1200 × 630 PNG that **⤴ Share** puts on your clipboard, rendered by Nexus 1.26.0-beta.7 from a
+fixture Journey, for the example call Q0ABC. This is the card itself, not a screen in the app — there is no preview inside
 Nexus; you paste it to see it. It carries your callsign, and nothing on it leaves your computer
 until you paste it somewhere.*
 

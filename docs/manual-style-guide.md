@@ -126,6 +126,13 @@ im.crop((left, top, right, bottom)).save(
 exactly 100% there, so type renders un-shrunk. A HiDPI capture arrives larger and
 downscales cleanly; that extra detail is why the downscale looks good.
 
+**Capture with `node ui/probe/manual-shots.mjs`** (`--list` names the pages it
+can capture, `--page <name>` picks some, `--out <dir>` says where). It drives
+the real app in Chrome with that window at pixel ratio 2, Dark, English, a
+fixed clock and made-up callsigns, with the network shut out, and it refuses to
+capture at any other scale. A new picture is a new page in that file, so the
+next edition can capture it again.
+
 **Record every derived image**: published file, parent capture id, source file,
 crop box, result dimensions. One table per branch, in `tasks/`, so the crop can be
 re-derived without guessing.
@@ -183,9 +190,11 @@ to do.
 
 ### Privacy
 
-These are captures of a real station. Before an image is committed:
+No real station or location appears in a picture. The operator's own station in
+every capture is **Q0ABC** in **DM79**, set once in `ui/probe/manual-station.mjs`
+(the website's pictures use the same), and the example calls in prose follow it.
+Before an image is committed:
 
-- The callsign **KD9TAW** is a public amateur identity and is fine anywhere.
 - A **personal name, email address, street address or private account
   identifier** must never appear. Re-crop to exclude it; if that is impossible,
   do not use the capture.

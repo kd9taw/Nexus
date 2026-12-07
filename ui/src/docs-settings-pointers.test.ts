@@ -294,8 +294,8 @@ describe('doc prose names only Settings tabs and sections that exist', () => {
     expect(pathPointers('Open Settings ▸ Digital ▸ RTTY.\n', dead)[0]).toContain('It now lives at Settings ▸ Keyboard modes ▸ RTTY.')
     expect(pathPointers('In Windows, open Settings ▸ Time & Language.\n', dead)).toEqual([])
     expect(tabPhrases('WSJT-X puts this on the Reporting tab.\n', dead)).toEqual([])
-    // ...including on a CONTROL whose name starts with a dead tab name. This exact sentence is
-    // in docs/manual/Rig-and-Audio-Setup.md, it is correct, and the first version of this guard
+    // ...including on a CONTROL whose name starts with a dead tab name. This exact sentence was
+    // in the old Rig and Audio Setup topic page, it was correct, and the first version of this guard
     // called it stale because "CAT" is a legacy tab and "CAT Broker" begins with it.
     expect(pathPointers('The CAT broker (Settings → Radio ▸ Rig & CAT → CAT Broker) is off.\n', dead)).toEqual([])
     // A dead name still fires when it is UNDER a live tab — a live tab does not end the walk.

@@ -1,6 +1,6 @@
 # Operate — FT8/FT4 digital
 
-The Operate cockpit is the production core of Nexus: FT8 and FT4 operating
+The FT screen is the production core of Nexus: FT8 and FT4 operating
 brought to operational parity with stock WSJT-X, verified line-by-line against
 a 207-row behavior matrix and run on the air daily. If you already operate
 WSJT-X, everything here works the way you expect — the sequencer state table,
@@ -8,34 +8,64 @@ the decode cadence, the split arithmetic, the UDP wire format. Nexus modernizes
 the *shell* around that behavior, never the protocol behavior other operators
 and tools depend on.
 
-This is the cockpit you land in when the mode switch (top of the left rail) is
-set to **FT8/FT4**. Flip it to **Tempo** for the TempoFast/TempoDeep chat cockpit, covered
-[at the end of this page](#the-tempo-chat-layer-tempofasttempodeep).
+This is the **FT** section of the **Operate** area: click **Operate** in the top bar, then
+**FT** in the row under it. **Tempo**, beside it in the same row, is the TempoFast/TempoDeep
+chat screen, covered [at the end of this page](#the-tempo-chat-layer-tempofasttempodeep). If
+you knew this screen in 1.25, [Coming from 1.25](whats-moved.md#ft8-and-ft4) lists what moved.
 
-![The Operate cockpit in Classic layout, receiving on 20 m FT8: the 14.0740 MHz rig readout and the mode row run across the top, a full-width waterfall sits beneath them, and the QSO strip — Call CQ, S&P, TX On, Tune, Stop TX, Hold Tx — runs under that, reading "TX — listening". Three columns fill the bottom: Band Activity scrolling at the left, the RX Frequency decodes above the Tx1–Tx6 message panel with DX Call and DX Grid in the centre, and a Stations list of callers with Work and QRZ buttons at the right.](../img/manual/operate-classic.webp)
+![The FT screen receiving FT8 on 20 m: the top bar and the row under it, the radio line and waterfall, the transmit strip, the Call Roster beside Band Activity and Rx Frequency, and the dock with Tx 1 to Tx 6 at the foot.](../img/manual/operate-screen.webp)
+*The FT screen on its Roster board in Nexus 1.26.0-beta.7, with made-up callsigns. From the
+top: (1) the top bar, (2) the row of sections and tools, (3) the radio line, (4) the
+waterfall, (5) the transmit strip, (6) the panels of the board, (7) the dock.*
 
 ## The tour
 
-**Waterfall + decode feed.** The waterfall spans the full width of the cockpit
-by default, between the rig controls and the QSO strip.
-Drag the dividers between panes to resize it (double-click a divider to reset),
-or use the ⊞ menu to show and hide panes; **Reset pane sizes** in
-[Settings ▸ Appearance ▸ Workspace](settings-reference.md#workspace) restores the
-defaults.
+**One frame, as on every operating screen.** The radio is at the top (the radio line and the
+waterfall), the transmit strip is under it, the panels of the board fill the middle, and the
+dock is at the foot. The transmit controls belong to the frame, not to the panels: no board,
+no **⊞ Panels** choice and no rearranging moves or hides **Stop TX**, and Tx 1 to Tx 6 are in
+the dock on every board. Nothing above the transmit strip can be shown, hidden or changed
+while you transmit; the panels below it can.
+
+**The radio line** runs across the top of the screen.
+
+![The left part of the FT radio line: More, the band channel menu, the FT8, FT4 and FT2 buttons, More modes, the dial reading 14.0740 MHz, the tuning buttons and step, VFO A and B, and SPLIT with its stepper.](../img/manual/operate-radio-line.webp)
+*The radio line in Nexus 1.26.0-beta.7. Decode depth, the Rx and Tx offsets and **Decode** are
+at its right end, outside this picture.*
+
+- **More ▾**, first on the line, holds what has no room on the line at this window width. On
+  a laptop or Full HD window that is **RIT** and **XIT**; a dot on the dial shows one that is on.
+- **The band menu** picks a channel for the mode. To go anywhere else, click the large MHz
+  frequency, type a new one and press Enter. Clicking the top half of a digit steps it up by
+  that digit's value, and the bottom half steps it down.
+- **FT8**, **FT4** and **FT2** pick the mode. **More modes** holds WSPR, Q65, MSK144, JT65,
+  FST4, FST4W and the two Tempo tiers; the last one you used stays on the line as a button.
+- **A**, **B** and **⇄** choose and swap the VFOs. **SPLIT**, with its **−** and **+**, works
+  split, 1 kHz a step.
+- **Fast / Norm / Deep** set the decode depth, **Rx** and **Tx** are the audio offsets in Hz,
+  and **Decode** decodes the last period again (`F6`).
+
+**The row under the top bar** holds this screen's tools at its right end: the gear (this
+screen's settings), **Help**, **Field** (larger type and maximum contrast for operating
+outdoors), the slot timing (the countdown to the next slot, the clock check and DT), **Radio**
+(Record QSO audio, Hound, the decode source and spotting a call), **Classic** and **Roster**,
+**Arrange**, **Boards ▾**, **⊞ Panels**, **Map**, the button that opens this screen in a
+window of its own, and the RX audio level (aim for about 30 dB, as in WSJT-X).
+
+![The right end of the row under the top bar on the FT screen: the settings gear, Help, Field, the slot timing, Radio, Classic and Roster, Arrange, Boards, Panels, Map, the pop-out button and the RX level.](../img/manual/shell-tools.webp)
+*The FT screen's tools in Nexus 1.26.0-beta.7.*
+
+**The waterfall** stands under the radio line, across the full width.
 Decoding is **always on** — there is no Monitor toggle to forget; the decoder
-runs every RX slot regardless of TX state.
+runs every RX slot regardless of TX state. The controls in its header pick the
+palette and span, set gain and zero, turn the scroll direction, switch to a 3-D view, pause
+it, and pop it out into a window of its own.
 
 **The radio's own scope (opt-in).** Tick **RF scope** in ⊞ Panels to show the radio's panadapter
 beside the waterfall. On it, the last slot's FT8 and FT4 decodes are tagged at their real
 frequencies (the dial plus their offset), the RX and TX offsets are drawn as green and red lines,
 and the frequencies your licence class may not transmit data on are tinted. It only shows: a click
 on it tunes nothing, and 🔒 TX LOCKED still decides whether you may transmit.
-
-![The ⊞ Panels menu open over the cockpit, six ticked entries — Waterfall, Band Activity, Tx Messages, Rx Frequency, Stations, TX Meters — with "readings appear on transmit" printed under TX Meters, and Undo last change (greyed) beside Reset layout along the bottom.](../img/manual/operate-panels.webp)
-
-*The ⊞ Panels menu in Nexus 1.10.3. Untick a pane to hide it; **Reset layout**
-puts the default arrangement back. An entry with nothing behind it right now says
-so in a line under it, as TX Meters does here.*
 
 **Waterfall gestures.** RX and TX are two separate cursors, and the click that
 moves one leaves the other where it is. The pane header prints the whole rule
@@ -50,8 +80,8 @@ next to the word WATERFALL:
 Working split — answering a station on your own frequency rather than theirs — is
 therefore a right-click, and moving the pair together to a clear patch of band is
 a Ctrl-click. These are the same three gestures the [quick
-start](../quick-start.md#3-a-tour-of-the-digital-cockpit-about-2-minutes) uses in
-its two-minute cockpit tour.
+start](../quick-start.md#3-a-tour-of-the-ft-screen-about-2-minutes) uses in
+its two-minute tour.
 
 **Each cursor is as wide as the signal.** On FT8, FT4, FST4, FST4W, Q65 and JT65 a
 cursor is two lines joined by a bar, the way WSJT-X's Wide Graph draws it. The left
@@ -60,7 +90,9 @@ higher on FT8 and 62.5 Hz on FT4. The bar runs along the top of the waterfall fo
 and along the bottom for RX. A click still tunes to the exact spot you click, inside
 a cursor or not. WSPR, MSK144, FT2 and the Tempo modes keep a single line.
 
-![The waterfall pane's header and the top of the waterfall below it. The header reads WATERFALL, followed by the gesture legend "left = RX · right / Shift = TX · Ctrl = both". Under it FT8 traces scroll across the passband, the frequency ruler running 500, 1000 and 1500 Hz along the bottom edge, with two cursors standing separately in the band: a green line labelled RX low in the pane, and a red line labelled TX a few hundred hertz above it.](../img/manual/operate-waterfall.webp)
+![The left half of the waterfall pane: the header with the gesture legend and the Calls button, callsign labels over FT8 traces, and the green RX and red TX cursors at 1500 Hz.](../img/manual/operate-waterfall.webp)
+*The waterfall in Nexus 1.26.0-beta.7, with made-up callsigns. The legend beside the word
+WATERFALL is the gesture table above.*
 
 **Callsigns on the waterfall.** Each station decoded in the last period is labelled along the top
 of the waterfall, over its own audio frequency. The station in the DX Call box is shown in red.
@@ -82,17 +114,44 @@ annotations stock WSJT-X never had:
 - a teal **L** mark on calls known to upload to LoTW (populate the users list in
   [Settings ▸ Logbook](settings-reference.md#lotw-users-list)).
 
-**The QSO strip** sits directly under the waterfall, above the decode panes,
-carrying your transmit controls — **TX On/Off**,
-**Tune**, **Stop TX**, **Hold Tx** — beside **Call CQ** and **S&P**. (These live
-in the QSO strip in this view; Phone and CW keep the cluster in the top bar.)
+![Band Activity on 20 m FT8: the filter chips, a count of stations heard, and decode rows carrying CQ, B4, NEW ONE and L marks with the country and bearing at the right.](../img/manual/operate-band-activity.webp)
 
-![Band Activity scrolling on 40 m FT8. The filter chips — All, CQ, CQ+73, To me, On RX, B4, New, −Blk, −Conf, −B4, Countries, Hide calls — run above a "300 heard" count and a column of decode rows. Each row carries the FT8 badge, the slot time, SNR and DT, the audio frequency, the decoded message, then the annotations: LoTW and L marks, blue CQ badges, green POTA chips, grey B4 chips on calls already worked, and the country name with its bearing and a QRZ button at the right.](../img/manual/operate-band-activity.webp)
+*Band Activity in Nexus 1.26.0-beta.7, with made-up callsigns. Rows worked before carry
+**B4**; **L** marks calls known to upload to LoTW; **NEW ONE** marks an entity you have never
+worked; the entity name and bearing sit at the right of every row.*
 
-*Band Activity in Nexus 1.10.3, with the annotations stock WSJT-X never had.
-Rows worked before carry **B4**; **L** and **LoTW** mark calls known to upload to
-LoTW; **POTA** flags a park activation; the entity name and bearing sit at the
-right of every row.*
+**The transmit strip** sits directly under the waterfall, on every board.
+
+![The FT transmit strip: TX Off, Tune, ATU, Stop TX, Hold Tx, Call CQ and S&P, and under them the state, the free-text box with Send, the period button, Skip Tx1, the slot countdown and the Drive slider.](../img/manual/operate-transmit-strip.webp)
+*The transmit strip with transmit off, in Nexus 1.26.0-beta.7.*
+
+- **TX On / TX Off** is the transmit latch (WSJT-X's Enable Tx). Off, receive keeps decoding.
+- **Tune** keys a tune carrier. **ATU** is live when the radio reports a tuner.
+- **Stop TX** stops transmitting at once, and cuts an over already in flight.
+- **Hold Tx** keeps your TX offset where you put it when you double-click a station. Off,
+  your TX moves onto theirs, as in WSJT-X.
+- **Call CQ** calls CQ, works each station that answers and returns to CQ. **S&P** listens;
+  double-click a CQ to call that station.
+- The second line shows the state and the station being worked, a free-text box
+  (Tx5) with **Send**, the **period button** (even, odd or auto), **Skip Tx1**, the countdown
+  to the next slot, and **Drive** with **−** and **+** for one-percent steps. The TX meters
+  beside it show readings while you transmit.
+
+**The dock** is at the foot of the screen, on every board.
+
+![The FT dock during a contact with K1ABC: Generate Std Msgs and Clear, then Tx 1 to Tx 6 filled in, with Tx 3 underlined as the message in use.](../img/manual/operate-dock.webp)
+*The Tx rows of the dock part-way through a contact, in Nexus 1.26.0-beta.7.*
+
+![The right end of the dock: the DX call box reading K1ABC, the grid box reading FN42, Sent -07 Rcvd -07, and the Log, QRZ and Form buttons.](../img/manual/operate-log-line.webp)
+*The log line at the right end of the dock.*
+
+It holds **Generate Std Msgs**, **Clear** (`F4`), **Tx 1** to **Tx 6**, and the log line: the
+DX call and grid boxes, the reports sent and received, **Log**, **QRZ** and **Form**. Click a
+Tx button to send that message next; the row in use is underlined. **Tx 5** is free text.
+**Tx 6** is your CQ, and the small **CQ ▾** between Tx 6 and its box picks the word the CQ
+carries: **DX**, **POTA**, **NA**, **SA**, **EU**, **AS**, **AF**, **OC**, **TEST**,
+**Other…** for your own (1 to 4 letters, or exactly 3 digits), or **Plain CQ**. Picking a word
+writes Tx 6 again and sends nothing by itself.
 
 **−B4** hides the stations you have worked before. The small menu beside it picks which ones:
 **Any band** (the default) hides every station worked before, on any band. **This band** hides
@@ -100,12 +159,14 @@ only the stations worked on the band you are on, so a station you have worked on
 band stays on screen and you can work it for a new band. The Rx Frequency pane follows the same
 choice, and Nexus remembers it.
 
-**Classic ↔ Roster.** A single toggle switches the layout:
+**Classic and Roster.** The two buttons in the row under the top bar switch between this
+screen's two main boards:
 
-- **Classic** is the stock-style Band Activity view, with the Tx1–Tx6 message
-  panel, editable DX Call / DX Grid fields, and Generate Std Msgs.
-- **Roster** is a modern sortable call roster — one row per station, sorted by
-  what matters to you. The distance picker in its filter row keeps only the
+- **Classic** is the WSJT-X arrangement: Band Activity and Rx Frequency side by side, with the
+  Stations list aside.
+- **Roster** puts a sortable Call Roster first — one row per station, sorted by
+  what matters to you — with Band Activity and Rx Frequency aside. The distance picker in its
+  filter row keeps only the
   stations within a distance of your grid square (**Within 1000 mi**, say, in the
   units set in [Settings ▸ Station ▸ Operator & Radio](settings-reference.md#operator--radio)).
   A station that has not sent a grid yet stays on the list, because its distance
@@ -115,54 +176,30 @@ choice, and Nexus remembers it.
   which suits special-event calls that are on the air all week. A station you still need for
   something always shows. Nexus remembers the choice.
 
-Use Classic when you want the familiar WSJT-X message-by-message control; use
+Tx 1 to Tx 6, the DX call and grid boxes and Generate Std Msgs are in the dock on both.
+
+![The Classic board: Band Activity at the left, Rx Frequency in the middle, and the Stations list with Work and QRZ buttons at the right.](../img/manual/operate-classic.webp)
+*The panels of the Classic board in Nexus 1.26.0-beta.7, between the transmit strip and the
+dock.*
+
+![The Call Roster: one row per station with CALL, CALLING, NEED, COUNTRY, STATE, GRID, DIST, BRG, SNR and AGE columns, under the Needed only, Hide worked, Hide blocked and distance filters.](../img/manual/operate-roster.webp)
+*The Call Roster on the Roster board in Nexus 1.26.0-beta.7.*
+
+Use Classic when you want the two familiar WSJT-X windows; use
 Roster when you're scanning a busy band for the one call worth working.
 
-**Arrange the columns.** In ⊞ Panels ▸ **Arrange**, each pane of the layout you are in is listed
-under the column it stands in: Column 1, Column 2 and the side rail in Classic, the main column and
-the side rail in Roster. **▲ ▼** move a pane up or down in its column and **◀ ▶** move it into the
-column beside it, so the Call Roster and Rx Frequency can share Roster's main column, or Band
-Activity can stand over Rx Frequency in Classic. Each layout can show the other's panes too: Classic's
-⊞ Panels lists the Call Roster, and Roster's the Tx messages and Stations, unticked. Tick one and it
-stands in that layout (the Call Roster under Band Activity, the Tx messages and Stations under Rx
-Frequency), where the arrows move it like the rest; its **✕** takes it out of that layout and leaves the
-other alone. The Tx messages work wherever they stand: Tx6 still calls CQ, and **Stop TX** stays in the
-strip above the columns. Classic and Roster keep separate arrangements, and
-switching layouts brings each back as you left it. Two feeds stacked in one column get a divider
-between them; the side rail keeps the side you put it on, and a column you empty is not drawn.
-Moving a pane changes nothing it does: a double-click still answers the station, and Band Activity
-keeps its decodes. In an arranged column the callsign card keeps its size; when the column holds more
-than fits, the column scrolls. Nothing moves until you move it, and **Reset layout** puts both layouts
-back as they shipped.
+**Boards.** **Boards ▾** lists this screen's factory boards — **Classic**, **Roster** and
+**Simple** (Band Activity and Rx Frequency only) — and any of your own, with a tick on the one
+in use. Under the list it can duplicate a board, make a blank one, rename, tag, delete, export
+and import, and start editing. **Arrange**, beside it, moves, resizes and swaps the panels of
+the board on screen; on a narrower window the row has no room for the button and the same
+thing is **Edit this board…** in Boards ▾. **⊞ Panels** shows or hides panels: untick one and
+its neighbours expand into the space it leaves. The [Boards](boards.md) chapter covers all of
+it, including the panels of [Conditions](connect.md) that a board can hold.
 
-**Drag a pane.** You can also pick a pane up by its title bar and drop it where you want it. While you
-drag, each column it can go to is outlined, a line shows where it will land (between two panes, or at
-the foot of a column), and a column with nothing in it shows a box where it would stand. Let go to drop
-it there. **Esc**, or letting go anywhere else (over the strip with **Stop TX**, say), puts it back where
-it was; as everywhere on this screen, **Esc** also stops transmit. The Tx messages have no title bar, so
-they are picked up by the **⠿** at the start of their DX row. A drop makes exactly the move the arrows
-would, so **Undo last change** takes it back, and the rows in ⊞ Panels ▸ **Arrange** drag the same way,
-by their name or the **⠿** beside it. A button, a filter or a field in a title still does what it did, a
-double-click on a decode still answers the station, and nothing in the strip above the columns can be
-dragged. On a touch screen, hold a finger on the title until the pane lifts, then drag; a swipe still
-scrolls.
-
-![Band Activity being dragged into the side rail, with a line above Stations where it will land.](../img/manual/operate-arrange-drag.webp)
-*Dragging Band Activity into Classic's side rail, in a build after Nexus 1.17.0: the pane is dimmed where it
-was, the rail is outlined, and the line marks the drop. **Stop TX** and **Tune** stay in the strip above.*
-
-**Boxes.** Any pane of [Conditions](connect.md) — the Clock, Space Wx, POTA / SOTA, the Spots and
-Needed boards and the rest — can also stand in these columns, in up to six boxes. In ⊞ Panels ▸
-**Arrange**, each column ends with **+ Add a box**: it puts a box at the foot of that column, showing
-the first pane not already on the screen, and the picker in the box's title chooses another. A pane
-already on the screen is marked there, and choosing it moves it into this box. Boxes move like panes
-and close with their **✕**; hiding or moving one ends nothing. A box shows in Classic and Roster
-alike, and each layout keeps where it stands. A click in a box selects the station in the boxes only,
-never the station you are working, and nothing in a box transmits: **Work** and **HUNT** move the
-radio and open its screen. No box shows until you add one. Boxes are not shown on Nexus Remote or in
-this screen's pop-out window.
-
-![The same cockpit with the toggle flipped from Classic to Roster. The Tx1–Tx6 message panel is gone, replaced by a wide sortable Call Roster — one row per station with CALL, NEED, COUNTRY, GRID, DIST, BRG, SNR and AGE columns, sorted by NEED so the GRID and POTA rows sit above the CNF ones, with "Needed only" and "Hide worked" both ticked. Band Activity and the RX Frequency decodes move into a narrow column on the right.](../img/manual/operate-roster.webp)
+![The Boards menu open on the FT screen: Classic, Roster (ticked) and Simple, each marked Factory board, then Duplicate this board, New blank board, Rename, Tags, Delete this board, Export, Import a board, Edit this board, Lock layout and Restore factory board.](../img/manual/operate-boards-menu.webp)
+*Boards ▾ on the FT screen in Nexus 1.26.0-beta.7. Rename, Tags and Delete are greyed because
+the board in use is a factory board.*
 
 ## Core workflows
 
@@ -181,17 +218,11 @@ this screen's pop-out window.
    73" in [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4)).
    The QSO logs automatically if Auto-log is on.
 
-![The Operate QSO strip mid-exchange, reading TRANSMITTING · AwaitRr73 · W1AW · −13 dB, with the outgoing line W1AW KD9TAW R-13 beneath it and Send and Log beside it.](../img/manual/operate-qso-sequence.webp)
+![The transmit strip during a contact: TX On lit, and the state line reading RX and the call K1ABC.](../img/manual/operate-qso-sequence.webp)
 
-*The sequencer three overs in, in Nexus 1.10.3. The state word is the engine's
-own — **AwaitRr73** means your rogered report has gone out and it is waiting for
-their RR73 — and the **TX** line is what goes on the next slot.*
-
-![Three logbook rows — W1AW, VE3ABC and G0ABC, all 20 m FT8 on 14.0740 — each with its sent and received report, and a green L in the QSL column of the confirmed one.](../img/manual/operate-qso-logged.webp)
-
-*The same contact after the 73, at the top of the [Logbook](logbook-qsl.md) in
-Nexus 1.10.3. Digital reports are logged as the dB figures the mode exchanged,
-not as 59.*
+*The transmit strip part-way through a contact, in Nexus 1.26.0-beta.7. The dock shows which
+message goes on the next slot. The contact is logged to the [Logbook](logbook-qsl.md) with the
+dB reports the mode exchanged, not 59.*
 
 ### Run CQ (call and work the pileup)
 
@@ -206,37 +237,32 @@ not as 59.*
 
 A call nobody answers goes on until the TX watchdog
 ([Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) ▸ **Tx Watchdog (min)**) turns
-transmit off. The QSO strip then shows **TX watchdog stopped the call** in red in place of the
+transmit off. The transmit strip then shows **TX watchdog stopped the call** in red in place of the
 sequencer state, and the window's taskbar button flashes once (the dock icon bounces on macOS),
 as WSJT-X does. **TX On** calls again.
 
 Remember to pick your **transmit period** (Tx 1st / even, or Tx 2nd / odd) —
-the two stations in a QSO must be on opposite periods. The choice is on the top
-bar and in [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4).
+the two stations in a QSO must be on opposite periods. The choice is the period
+button in the transmit strip, and in [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4).
 
 ### Work a needed station
 
 The [Needed board](needed-dx.md) ranks everything on the air by what it's worth
 to your log. One click on a row QSYs band + mode + exact frequency atomically and
-opens this cockpit with the DX ready to work — the same atomic path as
+opens this screen with the DX ready to work — the same atomic path as
 double-clicking a spot on the [Conditions map](connect.md).
 
 ### Hound a DXpedition (Fox/Hound)
 
 1. Turn on **DXpedition mode ▸ Hound** in
-   [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) (or start
+   [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4), or with **Hound** in the
+   **Radio** menu in the row under the top bar (or start
    it from a [DXpedition board](dxpeditions.md) row).
 2. Nexus spreads your initial calls above 1000 Hz (session-salted so callers
    don't stack) and **auto-moves your TX to the Fox's frequency** the moment
    you're answered.
 3. Multi-payload Fox frames are split and attributed safely — a bystander's "73"
    can never fabricate a confirmation in your log.
-
-![The Operate header row with Hound lit amber at the left and, further along, SPLIT lit green beside a − / +5 / + stepper and a green CAT badge.](../img/manual/operate-hound-split.webp)
-
-*Hound armed and split set in Nexus 1.10.3 — nothing in this frame is
-transmitting. The split stepper appears only once CAT is answering, because the
-offset is programmed into the radio rather than faked in audio.*
 
 Nexus implements the **Hound** side. The **Fox** role (running the DXpedition
 end) is not implemented.
@@ -266,11 +292,18 @@ end) is not implemented.
 - **`F6`** re-decodes the retained last period and adds only what the first pass
   missed. **`Esc`** halts TX, **`F4`** clears the DX call, **`Alt+1`–`Alt+6`**
   fire the Tx slots.
+- **WSJT-X's keyboard.** `Alt+N` turns TX on or off, `Alt+H` stops TX, `Alt+T` tunes,
+  `Alt+D` decodes again, `Alt+E` erases, `Alt+G` generates the messages, `Alt+Q` logs,
+  `Alt+R` and `Ctrl+R` make Tx4 RR73 or RRR, `Ctrl+L` opens the QRZ page, `Ctrl+E` and
+  `Shift+E` pick the 1st or 2nd period, `Ctrl+F` goes to the free-text box, `F11` and `F12`
+  move the Rx offset by 1 Hz, and `Ctrl+1` to `Ctrl+6` send the Tx messages. A favourite
+  memory is recalled with `Ctrl+Shift+1` to `Ctrl+Shift+9`. A key does what clicking its
+  control does, so a greyed-out control is a key that does nothing.
 
 ## Working with the rest of the shack
 
-Nexus speaks WSJT-X's UDP protocol byte-for-byte, so **GridTracker, JTAlert, and
-your logger see Nexus as WSJT-X** once you turn on **WSJT-X UDP API** in
+Nexus speaks WSJT-X's UDP protocol byte-for-byte, so **GridTracker, JTAlert, and your logger see Nexus as WSJT-X**
+once you turn on **WSJT-X UDP API** in
 [Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds).
 It is off by default; its address already matches WSJT-X's default, so nothing
 else needs setting. Outbound Heartbeat / Status / Decode /
@@ -288,7 +321,8 @@ size WSJT-X sends. JS8 spots by JS8Call's own rules ([JS8](js8.md)).
 
 With the **Open Spotting Network** on, Nexus takes part in an open research and data project
 that studies propagation, spotting activity and the chance that a call ends in a contact. The
-welcome screen offers it once with its box ticked; untick it there to say no. About once a minute
+welcome screen offers it once (on a new install, a step after the setup wizard) with its box unticked; tick it there to take part, and left
+unticked nothing is sent. About once a minute
 Nexus sends your callsign, four-character locator, band and mode and the callsigns you are
 decoding, and after each station you call at least twice it sends one record of how the call
 ended; your station power and antenna go from your Station settings, never asked again. With **Show scores** on, a small percentage beside a station in Band Activity, the station
@@ -304,13 +338,6 @@ decode stream over UDP (default :2237) instead of decoding itself — point it a
 the source in
 [Settings ▸ Services](settings-reference.md#integrations--feeds).
 
-![Settings ▸ Services: a WSJT-X UDP API toggle switched on above a UDP address field reading 127.0.0.1:2237, and at the far right a Companion UDP address field holding the same host and port.](../img/manual/operate-companion-udp.webp)
-
-*The two ends of the UDP link in Nexus 1.10.3, and they point opposite ways. The
-left pair is what Nexus **sends** — the feed GridTracker and JTAlert read. The
-right field is what Nexus **listens to** in Companion mode. Loopback here because
-both programs are on one PC; across the shack it is the other machine's address.*
-
 ## Honest limits
 
 - **Fox role is not implemented** — you can hound a DXpedition, not run one.
@@ -319,7 +346,7 @@ both programs are on one PC; across the shack it is the other machine's address.
   Contest mode): see
   [FT8 and FT4 in each contest](contesting-pota.md#ft8-and-ft4-in-each-contest).
 
-### What each tier can do in 1.10.3
+### What each tier can do
 
 Every tier the dial offers decodes *and* transmits. Two of them transmit on a
 schedule instead of working a QSO, and the sequencer is not offered on those.
@@ -345,29 +372,17 @@ path to a mode that may key the radio, and
 every tier above. A mode that declared no transmitter could not be armed at all —
 `Engine::set_tx_enabled` refuses the arm outright.
 
-**One label in the app is wrong about this.** The JT65 pill in the top bar still
-carries an **RX** badge and a tooltip reading "Receive only in this build
-(transmit is disabled pending a fix)". That was true for 0.19.17 only, as a
-mitigation while a decoder fault crashed Windows on Call CQ; the fault was fixed
-and the restriction lifted, but the badge and the tooltip were not. **JT65
-transmits in 1.10.3** — arm TX and call CQ on it exactly as on FT8.
-
-![The top bar's tier pills, left to right: Tempo Fast, Tempo Deep, FT4, FT8 (selected), FT2, WSPR badged BCN, Q65, MSK144, JT65 badged RX, FST4, and FST4W badged BCN.](../img/manual/operate-tier-pills.webp)
-
-*The tier pills in Nexus 1.10.3. **BCN** on WSPR and FST4W is correct — those are
-beacons. **RX** on JT65 is a stale label; that mode transmits.*
-
 ---
 
 ## The Tempo chat layer (TempoFast/TempoDeep)
 
-Flip the mode switch to **Tempo** and the operating cockpit becomes a
+Click **Tempo** in Operate's row and the operating screen becomes a
 chat-first, per-station conversation surface. This is the original Tempo product,
 and still the novel part of Nexus: two experimental weak-signal protocols that
 carry the same WSJT-X 77-bit message set as FT8, so structured exchanges stay
 bit-compatible with the FT8 ecosystem.
 
-Two tiers share the cockpit, selected on the dial:
+Two tiers share the screen:
 
 - **TempoFast** — a **4-second-cycle** coherent waveform (~−15 dB AWGN threshold in
   simulation). The short cycle is the point: keyboard chat that feels like a
@@ -396,14 +411,14 @@ On top of the waveform:
 
 ### Honest status of TempoFast/TempoDeep
 
-Two questions live here and they have different answers. **Do the tiers work on
-the air? Yes** — the first over-the-air TempoFast decode was on 2026-07-21 and the
+Two questions live here and they have different answers. **Do the tiers work on the air? Yes**
+— the first over-the-air TempoFast decode was on 2026-07-21 and the
 first two-station Tempo QSO (KD9TAW and N9UM, 6 m) completed on 2026-07-26, which
-retires the question every new waveform faces. **Did the threshold numbers come
-from the air? No.** Every TempoFast and TempoDeep performance figure above is a
+retires the question every new waveform faces. **Did the threshold numbers come from the air? No.**
+Every TempoFast and TempoDeep performance figure above is a
 **bench number** from AWGN and fading sweeps, and it is labelled that way for that
-reason. **TempoFast does not beat FT8 on raw sensitivity — it trades roughly 6 dB
-of raw single-shot sensitivity for a nearly 4× faster cycle plus HARQ.** What is
+reason. **TempoFast does not beat FT8 on raw sensitivity — it trades roughly 6 dB of raw single-shot sensitivity for a nearly 4× faster cycle plus HARQ.**
+What is
 still owed is decode rate against signal level on real paths, and an on-air report
 is the single most useful thing you can send. The FT8/FT4 tier carries the
 daily-driver load meanwhile.
@@ -413,6 +428,8 @@ daily-driver load meanwhile.
 - [Needed — DX that's on the air now](needed-dx.md)
 - [RTTY](rtty.md) — the sibling digital cockpit, free-running instead of slotted
 - [SSTV](sstv.md) — the same waterfall instrument, carrying pictures
+- [Boards](boards.md) — arrange this screen your way
+- [Coming from 1.25](whats-moved.md) — where the controls you knew went
 - [Memories](memories.md) — the bank behind this cockpit's MEM strip
 - [Conditions — map + propagation](connect.md)
 - [Logbook & QSL](logbook-qsl.md)

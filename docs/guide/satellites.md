@@ -187,8 +187,8 @@ Type the call and press Enter **twice**. On a call the strip hasn't seen yet the
 first Enter runs the callbook lookup and fills the name and QTH; the second one
 logs. (Once the name is filled, one Enter logs.) The band, frequency, mode and
 time come from where you already are, and the report defaults to the one for
-that mode. Working a bird from a rig Nexus isn't connected to? Open **Log a
-contact from another radio** in the strip and set the band, frequency, mode and
+that mode. Working a bird from a rig Nexus isn't connected to? Open **Log a contact from another radio**
+in the strip and set the band, frequency, mode and
 UTC time by hand.
 
 **The grid goes in the Grid box, beside the two reports.** Satellite work is
@@ -199,7 +199,7 @@ callbook says where he lives — so the box wins: a lookup fills it only while i
 blank and never overwrites what you typed. Clearing it and running the lookup again
 gets you the callbook's square back.
 
-Nexus takes a **4-, 6- or 8-character** locator: `EN52`, `EN52XA` or `EN52XA25` —
+Nexus takes a **4-, 6- or 8-character** locator: `DM79`, `DM79XA` or `DM79XA25` —
 every length ADIF's grid field carries, so all three upload. Case doesn't matter,
 it uppercases as you type. Anything else — a half-typed `EN5`, two squares in one
 box — is **refused**: the **Log** button goes dead and the line above it says which
@@ -228,10 +228,10 @@ recognises a satellite QSO by two ADIF fields:
 - `SAT_NAME` — the satellite, spelled the way LoTW spells it (`AO-7`, not
   `AO7`).
 
-**Nexus writes both, automatically, when the contact was really through the
-bird.** Log a QSO while a transponder is held — or after the bird sets, until you
-pick another transponder or restart Nexus — **and the record's frequency
-sits in that bird's downlink passband** — half the passband width either side
+**Nexus writes both, automatically, when the contact was really through the bird.**
+Log a QSO while a transponder is held — or after the bird sets, until you
+pick another transponder or restart Nexus — **and the record's frequency sits in that bird's downlink passband**
+— half the passband width either side
 of centre, plus 20 kHz for residual Doppler and FM fine-tuning — and the
 record gets `PROP_MODE=SAT` plus the LoTW-spelled designator (`SO-50`, parsed
 out of the catalog name `SAUDISAT 1C (SO-50)`). Always as a pair, because TQSL
@@ -288,8 +288,8 @@ here was about. Everywhere else in Nexus the FD log stamps each contact with the
 band the radio is on *at the moment you type it*, so a 70 cm pass written up
 afterwards went into the contest log — and out to N1MM or N3FJP — on whatever
 band you had since moved to. Here the band, the frequency and the satellite tag
-come from the transponder you were holding. **You can work the pass with both
-hands on the rotator and log when the bird has set.** If you had no transponder
+come from the transponder you were holding. **You can work the pass with both hands on the rotator and log when the bird has set.**
+If you had no transponder
 held and none from an earlier pass, there is nothing to take a band from and the
 contact files on your dial like any other.
 
@@ -297,8 +297,8 @@ Field Day's own exchange replaces the grid box while a session runs: on FD you
 are copying a class and a section, not a grid. Outside Field Day the strip is
 unchanged.
 
-**A bird counts as its own band, so nothing you work on it is a duplicate of
-anything you worked on the ground.** ARRL's rule is that satellite contacts are
+**A bird counts as its own band, so nothing you work on it is a duplicate of anything you worked on the ground.**
+ARRL's rule is that satellite contacts are
 listed separately on the summary sheet as a separate band, and Nexus's dupe
 check follows it: work a station through RS-44 and again on 70 cm terrestrially
 and both count, and the same station through two different birds is two
@@ -335,8 +335,8 @@ actually on. So the repair is yours to make, one contact at a time — but you
 make it in the Logbook now, not in a text editor.
 
 Open the Logbook and find the contact. Its row carries a **SAT▸** menu beside
-the QSL one. Pick a satellite to set — or correct — the name, or pick **Not via
-satellite** to take the tag off a contact that never earned it. Both ADIF fields
+the QSL one. Pick a satellite to set — or correct — the name, or pick **Not via satellite**
+to take the tag off a contact that never earned it. Both ADIF fields
 move together either way: `PROP_MODE` and `SAT_NAME` are written as a pair and
 removed as a pair, because TQSL rejects a record carrying one without the other
 and one rejected record can take a whole signed batch with it.
@@ -441,8 +441,8 @@ then assembled from three sources, freshest epoch winning: CelesTrak's
 That last one matters — it is the only source for a bird still catalogued
 under a placeholder number, and for birds CelesTrak has no elements for at all.
 
-The list is rebuilt every six hours by the project's mirror, so **a bird going
-on or offline reaches you within six hours of SatNOGS recording it** — no app
+The list is rebuilt every six hours by the project's mirror, so **a bird going on or offline reaches you within six hours of SatNOGS recording it**
+— no app
 update needed.
 
 #### Four separate facts, and none of them is "you can work it"
@@ -491,8 +491,8 @@ Read that chip as "the catalogue said something Nexus does not recognise" —
 about its data rather than the bird: **no elements** and **stale elements**.
 
 Only birds with elements can be placed, so a bird without them shows in the
-list with its status and "no elements" rather than a position. **Your ★ stays
-put either way** — a bird that dies never vanishes out from under its star,
+list with its status and "no elements" rather than a position. **Your ★ stays put either way**
+— a bird that dies never vanishes out from under its star,
 and search reaches the whole catalog so you can always find it to unstar it.
 
 ### How current are the elements?
@@ -510,8 +510,8 @@ plainly when it can't:
   falls back to fetching CelesTrak's amateur group directly — a shorter list
   of 97, with every other bird keeping its row marked "no elements" until the
   mirror is back. The Satellites section and Settings ▸ Orbital elements show
-  the age, fetch time and source. **Update now** forces a refresh; **Import
-  from file** loads a downloaded TLE/keps file — the path for offline shacks
+  the age, fetch time and source. **Update now** forces a refresh; **Import from file**
+  loads a downloaded TLE/keps file — the path for offline shacks
   and brand-new launches no source carries yet.
 - **Past 14 days** the age is badged stale, and arming a pass asks first —
   refresh right there, or arm anyway with your eyes open.

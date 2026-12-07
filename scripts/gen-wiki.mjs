@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Generate the three DERIVATIVE wiki pages from their canonical docs/ sources.
 //
-//   docs/faq.md         ->  docs/launch/wiki/FAQ.md
+//   docs/guide/faq.md   ->  docs/launch/wiki/FAQ.md
 //   docs/install.md     ->  docs/launch/wiki/Install.md
 //   docs/quick-start.md ->  docs/launch/wiki/Quick-Start.md
 //
@@ -53,13 +53,17 @@ const RELEASES = `${REPO}/releases/latest`
 const ISSUES = `${REPO}/issues/new/choose`
 const SF_FILES = 'https://sourceforge.net/projects/nexus-ham-radio/files/'
 
-// docs/ page -> [the label the wiki uses for it, the wiki page name].
+// docs/ page (path from docs/) -> [the label the wiki uses for it, the wiki page name].
 // Only these three have a wiki twin; every other docs link leaves the wiki.
 const WIKI_TWINS = {
   'quick-start.md': ['Quick Start', 'Quick-Start'],
   'install.md': ['Install', 'Install'],
-  'faq.md': ['FAQ', 'FAQ'],
+  'guide/faq.md': ['FAQ', 'FAQ'],
 }
+const TWIN_LINK = new RegExp(
+  `\\[[^\\]]+\\]\\((${Object.keys(WIKI_TWINS).map((k) => k.replace(/[./]/g, '\\$&')).join('|')})(#[^)]*)?\\)`,
+  'g',
+)
 
 // docs/ links a sibling page by filename ("see [interop.md](interop.md)"), which reads
 // fine in a repo and badly on a wiki once the target has become an absolute URL. Give
@@ -69,7 +73,7 @@ const LINK_LABELS = {
   'protocols/index.md': 'protocol overview',
   'protocols/tempofast.md': 'TempoFast',
   'protocols/tempodeep.md': 'TempoDeep',
-  'troubleshooting.md': 'Troubleshooting',
+  'guide/troubleshooting.md': 'Troubleshooting',
 }
 
 // US -> en-GB. Only words that actually occur in the three sources; adding one is
@@ -97,6 +101,21 @@ const stripComments = (s) => s.replace(/<!--[\s\S]*?-->\n?\n?/g, '')
 // afford to lose the picture here.
 const stripImages = (s) => s.replace(/^!\[(?:[^\]\\]|\\.)*\]\([^)]*\)\n?\n?/gm, '')
 
+// A source below docs/ (the FAQ is docs/guide/faq.md) links relative to its own folder.
+// Every relative link is first rewritten to its path from docs/, so the rules below see
+// one spelling of each page whichever folder the source sits in. A source directly in
+// docs/ is untouched by this step.
+const rebaseLinks = (s, base) =>
+  base === '.'
+    ? s
+    : s.replace(/\]\((?!https?:|#|mailto:)([^)\s#]+)(#[^)]*)?\)/g, (_m, target, anchor) => {
+        const resolved = path.posix.normalize(path.posix.join(base, target))
+        if (resolved.startsWith('../')) {
+          throw new Error(`gen-wiki: a link in docs/${base}/ leaves docs/: ${target}`)
+        }
+        return `](${resolved}${anchor ?? ''})`
+      })
+
 const rewriteLinks = (s) =>
   s
     // Link text that is just the target filename -> a human label
@@ -104,8 +123,8 @@ const rewriteLinks = (s) =>
       LINK_LABELS[file] ? `[${LINK_LABELS[file]}](${file})` : m,
     )
     // ...to a docs page that has a wiki twin -> the wiki's own label + page name
-    .replace(/\[[^\]]+\]\((quick-start|install|faq)\.md(#[^)]*)?\)/g, (_m, page, anchor) => {
-      const [label, target] = WIKI_TWINS[`${page}.md`]
+    .replace(TWIN_LINK, (_m, page, anchor) => {
+      const [label, target] = WIKI_TWINS[page]
       return `[${label}](${target}${anchor ?? ''})`
     })
     // ...to a docs directory -> GitHub tree view (blob/ 404s on a directory)
@@ -141,7 +160,7 @@ const setTitle = (s, title) => (title ? s.replace(/^# .*$/m, `# ${title}`) : s)
 
 const PAGES = [
   {
-    source: 'faq.md',
+    source: 'guide/faq.md',
     out: 'FAQ.md',
     title: 'FAQ',
     replacements: [],
@@ -213,7 +232,7 @@ You're on the air. When you want to go deeper:
 - [FAQ](FAQ) — the common questions.
 - [Documentation](Documentation) — the full manual set: section guides, protocols, interop.
 
-Stuck? The [troubleshooting guide](${BLOB}troubleshooting.md)
+Stuck? The [troubleshooting guide](${BLOB}guide/troubleshooting.md)
 on GitHub covers CAT failures, drivers, port conflicts, and audio.
 
 ---
@@ -244,6 +263,7 @@ function render(page) {
     s = s.split(find).join(replace)
   }
 
+  s = rebaseLinks(s, path.posix.dirname(page.source))
   s = rewriteLinks(s)
   s = rewriteRepoUrls(s)
   s = rewriteSpelling(s)

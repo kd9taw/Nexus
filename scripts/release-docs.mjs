@@ -214,6 +214,16 @@ const SHOT_OWNERS = {
   // render the same component), so the strip's own file is what makes these pictures wrong.
   'wizard-setup-health': ['ui/src/components/SetupHealth.tsx', 'ui/src/components/SetupWizard.tsx'],
 
+  // The frame every screen stands in: the top bar, the row under it, and the welcome screen.
+  'shell-': ['ui/src/shell/ShellBars.tsx'],
+  'shell-welcome': ['ui/src/shell/Welcome.tsx', 'ui/src/shell/whatMovedRows.ts'],
+
+  // Boards: the board tools in the row, the Boards menu, Arrange and the Panels menu.
+  'boards-': ['ui/src/components/BoardControl.tsx', 'ui/src/components/BoardEditBar.tsx', 'ui/src/features/boards/BoardEditLayer.tsx', 'ui/src/features/boards/BoardHandles.tsx'],
+  'boards-panels-menu': ['ui/src/components/PanelsMenu.tsx'],
+  'boards-add-panel': ['ui/src/features/boards/BoardPalette.tsx'],
+  'boards-size': ['ui/src/features/boards/BoardSizeDialog.tsx'],
+
   // Settings. One family, 33 captures: the panel and the registry that generates it.
   'settings-': ['ui/src/components/SettingsPanel.tsx', 'ui/src/settings/registry.ts'],
 

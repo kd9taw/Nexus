@@ -17,8 +17,8 @@ The **[operator manual](docs/guide/)** is your full guide — one illustrated pa
 the app, also at **[hamradiotools.io/manual](https://hamradiotools.io/manual/)**.
 
 - **[Quick start](docs/quick-start.md)** — install and first run, a step at a time.
-- **[Troubleshooting](docs/troubleshooting.md)** — blank window, SmartScreen, no decodes, CAT/rigctld, audio levels, time sync, PTT.
-- **[Rig & Audio Setup](docs/manual/Rig-and-Audio-Setup.md)** and the **[FAQ](docs/faq.md)**.
+- **[Troubleshooting](docs/guide/troubleshooting.md)** — blank window, SmartScreen, no decodes, CAT/rigctld, audio levels, time sync, PTT.
+- **[Rig setup guides](docs/rigs/index.md)** and the **[FAQ](docs/guide/faq.md)**.
 
 ## 2. Ask a question
 

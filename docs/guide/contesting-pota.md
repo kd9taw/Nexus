@@ -51,8 +51,8 @@ the two Field Days is picked:
 
 Field Day is **all-mode**: once you initiate a contact, the digital sequencer
 runs the FD exchange autonomously, and the [CW](cw.md) and [Phone](phone.md)
-cockpits' log strips become FD entries with class/section and **shared dupe
-checking** — one laptop covers the whole operation.
+cockpits' log strips become FD entries with class/section and **shared dupe checking**
+— one laptop covers the whole operation.
 
 ![The Field Day header and score panel: class and section, QSO and section counts, the score arithmetic, and the sections board.](../img/manual/fieldday-scoreboard.webp)
 
@@ -96,13 +96,13 @@ N1MM / N3FJP wire.
 Logged the wrong contact? **Press Ctrl+D twice**, or click **Remove last** beside Clear
 twice: the first press names your newest contest contact on the strip, the second removes
 it. It is kept under **Removed** on the contest screen, out of the score and every export,
-and **Restore** puts it back exactly. The [Field Day manual](../manual/Field-Day.md#take-back-the-last-contact)
+and **Restore** puts it back exactly. [Take back the last contact](#take-back-the-last-contact)
 has the details, including where a contact may already have gone.
 
 Logged it with a busted call or exchange, or on the wrong band? **Press Ctrl+Y** to fix your
 newest contact in place, or click **Edit** on any row of the contest screen's log. It keeps its
 time and serial, and the score, dupes and exports follow the edit. Not at a club yet: there, take
-it back and log it again. [Edit a Contact](../manual/Field-Day.md#edit-a-contact) has the details.
+it back and log it again. [Edit a contact](#edit-a-contact) has the details.
 
 The spots are marked for the contest too. In the CW and Phone cockpits, the Band activity strip,
 the pop-out band map and the Spots list strike through and dim a station you already worked on that
@@ -115,10 +115,10 @@ when the county, state, section or zone the file gives it would be new ("predict
 county LAKE"); a county-line station is marked for every county that would count.
 
 The scoreboard shows its work: QSO points (phone 1, CW/digital 2) × the legal
-power multiplier + a 16-item ARRL bonus checklist = total. **Winter Field Day
-scores by its objectives instead**: QSO points × (the objective multipliers + 1),
+power multiplier + a 16-item ARRL bonus checklist = total. **Winter Field Day scores by its objectives instead**:
+QSO points × (the objective multipliers + 1),
 from the sponsor's thirteen 2027 objectives, which you tick on the contest screen
-in place of the bonuses (the [Field Day manual](../manual/Field-Day.md#winter-field-day-scoring)
+in place of the bonuses ([Winter Field Day scoring](#winter-field-day-scoring)
 lists them). While Winter Field Day runs, Nexus posts no spot over the internet,
 as its rules ask.
 
@@ -168,8 +168,8 @@ you start each contact with a double-click on a CQ, or a reply to one from a
 logging program, as in WSJT-X. Your answer goes out in the period opposite
 the CQ's, and the contact then runs itself to RR73 and the log. After it, S&P
 listens again until you pick the next CQ. On the FT cockpit, **Call CQ** is the
-contest's Running and **S&P** the contest's S&P; with **Disable TX after sending
-73** on, TX goes off after each S&P contact. What they
+contest's Running and **S&P** the contest's S&P; with **Disable TX after sending 73**
+on, TX goes off after each S&P contact. What they
 send depends on the contest, and is what WSJT-X sends in it (here K1ABC in FN42
 works W9XYZ in EN37). The last column is the special operation the WSJT-X UDP
 Status message reports, as WSJT-X reports it in that contest:
@@ -283,8 +283,8 @@ per-row mode tokens, plus **ADIF** with `CONTEST_ID`.
 The club story is native:
 
 - Every FD contact pushes in real time to **N3FJP** over its official TCP API
-  (default port 1100). Configure the master log's host/port and use the **Test
-  N3FJP** button at the site before the event.
+  (default port 1100). Configure the master log's host/port and use the **Test N3FJP**
+  button at the site before the event.
 - Nexus also broadcasts the native **N1MM+** `<contactinfo>` UDP datagram for
   N1MM-networked dashboards.
 
@@ -335,6 +335,136 @@ have put them all back, or until the contest is over and the mode is off: turn t
 rehearsal with a row left unticked, and **Contest over?** offers it again when you turn the mode off
 at the end. A press made through Remote cannot merge or export, as on the Contest screen.
 
+### Take back the last contact
+
+Logged a contact you should not have, or stopped your TU after the contact was already in the log? Press **Ctrl+D** from anywhere in a cockpit that shows the contest log strip, or click **Remove last** beside Clear. The first press names your newest contest contact on the strip's message line, for example `Remove K9AAA · 20m CW · 17:32 · 599 COOK? Press Ctrl+D again.` A second press within 5 seconds removes it. Any other key, the 5 seconds running out, or a new contact cancels it, and if the newest contact changed between the two presses nothing is removed and the strip says so. A held-down Ctrl+D counts as one press. The caret stays where it was, and Ctrl+D never keys or stops the transmitter: Esc still stops TX. A contact on a county line goes with all its counties. On the contest screen the newest row of the log has its own **Remove**, which asks the same way: click it twice.
+
+Nothing is deleted. The contact leaves the QSO count, the score, the multipliers, the rate, the dupe check, the Cabrillo, the contest ADIF, the summary and a later merge into your logbook, and the contest screen keeps it under **Removed**. **Restore** there puts it back exactly as it was, with the same time, serial number and club-sync number, unless you have worked that station again on that band and mode since; then it stays removed and the screen says why. A removed contact's serial number and club-sync number are never handed to another contact, not even after a restart, because the journal keeps the removed contact, marked as removed.
+
+The contact may already have gone elsewhere, and Nexus cannot take it back from there. The strip says where: N3FJP, the N1MM broadcast and WSJT-X listeners, once a slot boundary had sent it on to them, and your logbook if you had merged the contest, with the services that copy was uploaded to. Delete it in those places yourself if you need to. Removing it from the contest log never touches your logbook. The other way round does work: deleting a contact in the Logbook that you merged from the contest still running also removes it from the contest log (it appears under Removed, and Restore brings it back), the way an edit of its call or band in the Logbook already corrects the contest log.
+
+**At a club the club takes it back too**, at a position or at the host: the host keeps the contact marked taken back, never deleted, every laptop's club dupe check and the club board drop it, and the club Cabrillo and the club's counts leave it out. **Restore** brings it back everywhere the same way. The strip says when: as soon as the host has it while this laptop is with the host, or once the link is back, and the club chip counts the take-back until then. Each laptop takes back only contacts it logged itself, the host's own included: a contact another position logged is taken back on that laptop, or, if that laptop is gone, in the club's Cabrillo file before you send it in. Every laptop in the club must run the same Nexus release, because an older one cannot take a contact back: the host turns it away when it joins and says to update it. Removal is not offered on the hosted Remote page or in the Remote client.
+
+**Clear test contacts**, beside the exports on the Contest screen, takes every contact of this running out of the contest log at once, for the contacts you logged as a test before the start. The first click names how many, and a second click within 5 seconds clears them; a contact logged in between cancels it, and nothing is cleared. Each goes as Remove takes one: it waits under **Removed**, where **Restore** puts it back, it leaves the score, the dupe check and every export, and its club-sync number is never handed to another contact. Unlike Remove, Clear test contacts starts the serial numbers again: in a contest that sends a serial, the next contact is 001, after a restart too, and only in such a contest do the button's question, its tooltip and the notice after it say so. A contact you restore afterwards keeps the number it was sent and does not move the numbers on, so a later contact can send that number again. At a club only this laptop's contacts go, and the club drops them on every laptop as it drops a removed one. Clear test contacts is not offered on the hosted Remote page or in the Remote client.
+
+Remember that most sponsors check logs against each other: if the other station logged you, a contact you remove becomes a not-in-log for them. When in doubt, keep it.
+
+### Edit a contact
+
+A busted call, a mistyped exchange, or a contact logged on the wrong band or in the wrong mode is fixed where it stands, without taking it back. Press **Ctrl+Y** from anywhere in a cockpit that shows the contest log strip: your newest contact opens for edit in place of the strip's boxes, with the caret in its call. On the contest screen every row of the log has **Edit**, which opens that contact in its row. Change the call, the exchange they sent, the band or the mode, then press **Enter** or click **Save**; **Esc** or **Cancel** leaves it as it was. A contact on a county line is edited as one contact: its counties are in one box, joined by `/`, and an edit keeps the same number of counties.
+
+The contact keeps its time, its serial number and its club-sync number, so an edit never uses up a number and the next contact is numbered as it would have been. The edit is in the journal before the screen answers, so a restart keeps it. The dupe marks, the QSO count, the multipliers and the score follow at once, for the edited contact and for every contact after it: a busted call corrected to a station you had already worked becomes the dupe it was, and a dupe corrected to the station it really was counts again. The Cabrillo, the contest ADIF and a merge into your logbook made after the edit carry the contact as edited. A new band clears the frequency the contact was logged on, which belonged to the old band, so the files give the band. Each box is checked as the strip checks it, so an edit cannot save an exchange the strip would not log.
+
+The contact may already have gone elsewhere, and keeps what it said there: the screen names N3FJP, the N1MM broadcast and WSJT-X listeners if a slot boundary had already sent it on, and your logbook if you had merged it before the edit. Fix it in those places yourself; in the Logbook, an edit of its call or band also corrects the contest log. Enter in the edit only saves the edit, and sends nothing even with Enter Sends Message on. Ctrl+Y never keys or stops the transmitter: Esc still stops TX.
+
+**At a club an edit is not offered yet**, at the host or at a position: club sync cannot carry an edit to the other laptops, and an edit made on one laptop only would leave the club's Cabrillo with the busted call. Take your newest contact back instead (Ctrl+D twice, or **Remove** on the contest screen) and log it again: the club drops it on every laptop. An older contact logged at a club is fixed in the club's Cabrillo file before you send it in. Editing is not offered on the hosted Remote page or in the Remote client.
+
+### Wipe the line, and the operator box
+
+**Alt+W** (or **Ctrl+W**, N1MM's other wipe key) clears the whole log line, the call and every exchange box (a signal report goes back to 59 or 599), from anywhere in a cockpit that shows the contest log strip; Ctrl+W typed in a text box that is not the log line's is left to that box. It releases the serial number in flight, and Enter Sends Message starts a new contact. Press Alt+W again right after, with no other key between, and it puts back what it cleared (Ctrl+W, as in N1MM, cannot be undone), call-history marks included, and the station gets its serial number back. On a Mac it is Option+W. **Clear** keeps Field Day's class and section in their boxes; Alt+W clears those too.
+
+**Ctrl+O** takes you to the operator box from the contest log strip of any cockpit: the Contest screen opens with the cursor in its **Operator** box, where whoever takes the seat types their call and presses Enter. In the logger window the cursor goes to that window's own operator box. Only the screen changes: Contest mode, the FT8/FT4 role and the radio stay as they are. In Phone, leaving the screen stops a message the voice keyer is playing and discards a recording in progress, as any change of screen does, and says so.
+
+Neither key transmits or stops a transmission, and neither takes Esc or Space.
+
+### Winter Field Day scoring
+
+Winter Field Day scores by **objectives**: the sponsor's thirteen for 2027, each worth an objective multiplier (OM).
+
+```
+total score = QSO points × (OM + 1)
+```
+
+"The +1 is for participating", so a log with no objective completed still scores its QSO points. QSO points are counted as at ARRL Field Day (phone 1, CW and digital 2, each station once per band and mode); there is no power multiplier and no bonus list.
+
+| Objective | OM |
+|---|---|
+| Operate station equipment on alternative power | 1 |
+| Operate 100% on alternative Power | 2 |
+| Operate away from home | 3 |
+| Deploy multiple antennas | 1 |
+| Send and receive the WFD SSTV image | 2 |
+| Make at least three contacts on a cross-band repeater | 3 |
+| Send and receive at least one Winlink email | 1 |
+| Copy the Winter Field Day Special Bulletin | 1 |
+| Make at least 3 contacts on at least 6 different bands | 6 |
+| Make at least 3 contacts on at least 12 different bands | 6 |
+| Use multiple modes | 2 |
+| Operate the event QRP | 4 |
+| Operate six continuous hours during the event | 2 |
+
+The contest screen lists them where ARRL Field Day lists its bonuses, under **Objectives**. Tick each one as you complete it, or mark it **Plan**: only a ticked objective counts. Ticking 100% alternative power counts station equipment on alternative power with it, as the sponsor says it qualifies you for that one, and twelve bands counts six. For six bands, twelve bands and multiple modes the row shows what your log has (bands with three or more contacts, and modes worked); you tick them yourself. When you submit, the sponsor's form asks you to select your completed objectives again. If your Power category and the QRP objective disagree, the list says so.
+
+The claimed total is the same number on the contest screen and its pop-out, the club line, the club TV scoreboard, the score summary and the Cabrillo `CLAIMED-SCORE`.
+
+**A satellite contact counts for nothing**: the sponsor's rules say "Cross-band, repeated, relayed, meshed, and/or internet-linked contacts do not count." Nexus logs it and keeps it (it reaches your logbook and LoTW when you merge the contest log), scores it zero, leaves it out of the Winter Field Day Cabrillo and ADIF files, and does not count it as a dupe of the same station worked without the satellite.
+
+### Winter Field Day mode rules
+
+The WFD rules ban the entire WSJT-X mode suite (FT2, FST4, FT4, FT8, JT4, JT9, JT65, Q65, MSK144, WSPR, FST4W and Echo, the sponsor's own 2027 list) while explicitly keeping RTTY and SSTV legal as Digital. JTTY is not on that list. Nexus carries this list as rules data. It does **not** block or disable any mode: a contact in one of them is logged and exported like any other, and counts for nothing in the score Nexus shows and claims. A later legal contact with the same station on the same band and mode group is not a dupe of it and counts. Staying inside the rules is your call; what Nexus does guarantee is that a digital contact is exported and pushed under the mode actually used (an RTTY contact says RTTY, never FT8), so a legal contact can never be misreported as a banned one.
+
+### Winter Field Day spotting
+
+The sponsor's 2027 rules say "You may spot yourself and others only via amateur RF." So while the event runs, a station with Winter Field Day switched on posts nothing over the internet: no PSK Reporter reports, no DX cluster spot from the Spot dialog, and no POTA self-spot, from the desktop or from Nexus Remote. The contest screen says so while the event lasts, the Spot and Spot me buttons say why if you press them, and Settings says so beside PSK Reporter. Receiving cluster and skimmer spots carries on, your PSK Reporter setting is not changed, and everything posts again once the event ends. The rules also allow asking for contacts only over amateur RF; Nexus cannot police that, so it is up to you.
+
+### Enter Sends Message (ESM)
+
+With **Enter Sends Message** on, each press of Enter in the contest log strip sends the contact's next message from your F-keys, and the press for the contact's last step logs it. It works in the CW, RTTY and Phone cockpits while a contest runs. It is **off** until you turn it on, separately for each cockpit, in [Settings → Contesting ▸ Enter Sends Message](settings-reference.md#enter-sends-message) or with the ESM switch in the cockpit's TX dock.
+
+#### How a contact runs
+
+ESM starts in search and pounce (S&P). Pressing the key that holds your CQ switches to running, and clicking a spot switches back to S&P.
+
+| You are | The strip holds | Enter sends |
+|---|---|---|
+| Running | no call | your CQ |
+| Running | a call, and your exchange has not gone to it | his call and your exchange; if his exchange is not complete yet, the cursor moves to his first exchange box |
+| Running | your exchange has gone, his is not complete | AGN |
+| Running | your exchange has gone, his is complete | TU, and the contact logs |
+| Running | a dupe of your own log, and your exchange has not gone to it | QSO B4, once; the cursor stays |
+| Running | a dupe QSO B4 has gone to, and his exchange is complete | nothing; the contact logs, marked a dupe, for 0 points |
+| S&P | no call, or a call whose exchange is not complete | your call |
+| S&P | a complete exchange | your exchange, and the contact logs |
+| S&P | a dupe of your own log | nothing, and nothing logs |
+
+**A dupe calls you while you run.** Enter sends QSO B4 once (**F7** in the CW and RTTY contest sets), and the next Enter logs the contact, marked a dupe and worth 0 points, without sending anything. If his exchange is not copied yet, that Enter sends nothing and logs nothing and the strip says so: copy it, or press Alt+W to clear the line. If your exchange had already gone to him, the contact goes on as any other, AGN or TU and the log; in a QSO party a dupe shows only once his county is in the box, by which time you have usually sent your exchange. In S&P Enter sends nothing to a dupe: you do not call a station you have already worked. The **Log** button and Alt+Enter log a dupe at any time, sending nothing.
+
+In S&P, when call history completes his exchange as you type his call, the first Enter still sends your call, and the next sends your exchange and logs the contact.
+
+With **Call once (S&P)** on, your call goes once per station: the next Enter sends AGN instead. If you correct a busted call after your exchange went out, the corrected call gets your exchange again. In Phone, when you are running, Enter plays nothing for his call and your exchange: you say them yourself, because a recording cannot say a callsign, and Enter moves the cursor to his exchange.
+
+His exchange counts as complete only with what you gave for this contact: what you typed or picked, the 5NN or 59 nobody changed, or a box filled from call history (marked **history**). A box filled from call history counts as copied: Enter sends and logs it as it stands, so type over it when the station sends something different. In Field Day, the class and section the strip keeps from your last contact count only once you type them for this one.
+
+**In the TX dock**, beside the ESM switch, the plate shows **Run** or **S&P** (click it to switch) and what the next Enter does: the key or keys it sends, which glow on the dock, or why it sends nothing, or why ESM steps aside. Its tooltip reminds you that Alt+Enter logs without sending anything.
+
+#### The rules
+
+1. ESM is off until you turn it on, separately in the CW, RTTY and Phone cockpits. Nothing turns it on for you, and it remembers your choice.
+2. It works only in the contest log strip of those three cockpits while a contest runs. It does nothing in FT8, FT4 or any FT mode, nor in Digital, Tempo, PSK, SSTV or APRS, nor on the hosted Remote page.
+3. Enter sends the message of the next step: CQ, his call and your exchange, TU, your call, your S&P exchange, AGN, or QSO B4. The message comes from your own keys where you mapped them to that step, and otherwise from the built-in set's layout, and it goes out by the same path, with the same checks, as that F-key would send it.
+   - If your set has no message for the step, Enter sends nothing and logs nothing, and the strip names the step.
+   - If your set has no step mapped at all, ESM steps aside: Enter logs as it does with ESM off.
+4. Enter sends only when TX is already on, the dial is inside your license privileges, and no clock repair is running. In Phone it also needs you not to be holding PTT, the keyer not to be recording, and the radio not to have the mic. Otherwise Enter sends nothing and logs nothing, and the strip says why.
+   - While the RTTY auto sequence runs or Continuous TX is latched, or while the Phone voice keyer is hidden, ESM steps aside: Enter logs as it does with ESM off, and says why.
+5. Enter never turns TX on. After Stop TX, Esc or the watchdog, Enter is refused until you turn TX back on yourself: in CW by sending with an F-key, in RTTY with the TX button, in Phone with PTT. Going to another screen and back does not turn it on either.
+6. One press, one message. Holding Enter sends once. Alt+Enter logs without sending anything.
+7. The call it sends is the call in the strip.
+8. The contact logs the moment you press Enter for its last step: TU when you are running, your exchange in S&P, and for a dupe that called your run, the press after its QSO B4. It logs only a complete exchange, and only once that last message has started. An Enter that is refused logs nothing.
+   - If you then stop that message, with Esc, Stop TX or the watchdog, the contact stays logged and the strip has already cleared for the next one. The strip says so. To take the contact back, press Ctrl+D twice: it leaves your contest log, score and exports, and you can restore it from the contest screen. At a club the club log drops it too.
+   - If you stop an earlier message of the contact (his call and your exchange, or your call), it counts as not sent, and the next Enter sends it again rather than logging.
+9. On a dupe of your own log, Enter sends QSO B4 once when you are running and your exchange has not gone to him, and the next Enter logs the dupe; in S&P it sends nothing and logs nothing. A club dupe (another position worked them) stays a warning, and Enter goes on as it would for a new call.
+10. An SCP (Super Check Partial) match is never sent and never logged until you accept it. A box filled from call history counts as copied: Enter sends and logs it as it stands, so type over it when the station sends something different.
+11. Esc and Stop TX stop it at any step, from anywhere in the cockpit.
+12. Nothing is sent by a timer. Every message is one press of yours.
+
+#### Which key sends each step
+
+The built-in sets use the standard contest F-key layout: **F1** CQ · **F2** his call and your exchange · **F3** TU · **F4** your call · **F6** your S&P exchange · **F7** QSO B4, to a dupe that calls you while you run · **F8** AGN. **F5** (his call alone) stays a key you press yourself. RTTY's Contest set uses this layout, and so do CW's contest sets and its Field Day set; the [CW chapter](cw.md#contest-and-field-day-keys) lists their texts. RTTY's Everyday set and CW's everyday set have no steps.
+
+The voice keyer's slots follow the same layout: **F1** CQ · **F2** your exchange · **F3** TU · **F4** your call · **F8** AGN. No slot holds his call and your exchange, because you say those yourself when you run. **F5**, his call alone on CW, and **F6** stay yours, because a recording cannot say a callsign. A slot with no recording plays nothing, and the strip names the slot to record. AGN used to be on **F5**: if you ran ESM in Phone with AGN there, **F5** keeps whatever you recorded and the update gives **F8** a copy of it, so every slot plays what it played before. The keyer has no F7, and no slot holds QSO B4: until you record one in a slot of your own (**F5** or **F6**) and map QSO B4 to it in Settings → Contesting ▸ Enter Sends Message, Enter plays nothing for a dupe and the strip names the step.
+
+**Your own keys.** Settings → Contesting ▸ Enter Sends Message lists the steps for each cockpit: the active CW profile, each RTTY set, and the voice keyer. For each step, pick the key that sends it, or two keys that go out as one message (F5 then F2, for a set that sends his call and then the exchange). Phone takes one slot per step. A step you leave on *Built in* uses the built-in key, and each row shows what Enter would send there, or why it would send nothing. The mapping is saved with its set: a CW profile carries its own, and so does each RTTY set. A CW profile still on the built-in sets shows their steps and has nothing to map until you customize it in Settings → CW.
+
 ### Run the whole club on Nexus (club sync)
 
 ![The Field Day Club Sync settings block: a "Host a club event" switch turned off, an Event name box reading "N9WH Field Day 2026", a Host port box reading 42073, a "Join event at" box showing a host:port placeholder, and a "Find club events" button.](../img/manual/settings-club-sync.webp)
@@ -343,8 +473,8 @@ at the end. A press made through Remote cannot merge or export, as on the Contes
 here — nothing is listening on the network until you turn it on.*
 
 If every position runs Nexus, you don't need a third-party master log at all.
-One PC at the site turns on **Settings ▸ Contesting ▸ Field Day Club Sync ▸
-Host a club event**; every other position presses **Find club events** and
+One PC at the site turns on **Settings ▸ Contesting ▸ Field Day Club Sync ▸ Host a club event**;
+every other position presses **Find club events** and
 clicks the event it finds, which joins it at once and saves only the join
 address (or types the host's address into **Join event at** and saves).
 
@@ -370,11 +500,12 @@ address (or types the host's address into **Join event at** and saves).
 
 From then on:
 
-![The club board: a synced chip, the host callsign, club totals, and one row per operating position with band, mode, operator, QSO count and rate.](../img/manual/fieldday-club-board.webp)
+![The club section of the Contest screen: a synced chip, the event and host callsign, club totals and Pop out board, a band-by-mode grid placing each position, and one row per operating position with band, mode, operator, QSO count and rate.](../img/manual/fieldday-club-board.webp)
 
-*The club board in Nexus 1.10.3, torn off into its own window. The chip beside **Club** is the
-sync state, the host is named next to it, and the club totals sit on the right; each row is one
-operating position, and the greyed **GOTA** row carries a ⚠ because the host has not heard from
+*The club section on a joined position's Contest screen, Nexus 1.26.0-beta.7, with made-up
+calls. The chip beside **Club** is the sync state, the event and host are named next to it, and
+the club totals sit on the right beside **⧉ Pop out board**. The grid places each position on
+its band and mode; each row below it is one operating position, and the greyed **GOTA** row carries a ⚠ because the host has not heard from
 it inside the stale line. **This is fixture state, not two instances that actually synced** —
 no second Nexus was running, so the picture shows what the board looks like, not evidence that
 a club sync worked.*
@@ -463,13 +594,13 @@ manual's Field Day page has the steps for the Illinois QSO Party.
 
 Before any club event:
 
-- **Windows Firewall.** On each Windows laptop, press **Allow Nexus through
-  Windows Firewall** in the club section of Settings ▸ Contesting. Windows asks
+- **Windows Firewall.** On each Windows laptop, press **Allow Nexus through Windows Firewall**
+  in the club section of Settings ▸ Contesting. Windows asks
   for administrator rights once, as it does for **Repair clock**, and Nexus adds
   three inbound rules for itself on **Private and Public** networks, so a site
   network Windows calls Public works too: TCP on the **Host port** (42073 unless
-  you change it), UDP 42074, which the host announces itself on and **Find club
-  events** listens for, and TCP on the spectator scoreboard's port (7373 unless
+  you change it), UDP 42074, which the host announces itself on and **Find club events**
+  listens for, and TCP on the spectator scoreboard's port (7373 unless
   you change it). They are named "Nexus club sync - …". The line beside the
   button says whether they are in place; a second press, or a changed Host
   port, replaces them, and **Remove Nexus's firewall rules** takes them out.
@@ -543,8 +674,8 @@ on the Contest screen. Under **Your contests**, press **Build your own…** and 
    same fields.
 3. **Rules.** Whether a station counts once in the contest, once per band, or once per band and mode,
    and the points a CW, phone or digital contact is worth. There are no multipliers: the score is the
-   points of every contact added up. When the exchange has a 6-character grid, you can instead **score
-   one point per km between the locators, plus one**, the IARU Region 1 VHF rule (the distance between the
+   points of every contact added up. When the exchange has a 6-character grid, you can instead **score one point per km between the locators, plus one**,
+   the IARU Region 1 VHF rule (the distance between the
    centres of the two locator squares, truncated to whole km, plus one; a contact in your own square
    scores 1; a 4-character locator received counts as its `MM` square). A 4-character grid exchange
    does not offer it: the rule measures between 6-character locators. That is how the EU VHF contests and
@@ -639,8 +770,8 @@ activation: nothing was hunted, logged or uploaded to POTA.*
    `SIG`/`SIG_INFO` (POTA) or `SOTA_REF` in standard ADIF, ready for the POTA
    uploader.
 
-The pending hunt tags **only the first matching QSO** and **expires after 4
-hours**, so a stale park reference can't contaminate an unrelated contact next
+The pending hunt tags **only the first matching QSO** and **expires after 4 hours**,
+so a stale park reference can't contaminate an unrelated contact next
 week. To end it sooner, click **✕** on the hunt banner at the top of POTA / SOTA,
 or on the 🌲 hunt tag above the log line, which also takes the park the hunt
 filled in out of the log line. Activators also appear as chips on the [Needed board](needed-dx.md) when
@@ -704,13 +835,13 @@ tells you where the file is.
   a hint from the log, and nothing is ticked for you.
 - Field Day **won't start until class and section are set** — that's a guard, not
   a bug.
-- **Only a double-click on a CQ, or a reply to one from JTAlert or GridTracker,
-  works the station in the contest.** A double-click on a station that is calling
+- **Only a double-click on a CQ, or a reply to one from JTAlert or GridTracker, works the station in the contest.**
+  A double-click on a station that is calling
   you, a roster or station card click, and the Tx1 to Tx6 rows still work the
   station outside the contest with the standard FT8 messages, and the contact goes
   to your log, not the contest log.
-- **Club sync does not run serial-number contests, CQ World-Wide or a contest
-  you built.** A club running Sweepstakes, CQ WPX, the California QSO Party, CQ WW
+- **Club sync does not run serial-number contests, CQ World-Wide or a contest you built.**
+  A club running Sweepstakes, CQ WPX, the California QSO Party, CQ WW
   or its own contest logs on each position.
 - **A contest that is not on the list:** build your own (above), or log it as one with the same exchange. The
   Scandinavian Activity Contest (RS plus a serial number, each station once per

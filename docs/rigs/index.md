@@ -166,5 +166,5 @@ an flrig instance.
 
 ---
 
-*Stuck on any of this? See [Troubleshooting](../troubleshooting.md) — CAT
+*Stuck on any of this? See [Troubleshooting](../guide/troubleshooting.md) — CAT
 connect failures, driver installs, port conflicts, and audio device selection.*

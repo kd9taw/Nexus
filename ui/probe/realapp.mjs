@@ -22,8 +22,9 @@ export const ALL_FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty:
   fieldDay: true, connect: true, needed: true, spots: true, dxped: true, sats: true, memories: true, program: true, awards: true, stats: true, pota: true, mail: true } })
 
 /** Start Vite and Chrome. `tag` names the generated stub file (deleted again by `stop`). `stub`: a probe's own answers
- *  (exported functions, TypeScript), appended to the stub, each in place of the stub's own one-line answer if it has one. */
-export async function startApp(tag, { stub = '' } = {}) {
+ *  (exported functions, TypeScript), appended to the stub, each in place of the stub's own answer if it has one.
+ *  `switches`: extra Chrome command-line switches (the manual's captures shut the network out with one). */
+export async function startApp(tag, { stub = '', switches = [] } = {}) {
   const REAL_API = join(UI, 'src', 'api.ts')
   const STUB_API = join(UI, 'probe', `__${tag}-api.ts`)
   const realSrc = await readFile(REAL_API, 'utf8')
@@ -55,13 +56,15 @@ export async function getCtyStatus(): Promise<any> { return { count: 346, fetche
 export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 2026, activeGenerated: '2026-05-01', installedGenerated: '2026-05-01', fetchedAt: 1795000000 } }
 `
   if (stub) {
-    // A command the stub already answers in one line (`getSatTrackStatus` → null) gives way to the probe's answer.
+    // A command the stub already answers (`getSatTrackStatus` → null) gives way to the probe's answer: one line, or
+    // several up to the first line that is a lone `}` (the stub's own layout for a top-level function).
     for (const n of [...stub.matchAll(/^export (?:async )?function (\w+)/gm)].map((m) => m[1])) {
       const lines = stubSrc.split('\n')
       const at = lines.findIndex((l) => new RegExp(`^export (?:async )?function ${n}\\(`).test(l))
       if (at < 0) continue
-      if (!lines[at].trimEnd().endsWith('}')) throw new Error(`realapp: the probe's stub answers ${n}, which the stub answers on more than one line`)
-      lines.splice(at, 1)
+      const end = lines[at].trimEnd().endsWith('}') ? at : lines.indexOf('}', at)
+      if (end < 0) throw new Error(`realapp: the probe's stub answers ${n}, whose own answer in the stub has no closing line`)
+      lines.splice(at, end - at + 1)
       stubSrc = lines.join('\n')
     }
     stubSrc += '\n' + stub
@@ -103,7 +106,7 @@ export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 202
     server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false } })
   await server.listen()
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`
-  const browser = await chrome()
+  const browser = await chrome(switches)
 
   /** A page of its own window (so its animation frames run) on `route`, at `size` (a probe/sizes.mjs entry), with
    *  fresh storage: the app's defaults plus `storage`. */
@@ -135,7 +138,7 @@ export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 202
      *  build does not have, or a section switched off, falls back to the landing, and a probe that measured that
      *  would be measuring the wrong screen. */
     const activeView = () => evaluate(`(() => { try { return localStorage.getItem('nexus.view') } catch { return null } })()`)
-    return { call, evaluate, resize, close, activeView }
+    return { call, evaluate, resize, close, activeView, sessionId }
   }
 
   /** `expr` evaluated until two reads ~`gapMs` apart agree (the app re-measures a frame or two after a resize), or
@@ -159,7 +162,7 @@ export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 202
     await rm(cacheDir, { recursive: true, force: true })
     await rm(STUB_API, { force: true })
   }
-  return { origin, server, openPage, settle, stop }
+  return { origin, server, browser, openPage, settle, stop }
 }
 
 /** Run `jobs` through `n` workers: each job is an async function, results in job order. */

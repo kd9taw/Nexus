@@ -330,7 +330,7 @@ describe('CW F-key macros match CwCockpit.tsx', () => {
     expect(SETS.contestNoReport.macros).toHaveLength(8)
     const files = [...new Set(macroTables.map((t) => t.file))]
     expect(files, 'no CW page publishes a "Key | Label" table — this guard is checking nothing').toContain(
-      'docs/manual/CW.md',
+      'docs/guide/cw.md',
     )
     const fd = macroTables.filter((t) => t.set === SETS.fieldDay).map((t) => `${t.file} — ${t.heading}`)
     expect(fd, 'no Field Day macro table found — CW_FIELD_DAY_LAYOUT is unguarded').not.toEqual([])
@@ -680,8 +680,8 @@ describe('settings-reference.md matches SETTINGS_TABS', () => {
 // 4. Needed priority tiers — NEED_TIER vs the published priority table.
 // ---------------------------------------------------------------------------
 
-describe('Needed-and-Hunting.md matches NEED_TIER', () => {
-  const DOC = 'docs/manual/Needed-and-Hunting.md'
+describe('needed-dx.md matches NEED_TIER', () => {
+  const DOC = 'docs/guide/needed-dx.md'
   const md = read(repo(DOC))
   const TIER = parseObjectLiteral(declValue(read(uiSrc('features/needs.ts')), 'NEED_TIER'))
 

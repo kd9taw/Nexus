@@ -305,4 +305,4 @@ native *toggles* above, which keep CAT on the 2036 path.
 *Discovery finds the radio but Test CAT fails? Confirm SmartSDR and the SmartSDR
 CAT app are both running on the PC your Network Address points at — and on a Mac,
 check the Local Network permission above. More in
-[Troubleshooting](../troubleshooting.md).*
+[Troubleshooting](../guide/troubleshooting.md).*

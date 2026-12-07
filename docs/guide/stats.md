@@ -102,8 +102,8 @@ under an import spike. They are counted in a line under the chart instead:
 "*n* QSOs not shown — imported with a date but no time of day."
 
 **Confirmations** breaks the headline percentage into four bars — **Award-grade**
-(LoTW or paper only, the ones ARRL will take), **LoTW**, **eQSL**, **Paper
-card** — each a count of QSOs carrying that channel, drawn against your total.
+(LoTW or paper only, the ones ARRL will take), **LoTW**, **eQSL**, **Paper card**
+— each a count of QSOs carrying that channel, drawn against your total.
 It is the card that tells you whether a good-looking confirmation rate rests on
 anything an award will accept.
 
@@ -113,8 +113,8 @@ carries, else its callsign's. Continent is derived from that CQ zone into the
 six WAC continents, and each row
 carries both the QSO count and the distinct entities behind it ("· 14 ent") —
 40 QSOs spanning 3 entities is a different log from 40 spanning 20. Zones are
-the top 15 you have worked, by QSO count. DX vs domestic is anchored on **your
-own** callsign's entity: your entity is domestic, everything else is DX. When
+the top 15 you have worked, by QSO count. DX vs domestic is anchored on **your own**
+callsign's entity: your entity is domestic, everything else is DX. When
 some callsigns can't be placed the card says so plainly — "*n* of *m* QSOs
 couldn't be placed by callsign" — and those QSOs appear in no geographic
 breakdown at all.
@@ -219,16 +219,16 @@ cards.
   There is no way to read the QRZ figure off this page; the gap between the
   headline and the Award-grade bar is the closest you get, and it also
   contains eQSL.
-- **Band and mode are not normalised, and case is the usual reason a total
-  looks wrong.** `20m` and `20M` are two rows for one band. This is a
+- **Band and mode are not normalised, and case is the usual reason a total looks wrong.**
+  `20m` and `20M` are two rows for one band. This is a
   limitation of the page, not of your log — the records are fine, the card
   groups on the exact string.
 - **Old records can undercount the four Confirmations bars.** The per-source QSL
   flags can be all-false on records whose sync predates the per-channel split;
   those QSOs still count as confirmed in the headline while contributing to no
   channel bar.
-- **A QSO genuinely worked at exactly 00:00:00 UTC drops out of the hour
-  histogram.** The chart cannot tell it from a date-only import, and it is
+- **A QSO genuinely worked at exactly 00:00:00 UTC drops out of the hour histogram.**
+  The chart cannot tell it from a date-only import, and it is
   counted in the "not shown" line instead.
 - **The states card keys on the country text, not the resolved entity.** A
   record whose country is spelled anything other than United States, Alaska or

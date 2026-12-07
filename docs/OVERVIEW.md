@@ -7,7 +7,7 @@ club-ready Contest mode (Field Day, QSO parties, Sweepstakes, CQ WW and more), a
 Tempo TempoFast/TempoDeep weak-signal chat tiers — one window, one rig, one log.
 
 This document is the long-form tour. The short version is the [README](../README.md); the
-how-to lives in the [operator manual](manual/).
+how-to lives in the [operator manual](guide/index.md).
 
 ---
 

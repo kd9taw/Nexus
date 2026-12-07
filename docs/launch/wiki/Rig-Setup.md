@@ -196,7 +196,7 @@ picker also includes **Dummy** (model 1) for click-through testing and **FLRig**
 - [Install](Install) — download, verify, where data lives.
 - [FAQ](FAQ) — the common questions.
 - [Documentation](Documentation) — the full manual set on GitHub.
-- [Troubleshooting](https://github.com/kd9taw/Nexus/blob/main/docs/troubleshooting.md)
+- [Troubleshooting](https://github.com/kd9taw/Nexus/blob/main/docs/guide/troubleshooting.md)
   — CAT failures, drivers, port conflicts, audio.
 
 ---
