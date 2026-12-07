@@ -10,7 +10,7 @@
 // them) reads Over ended until it is let go. CONTROL: at the shack's own screen one press is one
 // call, and the shack's Lock keys with `set_ptt` as it always has.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, cleanup, fireEvent, act } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { PhoneCockpit } from './PhoneCockpit'
 import type { AppSnapshot } from '../types'
 import { EN } from '../i18n/en'
@@ -151,7 +151,9 @@ describe('the Phone PTT on a computer driving a station', () => {
       fireEvent.pointerDown(ptt())
     })
     await step(10)
-    expect(ptt().textContent).toMatch(/Over ended — release PTT/)
+    // Lock off: letting go is what clears it, so the words say release — by text and by name.
+    expect(ptt().textContent).toBe('Over ended — release PTT')
+    expect(screen.getByRole('button', { name: 'Over ended — release PTT' })).toBe(ptt())
     expect(pushToast).toHaveBeenCalledWith(words, 'info', 4000)
     await step(500)
     expect(holds(), 'it kept re-asserting a press that ended').toBe(1)
@@ -251,7 +253,9 @@ describe('the Phone PTT on a computer driving a station', () => {
     await click()
     await step(10)
     expect(pushToast).toHaveBeenCalledWith(words, 'info', 4000)
-    expect(ptt().textContent).toMatch(/Over ended — release PTT/)
+    // Lock on: a release does nothing and the next press unkeys, so the words name the press.
+    expect(ptt().textContent).toBe('Over ended — press PTT to unkey')
+    expect(screen.getByRole('button', { name: 'Over ended — press PTT to unkey' })).toBe(ptt())
     await step(500)
     expect(lockHolds(), 'it kept re-asserting a Lock that ended').toBe(1)
     await click()

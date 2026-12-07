@@ -3871,6 +3871,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // HOW THIS OVER STOPS, said on the keyed button. With Lock on a release does nothing and a second press
   // unkeys, so "release to stop" there named the one thing that does not stop it. Display only.
   const onAirLabel = lock ? 'ON AIR — press again to stop' : 'ON AIR — release to stop'
+  // The same for an over the station ended: with Lock on a release does nothing, the next press unkeys.
+  const overEndedLabel = lock ? 'Over ended — press PTT to unkey' : 'Over ended — release PTT'
 
   // THE PTT ROW, one element for both forms: the dock's keep row, in the cockpit and in the frame.
   const pttRow = (
@@ -3939,7 +3941,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               ? '■ TX OFF — CLICK TO ENABLE'
               : keyed
                 ? pressEnded
-                  ? 'Over ended — release PTT'
+                  ? overEndedLabel
                   : pttArmed
                     ? 'Armed — talk to transmit'
                     : onAirLabel
