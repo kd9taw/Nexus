@@ -96,6 +96,7 @@ body:
       options:
         - FT8
         - FT4
+        - FT2
         - Q65
         - FST4 / FST4W
         - MSK144
@@ -104,8 +105,10 @@ body:
         - TempoFast
         - TempoDeep
         - RTTY
+        - PSK
         - SSTV
         - APRS
+        - JS8
         - SSB or FM phone
         - CW
         - Not mode-specific
