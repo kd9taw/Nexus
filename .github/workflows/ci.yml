@@ -1201,7 +1201,8 @@ jobs:
   # on 6615956cf, so there were ten, about 24.5 minutes each from that run's CI times. By 2026-12-03 they had drifted to
   # 65-91 % of the cap, with stopvisible alone about 70 %, so there are now fourteen, about 22 minutes each (57 % of the
   # cap) by each probe's slowest time over four CI runs, with stopvisible run as two halves (the per-shard totals are
-  # in scripts/browser-probe above DESKTOP_SHARDS). The count is stated three times, as the matrix length, as
+  # in scripts/browser-probe above DESKTOP_SHARDS). On 2026-12-07 stripfit's first CI time (526 s) took one to
+  # 77 %, and the lists beside shell already averaged past 60 % at their slowest, so there are fifteen. The count is stated three times, as the matrix length, as
   # --desktop-shard's <of> and as the number of DESKTOP_SHARDS lists, and scripts/gates.test.mjs holds them equal and
   # holds the lists to every scenario exactly once. In series within a shard: each probe starts its own
   # Vite server and Chrome, and two on four cores would race each other's frames. A red does not stop
@@ -1213,7 +1214,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -1258,7 +1259,7 @@ jobs:
         run: |
           fc-match sans-serif
           fc-match monospace
-          scripts/browser-probe --desktop-shard ${{ matrix.shard }} 14
+          scripts/browser-probe --desktop-shard ${{ matrix.shard }} 15
       # Only on failure, as the browser sweep's: each red probe's log and the last picture of each of
       # its pages (a green probe's are removed as it passes).
       - name: The red probes' logs and pictures
