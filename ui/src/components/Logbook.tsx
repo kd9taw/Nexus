@@ -1260,11 +1260,16 @@ export function Logbook({
 
   const onMarkQslCard = async (q: LoggedQso, ref: RowRef | null, received: boolean) => {
     if (!ref) return
+    const listed = unconfirmedListed(ref.id)
     const answer = await withErrorToast(
       () => markQslCardById(ref, received),
       t('logbook.qsl.markFailed'),
     )
     if (answer && changeMade(answer, q.call)) {
+      if (leftUnconfirmed(listed, answer, ref.id, q.call)) {
+        load()
+        return
+      }
       // Two literal keys, not one interpolated one: the i18n orphan guard scans for literal
       // `t('key')` references and a ternary inside the call is invisible to it — it flagged
       // both of these as unused catalog entries, which is exactly its job.
@@ -1775,6 +1780,37 @@ export function Logbook({
     }
     setFocusTo(index)
   }
+  // A CONTACT CONFIRMED UNDER THE UNCONFIRMED-ONLY CHIP SAYS IT LEFT THE LIST (#623). Marking a card
+  // received — from the row's QSL menu, the edit form or the contact card — confirms the contact, so
+  // the next read of a list that shows only unconfirmed contacts no longer holds it: the row vanished
+  // with no word, and an operator took it for a deletion. The change says so instead, with Show all:
+  // the chip off, and the keyboard on that contact in the whole log (scrolled to, and docked). Only the
+  // operator's own change: a LoTW sync confirms many at once and says its own count.
+  /** Whether contact `id` is on the unconfirmed-only list on screen (asked before a change is sent). */
+  const unconfirmedListed = (id: string) =>
+    needsConfirmOnly &&
+    [...held.current.values()].some((p) => logQueryKey(p.query) === listKey && p.orderRev === showingRev && p.keys.includes(id))
+  /** Says a change that confirmed a contact the list showed took it off the list; whether it did. */
+  const leftUnconfirmed = (listed: boolean, answer: RowAnswer, id: string, call: string): boolean => {
+    if (!listed || answer.kind !== 'applied' || !answer.current.row.awardConfirmed) return false
+    pushToast(t('logbook.filter.unconfirmedOnly.left', { call }), 'info', 10_000, {
+      actionLabel: t('logbook.filter.unconfirmedOnly.showAll'),
+      action: () => {
+        setNeedsConfirmOnly(false)
+        setReveal(id)
+      },
+    })
+    return true
+  }
+  const [reveal, setReveal] = useState<string | null>(null)
+  const revealAt = useLogAnswer(reveal !== null && !needsConfirmOnly ? { kind: 'locate', query, id: reveal } : null, logTick)
+  // Once the whole log is the list drawn, and the place was asked of the order it shows.
+  useEffect(() => {
+    if (reveal === null || needsConfirmOnly || drawnList !== queryKey || !revealAt || revealAt.orderRev !== showingRev) return
+    setReveal(null)
+    if (revealAt.index !== null) moveFocus(revealAt.index)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- moveFocus is a fresh closure each render
+  }, [reveal, needsConfirmOnly, drawnList, queryKey, revealAt, showingRev])
   const gridStep = (key: string, index: number): number | null => {
     const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight ?? 0) - stickyH.current) / ROW_ESTIMATE))
     switch (key) {
@@ -2009,6 +2045,7 @@ export function Logbook({
    *  through `editQsoById` (one history entry, one Undo), and the toast for each answer. A refusal
    *  changed nothing; the caller shows the contact as it now is. */
   const saveEdit = async (ref: RowRef, edit: QsoEdit, fields: FieldEdit[], call: string): Promise<RowAnswer | null> => {
+    const listed = unconfirmedListed(ref.id)
     const answer = await withErrorToast(
       // The form's save sends no field changes, and its command is exactly the one it always was.
       () => (fields.length ? editQsoById(ref, edit, fields) : editQsoById(ref, edit)),
@@ -2027,7 +2064,7 @@ export function Logbook({
       pushToast(t('logbook.change.gone', { call }), 'error', 8000)
       load()
     } else {
-      pushToast(t('logbook.form.updated', { call: edit.call }), 'success')
+      if (!leftUnconfirmed(listed, answer, ref.id, edit.call)) pushToast(t('logbook.form.updated', { call: edit.call }), 'success')
       load()
     }
     return answer
@@ -3073,7 +3110,7 @@ export function Logbook({
             aria-pressed={needsConfirmOnly}
             title={t('logbook.filter.needsConfirmation.title')}
           >
-            {t('logbook.filter.needsConfirmation.label')}
+            {t('logbook.filter.unconfirmedOnly.label')}
           </button>
           <LogFilterBar filter={filter} onChange={setFilter} />
           {/* THE ACTIVATION'S OWN VIEW: the same rows, scoped — its parks' contacts on each UTC day it has

@@ -139,7 +139,7 @@ describe('a new sort, search or filter goes back to the top of the list', () => 
 
   it('FIX: the needs-confirmation FILTER', async () => {
     await openDeep()
-    fireEvent.click(screen.getByRole('button', { name: t('logbook.filter.needsConfirmation.label') }))
+    fireEvent.click(screen.getByRole('button', { name: t('logbook.filter.unconfirmedOnly.label') }))
     await waitFor(() => expect(scroller().scrollTop, 'the view, after the filter').toBe(LIST_TOP))
   })
 
@@ -213,7 +213,7 @@ describe('a new sort, search or filter keeps the list on screen until its first 
   for (const [name, change] of [
     ['SORT', () => fireEvent.click(screen.getByRole('columnheader', { name: t('logbook.column.call') }))],
     ['SEARCH', () => fireEvent.change(document.querySelector('.log-search') as HTMLInputElement, { target: { value: 'K1' } })],
-    ['FILTER', () => fireEvent.click(screen.getByRole('button', { name: t('logbook.filter.needsConfirmation.label') }))],
+    ['FILTER', () => fireEvent.click(screen.getByRole('button', { name: t('logbook.filter.unconfirmedOnly.label') }))],
   ] as const) {
     it(`FIX: a new ${name} on an asking source — the old list until the new one is here, then its top`, async () => {
       const source = askingWithHeldFirstPages()
