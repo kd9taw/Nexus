@@ -22,6 +22,12 @@
 //!   waits for it: the lock this state lives behind is never held across a request. A 429's
 //!   `Retry-After` holds that kind of request (scores, records or station details: the server
 //!   counts each apart) until it passes, at most [`MAX_RETRY_AFTER_S`].
+//! - **A call to a station with no score yet asks at once**, not at the next minute
+//!   ([`Osn::on_keyed`], [`Osn::score_request`]): a call with no score reply in the
+//!   [`FRESH_REPLY_S`] seconds before it makes no record. Only for a station decoded on this band
+//!   and mode in the last [`RECENT_S`] seconds that the last request did not name, once per
+//!   station, at least [`EARLY_GAP_S`] after the request before it, and never while a failure's
+//!   wait or a 429's `Retry-After` runs. It only reads that an over was keyed; TX is untouched.
 //! - **`keep` follows taking part**, for as long as the operator takes part. There is no cap on
 //!   records or on `keep` (the owner's ruling): the count of every record the server accepted is
 //!   kept for display only ([`crate::osn_outbox::Outbox::counted_sent`]) and never stops anything.
@@ -67,7 +73,7 @@
 //! the `rev` in `Cargo.toml` (and `cargo update -p osn-outcome` in both lock files) and run the
 //! licence checklist again. `scripts/osn-parity` then exits 0.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -83,6 +89,8 @@ pub const SERVER_ENV: &str = "NEXUS_OSN_SERVER";
 pub const REQUEST_TIMEOUT_S: u64 = 20;
 /// A score request is made no more often than this after a success.
 pub const SCORE_EVERY_S: u64 = 60;
+/// The shortest gap between a score request and an early one made because a call started.
+pub const EARLY_GAP_S: u64 = 20;
 /// The longest wait between score requests after failures.
 pub const LONGEST_WAIT_S: u64 = 600;
 /// Outcome records are sent no more often than this.
@@ -549,6 +557,15 @@ pub struct Osn {
     /// The band of the score request in flight, and the base calls it asked about: only those are
     /// taken from its reply.
     score_in_flight: Option<(String, Vec<String>)>,
+    /// When the last score request was made, its band and mode, and the base calls it named.
+    last_asked: Option<(u64, String, &'static str, Vec<String>)>,
+    /// The addressee (base call) of the last over keyed, so the first over to a station can be told
+    /// from the ones after it.
+    last_addressee: Option<String>,
+    /// The station (base call) a call just started to, owed an early score request.
+    early: Option<String>,
+    /// The stations (base calls) already given their one early request.
+    asked_early: HashSet<String>,
     next_upload_at: u64,
     upload_in_flight: bool,
     /// The station details the server last took, and the last it refused as malformed: neither is
@@ -580,6 +597,10 @@ impl Osn {
             backoff: Backoff::default(),
             next_score_at: 0,
             score_in_flight: None,
+            last_asked: None,
+            last_addressee: None,
+            early: None,
+            asked_early: HashSet::new(),
             next_upload_at: 0,
             upload_in_flight: false,
             station_sent: None,
@@ -637,6 +658,10 @@ impl Osn {
             self.backoff = Backoff::default();
             self.next_score_at = 0;
             self.score_in_flight = None;
+            self.last_asked = None;
+            self.last_addressee = None;
+            self.early = None;
+            self.asked_early.clear();
             self.next_upload_at = 0;
             self.station_sent = None;
             self.station_refused = None;
@@ -657,7 +682,30 @@ impl Osn {
 
     /// `commit_tx` handed an over with text `text` to the radio at `t`, on `band` in `mode`. That is
     /// what counts as sent: a later PTT refusal, a dropped late key or Stop TX can mean it never aired.
+    ///
+    /// The first over addressed to a station also starts a call to it: if that station is owed an
+    /// early score request ([`Osn::may_ask_early`]), the next [`Osn::score_request`] makes it.
+    /// This only reads the over; nothing about transmitting changes.
     pub fn on_keyed(&mut self, t: u64, text: &str, band: &str, mode: &str) {
+        let to = tempo_core::message::Msg::parse(text).addressee().map(|c| {
+            base_call(
+                &tempo_core::message::unhash_call(c)
+                    .trim()
+                    .to_ascii_uppercase(),
+            )
+        });
+        if let Some(to) = to
+            .as_ref()
+            .filter(|to| self.last_addressee.as_ref() != Some(*to))
+        {
+            let here = self.ctx.band.as_deref() == Some(band)
+                && reported_mode(mode).is_some()
+                && reported_mode(mode) == reported_mode(&self.ctx.mode);
+            if self.ctx.switches.any() && here && self.may_ask_early(t, to) {
+                self.early = Some(to.clone());
+            }
+        }
+        self.last_addressee = to;
         let show_scores = self.ctx.switches.show_scores;
         let held = &self.held;
         if let Some((outcomes, _)) = self.outcomes.as_mut() {
@@ -765,8 +813,16 @@ impl Osn {
     /// The score request to make at `now`, if one is due: either switch on, none in flight, the
     /// wait since the last one over, the band known, the mode FT8 or FT4, and something to ask
     /// about. `None` otherwise, and then nothing is sent.
+    ///
+    /// A call just started to a station owed an early request ([`Osn::on_keyed`]) makes one before
+    /// the wait is over, if it still may ([`Osn::may_ask_early`]); the next follows the usual wait
+    /// after its reply.
     pub fn score_request(&mut self, now: u64) -> Option<ScoreRequest> {
-        if !self.ctx.switches.any() || self.score_in_flight.is_some() || now < self.next_score_at {
+        if !self.ctx.switches.any() || self.score_in_flight.is_some() {
+            return None;
+        }
+        let early = self.early.take().filter(|c| self.may_ask_early(now, c));
+        if now < self.next_score_at && early.is_none() {
             return None;
         }
         let (call, grid) = my_identity(&self.ctx.call, &self.ctx.grid)?;
@@ -786,11 +842,42 @@ impl Osn {
             keep: self.keep(),
         })
         .expect("a score request is plain data");
-        let asked = targets.iter().map(|t| base_call(t.call())).collect();
+        let asked: Vec<String> = targets.iter().map(|t| base_call(t.call())).collect();
+        if let Some(early) = early {
+            self.asked_early.insert(early);
+        }
+        self.last_asked = Some((now, band.clone(), mode, asked.clone()));
         self.score_in_flight = Some((band, asked));
         // Provisional, so nothing asks again while this one is out; the reply resets it.
         self.next_score_at = now + self.backoff.delay();
         Some(ScoreRequest { body })
+    }
+
+    /// Whether a call starting at `now` to `call` (a base call) may make an early score request:
+    /// the station was decoded on the radio's band and mode in the last [`RECENT_S`] seconds, the
+    /// last request did not name it on that band and mode, it has not had its early request, the
+    /// last request was at least [`EARLY_GAP_S`] ago, and no failure's wait or 429's `Retry-After`
+    /// is running (the wait is only ever longer than a minute after a failure).
+    fn may_ask_early(&self, now: u64, call: &str) -> bool {
+        let (Some(band), Some(mode)) = (self.ctx.band.as_deref(), reported_mode(&self.ctx.mode))
+        else {
+            return false;
+        };
+        let decoded = self.heard.iter().any(|((c, b, m), (t, _))| {
+            b == band && *m == mode && now.saturating_sub(*t) <= RECENT_S && base_call(c) == call
+        });
+        let named = self.last_asked.as_ref().is_some_and(|(_, b, m, asked)| {
+            b == band && *m == mode && asked.iter().any(|a| a == call)
+        });
+        let soon = self
+            .last_asked
+            .as_ref()
+            .is_some_and(|(at, ..)| now < at.saturating_add(EARLY_GAP_S));
+        decoded
+            && !named
+            && !self.asked_early.contains(call)
+            && !soon
+            && self.backoff.delay() == SCORE_EVERY_S
     }
 
     /// The stations to ask about: decoded on `band` in `mode` in the last [`RECENT_S`] seconds,
@@ -2466,6 +2553,189 @@ pub(crate) mod tests {
             o.status_line(),
             "The server answered 429; trying again in 30 minutes"
         );
+    }
+
+    // ---- an early score request when a call starts (the client guide's Task B) ----
+
+    /// A minute's request at 1000 naming K1ABC, answered; then DL1AAA decoded at 1010 at -7 dB.
+    /// The next request is not due until 1061.
+    fn asked_then_heard_dl1aaa() -> Osn {
+        let mut o = osn(true, true);
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(1000, ok(REPLY));
+        o.on_decoded(1010, "CQ DL1AAA JO62", -7, "20m", "FT8");
+        o
+    }
+
+    fn names(o: &mut Osn, now: u64, call: &str) -> bool {
+        o.score_request(now)
+            .is_some_and(|r| r.body.contains(&format!("\"{call}\"")))
+    }
+
+    #[test]
+    fn calling_an_unscored_station_asks_at_once_with_it_among_the_targets() {
+        let mut o = asked_then_heard_dl1aaa();
+        assert_eq!(
+            o.score_request(1030),
+            None,
+            "CONTROL: nothing due before a call starts"
+        );
+        o.on_keyed(1030, "DL1AAA W9XYZ EN52", "20m", "FT8");
+        let v = body(&mut o, 1030);
+        assert_eq!(
+            v["targets"],
+            serde_json::json!([{"call": "DL1AAA", "snr": -7}, {"call": "K1ABC", "snr": -10}])
+        );
+        assert_eq!(v["keep"], true);
+        assert_eq!(
+            v["grid"], "EN52",
+            "the same four-character locator as every request"
+        );
+        // The next request follows the usual minute after its reply.
+        o.score_done(1031, ok(REPLY));
+        assert_eq!(o.score_request(1090), None);
+        assert!(o.score_request(1091).is_some());
+    }
+
+    #[test]
+    fn only_one_early_request_per_station() {
+        let mut o = asked_then_heard_dl1aaa();
+        o.on_keyed(1030, "DL1AAA W9XYZ EN52", "20m", "FT8");
+        assert!(names(&mut o, 1030, "DL1AAA"));
+        o.score_done(1031, ok(REPLY));
+        // A request on 40m, so the last request no longer names DL1AAA on 20m.
+        o.configure(Context {
+            band: Some("40m".into()),
+            ..ctx(true, true)
+        });
+        o.on_decoded(1060, "CQ G4AAA IO91", -3, "40m", "FT8");
+        assert!(o.score_request(1091).is_some());
+        o.score_done(1091, ok(REPLY));
+        o.configure(ctx(true, true));
+        o.on_decoded(1100, "CQ DL1AAA JO62", -7, "20m", "FT8");
+        o.on_keyed(1110, "CQ W9XYZ EN52", "20m", "FT8");
+        o.on_keyed(1125, "DL1AAA W9XYZ EN52", "20m", "FT8");
+        assert_eq!(o.score_request(1125), None, "DL1AAA had its early request");
+        // CONTROL: another station in the same position gets one.
+        o.on_decoded(1100, "CQ OH2BBB KP20", -7, "20m", "FT8");
+        o.on_keyed(1140, "OH2BBB W9XYZ EN52", "20m", "FT8");
+        assert!(names(&mut o, 1140, "OH2BBB"));
+    }
+
+    #[test]
+    fn no_early_request_within_twenty_seconds_of_the_last_one() {
+        let mut o = asked_then_heard_dl1aaa();
+        o.on_keyed(1015, "DL1AAA W9XYZ EN52", "20m", "FT8");
+        assert_eq!(o.score_request(1015), None, "15 s after the last request");
+        // The call is under way, not starting, so the minute's request covers it.
+        o.on_keyed(1030, "DL1AAA W9XYZ EN52", "20m", "FT8");
+        assert_eq!(
+            o.score_request(1030),
+            None,
+            "a later over is not a call starting"
+        );
+        assert!(names(&mut o, 1061, "DL1AAA"));
+        // CONTROL: 20 s after is allowed.
+        let mut o = asked_then_heard_dl1aaa();
+        o.on_keyed(1020, "DL1AAA W9XYZ EN52", "20m", "FT8");
+        assert!(names(&mut o, 1020, "DL1AAA"));
+    }
+
+    #[test]
+    fn no_early_request_while_a_retry_after_or_a_failures_wait_runs() {
+        for (failure, what) in [
+            (
+                Ok(Reply {
+                    status: 429,
+                    retry_after: Some(1800),
+                    ..Default::default()
+                }),
+                "a 429",
+            ),
+            (Err("no network".to_string()), "no reply"),
+        ] {
+            let mut o = osn(true, true);
+            hear(&mut o, 1000, &["K1ABC"]);
+            o.score_request(1000).unwrap();
+            o.score_done(1000, failure);
+            o.on_decoded(1100, "CQ DL1AAA JO62", -7, "20m", "FT8");
+            o.on_keyed(1110, "DL1AAA W9XYZ EN52", "20m", "FT8");
+            assert_eq!(o.score_request(1110), None, "{what}");
+            assert_eq!(o.score_request(1111), None, "{what}");
+        }
+        // CONTROL: the same after a 200.
+        let mut o = osn(true, true);
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(1000, ok(REPLY));
+        o.on_decoded(1030, "CQ DL1AAA JO62", -7, "20m", "FT8");
+        o.on_keyed(1040, "DL1AAA W9XYZ EN52", "20m", "FT8");
+        assert!(names(&mut o, 1040, "DL1AAA"));
+    }
+
+    #[test]
+    fn no_early_request_for_a_station_not_decoded_on_this_band_and_mode_in_five_minutes() {
+        // Decoded on another band, and in another mode.
+        for (band, mode) in [("40m", "FT8"), ("20m", "FT4")] {
+            let mut o = osn(true, true);
+            hear(&mut o, 1000, &["K1ABC"]);
+            o.score_request(1000).unwrap();
+            o.score_done(1000, ok(REPLY));
+            o.on_decoded(1010, "CQ DL1AAA JO62", -7, band, mode);
+            o.on_keyed(1030, "DL1AAA W9XYZ EN52", "20m", "FT8");
+            assert_eq!(o.score_request(1030), None, "{band} {mode}");
+        }
+        // Decoded more than five minutes ago, so no request since has named it.
+        for (keyed, early) in [(1311, false), (1310, true)] {
+            let mut o = osn(true, true);
+            o.on_decoded(1010, "CQ DL1AAA JO62", -7, "20m", "FT8");
+            o.on_decoded(1000, "CQ K1ABC FN42", -7, "40m", "FT8");
+            // The last request was on 40m, at 1290.
+            o.configure(Context {
+                band: Some("40m".into()),
+                ..ctx(true, true)
+            });
+            o.score_request(1290).unwrap();
+            o.score_done(1290, ok(REPLY));
+            o.configure(ctx(true, true));
+            // Something else to ask about on 20m, so only DL1AAA's age decides.
+            o.on_decoded(1300, "CQ OH2BBB KP20", -7, "20m", "FT8");
+            o.on_keyed(keyed, "DL1AAA W9XYZ EN52", "20m", "FT8");
+            assert_eq!(o.score_request(keyed).is_some(), early, "keyed at {keyed}");
+        }
+        // Nothing decoded at all: the selected station alone makes no early request.
+        let mut o = asked_then_heard_dl1aaa();
+        o.on_keyed(1030, "VK2ABC W9XYZ QF56", "20m", "FT8");
+        assert_eq!(o.score_request(1030), None);
+    }
+
+    #[test]
+    fn no_early_request_for_a_station_the_last_request_named() {
+        let mut o = osn(true, true);
+        hear(&mut o, 1000, &["K1ABC", "DL1AAA"]);
+        o.score_request(1000).unwrap();
+        o.score_done(1000, ok(REPLY));
+        o.on_keyed(1030, "DL1AAA W9XYZ EN52", "20m", "FT8");
+        assert_eq!(o.score_request(1030), None);
+    }
+
+    #[test]
+    fn no_early_request_without_consent_or_in_a_contest() {
+        let contest = effective(|s| s.fd_active = true, false);
+        for switches in [Switches::default(), contest] {
+            let mut o = asked_then_heard_dl1aaa();
+            o.configure(Context {
+                switches,
+                ..ctx(true, true)
+            });
+            o.on_decoded(1020, "CQ DL1AAA JO62", -7, "20m", "FT8");
+            o.on_keyed(1030, "DL1AAA W9XYZ EN52", "20m", "FT8");
+            assert_eq!(o.score_request(1030), None, "{switches:?}");
+            // Turned back on, the call already under way does not ask early either.
+            o.configure(ctx(true, true));
+            assert_eq!(o.score_request(1031), None, "{switches:?}");
+        }
     }
 
     /// The same for the station details: a 429's `Retry-After` holds them past the five minutes.
