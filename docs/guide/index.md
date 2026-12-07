@@ -43,21 +43,35 @@ What the app needs from you before it can do anything:
 - **A sound card the radio is connected to**, for any mode that decodes or
   transmits audio — [Settings ▸ Radio ▸ Audio](settings-reference.md#audio).
 
-On first launch a wizard walks those. It first asks how much you have done (new to
-the hobby, new to digital, or experienced), then Station, Rig, Log, Finish. The
-answer picks which sections start on: experienced starts with every section and mode
-ON, the two "new" answers with fewer, and a new ham is offered a short walk through a
-first FT8 contact (also under Help). The same first page asks how many radios Nexus
-will run: with two or more, the radio setup (which radio for which bands and modes)
-opens once the second radio is saved on the Rig step. Answered experienced, the Log step
-shows the import preview before anything is written and where your contacts go (each
-logbook service's state and QRZ Logbook's Test); logins stay in
-[Settings ▸ Confirmations](settings-reference.md#confirmations) and nothing is uploaded
-from the wizard. Every step is skippable and everything it sets
-stays editable later: the answer in
+On first launch **Set up Nexus** walks those in seven steps: **About you**, **Look and
+feel**, **Your station**, **Your rig**, **Your log**, **Layout** and **Finish**. Nexus starts
+with transmit off, and nothing in the wizard keys your radio.
+
+- **About you** asks how much you have done: **New to the hobby**, **New to digital** or
+  **Experienced**. The answer picks which screens start on: Experienced starts with every
+  screen and mode on, the two "new" answers with fewer, and a new ham is offered a short walk
+  through a first FT8 contact (also under **Help**). The same step asks how many radios
+  Nexus will run: with two or more, you set up the first on the rig step and add the next
+  there, and Nexus then asks which radio does which bands and modes.
+- **Look and feel** picks the theme and the text size. An install that never chooses is Dark.
+- **Your station**, **Your rig** and **Your log** take your callsign and grid, find and test
+  the radio, and import an ADIF log. Nothing is uploaded from the wizard: logins stay in
+  [Settings ▸ Confirmations](settings-reference.md#confirmations).
+- **Layout** picks **Full** or **Simple**. The button at the right end of the top bar changes
+  it at any time.
+- **Finish** asks for your license class, and says three things worth knowing: **Stop TX** is
+  always in the strip under the waterfall or scope, **Boards ▾** changes what a screen shows,
+  and **Help** has the guides and the way to report a problem.
+
+Every step is skippable and everything it sets stays editable later: the answer in
 [Settings ▸ Station](settings-reference.md#operator--radio), any section on or off in
-[Settings ▸ App ▸ Features](settings-reference.md#features). Run again from
-Settings, the wizard edits station, rig and log only and keeps the screens you have on.
+[Settings ▸ App ▸ Features](settings-reference.md#features). Run again from Settings, the
+wizard edits station, rig and log only and keeps the screens you have on. The
+[quick start](../quick-start.md) goes through the seven steps one at a time, with a picture
+of each.
+
+If you used Nexus before 1.26, read [where things went](whats-moved.md#the-frame-on-every-screen)
+first: every control that moved is listed there.
 
 ## How to read this guide
 
@@ -260,49 +274,65 @@ the cursor.
 
 | Keys | Scope | What it does |
 |---|---|---|
-| `Ctrl+Shift+1`–`Ctrl+Shift+9` (`⌃⇧1`–`⌃⇧9` on macOS) | Global | Recall favorite memory 1–9: tunes the rig and opens that mode's cockpit. `Ctrl+1`–`Ctrl+9` no longer recall a memory: `Ctrl+1`–`Ctrl+6` are FT's Tx rows. On macOS `⌘⇧` works too, except `⌘⇧3`–`⌘⇧5`, which the system keeps for screenshots. |
-| `Esc` | Operate — **fires while typing too** | Halt TX. |
-| `F4` | Operate — **fires while typing too** | Clear the DX call. |
-| `F6` | Operate | Re-decode the last period, adding only what the first pass missed. |
-| `Alt+1`–`Alt+6` | Operate | Send that Tx slot. |
-| `Ctrl+1`–`Ctrl+6` | Operate (main window) | Send that Tx slot, exactly as clicking its row in the dock does. |
-| `Alt+N` | Operate (main window) — **fires while typing too** | TX On / TX Off, as the strip's button. |
-| `Alt+H` | Operate (main window) — **fires while typing too** | Stop TX. |
-| `Alt+T` | Operate (main window) — **fires while typing too** | Tune on / off. |
-| `Alt+D` | Operate (main window) — **fires while typing too** | Decode the last period again, as `F6`. |
-| `Alt+E` | Operate (main window) — **fires while typing too** | Erase the Rx Frequency window; pressed twice within half a second, Band Activity as well. |
-| `Alt+G` | Operate (main window) — **fires while typing too** | Generate the standard messages. |
-| `Alt+Q` | Operate (main window) — **fires while typing too** | Log QSO. |
-| `Alt+R` | Operate (main window) — **fires while typing too** | Make Tx4 RR73 when it is RRR, as WSJT-X does (the same switch as Settings' RRR choice). It changes the message only; nothing transmits. Already RR73, it does nothing. A compound call such as `/MM` that is not on WSJT-X's short list always sends RRR, so there it does nothing either. |
-| `Ctrl+R` | Operate (main window) — **fires while typing too** | Make Tx4 RRR when it is RR73, as WSJT-X does. It changes the message only; nothing transmits. It does nothing in FT4, which always sends RR73. On the FT screen it never reloads the window. |
-| `Ctrl+L` | Operate (main window) — **fires while typing too** | Open the DX call's QRZ page. |
-| `Ctrl+E` / `Shift+E` | Operate (main window) — `Ctrl+E` **fires while typing too** | Transmit in the 1st (even) / the 2nd (odd) period. |
-| `Ctrl+F` | Operate (main window) — **fires while typing too** | Put the cursor in the free-text box. |
-| `F11` / `F12` | Operate (main window) — **fire while typing too** | Move the Rx offset down / up by 1 Hz. |
-| `F1`–`F8` | CW — **fire while typing too** | Fire that macro (not while its macro editor is open). |
-| `Esc` | CW — **fires while typing too** | Abort keying: clears the queue and stops the rig. With the macro editor open and nothing on the air, it closes the editor and leaves TX on. |
+| `Ctrl+Shift+1`–`Ctrl+Shift+9` (`⌃⇧1`–`⌃⇧9` on macOS) | Global | Recall favorite memory 1–9: tunes the rig and opens that mode's screen. `Ctrl+1`–`Ctrl+9` do not recall a memory: `Ctrl+1`–`Ctrl+6` are FT's Tx rows. On macOS `⌘⇧` works too, except `⌘⇧3`–`⌘⇧5`, which the system keeps for screenshots. |
+| `Esc` | FT — **fires while typing too** | Stop TX: cuts what is on the air and turns transmit off. |
+| `Alt+H` | FT — **fires while typing too** | Stop TX, as `Esc`. |
+| `F4` | FT — **fires while typing too** | Clear the DX call. |
+| `F6` | FT | Decode the last period again, adding only what the first pass missed. |
+| `Alt+1`–`Alt+6`, `Ctrl+1`–`Ctrl+6` | FT | Send that Tx row, exactly as clicking it in the dock does. Held down, a key sends once. |
+| `Alt+N` | FT — **fires while typing too** | TX On / TX Off, as the strip's button. |
+| `Alt+T` | FT — **fires while typing too** | Tune on / off. |
+| `Alt+D` | FT — **fires while typing too** | Decode the last period again, as `F6`. |
+| `Alt+E` | FT — **fires while typing too** | Erase the Rx Frequency window; pressed twice within half a second, Band Activity as well. |
+| `Alt+G` | FT — **fires while typing too** | Generate the standard messages. |
+| `Alt+Q` | FT — **fires while typing too** | Log QSO. |
+| `Alt+R` | FT — **fires while typing too** | Make Tx4 RR73 when it is RRR, as WSJT-X does (the same switch as Settings' RRR choice). It changes the message only; nothing transmits. Already RR73, it does nothing. A compound call such as `/MM` that is not on WSJT-X's short list always sends RRR, so there it does nothing either. |
+| `Ctrl+R` | FT — **fires while typing too** | Make Tx4 RRR when it is RR73, as WSJT-X does. It changes the message only; nothing transmits. It does nothing in FT4, which always sends RR73. On the FT screen it never reloads the window. |
+| `Ctrl+L` | FT — **fires while typing too** | Open the DX call's QRZ page. |
+| `Ctrl+E` / `Shift+E` | FT — `Ctrl+E` **fires while typing too** | Transmit in the 1st (even) / the 2nd (odd) period. |
+| `Ctrl+F` | FT — **fires while typing too** | Put the cursor in the free-text box. |
+| `F11` / `F12` | FT — **fire while typing too** | Move the Rx offset down / up by 1 Hz. |
+| `Esc` | Tempo, JTTY, SSTV, APRS, Satellites, Conditions — **fires while typing too** | Stop TX, as the transmit strip's **Stop TX** does. Satellites and Conditions draw no **Stop TX**; this is their stop. |
+| `F1`–`F8` | CW — **fire while typing too** | Send that macro (not while its editor is open). `F9`–`F12` too when the dock is set to 12 or 16 keys. Held down, a key sends once; with Alt, Ctrl or Cmd held it is left to the system. |
+| `Esc` | CW — **fires while typing too** | Abort keying: clears the queue and stops the rig. With a macro's editor open and nothing on the air, it closes the editor and leaves TX on. |
 | `PgUp` / `PgDn` | CW — **fire while typing too** | Nudge WPM ±2, with Shift ±4. |
-| `Space` (hold) | Phone | Push-to-talk. The press is ignored in a text field; the release always unkeys, wherever focus has moved. |
-| `F1`–`F6`, `F8` | Phone, while the Voice keyer pane is on screen — **fire while typing too** | Play that recorded message. Ignored while a recording is in progress. `F1`–`F12` are all kept from the window there, so `F5` cannot reload the app; with Alt, Ctrl or Cmd held a key is left to the system (`Alt+F4` still closes the window). |
-| `Esc` | Phone — **fires while typing too** | Halt TX, as the header's **Stop TX** does. With the Voice keyer pane on screen and the cursor outside a text field, it stops playback as well. |
-| `Ctrl+D` | Any cockpit showing the contest log strip, and the Contest screen while a contest runs — **fires while typing too** | Remove your newest contest contact: the first press names it on the strip, a second within 5 seconds removes it. Held down, it is one press; with Alt, Shift or Cmd it does nothing. It never keys or stops TX. |
-| `Ctrl+Y` | Any cockpit showing the contest log strip, and the Contest screen while a contest runs — **fires while typing too** | Edit your newest contest contact, in place of the strip's boxes: Enter saves, Esc leaves it as it was. It keeps its time and serial. With Alt, Shift or Cmd it does nothing; at a club it is not offered yet. It never keys or stops TX. |
+| `Space` (hold) | Phone | Push-to-talk, with **Lock** off. The press is ignored in a text box; the release always unkeys, wherever the cursor has moved. |
+| `F1`–`F6`, `F8` | Phone, while the voice keyer is open — **fire while typing too** | Play that recorded message. Ignored while a recording is in progress. `F1`–`F12` are all kept from the window there, so `F5` cannot reload the app; with Alt, Ctrl or Cmd held a key is left to the system (`Alt+F4` still closes the window). |
+| `Esc` | Phone — **fires while typing too** | Stop TX, as the transmit strip's **Stop TX** does. With the voice keyer open and the cursor outside a text box, it stops playback as well. |
+| `K` | Phone, while **Still talking?** is showing | Keep talking: answers the question **Lock** asks before it ends. Ignored in a text box. |
+| `F1`–`F8` | RTTY, PSK — **fire while typing too** | Send that macro (not while its editor is open). `F9`–`F12` too when the dock is set to 12 or 16 keys. |
+| `Ctrl+Shift+F1`–`Ctrl+Shift+F8` | RTTY, PSK, CW — **fire while typing too** | Open that macro's editor, with the cursor in its message; `F9`–`F12` the same where the dock shows them. It never sends; the editor's **Send once** does, through the key's own checks. |
+| `Esc` | RTTY, PSK, JS8 — **fires while typing too** | Stop TX: drops the queue, drops the continuous-TX latch and unkeys. In RTTY and PSK, with a macro's editor open and nothing on the air, it closes the editor instead. |
+| `F1`–`F8` | JTTY — **fire while typing too** | Send that message, as clicking its key does. Held down, a key sends once. |
+| `F5` | JS8 — **fires while typing too** | Log the contact, as the log box's **Log** button does. It sends nothing. |
+| `Enter` | The contest log strip in CW, RTTY and Phone, with [Enter Sends Message](settings-reference.md#enter-sends-message) on | Send the contact's next message from your F-keys; the contact logs at its last step. It never turns TX on. |
+| `Ctrl+D` | Any screen showing the contest log strip, and the Contest screen while a contest runs — **fires while typing too** | Remove your newest contest contact: the first press names it on the strip, a second within 5 seconds removes it. Held down, it is one press; with Alt, Shift or Cmd it does nothing. It never keys or stops TX. |
+| `Ctrl+Y` | Any screen showing the contest log strip, and the Contest screen while a contest runs — **fires while typing too** | Edit your newest contest contact, in place of the strip's boxes: Enter saves, Esc leaves it as it was. It keeps its time and serial. With Alt, Shift or Cmd it does nothing; at a club it is not offered yet. It never keys or stops TX. |
+| `Alt+M` | Any screen showing the contest log strip, and the Contest screen while a contest runs — **fires while typing too** | Mark the dial on the band map with the call in the log line. It never keys or stops TX. |
 | `Alt+W` (`⌥+W` on macOS) or `Ctrl+W` | Every screen with a log line: Phone, CW, RTTY, PSK, JTTY, JS8 and Satellites, the Contest screen while a contest runs, and the logger window — `Alt+W` **fires while typing too**; `Ctrl+W` fires in the log line's own boxes and outside any text box, and is left to any other text box | Wipe the log line: the call and every box, exchange boxes included. `Alt+W` pressed again right after, with no other key between, puts the line back; `Ctrl+W` cannot be undone, as in N1MM Logger+. It never keys or stops TX. |
-| `Ctrl+O` | Any cockpit showing the contest log strip, the Contest screen while a contest runs, and the logger window — **fires while typing too** | Put the cursor in the operator box: the Contest screen opens with it, or in the logger window its own. The mode and the radio stay as they are. |
-| `Esc` | RTTY / PSK / JS8 | Stop TX: drops the queue, drops the continuous-TX latch and unkeys. |
-| `Ctrl+Shift+F1`–`Ctrl+Shift+F8` | RTTY / PSK / CW — **fire while typing too** | Open that macro's editor, with the cursor in its message. It never sends; the editor's **Send once** does, through the key's own checks. |
-| `Esc` | Tempo, SSTV, APRS, Satellites — **fires while typing too** | Halt TX, as **Stop TX** does (on Tempo, the top bar's). APRS and Satellites draw no Stop TX; this is their stop. |
-| `Esc` | Contest screen, while a contest runs — **fires while typing too** | Halt TX, as the top bar's **Stop TX** does. The log line keeps what it holds. (In the logger window Esc clears the log line instead, and never touches TX.) |
+| `Ctrl+O` | Any screen showing the contest log strip, the Contest screen while a contest runs, and the logger window — **fires while typing too** | Put the cursor in the operator box: the Contest screen opens with it, or in the logger window its own. The mode and the radio stay as they are. |
+| `Esc` | Contest screen, while a contest runs — **fires while typing too** | Stop TX, as the **Stop TX** at the right end of the row under the top bar does. The log line keeps what it holds. |
+| `Esc` | The contest's own windows (the logger, the Contest screen's second window, the scoreboard, the club board), a torn-off Phone or CW band map, and a board's own window — **fires while typing too** | Stop TX. In the logger window the same press clears the log line as well. |
+| `Ctrl+K` (`⌘K` on macOS) | Settings — **fires while typing too** | Put the cursor in **Find a setting**. |
 | `↑` `↓` `Home` `End` | List | Move between rows. The list is one Tab stop. |
 | `Enter` / `Space` | List | Work the focused row. |
-| `Esc` | Any open dialog, menu or station card | Close it. On a screen where `Esc` halts TX, the same press halts it too. |
+| `Esc` | Any open dialog, menu or station card | Close it. On a screen where `Esc` stops TX, the same press stops it too. |
+
+**`Esc` is not a stop everywhere.** On Needed, Spots, DXpeditions, Logbook, Awards, Stats,
+POTA/SOTA, Memories, Repeaters, Mail and Settings, and on the Contest screen with no contest
+running, `Esc` only closes what is open. Press **Stop TX**, at the right end of the row under
+the top bar. [Stop a transmission](scenarios.md#stop-a-transmission) has every screen's stop
+controls in one table.
+
+**FT's keys work in FT's torn-off window as well.** The memory keys do not: see
+[Windows you can tear off](#windows-you-can-tear-off).
 
 **Mac keyboards eat bare F-keys as media keys.** Hold `fn`, or turn on "Use F1,
 F2, etc. as standard function keys" in macOS keyboard settings.
 
-**RTTY's and PSK's macro keys are bound too.** `F1`–`F8` send that macro while the
-cockpit is on screen and its macro editor is closed, as CW's do; Phone's voice-keyer
-`F1`–`F6` and `F8` are bound as well.
+**The F-keys do nothing on the Contest screen and in the contest's own windows.** While a
+contest runs they are held there, so an `F5` pressed out of habit cannot reload the window in
+the middle of a contact. With Alt, Ctrl or Cmd held a key is left to the system.
 
 ## Windows you can tear off
 
