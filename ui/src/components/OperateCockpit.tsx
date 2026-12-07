@@ -411,6 +411,23 @@ const isFillPane = (id: OperatePanelId): id is FillPane => (FILL_PANES as readon
 const FILL_WEIGHT: Partial<Record<OperatePanelId, number>> = { bandActivity: 1.6, stations: 1.8, txMetersPane: TX_METERS_PANE_WEIGHT.operate }
 const weightOf = (id: OperatePanelId): number => FILL_WEIGHT[id] ?? 1
 
+/**
+ * The strip's "next slot" countdown: the seconds to the next period from the last poll's `nextSlotMs`, counted down
+ * four times a second, around the strip alone. Only what `children` draws (the strip) renders on a tick; the cockpit
+ * and the board's lists render on a poll, as before (#611). Ticks only while `active`, as the cockpit's own ticker
+ * did: the cockpit stays mounted across navigation, and a hidden one must not render four times a second.
+ */
+function SlotCountdown({ anchor, active, children }: { anchor: RefObject<{ ms: number; at: number }>; active: boolean; children: (nextSlotSec: number) => ReactNode }) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (!active) return
+    const id = window.setInterval(() => tick((t) => (t + 1) % 1000), 250)
+    return () => window.clearInterval(id)
+  }, [active])
+  const base = anchor.current!
+  return <>{children(Math.max(0, Math.ceil((base.ms - (Date.now() - base.at)) / 1000)))}</>
+}
+
 /** The dividers of one arranged column (Phone's rule: a divider stands between two fill panes that are
  *  adjacent in a column). Taken top to bottom, each pane in one pair at most, so each divider moves only its
  *  own two panes and keeps their stock total (PaneSeam `scale`, CockpitPaneFrame `split`). */
@@ -568,22 +585,8 @@ export function OperateCockpit({
   useEffect(() => {
     slotBase.current = { ms: snap.radio.nextSlotMs, at: Date.now() }
   }, [snap.radio.nextSlotMs])
-  const [, tick] = useState(0)
-  useEffect(() => {
-    // Gated on `active` for the same reason the waterfall loop is: the cockpit
-    // stays MOUNTED across navigation (so Band Activity keeps accumulating), so an
-    // ungated 4 Hz ticker re-rendered the hidden cockpit — and its two decode
-    // panes, up to 300 unvirtualized rows each — on EVERY other section of the app.
-    // The JS cost is the same everywhere; the PAINT cost of that DOM churn is what
-    // diverges on a machine without GPU compositing, which is where it was noticed.
-    if (!active) return
-    const id = window.setInterval(() => tick((t) => (t + 1) % 1000), 250)
-    return () => window.clearInterval(id)
-  }, [active])
-  const nextSlotSec = Math.max(
-    0,
-    Math.ceil((slotBase.current.ms - (Date.now() - slotBase.current.at)) / 1000),
-  )
+  // The strip's "next slot" countdown ticks in `SlotCountdown`, around the strip alone: a tick here
+  // re-rendered the whole cockpit four times a second, and every list on the FT board with it (#611).
 
   // --- QSO recording (audio bridge) — same toggle as the Phone cockpit; the
   // global TopBar ● REC badge is the persistent stop once recording is on.
@@ -1834,7 +1837,7 @@ export function OperateCockpit({
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
   // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
   // and whether the dock draws the meters instead (the frame below lg).
-  const renderStrip = (extra: Pick<ComponentProps<typeof OperateQsoStrip>, 'onLog' | 'telemetry' | 'power' | 'metersInDock'>) => (
+  const renderStrip = (extra: Pick<ComponentProps<typeof OperateQsoStrip>, 'onLog' | 'telemetry' | 'power' | 'metersInDock' | 'nextSlotSec'>) => (
     <OperateQsoStrip
       // The note cell (one line, the highest first): the transmitter alarms, and what the header said
       // before (SuperFox on the air, the contest's no-credit chip, the contest chip).
@@ -1887,7 +1890,6 @@ export function OperateCockpit({
       onSetTxCycleAuto={onSetTxCycleAuto}
       skipTx1={skipTx1}
       onSkipTx1={handleSkipTx1}
-      nextSlotSec={nextSlotSec}
       specialOpBadge={specialOpBadge}
       rotor={
         <RotorStrip
@@ -1947,9 +1949,13 @@ export function OperateCockpit({
           headDivider
           strip={
             <FtFrameStrip
-              render={(metersInDock) =>
-                renderStrip({ telemetry: ftMeters, power: <FtPower radio={snap.radio} onSetTxLevel={onSetTxLevel} />, metersInDock })
-              }
+              render={(metersInDock) => (
+                <SlotCountdown anchor={slotBase} active={active}>
+                  {(nextSlotSec) =>
+                    renderStrip({ telemetry: ftMeters, power: <FtPower radio={snap.radio} onSetTxLevel={onSetTxLevel} />, metersInDock, nextSlotSec })
+                  }
+                </SlotCountdown>
+              )}
             />
           }
           dock={
@@ -2447,21 +2453,26 @@ export function OperateCockpit({
             Call CQ / S&P + the TX cluster + now-sending + Tx5 free text, PLUS the
             controls absorbed from the deleted status row (period, Skip Tx1, next-Ns,
             HOUND badge, rotor) and the fixed-width TX telemetry cell. */}
-        {renderStrip({
-          onLog,
-          // Transmit meters (SWR / ALC / Po / COMP): the old PERMANENT body row is
-          // gone (the operator's "eating up a whole line" complaint) — the same
-          // pinned semantics (live while keyed, last readings dimmed between overs)
-          // now render into the strip's fixed-width telemetry cell, so the FT TX
-          // cycle still cannot bounce the layout. Still a ⊞ Panels entry. #446: the cell opens
-          // the same live meters at full size in a dialog (TxMetersCell), a readout as the cell is.
-          telemetry: shown('txmeters') ? (
-            <TxMetersCell
-              radio={snap.radio}
-              pane={{ shown: shown('txMetersPane'), onToggle: () => layoutSetPanelState('txMetersPane', shown('txMetersPane') ? 'removed' : 'docked') }}
-            />
-          ) : undefined,
-        })}
+        <SlotCountdown anchor={slotBase} active={active}>
+          {(nextSlotSec) =>
+            renderStrip({
+              onLog,
+              nextSlotSec,
+              // Transmit meters (SWR / ALC / Po / COMP): the old PERMANENT body row is
+              // gone (the operator's "eating up a whole line" complaint) — the same
+              // pinned semantics (live while keyed, last readings dimmed between overs)
+              // now render into the strip's fixed-width telemetry cell, so the FT TX
+              // cycle still cannot bounce the layout. Still a ⊞ Panels entry. #446: the cell opens
+              // the same live meters at full size in a dialog (TxMetersCell), a readout as the cell is.
+              telemetry: shown('txmeters') ? (
+                <TxMetersCell
+                  radio={snap.radio}
+                  pane={{ shown: shown('txMetersPane'), onToggle: () => layoutSetPanelState('txMetersPane', shown('txMetersPane') ? 'removed' : 'docked') }}
+                />
+              ) : undefined,
+            })
+          }
+        </SlotCountdown>
 
         {/* data-cols collapses the grid to ONE column once the main cell or the whole
             side rail is gone — otherwise the survivor keeps its 2fr/1fr track and the
