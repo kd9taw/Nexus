@@ -143,24 +143,64 @@
    · the cell's floor is what it carries at its narrowest: the power, its − / + and two columns of bars, each its name
      and its reading whole (`min-content`, as the needle cell's column floor in cockpit-panes.css, and for the same
      reason: the names, the readings and the power's word differ by language and text size, so a length in em held
-     some languages and cut others, measured). Where the line has less room than that (only under the comfort floor)
-     the strip's line breaker puts the cell on a line of its own, whole, instead of cutting it;
+     some languages and cut others, measured). Where the line has less room than that (under the comfort floor, and
+     RTTY at 1600×900 in five languages, below) the strip's line breaker puts the cell on a line of its own, whole, instead of cutting it;
    · at md, the power's word stands down (60 px; the slider keeps its accessible name and its tooltip, as Answer keeps
-     the heard call in its tooltip above), and the gaps in the cell and in each bar are the small step.
-   From 1366×768 up the line has that room in all nine languages, so the strip stays one line, as PSK's and JS8's do
-   (each bar 28 px at 1366×768 in English, 65 at 1440×900; measured in Chrome). */
+     the heard call in its tooltip above), and the gaps in the cell and in each bar are the small step;
+   · at lg, each of RTTY's bars has a floor of 24 px (below): at 1600×900, the narrowest lg frame, its Answer and
+     status take their whole widths, and the bars were 4–9 px in German, Spanish, French, Italian and Russian and 21
+     in English, a bar that reads nothing. The floor is part of the cell's `min-content`, so where the line cannot hold
+     it the cell takes a second line of the strip, whole (as Tempo's does at 1600×900).
+   From 1366×768 up the line has that room in all nine languages, so the strip stays one line, as PSK's does
+   (each bar 28 px at 1366×768 in English, 65 at 1440×900; measured in Chrome), except RTTY at 1600×900 in German,
+   Spanish, French, Italian and Russian, where the bars' lg floor puts the meters on a second line.
+   JS8 TAKES THE SAME RULES: its STATE cell (the idle watchdog's chip and Drop queue) is long where the words are, and
+   at 1366×768 the meters' share was narrower than they are: the bars 2 px, cut, and the strip 11 px past its end in
+   German, the bars cut in Russian. With these it holds one line from 1366×768 up in all nine languages (each bar 57 px
+   at 1366×768 in German, 73 in English; measured in Chrome, probe/stripfit-probe.mjs).
+   AND TEMPO: its cluster carries Hold and its mode cell the CQ run, Call CQ, the heartbeat and Roam, so its strip ran
+   10–45 px past its end at 1366×768 in every language, the bars 2 px. With these (and its slider below) it holds one
+   line at md in all nine. At 1600×900, the narrowest lg frame, its mode cell draws its words (546 px in German), and the
+   line cannot hold them and the meters in seven languages: the strip ran up to 79 px off the window there; the floor
+   now puts the meters on a second line of the strip instead. */
 .board-frame[data-frame='rtty'][data-frame-tier='md'] .cockpit-txstrip-meters:has(> .dstrip-meters),
-.board-frame[data-frame='rtty'][data-frame-tier='lg'] .cockpit-txstrip-meters:has(> .dstrip-meters) {
+.board-frame[data-frame='rtty'][data-frame-tier='lg'] .cockpit-txstrip-meters:has(> .dstrip-meters),
+.board-frame[data-frame='js8'][data-frame-tier='md'] .cockpit-txstrip-meters:has(> .dstrip-meters),
+.board-frame[data-frame='js8'][data-frame-tier='lg'] .cockpit-txstrip-meters:has(> .dstrip-meters),
+.board-frame[data-frame='tempo'][data-frame-tier='md'] .cockpit-txstrip-meters:has(> .dstrip-meters),
+.board-frame[data-frame='tempo'][data-frame-tier='lg'] .cockpit-txstrip-meters:has(> .dstrip-meters) {
   flex-grow: 12;
   min-width: min-content;
   --txstrip-meters-col-floor: min-content;
 }
-.board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters > .cockpit-pwr > span:first-child {
+.board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters > .cockpit-pwr > span:first-child,
+.board-frame[data-frame='js8'][data-frame-tier='md'] .dstrip-meters > .cockpit-pwr > span:first-child,
+.board-frame[data-frame='tempo'][data-frame-tier='md'] .dstrip-meters > .cockpit-pwr > span:first-child {
   display: none;
 }
 .board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters,
-.board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters .ph-txmeter {
+.board-frame[data-frame='rtty'][data-frame-tier='md'] .dstrip-meters .ph-txmeter,
+.board-frame[data-frame='js8'][data-frame-tier='md'] .dstrip-meters,
+.board-frame[data-frame='js8'][data-frame-tier='md'] .dstrip-meters .ph-txmeter,
+.board-frame[data-frame='tempo'][data-frame-tier='md'] .dstrip-meters,
+.board-frame[data-frame='tempo'][data-frame-tier='md'] .dstrip-meters .ph-txmeter {
   gap: var(--space-1);
+}
+/* RTTY'S BARS AT LG: A FLOOR OF 24 PX, the length a bar is read by (its name's width). It changes nothing where the
+   bars are longer, which is every lg window from 1920×1080 up (65 px there in all nine languages, measured); at
+   1600×900 it puts the meters on a second line of the strip in German, Spanish, French, Italian and Russian (the bars
+   65 px, the strip 72 px tall), and in English, Japanese and Chinese they stay on the first line at 24–26 px (measured
+   in Chrome, probe/stripfit-probe.mjs). Not at md: there the floor would put the meters on a second line at 1366×768
+   in six languages, a layout the operator has not chosen. */
+.board-frame[data-frame='rtty'][data-frame-tier='lg'] .dstrip-meters .ph-txmeter-track {
+  min-width: 24px;
+}
+/* TEMPO'S DRIVE SLIDER AT MD: Tempo's strip has no − / + beside it, so the rule above that shortens the slider for them
+   does not reach it, and its 84 px left the bars 7–13 px at 1366×768 even with the word stood down (German, Russian,
+   French, Italian, Spanish, Chinese). At 48 px every language's bars are at least 25 px there (measured in Chrome); it
+   is the longest slider that gives them that, so the drive keeps as much of its travel as the line allows. */
+.board-frame[data-frame='tempo'][data-frame-tier='md'] .dstrip-meters > .cockpit-pwr input[type='range'] {
+  width: 48px;
 }
 /* BELOW MD (sm, xs) THE STRIP TAKES TWO LINES OR MORE: the meters cell's zero basis would leave the slider and the bars
    no room at all there, so it takes a line of its own (the cluster, the mode's switches and the state on the first). */

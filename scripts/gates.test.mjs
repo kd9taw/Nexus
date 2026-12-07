@@ -43,7 +43,7 @@ const env = { ...process.env, GATES_LOG_DIR: logs };
 delete env.NODE_TEST_CONTEXT;
 function gates(args) {
   const r = spawnSync(GATES, args, { encoding: 'utf8', cwd: ROOT, env });
-  return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr, out: `${r.stdout}${r.stderr}` };
 }
 
 // The summary.txt a run just wrote — named in its own output, so this reads the
@@ -55,8 +55,23 @@ function summaryOf(out) {
   return fs.readFileSync(m[1], 'utf8');
 }
 
-// The summary line, not the per-job banners — they use the same words.
-const gateCount = (s) => Number(s.match(/(\d+) gate\(s\); \d+ cannot run here/)[1]);
+// The summary line, not the per-job banners — they use the same words. Takes the whole run (gates()), so a run that
+// printed no summary line fails with its exit code and what it printed: that has been seen intermittently with exit 0,
+// mechanism unknown, and the failure is the only record of it.
+const gateCount = (r) => {
+  const m = r.out.match(/(\d+) gate\(s\); \d+ cannot run here/);
+  assert.ok(m, `no gate summary line in the run (exit ${r.code})\n--- stdout ---\n${r.stdout}\n--- stderr ---\n${r.stderr}`);
+  return Number(m[1]);
+};
+
+// CONTROL for gateCount's own failure: a run that printed no summary line must fail with the run's exit code and
+// what it printed, so an intermittent miss can be read from the failure alone.
+test('gateCount: a run with no summary line fails naming its exit code and output', () => {
+  assert.throws(
+    () => gateCount({ code: 0, stdout: 'stdout-marker\n', stderr: 'stderr-marker\n', out: 'stdout-marker\nstderr-marker\n' }),
+    (e) => /exit 0/.test(e.message) && /stdout-marker/.test(e.message) && /stderr-marker/.test(e.message)
+  );
+});
 
 const MINIMAL = `name: scratch
 on: [push]
@@ -307,8 +322,8 @@ test('a step added to the workflow appears in --list, with no edit to the script
 
   // And it is counted as a gate, not swallowed as setup.
   assert.equal(
-    gateCount(after.out),
-    gateCount(before.out) + 1,
+    gateCount(after),
+    gateCount(before) + 1,
     'the gate count did not go up by exactly one'
   );
 });
@@ -383,7 +398,7 @@ test('a `steps:` sequence flush with its own key keeps every gate', () => {
   );
   assert.notEqual(indented, FLUSH_STEPS, 'the re-indent did nothing; update this test');
   const plain = gates(['--list', '--workflow', scratch('indented-steps.yml', indented)]);
-  assert.equal(gateCount(flush.out), gateCount(plain.out), 'the two indent styles disagree');
+  assert.equal(gateCount(flush), gateCount(plain), 'the two indent styles disagree');
 
   const run = gates(['--workflow', scratch('flush-steps-run.yml', FLUSH_STEPS)]);
   assert.equal(run.code, 0);
@@ -495,7 +510,7 @@ test('a step that mixes provisioning with a gate keeps the gate, and never runs 
   );
   const file = scratch('mixed-provisioning.yml', mixed);
   const list = gates(['--list', '--workflow', file]);
-  assert.equal(gateCount(list.out), 1, 'the gate was swallowed as a provisioning step');
+  assert.equal(gateCount(list), 1, 'the gate was swallowed as a provisioning step');
   assert.ok(/mixes machine provisioning with a gate/.test(list.out), 'no reason was given');
 
   const run = gates(['--workflow', file]);
@@ -511,7 +526,7 @@ test('a step that mixes provisioning with a gate keeps the gate, and never runs 
     '--workflow',
     scratch('set-e.yml', MINIMAL.replace('        run: echo alpha-ran\n', '        run: |\n          set -euo pipefail\n          echo alpha-ran\n')),
   ]);
-  assert.equal(gateCount(setE.out), 1);
+  assert.equal(gateCount(setE), 1);
   assert.ok(!/mixes machine provisioning/.test(setE.out), '`set -e` was read as an installer');
 });
 
