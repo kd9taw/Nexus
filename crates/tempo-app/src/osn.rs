@@ -42,9 +42,11 @@
 //!   same there.
 //! - **A call record is kept only with a fresh reply behind it**: a successful request made in
 //!   the [`FRESH_REPLY_S`] seconds before the record's `t` ([`Osn::tick`]), as the public guide
-//!   counts it (the time the request was made, not the time its reply arrived). Without one the server
-//!   has no copy to check it against, so sending it would give away the operator's activity for
-//!   nothing. This is also what makes working offline clean: no network, no records.
+//!   counts it (the time the request was made, not the time its reply arrived), on the record's
+//!   band and mode, that named the station called (by base call). The server pairs a record only
+//!   with such a request; without one it has no copy to check it against, so sending it would give
+//!   away the operator's activity for nothing. This is also what makes working offline clean: no
+//!   network, no records.
 //! - **Losing the network is quiet**: no dialog, no toast. One status line says what happened
 //!   last ([`Osn::status_line`]), and one log line is written per change of state, not per
 //!   attempt ([`Osn::take_log_line`]).
@@ -551,6 +553,16 @@ enum Link {
     Refused(u16),
 }
 
+/// A score request, as a call record is checked against it: when it was made, its band and mode,
+/// and the base calls it named.
+#[derive(Debug, Clone, PartialEq)]
+struct Asked {
+    at: u64,
+    band: String,
+    mode: &'static str,
+    calls: Vec<String>,
+}
+
 /// Everything the client holds. Behind [`OsnShared`].
 pub struct Osn {
     app: String,
@@ -563,14 +575,13 @@ pub struct Osn {
     /// Scores held, by base call and band.
     held: HashMap<(String, String), Held>,
     attribution: String,
-    /// When each successful score request was made, oldest first: the public guide counts a
-    /// reply from then, not from when it arrived.
-    replies: VecDeque<u64>,
+    /// Each successful score request, oldest first: when it was made (the public guide counts a
+    /// reply from then, not from when it arrived), its band and mode, and the stations it named.
+    replies: VecDeque<Asked>,
     backoff: Backoff,
     next_score_at: u64,
-    /// When the score request in flight was made, its band, and the base calls it asked about:
-    /// only those are taken from its reply.
-    score_in_flight: Option<(u64, String, Vec<String>)>,
+    /// The score request in flight: only the base calls it asked about are taken from its reply.
+    score_in_flight: Option<Asked>,
     /// When the last score request was made, its band and mode, and the base calls it named.
     last_asked: Option<(u64, String, &'static str, Vec<String>)>,
     /// The station (base call) just selected for calling, owed an early score request.
@@ -588,7 +599,8 @@ pub struct Osn {
     /// taken for any other reason): neither is sent again until the details change.
     station_sent: Option<String>,
     station_failed: Option<String>,
-    /// The station details being posted.
+    /// The station details being posted. Switching the trial off does not clear this: the post
+    /// runs on another thread, and its reply must still set a 429's hold.
     station_in_flight: Option<String>,
     next_station_at: u64,
     link: Link,
@@ -686,7 +698,6 @@ impl Osn {
             self.next_upload_at = 0;
             self.station_sent = None;
             self.station_failed = None;
-            self.station_in_flight = None;
             self.next_station_at = 0;
             self.set_link(Link::Idle, String::new());
         }
@@ -851,7 +862,12 @@ impl Osn {
             self.asked_early.insert(early);
         }
         self.last_asked = Some((now, band.clone(), mode, asked.clone()));
-        self.score_in_flight = Some((now, band, asked));
+        self.score_in_flight = Some(Asked {
+            at: now,
+            band,
+            mode,
+            calls: asked,
+        });
         // Provisional, so nothing asks again while this one is out; the reply resets it.
         self.next_score_at = now + self.backoff.delay();
         Some(ScoreRequest { body })
@@ -928,7 +944,7 @@ impl Osn {
     /// after the feature was switched off is dropped unread, except that a 429 still holds score
     /// requests until its `Retry-After` has passed.
     pub fn score_done(&mut self, now: u64, result: Result<Reply, String>) {
-        let Some((made, band, asked)) = self.score_in_flight.take() else {
+        let Some(made) = self.score_in_flight.take() else {
             return;
         };
         self.score_held_until = self
@@ -943,7 +959,7 @@ impl Osn {
         };
         let wait = match (parsed, result) {
             (Some(reply), _) => {
-                self.apply(now, &band, &asked, reply);
+                self.apply(now, &made.band, &made.calls, reply);
                 self.backoff.ok();
                 self.replies.push_back(made);
                 self.set_link(Link::Ok, format!("Scores received {}", hhmm(now)));
@@ -1018,6 +1034,10 @@ impl Osn {
     /// the library serialised it. A record is kept only while taking part, only (for a call)
     /// with a score reply in the [`FRESH_REPLY_S`] seconds before its `t`. There is no cap on how
     /// many. A record not kept is gone: nothing is stored for later.
+    ///
+    /// The fresh reply must be to a request on the call's band and mode that named the station
+    /// called: the public guide's pairing rule ("That request must be for the same band and mode,
+    /// and name the station called"), so no record goes that the server could not pair.
     pub fn tick(&mut self, now: u64) -> Vec<String> {
         self.held.retain(|_, h| now < h.until);
         self.heard
@@ -1025,7 +1045,7 @@ impl Osn {
         while self
             .replies
             .front()
-            .is_some_and(|r| now.saturating_sub(*r) > REPLY_MEMORY_S)
+            .is_some_and(|r| now.saturating_sub(r.at) > REPLY_MEMORY_S)
         {
             self.replies.pop_front();
         }
@@ -1045,10 +1065,16 @@ impl Osn {
             return false;
         }
         match record {
-            Record::Call(c) => self
-                .replies
-                .iter()
-                .any(|r| *r <= c.t && c.t - r <= FRESH_REPLY_S),
+            Record::Call(c) => {
+                let dx = base_call(&c.dx);
+                self.replies.iter().any(|r| {
+                    r.at <= c.t
+                        && c.t - r.at <= FRESH_REPLY_S
+                        && r.band == c.band
+                        && r.mode == c.mode
+                        && r.calls.contains(&dx)
+                })
+            }
             // A band change asks no score on that band beforehand: exempt.
             Record::Qsy(_) => true,
         }
@@ -1148,8 +1174,9 @@ impl Osn {
     /// Anything else is not tried again on a timer either (the public guide's Task E), only once
     /// the details change: refused as malformed, said once; no reply, 429 or 5xx, quietly, since
     /// the score requests already say whether the server is there. A 429 also holds the next
-    /// post until its `Retry-After` has passed, even if the trial was switched off meanwhile. A
-    /// reply after switching off is otherwise dropped.
+    /// post until its `Retry-After` has passed, even if the trial was switched off meanwhile,
+    /// while this post was in flight included ([`Osn::configure`] leaves it in flight). A reply
+    /// that lands while switched off is otherwise dropped.
     pub fn station_done(&mut self, now: u64, result: Result<Reply, String>) {
         let Some(body) = self.station_in_flight.take() else {
             return;
@@ -2382,6 +2409,8 @@ pub(crate) mod tests {
         });
         assert_eq!(o.station_request(5299), None, "five minutes since the last");
         assert!(o.station_request(5300).is_some());
+        // The worker always takes the reply of a post it made (a switch-off leaves it in flight).
+        o.station_done(5300, status(204));
         // Not taking part: never.
         {
             let mut o = Osn::new("1.2.3");
@@ -3057,7 +3086,7 @@ pub(crate) mod tests {
             "CONTROL: the minute's request alone does not"
         );
         assert_eq!(
-            o.replies.iter().copied().collect::<Vec<_>>(),
+            o.replies.iter().map(|r| r.at).collect::<Vec<_>>(),
             [1000, 1030],
             "each reply counts from when its request was made"
         );
@@ -3335,6 +3364,112 @@ pub(crate) mod tests {
                 ..ctx(true, false)
             });
             assert!(o.station_request(100_000).is_some(), "{failure:?}: changed");
+        }
+    }
+
+    // ---- a call record is kept only with a request that named the station on its band and mode ----
+
+    /// A successful score request at `now` on `band` in `mode`, naming `calls` (decoded there just
+    /// before), on a client taking part.
+    fn asked_about(now: u64, band: &str, mode: &str, calls: &[&str]) -> Osn {
+        let mut o = Osn::new("1.2.3");
+        o.configure(Context {
+            band: Some(band.into()),
+            mode: mode.into(),
+            ..ctx(true, false)
+        });
+        for c in calls {
+            o.on_decoded(now, &format!("CQ {c} FN42"), -10, band, mode);
+        }
+        let v = body(&mut o, now);
+        for c in calls {
+            assert!(v["targets"].to_string().contains(c), "{c} asked about");
+        }
+        o.score_done(now, ok(REPLY));
+        o
+    }
+
+    /// Two overs to `dx` from `t` on `band` in `mode`, logged, settled at `t + 100`.
+    fn a_call_to(o: &mut Osn, t: u64, dx: &str, band: &str, mode: &str) -> Vec<String> {
+        o.on_keyed(t, &format!("{dx} W9XYZ EN52"), band, mode);
+        o.on_keyed(t + 30, &format!("{dx} W9XYZ R-12"), band, mode);
+        o.on_logged(t + 90, dx, band, mode);
+        o.tick(t + 100)
+    }
+
+    /// The guide: "the 180-second rule counts from the score request to the first transmission.
+    /// That request must be for the same band and mode, and name the station called." A record no
+    /// such request backs is dropped; the server could not pair it.
+    #[test]
+    fn a_call_record_needs_a_request_on_its_band_and_mode_that_named_the_station() {
+        let mut o = asked_about(1000, "20m", "FT8", &["K1ABC"]);
+        assert!(
+            a_call_to(&mut o, 1100, "DL1AAA", "20m", "FT8").is_empty(),
+            "the request did not name DL1AAA"
+        );
+        let mut o = asked_about(1000, "40m", "FT8", &["DL1AAA"]);
+        assert!(
+            a_call_to(&mut o, 1100, "DL1AAA", "20m", "FT8").is_empty(),
+            "the request was on 40m"
+        );
+        let mut o = asked_about(1000, "20m", "FT4", &["DL1AAA"]);
+        assert!(
+            a_call_to(&mut o, 1100, "DL1AAA", "20m", "FT8").is_empty(),
+            "the request was for FT4"
+        );
+        // CONTROL: the same request on the call's band and mode, naming it.
+        let mut o = asked_about(1000, "20m", "FT8", &["K1ABC", "DL1AAA"]);
+        assert_eq!(a_call_to(&mut o, 1100, "DL1AAA", "20m", "FT8").len(), 1);
+        // A portable call is the same station as its base call.
+        let mut o = asked_about(1000, "20m", "FT8", &["DL1AAA"]);
+        assert_eq!(a_call_to(&mut o, 1100, "DL1AAA/P", "20m", "FT8").len(), 1);
+    }
+
+    /// The early request dropped inside the 20 s gap: the first over to DL1AAA has only the
+    /// minute's request behind it, which did not name it, so its record is not kept; with the
+    /// early request made (20 s after), it is.
+    #[test]
+    fn a_call_backed_only_by_a_request_that_did_not_name_it_is_not_kept() {
+        let mut o = asked_then_heard_dl1aaa();
+        select(&mut o, "DL1AAA");
+        assert_eq!(o.score_request(1019), None, "inside the 20 s gap");
+        assert!(a_call_to(&mut o, 1030, "DL1AAA", "20m", "FT8").is_empty());
+        // CONTROL: the early request at 1020 named it.
+        let mut o = asked_then_heard_dl1aaa();
+        select(&mut o, "DL1AAA");
+        assert!(names(&mut o, 1020, "DL1AAA"));
+        o.score_done(1021, ok(REPLY));
+        assert_eq!(a_call_to(&mut o, 1030, "DL1AAA", "20m", "FT8").len(), 1);
+    }
+
+    /// Rule 7 for station details when the trial is switched off (or a contest starts) while a
+    /// post is in flight: the post runs on the upload thread and the switch-off on the records
+    /// thread, so the 429 can land after the switch-off. Its `Retry-After` still holds.
+    #[test]
+    fn a_station_posts_429_holds_when_the_trial_goes_off_while_it_is_in_flight() {
+        let contest = effective(|s| s.fd_active = true, false);
+        for off in [Switches::default(), contest] {
+            let mut o = describing(yagi());
+            o.station_request(1000).unwrap();
+            o.configure(Context {
+                switches: off,
+                station: yagi(),
+                ..ctx(true, false)
+            });
+            o.station_done(
+                1000,
+                Ok(Reply {
+                    status: 429,
+                    retry_after: Some(1800),
+                    ..Default::default()
+                }),
+            );
+            o.configure(Context {
+                station: yagi(),
+                ..ctx(true, false)
+            });
+            assert_eq!(o.station_request(2799), None, "{off:?}");
+            assert!(o.station_request(2800).is_some(), "{off:?}");
         }
     }
 }
