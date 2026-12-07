@@ -294,7 +294,9 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
   // follow, keep no such switch.
   const [followBand, setFollowBand] = useSessionState('nexus.spots.followBand', true, pane?.band != null ? host : null)
   const [sort, setSort] = useSessionState<{ key: SortKey; dir: 'asc' | 'desc' }>('nexus.spots.sort', { key: 'age', dir: 'asc' }, host)
-  const [filtersOpen, setFiltersOpen] = useSessionState('nexus.spots.filtersOpen', false, host)
+  // The filter bar: null until the operator presses Filter, then whatever they chose (#628). Until then the
+  // view opens it for an active filter (below), so a filter hiding rows is on screen at launch.
+  const [filtersOpen, setFiltersOpen] = useSessionState<boolean | null>('nexus.spots.filtersOpen', null, host)
   // Freeform search over the firehose: space-separated terms AND together, each term
   // matching ANY field (call/entity/spotter/mode/band/frequency) — so "w1 20m cw"
   // narrows to W1-calls spotted on 20 m CW.
@@ -416,6 +418,11 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
     states.length > 0 ||
     spotterConts.length > 0 ||
     spotterEntities.length > 0
+  // A pane opens its bar on the funnel only (SpotsPane); the view also opens it for an active filter, so what
+  // hides rows is on screen by default. Only by default: once Filter is pressed it opens and closes the bar as
+  // its label says. It used to stay open whenever a filter was on, and Hide worked starts on, so out of the box
+  // the button did nothing (#628).
+  const barOpen = filtersOpen ?? (!pane && hasActiveFilters)
 
   // The Needed board's alerts by call, for the rescue in `neededHere`.
   const needsByCall = useMemo(() => alertsByCall(needAlerts ?? []), [needAlerts])
@@ -561,10 +568,10 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
       {!compact && searchBox}
       <button
         type="button"
-        className={`np-filter-toggle${filtersOpen || hasActiveFilters ? ' active' : ''}`}
-        onClick={() => setFiltersOpen((v) => !v)}
+        className={`np-filter-toggle${barOpen || hasActiveFilters ? ' active' : ''}`}
+        onClick={() => setFiltersOpen(!barOpen)}
         title={t('spots.filter.toggle.title')}
-        aria-expanded={filtersOpen}
+        aria-expanded={barOpen}
       >
         <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
           <path d="M1 2.5A.5.5 0 0 1 1.5 2h13a.5.5 0 0 1 .354.854L10 8.707V14.5a.5.5 0 0 1-.724.447l-4-2A.5.5 0 0 1 5 12.5V8.707L1.146 2.854A.5.5 0 0 1 1 2.5z" />
@@ -596,9 +603,8 @@ function SpotsPanelView({ spots, bandPlan, selectedCall, onSelect, onWork, onPop
     <Root data-form={compact ? 'compact' : undefined} className={pane ? 'np-board' : section ? 'panel needed-panel spots-panel section-lead np-section' : 'layout single needed-panel spots-panel'}>
       {pane?.compact && pane.headHost ? createPortal(headEl, pane.headHost) : headEl}
 
-      {/* A pane opens its bar on the funnel only (SpotsPane); the view also opens it for an
-          active filter, so what hides rows is on screen by default. */}
-      {(filtersOpen || (!pane && hasActiveFilters)) && (
+      {/* `barOpen`: the funnel's choice, else (on the view) open for an active filter. */}
+      {barOpen && (
         <div className="np-filters" role="group" aria-label={t('spots.filters.aria')}>
           {compact && searchBox}
           {compact && spotMe && <SpotsSpotMe {...spotMe} />}
