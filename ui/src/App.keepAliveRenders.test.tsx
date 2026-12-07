@@ -271,6 +271,33 @@ describe('a snapshot poll renders only what it changed', () => {
     expect(snapOf('js8').radio.nextSlotMs).toBe(300)
   })
 
+  it('while transmitting on Phone, a poll where only the TX meters moved wakes no hidden cockpit; Phone gets each reading', async () => {
+    await mount('phone')
+    const tx = (poW: number, swr: number, alc: number, compDb: number) =>
+      poll((s) => {
+        s.radio.transmitting = true
+        s.radio.txPoW = poW
+        s.radio.txSwr = swr
+        s.radio.txAlc = alc
+        s.radio.txCompDb = compDb
+      })
+    // Keying is a real change: every hidden cockpit renders it, the first meter readings with it.
+    await send(tx(10, 1.1, 0.1, 2))
+    zero()
+    renders.phone = 0
+    // Then the radio's meter poll, every poll of the over: nothing else moves.
+    await send(tx(48, 1.3, 0.4, 6))
+    await send(tx(95, 1.5, 0.7, 9))
+    for (const c of COCKPITS) expect(renders[c], c).toBe(0)
+    // The screen on show renders every one, with the reading as polled.
+    expect(renders.phone).toBe(2)
+    expect(snapOf('phone').radio).toMatchObject({ txPoW: 95, txSwr: 1.5, txAlc: 0.7, txCompDb: 9 })
+    // Unkeying is a real change again: each hidden cockpit renders, and is handed the latest readings.
+    await send(poll())
+    for (const c of COCKPITS) expect(renders[c], c).toBe(1)
+    expect(snapOf('operate').radio.transmitting).toBe(false)
+  })
+
   it('on another screen every cockpit is hidden, and each follows its own data', async () => {
     await mount('logbook')
     zero()

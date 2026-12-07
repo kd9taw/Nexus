@@ -40,8 +40,18 @@ describe('keepAlivePropsEqual', () => {
     expect(keepAlivePropsEqual(el(r1), { active: false, txStrip: createElement('span', { radio: r1 }) })).toBe(false)
   })
 
-  it('hidden: the fields it ignores are exactly the four per-poll meter fields', () => {
-    expect([...LIVE_FIELDS].sort()).toEqual(['clockAgeSecs', 'nextSlotMs', 'rxLevel', 'smeterDb'])
+  it('hidden: TX meter readings that moved while transmitting are no change; keying and unkeying are', () => {
+    const keyed = () => ({ ...snap(), radio: { ...snap().radio, transmitting: true, txPoW: 10, txSwr: 1.1, txAlc: 0.2, txCompDb: 3 } })
+    const moved = keyed()
+    Object.assign(moved.radio, { txPoW: 95, txSwr: 1.6, txAlc: 0.8, txCompDb: 11 })
+    expect(keepAlivePropsEqual(props(false, keyed()), props(false, moved))).toBe(true)
+    // Keying adds the meters and flips `transmitting`; unkeying takes them away: both are changes.
+    expect(keepAlivePropsEqual(props(false), props(false, keyed()))).toBe(false)
+    expect(keepAlivePropsEqual(props(false, keyed()), props(false))).toBe(false)
+  })
+
+  it('hidden: the fields it ignores are exactly the per-poll meter fields, receive and transmit', () => {
+    expect([...LIVE_FIELDS].sort()).toEqual(['clockAgeSecs', 'nextSlotMs', 'rxLevel', 'smeterDb', 'txAlc', 'txCompDb', 'txPoW', 'txSwr'])
     // Every other radio field a poll can carry is a change, the slot and the dial among them.
     for (const k of ['slot', 'dialMhz', 'txEnabled', 'transmitting', 'rxOffsetHz']) {
       const a = { active: false, radio: { [k]: 1 } }
