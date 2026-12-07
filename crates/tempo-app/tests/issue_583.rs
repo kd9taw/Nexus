@@ -22,6 +22,16 @@ fn station(preset: JtdxPreset) -> Engine {
     e
 }
 
+/// One full pass the key waited behind (dispatched at the period boundary) that took `took`.
+fn deferred_pass(e: &mut Engine, slot: u64, took: Duration) {
+    let frame = vec![0.0f32; e.active_capture_samples()];
+    let job = e
+        .build_decode_job(frame, slot, DecodePass::Boundary)
+        .deferred();
+    let result = run_decode_job(job).with_jtdx_took(took);
+    let _ = e.apply_decode_result(result);
+}
+
 /// One full pass that took `took`; the threads it ran on, as the decode readout shows them.
 fn full_pass(e: &mut Engine, slot: u64, took: Duration) -> u32 {
     let frame = vec![0.0f32; e.active_capture_samples()];
@@ -34,8 +44,15 @@ fn full_pass(e: &mut Engine, slot: u64, took: Duration) -> u32 {
 #[test]
 fn rv583_one_late_pass_then_an_hour_on_time_returns_to_the_chosen_preset() {
     let mut e = station(JtdxPreset::Ludicrous);
-    full_pass(&mut e, 1, Duration::from_millis(3_000));
-    for slot in 2..242 {
+    // The first pass after a start is the grace (below); the late pass is the one after it.
+    full_pass(&mut e, 1, Duration::from_millis(400));
+    full_pass(&mut e, 2, Duration::from_millis(3_000));
+    assert_eq!(
+        e.jtdx_preset_running(),
+        JtdxPreset::Keen,
+        "the late pass stepped"
+    );
+    for slot in 3..243 {
         full_pass(&mut e, slot, Duration::from_millis(400));
     }
     assert_eq!(
@@ -84,4 +101,108 @@ fn rv583_a_chosen_preset_keeps_its_threads_through_on_time_passes() {
             );
         }
     }
+}
+
+const LATE: Duration = Duration::from_millis(3_000);
+const ON_TIME: Duration = Duration::from_millis(400);
+
+/// The first counted pass after a start, a band or mode change or a preset picked again is late
+/// on a cold decoder and is not counted; the late pass after it steps down as before.
+fn first_late_pass_is_forgiven(e: &mut Engine, slot: u64, chosen: JtdxPreset, then: JtdxPreset) {
+    full_pass(e, slot, LATE);
+    assert_eq!(
+        e.jtdx_preset_running(),
+        chosen,
+        "the first pass stepped the preset down"
+    );
+    assert!(
+        e.snapshot().ft8_step_down.is_none(),
+        "nothing is told about a pass not counted"
+    );
+    full_pass(e, slot + 1, LATE);
+    assert_eq!(
+        e.jtdx_preset_running(),
+        then,
+        "the next late pass steps down"
+    );
+}
+
+#[test]
+fn rv583_a_late_first_pass_after_a_start_keeps_the_chosen_preset() {
+    let mut e = station(JtdxPreset::Ludicrous);
+    first_late_pass_is_forgiven(&mut e, 1, JtdxPreset::Ludicrous, JtdxPreset::Keen);
+}
+
+#[test]
+fn rv583_a_late_first_pass_after_a_band_change_keeps_the_preset() {
+    let mut e = station(JtdxPreset::Ludicrous);
+    for slot in 1..=4 {
+        full_pass(&mut e, slot, ON_TIME);
+    }
+    e.set_frequency(7.074, "40m", "USB");
+    first_late_pass_is_forgiven(&mut e, 5, JtdxPreset::Ludicrous, JtdxPreset::Keen);
+}
+
+#[test]
+fn rv583_a_late_first_pass_after_a_mode_change_keeps_the_preset() {
+    let mut e = station(JtdxPreset::Ludicrous);
+    for slot in 1..=4 {
+        full_pass(&mut e, slot, ON_TIME);
+    }
+    e.set_tier(Tier::Ft4);
+    e.set_tier(Tier::Ft8);
+    first_late_pass_is_forgiven(&mut e, 5, JtdxPreset::Ludicrous, JtdxPreset::Keen);
+}
+
+#[test]
+fn rv583_a_late_first_pass_after_a_preset_is_picked_again_keeps_it() {
+    let mut e = station(JtdxPreset::Ludicrous);
+    full_pass(&mut e, 1, ON_TIME);
+    full_pass(&mut e, 2, LATE);
+    assert_eq!(e.jtdx_preset_running(), JtdxPreset::Keen);
+    for preset in [JtdxPreset::Keen, JtdxPreset::Ludicrous] {
+        let mut st = e.settings().clone();
+        st.jtdx_preset = preset;
+        e.apply_settings(st);
+    }
+    first_late_pass_is_forgiven(&mut e, 3, JtdxPreset::Ludicrous, JtdxPreset::Keen);
+}
+
+#[test]
+fn rv583_a_late_first_pass_on_easy_raises_no_running_late_notice() {
+    // Easy is the floor, so a late pass there steps nothing and is said instead; the first pass
+    // after a start or a band change is not counted when late, so nothing is said about it.
+    let mut e = station(JtdxPreset::Easy);
+    full_pass(&mut e, 1, LATE);
+    assert!(
+        e.snapshot().ft8_step_down.is_none(),
+        "a late first pass after a start on Easy was said"
+    );
+    full_pass(&mut e, 2, ON_TIME);
+    e.set_frequency(7.074, "40m", "USB");
+    full_pass(&mut e, 3, LATE);
+    assert!(
+        e.snapshot().ft8_step_down.is_none(),
+        "a late first pass after a band change on Easy was said"
+    );
+    full_pass(&mut e, 4, LATE);
+    let said = e.snapshot().ft8_step_down;
+    assert!(
+        matches!(&said, Some(sd) if sd.to.is_none()),
+        "the next late pass on Easy is said as before: {said:?}"
+    );
+}
+
+#[test]
+fn rv583_a_deferred_late_pass_on_easy_is_still_said() {
+    // The grace forgives only the first pass after a start or a change; a late pass the key
+    // waited behind is said on Easy as it was before it.
+    let mut e = station(JtdxPreset::Easy);
+    full_pass(&mut e, 1, ON_TIME);
+    deferred_pass(&mut e, 2, LATE);
+    let said = e.snapshot().ft8_step_down;
+    assert!(
+        matches!(&said, Some(sd) if sd.to.is_none()),
+        "a deferred late pass on Easy was not said: {said:?}"
+    );
 }

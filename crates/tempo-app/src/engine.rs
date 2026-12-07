@@ -4719,6 +4719,9 @@ pub struct Engine {
     /// for the screen; under Custom it also says which preset runs
     /// ([`Engine::jtdx_preset_running`]).
     ft8_step_down: Option<crate::dto::Ft8StepDown>,
+    /// The CPU guard's next pass under Custom is the first since a start, a band, mode or radio
+    /// change or a preset picked: late, it is not counted ([`Engine::ft8_cpu_guard`], #583).
+    ft8_guard_grace: bool,
     /// The controller under Easy, Keen or Ludicrous ([`Engine::adaptive_step`]); `None` until a
     /// pass of the chosen preset is folded, and again when the operator picks a preset.
     adaptive: Option<AdaptiveCtl>,
@@ -8297,6 +8300,7 @@ impl Engine {
             route_target: None,
             auto_radio_switch: None,
             ft8_step_down: None,
+            ft8_guard_grace: true,
             adaptive: None,
             decode_load: crate::decode_load::LoadTracker::default(),
             dx_box: (String::new(), String::new()),
@@ -8889,6 +8893,7 @@ impl Engine {
         // the controller (`adaptive_step`).
         if s.jtdx_preset != self.settings.jtdx_preset {
             self.ft8_step_down = None;
+            self.ft8_guard_grace = true;
             self.adaptive = None;
         }
         // The station's call before the save ([`Self::note_call_saved`], at the end).
@@ -22569,6 +22574,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if let Some(a) = self.adaptive.as_mut() {
             a.state.context_changed();
         }
+        self.ft8_guard_grace = true;
         // The over owed to a partner the run has already left (#170, #153) is owed on THIS
         // band, in THIS mode. Slot indices from the old context are meaningless for its
         // deadline, and answering a station worked before the switch on the tier or band we
@@ -36709,6 +36715,7 @@ contact yourself."
             return;
         }
         let before = (ctl.state.rung, ctl.state.threads);
+        let counted_before = ctl.state.pass;
         let budget = JTDX_FULL_PASS_BUDGET;
         let obs = Observation {
             rung: Some(ran.rung),
@@ -36720,6 +36727,10 @@ contact yourself."
         };
         let reason = crate::adaptive::step(&mut ctl.state, &obs, &limits);
         let after = (ctl.state.rung, ctl.state.threads);
+        // The first pass after a start or a change, late, is not counted by the controller and is
+        // not told about either, on Easy as on the rungs above it (#583). A deferred pass is not
+        // counted either, but a late one on Easy is said as before.
+        let forgiven = !deferred && ctl.state.pass == counted_before;
         let ms = |d: std::time::Duration| d.as_millis().min(u128::from(u32::MAX)) as u32;
         if after != before {
             tempo_core::applog::info(
@@ -36738,7 +36749,7 @@ contact yourself."
         }
         let to = if after.0 < before.0 {
             Some(rung_preset(after.0))
-        } else if before.0 == Rung::Easy && took > budget {
+        } else if !forgiven && before.0 == Rung::Easy && took > budget {
             None
         } else {
             return;
@@ -36765,9 +36776,23 @@ contact yourself."
     /// the session or until the operator picks a preset, and says so (`ft8_step_down`). Easy is
     /// the floor: a late Easy pass is said once, and the decoder stays on Easy; it never switches
     /// to the standard decoder by itself. Only a pass of the preset now running counts, so two
-    /// late results in flight step down once.
-    fn ft8_cpu_guard(&mut self, took: std::time::Duration, ran: crate::settings::JtdxPreset) {
-        if took <= JTDX_FULL_PASS_BUDGET || ran != self.jtdx_preset_running() {
+    /// late results in flight step down once. The first such pass since a start, a band, mode or
+    /// radio change or a preset picked is not counted when late, as under the controller
+    /// ([`crate::adaptive`]); a pass the key waited behind does not use that grace up (#583).
+    fn ft8_cpu_guard(
+        &mut self,
+        took: std::time::Duration,
+        ran: crate::settings::JtdxPreset,
+        deferred: bool,
+    ) {
+        if ran != self.jtdx_preset_running() {
+            return;
+        }
+        let grace = self.ft8_guard_grace;
+        if !deferred {
+            self.ft8_guard_grace = false;
+        }
+        if took <= JTDX_FULL_PASS_BUDGET || grace {
             return;
         }
         let chosen = self.settings.jtdx_preset;
@@ -37087,7 +37112,7 @@ contact yourself."
             let deferred = result.measured.is_some_and(|m| m.spec.deferred);
             match ran.adaptive {
                 Some((chosen, plan)) => self.adaptive_step(took, chosen, plan, deferred),
-                None => self.ft8_cpu_guard(took, ran.preset),
+                None => self.ft8_cpu_guard(took, ran.preset, deferred),
             }
         }
         // The readout records every measured pass, a stale one too, for the same reason.

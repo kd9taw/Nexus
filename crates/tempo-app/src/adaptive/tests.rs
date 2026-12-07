@@ -1948,6 +1948,7 @@ fn under_a_chosen_preset_a_pass_inside_the_budget_holds() {
 fn under_a_chosen_preset_a_late_pass_steps_down_one_preset_and_easy_is_the_floor() {
     let l = chosen(Rung::Ludicrous);
     let mut st = AdaptiveState::starting_on(&l);
+    timed(&mut st, &l, 1_000.0); // the first pass, on time (#583: a late one is not counted)
     assert_eq!(timed(&mut st, &l, 3_000.0), Some(Reason::CutShort));
     assert_eq!(st.rung, Rung::Keen, "one preset, as the guard stepped");
     timed(&mut st, &l, 3_000.0);
@@ -1962,6 +1963,7 @@ fn under_a_chosen_preset_a_late_pass_steps_down_one_preset_and_easy_is_the_floor
 fn under_a_chosen_preset_on_time_passes_climb_back_over_the_presets_alone_to_the_choice() {
     let l = chosen(Rung::Ludicrous);
     let mut st = AdaptiveState::starting_on(&l);
+    timed(&mut st, &l, 1_000.0);
     timed(&mut st, &l, 3_000.0);
     timed(&mut st, &l, 3_000.0);
     assert_eq!(st.rung, Rung::Easy);
@@ -1987,6 +1989,7 @@ fn under_a_chosen_preset_on_time_passes_climb_back_over_the_presets_alone_to_the
 fn under_a_chosen_preset_a_strained_screen_keeps_ludicrous_closed() {
     let l = chosen(Rung::Ludicrous);
     let mut st = AdaptiveState::starting_on(&l);
+    timed(&mut st, &l, 1_000.0);
     timed(&mut st, &l, 3_000.0);
     assert_eq!(st.rung, Rung::Keen);
     for _ in 0..240 {
@@ -2002,4 +2005,135 @@ fn under_a_chosen_preset_a_strained_screen_keeps_ludicrous_closed() {
         step(&mut st, &obs, &l);
         assert_eq!(st.rung, Rung::Keen);
     }
+}
+
+// #583, the first pass: a decoder that has just started, or a band, mode or radio change, or a
+// preset just picked, often runs its first counted pass cold (threads spun up, plans built, the
+// retune's transient in the capture). That one pass is not counted when it is late.
+
+/// The passes until the settled rung is `to`, at most `max`.
+fn passes_until(st: &mut AdaptiveState, l: &Limits, took_ms: f64, to: Rung, max: u32) -> u32 {
+    for n in 1..=max {
+        timed(st, l, took_ms);
+        if st.rung == to {
+            return n;
+        }
+    }
+    u32::MAX
+}
+
+#[test]
+fn issue_583_the_first_pass_after_a_start_is_not_counted_when_late() {
+    let l = chosen(Rung::Ludicrous);
+    let mut st = AdaptiveState::starting_on(&l);
+    // A deferred pass is never counted, so it does not use the first pass's grace up.
+    let deferred = Observation {
+        rung: Some(Rung::Easy),
+        threads: 1,
+        took_ms: 3_000.0,
+        budget_ms: BUDGET,
+        deferred: true,
+        ..Observation::default()
+    };
+    assert_eq!(step(&mut st, &deferred, &l), None);
+    assert_eq!(timed(&mut st, &l, 3_000.0), None, "the first counted pass");
+    assert_eq!(st.rung, Rung::Ludicrous);
+    assert_eq!(timed(&mut st, &l, 3_000.0), Some(Reason::CutShort));
+    assert_eq!(st.rung, Rung::Keen, "the next late pass steps down");
+}
+
+#[test]
+fn issue_583_an_on_time_first_pass_uses_the_grace_up() {
+    let l = chosen(Rung::Ludicrous);
+    let mut st = AdaptiveState::starting_on(&l);
+    timed(&mut st, &l, 1_000.0);
+    timed(&mut st, &l, 3_000.0);
+    assert_eq!(st.rung, Rung::Keen);
+}
+
+#[test]
+fn issue_583_the_first_pass_after_a_band_mode_or_radio_change_is_not_counted_when_late() {
+    let l = chosen(Rung::Ludicrous);
+    let mut st = AdaptiveState::starting_on(&l);
+    for _ in 0..10 {
+        timed(&mut st, &l, 1_000.0);
+    }
+    st.context_changed();
+    assert_eq!(timed(&mut st, &l, 3_000.0), None);
+    assert_eq!(st.rung, Rung::Ludicrous, "the first pass after the change");
+    timed(&mut st, &l, 3_000.0);
+    assert_eq!(st.rung, Rung::Keen, "the next late pass steps down");
+    // And again at Keen: a change gives the next first pass the same grace.
+    st.context_changed();
+    timed(&mut st, &l, 3_000.0);
+    assert_eq!(st.rung, Rung::Keen);
+    timed(&mut st, &l, 3_000.0);
+    assert_eq!(st.rung, Rung::Easy);
+}
+
+#[test]
+fn issue_583_leaving_the_starting_preset_early_does_not_hold_it() {
+    let l = chosen(Rung::Ludicrous);
+    let mut st = AdaptiveState::starting_on(&l);
+    timed(&mut st, &l, 1_000.0);
+    timed(&mut st, &l, 3_000.0);
+    assert_eq!(st.rung, Rung::Keen);
+    assert!(!st.on_hold(Rung::Ludicrous), "no 40-pass hold");
+    let n = passes_until(&mut st, &l, 300.0, Rung::Ludicrous, 200);
+    assert!(
+        n <= 10,
+        "back after the normal on-time run, took {n} passes"
+    );
+}
+
+#[test]
+fn issue_583_leaving_the_starting_preset_late_in_the_session_does_not_hold_it() {
+    let l = chosen(Rung::Ludicrous);
+    let mut st = AdaptiveState::starting_on(&l);
+    for _ in 0..30 {
+        timed(&mut st, &l, 1_000.0);
+    }
+    timed(&mut st, &l, 3_000.0);
+    assert_eq!(st.rung, Rung::Keen);
+    assert!(!st.on_hold(Rung::Ludicrous), "no 40-pass hold");
+    let n = passes_until(&mut st, &l, 300.0, Rung::Ludicrous, 200);
+    assert!(
+        n <= 10,
+        "back after the normal on-time run, took {n} passes"
+    );
+}
+
+#[test]
+fn issue_583_a_ludicrous_climbed_back_to_is_held_as_before() {
+    // The exemption is the starting preset's alone: a Ludicrous reached again by stepping up and
+    // left at once is held, as before.
+    let l = chosen(Rung::Ludicrous);
+    let mut st = AdaptiveState::starting_on(&l);
+    timed(&mut st, &l, 1_000.0);
+    timed(&mut st, &l, 3_000.0);
+    passes_until(&mut st, &l, 300.0, Rung::Ludicrous, 200);
+    assert_eq!(st.rung, Rung::Ludicrous);
+    timed(&mut st, &l, 3_000.0);
+    assert_eq!(st.rung, Rung::Keen);
+    assert!(st.on_hold(Rung::Ludicrous), "a bounce is held");
+}
+
+#[test]
+fn issue_583_the_fail_safe_still_fires_on_three_late_passes_after_the_grace() {
+    let l = chosen(Rung::Ludicrous);
+    let mut st = AdaptiveState::starting_on(&l);
+    // Passes already in flight on Ludicrous, all late: the first is the grace; three more past
+    // the deadline above Easy fall back to Easy on one thread.
+    let late = Observation {
+        rung: Some(Rung::Ludicrous),
+        threads: 7,
+        took_ms: 3_000.0,
+        budget_ms: BUDGET,
+        ..Observation::default()
+    };
+    assert_eq!(step(&mut st, &late, &l), None, "the grace");
+    assert_ne!(step(&mut st, &late, &l), Some(Reason::FellBackToEasy));
+    assert_ne!(step(&mut st, &late, &l), Some(Reason::FellBackToEasy));
+    assert_eq!(step(&mut st, &late, &l), Some(Reason::FellBackToEasy));
+    assert_eq!((st.rung, st.threads), (Rung::Easy, 1));
 }
