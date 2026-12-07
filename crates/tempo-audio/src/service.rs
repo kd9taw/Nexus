@@ -6018,6 +6018,13 @@ struct RadioLoop {
     /// construction until the final flip lands, which makes every call a no-op — the
     /// latch machinery ships inert first, per the plan.
     rig_asserted: bool,
+    /// `last_mode` was taken from a move made AT THE RADIO, not written by Nexus
+    /// ([`Self::observe_dial_moved_at_the_radio`]), so it is only what Nexus expects, not what the
+    /// radio is known to be in. While `true`, [`Self::ensure_commanded`] writes the mode before the
+    /// next key exactly as it does after a launch: a knob move sends nothing while receiving, but
+    /// every transmission Nexus starts first sets the mode that over needs (the 60 m USB-only
+    /// rule and the soundcard CW keyer's DATA submode included). Cleared by any mode Nexus writes.
+    mode_adopted_unwritten: bool,
     /// This tick's effective dial/mode policy (stashed where step derives them, read by
     /// `ensure_commanded` at the key sites, which sit in narrower scopes).
     cur_dial: u64,
@@ -6801,6 +6808,7 @@ impl RadioLoop {
             boundary_keyed: None,
             js8_lead: js8_lead::Js8Lead::default(),
             rig_asserted: false, // read-only launch: nothing asserted until a real command
+            mode_adopted_unwritten: false,
             cur_dial: 0,
             cur_md: String::new(),
             cur_section_cw: false,
@@ -7040,14 +7048,16 @@ impl RadioLoop {
     ///
     /// Only when nothing was owed already (`md` before the read equals `last_mode`): a mode still
     /// waiting to go (just asked for, retrying, after a radio switch's reset) keeps going. Nothing
-    /// is credited to `rig_asserted`, because nothing was written: the one-shot assert before a
-    /// key ([`Self::ensure_commanded`]) is exactly as it was.
+    /// is credited to `rig_asserted`, because nothing was written, and the adopted mode is marked
+    /// unwritten (`mode_adopted_unwritten`): the next key Nexus makes writes it first
+    /// ([`Self::ensure_commanded`]), so a mode taken from the knob is never trusted for TX.
     fn observe_dial_moved_at_the_radio(&mut self, eng: &mut Engine, hz: u64) {
         let md_before = eng.rig_mode_effective();
         eng.observe_rig_freq(hz);
         let md_after = eng.rig_mode_effective();
         if !md_before.trim().is_empty() && md_before == self.last_mode && md_after != md_before {
             self.last_mode = md_after;
+            self.mode_adopted_unwritten = true;
         }
     }
 
@@ -9193,7 +9203,9 @@ impl RadioLoop {
     /// See [`Self::may_key`] for the sibling rule that stops the KEY itself in the same
     /// windows — a refusal to command is worthless if the key goes out anyway.
     fn ensure_commanded(&mut self, rig: &mut Rig) {
-        if self.rig_asserted {
+        // A mode adopted from a move made at the radio was never written: assert it before this
+        // key as after a launch (`mode_adopted_unwritten`).
+        if self.rig_asserted && !self.mode_adopted_unwritten {
             return;
         }
         // NEVER command during a deferred dual-radio switch: `rig` is still the OLD
@@ -9209,13 +9221,17 @@ impl RadioLoop {
         // dial written in the outgoing mode's convention is reinterpreted when the mode lands, so
         // the inverted order here put the radio on the wrong frequency in the instant before it
         // transmitted. Same root cause as the two retune paths — see the long note there.
-        let mode_changed = !md.trim().is_empty() && md != self.last_mode;
+        // An adopted mode counts as a change: the radio may still be in the mode it was in before
+        // the knob moved, so the dial goes again in the convention of the mode written now.
+        let mode_changed =
+            !md.trim().is_empty() && (md != self.last_mode || self.mode_adopted_unwritten);
         if !md.trim().is_empty() {
             let width = hamlib_mode_width(&md, self.applied.rig_model, passband_for(&md));
             match rig.set_mode(&md, width) {
                 Ok(()) => {
                     self.last_mode = md;
                     self.rig_asserted = true;
+                    self.mode_adopted_unwritten = false;
                 }
                 Err(_) => { /* ladder retries; latch stays open */ }
             }
@@ -13118,6 +13134,7 @@ impl RadioLoop {
                             Ok(()) => {
                                 self.last_mode = md.clone();
                                 self.rig_asserted = true; // a real assert — credit the latch
+                                self.mode_adopted_unwritten = false;
                                 retuned = true;
                                 // No width read-back: a DATA mode asks for none (#82/#349, match
                                 // WSJT-X — see `passband_for`), so the radio's filter is its own.
@@ -13200,6 +13217,7 @@ impl RadioLoop {
                             Ok(()) => {
                                 self.last_mode = md.clone();
                                 self.rig_asserted = true; // a real assert — credit the latch
+                                self.mode_adopted_unwritten = false;
                                 self.mode_fail_count = 0;
                                 self.mode_giveup = None; // a success clears any prior give-up
                                 self.mode_saw_reject = false;
@@ -21212,7 +21230,15 @@ impl RadioLoop {
         // on EVERY boundary including pure-RX monitoring, and an unarmed boundary must stay
         // read-only — asserting only when armed keeps "command on key-up" true while never
         // commanding a rig the operator is merely listening to.
-        if eng.tx_enabled() {
+        // A mode taken from a move made at the radio (`mode_adopted_unwritten`) is owed to the
+        // next over, not to every armed boundary: those run on every screen, Phone and CW
+        // receiving included, and writing it there would be the knob move sending a mode after
+        // all. Here it is written only on this station's own TX period on the FT screens; every
+        // other over writes it at its own key.
+        let owed_only_from_the_knob = self.rig_asserted && self.mode_adopted_unwritten;
+        let may_key_an_ft_over =
+            self.cur_section_digital && slot.is_multiple_of(2) == eng.tx_even();
+        if eng.tx_enabled() && (!owed_only_from_the_knob || may_key_an_ft_over) {
             self.ensure_commanded(rig);
         }
         // A slot over must not key on a rig the loop doesn't own ([`Self::may_key`]) — during
@@ -37432,6 +37458,250 @@ mod tests {
             mode_words_sent(&log).is_empty(),
             "{:?}",
             mode_words_sent(&log)
+        );
+    }
+
+    /// Where the first `M` (set mode) and the first `T 1` (key) sit on the wire, if at all.
+    fn mode_and_key_positions(log: &Arc<Mutex<Vec<String>>>) -> (Option<usize>, Option<usize>) {
+        let wire = log.lock().unwrap().clone();
+        (
+            wire.iter().position(|l| l.starts_with("M ")),
+            wire.iter().position(|l| l == "T 1"),
+        )
+    }
+
+    /// #632, the keying half (operator ruling 2026-12-07: "knob moves send nothing; a Nexus key
+    /// always sets the mode"). Phone on 40 m in LSB, the band changed AT THE RADIO onto the 60 m
+    /// channel 5.3305 MHz, where phone is USB only. The knob move itself writes nothing, so the
+    /// radio may still be in LSB; Nexus's PTT must therefore write `M USB` before `T 1`, or the
+    /// over goes out in LSB on a USB-only channel while every licence gate reads USB.
+    #[test]
+    fn a_ptt_after_a_band_change_at_the_radio_sets_the_mode_first_on_60m() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", true);
+            e.set_frequency(7.200, "40m", "LSB");
+            // Armed from the start, as an operator on the mic is: arming is itself a mode
+            // assert (`immediate_retune`), so arming just before the press would hide the bug.
+            e.set_tx_enabled(true);
+        }
+        let (addr, log, dial) = mock_rigctld_switchable(7_200_000);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        assert_eq!(mode_words_sent(&log), ["LSB"], "scene guard: LSB on 40 m");
+        log.lock().unwrap().clear();
+
+        dial.store(5_330_500, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 20);
+        assert_eq!(
+            engine.lock().unwrap().snapshot().radio.band,
+            "60m",
+            "scene guard: Nexus followed the radio to 60 m"
+        );
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "receiving, the knob move writes no mode: {:?}",
+            mode_words_sent(&log)
+        );
+
+        {
+            let mut e = engine.lock().unwrap();
+            assert!(
+                e.tx_enabled(),
+                "scene guard: still armed after the knob move"
+            );
+            e.set_ptt(true);
+            assert!(e.manual_ptt(), "scene guard: the operator holds the PTT");
+        }
+        run_loop_secs(&engine, &mut state, &mut rig, 25, 1);
+        let (m, key) = mode_and_key_positions(&log);
+        assert!(
+            key.is_some(),
+            "POSITIVE CONTROL: the PTT keyed: {:?}",
+            log.lock().unwrap()
+        );
+        assert_eq!(
+            mode_words_sent(&log).first().map(String::as_str),
+            Some("USB"),
+            "the PTT writes USB for 60 m: {:?}",
+            log.lock().unwrap()
+        );
+        assert!(m < key, "…before the key: {:?}", log.lock().unwrap());
+        engine.lock().unwrap().set_ptt(false);
+        run_loop_secs(&engine, &mut state, &mut rig, 26, 2);
+
+        // Written once: the next press trusts it, as after any mode Nexus wrote.
+        log.lock().unwrap().clear();
+        engine.lock().unwrap().set_ptt(true);
+        run_loop_secs(&engine, &mut state, &mut rig, 28, 1);
+        assert!(
+            mode_and_key_positions(&log).1.is_some(),
+            "POSITIVE CONTROL: the second press keyed"
+        );
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "the mode is written once, not on every press: {:?}",
+            mode_words_sent(&log)
+        );
+        engine.lock().unwrap().set_ptt(false);
+        run_loop_secs(&engine, &mut state, &mut rig, 29, 2);
+    }
+
+    /// #632, the keying half for the soundcard CW keyer, whose audio reaches the modulator only in
+    /// the DATA submode on the band's side. 40 m (`PKTLSB`) → 30 m at the radio: receiving, no
+    /// mode is written; the next CW over writes `PKTUSB` before it keys.
+    #[test]
+    fn a_soundcard_cw_over_after_a_band_change_at_the_radio_sets_the_data_mode_first() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            let mut s = e.settings().clone();
+            s.cw_keyer = tempo_app::settings::CwKeyerBackend::Soundcard;
+            e.apply_settings(s);
+            e.set_operating_mode("cw", true);
+            e.set_frequency(7.030, "40m", "USB");
+        }
+        let (addr, log, dial) = mock_rigctld_switchable(7_030_000);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        assert_eq!(
+            mode_words_sent(&log),
+            ["PKTLSB"],
+            "scene guard: DATA-L on 40 m"
+        );
+        log.lock().unwrap().clear();
+
+        dial.store(10_120_000, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 20);
+        assert_eq!(engine.lock().unwrap().snapshot().radio.band, "30m");
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "receiving, the knob move writes no mode: {:?}",
+            mode_words_sent(&log)
+        );
+
+        engine.lock().unwrap().send_cw("TEST");
+        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let mut backend = MockBackend::new();
+        let mut station = StationSinks::new();
+        for i in 1..=8 {
+            state
+                .step(
+                    &engine,
+                    &mut backend,
+                    &mut rig,
+                    &sinks,
+                    25_000.0 + i as f64 * 500.0,
+                    &mut ra,
+                    &mut rr,
+                    &mut station,
+                )
+                .unwrap();
+        }
+        let (m, key) = mode_and_key_positions(&log);
+        assert!(
+            key.is_some(),
+            "POSITIVE CONTROL: the over keyed: {:?}",
+            log.lock().unwrap()
+        );
+        assert_eq!(
+            mode_words_sent(&log).first().map(String::as_str),
+            Some("PKTUSB"),
+            "the over writes DATA-U for 30 m: {:?}",
+            log.lock().unwrap()
+        );
+        assert!(m < key, "…before the key: {:?}", log.lock().unwrap());
+    }
+
+    /// #632, the keying half on the digital screens: their mode does not follow the band, so a
+    /// band change at the radio adopts nothing and the slot over keys exactly as it did before
+    /// the knob rule (the mode Nexus set stands; nothing new is written at the key).
+    #[test]
+    fn an_ft_over_after_a_band_change_at_the_radio_keys_as_before() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("digital", true);
+            e.set_frequency(7.074, "40m", "USB");
+        }
+        let (addr, log, dial) = mock_rigctld_switchable(7_074_000);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        let set = mode_words_sent(&log);
+        assert!(
+            !set.is_empty() && set.iter().all(|m| m == "PKTUSB"),
+            "scene guard: DATA-U on 40 m: {set:?}"
+        );
+        dial.store(14_074_000, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 20);
+        assert_eq!(engine.lock().unwrap().snapshot().radio.band, "20m");
+        log.lock().unwrap().clear();
+
+        let mut backend = MockBackend::new();
+        let action = {
+            let mut eng = engine.lock().unwrap();
+            eng.set_tx_enabled(true);
+            let slot = if eng.tx_even() { 30 } else { 31 };
+            state.key_boundary_tx(
+                &mut eng,
+                &mut rig,
+                &mut backend,
+                30_000.0,
+                slot,
+                false,
+                None,
+                Some(vec![vec![0.1f32; 4096]]),
+            )
+        };
+        assert!(action.tx_this_slot, "POSITIVE CONTROL: the over keyed");
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "nothing was adopted, so nothing new is written for the over: {:?}",
+            log.lock().unwrap()
+        );
+
+        // Were a mode ever owed from the knob on these screens, the boundary of an over writes
+        // it before the key.
+        state.mode_adopted_unwritten = true;
+        state.tx_until_ms = None;
+        let _ = rig.ptt(false);
+        log.lock().unwrap().clear();
+        let action = {
+            let mut eng = engine.lock().unwrap();
+            let slot = if eng.tx_even() { 32 } else { 33 };
+            state.key_boundary_tx(
+                &mut eng,
+                &mut rig,
+                &mut backend,
+                60_000.0,
+                slot,
+                false,
+                None,
+                Some(vec![vec![0.1f32; 4096]]),
+            )
+        };
+        assert!(
+            action.tx_this_slot,
+            "POSITIVE CONTROL: the second over keyed"
+        );
+        let (m, key) = mode_and_key_positions(&log);
+        assert_eq!(
+            mode_words_sent(&log).first().map(String::as_str),
+            Some("PKTUSB"),
+            "{:?}",
+            log.lock().unwrap()
+        );
+        assert!(
+            m < key,
+            "the owed mode goes before the key: {:?}",
+            log.lock().unwrap()
         );
     }
 

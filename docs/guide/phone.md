@@ -21,7 +21,8 @@ VFO knob and the displayed frequency follows. On SSB the sideband is automatic �
 LSB below 10 MHz, USB above — so when you change band in Nexus the rig lands on
 the right sideband for the band. When you change band on the radio itself (its
 knob, a band key, a memory), Nexus sends no mode: the radio stays in whatever mode
-it is in there, C4FM or a band-stack recall included.
+it is in there, C4FM or a band-stack recall included, until you key: the
+next transmission Nexus makes first sets the mode it needs for that over.
 The mode chips — **AUTO / USB / LSB / FM** — set what the cockpit commands, and
 AUTO shows the sideband it settled on (`AUTO·USB`, `AUTO·FM`). If the rig's own
 mode knob disagrees, a **rig:** badge appears beside them naming what the radio
