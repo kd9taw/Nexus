@@ -22,6 +22,16 @@ fn station(preset: JtdxPreset) -> Engine {
     e
 }
 
+/// One full pass the key waited behind (dispatched at the period boundary) that took `took`.
+fn deferred_pass(e: &mut Engine, slot: u64, took: Duration) {
+    let frame = vec![0.0f32; e.active_capture_samples()];
+    let job = e
+        .build_decode_job(frame, slot, DecodePass::Boundary)
+        .deferred();
+    let result = run_decode_job(job).with_jtdx_took(took);
+    let _ = e.apply_decode_result(result);
+}
+
 /// One full pass that took `took`; the threads it ran on, as the decode readout shows them.
 fn full_pass(e: &mut Engine, slot: u64, took: Duration) -> u32 {
     let frame = vec![0.0f32; e.active_capture_samples()];
@@ -180,5 +190,19 @@ fn rv583_a_late_first_pass_on_easy_raises_no_running_late_notice() {
     assert!(
         matches!(&said, Some(sd) if sd.to.is_none()),
         "the next late pass on Easy is said as before: {said:?}"
+    );
+}
+
+#[test]
+fn rv583_a_deferred_late_pass_on_easy_is_still_said() {
+    // The grace forgives only the first pass after a start or a change; a late pass the key
+    // waited behind is said on Easy as it was before it.
+    let mut e = station(JtdxPreset::Easy);
+    full_pass(&mut e, 1, ON_TIME);
+    deferred_pass(&mut e, 2, LATE);
+    let said = e.snapshot().ft8_step_down;
+    assert!(
+        matches!(&said, Some(sd) if sd.to.is_none()),
+        "a deferred late pass on Easy was not said: {said:?}"
     );
 }
