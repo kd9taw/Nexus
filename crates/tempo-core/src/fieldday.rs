@@ -4898,8 +4898,9 @@ impl FieldDayStation {
             // (`!(m_auto && m_ntx==3 && message.string().contains("73 "))`) keeps Tx3 selected.
             // In Field Day that is all, the same as Nexus. In the RTTY Roundup (and the EU VHF
             // messages) WSJT-X keeps sending Tx3 but rebuilds its RST from the clicked line's
-            // SNR (9429, 9444), and restarts an over that is on the air (9446). Nexus leaves TX
-            // and the waiting over exactly as they were.
+            // SNR (9429, 9444) and, if an over is on the air, switches the rest of it to the
+            // rebuilt message (9446 sets m_restart; 7880 regenerates the tones the modulator is
+            // already playing). Nexus leaves TX and the waiting over exactly as they were.
             Msg::Rr73 { to: me, .. } | Msg::Rrr { to: me, .. } if self.to_me(me) => {
                 Some((self.bye73(&to), FdState::Done))
             }
