@@ -23,7 +23,8 @@
 //! of state: no dialog, no toast, no sound.
 //!
 //! The server is [`tempo_app::osn::DEFAULT_SERVER`]; `NEXUS_OSN_SERVER` points the worker at a
-//! test server instead. No test here reaches the real one: they run against a local stand-in.
+//! test server instead (https, or plain http on this machine only: [`tempo_app::osn::server_url`]).
+//! No test here reaches the real one: they run against a local stand-in.
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -46,14 +47,33 @@ const REPLY_CAP: u64 = 256 * 1024;
 
 /// The user agent every request carries: `nexus/<version>`, and nothing else identifying.
 fn user_agent() -> String {
-    tempo_app::osn_outcome::app_name(env!("CARGO_PKG_VERSION"))
+    tempo_app::osn_outcome::app_name(app_version())
+}
+
+/// The app's version as tauri.conf.json gives it: the one the app shows, which a beta's tag
+/// stamps with its suffix (`1.26.0-beta.6`). Not this crate's `CARGO_PKG_VERSION`, which the
+/// stamp never reaches, so a beta would name itself as the release it precedes.
+fn app_version() -> &'static str {
+    static VERSION: OnceLock<String> = OnceLock::new();
+    VERSION.get_or_init(|| crate::context().package_info().version.to_string())
+}
+
+/// A `Retry-After` value as seconds from `now`: its seconds form, or an HTTP date (one already
+/// gone by is no wait). `None` for anything else.
+fn retry_after_s(value: &str, now: u64) -> Option<u64> {
+    let value = value.trim();
+    if let Ok(s) = value.parse::<u64>() {
+        return Some(s);
+    }
+    let at = propagation::arrival::parse_http_date(value)?;
+    Some(u64::try_from(at).unwrap_or(0).saturating_sub(now))
 }
 
 /// The client's state, one per process: the engine's hooks, the worker and (later) the Settings
 /// section all reach this one.
 pub fn shared() -> &'static OsnShared {
     static SHARED: OnceLock<OsnShared> = OnceLock::new();
-    SHARED.get_or_init(|| Osn::shared(env!("CARGO_PKG_VERSION")))
+    SHARED.get_or_init(|| Osn::shared(app_version()))
 }
 
 /// The outbox, one per process: the uploader and the Settings section read and change this one,
@@ -64,7 +84,9 @@ pub fn outbox() -> &'static Arc<Outbox> {
 }
 
 /// The real POST, through the reqwest client Nexus already uses. Built on first use, so a run
-/// that never asks anything never makes a client.
+/// that never asks anything never makes a client. It follows no redirect: the server answers each
+/// route itself, so a redirect could only send the request (and the operator's callsign and
+/// locator) somewhere else, or over plain http; it comes back as the reply, a refusal.
 pub struct Http {
     client: OnceLock<Result<reqwest::blocking::Client, String>>,
 }
@@ -82,6 +104,7 @@ impl Http {
                 reqwest::blocking::Client::builder()
                     .timeout(Duration::from_secs(REQUEST_TIMEOUT_S))
                     .user_agent(user_agent())
+                    .redirect(reqwest::redirect::Policy::none())
                     .build()
                     .map_err(|e| e.to_string())
             })
@@ -100,9 +123,19 @@ impl Poster for Http {
             .send()
             .map_err(|e| e.to_string())?;
         let status = resp.status().as_u16();
+        let retry_after = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| retry_after_s(v, now()))
+            .filter(|_| status == 429);
         let body =
             propagation::live::body::read_capped(resp, REPLY_CAP, "Open Spotting Network server")?;
-        Ok(Reply { status, body })
+        Ok(Reply {
+            status,
+            body,
+            retry_after,
+        })
     }
 }
 
@@ -137,7 +170,7 @@ pub fn osn_band_click(call: String, band: String, mode: String, surface: String,
 #[tauri::command]
 pub async fn osn_station_preview(state: State<'_, SharedEngine>) -> Result<Option<String>, String> {
     crate::with_engine(&state, |eng| {
-        tempo_app::osn::station_preview(eng.settings())
+        tempo_app::osn::station_preview(eng.settings(), &user_agent())
     })
     .await
 }
@@ -339,12 +372,22 @@ mod tests {
 
     /// A stand-in that answers each request with the next of `replies` (status, body).
     fn server(replies: Vec<(u16, &'static str)>) -> (String, Arc<Mutex<Vec<Seen>>>) {
+        server_with(
+            replies
+                .into_iter()
+                .map(|(status, body)| (status, body, String::new()))
+                .collect(),
+        )
+    }
+
+    /// [`server`], each reply with more header lines (each ending `\r\n`).
+    fn server_with(replies: Vec<(u16, &'static str, String)>) -> (String, Arc<Mutex<Vec<Seen>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = seen.clone();
         std::thread::spawn(move || {
-            for (stream, (status, body)) in listener.incoming().zip(replies) {
+            for (stream, (status, body, more)) in listener.incoming().zip(replies) {
                 let mut stream = stream.unwrap();
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
@@ -374,7 +417,7 @@ mod tests {
                 });
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n{more}content-length: {}\r\nconnection: close\r\n\r\n{body}",
                     body.len()
                 );
             }
@@ -478,7 +521,10 @@ mod tests {
         };
         assert_eq!(header("content-type"), Some("application/json"));
         assert_eq!(header("user-agent"), Some(user_agent().as_str()));
-        assert_eq!(user_agent(), format!("nexus/{}", env!("CARGO_PKG_VERSION")));
+        assert_eq!(
+            user_agent(),
+            tempo_app::osn_outcome::app_name(app_version())
+        );
         for (name, _) in &seen[0].headers {
             assert!(
                 [
@@ -496,7 +542,7 @@ mod tests {
         let body: serde_json::Value = serde_json::from_str(&seen[0].body).unwrap();
         assert_eq!(
             body,
-            serde_json::json!({"v":1,"call":"Q0TEST","grid":"EN52","band":"20m","mode":"FT8","targets":["K1ABC"],"keep":true})
+            serde_json::json!({"v":1,"call":"Q0TEST","grid":"EN52","band":"20m","mode":"FT8","targets":[{"call":"K1ABC","snr":-10}],"keep":true,"app":"nexus/9.9.9"})
         );
         assert_eq!(
             lock(&osn).shown_scores(1000).len(),
@@ -810,10 +856,10 @@ mod tests {
         };
         s.ensure_station_profiles();
         s.station_profiles[0].antenna = "Hex beam at 12 m".into();
-        let preview = tempo_app::osn::station_preview(&s).expect("a preview");
+        let preview = tempo_app::osn::station_preview(&s, "nexus/9.9.9").expect("a preview");
         assert_eq!(
             preview,
-            r#"{"v":1,"call":"Q0TEST","powerW":100.0,"antenna":{"kind":"yagi","note":"Hex beam at 12 m","heightM":null,"direction":"rotatable","gainDbi":6.5,"mount":null,"radials":null},"grid":"EN52"}"#
+            r#"{"v":1,"call":"Q0TEST","powerW":100.0,"antenna":{"kind":"yagi","note":"Hex beam at 12 m","heightM":null,"direction":"rotatable","gainDbi":6.5,"mount":null,"radials":null},"grid":"EN52","app":"nexus/9.9.9"}"#
         );
         let (url, seen) = server(vec![(204, "")]);
         let osn = Mutex::new(Osn::new("9.9.9"));
@@ -836,5 +882,107 @@ mod tests {
         // Taken: not posted again.
         station_pass(&osn, &Http::new(), &url, || 5000);
         assert_eq!(seen.len(), 1);
+    }
+
+    /// A 429's `Retry-After` reaches the client in both of its forms, seconds and an HTTP date;
+    /// any other reply carries none.
+    #[test]
+    fn a_429s_retry_after_is_read_in_both_forms() {
+        let date = httpdate(now() + 600);
+        let (url, _) = server_with(vec![
+            (429, "", "retry-after: 1800\r\n".into()),
+            (429, "", format!("retry-after: {date}\r\n")),
+            (429, "", String::new()),
+            (503, "", "retry-after: 1800\r\n".into()),
+        ]);
+        let http = Http::new();
+        let post = || http.post_json(&format!("{url}/v0/score"), "{}").unwrap();
+        let first = post();
+        assert_eq!((first.status, first.retry_after), (429, Some(1800)));
+        let dated = post().retry_after.expect("the date form is read");
+        assert!((590..=600).contains(&dated), "{dated}");
+        assert_eq!(post().retry_after, None, "none given");
+        assert_eq!(post().retry_after, None, "only a 429's");
+        // The forms, and what is not one.
+        assert_eq!(retry_after_s("120", 1000), Some(120));
+        assert_eq!(retry_after_s(" 0 ", 1000), Some(0));
+        assert_eq!(
+            retry_after_s("Thu, 01 Jan 1970 00:20:00 GMT", 1000),
+            Some(200)
+        );
+        assert_eq!(
+            retry_after_s("Thu, 01 Jan 1970 00:10:00 GMT", 1000),
+            Some(0),
+            "a date gone by: no wait"
+        );
+        for bad in ["", "-5", "soon", "1.5"] {
+            assert_eq!(retry_after_s(bad, 1000), None, "{bad:?}");
+        }
+    }
+
+    /// `t` as an HTTP date (IMF-fixdate).
+    fn httpdate(t: u64) -> String {
+        let days = (t / 86_400) as i64;
+        // The civil date of a day count since 1970.
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let y = yoe + era * 400 + i64::from(m <= 2);
+        let wd = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][(days % 7) as usize];
+        let mon = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ][(m - 1) as usize];
+        let s = t % 86_400;
+        format!(
+            "{wd}, {d:02} {mon} {y} {:02}:{:02}:{:02} GMT",
+            s / 3600,
+            s % 3600 / 60,
+            s % 60
+        )
+    }
+
+    /// A redirect is never followed: not to another server, not to plain http. The reply is the
+    /// redirect itself, which the client treats as a refusal.
+    #[test]
+    fn a_redirect_is_never_followed() {
+        let (elsewhere, seen_there) = server(vec![(200, SCORES)]);
+        let (url, seen) = server_with(vec![(
+            307,
+            "",
+            format!("location: {elsewhere}/v0/score\r\n"),
+        )]);
+        let reply = Http::new()
+            .post_json(&format!("{url}/v0/score"), "{}")
+            .unwrap();
+        assert_eq!(reply.status, 307);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(
+            seen_there.lock().unwrap().is_empty(),
+            "the other server was never asked"
+        );
+    }
+
+    /// The user agent and every record's `app` name the version tauri.conf.json gives the app,
+    /// which a beta's tag stamps (`1.26.0-beta.6`); this crate's own version never carries the
+    /// suffix. Source-scanned for the reader, then checked against tauri.conf.json.
+    #[test]
+    fn the_app_version_is_tauri_confs() {
+        let src = include_str!("osn.rs");
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        assert!(
+            !code.contains(concat!("env!(\"CARGO_PKG", "_VERSION\")")),
+            "the crate's version never names the app here"
+        );
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
+        let conf_version = conf["version"].as_str().expect("a version");
+        assert_eq!(app_version(), conf_version);
+        assert_eq!(user_agent(), tempo_app::osn_outcome::app_name(conf_version));
     }
 }

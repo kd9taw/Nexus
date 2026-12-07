@@ -13007,8 +13007,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ========================================================================
-osn-outcome 0.1.0 — Apache-2.0
-https://github.com/kd9taw/open-spotting-network/tree/38de3056b31a12f04a9c13e98a4adb483eee38c2
+osn-outcome 0.2.0 — Apache-2.0
+https://github.com/kd9taw/open-spotting-network/tree/f5030519e5c188d5366758980ff84328945cefc1
 
 LICENSE
 

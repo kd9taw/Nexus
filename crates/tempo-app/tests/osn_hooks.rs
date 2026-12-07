@@ -26,7 +26,7 @@ fn ft8(call: &str, grid: &str, parity: u64) -> Engine {
 }
 
 /// What the shell tells the trial's client: `call` at `grid` on 20 m FT8, taking part or not, with
-/// `selected` the station selected for calling (asked about before anything is decoded).
+/// `selected` the station selected for calling.
 fn ctx(call: &str, grid: &str, take_part: bool, selected: Option<&str>) -> Context {
     Context {
         switches: Switches {
@@ -51,16 +51,21 @@ fn client(call: &str, grid: &str, take_part: bool, selected: &str) -> OsnShared 
 
 /// A score reply arriving at `t`, as the server gives one while the score is still being learned
 /// (no score for anyone). A call record is kept only with a reply in the three minutes before it.
-fn reply_at(osn: &OsnShared, t: u64, call: &str) {
+/// A request names only stations decoded on its band and mode, so a third station's CQ, decoded
+/// 100 s before, gives it one to ask about before the contact's own decodes (and is too old to be
+/// asked about by the time [`asked`] looks for the contact's).
+fn reply_at(osn: &OsnShared, t: u64) {
     let mut o = tempo_app::osn::lock(osn);
+    o.on_decoded(t - 100, "CQ G4AAA IO91", -10, "20m", "FT8");
     assert!(o.score_request(t).is_some(), "premise: a request is due");
     o.score_done(
         t,
         Ok(Reply {
             status: 200,
             body: format!(
-                r#"{{"v":1,"asOf":{t},"ttl":120,"me":null,"scores":[{{"call":"{call}","p":null,"show":false}}],"attribution":""}}"#
+                r#"{{"v":1,"asOf":{t},"ttl":120,"me":null,"scores":[{{"call":"G4AAA","p":null,"show":false}}],"attribution":""}}"#
             ),
+            ..Default::default()
         }),
     );
 }
@@ -137,8 +142,8 @@ fn contact(take_part: bool) -> (OsnShared, OsnShared, u64) {
     runner.set_osn(r_osn.clone());
     caller.set_osn(c_osn.clone());
     if take_part {
-        reply_at(&r_osn, from * FT8_S - 5, "K2DEF");
-        reply_at(&c_osn, from * FT8_S - 5, "W9XYZ");
+        reply_at(&r_osn, from * FT8_S - 5);
+        reply_at(&c_osn, from * FT8_S - 5);
     }
     runner.set_mode("qso-run").unwrap();
     caller.call_station("W9XYZ");

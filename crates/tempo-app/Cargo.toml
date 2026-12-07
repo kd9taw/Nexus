@@ -33,7 +33,7 @@ serde_json = "1"
 # the record a client sends. One library every client uses, so all of them measure the same
 # thing; Nexus must not reimplement them. Apache-2.0, depends on serde only. Pinned to a full
 # commit of the public repository (never a branch); deny.toml allows exactly this git source.
-osn-outcome = { git = "https://github.com/kd9taw/open-spotting-network", rev = "38de3056b31a12f04a9c13e98a4adb483eee38c2" }
+osn-outcome = { git = "https://github.com/kd9taw/open-spotting-network", rev = "f5030519e5c188d5366758980ff84328945cefc1" }
 # SHA-256 for club sync: the hash a club host pins each position's club key by
 # (`fdevent::sha256_hex`). Already in both lock files at this version, with these (default)
 # features: the shell makes the club key with it, and street-map and rustls use it.
