@@ -7053,6 +7053,62 @@ impl RadioLoop {
         rig.read_freq_within(deadline_ms)
     }
 
+    /// Does an app retune that ends a split send the split off ahead of its dial? Only on a Flex
+    /// behind SmartSDR CAT through Hamlib ([`crate::rigmodels::split_off_before_dial`], #608);
+    /// Nexus's own Flex client writes the receive slice's dial whatever the split, and is left
+    /// in the order every other radio has.
+    fn split_off_before_dial(&self) -> bool {
+        crate::rigmodels::split_off_before_dial(self.applied.rig_model)
+            && self.rigctld_proc.as_ref().is_none_or(CatDaemon::is_hamlib)
+    }
+
+    /// Send the radio back to simplex, the split request's `None`, and settle what Nexus believes
+    /// of it. The note for the operator, when there is one: the split off was not confirmed.
+    fn write_split_off(&mut self, engine: &Mutex<Engine>, rig: &mut Rig) -> Option<String> {
+        let mut note = None;
+        self.operator_split_mode = None;
+        self.operator_split_mode_owed = None;
+        // Back to simplex — TX returns to the main/RX VFO, which
+        // carries its own mode again. A split that rode the SUB
+        // BAND is released the same way it was engaged: the
+        // backend leaves satellite mode (firing `0F 00` at a rig
+        // in satellite mode would strand it there).
+        // A link that cannot control split at all (`RPRT -11`/`-4`) has no
+        // split to leave: that is simplex, as WSJT-X takes it.
+        let cleared = if self.split_on_sub {
+            rig.set_split(false, "Sub").is_ok()
+        } else {
+            rig.set_split_where_available(false, "VFOA").is_ok()
+        };
+        if self.split_on_sub && !cleared {
+            // The rig would NOT leave satellite mode — it is
+            // still in it, TX still exits the Sub band, and
+            // pretending simplex would hide that. Keep the
+            // session marked (so the next release goes through
+            // the satmode path, never `0F`) and tell the
+            // operator, who can clear it at the front panel.
+            note = Some(
+                "rig would not leave satellite mode — turn SATELLITE \
+                 off on the rig"
+                    .to_string(),
+            );
+        } else {
+            self.split_on_sub = false;
+        }
+        if cleared {
+            engine_lock(engine).rig_split_cleared();
+        } else if !self.split_on_sub {
+            // ⛔ A LOST OR REFUSED `S 0` IS NOT SIMPLEX. The radio may still
+            // be split, on a TX frequency nothing now vouches for: the split
+            // is UNKNOWN, and the gate refuses until a write settles it
+            // (`Engine::rig_split_unknown`). The next QSY sends `S 0` again.
+            engine_lock(engine).rig_split_unknown();
+            note = Some(SPLIT_OFF_UNCONFIRMED.to_string());
+        }
+        self.last_split_mode = None;
+        note
+    }
+
     /// Which kind of CAT link the radio is on, for `crate::txextras` and the COMP write's pace.
     fn txextras_link(&self) -> crate::txextras::Link {
         match self.rigctld_proc.as_ref() {
@@ -11469,7 +11525,7 @@ impl RadioLoop {
                 mut md,
                 reprobe_req,
                 force_retune,
-                split_req,
+                mut split_req,
                 fm,
                 cat_hold,
                 mut section_cw,
@@ -13060,6 +13116,9 @@ impl RadioLoop {
             let mut dial_note: Option<String> = None;
             // The rig took a dial this tick: a dial note still up is out of date.
             let mut dial_landed = false;
+            // What the split off sent ahead of the dial said (SmartSDR CAT, below), shown where the
+            // split's own note is.
+            let mut split_off_note: Option<String> = None;
             if force_retune {
                 // New native intent (including local TX arming's existing
                 // assert) owns this work; an observation never sets this flag.
@@ -13083,6 +13142,21 @@ impl RadioLoop {
                     // switched to a radio that CAN reach it, so a re-click must always try again.
                     self.dial_giveup = None;
                     self.dial_fail_count = 0;
+                    // ⭐ SPLIT OFF BEFORE THE DIAL, ON A FLEX BEHIND SMARTSDR CAT (#608). An app
+                    // retune ends a split on every radio (`Engine::tune_dial` queues the `S 0`),
+                    // and everywhere else the split off goes out after the dial, below. On Hamlib
+                    // model 2036 the dial write (`F`) lands on the VFO Hamlib reads as current,
+                    // which in split is the TX slice: the receive slice stayed put, the next dial
+                    // read put the dial back, and the QSY was lost. There the split goes off
+                    // first, so the dial lands on the receive slice and the radio ends where every
+                    // other radio does: simplex, on the new dial.
+                    if matches!(split_req, Some(None)) && self.split_off_before_dial() {
+                        split_req = None;
+                        self.split_written_unread = Some(now);
+                        self.split_unread_missed = false;
+                        self.last_freq_poll = 0.0;
+                        split_off_note = self.write_split_off(engine, rig);
+                    }
                     // ⭐ MODE FIRST, THEN THE DIAL. A frequency written over CAT is a number in
                     // the CURRENT mode's convention, and on a Yaesu with CW FREQ DISPLAY = PITCH
                     // OFFSET the CW convention differs from SSB by the CW pitch. Writing the dial
@@ -15556,49 +15630,17 @@ impl RadioLoop {
                             }
                         }
                         None => {
-                            self.operator_split_mode = None;
-                            self.operator_split_mode_owed = None;
-                            // Back to simplex — TX returns to the main/RX VFO, which
-                            // carries its own mode again. A split that rode the SUB
-                            // BAND is released the same way it was engaged: the
-                            // backend leaves satellite mode (firing `0F 00` at a rig
-                            // in satellite mode would strand it there).
-                            // A link that cannot control split at all (`RPRT -11`/`-4`) has no
-                            // split to leave: that is simplex, as WSJT-X takes it.
-                            let cleared = if self.split_on_sub {
-                                rig.set_split(false, "Sub").is_ok()
-                            } else {
-                                rig.set_split_where_available(false, "VFOA").is_ok()
-                            };
-                            if self.split_on_sub && !cleared {
-                                // The rig would NOT leave satellite mode — it is
-                                // still in it, TX still exits the Sub band, and
-                                // pretending simplex would hide that. Keep the
-                                // session marked (so the next release goes through
-                                // the satmode path, never `0F`) and tell the
-                                // operator, who can clear it at the front panel.
-                                retune_note = Some(
-                                    "rig would not leave satellite mode — turn SATELLITE \
-                                     off on the rig"
-                                        .to_string(),
-                                );
-                            } else {
-                                self.split_on_sub = false;
+                            if let Some(note) = self.write_split_off(engine, rig) {
+                                retune_note = Some(note);
                             }
-                            if cleared {
-                                engine_lock(engine).rig_split_cleared();
-                            } else if !self.split_on_sub {
-                                // ⛔ A LOST OR REFUSED `S 0` IS NOT SIMPLEX. The radio may still
-                                // be split, on a TX frequency nothing now vouches for: the split
-                                // is UNKNOWN, and the gate refuses until a write settles it
-                                // (`Engine::rig_split_unknown`). The next QSY sends `S 0` again.
-                                engine_lock(engine).rig_split_unknown();
-                                retune_note = Some(SPLIT_OFF_UNCONFIRMED.to_string());
-                            }
-                            self.last_split_mode = None;
                         }
                     }
                 }
+            }
+            // The split off an app retune on SmartSDR CAT sent ahead of its dial: its note stands
+            // here, where the split's own note would.
+            if let Some(note) = split_off_note {
+                retune_note = Some(note);
             }
             self.note_split_reselected_vfo_a(engine, rig);
 
@@ -55711,6 +55753,159 @@ mod tests {
         assert!(
             !s.traffic().iter().any(|l| l.starts_with("w ")),
             "no raw read on another model: {:?}",
+            s.traffic()
+        );
+    }
+
+    #[test]
+    fn another_model_keeps_the_dial_then_the_split_off_on_an_app_retune() {
+        // The split-off-first order of SmartSDR CAT is that model's alone: on any other radio an
+        // app retune in split writes the dial, then the split off, and nothing raw.
+        let mut s = SplitScene::simplex(0, 2014, false);
+        s.engine.lock().unwrap().request_split(Some(14.027));
+        s.run(10);
+        assert_eq!(s.split(), Some(14.027), "scene: split is up");
+        s.clear();
+        s.engine.lock().unwrap().set_frequency(14.030, "20m", "USB");
+        s.run(6);
+        let t = s.traffic();
+        let dial = t.iter().position(|l| l == "F 14030000");
+        let off = t.iter().position(|l| l.starts_with("S 0"));
+        assert!(
+            dial.is_some() && off.is_some() && dial < off,
+            "the dial goes out before the split off, as before: {t:?}"
+        );
+        assert!(
+            !t.iter().any(|l| l.starts_with("w ")),
+            "no raw command on another model: {t:?}"
+        );
+    }
+
+    #[test]
+    fn a_flex_on_smartsdr_cat_turns_split_off_before_an_app_retune_writes_the_dial() {
+        // #608's write half. With the split held (the read above), a frequency picked in Nexus
+        // (a spot, a band button, the wheel) ends the split, as on every radio. The dial went out
+        // first, though, and with split still on SmartSDR CAT's `F` lands on the TX slice: the
+        // receive slice stayed put, the next read put the dial back, and the QSY was lost. There
+        // the split goes off first, so the dial lands on the receive slice.
+        let mut s = SplitScene::simplex(0, 2036, true);
+        s.engine.lock().unwrap().request_split(Some(14.027));
+        s.run(10);
+        assert_eq!(s.split(), Some(14.027), "scene: split is up");
+        s.clear();
+        s.engine.lock().unwrap().set_frequency(14.030, "20m", "USB");
+        s.run(8);
+        let t = s.traffic();
+        let dial = t.iter().position(|l| l == "F 14030000");
+        let off = t.iter().position(|l| l.starts_with("S 0"));
+        assert!(
+            off.is_some() && dial.is_some() && off < dial,
+            "the split goes off before the dial is written: {t:?}"
+        );
+        assert_eq!(
+            t.iter().filter(|l| l.starts_with("S 0")).count(),
+            1,
+            "and once: {t:?}"
+        );
+        assert_eq!(s.dial_mhz(), 14.030, "the QSY is not undone");
+        assert_eq!(s.rx_on_rig(), 14_030_000, "the receive slice moved");
+        assert_eq!(s.split(), None, "and the radio is simplex, as everywhere");
+        assert!(
+            !t.iter().any(|l| l.starts_with("w F") && l != "w FA;"),
+            "no raw dial write: {t:?}"
+        );
+    }
+
+    #[test]
+    fn nexus_own_flex_client_is_never_sent_the_smartsdr_cat_raw_read() {
+        // The same model number served by Nexus's own Flex client, whose shim answers `f` with the
+        // receive slice in split already: nothing raw goes to it, and an app retune keeps the
+        // order every radio has.
+        let sim = tempo_flexsim::Simulator::start(
+            tempo_flexsim::Session::v4_gui_client(),
+            tempo_flexsim::Config::default(),
+        )
+        .expect("the simulator starts");
+        let station = tempo_net::flex::encode::Station::new(crate::flex::STATION).unwrap();
+        let daemon = crate::flex::FlexDaemon::start_with(
+            sim.tcp_addr(),
+            0,
+            tempo_net::flex::session::Config::new(station),
+        )
+        .expect("the daemon starts");
+        // The stub answers `f` with the receive VFO in split, as that shim does.
+        let mut s = SplitScene::simplex(0, 2036, false);
+        s.state.rigctld_proc = Some(CatDaemon::Flex(daemon));
+        s.engine.lock().unwrap().request_split(Some(14.027));
+        s.run(10);
+        assert!(
+            s.traffic().iter().any(|l| l.starts_with("S 1")),
+            "scene: the split reached the rig: {:?}",
+            s.traffic()
+        );
+        assert_eq!(s.split(), Some(14.027), "scene: split is up");
+        s.engine.lock().unwrap().set_frequency(14.030, "20m", "USB");
+        s.run(6);
+        let t = s.traffic();
+        assert!(
+            !t.iter().any(|l| l.starts_with("w ")),
+            "no raw command to Nexus's own Flex client: {t:?}"
+        );
+        let dial = t.iter().position(|l| l == "F 14030000");
+        let off = t.iter().position(|l| l.starts_with("S 0"));
+        assert!(
+            dial.is_some() && off.is_some() && dial < off,
+            "the retune keeps the order every radio has: {t:?}"
+        );
+    }
+
+    #[test]
+    fn a_flex_on_smartsdr_cat_receiving_on_vfo_b_is_read_plainly_in_split() {
+        // The raw read names VFO A, so it is only for a split received on A. With the operator's
+        // A/B selection on B, the plain read stays.
+        let mut s = SplitScene::simplex(0, 2036, true);
+        s.engine.lock().unwrap().request_split(Some(14.027));
+        s.run(10);
+        assert_eq!(s.split(), Some(14.027), "scene: split is up");
+        s.engine.lock().unwrap().request_vfo(true);
+        s.run(2);
+        s.clear();
+        s.run(6);
+        assert!(
+            s.traffic().iter().any(|l| l == "f"),
+            "the dial is read plainly: {:?}",
+            s.traffic()
+        );
+        assert!(
+            !s.traffic().iter().any(|l| l.starts_with("w ")),
+            "VFO A is not read by name with B selected: {:?}",
+            s.traffic()
+        );
+    }
+
+    #[test]
+    fn a_flex_on_smartsdr_cat_in_a_reversed_split_is_read_plainly() {
+        // A reversed split (receive on B, transmit on A: `Engine::split_tx_on_vfo_a_hz`) receives
+        // on VFO B, so VFO A's frequency is the TX one there and is not the dial.
+        let mut s = SplitScene::simplex(0, 2036, true);
+        s.engine.lock().unwrap().request_split(Some(14.027));
+        s.run(10);
+        assert_eq!(s.split(), Some(14.027), "scene: split is up");
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.observe_rig_freq_after_vfo_select(14_027_000, true);
+            assert!(!e.split_receives_on_vfo_a(), "scene: the split is reversed");
+        }
+        s.clear();
+        s.run(6);
+        assert!(
+            s.traffic().iter().any(|l| l == "f"),
+            "the dial is read plainly: {:?}",
+            s.traffic()
+        );
+        assert!(
+            !s.traffic().iter().any(|l| l.starts_with("w ")),
+            "VFO A is not read by name in a reversed split: {:?}",
             s.traffic()
         );
     }

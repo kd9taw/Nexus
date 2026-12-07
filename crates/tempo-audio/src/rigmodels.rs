@@ -1119,6 +1119,20 @@ pub(crate) fn raw_split_rx_dial_query(model: u32) -> Option<&'static str> {
     (model == 2036).then_some("FA;")
 }
 
+/// Does an app retune that ends a split send the split off BEFORE the dial on this model? Every
+/// other radio takes the dial first and the split off after it, in the same radio-loop pass.
+///
+/// ⭐ THE WRITE HALF OF THE SMARTSDR CAT QUIRK ABOVE (#608). Hamlib's `F` there is
+/// `kenwood_set_freq`, which picks its VFO exactly as `kenwood_get_freq` does (4.7.1
+/// `rigs/kenwood/kenwood.c`): in split, the TX slice. A retune's dial written with split still
+/// on moved the TX slice and left the receive slice where it was. With the split off first, `F`
+/// lands on the receive slice. Inferred from Hamlib's source, as the read is: NEEDS-BENCH.
+#[cfg_attr(not(feature = "device"), allow(dead_code))] // caller lives in service.rs (device)
+pub(crate) fn split_off_before_dial(model: u32) -> bool {
+    // `RIG_MODEL_F6K`, "FlexRadio FLEX-6xxx / 8xxx (SmartSDR CAT)".
+    model == 2036
+}
+
 /// VFO A's frequency (Hz) from the reply to [`raw_split_rx_dial_query`] (`FA00014025000;`), or
 /// `None` for anything else: a refusal, an empty reply, or a frequency of zero.
 #[cfg_attr(not(feature = "device"), allow(dead_code))] // caller lives in service.rs (device)
@@ -1459,8 +1473,10 @@ mod tests {
     #[test]
     fn only_smartsdr_cat_reads_vfo_a_raw_in_split_and_only_an_fa_answer_is_a_dial() {
         assert_eq!(raw_split_rx_dial_query(2036), Some("FA;"));
+        assert!(split_off_before_dial(2036));
         for other in [0, 2, 2014, 23005, 1035, 3073] {
             assert_eq!(raw_split_rx_dial_query(other), None, "model {other}");
+            assert!(!split_off_before_dial(other), "model {other}");
         }
         assert_eq!(vfo_a_hz_from_fa("FA00018150000;"), Some(18_150_000));
         assert_eq!(vfo_a_hz_from_fa(" FA00014074000; "), Some(14_074_000));
