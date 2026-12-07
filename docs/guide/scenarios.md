@@ -19,57 +19,81 @@ prerequisites by design.
 
 ### The rule
 
-**Every cockpit keeps at least one stop control on screen at all times.** The ⊞
-Panels menu can hide a great deal of a cockpit; it can never hide the last way to
-stop transmitting. That is enforced by a test that hides every panel in every
-cockpit, one at a time and then all at once, and looks for the stop controls by
-name.
+**Every operating screen keeps its stop controls on screen at all times.** They are in the
+**transmit strip**, the line under the waterfall or scope, and in the dock at the foot of the
+screen. Neither is a panel: no board, no **⊞ Panels** list and no **Arrange** can move or
+remove them, so nothing you do to a screen's layout can take away the last way to stop
+transmitting. That is held by tests that remove every panel on every operating screen, one at
+a time and then all at once, and look for the stop controls by name.
 
 ### Steps
 
-1. **Press `Esc`.** On every screen you transmit from (Operate, Tempo, Phone,
-   CW, RTTY, PSK, JS8, SSTV and APRS) and on Satellites, this stops the
-   transmission from anywhere on that screen, even with the cursor in a text
-   field. It is the same stop as **Stop TX**, so it turns transmit off as well.
-   A menu or dialog open on that screen closes on the same press. In RTTY and
-   PSK, with an F-key macro editor open and nothing on the air, `Esc` closes the
-   editor instead. In Phone, release the space bar.
-2. **If `Esc` did nothing, press `Stop TX`**: in the cockpit header, or in the
-   top bar on Tempo and on the screens that are not cockpits. It is never
-   disabled and never hidden. APRS and Satellites have no Stop TX of their own;
-   `Esc` is the stop there.
-3. **Drop the TX latch**, where the cockpit has one on screen — the ▼ TX On /
-   ■ TX Off control in the header of Operate, RTTY, PSK, JS8 and SSTV. This does
-   not just cut the over; it disarms transmit, so nothing can start another one.
-   Phone and CW arm elsewhere and have no latch in the header.
-4. **If a tune carrier is up, press `Tune` again.** Tune is a toggle — the button
-   reads TUNING… while the carrier is up, and the second press drops it. It also
-   auto-stops on its own watchdog.
+1. **Press `Esc`.** On every operating screen (Phone, CW, FT, Tempo, RTTY, PSK, JTTY, SSTV,
+   APRS and JS8), on Conditions, on Satellites, and on the Contest screen while a contest is
+   running, this stops the transmission from anywhere on that screen, even with the cursor in
+   a text box. It is the same stop as **Stop TX**, so it turns transmit off as well: the
+   strip's first button then reads **TX Off**. A menu or dialog open on that screen closes on
+   the same press. In CW, RTTY and PSK, with an F-key's editor open and nothing on the air,
+   `Esc` closes the editor instead and leaves transmit on. In Phone, if you are holding the
+   space bar or the **PUSH TO TALK** button, let go (with **Lock** on, press it again).
+2. **If `Esc` did nothing, press `Stop TX`.** On an operating screen it is in the transmit
+   strip on all ten. On the screens with no transmit strip (Needed, Spots,
+   DXpeditions, Logbook, Awards, Stats, Contest, POTA/SOTA, Memories, Repeaters, Mail and
+   Settings) it is at the right end of the row under the top bar, beside **Tune**. It is
+   never disabled and never hidden. Conditions and Satellites draw no **Stop TX**; `Esc` is
+   the stop there. On the other screens without a strip `Esc` is not a stop, so use the
+   button.
+3. **Press `TX Off`, in RTTY, PSK, JTTY, SSTV and APRS.** The strip's first button reads
+   **TX On** while transmit is on; pressing it cuts what is on the air, drops what is queued,
+   and leaves transmit off so nothing can start again. **In FT, Tempo and JS8 it is not a
+   stop:** the message already going out finishes, and only the next one is held. Use **Stop
+   TX** there. In Phone and CW, at the station, the same place shows **TX On** or **TX Off**
+   as a readout, not a button.
+4. **If a tune carrier is up, press `Tune` again.** Tune is a switch: the button stays lit
+   while the carrier is up, and the second press drops it. It also stops by itself when the
+   tune watchdog runs out.
 
-**Expected result:** the rig unkeys, the TX meters fall to zero, and the header's
-TX indicator goes to off. In RTTY and PSK the continuous-TX latch drops too, so
-nothing you typed ahead goes out.
+**Expected result:** the rig unkeys, the TX meters fall to zero, and the TX lamp in the top
+bar goes out. In RTTY and PSK the continuous-TX latch drops too, so nothing you typed ahead
+goes out.
 
 ### Which control is where
 
-Every cockpit's on-screen stop line:
+The controls that stop a transmission, screen by screen, by the names they have on screen:
 
-| Cockpit | Controls that stop a transmission |
-|---|---|
-| Operate (FT8/FT4) | `Esc` · **Stop TX** · **TX Off** · **Tune** |
-| Tempo | `Esc` · **Stop TX** and **Tune** in the top bar |
-| Phone | `Esc` · the **PTT** button (release) · space bar (release) · **Stop TX** · **Tune** |
-| CW | `Esc` · **Stop TX** · **Tune** |
-| RTTY | `Esc` · **Stop TX** · the dock's **Esc / Stop** macro · the TX latch · **Tune** |
-| PSK | `Esc` · **Stop TX** · the dock's **Esc / Stop** macro · the TX latch · **Tune** |
-| JS8 | `Esc` · **Stop TX** · **Tune** |
-| SSTV | `Esc` · **Stop** · the TX latch |
-| APRS | `Esc` · the TX latch (**TX Off**) |
-| Satellites | `Esc` (Satellites draws no transmit control) |
+| Screen | In the transmit strip | In the dock | Keyboard |
+|---|---|---|---|
+| FT (FT8, FT4 and the other FT modes) | **Stop TX** · **Tune** (the tune carrier only) | — | `Esc` · `Alt+H` |
+| Tempo | **Stop TX** · **Tune** (the tune carrier only) | — | `Esc` |
+| Phone | **Stop TX** · **Tune** (the tune carrier only) | **PUSH TO TALK**: let go (with **Lock** on, press it again). While you are keyed it reads **ON AIR — release to stop**. | `Esc` · the space bar: let go (with **Lock** off) |
+| CW | **Stop TX** · **Tune** (the tune carrier only) | — | `Esc` |
+| RTTY | **Stop TX** · **TX Off** · **Tune** (the tune carrier only) · **Auto on**: press it off · **Esc Abort**, live while an automatic contact is running | **Esc Stop**, live while an over is going out or continuous TX is latched | `Esc` |
+| PSK | **Stop TX** · **TX Off** · **Tune** (the tune carrier only) | **Esc Stop**, live while an over is going out or continuous TX is latched | `Esc` |
+| JTTY | **Stop TX** · **TX Off** · **Tune** (the tune carrier only) | **Esc Stop**, live while a message is going out | `Esc` |
+| JS8 | **Stop TX** · **Tune** (the tune carrier only) | — | `Esc` |
+| SSTV | **Stop TX** · **TX Off** · **Tune** (the tune carrier only) | **Stop**, beside **Send**, live while a picture is going out | `Esc` |
+| APRS | **Stop TX** · **TX Off** · **Tune** (the tune carrier only; offered where the radio reports a tuner) | — | `Esc` |
+| Satellites | No strip and no **Stop TX** | — | `Esc` |
+| Conditions | No strip and no **Stop TX** | — | `Esc` |
+| Contest, while a contest is running | No strip: **Stop TX** and **Tune** at the right end of the row under the top bar | — | `Esc` |
+| Needed, Spots, DXpeditions, Logbook, Awards, Stats, POTA/SOTA, Memories, Repeaters, Mail, Settings, and Contest with no contest running | No strip: **Stop TX** and **Tune** at the right end of the row under the top bar | — | None: `Esc` is not a stop on these screens |
 
-Two stop controls live *inside* removable panes and can be hidden: Phone's voice
-keyer **■ Stop**, and RTTY's **Auto on** toggle in the `stream` pane. Both are
-conveniences on top of the guarantee, not the guarantee.
+Three notes on the table:
+
+- **TX On / TX Off is in the strip on every operating screen**, and it is listed only where
+  pressing it off stops what is on the air. In FT, Tempo and JS8 the message going out
+  finishes first; in Phone and CW, at the station, it is a readout.
+- **RTTY's and PSK's Continuous key in the dock is not a stop.** It is the key marked
+  **TX**, and it reads **On air** while it is latched; pressed off, it lets what you already
+  typed finish. JS8's **Drop queue** is the same kind: it empties the queue and lets the
+  frame on the air finish.
+- **A window you have torn off stops the station too.** `Esc` in the contest's own windows
+  (the logger, the Contest screen's second window, the scoreboard, the club board), in a
+  torn-off Phone or CW band map, and in a board's own window sends the same stop.
+
+One more stop can be put away: Phone's voice keyer has its own **■ Stop** in the dock, and
+folding the keyer to its one button takes that **■ Stop** with it. Folding also stops a
+voice message that is playing. **Stop TX**, **PUSH TO TALK** and `Esc` stay where they are.
 
 ### If the rig is still keyed
 
@@ -90,7 +114,7 @@ Otherwise:
    override a held key.
 
 If a stuck transmitter survived a **Stop TX**, that is a defect worth reporting —
-say which cockpit, which control you pressed, and what the header said.
+say which screen, which control you pressed, and what the transmit strip showed.
 
 ## The rig will not key
 
@@ -111,8 +135,8 @@ says which. Work down the list:
    one, which is not the one you are listening on. In FT8, FT4, FT2 and JS8 the
    whole signal counts, its top as well as your TX offset: near the edge of your
    privileges, move the TX offset further inside.
-2. **The TX latch is off.** The header control reads **TX Off**. Click it on.
-   Receive works with it off; nothing transmits.
+2. **Transmit is off.** The first button of the transmit strip reads **TX Off**. Click it
+   on. Receive works with it off; nothing transmits.
 3. **Your callsign is not set.** Every network- and air-facing path checks it.
    [Settings ▸ Station](settings-reference.md#operator--radio).
 4. **Something else holds the transmitter.** Nexus arbitrates one transmitter
@@ -123,7 +147,7 @@ says which. Work down the list:
    | Another transmission is in flight — stop it first | The FT8/FT4 slot sequencer | `Esc`, or **Stop TX** |
    | Tune carrier is up — stop tuning first | The tune carrier | Press **Tune** again |
    | Mic PTT is held — release it first | A held mic key, yours or a CAT-broker client's | Release the key at the rig |
-   | A voice message is transmitting — stop it first | The voice keyer | **■ Stop** in the keyer pane, or **Stop TX** |
+   | A voice message is transmitting — stop it first | The voice keyer | **■ Stop** in the voice keyer, or **Stop TX** |
    | CW is sending — stop it first | The CW queue | `Esc` |
    | RTTY is transmitting — stop it first | An RTTY over, or the continuous-TX latch | `Esc` |
    | PSK is transmitting — stop it first | A PSK over, or the continuous-TX latch | `Esc` |
@@ -173,9 +197,10 @@ appears.
    [Settings ▸ FT8 / FT4 ▸ Working Frequencies](settings-reference.md#working-frequencies)
    holds the dial each mode starts on.
 6. **Check the clock.** FT8, FT4, JS8, Tempo and the other slotted modes decode
-   against UTC slots. The Now-Bar shows the clock offset; a machine more than a
-   second or two out decodes badly or not at all. Fix it with the operating
-   system's time sync, not in Nexus.
+   against UTC slots. On the FT and Tempo screens the clock chip, with the slot timing in
+   the row under the top bar, shows the clock offset; a machine more than a second or two
+   out decodes badly or not at all. Fix it with the operating system's time sync, not in
+   Nexus.
 
 **Expected result:** the waterfall shows a moving noise floor, RX Level sits near
 30 dB, and decodes appear at the end of each period.
@@ -213,10 +238,12 @@ serial port.
 import is the thing to check first — Awards counts the local log and nothing
 else.
 
-**What is different from WSJT-X.** The keyboard shortcuts match on the keys that
-matter (`Esc`, `F4`, `F6`, `Alt+1`–`Alt+6`), and F4 clears the DX call even with
-the cursor in a field, which is WSJT-X's own behavior. See the
-[keyboard reference](index.md#keyboard-shortcuts).
+**The keyboard you know.** The FT screen answers WSJT-X's keys: `Esc`, `F4`, `F6`,
+`F11` and `F12`, `Alt+1`–`Alt+6` and `Ctrl+1`–`Ctrl+6` for the Tx rows, and the `Alt` and
+`Ctrl` letter keys (`Alt+N` TX On / TX Off, `Alt+H` Stop TX, `Alt+T` Tune, `Alt+D`,
+`Alt+E`, `Alt+G`, `Alt+Q`, `Alt+R`, `Ctrl+R`, `Ctrl+L`, `Ctrl+E`, `Shift+E`, `Ctrl+F`).
+`F4` clears the DX call even with the cursor in a box. The
+[keyboard reference](index.md#keyboard-shortcuts) says what each one does.
 
 ## Run two radios
 
@@ -285,8 +312,8 @@ and the LoTW users list
 ([Settings ▸ Logbook ▸ LoTW users list](settings-reference.md#lotw-users-list)).
 All three are local files once fetched.
 
-The Now-Bar's feed-health pills tell "connected but quiet" apart from "down", so
-a dead cluster reads as dead rather than as a quiet band.
+The feed chips among the **NOW** chips in the top bar tell "connected but quiet" apart
+from "down", so a dead cluster reads as dead rather than as a quiet band.
 
 ## Keep good time with no internet
 
@@ -305,8 +332,8 @@ nothing and nobody decodes you.
   [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4)), Nexus
   measures the PC's clock against internet time servers. It then moves its own
   transmit and decode windows by the difference. The Windows clock is not
-  changed. The top bar's clock chip shows the offset it is correcting for, such
-  as "clock +0.40s ✓", and its tooltip says how old the measurement is.
+  changed. The clock chip, in the row under the top bar on the FT screen, shows the
+  offset it is correcting for, such as "clock +0.40s ✓", and its tooltip says how old the measurement is.
 - **It keeps correcting for a while after the internet goes.** Nexus goes on
   using the last measurement for as long as the PC's clock can be trusted not to
   drift far. That is about 80 minutes on a PC whose drift it has not measured.
