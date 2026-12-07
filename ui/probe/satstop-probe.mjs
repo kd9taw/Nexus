@@ -22,9 +22,11 @@
 // table, and the stop is read without scrolling), again after a panel is taken off it, and with four pop-ups up;
 // and with each dialog and menu the screen can open (the import dialog, the rename and tags dialogs, Satellites' own arm
 // confirm, and every control on the page that opens a menu): nothing is drawn through a dialog (the operator's
-// ruling), so with a dialog open one real click where the ■ stop is drawn stops nothing; once the dialog or menu is
-// closed (Cancel, or Esc), the ■ stop is back and one real click on it stops the track once and asks for the station's
-// halt zero times; and with the
+// ruling), so with a dialog open one real click where the ■ stop is drawn stops nothing; once the dialog is closed
+// (Cancel), the ■ stop is back and one real click on it stops the track once and asks for the station's halt zero
+// times; with a menu open and nothing drawn over the ■ stop, the FIRST real click on it stops the track once, asks for
+// no halt and closes the menu (no Esc first; only a menu that stands over it is closed with Esc before the click, and
+// is named); and with the
 // activity offer in the second row (which may not make the row taller or take the keyboard) and after its Switch; the section's own table has no edit cap and nothing in it is
 // inert; one press of the ■ stop stops the track exactly once.
 //
@@ -32,8 +34,9 @@
 // words), a bird's detail, no transponder held, and settings with a grid square (so the schedule and its tabs draw). Nothing is clicked that arms, picks or moves anything: the probe
 // presses tabs and a bird's name only.
 //
-// THE CONTROL, run every time: a box planted over the ■ stop at the floor must be caught. If it is not, the check
-// cannot fail and the probe says so instead of passing.
+// THE CONTROLS, run every time: a box planted over the ■ stop at the floor must be caught; and, at the floor in
+// English, a menu opened again with a modal menu's page lock planted must leave the first click stopping nothing. If
+// either is not, its check cannot fail and the probe says so instead of passing.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 the screen never drew
 import { startApp, pool, sleep } from './realapp.mjs'
@@ -76,6 +79,8 @@ export async function getSettings(): Promise<any> { return { ...settingsFixture,
 const LOCALES = ['en', 'de', 'ru']
 const LOCALE_SIZES = new Set([FLOOR.name, BELOW_FLOOR.name, FHD.name])
 const LIFT_CSS = '* { pointer-events: auto !important }'
+/** The lock a modal Radix menu puts on the page: the first-click control. */
+const LOCK_CSS = 'body { pointer-events: none !important } [data-radix-popper-content-wrapper] { pointer-events: auto !important }'
 const PLANT = `(() => { const b = document.querySelector('.sats-track-stop').getBoundingClientRect(); const d = document.createElement('div');
   d.style.cssText = 'position:fixed;z-index:99999;background:red;left:' + b.left + 'px;top:' + b.top + 'px;width:' + b.width + 'px;height:' + b.height + 'px'; document.body.appendChild(d); 1 })()`
 
@@ -114,6 +119,10 @@ let toastRows = 0
 let dialogRows = 0
 let haltRows = 0
 let offerRows = 0
+let menuFirstRows = 0
+/** The first-click check's control: null until it runs, then whether the planted lock was caught. */
+let lockControl = null
+const menuCovered = new Set()
 const overlays = new Set()
 const skipped = new Set()
 /** A real click at the centre of the element `expr` names, if that centre is on screen and the element (or something
@@ -227,11 +236,18 @@ try {
             await sleep(400)
             // UNDER A DIALOG, LIKE STOP TX (the operator's ruling: nothing is drawn through a dialog or a menu). With a
             // dialog open, one REAL click where the ■ stop is drawn stops nothing (the dialog takes it); closed, the ■
-            // stop is back and one real click on it stops the track exactly once. With a menu open nothing is held.
+            // stop is back and one real click on it stops the track exactly once.
+            // BESIDE A MENU, THE FIRST CLICK WORKS (MenuParts: every menu is non-modal). With a menu open and nothing
+            // drawn over the ■ stop (read with every element lifted into hit-testing, so a lock on the page does not
+            // read as a cover), one REAL click on it stops the track once, asks for no halt and closes the menu: no Esc
+            // first. Only where the open menu does stand over it is the menu closed with Esc before the click.
             const stopsNow = () => p.evaluate('globalThis.__satStops ?? 0')
             const haltsNow = () => p.evaluate('globalThis.__halts ?? 0')
             const stopBack = async () => { for (let i = 0; i < 40; i++) { if (await p.evaluate(`(() => { const b = document.querySelector('.sats-track-stop'); return !!b && b.getBoundingClientRect().width > 0 })()`)) return true; await sleep(250) } return false }
             const clickStop = async () => { const at = await p.evaluate(`(() => { const q = document.querySelector('.sats-track-stop').getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`); for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 }); await sleep(400) }
+            const stopCovered = () => p.evaluate(`(() => { const b = document.querySelector('.sats-track-stop'); if (!b) return true; const q = b.getBoundingClientRect(); const x = q.left + q.width / 2, y = q.top + q.height / 2
+              const lift = document.createElement('style'); lift.textContent = ${JSON.stringify(LIFT_CSS)}; document.head.appendChild(lift)
+              const t = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null; lift.remove(); return !(t === b || b.contains(t)) })()`)
             const dialogUp = (role = 'dialog') => p.evaluate(`!!document.querySelector('[role="${role}"]')`)
             const underDialog = async (name, open, shut, role = 'dialog') => {
               if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop is not on screen before the ${name} ${role}`); return }
@@ -239,6 +255,37 @@ try {
               await sleep(500)
               if (!(await dialogUp(role))) { failed++; lines.push(`RED  ${size.name} ${loc}  the ${name} ${role} did not open`); return }
               const n0 = await stopsNow()
+              if (role === 'menu' && !(await stopCovered())) {
+                const h0 = await haltsNow()
+                await clickStop()
+                const got = (await stopsNow()) - n0
+                const halted = (await haltsNow()) - h0
+                if (halted !== 0) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} menu open, the click on the ■ stop asked for the station's halt ${halted} times: it stops the track and nothing else`) }
+                if (got !== 1) { failed++; lines.push(`RED  ${size.name} ${loc}  with the ${name} menu open beside it, one real click on the ■ stop stopped the track ${got} times, not once`); return }
+                await sleep(300)
+                if (await dialogUp('menu')) { failed++; lines.push(`RED  ${size.name} ${loc}  the ${name} menu is still open after the click on the ■ stop`); return }
+                menuFirstRows++; overlays.add(`menu, first click: ${name}`)
+                // THE CONTROL, once, at the floor in English: the same menu again with the modal menu's lock planted
+                // (`pointer-events: none` on <body>, the menu's own layer left live, as a modal Radix menu does it):
+                // the same click must stop nothing, or this check cannot fail.
+                if (lockControl === null && size.name === FLOOR.name && loc === 'en') {
+                  await open()
+                  await sleep(500)
+                  if (await dialogUp('menu') && !(await stopCovered())) {
+                    await p.evaluate(`(() => { const s = document.createElement('style'); s.className = 'probe-lock'; s.textContent = ${JSON.stringify(LOCK_CSS)}; document.head.appendChild(s); return 1 })()`)
+                    const c0 = await stopsNow()
+                    await clickStop()
+                    const through = (await stopsNow()) - c0
+                    lockControl = through === 0
+                    lines.push(`${lockControl ? 'control ok' : 'CONTROL FAILED'}: with the ${name} menu open and the modal lock planted, a click on the ■ stop stopped the track ${through} times`)
+                    await p.evaluate(`document.querySelectorAll('style.probe-lock').forEach((x) => x.remove()); 1`)
+                  }
+                  await shut()
+                  await sleep(300)
+                }
+                return
+              }
+              if (role === 'menu') menuCovered.add(name)
               if (role === 'dialog') {
                 const h0 = await haltsNow()
                 await clickStop()
@@ -370,7 +417,10 @@ try {
 if (!drew) { console.log('satstop: the Satellites screen never drew'); process.exit(2) }
 console.log(`edit mode: the ■ stop held live and pressed once on ${editRows} sizes`)
 console.log(`palette: a panel added by a real click on ${addRows} sizes`)
-console.log(`dialogs and menus: the ■ stop clicked ${dialogRows} times once one had closed (and, under each dialog, a click there stopped nothing): ${[...overlays].sort().join(' · ')}`)
+console.log(`dialogs and menus: the ■ stop clicked ${dialogRows} times once one had closed (and, under each dialog, a click there stopped nothing), and ${menuFirstRows} times on the first click with a menu open beside it: ${[...overlays].sort().join(' · ')}`)
+if (menuCovered.size) console.log(`menus that stood over the ■ stop, closed with Esc before the click: ${[...menuCovered].sort().join(' · ')}`)
+if (menuFirstRows === 0) { failed++; console.log('RED the case is vacuous: the ■ stop was never clicked with a menu open beside it') }
+if (lockControl !== true) { failed++; console.log(`CONTROL FAILED: ${lockControl === null ? 'the modal-lock control never ran (no menu at the floor in English left the ■ stop uncovered)' : 'with the modal lock planted the click on the ■ stop still stopped the track'}: the first-click check cannot fail`) }
 if (skipped.size) console.log(`menus not pressed at some sizes, their control being off screen until the board is scrolled: ${[...skipped].sort().join(' · ')}`)
 if (offerRows === 0) { failed++; console.log('RED the case is vacuous: no activity offer was shown and taken') }
 if (haltRows === 0) { failed++; console.log('RED the case is vacuous: no press of the ■ stop was checked for a halt') }
