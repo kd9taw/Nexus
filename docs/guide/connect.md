@@ -250,8 +250,6 @@ all it shows.
 *The Activity Matrix box on the DX chase board with its ⋯ menu open, Nexus 1.26.0-beta.7. The
 names under the head are the box's tabs; the small menu left of ⋯ is the picker.*
 
-The panes a box can show:
-
 The panes you can assign:
 
 | Pane | Shows |
@@ -422,9 +420,7 @@ or on **HUNT**, moves the radio to the station and opens its screen. Nothing tra
 *The Dashboard beside FT8/FT4 in a 1920 × 1080 window, Nexus 1.26.0-beta.7. Fixture data.*
 
 To put a Conditions box among an operating screen's own panels instead, edit that screen's board
-and use **＋ Add panel**: see [Boards](boards.md#editing-a-board).
-
-### The Amplifier pane
+and use **＋ Add panel**: see [Boards](boards.md#add-a-panel).
 
 ### The Amplifier pane
 
