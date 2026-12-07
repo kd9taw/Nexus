@@ -1057,7 +1057,7 @@ fn a_click_on_the_partners_rogered_exchange_after_the_log_sends_rr73_again() {
 /// ⭐ **After the contact is logged, a double-click on the partner's line to ANOTHER station is
 /// answered with nothing**: its rogered exchange, its RR73 and its `R` and report to K2DEF leave the
 /// over and TX alone. A Nexus choice that differs from WSJT-X 3.0.2, which works that station again
-/// and turns TX on (widgets/mainwindow.cpp 9362, 9450), because it would call a station already
+/// and turns TX on (widgets/mainwindow.cpp 9363, 9450), because it would call a station already
 /// logged. In Field Day's, the RTTY Roundup's and EU VHF's messages.
 #[test]
 fn a_click_on_the_partners_line_to_another_station_after_the_log_sends_nothing() {
@@ -1214,7 +1214,7 @@ fn a_click_from_sp_never_takes_the_runners_line_as_a_callers() {
 /// waiting (my exchange) stays queued. This is the tail-end move: I called W9XYZ, it worked K2DEF
 /// instead, and I double-click its `K2DEF W9XYZ RR73` to call again. Its sender is the partner I
 /// am already working. WSJT-X 3.0.2 re-selects Tx2, my exchange to W9XYZ, and turns TX on
-/// (widgets/mainwindow.cpp 9362, and 9450 with "Double-click on call sets Tx enable", on by
+/// (widgets/mainwindow.cpp 9363, and 9450 with "Double-click on call sets Tx enable", on by
 /// default); Nexus leaves TX and the waiting over exactly as they were. In Run and S&P, in Field
 /// Day's and the RTTY Roundup's messages.
 #[test]

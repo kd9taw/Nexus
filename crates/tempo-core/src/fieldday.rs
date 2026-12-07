@@ -4891,9 +4891,13 @@ impl FieldDayStation {
         let over = match &m {
             // A close to me before the run has the other station's report: 73, not logged. A
             // close to another station answers nothing. Its sender is the partner already being
-            // worked: WSJT-X re-selects Tx2, the exchange to that partner, and turns TX on
-            // (widgets/mainwindow.cpp 9362, and 9450 with "Double-click on call sets Tx enable",
-            // on by default). Nexus leaves TX and the waiting over exactly as they were.
+            // worked. In search and pounce, in a run with TX off, and for RRR, WSJT-X re-selects
+            // Tx2, the exchange to that partner, and turns TX on (widgets/mainwindow.cpp
+            // 9363-9373, and 9450 with "Double-click on call sets Tx enable", on by default). In
+            // a run with TX on while Tx3 is going out, the guard at 9363
+            // (`!(m_auto && m_ntx==3 && message.string().contains("73 "))`) leaves an RR73 line
+            // as it was, the same as Nexus. Nexus leaves TX and the waiting over exactly as they
+            // were.
             Msg::Rr73 { to: me, .. } | Msg::Rrr { to: me, .. } if self.to_me(me) => {
                 Some((self.bye73(&to), FdState::Done))
             }
@@ -4939,7 +4943,7 @@ impl FieldDayStation {
     /// RTTY Roundup (9153), `if(t0=="R") { setTxMsg(4); …` in Field Day (9162); NA VHF's and WW
     /// Digi's `R` and grid gets RR73 too (9175, 9204-9208). A line to another station is `None`
     /// here and answered with nothing: a Nexus choice that differs from WSJT-X, which works that
-    /// station again (9362, 9450), because it would call a station already logged.
+    /// station again (9363, 9450), because it would call a station already logged.
     ///
     /// Nothing is logged twice: WSJT-X logs on the FIRST 73 it sends, `m_sentFirst73 = is_73 &&
     /// !message_is_73 (m_lastMessageType, …)` (8105-8107), and its last over was the close.
