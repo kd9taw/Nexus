@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// THE OPEN SPOTTING NETWORK STEP (shell/osnRule.ts, shell/OsnStep.tsx): one box, ticked as it opens,
-// covering both settings. Nothing is turned on until the operator continues past it with the box
-// ticked; unticked, or closed any other way, nothing is. It is the welcome's first page for an
+// THE OPEN SPOTTING NETWORK STEP (shell/osnRule.ts, shell/OsnStep.tsx): one box, UNTICKED as it opens
+// (opt-in, an operator ruling), covering both settings. Nothing is turned on until the operator ticks
+// the box and continues; left unticked, or closed any other way, nothing is. It is the welcome's first page for an
 // operator updating from 1.25, a dialog of its own for one who already closed the welcome in a 1.26
 // beta (without the rest of the welcome again), and the same dialog for a new install once its first
 // run is done. It never opens over a contest or a transmission, and never without a callsign and a
@@ -109,14 +109,17 @@ describe('the rule (osnRule.ts)', () => {
 })
 
 describe('inside the welcome, for an operator updating from 1.25', () => {
-  it('is the first page, ticked, and nothing is turned on until Continue; then the rest of the welcome follows', () => {
+  it('is the first page, unticked, and nothing is turned on until the box is ticked and Continue pressed; then the rest of the welcome follows', () => {
     upgrader()
     render(shell())
     expect(welcome()).not.toBeNull()
-    expect(box().checked).toBe(true)
+    expect(box().checked).toBe(false)
     expect(join).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: EN['frame.welcome.start'] })).toBeNull()
     expect(readOsnSeen()).toBe(false)
+    fireEvent.click(box())
+    expect(box().checked).toBe(true)
+    expect(join).not.toHaveBeenCalled()
     press(EN['osn.step.continue'])
     expect(join).toHaveBeenCalledTimes(1)
     expect(readOsnSeen()).toBe(true)
@@ -127,10 +130,9 @@ describe('inside the welcome, for an operator updating from 1.25', () => {
     expect(join).toHaveBeenCalledTimes(1)
   })
 
-  it('unticked, Continue turns nothing on and is answered', () => {
+  it('left untouched, Continue turns nothing on and is answered', () => {
     upgrader()
     render(shell())
-    fireEvent.click(box())
     expect(box().checked).toBe(false)
     press(EN['osn.step.continue'])
     expect(join).not.toHaveBeenCalled()
@@ -167,13 +169,14 @@ describe('inside the welcome, for an operator updating from 1.25', () => {
 })
 
 describe('on its own, for an install that already closed the welcome in a 1.26 beta', () => {
-  it('opens once by itself without the rest of the welcome, and Continue with the box ticked is the yes', () => {
+  it('opens once by itself without the rest of the welcome, unticked, and Continue with the box ticked is the yes', () => {
     betaUser()
     render(shell())
     expect(alone()).not.toBeNull()
     expect(welcome()).toBeNull()
     expect(screen.queryByRole('button', { name: EN['frame.welcome.start'] })).toBeNull()
-    expect(box().checked).toBe(true)
+    expect(box().checked).toBe(false)
+    fireEvent.click(box())
     expect(join).not.toHaveBeenCalled()
     press(EN['osn.step.continue'])
     expect(join).toHaveBeenCalledTimes(1)
@@ -184,10 +187,9 @@ describe('on its own, for an install that already closed the welcome in a 1.26 b
     expect(welcome()).toBeNull()
   })
 
-  it('unticked or closed, both stay off, and it does not come back', () => {
+  it('left unticked or closed, both stay off, and it does not come back', () => {
     betaUser()
     render(shell())
-    fireEvent.click(box())
     press(EN['osn.step.continue'])
     expect(join).not.toHaveBeenCalled()
     relaunch()
@@ -351,7 +353,7 @@ describe('the page: the value first, then what taking part sends, then the box',
     expect([a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel')]).toEqual([OSN_YOUR_DATA_URL, '_blank', 'noreferrer'])
     fireEvent.click(a)
     expect(welcome()).not.toBeNull()
-    expect(box().checked).toBe(true)
+    expect(box().checked).toBe(false)
     expect(join).not.toHaveBeenCalled()
     expect(readOsnSeen()).toBe(false)
   })

@@ -14,8 +14,8 @@
 //   · NEVER OVER OPERATING, as the welcome: not while a contest is running, not while the station is
 //     transmitting, and never by itself on a computer driving another station (the Remote page among
 //     them). Taken away by operating that begins, it is unmarked and waits for the next launch.
-//   · NOTHING IS TURNED ON UNTIL THE OPERATOR CONTINUES PAST IT WITH ITS BOX TICKED: then both
-//     settings go on. Continued with the box unticked, or closed any other way (Escape, the close
+//   · NOTHING IS TURNED ON UNTIL THE OPERATOR TICKS ITS BOX AND CONTINUES: the box opens unticked
+//     (opt-in, an operator ruling of 2026-12-06), and only a tick and Continue turns both settings on. Continued with the box unticked, or closed any other way (Escape, the close
 //     button), nothing is turned on, and it is marked as answered. Its stored settings stay off as
 //     they ship, so an install that never sees it (a settings reset, the Remote page) is not in.
 //   · A store that cannot be read or written counts as answered: never nag.

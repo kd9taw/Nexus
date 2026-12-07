@@ -14,7 +14,8 @@
 //      before Import; after Import and Close the result line is on screen; nothing sideways;
 //   4. FINISH: Settings ▸ Confirmations opens (the offer was ticked) with no dialog over it, and the Open
 //      Spotting Network step stays away while Settings is open; Operate picked in the top bar closes
-//      Settings, and only then the step opens by itself inside the window with its box ticked, and is
+//      Settings, and only then the step opens by itself inside the window with its box unticked (it is
+//      opt-in), and is
 //      closed with Escape; over the whole walk no call uploaded a contact or stored a login.
 // THE CONTROL, run at every size and theme: a 2400 px unbreakable line planted in the services' sentence
 // and in the preview. The probe must see both overflow; if it does not, the check cannot fail and the
@@ -138,7 +139,7 @@ const RESULT = `(() => { ${HELPERS}
 })()`
 
 // The Open Spotting Network step a new install meets by itself once the wizard and Settings have closed (shell/osnRule.ts),
-// found by its section, never by its words: on screen, inside the window, its box ticked as it opens.
+// found by its section, never by its words: on screen, inside the window, its box unticked as it opens (opt-in).
 // Taken only once the dialog ANSWERS THE KEYBOARD, which is a render after it is first drawn: the dialog
 // library counts a dialog as the top layer in an effect, then draws its box again with pointer-events
 // `auto`, and an Escape before that reaches no layer and is dropped. Measured: an Escape sent the instant
@@ -345,7 +346,7 @@ try {
       else if (!r.left) red.push('Operate in the top bar is not reachable from Settings')
       else {
         faults(tag, r.osn, red, 'the Open Spotting Network step once Settings closed')
-        if (r.osn && r.osn.ticked !== true) red.push('the Open Spotting Network step: its box is not ticked as it opens')
+        if (r.osn && r.osn.ticked !== false) red.push('the Open Spotting Network step: its box is not unticked as it opens')
         if (r.osn && !r.osnClosed) red.push('the Open Spotting Network step did not close on Escape')
       }
       const sent = (r.calls ?? []).filter((c) => SENDS.test(c))
@@ -364,7 +365,7 @@ try {
       }
     }
   }
-  if (code === 0) console.log(`journeys-probe: PASS — About you with its five answers, the "Two or more" hint and the radio setup it opens, where contacts go with QRZ's Test answered, the import preview with nothing imported before Import, the result line, Settings ▸ Confirmations after Finish with no step over it, the Open Spotting Network step with its box ticked once Settings closes, all on screen and nothing sideways, no upload and no login stored, at ${SIZES.map((s) => s.name).join(', ')} in ${THEMES.join(' and ')}; each control caught`)
+  if (code === 0) console.log(`journeys-probe: PASS — About you with its five answers, the "Two or more" hint and the radio setup it opens, where contacts go with QRZ's Test answered, the import preview with nothing imported before Import, the result line, Settings ▸ Confirmations after Finish with no step over it, the Open Spotting Network step with its box unticked once Settings closes, all on screen and nothing sideways, no upload and no login stored, at ${SIZES.map((s) => s.name).join(', ')} in ${THEMES.join(' and ')}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

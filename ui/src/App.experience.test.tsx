@@ -176,10 +176,11 @@ describe('the first-run experience question in the app', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
     await screen.findByRole('dialog', { name: EN['firstContact.title'] })
     fireEvent.click(screen.getByRole('button', { name: EN['firstContact.close'] }))
-    // The first run ends with the Open Spotting Network step, on its own and ticked. Nothing has been
-    // saved for it yet: both settings go on only with its Continue.
+    // The first run ends with the Open Spotting Network step, on its own and UNTICKED (opt-in). Nothing
+    // has been saved for it yet: both settings go on only with the box ticked and its Continue.
     const step = await screen.findByRole('dialog', { name: EN['osn.step.title'] })
-    expect((within(step).getByRole('checkbox') as HTMLInputElement).checked).toBe(true)
+    expect((within(step).getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
+    fireEvent.click(within(step).getByRole('checkbox'))
     expect(calls(setSettings).some(([s]) => (s as { osn?: unknown }).osn != null)).toBe(false)
     fireEvent.click(within(step).getByRole('button', { name: EN['osn.step.continue'] }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -205,11 +206,11 @@ describe('the first-run experience question in the app', () => {
     await new Promise((r) => setTimeout(r, 300))
     expect(screen.queryByRole('dialog', { name: EN['osn.step.title'] })).toBeNull()
     expect(document.getElementById('settings-confirmations')).not.toBeNull()
-    // Settings closed (an area picked in the top bar): now the step opens, on its own and ticked.
+    // Settings closed (an area picked in the top bar): now the step opens, on its own and unticked.
     fireEvent.click(document.querySelector('.shell-areas [data-area="operate"]') as HTMLElement)
     await waitFor(() => expect(document.getElementById('settings-confirmations')).toBeNull())
     const step = await screen.findByRole('dialog', { name: EN['osn.step.title'] })
-    expect((within(step).getByRole('checkbox') as HTMLInputElement).checked).toBe(true)
+    expect((within(step).getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
     fireEvent.keyDown(step, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog', { name: EN['osn.step.title'] })).toBeNull())
     // Closed without Continue: nothing turned on, and it is not asked again.
@@ -380,10 +381,10 @@ describe('Look and feel in the app', () => {
     await waitFor(() => expect(calls(markSetupWizardSeen).length).toBe(1))
     expect(['nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen'].map((k) => localStorage.getItem(k))).toEqual(['1', '1', '1'])
     expect(card()).toBeNull()
-    // Its first run ends with the Open Spotting Network step alone. Unticked, Continue saves nothing:
-    // both settings stay off as they ship.
+    // Its first run ends with the Open Spotting Network step alone. Its box left untouched (it opens
+    // unticked), Continue saves nothing: both settings stay off as they ship, and nothing is consented.
     const step = await screen.findByRole('dialog', { name: EN['osn.step.title'] })
-    fireEvent.click(within(step).getByRole('checkbox'))
+    expect((within(step).getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
     fireEvent.click(within(step).getByRole('button', { name: EN['osn.step.continue'] }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(calls(setSettings).some(([s]) => (s as { osn?: unknown }).osn != null)).toBe(false)

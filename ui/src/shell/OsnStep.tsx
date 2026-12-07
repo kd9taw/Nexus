@@ -8,9 +8,9 @@
 // once a minute, that the server sees the internet address, what is not sent, how to stop, the link to
 // the full account, and how to have records removed.
 //
-// The box is ticked as the page opens: unticking it is one click on the box or its words, as easy as the
-// Continue in the foot. Nothing here writes anything: the dialog's Continue answers, and only a Continue
-// with the box ticked is a yes.
+// The box is UNTICKED as the page opens: taking part is opt-in (an operator ruling of 2026-12-06), and
+// ticking it is one click on the box or its words. Nothing here writes anything: the dialog's Continue
+// answers, and only a Continue with the box ticked is a yes; left unticked, nothing is sent.
 import { useCallback, useEffect, useRef } from 'react'
 import { t } from '../i18n'
 
