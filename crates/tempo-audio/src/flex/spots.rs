@@ -28,6 +28,18 @@
 //! another program's now) is only forgotten. One whose status has not arrived yet is held for
 //! [`CONFIRM`] before it is forgotten, since the API does not order a reply against its status.
 //!
+//! **All of that rests on the radio reporting its spots, each with its `source`**, so Nexus puts
+//! up one spot and waits for the radio to report it before it puts up another. Should the radio not
+//! report that first spot within [`CONFIRM`], or report it without a `source`, Nexus cannot tell
+//! its spots from another program's there: it sends no more on this session, neither an add nor a
+//! remove, and says so once in the log. The one spot it put up leaves by its lifetime.
+//!
+//! Known limits, both narrow. A station another program puts up in the last moment before
+//! Nexus's add, on the same call and frequency, is merged into by that add and becomes `Nexus`
+//! by the radio's status, so Nexus may later remove it. And `source=Nexus` is not unique to one
+//! Nexus: two on one radio each take the other's spots for their own, which protects neither
+//! from the other's add (the same merge), though neither removes an index it did not put up.
+//!
 //! ## The pieces, and the thread each runs on
 //! - **The radio loop** calls [`tick`] every tick with the active radio's Flex client, if it has
 //!   one: it offers the engine's spots ([`FlexDaemon::offer_spots`], a store under a lock). It
@@ -272,6 +284,25 @@ fn trigger_on(s: &State, radio: &Radio, now: Instant) -> Option<String> {
     })
 }
 
+/// Whether the radio reports its spots, by what its status says of ours: `Some(true)` once one of
+/// ours is reported with a source, `Some(false)` once one has gone a [`CONFIRM`] without that
+/// (unreported, reported without a source, or with no index to report), `None` while not known.
+fn reports_spots(s: &State, radio: &Radio, now: Instant) -> Option<bool> {
+    let reported = |shown: &Shown| {
+        shown
+            .index
+            .and_then(|index| radio.get(&index))
+            .is_some_and(|spot| spot.source.is_some())
+    };
+    if s.shown.values().any(reported) {
+        return Some(true);
+    }
+    s.shown
+        .values()
+        .any(|shown| now.saturating_duration_since(shown.since) >= CONFIRM)
+        .then_some(false)
+}
+
 /// What the spots know: the radio loop's offer and ours on the panadapter.
 #[derive(Default)]
 struct State {
@@ -289,6 +320,12 @@ struct State {
     /// The radio reported one of ours with its trigger action on: every one of ours comes down and
     /// none goes up again on this session.
     stopped: bool,
+    /// The radio's status reported one of ours with its source: the radio reports its spots, so
+    /// Nexus can tell its own from another program's. Until then one spot at a time goes up.
+    reported: bool,
+    /// It did not: one of ours went a [`CONFIRM`] unreported, or reported without a source. None
+    /// goes up again on this session, and none comes down (none can be confirmed as Nexus's).
+    no_status: bool,
     /// The client is closing: the thread sends nothing more.
     stopping: bool,
 }
@@ -315,9 +352,14 @@ impl State {
 /// ours down; otherwise what went, changed or is due its [`REFRESH`] is removed first, so the
 /// panadapter never holds more than [`TCI_SPOTS_MAX`] of ours, then what is not up is put up:
 /// after the subscription, and never a station another program shows already, or one the radio
-/// refused within [`REFUSED_WAIT`].
+/// refused within [`REFUSED_WAIT`]; and, until the radio has reported one of ours, only one while
+/// none of ours is up.
 fn plan(s: &State, radio: &Radio, now: Instant, now_unix: i64) -> Vec<Op> {
-    let Some(offer) = s.offer.as_ref().filter(|_| s.live(now) && !s.stopped) else {
+    let Some(offer) = s
+        .offer
+        .as_ref()
+        .filter(|_| s.live(now) && !s.stopped && !s.no_status)
+    else {
         return s.take_down(radio, now);
     };
     if s.subscribed.is_none() {
@@ -345,15 +387,20 @@ fn plan(s: &State, radio: &Radio, now: Instant, now_unix: i64) -> Vec<Op> {
         .subscribed
         .is_some_and(|at| now.saturating_duration_since(at) >= SETTLE);
     if settled {
-        ops.extend(
-            want.iter()
-                .filter(|u| !s.shown.get(u.call.as_str()).is_some_and(stands))
-                .filter(|u| !held.contains(&u.call.as_str()))
-                .filter(|u| s.refused.get(u.call.as_str()).is_none_or(|t| now >= *t))
-                .filter(|u| !shown_by_another(u, radio))
-                .cloned()
-                .map(Op::Add),
-        );
+        let adds = want
+            .iter()
+            .filter(|u| !s.shown.get(u.call.as_str()).is_some_and(stands))
+            .filter(|u| !held.contains(&u.call.as_str()))
+            .filter(|u| s.refused.get(u.call.as_str()).is_none_or(|t| now >= *t))
+            .filter(|u| !shown_by_another(u, radio))
+            .cloned()
+            .map(Op::Add);
+        let room = match (s.reported, s.shown.is_empty()) {
+            (true, _) => usize::MAX,
+            (false, true) => 1,
+            (false, false) => 0,
+        };
+        ops.extend(adds.take(room));
     }
     ops
 }
@@ -439,13 +486,14 @@ impl Shared {
                 Ok(reply) if reply.is_success() => {
                     let index = index_of(&reply);
                     // The radio named an index its status already gives another program: the
-                    // add merged into that program's spot. It is never Nexus's to remove.
+                    // add merged into that program's spot. It is never Nexus's to remove. (One
+                    // reported with no source is recorded: it is never removed either, and the
+                    // radio's spots status is judged by it.)
                     let theirs = index.is_some_and(|i| {
                         conn.read(|snap| {
-                            snap.model
-                                .spots
-                                .get(&i)
-                                .is_some_and(|s| s.source.as_deref() != Some(SPOT_SOURCE))
+                            snap.model.spots.get(&i).is_some_and(|s| {
+                                s.source.as_deref().is_some_and(|src| src != SPOT_SOURCE)
+                            })
                         })
                     });
                     if !theirs {
@@ -515,6 +563,21 @@ fn put_up(shared: &Shared, conn: &Weak<Connection>, radio_addr: SocketAddr) {
                 return;
             }
             let now = Instant::now();
+            if !s.reported && !s.no_status {
+                match reports_spots(&s, &radio, now) {
+                    Some(true) => s.reported = true,
+                    Some(false) => {
+                        s.no_status = true;
+                        shared.note(format!(
+                            "Flex ({radio_addr}): the radio does not report its spots' status \
+                             with their source, so Nexus cannot tell its spots from another \
+                             program's; it put up one spot, which leaves by its lifetime, and \
+                             sends no more until the radio reconnects"
+                        ));
+                    }
+                    None => {}
+                }
+            }
             if !s.stopped {
                 if let Some(action) = trigger_on(&s, &radio, now) {
                     s.stopped = true;

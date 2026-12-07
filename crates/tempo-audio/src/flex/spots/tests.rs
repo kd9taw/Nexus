@@ -83,6 +83,8 @@ fn state(
             })
             .collect(),
         subscribed: at.checked_sub(SETTLE),
+        // The radio reports its spots: the gate before that has its own test.
+        reported: true,
         ..State::default()
     }
 }
@@ -381,6 +383,73 @@ fn a_trigger_action_on_is_found_and_stops_the_spots() {
     assert!(planned(&s, t, now).is_empty(), "control: up and wanted");
     s.stopped = true;
     assert_eq!(texts(&planned(&s, t, now)), ["spot remove 3"]);
+}
+
+/// Until the radio has reported one of ours, one spot goes up at a time: one while none of ours
+/// is up, none while one is. CONTROL: reported, all of them go up.
+#[test]
+fn until_the_radio_reports_one_of_ours_one_spot_goes_up_at_a_time() {
+    let t = Instant::now();
+    let now = 1_000_000;
+    let two = offer(
+        1,
+        vec![spot("K1ABC", 14_025_000, now), spot("W1AW", 7_030_000, now)],
+    );
+    let mut s = state(Some(two.clone()), t, &[], t);
+    s.reported = false;
+    assert_eq!(texts(&plan(&s, &Radio::new(), t, now)), [K1ABC]);
+    let mut s = state(Some(two.clone()), t, &[(up("K1ABC", 14_025_000), 1)], t);
+    s.reported = false;
+    assert!(
+        plan(&s, &Radio::new(), t, now).is_empty(),
+        "K1ABC unreported"
+    );
+    s.reported = true;
+    assert_eq!(texts(&planned(&s, t, now)), [W1AW], "control");
+}
+
+/// The radio's spots status is judged by ours: reported with a source, it reports spots at once;
+/// unreported, reported without a source, or with no index, for a [`CONFIRM`], it does not; before
+/// that, not known. Judged so, the plan puts nothing up and takes nothing down by index.
+#[test]
+fn a_radio_that_does_not_report_ours_is_found_and_gets_nothing_more() {
+    let t = Instant::now();
+    let now = 1_000_000;
+    let o = offer(
+        1,
+        vec![spot("K1ABC", 14_025_000, now), spot("W1AW", 7_030_000, now)],
+    );
+    let mut s = state(Some(o), t, &[(up("K1ABC", 14_025_000), 1)], t);
+    s.reported = false;
+    let with = |source: Option<&str>| -> Radio {
+        let spot = SpotDelta {
+            source: source.map(str::to_string),
+            ..SpotDelta::default()
+        };
+        [(1, spot)].into_iter().collect()
+    };
+    let later = t + CONFIRM;
+    assert_eq!(reports_spots(&s, &with(Some("Nexus")), t), Some(true));
+    assert_eq!(reports_spots(&s, &with(Some("Cluster")), t), Some(true));
+    assert_eq!(reports_spots(&s, &Radio::new(), t), None, "not yet");
+    assert_eq!(reports_spots(&s, &with(None), t), None, "not yet");
+    assert_eq!(reports_spots(&s, &Radio::new(), later), Some(false));
+    assert_eq!(reports_spots(&s, &with(None), later), Some(false));
+    let mut no_index = s.shown.clone();
+    no_index.get_mut("K1ABC").unwrap().index = None;
+    let blind = State {
+        shown: no_index,
+        ..State::default()
+    };
+    assert_eq!(reports_spots(&blind, &Radio::new(), later), Some(false));
+    assert_eq!(reports_spots(&State::default(), &Radio::new(), later), None);
+    s.no_status = true;
+    s.renewed = Some(later);
+    assert_eq!(texts(&plan(&s, &with(None), later, now)), ["- K1ABC"]);
+    assert!(
+        plan(&s, &Radio::new(), t, now).is_empty(),
+        "held, never removed"
+    );
 }
 
 /// The radio's reply names the spot's index (`R<seq>|0|<index>`); a reply with none is no index.
@@ -882,4 +951,83 @@ fn a_run_of_failures_is_logged_once() {
             .count()
     };
     assert_eq!(not_sent(&d), 1, "{:?}", lock(&d.spots.logged));
+}
+
+// ── A radio that does not report its spots ───────────────────────────────────────────────────
+
+/// Offer K1ABC and W1AW to `sim` for longer than [`CONFIRM`], then switch off and close: what the
+/// radio got, and the "cat" lines on the radio's spots status.
+fn offered_past_confirm(sim: &Simulator) -> (Vec<String>, Vec<String>) {
+    let d = daemon(sim);
+    let now = unix_now();
+    let two = Some(offer(
+        1,
+        vec![spot("K1ABC", 14_025_000, now), spot("W1AW", 7_030_000, now)],
+    ));
+    renew_until(&d, &two, sim, "the first spot", |c| !c.is_empty());
+    renew(
+        &d,
+        &two,
+        (CONFIRM + Duration::from_millis(2_500)).as_millis() as u64,
+    );
+    let more = Some(offer(
+        2,
+        vec![spot("G3XYZ", 21_025_000, now), spot("W1AW", 7_030_000, now)],
+    ));
+    renew(&d, &more, 1_500);
+    renew(&d, &None, 1_000);
+    let lines: Vec<String> = lock(&d.spots.logged)
+        .iter()
+        .filter(|l| l.contains("does not report"))
+        .cloned()
+        .collect();
+    drop(d);
+    (spot_commands(sim), lines)
+}
+
+/// ⭐ A radio that takes `sub spot all` but never reports a spot's status: Nexus cannot tell its
+/// own spots from another program's there (a `spot add` could take one over), so it puts up one
+/// spot, and when the radio has not reported it within [`CONFIRM`] it sends nothing more on this
+/// session (no add, and no remove of an index it cannot confirm as its own), and says so once.
+/// CONTROL: the first test, whose radio reports each spot, puts up both and takes them down.
+#[test]
+fn a_radio_that_reports_no_spot_status_gets_one_spot_and_nothing_more() {
+    let sim = sim_with(
+        &[],
+        &[],
+        vec![rules("spot add ", &[("0", "1"), ("0", "2"), ("0", "3")])],
+        Vec::new(),
+    );
+    let (sent, lines) = offered_past_confirm(&sim);
+    assert_eq!(sent, [K1ABC], "one spot, then nothing");
+    assert_eq!(lines.len(), 1, "logged once: {lines:?}");
+}
+
+/// ⭐ The same for a radio whose spot status carries no `source`: Nexus could not tell whose a
+/// spot is, so after one spot nothing more goes up or comes down, logged once.
+#[test]
+fn a_radio_whose_spot_status_has_no_source_gets_one_spot_and_nothing_more() {
+    let answer = |index: &str, call: &str| Rule {
+        code: "0".into(),
+        message: index.into(),
+        items: vec![Item::Send(format!(
+            "S0|spot {index} callsign={call} trigger_action=None"
+        ))],
+    };
+    let sim = sim_with(
+        &[],
+        &[],
+        vec![(
+            Pattern::Prefix("spot add ".into()),
+            vec![
+                answer("1", "K1ABC"),
+                answer("2", "W1AW"),
+                answer("3", "G3XYZ"),
+            ],
+        )],
+        Vec::new(),
+    );
+    let (sent, lines) = offered_past_confirm(&sim);
+    assert_eq!(sent, [K1ABC], "one spot, then nothing");
+    assert_eq!(lines.len(), 1, "logged once: {lines:?}");
 }
