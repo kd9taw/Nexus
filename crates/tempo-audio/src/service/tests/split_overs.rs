@@ -2763,6 +2763,28 @@ fn save_settings<R: Radio>(b: &mut Bench<R>, edit: impl FnOnce(&mut Settings)) {
     e.apply_settings(s);
 }
 
+/// Edit radio `id` as Settings ▸ Radios saves it (`Engine::update_radio_profile`), refused where
+/// the edit makes a clash.
+fn edit_profile(
+    engine: &Arc<Mutex<Engine>>,
+    id: u32,
+    change: impl FnOnce(&mut tempo_app::settings::RadioProfile),
+) -> Result<(), String> {
+    let mut e = engine.lock().unwrap();
+    let mut p = e
+        .settings()
+        .radios
+        .iter()
+        .find(|p| p.id == id)
+        .unwrap()
+        .clone();
+    change(&mut p);
+    e.update_radio_profile(
+        id,
+        serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap(),
+    )
+}
+
 fn call_cq_at_our_period<R: Radio>(b: &mut Bench<R>) {
     while b.t.rem_euclid(30_000.0) < 29_000.0 {
         let _ = b.ticks(1);
@@ -6171,11 +6193,12 @@ fn fake_it_slot_split_step_reads_only_on_the_digital_screens() {
     }
 }
 
-/// ⛔ NO DROP OF THE CONNECTION FORGETS A SPLIT FAKE IT LAST SAW ON: it is kept with the radio, not
-/// the link (`RadioLoop::fake_it_split`). A dropped connection keeps it: the next connection's read
-/// gets no answer, and the key is still refused, until a read answers off. A link that could not
-/// answer the read with the split last seen off is not asked again on that connection; dropped,
-/// the next connection asks again, as WSJT-X asks again when it reopens its rig
+/// ⛔ NO DROP OF THE CONNECTION FORGETS A SPLIT FAKE IT LAST SAW ON: the radio loop keeps it for the
+/// radio it drives, not with the link (`RadioLoop::fake_it_split`). A dropped connection keeps it:
+/// the next connection's read gets no answer, and the key is still refused, until a read answers
+/// off. A link that could not answer the read with the split last seen off is not asked again on
+/// that connection; dropped, the next connection asks again, as WSJT-X asks again when it reopens
+/// its rig
 /// (`HamlibTransceiver.cpp:651`).
 #[test]
 fn a_split_seen_on_outlives_every_drop_of_the_connection() {
@@ -6253,11 +6276,13 @@ fn the_link_goes_silent<R: Radio>(b: &mut Bench<R>) {
 /// IT LAST SAW ON, with the unanswered read's back-off: the three places
 /// (`FakeItSplit::store`). Fake It on 12 m, the radio in its 10 m split, read on, and the next read
 /// unanswered. Kept by the loop reopening the same radio by itself, a link opening or not (a CAT
-/// helper that stopped, a silent link); forgotten by a saved change to the connection, Test CAT's
-/// hold of the port, a Test CAT pressed as the loop reopens, another rig model, the loop reopening
-/// for another of the operator's radios, and a handoff to another radio. Where it is kept, the key
-/// is still refused with the read unanswered; where forgotten, a link that cannot answer keys, as
-/// WSJT-X.
+/// helper that stopped, a silent link, Nexus's CAT broker starting or stopping on the radio's
+/// port, Nexus's TCI server starting or stopping where the radio's TCI client dials, another
+/// radio's CAT daemon moving off the radio's NET rigctl address); forgotten by a saved change to
+/// the connection, Test CAT's hold of the port, a Test CAT pressed as the loop reopens, another rig
+/// model, the loop reopening for another of the operator's radios, and a handoff to another radio.
+/// Where it is kept, the key is still refused with the read unanswered; where forgotten, a link
+/// that cannot answer keys, as WSJT-X.
 #[test]
 fn only_a_read_of_off_an_operator_reconnect_or_another_radio_forgets_a_split_seen_on() {
     const SILENT: &str = "the loop reopening a silent link";
@@ -6268,9 +6293,21 @@ fn only_a_read_of_off_an_operator_reconnect_or_another_radio_forgets_a_split_see
     const MODEL: &str = "another radio model";
     const OTHER: &str = "the loop reopening for another of the operator's radios";
     const HANDOFF: &str = "a handoff to another radio";
+    const HELPER_DIED: &str = "the loop restarting a CAT helper that stopped";
+    const BROKER_START: &str = "the CAT broker starting to serve on this radio's port";
+    const BROKER_STOP: &str = "the CAT broker stopping on this radio's port";
+    const TCI_SERVER_ON: &str = "Nexus's TCI server starting where this TCI radio dials";
+    const TCI_SERVER_OFF: &str = "Nexus's TCI server stopping where this TCI radio dials";
+    const ADDRESS_FREED: &str = "another radio's CAT daemon moved off this radio's NET address";
     for (what, keeps) in [
         (SILENT, true),
         (SILENT_NO_LINK, true),
+        (HELPER_DIED, true),
+        (BROKER_START, true),
+        (BROKER_STOP, true),
+        (TCI_SERVER_ON, true),
+        (TCI_SERVER_OFF, true),
+        (ADDRESS_FREED, true),
         (BAUD, false),
         (HOLD, false),
         (REPROBE, false),
@@ -6280,6 +6317,61 @@ fn only_a_read_of_off_an_operator_reconnect_or_another_radio_forgets_a_split_see
     ] {
         let engine = engine_at(SplitMode::FakeIt, Tier::Ft8, 24.915, "12m", 1958.0);
         let mut b = hamlib_bench_on(engine, FT8_12M_DIAL, Some(STALE_10M_VFO_B));
+        let address = b.radio.peer.address.clone();
+        // Nexus's CAT broker (the sharing helper) on this radio's rigctld TCP Port, which the
+        // link then cannot open there: the radio loop rebuilds the link when it comes or goes.
+        let broker_here = Some(b.state.applied.rigctld_port);
+        // This radio on TCI, its server on this computer at the port Nexus's own TCI server takes.
+        let on_tci = |s: &mut Settings, server: bool| {
+            s.rig_conn = "tci".into();
+            s.tci_host = "127.0.0.1".into();
+            s.tci_port = 40_001;
+            s.tci_server_port = 40_001;
+            s.tci_server = server;
+        };
+        // This radio on NET rigctl at an address on this computer, and another radio's CAT daemon
+        // (its rigctld TCP Port) at that address: a clash an older build stored.
+        let net_port = 45_123;
+        let mut holder = None;
+        match what {
+            BROKER_STOP => {
+                b.engine.lock().unwrap().set_cat_share_port(broker_here);
+                let _ = b.ticks_reopening(1, &address);
+                assert_eq!(
+                    b.state.applied.broker_self_port, broker_here,
+                    "{what}: premise: the broker serving here"
+                );
+            }
+            TCI_SERVER_ON | TCI_SERVER_OFF => {
+                save_settings(&mut b, |s| on_tci(s, what == TCI_SERVER_OFF));
+                let _ = b.ticks_reopening(1, &address);
+                assert_eq!(
+                    b.state.applied.tci_dials_nexus_by_name(),
+                    what == TCI_SERVER_OFF,
+                    "{what}: premise: where Nexus's TCI server is"
+                );
+            }
+            ADDRESS_FREED => {
+                let id = b.engine.lock().unwrap().add_radio();
+                holder = Some(id);
+                edit_profile(&b.engine, id, |p| {
+                    p.rig_model = 1035;
+                    p.rigctld_port = net_port;
+                })
+                .expect("another radio's daemon on a port no radio dials");
+                save_settings(&mut b, |s| {
+                    s.rig_model = 2;
+                    s.rig_conn = "network".into();
+                    s.rig_addr = format!("127.0.0.1:{net_port}");
+                });
+                let _ = b.ticks_reopening(1, &address);
+                assert!(
+                    b.state.applied.address_refusal.0.is_some(),
+                    "{what}: premise: the address held"
+                );
+            }
+            _ => {}
+        }
         assert!(
             b.state.fake_it_split.refuses_key(&mut b.rig),
             "{what}: premise: the split reads on"
@@ -6291,8 +6383,57 @@ fn only_a_read_of_off_an_operator_reconnect_or_another_radio_forgets_a_split_see
         );
         // The old link's mark: a `Rig` the loop opens has none.
         b.rig.test_reply_deadline_ms = Some(699);
-        let address = b.radio.peer.address.clone();
         match what {
+            HELPER_DIED => {
+                // A child that has exited stands in for Nexus's own CAT daemon that stopped.
+                let mut dead =
+                    CatDaemon::Spawned(crate::rigctld_proc::RigctldProc::from_child_for_test(
+                        std::process::Command::new("true").spawn().unwrap(),
+                    ));
+                let by = std::time::Instant::now() + Duration::from_secs(30);
+                while CatDaemon::is_alive(&mut dead) {
+                    assert!(std::time::Instant::now() < by, "{what}: premise: it exited");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                b.state.rigctld_proc = Some(dead);
+                let _ = b.ticks_reopening(1, &address);
+            }
+            BROKER_START => {
+                b.engine.lock().unwrap().set_cat_share_port(broker_here);
+                let _ = b.ticks_reopening(1, &address);
+                assert_eq!(
+                    b.state.applied.broker_self_port, broker_here,
+                    "{what}: premise: the broker serving here"
+                );
+            }
+            BROKER_STOP => {
+                b.engine.lock().unwrap().set_cat_share_port(None);
+                let _ = b.ticks_reopening(1, &address);
+                assert_ne!(
+                    b.state.applied.broker_self_port, broker_here,
+                    "{what}: premise: the broker gone from this radio's port"
+                );
+            }
+            TCI_SERVER_ON | TCI_SERVER_OFF => {
+                save_settings(&mut b, |s| s.tci_server = what == TCI_SERVER_ON);
+                let _ = b.ticks_reopening(1, &address);
+                assert_eq!(
+                    b.state.applied.tci_dials_nexus_by_name(),
+                    what == TCI_SERVER_ON,
+                    "{what}: premise: where Nexus's TCI server is"
+                );
+            }
+            ADDRESS_FREED => {
+                edit_profile(&b.engine, holder.unwrap(), |p| {
+                    p.rigctld_port = net_port + 1
+                })
+                .expect("moving a daemon off an address is no clash");
+                let _ = b.ticks_reopening(1, &address);
+                assert!(
+                    b.state.applied.address_refusal.0.is_none(),
+                    "{what}: premise: the address free"
+                );
+            }
             SILENT => {
                 the_link_goes_silent(&mut b);
                 let _ = b.ticks_reopening(1, &address);

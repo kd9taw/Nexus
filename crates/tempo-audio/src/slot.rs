@@ -620,7 +620,7 @@ pub(crate) fn apply_tx_dial_shift(
     // that cannot be read keys as last seen ([`FakeItSplit::refuses_key`]).
     //
     // ⛔ A SPLIT LAST SEEN ON REFUSES WHATEVER THE LINK, A LINK THAT IS GONE INCLUDED: the memory is
-    // the radio loop's, kept with the radio, and asked before this connection is
+    // the radio loop's, kept for the radio it drives, and asked before this connection is
     // ([`FakeItSplit::refuses_while_on`]). Nothing above can let an over key: both only refuse.
     //
     // Split Operation None reads and writes nothing about split, as WSJT-X: a radio left in split
@@ -1138,8 +1138,8 @@ pub fn slot_wants_decode(currently_tx: bool, prev_was_tx: bool, rx_empty: bool) 
 pub fn slot_tx_phase(
     eng: &mut Engine,
     rig: &mut Rig,
-    // What Split Operation Fake It last saw of the radio's split, kept with the radio
-    // ([`apply_tx_dial_shift`]).
+    // What Split Operation Fake It last saw of the radio's split, kept by the radio loop for the
+    // radio it drives ([`apply_tx_dial_shift`]).
     fake_it_split: &mut FakeItSplit,
     backend: &mut impl AudioBackend,
     rx: &mut RxRing,
