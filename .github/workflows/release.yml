@@ -1702,6 +1702,83 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------------------
+  # .deb INSTALL TESTS — every .deb is installed with apt into a clean container of each distro
+  # it is for, and the installed app must load every library it links (scripts/deb-install-test.sh
+  # carries the checks and their why). Until these ran no .deb was ever installed by CI: the build
+  # jobs prove a package is well-formed, not that apt can resolve its Depends on Debian 13 or
+  # Ubuntu 24.04, and a Debian 13 install report had to be diagnosed by hand.
+  #
+  # TWO JOBS, because the two gate different publishes: the PC .deb gates `publish` with the
+  # other primary artifacts, and the Pi .debs gate `publish-pi`, so a Pi failure still never holds
+  # Windows and Linux hostage (the operator's release order, see `publish`). Both run on the
+  # dispatch dry-run as well, so a package that will not install is caught in rehearsal.
+  #
+  # Images by digest, as the build jobs pin theirs; three are the build jobs' own (linux-x86's
+  # ubuntu:22.04, Dockerfile.pi's bookworm and trixie). apt then fetches each distro's CURRENT
+  # packages, which is the point: this is what an operator's apt meets today. The list is the
+  # floor-and-up that docs/install.md promises (Ubuntu 22.04 / Debian 12 or newer) plus the two
+  # newest; change them together.
+  # ---------------------------------------------------------------------------------------
+  deb-install-pc:
+    name: Install the PC .deb (${{ matrix.distro }})
+    needs: linux-x86
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: ubuntu-22.04
+            image: ubuntu:22.04@sha256:0a9887931b0e38af2e3487ed39e29436b0535c4f3f52e57745baaf79d1898956
+          - distro: ubuntu-24.04
+            image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+          - distro: debian-bookworm
+            image: debian:bookworm@sha256:f37a335e82bca302e955fa39f9dfe28f1be618f016f8a2b56318e5a5111afc26
+          - distro: debian-trixie
+            image: debian:trixie@sha256:9cc080028c43b27d2074d63a5f9caf7166d731494965616c1a6d2827a004585c
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: debs
+          name: nexus-linux-x86
+      - name: Install with apt and check every library resolves
+        run: |
+          set -euo pipefail
+          deb=$(find debs -name 'Nexus_*_pc_amd64.deb' -print -quit)
+          [ -n "$deb" ] || { echo "no PC .deb in the nexus-linux-x86 artifact"; exit 1; }
+          bash scripts/deb-install-test.sh "${{ matrix.image }}" "$deb"
+
+  deb-install-pi:
+    name: Install the Pi .deb (${{ matrix.base }})
+    needs: pi
+    # Native arm64, the runner the Pi packages are built on: no emulation.
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - base: bookworm
+            image: debian:bookworm@sha256:f37a335e82bca302e955fa39f9dfe28f1be618f016f8a2b56318e5a5111afc26
+          - base: trixie
+            image: debian:trixie@sha256:9cc080028c43b27d2074d63a5f9caf7166d731494965616c1a6d2827a004585c
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: debs
+          name: nexus-pi-${{ matrix.base }}
+      - name: Install with apt and check every library resolves
+        run: |
+          set -euo pipefail
+          deb=$(find debs -name "Nexus_*_pi_arm64_${{ matrix.base }}.deb" -print -quit)
+          [ -n "$deb" ] || { echo "no Pi .deb in the nexus-pi-${{ matrix.base }} artifact"; exit 1; }
+          bash scripts/deb-install-test.sh "${{ matrix.image }}" "$deb"
+
+  # ---------------------------------------------------------------------------------------
   # Publish — only on a real tag push. Gathers every artifact, proves version == tag across
   # ALL of them, and creates the GitHub Release. A dispatch run stops before this.
   # ---------------------------------------------------------------------------------------
@@ -1830,6 +1907,7 @@ jobs:
     # Windows + Linux gate the release (operator's release order); the Pi .debs attach
     # in publish-pi as they finish and can never hold the primary artifacts hostage.
     # smoke-windows gates too: an installer that dies at launch must never publish.
+    # deb-install-pc gates too: a PC .deb that apt cannot install must never publish.
     #
     # ci-evidence is first in the list because it is the only one that gates the SOURCE
     # rather than an artifact: every other entry proves that what was built is well-formed,
@@ -1840,7 +1918,7 @@ jobs:
     # sign-updaters is here because the Windows and Linux updater signatures come from it, and
     # a pattern download from a job this one does not wait for can find nothing and still
     # succeed: latest.json would then drop both platforms without a word.
-    needs: [ci-evidence, linux-x86, windows, smoke-windows, sign-updaters, macos, smoke-macos, macos-outputs, manual]
+    needs: [ci-evidence, linux-x86, deb-install-pc, windows, smoke-windows, sign-updaters, macos, smoke-macos, macos-outputs, manual]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     # `actions: write` is for the downstream hand-off at the end of this job. Job-level
@@ -2027,6 +2105,22 @@ jobs:
               git log --no-merges --pretty='- %s' -n 50 "${{ steps.ver.outputs.tag }}" >> "$notes"
             fi
           fi
+          # WHICH .deb IS MINE. The Pi files carry the Debian base in their names (bookworm,
+          # trixie), and a Debian 13 PC user read "trixie" as "mine" and met apt's wall of "not
+          # installable" (2026-12). The names stay — the updater, the site, SourceForge and
+          # publish.yml all reference them — so the release page says it in words instead, next to
+          # the asset list GitHub renders under these notes. Every release gets it, hand-written
+          # notes included, so no release can forget it.
+          {
+            echo
+            echo "### Which Linux .deb?"
+            echo
+            echo "Run \`dpkg --print-architecture\`: \`amd64\` takes the PC file, \`arm64\` a Pi file."
+            echo
+            echo "- \`Nexus_${ver}_pc_amd64.deb\` — PC (Intel/AMD, amd64): Debian 12+, Ubuntu 22.04+"
+            echo "- \`Nexus_${ver}_pi_arm64_bookworm.deb\` — Raspberry Pi / ARM only: Raspberry Pi OS bookworm, 64-bit"
+            echo "- \`Nexus_${ver}_pi_arm64_trixie.deb\` — Raspberry Pi / ARM only: Raspberry Pi OS trixie, 64-bit"
+          } >> "$notes"
           echo "----- notes -----"; cat "$notes"
 
       - name: Checksums
@@ -2150,7 +2244,8 @@ jobs:
     permissions:
       contents: write
     name: Attach Raspberry Pi .debs
-    needs: [publish, pi]
+    # deb-install-pi: a Pi .deb that apt cannot install on its own base never attaches.
+    needs: [publish, pi, deb-install-pi]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:

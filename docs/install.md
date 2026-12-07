@@ -63,6 +63,12 @@ only by `amd64` versus `arm64`, so picking the right one meant already knowing t
 `amd64` means "PC" here. They say `pc` and `pi` now, and the two Pi files name the Pi
 OS base they are built against — match yours (`cat /etc/os-release`).
 
+**Which `.deb` is yours:** run `dpkg --print-architecture`. `amd64` (any Intel/AMD PC,
+including one running Debian 13 "trixie") takes `_pc_amd64.deb`; `arm64` (a Raspberry Pi
+or other ARM board) takes the `_pi_arm64_` file for your base. The Pi files are for ARM
+only, even the one named trixie — on a PC, apt rejects them with every library "not
+installable".
+
 Get them from:
 
 - **GitHub Releases:** <https://github.com/kd9taw/Nexus/releases/latest>
