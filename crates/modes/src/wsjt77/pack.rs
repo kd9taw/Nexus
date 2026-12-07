@@ -1357,6 +1357,25 @@ fn unpacks(c77: &[u8; 77], ledger: &Ledger) -> R<bool> {
     })
 }
 
+/// Whether `unpack77` (transmit side) accepts the 77 message bits `msg` (one bit a byte, as
+/// [`pack`] returns them) and prints nothing for them: telemetry of all zeros, whose leading zeros
+/// it blanks, and an RTTY Roundup exchange that is neither a serial 1 to 7999 nor one of its 171
+/// states and provinces (`nexch` 0, 8000 or past 8171), for which no branch writes the text.
+/// `genft8` and `genft4` send those; Nexus's FT2 entry point (`ft2_encode_msg`) refuses them, as it
+/// takes a blank `msgsent` for a message that did not pack.
+pub fn prints_nothing(msg: &[u8; 77]) -> bool {
+    const NUSCAN: i64 = 171;
+    let c77 = msg.map(|b| b + b'0');
+    match (bits(&c77, 75, 77), bits(&c77, 72, 74)) {
+        (0, 5) => !c77[..71].contains(&b'1'),
+        (3, _) => {
+            let nexch = bits(&c77, 62, 74);
+            !((1..=7999).contains(&nexch) || (8001..=8000 + NUSCAN).contains(&nexch))
+        }
+        _ => false,
+    }
+}
+
 /// Whether `pack77` reads a local it never assigned on its way through `msg37`: `pack77_3`'s
 /// serial or report, `pack77_4`'s calls, `pack77_06`'s prefix. What the vendored encoder then
 /// sends is whatever that memory held, not anything the text says: WSJT-X 3.0.2's own `genft8`

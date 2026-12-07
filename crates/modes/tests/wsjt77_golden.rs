@@ -1,6 +1,10 @@
 //! ⭐ THE LOCK-FREE FT8/FT4 ENCODER AGAINST THE VENDORED ONE: the same tones for every message, the
 //! same refusals, the same waveform to float rounding.
 //!
+//! FT2 is held to its own vendored encoder (`ft2_encode_msg`, `ft2_gen_wave`) the same way, message
+//! for message and sample for sample: its tones are FT4's encoder's and its waveform FT4's routine
+//! at 288 samples a symbol, and this is the proof that they are what FT2's own encoder sends.
+//!
 //! `modes::wsjt77` replaces the vendored Fortran encoder on the transmit path so an over built at its
 //! key never waits for a decode holding the modem. It may only do that if it sends exactly what
 //! the vendored encoder sends, so every test here runs BOTH on the same input and compares:
@@ -16,11 +20,24 @@
 //! The vendored encoder is called ONLY where the Rust one answers: some inputs stop the Fortran
 //! program (a list-directed read with no `err=`), and those are among the ones it declines.
 
-use modes::wsjt77::{ft4_refusal, ft4_tones, ft4_wave, ft8_refusal, ft8_tones, ft8_wave, Refusal};
+use modes::wsjt77::{
+    ft2_tones, ft2_wave, ft4_refusal, ft4_tones, ft4_wave, ft8_refusal, ft8_tones, ft8_wave,
+    Refusal,
+};
 use modes::{make_mode, ModeKind};
 
-/// Both encoders on `msg`, both modes. `must_encode`: a message Nexus can send, which the Rust
-/// encoder may not hand back to the vendored one.
+/// The vendored FT2 encoder's tones for `msg`, none for a bad message: `ft2_encode_msg` answers one
+/// with its 103 tones left at zero, where `ft4_encode` answers none (`Ft2Mode::encode` refuses them
+/// alike). Every frame carries its Costas arrays, so 103 zeros are never a frame.
+fn ft2_vendored(msg: &str) -> Vec<i32> {
+    ft2::encode(msg)
+        .filter(|tones| tones.iter().any(|&t| t != 0))
+        .unwrap_or_default()
+}
+
+/// Both encoders on `msg`, every mode. `must_encode`: a message Nexus can send, which the Rust
+/// encoder may not hand back to the vendored one. Counts FT8's and FT4's declines; FT2 declines
+/// exactly where FT4 does (`ft2_tones` is `genft4`'s encoder) and is checked, not counted.
 fn same_tones(msg: &str, must_encode: bool) -> usize {
     let mut declined = 0;
     match ft8_tones(msg) {
@@ -36,6 +53,10 @@ fn same_tones(msg: &str, must_encode: bool) -> usize {
             assert!(!must_encode, "FT4: the Rust encoder declined {msg:?}");
             declined += 1;
         }
+    }
+    match ft2_tones(msg) {
+        Some(tones) => assert_eq!(tones, ft2_vendored(msg), "FT2 tones differ for {msg:?}"),
+        None => assert!(!must_encode, "FT2: the Rust encoder declined {msg:?}"),
     }
     declined
 }
@@ -408,8 +429,55 @@ fn the_vendored_refusals_are_the_rust_encoders() {
             vec![0; 79],
             "premise: ft8_encode sends zeros for {msg:?}"
         );
+        assert_eq!(
+            ft2::encode(msg),
+            Some(vec![0; 103]),
+            "premise: ft2_encode_msg leaves its tones at zero for {msg:?}"
+        );
         assert_eq!(ft4_tones(msg), Some(Vec::new()), "FT4 {msg:?}");
         assert_eq!(ft8_tones(msg), Some(vec![0; 79]), "FT8 {msg:?}");
+        assert_eq!(ft2_tones(msg), Some(Vec::new()), "FT2 {msg:?}");
+    }
+}
+
+/// ⭐ FT2's entry point refuses one more kind of message than FT4's encoder: a frame `unpack77`
+/// accepts and prints as nothing (all-zero telemetry, an RTTY Roundup exchange that is neither a
+/// serial nor a state or province), as it takes a blank sent text for a message that did not pack.
+/// The lock-free FT2 encoder refuses exactly those; FT4 sends them. Controls: the nearest frames
+/// that print something.
+#[test]
+fn ft2_refuses_what_its_own_entry_point_refuses() {
+    for msg in [
+        "0",
+        "000000000000000000",
+        "K1ABC W9XYZ 559 8000",
+        "TU; K1ABC W9XYZ R 529 8000",
+    ] {
+        assert_eq!(
+            ft2::encode(msg),
+            None,
+            "premise: ft2_encode_msg refuses {msg:?}"
+        );
+        assert!(
+            ft4_tones(msg).is_some_and(|t| t.len() == 103),
+            "premise: FT4 sends {msg:?}"
+        );
+        assert_eq!(ft2_tones(msg), Some(Vec::new()), "FT2 {msg:?}");
+        assert_eq!(
+            make_mode(ModeKind::Ft2).encode(msg),
+            Vec::<i32>::new(),
+            "FT2 mode {msg:?}"
+        );
+    }
+    for msg in [
+        "1",
+        "K1ABC W9XYZ 559 7999",
+        "K1ABC W9XYZ 559 0001",
+        "K1ABC W9XYZ 559 MA",
+    ] {
+        let tones = ft2_tones(msg).expect("the lock-free encoder makes it");
+        assert_eq!(tones.len(), 103, "control: FT2 sends {msg:?}");
+        assert_eq!(Some(tones), ft2::encode(msg), "control: {msg:?}");
     }
 }
 
@@ -647,8 +715,9 @@ const NO_FRAME: &[&str] = &[
 /// tones, FT4's none) and for the [`NO_FRAME`] texts, the only ones `Refusal::NoFrame` names. The
 /// vendored encoder is not asked for those: its frame for them is whatever its memory held.
 #[test]
-fn the_ft8_and_ft4_modes_encode_the_vendored_tones() {
+fn the_ft8_ft4_and_ft2_modes_encode_the_vendored_tones() {
     let (ft8_mode, ft4_mode) = (make_mode(ModeKind::Ft8), make_mode(ModeKind::Ft4));
+    let ft2_mode = make_mode(ModeKind::Ft2);
     let walked: Vec<String> = typed_corpus()
         .into_iter()
         .step_by(7)
@@ -665,15 +734,20 @@ fn the_ft8_and_ft4_modes_encode_the_vendored_tones() {
             (no_frame, no_frame),
             "FT8, FT4 refuse {msg:?} as a text with no frame"
         );
-        let (want8, want4) = if no_frame {
-            (Vec::new(), Vec::new())
+        let (want8, want4, want2) = if no_frame {
+            (Vec::new(), Vec::new(), Vec::new())
         } else {
             let (vendored8, vendored4) = (ft8::encode(msg), ft4::encode(msg));
             let bad8 = vendored8.iter().all(|&t| t == 0);
-            (if bad8 { Vec::new() } else { vendored8 }, vendored4)
+            (
+                if bad8 { Vec::new() } else { vendored8 },
+                vendored4,
+                ft2_vendored(msg),
+            )
         };
         assert_eq!(ft8_mode.encode(msg), want8, "FT8 {msg:?}");
         assert_eq!(ft4_mode.encode(msg), want4, "FT4 {msg:?}");
+        assert_eq!(ft2_mode.encode(msg), want2, "FT2 {msg:?}");
     }
 }
 
@@ -687,14 +761,14 @@ fn wave_difference(rust: &[f32], vendored: &[f32]) -> (f32, usize) {
         })
 }
 
-/// ⭐ The waveform, sample for sample against `gen_ft8wave` / `gen_ft4wave`: equal to float
-/// rounding everywhere (a few units in the last place, where gfortran's vectorised cosine shapes
-/// the amplitude ramps), and on x86-64 identical outside those ramps.
+/// ⭐ The waveform, sample for sample against `gen_ft8wave` / `gen_ft4wave` / `gen_ft2wave`: equal
+/// to float rounding everywhere (a few units in the last place, where gfortran's vectorised cosine
+/// shapes the amplitude ramps), and on x86-64 identical outside those ramps.
 #[test]
 fn the_waveforms_match_the_vendored_synthesis() {
     const TOLERANCE: f32 = 1e-6;
     let messages: Vec<String> = nexus_corpus().into_iter().step_by(17).collect();
-    let mut worst = (0f32, 0f32);
+    let mut worst = (0f32, 0f32, 0f32);
     for (i, msg) in messages.iter().enumerate() {
         let f0 = [200.0, 1500.0, 1234.5, 2950.0][i % 4];
         let tones = ft8::encode(msg);
@@ -735,12 +809,37 @@ fn the_waveforms_match_the_vendored_synthesis() {
             );
             assert!(rust[end..].iter().all(|&s| s == 0.0), "FT4 tail is silence");
         }
+        // FT2: the same routine at 288 samples a symbol, against FT2's own vendored generator.
+        let tones = ft2_vendored(msg);
+        if tones.is_empty() {
+            continue;
+        }
+        let vendored = ft2::gen_wave(&tones, f0).expect("premise: ft2_gen_wave takes 103 tones");
+        let rust = ft2_wave(&tones, 12_000.0, f0);
+        assert_eq!(
+            rust.len(),
+            ft2::NWAVE,
+            "FT2 {msg:?}: 105 symbols of 288 samples"
+        );
+        let (max, _) = wave_difference(&rust, &vendored);
+        assert!(max <= TOLERANCE, "FT2 {msg:?} at {f0} Hz: {max}");
+        worst.2 = worst.2.max(max);
+        if cfg!(target_arch = "x86_64") {
+            // FT2's ramps are a whole symbol each, at both ends of its 105 symbols.
+            let end = 105 * 288;
+            assert_eq!(
+                wave_difference(&rust[288..end - 288], &vendored[288..end - 288]).1,
+                0,
+                "FT2 {msg:?} at {f0} Hz differs between the ramps"
+            );
+        }
     }
     eprintln!(
-        "wsjt77 waves: {} messages, largest sample difference FT8 {:e}, FT4 {:e}",
+        "wsjt77 waves: {} messages, largest sample difference FT8 {:e}, FT4 {:e}, FT2 {:e}",
         messages.len(),
         worst.0,
-        worst.1
+        worst.1,
+        worst.2
     );
 }
 
@@ -775,6 +874,18 @@ fn the_rust_waveform_decodes_with_the_vendored_decoder() {
         assert!(
             decoded.iter().any(|d| d.message.trim() == msg),
             "FT4 {msg:?} decoded as {:?}",
+            decoded.iter().map(|d| &d.message).collect::<Vec<_>>()
+        );
+        let mode = make_mode(ModeKind::Ft2);
+        let wave = mode.gen_wave(&ft2_tones(msg).unwrap(), 12_000.0, 1_500.0);
+        let mut frame = vec![0i16; ft2::NMAX];
+        for (s, &x) in frame.iter_mut().zip(&wave) {
+            *s = (x * 1_000.0) as i16;
+        }
+        let decoded = ft2::decode_frame(&frame, 200, 3_000, 3, "", "", 1_500);
+        assert!(
+            decoded.iter().any(|d| d.message.trim() == msg),
+            "FT2 {msg:?} decoded as {:?}",
             decoded.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
     }
