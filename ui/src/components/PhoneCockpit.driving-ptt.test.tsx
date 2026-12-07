@@ -263,6 +263,95 @@ describe('the Phone PTT on a computer driving a station', () => {
     expect(ptt().textContent).toMatch(/PUSH TO TALK/)
   })
 
+  // UNTICKING LOCK LETS GO OF THE PRESS AND LEAVES PTT IDLE. The untick unkeys (the Lock's own
+  // cleanup sends set_ptt off), so the button must say so: no "release PTT" over a press nobody
+  // holds, and nothing keys again until a new press — which is then an ordinary press.
+  const lockOff = lockOn
+  const keysSince = (n: number) => setPtt.mock.calls.slice(n).filter(([on]) => on === true).length
+
+  it('unticking Lock in the Over ended state leaves PTT idle and keys nothing until a new press', async () => {
+    holdPttLock.mockImplementation(async () => {
+      throw EN['client.refused.lockCapped']
+    })
+    renderPhone()
+    await lockOn()
+    await click()
+    await step(10)
+    expect(ptt().textContent).toBe('Over ended — press PTT to unkey')
+    const before = setPtt.mock.calls.length
+    await lockOff()
+    expect(ptt().textContent).toBe('PUSH TO TALK')
+    expect(screen.getByRole('button', { name: 'PUSH TO TALK' })).toBe(ptt())
+    await step(500)
+    expect(keysSince(before), 'a key-down with no press').toBe(0)
+    expect(lockHolds(), 'a Lock hold after the untick').toBe(1)
+    // The next press is a fresh held press, and its release unkeys.
+    await act(async () => {
+      fireEvent.pointerDown(ptt())
+    })
+    expect(keysSince(before)).toBe(1)
+    expect(ptt().textContent).toMatch(/ON AIR — release to stop|Armed/)
+    await act(async () => {
+      fireEvent.pointerUp(ptt())
+    })
+    expect(setPtt).toHaveBeenLastCalledWith(false)
+    expect(ptt().textContent).toBe('PUSH TO TALK')
+  })
+
+  it('after unticking Lock in the Over ended state, a press at the shack’s own screen reads ON AIR', async () => {
+    holdPttLock.mockImplementation(async () => {
+      throw EN['client.refused.lockCapped']
+    })
+    const { rerender } = renderPhone()
+    await lockOn()
+    await click()
+    await step(10)
+    await lockOff()
+    // The station is handed back: this screen keys its own rig now, and the old ending is gone.
+    driving.value = false
+    rerender(<PhoneCockpit snap={makeSnap()} theme="dark" onWorkSpot={() => {}} spots={[]} />)
+    await act(async () => {
+      fireEvent.pointerDown(ptt())
+    })
+    expect(setPtt).toHaveBeenLastCalledWith(true)
+    expect(ptt().textContent).toBe('ON AIR — release to stop')
+  })
+
+  it('unticking Lock while keyed under Lock unkeys and stays unkeyed', async () => {
+    renderPhone()
+    await lockOn()
+    await click()
+    await step(250)
+    expect(ptt().textContent).toMatch(/ON AIR — press again to stop|Armed/)
+    const held = lockHolds()
+    const before = setPtt.mock.calls.length
+    await lockOff()
+    expect(setPtt).toHaveBeenLastCalledWith(false)
+    expect(ptt().textContent).toBe('PUSH TO TALK')
+    await step(500)
+    expect(lockHolds(), 'a Lock hold after the untick').toBe(held)
+    expect(keysSince(before), 'a key-down with no press').toBe(0)
+  })
+
+  it('at the shack’s own screen, unticking Lock while keyed unkeys and stays unkeyed', async () => {
+    driving.value = false
+    renderPhone()
+    await lockOn()
+    await click()
+    expect(ptt().textContent).toBe('ON AIR — press again to stop')
+    const before = setPtt.mock.calls.length
+    await lockOff()
+    expect(setPtt).toHaveBeenLastCalledWith(false)
+    expect(ptt().textContent).toBe('PUSH TO TALK')
+    await step(500)
+    expect(keysSince(before), 'a key-down with no press').toBe(0)
+    // A plain press-and-release now is an ordinary held press: one key-down, then the unkey.
+    await click()
+    expect(keysSince(before)).toBe(1)
+    expect(setPtt).toHaveBeenLastCalledWith(false)
+    expect(ptt().textContent).toBe('PUSH TO TALK')
+  })
+
   it('control: the shack’s own Lock keys with set_ptt as it always has', async () => {
     driving.value = false
     renderPhone()

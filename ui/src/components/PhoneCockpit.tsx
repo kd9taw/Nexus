@@ -1593,6 +1593,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       stopHolding()
       void setPtt(false) // safety: never leave the rig keyed on unmount
       releaseMic()
+      // Lock changing lets go of the press too, so the button must say so. Left keyed, an untick
+      // read "release PTT" over a press nobody held, and the next press re-keyed the rig instead
+      // of starting a fresh one. Idle here; the next press is an ordinary press.
+      setKeyed(false)
+      setPressEnded(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lock])
