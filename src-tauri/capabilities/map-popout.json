@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "map-popout",
+  "description": "The map pop-out's Full screen button takes that window to the system's full screen. Only this window, and only this one window command; every other window keeps the default set alone.",
+  "windows": ["panel-operatemap"],
+  "permissions": [
+    "core:window:allow-set-fullscreen"
+  ]
+}

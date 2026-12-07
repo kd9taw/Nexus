@@ -1374,6 +1374,9 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           // open on its own intent preset (Parks on), never inherit the Connect map's layer
           // picks off the shared primary key. See MapView's `dedicatedIntent`.
           dedicatedIntent
+          // Nothing frames the map in this window, so Full screen takes the window itself to the
+          // system's full screen (#638); the Connect arms keep the in-window mode.
+          fullScreenWindow
         />
       </DetachedShell>
     )

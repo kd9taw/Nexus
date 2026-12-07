@@ -16,11 +16,12 @@ import type { AppSnapshot } from './types'
 // one prop under test (intent) on a testid so the assertion is a rendered fact, not a
 // snapshot of props.
 vi.mock('./components/MapView', () => ({
-  MapView: (props: { intent?: string; dedicatedIntent?: boolean }) => (
+  MapView: (props: { intent?: string; dedicatedIntent?: boolean; fullScreenWindow?: boolean }) => (
     <div
       data-testid="operatemap-map"
       data-intent={props.intent ?? ''}
       data-dedicated={props.dedicatedIntent ? '1' : ''}
+      data-window-full={props.fullScreenWindow ? '1' : ''}
     />
   ),
 }))
@@ -62,6 +63,9 @@ describe('DetachedPanel operatemap panel', () => {
     expect(map.dataset.intent).toBe('pota')
     // Dedicated surface: it must open on its own POTA preset, not inherit the Connect map's layers.
     expect(map.dataset.dedicated).toBe('1')
+    // Its Full screen button takes THIS pop-out's window to the system's full screen (#638) —
+    // there is no frame here for the in-window mode to clear.
+    expect(map.dataset.windowFull).toBe('1')
     expect(screen.queryByText(t('detached.unavailable', { panel: 'operatemap' }))).toBeNull()
   })
 

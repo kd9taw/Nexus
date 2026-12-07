@@ -663,4 +663,35 @@ mod tests {
             }
         }
     }
+
+    /// The map pop-out's Full screen takes ITS OWN window to the system's full screen, and no
+    /// other window may take any window there from its page: the one window command that needs is
+    /// granted to the map pop-out alone (`capabilities/map-popout.json`), on the access list this
+    /// build compiles in. CONTROL: the map pop-out is granted it, so the refusals below are
+    /// answers, not a question the access list cannot answer.
+    #[test]
+    fn only_the_map_pop_out_may_take_a_window_full_screen() {
+        let mut context = context();
+        let authority = context.runtime_authority_mut();
+        let own = tauri::ipc::Origin::Local;
+        let set = "plugin:window|set_fullscreen";
+        assert!(
+            authority
+                .resolve_access(set, "panel-operatemap", "panel-operatemap", &own)
+                .is_some(),
+            "the map pop-out must be able to take its window full screen"
+        );
+        for label in [
+            "main",
+            "panel-connect",
+            "panel-operate",
+            "panel-operatemap-r2",
+            LAN_LABEL,
+        ] {
+            assert!(
+                authority.resolve_access(set, label, label, &own).is_none(),
+                "{label} may take a window full screen"
+            );
+        }
+    }
 }

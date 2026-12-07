@@ -47,8 +47,9 @@ import { WxChipStack } from './prop/WxChipStack'
 import { agoLabel } from './prop/SpaceWxGauges'
 import { MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from './MapLayersPanel'
 import type { Theme } from '../useTheme'
-import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, readRotatorState } from '../api'
+import { getAurora, getDeclination, getPca, getSatellites, getLogStats, getOtaMapSpots, getPotaActivator, readRotatorState, setWindowFullscreen } from '../api'
 import { ROTATOR_POLL_MS } from '../features/rotorTargets'
+import { withErrorToast } from '../toast'
 import { DEFAULT_BEAM_DEG } from '../features/widgets/radio/CompassDial'
 import type { MyPark } from '../api'
 import { logSource } from '../features/logSource'
@@ -228,6 +229,11 @@ interface Props {
    * on mount with the restored value, so a surface reopens the way it was left. Omitted = the
    * map still goes full-screen, just inside whatever the host already gave it. */
   onFullChange?: (full: boolean) => void
+  /** Full screen takes THIS WINDOW to the system's full screen as well (#638) — the dedicated map
+   *  pop-out, which has no frame around the map for the in-window mode to clear, so without it the
+   *  button would only hide the Layers panel. The same button and Escape bring the window back.
+   *  Never set where the map shares its window with anything else (Connect, the main window). */
+  fullScreenWindow?: boolean
   /** The projection, CONTROLLED by a host that owns the map picker (Connect: one picker above the
    *  2-D map and the 3-D globe alike). Given, the map draws exactly this, shows no picker of its
    *  own and never stores a pick — the host does. Omitted, the map owns its projection and puts the
@@ -420,7 +426,10 @@ const SUN_FADE = 'rgba(255, 170, 60, 0)'
 // operator already sized and placed, and `requestFullscreen` would take over the whole
 // display, hoist the map into the top layer (out of `.app`'s `--ui-zoom` scope, and away from
 // every portaled dialog/tooltip), and route Escape through the browser instead of us. Hiding
-// the chrome inside the window is the same result with none of that.
+// the chrome inside the window is the same result with none of that. The one exception is
+// the dedicated map pop-out (`fullScreenWindow`): it has no frame to hide, so there the same
+// flag also takes the pop-out's own WINDOW to the system's full screen — still not the
+// Fullscreen API, so zoom, dialogs and our Escape all stay as they are.
 //
 // PER-SURFACE, AND — unlike the projection and the layer picks above — WITHOUT THE
 // INHERITANCE. Those two are content preferences a torn-off map should carry over; this is a
@@ -789,6 +798,7 @@ export function MapView({
   intent,
   dedicatedIntent = false,
   onFullChange,
+  fullScreenWindow = false,
   projection,
   homeZoom,
   streetPack,
@@ -1248,6 +1258,12 @@ export function MapView({
   useEffect(() => {
     onFullChange?.(full)
   }, [full, onFullChange])
+  // The pop-out's window follows the same flag, on mount too, so a pop-out left full screen
+  // reopens that way. A refusal leaves the in-window mode working and says so.
+  useEffect(() => {
+    if (!fullScreenWindow) return
+    void withErrorToast(() => setWindowFullscreen(full), t('map.full.screen.failed'))
+  }, [full, fullScreenWindow])
 
   // ESCAPE LEAVES. A full-screen map on a second monitor with only a mouse way out is a
   // trap — the toolbar button stays on screen, but the keyboard has to work too. Listener
@@ -4137,7 +4153,11 @@ export function MapView({
           className={`map-chrome-btn map-full-toggle${full ? ' active' : ''}`}
           aria-pressed={full}
           onClick={() => setFullScreen(!full)}
-          title={full ? t('map.full.exit.title') : t('map.full.enter.title')}
+          title={
+            fullScreenWindow
+              ? full ? t('map.full.screen.exit.title') : t('map.full.screen.enter.title')
+              : full ? t('map.full.exit.title') : t('map.full.enter.title')
+          }
         >
           {full ? <Minimize2 size={13} /> : <Maximize2 size={13} />}{' '}
           {full ? t('map.full.exit.label') : t('map.full.enter.label')}
