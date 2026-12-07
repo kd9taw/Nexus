@@ -4895,9 +4895,11 @@ impl FieldDayStation {
             // Tx2, the exchange to that partner, and turns TX on (widgets/mainwindow.cpp
             // 9363-9373, and 9450 with "Double-click on call sets Tx enable", on by default). In
             // a run with TX on while Tx3 is going out, the guard at 9363
-            // (`!(m_auto && m_ntx==3 && message.string().contains("73 "))`) leaves an RR73 line
-            // as it was, the same as Nexus. Nexus leaves TX and the waiting over exactly as they
-            // were.
+            // (`!(m_auto && m_ntx==3 && message.string().contains("73 "))`) keeps Tx3 selected.
+            // In Field Day that is all, the same as Nexus. In the RTTY Roundup (and the EU VHF
+            // messages) WSJT-X keeps sending Tx3 but rebuilds its RST from the clicked line's
+            // SNR (9429, 9444), and restarts an over that is on the air (9446). Nexus leaves TX
+            // and the waiting over exactly as they were.
             Msg::Rr73 { to: me, .. } | Msg::Rrr { to: me, .. } if self.to_me(me) => {
                 Some((self.bye73(&to), FdState::Done))
             }
