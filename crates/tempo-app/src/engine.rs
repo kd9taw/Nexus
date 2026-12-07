@@ -7371,7 +7371,7 @@ pub enum TxWaveform {
 
 impl TxWaveform {
     /// Synthesise the audio. **Takes the modem lock for the Fortran-backed variants;
-    /// call it with no other lock held.** JS8, FT8 and FT4 are pure Rust and take none. Returns
+    /// call it with no other lock held.** JS8, FT8, FT4 and FT2 are pure Rust and take none. Returns
     /// empty on any refusal, which every caller already treats as "do not key".
     pub fn build(&self) -> Vec<f32> {
         match self {
@@ -7410,7 +7410,7 @@ impl TxWaveform {
     }
 }
 
-/// An FT8/FT4 over's audio built ahead of its key, with what it was built from
+/// An FT8/FT4/FT2 over's audio built ahead of its key, with what it was built from
 /// ([`Engine::prebuilt_wave`]).
 struct PrebuiltOver {
     kind: modes::ModeKind,
@@ -36194,12 +36194,12 @@ contact yourself."
         self.app.set_transmitting(on);
     }
 
-    /// The audio already built for `waveform`, when this station built exactly this FT8/FT4 over
+    /// The audio already built for `waveform`, when this station built exactly this FT8/FT4/FT2 over
     /// ahead of its key: the same mode, text and audio frequency, so what keys is always what the
     /// plan asked for. Used where the over would otherwise be built at its key, which waited for
     /// any decode then holding the modem, and the key with it; WSJT-X's decoder is another process
-    /// and never delays a key. (An FT8 or FT4 over is built without the modem now, so that build
-    /// no longer waits either: `modes::wsjt77`.)
+    /// and never delays a key. (An FT8, FT4 or FT2 over is built without the modem now, so that
+    /// build no longer waits either: `modes::wsjt77`.)
     pub fn prebuilt_wave(&self, waveform: &TxWaveform) -> Option<&[f32]> {
         let TxWaveform::Native { kind, text, f0 } = waveform else {
             return None;
@@ -36210,11 +36210,15 @@ contact yourself."
             .map(|p| p.wave.as_slice())
     }
 
-    /// Keep `wave`, built from `waveform`, for [`Self::prebuilt_wave`]. FT8 and FT4 only: the
+    /// Keep `wave`, built from `waveform`, for [`Self::prebuilt_wave`]. FT8, FT4 and FT2 only: the
     /// tiers whose early decode can still hold the modem when their slot keys.
     pub fn keep_prebuilt_wave(&mut self, waveform: &TxWaveform, wave: &[f32]) {
         if let TxWaveform::Native { kind, text, f0 } = waveform {
-            if matches!(kind, modes::ModeKind::Ft8 | modes::ModeKind::Ft4) && !wave.is_empty() {
+            if matches!(
+                kind,
+                modes::ModeKind::Ft8 | modes::ModeKind::Ft4 | modes::ModeKind::Ft2
+            ) && !wave.is_empty()
+            {
                 self.prebuilt_over = Some(PrebuiltOver {
                     kind: *kind,
                     text: text.clone(),
@@ -36225,7 +36229,7 @@ contact yourself."
         }
     }
 
-    /// The FT8/FT4 over this station would send in `slot` if it were planned now and nothing
+    /// The FT8/FT4/FT2 over this station would send in `slot` if it were planned now and nothing
     /// changed first, so the radio loop can build it before the early decode takes the modem. A
     /// guess, never a plan: it reads what [`Self::plan_tx`] would choose and changes nothing, and
     /// its audio goes out only to a plan that asks for exactly this over
@@ -36235,7 +36239,7 @@ contact yourself."
         if !self.slot_tx_armed()
             || self.tuning
             || slot % 2 != self.tx_parity
-            || !matches!(tier, Tier::Ft8 | Tier::Ft4)
+            || !matches!(tier, Tier::Ft8 | Tier::Ft4 | Tier::Ft2)
         {
             return None;
         }
@@ -36310,6 +36314,23 @@ contact yourself."
             || plan.slot != current_slot
             || plan.stamp != self.tx_gate_stamp()
         {
+            // One line in the diagnostic log: an over decided and then not keyed used to leave
+            // no trace, so "my over never went out" had nothing to answer it.
+            let why = if plan.slot != current_slot {
+                "its slot ended before it was ready"
+            } else if plan.tier != self.app.tier() {
+                "the mode changed"
+            } else {
+                "the transmit settings changed"
+            };
+            tempo_core::applog::warn(
+                "tx",
+                &format!(
+                    "{} over for slot {} not keyed: {why} (now slot {current_slot})",
+                    plan.tier.label(),
+                    plan.slot
+                ),
+            );
             self.uncount_over_refused_for_its_call(plan);
             self.app.set_transmitting(false);
             return Vec::new();
@@ -52445,6 +52466,34 @@ mod tests {
         let built = plan.waveform.build();
         assert_eq!(e.commit_tx(&plan, built.clone(), slot), vec![built.clone()]);
         assert_eq!(e.prebuilt_wave(&plan.waveform), Some(built.as_slice()));
+    }
+
+    /// FT2 builds its next over ahead of its key as FT8 and FT4 do: its early decode can hold the
+    /// modem at the boundary too, and the over keyed last is kept for the same over keyed again.
+    #[test]
+    fn an_ft2_over_is_built_ahead_and_kept_as_ft8_and_ft4_are() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.set_tier(Tier::Ft2);
+        e.set_tx_enabled(true);
+        e.broadcast("CQ K2DEF FN31");
+        let hint = e.next_over_hint(0).expect("the CQ about to go out");
+        assert!(
+            matches!(
+                &hint,
+                TxWaveform::Native {
+                    kind: modes::ModeKind::Ft2,
+                    ..
+                }
+            ),
+            "an FT2 over"
+        );
+        let wave = hint.build();
+        assert!(!wave.is_empty(), "premise: the CQ builds");
+        e.keep_prebuilt_wave(&hint, &wave);
+        let plan = e.plan_tx(0).expect("the CQ");
+        assert_eq!(e.prebuilt_wave(&plan.waveform), Some(wave.as_slice()));
+        assert_eq!(e.commit_tx(&plan, wave.clone(), 0), vec![wave.clone()]);
+        assert_eq!(e.prebuilt_wave(&plan.waveform), Some(wave.as_slice()));
     }
 
     /// The hint says nothing where no over of this station's would go out: another station's slot,

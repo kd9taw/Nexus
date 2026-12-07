@@ -21,6 +21,13 @@
 //! next modem call can read them. And where the Fortran's result is not a function of the text
 //! (`pack::Vendored`), these functions answer `None` and the caller uses the vendored encoder.
 //!
+//! FT2 TOO. Nexus's FT2 encoder (`genft2.f90`, `gen_ft2wave.f90`, vendored with the FT2 decoder) is
+//! FT4's renamed, at half FT4's symbol length: the same packer, scrambling, code, sync arrays and
+//! tone map, so FT2's tones are FT4's ([`ft2_tones`], which keeps the refusals of FT2's own entry
+//! point too) and its waveform is FT4's routine at 288 samples a symbol ([`ft2_wave`]). The golden
+//! test holds FT2 to its own vendored encoder the same way, so an FT2 over is built without the
+//! modem as well and never waits for the FT2 decoder.
+//!
 //! ORIGIN AND LICENCE. Translated into Rust by KD9TAW, 2026-10-14, from WSJT-X, © Joe Taylor
 //! (K1JT) and the WSJT Development Group, licensed under the GNU General Public License,
 //! version 3: the copies vendored at `libtempo/vendor/wsjtx/` of `lib/ft8/genft8.f90`,
@@ -32,7 +39,7 @@
 pub mod pack;
 pub mod wave;
 
-pub use wave::{ft4_wave, ft8_wave};
+pub use wave::{ft2_wave, ft4_wave, ft8_wave};
 
 /// The vendored LDPC(174,91) generator, `ldpc_174_91_c_generator.f90`, read at compile time: 83
 /// rows of 91 bits, column `c` (1-based) at bit `91 - c`.
@@ -187,6 +194,21 @@ pub fn ft4_tones(msg: &str) -> Option<Vec<i32>> {
     match pack::pack(&ft4_message(msg)?) {
         Err(pack::Vendored) => None,
         Ok(None) => Some(Vec::new()),
+        Ok(Some(bits)) => Some(ft4_map(&bits)),
+    }
+}
+
+/// The 103 tones the vendored `ft2_encode_msg` makes of `msg`, empty where it sends none. `genft2`
+/// is `genft4` statement for statement, the leading-blank strip and the bad message included, so
+/// these are [`ft4_tones`] with the entry point's own two answers: a bad message, which it answers
+/// with 103 zero tones (`Ft2Mode::encode` refuses those, as FT4's encoder refuses the message), and
+/// a frame whose sent text `unpack77` leaves blank, which it refuses ([`pack::prints_nothing`]).
+/// `None` where the vendored result is not a function of the text: encode it with `ft2::encode`.
+pub fn ft2_tones(msg: &str) -> Option<Vec<i32>> {
+    match pack::pack(&ft4_message(msg)?) {
+        Err(pack::Vendored) => None,
+        Ok(None) => Some(Vec::new()),
+        Ok(Some(bits)) if pack::prints_nothing(&bits) => Some(Vec::new()),
         Ok(Some(bits)) => Some(ft4_map(&bits)),
     }
 }

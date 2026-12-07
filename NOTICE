@@ -55,7 +55,7 @@ from the vendored copies of `lib/77bit/packjt77.f90` (`pack77`, and the transmit
 in `unpack77`), `lib/ft8/genft8.f90`, `lib/ft4/genft4.f90`, `lib/ft8/encode174_91.f90`,
 `lib/crc14.cpp`, `lib/ft8/gen_ft8wave.f90`, `lib/ft4/gen_ft4wave.f90` and
 `lib/ft2/gfsk_pulse.f90`; it reads the LDPC generator table
-`lib/ft8/ldpc_174_91_c_generator.f90` at compile time. It builds FT8 and FT4 overs without
+`lib/ft8/ldpc_174_91_c_generator.f90` at compile time. It builds FT8, FT4 and FT2 overs without
 the lock the Fortran encoder shares with the decoder. Where its result could differ from the
 Fortran's it declines and the vendored encoder makes the message, and the vendored encoder
 still runs on every message sent, for the callsign tables the decoder reads. It is a derived

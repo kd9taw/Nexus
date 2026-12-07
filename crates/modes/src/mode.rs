@@ -1343,6 +1343,14 @@ impl Mode for Ft2Mode {
         if crate::wsjt77::ft4_refusal(msg).is_some() {
             return Vec::new();
         }
+        // ⭐ Lock-free, as FT4, so an over never waits for the FT2 decoder holding the modem:
+        // `genft2`'s tones are `genft4`'s (`wsjt77::ft2_tones`, held to `ft2_encode_msg` by the
+        // golden test), with the vendored encode owed for the callsign tables. The vendored
+        // encoder only where the lock-free one leaves the text to it.
+        if let Some(tones) = crate::wsjt77::ft2_tones(msg) {
+            ft2::encode_later(msg);
+            return tones;
+        }
         let tones = ft2::encode(msg).unwrap_or_default();
         // The bad message only the vendored encoder can tell: it leaves its tones unwritten, the
         // entry point's zeros, and every over carries its Costas arrays, so 103 zeros are never a
@@ -1354,15 +1362,16 @@ impl Mode for Ft2Mode {
     }
 
     fn gen_wave(&self, itone: &[i32], fsample: f32, f0: f32) -> Vec<f32> {
-        // ⚠️ `ft2::gen_wave` is FIXED at 12 kHz — the vendored generator has no
-        // sample-rate argument — so a caller asking for anything else must get
-        // silence rather than a waveform at the wrong pitch and duration.
-        if (fsample - ft2::SAMPLE_RATE).abs() > f32::EPSILON {
+        // ⚠️ FT2's waveform is FIXED at 12 kHz — the vendored entry point `ft2_gen_wave` has no
+        // sample-rate argument, and the lock-free one keeps its contract — so a caller asking for
+        // anything else must get silence rather than a waveform at the wrong pitch and duration.
+        // Likewise anything but a whole frame of tones, which the entry point refuses.
+        if (fsample - ft2::SAMPLE_RATE).abs() > f32::EPSILON || itone.len() != ft2::NN {
             return Vec::new();
         }
-        let Some(tones) = ft2::gen_wave(itone, f0) else {
-            return Vec::new();
-        };
+        // `gen_ft2wave` without the modem (`wsjt77::ft2_wave`, held to `ft2::gen_wave` by the
+        // golden test).
+        let tones = crate::wsjt77::ft2_wave(itone, fsample, f0);
         // Slot-positioned per the trait contract: PREPEND the lead-in silence so
         // the radio loop can play this straight at the slot boundary and the far
         // start of the slot, Decodium's own convention. See `FT2_LEAD_IN_SECS`.
