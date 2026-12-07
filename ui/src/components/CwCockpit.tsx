@@ -519,7 +519,7 @@ const cwPanelLabels = (): Record<Exclude<CwPanelId, BoxId>, string> => ({
  * translated. The BUILT-IN sets below carry `label` where the caption is on-air shorthand
  * (CQ, 73, AGN, TU, CQ FD, ?) and `labelKey` where it is a word, resolved when the row
  * renders. ⚠️ Both built-in sets are PARSED OUT OF THIS SOURCE by `docs-match-code.test.ts`
- * and compared with the tables docs/manual/CW.md publishes, so a caption is written here as
+ * and compared with the tables docs/guide/cw.md publishes, so a caption is written here as
  * a plain literal or named by a key — never assembled. */
 type CwMacro = { key: string; label?: string; labelKey?: MessageKey; text: string }
 

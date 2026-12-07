@@ -218,4 +218,4 @@ do this — check your controller before turning it on.
 ---
 
 *Compass reads "ROTOR —" and won't move, or the daemon won't start? See
-[Troubleshooting ▸ Rotator](../troubleshooting.md#rotator).*
+[Troubleshooting ▸ Rotator](../guide/troubleshooting.md#rotator).*

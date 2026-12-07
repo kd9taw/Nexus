@@ -131,7 +131,7 @@ Then click **Test CAT**. Nexus saves what you've entered, starts its bundled
 `rigctld`, and reads back the dial frequency. A number like `14.074 MHz` means CAT
 is working, and the **Setup health** strip at the foot of the step turns its Rig,
 RX audio and TX indicators over to what it actually found. If it fails,
-[Troubleshooting → CAT](troubleshooting.md#cat--rig-control) walks through the
+[Troubleshooting → CAT](guide/troubleshooting.md#cat--rig-control) walks through the
 usual causes.
 
 ![Step 4 of the setup wizard, Your rig, with no radio found: Detect my radio, Auto-test my ports, the three connection cards, the audio lists and Test CAT.](img/manual/wizard-rig.webp)
@@ -345,12 +345,12 @@ the rig to the right band, mode, and frequency and opens the matching screen.
 
 You're on the air. When you want to go deeper, each section has its own guide:
 
-- [Operate: FT8 / FT4](manual/Operate-FT8-FT4.md) — the full click model, split, Hound, directed CQ, and every keyboard shortcut.
-- [Needed board & hunting](manual/Needed-and-Hunting.md) — how the ranking and evidence rules work.
-- [Conditions: map & propagation](manual/Connect-Propagation.md) — the globe, opening detector, and band advisor.
-- [Phone](manual/Phone.md) and [CW](manual/CW.md) — the voice and Morse cockpits.
-- [POTA / SOTA](manual/POTA-SOTA.md) and [Field Day](manual/Field-Day.md) — hunting and event operating.
-- [Logbook & awards](manual/Logbook-and-Awards.md) and [Integrations](manual/Integrations.md) — DXCC/WAS/WAZ math and the LoTW/QRZ/ClubLog/eQSL connectors.
-- [Tempo chat (TempoFast / TempoDeep)](manual/Tempo-Chat.md) — the weak-signal chat tiers (on the air; published thresholds are bench figures, and on-air reports are wanted).
+- [Operate: FT8 / FT4](guide/operate-digital.md) — the full click model, split, Hound, directed CQ, and the keyboard.
+- [Needed board](guide/needed-dx.md) — how the ranking and evidence rules work.
+- [Conditions: map & propagation](guide/connect.md) — the globe, the opening detector, and the boards.
+- [Phone](guide/phone.md) and [CW](guide/cw.md) — the voice and Morse screens.
+- [Contesting & POTA/SOTA](guide/contesting-pota.md) — hunting and event operating.
+- [Logbook & QSL](guide/logbook-qsl.md) and [Awards & Journey](guide/awards-journey.md) — DXCC/WAS/WAZ math and the LoTW/QRZ/ClubLog/eQSL connectors.
+- [Chat (Tempo)](guide/chat.md) — the weak-signal chat tiers (on the air; published thresholds are bench figures, and on-air reports are wanted).
 
-Stuck on something? Start with [Troubleshooting](troubleshooting.md).
+Stuck on something? Start with [Troubleshooting](guide/troubleshooting.md).
