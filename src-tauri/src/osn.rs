@@ -271,6 +271,9 @@ pub struct OsnView {
     /// Records the server has accepted, a running count.
     pub counted_sent: u32,
     pub outbox: String,
+    /// The operator's callsign while nothing is sent because the network does not take it: the
+    /// screen says so in the operator's language in place of `status`.
+    pub stopped_for: Option<String>,
 }
 
 fn scores_at(osn: &Mutex<Osn>, now: u64) -> OsnScores {
@@ -291,15 +294,20 @@ fn scores_at(osn: &Mutex<Osn>, now: u64) -> OsnScores {
 }
 
 fn view_of(osn: &Mutex<Osn>, outbox: &Outbox) -> OsnView {
-    let (status, status_at) = {
+    let (status, status_at, stopped_for) = {
         let o = lock(osn);
-        (o.status_line().to_string(), o.status_at())
+        (
+            o.status_line().to_string(),
+            o.status_at(),
+            o.stopped_for().map(str::to_string),
+        )
     };
     OsnView {
         status,
         status_at,
         counted_sent: outbox.counted_sent(),
         outbox: outbox.contents(),
+        stopped_for,
     }
 }
 

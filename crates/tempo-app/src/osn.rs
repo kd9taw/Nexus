@@ -15,6 +15,11 @@
 //!   DNS lookup, at start-up or ever. Both are paused while any contest runs, assisted or
 //!   unassisted, Field Day included, and off until Nexus has a valid callsign and a locator of
 //!   four characters or more ([`crate::settings::Settings::osn_switches`]).
+//! - **Nothing is sent under a callsign the network does not take** ([`is_amateur_call`], its
+//!   decision 121: some part between slashes shaped as an amateur callsign can be): no score
+//!   request, no record, no station details, no retry, and the status line says why once
+//!   ([`Osn::stopped_for`]). A reply refusing the callsign ([`refuses_own_call`]) stops everything
+//!   the same way until the callsign changes, rather than backing off and asking again forever.
 //! - **Only the four-character locator leaves the machine** ([`my_identity`]), whatever finer
 //!   one the operator has set; no identifier beyond the callsign is ever sent.
 //! - **One request a minute, backing off on failure**: 1, 2, 4, 8, then 10 minutes, back to one
@@ -370,6 +375,48 @@ fn antenna_note(text: &str) -> String {
     note.trim_end().to_string()
 }
 
+/// Whether `call`, the operator's own callsign as Nexus sends it, has the shape the network takes
+/// for one (its decision 121, mirrored from its intake check): 3 to 11 of `A-Z`, `0-9` and `/`, with
+/// a letter and a digit, and some part between slashes shaped as an amateur callsign can be (ITU
+/// Radio Regulations, Article 19): it ends in a letter, does not start with two digits, has a digit
+/// second, third or fourth, and has no run of six digits. The other parts are not judged, so
+/// portable forms pass. It reads the string only and proves nothing about a licence.
+pub fn is_amateur_call(call: &str) -> bool {
+    let b = call.as_bytes();
+    (3..=11).contains(&b.len())
+        && b.iter()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'/')
+        && b.iter().any(u8::is_ascii_uppercase)
+        && b.iter().any(u8::is_ascii_digit)
+        && call.split('/').any(amateur_shaped)
+}
+
+/// One part of [`is_amateur_call`]: the server's `AMATEUR` expression, spelled out.
+fn amateur_shaped(part: &str) -> bool {
+    let b = part.as_bytes();
+    b.len() >= 3
+        && b.iter()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        && !(b[0].is_ascii_digit() && b[1].is_ascii_digit())
+        && (1..=3).any(|i| b.get(i).is_some_and(u8::is_ascii_digit))
+        && b[b.len() - 1].is_ascii_uppercase()
+        && !b.windows(6).any(|w| w.iter().all(u8::is_ascii_digit))
+}
+
+/// Whether a reply from the network refuses the operator's own callsign: a `why` naming the
+/// `call` field, for the request (a 400) or for a record of a batch (`refused`).
+pub fn refuses_own_call(body: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
+        return false;
+    };
+    let names_call =
+        |x: &serde_json::Value| x["why"].as_str().is_some_and(|w| w.starts_with("call:"));
+    names_call(&v)
+        || v["refused"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(names_call))
+}
+
 /// The trial's two switches as they EFFECTIVELY are: the operator's, with every forced-off case
 /// folded in ([`crate::settings::Settings::osn_switches`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -549,6 +596,8 @@ enum Link {
     Unreachable,
     /// The server answered, but not with a yes.
     Refused(u16),
+    /// Nothing is sent: the network does not take the operator's callsign.
+    NotAmateur,
 }
 
 /// Everything the client holds. Behind [`OsnShared`].
@@ -591,6 +640,11 @@ pub struct Osn {
     /// The station details being posted.
     station_in_flight: Option<String>,
     next_station_at: u64,
+    /// The callsign the server refused as not an amateur callsign: nothing is sent under it again
+    /// until it changes. Forgotten when Nexus restarts, so one request is made then.
+    refused_call: Option<String>,
+    /// The callsign nothing is sent under now, because the network does not take it.
+    stopped_for: Option<String>,
     link: Link,
     logged_link: Link,
     line: String,
@@ -625,6 +679,8 @@ impl Osn {
             station_failed: None,
             station_in_flight: None,
             next_station_at: 0,
+            refused_call: None,
+            stopped_for: None,
             link: Link::Idle,
             logged_link: Link::Idle,
             line: String::new(),
@@ -660,6 +716,19 @@ impl Osn {
         if me.is_none() {
             ctx.switches = Switches::default();
         }
+        // The network takes only an amateur callsign (its decision 121). Under one it would refuse,
+        // or has refused, nothing at all is sent, with no retry, and the status line says why.
+        let stopped_for = me
+            .as_ref()
+            .map(|(call, _)| call)
+            .filter(|call| {
+                ctx.switches.any()
+                    && (!is_amateur_call(call) || self.refused_call.as_ref() == Some(*call))
+            })
+            .cloned();
+        if stopped_for.is_some() {
+            ctx.switches = Switches::default();
+        }
         match (&me, ctx.switches.take_part) {
             (Some(me), true) => {
                 if self
@@ -690,6 +759,13 @@ impl Osn {
             self.next_station_at = 0;
             self.set_link(Link::Idle, String::new());
         }
+        if let Some(call) = &stopped_for {
+            self.set_link(
+                Link::NotAmateur,
+                format!("Nothing is sent: the Open Spotting Network takes only an amateur callsign, and does not take {call}"),
+            );
+        }
+        self.stopped_for = stopped_for;
         let selected = selected_call(&ctx);
         if ctx.switches.any() && selected.is_some() && selected != selected_call(&self.ctx) {
             self.early = selected.map(|c| base_call(&c));
@@ -950,6 +1026,11 @@ impl Osn {
                 self.line_at = Some(now);
                 self.backoff.delay()
             }
+            // Refused for the callsign: asking again would only be refused again.
+            (None, Ok(r)) if r.status == 400 && refuses_own_call(&r.body) => {
+                self.own_call_refused();
+                return;
+            }
             (None, result) => {
                 self.backoff.failed();
                 // A 429 says how long the server's limit lasts: nothing is asked before then.
@@ -1163,6 +1244,7 @@ impl Osn {
         }
         match result {
             Ok(r) if (200..300).contains(&r.status) => self.station_sent = Some(body),
+            Ok(r) if r.status == 400 && refuses_own_call(&r.body) => self.own_call_refused(),
             Ok(r) if matches!(r.status, 400 | 413 | 422) => {
                 self.station_failed = Some(body);
                 self.set_link(
@@ -1184,6 +1266,12 @@ impl Osn {
     }
 
     // ---- what the operator is told ----
+
+    /// The operator's callsign while nothing is sent because the network does not take it
+    /// ([`is_amateur_call`], or a refusal by the server): the status line says so.
+    pub fn stopped_for(&self) -> Option<&str> {
+        self.stopped_for.as_deref()
+    }
 
     /// What happened last, in plain words, for the Settings section. Empty while nothing has.
     pub fn status_line(&self) -> &str {
@@ -1210,7 +1298,21 @@ impl Osn {
                 "the Open Spotting Network server cannot be reached; backing off".to_string()
             }
             Link::Refused(status) => format!("the Open Spotting Network server answered {status}"),
+            Link::NotAmateur => {
+                "the Open Spotting Network takes only an amateur callsign; nothing is sent"
+                    .to_string()
+            }
         })
+    }
+
+    /// The server refused the operator's callsign ([`refuses_own_call`]): nothing more is sent
+    /// under it, and nothing is retried, until the callsign changes ([`Osn::configure`]).
+    pub fn own_call_refused(&mut self) {
+        if let Some((call, _)) = my_identity(&self.ctx.call, &self.ctx.grid) {
+            self.refused_call = Some(call);
+            let ctx = self.ctx.clone();
+            self.configure(ctx);
+        }
     }
 
     fn set_link(&mut self, link: Link, line: String) {
@@ -3342,6 +3444,182 @@ pub(crate) mod tests {
                 ..ctx(true, false)
             });
             assert!(o.station_request(100_000).is_some(), "{failure:?}: changed");
+        }
+    }
+
+    // ---- the operator's own callsign (the network's decision 121) ----
+
+    /// The server's refusal of an operator's callsign, as it words it.
+    const NOT_AMATEUR: &str =
+        r#"{"why":"call: must be an amateur callsign in capitals, at most 11 characters"}"#;
+
+    /// The network's own vectors (its intake and own-call tests): refused, then taken.
+    #[test]
+    fn the_operators_callsign_must_be_shaped_as_an_amateur_callsign() {
+        for call in [
+            "14QQ999",     // digits, letters, digits: an 11-metre group's number
+            "Q999999QQ",   // a letter, six digits, two letters: a listener's number
+            "K1ABC1",      // ends in a digit
+            "11ABC",       // starts with two digits
+            "KABC1D",      // no digit second, third or fourth
+            "K1A123456B",  // a run of six digits
+            "K1",          // too short
+            "VE3/14QQ999", // a bad callsign behind a good prefix
+            "k1abc",       // lower case
+            "W9XYZ1",
+        ] {
+            assert!(!is_amateur_call(call), "{call} is refused");
+        }
+        for call in [
+            "Q0TEST",
+            "Q0TEST/P",
+            "VE3/Q0TEST",
+            "Q0TEST/MM",
+            "Q0TEST/QRP",
+            "PJ4/K1ABC",
+            "K1ABC/3",
+            "K4X",
+            "YW18FIFA",
+            "I20000X",
+            "KD9TAW",
+            "4X1AB",
+            "3DA0AB",
+            "VE3/K1A",
+            "KH6/K4X",
+            "K1A/QRPP",
+            "VK9X/W1AW",
+        ] {
+            assert!(is_amateur_call(call), "{call} is taken");
+        }
+    }
+
+    fn calling_as(call: &str, take_part: bool, show_scores: bool) -> Context {
+        Context {
+            call: call.into(),
+            ..ctx(take_part, show_scores)
+        }
+    }
+
+    const STOPPED: &str = "Nothing is sent: the Open Spotting Network takes only an amateur callsign, and does not take W9XYZ1";
+
+    #[test]
+    fn a_callsign_not_shaped_as_an_amateur_callsign_sends_nothing_and_says_why_once() {
+        let mut o = Osn::new("1.2.3");
+        o.configure(calling_as("W9XYZ1", true, true));
+        hear(&mut o, 1000, &["K1ABC"]);
+        let m = Mutex::new(o);
+        let mock = Mock::answering(vec![ok(REPLY)]);
+        for now in [1000, 2000, 100_000] {
+            score_pass(&m, &mock, "http://mock", || now);
+        }
+        assert!(mock.asked.borrow().is_empty(), "no score request");
+        let mut o = m.into_inner().unwrap();
+        o.on_keyed(1000, "K1ABC W9XYZ1 EN52", "20m", "FT8");
+        o.on_keyed(1030, "K1ABC W9XYZ1 R-12", "20m", "FT8");
+        o.on_logged(1060, "K1ABC", "20m", "FT8");
+        assert!(o.tick(2000).is_empty(), "no record");
+        assert!(!o.begin_upload(2000), "no upload");
+        o.ctx.station = yagi();
+        assert_eq!(o.station_request(2000), None, "no station details");
+        assert_eq!(o.status_line(), STOPPED);
+        assert_eq!(o.stopped_for(), Some("W9XYZ1"));
+        assert!(o.take_log_line().is_some());
+        o.configure(calling_as("W9XYZ1", true, true));
+        assert_eq!(o.take_log_line(), None, "said once, not once a pass");
+        assert_eq!(o.status_line(), STOPPED);
+        // With both switches off there is nothing to explain.
+        o.configure(calling_as("W9XYZ1", false, false));
+        assert_eq!((o.status_line(), o.stopped_for()), ("", None));
+        // CONTROL: an amateur callsign asks.
+        o.configure(calling_as("W9XYZ", true, true));
+        hear(&mut o, 3000, &["K1ABC"]);
+        assert!(o.score_request(3000).is_some());
+        assert_eq!(o.stopped_for(), None);
+    }
+
+    #[test]
+    fn a_score_refusal_naming_the_callsign_stops_sending_until_the_callsign_changes() {
+        let mut o = Osn::new("1.2.3");
+        o.configure(calling_as("VE3/K1A", true, true));
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: NOT_AMATEUR.into(),
+                ..Default::default()
+            }),
+        );
+        assert!(o.take_log_line().is_some());
+        for now in [1120, 2000, 100_000] {
+            o.configure(calling_as("VE3/K1A", true, true));
+            hear(&mut o, now, &["K1ABC"]);
+            assert_eq!(o.score_request(now), None, "never again at {now}");
+            assert!(!o.begin_upload(now));
+        }
+        assert_eq!(o.take_log_line(), None, "said once");
+        assert_eq!(
+            o.status_line(),
+            "Nothing is sent: the Open Spotting Network takes only an amateur callsign, and does not take VE3/K1A"
+        );
+        assert_eq!(o.stopped_for(), Some("VE3/K1A"));
+        // A new callsign asks again.
+        o.configure(calling_as("K1A", true, true));
+        hear(&mut o, 100_010, &["K1ABC"]);
+        assert!(o.score_request(100_010).is_some());
+        // CONTROL: a 400 naming another field backs off and asks again, as before.
+        let mut o = osn(true, true);
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: r#"{"why":"targets: must be callsigns"}"#.into(),
+                ..Default::default()
+            }),
+        );
+        hear(&mut o, 1120, &["K1ABC"]);
+        assert!(o.score_request(1120).is_some());
+    }
+
+    #[test]
+    fn a_station_refusal_naming_the_callsign_stops_sending() {
+        let mut o = describing(yagi());
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.station_request(1000).unwrap();
+        o.station_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: NOT_AMATEUR.into(),
+                ..Default::default()
+            }),
+        );
+        o.configure(Context {
+            station: yagi(),
+            ..ctx(true, false)
+        });
+        hear(&mut o, 2000, &["K1ABC"]);
+        assert_eq!(o.score_request(2000), None);
+        assert_eq!(o.stopped_for(), Some("W9XYZ"));
+    }
+
+    #[test]
+    fn a_reply_names_the_callsign_only_by_its_call_field() {
+        assert!(refuses_own_call(NOT_AMATEUR));
+        assert!(refuses_own_call(
+            r#"{"accepted":1,"refused":[{"i":1,"why":"call: must be an amateur callsign in capitals, at most 11 characters"}]}"#
+        ));
+        for other in [
+            r#"{"why":"targets: must be callsigns"}"#,
+            r#"{"accepted":1,"refused":[{"i":1,"why":"dx: must be a callsign"}]}"#,
+            r#"{"accepted":1,"refused":[{"i":1,"why":"limit: 200 an hour"}]}"#,
+            "not json",
+            "",
+        ] {
+            assert!(!refuses_own_call(other), "{other}");
         }
     }
 }

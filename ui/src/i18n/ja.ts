@@ -11472,6 +11472,7 @@ export const JA: PartialCatalog = {
   "osn.settings.limit": "記録の送信は最短でも5分おきです。コンテスト中、および Nexus にコールサインと4文字以上のロケーターがない間は、何も問い合わせず、何も送信しません。",
   "osn.settings.status.label": "最後の動作",
   "osn.settings.status.none": "まだ問い合わせも送信もしていません。",
+  "osn.settings.status.notAmateur": "何も送信していません：Open Spotting Network はアマチュア無線のコールサインしか受け付けず、{{call}} は受け付けられません。設定 ▸ 局情報 でコールサインを変更すると、送信を再開します。",
   "osn.settings.sentCount": "送信済みの記録：{{sent}} 件",
   "osn.settings.outbox.label": "送信待ち",
   "osn.settings.outbox.hint": "送信されるファイルそのままです。",

@@ -11489,6 +11489,7 @@ export const FR: PartialCatalog = {
   "osn.settings.limit": "Les enregistrements sont envoyés au plus toutes les cinq minutes. Rien n’est demandé ni envoyé pendant un concours en cours, ni tant que Nexus n’a pas ton indicatif et un locator d’au moins quatre caractères.",
   "osn.settings.status.label": "Dernière activité",
   "osn.settings.status.none": "Rien n’a encore été demandé ni envoyé.",
+  "osn.settings.status.notAmateur": "Rien n’est envoyé : l’Open Spotting Network n’accepte qu’un indicatif radioamateur, et il n’accepte pas {{call}}. L’envoi reprend dès que tu changes ton indicatif dans Réglages ▸ Station.",
   "osn.settings.sentCount": "Enregistrements envoyés : {{sent}}",
   "osn.settings.outbox.label": "En attente d’envoi",
   "osn.settings.outbox.hint": "Le fichier qui sera envoyé, tel quel.",

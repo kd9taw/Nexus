@@ -17175,6 +17175,7 @@ export const EN = {
   'osn.settings.limit': 'Records are sent at most every five minutes. Nothing is asked or sent while a contest is running, or until Nexus has your callsign and a locator of at least four characters.',
   'osn.settings.status.label': 'Last activity',
   'osn.settings.status.none': 'Nothing asked or sent yet.',
+  'osn.settings.status.notAmateur': 'Nothing is sent: the Open Spotting Network takes only an amateur radio callsign, and it does not take {{call}}. Sending starts again once you change your callsign in Settings ▸ Station.',
   'osn.settings.sentCount': 'Records sent: {{sent}}',
   'osn.settings.outbox.label': 'Waiting to be sent',
   'osn.settings.outbox.hint': 'The file that will be sent, exactly as it is.',

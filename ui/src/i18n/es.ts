@@ -11489,6 +11489,7 @@ export const ES: PartialCatalog = {
   "osn.settings.limit": "Los registros se envían como mucho cada cinco minutos. No se pide ni se envía nada mientras hay un concurso en marcha, ni hasta que Nexus tenga tu indicativo y un locator de al menos cuatro caracteres.",
   "osn.settings.status.label": "Última actividad",
   "osn.settings.status.none": "Aún no se ha pedido ni enviado nada.",
+  "osn.settings.status.notAmateur": "No se envía nada: Open Spotting Network solo acepta un indicativo de radioaficionado y no acepta {{call}}. El envío se reanuda cuando cambies tu indicativo en Ajustes ▸ Estación.",
   "osn.settings.sentCount": "Registros enviados: {{sent}}",
   "osn.settings.outbox.label": "Pendiente de envío",
   "osn.settings.outbox.hint": "El archivo que se enviará, exactamente como está.",

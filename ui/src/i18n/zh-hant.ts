@@ -11445,6 +11445,7 @@ export const ZH_HANT: PartialCatalog = {
   "osn.settings.limit": "紀錄最多每五分鐘傳送一次。比賽進行期間，以及在 Nexus 擁有你的呼號和至少四位的網格定位之前，不請求也不傳送任何內容。",
   "osn.settings.status.label": "最近活動",
   "osn.settings.status.none": "尚未請求或傳送任何內容。",
+  "osn.settings.status.notAmateur": "不傳送任何內容：Open Spotting Network 只接受業餘無線電呼號，不接受 {{call}}。在 設定 ▸ 本台 中更改呼號後，會重新開始傳送。",
   "osn.settings.sentCount": "已傳送紀錄：{{sent}} 筆",
   "osn.settings.outbox.label": "等待傳送",
   "osn.settings.outbox.hint": "將要傳送的檔案，原樣顯示。",

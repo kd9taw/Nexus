@@ -38,6 +38,19 @@ async function mount(value: OsnSettings | undefined = undefined, onChange = vi.f
 const sw = (name: string) => screen.getByRole('switch', { name })
 
 describe('Settings ▸ Open Spotting Network', () => {
+  it('says, in the operator\'s language, why nothing is sent under a callsign the network does not take', async () => {
+    const before = view
+    view = { ...view, status: 'Nothing is sent: the station\'s own words', stoppedFor: 'W9XYZ1' }
+    try {
+      const { container } = await mount({ takePart: true, showScores: true, consented: true })
+      expect(container.querySelector('.osn-status')?.textContent).toBe(
+        'Nothing is sent: the Open Spotting Network takes only an amateur radio callsign, and it does not take W9XYZ1. Sending starts again once you change your callsign in Settings ▸ Station.',
+      )
+    } finally {
+      view = before
+    }
+  })
+
   it('shows the outbox exactly as the file is', async () => {
     const { container } = await mount()
     const box = container.querySelector('pre.osn-outbox') as HTMLElement

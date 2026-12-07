@@ -11479,6 +11479,7 @@ export const DE: PartialCatalog = {
   "osn.settings.limit": "Datensätze werden höchstens alle fünf Minuten gesendet. Während eines laufenden Contests und solange Nexus kein Rufzeichen und keinen mindestens vierstelligen Locator hat, wird nichts abgefragt oder gesendet.",
   "osn.settings.status.label": "Letzte Aktivität",
   "osn.settings.status.none": "Noch nichts abgefragt oder gesendet.",
+  "osn.settings.status.notAmateur": "Es wird nichts gesendet: Das Open Spotting Network nimmt nur ein Amateurfunk-Rufzeichen an, und {{call}} nimmt es nicht an. Gesendet wird wieder, sobald du dein Rufzeichen unter Einstellungen ▸ Station änderst.",
   "osn.settings.sentCount": "Gesendete Datensätze: {{sent}}",
   "osn.settings.outbox.label": "Wartet auf den Versand",
   "osn.settings.outbox.hint": "Die Datei, die gesendet wird, genau so, wie sie ist.",

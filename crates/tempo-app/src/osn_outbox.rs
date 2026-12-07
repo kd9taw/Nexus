@@ -29,7 +29,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::osn::{lock, Osn, Poster, Reply, Sent};
+use crate::osn::{lock, refuses_own_call, Osn, Poster, Reply, Sent};
 
 /// The outbox, in the data folder.
 pub const FILE_NAME: &str = "osn-outbox.jsonl";
@@ -285,10 +285,12 @@ pub fn upload_pass(
         return;
     }
     let mut sent = Sent::Nothing;
+    let mut call_refused = false;
     let pruned = outbox.prune(now());
     let batch = outbox.batch();
     if pruned.is_ok() && !batch.is_empty() {
         let result = poster.post_json(&format!("{server}/v0/outcome"), &body(&batch));
+        call_refused = result.as_ref().is_ok_and(|r| refuses_own_call(&r.body));
         sent = match outbox.finish(&batch, result) {
             Ok(sent) => sent,
             Err(e) => {
@@ -297,7 +299,12 @@ pub fn upload_pass(
             }
         };
     }
-    lock(osn).upload_done(now(), &sent);
+    let mut o = lock(osn);
+    o.upload_done(now(), &sent);
+    // Refused for the operator's callsign: the next batch would be too, so nothing more goes.
+    if call_refused {
+        o.own_call_refused();
+    }
 }
 
 #[cfg(test)]
@@ -545,6 +552,23 @@ mod tests {
         lock(&m).configure(ctx(true, false));
         upload_pass(&m, &o, &mock, "http://mock", || 2000);
         assert_eq!(mock.asked.borrow().len(), 1, "CONTROL");
+    }
+
+    /// The network refuses records whose operator's callsign is not shaped as an amateur
+    /// callsign; the next upload would only be refused again, so nothing more is sent.
+    #[test]
+    fn a_batch_refused_for_the_callsign_stops_sending() {
+        let o = Outbox::new(&dir("own-call"));
+        let m = Mutex::new(osn(true, false));
+        o.append(&[line(1000, "K1ABC")]).unwrap();
+        let mock = Mock::answering(vec![ok(
+            r#"{"accepted":0,"refused":[{"i":0,"why":"call: must be an amateur callsign in capitals, at most 11 characters"}]}"#,
+        )]);
+        upload_pass(&m, &o, &mock, "http://mock", || 2000);
+        o.append(&[line(2100, "JA1XYZ")]).unwrap();
+        upload_pass(&m, &o, &mock, "http://mock", || 100_000);
+        assert_eq!(mock.asked.borrow().len(), 1, "nothing after the refusal");
+        assert_eq!(lock(&m).stopped_for(), Some("W9XYZ"));
     }
 
     /// A stand-in judging a batch as the server does: a body that is not JSON is refused whole

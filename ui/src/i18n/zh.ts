@@ -11443,6 +11443,7 @@ export const ZH: PartialCatalog = {
   "osn.settings.limit": "记录最多每五分钟发送一次。比赛进行期间，以及在 Nexus 拥有你的呼号和至少四位的网格定位之前，不请求也不发送任何内容。",
   "osn.settings.status.label": "最近活动",
   "osn.settings.status.none": "尚未请求或发送任何内容。",
+  "osn.settings.status.notAmateur": "不发送任何内容：Open Spotting Network 只接受业余无线电呼号，不接受 {{call}}。在 设置 ▸ 本台 中更改呼号后，会重新开始发送。",
   "osn.settings.sentCount": "已发送记录：{{sent}} 条",
   "osn.settings.outbox.label": "等待发送",
   "osn.settings.outbox.hint": "将要发送的文件，原样显示。",

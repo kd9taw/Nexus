@@ -6876,6 +6876,9 @@ export interface OsnView {
   /** Records the server has accepted, a running count. */
   countedSent: number
   outbox: string
+  /** The operator's callsign while nothing is sent because the network does not take it as an amateur
+   *  callsign; the status line then says so in the operator's language. */
+  stoppedFor?: string | null
 }
 
 /** Mirrors the Rust `ExperienceLevel`. */

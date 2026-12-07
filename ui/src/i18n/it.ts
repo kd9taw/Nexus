@@ -11378,6 +11378,7 @@ export const IT: PartialCatalog = {
   "osn.settings.limit": "I record vengono inviati al massimo ogni cinque minuti. Non viene chiesto né inviato nulla mentre è in corso un contest, né finché Nexus non ha il tuo nominativo e un locatore di almeno quattro caratteri.",
   "osn.settings.status.label": "Ultima attività",
   "osn.settings.status.none": "Ancora nulla di richiesto o inviato.",
+  "osn.settings.status.notAmateur": "Non viene inviato nulla: l’Open Spotting Network accetta solo un nominativo radioamatoriale e non accetta {{call}}. L’invio riprende quando cambi il tuo nominativo in Impostazioni ▸ Stazione.",
   "osn.settings.sentCount": "Record inviati: {{sent}}",
   "osn.settings.outbox.label": "In attesa di invio",
   "osn.settings.outbox.hint": "Il file che verrà inviato, esattamente com’è.",

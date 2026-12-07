@@ -113,7 +113,11 @@ export function OsnSettingsSection({ value, onChange, onOpenStation, locked = fa
       <div className="settings-field">
         <span className="settings-label">{t('osn.settings.status.label')}</span>
         <span className="osn-status" role="status">
-          {view?.status ? bothClocks(view.status, view.statusAt) : t('osn.settings.status.none')}
+          {view?.stoppedFor
+            ? t('osn.settings.status.notAmateur', { call: view.stoppedFor })
+            : view?.status
+              ? bothClocks(view.status, view.statusAt)
+              : t('osn.settings.status.none')}
         </span>
         <span className="settings-hint osn-sent">
           {t('osn.settings.sentCount', { sent: (view?.countedSent ?? 0).toLocaleString(documentLang(getLocale())) })}
