@@ -332,3 +332,258 @@ fn a_reply_on_a_line_the_run_ignores_leaves_tx_as_it_was() {
     assert!(e.tx_enabled(), "a Reply that acts still arms");
     assert_eq!(e.contest_tx_now().as_deref(), Some(c.roger));
 }
+
+/// A contact the run closes with its own RR73: the caller opens with its grid, the run sends its
+/// exchange, the caller rogers it.
+struct Closed {
+    contest: &'static str,
+    custom: Option<&'static [&'static str]>,
+    grid: &'static str,
+    opening: &'static str,
+    /// The run's exchange, its answer to the opening.
+    mine: &'static str,
+    /// The caller's `R` and exchange, which the run answers with RR73 and logs.
+    rogered: &'static str,
+    row: &'static str,
+}
+
+const CLOSED: &[Closed] = &[
+    Closed {
+        contest: "arrlfd",
+        custom: None,
+        grid: MY_GRID,
+        opening: "K1ABC W9XYZ EN37",
+        mine: "W9XYZ K1ABC 2B EMA",
+        rogered: "K1ABC W9XYZ R 1D WI",
+        row: "W9XYZ CLASS=1D,SECTION=WI",
+    },
+    Closed {
+        contest: "custom_eng_again_ru",
+        custom: Some(&["rst", "serial"]),
+        grid: MY_GRID,
+        opening: "K1ABC W9XYZ EN37",
+        mine: "W9XYZ K1ABC 549 0001",
+        rogered: "K1ABC W9XYZ R 559 0013",
+        row: "W9XYZ RST=559,NR=13",
+    },
+    Closed {
+        contest: "custom_eng_again_eu",
+        custom: Some(&["rst", "serial", "grid6"]),
+        grid: "FN42ab",
+        opening: "K1ABC W9XYZ EN37",
+        mine: "<W9XYZ> <K1ABC> 540001 FN42AB",
+        rogered: "<K1ABC> <W9XYZ> R 570013 EN37AB",
+        row: "W9XYZ RST=57,NR=13,GRID=EN37AB",
+    },
+];
+
+/// The run in `c`'s contest, its contact with W9XYZ logged and its RR73 keyed, then W9XYZ's
+/// rogered exchange heard AGAIN (it missed the RR73) in the next fold, the first after our TX slot,
+/// and the radio loop's deferred TX off taken: the run is calling its CQ again with TX off. The
+/// next slot is returned.
+fn closed_and_repeated(c: &Closed) -> (Engine, u64) {
+    if let Some(fields) = c.custom {
+        install(c.contest, fields);
+    }
+    let mut e = engine_for(c.contest, c.grid);
+    e.set_tier(Tier::Ft8);
+    e.start_running().expect("the run starts");
+    e.set_tx_enabled(true);
+    keyed(&mut e, 0).expect("the CQ");
+    e.ingest_decodes_for_test(&[heard(c.opening)], 2);
+    assert_eq!(keyed(&mut e, 2).as_deref(), Some(c.mine), "{}", c.contest);
+    e.ingest_decodes_for_test(&[heard(c.rogered)], 4);
+    let rr73 = format!("{DX} {ME} RR73");
+    assert_eq!(
+        keyed(&mut e, 4).as_deref(),
+        Some(rr73.as_str()),
+        "{}",
+        c.contest
+    );
+    assert_eq!(rows_of(&e), [c.row], "{}", c.contest);
+    // No decode folds during our own TX slot: the next is W9XYZ's period, its repeat.
+    e.ingest_decodes_for_test(&[heard(c.rogered)], 6);
+    if e.take_pending_tx_disable() {
+        e.set_tx_enabled(false);
+    }
+    assert_eq!(rows_of(&e), [c.row], "{}: the repeat in Done", c.contest);
+    assert!(!e.tx_enabled(), "{}: the run stopped", c.contest);
+    (e, 6)
+}
+
+/// ⭐ **The partner's rogered exchange repeated after the run logged it and moved on, double-clicked:
+/// RR73 again, nothing logged twice, still in the contest.** WSJT-X 3.0.2 answers that line with
+/// Tx4 (`if(w2=="R") { setTxMsg(4); …` in EU VHF and the RTTY Roundup, widgets/mainwindow.cpp
+/// 9144 and 9153; `if(t0=="R") { setTxMsg(4); …` in Field Day, 9162), and logs only on the FIRST
+/// 73 it sends: `m_sentFirst73 = is_73 && !message_is_73 (m_lastMessageType, …)` (8105-8107), and
+/// its last over was that RR73.
+#[test]
+fn a_click_on_the_partners_repeated_rogered_exchange_after_the_run_moved_on_logs_nothing_twice() {
+    for c in CLOSED {
+        let (mut e, slot) = closed_and_repeated(c);
+        click(&mut e, c.rogered);
+        let rr73 = format!("{DX} {ME} RR73");
+        assert_eq!(rows_of(&e), [c.row], "{}: logged once", c.contest);
+        assert_eq!(
+            keyed(&mut e, slot).as_deref(),
+            Some(rr73.as_str()),
+            "{}: RR73 again",
+            c.contest
+        );
+        assert_eq!(rows_of(&e), [c.row], "{}: logged once", c.contest);
+    }
+}
+
+/// ⭐ The same repeat heard by the run AFTER the operator calls CQ again (Enable TX) but before
+/// that CQ has gone out: RR73 again, nothing logged twice. WSJT-X's last over is still that RR73,
+/// so its next RR73 is no first 73 (8105-8107) and logs nothing.
+#[test]
+fn the_partners_repeated_rogered_exchange_heard_before_the_next_cq_logs_nothing_twice() {
+    for c in CLOSED {
+        let (mut e, slot) = closed_and_repeated(c);
+        e.set_tx_enabled(true);
+        e.ingest_decodes_for_test(&[heard(c.rogered)], slot + 2);
+        assert_eq!(rows_of(&e), [c.row], "{}: logged once", c.contest);
+        let rr73 = format!("{DX} {ME} RR73");
+        assert_eq!(
+            keyed(&mut e, slot + 2).as_deref(),
+            Some(rr73.as_str()),
+            "{}: RR73 again",
+            c.contest
+        );
+        assert_eq!(rows_of(&e), [c.row], "{}: logged once", c.contest);
+    }
+}
+
+/// ⭐ **A band change forgets the contact just logged and closed** (operator decision,
+/// 2026-12-06): the run's RR73 to W9XYZ keyed on 20 m, the band changed to 40 m, TX on again, and
+/// W9XYZ's rogered exchange heard there is no repeat of the contact closed on 20 m: it is never
+/// answered with that close again, logging nothing on 40 m. Whatever the run makes of it is a
+/// contact of the new band. A Nexus choice that differs from WSJT-X, which would send the old
+/// close again; Nexus forgets it because the old band's contact is over.
+#[test]
+fn after_a_band_change_the_old_partners_repeat_is_not_the_closed_contact() {
+    for c in CLOSED {
+        if let Some(fields) = c.custom {
+            install(c.contest, fields);
+        }
+        let mut e = engine_for(c.contest, c.grid);
+        e.set_frequency(14.074, "20m", "USB");
+        e.set_tier(Tier::Ft8);
+        e.start_running().expect("the run starts");
+        e.set_tx_enabled(true);
+        keyed(&mut e, 0).expect("the CQ");
+        e.ingest_decodes_for_test(&[heard(c.opening)], 2);
+        assert_eq!(keyed(&mut e, 2).as_deref(), Some(c.mine), "{}", c.contest);
+        e.ingest_decodes_for_test(&[heard(c.rogered)], 4);
+        let rr73 = format!("{DX} {ME} RR73");
+        assert_eq!(
+            keyed(&mut e, 4).as_deref(),
+            Some(rr73.as_str()),
+            "{}",
+            c.contest
+        );
+        assert_eq!(rows_of(&e), [c.row], "{}", c.contest);
+        e.set_frequency(7.074, "40m", "USB");
+        e.set_tx_enabled(true);
+        e.ingest_decodes_for_test(&[heard(c.rogered)], 6);
+        let next = keyed(&mut e, 6);
+        assert!(
+            next.as_deref() != Some(rr73.as_str()) || rows_of(&e).len() == 2,
+            "{}: the 20 m close sent again on 40 m, unlogged: {next:?}, {:?}",
+            c.contest,
+            rows_of(&e)
+        );
+    }
+}
+
+/// Double-click `line`, from W9XYZ, as the cockpit does, from the contest's S&P: the click is taken
+/// and the station is still in the contest's S&P.
+fn sp_click(e: &mut Engine, line: &str) {
+    let r = e.work_station(DX, None, Some(line), Some(DX_SNR), Some(1500.0));
+    assert_eq!(r, Ok(()), "{line}");
+    assert!(
+        matches!(e.mode, Mode::FieldDay { running: false, .. }),
+        "{line}: still the contest's S&P, {}",
+        mode_line(e)
+    );
+}
+
+/// ⭐ **From the contest's S&P, a double-click on the runner's line moves the contact on in the
+/// contest, as WSJT-X's double-click on its QSO partner's line does, and never leaves it.** WSJT-X
+/// 3.0.2 has no separate S&P path: the double-click runs `processMessage` on the line whichever
+/// station called CQ, and the runner's rogered exchange to me gets Tx4 (`if(w2=="R") {
+/// setTxMsg(4); …` in the RTTY Roundup, widgets/mainwindow.cpp 9153; `if(t0=="R") { setTxMsg(4);
+/// …` in Field Day, 9162), in its contest activity. Here: answered the runner's CQ, its rogered
+/// exchange heard (RR73 queued, logged), that line double-clicked: RR73, logged once, still S&P;
+/// RR73 keyed and the station back to listening, the runner repeats it (it missed the RR73) and it
+/// is double-clicked: RR73 again, nothing logged twice, still S&P; its 73 double-clicked: nothing.
+/// It used to leave the contest for an ordinary QSO.
+#[test]
+fn a_click_on_the_runners_line_from_sp_stays_in_the_contest() {
+    install("custom_eng_sp_click_ru", &["rst", "serial"]);
+    // (contest, the runner's CQ, my answer, its rogered exchange, the row)
+    let cases = [
+        (
+            "arrlfd",
+            "CQ FD W9XYZ EN37",
+            "W9XYZ K1ABC 2B EMA",
+            "K1ABC W9XYZ R 1D WI",
+            "W9XYZ CLASS=1D,SECTION=WI",
+        ),
+        (
+            "custom_eng_sp_click_ru",
+            "CQ W9XYZ EN37",
+            "W9XYZ K1ABC 549 0001",
+            "K1ABC W9XYZ R 559 0013",
+            "W9XYZ RST=559,NR=13",
+        ),
+    ];
+    for (contest, cq, mine, rogered, row) in cases {
+        let mut e = engine_for(contest, MY_GRID);
+        e.set_tier(Tier::Ft8);
+        e.set_mode("fieldday-sp").expect("S&P starts");
+        e.set_tx_enabled(true);
+        super::click(&mut e, cq, 2);
+        assert_eq!(keyed(&mut e, 2).as_deref(), Some(mine), "{contest}");
+        e.ingest_decodes_for_test(&[heard(rogered)], 4);
+        assert_eq!(rows_of(&e), [row], "{contest}: logged");
+        let rr73 = format!("{DX} {ME} RR73");
+        sp_click(&mut e, rogered);
+        assert_eq!(
+            keyed(&mut e, 4).as_deref(),
+            Some(rr73.as_str()),
+            "{contest}"
+        );
+        assert_eq!(rows_of(&e), [row], "{contest}: logged once");
+        // "Disable Tx after sending 73" (on by default) after the RR73 of a contact picked from S&P.
+        assert!(e.take_pending_tx_disable(), "{contest}: TX off after it");
+        e.set_tx_enabled(true);
+        // No fold in our TX slot: the next is the runner's period, which repeats the line.
+        e.ingest_decodes_for_test(&[heard(rogered)], 6);
+        assert!(listening(&e), "{contest}: S&P listens again");
+        sp_click(&mut e, rogered);
+        assert_eq!(
+            keyed(&mut e, 6).as_deref(),
+            Some(rr73.as_str()),
+            "{contest}: RR73 again"
+        );
+        assert_eq!(rows_of(&e), [row], "{contest}: logged once");
+        // As after the first: WSJT-X turns TX off after every 73 or RR73 it sends with
+        // auto-sequencing on (`if(is_73 and (m_config.disable_TX_on_73() or b))`, 8127-8135).
+        assert!(
+            e.take_pending_tx_disable(),
+            "{contest}: TX off after it again"
+        );
+        let bye = format!("{ME} {DX} 73");
+        e.ingest_decodes_for_test(&[heard(&bye)], 8);
+        let next = e.contest_tx_now();
+        sp_click(&mut e, &bye);
+        assert_eq!(
+            e.contest_tx_now(),
+            next,
+            "{contest}: its 73 changes nothing"
+        );
+        assert_eq!(rows_of(&e), [row], "{contest}");
+    }
+}
