@@ -66,7 +66,7 @@ choose **Hide**, or untick it in [Settings ▸ Station](settings-reference.md#st
 My bands.
 
 **Mode.** **AUTO**, **USB**, **LSB**, **FM** and **AM**. On AUTO the sideband follows the
-band, LSB below 10 MHz and USB above, and the button shows what it settled on
+band, LSB below 10 MHz (except 60 m, which is USB) and USB above, and the button shows what it settled on
 (`AUTO·USB`). The other four force that mode until you change bands. If the rig's own mode
 disagrees with what Nexus asked for, a **rig:** note appears naming what the radio is
 actually on; logging and TX follow the commanded mode until you match it up. On 60 m a US
@@ -143,7 +143,7 @@ slider tracks it, and your drags win while you are dragging. Both panels only ev
 what your radio reports. What it does not is named in one line at the foot, "Not on this
 radio: …", so there is no dead control to press.
 
-**Rig Scope Controls**, a panel you tick in ⊞ Panels, command the radio's own panadapter
+**Rig Scope Controls**, a panel ticked on the factory board, command the radio's own panadapter
 (span and reference level), so they have something to show only while an Icom CI-V or
 FlexRadio scope is streaming. The span chips over the scope are a different thing: they
 zoom what is already on screen.
@@ -189,13 +189,14 @@ The factory board opens with three panels under the strip:
 - **Recent contacts** lists what you have just logged.
 
 **⊞ Panels** ticks the others in: **Needed** (the [Needed](needed-dx.md) board, opening on
-the phone needs), **Stats**, **FreeDV**, **Rig Scope Controls**, **TX Meters, large** and
-**Dashboard rail**. It also holds a tick for each part of the head: Scope, Receiver (Filter
-· DSP and the Receive levels), Transmitter (the Transmit levels), Band Activity (the
-markers on the dials), S / PO meter, Meters, VFO B and Contact. A line under an entry says
+the phone needs), **Stats**, **FreeDV**, **TX Meters, large** and **Dashboard rail**.
+**Rig Scope Controls** is ticked already. The menu also holds a tick for each part of the
+head: Scope, TX Meters, Receiver (Filter · DSP and the Receive levels), Transmitter (the
+Transmit levels), Band Activity (the markers on the dials), S / PO meter, Meters, VFO B and
+Contact. A line under an entry says
 what you would want to know before you tick: that your radio is not streaming its own
-scope, say, or that the TX meters read only on transmit. **Undo last change** and **Reset
-layout** are at the foot of the menu. A panel's own **✕** hides it, and the tick in ⊞
+scope, say, or that the TX meters read only on transmit. **Undo last change** and
+**Reset layout** are at the foot of the menu. A panel's own **✕** hides it, and the tick in ⊞
 Panels brings it back. Each panel keeps its own filters, apart from the Spots and Needed
 screens'.
 
@@ -257,7 +258,7 @@ dock are the same as in Full, and every other panel is one ⊞ Panels tick away.
 2. If PTT reads **■ TX OFF — CLICK TO ENABLE**, click it once. It now reads **PUSH TO TALK**.
 3. Push to talk one of three ways:
    - hold the on-screen **PTT** button,
-   - hold the **Space bar** (it works unless you are typing in a field),
+   - hold the **Space bar** (with Lock off; it works unless you are typing in a field),
    - or let the rig's own method key it (CAT, serial RTS/DTR or VOX), set in [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat).
 4. Talk on the rig's microphone. The button reads **ON AIR — release to stop**, the strip reads **TRANSMITTING** and the meters move.
 5. Let go to listen. For hands-free operating, tick **Lock** first.
@@ -290,8 +291,8 @@ of this window on, you talk on your own microphone, not the rig's.
    screen's **PTT** clicked through the picture. Each one arms an over, and the
    rig keys when your audio arrives. With the microphone off, nothing keys, and
    the page says so. Pressed through the picture, this screen's PTT reads
-   **Armed — talk to transmit** until your voice keys the rig, then **ON AIR —
-   release to stop**. Whichever you hold, the transmit strip does not read
+   **Armed — talk to transmit** until your voice keys the rig, then
+   **ON AIR — release to stop**. Whichever you hold, the transmit strip does not read
    **TRANSMITTING** until your voice keys the rig, and the page's **Hold PTT**, held, shows the
    accent colour until then and the transmit colour from then on.
 4. If you sound quiet, raise **Mic level**, beside **Mic on**. Talk as you would
@@ -300,8 +301,8 @@ of this window on, you talk on your own microphone, not the rig's.
    the way, and your browser remembers the setting. It starts at your
    microphone's own level: the page keeps the browser's automatic gain off, so a
    laptop's built-in microphone can be much quieter than a headset. The rig's own
-   level for USB audio still applies: **USB MOD Level** on Icom radios, **RPORT
-   GAIN** in the FTDX10's SSB menu (its DATA menu has its own, for FT8), the USB
+   level for USB audio still applies: **USB MOD Level** on Icom radios,
+   **RPORT GAIN** in the FTDX10's SSB menu (its DATA menu has its own, for FT8), the USB
    audio input level on Kenwood radios.
 
 The over ends when you let go, when your audio stops arriving for 200 ms, when
@@ -366,8 +367,8 @@ say so first. Leaving the Phone screen does the same thing, for the same reason.
 The file is written with crash-safe headers, and a recording you forget stops itself after
 2 hours, so a long ragchew or a dropped session never leaves you with a corrupt file.
 
-To keep a short recording of every contact without pressing anything, turn on **Save a WAV
-per logged QSO** in
+To keep a short recording of every contact without pressing anything, turn on
+**Save a WAV per logged QSO** in
 [Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds): on each log, Nexus saves about the last 60 seconds of receive audio.
 
 ![The Save a WAV per logged QSO switch in Settings.](../img/manual/phone-qso-recording.webp)
@@ -400,8 +401,8 @@ Licence-class enforcement hard-blocks PTT outside your privileges — see
 - **The scope without a radio scope is audio.** It shows what came through the
   receiver's filter on one sideband, so a voice fills the passband and does not slide
   across it as you tune. It is not a band-wide panadapter.
-- **The SUB row on an FTDX101 or a TS-990S through Hamlib, and for an SDR program's
-  second transceiver over TCI, is not verified on hardware.**
+- **The SUB row on an FTDX101 or a TS-990S through Hamlib is not verified on hardware.**
+  **Nor is an SDR program's second transceiver over TCI.**
 
 ## Related guides
 

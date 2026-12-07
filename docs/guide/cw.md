@@ -24,8 +24,8 @@ keys, the send line and the log line. The calls are placeholders.*
 
 ## The tour
 
-CW is drawn like every other operating screen: the radio at the top, the **transmit
-strip** under it, your **panels** in the middle and the **dock** at the foot. The macro
+CW is drawn like every other operating screen: the radio at the top, the
+**transmit strip** under it, your **panels** in the middle and the **dock** at the foot. The macro
 keys, the send line, Tune and Stop TX belong to the strip and the dock. They are not
 panels, so nothing you show, hide or move can put them out of reach. The frame, the
 screen's tools, the bands, the two VFOs, the tuning row, the transmit strip and the log
@@ -125,7 +125,7 @@ e04) reads the whole 400–1200 Hz window, not one pitch, which is what makes it
 station you have not zero-beat and hold on through QSB. The switch beside the **AI** badge
 turns it off and falls back to the classic single-pitch decoder, which reads only the tone
 at your marker. Either way the transcript persists as text scrolls by. Until you touch the
-Speed slider, the keyer follows the speed read off the station. **Clear** wipes the
+Speed slider or press PgUp/PgDn, the keyer follows the speed read off the station. **Clear** wipes the
 decoded and sent transcripts together.
 
 **⊞ Panels** ticks the others in: **Needed** (the [Needed](needed-dx.md) board, opening on
@@ -171,8 +171,10 @@ contest entry, and **Turn Cue** in ⊞ Panels hides it for good.
 switches transmit on by itself; during a contest, Enter Sends Message does not, and says
 so.
 
-If you touch your paddle while Nexus is sending, Nexus stops its message and says "Your
-paddle took over".
+On a FlexRadio through Nexus's own Flex connection, if you touch your paddle while Nexus
+is sending, Nexus drops the rest of its message and says "Your paddle took over: Nexus
+stopped its message." Through the other connections and keyers Nexus cannot see the
+paddle and says nothing.
 
 ### The Simple layout
 
@@ -198,8 +200,8 @@ Eight F-key macros cover a normal ragchew, in the order you'd send them:
 | `F7` | AGN | `AGN AGN` |
 | `F8` | ? | a bare `?` |
 
-Macros expand `{MYCALL}`, `{NAME}`, `{RST}`, and his-call tokens, and **599 is
-cut down to `5NN`** automatically. Set your operator name (for `{NAME}`) in
+Macros expand `{MYCALL}`, `{NAME}`, `{RST}`, and his-call tokens, and
+**599 is cut down to `5NN`** automatically. Set your operator name (for `{NAME}`) in
 [Settings ▸ Station](settings-reference.md#station).
 
 **To change a macro** from the CW screen, hover it (or tab to it) and click **✎**,
@@ -241,8 +243,8 @@ not send while it is open.
 
 ### Keying backends, and what each one puts the rig into
 
-Opening the CW screen commands the rig's mode for you, and **which mode depends on
-the keyer you picked** in the **Keyer** menu at the right end of the macro keys. Three
+Opening the CW screen commands the rig's mode for you, and
+**which mode depends on the keyer you picked** in the **Keyer** menu at the right end of the macro keys. Three
 of the four leave the rig in CW and let it shape the signal; the Soundcard backend plays
 an audio tone, so it needs the rig on the SSB side in a data submode — the same reason
 FT8 does. Hovering the menu explains the keyer you are on, and each entry in the list
@@ -253,14 +255,14 @@ carries its own explanation, so you can read the others before you switch.
 | **CAT** | the rig's own keyer (Hamlib `send_morse`, fed one word at a time) | **CW** on every band; the rig's reverse CW with **Reverse CW (CW-R)** on | no — the rig keys itself | not used | none |
 | **Serial** | the rig, keyed by DTR or RTS on its KEY jack | same as CAT | no — the rig keys off its KEY line | not used | **Keyline serial port** and **Keying line** in [Settings ▸ CW](settings-reference.md#cw) |
 | **WinKeyer** | a K1EL WinKeyer over serial | same as CAT | no — the keyer and the rig handle it | not used | **WinKeyer port** in [Settings ▸ CW](settings-reference.md#cw) |
-| **Soundcard** | Nexus, as a keyed audio tone | **DATA-U** at 30 m and up, **DATA-L** on 160/80/40 m — plain USB/LSB only if **plain SSB for data modes** is ticked for that radio | **yes** | yes — the same TX audio path FT8 uses | your PTT method, plus Nexus's audio routed to the rig and drive under ALC |
+| **Soundcard** | Nexus, as a keyed audio tone | **DATA-U** at 30 m and up, **DATA-L** below 10 MHz (160/80/60/40 m) — plain USB/LSB only if **plain SSB for data modes** is ticked for that radio | **yes** | yes — the same TX audio path FT8 uses | your PTT method, plus Nexus's audio routed to the rig and drive under ALC |
 
 Nexus asks for the rig's own normal CW on every band, so your radio stays in whichever CW
 its menu defines. **Reverse CW (CW-R)** in [Settings ▸ CW](settings-reference.md#cw) asks
 for the rig's reverse CW on every band; it changes only the pitch side you hear, never
 what goes out. The 10 MHz split applies to the Soundcard keyer alone, because that one is
-an audio tone on a sideband: the lower side below 10 MHz, the upper above, the same rule
-the Phone screen follows. The top bar shows **CW** (or **CW-R**) beside the frequency,
+an audio tone on a sideband: the lower side below 10 MHz, the upper above. That
+includes 60 m, where the Soundcard keyer takes DATA-L while the Phone screen talks USB. The top bar shows **CW** (or **CW-R**) beside the frequency,
 and a red **rig:** note appears only when the radio really is in a different mode.
 
 **When nothing goes out**, the screen names the backend that failed rather than
@@ -292,7 +294,9 @@ leaving you guessing:
    different chip, or type the call into His call, if the decoder picked the wrong one.
 4. Run **`F3`** (report + name) → **`F4`** (73) as the QSO progresses. You send each
    over — nothing fires automatically.
-5. **`Esc`** aborts keying instantly: it clears the queue and stops the rig. **Stop TX**
+5. **`Esc`** aborts keying: it clears the queue and stops the rig at once. On a Flex through
+   SmartSDR CAT the radio may finish the word it is sending; choose the WinKeyer keyer or
+   the Flex native client for a stop that cuts mid-word. **Stop TX**
    in the transmit strip does the same.
 6. Press **Log** in the log line. The decoder's copy of their call, report and name is
    already in it.
