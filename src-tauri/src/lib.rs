@@ -58899,6 +58899,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         window_state::set_window_behind,
         window_state::get_window_on_top,
         window_state::set_window_on_top,
+        window_state::set_window_fullscreen,
         window_state::focus_window,
         window_state::forget_board_windows,
         window_state::windows_to_reopen,

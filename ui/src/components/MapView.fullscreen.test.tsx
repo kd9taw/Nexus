@@ -237,6 +237,17 @@ describe('the map pop-out takes its own window to full screen', () => {
     expect(container.querySelector('.map-view')?.className).not.toContain('map-full')
   })
 
+  it('a pop-out closed in full screen reopens at its normal size, out of full screen', async () => {
+    // The window's own place is what reopens (its last NORMAL box, kept by the shell while it
+    // was full screen), so the flag must start off too: a pop-out never opens monitor-sized.
+    localStorage.setItem(`${FULL_KEY}.operatemap`, '1')
+    window.history.replaceState({}, '', '/?panel=operatemap')
+    const { container } = await mount({ fullScreenWindow: true })
+    expect(container.querySelector('.map-view')?.className).not.toContain('map-full')
+    expect(setWin).not.toHaveBeenCalledWith(true)
+    expect(fullBtn().getAttribute('title')).toBe(t('map.full.screen.enter.title'))
+  })
+
   it('CONTROL — without it (Connect, the main window) full screen never touches the window', async () => {
     await mount()
     fireEvent.click(fullBtn())

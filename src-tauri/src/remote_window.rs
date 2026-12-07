@@ -664,24 +664,31 @@ mod tests {
         }
     }
 
-    /// The map pop-out's Full screen takes ITS OWN window to the system's full screen, and no
-    /// other window may take any window there from its page: the one window command that needs is
-    /// granted to the map pop-out alone (`capabilities/map-popout.json`), on the access list this
-    /// build compiles in. CONTROL: the map pop-out is granted it, so the refusals below are
-    /// answers, not a question the access list cannot answer.
+    /// No page may take ANY window to the system's full screen through Tauri's own window command:
+    /// it takes an optional label, so a page granted it could name the main window or any other.
+    /// The map pop-out's Full screen goes through `window_state::set_window_fullscreen` instead,
+    /// which acts on the calling window alone and refuses every window but the map pop-out. Asked
+    /// of the access list this build compiles in, the map pop-out's window included. CONTROL: the
+    /// read half of the same command family is granted (`core:default`), so the refusals below
+    /// are answers and not a question the access list cannot answer.
     #[test]
-    fn only_the_map_pop_out_may_take_a_window_full_screen() {
+    fn no_window_may_call_tauris_own_set_fullscreen() {
         let mut context = context();
         let authority = context.runtime_authority_mut();
         let own = tauri::ipc::Origin::Local;
-        let set = "plugin:window|set_fullscreen";
         assert!(
             authority
-                .resolve_access(set, "panel-operatemap", "panel-operatemap", &own)
+                .resolve_access(
+                    "plugin:window|is_fullscreen",
+                    "panel-operatemap",
+                    "panel-operatemap",
+                    &own
+                )
                 .is_some(),
-            "the map pop-out must be able to take its window full screen"
+            "the read side must resolve, or this test asks nothing"
         );
         for label in [
+            "panel-operatemap",
             "main",
             "panel-connect",
             "panel-operate",
@@ -689,8 +696,10 @@ mod tests {
             LAN_LABEL,
         ] {
             assert!(
-                authority.resolve_access(set, label, label, &own).is_none(),
-                "{label} may take a window full screen"
+                authority
+                    .resolve_access("plugin:window|set_fullscreen", label, label, &own)
+                    .is_none(),
+                "{label} may take a window full screen through Tauri's own command"
             );
         }
     }

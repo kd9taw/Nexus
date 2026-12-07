@@ -1647,11 +1647,11 @@ export async function openPanelWindow(panel: string, opts?: { quiet?: boolean })
   await invoke('open_panel_window', opts?.quiet ? { panel, quiet: true } : { panel })
 }
 
-/** Take the CALLING window to the system's full screen, or bring it back. Tauri's own window
- *  command, with no `label`, so it only ever acts on the window that asks. Granted to the map
- *  pop-out's window alone (src-tauri/capabilities/map-popout.json); any other window is refused. */
+/** Take the CALLING window to the system's full screen, or bring it back. Our own command, with
+ *  no window to name, so it only ever acts on the window that asks; the shell refuses every
+ *  window but the map pop-out. */
 export async function setWindowFullscreen(on: boolean): Promise<void> {
-  await invoke('plugin:window|set_fullscreen', { value: on })
+  await invoke('set_window_fullscreen', { on })
 }
 
 /** The pop-outs that were open when Nexus last quit, by panel name, for the start to open again

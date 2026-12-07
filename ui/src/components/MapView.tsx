@@ -232,7 +232,8 @@ interface Props {
   /** Full screen takes THIS WINDOW to the system's full screen as well (#638) — the dedicated map
    *  pop-out, which has no frame around the map for the in-window mode to clear, so without it the
    *  button would only hide the Layers panel. The same button and Escape bring the window back.
-   *  Never set where the map shares its window with anything else (Connect, the main window). */
+   *  Never set where the map shares its window with anything else (Connect, the main window).
+   *  The flag always starts off here: a pop-out reopens at its last normal size. */
   fullScreenWindow?: boolean
   /** The projection, CONTROLLED by a host that owns the map picker (Connect: one picker above the
    *  2-D map and the 3-D globe alike). Given, the map draws exactly this, shows no picker of its
@@ -910,7 +911,7 @@ export function MapView({
   }
   // Full screen: everything but the map goes. The embedded detail globe has no chrome to
   // hide and no toolbar to hold the way back, so it is never full-screen.
-  const [full, setFull] = useState(() => !embedded && loadFull())
+  const [full, setFull] = useState(() => !embedded && !fullScreenWindow && loadFull())
   // The Layers panel, peeked while full-screen. Transient by design: full screen means the
   // panel is away, and re-hiding it on the way in/out is what makes ONE button the whole
   // story. It comes back as the same overlay it always is (see `.map-layers`) so peeking at
@@ -1258,8 +1259,9 @@ export function MapView({
   useEffect(() => {
     onFullChange?.(full)
   }, [full, onFullChange])
-  // The pop-out's window follows the same flag, on mount too, so a pop-out left full screen
-  // reopens that way. A refusal leaves the in-window mode working and says so.
+  // The pop-out's window follows the same flag. It starts off there (above): a pop-out closed
+  // in full screen reopens at its last normal size, which the shell kept for it, never
+  // monitor-sized. A refusal leaves the in-window mode working and says so.
   useEffect(() => {
     if (!fullScreenWindow) return
     void withErrorToast(() => setWindowFullscreen(full), t('map.full.screen.failed'))
