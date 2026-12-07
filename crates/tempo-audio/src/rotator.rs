@@ -24,8 +24,10 @@
 //! ("An incomplete reply is an ERROR … so callers never treat a partial or timed-out answer as
 //! success") was the rule this module was missing.
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 mod shared;
@@ -320,9 +322,11 @@ pub fn controller_streak(addr: &str) -> Option<u32> {
     watch::controller_streak(addr)
 }
 
-/// Count the rotctld at `addr` afresh, for a new rotctld on that address.
+/// Count the rotctld at `addr` afresh, for a new rotctld on that address — and ask it again what
+/// its rotator accepts ([`declared_limits`]).
 pub fn forget_controller(addr: &str) {
     watch::forget_controller(addr);
+    forget_undeclared(addr);
 }
 
 /// Point the rotator at `az_deg` via rotctld at `addr` (host:port). `Ok` only on `RPRT 0`.
@@ -518,6 +522,128 @@ pub fn read_limits(addr: &str) -> std::io::Result<Option<Limits>> {
     }
 }
 
+/// How long Nexus remembers that the rotctld at an address did not declare what its rotator
+/// accepts ([`declared_limits`]) before it asks again.
+///
+/// ⭐ **A server that never answers `\dump_state` used to cost a timeout on EVERY poll** (#639: a
+/// rotctld-compatible controller that is not Hamlib, which answers `p` and `P` and says nothing to
+/// `\dump_state`). The Rotor pane asks after every 2 s position, so each poll spent the whole 3 s
+/// read deadline on a question that was never going to be answered, half of all reads reached the
+/// diagnostic log as misses, and a move sent while the unanswered question held the server's one
+/// connection was hung up on. Hamlib's own rotctld answers from memory, without the serial line,
+/// so a definite answer is never remembered: it is asked as it always was, and a model changed in
+/// Settings is seen on the next poll. Only a server that declared nothing, or did not answer, is
+/// left alone this long — a Hamlib rotctld caught busy once is asked again within the window, and
+/// [`forget_controller`] (a new rotctld on the address) forgets at once.
+const UNDECLARED_FOR: Duration = Duration::from_secs(300);
+
+/// Per rotctld address: when [`read_limits`] last came back without a declaration, and how —
+/// `None` for a server that declared nothing (`Ok(None)`), the error for one that did not answer.
+type Undeclared = HashMap<String, (Instant, Option<(std::io::ErrorKind, String)>)>;
+static UNDECLARED: Mutex<Option<Undeclared>> = Mutex::new(None);
+
+/// [`read_limits`], except that a rotctld which declared nothing or did not answer is not asked
+/// again for [`UNDECLARED_FOR`]: the remembered outcome is returned at once, in the same shape.
+/// What the Rotor pane's poll ([`latest_limits`]), a manual move ([`point_keeping`]) and the Moon
+/// follow ([`effective_limits`]) ask.
+pub fn declared_limits(addr: &str) -> std::io::Result<Option<Limits>> {
+    let remembered = UNDECLARED.lock().ok().and_then(|m| {
+        m.as_ref()?
+            .get(addr)
+            .filter(|(at, _)| at.elapsed() < UNDECLARED_FOR)
+            .map(|(_, why)| why.clone())
+    });
+    if let Some(why) = remembered {
+        return match why {
+            None => Ok(None),
+            Some((kind, text)) => Err(std::io::Error::new(kind, text)),
+        };
+    }
+    let result = read_limits(addr);
+    let why = match &result {
+        Ok(None) => Some(None),
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Some(Some((e.kind(), e.to_string()))),
+        _ => None,
+    };
+    if let (Some(why), Ok(mut map)) = (why, UNDECLARED.lock()) {
+        map.get_or_insert_with(HashMap::new)
+            .insert(addr.to_string(), (Instant::now(), why));
+    }
+    result
+}
+
+/// Forget what [`declared_limits`] remembers of the rotctld at `addr`.
+fn forget_undeclared(addr: &str) {
+    if let Ok(mut map) = UNDECLARED.lock() {
+        if let Some(m) = map.as_mut() {
+            m.remove(addr);
+        }
+    }
+}
+
+/// The elevation range assumed for a rotator whose rotctld does not declare one but whose `p`
+/// reports an elevation ([`with_reported_elevation`]): 0–90°, the horizon to the zenith, which
+/// every az/el mount reaches — or 0–180° once the mount reports an elevation past 90°, as only a
+/// flip-capable mount can, so a reading it reports is never clamped onto 90° and sent back as a
+/// move. Anything past the mount's real ceiling is its controller's to refuse.
+pub const ASSUMED_EL: (f64, f64) = (0.0, 90.0);
+
+/// What an az/el rotator that declares nothing is taken to accept, given the elevation it reports:
+/// [`ASSUMED_EL`], and an azimuth range wide enough (Hamlib's widest, a 450° G-5500's
+/// −180°…450°) that an azimuth kept where the rotator reports it goes back exactly as reported.
+fn assumed_azel(el_reported: f64) -> Limits {
+    let max_el = if el_reported > ASSUMED_EL.1 {
+        180.0
+    } else {
+        ASSUMED_EL.1
+    };
+    Limits {
+        model: 0,
+        min_az: -180.0,
+        max_az: 450.0,
+        min_el: ASSUMED_EL.0,
+        max_el,
+        kind: Some(RotKind::AzEl),
+    }
+}
+
+/// What a rotctld declared (`declared`, as [`read_limits`] returns it), or — when it declared
+/// nothing, or did not answer — an az/el rotator ([`ASSUMED_EL`]) if `p` reported an elevation
+/// (`el`). A second number in the position reply is what an elevation axis looks like on the wire,
+/// and keeping it is never worse than the alternatives: `P <az> 0` (the horizon) or no move at all.
+/// Without one, `declared` is returned as it is: an unanswered question stays an `Err`, so nothing
+/// is guessed.
+///
+/// ⚠️ **Hamlib's rotctld answers `p` with two lines for an azimuth-only rotator too** (elevation
+/// 0). That is harmless here because Hamlib also answers `\dump_state`, so this only decides for
+/// it when a busy rotctld left the question unanswered — and then the elevation it keeps is the
+/// 0 it reports, the line it always got.
+pub fn with_reported_elevation(
+    declared: std::io::Result<Option<Limits>>,
+    el: Option<f64>,
+) -> std::io::Result<Option<Limits>> {
+    match (declared, el) {
+        (Ok(None), Some(e)) => Ok(Some(assumed_azel(e))),
+        (Err(x), Some(e)) if x.kind() == std::io::ErrorKind::TimedOut => Ok(Some(assumed_azel(e))),
+        (declared, _) => declared,
+    }
+}
+
+/// What the rotator at `addr` accepts, for a caller that must decide before it moves (the Moon
+/// follow): what its rotctld declares ([`declared_limits`]), or, when it declares nothing or does
+/// not answer, what its position read shows ([`with_reported_elevation`]). `Ok(None)`: no
+/// elevation axis as far as anything can tell.
+pub fn effective_limits(addr: &str) -> std::io::Result<Option<Limits>> {
+    match declared_limits(addr) {
+        Ok(Some(l)) => Ok(Some(l)),
+        Err(e) if e.kind() != std::io::ErrorKind::TimedOut => Err(e),
+        undeclared => match latest_position(addr) {
+            Ok((_, el)) => with_reported_elevation(undeclared, el),
+            Err(_) => undeclared,
+        },
+    }
+}
+
 /// A reported angle as the wire carries it: to the tenth of a degree, inside `lo..=hi`.
 fn kept(deg: f64, lo: f64, hi: f64) -> String {
     format!("{:.1}", ((deg * 10.0).round() / 10.0).clamp(lo, hi))
@@ -601,9 +727,10 @@ pub fn manual_line(
 /// ([`read_limits`]) and, when it does, where it is ([`read_position`]), and sends that back
 /// ([`manual_line`]). A rotator with no elevation axis (declared azimuth-only, the RT-21, or a
 /// rotctld that declares nothing) is sent exactly the line it always was, and is not asked for
-/// its position first. A daemon that does not answer the question is sent nothing.
+/// its position first. A daemon that does not answer the question is sent nothing — unless its
+/// position read reports an elevation, which is then kept ([`with_reported_elevation`], #639).
 pub fn point_keeping(addr: &str, az: Option<f64>, el: Option<f64>) -> std::io::Result<()> {
-    let line = keeping_line(read_limits(addr), || read_position(addr), az, el)?;
+    let line = keeping_line(declared_limits(addr), || read_position(addr), az, el)?;
     command(addr, &line)
 }
 
@@ -618,18 +745,31 @@ pub fn keeping_line(
     az: Option<f64>,
     el: Option<f64>,
 ) -> std::io::Result<String> {
-    let limits = limits?;
-    let keeps =
-        limits.as_ref().and_then(Limits::elevation).is_some() && (az.is_none() || el.is_none());
-    let at = if keeps {
-        match position() {
-            Ok(at) => Some(at),
-            // An answer that there is no position to give (RPRT -11/-4): nothing to keep.
-            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => None,
-            Err(e) => return Err(e),
+    let (limits, at) = match limits {
+        Ok(Some(declared)) => {
+            let keeps = declared.elevation().is_some() && (az.is_none() || el.is_none());
+            let at = if keeps {
+                match position() {
+                    Ok(at) => Some(at),
+                    // An answer that there is no position to give (RPRT -11/-4): nothing to keep.
+                    Err(e) if e.kind() == std::io::ErrorKind::Unsupported => None,
+                    Err(e) => return Err(e),
+                }
+            } else {
+                None
+            };
+            (Some(declared), at)
         }
-    } else {
-        None
+        Err(e) if e.kind() != std::io::ErrorKind::TimedOut => return Err(e),
+        // Declared nothing, or did not answer: the position read decides (#639). Two numbers are
+        // an az/el rotator, and its elevation is kept. Anything else leaves the move exactly as it
+        // was: a server that declared nothing is sent `P <az> 0`, and one that did not answer is
+        // sent nothing, because without a reported elevation there is none to keep and 0 would be
+        // a guess that lays an az/el mount on the horizon.
+        undeclared => match position() {
+            Ok(at) => (with_reported_elevation(undeclared, at.1)?, Some(at)),
+            Err(_) => (undeclared?, None),
+        },
     };
     manual_line(az, el, limits.as_ref(), at).map_err(std::io::Error::other)
 }
@@ -903,6 +1043,7 @@ mod tests {
     /// this client always sends) with `answer(command)`, handing back each line it was sent —
     /// recorded BEFORE the answer goes out, so a caller that has its reply finds its line here.
     /// An empty answer is silence: that socket stays open, unanswered, past the client's deadline.
+    /// `HANGUP` closes the connection without a word.
     fn script(
         n: usize,
         answer: impl Fn(&str) -> String + Send + 'static,
@@ -913,8 +1054,8 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let until = Instant::now() + Duration::from_secs(8);
-            let mut held = Vec::new();
-            while held.len() < n && Instant::now() < until {
+            let (mut held, mut seen) = (Vec::new(), 0);
+            while seen < n && Instant::now() < until {
                 let Ok((mut s, _)) = l.accept() else {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
@@ -925,6 +1066,10 @@ mod tests {
                 let _ = reader.read_line(&mut line);
                 let reply = answer(line.trim_end());
                 let _ = tx.send(line);
+                seen += 1;
+                if reply == "HANGUP" {
+                    continue;
+                }
                 let _ = s.write_all(reply.as_bytes());
                 held.push(s);
             }
@@ -1108,8 +1253,9 @@ mod tests {
             );
         }
 
-        // A rotctld that is not Hamlib, and refuses `\dump_state`: today's line again.
-        let (addr, rx) = script(2, |cmd| {
+        // A rotctld that is not Hamlib, refuses `\dump_state`, and reports no elevation: its
+        // position is asked (#639), and today's line goes out.
+        let (addr, rx) = script(3, |cmd| {
             if cmd == "\\dump_state" {
                 "RPRT -4\n"
             } else {
@@ -1118,7 +1264,10 @@ mod tests {
             .to_string()
         });
         point_keeping(&addr, Some(200.0), None).expect("RPRT 0");
-        assert_eq!(lines(&rx)[1], point_line(200.0).trim_end());
+        assert_eq!(
+            lines(&rx),
+            ["\\dump_state", "p", point_line(200.0).trim_end()]
+        );
 
         // An az/el rotator with no read-back: the position is asked, refused, and the azimuth
         // still goes out as it always did.
@@ -1158,9 +1307,150 @@ mod tests {
         let e = point_keeping(&addr, Some(200.0), None).expect_err("cannot tell");
         assert_eq!(e.kind(), std::io::ErrorKind::TimedOut, "{e}");
         assert!(e.to_string().contains("elevation axis"), "{e}");
-        assert_eq!(lines(&rx), ["\\dump_state"], "nothing reached the rotator");
+        // Its position is asked (an elevation there would settle it, #639); this one reports
+        // none, so nothing moves.
+        assert_eq!(
+            lines(&rx),
+            ["\\dump_state", "p"],
+            "nothing reached the rotator"
+        );
         // …while one that answers by hanging up is a server that declares nothing.
         let (addr, _rx) = stage(Behave::Hangup);
         assert_eq!(read_limits(&addr).expect("an answer of sorts"), None);
+    }
+
+    /// An az/el rotator behind a rotctld-compatible server that is not Hamlib: it answers `p` with
+    /// two lines and `P` with `RPRT 0`, and never answers `\dump_state` at all.
+    fn silent_on_dump_state(cmd: &str) -> String {
+        match cmd {
+            "\\dump_state" => String::new(),
+            "p" => "56.288200\n25.259500\n".to_string(),
+            _ => "RPRT 0\n".to_string(),
+        }
+    }
+
+    #[test]
+    fn a_rotctld_that_never_answers_dump_state_costs_one_timeout_not_one_per_poll() {
+        // The Rotor pane's poll, every 2 s: a position, then what the backend declares. The
+        // first poll waits out the unanswered question once; every later one is a `p` alone.
+        let (addr, rx) = script(4, silent_on_dump_state);
+        for poll in 0..3 {
+            let started = Instant::now();
+            assert_eq!(
+                latest_position(&addr).expect("a position"),
+                (56.2882, Some(25.2595))
+            );
+            let _ = latest_limits(&addr);
+            if poll > 0 {
+                assert!(
+                    started.elapsed() < Duration::from_millis(1_000),
+                    "poll {poll} took {:?}",
+                    started.elapsed()
+                );
+            }
+        }
+        assert_eq!(lines(&rx), ["p", "\\dump_state", "p", "p"]);
+    }
+
+    #[test]
+    fn an_azimuth_move_on_an_undeclared_az_el_rotator_keeps_the_elevation_it_reports() {
+        // ⭐ #639: `P <az> 0` laid an az/el mount on the horizon (when the server hung up on the
+        // question), or the move was never sent (when it went unanswered). The elevation `p`
+        // reports goes back instead.
+        let (addr, rx) = script(3, silent_on_dump_state);
+        point_keeping(&addr, Some(10.0), None).expect("RPRT 0");
+        assert_eq!(lines(&rx), ["\\dump_state", "p", "P 10.0 25.3"]);
+        // A server that hangs up on the question, the other way the same rotator was seen to.
+        let (addr, rx) = script(3, |cmd| match cmd {
+            "\\dump_state" => "HANGUP".to_string(),
+            "p" => "56.288200\n25.259500\n".to_string(),
+            _ => "RPRT 0\n".to_string(),
+        });
+        point_keeping(&addr, Some(10.0), None).expect("RPRT 0");
+        assert_eq!(lines(&rx), ["\\dump_state", "p", "P 10.0 25.3"]);
+    }
+
+    #[test]
+    fn an_undeclared_rotator_is_az_el_exactly_when_its_position_has_an_elevation() {
+        let unanswered = || {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "did not say",
+            ))
+        };
+        let el = |l: std::io::Result<Option<Limits>>| l.ok().flatten().and_then(|l| l.elevation());
+        assert_eq!(
+            el(with_reported_elevation(Ok(None), Some(25.0))),
+            Some(ASSUMED_EL)
+        );
+        assert_eq!(
+            el(with_reported_elevation(unanswered(), Some(25.0))),
+            Some(ASSUMED_EL)
+        );
+        // A flip-capable mount past the zenith is never clamped back onto 90°.
+        assert_eq!(
+            el(with_reported_elevation(Ok(None), Some(120.0))),
+            Some((0.0, 180.0))
+        );
+        // No elevation reported: what was declared stands, and an unanswered question stays an
+        // error rather than a guess.
+        assert_eq!(with_reported_elevation(Ok(None), None).unwrap(), None);
+        assert!(with_reported_elevation(unanswered(), None).is_err());
+        // A declaration always wins, and an unreachable daemon is not "unanswered".
+        let rotor_ez = parse_limits(ROTOR_EZ_STATE).unwrap();
+        assert_eq!(
+            with_reported_elevation(Ok(Some(rotor_ez)), Some(25.0)).unwrap(),
+            Some(rotor_ez)
+        );
+        assert!(with_reported_elevation(
+            Err(std::io::ErrorKind::ConnectionRefused.into()),
+            Some(25.0)
+        )
+        .is_err());
+        // The kept elevation goes back as reported, past 90° too; a kept azimuth goes back raw.
+        let flip = with_reported_elevation(Ok(None), Some(120.0)).unwrap();
+        assert_eq!(
+            manual_line(Some(10.0), None, flip.as_ref(), Some((400.0, Some(120.0)))),
+            Ok("P 10.0 120.0\n".into())
+        );
+        assert_eq!(
+            manual_line(None, Some(30.0), flip.as_ref(), Some((400.0, Some(120.0)))),
+            Ok("P 400.0 30.0\n".into())
+        );
+    }
+
+    #[test]
+    fn the_moon_follow_reads_what_an_undeclared_rotator_reports() {
+        // The Moon follow asked `\dump_state` alone, and refused to start when it went unanswered.
+        let (addr, _rx) = script(2, silent_on_dump_state);
+        let l = effective_limits(&addr).expect("settled by the position");
+        assert_eq!(l.and_then(|l| l.elevation()), Some(ASSUMED_EL));
+        // A daemon that declares is taken at its word, without a position read.
+        let (addr, rx) = script(1, g5500);
+        let l = effective_limits(&addr).expect("declared");
+        assert_eq!(l.and_then(|l| l.elevation()), Some((0.0, 180.0)));
+        assert_eq!(lines(&rx), ["\\dump_state"]);
+        let (addr, _rx) = script(1, |cmd| match cmd {
+            "\\dump_state" => ROTOR_EZ_STATE.to_string(),
+            _ => "200.000000\n0.000000\n".to_string(),
+        });
+        assert_eq!(
+            effective_limits(&addr).expect("declared"),
+            parse_limits(ROTOR_EZ_STATE)
+        );
+    }
+
+    #[test]
+    fn a_new_rotctld_on_the_address_is_asked_again() {
+        let (addr, rx) = script(2, |cmd| match cmd {
+            "\\dump_state" => "HANGUP".to_string(),
+            _ => "RPRT 0\n".to_string(),
+        });
+        assert_eq!(declared_limits(&addr).expect("declared nothing"), None);
+        assert_eq!(declared_limits(&addr).expect("remembered"), None);
+        assert_eq!(lines(&rx), ["\\dump_state"], "asked once");
+        forget_controller(&addr);
+        assert_eq!(declared_limits(&addr).expect("declared nothing"), None);
+        assert_eq!(lines(&rx), ["\\dump_state"], "asked again");
     }
 }

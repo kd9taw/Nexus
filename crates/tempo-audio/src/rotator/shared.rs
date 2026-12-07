@@ -18,7 +18,7 @@
 //!   and needs to know where it went. It still waits for a read in flight to finish rather than
 //!   putting a second one beside it.
 //! - [`latest_limits`]: the same sharing for `\dump_state`, which the pane asks after every
-//!   position.
+//!   position (a server that does not declare is remembered, [`super::declared_limits`]).
 //!
 //! Moves, STOP and the reads a manual move makes for itself ([`super::point_keeping`]) do NOT come
 //! through here: they go straight to rotctld as they always did. A STOP waits for nothing in Nexus;
@@ -174,10 +174,11 @@ pub fn fresh_position(addr: &str) -> std::io::Result<Position> {
     POSITIONS.get(addr, Want::Fresh, || super::read_position(addr))
 }
 
-/// What the rotctld at `addr` declares ([`super::read_limits`]), shared the way
-/// [`latest_position`] is.
+/// What the rotctld at `addr` declares ([`super::declared_limits`]: a server that declares nothing
+/// or never answers is asked once a while, not on every poll), shared the way [`latest_position`]
+/// is.
 pub fn latest_limits(addr: &str) -> std::io::Result<Option<Limits>> {
-    LIMITS.get(addr, Want::Joined, || super::read_limits(addr))
+    LIMITS.get(addr, Want::Joined, || super::declared_limits(addr))
 }
 
 #[cfg(test)]
