@@ -1,8 +1,9 @@
 // ⚠️ THIS FILE IS ON THE **PARTIAL** LIST (i18n/hardcoded-strings.test.ts), and for one
 // reason only: THE PTT ROW, the pinned dock row this cockpit's stop line rests on, is still
-// written in English here — the button's four labels (which ARE the accessible name
-// components/stop-line.test.tsx matches; the fifth, "Armed — talk to transmit", shows while a
-// streamed press waits for the voice, named "ON AIR — release to stop"), its three-armed tooltip, the Lock toggle that
+// written in English here — the button's five labels (which ARE the accessible name
+// components/stop-line.test.tsx matches; the keyed one is "ON AIR — press again to stop" with Lock
+// on; "Armed — talk to transmit" shows while a streamed press waits for the voice, under the keyed
+// name), its three-armed tooltip, the Lock toggle that
 // decides whether the Space bar is a stop at all, and the Field Day exchange chip that
 // shares the row. It moves in the transmit-path batch, with the stop-line sweeps re-run.
 // Everything else is in the catalog under `phone.*` — the refusal TOASTS that row raises
@@ -3867,6 +3868,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     />
   )
 
+  // HOW THIS OVER STOPS, said on the keyed button. With Lock on a release does nothing and a second press
+  // unkeys, so "release to stop" there named the one thing that does not stop it. Display only.
+  const onAirLabel = lock ? 'ON AIR — press again to stop' : 'ON AIR — release to stop'
+
   // THE PTT ROW, one element for both forms: the dock's keep row, in the cockpit and in the frame.
   const pttRow = (
       <div className={`ph-ptt-row cockpit-txdock-keep${framed ? ' radio-dock-keys' : ''}`}>
@@ -3894,8 +3899,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             snap.radio.txAllowed && !snap.radio.txEnabled ? ' txoff' : ''
           }`}
           aria-pressed={lock ? keyed : undefined}
-          // Armed reads differently and is still named what the held button always was.
-          aria-label={pttArmed ? 'ON AIR — release to stop' : undefined}
+          // Armed reads differently and is still named what the keyed button always was.
+          aria-label={pttArmed ? onAirLabel : undefined}
           onPointerDown={onPttDown}
           onPointerUp={onPttUp}
           onPointerLeave={onPttUp}
@@ -3937,7 +3942,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                   ? 'Over ended — release PTT'
                   : pttArmed
                     ? 'Armed — talk to transmit'
-                    : 'ON AIR — release to stop'
+                    : onAirLabel
                 : 'PUSH TO TALK'}
         </button>
         <label className="ph-lock" title="Hands-free: click PTT once to key, again to unkey">
