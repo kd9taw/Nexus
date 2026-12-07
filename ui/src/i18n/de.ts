@@ -11444,6 +11444,7 @@ export const DE: PartialCatalog = {
   "osn.step.continue": "Weiter",
   "osn.consent.heading": "Was die Teilnahme sendet",
   "osn.consent.records": "Jedes Mal, wenn du eine Station mindestens zweimal anrufst, sendet Nexus einen Datensatz darüber, wie der Anruf endete. Er trägt dein Rufzeichen und sagt, wann du angerufen hast, auf welchem Band und in welcher Betriebsart, von welchem vierstelligen Locator, welche Station, wie stark dein Funkgerät sie gehört hat, wie oft du gesendet hast und ob er mit einer Verbindung endete. Solange Datensätze gesendet werden, sendet Nexus außerdem deine Sendeleistung und Antenne, wie deine Stationseinstellungen sie beschreiben.",
+  "osn.consent.published": "Nach jedem Test des Werts werden die Anrufe, an denen er getestet wurde, ohne dein Rufzeichen veröffentlicht: eine Nummer an seiner Stelle, die Stunde, Band und Betriebsart, der Wert, der Rapport, ob eine Verbindung zustande kam, und das Rufzeichen der Station, die du angerufen hast.",
   "osn.consent.scores": "Etwa einmal pro Minute sendet Nexus außerdem dein Rufzeichen, deinen vierstelligen Locator, Band und Betriebsart sowie die Rufzeichen, die dein Funkgerät dekodiert, und wie stark jedes gehört wird, um Werte abzufragen. Der Server behält sie mit seiner Kopie jeder Antwort acht Tage lang.",
   "osn.consent.address": "Der Server sieht deine Internetadresse, wie jeder Server.",
   "osn.consent.notSent": "Nicht gesendet: Audio oder dein Logbuch. Während eines Contests wird nichts gesendet.",

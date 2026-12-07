@@ -4,7 +4,8 @@
 //
 // ⛔ WHAT TAKING PART SENDS IS SHOWN BEFORE ANYTHING IS SENT: the seven points the network's guide for
 // every program requires (`OsnConsentPoints`, drawn here and in Settings ▸ App ▸ Open Spotting Network,
-// the two screens that turn the network on). None may be left out: what a record carries, what goes
+// the two screens that turn the network on). None may be left out: what a record carries (and, as its
+// own line under it, what each test of the score publishes without the callsign), what goes
 // once a minute, that the server sees the internet address, what is not sent, how to stop, the link to
 // the full account, and how to have records removed.
 //
@@ -31,6 +32,7 @@ export function OsnConsentPoints({ on }: { on: 'step' | 'settings' }) {
       </p>
       <ul>
         <li>{t('osn.consent.records')}</li>
+        <li>{t('osn.consent.published')}</li>
         <li>{t('osn.consent.scores')}</li>
         <li>{t('osn.consent.address')}</li>
         <li>{t('osn.consent.notSent')}</li>

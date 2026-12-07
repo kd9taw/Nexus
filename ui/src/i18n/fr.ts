@@ -11454,6 +11454,7 @@ export const FR: PartialCatalog = {
   "osn.step.continue": "Continuer",
   "osn.consent.heading": "Ce que la participation envoie",
   "osn.consent.records": "Chaque fois que tu appelles une station au moins deux fois, Nexus envoie un enregistrement de l’issue de l’appel. Il porte ton indicatif et indique quand tu as appelé, sur quelle bande et dans quel mode, depuis quel locator à quatre caractères, quelle station, avec quelle force ta radio l’a reçue, combien de fois tu as émis et si l’appel a abouti à un contact. Tant que des enregistrements sont envoyés, Nexus envoie aussi ta puissance et ton antenne telles que tes réglages Station les décrivent.",
+  "osn.consent.published": "Après chaque test du score, les appels sur lesquels il a été testé sont publiés sans ton indicatif : un numéro à sa place, l’heure, la bande et le mode, le score, le report, si un contact a eu lieu, et l’indicatif de la station que tu as appelée.",
   "osn.consent.scores": "Environ une fois par minute, Nexus envoie aussi ton indicatif, ton locator à quatre caractères, ta bande et ton mode, et les indicatifs que ta radio décode avec la force à laquelle chacun est reçu, pour demander des scores. Le serveur les garde avec sa copie de chaque réponse pendant huit jours.",
   "osn.consent.address": "Le serveur voit ton adresse internet, comme tout serveur.",
   "osn.consent.notSent": "Non envoyé : l’audio ou ton journal. Rien n’est envoyé pendant un concours.",

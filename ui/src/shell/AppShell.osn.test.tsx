@@ -308,6 +308,7 @@ describe('the page: the value first, then what taking part sends, then the box',
   const yourData = () => screen.getByRole('link', { name: 'openspotting.org/your-data' }) as HTMLAnchorElement
   const POINTS = [
     EN['osn.consent.records'],
+    EN['osn.consent.published'],
     EN['osn.consent.scores'],
     EN['osn.consent.address'],
     EN['osn.consent.notSent'],
@@ -332,6 +333,12 @@ describe('the page: the value first, then what taking part sends, then the box',
   it('names the internet address and the way to have records removed, the network\'s own words', () => {
     expect(EN['osn.consent.address']).toMatch(/internet address/)
     expect(EN['osn.consent.removal']).toMatch(/hello@openspotting\.org/)
+  })
+
+  it('says, in the words the network asked for, that each test of the score publishes the calls without the callsign', () => {
+    expect(EN['osn.consent.published']).toBe(
+      'After each test of the score, the calls it was tested on are published without your callsign: a number in its place, the hour, band and mode, the score, the signal report, whether a contact was made, and the callsign of the station you called.',
+    )
   })
 
   it('on its own, the dialog says what it is, and the page carries the same points', () => {

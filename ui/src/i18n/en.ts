@@ -17129,6 +17129,7 @@ export const EN = {
   // and in Settings ▸ App ▸ Open Spotting Network). The network's guide requires every one of these points.
   'osn.consent.heading': 'What taking part sends',
   'osn.consent.records': 'Each time you call a station at least twice, Nexus sends one record of how the call ended. It carries your callsign and says when you called, on which band and mode, from which four-character locator, which station, how strongly your radio heard it, how many times you transmitted, and whether it ended in a contact. While records are sent, Nexus also sends your station power and antenna as your Station settings describe them.',
+  'osn.consent.published': 'After each test of the score, the calls it was tested on are published without your callsign: a number in its place, the hour, band and mode, the score, the signal report, whether a contact was made, and the callsign of the station you called.',
   'osn.consent.scores': 'About once a minute Nexus also sends your callsign, four-character locator, band and mode, and the callsigns your radio is decoding and how strongly each is heard, to ask for scores. The server keeps them with its copy of each reply for eight days.',
   'osn.consent.address': 'The server sees your internet address, as any server does.',
   'osn.consent.notSent': 'Not sent: audio or your logbook. Nothing is sent during a contest.',

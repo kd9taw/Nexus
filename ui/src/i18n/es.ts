@@ -11454,6 +11454,7 @@ export const ES: PartialCatalog = {
   "osn.step.continue": "Continuar",
   "osn.consent.heading": "Lo que envía participar",
   "osn.consent.records": "Cada vez que llamas a una estación al menos dos veces, Nexus envía un registro de cómo terminó la llamada. Lleva tu indicativo e indica cuándo llamaste, en qué banda y modo, desde qué locator de cuatro caracteres, a qué estación, con qué intensidad la oyó tu radio, cuántas veces transmitiste y si terminó en un contacto. Mientras se envían registros, Nexus también envía tu potencia y tu antena tal como las describen tus ajustes de Estación.",
+  "osn.consent.published": "Después de cada prueba de la puntuación, las llamadas con las que se probó se publican sin tu indicativo: un número en su lugar, la hora, la banda y el modo, la puntuación, el reporte de señal, si se hizo un contacto y el indicativo de la estación a la que llamaste.",
   "osn.consent.scores": "Aproximadamente una vez por minuto, Nexus también envía tu indicativo, tu locator de cuatro caracteres, tu banda y modo, y los indicativos que tu radio está decodificando y con qué intensidad se oye cada uno, para pedir puntuaciones. El servidor los conserva con su copia de cada respuesta durante ocho días.",
   "osn.consent.address": "El servidor ve tu dirección de internet, como cualquier servidor.",
   "osn.consent.notSent": "No se envía: audio ni tu libro de guardia. No se envía nada durante un concurso.",

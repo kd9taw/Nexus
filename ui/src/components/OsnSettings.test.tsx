@@ -66,6 +66,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     const points = [...block.querySelectorAll('li')].map((li) => li.textContent)
     expect(points).toEqual([
       EN['osn.consent.records'],
+      EN['osn.consent.published'],
       EN['osn.consent.scores'],
       EN['osn.consent.address'],
       EN['osn.consent.notSent'],
