@@ -222,11 +222,16 @@ export async function getAprsHeard(): Promise<any> { return ${JSON.stringify(apr
 if (MS('fd')) snapshot.fieldDay = ${JSON.stringify(fieldDayFixture())}
 export async function fdClubLogNewest(): Promise<any> { return MS('fd') ? ${JSON.stringify(clubLogFixture())} : null }
 export async function getNeedAlerts(): Promise<any> { return MS('needed') ? ${JSON.stringify(neededFixture())} : [] }
-const SSTV_HEALTH = { armed: true, audioPeak: 0.3, lastAudioUnix: ${CLOCK_UNIX}, drains: 400, visSeen: 4, lastVisUnix: ${CLOCK_UNIX - 160}, unknownVis: 0, lastUnknownVisCode: null,
+// Parked on the 20 m SSTV calling channel, where every gallery card was received.
+if (MS('sstv')) snapshot.radio.dialMhz = 14.23
+const SSTV_HEALTH = { armed: true, audioPeak: 0.3, drains: 400, visSeen: 4, lastVisUnix: ${CLOCK_UNIX - 160}, unknownVis: 0, lastUnknownVisCode: null,
   lastUnknownVisUnix: null, images: 4, lastImageUnix: ${CLOCK_UNIX - 71}, transmitting: false }
 export async function getSstvState(): Promise<any> {
   if (!MS('sstv')) return { ...sstv, ...(globalThis as any).__sstvOver }
-  return { ...sstv, armed: true, health: SSTV_HEALTH, gallery: ${JSON.stringify(SSTV_GALLERY.map((g, i) => ({ path: `sstv-${i}.png`, mode: g.mode, finishedUtc: `2026-11-28T${g.at}:00Z`, freqMhz: 14.23, lines: 256, fskId: g.fskId })).reverse())} }
+  // Audio stamped from the page's own clock on every read: a fixed stamp goes stale after 10 s and the screen then
+  // reports that no audio reaches the decoder.
+  const health = { ...SSTV_HEALTH, lastAudioUnix: Math.floor(Date.now() / 1000) }
+  return { ...sstv, armed: true, health, gallery: ${JSON.stringify(SSTV_GALLERY.map((g, i) => ({ path: `sstv-${i}.png`, mode: g.mode, finishedUtc: `2026-11-28T${g.at}:00Z`, freqMhz: 14.23, lines: 256, fskId: g.fskId })).reverse())} }
 }
 `
 }

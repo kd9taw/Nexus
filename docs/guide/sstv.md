@@ -18,7 +18,7 @@ goal, so the five goal profiles in
 **Everything (expert)** keeps it on. If the rail has no SSTV button, switch it
 back on there.
 
-![The SSTV screen armed on 20 m: the radio line carries the 20m (custom) band pick, the SSTV badge and a 14.0740 MHz readout; the waterfall runs across 0–3 kHz under its Turbo, Std, gain and zoom controls; the transmit strip holds TX Off, Tune, ATU, Stop TX and the RF power slider. Below, the SSTV Image pane has the Slant trim, an Armed button, the Start in mode picker and a status line saying four images decoded since arming and listening for the next header; beside it the Gallery runs four made-up pictures — three landscapes, one of them speckled with noise, and a colour-bar card — and the Transmit pane's drop zone is empty, over the Mode picker (Scottie 1 · ≈111s · 320×256), Send and Stop.](../img/manual/sstv.webp)
+![The SSTV screen armed on 20 m: the radio line carries the 20m (custom) band pick, the SSTV badge and a 14.2300 MHz readout (the 20 m calling channel); the waterfall runs across 0–3 kHz under its Turbo, Std, gain and zoom controls; the transmit strip holds TX Off, Tune, ATU, Stop TX and the RF power slider. Below, the SSTV Image pane has the Slant trim, an Armed button, the Start in mode picker and a status line saying four images decoded since arming and listening for the next header; beside it the Gallery runs four made-up pictures — three landscapes, one of them speckled with noise, and a colour-bar card — and the Transmit pane's drop zone is empty, over the Mode picker (Scottie 1 · ≈111s · 320×256), Send and Stop.](../img/manual/sstv.webp)
 
 ## The tour
 
