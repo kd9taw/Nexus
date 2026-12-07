@@ -7025,6 +7025,34 @@ impl RadioLoop {
         }
     }
 
+    /// Read the radio's receive dial, as `Rig::read_freq_within` does, save on a link whose plain
+    /// dial read answers the TX VFO in split ([`crate::rigmodels::raw_split_rx_dial_query`]: a
+    /// Flex on SmartSDR CAT behind Hamlib, #608): there, while a split is held with the radio
+    /// receiving on VFO A ([`Engine::split_receives_on_vfo_a`]), VFO A is read by name. A raw
+    /// read that brings back no VFO A frequency falls back to the plain read, which is what this
+    /// link always had.
+    fn read_dial(
+        &self,
+        rig: &mut Rig,
+        engine: &Arc<Mutex<Engine>>,
+        deadline_ms: Option<u64>,
+    ) -> std::io::Result<u64> {
+        let rx_query = crate::rigmodels::raw_split_rx_dial_query(self.applied.rig_model)
+            .filter(|_| self.rigctld_proc.as_ref().is_none_or(CatDaemon::is_hamlib))
+            .filter(|_| engine_lock(engine).split_receives_on_vfo_a());
+        if let Some(query) = rx_query {
+            let hz = rig
+                .send_raw_within(query, deadline_ms)
+                .as_deref()
+                .and_then(crate::rigmodels::vfo_a_hz_from_fa);
+            if let Some(hz) = hz {
+                rig.note_dial_read(Some(hz));
+                return Ok(hz);
+            }
+        }
+        rig.read_freq_within(deadline_ms)
+    }
+
     /// Which kind of CAT link the radio is on, for `crate::txextras` and the COMP write's pace.
     fn txextras_link(&self) -> crate::txextras::Link {
         match self.rigctld_proc.as_ref() {
@@ -13556,7 +13584,7 @@ impl RadioLoop {
                     }
                 }
                 let remote_read = self.remote_read(engine);
-                let read = rig.read_freq();
+                let read = self.read_dial(rig, engine, None);
                 self.split_unread_missed |= read.is_err() && self.split_written_unread.is_some();
                 // A dial read has come back: the one a CW word owes ([`cw_dial_read`]) with it.
                 // Belt and braces: in a CW message this poll runs only where the fast reader cannot
@@ -14905,7 +14933,7 @@ impl RadioLoop {
                 self.last_freq_poll = now;
                 let remote_read = self.remote_read(engine);
                 let asked = Instant::now();
-                let read = rig.read_freq_within(dial_read.and_then(|r| r.deadline_ms));
+                let read = self.read_dial(rig, engine, dial_read.and_then(|r| r.deadline_ms));
                 self.split_unread_missed |= read.is_err() && self.split_written_unread.is_some();
                 self.dial_read_ms = asked.elapsed().as_secs_f64() * 1000.0;
                 // The owed read has come back, with a dial or without one: a link that answers no
@@ -55284,13 +55312,18 @@ mod tests {
         ptt: std::sync::atomic::AtomicU64,
         /// The dial read (`f`) refused, as a radio that stopped answering it.
         f_dead: std::sync::atomic::AtomicBool,
+        /// SmartSDR CAT behind Hamlib model 2036, as the #608 report reads: in split, `f` (and so
+        /// `F`) answers the TX slice whether keyed or not, while the raw `FA;` answers VFO A's
+        /// (the receive slice's) frequency.
+        flex_cat: std::sync::atomic::AtomicBool,
     }
 
     impl SplitRadio {
         fn answer(&self, l: &str) -> String {
             use std::sync::atomic::Ordering::SeqCst;
             self.log.lock().unwrap().push(l.to_string());
-            let on_tx = self.keyed.load(SeqCst) && self.split.load(SeqCst);
+            let on_tx =
+                (self.keyed.load(SeqCst) || self.flex_cat.load(SeqCst)) && self.split.load(SeqCst);
             let vfo = if on_tx { &self.tx } else { &self.rx };
             if let Some(hz) = l.strip_prefix("F ").and_then(|f| f.parse().ok()) {
                 vfo.store(hz, SeqCst);
@@ -55316,6 +55349,8 @@ mod tests {
             }
             if l == "f" && self.f_dead.load(SeqCst) {
                 "RPRT -1\n".to_string()
+            } else if l == "w FA;" && self.flex_cat.load(SeqCst) {
+                format!("FA{:011};\n", self.rx.load(SeqCst))
             } else if l == "f" {
                 format!("{}\n", vfo.load(SeqCst))
             } else if l == "t" && self.ptt.load(SeqCst) == 0 {
@@ -55330,6 +55365,24 @@ mod tests {
 
     impl SplitScene {
         fn new(ptt: u64) -> Self {
+            let mut scene = Self::simplex(ptt, 0, false);
+            scene.engine.lock().unwrap().request_split(Some(14.027));
+            scene.run(4);
+            assert_eq!(scene.dial_mhz(), 14.025, "scene: the dial followed the rig");
+            assert_eq!(scene.split(), Some(14.027), "scene: split is up");
+            assert!(
+                scene.radio.split.load(std::sync::atomic::Ordering::SeqCst)
+                    && scene.radio.tx.load(std::sync::atomic::Ordering::SeqCst) == 14_027_000,
+                "scene: the split reached the rig: {:?}",
+                scene.traffic()
+            );
+            scene.clear();
+            scene
+        }
+        /// The scene before split goes up: the rig on 14.025, simplex, the loop serving Hamlib
+        /// model `model` (0, the default configuration's), and the stub answering as
+        /// SmartSDR CAT does when `flex_cat` ([`SplitRadio::flex_cat`]).
+        fn simplex(ptt: u64, model: u32, flex_cat: bool) -> Self {
             use std::io::{BufRead, BufReader, Write};
             use std::sync::atomic::{AtomicBool, AtomicU64};
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -55342,6 +55395,7 @@ mod tests {
                 keyed: AtomicBool::new(false),
                 ptt: AtomicU64::new(ptt),
                 f_dead: AtomicBool::new(false),
+                flex_cat: AtomicBool::new(flex_cat),
             });
             let radio2 = Arc::clone(&radio);
             std::thread::spawn(move || {
@@ -55363,28 +55417,26 @@ mod tests {
                     }
                 }
             });
+            let mut state = loop_state();
+            state.applied.rig_model = model;
             let mut scene = Self {
                 engine: Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0))),
-                state: loop_state(),
+                state,
                 backend: MockBackend::new(),
                 rig: Rig::rigctld(&addr),
                 radio,
                 tick: 0.0,
             };
-            // The scene: the rig is on 14.025 (as a CAT open seeds it), then split goes up.
+            if model != 0 {
+                // The settings name the model the loop serves, or the loop rebuilds the link.
+                let mut e = scene.engine.lock().unwrap();
+                let mut st = e.settings().clone();
+                st.rig_model = model;
+                e.apply_settings(st);
+            }
+            // The scene: the rig is on 14.025 (as a CAT open seeds it).
             scene.engine.lock().unwrap().seed_rig_dial(14_025_000);
             scene.run(4);
-            scene.engine.lock().unwrap().request_split(Some(14.027));
-            scene.run(4);
-            assert_eq!(scene.dial_mhz(), 14.025, "scene: the dial followed the rig");
-            assert_eq!(scene.split(), Some(14.027), "scene: split is up");
-            assert!(
-                scene.radio.split.load(std::sync::atomic::Ordering::SeqCst)
-                    && scene.radio.tx.load(std::sync::atomic::Ordering::SeqCst) == 14_027_000,
-                "scene: the split reached the rig: {:?}",
-                scene.traffic()
-            );
-            scene.clear();
             scene
         }
         fn run(&mut self, n: usize) {
@@ -55585,6 +55637,82 @@ mod tests {
             "the PTT read released the keyed belief"
         );
         assert_eq!(s.split(), None, "and it is an ordinary knob QSY");
+    }
+
+    #[test]
+    fn a_flex_on_smartsdr_cat_holds_the_split_when_its_dial_read_answers_the_tx_slice() {
+        // #608, FLEX-6400 through SmartSDR CAT (Hamlib model 2036): once split is on, the
+        // generic dial read answers the TX slice's frequency with the radio not keyed. Read
+        // as the dial, that is a knob turned onto the TX frequency once the PTT reads say
+        // unkeyed: VFO A moved there and split went off (`S 0`). On that one model the
+        // receive dial is read as VFO A's own frequency (`FA;`) while a split is held.
+        let mut s = SplitScene::simplex(0, 2036, true);
+        let before = s.traffic();
+        assert!(
+            before.iter().any(|l| l == "f") && !before.iter().any(|l| l == "w FA;"),
+            "with no split the dial is read as it always was: {before:?}"
+        );
+        s.clear();
+        s.engine.lock().unwrap().request_split(Some(14.027));
+        s.run(10);
+        assert!(
+            s.traffic().iter().any(|l| l.starts_with("S 1")),
+            "scene: the split reached the rig: {:?}",
+            s.traffic()
+        );
+        assert!(
+            s.traffic().iter().any(|l| l == "w FA;"),
+            "the receive dial is read as VFO A's: {:?}",
+            s.traffic()
+        );
+        assert!(
+            !s.traffic().iter().any(|l| l.starts_with("S 0")),
+            "split is not turned off: {:?}",
+            s.traffic()
+        );
+        assert_eq!(s.split(), Some(14.027), "the split holds");
+        assert_eq!(s.dial_mhz(), 14.025, "VFO A stays on the receive frequency");
+        assert_eq!(s.rx_on_rig(), 14_025_000, "and so does the radio");
+        assert!(!s.inferred_keyed(), "nothing takes the radio as keyed");
+    }
+
+    #[test]
+    fn a_flex_on_smartsdr_cat_still_follows_a_real_knob_turn_in_split() {
+        // The control for the read above: VFO A's own frequency moving is the operator's knob,
+        // a QSY that returns the radio to simplex exactly as on every other radio.
+        let mut s = SplitScene::simplex(0, 2036, true);
+        s.engine.lock().unwrap().request_split(Some(14.027));
+        s.run(10);
+        assert_eq!(s.split(), Some(14.027), "scene: split is up");
+        s.clear();
+        s.knob(14_030_000);
+        s.run(8);
+        assert_eq!(s.dial_mhz(), 14.030, "the dial follows the knob");
+        assert_eq!(s.split(), None, "a knob QSY clears the split");
+        assert!(
+            s.traffic().iter().any(|l| l.starts_with("S 0")),
+            "and simplex reaches the rig: {:?}",
+            s.traffic()
+        );
+    }
+
+    #[test]
+    fn only_the_smartsdr_cat_model_reads_vfo_a_raw_in_split() {
+        // The same radio behaviour behind any other model number: nothing raw is sent. (Hamlib
+        // 2014, a Kenwood TS-2000, speaks the same `FA;`, and is still never sent it.)
+        let mut s = SplitScene::simplex(0, 2014, true);
+        s.engine.lock().unwrap().request_split(Some(14.027));
+        s.run(10);
+        assert!(
+            s.traffic().iter().any(|l| l.starts_with("S 1")),
+            "scene: the split reached the rig: {:?}",
+            s.traffic()
+        );
+        assert!(
+            !s.traffic().iter().any(|l| l.starts_with("w ")),
+            "no raw read on another model: {:?}",
+            s.traffic()
+        );
     }
 
     #[test]
