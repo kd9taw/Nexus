@@ -8094,7 +8094,8 @@ impl Settings {
     /// (2026-12-06), "an earlier yes counts": a station that turned the network on before this
     /// version keeps sending with no new step, while every fresh decision goes only through the two
     /// screens that show what is sent ([`OsnSettings::consented`]). Called by `load` for such a file
-    /// alone, so it runs once: the next save writes the key, and a key that is there, true or false,
+    /// alone, and by the backup restore for such a backup (it counts there too, by the same ruling),
+    /// so it runs once: the next save writes the key, and a key that is there, true or false,
     /// is never overruled. A file whose switches are both off gains no consent.
     pub fn count_an_earlier_osn_yes(&mut self) {
         self.osn.consented = self.osn.take_part || self.osn.show_scores;
