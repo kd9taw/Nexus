@@ -126,6 +126,13 @@ im.crop((left, top, right, bottom)).save(
 exactly 100% there, so type renders un-shrunk. A HiDPI capture arrives larger and
 downscales cleanly; that extra detail is why the downscale looks good.
 
+**Capture with `node ui/probe/manual-shots.mjs`** (`--list` names the pages it
+can capture, `--page <name>` picks some, `--out <dir>` says where). It drives
+the real app in Chrome with that window at pixel ratio 2, Dark, English, a
+fixed clock and made-up callsigns, with the network shut out, and it refuses to
+capture at any other scale. A new picture is a new page in that file, so the
+next edition can capture it again.
+
 **Record every derived image**: published file, parent capture id, source file,
 crop box, result dimensions. One table per branch, in `tasks/`, so the crop can be
 re-derived without guessing.
