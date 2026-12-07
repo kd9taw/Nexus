@@ -71,7 +71,7 @@ can pick it in Full too.
 It is in the list only; it has no button in the row.
 
 Boards do not change while the radio is transmitting. A switch, an edit or an import waits until
-the transmission ends. While a contest is running the FT screen's boards are locked until you
+the transmission ends. While a contest is running an operating screen's boards are locked until you
 unlock them (**Unlock boards for this contest**, at the top of the menu).
 
 ## Arrange: move, resize, add and remove
