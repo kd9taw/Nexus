@@ -3420,9 +3420,11 @@ pub(crate) mod tests {
         // CONTROL: the same request on the call's band and mode, naming it.
         let mut o = asked_about(1000, "20m", "FT8", &["K1ABC", "DL1AAA"]);
         assert_eq!(a_call_to(&mut o, 1100, "DL1AAA", "20m", "FT8").len(), 1);
-        // A portable call is the same station as its base call.
+        // A portable call is the same station as its base call, on either side.
         let mut o = asked_about(1000, "20m", "FT8", &["DL1AAA"]);
         assert_eq!(a_call_to(&mut o, 1100, "DL1AAA/P", "20m", "FT8").len(), 1);
+        let mut o = asked_about(1000, "20m", "FT8", &["DL1AAA/P"]);
+        assert_eq!(a_call_to(&mut o, 1100, "DL1AAA", "20m", "FT8").len(), 1);
     }
 
     /// The early request dropped inside the 20 s gap: the first over to DL1AAA has only the
