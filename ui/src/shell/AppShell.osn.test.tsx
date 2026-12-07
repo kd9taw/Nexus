@@ -317,7 +317,7 @@ describe('the page: the value first, then what taking part sends, then the box',
     EN['osn.consent.removal'],
   ]
 
-  it('says what it is, what it gives, the seven points of what it sends, then the box, in that order', () => {
+  it('says what it is, what it gives, the eight points of what it sends, then the box, in that order', () => {
     upgrader()
     render(shell())
     const page = (welcome() as HTMLElement).querySelector('.shell-osn') as HTMLElement
