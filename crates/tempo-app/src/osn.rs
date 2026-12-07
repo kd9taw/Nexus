@@ -29,9 +29,10 @@
 //!   a request that named the station. So when the operator selects a station to call (the DX
 //!   call, read with the rest of the [`Context`]), before its first over, one request goes. Only
 //!   for a station decoded on this band and mode in the last [`RECENT_S`] seconds that the last
-//!   request did not name, once per station, at least [`EARLY_GAP_S`] after the request before it,
-//!   and never while a failure's wait or a 429's `Retry-After` runs. It only reads the selection;
-//!   TX is untouched.
+//!   request did not name, once per station, at least [`EARLY_GAP_S`] after the request before it
+//!   (a call started sooner asks at that mark, for the station selected then, if any), and never
+//!   while a failure's wait or a 429's `Retry-After` runs. It only reads the selection; TX is
+//!   untouched.
 //! - **`keep` follows taking part**, for as long as the operator takes part. There is no cap on
 //!   records or on `keep` (the owner's ruling): the count of every record the server accepted is
 //!   kept for display only ([`crate::osn_outbox::Outbox::counted_sent`]) and never stops anything.
@@ -829,13 +830,31 @@ impl Osn {
     ///
     /// A station just selected for calling and owed an early request ([`Osn::configure`]) makes
     /// one before the wait is over, if it still may ([`Osn::may_ask_early`]); the next follows the
-    /// usual wait after its reply. Nothing at all while a 429 holds score requests.
+    /// usual wait after its reply. Inside [`EARLY_GAP_S`] of the last request it waits for that
+    /// mark rather than being dropped, and goes then only while that station is still the one
+    /// selected. Nothing at all while a 429 holds score requests.
     pub fn score_request(&mut self, now: u64) -> Option<ScoreRequest> {
         if !self.ctx.switches.any() || self.score_in_flight.is_some() || now < self.score_held_until
         {
             return None;
         }
-        let early = self.early.take().filter(|c| self.may_ask_early(now, c));
+        // Only the station selected now: a call that changed or ended takes its request with it.
+        let early = self
+            .early
+            .take()
+            .filter(|c| selected_call(&self.ctx).is_some_and(|s| base_call(&s) == *c));
+        // The 20 s gap is a wait, not a refusal: one that may go at the 20 s mark stays owed.
+        let gap_ends = self
+            .last_asked
+            .as_ref()
+            .map_or(0, |(at, ..)| at.saturating_add(EARLY_GAP_S));
+        let early = match early {
+            Some(c) if now < gap_ends && self.may_ask_early(gap_ends, &c) => {
+                self.early = Some(c);
+                None
+            }
+            early => early.filter(|c| self.may_ask_early(now, c)),
+        };
         if now < self.next_score_at && early.is_none() {
             return None;
         }
@@ -2711,18 +2730,96 @@ pub(crate) mod tests {
         let mut o = asked_then_heard_dl1aaa();
         select(&mut o, "DL1AAA");
         assert_eq!(o.score_request(1019), None, "19 s after the last request");
-        // The call is under way, not starting, so the minute's request covers it.
+        // The same station still selected is not a new call: its one request waits for the mark.
         select(&mut o, "DL1AAA");
-        assert_eq!(
-            o.score_request(1030),
-            None,
-            "the same station still selected is not a call starting"
-        );
-        assert!(names(&mut o, 1061, "DL1AAA"));
+        assert!(names(&mut o, 1020, "DL1AAA"));
+        assert_eq!(o.score_request(1030), None, "one early request");
         // CONTROL: 20 s after is allowed.
         let mut o = asked_then_heard_dl1aaa();
         select(&mut o, "DL1AAA");
         assert!(names(&mut o, 1020, "DL1AAA"));
+    }
+
+    /// The guide: "none sooner than 20 seconds after the request before it" is a wait, not a
+    /// refusal. A call started inside the 20 s gap asks at the 20 s mark, with the station called
+    /// first, and nothing before it.
+    #[test]
+    fn an_early_request_inside_the_twenty_second_gap_waits_for_the_twenty_second_mark() {
+        let mut o = asked_then_heard_dl1aaa();
+        select(&mut o, "DL1AAA");
+        for now in 1010..1020 {
+            assert_eq!(o.score_request(now), None, "{now}: inside the 20 s gap");
+        }
+        let v = body(&mut o, 1020);
+        assert_eq!(
+            v["targets"][0],
+            serde_json::json!({"call": "DL1AAA", "snr": -7})
+        );
+        // It was that station's one early request, and the next follows the usual minute.
+        o.score_done(1021, ok(REPLY));
+        select(&mut o, "K1ABC");
+        select(&mut o, "DL1AAA");
+        assert_eq!(o.score_request(1080), None);
+        assert!(o.score_request(1081).is_some());
+    }
+
+    /// A call that changes or ends before the 20 s mark: the waiting request is for the station
+    /// selected then, or none; never for one no longer selected.
+    #[test]
+    fn a_waiting_early_request_is_for_the_call_current_at_the_twenty_second_mark() {
+        // Changed to another station decoded here: the request is that one's.
+        let mut o = asked_then_heard_dl1aaa();
+        o.on_decoded(1012, "CQ OH2BBB KP20", -5, "20m", "FT8");
+        select(&mut o, "DL1AAA");
+        assert_eq!(o.score_request(1012), None);
+        select(&mut o, "OH2BBB");
+        assert_eq!(o.score_request(1015), None);
+        let v = body(&mut o, 1020);
+        assert_eq!(
+            v["targets"][0],
+            serde_json::json!({"call": "OH2BBB", "snr": -5})
+        );
+        o.score_done(1021, ok(REPLY));
+        // The early request made was OH2BBB's, not DL1AAA's.
+        assert!(o.asked_early.contains("OH2BBB") && !o.asked_early.contains("DL1AAA"));
+
+        // Ended (nothing selected), changed to a station not decoded here, or to one the last
+        // request named: no early request at all; the minute's request comes as usual.
+        for now_selected in [None, Some("VK2ABC"), Some("K1ABC")] {
+            let mut o = asked_then_heard_dl1aaa();
+            select(&mut o, "DL1AAA");
+            assert_eq!(o.score_request(1012), None);
+            o.configure(Context {
+                selected: now_selected.map(Into::into),
+                ..ctx(true, true)
+            });
+            for now in 1015..1060 {
+                assert_eq!(o.score_request(now), None, "{now_selected:?} at {now}");
+            }
+            assert!(o.score_request(1060).is_some(), "{now_selected:?}");
+        }
+
+        // Switched off (or a contest starts) before the mark, and back on with the same call
+        // under way: nothing early.
+        let contest = effective(|s| s.fd_active = true, false);
+        for switches in [Switches::default(), contest] {
+            let mut o = asked_then_heard_dl1aaa();
+            select(&mut o, "DL1AAA");
+            assert_eq!(o.score_request(1012), None);
+            o.configure(Context {
+                switches,
+                selected: Some("DL1AAA".into()),
+                ..ctx(true, true)
+            });
+            assert_eq!(o.score_request(1020), None, "{switches:?}");
+            o.configure(Context {
+                selected: Some("DL1AAA".into()),
+                ..ctx(true, true)
+            });
+            hear(&mut o, 1025, &["K1ABC"]);
+            o.on_decoded(1025, "CQ DL1AAA JO62", -7, "20m", "FT8");
+            assert_eq!(o.early, None, "{switches:?}");
+        }
     }
 
     #[test]
@@ -3427,9 +3524,9 @@ pub(crate) mod tests {
         assert_eq!(a_call_to(&mut o, 1100, "DL1AAA", "20m", "FT8").len(), 1);
     }
 
-    /// The early request dropped inside the 20 s gap: the first over to DL1AAA has only the
-    /// minute's request behind it, which did not name it, so its record is not kept; with the
-    /// early request made (20 s after), it is.
+    /// No early request made before the first over (here none is asked for between selecting
+    /// DL1AAA and calling it): the over has only the minute's request behind it, which did not
+    /// name it, so its record is not kept; with the early request made (20 s after), it is.
     #[test]
     fn a_call_backed_only_by_a_request_that_did_not_name_it_is_not_kept() {
         let mut o = asked_then_heard_dl1aaa();
