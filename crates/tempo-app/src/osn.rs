@@ -41,7 +41,8 @@
 //!   records or on `keep` (the owner's ruling): the count of every record the server accepted is
 //!   kept for display only ([`crate::osn_outbox::Outbox::counted_sent`]) and never stops anything.
 //! - **Scores are held by base callsign and band for the reply's `ttl`** (at most [`MAX_TTL_S`]),
-//!   then forgotten, and only for the stations the request asked about. A score
+//!   then forgotten (at once when the mode leaves FT8 and FT4), and only for the stations the
+//!   request asked about. A score
 //!   the server says not to show is held, so a record can carry it, and never reaches the display
 //!   layer ([`Osn::shown_scores`]); a station with no score and one whose score is hidden look the
 //!   same there.
@@ -711,6 +712,11 @@ impl Osn {
             for (_, snr) in self.heard.values_mut() {
                 *snr = None;
             }
+        }
+        // A score is for the mode it was asked in (the network's decision 122): FT8 and FT4 decode far
+        // weaker signals than CW or phone, so none is held, or shown, once the mode leaves them.
+        if reported_mode(&ctx.mode).is_none() {
+            self.held.clear();
         }
         let me = my_identity(&ctx.call, &ctx.grid);
         if me.is_none() {
@@ -1867,6 +1873,30 @@ pub(crate) mod tests {
                 shown: false
             })
         );
+    }
+
+    /// A score is for the mode it was asked in (the network's decision 122): FT8 and FT4 decode far
+    /// weaker signals than CW or phone, so once the mode leaves them nothing held is shown.
+    #[test]
+    fn held_scores_are_forgotten_when_the_mode_leaves_ft8_and_ft4() {
+        for mode in ["CW", "SSB", "RTTY"] {
+            let mut o = osn(true, true);
+            hear(&mut o, 1000, &["K1ABC"]);
+            o.score_request(1000).unwrap();
+            o.score_done(1000, ok(REPLY));
+            assert_eq!(o.shown_scores(1000).len(), 1, "CONTROL: held in FT8");
+            o.configure(Context {
+                mode: mode.into(),
+                ..ctx(true, true)
+            });
+            assert!(o.shown_scores(1001).is_empty(), "{mode}");
+            assert_eq!(o.held_score("K1ABC", "20m", 1001), None, "{mode}");
+            o.configure(ctx(true, true));
+            assert!(
+                o.shown_scores(1002).is_empty(),
+                "{mode}: not back on returning to FT8"
+            );
+        }
     }
 
     #[test]
