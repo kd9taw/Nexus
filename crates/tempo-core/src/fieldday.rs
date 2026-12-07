@@ -4726,7 +4726,7 @@ impl FieldDayStation {
     /// decision, 2026-12-06). Otherwise that memory keeps no time limit, as WSJT-X's own no-relog
     /// rule keeps none. The band change is a Nexus choice that differs from WSJT-X, whose no-relog
     /// rule (`m_sentFirst73`, mainwindow.cpp 8105-8106) survives a band change and would send the
-    /// old close again, logging nothing, because the old band's contact is over.
+    /// old close again, logging nothing. Nexus forgets it because the old band's contact is over.
     pub fn band_change(&mut self, running: bool) {
         self.rearm(running);
         self.closed = None;
@@ -4890,9 +4890,10 @@ impl FieldDayStation {
         }
         let over = match &m {
             // A close to me before the run has the other station's report: 73, not logged. A
-            // close to another station answers nothing: a Nexus choice that differs from WSJT-X,
-            // which works that station again and turns TX on (widgets/mainwindow.cpp 9362, 9450),
-            // because that would call a station the operator did not mean to.
+            // close to another station answers nothing. Its sender is the partner already being
+            // worked: WSJT-X re-selects Tx2, the exchange to that partner, and turns TX on
+            // (widgets/mainwindow.cpp 9362, and 9450 with "Double-click on call sets Tx enable",
+            // on by default). Nexus leaves TX and the waiting over exactly as they were.
             Msg::Rr73 { to: me, .. } | Msg::Rrr { to: me, .. } if self.to_me(me) => {
                 Some((self.bye73(&to), FdState::Done))
             }

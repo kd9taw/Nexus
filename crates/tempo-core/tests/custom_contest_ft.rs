@@ -1212,9 +1212,10 @@ fn a_click_from_sp_never_takes_the_runners_line_as_a_callers() {
 /// ⭐ **Mid-contact, a double-click on the partner's RR73 or RRR to ANOTHER station changes
 /// nothing**: no 73 goes to the partner, the contact is neither closed nor dropped, and the over
 /// waiting (my exchange) stays queued. This is the tail-end move: I called W9XYZ, it worked K2DEF
-/// instead, and I double-click its `K2DEF W9XYZ RR73` to call again. A Nexus choice that differs
-/// from WSJT-X 3.0.2, which works that station again and turns TX on (widgets/mainwindow.cpp 9362,
-/// 9450), because it would call a station the operator did not mean to. In Run and S&P, in Field
+/// instead, and I double-click its `K2DEF W9XYZ RR73` to call again. Its sender is the partner I
+/// am already working. WSJT-X 3.0.2 re-selects Tx2, my exchange to W9XYZ, and turns TX on
+/// (widgets/mainwindow.cpp 9362, and 9450 with "Double-click on call sets Tx enable", on by
+/// default); Nexus leaves TX and the waiting over exactly as they were. In Run and S&P, in Field
 /// Day's and the RTTY Roundup's messages.
 #[test]
 fn a_click_on_the_partners_close_to_another_station_mid_contact_changes_nothing() {
@@ -1265,8 +1266,8 @@ fn a_click_on_the_partners_close_to_another_station_mid_contact_changes_nothing(
 /// ⭐ **A band change forgets the contact just logged and closed** (operator decision,
 /// 2026-12-06): that partner's rogered exchange double-clicked on the new band is no longer
 /// answered with the close again. A Nexus choice that differs from WSJT-X, which would send the
-/// old close again, because the old band's contact is over. The memory of it keeps no time limit otherwise. In Run and S&P,
-/// in Field Day's and the RTTY Roundup's messages.
+/// old close again; Nexus forgets it because the old band's contact is over. The memory of it
+/// keeps no time limit otherwise. In Run and S&P, in Field Day's and the RTTY Roundup's messages.
 #[test]
 fn a_band_change_forgets_the_contact_just_closed() {
     let fd = install(
