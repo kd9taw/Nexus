@@ -24,9 +24,9 @@ version and build date — beside a **Check for updates** button. If that versio
 named above, read the difference as a difference rather than a mistake, and prefer the app's
 own tooltips and hint text, which are generated from the shipped build.
 
-The supported window floor is **1024×768**. Everything is reachable there —
-some columns scroll to reach the bottom of themselves, and the pages that
-measure it say where the fold falls at which size.
+The layout is drawn for windows from **1366×768** up. On a smaller window, or under heavy
+display scaling, every control is still reachable and Stop TX stays on screen, but panels
+get tight.
 
 ## Start here
 
@@ -58,10 +58,6 @@ stays editable later: the answer in
 [Settings ▸ Station](settings-reference.md#operator--radio), any section on or off in
 [Settings ▸ App ▸ Features](settings-reference.md#features). Run again from
 Settings, the wizard edits station, rig and log only and keeps the screens you have on.
-
-The supported window floor is **1024×768**. Everything is reachable there — some
-columns scroll to reach the bottom of themselves, and the pages that measure it
-say where the fold falls at which size.
 
 ## How to read this guide
 
@@ -108,20 +104,27 @@ minutes.
 
 ## How the app is laid out
 
-The left rail is your section switcher. At the top is the **FT8/FT4 ⇄ Tempo**
-mode switch — it swaps only the mode-specific operating cockpit (the digital
-FT8/FT4 cockpit vs. the Tempo TempoFast/TempoDeep chat cockpit). Everything else
-— the map, the Needed board, the logbook, awards, settings — is shared across
-both modes.
+One bar runs across the top of every screen. It holds your callsign, the eight **areas** —
+Operate, Conditions, Hunt, Log, Events, Station, Networks and Settings — then the TX lamp,
+the dial and mode, CAT, the **NOW chips** and the UTC clock. The NOW chips answer "is the
+band open / am I getting out / what do I need"; on a full bar they are behind the **NOW**
+button.
 
-The **Now-Bar** runs across the top from every section: UTC clock, current band,
-TX/RX state, and the "is the band open / am I getting out / what do I need"
-answer, with feed-health pills that tell "connected but quiet" apart from "down."
+The row under the bar lists the sections of the area you are in, with that screen's own tools
+at its right end: Help, the slot timing, **Boards ▾** and the rest. Operate's sections are
+the operating screens — Phone, CW, FT, Tempo, RTTY, PSK, JTTY, SSTV, APRS and JS8. Every
+operating screen is drawn the same way: the radio at the top, your panels in the middle, the
+transmit controls at the foot. [Coming from 1.25](whats-moved.md#the-frame-on-every-screen)
+has the table of which section is in which area.
 
 Fourteen panels tear off into their own OS window — see
 [Windows you can tear off](#windows-you-can-tear-off) below.
 
 ## The sections
+
+### Coming from an earlier version
+- **[Coming from 1.25 — where things went](whats-moved.md)** — every control that moved in
+  the 1.26 redesign: where it was and where it is now.
 
 ### Operating
 - **[Operate — FT8/FT4 digital](operate-digital.md)** — the digital cockpit with

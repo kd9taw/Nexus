@@ -6,8 +6,11 @@ from step 2, and [Install & Verify](install.md) covers them all. It assumes a ra
 a USB (or network) connection and a working antenna. Everything here is also covered
 in more depth in the [user guide](guide/) — this page is the fast lane.
 
-By the end you will have Nexus installed, your station and rig set up, a cockpit
+By the end you will have Nexus installed, your station and rig set up, a screen
 full of live decodes, and one FT8 QSO in your log.
+
+Coming from Nexus 1.25 or earlier? The layout changed in 1.26:
+[where things went](guide/whats-moved.md) lists every move.
 
 > **Nexus left beta at 1.0.0.** The FT8/FT4 core is built to WSJT-X's behavior
 > and exercised on the air daily; it is the production part of the app. Where a
@@ -43,37 +46,69 @@ If you would rather verify the download first, the release page publishes a
 
 ---
 
-## 2. The first-run wizard (about 4 minutes)
+## 2. The setup wizard (about 5 minutes)
 
-On first launch Nexus opens a four-step wizard: **Station → Rig → Log → Finish**.
-Every step is skippable — *I'll set it up myself* closes it wherever you are —
-and everything it sets can be changed later in Settings.
+On first launch Nexus opens **Set up Nexus**, a wizard of seven steps: **About you → Look and
+feel → Your station → Your rig → Your log → Layout → Finish**. Every step can be skipped —
+*I'll set it up myself* closes it wherever you are — and everything it sets can be changed
+later in Settings. Nexus starts with transmit off, and nothing in the wizard keys your radio.
 
-On a clean install the wizard opens by itself, with empty fields. On a machine
-that is already set up it does not reappear: reopen it with **Re-run setup
-wizard…**, under Setup health in
-[Settings ▸ Radio](guide/settings-reference.md#setup-health). Re-running it edits
-in place — your callsign, radio and log come with you and nothing is lost — which
-is why the fields in the captures below already hold a station.
+On a clean install the wizard opens by itself. On a machine that is already set up it does
+not reappear: reopen it with **Re-run setup wizard…**, under Setup health in
+[Settings ▸ Radio](guide/settings-reference.md#setup-health). Run again from Settings, it
+edits your station, rig and log and keeps the screens you have on.
 
-### Step 1 — Your station
+<!-- Figure width, deliberate: the wizard captures are the dialog's own size (640 px wide, 900 px on the Look and feel step), captured at a device pixel ratio of 2 and never enlarged. -->
+
+### Step 1 — About you
+
+**How much have you done?** has three answers:
+
+- **New to the hobby** — Nexus starts with FT8, the log and the maps, and offers a short walk
+  through your first contact.
+- **New to digital** — you work phone or CW and are new to FT8. The Phone and CW screens stay
+  on.
+- **Experienced** — every screen on and all of Settings open.
+
+The answer sets which screens start on, how much of Settings opens at first and what the last
+step offers. Every feature stays in Settings whatever you pick, and the answer can be changed
+in [Settings ▸ Station](guide/settings-reference.md#operator--radio).
+
+The same step asks **How many radios will Nexus run?** Pick **One radio**, or **Two or more**:
+with the second, you set up the first radio on the rig step and add the next there, and Nexus
+then asks which radio does which bands and modes.
+
+![Step 1 of the setup wizard, About you, with Experienced and One radio chosen.](img/manual/wizard-about-you.webp)
+*Step 1 in Nexus 1.26.0-beta.7. The seven steps are listed across the top of every step.*
+
+### Step 2 — Look and feel
+
+Every theme is a card with a small picture of it. Press a card and the whole window changes at
+once, so try a few and keep the one you like. **Text size** (Normal, Large, Larger) is on the
+same step. An install that never chooses a theme is Dark. The finer options — night colours,
+contrast, motion — are in
+[Settings ▸ Appearance](guide/settings-reference.md#appearance).
+
+![Step 2 of the setup wizard, Look and feel: a text size choice and a card for each theme, with Dark chosen.](img/manual/wizard-look.webp)
+*Step 2 in Nexus 1.26.0-beta.7. The themes shown are the built-in ones.*
+
+### Step 3 — Your station
 
 Enter your **callsign** and **grid square**. The grid is the anchor for
 everything location-based: the propagation map, satellite passes, DXpedition
-windows, and the range rings all compute from it. The field takes four or six
-characters and turns red on anything that isn't a valid Maidenhead locator —
-but give it **all six**, which is what the app asks for under the box: four
-(`EN52`) only pins you to the middle of a ~100-mile square, and that centre is
-where every distance and bearing is then measured from.
+windows, and the range rings all compute from it. Give it **all six** characters,
+which is what the app asks for under the box: four (`EN52`) only pins you to the
+middle of a ~100-mile square, and that centre is where every distance and bearing
+is then measured from.
 
-<!-- Figure width, deliberate: the four wizard captures are 648 px wide — the dialog's own native size, cropped, never upscaled — so they render about a third the width of this manual's 1920 px cockpit figures. That is 1:1 pixels; enlarging them would blur the only text a reader needs to match against their screen. Do not "fix" the mismatch by scaling these up. -->
-![Step 1 of the first-run wizard, "Who's on the air?", with the four step chips — 1 Your station, 2 Your rig, 3 Your log, 4 Finish — across the top and the first one outlined as current. Under a line explaining that the grid square anchors satellite passes, propagation, the map and DXpedition windows, a Callsign box reads KD9TAW beside a Grid square box reading EN52, with a note under it asking for all six characters because four pins you to the middle of a ~100-mile square. "I'll set it up myself" and a blue "Next →" button sit at the bottom right.](img/manual/wizard-station.webp)
+![Step 3 of the setup wizard, Your station, with empty Callsign and Grid square boxes.](img/manual/wizard-station.webp)
+*Step 3 on a new install, in Nexus 1.26.0-beta.7.*
 
-### Step 2 — Your rig
+### Step 4 — Your rig
 
-Plug in the radio, power it on, and click **Detect my radio**. One scan does two
-things at once: it enumerates USB devices *and* looks for FlexRadios on your
-network. What you see depends on the radio:
+Plug in the radio, power it on, and click **Detect my radio**. One scan looks for USB
+rigs, for FlexRadios on your network and for an SDR program's TCI server on this
+computer. What you see depends on the radio:
 
 - **A named USB rig** (Icom IC-705 / IC-7300 class, and other radios that report
   their model in the USB descriptor) shows up as a row like *"IC-7300 on COM4"* —
@@ -88,6 +123,10 @@ network. What you see depends on the radio:
   (`127.0.0.1:5002`, slice A) — and offers a **⚡ Pair DAX audio** button for the
   virtual audio devices.
 
+If the scan finds nothing, the step says so and offers **Auto-test my ports**. Under it are
+three cards for how the radio connects — **USB / Serial**, **Network** and
+**SDR program (TCI)** — and the **Audio in** and **Audio out** lists.
+
 Then click **Test CAT**. Nexus saves what you've entered, starts its bundled
 `rigctld`, and reads back the dial frequency. A number like `14.074 MHz` means CAT
 is working, and the **Setup health** strip at the foot of the step turns its Rig,
@@ -95,7 +134,9 @@ RX audio and TX indicators over to what it actually found. If it fails,
 [Troubleshooting → CAT](troubleshooting.md#cat--rig-control) walks through the
 usual causes.
 
-![Step 2, "How does the radio connect?", with the 2 Your rig chip current. A "Detect my radio" button sits above seven detected serial rows — Silicon Labs CP210x bridges on COM6 and COM4, Dual CP2105 Standard and Enhanced COM ports on COM9, COM8, COM3 and COM5, and an FTDI USB Serial Port on COM7 — each naming its chip, the CP2105 rows adding "CI-V port — use this one" or "second port, not CI-V", and the Enhanced COM3 row outlined as selected. Below them the USB / Serial and Network connection cards, Audio in set to Line (3- USB AUDIO CODEC) and Audio out to Speakers on the same codec, a Test CAT button, and a SETUP HEALTH strip reading Rig responding, RX audio 42 dB and TX on with a Prove TX button. "← Back", "I'll set it up myself" and "Next →" close the step.](img/manual/wizard-rig.webp)
+![Step 4 of the setup wizard, Your rig, with no radio found: Detect my radio, Auto-test my ports, the three connection cards, the audio lists and Test CAT.](img/manual/wizard-rig.webp)
+*Step 4 with no radio plugged in, in Nexus 1.26.0-beta.7. The Setup health strip stands under
+Test CAT, below this picture.*
 
 ![The wizard's Setup health strip with all three lights green: Rig responding, RX audio 42 dB, TX on, and a Prove TX button.](img/manual/wizard-setup-health-ok.webp)
 
@@ -111,7 +152,7 @@ fix it here and press **Test CAT** again. **RX audio error** is the input device
 refusing to open, usually because another program holds it. Fix the rig first:
 on a one-cable interface the audio device is part of the same radio.*
 
-### Step 3 — Your log
+### Step 5 — Your log
 
 **Import my ADIF log…** reads any standard ADIF (`.adi` / `.adif`) export —
 WSJT-X, N1MM, Log4OM, HRD, QRZ, LoTW, ClubLog — and that history is what lights
@@ -124,63 +165,98 @@ and skipped. The step is optional and you can import at any time from the
 [Logbook](guide/logbook-qsl.md) — but it is the single biggest thing that makes
 the app useful on day one.
 
-![Step 3, "Bring in your existing log", with the 3 Your log chip current. The paragraph explains that importing an ADIF log is what powers worked-before flags, the Needed board's new DXCC, states and grids, and awards progress, that without it the app starts blind, and that the step is optional because you can import later from the Logbook. A blue "Import my ADIF log…" button sits under it, above a line naming WSJT-X, N1MM, Log4OM, HRD, QRZ, LoTW and ClubLog as sources of any standard ADIF export and noting that nothing leaves your computer and duplicates are detected and skipped. "← Back", "I'll set it up myself" and "Next →" run along the bottom.](img/manual/wizard-log.webp)
+**Where your contacts go** is on the same step. Nothing is sent from the wizard. Logins go in
+[Settings ▸ Confirmations](guide/settings-reference.md#confirmations), beside each service;
+saving a QRZ, ClubLog or eQSL login there turns that service's upload on, and Nexus then sends
+it the contacts in your log it has no record of sending there, imported ones included. Tick
+**Open Settings ▸ Confirmations when I finish** to go there as the wizard closes.
 
-### Step 4 — Finish
+![Step 5 of the setup wizard, Your log: Import my ADIF log, and under Where your contacts go, the Open Settings ▸ Confirmations when I finish choice.](img/manual/wizard-log.webp)
+*Step 5 in Nexus 1.26.0-beta.7.*
 
-There is nothing to unlock: **every mode and every section starts on** —
-FT8/FT4, Phone, CW, RTTY, SSTV, APRS, satellites, the maps, the lot. If you would
-rather run a leaner app, sections come off one at a time afterwards in
-[Settings ▸ App ▸ Features](guide/settings-reference.md#features), which is
-also where the goal profiles — getting started, DX/awards, contesting, POTA/SOTA,
-6m/VHF, and **Everything (expert)**, which turns the whole console back on — set
-a batch of sensible defaults in one pick. Toggle features by hand and the profile
-reads **Custom**.
+### Step 6 — Layout
 
-The one thing this step asks for is your **license class**: Technician, General,
-Amateur Extra, or *Outside the US* for no limits. This becomes a real Part 97
-transmit lockout — the app parks the dial in your licensed band segments and
-refuses to key outside your privileges, including the 2026 60 m rules. It's a
-safety net, not a substitute for knowing your license, and it is yours to
-declare: the card outlined in the capture below is the state of that station, not
-a recommendation.
+**How much on screen?** offers two layouts, each with small pictures of its FT8, CW and Phone
+screens. **Full** shows everything at once, for a desk monitor. **Simple** shows less, at full
+size, for a laptop or a simple job; the rest is one press away. Both do everything Nexus does.
+The wizard marks the one it suggests for your screen. Change it at any time with the button
+at the right end of the top bar, or in
+[Settings ▸ Appearance ▸ Workspace](guide/settings-reference.md#workspace).
 
-**Show me Getting started** queues the four-things walkthrough to open as the
-wizard closes. Click **Finish — everything on**, and Nexus drops you into the
-digital cockpit.
+![Step 6 of the setup wizard, Layout: the Full and Simple layouts, each with pictures of its FT8, CW and Phone screens.](img/manual/wizard-layout.webp)
+*Step 6 in Nexus 1.26.0-beta.7.*
 
-![Step 4, "You get everything", with the 4 Finish chip current. The text says every mode and every section starts ON — FT8/FT4, Phone, CW, RTTY, SSTV, APRS, satellites, the maps, the lot — that Nexus is one program instead of six with nothing to unlock, and that a leaner app means trimming sections in Settings. "What's your license?" explains that the setting parks the dial in your licensed band segments and offers four cards — Technician (US, limited HF + full VHF/UHF), General (US, most HF privileges), Amateur Extra (US, full privileges) and Outside the US (no transmit limits) — with Outside the US outlined as this station's pick. Under "Want a walkthrough of what you just set up?" a "Show me Getting started" card reads "The four things, in order — opens when this closes", and the footer carries "← Back", "I'll set it up myself" and a blue "Finish — everything on" button.](img/manual/wizard-finish.webp)
+### Step 7 — Finish
+
+What starts on depends on your answer at step 1: answered **Experienced**, every mode and
+every section starts on — FT8/FT4, Phone, CW, RTTY, SSTV, APRS, satellites, the maps, the
+lot. Sections come off and on one at a time afterwards in
+[Settings ▸ App ▸ Features](guide/settings-reference.md#features).
+
+The step asks for your **license class**: Novice, Technician, General, Advanced, Amateur
+Extra, or **Outside the US**. A US class becomes a real Part 97 transmit lockout — the app
+parks the dial in your licensed band segments and refuses to key outside your privileges.
+With Outside the US, Nexus blocks no band and warns when you are outside the usual band plan;
+you are responsible for your country's rules. It's a safety net, not a substitute for knowing
+your license, and the card outlined in the capture below is the state of that station, not a
+recommendation.
+
+Further down the step, **Start with some channels?** offers ready-made sets of common
+frequencies and nets for your [Memories](guide/memories.md), and two walkthroughs can be
+ticked: **Show me Getting started** and **Walk me through my first FT8 contact** (four short
+lines after Finish; it changes nothing and sends nothing). Both stay under **Help** afterwards.
+
+Click **Finish**, and Nexus drops you onto the FT screen. A new install is then shown one more
+screen, once: the Open Spotting Network, with one box, **Take part in the Open Spotting
+Network**, unticked. Left unticked, nothing is turned on and nothing is sent.
+[Operate](guide/operate-digital.md#working-with-the-rest-of-the-shack) says what taking part
+sends.
+
+![The top of step 7 of the setup wizard, Finish: the license class cards, with Outside the US outlined.](img/manual/wizard-finish.webp)
+*The top of step 7 in Nexus 1.26.0-beta.7, answered Experienced. The channel sets and the
+walkthroughs are further down the same step.*
 
 ---
 
-## 3. A tour of the digital cockpit (about 2 minutes)
+## 3. A tour of the FT screen (about 2 minutes)
 
 Out of the box the dial sits at **14.074 MHz** (FT8, 20 m), decode depth is
 **Deep**, and the decoder listens across **200–2900 Hz**. Decoding runs every RX
 slot automatically — there is no Monitor toggle to forget.
 
-<!-- TODO: capture screenshot — the digital cockpit with waterfall, a full Band Activity list, the QSO strip, and the Classic/Roster toggle — callouts on each -->
+![The FT screen receiving FT8 on 20 m: the top bar and the row under it, the radio line and waterfall, the transmit strip, the Call Roster beside Band Activity and Rx Frequency, and the dock with Tx 1 to Tx 6 at the foot.](img/manual/operate-screen.webp)
+*The FT screen on its Roster board in Nexus 1.26.0-beta.7, with made-up callsigns. From the
+top: (1) the top bar, (2) the row of sections and tools, (3) the radio line, (4) the
+waterfall, (5) the transmit strip, (6) the panels of the board, (7) the dock.*
 
-The three things to know:
+Every operating screen is drawn the same way: the radio at the top, your panels in the
+middle, the transmit controls at the foot. The things to know:
 
-- **The waterfall** across the top shows signal energy over frequency, and carries
+- **The top bar** holds the eight areas — Operate, Conditions, Hunt, Log, Events, Station,
+  Networks, Settings — then the TX lamp, the dial and mode, CAT, the NOW chips and UTC. The
+  row under it lists the sections of the area you are in; **FT** is under Operate.
+- **The radio line** carries the band, the **FT8**, **FT4** and **FT2** buttons with
+  **More modes** beside them, the dial, the tuning steps, VFO A and B, **SPLIT**, decode depth
+  and the Rx and Tx offsets.
+- **The waterfall** shows signal energy over frequency, and carries
   two independent cursors. **Left-click** moves the green **RX** cursor,
   **right-click** (or **Shift**-click) moves the red **TX** cursor, and
   **Ctrl**-click moves both at once — the same legend the pane header prints. The
   [Operate chapter](guide/operate-digital.md#the-tour) shows it.
-- **Band Activity** is the decode list — newest at the bottom, auto-scrolled to the
-  latest period. Every row carries what stock WSJT-X never showed: the country
-  name, a **B4** chip if you've worked them before, **New DXCC** / **new-grid**
-  badges when a station is worth something to your log, and a teal **L** if they
-  upload to LoTW. Rows calling CQ, and rows calling *you*, are flagged. Scroll up
-  to review and auto-scroll pauses; scroll back down to resume.
-- **The Classic ↔ Roster toggle** switches between the familiar stock layout (with
-  the Tx1–Tx6 panel and editable DX Call/Grid) and a modern sortable call roster.
-  Use whichever you like.
-
-The TX controls — **TX On/Off · Tune · Stop TX · Hold Tx** — sit in the QSO strip
-next to **Call CQ** and **S&P**. Nexus never transmits on its own; TX is always
-something you switch on.
+- **The transmit strip**, under the waterfall, holds **TX On/Off · Tune · ATU · Stop TX ·
+  Hold Tx**, then **Call CQ** and **S&P**. It is the same strip on every operating screen, and
+  no board or panel choice moves or hides it. Nexus never transmits on its own; TX is always
+  something you switch on.
+- **Band Activity** is the decode list. Every row carries the country
+  name, a **B4** chip if you've worked them before, **NEW ONE** and new-grid
+  badges when a station is worth something to your log, and an **L** if they
+  upload to LoTW. Rows calling CQ, and rows calling *you*, are flagged.
+- **Classic** and **Roster**, in the row under the top bar, are the screen's two main boards:
+  Classic is the WSJT-X arrangement (Band Activity and Rx Frequency side by side, the station
+  list aside), Roster puts a sortable Call Roster first. **Boards ▾** beside them lists every
+  board and lets you make your own — see [Boards](guide/boards.md).
+- **The dock**, at the foot, holds **Generate Std Msgs**, **Clear**, **Tx 1** to **Tx 6**, and
+  the log line with the DX call and grid boxes. It is there on every board.
 
 ---
 
@@ -192,14 +268,15 @@ something you switch on.
    exchange for you — grid → report → R-report → RR73 → 73 — advancing on what the
    other station actually sends back. It locks onto that station, so a report from
    a bystander won't derail your QSO.
-3. Watch the Tx panel to see which message goes out next. That's it — you're
-   making the contact while you learn the rhythm by watching.
+3. Watch the dock to see which message goes out next: the Tx row in use is underlined.
+   That's it — you're making the contact while you learn the rhythm by watching.
 
-A **single click** just fills the DX Call/Grid fields without transmitting.
-`Esc` halts TX instantly. `F4` clears the DX call, `F6` re-decodes the last period
-for a second look.
+A **single click** just fills the DX call and grid boxes without transmitting.
+`Esc` halts TX instantly, as **Stop TX** does. `F4` clears the DX call, `F6` re-decodes the
+last period for a second look.
 
-<!-- TODO: capture screenshot — the cockpit mid-QSO — a station worked from Band Activity, the sequencer stepping through the exchange, the outgoing TX line highlighted -->
+![The dock during a contact with K1ABC: Tx 1 to Tx 6 filled in, with Tx 3, K1ABC KD9TAW R-07, underlined as the message in use.](img/manual/operate-dock.webp)
+*The dock part-way through a contact, in Nexus 1.26.0-beta.7. The callsign is made up.*
 
 Two reassurances while you find your feet:
 
@@ -258,7 +335,7 @@ zone, which outranks a new band, and so on. What makes it trustworthy is the
 and how long ago. Those are other operators' reception reports — the same kind
 of thing your own decodes send up — which is what makes them evidence that a
 path is open rather than a claim that anybody worked it. One click there QSYs
-the rig to the right band, mode, and frequency and opens the matching cockpit.
+the rig to the right band, mode, and frequency and opens the matching screen.
 
 <!-- TODO: capture screenshot — the Needed board with several ranked rows, each showing its evidence line ("heard by K9LC (EN52, 26 km), 4 min ago") -->
 
