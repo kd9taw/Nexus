@@ -539,6 +539,13 @@ pub struct AdaptiveState {
     flattened: bool,
     /// Thrift: the threads before it, to restore if the next pass is Tight.
     thrift_from: Option<u32>,
+    /// The next counted pass is the first since a start or a band, mode or radio change: past the
+    /// deadline, it is not counted (#583). That pass is often slow for reasons that pass with it:
+    /// the decoder's threads and plans made for the first time, or the capture the change cut in
+    /// two, with the retune in it.
+    grace: bool,
+    /// The rung is still the one the session started on: leaving it holds nothing (#583).
+    on_start_rung: bool,
     pub changes: VecDeque<Change>,
 }
 
@@ -578,6 +585,8 @@ impl Default for AdaptiveState {
             last_add: None,
             flattened: false,
             thrift_from: None,
+            grace: false,
+            on_start_rung: false,
             changes,
         }
     }
@@ -596,6 +605,8 @@ impl AdaptiveState {
         let mut st = Self {
             rung,
             threads,
+            grace: true,
+            on_start_rung: true,
             ..Self::default()
         };
         st.changes.clear();
@@ -609,8 +620,9 @@ impl AdaptiveState {
     }
 
     /// A band, mode or radio change: the machine did not change, so the rung stays; the holds and
-    /// the pass counts start over.
+    /// the pass counts start over, and the first pass after it has the grace a start has.
     pub fn context_changed(&mut self) {
+        self.grace = true;
         self.recent.clear();
         self.holds = [Hold::default(); 5];
         self.thrift_from = None;
@@ -644,16 +656,19 @@ impl AdaptiveState {
     }
 
     /// Leave the current rung for `to`; a rung left within 8 passes of entering it is held, with
-    /// backoff.
+    /// backoff. The rung the session started on is not: it was chosen, not climbed to, so leaving
+    /// it says nothing about a bounce, and coming back to it takes the ordinary run of on-time
+    /// passes (#583).
     fn step_down_to(&mut self, to: Rung) {
         let from = self.rung;
-        if to < from && self.pass.saturating_sub(self.entered_at) <= 8 {
+        let held = to < from && !self.on_start_rung;
+        if held && self.pass.saturating_sub(self.entered_at) <= 8 {
             let h = &mut self.holds[from.idx()];
             let first = if from == Rung::Ludicrous { 40 } else { 20 };
             let len = (first << h.backoff.min(3)).min(160);
             h.until = self.pass + len;
             h.backoff = h.backoff.saturating_add(1);
-        } else if to < from && from == Rung::Ludicrous {
+        } else if held && from == Rung::Ludicrous {
             // Ludicrous is sticky both ways: any forced exit holds it at least 40 passes.
             let h = &mut self.holds[from.idx()];
             h.until = h.until.max(self.pass + 40);
@@ -669,6 +684,7 @@ impl AdaptiveState {
                 self.light_visit_best = None;
             }
             self.rung = to;
+            self.on_start_rung = false;
             self.entered_at = self.pass;
             self.last_add = None;
             self.flattened = false;
@@ -766,7 +782,6 @@ pub fn step(state: &mut AdaptiveState, obs: &Observation, limits: &Limits) -> Op
     if obs.deferred {
         return None; // the key waited on it: not counted either way
     }
-    state.pass += 1;
     let budget = if obs.budget_ms.is_finite() && obs.budget_ms > 0.0 {
         obs.budget_ms
     } else {
@@ -783,6 +798,13 @@ pub fn step(state: &mut AdaptiveState, obs: &Observation, limits: &Limits) -> Op
     } else {
         zone(fraction)
     };
+    // The first pass since a start or a change, past the deadline: not counted, as a deferred
+    // pass is not. Its grace is used up either way; the next late pass counts as always, and the
+    // fail-safe's three in a row are counted from there.
+    if std::mem::take(&mut state.grace) && z == Zone::CutShort {
+        return None;
+    }
+    state.pass += 1;
     let b = budgets(limits.cores, limits.cores_free, state.learned_reserve);
     let tail_short = obs
         .free_tail_min
