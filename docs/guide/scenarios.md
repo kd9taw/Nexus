@@ -35,9 +35,9 @@ a time and then all at once, and look for the stop controls by name.
    strip's first button then reads **TX Off**. A menu or dialog open on that screen closes on
    the same press. In CW, RTTY and PSK, with an F-key's editor open and nothing on the air,
    `Esc` closes the editor instead and leaves transmit on. In Phone, if you are holding the
-   space bar or the **PUSH TO TALK** button, let go.
+   space bar or the **PUSH TO TALK** button, let go (with **Lock** on, press it again).
 2. **If `Esc` did nothing, press `Stop TX`.** On an operating screen it is in the transmit
-   strip, in the same place on all ten. On the screens with no transmit strip (Needed, Spots,
+   strip on all ten. On the screens with no transmit strip (Needed, Spots,
    DXpeditions, Logbook, Awards, Stats, Contest, POTA/SOTA, Memories, Repeaters, Mail and
    Settings) it is at the right end of the row under the top bar, beside **Tune**. It is
    never disabled and never hidden. Conditions and Satellites draw no **Stop TX**; `Esc` is
@@ -65,7 +65,7 @@ The controls that stop a transmission, screen by screen, by the names they have 
 |---|---|---|---|
 | FT (FT8, FT4 and the other FT modes) | **Stop TX** · **Tune** (the tune carrier only) | — | `Esc` · `Alt+H` |
 | Tempo | **Stop TX** · **Tune** (the tune carrier only) | — | `Esc` |
-| Phone | **Stop TX** · **Tune** (the tune carrier only) | **PUSH TO TALK**: let go. While you are keyed it reads **ON AIR — release to stop**. | `Esc` · the space bar: let go (with **Lock** off) |
+| Phone | **Stop TX** · **Tune** (the tune carrier only) | **PUSH TO TALK**: let go (with **Lock** on, press it again). While you are keyed it reads **ON AIR — release to stop**. | `Esc` · the space bar: let go (with **Lock** off) |
 | CW | **Stop TX** · **Tune** (the tune carrier only) | — | `Esc` |
 | RTTY | **Stop TX** · **TX Off** · **Tune** (the tune carrier only) · **Auto on**: press it off · **Esc Abort**, live while an automatic contact is running | **Esc Stop**, live while an over is going out or continuous TX is latched | `Esc` |
 | PSK | **Stop TX** · **TX Off** · **Tune** (the tune carrier only) | **Esc Stop**, live while an over is going out or continuous TX is latched | `Esc` |
