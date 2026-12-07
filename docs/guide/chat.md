@@ -148,14 +148,14 @@ FT8/FT4 auto-sequencer and Field Day never see it.
 1. **Select your partner first.** Pick the station in the roster; turning Roam on takes the
    selected station as your roaming partner and the channel you are on as **home**.
 2. **Open ⚙ Roam settings** (beside the Roam chip) and read the note at the top.
-3. **Pick a channel set** — at least two band-plan channels to rotate through.
-4. **Pick a hop cadence** — 3, 6, 10 or 20 overs between moves (6 by default; never every over,
-   so it reads as an ordinary QSY).
-5. **Turn it on** with the Roam chip or **Enable**. Of the two callsigns, the one that sorts
+3. **Turn it on** with the Roam chip or **Enable**; the channel and cadence settings below stay greyed out until you do. Of the two callsigns, the one that sorts
    first (character by character, digits before letters) is the **initiator**: it announces
    each move as a plain-text `QSY <channel>` message naming the slot to move on, and both
    stations retune on that same period boundary. The other station **follows**. The status line shows the role, the channel
    and the next move.
+4. **Pick a channel set** — at least two band-plan channels to rotate through.
+5. **Pick a hop cadence** — 3, 6, 10 or 20 overs between moves (6 by default; never every over,
+   so it reads as an ordinary QSY).
 6. **Override at any time** — **Move now** (initiator only), **Pause** to hold the current
    channel, or **Stop → home** to stop hopping and go back to the home channel.
 
