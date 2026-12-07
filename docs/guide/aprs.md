@@ -34,8 +34,8 @@ controls.
   simplex, because a 2 m packet signal demodulated as USB/DATA never decodes.
   The *selection* always sticks even on a radio that cannot get there, since it
   is also what the decode chip judges "wrong frequency" against; only the retune
-  is gated. The channel is **derived from your grid square the first time and
-  then remembered** — a European station opens APRS on 144.800 with nothing to
+  is gated. The channel is **derived from your grid square the first time and then remembered**
+  — a European station opens APRS on 144.800 with nothing to
   configure — and a pick you make here is pinned for good, in the same setting
   [Settings ▸ APRS](settings-reference.md#aprs) shows.
 - **Re-tune** puts the rig back on the selected channel after you have been
@@ -62,9 +62,9 @@ controls.
   above everything, because no amount of arming, tuning, squelch or audio routing
   fixes it), **Monitor off** (the decoder is not running), **Wrong frequency** /
   **Wrong mode** (CAT knows where the dial is; *"FM packet audio demodulated as
-  SSB is garbled, so nothing will decode however strong the signal is"*), **No
-  input** (armed, and no samples arriving at all — a real capture fault), **N
-  decoded**, which latches once a checksummed frame lands so the readout cannot
+  SSB is garbled, so nothing will decode however strong the signal is"*), **No input**
+  (armed, and no samples arriving at all — a real capture fault), **N decoded**,
+  which latches once a checksummed frame lands so the readout cannot
   flap back to an alarm in the gap between packets, **N failed CRC** (bursts
   heard, none passing the checksum, with the burst's peak level and headroom
   advice), **Silent** (audio flowing at zero level — normally just a closed
@@ -72,15 +72,15 @@ controls.
   quiet channel). The order is the order to work in, and it is why a disarmed
   decoder reads **Monitor off** even when the dial is also in the wrong place:
   arm Monitor and read the chip again rather than trusting the frequency because
-  the chip did not complain about it. The bottom four — **N decoded**, **N failed
-  CRC**, **Silent**, **Listening** — carry the **live input level in dBFS** in
+  the chip did not complain about it. The bottom four — **N decoded**, **N failed CRC**,
+  **Silent**, **Listening** — carry the **live input level in dBFS** in
   their hover sentence, the peak of the most recent 0.1 s drain, so once audio is
   known to be arriving "what is the app actually hearing" is a number rather than
   an inference. **Listening** goes further and gives you the targets to compare it
   against: roughly what the hiss should read with the squelch open, and the range a
   packet burst should peak into. The four above them carry no level: each has
-  already found a fault the level cannot speak to. When the verdict is a wrong dial, a **Tune to
-  144.390** button appears beside the chip.
+  already found a fault the level cannot speak to. When the verdict is a wrong dial, a **Tune to 144.390**
+  button appears beside the chip.
 - **on \<radio name\>** appears only when more than one of your radios covers the
   band. The tap follows the active radio, and wrong-radio silence is
   indistinguishable from a dead band unless the app names the rig.
@@ -89,8 +89,8 @@ controls.
   second, deliberately separate chip. The RF chain and the APRS-IS feed fail
   independently, and a green internet chip beside a silent RF chip is the whole
   diagnostic: it proves the fault is in the radio path. Click it and it opens the
-  feed's controls in place: the on/off switch, **Radius (km)**, and **Watched
-  calls** (committed on blur, not per keystroke, because each write reconnects
+  feed's controls in place: the on/off switch, **Radius (km)**, and **Watched calls**
+  (committed on blur, not per keystroke, because each write reconnects
   the feed). Server, port, traffic types and the iGate live in
   [Settings ▸ APRS](settings-reference.md#aprs), and the panel says so.
 - **Internet N** / **Internet N hidden** appears once the feed has contributed
@@ -184,8 +184,8 @@ its reason rather than failing quietly. So does a drop: what was queued and had
 not keyed yet when transmit went off, or when the dial left your privileges, is
 dropped rather than sent later, and the status line says why.
 
-**The automatic ack — the only thing here that can key with nobody asking —
-needs two independent operator acts.** You must have armed Monitor *yourself*
+**The automatic ack — the only thing here that can key with nobody asking — needs two independent operator acts.**
+You must have armed Monitor *yourself*
 (an auto-arm never counts, whatever the TX latch says), **and** TX must be on.
 That is why the Monitor button distinguishes "Monitoring (auto)" from
 "Monitoring", and why clicking it while auto-armed always *stops* rather than
@@ -282,8 +282,8 @@ thousand stations are plotted and 280,657 packets have come in over the internet
 it is evidence about this station's antenna. The decode chip says so in three words —
 **No 2 m radio** — and every row in the table says `net`.*
 
-This is the picture the section is designed to keep you from misreading. **Nothing the
-internet feed shows you says anything about your RF path.** Read the two chains separately:
+This is the picture the section is designed to keep you from misreading. **Nothing the internet feed shows you says anything about your RF path.**
+Read the two chains separately:
 
 | What you are looking at | What it proves |
 |---|---|
@@ -369,8 +369,8 @@ nothing was received off the air.*
 *The internet panel in Nexus 1.10.3 with the receive-only iGate on — click the **Internet N**
 chip to open it. The first line is the whole score: connected and verified, packets received,
 then **iGate on: 37 contributed, 12 held back (last: third-party traffic — loop guard)**. Those
-are Nexus's own counters of what it sent upstream. **No APRS-IS server confirmed receipt of
-anything**, and nothing was uploaded to make this picture — the figures are a fixture.*
+are Nexus's own counters of what it sent upstream. **No APRS-IS server confirmed receipt of anything**,
+and nothing was uploaded to make this picture — the figures are a fixture.*
 
 1. Switch **Receive-only iGate** on in
    [Settings ▸ APRS](settings-reference.md#aprs) (it sits under the

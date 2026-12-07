@@ -330,7 +330,7 @@ describe('CW F-key macros match CwCockpit.tsx', () => {
     expect(SETS.contestNoReport.macros).toHaveLength(8)
     const files = [...new Set(macroTables.map((t) => t.file))]
     expect(files, 'no CW page publishes a "Key | Label" table — this guard is checking nothing').toContain(
-      'docs/manual/CW.md',
+      'docs/guide/cw.md',
     )
     const fd = macroTables.filter((t) => t.set === SETS.fieldDay).map((t) => `${t.file} — ${t.heading}`)
     expect(fd, 'no Field Day macro table found — CW_FIELD_DAY_LAYOUT is unguarded').not.toEqual([])

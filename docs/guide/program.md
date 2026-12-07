@@ -38,7 +38,7 @@ takes the rest of the height.
 **Near** is the one place that says where to search. **My station** carries
 your grid from [Settings ▸ Station](settings-reference.md#station) and needs no
 input at all. Beside it, one box takes a grid square or a city: a locator (four
-or six characters, `EN52`) is the place as typed; anything else ("Gatlinburg
+or six characters, `DM79`) is the place as typed; anything else ("Gatlinburg
 TN") is a town, geocoded when you press **Search** or Enter — never per
 keystroke — offering up to five OpenStreetMap candidates to pick from; a single
 match is picked for you, and no match says "No places matched — try 'City,
@@ -131,21 +131,20 @@ otherwise cry wolf. A short list is not flagged; a one-sided list is.
 
 **Filters** sit at the top of the Results card, in two groups: **Bands**, one
 segmented control (All, 2m, 70cm, 1.25m, 6m, 10m — 2 m and 70 cm lit to start,
-and they multi-select), and **Show** (**FM** or **+Digital**, and **On-air
-only**). A machine on a band with no button of its own — 33 cm, say — shows
+and they multi-select), and **Show** (**FM** or **+Digital**, and **On-air only**).
+A machine on a band with no button of its own — 33 cm, say — shows
 only under All. The list's own text filter sits with the list, at its top:
 **Filter: call or MHz**, with a ✕ that clears it. It narrows the list you
 have, by callsign or town; it never searches somewhere else, and if what you
-type there looks like a place ("woodstock, il"), it offers **Search near
-"woodstock, il" instead?**, and that tap is the search: the words move to Near,
+type there looks like a place ("woodstock, il"), it offers **Search near "woodstock, il" instead?**,
+and that tap is the search: the words move to Near,
 Near looks them up, and the list is fetched around the place with the radius and
 bands you have set, the filter cleared. Words that are no place say so where the
 offer was and fetch nothing; a name that is several places waits for you to pick
 one under Near.
 The count line, in the Results header, says what the filters hide and by which,
 with one tap to undo them all: "21 of 25 shown · nearest first — 4 hidden by
-On-air only · **Show all**". Beside it, **Add all to channel list** and **Save
-all to Memories**.
+On-air only · **Show all**". Beside it, **Add all to channel list** and **Save all to Memories**.
 
 Type a **frequency** in MHz into the same box — 147.18, 147.180, 438.5125, or
 438,5125 with a decimal comma — and the list shows every machine whose output is
@@ -256,8 +255,8 @@ their rows from 1, every time, whatever the box says.
 would read 21 on screen — and would still be written as channel 1 in the
 exported file.*
 
-So if the radio already holds twenty channels you want to keep, **Start at is
-for reading, not for the file.** Import the export as it stands and CHIRP
+So if the radio already holds twenty channels you want to keep, **Start at is for reading, not for the file.**
+Import the export as it stands and CHIRP
 overwrites from slot 1. The way to keep the existing twenty is to read them
 out of the radio with CHIRP first, then paste these rows in below them — or to
 renumber the exported CSV yourself before you import it.
@@ -266,8 +265,8 @@ renumber the exported CSV yourself before you import it.
 
 ### Program the repeaters along a drive
 
-1. Press **Route to…** at the end of the Near row. Leave **From** on **My
-   station** (or give the place you leave from), and type where you are going
+1. Press **Route to…** at the end of the Near row. Leave **From** on **My station**
+   (or give the place you leave from), and type where you are going
    into the **To** box: a town (then **Search**) or a grid.
 2. Leave the **Corridor** at 25 mi, the 70 cm reach Auto uses (2 m reaches
    farther), or take 10 mi through dense country and 50 mi across empty

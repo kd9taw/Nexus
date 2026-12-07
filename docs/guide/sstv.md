@@ -123,8 +123,8 @@ above **Send** and **Stop**: a drop zone that takes a dragged file, a
 the picture already resized to the selected mode's exact pixels. The picture is
 on the left and its text rows, the ident line and any warning stand beside it;
 on a narrow window they go under the picture. On a short window the preview is
-drawn smaller, about a third of the window's height, so the gallery keeps room. **Drop a
-photo at any size** — a 4032×3024 phone picture is fine. Nexus reads the file's
+drawn smaller, about a third of the window's height, so the gallery keeps room. **Drop a photo at any size**
+— a 4032×3024 phone picture is fine. Nexus reads the file's
 rotation tag first (so a portrait phone photo is not sent sideways), crops it to
 the mode's shape from the middle, and scales it down in steps so fine detail
 softens rather than breaking up into speckle. **Drag the preview** to choose which
@@ -166,8 +166,8 @@ shape, keeping your framing.
 
 If a file cannot be sent the pane says so and keeps the picture you already had
 loaded. **iPhone HEIC photos are the common one**: Nexus has no HEVC decoder, so
-it names the format and your two fixes (Settings ▸ Camera ▸ Formats ▸ **Most
-Compatible**, or Settings ▸ Photos ▸ Transfer to Mac or PC ▸ **Automatic**). JPEG,
+it names the format and your two fixes (Settings ▸ Camera ▸ Formats ▸ **Most Compatible**,
+or Settings ▸ Photos ▸ Transfer to Mac or PC ▸ **Automatic**). JPEG,
 PNG, WebP, BMP and GIF all work; a GIF sends its first frame. A picture smaller
 than the mode is enlarged with a warning that stays on screen, not refused.
 
@@ -261,8 +261,8 @@ The status line is the diagnosis, in order of what to do about it:
    **My picture already shows my callsign**.
 5. Press **Send**. Nexus switches the app to Phone so the image rides the phone
    segment — without moving your dial — then hands the encoded transmission to
-   the gated transmit path. A refusal is a toast that names the reason: **no
-   callsign set**, TX off, outside your license privileges, the transmitter
+   the gated transmit path. A refusal is a toast that names the reason: **no callsign set**,
+   TX off, outside your license privileges, the transmitter
    already busy with the voice keyer or mic PTT, or a mode whose key-down would
    out-run your Tx Watchdog.
 6. Watch the progress bar count down. **Stop** aborts the image, drops the queued
@@ -330,8 +330,8 @@ picture.
 
 ## Your callsign goes out in the picture
 
-Every picture you transmit carries your call, and **Send is refused if you have
-not set a callsign** in [Settings ▸ Station](settings-reference.md) — with no
+Every picture you transmit carries your call, and **Send is refused if you have not set a callsign**
+in [Settings ▸ Station](settings-reference.md) — with no
 callsign the station has no identity to put anywhere, and that refusal has no
 exception.
 
@@ -345,13 +345,13 @@ names the one in force:
 | **`<call>` — you've said it's already in the picture** | you tick **My picture already shows my callsign** under the preview | nothing is drawn; you have told Nexus the artwork carries the call |
 
 The tick is for a pre-made QSO card that already shows your call, where a plate
-would cover the artwork to repeat what it says. **It clears every time you load a
-new image**, on purpose: it is a statement about one picture, and Nexus cannot
+would cover the artwork to repeat what it says. **It clears every time you load a new image**,
+on purpose: it is a statement about one picture, and Nexus cannot
 read your artwork to check the next one. Delete the text that carried your call
 and the plate comes back on the same redraw.
 
-**This is how the station is identified, and before this build there was no
-identification at all.** An SSTV over is one continuous key-down of up to about
+**This is how the station is identified, and before this build there was no identification at all.**
+An SSTV over is one continuous key-down of up to about
 five minutes carrying nothing but picture: no callsign was drawn into the image, no
 CW ident was sent after it, and the FSK ID that some stations append is something
 Nexus *reads*, not something it has ever transmitted. §97.119(b)(4) allows the call
@@ -402,8 +402,8 @@ measured at all. Both of those paths hand the identification back to you:
   Robot 24 / 36 / 72, and PD-50 / 90 / 120 / 160 / 180 / 240 / 290, for both
   receive and transmit. A header in any other mode is counted, named by its VIS
   code on screen, and discarded.
-- **Only PD-120, PD-180 and Robot 36 are validated against real off-air
-  recordings** (ARISS captures). The Scottie and Martin families are validated by
+- **Only PD-120, PD-180 and Robot 36 are validated against real off-air recordings**
+  (ARISS captures). The Scottie and Martin families are validated by
   encoding and decoding synthetic images round-trip, because no reference
   recordings were available.
 - **The live picture is a preview, not the decode.** What you watch on screen is

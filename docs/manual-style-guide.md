@@ -190,9 +190,11 @@ to do.
 
 ### Privacy
 
-These are captures of a real station. Before an image is committed:
+No real station or location appears in a picture. The operator's own station in
+every capture is **Q0ABC** in **DM79**, set once in `ui/probe/manual-station.mjs`
+(the website's pictures use the same), and the example calls in prose follow it.
+Before an image is committed:
 
-- The callsign **KD9TAW** is a public amateur identity and is fine anywhere.
 - A **personal name, email address, street address or private account
   identifier** must never appear. Re-crop to exclude it; if that is impossible,
   do not use the capture.

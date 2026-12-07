@@ -46,8 +46,8 @@ If you would rather verify the download first, the release page publishes a
 
 ## 2. The setup wizard (~5 min)
 
-On first launch Nexus opens **Set up Nexus**, a wizard of seven steps: **About you → Look and
-feel → Your station → Your rig → Your log → Layout → Finish**. Every step can be skipped —
+On first launch Nexus opens **Set up Nexus**, a wizard of seven steps: **About you → Look and feel → Your station → Your rig → Your log → Layout → Finish**.
+Every step can be skipped —
 *I'll set it up myself* closes it wherever you are — and everything it sets can be changed
 later in Settings. Nexus starts with transmit off, and nothing in the wizard keys your radio.
 
@@ -91,7 +91,7 @@ contrast, motion — are in
 Enter your **callsign** and **grid square**. The grid is the anchor for
 everything location-based: the propagation map, satellite passes, DXpedition
 windows, and the range rings all compute from it. Give it **all six** characters,
-which is what the app asks for under the box: four (`EN52`) only pins you to the
+which is what the app asks for under the box: four (`DM79`) only pins you to the
 middle of a ~100-mile square, and that centre is where every distance and bearing
 is then measured from.
 
@@ -193,8 +193,8 @@ ticked: **Show me Getting started** and **Walk me through my first FT8 contact**
 lines after Finish; it changes nothing and sends nothing). Both stay under **Help** afterwards.
 
 Click **Finish**, and Nexus drops you onto the FT screen. A new install is then shown one more
-screen, once: the Open Spotting Network, with one box, **Take part in the Open Spotting
-Network**, unticked. Left unticked, nothing is turned on and nothing is sent.
+screen, once: the Open Spotting Network, with one box, **Take part in the Open Spotting Network**,
+unticked. Left unticked, nothing is turned on and nothing is sent.
 [Operate](https://github.com/kd9taw/Nexus/blob/main/docs/guide/operate-digital.md#working-with-the-rest-of-the-shack) says what taking part
 sends.
 
@@ -227,8 +227,8 @@ with Stop TX under it, your panels in the middle, the dock at the foot. The thin
   **right-click** (or **Shift**-click) moves the red **TX** cursor, and
   **Ctrl**-click moves both at once — the same legend the pane header prints. The
   [Operate chapter](https://github.com/kd9taw/Nexus/blob/main/docs/guide/operate-digital.md#the-tour) shows it.
-- **The transmit strip**, under the waterfall, holds **TX On/Off · Tune · ATU · Stop TX ·
-  Hold Tx**, then **Call CQ** and **S&P**. It is the same strip on every operating screen, and
+- **The transmit strip**, under the waterfall, holds **TX On/Off · Tune · ATU · Stop TX · Hold Tx**,
+  then **Call CQ** and **S&P**. It is the same strip on every operating screen, and
   no board or panel choice moves or hides it. Nexus never transmits on its own; TX is always
   something you switch on.
 - **Band Activity** is the decode list. Every row carries the country
@@ -284,10 +284,10 @@ how an operator ends up believing their log says something it does not. They
 happen at different moments, and each moves a different number:
 
 1. **A decode** — you heard a station. Nexus prints it in the roster and, if
-   PSK Reporter is on, sends it up as a **reception report**: "KD9TAW heard
+   PSK Reporter is on, sends it up as a **reception report**: "Q0ABC heard
    W1AW on 20 m at −14 dB". Reports go up every few minutes for **everything**
-   you decode, whether or not you ever call. **A reception report is not a
-   contact.** It changes nothing in your log — it is a note to the world that
+   you decode, whether or not you ever call. **A reception report is not a contact.**
+   It changes nothing in your log — it is a note to the world that
    your receiver was working, and it is what puts you on other people's maps.
    The reverse direction is the same: a station's spot on PSK Reporter means
    somebody *heard* them, not that anybody worked them.
@@ -306,9 +306,8 @@ happen at different moments, and each moves a different number:
    yours to hurry; it can take a day or a decade, and some contacts are never
    confirmed at all.
 
-The short version: **decodes and reports are about your antenna, contacts are
-about your log, uploads are about your side of the paperwork, and confirmations
-are about theirs.** [Logbook & QSL](https://github.com/kd9taw/Nexus/blob/main/docs/guide/logbook-qsl.md) covers uploads and
+The short version: **decodes and reports are about your antenna, contacts are about your log, uploads are about your side of the paperwork, and confirmations are about theirs.**
+[Logbook & QSL](https://github.com/kd9taw/Nexus/blob/main/docs/guide/logbook-qsl.md) covers uploads and
 confirmations properly.
 
 With a callsign and grid set, the **Needed board** begins ranking every station on

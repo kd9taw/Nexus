@@ -18,8 +18,8 @@ In FreeDV's rig control settings:
 - **Address:** the one shown in Nexus under **Settings ▸ Radio ▸ Transmit limits & sharing**
   (`127.0.0.1:4532` unless you changed the sharing port). Leave FreeDV's serial port blank.
 - **PTT: via CAT (Hamlib).** Then FreeDV's key goes through Nexus, and every Nexus transmit guard
-  still applies: Enable TX, your licence class and Stop. Nexus's **Other programs may key
-  transmit** switch (same section, on by default) must stay on.
+  still applies: Enable TX, your licence class and Stop. Nexus's **Other programs may key transmit**
+  switch (same section, on by default) must stay on.
 
 **Do not use VOX or a serial PTT line (RTS/DTR) for FreeDV.** Both key the radio behind Nexus's
 back, so none of Nexus's guards can stop them, and a serial PTT line fights Nexus for the COM port.
@@ -46,8 +46,8 @@ Nexus's Phone section commands LSB below 10 MHz on 60 m too. On 60 m, set USB on
 
 ## 3. Hearing only FreeDV
 
-Turn off Nexus's own receive audio while you run FreeDV (**Settings ▸ Radio ▸ Receive audio on
-this computer ▸ Play receive audio here**), so you hear FreeDV's decoded speech and not the modem
+Turn off Nexus's own receive audio while you run FreeDV (**Settings ▸ Radio ▸ Receive audio on this computer ▸ Play receive audio here**),
+so you hear FreeDV's decoded speech and not the modem
 signal underneath it.
 
 ## 4. Sound devices, by computer
@@ -89,8 +89,8 @@ What happens when you press **Log QSO** in FreeDV:
 - Contacts from FreeDV count for the Needed board's **New mode** as FreeDV, a mode of its own: a
   FreeDV station is a new mode for a country until you log a FreeDV contact with it.
 
-The switch, the port and the listener's state are under **Settings ▸ Radio ▸ Transmit limits &
-sharing ▸ Accept contacts other programs log**. The port is bound to this computer only, unless
+The switch, the port and the listener's state are under **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Accept contacts other programs log**.
+The port is bound to this computer only, unless
 you turn on **Accept from devices on my network** there. If another program already holds the
 port, the address there is replaced by the reason; pick another port in Nexus and the same one in
 FreeDV.

@@ -45,9 +45,9 @@ a time and then all at once, and look for the stop controls by name.
    button.
 3. **Press `TX Off`, in RTTY, PSK, JTTY, SSTV and APRS.** The strip's first button reads
    **TX On** while transmit is on; pressing it cuts what is on the air, drops what is queued,
-   and leaves transmit off so nothing can start again. **In FT, Tempo and JS8 it is not a
-   stop:** the message already going out finishes, and only the next one is held. Use **Stop
-   TX** there. In Phone and CW, at the station, the same place shows **TX On** or **TX Off**
+   and leaves transmit off so nothing can start again. **In FT, Tempo and JS8 it is not a stop:**
+   the message already going out finishes, and only the next one is held. Use **Stop TX**
+   there. In Phone and CW, at the station, the same place shows **TX On** or **TX Off**
    as a readout, not a button.
 4. **If a tune carrier is up, press `Tune` again.** Tune is a switch: the button stays lit
    while the carrier is up, and the second press drops it. It also stops by itself when the
@@ -180,8 +180,8 @@ appears.
    problem, not a decoder problem. Go to step 2. A lively waterfall with no text
    means the decoder is not armed or is looking in the wrong place — go to step 4.
 2. **Check the input device.**
-   [Settings ▸ Radio ▸ Audio](settings-reference.md#audio) ▸ **Input Device
-   (RX)**. The **Live input spectrum** on that page shows what the selected
+   [Settings ▸ Radio ▸ Audio](settings-reference.md#audio) ▸ **Input Device (RX)**.
+   The **Live input spectrum** on that page shows what the selected
    device hears; if it is flat there too, the device is wrong. **Refresh**
    re-scans, which matters after plugging a USB interface in.
 3. **Check the level.** **RX Level** on the same page should read around 30 dB.
@@ -384,8 +384,8 @@ time settings. See
 - **Nexus cannot release a PTT it does not hold.** A stuck foot switch, a mic
   button or a CAT-broker client holding PTT is outside the app, and only the
   radio ends it.
-- **A refusal message is the app's own reasoning, not a measurement of the
-  air.** "TX locked" means the software gate said no; it does not prove the rig
+- **A refusal message is the app's own reasoning, not a measurement of the air.**
+  "TX locked" means the software gate said no; it does not prove the rig
   did or did not emit.
 - **Nothing here has been verified against every rig.** The CAT, PTT and amplifier
   paths differ per model, and several are documented as not verified on hardware.

@@ -41,8 +41,8 @@ Work down this list:
 
 1. **Check your antivirus quarantine.** The installers are unsigned (see SmartScreen,
    above), and some scanners react to that by silently deleting parts of Nexus *after* a
-   successful install. Open **Windows Security ▸ Virus & threat protection ▸ Protection
-   history** — third-party scanners have their own equivalent — and look for a Nexus entry.
+   successful install. Open **Windows Security ▸ Virus & threat protection ▸ Protection history**
+   — third-party scanners have their own equivalent — and look for a Nexus entry.
    **Restore** it, then add an **exclusion** for the install folder
    (`%LOCALAPPDATA%\Nexus`) so it does not happen again on the next update.
 
@@ -71,8 +71,8 @@ Nexus keeps a plain-text record of what it did, in its data folder:
 | **macOS and Linux** | `~/.local/share/Nexus/nexus-diag.log` (or `$XDG_DATA_HOME/Nexus/`) |
 
 It sits beside `ALL.TXT` and the crash report `nexus-crash.txt`, so there is one folder to
-look in. If Nexus does start, **Settings ▸ Services ▸ Write ALL.TXT decode log ▸
-Reveal in folder** opens that folder for you.
+look in. If Nexus does start, **Settings ▸ Services ▸ Write ALL.TXT decode log ▸ Reveal in folder**
+opens that folder for you.
 
 It holds timestamped, human-readable lines for the startup steps, the CAT and audio device
 open and any failure, updater checks, panics, and webview failures — not routine decoding
@@ -99,8 +99,8 @@ Three things worth knowing:
 
 ### More detail in the log, and the `--debug` that does not exist
 
-When we ask you to "turn logging up", this is the switch: **Settings ▸ Services ▸
-Integrations & Feeds ▸ Local APIs & Loggers ▸ "Extra detail in the diagnostic log"**. It sits
+When we ask you to "turn logging up", this is the switch: **Settings ▸ Services ▸ Integrations & Feeds ▸ Local APIs & Loggers ▸ "Extra detail in the diagnostic log"**.
+It sits
 below the ALL.TXT row and below the diagnostic-log entry itself, a fair way down that page. It
 takes effect immediately — no restart — and it adds each transmission, the per-period decode
 counts and the CAT traffic. The log records at the top when it was on.
@@ -308,8 +308,8 @@ top-bar clock-offset indicator should read close to zero.
 
 - **Windows:** Settings ▸ Time & Language ▸ Date & time ▸ **Sync now**, or run
   `w32tm /resync` from an elevated prompt.
-- **macOS:** System Settings ▸ General ▸ Date & Time ▸ **Set time and date
-  automatically**, or run `sudo sntp -sS time.apple.com` in Terminal.
+- **macOS:** System Settings ▸ General ▸ Date & Time ▸ **Set time and date automatically**,
+  or run `sudo sntp -sS time.apple.com` in Terminal.
 - **Off-grid, no internet:** use a GPS or a local NTP source.
 
 Nexus measures the NTP offset and steers its own TX/RX slot grid to compensate,
@@ -450,8 +450,8 @@ them before assuming something's broken:
 ## Where the Connections log lives
 
 Connector activity — every LoTW/QRZ/ClubLog/eQSL/HRDLog push and its result — is
-recorded in the **Connections log** at **Settings ▸ Services ▸
-Connections** (the last 200 events). When an upload "isn't working," this log
+recorded in the **Connections log** at **Settings ▸ Services ▸ Connections**
+(the last 200 events). When an upload "isn't working," this log
 shows the actual server response, which is what separates a credential problem
 from a service outage or a changed web page. Check it before assuming the worst.
 
@@ -536,8 +536,8 @@ are matched automatically.
 
 Nexus starts rigctld itself and holds the COM port. To share the radio with WSJT-X or N1MM+:
 
-1. Turn on **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other
-   programs** (off by default, port `4532` by default).
+1. Turn on **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**
+   (off by default, port `4532` by default).
 2. Point WSJT-X at `localhost:4532` as a NET rigctl rig (Hamlib model 2). The broker handles
    `f/F`, `m/M`, `t/T`, `v/V`, `s`, `\dump_state`, `\chk_vfo`, `\get_powerstat`.
 3. Hamlib commands beyond that subset return `RPRT -11` (not implemented).

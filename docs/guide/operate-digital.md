@@ -302,8 +302,8 @@ end) is not implemented.
 
 ## Working with the rest of the shack
 
-Nexus speaks WSJT-X's UDP protocol byte-for-byte, so **GridTracker, JTAlert, and
-your logger see Nexus as WSJT-X** once you turn on **WSJT-X UDP API** in
+Nexus speaks WSJT-X's UDP protocol byte-for-byte, so **GridTracker, JTAlert, and your logger see Nexus as WSJT-X**
+once you turn on **WSJT-X UDP API** in
 [Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds).
 It is off by default; its address already matches WSJT-X's default, so nothing
 else needs setting. Outbound Heartbeat / Status / Decode /
@@ -411,14 +411,14 @@ On top of the waveform:
 
 ### Honest status of TempoFast/TempoDeep
 
-Two questions live here and they have different answers. **Do the tiers work on
-the air? Yes** — the first over-the-air TempoFast decode was on 2026-07-21 and the
+Two questions live here and they have different answers. **Do the tiers work on the air? Yes**
+— the first over-the-air TempoFast decode was on 2026-07-21 and the
 first two-station Tempo QSO (KD9TAW and N9UM, 6 m) completed on 2026-07-26, which
-retires the question every new waveform faces. **Did the threshold numbers come
-from the air? No.** Every TempoFast and TempoDeep performance figure above is a
+retires the question every new waveform faces. **Did the threshold numbers come from the air? No.**
+Every TempoFast and TempoDeep performance figure above is a
 **bench number** from AWGN and fading sweeps, and it is labelled that way for that
-reason. **TempoFast does not beat FT8 on raw sensitivity — it trades roughly 6 dB
-of raw single-shot sensitivity for a nearly 4× faster cycle plus HARQ.** What is
+reason. **TempoFast does not beat FT8 on raw sensitivity — it trades roughly 6 dB of raw single-shot sensitivity for a nearly 4× faster cycle plus HARQ.**
+What is
 still owed is decode rate against signal level on real paths, and an on-air report
 is the single most useful thing you can send. The FT8/FT4 tier carries the
 daily-driver load meanwhile.

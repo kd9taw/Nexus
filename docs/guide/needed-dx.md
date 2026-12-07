@@ -75,7 +75,7 @@ it says the source is off, phone needs cannot appear at all.
 **The evidence line is what makes it trustworthy.** Every row shows *why* it
 believes the station is reachable from your QTH:
 
-- *"heard by K9LC (EN52, 26 km) + N9CO (62 km), 4 min ago"* — near receivers on
+- *"heard by K9LC (DM79, 26 km) + N9CO (62 km), 4 min ago"* — near receivers on
   PSK Reporter heard them,
 - *"decoded by YOUR radio on this band"* — you heard them yourself,
 - *"spotted by 2 near skimmers"* — nearby RBN skimmers spotted them.
@@ -148,8 +148,8 @@ path is genuinely plausible for you:
 - **VHF needs require at least two distinct near receivers** *and* a far
   transmitter, so a single superstation can never light up 6 m for you.
 - **Cluster spots on VHF need two near spotters.**
-- The **"getting out" inference** (your signal is reaching region X) is **disabled
-  on VHF entirely**, where Es-patch disjointness makes it invalid.
+- The **"getting out" inference** (your signal is reaching region X) is **disabled on VHF entirely**,
+  where Es-patch disjointness makes it invalid.
 
 If a row is on the board, the receipts are on the row. If the evidence looks thin,
 it's telling you the truth about a marginal path.
@@ -163,8 +163,8 @@ it's telling you the truth about a marginal path.
    log strip. A POTA or SOTA row prefills the park too, without setting a hunt,
    so **Clear** on the log strip leaves nothing behind (see
    [Hunt an activator](contesting-pota.md#hunt-an-activator)).
-2. If the DX is running split, Nexus reads it: it **parses pileup split offsets
-   from cluster comments** (`UP 2`, `DN 1.5`, `QSX 7.205`) and pre-sets rig split
+2. If the DX is running split, Nexus reads it: it **parses pileup split offsets from cluster comments**
+   (`UP 2`, `DN 1.5`, `QSX 7.205`) and pre-sets rig split
    so your transmit lands where the DX is listening.
 
 That's the same atomic "work it" path as double-clicking a spot on the
@@ -210,8 +210,8 @@ the Needed screen itself is.
 
 ### Pop it out to a second monitor
 
-The board tears off into its own OS window. A header checkbox, **"open at
-launch,"** controls whether that detached window force-opens on every start —
+The board tears off into its own OS window. A header checkbox, **"open at launch,"**
+controls whether that detached window force-opens on every start —
 untick it and it stays where you left it (the setting persists).
 
 ![The Needed board in its own window, with its filter row open and its own sort and open-at-launch controls.](../img/manual/needed-detached.webp)

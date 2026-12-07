@@ -2,8 +2,8 @@
 
 A **board** is the arrangement of panels on a screen: which panels are on it, where each stands
 and how much room it gets. Every operating screen (FT8/FT4, Tempo, Phone, CW, RTTY, PSK, JTTY,
-SSTV, APRS, JS8) and Satellites has a board, and Conditions and the side panel show **free
-boards**. Nexus ships a factory board for each screen. You can copy one and make it yours, or
+SSTV, APRS, JS8) and Satellites has a board, and Conditions and the side panel show **free boards**.
+Nexus ships a factory board for each screen. You can copy one and make it yours, or
 start from a blank one.
 
 **Transmit controls are never on a board.** PTT, Send, Stop TX, Tune, the Tx1 to Tx6 messages
@@ -147,8 +147,8 @@ area above the strip is.
 
 ### A panel's buttons: ⚙, ⋯ and ✕
 
-- **⚙**, where a panel has one, holds that panel's own options. Band Activity offers **Form:
-  full** and **Form: compact**, for example.
+- **⚙**, where a panel has one, holds that panel's own options. Band Activity offers **Form: full**
+  and **Form: compact**, for example.
 - **⋯** lists everything a drag can do, for the keyboard, a high zoom or an unsteady hand:
   **Move…** (pick the panel up and choose a place with the arrow keys), **Swap with ▸** (the
   other panels, by name), **Size…** and **Remove**.
@@ -181,8 +181,8 @@ differently on a small window and a large one. Adding and removing a panel apply
 **Use at every size** copies the arrangement on screen to all sizes.
 
 When the window is too narrow for a board's columns (at a high zoom, say), Nexus draws the board
-with its columns merged. The edit bar then says **This window is showing a narrower
-arrangement** and offers **Arrange for this size**: what is on screen becomes this window size's
+with its columns merged. The edit bar then says **This window is showing a narrower arrangement**
+and offers **Arrange for this size**: what is on screen becomes this window size's
 own arrangement, and every handle then works on what you see. Your wider arrangement is kept
 for wider windows.
 
@@ -231,8 +231,7 @@ This is off in four cases:
 - **Above the transmit strip.** The radio line, the waterfall and the scope are arranged only in
   Arrange, so that Stop TX never moves under your hand.
 - **While transmitting, while TX is on, or while a contest holds the boards.** A drag under way
-  ends the moment any of them begins. With TX on, a line says **TX is on: panels move when you
-  turn TX off**.
+  ends the moment any of them begins. With TX on, a line says **TX is on: panels move when you turn TX off**.
 - **While a panel with nothing to show has given its room away.** An empty Callsign card, for
   example, hands its place to its neighbours until there is a callsign to show; while it does,
   use Arrange.
@@ -249,8 +248,8 @@ panel's own title bar does the same as unticking it.
 ![The Panels menu open on the FT screen's Roster board: tick boxes for Dashboard rail, Waterfall, RF scope, Call Roster, Band Activity, Rx Frequency, Needed on this band, Stations, Callsign card, Stats, Recent contacts, TX Meters with the note readings appear on transmit, and TX Meters large; then Undo last change and Reset layout.](../img/manual/boards-panels-menu.webp)
 *⊞ Panels on the FT screen's Roster board in Nexus 1.26.0-beta.7.*
 
-- A line under an entry says why a ticked panel may have nothing on screen right now (**TX
-  Meters**: readings appear on transmit).
+- A line under an entry says why a ticked panel may have nothing on screen right now (**TX Meters**:
+  readings appear on transmit).
 - **Undo last change** puts the layout back as it was before the last tick. **Reset layout**
   shows the stock set of panels again.
 - When you have hidden panels, the button counts them: **⊞ Panels · 2 hidden**.
@@ -273,8 +272,8 @@ it and how big it was; if that monitor is not connected next time, it opens on o
 
 ## Tags and the offer
 
-**Boards ▾ ▸ Tags…** lets you say what a board of your own is for: **Contest**, **POTA/SOTA
-activation**, **Satellite pass**, **DX chase**, **Field Day**. Up to four. The tags are shown
+**Boards ▾ ▸ Tags…** lets you say what a board of your own is for: **Contest**, **POTA/SOTA activation**,
+**Satellite pass**, **DX chase**, **Field Day**. Up to four. The tags are shown
 beside the board in the Boards list.
 
 When a tagged activity starts, and a board of the screen you are on carries its tag, the second
@@ -299,8 +298,8 @@ window position.
 
 **Boards ▾ ▸ Import a board…** opens a file and shows what it is before anything is added: which
 Nexus saved it, which screen it is for, the panels on it, **every panel left out and why**,
-anything that was moved or adjusted, and its tags, which you can change. Then **Add to my
-boards** or **Add and switch to it**.
+anything that was moved or adjusted, and its tags, which you can change. Then **Add to my boards**
+or **Add and switch to it**.
 
 - A board made for another screen is added to that screen's boards and is not shown on the
   screen you opened it from.

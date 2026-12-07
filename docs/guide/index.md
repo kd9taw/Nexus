@@ -43,8 +43,8 @@ What the app needs from you before it can do anything:
 - **A sound card the radio is connected to**, for any mode that decodes or
   transmits audio — [Settings ▸ Radio ▸ Audio](settings-reference.md#audio).
 
-On first launch **Set up Nexus** walks those in seven steps: **About you**, **Look and
-feel**, **Your station**, **Your rig**, **Your log**, **Layout** and **Finish**. Nexus starts
+On first launch **Set up Nexus** walks those in seven steps: **About you**, **Look and feel**,
+**Your station**, **Your rig**, **Your log**, **Layout** and **Finish**. Nexus starts
 with transmit off, and nothing in the wizard keys your radio.
 
 - **About you** asks how much you have done: **New to the hobby**, **New to digital** or
@@ -340,8 +340,8 @@ the middle of a contact. With Alt, Ctrl or Cmd held a key is left to the system.
 ## Windows you can tear off
 
 Fifteen panels open in their own OS window for a multi-monitor shack. The
-control sits on the panel's own header — **⧉ Pop out** in most places, **↗ Pop
-out** on Memories, **⧉ Pop out board** on the club band board, and a bare **⧉**
+control sits on the panel's own header — **⧉ Pop out** in most places, **↗ Pop out**
+on Memories, **⧉ Pop out board** on the club band board, and a bare **⧉**
 on Operate and Satellites. Where a panel has no such control, it does not
 detach, and **most sections do not**: there is no pop-out for the logbook,
 awards, stats, Repeaters, Settings, chat, or the Phone, CW, RTTY, PSK,

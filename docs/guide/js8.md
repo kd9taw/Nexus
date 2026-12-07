@@ -21,8 +21,8 @@ three automatic-reply switches, the idle watchdog and your INFO/STATUS/group tex
 
 ## The tour
 
-**The header.** A **JS8** badge, then the five speed chips — **Slow · Normal · Fast ·
-JS8 40 · JS8 60** (30 / 15 / 10 / 6 / 4 second periods), named as JS8Call 3.0 names them:
+**The header.** A **JS8** badge, then the five speed chips — **Slow · Normal · Fast · JS8 40 · JS8 60**
+(30 / 15 / 10 / 6 / 4 second periods), named as JS8Call 3.0 names them:
 JS8 40 is the speed called Turbo before 3.0, and the chip's tooltip says so; JS8 60 is 3.0's
 newest speed (its tooltip calls it Ultra, its name in JS8Call's code). The lit one is the speed
 *you* transmit at and the period the TX clock follows. Beside them an **RX ▼ n/5** plate says
@@ -47,19 +47,19 @@ each row has a **⋯** of its own (a right-click on the row opens it too).
   that opens it. **⋯** ▸ **Clear** empties it and the compose box with it, as JS8Call's does;
   **Clear all lists…** empties the three lists and the compose box after asking. The text and the
   command go, the call in **To** stays; while a message of the compose box is going out, the box
-  keeps what is still to go and the message goes on. Settings ▸ JS8 ▸ **Reset Band
-  activity, the call list and the RX pane at startup** (off, as in JS8Call) starts each run of
+  keeps what is still to go and the message goes on. Settings ▸ JS8 ▸ **Reset Band activity, the call list and the RX pane at startup**
+  (off, as in JS8Call) starts each run of
   Nexus with the three lists empty, as **Clear all lists…** leaves them.
 - **Band activity** — one row per audio offset holding every frame heard there (the last ten),
   joined, with ♢ after each message. Columns: offset, age, SNR, and from **⋯ ▸ Show columns**
   time delta and speed too, as JS8Call's; **⋯ ▸ Show columns ▸ Minimal column labels** (off, one
   switch for both lists, as JS8Call's) shortens the headings to JS8Call's (Off, SN, TD, Sp, Call,
-  Dist) and drops Hz and ms from the cells; **⋯ ▸ Sort by** offers JS8Call's orders; **⋯ ▸ Show
-  band heartbeats and ACKs** (on) hides heartbeats and their acknowledgements. CQ rows are
+  Dist) and drops Hz and ms from the cells; **⋯ ▸ Sort by** offers JS8Call's orders; **⋯ ▸ Show band heartbeats and ACKs**
+  (on) hides heartbeats and their acknowledgements. CQ rows are
   tinted green, traffic to you carries a bar, and the two highlight lists in Settings tint their
   words. Double-click a row to move RX there. A row's **⋯**: **Jump to … Hz** (both your RX and
-  TX offsets, as JS8Call's one offset; while a message is queued or going out, only with **Allow
-  TX offset changes while sending** on, as in JS8Call), **Centre filter at … Hz** (while the
+  TX offsets, as JS8Call's one offset; while a message is queued or going out, only with **Allow TX offset changes while sending**
+  on, as in JS8Call), **Centre filter at … Hz** (while the
   decode filter is on), **Jump to … speed**, **Remove activity**.
 - **Stations** — JS8Call's call list: `@ALLCALL` and your groups on top, then everyone heard,
   sorted by callsign (or any of JS8Call's orders from **⋯ ▸ Sort by**), a station with a
@@ -69,12 +69,12 @@ each row has a **⋯** of its own (a right-click on the row opens it too).
   hearing you (it sent something to your call), **☎** called CQ in the last five minutes,
   **⚟** heard only through a relay. Columns as JS8Call's: callsign, age, SNR, offset, worked
   before ✓, logged name and comment, and from **⋯ ▸ Show columns** time delta, speed, grid,
-  distance and azimuth. Click a callsign to address it; the five quick buttons send **SNR? ·
-  GRID? · INFO? · HEARING? · QUERY MSGS** to that station, which answers by itself if its
+  distance and azimuth. Click a callsign to address it; the five quick buttons send **SNR? · GRID? · INFO? · HEARING? · QUERY MSGS**
+  to that station, which answers by itself if its
   auto-reply is on; **HB** and **✉ n** chips show a heartbeat and messages you hold for it. A
   row's **⋯**: jump to its offset or speed (and, while the decode filter is on, centre the filter
-  there), **Show message inbox**, **Pin to the top**, **Add new
-  station or group…** (a call, or a `@GROUP` to join), **Remove this station** (until it is
+  there), **Show message inbox**, **Pin to the top**, **Add new station or group…**
+  (a call, or a `@GROUP` to join), **Remove this station** (until it is
   heard again) or **Remove this group** (leaves it; on `@ALLCALL` it turns on Settings' *Do not
   take part in @ALLCALL* and the row goes, and adding `@ALLCALL` turns it off and
   brings the row back, as in JS8Call), **Block this station** (Settings' RX block list).
@@ -183,15 +183,15 @@ The compose box works as JS8Call 3.0's does. Its switches and texts are in
 - **Saved messages.** The **Saved** menu lists the messages you keep (`TNX 73 GL` to start
   with). Pick one to put it in the compose box and send the box, to the **To** box call or to
   everyone. **Save current message**
-  adds what is in the compose box, **Edit saved messages…** opens Settings, and **Restore
-  previous message** puts the last message you sent back in the box.
+  adds what is in the compose box, **Edit saved messages…** opens Settings, and **Restore previous message**
+  puts the last message you sent back in the box.
 - **Macros.** A saved message, the CQ and reply messages, INFO and STATUS may carry JS8Call's
   macros, replaced when the message is used: `<MYCALL>`, `<MYGRID4>`, `<MYGRID12>`, `<MYINFO>`,
   `<MYCQ>`, `<MYHB>`, `<MYREPLY>`, `<MYSTATUS>`, `<MYVERSION>`, `<MYIDLE>`, and for the call in
   the **To** box once it has been heard, `<CALL>`, `<SNR>` and `<TDELTA>`. A macro typed into
   the compose box is replaced when you press **Send**.
-- **Fill only.** Turn off **Send CQ, REPLY, SNR, INFO, STATUS, saved messages and a station's
-  asks at once** (JS8Call's "Immediately transmit…") and those buttons, and the quick asks on a
+- **Fill only.** Turn off **Send CQ, REPLY, SNR, INFO, STATUS, saved messages and a station's asks at once**
+  (JS8Call's "Immediately transmit…") and those buttons, and the quick asks on a
   station row, put their message in the compose box instead; **Send** sends it. The repeating
   CQ always sends.
 
@@ -354,8 +354,8 @@ at once on **Stop TX** or **TX Off**.
 
 **Moving the TX offset while sending.** While a message is waiting to go or going out, the TX
 offset stays where it is, as in JS8Call: a right-click on the waterfall is refused and the screen
-says why, and a list row's **Jump to … Hz** is greyed out. Turn on **Allow TX offset changes while
-sending** and the move (or the jump) is taken at once, as in
+says why, and a list row's **Jump to … Hz** is greyed out. Turn on **Allow TX offset changes while sending**
+and the move (or the jump) is taken at once, as in
 JS8Call: the frame on the air moves to the new offset a tenth of a second later, from where it has
 got to (receivers lose that frame, as they lose JS8Call's), and the frames still to go are sent
 there. At Slow, a move in the first few seconds of a frame lands near its end instead: the sound
@@ -387,8 +387,8 @@ and a real callsign set, JS8 spots the way JS8Call's SPOT button does:
 A contest that allows spots only over RF (Winter Field Day) stops all of it while it runs, as it
 stops the PSK Reporter uploads.
 
-**Relay APRS-IS messages to heard stations** (JS8Call 3.0; off by default) **transmits with
-nobody at the radio.** While it is on and JS8 is open, Nexus listens to APRS-IS for messages; one
+**Relay APRS-IS messages to heard stations** (JS8Call 3.0; off by default) **transmits with nobody at the radio.**
+While it is on and JS8 is open, Nexus listens to APRS-IS for messages; one
 addressed to a station you have heard on JS8 is acknowledged on APRS-IS in that station's name and
 keyed to it as `@APRSIS MSG TO:<call> <text> DE <sender>`. It goes out only while TX is on, one
 message at a time, ahead of any automatic reply waiting, and through every transmit guard: the TX
@@ -410,8 +410,8 @@ JS8Call's ports: 2442 for TCP, 2242 for UDP.
   when the transmitter keys (a tune carrier too, as in JS8Call) and the tones of each frame it
   sends, a band change, and each JS8 contact you log. The messages
   are JS8Call's own, so a program reads them as it reads JS8Call's.
-- **What a program can ask for**, once you turn on **Accept TCP requests** or **Accept UDP
-  requests** for its side (both off until you do, as in JS8Call): the callsign, grid, INFO and
+- **What a program can ask for**, once you turn on **Accept TCP requests** or **Accept UDP requests**
+  for its side (both off until you do, as in JS8Call): the callsign, grid, INFO and
   STATUS, the stations heard, the band activity, the free offsets, the decode filter, the
   switches (heartbeat networking among them), the call in your **To** box, the inbox, the dial and
   offset, the speed, whether the transmitter is keyed, the message going out, how many messages

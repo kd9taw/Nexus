@@ -26,8 +26,8 @@ The tabs, in the order they appear:
 The panel header carries the **build stamp** (confirm a fresh install actually
 took), a **Check for updates** button and a **Licenses** button (the license
 texts of the packages built into the interface and of the Rust crates the app
-is built from), all at the right-hand end of the same row as the search box (**Find a
-setting…**, Ctrl+K).
+is built from), all at the right-hand end of the same row as the search box (**Find a setting…**,
+Ctrl+K).
 
 ![The left side of Settings on the Station tab: the tab list in its four groups, the tab's section list, and the first Operator & Radio card.](../img/manual/settings-tabs.webp)
 
@@ -142,8 +142,8 @@ compare the account ID on both screens and choose **Approve this account pairing
 that starts the account's 14-day trial, turns Remote on, and approves the browser you
 paired from. A browser streaming this station uses Nexus as you would here, transmit
 included, with this approval alone. Any other browser asks with the Remote site's **Stream**
-button, and Nexus asks you wherever you are in it: **Let Chrome on Windows stream this
-station?**, with the browser's key. Approve it only if the key matches the one the browser
+button, and Nexus asks you wherever you are in it: **Let Chrome on Windows stream this station?**,
+with the browser's key. Approve it only if the key matches the one the browser
 shows. **Approve** approves that browser; **Deny** refuses the request, and Escape
 closes the question and answers nothing.
 
@@ -194,8 +194,8 @@ While it holds station control, a browser can press **Listen** to hear the stati
 audio; **Volume** beside it sets how loud, and that browser remembers it. **Remove** on a
 browser's row removes that one browser: every other browser and computer keeps what it has.
 **Turn off Remote** only pauses: it disconnects every browser, and turning Remote on again
-gives each still-approved browser back what it had, with the TX switch off. **End remote
-control** does the same for everyone at once: it turns Remote off (it stays off after a restart),
+gives each still-approved browser back what it had, with the TX switch off. **End remote control**
+does the same for everyone at once: it turns Remote off (it stays off after a restart),
 disconnects every browser and every computer, and turns off Remote over this network; nobody
 is approved again afterwards, and turning Remote on gives each approved device back what it
 had. **Revoke station controls** takes a browser's station controls away and ends its stream.
@@ -212,8 +212,8 @@ the Remote service lists for this station the first time it sees one, and shows 
 station's card the same way: compare the two, group by group. If the service later lists a
 different key for this station, the browser says so, shows both keys, and connects nothing until
 you press **Accept the new key** there. Accept it only if the new key matches the one shown here.
-If the key is lost (the password store was cleared, say) or you want a new one, use **Revoke
-station access** and pair again: a new pairing makes a new key, which each browser keeps the
+If the key is lost (the password store was cleared, say) or you want a new one, use **Revoke station access**
+and pair again: a new pairing makes a new key, which each browser keeps the
 first time it sees it, so compare it then. Until you do, the card says the Remote service holds a
 different key for this station, and browsers refuse its stream.
 
@@ -258,8 +258,8 @@ holding control uses this station as you would, transmit included, under the sam
 streaming browser: one controller at a time, and every transmission stops if its connection drops.
 
 The station's network key and its paired computers are kept in this computer's password store,
-apart from the Remote pairing, so **Revoke station access** leaves them alone. **Reset network
-identity** (under **Network identity**) makes a new key and removes every paired computer; pair
+apart from the Remote pairing, so **Revoke station access** leaves them alone. **Reset network identity**
+(under **Network identity**) makes a new key and removes every paired computer; pair
 them again afterwards. **End remote control** turns this off too. Turning
 it on or off, pairing, removing and resetting work only at the station itself, never through a
 stream.
@@ -352,8 +352,8 @@ Run more than one rig. Always shown — with one radio it is just a card and an
   disabled radio keeps its whole setup, but Nexus stops watching it and lets go of its CAT
   port, so another program on the same computer can use that rig. The card shows a
   **Disabled** badge, auto band-routing skips the radio, and its pill leaves the header's radio
-  switcher. It can't be made active until you enable it, here or from Nexus Remote: **Make
-  active** is greyed out. **Enable** opens its CAT port again and brings the pill back. The
+  switcher. It can't be made active until you enable it, here or from Nexus Remote: **Make active**
+  is greyed out. **Enable** opens its CAT port again and brings the pill back. The
   radio you are operating can't be disabled (its **Disable** is greyed out): make another radio
   active first.
 - **Covers bands** — band chips per radio for auto band-routing. None = covers
@@ -409,8 +409,8 @@ below it is consulted.
    and a fine-tune inside a shared band never bounces between rigs.
 4. **Everything else** — the fallback radio, or "Stay on the current radio".
 
-Two things this order implies, and both surprise people. A rule **outranks band
-coverage**, which is the whole reason rules exist: it is how 2 m FT8 leaves an HF
+Two things this order implies, and both surprise people. A rule **outranks band coverage**,
+which is the whole reason rules exist: it is how 2 m FT8 leaves an HF
 rig that also does 2 m. And a matched rule pointing at the radio you are already
 on means *stay put* — it does not fall through to a broader tier that would then
 walk you off.
@@ -465,8 +465,8 @@ the rig that ends up active.
 Most controls here are **per radio**: they belong to whichever card you pressed
 **Edit** on, not to the station. These are **station-wide** instead, one setting
 for all your radios: **Interface keys RTS on the CAT port**, **Split operation**,
-**Follow the radio's split**, **Read the sub receiver** and **Wheel tuning
-sensitivity**, and under
+**Follow the radio's split**, **Read the sub receiver** and **Wheel tuning sensitivity**,
+and under
 Advanced, **Sharing port**, **Serial handshake** and **Keying line at startup**.
 Changing one while you edit another radio changes it for the radio you are
 operating too.
@@ -515,17 +515,17 @@ operating too.
   For the six Icoms with a network port (IC-7610, IC-9700, IC-705, IC-905,
   IC-7760, IC-7300MK2) there is also **Icom network (LAN / Wi-Fi) — Beta**:
   receive and control only, with the **Radio address**, **Network user**,
-  **Network password** (stored in the keychain, write-only) and **Control port
-  (UDP)** in place of Serial Port and Baud. See the
+  **Network password** (stored in the keychain, write-only) and **Control port (UDP)**
+  in place of Serial Port and Baud. See the
   [Icom guide](../rigs/icom.md#nexuss-own-network-connection-beta).
   For an SDR program's own TCI server (ExpertSDR3, Thetis, piHPSDR) there is
   **TCI (SDR program) — Beta**, offered for every radio: Nexus sets the dial and
   mode and transmits through the program. It puts the **SDR program address**,
-  the **TCI port**, **Find TCI server**, the **Transceiver** and the **SDR
-  program** in place of Rig Model, Serial Port and Baud, with three switches:
+  the **TCI port**, **Find TCI server**, the **Transceiver** and the **SDR program**
+  in place of Rig Model, Serial Port and Baud, with three switches:
   **Audio over TCI**, on by default, carries the receive audio and Nexus's
-  transmit audio over TCI with no virtual audio cable; **SDR panadapter in the
-  scope**, off by default, draws the program's own spectrum in Nexus's scope;
+  transmit audio over TCI with no virtual audio cable; **SDR panadapter in the scope**,
+  off by default, draws the program's own spectrum in Nexus's scope;
   **Spots on the SDR panadapter**, off by default, marks the stations you still
   need on the program's panadapter; a click on one there only tunes Nexus.
   **Find TCI server** reads what the server at that address says about itself
@@ -564,8 +564,8 @@ operating too.
   transmits, Nexus will not transmit. Nexus first asks each radio whether its
   split can be read without moving it, and never asks one that cannot. Station-wide,
   like Split operation.
-- **Read the sub receiver** — for a radio with a second receiver: **On request
-  only** (the default), **Slowly** or **Off**. An IC-9700 has no way to read its
+- **Read the sub receiver** — for a radio with a second receiver: **On request only**
+  (the default), **Slowly** or **Off**. An IC-9700 has no way to read its
   sub receiver without switching to it, so each read briefly selects the sub band
   and hands it back; you see the front panel flick to Sub and back. On request
   only reads it when you press **Read** on the SUB row and at no other time.
@@ -585,8 +585,8 @@ operating too.
   Nexus normally puts the radio in its DATA submode (DATA-U / USB-D / PKTUSB) for
   FT8, FT4, RTTY-AFSK and SSTV, because on most rigs that is the only mode where
   the USB codec reaches the transmitter. On a rig whose codec feeds only the data
-  port, plain SSB takes audio from the mic and the radio transmits **no RF at
-  all**. Only correct when your transmit audio goes in the microphone path (some
+  port, plain SSB takes audio from the mic and the radio transmits **no RF at all**.
+  Only correct when your transmit audio goes in the microphone path (some
   RIGblaster models). Per radio. True FSK RTTY is unaffected.
 - **CI-V address** — appears for an Icom model on a Serial or Network
   connection. Only fill it in if you changed the CI-V Address in the radio's
@@ -603,15 +603,15 @@ operating too.
 - **Flex native panadapter (Beta)** and **Flex native DAX audio (Beta)** —
   appear on a network Flex. Stream the real SmartSDR panadapter
   (VITA-49 FFT) into the cockpit scope, and carry the radio's audio over the
-  network instead of the "DAX Audio RX" / "DAX TX" sound devices, **which are
-  invisible under Remote Desktop**. Native DAX audio works only through the
+  network instead of the "DAX Audio RX" / "DAX TX" sound devices, **which are invisible under Remote Desktop**.
+  Native DAX audio works only through the
   **Flex native client (Beta)**: with SmartSDR CAT it does nothing, and the
   setting is kept for the client. On the client the digital modes transmit over
   DAX, while Phone at the shack keeps the radio's own mic, and the voice keyer
   switches the radio to DAX for each message. Both are Beta and **unverified on hardware**, so both are opt-in; if
   the scope stays blank or decodes stop, turn them back off.
-- **Let Nexus send CW, Tune and ATU through the native Flex client (not yet
-  bench-tested)** — appears once the **Flex native client (Beta)** serves the
+- **Let Nexus send CW, Tune and ATU through the native Flex client (not yet bench-tested)**
+  — appears once the **Flex native client (Beta)** serves the
   radio (switched on, with the radio's IP set). Off by default, per radio. On
   the client Nexus does not send CW through the radio's keyer, tune with the
   radio's own carrier or run its ATU until a tester has checked each on a real
@@ -795,8 +795,8 @@ auto-track.
 - **Calibration trim (° az / el)** — added to every command. "Use it when the
   controller reads one heading and the boom points at another."
 - **Allow flip** — takes a high pass by turning azimuth 180° and running
-  elevation past 90°. Off by default: **many rotators cannot mechanically go past
-  90° elevation.** Check your controller first.
+  elevation past 90°. Off by default: **many rotators cannot mechanically go past 90° elevation.**
+  Check your controller first.
 
 ### Amplifier
 
@@ -804,10 +804,10 @@ Reads a linear's own status — power out, SWR, temperature, supply volts and am
 and any alarm it is raising — and shows it in the **Amplifier** pane in Conditions.
 Nothing on this settings page changes how the radio transmits.
 
-**Reading is most of it, but Nexus does command the amplifier — three things,
-and only these three.** Standby ↔ Operate, one band up, one band down. Nothing
-else is representable: there is no tune, no reset, and **no way to switch the
-amplifier off**. That last one is not merely unused — SPE's `SWITCH OFF`
+**Reading is most of it, but Nexus does command the amplifier — three things, and only these three.**
+Standby ↔ Operate, one band up, one band down. Nothing
+else is representable: there is no tune, no reset, and **no way to switch the amplifier off**.
+That last one is not merely unused — SPE's `SWITCH OFF`
 keycode sits immediately next to `TUNE` in the vendor's keystroke table, so the
 command set is written as a closed three-value list with no arithmetic path to
 either byte, and Hamlib's own SPE backend maps its "standby" onto the off code
@@ -844,8 +844,8 @@ behave:
   anywhere. All three SPE models share one protocol; the 1.5K-FA reports itself as
   `15K` and is confirmed working, even though SPE's programming guide for this
   protocol names only the other two.
-- **Amplifier port** — the serial port the amplifier is on, and it must be **its
-  own**. A serial port can only be open once, so an amplifier pointed at the CAT
+- **Amplifier port** — the serial port the amplifier is on, and it must be **its own**.
+  A serial port can only be open once, so an amplifier pointed at the CAT
   port takes the port away from the radio and the *radio* is what stops working —
   Nexus warns in the status lane if you do it.
   There is no baud setting, deliberately. The SPE adapts itself to whatever speed
@@ -870,8 +870,8 @@ behave:
   rather than assuming it arrived — so a step the amplifier ignored, or one you undid
   at its front panel, is simply seen and re-issued. On a band your amplifier does not
   have it does nothing at all rather than picking the nearest.
-  ⚠️ **If your amplifier already follows the radio through its own band-data cable —
-  which is how most SPE installations are wired — leave this off.** The hardware is
+  ⚠️ **If your amplifier already follows the radio through its own band-data cable — which is how most SPE installations are wired — leave this off.**
+  The hardware is
   doing the same job, and two things steering one band is worse than either alone.
 
 Per radio, like the rotator: an SO2R station with an amplifier on each radio
@@ -1115,8 +1115,8 @@ with the radio.
   scope zero-beat marker.
 - **Answer at the station's speed** — CW speed match, off by default. A message
   answering a station is sent at the speed the decoder measured for that
-  station, held between **Speed match: slowest (WPM)** and **Speed match:
-  fastest (WPM)** below it. A CQ, and everything after the answer, goes at your
+  station, held between **Speed match: slowest (WPM)** and **Speed match: fastest (WPM)**
+  below it. A CQ, and everything after the answer, goes at your
   own speed. The contest strip has the same switch.
 - **Reverse CW (CW-R)** (not shown for the Soundcard keyer) — off by default, and
   while it is off Nexus asks for plain CW on every band, so your radio stays in
@@ -1236,7 +1236,7 @@ on-air signal or the decode frame lives here, not with the radio.
 - **Roger with RRR (not RR73)** — "Acknowledge the final report with a bare RRR
   (partner still owes a 73) instead of the combined RR73. Off = RR73 (modern FT8
   practice)." As in WSJT-X, FT4 always sends RR73, and a compound call that is not
-  on WSJT-X's short list of prefixes and suffixes (`KD9TAW/MM`, for example; `/P`
+  on WSJT-X's short list of prefixes and suffixes (`Q0ABC/MM`, for example; `/P`
   and `/1`–`/9` are on it) always sends RRR, whatever this switch says. The switch
   shows that: with such a call it reads on and cannot be changed. A change to this
   switch (or Alt+R / Ctrl+R, or a switch between FT8 and FT4) in the middle of a
@@ -1404,8 +1404,7 @@ choice.
   slot is 0.
 
 Beacons transmit your callsign, grid and power, so Call CQ and S&P are inactive
-on these tiers. Transmit still has to be armed as usual: **the schedule never
-keys a radio whose transmit you have not enabled.**
+on these tiers. Transmit still has to be armed as usual: **the schedule never keys a radio whose transmit you have not enabled.**
 
 ![Beacons — WSPR & FST4W: Transmit % 0, Transmit power (dBm) 0, FST4W Round Robin slot 0 and Round Robin slots 0.](../img/manual/settings-beacons.webp)
 
@@ -1551,8 +1550,8 @@ the mode transmits.)
   the decoder, so a signal on the band prints without touching anything. Turn
   it off to arm by hand (the Arm RX button in the decoded-text pane) — for
   instance on a shared rig you monitor from. Stopping the receiver yourself is
-  remembered for the rest of the session either way. **This arms the receiver
-  only** — transmit is never armed for you.
+  remembered for the rest of the session either way. **This arms the receiver only**
+  — transmit is never armed for you.
 
 **JTTY**, the WSJT-X keyboard mode, is the Keyboard section's other modem, so its one
 setting is here too.
@@ -1690,8 +1689,8 @@ nothing until you enable TX in the cockpit, every session.
 - **Groups** — the `@GROUP` names you belong to, comma-separated; a message to one of
   them counts as addressed to you. `@ALLCALL` is everyone and is always on. `@APRSIS` and
   `@JS8NET` cannot be joined, as in JS8Call: Settings will not save while either is in
-  this field, and says so. The call list's **Add new station or group…** and **Remove this
-  group** change this same list.
+  this field, and says so. The call list's **Add new station or group…** and **Remove this group**
+  change this same list.
 
 **Lists and marks**
 
@@ -1794,8 +1793,8 @@ JS8NET, and commands sent to a `@group` go to JS8NET. The [JS8 chapter](js8.md) 
   sending `@APRSIS GRID` is put on the APRS map at that locator, and the text after
   `@APRSIS CMD` goes to APRS-IS as a raw packet, under your callsign; Nexus logs in to APRS-IS
   with the passcode worked out from it, as the iGate does.
-- **Relay APRS-IS messages to heard stations** — off by default. **It transmits with nobody at
-  the radio:** an APRS message for a station heard on JS8 is keyed to it as `@APRSIS MSG TO:`,
+- **Relay APRS-IS messages to heard stations** — off by default. **It transmits with nobody at the radio:**
+  an APRS message for a station heard on JS8 is keyed to it as `@APRSIS MSG TO:`,
   only while TX is on and through every transmit guard, and never to a station on the
   never-spot list. Needs the switch above.
 - **Never spot these callsigns** — comma-separated, empty by default, as in JS8Call. A station
@@ -1909,7 +1908,7 @@ stations run APRS on the radio alone.
   which is how other operators tell your mobile from your home station (-9
   mobile, -10 iGate, -7 handheld, -13 weather). **From my callsign** uses
   whatever your callsign already spells out, so if you have set it to
-  `KD9TAW-9` on the Station tab, that is what goes out.
+  `Q0ABC-9` on the Station tab, that is what goes out.
 
 **APRS-IS (internet feed)**
 
@@ -1935,8 +1934,7 @@ stations run APRS on the radio alone.
 - **Weather stations** — include weather reports in the feed.
 - **Objects & items** — repeaters, NWS alerts and event markers other stations
   have placed on the map.
-- **Messages** — show APRS text messages from the feed. **Display only —
-  replying to an internet message is not wired up.**
+- **Messages** — show APRS text messages from the feed. **Display only — replying to an internet message is not wired up.**
 - **Keep stations for (min)** — how long a station stays on the map after its
   last packet; they start to fade at a third of this. An hour by default, because
   fixed stations often beacon only every ten to thirty minutes and a shorter
@@ -1945,8 +1943,8 @@ stations run APRS on the radio alone.
 - **Receive-only iGate** — contribute packets **your own antenna hears** to
   APRS-IS, so stations in your area reach the global map through you. It
   publishes under your callsign, so it is a separate choice from watching the
-  feed, and it needs the APRS decoder running to have anything to send. **Nexus
-  never sends the other way**: gating the internet back onto the air means
+  feed, and it needs the APRS decoder running to have anything to send. **Nexus never sends the other way**:
+  gating the internet back onto the air means
   transmitting unattended.
 
 ---
@@ -2120,8 +2118,8 @@ log it. QRZ is asked first, then HamQTH, then callook.info.
 - **Keep answers for (days)** — a call looked up within this many days is answered
   from this computer without asking the callbook again (30 by default). Offline, a
   kept answer is used at any age.
-- **Update from callbook: seconds between lookups** — the Logbook's **Update from
-  callbook** waits at least this long before each call it looks up (2 by default, 1 to
+- **Update from callbook: seconds between lookups** — the Logbook's **Update from callbook**
+  waits at least this long before each call it looks up (2 by default, 1 to
   60). HamQTH and callook.info, asked only when QRZ has no record, go in the same turn.
 - **Update from callbook: lookups per day** — the most lookups it makes in 24 hours,
   across runs (250 by default). QRZ publishes no daily number, so the default is a
@@ -2168,8 +2166,8 @@ way. Most awards count band slots, not band-and-mode slots, which is why off is 
   DXCC entities — the country on decode rows, the Needed board and the log."
   A copy ships built in, so entity resolution always works offline; Nexus
   checks weekly for a newer AD1C release and downloads it automatically. The
-  resolver is fixed for a running session, so a downloaded update **applies at
-  the next launch** — the status line shows the active release date and notes
+  resolver is fixed for a running session, so a downloaded update **applies at the next launch**
+  — the status line shows the active release date and notes
   when a newer download is waiting.
 
 ### IOTA island list
@@ -2195,15 +2193,15 @@ way. Most awards count band slots, not band-and-mode slots, which is why off is 
 ## Services
 
 Where QSOs go and what feeds come in: the logbook services, the programs that log
-through Nexus, and the spot and data feeds. It used to be called **Logging &
-Connectors**. Credentials live in the **OS keychain**, never on disk; a saved password or key isn't shown again after you click **Set**,
+through Nexus, and the spot and data feeds. It used to be called **Logging & Connectors**.
+Credentials live in the **OS keychain**, never on disk; a saved password or key isn't shown again after you click **Set**,
 and **Forget** removes it.
 
 ### Connections
 
 A status grid of every connector, and a **Test** button on QRZ Logbook that
-round-trips the API without logging anything. Below it, a session **Connection
-log**: "every save, sync, push, and failure lands here."
+round-trips the API without logging anything. Below it, a session **Connection log**:
+"every save, sync, push, and failure lands here."
 
 ![Connections: ten services, each with a dot, the account in use and a state, above the Connection log.](../img/manual/settings-connections.webp)
 
@@ -2317,8 +2315,8 @@ carry no upload history at all.
   nothing when that reading is more than 3 hours old.
 - **Prediction engine** — ITU-R P.533 (full physics, the default) or Modelled
   (fast heuristic). "P.533 is the real circuit-reliability method (validated against the
-  ITU reference; ~0.1 s per prediction, uses your station power). **Live spots
-  always win over any model.**" See [Conditions](connect.md). A station on the
+  ITU reference; ~0.1 s per prediction, uses your station power). **Live spots always win over any model.**"
+  See [Conditions](connect.md). A station on the
   fast heuristic moves to P.533 once when it updates to the version that made it
   the default, and a dismissible notice in the pop-up corner says so. Set it back here and it stays.
   With Station power blank, P.533 assumes the power your radio measured on your
@@ -2339,8 +2337,8 @@ DXKeeper under *Configuration ▸ Defaults ▸ Network Service* first.
 
 - **DXKeeper host** — "Usually 127.0.0.1 — same PC. Leave blank to disable."
 - **DXLab Base Port** — the *Base Port* from DXKeeper's Network Service panel
-  (default 52000). DXKeeper itself listens on base + 1 and **Nexus adds the 1 for
-  you**, so the number you read off DXKeeper is the number that works.
+  (default 52000). DXKeeper itself listens on base + 1 and **Nexus adds the 1 for you**,
+  so the number you read off DXKeeper is the number that works.
 - **Let DXKeeper do the uploads** — "Off by default: Nexus already uploads to
   LoTW / eQSL / ClubLog / QRZ, so turning this on would upload every QSO twice."
   DXKeeper ignores it for Club Log and QRZ if *Auto upload* is ticked on its own
@@ -2414,8 +2412,8 @@ whether or not something is stored. **Set** saves one, **Forget** removes it.
   password.
 - **LoTW confirmations** — **Download confirmations** "pulls new confirmations
   into your log and marks which of your uploads LoTW now holds on file (so they
-  read 'waiting on the other op,' not 'never uploaded')." This only goes **one
-  way, down**; to send your contacts *to* LoTW use **Upload to LoTW (N)** in the
+  read 'waiting on the other op,' not 'never uploaded')." This only goes **one way, down**;
+  to send your contacts *to* LoTW use **Upload to LoTW (N)** in the
   Logbook. The first pull covers your whole history and can be slow; later ones
   are incremental.
 - **Download everything again** — for confirmations an earlier download missed.
@@ -2425,12 +2423,11 @@ whether or not something is stored. **Set** saves one, **Forget** removes it.
   the confirmations on them are not changed.
 - **LoTW Station Location** — for **uploading**. Signing is done by your
   installed **TQSL** against this named Station Location — set it up in TQSL
-  first; the name must match exactly. **No certificate or password is stored by
-  Nexus.**
+  first; the name must match exactly. **No certificate or password is stored by Nexus.**
 - **Sign from ADIF location (travelers)** — turn on if you set TQSL to *"use the
   location in the ADIF file"* rather than creating named Station Locations. Nexus
-  then stamps your call and grid into the upload and omits `-l`. **The whole
-  batch is signed from your current grid**, so if you operate from more than one
+  then stamps your call and grid into the upload and omits `-l`. **The whole batch is signed from your current grid**,
+  so if you operate from more than one
   location, upload *before* you move.
 - **TQSL path (optional)** — "Only if TQSL is installed somewhere non-standard;
   otherwise leave blank to auto-detect."
@@ -2792,8 +2789,8 @@ What your Cabrillo log declares about the entry, and the switch that keeps the
 - **Check for a newer list once a day** — on by default. While a contest runs,
   Nexus asks the site at most once a day whether the list has changed (it sends
   back the version it holds, so an unchanged list is not downloaded again) and
-  downloads it only if it has. Turn it off to keep the list you have; **Update
-  now** checks straight away either way. A download that is not a whole list
+  downloads it only if it has. Turn it off to keep the list you have; **Update now**
+  checks straight away either way. A download that is not a whole list
   never replaces the one you have. The line under the switch shows the call count
   and when the list was downloaded, and why the last check failed if it did. At a
   field site without internet, the last list keeps working.
@@ -2820,7 +2817,7 @@ the contact’s next message from your F-keys, and the
 contact logs at its last step. ESM is off until you turn it on, in each cockpit
 separately. Enter never turns TX on, and nothing is sent by a timer." How a
 contact runs, step by step, and the rules ESM keeps are in the
-[Field Day manual](../manual/Field-Day.md#enter-sends-message-esm).
+[Contesting chapter](contesting-pota.md#enter-sends-message-esm).
 
 - **ESM in the CW cockpit**, **in the RTTY cockpit**, **in the Phone cockpit** —
   one switch per cockpit, so you can run CW with it and leave Phone without it.
@@ -2908,22 +2905,22 @@ narrow.
 Nothing here is a second copy: change one of them anywhere and it changes
 everywhere.
 
-![Who's who at this event: Callsign on the air reading KD9TAW, an empty Position name, and Operator at the key showing blank = the callsign above.](../img/manual/settings-whos-who.webp)
+![Who's who at this event: Callsign on the air reading Q0ABC, an empty Position name, and Operator at the key showing blank = the callsign above.](../img/manual/settings-whos-who.webp)
 
 *Who's who in Nexus 1.26.0-beta.7 — three fields answering three different questions.*
 
 ### Field Day Club Sync
 
 Run the whole club on Nexus: one PC **hosts a club event** (this opens a TCP
-port, and only while the toggle is on); every other position joins it with **Find
-club events**, where clicking a found event joins it at once (that saves the
+port, and only while the toggle is on); every other position joins it with **Find club events**,
+where clicking a found event joins it at once (that saves the
 join address alone; the rest of the page still waits for Save), or by typing the
 host's address into **Join event at** and saving: the host shows it after
 **Positions join at**, and an address typed without a port joins port 42073. A
 laptop that hosts cannot join another event, and the list says so. For a contest
 club sync cannot run, a click still saves the address, and the sentence at the
-top of the section saying why also shows under the list. Under **Join
-event at**, right under what Find club events found, each laptop says where its
+top of the section saying why also shows under the list. Under **Join event at**,
+right under what Find club events found, each laptop says where its
 join stands, and the host says where it is hosting and how many other
 positions are connected (the Contest screen says the same, with Contest mode on or off). On Windows,
 **Allow Nexus through Windows Firewall** adds Nexus's three rules for club sync
@@ -3048,8 +3045,8 @@ UI-only preferences (applied live, not via Save) and the section toggles.
   **Light** has the warmer, softer look that was the Silver chassis theme. If you had
   Silver chassis picked, you now see Light, which looks the same. The brighter Light of
   earlier versions is the **Bright** theme below.
-  Below them are ten ready-made themes, each card with a swatch of its colours. **Rig
-  looks**: Amber LCD, Green LCD and Blue VFD. **Modern**: Midnight (true black), Slate,
+  Below them are ten ready-made themes, each card with a swatch of its colours. **Rig looks**:
+  Amber LCD, Green LCD and Blue VFD. **Modern**: Midnight (true black), Slate,
   Lagoon, Ember, Nebula, Paper and Bright. Paper and Bright are light themes and the
   rest are dark. Picking **Light**, **Dark** or **System** again
   goes back to a standard theme. Every theme is checked for contrast like the standard
@@ -3061,8 +3058,8 @@ UI-only preferences (applied live, not via Save) and the section toggles.
 - **High contrast** — Off or On. Strengthens text against its background in
   whichever theme you are using, and changes nothing else — the interface stays
   exactly the size you have set it. This is the one to reach for if the screen
-  is simply hard to read. If you want bigger as well as stronger, set **UI
-  scale** or **Text size** in Workspace to taste; they are independent.
+  is simply hard to read. If you want bigger as well as stronger, set **UI scale**
+  or **Text size** in Workspace to taste; they are independent.
 - **Night** — Off, On or Auto. A darker, warmer screen for operating after dark, in
   whichever theme you use: the panels, the text and the accent colour dim and warm up, and
   the meters and the frequency readout dim with them. **Auto** turns Night on at dusk and off
@@ -3188,14 +3185,14 @@ where a wall display usually lives.
 
 *Conditions on a TV in Settings ▸ Appearance, Nexus 1.26.0-beta.7, switched off.*
 
-⚠️ **This puts your station on every network this computer is on, so read what
-it exposes.** The page
+⚠️ **This puts your station on every network this computer is on, so read what it exposes.**
+The page
 carries your callsign, your grid square and the propagation picture, including
 the callsigns of stations you have heard and stations that have been spotted.
 It deliberately does **not** carry your log, your needs board, or the frequency
 you are on — what the station is doing right now is a different thing from what
-the ionosphere is doing, and only the second belongs on a wall. **Off by
-default.** Anyone who can reach this computer can read the page, on any
+the ionosphere is doing, and only the second belongs on a wall. **Off by default.**
+Anyone who can reach this computer can read the page, on any
 network it is on, public Wi-Fi included; there is no password. Turn it off when
 you take this computer away from home.
 
@@ -3250,7 +3247,7 @@ of the speakers.
   band's rhythm, eyes-free."
 - **CW turn sound** — "A short rising chirp when the CW turn cue says it is your
   turn to send. Never while you transmit." Off as it comes. The cue itself is on
-  the CW screen ([Turn Cue](../manual/CW.md#turn-cue)).
+  the CW screen ([Turn cue](cw.md#turn-cue)).
 - **Log prompt sound** — "A short falling two-tone when a finished contact asks to
   be logged, or when Auto-log logs one for you." Off as it comes. It sounds once
   when the log prompt comes up (not again for the next contact waiting behind it)
@@ -3350,8 +3347,8 @@ sign-in, the switch stays off and says so.
 
 ### This computer
 
-Shown while this computer operates a station over your own network (**Operate from this
-computer** in Connect to my station…). What is set here belongs to this computer: it is kept
+Shown while this computer operates a station over your own network (**Operate from this computer**
+in Connect to my station…). What is set here belongs to this computer: it is kept
 on this computer and never sent to the station.
 
 **Audio** picks where you hear the station's receiver (**The station's audio**) and the
@@ -3359,8 +3356,8 @@ microphone you talk into when you transmit from here (**Your microphone**). Each
 system's default. A device you picked that is not plugged in stays shown as not connected; Nexus
 never swaps another in its place, and says why when a device will not open. **Volume** sets how
 loud the station is heard here, from 0 to 42 dB over the level the station keeps for its decoders
-(24 dB to begin with, as on the Remote page); it changes nothing at the station. **Microphone
-level** shows your microphone while this section is open, and **Play a test tone** plays a short
+(24 dB to begin with, as on the Remote page); it changes nothing at the station. **Microphone level**
+shows your microphone while this section is open, and **Play a test tone** plays a short
 note in the output you picked. The voice keyer's **Record** records from this microphone too, and
 the message goes to the station's slot. Nexus opens the microphone only while something needs it.
 
@@ -3449,8 +3446,8 @@ services; in contest mode it holds a computer's uploads until that computer leav
 contest mode. DXKeeper and N3FJP stay with the computer that made the contact.
 Sharing works with Remote over this network off, and a computer paired only to log
 can never operate the station or transmit. A log whose data folder is on a network
-drive can't be shared; move it to a drive inside the computer in **Data & log
-folder** first.
+drive can't be shared; move it to a drive inside the computer in **Data & log folder**
+first.
 
 ### Backup & reset
 
@@ -3463,8 +3460,8 @@ folder** first.
   rebuild. The file also carries how Nexus looks — the theme, colours, text size,
   density, Night, motion, the waterfall palettes and the Logbook globe — and a
   restore puts that back too; a backup made before it existed restores exactly as
-  it always did. Field mode and UI scale stay with each computer. **It holds no
-  passwords or API keys** — those stay in your operating system's keychain, so a
+  it always did. Field mode and UI scale stay with each computer. **It holds no passwords or API keys**
+  — those stay in your operating system's keychain, so a
   restore asks for them again and the file is safe to keep on a USB stick, or to
   attach to a support thread. Your contact log is separate; export that from the
   Logbook.

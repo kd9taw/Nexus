@@ -87,19 +87,19 @@ board on its own; the Needed board stays DXCC, zone, grid, state and park.
 Each contact carries an award status for **DXCC, WAS, WAZ, IOTA and USA-CA**:
 not submitted, **Submitted** or **Granted**, in the ADIF fields made for it
 (`CREDIT_SUBMITTED`, `CREDIT_GRANTED`) under the award's credit code (`DXCC`,
-`WAS`, `CQWAZ_MIXED`, `IOTA`, `USACA`). Set it on the contact card under **Award
-status**, or for many contacts at once in **Bulk edit**. Setting one clears the
+`WAS`, `CQWAZ_MIXED`, `IOTA`, `USACA`). Set it on the contact card under **Award status**,
+or for many contacts at once in **Bulk edit**. Setting one clears the
 other; nothing else on the contact changes and nothing is sent; Undo takes it
 back. The granted DXCC credit LoTW sends is kept as before.
 
 The **Award status** panel in Awards shows, for the award you pick, the
-entities worked, confirmed, submitted and granted, and the contacts **ready to
-submit**: one per entity confirmed by that award's own rule (DXCC and WAS: LoTW
+entities worked, confirmed, submitted and granted, and the contacts **ready to submit**:
+one per entity confirmed by that award's own rule (DXCC and WAS: LoTW
 or a card; WAZ: those or an Authenticity-Guaranteed eQSL; IOTA: a card or LoTW;
 USA-CA: a card or an Authenticity-Guaranteed eQSL) and neither submitted nor
 granted, either its oldest confirmed contact or its newest. **Export CSV** and
-**Save a page to print** write the list to your Downloads folder. **Mark …
-submitted** marks the whole list Submitted: Nexus says how many contacts it will
+**Save a page to print** write the list to your Downloads folder. **Mark … submitted**
+marks the whole list Submitted: Nexus says how many contacts it will
 change and changes them only when you confirm.
 
 ### Custom awards

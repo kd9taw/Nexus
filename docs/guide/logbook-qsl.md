@@ -103,8 +103,11 @@ names each one:
   waiting in **Cards to send**.
 - **Refused** (amber) — the service refused it.
 - **Not uploaded** (faint) — nothing sent and nothing received.
+- **Corrected, not sent yet** (dim, as Sent, no answer yet) — only on **L**: a satellite contact that
+  **Fix satellite uploads** corrected and that has not gone to LoTW again yet. It is owed, not
+  refused, and the next upload to LoTW sends it. The QSL key does not list this state.
 
-Rest the pointer on the letters and the tooltip says all five in words, with what each
+Rest the pointer on the letters and the tooltip says the state of each in words, with what each
 confirmation is worth, the day an eQSL card arrived, and how and when you sent a paper card.
 An eQSL that eQSL marks Authenticity Guaranteed carries a small **AG** on its **E**. An older
 record that says only "award-confirmed", with no word on which service, shows a green **✓**
@@ -264,8 +267,8 @@ Open **Export**. **Export ADIF** writes the whole log, or, with a date in **from
 only the contacts in that range of UTC dates. **Export selected** writes the rows you picked,
 and **Export CSV** writes a spreadsheet. Each file goes to your Downloads folder.
 
-**ADIF for** picks the file **Export ADIF** and **Export selected** write. **Nexus (full
-backup)**, the default, keeps every field, Nexus's own `APP_` fields included, so it loads back
+**ADIF for** picks the file **Export ADIF** and **Export selected** write. **Nexus (full backup)**,
+the default, keeps every field, Nexus's own `APP_` fields included, so it loads back
 in with nothing lost. **Another logging program** writes standard ADIF fields only, for a logger that
 warns about fields it does not know; it keeps your private notes but leaves out the upload status,
 and loaded back into Nexus it adds no duplicates.
@@ -508,10 +511,10 @@ of them earn ARRL award credit.
 | **HRDLog.net** | out | your station callsign and the account **upload code** | logging a contact, with auto-upload on; or **⋯ ▸ Upload to HRDLog** | no |
 | **World Radio League** | out | a WRL API key — saving it *is* the opt-in | logging a contact; or **⋯ ▸ Upload to World Radio League**. **Export ADIF for WRL** for a historical log | no |
 
-Two of those pairs are the ones that catch people out. **QRZ is two separate
-connectors** — the XML callbook lookup and the Logbook API — with two separate
-credentials, and configuring one does nothing for the other. And **LoTW's two
-directions are two different passwords**: TQSL holds your certificate for the
+Two of those pairs are the ones that catch people out. **QRZ is two separate connectors**
+— the XML callbook lookup and the Logbook API — with two separate
+credentials, and configuring one does nothing for the other. And **LoTW's two directions are two different passwords**:
+TQSL holds your certificate for the
 upload, while the download uses your ordinary LoTW website login.
 
 ### How to tell it worked
@@ -555,8 +558,8 @@ auto-upload off and on again does not resend anything.
 
 - **eQSL and a QRZ-logbook match never count toward LoTW-grade awards** —
   they're a separate confirmation tier, enforced everywhere credit is computed.
-- **HRDLog.net and World Radio League are logging/awards sites, not ARRL
-  confirmation sources** — an upload there never earns DXCC/WAS credit.
+- **HRDLog.net and World Radio League are logging/awards sites, not ARRL confirmation sources**
+  — an upload there never earns DXCC/WAS credit.
 - **A contact's ⋯ menu sends to five services, not six.** QRZ Logbook, Club Log, HRDLog,
   World Radio League and LoTW — there is no entry for eQSL, which goes out as you log,
   with auto-upload on.

@@ -51,8 +51,8 @@ the two Field Days is picked:
 
 Field Day is **all-mode**: once you initiate a contact, the digital sequencer
 runs the FD exchange autonomously, and the [CW](cw.md) and [Phone](phone.md)
-cockpits' log strips become FD entries with class/section and **shared dupe
-checking** — one laptop covers the whole operation.
+cockpits' log strips become FD entries with class/section and **shared dupe checking**
+— one laptop covers the whole operation.
 
 ![The Field Day header and score panel: class and section, QSO and section counts, the score arithmetic, and the sections board.](../img/manual/fieldday-scoreboard.webp)
 
@@ -115,8 +115,8 @@ when the county, state, section or zone the file gives it would be new ("predict
 county LAKE"); a county-line station is marked for every county that would count.
 
 The scoreboard shows its work: QSO points (phone 1, CW/digital 2) × the legal
-power multiplier + a 16-item ARRL bonus checklist = total. **Winter Field Day
-scores by its objectives instead**: QSO points × (the objective multipliers + 1),
+power multiplier + a 16-item ARRL bonus checklist = total. **Winter Field Day scores by its objectives instead**:
+QSO points × (the objective multipliers + 1),
 from the sponsor's thirteen 2027 objectives, which you tick on the contest screen
 in place of the bonuses ([Winter Field Day scoring](#winter-field-day-scoring)
 lists them). While Winter Field Day runs, Nexus posts no spot over the internet,
@@ -168,8 +168,8 @@ you start each contact with a double-click on a CQ, or a reply to one from a
 logging program, as in WSJT-X. Your answer goes out in the period opposite
 the CQ's, and the contact then runs itself to RR73 and the log. After it, S&P
 listens again until you pick the next CQ. On the FT cockpit, **Call CQ** is the
-contest's Running and **S&P** the contest's S&P; with **Disable TX after sending
-73** on, TX goes off after each S&P contact. What they
+contest's Running and **S&P** the contest's S&P; with **Disable TX after sending 73**
+on, TX goes off after each S&P contact. What they
 send depends on the contest, and is what WSJT-X sends in it (here K1ABC in FN42
 works W9XYZ in EN37). The last column is the special operation the WSJT-X UDP
 Status message reports, as WSJT-X reports it in that contest:
@@ -283,8 +283,8 @@ per-row mode tokens, plus **ADIF** with `CONTEST_ID`.
 The club story is native:
 
 - Every FD contact pushes in real time to **N3FJP** over its official TCP API
-  (default port 1100). Configure the master log's host/port and use the **Test
-  N3FJP** button at the site before the event.
+  (default port 1100). Configure the master log's host/port and use the **Test N3FJP**
+  button at the site before the event.
 - Nexus also broadcasts the native **N1MM+** `<contactinfo>` UDP datagram for
   N1MM-networked dashboards.
 
@@ -459,7 +459,7 @@ His exchange counts as complete only with what you gave for this contact: what y
 
 #### Which key sends each step
 
-The built-in sets use the standard contest F-key layout: **F1** CQ · **F2** his call and your exchange · **F3** TU · **F4** your call · **F6** your S&P exchange · **F7** QSO B4, to a dupe that calls you while you run · **F8** AGN. **F5** (his call alone) stays a key you press yourself. RTTY's Contest set uses this layout, and so do CW's contest sets and its Field Day set; the [CW topic page](../manual/CW.md#eight-f-key-macros) lists their texts. RTTY's Everyday set and CW's everyday set have no steps.
+The built-in sets use the standard contest F-key layout: **F1** CQ · **F2** his call and your exchange · **F3** TU · **F4** your call · **F6** your S&P exchange · **F7** QSO B4, to a dupe that calls you while you run · **F8** AGN. **F5** (his call alone) stays a key you press yourself. RTTY's Contest set uses this layout, and so do CW's contest sets and its Field Day set; the [CW chapter](cw.md#contest-and-field-day-keys) lists their texts. RTTY's Everyday set and CW's everyday set have no steps.
 
 The voice keyer's slots follow the same layout: **F1** CQ · **F2** your exchange · **F3** TU · **F4** your call · **F8** AGN. No slot holds his call and your exchange, because you say those yourself when you run. **F5**, his call alone on CW, and **F6** stay yours, because a recording cannot say a callsign. A slot with no recording plays nothing, and the strip names the slot to record. AGN used to be on **F5**: if you ran ESM in Phone with AGN there, **F5** keeps whatever you recorded and the update gives **F8** a copy of it, so every slot plays what it played before. The keyer has no F7, and no slot holds QSO B4: until you record one in a slot of your own (**F5** or **F6**) and map QSO B4 to it in Settings → Contesting ▸ Enter Sends Message, Enter plays nothing for a dupe and the strip names the step.
 
@@ -473,8 +473,8 @@ The voice keyer's slots follow the same layout: **F1** CQ · **F2** your exchang
 here — nothing is listening on the network until you turn it on.*
 
 If every position runs Nexus, you don't need a third-party master log at all.
-One PC at the site turns on **Settings ▸ Contesting ▸ Field Day Club Sync ▸
-Host a club event**; every other position presses **Find club events** and
+One PC at the site turns on **Settings ▸ Contesting ▸ Field Day Club Sync ▸ Host a club event**;
+every other position presses **Find club events** and
 clicks the event it finds, which joins it at once and saves only the join
 address (or types the host's address into **Join event at** and saves).
 
@@ -593,13 +593,13 @@ manual's Field Day page has the steps for the Illinois QSO Party.
 
 Before any club event:
 
-- **Windows Firewall.** On each Windows laptop, press **Allow Nexus through
-  Windows Firewall** in the club section of Settings ▸ Contesting. Windows asks
+- **Windows Firewall.** On each Windows laptop, press **Allow Nexus through Windows Firewall**
+  in the club section of Settings ▸ Contesting. Windows asks
   for administrator rights once, as it does for **Repair clock**, and Nexus adds
   three inbound rules for itself on **Private and Public** networks, so a site
   network Windows calls Public works too: TCP on the **Host port** (42073 unless
-  you change it), UDP 42074, which the host announces itself on and **Find club
-  events** listens for, and TCP on the spectator scoreboard's port (7373 unless
+  you change it), UDP 42074, which the host announces itself on and **Find club events**
+  listens for, and TCP on the spectator scoreboard's port (7373 unless
   you change it). They are named "Nexus club sync - …". The line beside the
   button says whether they are in place; a second press, or a changed Host
   port, replaces them, and **Remove Nexus's firewall rules** takes them out.
@@ -673,8 +673,8 @@ on the Contest screen. Under **Your contests**, press **Build your own…** and 
    same fields.
 3. **Rules.** Whether a station counts once in the contest, once per band, or once per band and mode,
    and the points a CW, phone or digital contact is worth. There are no multipliers: the score is the
-   points of every contact added up. When the exchange has a 6-character grid, you can instead **score
-   one point per km between the locators, plus one**, the IARU Region 1 VHF rule (the distance between the
+   points of every contact added up. When the exchange has a 6-character grid, you can instead **score one point per km between the locators, plus one**,
+   the IARU Region 1 VHF rule (the distance between the
    centres of the two locator squares, truncated to whole km, plus one; a contact in your own square
    scores 1; a 4-character locator received counts as its `MM` square). A 4-character grid exchange
    does not offer it: the rule measures between 6-character locators. That is how the EU VHF contests and
@@ -769,8 +769,8 @@ activation: nothing was hunted, logged or uploaded to POTA.*
    `SIG`/`SIG_INFO` (POTA) or `SOTA_REF` in standard ADIF, ready for the POTA
    uploader.
 
-The pending hunt tags **only the first matching QSO** and **expires after 4
-hours**, so a stale park reference can't contaminate an unrelated contact next
+The pending hunt tags **only the first matching QSO** and **expires after 4 hours**,
+so a stale park reference can't contaminate an unrelated contact next
 week. To end it sooner, click **✕** on the hunt banner at the top of POTA / SOTA,
 or on the 🌲 hunt tag above the log line, which also takes the park the hunt
 filled in out of the log line. Activators also appear as chips on the [Needed board](needed-dx.md) when
@@ -834,13 +834,13 @@ tells you where the file is.
   a hint from the log, and nothing is ticked for you.
 - Field Day **won't start until class and section are set** — that's a guard, not
   a bug.
-- **Only a double-click on a CQ, or a reply to one from JTAlert or GridTracker,
-  works the station in the contest.** A double-click on a station that is calling
+- **Only a double-click on a CQ, or a reply to one from JTAlert or GridTracker, works the station in the contest.**
+  A double-click on a station that is calling
   you, a roster or station card click, and the Tx1 to Tx6 rows still work the
   station outside the contest with the standard FT8 messages, and the contact goes
   to your log, not the contest log.
-- **Club sync does not run serial-number contests, CQ World-Wide or a contest
-  you built.** A club running Sweepstakes, CQ WPX, the California QSO Party, CQ WW
+- **Club sync does not run serial-number contests, CQ World-Wide or a contest you built.**
+  A club running Sweepstakes, CQ WPX, the California QSO Party, CQ WW
   or its own contest logs on each position.
 - **A contest that is not on the list:** build your own (above), or log it as one with the same exchange. The
   Scandinavian Activity Contest (RS plus a serial number, each station once per

@@ -164,8 +164,7 @@ key.
 **The turn cue** is a lamp at the start of the send line: whose turn it is, read from the
 decoder's copy, in a few words such as "K1ABC sending", "Your turn · F3" or "73 · log it".
 The key it suggests is marked on the macro row. It is a readout and never sends: you press
-the key. It shows with the AI decoder on and the Decode panel shown, outside an unassisted
-contest entry, and **Turn Cue** in ⊞ Panels hides it for good.
+the key. [Turn cue](#turn-cue) below has the whole of it.
 
 **TX Off / TX On** in the transmit strip is a lamp here. Sending a macro or the send line
 switches transmit on by itself; during a contest, Enter Sends Message does not, and says
@@ -175,6 +174,57 @@ On a FlexRadio through Nexus's own Flex connection, if you touch your paddle whi
 is sending, Nexus drops the rest of its message and says "Your paddle took over: Nexus
 stopped its message." Through the other connections and keyers Nexus cannot see the
 paddle and says nothing.
+
+### Turn cue
+
+If you copy CW with the decoder rather than by ear, it is hard to hear when the other station has
+finished and it is your turn. The **turn cue** says so. It is a small lamp at the start of the send
+line, in front of His call, and it lights the F-key that fits:
+
+| Lamp | What it means |
+|---|---|
+| `◌ Listening` | Nothing heard lately. |
+| `≋ W1ABC sending` | The other station is sending. |
+| `≋ W1ABC finishing…` | Their over has just ended on K, KN or a call. The key that fits gets a dashed outline. |
+| `▶ Your turn · F3` | Your turn to send. The key that fits glows: F2 to answer a CQ, F3 when a station has come back to you, F5 for your call once. With no key that fits (in a ragchew), it says `Your turn · type`. |
+| `▶ Probably you · F5 once` | The other station sent part of a call that matches yours, like `Q0A?`. |
+| `⏸ Hold · W2XYZ` | Not your turn: the over was for another station. |
+| `⇡ UP · split off` | The DX listens above his frequency and your split is off. |
+| `? Not sure · F7` | A long silence, and nothing said whose turn it is. F7 (AGN) gets a dotted outline. |
+| `● You're sending` | You are keying. |
+| `◔ Listening for a reply` | Your over has ended. After a CQ or a call the ring empties while you wait, then the lamp says `No reply`. |
+| `✓ 73 · log it` | They are signing. F4 (73) glows. |
+
+**Your turn needs silence AND an end marker**: K, KN, BK, QRZ, AGN, a `?` after part of a call,
+UP, a CQ ending on the caller's call, or TU in a contest. Silence alone only gives `Not sure`. The
+lamp waits for what the decoder has actually heard, and it takes the turn back the moment the
+classic decoder hears keying again at your pitch. Your own over is never read as theirs: letters
+heard while you are keying (a radio that feeds its sidetone back) are ignored.
+
+When a DX station comes back to you in a pileup (`Q0ABC 5NN`), no key glows: F3 would send a whole
+ragchew reply. The lamp says `Your turn · send 5NN TU`. In a contest the keys are the contest set's
+(F4 your call, F6 your exchange, F3 TU), and with **Enter Sends Message** on, ESM lights its own
+keys and the lamp says `Your turn · Enter`.
+
+**It never transmits.** It only lights a key and says what fits. Every send is still your own key
+press, and nothing is held back: a key pressed while the lamp says the other station is sending
+still sends.
+
+**Pace.** With the turn cue on, the Decode panel's speed readout reads `them 18 · you 25 WPM`, with a `⇣`
+and an amber outline when you are 3 WPM or more faster. Click it to send at their speed for this
+contact; your saved speed does not change.
+
+**When it shows.** Only with the AI decoder on and the Decode panel shown, and never in an
+unassisted contest entry (no CW decoder output shows there). To hide it for good, untick
+**Turn Cue** in ⊞ Panels. A screen reader hears "Your turn" and "Hold" once per over through the
+announcements in **Settings ▸ Appearance ▸ Accessibility & eyes-free** ("Not sure" and "No reply"
+only at the fullest setting). A sound is there too, off until you turn on **CW turn sound** in the
+same section: a short rising chirp, never while you transmit.
+
+**Timing.** The AI decoder's copy lands about a second after a letter is sent, so the cue comes about
+a second after the other station stops. That is in time for a ragchew or an answer to a CQ, tight
+for a contest's search and pounce, and too slow to win a pileup race. There its value is telling you
+when *not* to call.
 
 ### The Simple layout
 
@@ -238,6 +288,83 @@ not send while it is open.
 - **Esc** closes the editor when nothing is on the air and leaves TX on. With an over
   going out, a tune carrier or anything else keying, it stops as it always does, and the
   editor stays open.
+
+### Contest and Field Day keys
+
+Which eight keys the dock shows depends on what you are doing, checked in this order:
+
+1. your own **macro profile**, if one is active (Settings ▸ CW ▸ Macros);
+2. otherwise the **Field Day set**, in ARRL Field Day and Winter Field Day;
+3. otherwise the **contest set**, in any other contest you have picked whose exchange has a
+   signal report, or the **contest set without a report** in one whose exchange has none;
+4. otherwise the everyday set in the table above.
+
+The contest sets and the Field Day set use the standard contest F-key layout, one key per
+step of a contact, and they are what [Enter Sends Message](contesting-pota.md#enter-sends-message-esm)
+sends from: `F1` calls CQ, `F2` sends his call and your exchange, `F3` is TU, `F4` your call,
+`F5` his call alone, `F6` your exchange when you answer someone else's CQ, `F7` tells a dupe
+QSO B4 and `F8` asks for a repeat. Your exchange goes once, and your call goes out on `F1`, `F3` and
+`F4`. In these sets `{EXCH}` is your exchange without the report, and `{RST}` is the log
+line's **Sent** report in cut numbers (`5NN` when the box is empty).
+
+#### The Field Day set
+
+Active in ARRL Field Day and Winter Field Day, where `{EXCH}` expands to your class and section:
+working K9AAA as 3A WI, `F2` sends `K9AAA 3A WI` and `F6` sends `TU 3A WI`.
+
+| Key | Label | Content |
+|---|---|---|
+| `F1` | CQ FD | `CQ FD DE {MYCALL} {MYCALL} K` |
+| `F2` | Exch | `! {EXCH}` |
+| `F3` | TU | `TU {MYCALL}` |
+| `F4` | My Call | `{MYCALL}` |
+| `F5` | His Call | `! ` |
+| `F6` | S&P exch | `TU {EXCH}` |
+| `F7` | B4 | `! QSO B4` |
+| `F8` | AGN | `AGN AGN` |
+
+#### The contest set
+
+Active in any other contest you pick on the Contesting tab whose exchange has a signal report:
+the QSO parties, CQ WW and CQ WPX. It calls `CQ TEST`: Field Day's `CQ FD` belongs to Field Day,
+and keying it in the Illinois QSO Party or CQ WW CW calls for somebody else's event. `{EXCH}` is
+that contest's own exchange without the signal report (your zone in CQ WW CW, your county in a
+QSO party), so the keys that send it send `{RST}` before it. In the Illinois QSO Party from Cook
+County, working K9AAA: `F2` sends `K9AAA 5NN COOK`, `F3` sends `TU <your call>`, `F6` sends
+`TU 5NN COOK` and `F7` sends `K9AAA QSO B4`.
+
+| Key | Label | Content |
+|---|---|---|
+| `F1` | CQ TEST | `CQ TEST DE {MYCALL} {MYCALL} K` |
+| `F2` | Exch | `! {RST} {EXCH}` |
+| `F3` | TU | `TU {MYCALL}` |
+| `F4` | My Call | `{MYCALL}` |
+| `F5` | His Call | `! ` |
+| `F6` | S&P exch | `TU {RST} {EXCH}` |
+| `F7` | B4 | `! QSO B4` |
+| `F8` | AGN | `AGN AGN` |
+
+#### The contest set without a report
+
+Active in a contest whose exchange has no signal report: Sweepstakes, the California QSO Party
+and the ARRL VHF contests. A 5NN there would be a wrong exchange, so `F2` and `F6` leave
+`{RST}` out.
+
+| Key | Label | Content |
+|---|---|---|
+| `F1` | CQ TEST | `CQ TEST DE {MYCALL} {MYCALL} K` |
+| `F2` | Exch | `! {EXCH}` |
+| `F3` | TU | `TU {MYCALL}` |
+| `F4` | My Call | `{MYCALL}` |
+| `F5` | His Call | `! ` |
+| `F6` | S&P exch | `TU {EXCH}` |
+| `F7` | B4 | `! QSO B4` |
+| `F8` | AGN | `AGN AGN` |
+
+**These sets changed with Enter Sends Message: `F3` is now TU.** Before, `F2` answered with his
+call and yours, `F3` sent the exchange twice with `DE <your call> … K`, `F4` the TU, `F5` your
+call, `F6` his call and `F8` a question mark. A macro profile you copied from one of these sets
+before keeps the texts it had: Nexus never changes a profile of your own.
 
 ## Core workflows
 

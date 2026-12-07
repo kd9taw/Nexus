@@ -71,8 +71,8 @@ The field-by-field reference is [Settings ▸ Remote access](settings-reference.
 
 On the second PC, **Connect to my station…** opens a window that looks for your station on this
 network first and, when it is not there, offers to sign in to reach it over the internet. Under
-**Advanced** it lists the stations this PC can operate. Each row has **Operate from this
-computer**, the station's key, and when the station was added by signing in, the date by which to
+**Advanced** it lists the stations this PC can operate. Each row has **Operate from this computer**,
+the station's key, and when the station was added by signing in, the date by which to
 sign in again. **Sign in…** adds a station with your account; **Pair with a code instead…** adds
 one with a code from the shack.
 
@@ -121,8 +121,8 @@ Stop always wins, from either end:
 5. If you will use a browser: turn on **Stream this station from my browser**.
 6. If you will use a second PC on your own network: turn on **Remote over this network**. The
    card says which address the station listens on, or what stands in its way (a network Windows
-   calls Public, say). When Windows asks whether Nexus may use networks, allow **Private
-   networks** only.
+   calls Public, say). When Windows asks whether Nexus may use networks, allow **Private networks**
+   only.
 7. Optional: say yes when Nexus offers to start when you sign in to this PC, so Remote comes
    back after the PC itself restarts.
 
@@ -134,8 +134,8 @@ Expected result: the card shows Remote on, the station's key, and the switches y
    Your station is listed with its key.
 2. Compare the station's key on the page with **This station's key** at the shack, group by
    group, the first time you see it.
-3. Press **Stream**. The first time, the shack asks **Let Chrome on Windows stream this
-   station?** (or whichever browser it is), with the browser's key.
+3. Press **Stream**. The first time, the shack asks **Let Chrome on Windows stream this station?**
+   (or whichever browser it is), with the browser's key.
 4. At the shack, press **Approve** only if the key matches the one the browser shows.
    You approve each browser once; it stays approved until you remove it.
 5. The stream opens with the shack's Nexus window. Click and type over it as you would at the
@@ -173,8 +173,7 @@ Use this when the shack is not signed in to Nexus Remote, or the service cannot 
 
 1. At the shack, with **Remote over this network** on, press **Pair a computer**. The card shows a
    code for ten minutes. Whoever types it in that time is paired, so keep it to yourself.
-2. On the second PC, open **Connect to my station…**, then **Advanced**, and choose **Pair with a
-   code instead…**.
+2. On the second PC, open **Connect to my station…**, then **Advanced**, and choose **Pair with a code instead…**.
 3. Pick the station from the list (it shows as "Nexus" and the first characters of its key), or
    type the address the shack shows.
 4. Type the code. Capitals and spaces do not matter.
@@ -183,8 +182,8 @@ Expected result: the station is on this PC until you remove it at the shack, wit
 count. Up to eight computers can be paired. A code works with no internet at all, and it is the
 way to add a new PC while the shack is offline.
 
-A station paired here with a code can later be linked to your account with **Link to your
-account** on its row. The pairing on your network stays as it was, but the PC gets a new
+A station paired here with a code can later be linked to your account with **Link to your account**
+on its row. The pairing on your network stays as it was, but the PC gets a new
 internet road, which waits for **Approve** at the shack like a new device's, even if its old
 internet road had been approved. Until you approve it, the PC operates the station only on its
 network.
@@ -193,8 +192,8 @@ network.
 
 1. Open **Connect to my station…** and press **Connect to my station**, or under **Advanced**
    press **Operate from this computer** on the station's row.
-2. Nexus starts again driving the station. The banner reads **Operating the station at …
-   over this network**, or **over the internet (Beta)** when the station is not on your network.
+2. Nexus starts again driving the station. The banner reads **Operating the station at … over this network**,
+   or **over the internet (Beta)** when the station is not on your network.
 3. Operate as you would at the shack: the screens, audio, microphone and Stop are the shack's.
 4. Press **Leave** in the banner when you are done. Nexus starts again as this PC's own station.
 
@@ -212,8 +211,8 @@ The station's key is how you know the station on the other end is yours, and not
 pretending to be it.
 
 1. At the shack, read **This station's key** under Remote access.
-2. In the browser, read the key on the station's card; on the second PC, read **This station's
-   key for the internet road** on its row.
+2. In the browser, read the key on the station's card; on the second PC, read **This station's key for the internet road**
+   on its row.
 3. Compare them group by group.
 4. If they match, there is nothing to do in a browser. On the second PC, press **It matches**:
    the internet road carries nothing until you do.
@@ -223,8 +222,8 @@ pretending to be it.
 
 A browser that later sees a different key for the station says so, shows both, and connects
 nothing until you press **Accept the new key**. Accept it only if the new key matches the
-shack's. If the shack's key is lost (its password store was cleared, say), use **Revoke station
-access** there and pair again, then compare the new key everywhere.
+shack's. If the shack's key is lost (its password store was cleared, say), use **Revoke station access**
+there and pair again, then compare the new key everywhere.
 
 ### Stop remote use
 

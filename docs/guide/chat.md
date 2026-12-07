@@ -91,7 +91,7 @@ bubble's state. Keep overs short — this is a mode where a sentence is a transm
 
 ![A Tempo thread with W1AW: two inbound bubbles carrying SNR, audio frequency and dT, and two outbound bubbles each ending in a double tick.](../img/manual/tempo-delivered.webp)
 
-*A finished exchange in Nexus 1.10.3. The double tick on an outbound bubble is
+*A finished exchange in Nexus 1.26.0-beta.7, with made-up calls. The double tick on an outbound bubble is
 **Delivered**: an acknowledgement carrying that message's own id came back. It is
 not inferred from the reply that followed.*
 
@@ -104,8 +104,8 @@ between calls means they can find you even if they missed the CQ.
 ### Send to a station who is not there yet
 
 This is the feature that makes Tempo different from a chat window, and it is worth
-understanding before you need it. **A directed message queues until its recipient is actually
-heard, and then delivers.** The bubble sits at "Waiting to send — *call* not heard yet" for as
+understanding before you need it. **A directed message queues until its recipient is actually heard, and then delivers.**
+The bubble sits at "Waiting to send — *call* not heard yet" for as
 long as that takes — minutes, or until the band opens.
 
 This is why the roster keeps stations long after they have gone quiet, and why the heartbeat

@@ -36,8 +36,8 @@ the air; the published threshold figures are still bench numbers. The longer sto
 roughly 6 dB of raw single-shot sensitivity against FT8 (about 2.5 dB against FT4)
 for a nearly 4× faster cycle plus an IR-HARQ path that lets weak retransmissions
 combine instead of being wasted. FT8's ~−21 dB threshold is the most sensitive here;
-TempoFast's ~−15 dB sits about where FT4 does. Those numbers are **bench figures
-only.** If you want maximum reach in
+TempoFast's ~−15 dB sits about where FT4 does. Those numbers are **bench figures only.**
+If you want maximum reach in
 one shot, use FT8; if you want a conversation, use TempoFast. When the path is fading, use
 [TempoDeep](https://github.com/kd9taw/Nexus/blob/main/docs/protocols/tempodeep.md).
 
@@ -74,8 +74,8 @@ Tempo.
 TempoFast and TempoDeep are digital data emissions and fall under Part 97 rules for data. Nexus
 ships **proposed, editable** default calling frequencies chosen to fall inside US General-class
 data privileges and clear of established watering holes (FT8/FT4/JS8/WSPR, CW calling, FM
-calling, APRS, satellite). **You are responsible for operating within your own license
-privileges and local or national band plan.** US Technician licensees: only the 10 m and 6 m
+calling, APRS, satellite). **You are responsible for operating within your own license privileges and local or national band plan.**
+US Technician licensees: only the 10 m and 6 m
 Nexus channels are within your HF/VHF data privileges. Region 1 and Region 3 operators must check
 against their national plan.
 
@@ -169,8 +169,8 @@ status:
   working under Remote Desktop where the DAX sound devices are invisible. It is
   **opt-in, off by default, and not yet confirmed on hardware here**; turn it back off
   if decodes stop.
-- **Xiegu:** supported via Hamlib CAT (e.g. the G90), but **not yet verified on
-  hardware** in Nexus. If you run one, a field report is welcome.
+- **Xiegu:** supported via Hamlib CAT (e.g. the G90), but **not yet verified on hardware**
+  in Nexus. If you run one, a field report is welcome.
 
 ### Why is the download about 210 MB?
 
@@ -207,8 +207,8 @@ serial port and audio suggestion but must pick the rig model yourself.
 
 ### Can I share the radio with WSJT-X while running Nexus?
 
-Yes — turn on **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other
-programs**. Nexus then listens on a configurable port (default 4532) as a rigctld-compatible TCP
+Yes — turn on **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**.
+Nexus then listens on a configurable port (default 4532) as a rigctld-compatible TCP
 server. WSJT-X or any Hamlib NET rigctl client points at `localhost:4532`, and Nexus passes
 frequency, mode and PTT through to the rig. It is off by default; turning it on while another
 program already holds the same port conflicts, so start Nexus first or change one of the ports.
@@ -257,8 +257,8 @@ Network below if you take part.
 
 The [Open Spotting Network](https://openspotting.org) is an open amateur
 radio research and data project. It studies propagation, spotting activity and
-the chance that a call to a station ends in a contact. Nexus can take part, and **taking part is
-on by default from the welcome screen**: Nexus shows one box, "Take part in the Open Spotting
+the chance that a call to a station ends in a contact. Nexus can take part, and **taking part is on by default from the welcome screen**:
+Nexus shows one box, "Take part in the Open Spotting
 Network", ticked, and both of its settings go on only if you continue with it ticked. Untick it to
 say no. Nothing is turned on before you continue, and an install that never shows that screen
 (a settings reset, the Remote page) stays out.
@@ -277,8 +277,8 @@ each score it sends you. What the network keeps, and how to have your records re
 [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
 hello@openspotting.org.
 
-To turn it off, or to see exactly what is waiting to be sent and delete it, open **Settings ▸
-App ▸ Open Spotting Network**: "Share how my calls end" and "Show scores" are separate
+To turn it off, or to see exactly what is waiting to be sent and delete it, open **Settings ▸ App ▸ Open Spotting Network**:
+"Share how my calls end" and "Show scores" are separate
 switches there. See the [settings reference](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#open-spotting-network).
 
 ### Is Nexus really free? What's the license?
@@ -293,8 +293,8 @@ you already run.
 ### Where is the source code, and can I contribute?
 
 The repository is <https://github.com/kd9taw/Nexus>. Contributions are welcome —
-issues, field reports, and pull requests all help. The most valuable ones are **on-air
-decode reports** for TempoFast and TempoDeep (see "How do I help close that gap?" above)
+issues, field reports, and pull requests all help. The most valuable ones are **on-air decode reports**
+for TempoFast and TempoDeep (see "How do I help close that gap?" above)
 and **rig confirmations** for radios beyond the ones the author has bench-verified. Bugs,
 propagation-model feedback, and interop reports against your particular logger or cluster
 are all useful.
@@ -355,8 +355,8 @@ need your ClubLog email and Application Password. If you build from source (the 
 the public repository), pushes fail with an error that says how to get a free key and where to
 add it.
 
-Confirmation downloads (LoTW, eQSL InBox) are started by hand. The QRZ delta sync (**Pull
-confirmations automatically**) is the other timer, opt-in and off by default.
+Confirmation downloads (LoTW, eQSL InBox) are started by hand. The QRZ delta sync (**Pull confirmations automatically**)
+is the other timer, opt-in and off by default.
 
 ---
 

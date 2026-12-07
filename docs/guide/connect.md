@@ -424,8 +424,8 @@ and use **＋ Add panel**: see [Boards](boards.md#add-a-panel).
 
 ### The Amplifier pane
 
-If you run a linear — an **SPE Expert** (1.3K-FA / 1.5K-FA / 2K-FA) or an **Elecraft
-KPA500/KPA1500** — put it on its own serial port, set it under
+If you run a linear — an **SPE Expert** (1.3K-FA / 1.5K-FA / 2K-FA) or an **Elecraft KPA500/KPA1500**
+— put it on its own serial port, set it under
 [Settings ▸ Radio ▸ Amplifier](settings-reference.md#amplifier), and put this pane in a
 box. It shows power out, SWR at the antenna and before the tuner, supply volts and
 current, PA temperature, and the amplifier's own alarms and warnings. Power out and SWR are
@@ -455,8 +455,8 @@ example, a Remote screen that does not hold the station).
 
 **A press Nexus cannot make safely is dropped without a message**, and the button simply stays as
 it was. Nexus drops one whenever it cannot be sure the radio is not transmitting: something is
-keyed, or the amplifier shows output power. **An Elecraft KPA500 or KPA1500 does not report
-transmitting itself**, so for an Elecraft Nexus also needs a fresh reading of the radio's PTT over
+keyed, or the amplifier shows output power. **An Elecraft KPA500 or KPA1500 does not report transmitting itself**,
+so for an Elecraft Nexus also needs a fresh reading of the radio's PTT over
 CAT: without a CAT connection to your radio (or with no PTT reading in the last second), **every**
 press is dropped — the button says "Sent — waiting for the amplifier" and frees up five seconds
 later having done nothing. The same holds for the strip on the operating screens. A press is also
@@ -467,10 +467,10 @@ It has to be **its own port**. A serial port can only be opened once, so an ampl
 typed onto the CAT port does not give you a silent amplifier — it gives you a radio
 that will not connect. Nexus checks for that and warns, naming the radio and the port.
 
-Two things it deliberately does not do. **Readings clear the moment a poll goes
-unanswered**, rather than holding the last value: a stale wattage beside a dead link is
-a fabricated number, and an em dash is not. And an **alarm code this build has never
-seen still shows as a fault** rather than going quiet — the failure direction in front
+Two things it deliberately does not do. **Readings clear the moment a poll goes unanswered**,
+rather than holding the last value: a stale wattage beside a dead link is
+a fabricated number, and an em dash is not. And an **alarm code this build has never seen still shows as a fault**
+rather than going quiet — the failure direction in front
 of a kilowatt has to be toward telling you.
 
 The SPE temperature carries no °C or °F letter, because the protocol does not say which

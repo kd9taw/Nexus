@@ -182,7 +182,8 @@ under TX meters in [Settings ▸ Appearance ▸ Workspace](settings-reference.md
 
 ### The panels
 
-The factory board opens with three panels under the strip:
+The factory board opens with three panels under the strip. A fourth, **Rig Scope Controls**,
+heads the first column only while your radio streams its own scope (CI-V or a FlexRadio):
 
 - **Contact** shows the station whose call is in the log line. Empty, it says "Type a call in the log line to see the station here."
 - **Spots** is the [Spots](spots.md) board as a panel. It opens on the voice spots on the band your radio is on and moves with the radio when you change band. Its Filter chips widen it to other modes and bands. A click on a row works the station exactly as it does on the Spots screen. **Spot me** posts one spot of your own call on this frequency, with the comment beside it.
@@ -327,7 +328,7 @@ station.
 ### Use the voice keyer
 
 A new station has seven messages, on F1–F6 and F8: **CQ, My Call, Report, QRZ?, 73, Again, AGN**.
-**AGN** on F8 is the slot [Enter Sends Message](../manual/Field-Day.md#enter-sends-message-esm)
+**AGN** on F8 is the slot [Enter Sends Message](contesting-pota.md#enter-sends-message-esm)
 plays in a contest when you need a repeat, from the same key as AGN on CW and RTTY.
 
 ![The voice keyer in the Phone dock, with one message's tools open.](../img/manual/phone-voice-keyer.webp)
