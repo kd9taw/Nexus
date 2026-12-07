@@ -18,7 +18,7 @@ goal, so the five goal profiles in
 **Everything (expert)** keeps it on. If the rail has no SSTV button, switch it
 back on there.
 
-![The SSTV section armed and listening on 20 m: the header carries the SSTV badge, a 14.0740 MHz readout, the 20m (custom) band pick, the Slant trim, an Arm button reading Armed and a lit ▼ TX On latch. The waterfall still holds the space a picture will take — a busy band across 0–3 kHz — and the status line under it reads "Hearing audio, no SSTV header yet — a picture decodes automatically when one starts. Images on this band appear at 14.230 USB." Below, the Transmit pane's drop zone is empty and the Gallery pane runs nine received cards — Scottie 1, Scottie 2 and Robot 36, some clean MMSSTV art and some torn to noise, one carrying a decoded G8GRG callsign — over the pinned transmit bar with its Scottie 1 · ≈110s · 320×256 mode picker, Send and Stop.](../img/manual/sstv.webp)
+![The SSTV screen armed on 20 m: the radio line carries the 20m (custom) band pick, the SSTV badge and a 14.0740 MHz readout; the waterfall runs across 0–3 kHz under its Turbo, Std, gain and zoom controls; the transmit strip holds TX Off, Tune, ATU, Stop TX and the RF power slider. Below, the SSTV Image pane has the Slant trim, an Armed button, the Start in mode picker and a status line saying four images decoded since arming and listening for the next header; beside it the Gallery runs four made-up pictures — three landscapes, one of them speckled with noise, and a colour-bar card — and the Transmit pane's drop zone is empty, over the Mode picker (Scottie 1 · ≈111s · 320×256), Send and Stop.](../img/manual/sstv.webp)
 
 ## The tour
 
@@ -32,12 +32,12 @@ is remembered for the rest of the session, so re-entering the section will not
 restart it behind you; pressing **Arm** again clears that. The decoder is
 RX-only — arming can never key the rig.
 
-![The SSTV receive status line reading "4 images decoded since arming, last one 71 s ago", an empty Transmit drop zone below it, and a Gallery of four cards — PD-120, Scottie 1, Scottie 2 and Scottie 1 — each captioned with its mode, UTC time and dial.](../img/manual/sstv-gallery.webp)
+![The Gallery pane with Select all and Open folder, and four cards — PD-120, Scottie 1, Scottie 2 and Scottie 1 — each captioned with its mode, UTC time and dial; the last card also carries a decoded callsign, Q0ABC.](../img/manual/sstv-gallery.webp)
 
-*The receive half in Nexus 1.10.3, parked on the 20 m SSTV calling channel. The
-blue line on the last card is a decoded FSK callsign ID; the third card is torn
-because the decoder lost sync part-way down, which is what a marginal picture
-looks like. These are neutral test images, not off-air copy.*
+*The gallery in Nexus 1.26.0-beta.7, parked on the 20 m SSTV calling channel. The
+blue line on the last card is a decoded FSK callsign ID; the second card is speckled
+the way a marginal picture looks. These are made-up test images carrying the example
+call Q0ABC and a placeholder call, not off-air copy.*
 
 The section stays alive when you navigate away: the receiver keeps listening and
 pictures keep landing in the gallery while you are on the map or in the logbook.
@@ -268,10 +268,10 @@ The status line is the diagnosis, in order of what to do about it:
 6. Watch the progress bar count down. **Stop** aborts the image, drops the queued
    job and unkeys; so does turning the TX latch off.
 
-![The SSTV Transmit pane holding a picture with KD9TAW burned into its top-left corner, above Change image…, a Text row of CQ / 73 / Reply / + Text, the source file's name and resized dimensions, and a "My picture already shows my callsign" tick box.](../img/manual/sstv-composer.webp)
+![The SSTV Transmit pane holding a picture with Q0ABC burned into its top-left corner, above Change image…; beside it a Text row of CQ / 73 / Reply / + Text, the source file's name and resized dimensions, the line "Q0ABC burned in · top left", and a "My picture already shows my callsign" tick box.](../img/manual/sstv-composer.webp)
 
-*The composer in Nexus 1.10.3, stopped one click short of **Send**. The line
-under the buttons is the identification receipt — it names where the plate went
+*The composer in Nexus 1.26.0-beta.7, stopped one click short of **Send**, with the
+example call Q0ABC. The line under the file name is the identification receipt — it names where the plate went
 — and ticking the box below it skips the plate for this picture only.*
 
 On 145.800 or 437.550 MHz — the ISS downlinks — Send asks first: "Transmit

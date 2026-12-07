@@ -321,10 +321,11 @@ first — step 2 above — every time.
 Before anything else, check the dial readout beside **Re-tune** actually reads the APRS
 channel in FM. The send gate does not check it for you — see the readiness checklist above.
 
-![The position-beacon form: Lat, Lon, Symbol, Comment, Path and a Send beacon button.](../img/manual/aprs-beacon-form.webp)
+![The beacon line of the APRS dock: Position beacon, Lat 39.5000, Lon -105.0000, Symbol Car, Comment Nexus APRS, and Path WIDE1-1, WIDE2-1 with its path picker.](../img/manual/aprs-beacon-form.webp)
 
-*The beacon form in Nexus 1.10.3, staged and not sent. **Lat** and **Lon** are prefilled from
-grid EN52 — the centre of the square, not a fix — and Symbol, Comment and Path are the three
+*The beacon line in Nexus 1.26.0-beta.7, staged and not sent; **Send beacon** stands at the far
+right of the same line, outside this crop. **Lat** and **Lon** are prefilled from the example
+grid DM79 — the centre of the square, not a fix — and Symbol, Comment and Path are the three
 remembered fields. Nothing was transmitted to make this picture; the **TX Off** latch in the
 strip above holds the queue.*
 
@@ -344,13 +345,13 @@ strip above holds the queue.*
 
 ### Send a message, and answer one
 
-![The Messages list over the station table, showing an outgoing message, its ack, a reply, and one message that arrived over the internet.](../img/manual/aprs-messages.webp)
+![The Messages pane, newest first: an outgoing message, its ack, a reply, and one message that arrived over the internet.](../img/manual/aprs-messages.webp)
 
-*Messages and the station table in Nexus 1.10.3. Reading up: `#31` went out to KD9ABC-9,
-`ack31` came back, then the reply `#07`. The top line is from VE3XYZ-9 and arrived over
-APRS-IS. The table's **Via** column keeps the two paths apart — `RF` for what this antenna
-decoded, `net` for what the internet reported. A documentation fixture: no message was sent and
-nothing was received off the air.*
+*The Messages pane in Nexus 1.26.0-beta.7, with made-up calls. Reading up: `#31` went out from
+Q0ABC to K0ABC-9, `ack31` came back, then the reply `#07`. The top line is from VE7XYZ-9 and
+arrived over APRS-IS. The Stations pane's **Via** column keeps the two paths apart — `RF` for
+what this antenna decoded, `net` for what the internet reported. A documentation fixture: no
+message was sent and nothing was received off the air.*
 
 1. With TX on, put a callsign in **To** and up to 67 characters in **Text** —
    the counter shows where you are, and the engine rejects an over-long message

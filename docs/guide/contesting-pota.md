@@ -500,11 +500,12 @@ address (or types the host's address into **Join event at** and saves).
 
 From then on:
 
-![The club board: a synced chip, the host callsign, club totals, and one row per operating position with band, mode, operator, QSO count and rate.](../img/manual/fieldday-club-board.webp)
+![The club section of the Contest screen: a synced chip, the event and host callsign, club totals and Pop out board, a band-by-mode grid placing each position, and one row per operating position with band, mode, operator, QSO count and rate.](../img/manual/fieldday-club-board.webp)
 
-*The club board in Nexus 1.10.3, torn off into its own window. The chip beside **Club** is the
-sync state, the host is named next to it, and the club totals sit on the right; each row is one
-operating position, and the greyed **GOTA** row carries a ⚠ because the host has not heard from
+*The club section on a joined position's Contest screen, Nexus 1.26.0-beta.7, with made-up
+calls. The chip beside **Club** is the sync state, the event and host are named next to it, and
+the club totals sit on the right beside **⧉ Pop out board**. The grid places each position on
+its band and mode; each row below it is one operating position, and the greyed **GOTA** row carries a ⚠ because the host has not heard from
 it inside the stale line. **This is fixture state, not two instances that actually synced** —
 no second Nexus was running, so the picture shows what the board looks like, not evidence that
 a club sync worked.*

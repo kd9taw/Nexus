@@ -19,9 +19,9 @@ chosen, and off only under DX chasing and contesting; it toggles either way in
 
 ## The tour
 
-![The Repeaters source column: NEAR with My station · EN52 selected beside Grid and City, a RECENT chip reading EN52, RADIUS chips 10/25/50/100/200 mi and Auto with "= 50 mi (2m+70cm)" beside it, a Fetch repeaters button, then band chips (All, 2m, 70cm, 1.25m, 6m, 10m) with 2m and 70cm lit, FM / +Digital, On-air only, and a "Filter call / city…" box.](../img/manual/program-search.webp)
+![The Repeaters Search card and the Results bar under it: NEAR with My station · DM79 selected beside a Grid or city box and Route to…, a RECENT chip reading DM79, RADIUS chips 10/25/50/100/200 mi and Auto with "50 mi: about how far 2m+70cm reach from a car or a handheld" beside it, and a Fetch repeaters button; then BANDS chips (All, 2m, 70cm, 1.25m, 6m, 10m) with 2m and 70cm lit, and SHOW chips FM, +Digital and On-air only.](../img/manual/program-search.webp)
 
-*The source column in Nexus 1.10.3, before a fetch.*
+*The Search card in Nexus 1.26.0-beta.7, before a fetch, for the example grid DM79.*
 
 Two columns. The **source** column on the left is where you say where you are
 and what you want; the **Channel list** on the right is what you are building.

@@ -220,8 +220,8 @@ message, an email, or a post.
 
 ![The share card: callsign, Level 17, a QSO and XP line, and a Journey footer over a faint waterfall strip.](../img/manual/journey-share-card.webp)
 
-*The 1200 × 630 PNG that **⤴ Share** puts on your clipboard, rendered by Nexus 1.10.3 from a
-fixture Journey. This is the card itself, not a screen in the app — there is no preview inside
+*The 1200 × 630 PNG that **⤴ Share** puts on your clipboard, rendered by Nexus 1.26.0-beta.7 from a
+fixture Journey, for the example call Q0ABC. This is the card itself, not a screen in the app — there is no preview inside
 Nexus; you paste it to see it. It carries your callsign, and nothing on it leaves your computer
 until you paste it somewhere.*
 
