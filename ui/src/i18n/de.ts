@@ -6511,7 +6511,7 @@ export const DE: PartialCatalog = {
   "assist.why.checkRules": "Die Regeln unterscheiden sich je Contest und ändern sich von Jahr zu Jahr — deshalb <b>die Ausschreibung des Contests prüfen, an dem Sie teilnehmen</b>. Dieser Hinweis gibt wieder, was CQ WW und ARRL derzeit veröffentlichen; er ist keine Kategorie-Entscheidung.",
   "assist.keep": "Eigene Einstellungen werden nie überschrieben. Beim Beenden des Modus ohne Hilfe kommen Decoder und Quellen genau so zurück, wie sie vorher waren.",
   "crash.title": "{{label}}: Fehler aufgetreten",
-  "crash.hint": "Der Rest von Nexus läuft weiter — das Funkgerät wurde nicht angefasst. Einen anderen Bereich in der Leiste wählen oder die Details unten in einen Fehlerbericht kopieren.",
+  "crash.hint": "Der Rest von Nexus läuft weiter — das Funkgerät wurde nicht angefasst. Einen anderen Bereich oben im Hauptfenster wählen oder die Details unten in einen Fehlerbericht kopieren.",
   "crash.reload": "Fenster neu laden",
   "crash.panelWindow": "Das Fenster {{panel}}",
   "externalLink.failed": "Link konnte nicht geöffnet werden: {{detail}}",

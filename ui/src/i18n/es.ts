@@ -1855,7 +1855,7 @@ export const ES: PartialCatalog = {
   "awardProgress.worked": "{{worked}} trabajados",
   "contests.line.onNow": "Ahora: {{name}} (hasta {{until}}).",
   "contests.rules.title": "Bases y detalles (WA7BNM)",
-  "crash.hint": "El resto de Nexus sigue funcionando — no se ha tocado el equipo. Elige otra sección en la barra lateral, o copia los detalles de abajo en un informe de fallo.",
+  "crash.hint": "El resto de Nexus sigue funcionando — no se ha tocado el equipo. Elige otra sección en la parte superior de la ventana principal, o copia los detalles de abajo en un informe de fallo.",
   "crash.panelWindow": "La ventana de {{panel}}",
   "crash.reload": "Recargar la ventana",
   "crash.title": "{{label}} ha dado un error",

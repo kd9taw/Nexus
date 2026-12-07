@@ -84,7 +84,7 @@ export const ZH_HANT: PartialCatalog = {
   "update.upToDate": "你已是最新版的 Nexus（{{current}}）",
   "update.unreadable": "無法讀取最新發布資訊",
   "crash.title": "{{label}} 遇到了錯誤",
-  "crash.hint": "Nexus 的其餘部分仍在執行——電台未被改動。請從側欄選擇其他版塊，或將下方詳情複製進錯誤報告。",
+  "crash.hint": "Nexus 的其餘部分仍在執行——電台未被改動。請從主視窗頂部選擇其他版塊，或將下方詳情複製進錯誤報告。",
   "crash.reload": "重新載入視窗",
   "crash.panelWindow": "{{panel}} 視窗",
   "externalLink.failed": "無法開啟連結：{{detail}}",

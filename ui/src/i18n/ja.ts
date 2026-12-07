@@ -930,7 +930,7 @@ export const JA: PartialCatalog = {
   "update.upToDate": "最新のNexus（{{current}}）を使用中です",
   "update.unreadable": "最新リリースの情報を読み取れませんでした",
   "crash.title": "{{label}}でエラーが発生しました",
-  "crash.hint": "Nexusの他の部分は動作を続けています — 無線機には触れていません。レールから別のセクションを選ぶか、下の詳細をコピーしてバグ報告に貼り付けてください。",
+  "crash.hint": "Nexusの他の部分は動作を続けています — 無線機には触れていません。メインウィンドウ上部から別のセクションを選ぶか、下の詳細をコピーしてバグ報告に貼り付けてください。",
   "crash.reload": "ウィンドウを再読み込み",
   "crash.panelWindow": "{{panel}}ウィンドウ",
   "externalLink.failed": "リンクを開けませんでした: {{detail}}",

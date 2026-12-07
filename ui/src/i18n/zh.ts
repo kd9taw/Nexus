@@ -82,7 +82,7 @@ export const ZH: PartialCatalog = {
   "update.upToDate": "你已是最新版的 Nexus（{{current}}）",
   "update.unreadable": "无法读取最新发布信息",
   "crash.title": "{{label}} 遇到了错误",
-  "crash.hint": "Nexus 的其余部分仍在运行——电台未被改动。请从侧栏选择其他版块，或将下方详情复制进错误报告。",
+  "crash.hint": "Nexus 的其余部分仍在运行——电台未被改动。请从主窗口顶部选择其他版块，或将下方详情复制进错误报告。",
   "crash.reload": "重新加载窗口",
   "crash.panelWindow": "{{panel}} 窗口",
   "externalLink.failed": "无法打开链接：{{detail}}",

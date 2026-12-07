@@ -71,13 +71,15 @@
 //   · KEYBOARD-ONLY. Phone's Space bar (window keyup → setPtt(false), only while Lock is off)
 //     and Esc have no accessible name and no element. Esc is a stop on every operating screen
 //     and on Satellites (CW's: window keydown → the same abort() Stop TX calls; App binds
-//     Tempo's, Phone's, SSTV's, APRS's and Satellites'); each is NAMED in the last block of this
+//     Tempo's, Phone's, JTTY's, SSTV's, APRS's and Satellites'); each is NAMED in the last block of this
 //     file and pressed in stop-control-wiring.test.tsx.
 //   · CONDITIONALLY RENDERED. RTTY's auto-sequencer Abort renders only inside
 //     `{auto && seqState !== 'idle'}`, and the `rttyState` fixture (stop-line.api.testkit.ts) is auto:false /
 //     seqState:'idle' — so there is nothing on screen to look for. Adding a second RTTY case
-//     with an in-flight sequence would sweep it; not done here, and not claimed.
-// SSTV is the one cockpit whose list and census match exactly, Esc (keyboard-only) apart.
+//     with an in-flight sequence would sweep it; not done here, and not claimed. In its board frame (the screen
+//     the app ships) the Abort is always drawn, and "RTTY in its board frame" sweeps it, disabled as the fixture has it.
+// No cockpit's list matches its census exactly: SSTV's, once the one exact match, leaves out its TX strip's Stop TX
+// and Tune.
 //
 // WHAT THIS DOES NOT COMPUTE, stated rather than guarded:
 //   · A STOP CONTROL THAT IS PRESENT, ENABLED AND INERT. Every assertion here is about the
@@ -580,10 +582,10 @@ describe('Esc is a stop on every operating screen and on Satellites', () => {
     psk: 'PskCockpit, as RTTY (psk_stop, halt_tx)',
     jtty: 'App, while JTTY is on show → handleHaltTx (halt_tx, as its TX strip Stop TX)',
     js8: 'Js8Cockpit, on the shared capture listener → stop() (halt_tx)',
-    chat: 'App, while Tempo is on show → handleHaltTx, the top bar Stop TX on this screen (halt_tx)',
-    phone: 'App, while Phone is on show → handleHaltTx (halt_tx, as its header Stop TX); the voice keyer also stops itself',
-    sstv: 'App, while SSTV is on show → handleHaltTx (halt_tx, as its header Stop TX)',
-    aprs: 'App, while APRS is on show → handleHaltTx (halt_tx); APRS draws no stop control',
+    chat: 'App, while Tempo is on show → handleHaltTx (halt_tx, as its TX strip Stop TX)',
+    phone: 'App, while Phone is on show → handleHaltTx (halt_tx, as its TX strip Stop TX); the voice keyer also stops itself',
+    sstv: 'App, while SSTV is on show → handleHaltTx (halt_tx, as its TX strip Stop TX)',
+    aprs: 'App, while APRS is on show → handleHaltTx (halt_tx, as its TX strip Stop TX)',
     sats: 'App, while Satellites is on show → handleHaltTx (halt_tx); Satellites draws no stop control',
   }
   // Filed under Operate in the registry and never transmit: manager views that do not touch the rig.

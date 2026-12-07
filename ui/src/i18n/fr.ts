@@ -1855,7 +1855,7 @@ export const FR: PartialCatalog = {
   "awardProgress.worked": "{{worked}} contactés",
   "contests.line.onNow": "En cours : {{name}} (jusqu'à {{until}}).",
   "contests.rules.title": "Règlement et détails (WA7BNM)",
-  "crash.hint": "Le reste de Nexus tourne toujours — la radio n'a pas été touchée. Choisissez une autre section dans le rail, ou copiez les détails ci-dessous dans un rapport de bug.",
+  "crash.hint": "Le reste de Nexus tourne toujours — la radio n'a pas été touchée. Choisissez une autre section en haut de la fenêtre principale, ou copiez les détails ci-dessous dans un rapport de bug.",
   "crash.panelWindow": "La fenêtre {{panel}}",
   "crash.reload": "Recharger la fenêtre",
   "crash.title": "{{label}} a rencontré une erreur",

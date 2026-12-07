@@ -1208,7 +1208,7 @@ export const EN = {
   // verbatim, never translated.
   'crash.title': '{{label}} hit an error',
   'crash.hint':
-    'The rest of Nexus is still running — the radio was not touched. Pick another section from the rail, or copy the details below into a bug report.',
+    'The rest of Nexus is still running — the radio was not touched. Pick another section at the top of the main window, or copy the details below into a bug report.',
   'crash.reload': 'Reload window',
   'crash.panelWindow': 'The {{panel}} window',
   'externalLink.failed': 'Could not open the link: {{detail}}',
