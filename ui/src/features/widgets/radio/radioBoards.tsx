@@ -199,6 +199,9 @@ const CW_CANVASES = canvases('cw')
  *  the canvas stands at its floor, so neither window scrolls; from 2400 px it is the sheet's cap (a share of the
  *  window), which clamps every one of these on every resize. */
 const RADIO_HEAD_FILL: Board['headFill'] = { md: 12, lg: 19.2, xl: 30, xxl: 30, xxxl: 30 }
+/** CW's at lg, where its board stands at 1920×1080: what that frame has left over the canvas's floor, the decode,
+ *  Sent and the Copilot. At Phone's 19.2em the frame scrolled by 26 px and the parked dock covered the Copilot's foot. */
+const CW_HEAD_FILL: Board['headFill'] = { ...RADIO_HEAD_FILL, lg: 17.2 }
 /** The Strip's, where it stands at 1600 px or more: what a 1607×903 frame (that laptop) has left. */
 const STRIP_HEAD_FILL: Board['headFill'] = { md: 12, lg: 18.5, xl: 30, xxl: 30, xxxl: 30 }
 /** The Console's below 1600 px, where the operator picks it: its three rows over the scope leave it little, and
@@ -211,7 +214,7 @@ const FILLS: Record<RadioArrangement, Board['headFill']> = { auto: RADIO_HEAD_FI
 const RADIO_HEAD_FILL_RIG_SCOPE: Board['headFill'] = { md: 14, lg: 22, xl: 30, xxl: 30, xxxl: 30 }
 
 export const PHONE_BOARD: Board = { v: 1, id: 'factory:phone', name: '', frame: 'phone', head: PHONE_HEADS.auto, headFill: RADIO_HEAD_FILL, layouts: PHONE_CANVASES.auto }
-export const CW_BOARD: Board = { v: 1, id: 'factory:cw', name: '', frame: 'cw', head: CW_HEADS.auto, headFill: RADIO_HEAD_FILL, layouts: CW_CANVASES.auto }
+export const CW_BOARD: Board = { v: 1, id: 'factory:cw', name: '', frame: 'cw', head: CW_HEADS.auto, headFill: CW_HEAD_FILL, layouts: CW_CANVASES.auto }
 /** CW's board with a radio scope's head height: the same board in every other respect. */
 export const CW_BOARD_RIG_SCOPE: Board = { ...CW_BOARD, headFill: RADIO_HEAD_FILL_RIG_SCOPE }
 
@@ -270,7 +273,7 @@ export const PHONE_SIMPLE_BOARD: Board = {
 export function radioBoardArranged(base: Board, arrangement: RadioArrangement): Board {
   if (arrangement === 'auto') return base
   // A head height the base carries on purpose (CW's with a radio scope) is kept; the stock one is the arrangement's.
-  const headFill = base.headFill === RADIO_HEAD_FILL ? FILLS[arrangement] : base.headFill
+  const headFill = base.headFill === RADIO_HEAD_FILL || base.headFill === CW_HEAD_FILL ? FILLS[arrangement] : base.headFill
   const cw = base.frame === 'cw'
   return { ...base, head: (cw ? CW_HEADS : PHONE_HEADS)[arrangement], headFill, layouts: (cw ? CW_CANVASES : PHONE_CANVASES)[arrangement] }
 }

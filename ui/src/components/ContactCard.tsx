@@ -44,6 +44,7 @@ import { callbookAnswer, subscribeCallbookAnswers } from '../features/callbookAn
 import { useLogAnswer } from '../features/logSource'
 import { emptyAnswer } from '../features/logAnswers'
 import { fmtUtc } from '../features/logQuery'
+import { qslGlyphs } from '../features/qslGlyphs'
 import { UTC_DATE_FORMAT, UTC_TIME_FORMATS } from '../features/utcLog'
 import { logEchoUnix, logEndEchoUnix } from '../features/localEcho'
 import { LocalEcho } from './LocalEcho'
@@ -436,8 +437,12 @@ function CardBody({
     upload('upClublog'),
   ].filter((f): f is [string, string] => f !== null)
 
+  // The confirmations, in the Logbook QSL column's letters and order (P the paper card, C Club Log).
   const marks = (r: LoggedQso) =>
-    [r.qslRcvd?.lotw && 'L', r.qslRcvd?.eqsl && 'E', r.qslRcvd?.qrz && 'Q', r.qslRcvd?.card && 'C'].filter(Boolean).join('')
+    qslGlyphs(r)
+      .filter((g) => g.state === 'confirmed')
+      .map((g) => g.letter)
+      .join('')
 
   /** Docked, Cancel puts back what was typed: there is nothing to close. */
   const revert = () => {

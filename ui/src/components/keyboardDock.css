@@ -255,10 +255,12 @@
 .kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-qth {
   grid-column: 6;
 }
-/* The reports: two short boxes, their captions beside them. */
+/* The reports: two short boxes, their captions beside them. The field's padding narrowed to the small step, so a
+   three-character report ("599", "-10") stands whole in the box: at the field's own 12 px it had 21.6 px for 25. */
 .kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-rst {
   width: 3.4em;
   min-width: 0;
+  padding-inline: var(--space-2);
 }
 /* Log, in the line: a plain key (it logs; it selects nothing and it sends nothing). */
 .kbd-dock:not([data-fold='on'], [data-dock-form='stack']) .kbd-log[data-form='line'] .le-log-btn {

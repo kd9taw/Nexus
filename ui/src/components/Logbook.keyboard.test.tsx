@@ -132,6 +132,9 @@ describe('the Logbook is a keyboard grid', () => {
     const help = document.getElementById(grid.getAttribute('aria-describedby')!)!.textContent
     for (const key of ['logbook.keys.move', 'logbook.keys.edit', 'logbook.keys.delete', 'logbook.keys.close'] as const)
       expect(help).toContain(t(key))
+    // Enter opens the contact card (below), so the hint says that, not that it edits the contact.
+    expect(t('logbook.keys.edit')).toMatch(/Enter opens .*card/)
+    expect(t('logbook.keys.edit')).not.toMatch(/edits/)
   })
 
   it('↓ and ↑ move a row at a time, and stop at the ends', async () => {

@@ -2178,7 +2178,7 @@ export const EN = {
   // The keyboard grid's keys (v2 §6), read to a screen reader as the grid's description: four
   // WHOLE sentences, never one glued. Key names are tokens, as `memories.add.hint` has them.
   'logbook.keys.move': '↑ and ↓ move between contacts, PgUp and PgDn a page at a time, Home and End to the first and the last.',
-  'logbook.keys.edit': 'Enter edits the contact.',
+  'logbook.keys.edit': 'Enter opens the contact card.',
   'logbook.keys.delete': 'Delete asks whether to delete the contact.',
   'logbook.keys.close': 'Esc closes the edit form or the question.',
 
