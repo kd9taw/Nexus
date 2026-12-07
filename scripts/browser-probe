@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -116,6 +116,11 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         the CORE screens and 1366×768 at 175%: no transmit control moves or
                         is covered when its answer lands, with a control (the box bare above the
                         strip) where Stop TX must move (ui/probe/besttimes-probe.mjs)
+  --desktop journeygrid the Journey award boards in the Awards section (Worked All States, CQ Zones), at
+                        1366×768 in all nine languages and the CORE screens: every square names its
+                        code whole and legibly inside it, hover names it, nothing spills sideways;
+                        a planted too-long code and an emptied square are controls that must be
+                        caught (ui/probe/journeygrid-probe.mjs)
   --desktop activation  the Activation pane in the dashboard rail beside a TX strip and dock,
                         in its own window, and the "Activation over?" checklist, at the CORE
                         screens, asserting nothing scrolls sideways, the pane's lines
@@ -609,7 +614,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (14), and ci.yml's matrix is 0..13; scripts/gates.test.mjs
@@ -634,7 +639,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
 #    6 1305: boardsafety 652, alarmcell 338, stopabove 231, radioswitch 57, contactcard 27
 #    7 1300: radioframestage 1005, journeys 165, radiosetup 79, headheight 51
 #    8 1299: stopvisible1 880, sstvlayout 257, logwaiting 112, atu 50, cqdxmenu*, stripfit*
-#    9 1299: overlaystop 641, topbarnow 355, firstrun 175, profiles 72, besttimes 56
+#    9 1299: overlaystop 641, topbarnow 355, firstrun 175, profiles 72, besttimes 56, journeygrid*
 #   10 1344: digishell 628, satstop 362, logbook 184, freestage 70, perf 55, reportdialog 45*
 #   11 1358: menustop 1031, boardedit4k 135, txmeters 85, cardcell 61*, aprsmap 46
 #   12 1375: toastcorner 680, waterfalls 317, boardeditlangs 167, recallcard 86, wheeltune 79*, activation 46
@@ -652,7 +657,7 @@ DESKTOP_SHARDS=(
   "boardsafety alarmcell stopabove radioswitch contactcard"
   "radioframestage journeys radiosetup headheight"
   "stopvisible1 sstvlayout logwaiting atu cqdxmenu stripfit"
-  "overlaystop topbarnow firstrun profiles besttimes"
+  "overlaystop topbarnow firstrun profiles besttimes journeygrid"
   "digishell satstop logbook freestage perf reportdialog"
   "menustop boardedit4k txmeters aprsmap cardcell"
   "toastcorner waterfalls boardeditlangs recallcard activation wheeltune"
@@ -762,6 +767,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = spots ] && exec node "$ROOT/ui/probe/spots-probe.mjs"
   [ "$DESKTOP" = callcard ] && exec node "$ROOT/ui/probe/callcard-probe.mjs"
   [ "$DESKTOP" = besttimes ] && exec node "$ROOT/ui/probe/besttimes-probe.mjs"
+  [ "$DESKTOP" = journeygrid ] && exec node "$ROOT/ui/probe/journeygrid-probe.mjs"
   [ "$DESKTOP" = recallcard ] && exec node "$ROOT/ui/probe/recallcard-probe.mjs"
   [ "$DESKTOP" = activation ] && exec node "$ROOT/ui/probe/activation-probe.mjs"
   [ "$DESKTOP" = voicenote ] && exec node "$ROOT/ui/probe/voicenote-probe.mjs"

@@ -320,7 +320,9 @@ function LadderCard({ ladder }: { ladder: JourneyLadder }) {
 }
 
 function CollectionCard({ collection }: { collection: JourneyCollection }) {
-  // Few cells (continents / band×mode) get labels; large sets render as a tight grid.
+  // Few cells (continents / band×mode) get wide labelled cells; large sets (the 50 states, the 40
+  // CQ zones) render as a tight grid of squares, each naming its code (#623: unnamed, the third
+  // state square read as Arizona — the codes run AK, AL, AR, AZ).
   const labelled = collection.cells.length <= 16
   const pct = collection.total > 0 ? Math.round((collection.worked / collection.total) * 100) : 0
   return (
@@ -332,7 +334,7 @@ function CollectionCard({ collection }: { collection: JourneyCollection }) {
         </span>
       </div>
       <p className="jy-collection-meaning">{collection.meaning}</p>
-      <div className={`jy-cells${labelled ? ' labelled' : ''}`}>
+      <div className={`jy-cells${labelled ? ' labelled' : ' coded'}`}>
         {collection.cells.map((c) => (
           <span
             key={c.key}
@@ -345,7 +347,7 @@ function CollectionCard({ collection }: { collection: JourneyCollection }) {
                   : t('journey.cell.needed.title', { label: c.label })
             }
           >
-            {labelled ? c.label : ''}
+            {c.label}
           </span>
         ))}
       </div>
