@@ -59,6 +59,7 @@ import { lookupCall } from '../callsign'
 import { TX_AVOID } from '../features/txSurfaces'
 import { openBestTimesFrom, registerFloatingCard } from '../features/floatingCard'
 import { displayUtcDay } from '../features/dateFormat'
+import { useWatchMatch, watchColorStyle } from '../watchlist'
 
 // ---- where the card may never stand ----------------------------------------------------------
 
@@ -362,6 +363,8 @@ export function CallbookPhoto({ call, book }: { call: string; book: QrzLookup | 
 /** The card's face, from answers alone: what the tests render from a fixture. */
 export function CallCardView({ data, onClose }: { data: CallCardData; onClose: () => void }) {
   const units = useUnits()
+  // A watched station's WATCH chip wears its watch entry's colour, as the Needed board's does (#634).
+  const watchOf = useWatchMatch()
   const { call, book, hist, stats } = data
   const last = hist && hist.count > 0 ? [...hist.qsos].sort((a, b) => b.whenUnix - a.whenUnix)[0] : null
   // Until the callbook is asked, who and where are what the newest contact recorded.
@@ -451,7 +454,12 @@ export function CallCardView({ data, onClose }: { data: CallCardData; onClose: (
               </span>
             ))}
             {chips.map((n) => (
-              <span key={n} className={`need-chip need-${NEED_CHIP[n].cls}`} title={NEED_CHIP[n].title}>
+              <span
+                key={n}
+                className={`need-chip need-${NEED_CHIP[n].cls}`}
+                title={NEED_CHIP[n].title}
+                style={n === 'Wanted' ? watchColorStyle(watchOf({ call, entity: data.spot?.entity, grid: data.spot?.grid ?? (book ? book.grid : last?.grid) })?.color) : undefined}
+              >
                 {NEED_CHIP[n].short}
               </span>
             ))}

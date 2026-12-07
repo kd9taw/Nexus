@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -477,6 +477,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         real word, and the Needed board's filter bar, the Hide chips included, is whole and on one
                         line. The word planted far too long must be caught on the roster (control)
                         (ui/probe/needchip-probe.mjs; it builds nothing)
+  --desktop awardsstate the LoTW state panel on the Awards screen in the real app, from the insights fixture's state
+                        difference, at 1366×768 and every COMFORT screen: drawn, wholly on screen when scrolled to,
+                        topmost at its heading and row, uncut, and naming the call and both states. The panel hidden
+                        must be caught (control) (ui/probe/awardsstate-probe.mjs; it builds nothing)
   --desktop sstvlayout  the SSTV screen in the real app at every size class (xs to xl) at 100 % and
                         175 %, in English and Russian: the composer stands at the foot of the panes
                         under the gallery and the meters pane, Stop TX and Stop do not move when the
@@ -620,7 +624,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (14), and ci.yml's matrix is 0..13; scripts/gates.test.mjs
@@ -640,7 +644,7 @@ DESKTOP_ALL=(shell stopvisible1 stopvisible2 radioframestage menustop toastcorne
 #    1 1312: boardeditwide 727, txmeterspane 308, seamdrag 129, laptopfit 93, callcard 29, spots 26
 #    2 1311: ftdock 464, topbar 437, rttyfit 239, radioframematrix 111, clublog 42, voicenote 18
 #    3 1309: boardedit 771, opchip 305, overflow 115, rosterdbl 67, jtty 29, contestsetup 22
-#    4 1308: stopvisible2 892, settings 253, analog 110, tempotall 39, rotor 14
+#    4 1308: stopvisible2 892, settings 253, analog 110, tempotall 39, rotor 14, awardsstate*
 #    5 1307: ftline 494, radioframestagecw 428, header 237, space 96, contestlog 33, mail 19
 #    6 1305: boardsafety 652, alarmcell 338, stopabove 231, radioswitch 57, contactcard 27
 #    7 1300: radioframestage 1005, journeys 165, radiosetup 79, headheight 51, needchip*
@@ -658,7 +662,7 @@ DESKTOP_SHARDS=(
   "boardeditwide txmeterspane seamdrag laptopfit callcard spots"
   "ftdock topbar rttyfit radioframematrix clublog voicenote"
   "boardedit opchip overflow rosterdbl jtty contestsetup"
-  "stopvisible2 settings analog tempotall rotor"
+  "stopvisible2 settings analog tempotall rotor awardsstate"
   "ftline radioframestagecw header space contestlog mail"
   "boardsafety alarmcell stopabove radioswitch contactcard"
   "radioframestage journeys radiosetup headheight needchip"
@@ -827,6 +831,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = scopehead ] && exec node "$ROOT/ui/probe/scopehead-probe.mjs"
   [ "$DESKTOP" = cqdxmenu ] && exec node "$ROOT/ui/probe/cqdxmenu-probe.mjs"
   [ "$DESKTOP" = needchip ] && exec node "$ROOT/ui/probe/needchip-probe.mjs"
+  [ "$DESKTOP" = awardsstate ] && exec node "$ROOT/ui/probe/awardsstate-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"
   [ "$DESKTOP" = aprsmap ] && exec node "$ROOT/ui/probe/aprsmap-probe.mjs"
   [ "$DESKTOP" = logbook ] && exec node "$ROOT/ui/probe/logbook-probe.mjs"

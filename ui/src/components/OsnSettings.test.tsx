@@ -58,7 +58,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     expect(again.onChange).toHaveBeenLastCalledWith({ takePart: true, showScores: true, consented: true })
   })
 
-  it('shows the seven points of what is sent above the switches, never folded, and turning one on records that', async () => {
+  it('shows the eight points of what is sent above the switches, never folded, and turning one on records that', async () => {
     const { container, onChange } = await mount({ takePart: false, showScores: false })
     const block = container.querySelector('.osn-consent') as HTMLElement
     expect(block, 'the points are drawn').not.toBeNull()
