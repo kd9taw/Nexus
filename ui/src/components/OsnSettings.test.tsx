@@ -67,6 +67,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     expect(points).toEqual([
       EN['osn.consent.records'],
       EN['osn.consent.published'],
+      EN['osn.consent.linkable'],
       EN['osn.consent.scores'],
       EN['osn.consent.address'],
       EN['osn.consent.notSent'],

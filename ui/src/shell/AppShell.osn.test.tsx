@@ -309,6 +309,7 @@ describe('the page: the value first, then what taking part sends, then the box',
   const POINTS = [
     EN['osn.consent.records'],
     EN['osn.consent.published'],
+    EN['osn.consent.linkable'],
     EN['osn.consent.scores'],
     EN['osn.consent.address'],
     EN['osn.consent.notSent'],
@@ -337,7 +338,20 @@ describe('the page: the value first, then what taking part sends, then the box',
 
   it('says, in the words the network asked for, that each test of the score publishes the calls without the callsign', () => {
     expect(EN['osn.consent.published']).toBe(
-      'After each test of the score, the calls it was tested on are published without your callsign: a number in its place, the hour, band and mode, the score, the signal report, whether a contact was made, and the callsign of the station you called.',
+      'After each test of the score, every call made between the start of the tested version and the test is published without your callsign: a number in its place (the same for all your calls in that test), the hour, band and mode, the score, the signal report, whether a contact was made, and the callsign of the station you called. Published calls cannot be taken back.',
+    )
+  })
+
+  it('says, right after it, that the number may be traced back to the operator', () => {
+    expect(EN['osn.consent.linkable']).toBe(
+      'Someone who compares these calls with public reception reports, or the station you called, may be able to tell which number is you, and so see all your calls in that test. This is more likely while few operators take part.',
+    )
+    expect(POINTS.indexOf(EN['osn.consent.linkable'])).toBe(POINTS.indexOf(EN['osn.consent.published']) + 1)
+  })
+
+  it('says how long the server keeps the score requests, and what it keeps after that', () => {
+    expect(EN['osn.consent.scores']).toMatch(
+      /The server keeps them with its copy of each reply for eight days; after that, only the part for a station you called, for as long as that call’s record\.$/,
     )
   })
 
