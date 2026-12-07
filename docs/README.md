@@ -13,21 +13,14 @@ The first hour, in order:
 
 - **[Quick start](quick-start.md)** — install, the first-run wizard a step at a time, first contact
 - **[Install](install.md)** — downloads, SmartScreen, SHA-256, where your data lives
-- **[Troubleshooting](troubleshooting.md)** — blank window, no decodes, CAT and audio failures
-- **[FAQ](faq.md)** — the questions that come up most
+- **[Troubleshooting](guide/troubleshooting.md)** — blank window, no decodes, CAT and audio failures
+- **[FAQ](guide/faq.md)** — the questions that come up most
 
-## Topic pages
+## The old topic pages
 
-**[docs/manual/](manual/README.md)** is the topic set: pages that answer one question rather than
-describing one section of the app. Several have no equivalent in the manual —
-[Rig and Audio Setup](manual/Rig-and-Audio-Setup.md),
-[Building from Source](manual/Building-from-Source.md),
-[Architecture and Protocol](manual/Architecture-and-Protocol.md),
-[Frequency Plan](manual/Frequency-Plan.md),
-[Field Day](manual/Field-Day.md),
-[Integrations](manual/Integrations.md),
-[Privacy and Coordinated QSY](manual/Privacy-and-Coordinated-QSY.md) and
-[Roadmap](manual/Roadmap.md).
+**[docs/manual/](manual/README.md)** held the older topic pages. They are retired into the guide:
+each page is kept only as a pointer to where its content lives now, so old links still land, and
+its README maps every old page to its new home.
 
 ## Specifications and internals
 

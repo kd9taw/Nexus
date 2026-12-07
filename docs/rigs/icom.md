@@ -225,4 +225,4 @@ Hamlib's default match it.
 ---
 
 *CAT not answering, or CI-V acting up? See
-[Troubleshooting](../troubleshooting.md).*
+[Troubleshooting](../guide/troubleshooting.md).*

@@ -680,8 +680,8 @@ describe('settings-reference.md matches SETTINGS_TABS', () => {
 // 4. Needed priority tiers — NEED_TIER vs the published priority table.
 // ---------------------------------------------------------------------------
 
-describe('Needed-and-Hunting.md matches NEED_TIER', () => {
-  const DOC = 'docs/manual/Needed-and-Hunting.md'
+describe('needed-dx.md matches NEED_TIER', () => {
+  const DOC = 'docs/guide/needed-dx.md'
   const md = read(repo(DOC))
   const TIER = parseObjectLiteral(declValue(read(uiSrc('features/needs.ts')), 'NEED_TIER'))
 

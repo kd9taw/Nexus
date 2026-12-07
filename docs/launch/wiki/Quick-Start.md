@@ -124,7 +124,7 @@ Then click **Test CAT**. Nexus saves what you've entered, starts its bundled
 `rigctld`, and reads back the dial frequency. A number like `14.074 MHz` means CAT
 is working, and the **Setup health** strip at the foot of the step turns its Rig,
 RX audio and TX indicators over to what it actually found. If it fails,
-[Troubleshooting → CAT](https://github.com/kd9taw/Nexus/blob/main/docs/troubleshooting.md#cat--rig-control) walks through the
+[Troubleshooting → CAT](https://github.com/kd9taw/Nexus/blob/main/docs/guide/troubleshooting.md#cat--rig-control) walks through the
 usual causes.
 
 *Step 4 with no radio plugged in, in Nexus 1.26.0-beta.7. The Setup health strip stands under
@@ -331,7 +331,7 @@ You're on the air. When you want to go deeper:
 - [FAQ](FAQ) — the common questions.
 - [Documentation](Documentation) — the full manual set: section guides, protocols, interop.
 
-Stuck? The [troubleshooting guide](https://github.com/kd9taw/Nexus/blob/main/docs/troubleshooting.md)
+Stuck? The [troubleshooting guide](https://github.com/kd9taw/Nexus/blob/main/docs/guide/troubleshooting.md)
 on GitHub covers CAT failures, drivers, port conflicts, and audio.
 
 ---

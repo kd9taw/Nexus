@@ -212,6 +212,9 @@ Fourteen panels tear off into their own OS window — see
   chapters: stopping a transmission, getting a dead receive path decoding again,
   moving over from WSJT-X, running two radios, a club event, and operating with
   the feeds down.
+- **[Troubleshooting](troubleshooting.md)** — the problems that come up: install, CAT, audio, no decodes, TX, feeds.
+- **[FAQ](faq.md)** — short answers to the questions new and experienced operators ask most.
+- **[FreeDV beside Nexus](freedv.md)** — run FreeDV's own app beside Nexus: it shares the radio, and its contacts land in your log.
 
 ## Find it fast
 

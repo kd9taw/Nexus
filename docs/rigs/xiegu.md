@@ -141,4 +141,4 @@ uncalibrated for non-Icom CI-V rigs.
 ---
 
 *Port detected but CAT won't answer, or audio device confusion with a CE-19 /
-Digirig? See [Troubleshooting](../troubleshooting.md).*
+Digirig? See [Troubleshooting](../guide/troubleshooting.md).*
