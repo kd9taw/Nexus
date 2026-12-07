@@ -20649,7 +20649,7 @@ impl RadioLoop {
                     // key if nothing changes first is built now, while the modem is free, and a
                     // boundary whose decoder is still busy keys it as built when its plan asks
                     // for exactly this over (`Engine::prebuilt_wave`). A guess only: a plan that
-                    // asks for anything else builds it then, as before; for FT8 and FT4 that
+                    // asks for anything else builds it then, as before; for FT8, FT4 and FT2 that
                     // build no longer needs the modem either (`modes::wsjt77`).
                     if let Some(next) = eng.next_over_hint(slot + 1) {
                         if eng.prebuilt_wave(&next).is_none() {
