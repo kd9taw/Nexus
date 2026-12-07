@@ -1586,7 +1586,7 @@ jobs:
             target/vpx-mingw
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
-  # Job 5b — the client core for iOS.
+  # Job 5b — no job: what is NOT checked here on a Mac, and why.
   #
   # The macOS APP is not built here for release; `macos-imports` below builds it for one check
   # only. Its compile checks (one on macos-15 for Apple Silicon, one on
@@ -1603,28 +1603,12 @@ jobs:
   # that builds and verifies without publishing: use it to prove a Mac-only change before a tag.
   # The unit tests of check-macho-bundle.mjs still run on every push, in the `ui` job.
   #
-  # What stays: the client core on an iPhone or iPad. It builds for iOS with no engine, no Tauri
-  # and nothing Windows-only, so a phone app can be built on it. A check still runs the build
-  # scripts, so ring's C and libopus (CMake) are compiled for iOS, by Xcode's clang and SDK, which
-  # the cc crate finds through xcrun. No app build, no web UI, no Fortran: minutes, not hours.
-  ios-client-check:
-    name: iOS client core check (tempo-client)
-    runs-on: macos-15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Install build dependencies
-        run: |
-          brew install cmake
-
-      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de  # master, 2026-09-12
-        with:
-          toolchain: 1.93.1
-          targets: aarch64-apple-ios
-
-      - name: cargo check tempo-client for iOS (aarch64)
-        run: cargo check -p tempo-client --target aarch64-apple-ios
+  # The iOS check of the client core (tempo-client) was removed on purpose, and stays out until a
+  # phone app is planned. tempo-client still builds with no engine, no Tauri and nothing
+  # Windows-only by design, and the Android check at the end of the `test-features` job still
+  # holds that on every run. To bring the iOS check back, restore the job: on macos-15,
+  # `brew install cmake` (libopus builds with CMake), the pinned toolchain with
+  # `targets: aarch64-apple-ios`, then `cargo check -p tempo-client --target aarch64-apple-ios`.
 
   # Job 5c — the macOS app's libSystem imports, on every run, so a break that only a Mac link can
   # see is found when it lands and not when a release is cut. The 1.24.0 dry run found one: new
