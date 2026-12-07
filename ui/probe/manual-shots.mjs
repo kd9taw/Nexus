@@ -27,12 +27,12 @@
 // Every page writes `<name>.png` crops; the run writes manifest.json with each crop's box (CSS px; the PNG is twice
 // that), the dialog text the wizard and welcome showed, and the pinned state as each page measured it. A crop whose
 // element is not on screen is MISSING, and any MISSING makes the run exit 1.
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { STATION } from './manual-station.mjs'
-import { startApp, sleep } from './realapp.mjs'
+import { startApp, sleep, UI } from './realapp.mjs'
 
 const SIZE = { w: 1920, h: 1080, scale: 2, name: '1920x1080@2' }
 const CLOCK_START = Date.UTC(2026, 10, 28, 14, 0, 0) // 14:00:00 UTC, a period boundary
@@ -160,6 +160,17 @@ const MEMORIES = { version: 2, groups: [{ id: 'nets', name: 'HF Traffic & Ragche
       notes: 'Documentation fixture — not a real net.', net: { days: [1, 2, 3, 4, 5], utcTime: '23:30', alertEnabled: true, alertLeadMin: 10 } },
     { id: 'm-call', name: '2m calling', kind: 'simplex', rxMhz: 146.52, mode: 'FM', groups: ['local'], favorite: false, source: 'user' },
   ] }
+/** The SSTV screen's channel list, read from the app's own plan (`sstv_band_plan` in tempo-app's bandplan.rs) so the
+ *  picture's band pill names the channel the app would: the stub's empty plan reads every dial as "(custom)". */
+async function sstvPlan() {
+  const src = await readFile(join(UI, '..', 'crates', 'tempo-app', 'src', 'bandplan.rs'), 'utf8')
+  const body = src.split('pub fn sstv_band_plan()')[1]?.split('\n}\n')[0] ?? ''
+  const rows = [...body.matchAll(/\bch\("([^"]*)", "([^"]*)", ([\d.]+), "([^"]*)", "([^"]*)", "([^"]*)"\)/g)]
+    .map(([, band, group, dial, mode, label, note]) => ({ band, group, dialMhz: Number(dial), mode, label, note, tx: true }))
+  if (!rows.some((r) => r.dialMhz === 14.23 && r.mode === 'USB')) throw new Error('manual-shots: no 14.230 USB row read from sstv_band_plan')
+  return rows
+}
+const SSTV_PLAN = await sstvPlan()
 /** The gallery's received pictures: what each one shows (drawn by `SSTV_ART` in the page) and how it arrived. */
 const SSTV_GALLERY = [
   { art: 'scene', call: STATION.call, mode: 'PD-120', at: '14:09', fskId: null },
@@ -224,6 +235,7 @@ export async function fdClubLogNewest(): Promise<any> { return MS('fd') ? ${JSON
 export async function getNeedAlerts(): Promise<any> { return MS('needed') ? ${JSON.stringify(neededFixture())} : [] }
 // Parked on the 20 m SSTV calling channel, where every gallery card was received.
 if (MS('sstv')) snapshot.radio.dialMhz = 14.23
+export async function getLicensedBandPlan(mode: string): Promise<any> { return MS('sstv') && mode === 'sstv' ? ${JSON.stringify(SSTV_PLAN)} : [] }
 const SSTV_HEALTH = { armed: true, audioPeak: 0.3, drains: 400, visSeen: 4, lastVisUnix: ${CLOCK_UNIX - 160}, unknownVis: 0, lastUnknownVisCode: null,
   lastUnknownVisUnix: null, images: 4, lastImageUnix: ${CLOCK_UNIX - 71}, transmitting: false }
 export async function getSstvState(): Promise<any> {
