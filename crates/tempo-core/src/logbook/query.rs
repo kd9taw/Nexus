@@ -1513,7 +1513,7 @@ impl Tallies {
 const US_ENTITIES: [&str; 3] = ["UNITED STATES", "ALASKA", "HAWAII"];
 
 /// The fifty WAS codes (`WAS_STATES`).
-const WAS_STATES: [&str; 50] = [
+pub(super) const WAS_STATES: [&str; 50] = [
     "AK", "AL", "AR", "AZ", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "IA", "ID", "IL", "IN", "KS",
     "KY", "LA", "MA", "MD", "ME", "MI", "MN", "MO", "MS", "MT", "NC", "ND", "NE", "NH", "NJ", "NM",
     "NV", "NY", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VA", "VT", "WA", "WI",
@@ -1529,8 +1529,9 @@ fn was_state(named: &str, r: &QsoRecord) -> Option<String> {
     if !US_ENTITIES.contains(&js_upper(named).as_str()) {
         return None;
     }
-    // The state its upload carries: a merged contest contact's exchange's (`record_field`).
-    let code = js_upper(js_trim(super::record_field(r, "STATE")?));
+    // The state WAS counts (`counted_state`): LoTW's where it confirmed another, else the one its
+    // upload carries, a merged contest contact's exchange's.
+    let code = js_upper(js_trim(super::counted_state(r)?));
     WAS_STATES.contains(&code.as_str()).then_some(code)
 }
 

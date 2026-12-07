@@ -1266,6 +1266,8 @@ export const ES: PartialCatalog = {
   "awards.dxccDiffer.note": "LoTW confirmó estos contactos con una entidad DXCC distinta de la que tiene tu log. Los diplomas cuentan la entidad de LoTW; tu log no cambia.",
   "awards.dxccDiffer.row": "Tu log: {{logged}} · LoTW: {{lotw}}",
   "awards.dxccDiffer.unknown": "DXCC {{code}}",
+  "awards.stateDiffer.head": "LoTW cuenta otro estado ({{count}})",
+  "awards.stateDiffer.note": "LoTW confirmó estos contactos con un estado distinto del que tiene tu log. El WAS cuenta el estado de LoTW; tu log no cambia.",
   "awards.empty.detail": "Anota contactos o importa un ADIF (Log → Importar ADIF) para empezar a seguir el DXCC.",
   "awards.empty.title": "Aún no hay contactos",
   "awards.fiveBand.note": "la más floja de las 5 bandas clásicas (la ARRL cuenta cada banda por separado) · {{worked}} trabajadas",

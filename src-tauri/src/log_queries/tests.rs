@@ -2345,8 +2345,13 @@ fn the_statistics_count_each_contact_as_the_awards_do() {
         // The German Democratic Republic, deleted in 1990: never the Federal Republic.
         row("Y24UK", "19890101", "<DXCC:3>229"),
         row("K1ABC", "20200101", "<CQZ:1>3<STATE:2>CA"),
-        // A KP4 licensee in Florida: the United States, so Florida is a WAS state.
-        row("KP4ABC", "20200102", "<DXCC:3>291<STATE:2>FL"),
+        // A KP4 licensee in Florida: the United States, so Florida is a WAS state. LoTW
+        // confirmed it from Georgia, kept beside the log's: the statistics count LoTW's.
+        row(
+            "KP4ABC",
+            "20200102",
+            "<DXCC:3>291<STATE:2>FL<APP_NEXUS_LOTW_STATE:2>GA",
+        ),
         // No number: Sicily by its call, which counts as Italy; and the United States.
         row("IT9ABC", "20200103", ""),
         row("W1AW", "20200104", "<STATE:2>CT"),
@@ -2390,7 +2395,7 @@ fn the_statistics_count_each_contact_as_the_awards_do() {
         .iter()
         .map(|t| t["label"].as_str().unwrap())
         .collect();
-    assert_eq!(states, ["CA", "FL", "CT"]);
+    assert_eq!(states, ["CA", "GA", "CT"]);
 }
 
 // ── the diagnosis names its contacts by id ─────────────────────────────────────────────────────
@@ -2856,6 +2861,9 @@ fn award_need_keeps_the_contacts_whose_slot_is_still_open() {
         "<CALL:5>W1AAA<QSO_DATE:8>20240104<TIME_ON:4>0100<BAND:2>6m<MODE:3>FT8<STATE:2>CT<GRIDSQUARE:6>FN31pr<EOR>",
         "<CALL:5>W1BBB<QSO_DATE:8>20240104<TIME_ON:4>0200<BAND:2>6m<MODE:3>FT8<STATE:2>MA<GRIDSQUARE:4>FN42<QSL_RCVD:1>Y<EOR>",
         "<CALL:5>W1CCC<QSO_DATE:8>20240104<TIME_ON:4>0300<BAND:2>6m<MODE:3>FT8<GRIDSQUARE:4>FN42<EOR>",
+        // Logged in Massachusetts (confirmed above), but LoTW's state beside it is Connecticut:
+        // it counts Connecticut's open slot.
+        "<CALL:5>W1DDD<QSO_DATE:8>20240104<TIME_ON:4>0400<BAND:2>6m<MODE:3>FT8<STATE:2>MA<APP_NEXUS_LOTW_STATE:2>CT<EOR>",
         // A satellite contact: no terrestrial DXCC slot, no VUCC band square.
         "<CALL:6>JA2SAT<QSO_DATE:8>20240105<TIME_ON:4>0100<BAND:2>2m<MODE:2>FM<PROP_MODE:3>SAT<GRIDSQUARE:4>PM95<EOR>",
     ]);
@@ -2864,7 +2872,7 @@ fn award_need_keeps_the_contacts_whose_slot_is_still_open() {
     let calls = |need: &str| filtered_calls(&queries, &engine, json!({"need": need}));
     // The United States on 6 m is confirmed by W1BBB's card: neither W1 contact is needed.
     assert_eq!(calls("dxcc"), ["DL1AAA", "DL1AAA"]);
-    assert_eq!(calls("was"), ["W1AAA"]);
+    assert_eq!(calls("was"), ["W1AAA", "W1DDD"]);
     assert_eq!(calls("vucc"), ["W1AAA"]);
     assert_eq!(calls("ffma"), ["W1AAA"]);
     // The positive control: JA1AAA is needed once nothing confirms Japan on 20 m.
