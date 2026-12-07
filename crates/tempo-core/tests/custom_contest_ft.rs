@@ -905,3 +905,413 @@ fn a_running_station_answers_the_caller_the_operator_picks() {
         ["N0AAA rx[RST=-09,GRID=EM48] tx[RST=-03,GRID=FN42]"]
     );
 }
+
+/// A decode of `text` at `snr` dB.
+fn heard_at(text: &str, snr: i32) -> modes::Decode {
+    let mut d = heard(text);
+    d.snr = snr;
+    d
+}
+
+/// ⭐ **A double-click on the partner's bare report in the RTTY Roundup's messages answers it with
+/// my exchange, its report made from the SNR the line was DECODED at**, not the report the partner
+/// wrote in it, as WSJT-X 3.0.2 makes its Tx2 from the double-clicked decode's SNR column
+/// (`auto n = message.report ().toInt ()`, widgets/mainwindow.cpp 9429, `report()` "returns a
+/// string of the SNR field", Decoder/decodedtext.cpp 233; `genStdMsgs`, 9444). The partner sends
+/// -20 and is decoded at +10: `579` goes out and is logged as sent, never `529`.
+#[test]
+fn a_clicked_bare_report_in_the_roundup_messages_sends_the_decoded_snr() {
+    let rs = install(
+        "custom_air_ru_click",
+        "AIR-RU-CLICK",
+        &["rst", "serial"],
+        None,
+    );
+    let mut run = station(rs, true, "K1ABC", "FN42", "", "");
+    run.after_tx();
+    run.observe(&[heard_at("K1ABC W9XYZ EN52", -7)], 1);
+    assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC 549 0001");
+    run.after_tx();
+    let line = heard_at("K1ABC W9XYZ -20", 10);
+    assert_eq!(run.partner_click("W9XYZ", &line, 3, true), Some(true));
+    assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC 579 0001");
+    run.after_tx();
+    run.observe(&[heard_at("K1ABC W9XYZ R 559 0001", 10)], 5);
+    assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC RR73");
+    assert_eq!(rows(&run), ["W9XYZ rx[RST=559,NR=1] tx[RST=579,NR=1]"]);
+}
+
+/// ⭐ The same in EU VHF's messages: the report's two digits come from the SNR the partner's bare
+/// report was decoded at (+10, `57`), not the -20 written in it (`52`).
+#[test]
+fn a_clicked_bare_report_in_the_eu_vhf_messages_sends_the_decoded_snr() {
+    let rs = install(
+        "custom_air_euvhf_click",
+        "AIR-EUVHF-CLICK",
+        &["rst", "serial", "grid6"],
+        None,
+    );
+    let mut run = station(rs, true, "K1ABC", "IO91nm", "", "");
+    run.after_tx();
+    run.observe(&[heard_at("K1ABC W9XYZ JO22", -7)], 1);
+    assert_eq!(
+        run.outgoing().unwrap().to_text(),
+        "<W9XYZ> <K1ABC> 540001 IO91NM"
+    );
+    run.after_tx();
+    let line = heard_at("K1ABC W9XYZ -20", 10);
+    assert_eq!(run.partner_click("W9XYZ", &line, 3, true), Some(true));
+    assert_eq!(
+        run.outgoing().unwrap().to_text(),
+        "<W9XYZ> <K1ABC> 570001 IO91NM"
+    );
+    run.after_tx();
+    run.observe(&[heard_at("<K1ABC> <W9XYZ> R 550001 JO22AB", 10)], 5);
+    assert_eq!(run.outgoing().unwrap().to_text(), "W9XYZ K1ABC RR73");
+    assert_eq!(
+        rows(&run),
+        ["W9XYZ rx[RST=55,NR=1,GRID=JO22AB] tx[RST=57,NR=1,GRID=IO91NM]"]
+    );
+}
+
+/// ⭐ **After the contact is logged, a double-click on the partner's rogered exchange in a contest's
+/// own messages answers it with RR73 again (Tx4), and logs nothing twice**, as WSJT-X 3.0.2's
+/// double-click on that line does: `if(w2=="R") { setTxMsg(4); ...` in EU VHF (widgets/
+/// mainwindow.cpp 9144) and the RTTY Roundup (9153), `if(t0=="R") { setTxMsg(4); ...` in Field
+/// Day (9162). In Field Day's, the RTTY Roundup's and EU VHF's messages.
+#[test]
+fn a_click_on_the_partners_rogered_exchange_after_the_log_sends_rr73_again() {
+    let fd = install(
+        "custom_air_fd_again",
+        "AIR-FD-AGAIN",
+        &["fd_class", "arrl_section"],
+        None,
+    );
+    let ru = install(
+        "custom_air_ru_again",
+        "AIR-RU-AGAIN",
+        &["rst", "serial"],
+        None,
+    );
+    let eu = install(
+        "custom_air_euvhf_again",
+        "AIR-EUVHF-AGAIN",
+        &["rst", "serial", "grid6"],
+        None,
+    );
+    // (ruleset, my grid, my class, the caller's opening, its rogered exchange, the row)
+    let cases = [
+        (
+            fd,
+            "FN42",
+            "2B",
+            "K1ABC W9XYZ EN52",
+            "K1ABC W9XYZ R 1D WI",
+            "W9XYZ rx[CLASS=1D,SECTION=WI] tx[CLASS=2B,SECTION=EMA]",
+        ),
+        (
+            ru,
+            "FN42",
+            "",
+            "K1ABC W9XYZ EN52",
+            "K1ABC W9XYZ R 559 0001",
+            "W9XYZ rx[RST=559,NR=1] tx[RST=549,NR=1]",
+        ),
+        (
+            eu,
+            "IO91nm",
+            "",
+            "K1ABC W9XYZ JO22",
+            "<K1ABC> <W9XYZ> R 550001 JO22AB",
+            "W9XYZ rx[RST=55,NR=1,GRID=JO22AB] tx[RST=54,NR=1,GRID=IO91NM]",
+        ),
+    ];
+    for (rs, grid, class, opening, rogered, row) in cases {
+        let section = if class.is_empty() { "" } else { "EMA" };
+        let mut run = station(rs, true, "K1ABC", grid, class, section);
+        run.after_tx();
+        run.observe(&[heard_at(opening, -7)], 1);
+        run.after_tx();
+        run.observe(&[heard_at(rogered, -7)], 3);
+        assert_eq!(
+            run.outgoing().unwrap().to_text(),
+            "W9XYZ K1ABC RR73",
+            "{opening}"
+        );
+        assert_eq!(rows(&run), [row], "{opening}");
+        run.after_tx();
+        assert_eq!(
+            run.partner_click("W9XYZ", &heard_at(rogered, -7), 5, true),
+            Some(true),
+            "{opening}"
+        );
+        assert_eq!(
+            run.outgoing().map(|m| m.to_text()).as_deref(),
+            Some("W9XYZ K1ABC RR73"),
+            "{opening}: RR73 again"
+        );
+        assert_eq!(rows(&run), [row], "{opening}: logged once");
+    }
+}
+
+/// ⭐ **After the contact is logged, a double-click on the partner's line to ANOTHER station is
+/// answered with nothing**: its rogered exchange, its RR73 and its `R` and report to K2DEF leave the
+/// over and TX alone. A Nexus choice that differs from WSJT-X 3.0.2, which works that station again
+/// and turns TX on (widgets/mainwindow.cpp 9363, 9450), because it would call a station already
+/// logged. In Field Day's, the RTTY Roundup's and EU VHF's messages.
+#[test]
+fn a_click_on_the_partners_line_to_another_station_after_the_log_sends_nothing() {
+    let fd = install(
+        "custom_air_fd_other",
+        "AIR-FD-OTHER",
+        &["fd_class", "arrl_section"],
+        None,
+    );
+    let ru = install(
+        "custom_air_ru_other",
+        "AIR-RU-OTHER",
+        &["rst", "serial"],
+        None,
+    );
+    let eu = install(
+        "custom_air_euvhf_other",
+        "AIR-EUVHF-OTHER",
+        &["rst", "serial", "grid6"],
+        None,
+    );
+    // (ruleset, my grid, my class, the caller's opening, its rogered exchange, the same to K2DEF)
+    let cases = [
+        (
+            fd,
+            "FN42",
+            "2B",
+            "K1ABC W9XYZ EN52",
+            "K1ABC W9XYZ R 1D WI",
+            "K2DEF W9XYZ R 1D WI",
+        ),
+        (
+            ru,
+            "FN42",
+            "",
+            "K1ABC W9XYZ EN52",
+            "K1ABC W9XYZ R 559 0001",
+            "K2DEF W9XYZ R 559 0002",
+        ),
+        (
+            eu,
+            "IO91nm",
+            "",
+            "K1ABC W9XYZ JO22",
+            "<K1ABC> <W9XYZ> R 550001 JO22AB",
+            "<K2DEF> <W9XYZ> R 550002 JO22AB",
+        ),
+    ];
+    for (rs, grid, class, opening, rogered, to_other) in cases {
+        let section = if class.is_empty() { "" } else { "EMA" };
+        let mut run = station(rs, true, "K1ABC", grid, class, section);
+        run.after_tx();
+        run.observe(&[heard_at(opening, -7)], 1);
+        run.after_tx();
+        run.observe(&[heard_at(rogered, -7)], 3);
+        assert_eq!(
+            run.outgoing().unwrap().to_text(),
+            "W9XYZ K1ABC RR73",
+            "{opening}"
+        );
+        run.after_tx();
+        let logged = rows(&run);
+        for line in [to_other, "K2DEF W9XYZ RR73", "K2DEF W9XYZ R-05"] {
+            assert_eq!(
+                run.partner_click("W9XYZ", &heard_at(line, -7), 5, true),
+                Some(false),
+                "{line}"
+            );
+            assert_eq!(run.outgoing(), None, "{line}: nothing queued");
+            assert_eq!(rows(&run), logged, "{line}");
+        }
+    }
+}
+
+/// ⭐ **In NA VHF's (and WW Digi's) messages, the partner's rogered grid double-clicked after the
+/// contact is logged is answered with RR73 again (Tx4), and nothing is logged twice.** WSJT-X
+/// 3.0.2 reads `R` as the line's third word (`messageWords`, Decoder/decodedtext.cpp `tokens_re`:
+/// `word3` then the grid as `word4`), so its contest grid branch (`message_words.at(4).contains
+/// (grid_regexp)`, widgets/mainwindow.cpp 9111, which sends Tx3 for an UNrogered grid) is not taken;
+/// the line falls to `("R" == word_3 && m_QSOProgress != REPORT)` (9175) and then
+/// `else if (word_3.contains (QRegularExpression {"^R(?!R73|RR)"}) && m_QSOProgress !=
+/// ROGER_REPORT) { m_ntx=4; …` (9204-9208): after logging its progress is past ROGER_REPORT.
+/// Worked from S&P: my grid to the runner's CQ, its `R` and grid, my RR73, logged.
+#[test]
+fn a_click_on_the_partners_rogered_grid_after_the_log_sends_rr73_again() {
+    let vhf = install(
+        "custom_air_navhf_again",
+        "AIR-NAVHF-AGAIN",
+        &["grid4"],
+        Some("TEST"),
+    );
+    let ww = install(
+        "custom_air_ww_again",
+        "AIR-WW-AGAIN",
+        &["grid4"],
+        Some("WW"),
+    );
+    for rs in [vhf, ww] {
+        let mut sp = station(rs, false, "K1ABC", "FN42", "", "");
+        sp.answer_cq("W9XYZ", "EN37", -7);
+        assert_eq!(sp.outgoing().unwrap().to_text(), "W9XYZ K1ABC FN42");
+        sp.after_tx();
+        let rogered = "K1ABC W9XYZ R EN37";
+        sp.observe(&[heard_at(rogered, -7)], 3);
+        assert_eq!(sp.outgoing().unwrap().to_text(), "W9XYZ K1ABC RR73");
+        let logged = rows(&sp);
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        sp.after_tx();
+        assert_eq!(
+            sp.partner_click("W9XYZ", &heard_at(rogered, -7), 5, false),
+            Some(true)
+        );
+        assert_eq!(
+            sp.outgoing().map(|m| m.to_text()).as_deref(),
+            Some("W9XYZ K1ABC RR73")
+        );
+        assert_eq!(rows(&sp), logged, "logged once");
+        // The same line to another station is answered with nothing (a Nexus choice; WSJT-X
+        // works that station again).
+        sp.after_tx();
+        assert_eq!(
+            sp.partner_click("W9XYZ", &heard_at("K2DEF W9XYZ R EN37", -7), 7, false),
+            Some(false)
+        );
+        assert_eq!(sp.outgoing(), None);
+    }
+}
+
+/// From S&P, a double-click on a line from the runner that no step of the contact answers leaves
+/// the contact exactly as it was: the run's last resort, taking the line as a new caller's to its
+/// CQ (`pick_caller`), is the run's alone, so S&P never becomes a run calling CQ. ⚠️ Not WSJT-X
+/// parity for the runner's grid to me: WSJT-X answers it with Tx3 in NA VHF (widgets/mainwindow.cpp
+/// 9111-9113); left for the operator to decide.
+#[test]
+fn a_click_from_sp_never_takes_the_runners_line_as_a_callers() {
+    let rs = install(
+        "custom_air_navhf_sp",
+        "AIR-NAVHF-SP",
+        &["grid4"],
+        Some("TEST"),
+    );
+    let mut sp = station(rs, false, "K1ABC", "FN42", "", "");
+    sp.answer_cq("W9XYZ", "EN37", -7);
+    let (state, next) = (sp.state, sp.outgoing());
+    assert_eq!(
+        sp.partner_click("W9XYZ", &heard_at("K1ABC W9XYZ EN37", -7), 3, false),
+        Some(false)
+    );
+    assert_eq!((sp.state, sp.outgoing()), (state, next));
+}
+
+/// ⭐ **Mid-contact, a double-click on the partner's RR73 or RRR to ANOTHER station changes
+/// nothing**: no 73 goes to the partner, the contact is neither closed nor dropped, and the over
+/// waiting (my exchange) stays queued. This is the tail-end move: I called W9XYZ, it worked K2DEF
+/// instead, and I double-click its `K2DEF W9XYZ RR73` to call again. Its sender is the partner I
+/// am already working. WSJT-X 3.0.2 re-selects Tx2, my exchange to W9XYZ, and turns TX on
+/// (widgets/mainwindow.cpp 9363, and 9450 with "Double-click on call sets Tx enable", on by
+/// default); Nexus leaves TX and the waiting over exactly as they were. In Run and S&P, in Field
+/// Day's and the RTTY Roundup's messages.
+#[test]
+fn a_click_on_the_partners_close_to_another_station_mid_contact_changes_nothing() {
+    let fd = install(
+        "custom_air_fd_tailend",
+        "AIR-FD-TAILEND",
+        &["fd_class", "arrl_section"],
+        None,
+    );
+    let ru = install(
+        "custom_air_ru_tailend",
+        "AIR-RU-TAILEND",
+        &["rst", "serial"],
+        None,
+    );
+    for (rs, class) in [(fd, "2B"), (ru, "")] {
+        let section = if class.is_empty() { "" } else { "EMA" };
+        for running in [true, false] {
+            for line in ["K2DEF W9XYZ RR73", "K2DEF W9XYZ RRR"] {
+                let what = format!("{class:?} running={running} {line}");
+                let mut st = station(rs, running, "K1ABC", "FN42", class, section);
+                if running {
+                    st.after_tx();
+                    st.observe(&[heard_at("K1ABC W9XYZ EN52", -7)], 1);
+                } else {
+                    st.answer_cq("W9XYZ", "EN52", -7);
+                }
+                st.after_tx();
+                let (state, next) = (st.state, st.outgoing());
+                assert!(next.is_some(), "{what}: my exchange is waiting");
+                assert_eq!(
+                    st.partner_click("W9XYZ", &heard_at(line, -7), 3, running),
+                    Some(false),
+                    "{what}"
+                );
+                assert_eq!(
+                    (st.state, st.outgoing()),
+                    (state, next),
+                    "{what}: unchanged"
+                );
+                assert_eq!(st.dxcall.as_deref(), Some("W9XYZ"), "{what}");
+                assert!(rows(&st).is_empty(), "{what}: nothing logged");
+            }
+        }
+    }
+}
+
+/// ⭐ **A band change forgets the contact just logged and closed** (operator decision,
+/// 2026-12-06): that partner's rogered exchange double-clicked on the new band is no longer
+/// answered with the close again. A Nexus choice that differs from WSJT-X, which would send the
+/// old close again; Nexus forgets it because the old band's contact is over. The memory of it
+/// keeps no time limit otherwise. In Run and S&P, in Field Day's and the RTTY Roundup's messages.
+#[test]
+fn a_band_change_forgets_the_contact_just_closed() {
+    let fd = install(
+        "custom_air_fd_qsy",
+        "AIR-FD-QSY",
+        &["fd_class", "arrl_section"],
+        None,
+    );
+    let ru = install("custom_air_ru_qsy", "AIR-RU-QSY", &["rst", "serial"], None);
+    // (ruleset, my class, its rogered exchange)
+    let cases = [
+        (fd, "2B", "K1ABC W9XYZ R 1D WI"),
+        (ru, "", "K1ABC W9XYZ R 559 0001"),
+    ];
+    for (rs, class, rogered) in cases {
+        let section = if class.is_empty() { "" } else { "EMA" };
+        for running in [true, false] {
+            let what = format!("{class:?} running={running}");
+            let mut st = station(rs, running, "K1ABC", "FN42", class, section);
+            if running {
+                st.after_tx();
+                st.observe(&[heard_at("K1ABC W9XYZ EN52", -7)], 1);
+            } else {
+                st.answer_cq("W9XYZ", "EN52", -7);
+            }
+            st.after_tx();
+            st.observe(&[heard_at(rogered, -7)], 3);
+            assert_eq!(
+                st.outgoing().unwrap().to_text(),
+                "W9XYZ K1ABC RR73",
+                "{what}"
+            );
+            st.after_tx();
+            let logged = rows(&st);
+            assert_eq!(logged.len(), 1, "{what}");
+            st.band_change(running);
+            let next = st.outgoing();
+            assert_eq!(
+                st.partner_click("W9XYZ", &heard_at(rogered, -7), 5, running),
+                None,
+                "{what}: no longer the contact closed"
+            );
+            assert_eq!(st.outgoing(), next, "{what}: no RR73");
+            assert_eq!(rows(&st), logged, "{what}");
+        }
+    }
+}
