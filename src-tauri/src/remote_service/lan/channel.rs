@@ -10,8 +10,9 @@
 //!    cut there to make room for newer handshakes does not. One that finishes then takes a
 //!    session's place. A refused key reads its refusal and then an orderly close ([`drain`]).
 //! 3. **The hello.** The LAN protocol, stream and operation versions must be the shack's own; a
-//!    mismatch is refused saying which side to update (as ruled on 2026-10-04). Then the shack
-//!    stamps the session: a session id of its own making, and the device the key belongs to.
+//!    mismatch is refused saying which side to update (as ruled on 2026-10-04), and closed in the
+//!    same order as a refused key ([`drain`]). Then the shack stamps the session: a session id of
+//!    its own making, and the device the key belongs to.
 //!    Nothing the computer says names either; that stamp is what the relay supplies on the hosted
 //!    road. It opens the connection's own Stop road (`super::stop_road`) and audio road
 //!    (`super::audio_road`), each keyed from this TLS session under its own label with the session
@@ -525,8 +526,9 @@ pub(super) async fn connection<S>(
         () = ticket.cut() => return,
     };
     match handshake {
-        // Refused for its version, and told which side to update: not counted.
-        Some(Ok(Opened::Told)) => {}
+        // Refused, and told why (for its version, which side to update): not counted. Let go in
+        // order outside the handshake's deadline, so a late hello is never cut there and counted.
+        Some(Ok(Opened::Told(socket))) => drain(socket.into_inner()).await,
         // A log session: one of the log's own places, never one of Remote's, and from here on the
         // connection holds the log lane and nothing else (`super::log_lane`).
         Some(Ok(Opened::Log(socket, pin, device))) => {
@@ -601,8 +603,9 @@ enum Opened<S> {
     Enrol(Socket<S>, enrol::Asked),
     /// A computer that may log, for a log-only connection: its key's pin and its device.
     Log(Socket<S>, [u8; 32], String),
-    /// Refused for its version, and already told which side to update.
-    Told,
+    /// Refused, and already told why (its version, or a role it does not hold), with the close
+    /// sent: the connection, to be let go in order ([`drain`]).
+    Told(Socket<S>),
 }
 
 /// TLS, the upgrade and the first message: a hello from a paired computer, or a request to pair.
@@ -772,6 +775,9 @@ fn refused_key(error: &std::io::Error) -> bool {
 /// all (one deadline, never one per read, so a computer that drips bytes is let go in time), or
 /// [`DRAIN_BYTES`], whichever comes first. Nothing read here reaches TLS or the WebSocket. Inside
 /// the handshake's own deadline, and counted against the address as any failed handshake is.
+/// A computer told why it is refused ([`told`]) is let go the same way, but through its TLS (the
+/// shut sends TLS's own close first, and what is read is decrypted and thrown away), outside the
+/// handshake's deadline, and not counted.
 async fn drain<S>(mut io: S)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -790,7 +796,11 @@ where
     .await;
 }
 
-/// Refused for its versions, saying which side to update (as ruled on 2026-10-04), and closed.
+/// Refused, saying why: for its versions, which side to update (as ruled on 2026-10-04). The
+/// refusal and the close are sent here; the connection itself is let go by [`drain`], never
+/// dropped with what the computer wrote behind its first message unread. Dropped so, it ended in
+/// a reset, and Windows drops a refusal that a reset overtakes: the computer heard a bare close
+/// where the station had said why.
 async fn told<S>(mut socket: Socket<S>, reason: &str) -> Result<Opened<S>, ()>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -799,7 +809,7 @@ where
     let refused = json!({"type":"refused","reason":reason}).to_string();
     let _ = socket.send(Message::Text(refused.into())).await;
     let _ = socket.close(None).await;
-    Ok(Opened::Told)
+    Ok(Opened::Told(socket))
 }
 
 /// The session, from the welcome to the close.
