@@ -56,22 +56,118 @@ function ensureCtx(): AudioContext | null {
   }
 }
 
-/** Short two-tone beep. Frequencies differ by alert kind so they're distinguishable. */
-export function beep(freq: number): void {
+/** The sounds an operator can give a tone of their own (Settings ▸ Spots & Alerts ▸ Alert sounds, #637):
+ * the four cues and the four alerts. A watch-list hit shares the new-DXCC sound, so `newOne` is
+ * its tone as well. The names are the keys of the stored `soundTones` map. */
+export const SOUND_IDS = ['txState', 'decodeTick', 'cwTurn', 'logPrompt', 'myCall', 'newOne', 'cq', 'pota'] as const
+export type SoundId = (typeof SOUND_IDS)[number]
+
+/** The built-in tones, as stored. A tone never changes a sound's pattern (how many notes, rising
+ * or falling), so the sounds stay tellable apart whatever is chosen: `low` and `high` move every
+ * note a fifth down or up, `bright` and `buzzer` change the waveform. A square wave is far louder
+ * to the ear than a sine at the same gain, so the buzzer is trimmed. */
+export const SOUND_TONES = ['standard', 'low', 'high', 'bright', 'buzzer'] as const
+export type SoundTone = (typeof SOUND_TONES)[number]
+const TONES: Record<SoundTone, { pitch: number; wave: OscillatorType; level: number }> = {
+  standard: { pitch: 1, wave: 'sine', level: 1 },
+  low: { pitch: 2 / 3, wave: 'sine', level: 1 },
+  high: { pitch: 1.5, wave: 'sine', level: 1 },
+  bright: { pitch: 1, wave: 'triangle', level: 1 },
+  buzzer: { pitch: 1, wave: 'square', level: 0.4 },
+}
+
+/** A stored tone as this build plays it: one it knows, else the standard tone. */
+export function soundToneOf(stored: unknown): SoundTone {
+  return (SOUND_TONES as readonly unknown[]).includes(stored) ? (stored as SoundTone) : 'standard'
+}
+
+/** The volume slider's top, in percent. 100 is the level the sounds always had. */
+export const SOUND_VOLUME_MAX_PCT = 200
+
+/** A stored volume as a percentage this build plays: absent or not a number is 100, the level the
+ * sounds always had; anything else is held to 0–200. */
+export function soundVolumePctOf(stored: unknown): number {
+  if (typeof stored !== 'number' || !Number.isFinite(stored)) return 100
+  return Math.min(SOUND_VOLUME_MAX_PCT, Math.max(0, Math.round(stored)))
+}
+
+/** The sound settings as the sounds read them. As it stands before `setAlertSounds` is called, and
+ * for a settings file from before any of them: full volume, every tone standard, every beep on. */
+const SOUNDS_AS_SHIPPED = {
+  volume: 1,
+  tones: {} as Partial<Record<SoundId, SoundTone>>,
+  myCallBeep: true,
+  newBeep: true,
+  cqBeep: true,
+  potaBeep: true,
+}
+let sounds = SOUNDS_AS_SHIPPED
+
+/** Follow the operator's sound settings (#637): the volume of every sound this module plays, the
+ * tone of each of the eight in `SOUND_IDS`, and whether the four alerts beep with their pop-up.
+ * Each absent field is as the sounds always were, and so is `null`. */
+export function setAlertSounds(
+  settings: Pick<
+    Settings,
+    'soundVolumePct' | 'soundTones' | 'alertMyCallSound' | 'alertNewSound' | 'alertCqSound' | 'potaNewActivationSound'
+  > | null | undefined,
+): void {
+  if (!settings) {
+    sounds = SOUNDS_AS_SHIPPED
+    return
+  }
+  const stored: Record<string, unknown> =
+    settings.soundTones && typeof settings.soundTones === 'object' ? settings.soundTones : {}
+  const tones: Partial<Record<SoundId, SoundTone>> = {}
+  for (const id of SOUND_IDS) tones[id] = soundToneOf(stored[id])
+  sounds = {
+    volume: soundVolumePctOf(settings.soundVolumePct) / 100,
+    tones,
+    myCallBeep: settings.alertMyCallSound !== false,
+    newBeep: settings.alertNewSound !== false,
+    cqBeep: settings.alertCqSound !== false,
+    potaBeep: settings.potaNewActivationSound !== false,
+  }
+}
+
+const toneFor = (id: SoundId): SoundTone => sounds.tones[id] ?? 'standard'
+
+/**
+ * One oscillator note, the only place a sound is made: `peak` is the gain at full volume in the
+ * standard tone, reached `attack` seconds in and gone by `end`; `toHz` makes it a glide. The
+ * volume and the tone's own level scale the gain, the tone sets the waveform and moves the pitch.
+ * At no volume nothing is played: an exponential ramp cannot reach zero, and there is nothing to
+ * hear.
+ */
+function note(tone: SoundTone, peak: number, attack: number, end: number, stop: number, hz: number, toHz?: number): void {
+  const voice = TONES[tone]
+  const level = peak * sounds.volume * voice.level
+  if (!(level > 0.0001)) return
   const ctx = ensureCtx()
   if (!ctx) return
   const now = ctx.currentTime
   const osc = ctx.createOscillator()
   const gain = ctx.createGain()
-  osc.type = 'sine'
-  osc.frequency.value = freq
+  osc.type = voice.wave
+  if (toHz === undefined) {
+    osc.frequency.value = hz * voice.pitch
+  } else {
+    osc.frequency.setValueAtTime(hz * voice.pitch, now)
+    osc.frequency.exponentialRampToValueAtTime(toHz * voice.pitch, now + end)
+  }
   gain.gain.setValueAtTime(0.0001, now)
-  gain.gain.exponentialRampToValueAtTime(0.18, now + 0.01)
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22)
+  gain.gain.exponentialRampToValueAtTime(level, now + attack)
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + end)
   osc.connect(gain)
   gain.connect(ctx.destination)
   osc.start(now)
-  osc.stop(now + 0.24)
+  osc.stop(now + stop)
+}
+
+/** Short beep. Frequencies differ by alert kind so they're distinguishable. The sounds of other
+ * features call it bare and get the standard tone; all of them follow the volume. */
+export function beep(freq: number, tone: SoundTone = 'standard'): void {
+  note(tone, 0.18, 0.01, 0.22, 0.24, freq)
 }
 
 function decodeKey(d: DecodeRow): string {
@@ -82,39 +178,27 @@ const BEEP_HZ = { mycall: 880, newdxcc: 520, newgrid: 740, cq: 620 }
 
 /** Two quick tones — the attention-grabbing alert for a new DXCC ("new one")
  * and the M5+/X-class solar-flare heads-up (flareAlert.ts). */
-export function doubleBeep(freq: number): void {
-  beep(freq)
-  window.setTimeout(() => beep(freq * 1.5), 130)
+export function doubleBeep(freq: number, tone: SoundTone = 'standard'): void {
+  beep(freq, tone)
+  window.setTimeout(() => beep(freq * 1.5, tone), 130)
 }
 
 /** Soft, short tick — much quieter than an alert beep. The decode-batch pulse
  * (Settings, off by default): the band's rhythm for eyes-free operating. */
 function tickBeep(): void {
-  const ctx = ensureCtx()
-  if (!ctx) return
-  const now = ctx.currentTime
-  const osc = ctx.createOscillator()
-  const gain = ctx.createGain()
-  osc.type = 'sine'
-  osc.frequency.value = 340
-  gain.gain.setValueAtTime(0.0001, now)
-  gain.gain.exponentialRampToValueAtTime(0.05, now + 0.008)
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07)
-  osc.connect(gain)
-  gain.connect(ctx.destination)
-  osc.start(now)
-  osc.stop(now + 0.08)
+  note(toneFor('decodeTick'), 0.05, 0.008, 0.07, 0.08, 340)
 }
 
 /** TX key/unkey earcon (Settings `soundTxState`, off by default): a rising
  * two-tone on key-down, a falling one on unkey — the eyes-free TX pill. */
 export function txEarcon(on: boolean): void {
+  const tone = toneFor('txState')
   if (on) {
-    beep(660)
-    window.setTimeout(() => beep(880), 110)
+    beep(660, tone)
+    window.setTimeout(() => beep(880, tone), 110)
   } else {
-    beep(880)
-    window.setTimeout(() => beep(560), 110)
+    beep(880, tone)
+    window.setTimeout(() => beep(560, tone), 110)
   }
 }
 
@@ -122,29 +206,16 @@ export function txEarcon(on: boolean): void {
  * 1.2 → 1.6 kHz in 120 ms, quieter than an alert and nothing like a ~600 Hz CW note. The cockpit
  * plays it once per over, and never while anything is keyed. */
 export function turnEarcon(): void {
-  const ctx = ensureCtx()
-  if (!ctx) return
-  const now = ctx.currentTime
-  const osc = ctx.createOscillator()
-  const gain = ctx.createGain()
-  osc.type = 'sine'
-  osc.frequency.setValueAtTime(1200, now)
-  osc.frequency.exponentialRampToValueAtTime(1600, now + 0.12)
-  gain.gain.setValueAtTime(0.0001, now)
-  gain.gain.exponentialRampToValueAtTime(0.08, now + 0.01)
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12)
-  osc.connect(gain)
-  gain.connect(ctx.destination)
-  osc.start(now)
-  osc.stop(now + 0.13)
+  note(toneFor('cwTurn'), 0.08, 0.01, 0.12, 0.13, 1200, 1600)
 }
 
 /** The log prompt's sound (Settings `soundLogPrompt`, off by default; `useLogPromptSound` plays it):
  * a falling two-tone, E6 to B5, when a contact wants logging. Pitches no other alert uses, and
  * falling where the TX key and the AOS earcons rise, so the ear tells it apart. */
 export function logPromptEarcon(): void {
-  beep(1319)
-  window.setTimeout(() => beep(988), 120)
+  const tone = toneFor('logPrompt')
+  beep(1319, tone)
+  window.setTimeout(() => beep(988, tone), 120)
 }
 
 /** Pass-start (AOS) earcon for the ARMED satellite track (satPassAlert.ts): a
@@ -289,6 +360,10 @@ function signedDb(db: number): string {
  * pitch; someone calling YOU is the most time-critical — a beep and the longest toast, so it is
  * still there when you look; a plain new grid is a quiet info toast with no beep (the "too chatty"
  * fix); an opted-in CQ is a beep and a short info toast.
+ *
+ * The beep of someone calling you, of a new DXCC or rare grid and of a CQ each has its own switch
+ * (`setAlertSounds`), so the pop-up can stay while the beep goes. A watch-list hit has none, as it
+ * has no switch of its own at the station either.
  */
 export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => void): void {
   const who = a.call ?? t('alerts.station')
@@ -300,7 +375,7 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
   const work = t('alerts.action.work')
   switch (a.kind) {
     case 'watch':
-      doubleBeep(BEEP_HZ.newdxcc)
+      doubleBeep(BEEP_HZ.newdxcc, toneFor('newOne'))
       pushToast(t('alerts.watch', { what: a.watch ?? '', call: who, where, snr }), 'success', 15000, {
         alert: true,
         prominent: true,
@@ -309,7 +384,7 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       })
       return
     case 'newDxcc':
-      doubleBeep(BEEP_HZ.newdxcc)
+      if (sounds.newBeep) doubleBeep(BEEP_HZ.newdxcc, toneFor('newOne'))
       pushToast(t('alerts.newDxcc', { call: who, where, snr }), 'success', 15000, {
         alert: true,
         prominent: true,
@@ -319,7 +394,7 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       return
     case 'rareGrid': {
       const tier = a.tier === 'ultraRare' ? t('alerts.tier.ultraRare') : t('alerts.tier.rare')
-      doubleBeep(BEEP_HZ.newgrid)
+      if (sounds.newBeep) doubleBeep(BEEP_HZ.newgrid, toneFor('newOne'))
       pushToast(
         t('alerts.rareGrid', { tier, grid: a.grid ? ` ${a.grid}` : '', call: who, where, snr }),
         'success',
@@ -336,7 +411,7 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       })
       return
     case 'myCall':
-      beep(BEEP_HZ.mycall)
+      if (sounds.myCallBeep) beep(BEEP_HZ.mycall, toneFor('myCall'))
       pushToast(t('alerts.myCall', { call: who }), 'success', 20000, {
         alert: true,
         prominent: true,
@@ -345,7 +420,7 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       })
       return
     case 'cq':
-      beep(BEEP_HZ.cq)
+      if (sounds.cqBeep) beep(BEEP_HZ.cq, toneFor('cq'))
       pushToast(t('alerts.cq', { call: who, where, snr }), 'info', 6000, {
         alert: true,
         action,
@@ -363,7 +438,7 @@ const PARKS_NAMED = 5
  * hard to tell from the watch-list and new-DXCC ones. An alert, so it follows the Pop-up
  * notifications switch like the others. No button: no other pop-up opens the parks view. */
 export function showFreshParks(references: readonly string[]): void {
-  doubleBeep(880)
+  if (sounds.potaBeep) doubleBeep(880, toneFor('pota'))
   if (references.length === 0) return
   const text =
     references.length === 1
