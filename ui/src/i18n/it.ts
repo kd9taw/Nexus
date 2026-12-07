@@ -91,7 +91,7 @@ export const IT: PartialCatalog = {
   "update.upToDate": "Hai l'ultima versione di Nexus ({{current}})",
   "update.unreadable": "Impossibile leggere le informazioni sull'ultima versione",
   "crash.title": "{{label}} ha avuto un errore",
-  "crash.hint": "Il resto di Nexus è ancora in funzione: la radio non è stata toccata. Scegli un'altra sezione dalla barra laterale, o copia i dettagli qui sotto in una segnalazione di bug.",
+  "crash.hint": "Il resto di Nexus è ancora in funzione: la radio non è stata toccata. Scegli un'altra sezione in cima alla finestra principale, o copia i dettagli qui sotto in una segnalazione di bug.",
   "crash.reload": "Ricarica finestra",
   "crash.panelWindow": "La finestra {{panel}}",
   "externalLink.failed": "Impossibile aprire il link: {{detail}}",

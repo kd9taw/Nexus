@@ -382,10 +382,10 @@ const OPERATE_TIERS: Tier[] = [
   'WSPR',
 ]
 
-/** The screens whose Esc App binds to the top bar's halt while one is on show (see the listener in
- *  App). The other operating screens bind their own Esc; stop-control-wiring.test.tsx presses Esc
- *  on every section in the registry and holds each to what it sends. Connect is here because it draws
- *  no top bar, so no Stop TX of its own (the operator's 2026-10-01 ruling). */
+/** The screens whose Esc App binds to its halt (handleHaltTx → halt_tx) while one is on show (see the
+ *  listener in App). The other operating screens bind their own Esc; stop-control-wiring.test.tsx presses
+ *  Esc on every section in the registry and holds each to what it sends. Connect is here because it
+ *  draws no Stop TX of its own (the operator's 2026-10-01 ruling). */
 const ESC_HALT_VIEWS: ReadonlySet<View> = new Set<View>(['chat', 'phone', 'jtty', 'sstv', 'aprs', 'sats', 'connect'])
 /** The screen of each section the station reports (`radio.operatingMode`), for a computer driving
  *  it to follow. 'keyboard' is PSK's screen, the section's own landing; 'jtty' is the Keyboard
@@ -3515,9 +3515,9 @@ function App() {
   // ESC STOPS TRANSMIT ON TEMPO, PHONE, SSTV, APRS AND SATELLITES (2026-10-01). FT, CW, RTTY,
   // PSK and JS8 each bind their own Esc while shown, to the function their Stop TX calls. These five
   // bound none: Esc did nothing on Tempo, SSTV and APRS, stopped only the voice keyer on Phone, and
-  // Satellites had no stop at all. On all five the stop is halt_tx — Tempo's Stop TX is the top
-  // bar's, which is this handleHaltTx; Phone's and SSTV's TX-strip Stop TX call haltTx alone; APRS and
-  // Satellites draw no stop control (the top bar's is hidden there) — so App sends that halt while
+  // Satellites had no stop at all. On all five the stop is halt_tx — Tempo's and APRS's TX-strip Stop TX
+  // are this handleHaltTx; Phone's and SSTV's call haltTx alone; Satellites draws no stop control (the
+  // second row draws no transmit buttons there) — so App sends that halt while
   // one of them is on show, on the shared listener the cockpits' own Esc rides too (useEscStop:
   // capture phase, never preventDefault, stop authority only). So on the same press a menu or dialog
   // still closes, Satellites still closes the bird detail, and the voice keyer still stops itself.

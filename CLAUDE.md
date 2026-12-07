@@ -242,18 +242,25 @@ read the cascade, not the screen, so geometry, stacking and hit-testing are chec
   Hide every id in that cockpit's vocabulary, singly and all at once, and those controls are still on
   screen and no more disabled than they were — no vocabulary id reaches them, so hiding one is
   unrepresentable rather than guarded. **The controls that hold it up** (re-verified against the code
-  2026-08-03, and since 2026-10-01 Stop TX, Tune and the latch live in the TX strip; only
-  `halt_tx` is universal, so each names what it stops): Phone — PTT (dock; the mic
-  key it holds), Stop TX (TX strip → `halt_tx`), Tune (the tune carrier only), Space (window keyup =
-  PTT-release, and only while Lock is off); CW — Stop TX (→ `stopCw`+`haltTx`), Tune, Esc; Operate —
-  Stop TX (`.op-btn.stop` in `.cockpit-qso` → `halt_tx`, the only control here that cuts an over in
-  flight), Tune, Esc; RTTY — Stop TX (never disabled), the dock's Esc/Stop macro
-  (`disabled={!(sending || latched)}`, live exactly while an over is on the air **or** continuous TX
-  is latched), Tune, Esc (a window `keydown` bound only while RTTY is the visible view), the TX-enable
-  latch and the sequencer's Abort (rendered only while auto runs); PSK — Stop TX, the dock's Esc/Stop
-  macro (RTTY's shape and predicate), Tune, Esc (bound only while PSK is visible), the TX-enable
-  latch; SSTV — Stop (`.sstv-tx-bar`) + the TX-enable latch; APRS — Stop TX (TX strip → `halt_tx`) + the
-  TX-enable latch (TX On/Off).
+  2026-12-07; every operating screen now stands in its board frame, and Stop TX, Tune and the latch
+  live in its TX strip, `CockpitTxStrip`, where Tune's face is always "Tune"; only `halt_tx` is
+  universal, so each names what it stops; every Esc rides the shared capture listener, `useEscStop`,
+  bound only while its screen is the visible one): Phone — PTT (dock; the mic key it holds), Stop TX
+  (TX strip → `halt_tx`), Tune (the tune carrier only), Space (window keyup = PTT-release, and only
+  while Lock is off), Esc (App-bound → `halt_tx`; the voice keyer also stops itself); CW — Stop TX
+  (→ `stopCw`+`haltTx`), Tune, Esc; Operate — Stop TX (`.op-btn.stop` in `.cockpit-qso` → `halt_tx`,
+  the only control here that cuts an over in flight), Tune, Esc; RTTY — Stop TX (never disabled), the
+  dock's Esc/Stop macro (`disabled={!(sending || latched)}`, live exactly while an over is on the air
+  **or** continuous TX is latched), Tune, Esc, the TX-enable latch, and in the strip, always drawn,
+  the sequencer's Esc Abort (disabled unless a sequence runs) and the Auto toggle (off-click →
+  `seq.abort()` + `Engine::rtty_stop()`); PSK — Stop TX, the dock's Esc/Stop macro (RTTY's shape and
+  predicate), Tune, Esc, the TX-enable latch; JTTY — Stop TX (→ `halt_tx`, which stops JTTY too), the
+  dock's Esc/Stop (→ `jtty_stop`, PSK's shape), Tune, the TX-enable latch, Esc (App-bound →
+  `halt_tx`); JS8 — Stop TX (→ `halt_tx`, which also empties the JS8 queue), Tune, Esc; Tempo —
+  Stop TX (→ `halt_tx`), Tune, Esc (App-bound); SSTV — Stop TX (TX strip → `halt_tx`), Tune, the
+  dock's Stop (`.sstv-tx-stop`, disabled until an image is sending), the TX-enable latch, Esc
+  (App-bound); APRS — Stop TX (TX strip → `halt_tx`), the TX-enable latch (TX On/Off), Tune (drawn
+  disabled where the rig reports no tuner), Esc (App-bound).
   **Tune reached RTTY and PSK on 2026-08-20**, with the RF-power slider it exists to set — the two
   keyboard cockpits had been shipping without the header's own declared base controls (power, Tune,
   ATU), which is the discoverability defect the triage found in a different form ("the ATU button is
@@ -271,42 +278,51 @@ read the cascade, not the screen, so geometry, stacking and hit-testing are chec
   S&P are NOT stop controls and were removed from this list:** `set_tx_enabled` deliberately does not
   arm `slot_tx_abort` (operator 2026-07-31 — the FT over in flight completes; the button's own tooltip
   says so), and `onSetMode('qso-monitor')` ends the CQ run and drops the queue without arming anything.
-  **The latch is a stop in RTTY, PSK, SSTV and APRS:** in the first three `set_tx_enabled(false)` arms
-  `rtty_abort` / `psk_abort` / `sstv_abort`, which the audio loop turns into flush + unkey while an over
-  is keying, and it stays a *button* through those overs because `radio.transmitting` is the slot-TX
-  indicator alone. APRS arms no abort: its TX Off stops a beacon on the air through the loop's TX-off
-  cut (`tx_off_cut`, the unkey + flush of a non-slot over when the latch goes down; measured
-  2026-09-30), and drops what is still queued. APRS is a seventh cockpit with no vocabulary at all, so
-  the rule holds by construction, and that latch is its stop control.
-  The TopBar's TX cluster backstops none of them — App hides it in Operate, Tempo and
-  Phone/CW/RTTY/PSK/SSTV/APRS/JS8 — so each cockpit stands on
-  its own. **The sweeps do not match this census one for one** (the claim that they did was false for
-  four of the five swept cockpits): swept are Phone's PTT/Stop TX/Tune, CW's Stop TX/Tune, RTTY's Stop
-  TX/Esc-Stop macro/Tune/latch, PSK's Stop TX/Esc-Stop macro/Tune/latch, SSTV's Stop/latch (the one
-  exact match) and Operate's Stop TX/Tune in each of its layouts; Operate's structure test guards the
-  whole TX/sequencer surface of the strip as well, which is not a stop-control list. Census-only, and
-  outside both sweeps by construction: Phone's Space and CW's/Operate's Esc (keyboard-only) and RTTY's
-  sequencer Abort (conditionally rendered).
+  **The latch is a stop in RTTY, PSK, JTTY, SSTV and APRS:** in the first four `set_tx_enabled(false)`
+  arms `rtty_abort` / `psk_abort` / `sstv_abort` or calls `jtty_stop`, which the audio loop turns into
+  flush + unkey while an over is keying, and it stays a *button* through those overs because
+  `radio.transmitting` is the slot-TX indicator alone. APRS arms no abort: its TX Off stops a beacon on
+  the air through the loop's TX-off cut (`tx_off_cut`, the unkey + flush of a non-slot over when the
+  latch goes down; measured 2026-09-30), and drops what is still queued. APRS has no vocabulary at all
+  (Tempo neither), so the rule holds by construction, and that latch is among its stop controls. In
+  JS8 and Tempo, slotted modes, the latch is not a stop (Operate's ruling).
+  The shell's second row draws the transmit cluster (TX On/Off · Tune · Stop TX · Hold Tx, the old
+  TopBar's four) only on screens with no cockpit, and never on Conditions or Satellites (`txCluster`
+  in `shell/screenChrome.ts`); it backstops none of the cockpits — FT, Tempo, Phone, CW, RTTY, PSK,
+  JTTY, SSTV, APRS, JS8 — so each cockpit stands on its own. **The sweeps do not match this census
+  one for one** (no cockpit's list is a copy of its census): swept are Phone's PTT/Stop TX/Tune,
+  CW's Stop TX/Tune, RTTY's Stop TX/Esc-Stop macro/Tune/latch (in its board frame its Esc Abort and
+  Auto as well), PSK's and JTTY's Stop TX/Esc-Stop macro/Tune/latch, JS8's Stop TX/Tune, SSTV's dock
+  Stop/latch and Operate's Stop TX/Tune in each of its layouts (all in `stop-line.test.tsx`); Tempo's
+  Stop TX/Tune (`stop-line.tempo.test.tsx`) and APRS's Stop TX/latch (`stop-line.aprs.test.tsx`), each
+  with every widget of its board hidden singly and all at once. Operate's structure test guards the
+  whole TX/sequencer surface of the strip as well, which is not a stop-control list. Census-only:
+  Phone's Space and every screen's Esc (keyboard-only; each Esc is named in `stop-line.test.tsx` and
+  pressed in `stop-control-wiring.test.tsx`), SSTV's strip Stop TX and Tune, and APRS's Tune.
   **Nothing else about a pane bears on whether it may be hidden.** A pane *may* host a stop control
-  of its own, and it goes away with the pane: **two do** — Phone's `voiceKeyer` (■ Stop → `stopVoice`
-  → `Engine::stop_voice`, which flushes the output ring and unkeys) and RTTY's `stream` (the "Auto on"
-  toggle: off-click → `seq.abort()` + `Engine::rtty_stop()`, queue cleared and unkeyed). Those are
-  **conveniences built on the guarantee, never what holds it up.** A pane *may* start a transmission:
-  **six do** — the voice keyer, Operate's Tx messages (Tx6 = Call CQ → `startCq`) and its two decode
-  panes and two rosters (double-click → `call_station_ctx`, which enables TX and keys the period);
-  all hideable, correctly. A pane's hide *may* end something in flight: **one does** (the voice
+  of its own, and it goes away with the pane: **none does on the shipped screens any more.** The two
+  that did have left the ⊞ vocabularies: Phone's voice keyer (■ Stop → `stopVoice` →
+  `Engine::stop_voice`, which flushes the output ring and unkeys) is now part of Phone's dock, folded
+  and opened by the dock's own key, and folding it unmounts it and its ■ Stop; RTTY's "Auto on" toggle
+  (off-click → `seq.abort()` + `Engine::rtty_stop()`, queue cleared and unkeyed) stands in the board
+  frame's strip. Such stops are **conveniences built on the guarantee, never what holds it up.** A
+  pane *may* start a transmission: **five do**, all FT's — its two decode panes, its two rosters and
+  Needed on this band (double-click → `call_station_ctx`, which enables TX and keys the period); all
+  hideable, correctly. The voice keyer and FT's Tx1–Tx6 machine (Tx6 = Call CQ → `startCq`) start one
+  too, and are no panes now. A hide *may* end something in flight: **one does** (folding the voice
   keyer), and that earns a note, not a refusal.
   **What is forbidden — four things, read off that census:** (1) giving a listed control an id, or
   moving one *into* a ⊞-removable pane, which is how it would get one; (2) gating one on a pane id
   without moving it (`disabled={!shown('dsp')}`) — mounted and dead is the same loss as gone;
-  (3) shipping a cockpit whose *only* stop control is inside a removable pane (none does; RTTY is
-  closest — `stream` is its whole vocabulary — and four sit outside it, of which **three are live**
-  while an over is actually keying outside an auto sequence: Stop TX, the Esc/Stop macro and the
-  latch, the sequencer's Abort not being rendered then); (4) adding a **pane-resident** stop control to a
+  (3) shipping a cockpit whose *only* stop control is inside a removable pane (none does: every stop
+  on every list above stands outside the panes; in RTTY **three are live** while an over is actually
+  keying outside an auto sequence — Stop TX, the Esc/Stop macro and the latch, the sequencer's Abort
+  being drawn but disabled then); (4) adding a **pane-resident** stop control to a
   sweep's `stopControls`, which would make the sweep demand its pane be unhideable.
   **The practice, and it is courtesy, not safety:** if hiding a pane *ends* something in flight, its
   ⊞ entry should say so before the tick — a stop the operator did not ask for reads as a dropout.
-  That is why the voice keyer's entry warns (its unmount aborts a message and discards a recording);
+  That is why the voice keyer's fold warns, on its key and in ⊞ (its unmount aborts a message and
+  discards a recording);
   a pane whose hide ends nothing must carry no warning. Nothing is admitted or refused on it.
   *Four earlier wordings were falsified, and the record is kept in `panelState.ts` and
   `cockpit-panes.css` because it is what stops a fifth proxy:* "a pane that can only start a
@@ -321,8 +337,9 @@ read the cascade, not the screen, so geometry, stacking and hit-testing are chec
   screen that remains**.
   Two guards, and neither is the rule alone: `panelState.test.ts` checks **names** across every
   vocabulary (`ALL_PANEL_VOCABULARIES`, itself checked against every vocabulary the module
-  exports); `components/stop-line.test.tsx` checks **wiring** for Phone/CW/RTTY/PSK/SSTV/JS8 and, since
-  ⊞ Arrange came to it (2026-10-07), Operate in both layouts — with every id
+  exports); `components/stop-line.test.tsx` checks **wiring** for Phone/CW/RTTY/PSK/JTTY/SSTV/JS8, each
+  also in its board frame, and, since ⊞ Arrange came to it (2026-10-07), Operate in both layouts (Tempo
+  and APRS, which have no vocabulary, in files of their own, named above) — with every id
   in a cockpit's vocabulary removed, singly and all at once, every stop control **on that cockpit's
   list** must still be in the document, found by accessible name, and no more disabled than it was; the
   cockpits that arrange are swept over fifty placements each as well (`stop-line.<cockpit>.test.tsx`).
@@ -339,8 +356,9 @@ read the cascade, not the screen, so geometry, stacking and hit-testing are chec
   note-pairing is computed for Phone only**, with no coverage test across vocabularies of the kind
   the name guard has (that costs courtesy, not the guarantee); **no sweep can see a keyboard-only or
   conditionally rendered stop** (both look
-  for buttons by accessible name in one fixture state, so Phone's Space, CW's/Operate's Esc and RTTY's
-  sequencer Abort are census-only by construction); and that a *newly added* stop control reached its
+  for buttons by accessible name in one fixture state, so Phone's Space and every screen's Esc are
+  census-only by construction, and RTTY's sequencer Abort is swept only in its board frame, where it is
+  always drawn, and only disabled, as the idle fixture has it); and that a *newly added* stop control reached its
   cockpit's sweep list is a human step.
 - Responsive behavior: `[data-viewport='xs|sm|md|lg|xl']` + `--vh-eff`/`--vw-eff` only. Never a
   size-based `@media`, never raw `vh/vw` inside `.app` (zoom-blind) — the portaled
