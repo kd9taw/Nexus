@@ -10,7 +10,7 @@
 //! from Nexus's own builders: a builder checked against itself would prove nothing. It is shown
 //! to refuse what the fixture says the server refuses before anything is judged by it.
 
-use super::tests::{ctx, ok, Mock, REPLY};
+use super::tests::{ctx, ok, Mock, APP, REPLY};
 use super::*;
 use serde_json::Value;
 
@@ -70,6 +70,14 @@ fn within(v: &Value, (lo, hi): (f64, f64)) -> bool {
 
 fn whole(v: &Value, (lo, hi): (f64, f64)) -> bool {
     within(v, (lo, hi)) && v.as_f64().is_some_and(|x| x.fract() == 0.0)
+}
+
+/// A program's name as the fixture's `_app` states it.
+fn is_app(v: &Value, max: &Value) -> bool {
+    let max = max.as_u64().unwrap() as usize;
+    v.as_str().is_some_and(|a| {
+        (1..=max).contains(&a.len()) && a.bytes().all(|c| (0x20..=0x7e).contains(&c))
+    })
 }
 
 fn one_of(v: &Value, list: &Value) -> bool {
@@ -133,6 +141,7 @@ impl Server {
             "powerW" => within(v, range(&st["powerW"])),
             "antenna" => antenna(v),
             "grid" => is_grid(v, true),
+            "app" => is_app(v, &self.0["appMax"]),
             _ => false,
         })
     }
@@ -141,7 +150,7 @@ impl Server {
         let json: Value = serde_json::from_str(body).map_err(|e| e.to_string())?;
         let sc = &self.0["score"];
         let max = sc["maxTargets"].as_u64().unwrap() as usize;
-        Self::fields(&json, &sc["keys"], &Value::Array(vec![]), |k, v| match k {
+        Self::fields(&json, &sc["keys"], &sc["nullable"], |k, v| match k {
             "v" => v.as_f64() == Some(1.0),
             "call" => is_call(v),
             "grid" => is_grid(v, true),
@@ -163,6 +172,7 @@ impl Server {
                     })
             }),
             "keep" => v.is_boolean(),
+            "app" => is_app(v, &self.0["appMax"]),
             _ => false,
         })
     }
@@ -210,6 +220,26 @@ fn the_checks_take_what_the_server_takes_and_refuse_what_it_refuses() {
         good.replace("EN52", "EN5"),
     ] {
         assert!(server.score(&bad).is_err(), "should be refused: {bad}");
+    }
+    // A program's name, or none; never empty, longer than 40 or outside printable ASCII.
+    let named = good.replace(r#""keep":true"#, r#""keep":true,"app":"APP""#);
+    let station =
+        r#"{"v":1,"call":"W9XYZ","powerW":null,"antenna":null,"grid":"EN52","app":"APP"}"#;
+    for app in ["nexus/1.26.0-beta7", &"x".repeat(40)] {
+        assert_eq!(server.score(&named.replace("APP", app)), Ok(()), "{app}");
+        assert_eq!(
+            server.station(&station.replace("APP", app)),
+            Ok(()),
+            "{app}"
+        );
+    }
+    assert_eq!(server.score(&named.replace(r#""APP""#, "null")), Ok(()));
+    for app in ["", &"x".repeat(41), "nexus/1.2.3\\n", "nexus/1.2.3\u{e9}"] {
+        assert!(server.score(&named.replace("APP", app)).is_err(), "{app}");
+        assert!(
+            server.station(&station.replace("APP", app)).is_err(),
+            "{app}"
+        );
     }
     // An item may carry the operator's dB, whole and within the range, and nothing else.
     for db in [r#"-40"#, r#"60"#, r#"-12"#, r#"null"#] {
@@ -274,7 +304,7 @@ fn every_station_body_nexus_makes_passes_the_servers_checks() {
                         gain_dbi: gain,
                         rotator,
                     };
-                    let body = station_body("W9XYZ", "EN52wa", &facts).unwrap();
+                    let body = station_body("W9XYZ", "EN52wa", APP, &facts).unwrap();
                     assert_eq!(server.station(&body), Ok(()), "{body}");
                     if let Some(k) =
                         serde_json::from_str::<Value>(&body).unwrap()["antenna"]["kind"].as_str()
@@ -308,13 +338,14 @@ fn every_station_body_nexus_makes_passes_the_servers_checks() {
 }
 
 #[test]
-fn the_station_body_has_the_reference_clients_fields_and_no_others() {
+fn the_station_body_has_the_reference_clients_fields_and_app_and_no_others() {
     let server = Server::new();
     let st = &server.0["station"];
     let body: Value = serde_json::from_str(
         &station_body(
             "W9XYZ",
             "EN52",
+            APP,
             &StationFacts {
                 antenna: "Yagi".into(),
                 ..Default::default()
@@ -336,9 +367,12 @@ fn the_station_body_has_the_reference_clients_fields_and_no_others() {
     assert_eq!(keys(&body), sorted(&st["keys"]));
     assert_eq!(keys(&body["antenna"]), sorted(&st["antenna"]["keys"]));
     // Every field present, as the reference client sends it: the first accepted example is its
-    // own test's body.
+    // own test's body. Nexus adds `app`, which the public guide asks of every station description
+    // and the reference client does not send.
     let reference: Value = serde_json::from_str(&strings(&st["accepted"])[0]).unwrap();
-    assert_eq!(keys(&body), keys(&reference));
+    let mut without_app = keys(&body);
+    without_app.retain(|k| k != "app");
+    assert_eq!(without_app, keys(&reference));
     assert_eq!(keys(&body["antenna"]), keys(&reference["antenna"]));
 }
 

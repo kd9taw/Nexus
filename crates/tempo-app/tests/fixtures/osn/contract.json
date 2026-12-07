@@ -3,12 +3,14 @@
   "osnCommit": "7b6ce8cf7379ba7322b9e5d9166c9fe65a86cc1b",
   "routes": { "station": "/v0/station", "score": "/v0/score", "outcome": "/v0/outcome" },
   "maxBodyBytes": 65536,
+  "_app": "The program's name on a station or score request (2026-12-06), read from src/intake.ts at commit f5030519e5c188d5366758980ff84328945cefc1, newer than osnCommit: app is null, absent, or 1 to appMax printable ASCII characters (0x20 to 0x7e), checked, counted and dropped. The public guide asks for it on every request.",
+  "appMax": 40,
   "callPattern": "3 to 11 of A-Z 0-9 /, at least one letter and one digit",
   "station": {
     "okStatus": 204,
     "perHourFromOneAddress": 20,
-    "keys": ["v", "call", "powerW", "antenna", "grid"],
-    "nullable": ["powerW", "antenna", "grid"],
+    "keys": ["v", "call", "powerW", "antenna", "grid", "app"],
+    "nullable": ["powerW", "antenna", "grid", "app"],
     "powerW": [0.01, 2000],
     "grid": "4 or 6 characters: A-R A-R 0-9 0-9, then optionally two of A-X in either case",
     "antenna": {
@@ -54,7 +56,8 @@
   "score": {
     "okStatus": 200,
     "perHourFromOneAddress": 240,
-    "keys": ["v", "call", "grid", "band", "mode", "targets", "keep"],
+    "keys": ["v", "call", "grid", "band", "mode", "targets", "keep", "app"],
+    "nullable": ["app"],
     "modes": ["FT8", "FT4"],
     "maxTargets": 100,
     "_targets": "The operator's own dB per station (2026-12-06), read from src/intake.ts at commit b78c938fbb299946a70ade94c9ed5dabe5922458, newer than osnCommit: a targets item is a callsign, or an object with the keys call and snr only, call a callsign and snr null, absent or a whole number in targetSnr. One bad item refuses the request.",

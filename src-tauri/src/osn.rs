@@ -170,7 +170,7 @@ pub fn osn_band_click(call: String, band: String, mode: String, surface: String,
 #[tauri::command]
 pub async fn osn_station_preview(state: State<'_, SharedEngine>) -> Result<Option<String>, String> {
     crate::with_engine(&state, |eng| {
-        tempo_app::osn::station_preview(eng.settings())
+        tempo_app::osn::station_preview(eng.settings(), &user_agent())
     })
     .await
 }
@@ -542,7 +542,7 @@ mod tests {
         let body: serde_json::Value = serde_json::from_str(&seen[0].body).unwrap();
         assert_eq!(
             body,
-            serde_json::json!({"v":1,"call":"Q0TEST","grid":"EN52","band":"20m","mode":"FT8","targets":[{"call":"K1ABC","snr":-10}],"keep":true})
+            serde_json::json!({"v":1,"call":"Q0TEST","grid":"EN52","band":"20m","mode":"FT8","targets":[{"call":"K1ABC","snr":-10}],"keep":true,"app":"nexus/9.9.9"})
         );
         assert_eq!(
             lock(&osn).shown_scores(1000).len(),
@@ -773,10 +773,10 @@ mod tests {
         };
         s.ensure_station_profiles();
         s.station_profiles[0].antenna = "Hex beam at 12 m".into();
-        let preview = tempo_app::osn::station_preview(&s).expect("a preview");
+        let preview = tempo_app::osn::station_preview(&s, "nexus/9.9.9").expect("a preview");
         assert_eq!(
             preview,
-            r#"{"v":1,"call":"Q0TEST","powerW":100.0,"antenna":{"kind":"yagi","note":"Hex beam at 12 m","heightM":null,"direction":"rotatable","gainDbi":6.5,"mount":null,"radials":null},"grid":"EN52"}"#
+            r#"{"v":1,"call":"Q0TEST","powerW":100.0,"antenna":{"kind":"yagi","note":"Hex beam at 12 m","heightM":null,"direction":"rotatable","gainDbi":6.5,"mount":null,"radials":null},"grid":"EN52","app":"nexus/9.9.9"}"#
         );
         let (url, seen) = server(vec![(204, "")]);
         let osn = Mutex::new(Osn::new("9.9.9"));
