@@ -15,9 +15,11 @@
 //   look      Dark theme, English, fresh storage (the app's defaults; realapp.mjs's openPage);
 //   clock     every page's clock starts at CLOCK_START in UTC and runs on from there (the top bar's clock, the FT
 //             periods), and Math.random is seeded, so the waterfall's noise is the same on every run;
-//   data      fixture answers only (FIXTURE_CALLS below, placeholder callsigns; the operator is the stub's KD9TAW);
+//   data      fixture answers only (FIXTURE_CALLS below, placeholder callsigns; the operator is manual-station.mjs's);
 //   network   none: Chrome resolves no host but 127.0.0.1 and blocks https/wss outright, and every page proves it by
-//             failing to fetch a public address before it is captured.
+//             fetching a public address before it is captured and reading why Chrome refused: over https the block
+//             must be the reason (it acts before any lookup), and over plain http, which the block does not name, the
+//             failed name lookup must be. Either layer going missing changes its reason and fails the run.
 // What is not: animation phase inside the window (a waterfall line, a blinking cursor) is whatever frame the capture
 // lands on.
 //
@@ -28,6 +30,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { STATION } from './manual-station.mjs'
 import { startApp, sleep } from './realapp.mjs'
 
 const SIZE = { w: 1920, h: 1080, scale: 2, name: '1920x1080@2' }
@@ -85,7 +88,8 @@ function stub() {
   const { decodes, stations, base } = ftFixture()
   return `
 Object.assign(snapshot.radio, ${JSON.stringify(RADIO_EXTRA)}, { slot: ${base + 3} }); snapshot.mode = 'qso'
-if (localStorage.getItem('manual-shots.qso') === '1') { snapshot.qso = { state: 'AwaitRr73', dxcall: 'K1ABC', dxgrid: 'FN42', rxReport: -7, running: true, cqRunning: false, txNow: 'K1ABC KD9TAW R-07', txCount: 1 }; snapshot.radio.txEnabled = true }
+snapshot.mycall = ${JSON.stringify(STATION.call)}; snapshot.mygrid = ${JSON.stringify(STATION.grid)}
+if (localStorage.getItem('manual-shots.qso') === '1') { snapshot.qso = { state: 'AwaitRr73', dxcall: 'K1ABC', dxgrid: 'FN42', rxReport: -7, running: true, cqRunning: false, txNow: 'K1ABC ${STATION.call} R-07', txCount: 1 }; snapshot.radio.txEnabled = true }
 const ALL_DECODES: any[] = ${JSON.stringify(decodes)}; const T0 = Date.now(); let shownG = -1
 snapshot.stations = ${JSON.stringify(stations)}
 export async function getSnapshot(): Promise<any> { const g = Math.floor((Date.now() - T0) / 15000); if (g !== shownG) { shownG = g; snapshot.recentDecodes = ALL_DECODES.filter((d) => d.g <= g) } return { ...snapshot } }
@@ -214,6 +218,17 @@ const manifest = { size: SIZE, clockStart: new Date(CLOCK_START).toISOString(), 
 const missing = []
 // No host but this machine's, and no TLS or secure socket at all.
 const app = await startApp('manualshots', { stub: stub(), switches: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] })
+// Why Chrome refused each request, by request: the page itself only ever sees "Failed to fetch".
+const NET_CHECK = ['https://example.com/', 'http://example.com/']
+const sent = new Map(), refused = new Map()
+// A request keeps the address it was sent to: Chrome may upgrade plain http to https and redirect it under the same id.
+app.browser.on('Network.requestWillBeSent', (q, sid) => { if (!sent.has(q.requestId) && NET_CHECK.includes(q.request.url)) sent.set(q.requestId, { url: q.request.url, sid }) })
+app.browser.on('Network.loadingFailed', (q) => refused.set(q.requestId, q.blockedReason ? 'blocked' : q.errorText))
+/** Each check address's refusal reason on this page, or REACHED. */
+const reasons = (p) => Object.fromEntries(NET_CHECK.map((u) => {
+  const ids = [...sent].filter(([, v]) => v.sid === p.sessionId && v.url === u).map(([id]) => id)
+  return [u, ids.length ? ids.map((id) => refused.get(id) ?? 'REACHED').join(',') : 'not sent']
+}))
 try {
   for (const name of chosen) {
     const rec = manifest.pages[name] = { crops: {}, pinned: [] }
@@ -236,8 +251,10 @@ try {
       const m = await p.evaluate(`(async () => ({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio, theme: document.documentElement.getAttribute('data-theme'),
         zoom: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim(), lang: document.documentElement.lang, now: new Date().toISOString(),
         tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        network: await fetch('https://example.com/', { mode: 'no-cors' }).then(() => 'REACHED example.com', () => 'none'),
+        network: (await Promise.all(${JSON.stringify(NET_CHECK)}.map((u) => fetch(u, { mode: 'no-cors', cache: 'no-store' }).then(() => 'REACHED ' + u, () => '')))).filter(Boolean).join(' ') || 'none',
         offOrigin: performance.getEntriesByType('resource').map((e) => e.name).filter((u) => !u.startsWith(location.origin) && !u.startsWith('data:') && !u.startsWith('blob:')) }))()`)
+      await sleep(300)
+      m.refused = reasons(p)
       rec.pinned.push(m)
       const bad = []
       if (m.w !== SIZE.w || m.h !== SIZE.h || m.dpr !== SIZE.scale) bad.push(`window ${m.w}x${m.h}@${m.dpr}`)
@@ -245,6 +262,8 @@ try {
       if (m.zoom !== '1') bad.push(`UI scale ${m.zoom}`)
       if (m.tz !== 'UTC' || Math.abs(Date.parse(m.now) - CLOCK_START) > 15 * 60_000) bad.push(`clock ${m.now} ${m.tz}`)
       if (m.network !== 'none' || m.offOrigin.length) bad.push(`network: ${m.network} ${m.offOrigin.join(' ')}`)
+      if (m.refused[NET_CHECK[0]] !== 'blocked') bad.push(`https not stopped by the block: ${m.refused[NET_CHECK[0]]}`)
+      if (m.refused[NET_CHECK[1]] !== 'net::ERR_NAME_NOT_RESOLVED') bad.push(`http not stopped by the resolver: ${m.refused[NET_CHECK[1]]}`)
       if (bad.length) throw new Error(`manual-shots: ${name} did not run pinned: ${bad.join('; ')}`)
     }
     const checked = new WeakSet()

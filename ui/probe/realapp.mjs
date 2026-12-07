@@ -138,7 +138,7 @@ export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 202
      *  build does not have, or a section switched off, falls back to the landing, and a probe that measured that
      *  would be measuring the wrong screen. */
     const activeView = () => evaluate(`(() => { try { return localStorage.getItem('nexus.view') } catch { return null } })()`)
-    return { call, evaluate, resize, close, activeView }
+    return { call, evaluate, resize, close, activeView, sessionId }
   }
 
   /** `expr` evaluated until two reads ~`gapMs` apart agree (the app re-measures a frame or two after a resize), or
@@ -162,7 +162,7 @@ export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 202
     await rm(cacheDir, { recursive: true, force: true })
     await rm(STUB_API, { force: true })
   }
-  return { origin, server, openPage, settle, stop }
+  return { origin, server, browser, openPage, settle, stop }
 }
 
 /** Run `jobs` through `n` workers: each job is an async function, results in job order. */
