@@ -405,9 +405,13 @@ describe('the torn-off Spots board with a tall filter bar', () => {
   it('scrolls to the last filter chip instead of clipping it, and keeps a few rows of list', async () => {
     const { app } = await mountPopout('spots')
     const board = app.querySelector('main.spots-panel')!
-    await act(async () => {
-      ;(board.querySelector('.np-filter-toggle') as HTMLElement).click()
-    })
+    // The default filters already open it (#628: a press would close it), so press only if it is closed.
+    const toggle = board.querySelector('.np-filter-toggle') as HTMLElement
+    if (toggle.getAttribute('aria-expanded') !== 'true') {
+      await act(async () => {
+        toggle.click()
+      })
+    }
     const chips = board.querySelectorAll('.np-filters button')
     expect(chips.length, 'the Filter button opens the filter bar').toBeGreaterThan(0)
     const { fate, at } = deficitFate(chips[chips.length - 1], app)
