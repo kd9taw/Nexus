@@ -7,7 +7,7 @@
 
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Trophy, CheckCircle2, Radio, Target, Layers, Send, Globe2, Award, Flag, UploadCloud, Grid3x3, Satellite } from 'lucide-react'
-import type { AwardBandNeeds, AwardSummary, BandNeed, EntityNeed, DiagnosticsReport, DiagAction, DiagActionBucket, DxccDisagreement, FfmaProgress, QsoDiagnosis, UploadReport, WaeProgress } from '../types'
+import type { AwardBandNeeds, AwardSummary, BandNeed, EntityNeed, DiagnosticsReport, DiagAction, DiagActionBucket, DxccDisagreement, StateDisagreement, FfmaProgress, QsoDiagnosis, UploadReport, WaeProgress } from '../types'
 import {
   getAwards,
   getConfirmationDiagnostics,
@@ -272,6 +272,29 @@ function DxccDifferList({ items }: { items: DxccDisagreement[] }) {
                 logged: dxccLabel(d.loggedDxcc, d.loggedEntity),
                 lotw: dxccLabel(d.lotwDxcc, d.lotwEntity),
               })}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+/** The contacts LoTW confirmed with another state than the log records: WAS counts LoTW's, listed
+ * so the operator sees every one, as {@link DxccDifferList} lists the entities. The log's own
+ * value is never changed. */
+function StateDifferList({ items }: { items: StateDisagreement[] }) {
+  return (
+    <>
+      <p className="aw-empty">{t('awards.stateDiffer.note')}</p>
+      <ul className="aw-needed">
+        {items.map((d, i) => (
+          <li key={`${d.call}-${d.whenUnix}-${i}`}>
+            <span className="aw-entity">
+              {d.call} · {utcDate(d.whenUnix)} · {d.band} {d.mode}
+            </span>
+            <span className="aw-needbands">
+              {t('awards.dxccDiffer.row', { logged: d.loggedState, lotw: d.lotwState })}
             </span>
           </li>
         ))}
@@ -1351,6 +1374,15 @@ export function AwardsView({
                 {t('awards.dxccDiffer.head', { count: aw.dxccDisagreements?.length ?? 0 })}
               </h3>
               <DxccDifferList items={aw.dxccDisagreements ?? []} />
+            </div>
+          )}
+          {(aw.stateDisagreements ?? []).length > 0 && (
+            <div className="aw-panel">
+              <h3>
+                <Globe2 size={14} aria-hidden="true" />{' '}
+                {t('awards.stateDiffer.head', { count: aw.stateDisagreements?.length ?? 0 })}
+              </h3>
+              <StateDifferList items={aw.stateDisagreements ?? []} />
             </div>
           )}
         </div>

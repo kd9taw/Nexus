@@ -5142,6 +5142,8 @@ export const DE: PartialCatalog = {
   "awards.dxccDiffer.note": "LoTW hat diese Verbindungen unter einem anderen DXCC-Gebiet bestätigt, als Ihr Log angibt. Die Diplome zählen das Gebiet von LoTW; Ihr Log wird nicht geändert.",
   "awards.dxccDiffer.row": "Ihr Log: {{logged}} · LoTW: {{lotw}}",
   "awards.dxccDiffer.unknown": "DXCC {{code}}",
+  "awards.stateDiffer.head": "LoTW zählt einen anderen Bundesstaat ({{count}})",
+  "awards.stateDiffer.note": "LoTW hat diese Verbindungen mit einem anderen US-Bundesstaat bestätigt, als Ihr Log angibt. WAS zählt den Bundesstaat von LoTW; Ihr Log wird nicht geändert.",
   "awards.honorRoll.note.numberOne": "#1 Honor Roll ✓ — alle {{total}} Gebiete",
   "awards.honorRoll.note.achieved": "Honor Roll ✓ · {{needed}} bis #1",
   "awards.honorRoll.note.toGo": "{{needed}} weitere Bestätigungen nötig — Honor Roll ab {{threshold}}",

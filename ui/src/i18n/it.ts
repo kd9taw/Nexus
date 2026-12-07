@@ -3914,6 +3914,8 @@ export const IT: PartialCatalog = {
   "awards.dxccDiffer.note": "LoTW ha confermato questi collegamenti con un'entità DXCC diversa da quella del tuo log. I diplomi contano l'entità di LoTW; il tuo log non viene modificato.",
   "awards.dxccDiffer.row": "Il tuo log: {{logged}} · LoTW: {{lotw}}",
   "awards.dxccDiffer.unknown": "DXCC {{code}}",
+  "awards.stateDiffer.head": "LoTW la conta come un altro stato ({{count}})",
+  "awards.stateDiffer.note": "LoTW ha confermato questi collegamenti con uno stato diverso da quello del tuo log. Il WAS conta lo stato di LoTW; il tuo log non viene modificato.",
   "awards.honorRoll.note.numberOne": "#1 Honor Roll ✓: tutte le {{total}} entità",
   "awards.honorRoll.note.achieved": "Honor Roll ✓ · {{needed}} al n. 1",
   "awards.honorRoll.note.toGo": "Servono altre {{needed}} conferme: ingresso nell'Honor Roll a {{threshold}}",

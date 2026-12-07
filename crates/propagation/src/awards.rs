@@ -394,9 +394,9 @@ pub struct WapProgress {
 }
 
 /// What a contact's own record carries beyond its call, for the awards that count by it: the DXCC
-/// entity number (ADIF `DXCC`) and CQ zone (ADIF `CQZ`) the log holds, and the DXCC LoTW
-/// confirmed it under where that differs from the log's. `Default` carries none of them, and the
-/// contact then counts by its call through cty.dat, as it always did.
+/// entity number (ADIF `DXCC`) and CQ zone (ADIF `CQZ`) the log holds, and the DXCC and state LoTW
+/// confirmed it under where those differ from the log's. `Default` carries none of them, and the
+/// contact then counts by its call through cty.dat, and by its logged state, as it always did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RecordFields {
     /// ADIF `DXCC` as the log holds it.
@@ -404,6 +404,10 @@ pub struct RecordFields {
     /// LoTW's DXCC for the contact, kept beside the log's own where the two differ. ARRL credits
     /// LoTW's, so it counts; the log's value is never changed.
     pub lotw_dxcc: Option<u32>,
+    /// LoTW's state for the contact (a WAS code, [`valid_state`]), kept beside the log's own where
+    /// the two differ. ARRL credits LoTW's, so WAS counts it ([`counted_state`]); the log's value
+    /// is never changed.
+    pub lotw_state: Option<&'static str>,
     /// ADIF `CQZ`.
     pub cqz: Option<u8>,
     /// When the contact was made, Unix seconds UTC — only to name it in
@@ -468,6 +472,22 @@ pub struct DxccDisagreement {
     pub lotw_entity: Option<String>,
 }
 
+/// A contact LoTW confirmed with another state than the log records for it — the state's twin of
+/// [`DxccDisagreement`]. WAS counts it by LoTW's; the log keeps its own, and this is where the
+/// operator sees the difference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StateDisagreement {
+    pub call: String,
+    pub when_unix: u64,
+    pub band: String,
+    pub mode: String,
+    /// The log's state, as its upload carries it.
+    pub logged_state: String,
+    /// LoTW's.
+    pub lotw_state: String,
+}
+
 /// One band's chase for one award: what has never been worked on the band, and what has been
 /// worked there but not confirmed by anything the award credits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -513,6 +533,10 @@ pub struct AwardSummary {
     /// the log holds them.
     #[serde(default)]
     pub dxcc_disagreements: Vec<DxccDisagreement>,
+    /// Every contact LoTW confirmed with another state than the log records, in the order the log
+    /// holds them.
+    #[serde(default)]
+    pub state_disagreements: Vec<StateDisagreement>,
     /// Distinct DXCC entities with award credit **granted** by ARRL (official
     /// standing) — typically ≤ `dxcc_confirmed`.
     pub dxcc_credited: usize,
@@ -637,6 +661,8 @@ pub struct Awards {
     confirmed_deleted: HashSet<u32>,
     /// Contacts LoTW confirmed under another DXCC entity than the log records, in log order.
     disagreements: Vec<DxccDisagreement>,
+    /// Contacts LoTW confirmed with another state than the log records, in log order.
+    state_disagreements: Vec<StateDisagreement>,
     /// The operator's own DXCC entity (resolved from mycall), so DX-oriented
     /// achievements can count entities OTHER than home. None until set.
     home_entity: Option<&'static str>,
@@ -663,6 +689,14 @@ pub struct ContactExtras<'a> {
     pub qsl_via: Option<&'a str>,
     /// ADIF `CNTY` — the US Counties award's county ([`crate::us_counties::county_for`]).
     pub cnty: Option<&'a str>,
+}
+
+/// The state WAS counts a contact in: LoTW's where the record keeps one beside the log's
+/// ([`RecordFields::lotw_state`]), else `logged`, the state its upload carries. The state's twin
+/// of [`counted_entity`]'s "LoTW's number first", read by the awards, the needs model and the
+/// award status alike.
+pub fn counted_state<'a>(logged: Option<&'a str>, rec: &RecordFields) -> Option<&'a str> {
+    rec.lotw_state.or(logged)
 }
 
 /// The DXCC entity a contact counts toward ([`counted_entity`]).
@@ -869,6 +903,10 @@ impl Awards {
         rec: RecordFields,
         extras: ContactExtras<'_>,
     ) {
+        // LoTW's state, where it confirmed another than the log's, is the one WAS counts. The
+        // counties keep the logged one: CQ's award takes no LoTW, and a county named alone is
+        // found beside the state it was logged with.
+        let was_state = counted_state(state, &rec);
         let mut cr = Credited::default();
         self.fold(
             call,
@@ -877,13 +915,29 @@ impl Awards {
             confirmed,
             credited,
             card_confirmed,
-            state,
+            was_state,
             grid,
             iota,
             sat,
             rec,
             &mut cr,
         );
+        // The two are listed for the operator, as a DXCC disagreement is, where WAS counted
+        // LoTW's: a contact outside the US counts no state, so none instead of another.
+        if let (Some(lotw), Some(logged), Some(_)) =
+            (rec.lotw_state, state.map(str::trim), cr.state)
+        {
+            if !logged.is_empty() && !logged.eq_ignore_ascii_case(lotw) {
+                self.state_disagreements.push(StateDisagreement {
+                    call: call.to_string(),
+                    when_unix: rec.when_unix,
+                    band: band.to_string(),
+                    mode: mode.to_string(),
+                    logged_state: logged.to_string(),
+                    lotw_state: lotw.to_string(),
+                });
+            }
+        }
         self.add_county(state, rec.qsl, extras.cnty);
         self.more.add(
             &Contact {
@@ -1478,6 +1532,7 @@ impl Awards {
             dxcc_worked_total: self.worked_entity.len() + self.worked_deleted.len(),
             dxcc_confirmed_total: self.confirmed_entity.len() + self.confirmed_deleted.len(),
             dxcc_disagreements: self.disagreements.clone(),
+            state_disagreements: self.state_disagreements.clone(),
             dxcc_credited,
             ready_to_submit,
             // Challenge counts ONLY the 10 Challenge bands (worked_slot itself keeps every

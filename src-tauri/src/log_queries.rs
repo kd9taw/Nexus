@@ -1288,9 +1288,12 @@ fn needed(
         AwardNeed::Dxcc => !sat && counted.is_some_and(|c| !c.deleted && slot(c.name)),
         AwardNeed::Was => {
             counted.is_some_and(|c| c.is_us_state())
-                && tempo_core::logbook::record_field(r, "STATE")
-                    .and_then(propagation::awards::valid_state)
-                    .is_some_and(slot)
+                && propagation::awards::counted_state(
+                    tempo_core::logbook::record_field(r, "STATE"),
+                    fields,
+                )
+                .and_then(propagation::awards::valid_state)
+                .is_some_and(slot)
         }
         AwardNeed::Waz => propagation::awards::counted_zone(resolved, fields)
             .is_some_and(|z| slot(&z.to_string())),

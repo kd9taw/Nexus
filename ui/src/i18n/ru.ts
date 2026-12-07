@@ -4080,6 +4080,8 @@ export const RU: PartialCatalog = {
   "awards.dxccDiffer.note": "LoTW подтвердил эти связи с другой территорией DXCC, чем указана в вашем журнале. Дипломы учитывают территорию по LoTW; ваш журнал не изменяется.",
   "awards.dxccDiffer.row": "Ваш журнал: {{logged}} · LoTW: {{lotw}}",
   "awards.dxccDiffer.unknown": "DXCC {{code}}",
+  "awards.stateDiffer.head": "LoTW засчитывает как другой штат ({{count}})",
+  "awards.stateDiffer.note": "LoTW подтвердил эти связи с другим штатом, чем указан в вашем журнале. WAS учитывает штат по LoTW; ваш журнал не изменяется.",
   "awards.honorRoll.note.numberOne": "#1 Honor Roll ✓ — все территории ({{total}})",
   "awards.honorRoll.note.achieved": "Honor Roll ✓ · до №1: {{needed}}",
   "awards.honorRoll.note.toGo": "Нужно ещё подтверждений: {{needed}} — вход в Honor Roll с {{threshold}}",

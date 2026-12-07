@@ -3886,6 +3886,8 @@ export const ZH: PartialCatalog = {
   "awards.dxccDiffer.note": "LoTW 以与你日志不同的 DXCC 实体确认了这些联络。奖项统计采用 LoTW 的实体；你的日志不会被更改。",
   "awards.dxccDiffer.row": "你的日志：{{logged}} · LoTW：{{lotw}}",
   "awards.dxccDiffer.unknown": "DXCC {{code}}",
+  "awards.stateDiffer.head": "LoTW 计为另一个州（{{count}}）",
+  "awards.stateDiffer.note": "LoTW 以与你日志不同的州确认了这些联络。WAS 统计采用 LoTW 的州；你的日志不会被更改。",
   "awards.honorRoll.note.numberOne": "#1 荣誉榜 ✓ — 全部 {{total}} 个实体",
   "awards.honorRoll.note.achieved": "荣誉榜 ✓ · 距第一还需 {{needed}}",
   "awards.honorRoll.note.toGo": "还需 {{needed}} 个确认 — 荣誉榜入围线为 {{threshold}}",

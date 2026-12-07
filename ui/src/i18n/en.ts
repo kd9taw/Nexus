@@ -3129,6 +3129,9 @@ export const EN = {
     'LoTW confirmed these contacts under a different DXCC entity than your log has. The awards count LoTW’s entity; your log is not changed.',
   'awards.dxccDiffer.row': 'Your log: {{logged}} · LoTW: {{lotw}}',
   'awards.dxccDiffer.unknown': 'DXCC {{code}}',
+  'awards.stateDiffer.head': 'LoTW counts as another state ({{count}})',
+  'awards.stateDiffer.note':
+    'LoTW confirmed these contacts with a different state than your log has. WAS counts LoTW’s state; your log is not changed.',
   'awards.honorRoll.note.numberOne': '#1 Honor Roll ✓ — all {{total}} entities',
   'awards.honorRoll.note.achieved': 'Honor Roll ✓ · {{needed}} to #1',
   'awards.honorRoll.note.toGo':

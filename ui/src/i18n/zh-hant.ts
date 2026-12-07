@@ -3888,6 +3888,8 @@ export const ZH_HANT: PartialCatalog = {
   "awards.dxccDiffer.note": "LoTW 以與你日誌不同的 DXCC 實體確認了這些聯絡。獎項統計採用 LoTW 的實體；你的日誌不會被更改。",
   "awards.dxccDiffer.row": "你的日誌：{{logged}} · LoTW：{{lotw}}",
   "awards.dxccDiffer.unknown": "DXCC {{code}}",
+  "awards.stateDiffer.head": "LoTW 計為另一個州（{{count}}）",
+  "awards.stateDiffer.note": "LoTW 以與你日誌不同的州確認了這些聯絡。WAS 統計採用 LoTW 的州；你的日誌不會被更改。",
   "awards.honorRoll.note.numberOne": "#1 榮譽榜 ✓ — 全部 {{total}} 個實體",
   "awards.honorRoll.note.achieved": "榮譽榜 ✓ · 距第一還需 {{needed}}",
   "awards.honorRoll.note.toGo": "還需 {{needed}} 個確認 — 榮譽榜入圍線為 {{threshold}}",

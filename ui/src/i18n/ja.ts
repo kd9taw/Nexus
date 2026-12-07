@@ -2045,6 +2045,8 @@ export const JA: PartialCatalog = {
   "awards.dxccDiffer.note": "LoTWはこれらの交信を、ログとは別のDXCCエンティティでコンファームしています。アワードはLoTWのエンティティで数えます。ログは変更されません。",
   "awards.dxccDiffer.row": "ログ: {{logged}}・LoTW: {{lotw}}",
   "awards.dxccDiffer.unknown": "DXCC {{code}}",
+  "awards.stateDiffer.head": "LoTWが別の州で数える交信（{{count}}）",
+  "awards.stateDiffer.note": "LoTWはこれらの交信を、ログとは別の州でコンファームしています。WASはLoTWの州で数えます。ログは変更されません。",
   "awards.honorRoll.note.numberOne": "#1 Honor Roll ✓—全{{total}}エンティティ",
   "awards.honorRoll.note.achieved": "Honor Roll ✓・#1まであと{{needed}}",
   "awards.honorRoll.note.toGo": "コンファームがあと{{needed}}必要—Honor Roll入りは{{threshold}}から",
