@@ -29,9 +29,10 @@
 //!   a request that named the station. So when the operator selects a station to call (the DX
 //!   call, read with the rest of the [`Context`]), before its first over, one request goes. Only
 //!   for a station decoded on this band and mode in the last [`RECENT_S`] seconds that the last
-//!   request did not name, once per station, at least [`EARLY_GAP_S`] after the request before it,
-//!   and never while a failure's wait or a 429's `Retry-After` runs. It only reads the selection;
-//!   TX is untouched.
+//!   request did not name, once per station, at least [`EARLY_GAP_S`] after the request before it
+//!   (a call started sooner asks at that mark, for the station selected then, if any), and never
+//!   while a failure's wait or a 429's `Retry-After` runs. It only reads the selection; TX is
+//!   untouched.
 //! - **`keep` follows taking part**, for as long as the operator takes part. There is no cap on
 //!   records or on `keep` (the owner's ruling): the count of every record the server accepted is
 //!   kept for display only ([`crate::osn_outbox::Outbox::counted_sent`]) and never stops anything.
@@ -42,9 +43,11 @@
 //!   same there.
 //! - **A call record is kept only with a fresh reply behind it**: a successful request made in
 //!   the [`FRESH_REPLY_S`] seconds before the record's `t` ([`Osn::tick`]), as the public guide
-//!   counts it (the time the request was made, not the time its reply arrived). Without one the server
-//!   has no copy to check it against, so sending it would give away the operator's activity for
-//!   nothing. This is also what makes working offline clean: no network, no records.
+//!   counts it (the time the request was made, not the time its reply arrived), on the record's
+//!   band and mode, that named the station called (by base call). The server pairs a record only
+//!   with such a request; without one it has no copy to check it against, so sending it would give
+//!   away the operator's activity for nothing. This is also what makes working offline clean: no
+//!   network, no records.
 //! - **Losing the network is quiet**: no dialog, no toast. One status line says what happened
 //!   last ([`Osn::status_line`]), and one log line is written per change of state, not per
 //!   attempt ([`Osn::take_log_line`]).
@@ -551,6 +554,16 @@ enum Link {
     Refused(u16),
 }
 
+/// A score request, as a call record is checked against it: when it was made, its band and mode,
+/// and the base calls it named.
+#[derive(Debug, Clone, PartialEq)]
+struct Asked {
+    at: u64,
+    band: String,
+    mode: &'static str,
+    calls: Vec<String>,
+}
+
 /// Everything the client holds. Behind [`OsnShared`].
 pub struct Osn {
     app: String,
@@ -563,14 +576,13 @@ pub struct Osn {
     /// Scores held, by base call and band.
     held: HashMap<(String, String), Held>,
     attribution: String,
-    /// When each successful score request was made, oldest first: the public guide counts a
-    /// reply from then, not from when it arrived.
-    replies: VecDeque<u64>,
+    /// Each successful score request, oldest first: when it was made (the public guide counts a
+    /// reply from then, not from when it arrived), its band and mode, and the stations it named.
+    replies: VecDeque<Asked>,
     backoff: Backoff,
     next_score_at: u64,
-    /// When the score request in flight was made, its band, and the base calls it asked about:
-    /// only those are taken from its reply.
-    score_in_flight: Option<(u64, String, Vec<String>)>,
+    /// The score request in flight: only the base calls it asked about are taken from its reply.
+    score_in_flight: Option<Asked>,
     /// When the last score request was made, its band and mode, and the base calls it named.
     last_asked: Option<(u64, String, &'static str, Vec<String>)>,
     /// The station (base call) just selected for calling, owed an early score request.
@@ -588,7 +600,8 @@ pub struct Osn {
     /// taken for any other reason): neither is sent again until the details change.
     station_sent: Option<String>,
     station_failed: Option<String>,
-    /// The station details being posted.
+    /// The station details being posted. Switching the trial off does not clear this: the post
+    /// runs on another thread, and its reply must still set a 429's hold.
     station_in_flight: Option<String>,
     next_station_at: u64,
     link: Link,
@@ -686,7 +699,6 @@ impl Osn {
             self.next_upload_at = 0;
             self.station_sent = None;
             self.station_failed = None;
-            self.station_in_flight = None;
             self.next_station_at = 0;
             self.set_link(Link::Idle, String::new());
         }
@@ -818,13 +830,31 @@ impl Osn {
     ///
     /// A station just selected for calling and owed an early request ([`Osn::configure`]) makes
     /// one before the wait is over, if it still may ([`Osn::may_ask_early`]); the next follows the
-    /// usual wait after its reply. Nothing at all while a 429 holds score requests.
+    /// usual wait after its reply. Inside [`EARLY_GAP_S`] of the last request it waits for that
+    /// mark rather than being dropped, and goes then only while that station is still the one
+    /// selected. Nothing at all while a 429 holds score requests.
     pub fn score_request(&mut self, now: u64) -> Option<ScoreRequest> {
         if !self.ctx.switches.any() || self.score_in_flight.is_some() || now < self.score_held_until
         {
             return None;
         }
-        let early = self.early.take().filter(|c| self.may_ask_early(now, c));
+        // Only the station selected now: a call that changed or ended takes its request with it.
+        let early = self
+            .early
+            .take()
+            .filter(|c| selected_call(&self.ctx).is_some_and(|s| base_call(&s) == *c));
+        // The 20 s gap is a wait, not a refusal: one that may go at the 20 s mark stays owed.
+        let gap_ends = self
+            .last_asked
+            .as_ref()
+            .map_or(0, |(at, ..)| at.saturating_add(EARLY_GAP_S));
+        let early = match early {
+            Some(c) if now < gap_ends && self.may_ask_early(gap_ends, &c) => {
+                self.early = Some(c);
+                None
+            }
+            early => early.filter(|c| self.may_ask_early(now, c)),
+        };
         if now < self.next_score_at && early.is_none() {
             return None;
         }
@@ -851,7 +881,12 @@ impl Osn {
             self.asked_early.insert(early);
         }
         self.last_asked = Some((now, band.clone(), mode, asked.clone()));
-        self.score_in_flight = Some((now, band, asked));
+        self.score_in_flight = Some(Asked {
+            at: now,
+            band,
+            mode,
+            calls: asked,
+        });
         // Provisional, so nothing asks again while this one is out; the reply resets it.
         self.next_score_at = now + self.backoff.delay();
         Some(ScoreRequest { body })
@@ -928,7 +963,7 @@ impl Osn {
     /// after the feature was switched off is dropped unread, except that a 429 still holds score
     /// requests until its `Retry-After` has passed.
     pub fn score_done(&mut self, now: u64, result: Result<Reply, String>) {
-        let Some((made, band, asked)) = self.score_in_flight.take() else {
+        let Some(made) = self.score_in_flight.take() else {
             return;
         };
         self.score_held_until = self
@@ -943,7 +978,7 @@ impl Osn {
         };
         let wait = match (parsed, result) {
             (Some(reply), _) => {
-                self.apply(now, &band, &asked, reply);
+                self.apply(now, &made.band, &made.calls, reply);
                 self.backoff.ok();
                 self.replies.push_back(made);
                 self.set_link(Link::Ok, format!("Scores received {}", hhmm(now)));
@@ -1018,6 +1053,10 @@ impl Osn {
     /// the library serialised it. A record is kept only while taking part, only (for a call)
     /// with a score reply in the [`FRESH_REPLY_S`] seconds before its `t`. There is no cap on how
     /// many. A record not kept is gone: nothing is stored for later.
+    ///
+    /// The fresh reply must be to a request on the call's band and mode that named the station
+    /// called: the public guide's pairing rule ("That request must be for the same band and mode,
+    /// and name the station called"), so no record goes that the server could not pair.
     pub fn tick(&mut self, now: u64) -> Vec<String> {
         self.held.retain(|_, h| now < h.until);
         self.heard
@@ -1025,7 +1064,7 @@ impl Osn {
         while self
             .replies
             .front()
-            .is_some_and(|r| now.saturating_sub(*r) > REPLY_MEMORY_S)
+            .is_some_and(|r| now.saturating_sub(r.at) > REPLY_MEMORY_S)
         {
             self.replies.pop_front();
         }
@@ -1045,10 +1084,16 @@ impl Osn {
             return false;
         }
         match record {
-            Record::Call(c) => self
-                .replies
-                .iter()
-                .any(|r| *r <= c.t && c.t - r <= FRESH_REPLY_S),
+            Record::Call(c) => {
+                let dx = base_call(&c.dx);
+                self.replies.iter().any(|r| {
+                    r.at <= c.t
+                        && c.t - r.at <= FRESH_REPLY_S
+                        && r.band == c.band
+                        && r.mode == c.mode
+                        && r.calls.contains(&dx)
+                })
+            }
             // A band change asks no score on that band beforehand: exempt.
             Record::Qsy(_) => true,
         }
@@ -1148,8 +1193,9 @@ impl Osn {
     /// Anything else is not tried again on a timer either (the public guide's Task E), only once
     /// the details change: refused as malformed, said once; no reply, 429 or 5xx, quietly, since
     /// the score requests already say whether the server is there. A 429 also holds the next
-    /// post until its `Retry-After` has passed, even if the trial was switched off meanwhile. A
-    /// reply after switching off is otherwise dropped.
+    /// post until its `Retry-After` has passed, even if the trial was switched off meanwhile,
+    /// while this post was in flight included ([`Osn::configure`] leaves it in flight). A reply
+    /// that lands while switched off is otherwise dropped.
     pub fn station_done(&mut self, now: u64, result: Result<Reply, String>) {
         let Some(body) = self.station_in_flight.take() else {
             return;
@@ -2389,6 +2435,8 @@ pub(crate) mod tests {
         });
         assert_eq!(o.station_request(5299), None, "five minutes since the last");
         assert!(o.station_request(5300).is_some());
+        // The worker always takes the reply of a post it made (a switch-off leaves it in flight).
+        o.station_done(5300, status(204));
         // Not taking part: never.
         {
             let mut o = Osn::new("1.2.3");
@@ -2689,18 +2737,125 @@ pub(crate) mod tests {
         let mut o = asked_then_heard_dl1aaa();
         select(&mut o, "DL1AAA");
         assert_eq!(o.score_request(1019), None, "19 s after the last request");
-        // The call is under way, not starting, so the minute's request covers it.
+        // The same station still selected is not a new call: its one request waits for the mark.
         select(&mut o, "DL1AAA");
-        assert_eq!(
-            o.score_request(1030),
-            None,
-            "the same station still selected is not a call starting"
-        );
-        assert!(names(&mut o, 1061, "DL1AAA"));
+        assert!(names(&mut o, 1020, "DL1AAA"));
+        assert_eq!(o.score_request(1030), None, "one early request");
         // CONTROL: 20 s after is allowed.
         let mut o = asked_then_heard_dl1aaa();
         select(&mut o, "DL1AAA");
         assert!(names(&mut o, 1020, "DL1AAA"));
+    }
+
+    /// The guide: "none sooner than 20 seconds after the request before it" is a wait, not a
+    /// refusal. A call started inside the 20 s gap asks at the 20 s mark, with the station called
+    /// first, and nothing before it.
+    #[test]
+    fn an_early_request_inside_the_twenty_second_gap_waits_for_the_twenty_second_mark() {
+        let mut o = asked_then_heard_dl1aaa();
+        select(&mut o, "DL1AAA");
+        for now in 1010..1020 {
+            assert_eq!(o.score_request(now), None, "{now}: inside the 20 s gap");
+        }
+        let v = body(&mut o, 1020);
+        assert_eq!(
+            v["targets"][0],
+            serde_json::json!({"call": "DL1AAA", "snr": -7})
+        );
+        // It was that station's one early request, and the next follows the usual minute.
+        o.score_done(1021, ok(REPLY));
+        select(&mut o, "K1ABC");
+        select(&mut o, "DL1AAA");
+        assert_eq!(o.score_request(1080), None);
+        assert!(o.score_request(1081).is_some());
+    }
+
+    /// A station whose decode is recent now but too old by the 20 s mark cannot wait for the
+    /// mark, and must not go now either: never two requests inside 20 s.
+    #[test]
+    fn an_early_request_whose_decode_ages_out_before_the_mark_never_goes_inside_the_gap() {
+        // The last request, at 1000, was on FT4, so it did not name DL1AAA on FT8.
+        let set_up = |decoded_at: u64| {
+            let mut o = osn(true, true);
+            o.configure(Context {
+                mode: "FT4".into(),
+                ..ctx(true, true)
+            });
+            o.on_decoded(1000, "CQ K1ABC FN42", -10, "20m", "FT4");
+            o.on_decoded(decoded_at, "CQ DL1AAA JO62", -7, "20m", "FT8");
+            o.score_request(1000).unwrap();
+            o.score_done(1000, ok(REPLY));
+            select(&mut o, "DL1AAA");
+            o
+        };
+        // Decoded at 715: 295 s old at 1010, 305 s old at the 1020 mark.
+        let mut o = set_up(715);
+        for now in 1010..1060 {
+            assert_eq!(o.score_request(now), None, "{now}");
+        }
+        // CONTROL: decoded at 725, still recent at the mark, it waits and goes then.
+        let mut o = set_up(725);
+        assert_eq!(o.score_request(1010), None);
+        assert!(names(&mut o, 1020, "DL1AAA"));
+    }
+
+    /// A call that changes or ends before the 20 s mark: the waiting request is for the station
+    /// selected then, or none; never for one no longer selected.
+    #[test]
+    fn a_waiting_early_request_is_for_the_call_current_at_the_twenty_second_mark() {
+        // Changed to another station decoded here: the request is that one's.
+        let mut o = asked_then_heard_dl1aaa();
+        o.on_decoded(1012, "CQ OH2BBB KP20", -5, "20m", "FT8");
+        select(&mut o, "DL1AAA");
+        assert_eq!(o.score_request(1012), None);
+        select(&mut o, "OH2BBB");
+        assert_eq!(o.score_request(1015), None);
+        let v = body(&mut o, 1020);
+        assert_eq!(
+            v["targets"][0],
+            serde_json::json!({"call": "OH2BBB", "snr": -5})
+        );
+        o.score_done(1021, ok(REPLY));
+        // The early request made was OH2BBB's, not DL1AAA's.
+        assert!(o.asked_early.contains("OH2BBB") && !o.asked_early.contains("DL1AAA"));
+
+        // Ended (nothing selected), changed to a station not decoded here, or to one the last
+        // request named: no early request at all; the minute's request comes as usual.
+        for now_selected in [None, Some("VK2ABC"), Some("K1ABC")] {
+            let mut o = asked_then_heard_dl1aaa();
+            select(&mut o, "DL1AAA");
+            assert_eq!(o.score_request(1012), None);
+            o.configure(Context {
+                selected: now_selected.map(Into::into),
+                ..ctx(true, true)
+            });
+            for now in 1015..1060 {
+                assert_eq!(o.score_request(now), None, "{now_selected:?} at {now}");
+            }
+            assert!(o.score_request(1060).is_some(), "{now_selected:?}");
+        }
+
+        // Switched off (or a contest starts) before the mark, and back on with the same call
+        // under way: nothing early.
+        let contest = effective(|s| s.fd_active = true, false);
+        for switches in [Switches::default(), contest] {
+            let mut o = asked_then_heard_dl1aaa();
+            select(&mut o, "DL1AAA");
+            assert_eq!(o.score_request(1012), None);
+            o.configure(Context {
+                switches,
+                selected: Some("DL1AAA".into()),
+                ..ctx(true, true)
+            });
+            assert_eq!(o.score_request(1020), None, "{switches:?}");
+            o.configure(Context {
+                selected: Some("DL1AAA".into()),
+                ..ctx(true, true)
+            });
+            hear(&mut o, 1025, &["K1ABC"]);
+            o.on_decoded(1025, "CQ DL1AAA JO62", -7, "20m", "FT8");
+            assert_eq!(o.early, None, "{switches:?}");
+        }
     }
 
     #[test]
@@ -3064,7 +3219,7 @@ pub(crate) mod tests {
             "CONTROL: the minute's request alone does not"
         );
         assert_eq!(
-            o.replies.iter().copied().collect::<Vec<_>>(),
+            o.replies.iter().map(|r| r.at).collect::<Vec<_>>(),
             [1000, 1030],
             "each reply counts from when its request was made"
         );
@@ -3342,6 +3497,114 @@ pub(crate) mod tests {
                 ..ctx(true, false)
             });
             assert!(o.station_request(100_000).is_some(), "{failure:?}: changed");
+        }
+    }
+
+    // ---- a call record is kept only with a request that named the station on its band and mode ----
+
+    /// A successful score request at `now` on `band` in `mode`, naming `calls` (decoded there just
+    /// before), on a client taking part.
+    fn asked_about(now: u64, band: &str, mode: &str, calls: &[&str]) -> Osn {
+        let mut o = Osn::new("1.2.3");
+        o.configure(Context {
+            band: Some(band.into()),
+            mode: mode.into(),
+            ..ctx(true, false)
+        });
+        for c in calls {
+            o.on_decoded(now, &format!("CQ {c} FN42"), -10, band, mode);
+        }
+        let v = body(&mut o, now);
+        for c in calls {
+            assert!(v["targets"].to_string().contains(c), "{c} asked about");
+        }
+        o.score_done(now, ok(REPLY));
+        o
+    }
+
+    /// Two overs to `dx` from `t` on `band` in `mode`, logged, settled at `t + 100`.
+    fn a_call_to(o: &mut Osn, t: u64, dx: &str, band: &str, mode: &str) -> Vec<String> {
+        o.on_keyed(t, &format!("{dx} W9XYZ EN52"), band, mode);
+        o.on_keyed(t + 30, &format!("{dx} W9XYZ R-12"), band, mode);
+        o.on_logged(t + 90, dx, band, mode);
+        o.tick(t + 100)
+    }
+
+    /// The guide: "the 180-second rule counts from the score request to the first transmission.
+    /// That request must be for the same band and mode, and name the station called." A record no
+    /// such request backs is dropped; the server could not pair it.
+    #[test]
+    fn a_call_record_needs_a_request_on_its_band_and_mode_that_named_the_station() {
+        let mut o = asked_about(1000, "20m", "FT8", &["K1ABC"]);
+        assert!(
+            a_call_to(&mut o, 1100, "DL1AAA", "20m", "FT8").is_empty(),
+            "the request did not name DL1AAA"
+        );
+        let mut o = asked_about(1000, "40m", "FT8", &["DL1AAA"]);
+        assert!(
+            a_call_to(&mut o, 1100, "DL1AAA", "20m", "FT8").is_empty(),
+            "the request was on 40m"
+        );
+        let mut o = asked_about(1000, "20m", "FT4", &["DL1AAA"]);
+        assert!(
+            a_call_to(&mut o, 1100, "DL1AAA", "20m", "FT8").is_empty(),
+            "the request was for FT4"
+        );
+        // CONTROL: the same request on the call's band and mode, naming it.
+        let mut o = asked_about(1000, "20m", "FT8", &["K1ABC", "DL1AAA"]);
+        assert_eq!(a_call_to(&mut o, 1100, "DL1AAA", "20m", "FT8").len(), 1);
+        // A portable call is the same station as its base call, on either side.
+        let mut o = asked_about(1000, "20m", "FT8", &["DL1AAA"]);
+        assert_eq!(a_call_to(&mut o, 1100, "DL1AAA/P", "20m", "FT8").len(), 1);
+        let mut o = asked_about(1000, "20m", "FT8", &["DL1AAA/P"]);
+        assert_eq!(a_call_to(&mut o, 1100, "DL1AAA", "20m", "FT8").len(), 1);
+    }
+
+    /// No early request made before the first over (here none is asked for between selecting
+    /// DL1AAA and calling it): the over has only the minute's request behind it, which did not
+    /// name it, so its record is not kept; with the early request made (20 s after), it is.
+    #[test]
+    fn a_call_backed_only_by_a_request_that_did_not_name_it_is_not_kept() {
+        let mut o = asked_then_heard_dl1aaa();
+        select(&mut o, "DL1AAA");
+        assert_eq!(o.score_request(1019), None, "inside the 20 s gap");
+        assert!(a_call_to(&mut o, 1030, "DL1AAA", "20m", "FT8").is_empty());
+        // CONTROL: the early request at 1020 named it.
+        let mut o = asked_then_heard_dl1aaa();
+        select(&mut o, "DL1AAA");
+        assert!(names(&mut o, 1020, "DL1AAA"));
+        o.score_done(1021, ok(REPLY));
+        assert_eq!(a_call_to(&mut o, 1030, "DL1AAA", "20m", "FT8").len(), 1);
+    }
+
+    /// Rule 7 for station details when the trial is switched off (or a contest starts) while a
+    /// post is in flight: the post runs on the upload thread and the switch-off on the records
+    /// thread, so the 429 can land after the switch-off. Its `Retry-After` still holds.
+    #[test]
+    fn a_station_posts_429_holds_when_the_trial_goes_off_while_it_is_in_flight() {
+        let contest = effective(|s| s.fd_active = true, false);
+        for off in [Switches::default(), contest] {
+            let mut o = describing(yagi());
+            o.station_request(1000).unwrap();
+            o.configure(Context {
+                switches: off,
+                station: yagi(),
+                ..ctx(true, false)
+            });
+            o.station_done(
+                1000,
+                Ok(Reply {
+                    status: 429,
+                    retry_after: Some(1800),
+                    ..Default::default()
+                }),
+            );
+            o.configure(Context {
+                station: yagi(),
+                ..ctx(true, false)
+            });
+            assert_eq!(o.station_request(2799), None, "{off:?}");
+            assert!(o.station_request(2800).is_some(), "{off:?}");
         }
     }
 }
