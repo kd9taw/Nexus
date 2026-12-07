@@ -475,7 +475,7 @@ export function NeededPanel({
         value === 'all'
           ? { ...prev, needTypes: [] }
           : prev.needTypes.includes(value)
-            ? { ...prev, needTypes: prev.needTypes.filter((t) => t !== value) }
+            ? { ...prev, needTypes: prev.needTypes.filter((n) => n !== value) }
             : {
                 ...prev,
                 needTypes: [...prev.needTypes, value],
@@ -495,7 +495,7 @@ export function NeededPanel({
             ...prev,
             hiddenTypes: HIDEABLE_NEED_TYPES.filter((h) => h === value || prev.hiddenTypes.includes(h)),
             // ...and a type hidden is no longer picked.
-            needTypes: prev.needTypes.filter((t) => t !== value),
+            needTypes: prev.needTypes.filter((n) => n !== value),
           }
       saveFilters(filterKey, next)
       return next

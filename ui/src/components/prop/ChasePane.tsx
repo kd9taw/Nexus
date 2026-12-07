@@ -19,6 +19,7 @@ import { useCallBearings, type CallAim } from '../../features/callBearing'
 import { azimuthLabel, azimuthTitle } from '../../grid'
 import { t } from '../../i18n'
 import { fmtKmTokens } from '../../units'
+import { useWatchMatch, watchColorStyle } from '../../watchlist'
 
 function ageLabel(secs: number | null): string {
   if (secs == null) return ''
@@ -85,6 +86,8 @@ export function ChasePane({ ctx }: { ctx: PaneContext }) {
   useChaseSplit(list, targets.length > 0)
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
   const callMenu = useCallMenu()
+  // A watched station's WATCH chip wears its watch entry's colour, as the Needed board's does (#634).
+  const watchOf = useWatchMatch()
   // Nothing needed and heard: the box's one line, drawn here — the frame never sees a null from
   // this component, so returning one would leave the box empty.
   if (targets.length === 0) return <p className="pane-basic">{t('chase.empty')}</p>
@@ -107,7 +110,14 @@ export function ChasePane({ ctx }: { ctx: PaneContext }) {
                 title={t('chase.row.show.title', { call: target.call })}
               >
                 <div className="chase-head">
-                  {chip && <span className={`need-chip need-${chip.cls}`}>{chip.label}</span>}
+                  {chip && (
+                    <span
+                      className={`need-chip need-${chip.cls}`}
+                      style={target.tags[0] === 'Wanted' ? watchColorStyle(watchOf({ call: target.call, entity: target.entity })?.color) : undefined}
+                    >
+                      {chip.label}
+                    </span>
+                  )}
                   {callMenu.at(`${target.call}-${target.band}`)}
                   <b className="chase-call">{target.call}</b>
                   {ctx.onPoint && (

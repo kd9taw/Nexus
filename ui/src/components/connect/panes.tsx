@@ -22,6 +22,7 @@
 // their Work and HUNT are the boards' own (the window lends its wiring through the context).
 import type { ReactNode } from 'react'
 import { t } from '../../i18n'
+import { useWatchMatch, watchColorStyle } from '../../watchlist'
 import { T } from '../../i18n/T'
 import { type PaneId, PANE_IDS } from '../../features/connectConfig'
 import type { PaneContext } from './paneContext'
@@ -182,6 +183,22 @@ function ModeNowChips({ b }: { b: BandOutlook }) {
   )
 }
 
+/** The selected call's need chip; a watched station's wears its watch entry's colour, as the Needed
+ *  board's does (#634). A component of its own because it asks the watch list (a hook), and
+ *  `renderSelection` is a plain render function. */
+function SelectionNeedChip({ c, call }: { c: PaneContext; call: string }) {
+  const watchOf = useWatchMatch()
+  const tag = c.needByCall.get(call.toUpperCase())
+  const chip = tag ? NEED_CHIP[tag] : null
+  if (!chip) return null
+  const style = tag === 'Wanted' ? watchColorStyle(watchOf({ call, entity: selectionEntity(c), grid: c.selStation?.grid })?.color) : undefined
+  return (
+    <span className={`need-chip need-${chip.cls}`} style={style}>
+      {chip.label}
+    </span>
+  )
+}
+
 function renderSelection(c: PaneContext): ReactNode {
   const call = c.selectedCall
   if (!call) return null
@@ -189,11 +206,7 @@ function renderSelection(c: PaneContext): ReactNode {
     <section className="connect-sel panel">
       <div className="cs-head">
         <b className="cs-call">{call}</b>
-        {(() => {
-          const tag = c.needByCall.get(call.toUpperCase())
-          const chip = tag ? NEED_CHIP[tag] : null
-          return chip ? <span className={`need-chip need-${chip.cls}`}>{chip.label}</span> : null
-        })()}
+        <SelectionNeedChip c={c} call={call} />
         <button
           type="button"
           className="cs-close"

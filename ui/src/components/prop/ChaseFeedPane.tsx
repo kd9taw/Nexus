@@ -11,6 +11,7 @@ import { useChaseSplit } from './chaseSplit'
 import { buildChaseFeed, type ChaseFeedItem } from '../../features/chaseFeed'
 import { azimuthLabel, azimuthTitle, azimuthTo } from '../../grid'
 import { t } from '../../i18n'
+import { useWatchMatch, watchColorStyle } from '../../watchlist'
 
 /** Rarity gem, matching the Needed-board glyphs. Its own shorter wording, not the
  * board's — `propViz.rarityMeta` explains the tier at length; this is a dense row. */
@@ -35,6 +36,8 @@ export function ChaseFeedPane({ ctx }: { ctx: PaneContext }) {
   useChaseSplit(list, items.length > 0)
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
   const callMenu = useCallMenu()
+  // A watched station's WATCH chip wears its watch entry's colour, as the Needed board's does (#634).
+  const watchOf = useWatchMatch()
   // Nothing chase-worthy: the box's one line, drawn here (the Chase pane's reason).
   if (items.length === 0) return <p className="pane-basic">{t('chase.feed.empty')}</p>
 
@@ -63,7 +66,14 @@ export function ChaseFeedPane({ ctx }: { ctx: PaneContext }) {
                       {t('chase.feed.dxped.label')}
                     </span>
                   )}
-                  {chip && <span className={`need-chip need-${chip.cls}`}>{chip.label}</span>}
+                  {chip && (
+                    <span
+                      className={`need-chip need-${chip.cls}`}
+                      style={i.tags[0] === 'Wanted' ? watchColorStyle(watchOf({ call: i.call, entity: i.entity })?.color) : undefined}
+                    >
+                      {chip.label}
+                    </span>
+                  )}
                   {g && (
                     <span className={`rarity-gem ${g.cls}`} title={g.title}>
                       {g.glyph}
