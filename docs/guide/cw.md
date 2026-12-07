@@ -1,158 +1,187 @@
 # CW
 
-The CW cockpit is a casual/ragchew CW station in software. It is deliberately
-scoped: you key every message yourself, and there is no auto-sequencing. What it
-gives you is a keyboard keyer with F-key macros, a live
-CW decoder so you can read the other station, on-the-fly speed control, a
-zero-beat scope, and your license privileges enforced — so you can call CQ and
-hold a conversation without a paddle and without copying by ear if you'd rather
-not.
+The CW screen is a casual, ragchew CW station in software. It is deliberately scoped: you
+key every message yourself, and there is no auto-sequencing. What it gives you is a
+keyboard keyer with F-key macros, a live CW decoder so you can read the other station,
+on-the-fly speed control, a zero-beat scope and light, the band's spotted stations on the
+dial, and your licence privileges enforced. You can call CQ and hold a conversation
+without a paddle, and without copying by ear if you'd rather not.
 
 CW ships enabled — the wizard turns everything on; there is no mode picker to
 miss it in. No goal profile enables it, though, so if you pick one in
 [Settings ▸ App ▸ Features](settings-reference.md#features), switch CW
 back on there — or take **Everything (expert)**, which includes it.
 
-![The CW cockpit receiving on 14.0310 MHz. Its header carries the Keyer dropdown set to CAT, the Speed slider at 22 WPM, Pitch and the MEM strip, with ⊞ Panels · 2 hidden, Tune and Stop TX on the row above the CW audio zero-beat scope. Below the scope the Decode pane holds the transcript, its title bar carrying the AI badge, the decoded 28 WPM, the AI switch and Clear; Band activity sits under it and the Log pane (WC1D, 599 sent and received) takes the right-hand column, with the eight F-key macros and the type-and-send field along the bottom.](../img/manual/cw-cockpit.webp)
+CW is in the **Operate** area: click **Operate** in the top bar, then **CW** in the row
+under it.
+
+![The CW screen in its Console arrangement on 20 m.](../img/manual/cw-cockpit.webp)
+
+*CW on a 1920×1080 window, in Nexus 1.26.0-beta.7. From the top: the screen's tools, the
+radio (bands, mode, filter, speed and pitch, meters, the two VFOs, the tuning row and the
+scope), the transmit strip, the panels with Decode first, and the dock with the macro
+keys, the send line and the log line. The calls are placeholders.*
 
 ## The tour
 
-**Keyer back-ends.** Four ship, on the header's **Keyer** dropdown. Hovering the
-dropdown explains the one you are keying with; each entry in the list carries its
-own explanation, so you can read the others before you switch:
+CW is drawn like every other operating screen: the radio at the top, the **transmit
+strip** under it, your **panels** in the middle and the **dock** at the foot. The macro
+keys, the send line, Tune and Stop TX belong to the strip and the dock. They are not
+panels, so nothing you show, hide or move can put them out of reach. The frame, the
+screen's tools, the bands, the two VFOs, the tuning row, the transmit strip and the log
+line work exactly as they do on [Phone](phone.md#the-tour), and are described there. This
+tour covers what is CW's own.
 
-- **CAT** — the rig generates the Morse (Hamlib `send_morse`), with speed pushed
-  over CAT. Zero extra hardware; needs a rig that supports CW keying over CAT.
-- **Serial** — Nexus toggles DTR or RTS into the rig's KEY jack and the rig
-  shapes the signal (rig in CW). This is the clean method for a rig with no
-  CAT keying command. Set the keyline port and line in
-  [Settings ▸ CW](settings-reference.md#cw).
-- **WinKeyer** — a K1EL WinKeyer hardware keyer over serial (rig in CW). It's the
-  no-ambiguity option: real hardware timing, nothing to route. Set its serial
-  port under **WinKeyer port** in
-  [Settings ▸ CW](settings-reference.md#cw).
-- **Soundcard** — Nexus synthesizes PARIS-timed, click-free Morse (5 ms
-  raised-cosine envelopes) through the TX audio path, for rigs without a CW keyer
-  command. This is the workaround, not the clean path: it works **only** if
-  Nexus's audio output is routed to the rig (as for FT8) *and* PTT works, and you
-  must keep drive below ALC — otherwise it looks like it's sending and nothing
-  reaches the air. **This path takes the radio out of CW**, into a data mode
-  (DATA-U/DATA-L) — the same mode FT8 uses, and for the same reason: on the common
-  Icom and default-Yaesu wiring, plain SSB takes its transmit audio from the MIC
-  socket, so the rig would key and radiate nothing. CW mode comes back when you
-  pick another keyer. If your interface feeds the rig's **mic jack** instead of its
-  data input, tick **plain SSB for data modes** on that radio in
-  [Settings ▸ Radio](settings-reference.md#radio) and this path uses plain SSB for
-  you, exactly as it does for FT8.
+### Console and Strip
 
-  On a Yaesu FT-710 or FTX-1, CAT keying is flagged as **unproven** where you pick it:
-  its Hamlib backend may send a keying command the radio doesn't accept and reports
-  success either way, so if nothing goes out Nexus cannot tell you. It is a notice, not
-  a block. If CW doesn't go out, use the Serial keyline, WinKeyer, or Soundcard keyer.
+**Auto | Console | Strip** in the row under the top bar picks the arrangement, as on
+Phone. In the **Console** the left column holds Bands, Mode, Filter · DSP and, at its
+foot, **Levels**, which on CW is your speed and pitch. In the **Strip** band, mode, meters
+and the two VFOs stand in one row, the scope takes the window's whole width, and Filter ·
+DSP and Levels move down among the panels as two tabs. On **Auto**, Nexus picks the
+Console on a window at least 1600 px wide and about 1060 px tall, and the Strip on
+anything smaller.
 
-**The CW decoder.** The **AI** decoder is the default: a neural net (the DeepCW
-model by e04) reads the whole 400–1200 Hz window rather than one pitch, which is
-what makes it copy a station you have not zero-beat and hold on through QSB. The
-switch beside the **AI** badge in the Decode pane's title bar turns it off and
-falls back to the classic single-pitch decoder, which reads only the tone at your
-marker. Either way you get a running transcript that persists as text scrolls by,
-the decoded **WPM** beside it — leave WPM on auto and the keyer follows the
-station's speed — and a **Clear** button that wipes the decoded and sent
-transcripts together. A **Copilot** pane shows the decoded callsigns as chips;
-click one to make that station your worked peer.
+### The radio
 
-**Speed.** WPM runs 5–50 (default 25). Nudge it on the fly with **PgUp / PgDn**
-(±2 WPM, hold Shift for ±4).
+**Mode** shows **CW**: the rig is set to CW while you are on this screen (see
+[Keying backends](#keying-backends-and-what-each-one-puts-the-rig-into) for the one
+keyer that is different).
 
-**The AF scope** is a narrow 300–1100 Hz display with a hairline drawn at your
-sidetone pitch, so you can zero-beat a station by ear and eye.
+**Speed and pitch.** **Speed** runs 5–50 WPM. Nudge it on the fly with **PgUp / PgDn**
+(±2 WPM, hold Shift for ±4). **Pitch** is your sidetone and zero-beat pitch, the dashed
+line on the scope.
+
+**Filter · DSP.** The filter's shape and width (**BW**, with **−** and **+** in 50 Hz
+steps), then the receive DSP your radio reports over CAT: NB, NR with its level, Auto
+notch, AGC. Only what the radio reports is offered.
+
+**The band display under each VFO** is the band's CW segment while that dial is in it, so
+the CW stations have the display's whole width. The CW stations the cluster has spotted
+stand on it as markers; click one to work that station, exactly as on Phone. Tuned above
+the CW segment, the display is the whole band again.
+
+**The scope** is titled **CW audio · zero-beat**. Its span chips are **Filter** (your
+radio's filter, centred on your pitch: the view for zero-beating), **Std** (the usual
+waterfall view) and **Full** (all the receive audio). **HiDef** analyses the CW passband
+on its own, so a steady carrier draws only a few hertz wide and keying keeps its gaps, at
+the cost of running about a quarter of a second behind the audio; click it for the fast
+view. With a radio that streams its own scope, an **RF / Audio / Both** chip picks the
+radio's panadapter, the audio view, or the panadapter with the audio under it.
 
 Where the radio reports its filter width, the scope also shades the CW filter around your
-pitch; drag either edge to set the width, in the BW buttons' 50 Hz steps from 50 to 2000 Hz.
-It is not offered on the soundcard keyer, which puts the rig in a DATA mode. On a dual-receiver
-radio whose Sub frequency Nexus knows, a cyan **SUB** line marks it on the radio's own scope when
-it is in view; it is only a mark, and a click on it tunes nothing. Tab to the scope and ← and →
-tune (Shift for bigger steps), Enter zero-beats the signal in the passband, [ and ] narrow and
-widen the filter, and ↑ and ↓ scroll back while paused.
+pitch; drag either edge to set the width, in the BW buttons' 50 Hz steps from 50 to
+2000 Hz. It is not offered on the soundcard keyer, which puts the rig in a DATA mode. On a
+radio with a second receiver that Nexus can read, a cyan **SUB** line marks it on the
+radio's own scope when it is in view; it is only a mark, and a click on it tunes nothing.
+Tab to the scope and ← and → tune (Shift for bigger steps), Enter zero-beats the signal in
+the passband, [ and ] narrow and widen the filter, and ↑ and ↓ scroll back while paused.
 
-CW spots on your band are tagged on the scope where they are, faded by age; a spot on your
-pitch hairline is zero-beat. Click a tag to work the station, as in Band Activity. The scope
-also tints the frequencies your licence class may not send CW on; 🔒 TX LOCKED still decides.
+CW spots on your band are tagged on the scope where they are, faded by age; a spot on
+your pitch line is zero-beat. Click a tag to work the station. The scope also tints the
+frequencies your licence class may not send CW on; the transmit lock still decides.
 
-**The zero-beat light** goes further: Nexus measures the tone actually coming in
-and tells you where it sits against your pitch. A light comes on when you are on
-pitch, and beside it a needle and a signed offset in Hz say which way and how far
-off you are — being 80 Hz out no longer looks the same as being 400 Hz out. How
-close counts as on pitch follows your rig's CW filter: 25 Hz behind the usual
-500 Hz one, tighter behind a narrow filter. With several signals in the passband it
-follows the one nearest your marker rather than the loudest, so it does not jump to
-a strong station 300 Hz away while you are closing in.
+![The CW scope with the zero-beat light on, a spotted station tagged and the filter shaded.](../img/manual/cw-scope.webp)
 
-On a dead band it goes quiet and stays quiet. A reading only appears once a tone has
-held the same frequency long enough to be a signal you are tuning rather than the
-loudest thing the receiver happened to hear — otherwise the needle would twitch at
-band noise between overs. That costs about a fifth of a second before a new signal
-shows, and the wait is paid when a station starts sending, never between their
-letters. It is a display only: it never touches your dial.
+*The CW scope in Nexus 1.26.0-beta.7: the span chips at the left, **Zero beat** reading ON
+PITCH at the top right, the shaded filter round the pitch line, and a tag on a spotted
+station.*
 
-**⊞ Panels** in the header shows and hides the panes under the scope, and an
-entry with nothing on screen behind it right now says why in a line under it —
-it stays keyboard-reachable and reads that reason with the panel name.
-**Scope Controls** command the radio's own panadapter, so they appear only while
-an Icom CI-V or FlexRadio scope is streaming; **DSP Toggles** and **RX DSP
-Levels** offer only what your radio reports over CAT. Those three draw inside one
-**Rig controls** card and sit on a single row at the default width, which is one
-title bar and one border instead of three — they are still three separate menu
-entries, each switching its own group and explaining itself when your radio
-cannot feed it. **Sent Echo** holds what you have transmitted this session, so it
-is empty until your first over; **TX Meters** read on transmit and keep the last
-send's readings on screen, dimmed, once the key is up. The line explains
-the screen; the tick is still yours — untick Sent Echo at start-up and it stays away after your first over,
-rather than making you transmit before you can hide it. Once you have unticked an
-entry its line goes with it: the pane is off your screen because you said so, not
-because of anything the rig is doing. **Esc** closes the menu and puts focus back
-on the ⊞ button. See [Phone](phone.md) for the same menu on the voice side.
+**The zero-beat light**, at the top right of the scope, goes further: Nexus measures the
+tone actually coming in and tells you where it sits against your pitch. A light comes on
+and the readout says **ON PITCH** when you are there, and beside it a needle and a signed
+offset in Hz say which way and how far off you are — being 80 Hz out no longer looks the
+same as being 400 Hz out. How close counts as on pitch follows your rig's CW filter:
+25 Hz behind the usual 500 Hz one, tighter behind a narrow filter. With several signals
+in the passband it follows the one nearest your marker, not the loudest, so it does not
+jump to a strong station 300 Hz away while you are closing in.
 
-**Spots** and **Needed** are the [Spots](spots.md) and [Needed](needed-dx.md)
-boards as panes of this screen, the same two the Phone screen offers, and they
-start unticked. Tick one and it joins the screen: on a wide window Spots goes
-under Decode and the Sent echo, and Needed under Band Activity and the Copilot;
-on a narrower one both go at the bottom of the left-hand column, after Rig
-controls, Band Activity and the Copilot, with a divider between them that you
-drag to share the height. On a small window the column scrolls; hide a pane you
-do not need to give them more room.
+On a dead band it reads **no signal** and stays quiet. A reading only appears once a tone
+has held the same frequency long enough to be a signal you are tuning, not just the
+loudest thing the receiver happened to hear — otherwise the needle would twitch at band
+noise between overs. That costs about a fifth of a second before a new signal shows, and
+the wait is paid when a station starts sending, never between their letters. It is a
+display only: it never touches your dial.
 
-**Drag a pane.** As on [Phone](phone.md), a pane or a box can also be picked up by its title bar and
-dropped onto a column or between two panes; **Esc** or letting go anywhere else puts it back, and
-**Stop TX**, **Tune** and the dock cannot be dragged.
+### The panels
 
-**Boxes.** As on [Phone](phone.md), ⊞ Panels ▸ **Arrange** ends each column with **+ Add a
-box**, for up to six panes of [Conditions](connect.md) among this screen's own. Clicking a station
-in a box selects it in the boxes only, so the call a macro's **!** sends is never changed from a
-box, and nothing in a box transmits. Spots opens on the CW spots on the band your
-radio is on (a spot in the CW part of the band and a skimmer's CW decode, never a
-skimmer's RTTY or FT8 decode there) and moves with the radio when you change
-band; its Filter chips widen it to other modes and bands. Needed opens on the CW
-needs, and its chips widen it the same way. Each pane keeps its own filters,
-apart from the Spots and Needed screens' and the Phone screen's panes. A click on
-a row works the station exactly as it does on those screens and keys nothing.
-**Reset layout** unticks both again, and closing either ends nothing.
+The factory board opens with these under the transmit strip:
 
-**What the cockpit gives room to.** The Decode transcript is the pane a CW
-operator works from, and it is the one the layout grows: everything beside it —
-the Sent echo, Rig controls, Band Activity, the Copilot — is exactly as tall as
-what it holds, and the transcript takes the rest (a ticked Spots or Needed pane
-in the same column shares it, at a third of the transcript's part each). There
-is a floor under it, so a column full of control strips can no longer starve it
-toward nothing. At the
-window Nexus opens at that comes to four lines of copy with one short drag left
-to scroll; on a wide window the aux panes get a column of their own and the
-transcript keeps the whole gain. The leading column scrolls when it stands taller
-than the space it has, so a control never renders past the edge. **Stop TX**,
-**Tune** and **Esc** sit outside the pane region — no layout you save can put
-them out of reach.
+- **Decode** is the running transcript of what the decoder copies. Its title bar carries the **AI** badge, the speeds ("them 22 · you 22 WPM"), the AI switch and **Clear**.
+- **Sent** is what you have transmitted this session, with the macros expanded to the real text. It is empty until your first over.
+- **Copilot** shows the decoded callsigns as chips. The first is the station you are working, with the report and name the decoder copied; click another to make that station the one you are working.
+- **Spots** is the [Spots](spots.md) board as a panel. It opens on the CW spots on the band your radio is on (a spot in the CW part of the band and a skimmer's CW decode, never a skimmer's RTTY or FT8 decode there) and moves with the radio when you change band; its Filter chips widen it to other modes and bands.
+- **Contact** shows the station whose call is in the log line.
+- **Recent contacts** lists what you have just logged.
 
-<!-- TODO: capture screenshot — the eight F-key macro buttons with the recommended-next highlight -->
+![The Decode, Sent and Copilot panels during a contact.](../img/manual/cw-decode-copilot.webp)
+
+*Decode, Sent and Copilot in Nexus 1.26.0-beta.7. The speeds beside the AI badge are the
+one read off the air and your own. The Copilot's first chip is the station being worked
+and the two after it are the near-misses it also considered.*
+
+**The CW decoder.** The **AI** decoder is the default: a neural net (the DeepCW model by
+e04) reads the whole 400–1200 Hz window, not one pitch, which is what makes it copy a
+station you have not zero-beat and hold on through QSB. The switch beside the **AI** badge
+turns it off and falls back to the classic single-pitch decoder, which reads only the tone
+at your marker. Either way the transcript persists as text scrolls by. Until you touch the
+Speed slider, the keyer follows the speed read off the station. **Clear** wipes the
+decoded and sent transcripts together.
+
+**⊞ Panels** ticks the others in: **Needed** (the [Needed](needed-dx.md) board, opening on
+the CW needs), **Stats**, **TX Meters, large** and **Dashboard rail**. It also holds a
+tick for each part of the head and the dock's readouts: Scope, Scope Controls, DSP
+Toggles, RX DSP Levels, TX Meters, **Turn Cue**, Band Activity (the markers on the dials),
+S / PO meter, Meters, VFO B and Contact. An entry with nothing on screen behind it right
+now says why in a line under it: **Scope Controls** command the radio's own panadapter, so
+they appear only while an Icom CI-V or FlexRadio scope is streaming; **DSP Toggles** and
+**RX DSP Levels** offer only what your radio reports over CAT; **Sent Echo** is empty
+until your first over. **Undo last change** and **Reset layout** are at the foot of the
+menu, and a panel's own **✕** hides it. Hiding any of these ends nothing. Each panel keeps
+its own filters, apart from the Spots and Needed screens' and the Phone screen's panels.
+
+To move, resize or swap panels, or to add a Conditions panel, use **⠿ Arrange**; see
+[Boards](boards.md). Clicking a station in a Conditions panel never changes the call a
+macro's **!** sends, and nothing in such a panel transmits.
+
+### The dock
+
+![The left of the CW dock: the eight macro keys and the Keyer menu over the send line.](../img/manual/cw-typed-buffer.webp)
+
+*The macro keys and the send line in Nexus 1.26.0-beta.7. Enter sends what is typed in
+the send line. The log line stands to their right.*
+
+The dock has two rows on the left and the log line on the right.
+
+- **The macro keys**, F1 to F8 (see [Macros](#macros)), with the **Keyer** menu at their right end. With more than one macro profile, a **Macros** menu beside it switches profiles.
+- **The send line**: the **turn cue**, **His call**, the box you type CW into ("Type CW to send… (Enter)") and **Send**.
+- **The log line**: Call, Sent, Rcvd (both pre-filled **599**), Name, QTH and **Log**, with **Form ▴** for the whole form, as on Phone.
+
+**His call** is the station you are working, and it is what the **!** in a macro sends. A
+decoded call fills it in; type over it to answer someone else, then press Enter or a macro
+key.
+
+**The turn cue** is a lamp at the start of the send line: whose turn it is, read from the
+decoder's copy, in a few words such as "K1ABC sending", "Your turn · F3" or "73 · log it".
+The key it suggests is marked on the macro row. It is a readout and never sends: you press
+the key. It shows with the AI decoder on and the Decode panel shown, outside an unassisted
+contest entry, and **Turn Cue** in ⊞ Panels hides it for good.
+
+**TX Off / TX On** in the transmit strip is a lamp here. Sending a macro or the send line
+switches transmit on by itself; during a contest, Enter Sends Message does not, and says
+so.
+
+If you touch your paddle while Nexus is sending, Nexus stops its message and says "Your
+paddle took over".
+
+### The Simple layout
+
+In the Simple layout (the layout switch in the top bar) CW opens on a smaller
+board: one line for the radio (the band menu, the mode, the dial, the S meter and your
+speed with **−** and **+**) over a short scope, with Decode beside Spots and Contact.
+**⋯ Radio** at the end of that line opens the rest of the radio's controls. The macro
+keys, the send line and the log line are all still in the dock, and every other panel is
+one ⊞ Panels tick away.
 
 ## Macros
 
@@ -173,13 +202,17 @@ Macros expand `{MYCALL}`, `{NAME}`, `{RST}`, and his-call tokens, and **599 is
 cut down to `5NN`** automatically. Set your operator name (for `{NAME}`) in
 [Settings ▸ Station](settings-reference.md#station).
 
-**To change a macro** from the cockpit, hover it (or tab to it) and click **✎**,
+**To change a macro** from the CW screen, hover it (or tab to it) and click **✎**,
 right-click it, or press **Ctrl+Shift** with its F-key (**Ctrl+Shift+F3** for F3,
-wherever the cursor is in the cockpit). None of these sends anything. The editor is the
+wherever the cursor is on the screen). None of these sends anything. The editor is the
 one RTTY and PSK use: **Title**, **Message** (a right-click or the shortcut puts the
 cursor at its end), the tokens (click one to insert it; `!` is the worked station's
 call), **Save**, **Send once**, **Cancel** and **Reset this button**. The F-keys do
 not send while it is open.
+
+![The macro editor open on the F1 key.](../img/manual/cw-macro-editor.webp)
+
+*The macro editor in Nexus 1.26.0-beta.7, opened on F1.*
 
 - **Save** keeps the change on the key, in the active macro profile: the same keys
   [Settings ▸ CW](settings-reference.md#cw) ▸ Macros shows and edits. A profile still on
@@ -208,28 +241,29 @@ not send while it is open.
 
 ### Keying backends, and what each one puts the rig into
 
-Entering the cockpit commands the rig's mode for you, and **which mode depends on
-the keyer you picked**. Three of the four leave the rig in CW and let it shape the
-signal; the Soundcard backend plays an audio tone, so it needs the rig on the SSB
-side in a data submode — the same reason FT8 does.
-
-![The CW cockpit header row with the Keyer dropdown open. Left to right: the Speed slider at 24 WPM, the Keyer control reading WinKeyer with its list open below it — CAT, Serial, WinKeyer (highlighted), Soundcard — then Pitch 600 and BW 500.](../img/manual/cw-keyer-backends.webp)
-
-*The four keyer backends in Nexus 1.10.3. Each entry in the list explains itself
-on hover, so you can read the others before you switch.*
+Opening the CW screen commands the rig's mode for you, and **which mode depends on
+the keyer you picked** in the **Keyer** menu at the right end of the macro keys. Three
+of the four leave the rig in CW and let it shape the signal; the Soundcard backend plays
+an audio tone, so it needs the rig on the SSB side in a data submode — the same reason
+FT8 does. Hovering the menu explains the keyer you are on, and each entry in the list
+carries its own explanation, so you can read the others before you switch.
 
 | Keyer | What makes the Morse | Mode Nexus commands | Does Nexus key PTT? | TX audio | Extra setup |
 |---|---|---|---|---|---|
-| **CAT** | the rig's own keyer (Hamlib `send_morse`, fed one word at a time) | **CW** at 30 m and up, **CW-L** (Hamlib `CWR`) on 160/80/40 m | no — the rig keys itself | not used | none |
+| **CAT** | the rig's own keyer (Hamlib `send_morse`, fed one word at a time) | **CW** on every band; the rig's reverse CW with **Reverse CW (CW-R)** on | no — the rig keys itself | not used | none |
 | **Serial** | the rig, keyed by DTR or RTS on its KEY jack | same as CAT | no — the rig keys off its KEY line | not used | **Keyline serial port** and **Keying line** in [Settings ▸ CW](settings-reference.md#cw) |
 | **WinKeyer** | a K1EL WinKeyer over serial | same as CAT | no — the keyer and the rig handle it | not used | **WinKeyer port** in [Settings ▸ CW](settings-reference.md#cw) |
 | **Soundcard** | Nexus, as a keyed audio tone | **DATA-U** at 30 m and up, **DATA-L** on 160/80/40 m — plain USB/LSB only if **plain SSB for data modes** is ticked for that radio | **yes** | yes — the same TX audio path FT8 uses | your PTT method, plus Nexus's audio routed to the rig and drive under ALC |
 
-The 10 MHz split is the ordinary CW and sideband convention: below it the lower
-side, above it the upper. It is the same rule the Phone cockpit follows, and it
-is why a rig on 40 m lands in CW-L rather than CW-U.
+Nexus asks for the rig's own normal CW on every band, so your radio stays in whichever CW
+its menu defines. **Reverse CW (CW-R)** in [Settings ▸ CW](settings-reference.md#cw) asks
+for the rig's reverse CW on every band; it changes only the pitch side you hear, never
+what goes out. The 10 MHz split applies to the Soundcard keyer alone, because that one is
+an audio tone on a sideband: the lower side below 10 MHz, the upper above, the same rule
+the Phone screen follows. The top bar shows **CW** (or **CW-R**) beside the frequency,
+and a red **rig:** note appears only when the radio really is in a different mode.
 
-**When nothing goes out**, the cockpit names the backend that failed rather than
+**When nothing goes out**, the screen names the backend that failed rather than
 leaving you guessing:
 
 - **CAT** — "Your rig didn't accept CAT CW keying (Hamlib `send_morse`)", followed
@@ -249,43 +283,47 @@ leaving you guessing:
 
 ### Call CQ and work an answer
 
-1. Set your band and frequency. Entering the cockpit commands the rig's mode for
-   you — CW (CW-L below 10 MHz) on the CAT, Serial and WinKeyer keyers, a DATA
-   submode on the Soundcard keyer. See the table above.
-2. Press **`F1`** to send CQ.
-3. When someone answers, type or click their call into the his-call field, then
-   run **`F3`** (report + name) → **`F4`** (73) as the QSO progresses. You send
-   each over — nothing fires automatically.
-4. **`Esc`** aborts keying instantly: it clears the queue and stops the rig.
+1. Set your band and frequency. Opening the screen commands the rig's mode for you: CW on
+   the CAT, Serial and WinKeyer keyers, a DATA submode on the Soundcard keyer. See the
+   table above.
+2. Press **`F1`** to send CQ. The transmit strip reads **TRANSMITTING** and your text
+   appears in **Sent**.
+3. When someone answers, their call appears in the Copilot and in **His call**. Click a
+   different chip, or type the call into His call, if the decoder picked the wrong one.
+4. Run **`F3`** (report + name) → **`F4`** (73) as the QSO progresses. You send each
+   over — nothing fires automatically.
+5. **`Esc`** aborts keying instantly: it clears the queue and stops the rig. **Stop TX**
+   in the transmit strip does the same.
+6. Press **Log** in the log line. The decoder's copy of their call, report and name is
+   already in it.
 
-![The CW macro row, F1 CQ through F8, over the type-and-send field holding W1AW DE KD9TAW R R TNX JIM UR 599 599 IN MADISON WI BK, with a Send button at the right.](../img/manual/cw-typed-buffer.webp)
-
-*The macro row and the typed buffer in Nexus 1.10.3. Enter sends what is in the
-field, and it queues behind whatever a macro is already sending.*
+To send something no key holds, type it into the send line and press Enter.
 
 ### Read the other station
 
-1. Watch the transcript fill in, with the decoded WPM beside it. Leave WPM on
-   auto and the keyer matches the station's speed for you. With the AI decoder on
+1. Watch the Decode panel fill in, with the speeds in its title bar. Until you set a
+   speed yourself, the keyer matches the station's speed for you. With the AI decoder on
    you do not have to zero-beat first — it reads the whole 400–1200 Hz window.
 2. If you turn AI off, the classic decoder reads only the tone at your marker, so
-   zero-beat the station you want using the AF scope's hairline.
+   zero-beat the station you want: pick the scope's **Filter** span and tune until the
+   **Zero beat** light comes on.
 3. **Clear** wipes the decoded and sent transcripts together and re-pins both to
    follow the next copy, even if you had scrolled up.
-4. Click a decoded-call chip in the Copilot to make that station your worked peer
-   — it fills the his-call token in your macros and the Log pane.
+4. Click a decoded-call chip in the Copilot to make that station the one you are working
+   — it fills His call, the call token in your macros, and the log line.
 
-![The CW Decode pane holding a full exchange with W1AW, its head carrying an AI badge, 24 WPM and the AI switch on, beside a Copilot pane reading Working W1AW · 579 · JIM with two runner-up call chips.](../img/manual/cw-decode-copilot.webp)
+### Work a spotted station
 
-*Decode and Copilot in Nexus 1.10.3. The WPM beside the AI badge is the speed
-read off the air, not a setting. The Copilot's first chip is its best candidate
-for the call and the two after it are the near-misses it also considered.*
+1. Click a marker on VFO A's band display, a tag on the scope, or a row in the Spots panel.
+2. The radio moves to the station and its call appears in the log line.
+
+A click tunes and fills the log, and keys nothing.
 
 ### Land here from the Needed board
 
 Click a CW row on the [Needed board](needed-dx.md) and Nexus QSYs to the spot and
-opens this cockpit with the **callsign already typed** in the Log pane, ready
-for your first over. The Log pane pre-fills **CW / 599**.
+opens this screen with the **callsign already typed** in the log line, ready
+for your first over. The log line pre-fills **599**.
 
 ## Honest limits
 
@@ -296,24 +334,26 @@ for your first over. The Log pane pre-fills **CW / 599**.
   sending decodes well, heavy QSB and swamped signals less so. The classic
   decoder is narrower still, reading only your marker pitch.
 - **The AI model ships as an app resource** (DeepCW, AGPL-3.0, © e04). A build
-  without it says so in the pane and the classic decoder carries on — nothing
-  else in the cockpit is affected.
+  without it says so in the panel and the classic decoder carries on — nothing
+  else on the screen is affected.
 - **Unassisted mode turns CW decoding off entirely**, whatever the AI switch says,
   because CQ WW counts a CW decoder as assistance. Neither the AI nor the classic
   decoder runs: no copy, no call chips, no His Call guess, no report or name for
-  the log and no speed, and the Decode and Copilot panes say why. CW speed match
+  the log and no speed, and the Decode and Copilot panels say why. CW speed match
   sends at your own speed. Ending the entry brings the decoder back as you had it.
 
-The license-class gate blocks keying outside your segment — including the
+The licence-class gate blocks keying outside your segment — including the
 Technician CW-only segments on 80/40/15 m. Set your class in
 [Settings ▸ Station](settings-reference.md#station).
 
 ## Related guides
 
-- [Phone (SSB)](phone.md)
+- [Phone (SSB)](phone.md) — the same frame, described in full
+- [Boards](boards.md) — arranging this screen's panels
+- [Where things went](whats-moved.md) — for operators coming from 1.25
 - [RTTY](rtty.md) — the other type-it-and-send-it mode, with its own F-key macros
   and live decoder
-- [Memories](memories.md) — the bank behind this cockpit's MEM strip
+- [Memories](memories.md) — the bank behind this screen's MEM row
 - [Operate — FT8/FT4 digital](operate-digital.md)
 - [Needed — DX that's on the air now](needed-dx.md)
 - [Settings reference](settings-reference.md)
