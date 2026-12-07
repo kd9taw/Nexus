@@ -385,10 +385,11 @@ fn a_trigger_action_on_is_found_and_stops_the_spots() {
     assert_eq!(texts(&planned(&s, t, now)), ["spot remove 3"]);
 }
 
-/// Until the radio has reported one of ours, one spot goes up at a time: one while none of ours
-/// is up, none while one is. CONTROL: reported, all of them go up.
+/// Until the radio has reported one of ours, one spot goes up on the session: one before the
+/// first add, none after it, whether that spot is still up or already forgotten. CONTROL:
+/// reported, all of them go up.
 #[test]
-fn until_the_radio_reports_one_of_ours_one_spot_goes_up_at_a_time() {
+fn until_the_radio_reports_one_of_ours_one_spot_goes_up_on_the_session() {
     let t = Instant::now();
     let now = 1_000_000;
     let two = offer(
@@ -398,8 +399,14 @@ fn until_the_radio_reports_one_of_ours_one_spot_goes_up_at_a_time() {
     let mut s = state(Some(two.clone()), t, &[], t);
     s.reported = false;
     assert_eq!(texts(&plan(&s, &Radio::new(), t, now)), [K1ABC]);
+    s.probe = Some((Some(1), t));
+    assert!(
+        plan(&s, &Radio::new(), t, now).is_empty(),
+        "the first spot already forgotten"
+    );
     let mut s = state(Some(two.clone()), t, &[(up("K1ABC", 14_025_000), 1)], t);
     s.reported = false;
+    s.probe = Some((Some(1), t));
     assert!(
         plan(&s, &Radio::new(), t, now).is_empty(),
         "K1ABC unreported"
@@ -408,9 +415,10 @@ fn until_the_radio_reports_one_of_ours_one_spot_goes_up_at_a_time() {
     assert_eq!(texts(&planned(&s, t, now)), [W1AW], "control");
 }
 
-/// The radio's spots status is judged by ours: reported with a source, it reports spots at once;
-/// unreported, reported without a source, or with no index, for a [`CONFIRM`], it does not; before
-/// that, not known. Judged so, the plan puts nothing up and takes nothing down by index.
+/// The radio's spots status is judged by the session's first spot: reported with a source, it
+/// reports spots at once; unreported, reported without a source, or with no index, for a
+/// [`CONFIRM`], it does not, even once that spot is no longer among ours; before that, not known.
+/// Judged so, the plan puts nothing up and takes nothing down by index.
 #[test]
 fn a_radio_that_does_not_report_ours_is_found_and_gets_nothing_more() {
     let t = Instant::now();
@@ -421,6 +429,7 @@ fn a_radio_that_does_not_report_ours_is_found_and_gets_nothing_more() {
     );
     let mut s = state(Some(o), t, &[(up("K1ABC", 14_025_000), 1)], t);
     s.reported = false;
+    s.probe = Some((Some(1), t));
     let with = |source: Option<&str>| -> Radio {
         let spot = SpotDelta {
             source: source.map(str::to_string),
@@ -435,13 +444,17 @@ fn a_radio_that_does_not_report_ours_is_found_and_gets_nothing_more() {
     assert_eq!(reports_spots(&s, &with(None), t), None, "not yet");
     assert_eq!(reports_spots(&s, &Radio::new(), later), Some(false));
     assert_eq!(reports_spots(&s, &with(None), later), Some(false));
-    let mut no_index = s.shown.clone();
-    no_index.get_mut("K1ABC").unwrap().index = None;
     let blind = State {
-        shown: no_index,
+        probe: Some((None, t)),
         ..State::default()
     };
+    assert_eq!(reports_spots(&blind, &Radio::new(), t), None, "not yet");
     assert_eq!(reports_spots(&blind, &Radio::new(), later), Some(false));
+    let forgotten = State {
+        probe: Some((Some(1), t)),
+        ..State::default()
+    };
+    assert_eq!(reports_spots(&forgotten, &with(None), later), Some(false));
     assert_eq!(reports_spots(&State::default(), &Radio::new(), later), None);
     s.no_status = true;
     s.renewed = Some(later);
@@ -1029,5 +1042,124 @@ fn a_radio_whose_spot_status_has_no_source_gets_one_spot_and_nothing_more() {
     );
     let (sent, lines) = offered_past_confirm(&sim);
     assert_eq!(sent, [K1ABC], "one spot, then nothing");
+    assert_eq!(lines.len(), 1, "logged once: {lines:?}");
+}
+
+/// The `spot add`s the radio got, and the "cat" lines on the radio's spots status, after
+/// `d` was driven through a run of offers; `d` is closed first.
+fn adds_and_lines(d: FlexDaemon, sim: &Simulator) -> (Vec<String>, Vec<String>) {
+    let lines: Vec<String> = lock(&d.spots.logged)
+        .iter()
+        .filter(|l| l.contains("does not report"))
+        .cloned()
+        .collect();
+    drop(d);
+    let adds = spot_commands(sim)
+        .into_iter()
+        .filter(|c| c.starts_with("spot add "))
+        .collect();
+    (adds, lines)
+}
+
+/// A radio whose `spot add` reply is `answer(index, call)` for each of K1ABC, W1AW, G3XYZ in turn.
+fn sim_answering(answer: impl Fn(&str, &str) -> Rule) -> Simulator {
+    sim_with(
+        &[],
+        &[],
+        vec![(
+            Pattern::Prefix("spot add ".into()),
+            vec![
+                answer("1", "K1ABC"),
+                answer("2", "W1AW"),
+                answer("3", "G3XYZ"),
+            ],
+        )],
+        Vec::new(),
+    )
+}
+
+/// K1ABC put up, then about a second later its frequency moves (an FT station re-heard on another
+/// audio offset), the first spot still inside [`CONFIRM`]; held past it, then off.
+fn first_spot_then_it_moves(sim: &Simulator) -> (Vec<String>, Vec<String>) {
+    let d = daemon(sim);
+    let now = unix_now();
+    let two = Some(offer(
+        1,
+        vec![spot("K1ABC", 14_025_000, now), spot("W1AW", 7_030_000, now)],
+    ));
+    renew_until(&d, &two, sim, "the first spot", |c| !c.is_empty());
+    renew(&d, &two, 1_000);
+    let moved = Some(offer(
+        2,
+        vec![spot("K1ABC", 14_025_500, now), spot("W1AW", 7_030_000, now)],
+    ));
+    renew(
+        &d,
+        &moved,
+        (CONFIRM + Duration::from_millis(2_500)).as_millis() as u64,
+    );
+    renew(&d, &None, 1_000);
+    adds_and_lines(d, sim)
+}
+
+/// ⭐ Spot status with no `source`, and the first spot changes inside [`CONFIRM`]: still exactly
+/// one `spot add` on the session, logged once. The first add is the session's, whatever becomes
+/// of the spot it put up.
+#[test]
+fn a_first_spot_that_changes_before_it_is_judged_lets_no_second_one_up() {
+    let sim = sim_answering(|index, call| Rule {
+        code: "0".into(),
+        message: index.into(),
+        items: vec![Item::Send(format!(
+            "S0|spot {index} callsign={call} trigger_action=None"
+        ))],
+    });
+    let (adds, lines) = first_spot_then_it_moves(&sim);
+    assert_eq!(adds, [K1ABC], "one spot add, then nothing");
+    assert_eq!(lines.len(), 1, "logged once: {lines:?}");
+}
+
+/// ⭐ A radio whose reply to `spot add` names no index and that reports no spot status: the first
+/// spot changes inside [`CONFIRM`], and still exactly one `spot add` goes out, logged once.
+#[test]
+fn a_reply_with_no_index_and_no_status_lets_one_spot_up_however_it_changes() {
+    let sim = sim_answering(|_, _| Rule {
+        code: "0".into(),
+        message: String::new(),
+        items: Vec::new(),
+    });
+    let (adds, lines) = first_spot_then_it_moves(&sim);
+    assert_eq!(adds, [K1ABC], "one spot add, then nothing");
+    assert_eq!(lines.len(), 1, "logged once: {lines:?}");
+}
+
+/// ⭐ Spot status with no `source`, and the switch goes off and on again inside [`CONFIRM`] of the
+/// first spot: still exactly one `spot add` on the session, logged once.
+#[test]
+fn a_switch_off_and_on_before_the_first_spot_is_judged_lets_no_second_one_up() {
+    let sim = sim_answering(|index, call| Rule {
+        code: "0".into(),
+        message: index.into(),
+        items: vec![Item::Send(format!(
+            "S0|spot {index} callsign={call} trigger_action=None"
+        ))],
+    });
+    let d = daemon(&sim);
+    let now = unix_now();
+    let two = Some(offer(
+        1,
+        vec![spot("K1ABC", 14_025_000, now), spot("W1AW", 7_030_000, now)],
+    ));
+    renew_until(&d, &two, &sim, "the first spot", |c| !c.is_empty());
+    renew(&d, &two, 500);
+    renew(&d, &None, 500);
+    renew(
+        &d,
+        &two,
+        (CONFIRM + Duration::from_millis(2_500)).as_millis() as u64,
+    );
+    renew(&d, &None, 1_000);
+    let (adds, lines) = adds_and_lines(d, &sim);
+    assert_eq!(adds, [K1ABC], "one spot add, then nothing");
     assert_eq!(lines.len(), 1, "logged once: {lines:?}");
 }

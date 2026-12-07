@@ -29,10 +29,21 @@
 //! [`CONFIRM`] before it is forgotten, since the API does not order a reply against its status.
 //!
 //! **All of that rests on the radio reporting its spots, each with its `source`**, so Nexus puts
-//! up one spot and waits for the radio to report it before it puts up another. Should the radio not
-//! report that first spot within [`CONFIRM`], or report it without a `source`, Nexus cannot tell
-//! its spots from another program's there: it sends no more on this session, neither an add nor a
-//! remove, and says so once in the log. The one spot it put up leaves by its lifetime.
+//! up one spot and waits for the radio to report it before it puts up another. That first add is
+//! the session's, whatever becomes of the spot: changed, withdrawn or forgotten before the radio
+//! reports it, it still lets no second one up. Should the radio not report that first spot within
+//! [`CONFIRM`], or report it without a `source`, Nexus cannot tell its spots from another
+//! program's there: it sends no more on this session, neither an add nor a remove, and says so
+//! once in the log. The one spot it put up leaves by its lifetime.
+//!
+//! **What that one spot can still cost, on a radio with no spot status.** With nothing reported,
+//! Nexus cannot see another program's spot either, so the first add can merge into another
+//! program's spot on the same call and the same frequency (to the hertz). It then rewrites that
+//! spot's colour, comment and `source` (to `Nexus`) and its trigger action (to `None`, so a click
+//! on it no longer tunes for that program), and sets its lifetime to [`LIFETIME_SECS`], which the
+//! radio counts from when the spot originated, so a spot already older than that may vanish at
+//! once. This happens once per session, and again on every reconnect: each Flex client has its
+//! own spots state.
 //!
 //! Known limits, both narrow. A station another program puts up in the last moment before
 //! Nexus's add, on the same call and frequency, is merged into by that add and becomes `Nexus`
@@ -284,23 +295,19 @@ fn trigger_on(s: &State, radio: &Radio, now: Instant) -> Option<String> {
     })
 }
 
-/// Whether the radio reports its spots, by what its status says of ours: `Some(true)` once one of
-/// ours is reported with a source, `Some(false)` once one has gone a [`CONFIRM`] without that
-/// (unreported, reported without a source, or with no index to report), `None` while not known.
+/// Whether the radio reports its spots, by what its status says of the session's first spot
+/// ([`State::probe`]), whatever became of it since: `Some(true)` once its index is reported with a
+/// source, `Some(false)` once it has gone a [`CONFIRM`] without that (unreported, reported without
+/// a source, or with no index to report), `None` while not known.
 fn reports_spots(s: &State, radio: &Radio, now: Instant) -> Option<bool> {
-    let reported = |shown: &Shown| {
-        shown
-            .index
-            .and_then(|index| radio.get(&index))
-            .is_some_and(|spot| spot.source.is_some())
-    };
-    if s.shown.values().any(reported) {
+    let (index, since) = s.probe?;
+    if index
+        .and_then(|index| radio.get(&index))
+        .is_some_and(|spot| spot.source.is_some())
+    {
         return Some(true);
     }
-    s.shown
-        .values()
-        .any(|shown| now.saturating_duration_since(shown.since) >= CONFIRM)
-        .then_some(false)
+    (now.saturating_duration_since(since) >= CONFIRM).then_some(false)
 }
 
 /// What the spots know: the radio loop's offer and ours on the panadapter.
@@ -321,8 +328,13 @@ struct State {
     /// none goes up again on this session.
     stopped: bool,
     /// The radio's status reported one of ours with its source: the radio reports its spots, so
-    /// Nexus can tell its own from another program's. Until then one spot at a time goes up.
+    /// Nexus can tell its own from another program's. Until then one spot goes up on the session.
     reported: bool,
+    /// The session's first spot the radio took, while not yet [`State::reported`]: the index its
+    /// reply named (if any) and when. Kept whatever becomes of that spot (changed, withdrawn,
+    /// forgotten), so nothing but the radio's report lets a second one up, and the radio's spots
+    /// status is judged by it.
+    probe: Option<(Option<u32>, Instant)>,
     /// It did not: one of ours went a [`CONFIRM`] unreported, or reported without a source. None
     /// goes up again on this session, and none comes down (none can be confirmed as Nexus's).
     no_status: bool,
@@ -352,8 +364,8 @@ impl State {
 /// ours down; otherwise what went, changed or is due its [`REFRESH`] is removed first, so the
 /// panadapter never holds more than [`TCI_SPOTS_MAX`] of ours, then what is not up is put up:
 /// after the subscription, and never a station another program shows already, or one the radio
-/// refused within [`REFUSED_WAIT`]; and, until the radio has reported one of ours, only one while
-/// none of ours is up.
+/// refused within [`REFUSED_WAIT`]; and, until the radio has reported one of ours, only one on the
+/// session.
 fn plan(s: &State, radio: &Radio, now: Instant, now_unix: i64) -> Vec<Op> {
     let Some(offer) = s
         .offer
@@ -395,10 +407,10 @@ fn plan(s: &State, radio: &Radio, now: Instant, now_unix: i64) -> Vec<Op> {
             .filter(|u| !shown_by_another(u, radio))
             .cloned()
             .map(Op::Add);
-        let room = match (s.reported, s.shown.is_empty()) {
+        let room = match (s.reported, s.probe) {
             (true, _) => usize::MAX,
-            (false, true) => 1,
-            (false, false) => 0,
+            (false, None) => 1,
+            (false, Some(_)) => 0,
         };
         ops.extend(adds.take(room));
     }
@@ -496,15 +508,18 @@ impl Shared {
                             })
                         })
                     });
+                    let now = Instant::now();
+                    let mut s = lock(&self.state);
+                    if !s.reported && s.probe.is_none() {
+                        s.probe = Some((index, now));
+                    }
                     if !theirs {
                         let shown = Shown {
                             up: up.clone(),
                             index,
-                            since: Instant::now(),
+                            since: now,
                         };
-                        lock(&self.state)
-                            .shown
-                            .insert(up.call.as_str().to_string(), shown);
+                        s.shown.insert(up.call.as_str().to_string(), shown);
                     }
                     Sent::Done
                 }
