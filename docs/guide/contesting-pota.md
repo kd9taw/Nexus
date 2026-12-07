@@ -403,6 +403,10 @@ The claimed total is the same number on the contest screen and its pop-out, the 
 
 The WFD rules ban the entire WSJT-X mode suite (FT2, FST4, FT4, FT8, JT4, JT9, JT65, Q65, MSK144, WSPR, FST4W and Echo, the sponsor's own 2027 list) while explicitly keeping RTTY and SSTV legal as Digital. JTTY is not on that list. Nexus carries this list as rules data. It does **not** block or disable any mode: a contact in one of them is logged and exported like any other, and counts for nothing in the score Nexus shows and claims. A later legal contact with the same station on the same band and mode group is not a dupe of it and counts. Staying inside the rules is your call; what Nexus does guarantee is that a digital contact is exported and pushed under the mode actually used (an RTTY contact says RTTY, never FT8), so a legal contact can never be misreported as a banned one.
 
+### Winter Field Day spotting
+
+The sponsor's 2027 rules say "You may spot yourself and others only via amateur RF." So while the event runs, a station with Winter Field Day switched on posts nothing over the internet: no PSK Reporter reports, no DX cluster spot from the Spot dialog, and no POTA self-spot, from the desktop or from Nexus Remote. The contest screen says so while the event lasts, the Spot and Spot me buttons say why if you press them, and Settings says so beside PSK Reporter. Receiving cluster and skimmer spots carries on, your PSK Reporter setting is not changed, and everything posts again once the event ends. The rules also allow asking for contacts only over amateur RF; Nexus cannot police that, so it is up to you.
+
 ### Enter Sends Message (ESM)
 
 With **Enter Sends Message** on, each press of Enter in the contest log strip sends the contact's next message from your F-keys, and the press for the contact's last step logs it. It works in the CW, RTTY and Phone cockpits while a contest runs. It is **off** until you turn it on, separately for each cockpit, in [Settings → Contesting ▸ Enter Sends Message](settings-reference.md#enter-sends-message) or with the ESM switch in the cockpit's TX dock.

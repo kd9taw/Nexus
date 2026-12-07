@@ -139,6 +139,38 @@ working with everything the first two brought in as well. It is on by default an
 nothing to configure; you will see it as messages completing that felt like they should not
 have.
 
+### Move together (Coordinated QSY)
+
+**Roam** steps you and the station you are working to a new channel together, and keeps
+stepping on a schedule. It is off by default and works only in this conversational screen: the
+FT8/FT4 auto-sequencer and Field Day never see it.
+
+1. **Select your partner first.** Pick the station in the roster; turning Roam on takes the
+   selected station as your roaming partner and the channel you are on as **home**.
+2. **Open ⚙ Roam settings** (beside the Roam chip) and read the note at the top.
+3. **Pick a channel set** — at least two band-plan channels to rotate through.
+4. **Pick a hop cadence** — 3, 6, 10 or 20 overs between moves (6 by default; never every over,
+   so it reads as an ordinary QSY).
+5. **Turn it on** with the Roam chip or **Enable**. Of the two callsigns, the one that sorts
+   first (character by character, digits before letters) is the **initiator**: it announces
+   each move as a plain-text `QSY <channel>` message naming the slot to move on, and both
+   stations retune on that same period boundary. The other station **follows**. The status line shows the role, the channel
+   and the next move.
+6. **Override at any time** — **Move now** (initiator only), **Pause** to hold the current
+   channel, or **Stop → home** to stop hopping and go back to the home channel.
+
+If either station stops hearing the other for eight receive periods while away from home, it
+goes back to the home channel by itself, so a missed move ends in a re-rendezvous rather than
+two stations on different channels. Your partner needs Roam on as well: a station without it,
+or not running Nexus, sees the directive as an ordinary text message and stays put.
+
+**It is not privacy.** Amateur rules forbid messages encoded to obscure their meaning (in the
+US, FCC Part 97), require your callsign in the clear every 10 minutes, and allow frequency
+hopping only on 222 MHz and up. So every move is announced in the clear, the channel list and
+the schedule are public, and anyone with a wideband receiver can follow you. What Roam buys is
+a way to walk off interference together and to shake a casual listener parked on the old
+frequency. It is not legal advice: your own regulator's rules apply.
+
 ### Winter Field Day
 
 When Winter Field Day is active, Tempo is a first-class contact surface for it: the header says

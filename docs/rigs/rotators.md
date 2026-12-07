@@ -217,5 +217,34 @@ do this — check your controller before turning it on.
 
 ---
 
+## Following the Moon (EME)
+
+Once your grid square is set in Settings ▸ Station, the Rotor pane shows a ☾ line
+with where the Moon is from your station: azimuth from true north and elevation,
+computed for your own spot on the Earth's surface and without atmospheric
+refraction.
+
+- **Follow the Moon** turns the rotator to the Moon and keeps it there. Nexus
+  looks again every few seconds but sends a new position only once the Moon has
+  moved past the rotator's **Tolerance** (Settings ▸ Radio ▸ Rotator), so with
+  the default 2° the rotator moves every several minutes, not continuously. On a
+  rotator with an elevation axis the elevation follows too; on an azimuth-only
+  rotator only the azimuth does, and the line says so.
+- While the Moon is **below the horizon** the antenna stays where it was, nothing
+  is sent, and the line says so; it follows again when the Moon rises.
+- If the rotator stops answering, Nexus stops commanding it, says so, keeps
+  asking it, and follows again when it answers.
+- **Stop following**, ■ STOP, turning the rotator yourself, or starting a
+  satellite pass all end it: one tracker owns the rotator at a time, so following
+  the Moon also ends a satellite pass that was running.
+- Beside a cockpit whose station's grid square Nexus knows, the line also gives
+  the **EME window** with that station: when the Moon is next above the horizon
+  at both ends (within 48 hours), or that it is open now and until when.
+
+Following the Moon moves the rotator only. It never keys the radio, tunes it, or
+corrects Doppler. It is started at the shack, not from Nexus Remote.
+
+---
+
 *Compass reads "ROTOR —" and won't move, or the daemon won't start? See
 [Troubleshooting ▸ Rotator](../guide/troubleshooting.md#rotator).*

@@ -27,10 +27,13 @@ Each row is one opportunity, ranked by value to your log:
 - **new state** (60) — a state you still need for WAS,
 - **new grid** (55) — a Maidenhead square you have not worked,
 - **new band** (50) — an entity you've worked, but never on *this* band,
-- **new mode** (30) — an entity you've worked, but never in this **mode class**
-  (CW / Phone / digital) on **any** band. The row reads "(any band)" because that
-  is the whole claim: it is the per-mode DXCC axis, not a band slot. Working the
-  station on the band in front of you closes it.
+- **new mode** (30) — an entity you've worked, but never in this **mode** on
+  **any** band. Each mode counts on its own: FT8 and FT4 are two modes, while USB
+  and LSB both count as SSB. A station heard only as a class (a cluster spot
+  placed by its frequency) or in a mode no contact is logged in (a WSPR beacon)
+  is judged by its class instead. The row reads "(any band)" because that is the
+  whole claim: it is the per-mode DXCC axis, not a band slot. Working the station
+  on the band in front of you closes it.
 - **confirmation opportunity** (10) — worked on this band, not yet confirmed.
 
 **What your log counts as worked.** Each contact counts as the
@@ -52,7 +55,7 @@ The same vocabulary appears on the decode feed in the cockpits, so the two read 
 | **STATE** | new state | New US state on this band (5BWAS) — inferred from the grid, so confirm from the log. |
 | **GRID** | new grid | New grid square on this band (VUCC counts per band). |
 | **BAND** | new band | A new band-slot for an entity you have worked. |
-| **MODE** | new mode | A new mode class for an entity you have worked, on any band. |
+| **MODE** | new mode | A new mode for an entity you have worked, on any band. |
 | **LoTW** | confirmation opportunity | Worked on this band, not yet confirmed. A LoTW match or a paper card closes it; eQSL and QRZ do not count toward awards, so they do not clear it. |
 
 **DXPED**, **POTA** and **SOTA** layer on top as icons and never set the row's colour — the
@@ -106,7 +109,7 @@ The chips at 0 do not rank a row on their own; the award tag alongside them does
 
 `NewIota` fires only when the station's island group is known: a DX-cluster spot whose comment names exactly one reference (`IOTA EU-131`, `OC-146 QSL via …`), or a callbook lookup made this session for exactly that call (never a stroked call such as `W1ABC/P`, whose callbook entry is the licensee's home). A comment naming two different groups names neither. The IOTA award counts each group once, so a group worked on any band clears the need, and one worked but confirmed by neither card nor LoTW raises a Confirm instead. IOTA Ltd's island-group list ships with Nexus by IOTA Ltd's permission, so each group's name shows beside a reference, with IOTA Ltd's credit, from the first launch; while **Settings ▸ Logbook ▸ IOTA island list** is on (the default), Nexus checks iota-world.org for a newer list at most monthly.
 
-DXpedition, POTA, SOTA and WWFF are chips appended to a row that already has an award tier; the chip itself is priority-neutral. The +15 DXpedition bump *can* cross a tier boundary where adjacent tiers sit only 10 points apart — a DXpedition-bumped New band (50 + 15 = 65) outranks a plain New grid (60).
+DXpedition, POTA, SOTA and WWFF are chips appended to a row that already has an award tier; the chip itself is priority-neutral. The +15 DXpedition bump *can* cross a tier boundary where adjacent tiers sit only 10 points apart — a DXpedition-bumped New band (50 + 15 = 65) outranks a plain New state (60) and a plain New grid (55).
 
 `NewPark` is not one of those chips and is easy to confuse with them. `Pota` and `Sota` say a station is activating; `NewPark` says you have something to gain by working it — the log holds no contact with that reference, from that activator, on today's UTC day. POTA credits a reference once per activator per Zulu day, and the activation export already slices the log on that same boundary, so an activator who returns to a park tomorrow is a fresh opportunity while the one you logged an hour ago is not. A park worked in the activation that is running now keeps only its programme chip and drops to priority 0, so it stops competing with real needs without vanishing from the POTA/SOTA filter.
 
