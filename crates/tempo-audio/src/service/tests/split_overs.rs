@@ -6388,7 +6388,7 @@ fn only_a_read_of_off_an_operator_reconnect_or_another_radio_forgets_a_split_see
                 // A child that has exited stands in for Nexus's own CAT daemon that stopped.
                 let mut dead =
                     CatDaemon::Spawned(crate::rigctld_proc::RigctldProc::from_child_for_test(
-                        std::process::Command::new("true").spawn().unwrap(),
+                        tempo_core::process::command("true").spawn().unwrap(),
                     ));
                 let by = std::time::Instant::now() + Duration::from_secs(30);
                 while CatDaemon::is_alive(&mut dead) {
