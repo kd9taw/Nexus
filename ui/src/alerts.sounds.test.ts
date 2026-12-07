@@ -20,22 +20,36 @@ interface Voice {
   hz: number[]
   /** The loudest gain the envelope ramps to. */
   peak: number
+  /** When the note was made, in ms of (fake) timer time from the start of the sound. */
+  at: number
+  /** The gain envelope as asked: each `[gain, audio time]` point, in order. */
+  env: Array<[number, number]>
+  /** The audio times of the pitch points, in order (a chirp ramps to its second pitch at one). */
+  hzAt: number[]
+  /** The audio times the oscillator was started and stopped at. */
+  start: number
+  stop: number
 }
 let voices: Voice[] = []
+let soundStart = 0
 
 class FakeAudioContext {
   state = 'running'
   currentTime = 0
   destination = {}
   createOscillator() {
-    const v: Voice = { wave: 'sine', hz: [], peak: 0 }
+    const v: Voice = { wave: 'sine', hz: [], peak: 0, at: Date.now() - soundStart, env: [], hzAt: [], start: -1, stop: -1 }
     voices.push(v)
+    const point = (hz: number, t: number) => {
+      v.hz.push(hz)
+      v.hzAt.push(t)
+    }
     const frequency = {
       set value(hz: number) {
         v.hz.push(hz)
       },
-      setValueAtTime: (hz: number) => void v.hz.push(hz),
-      exponentialRampToValueAtTime: (hz: number) => void v.hz.push(hz),
+      setValueAtTime: point,
+      exponentialRampToValueAtTime: point,
     }
     return {
       set type(w: string) {
@@ -43,22 +57,31 @@ class FakeAudioContext {
       },
       frequency,
       connect() {},
-      start() {},
-      stop() {},
+      start(t: number) {
+        v.start = t
+      },
+      stop(t: number) {
+        v.stop = t
+      },
     }
   }
   createGain() {
     // The gain belongs to the oscillator made just before it, as every sound builds them.
     const v = voices[voices.length - 1]
-    const ramp = (g: number) => {
+    const ramp = (g: number, t: number) => {
       if (!(g > 0)) throw new RangeError('an exponential ramp cannot reach 0')
       v.peak = Math.max(v.peak, g)
+      v.env.push([Number(g.toFixed(4)), Number(t.toFixed(4))])
     }
     return { gain: { setValueAtTime: ramp, exponentialRampToValueAtTime: ramp }, connect() {} }
   }
 }
 
-const heard = () => voices.map((v) => ({ ...v, hz: v.hz.map((f) => Math.round(f)), peak: Number(v.peak.toFixed(4)) }))
+const heard = () =>
+  voices.map((v) => ({ wave: v.wave, hz: v.hz.map((f) => Math.round(f)), peak: Number(v.peak.toFixed(4)) }))
+/** When each note of the last sound played, and the shape of its envelope: `at` ms after the sound
+ * began, the gain points as `[gain, seconds]`, the pitch points' times, and its start and stop. */
+const timing = () => voices.map(({ at, env, hzAt, start, stop }) => ({ at, env, hzAt, start, stop }))
 const sine = (peak: number, ...hz: number[]) => ({ wave: 'sine', hz, peak })
 
 function needed(kind: NeededAlert['kind']): NeededAlert {
@@ -88,6 +111,7 @@ afterEach(() => {
 /** Play one sound to its end and say what it asked of the audio context. */
 function play(fn: () => void) {
   voices = []
+  soundStart = Date.now()
   fn()
   vi.runAllTimers()
   return heard()
@@ -115,6 +139,35 @@ describe('with nothing set, every sound is as it always was', () => {
   it('the sounds of other features: a bare beep and a bare double beep', () => {
     expect(play(() => alerts.beep(990))).toEqual([sine(0.18, 990)])
     expect(play(() => alerts.doubleBeep(990))).toEqual([sine(0.18, 990), sine(0.18, 1485)])
+  })
+
+  it('each note keeps its timing: when it starts, its attack, its decay and its stop', () => {
+    // One alert note: 10 ms attack to its peak, gone by 220 ms, the oscillator stopped at 240 ms.
+    const beepNote = (at: number, peak: number, hzAt: number[] = []) => ({
+      at,
+      env: [[0.0001, 0], [peak, 0.01], [0.0001, 0.22]],
+      hzAt,
+      start: 0,
+      stop: 0.24,
+    })
+    play(() => alerts.beep(990))
+    expect(timing()).toEqual([beepNote(0, 0.18)])
+    play(() => alerts.doubleBeep(990))
+    expect(timing()).toEqual([beepNote(0, 0.18), beepNote(130, 0.18)])
+    play(() => alerts.txEarcon(true))
+    expect(timing()).toEqual([beepNote(0, 0.18), beepNote(110, 0.18)])
+    play(() => alerts.txEarcon(false))
+    expect(timing()).toEqual([beepNote(0, 0.18), beepNote(110, 0.18)])
+    play(() => alerts.logPromptEarcon())
+    expect(timing()).toEqual([beepNote(0, 0.18), beepNote(120, 0.18)])
+    play(() => alerts.aosEarcon())
+    expect(timing()).toEqual([beepNote(0, 0.18), beepNote(120, 0.18), beepNote(240, 0.18)])
+    // The decode tick: 8 ms attack, gone by 70 ms, stopped at 80 ms.
+    play(tick)
+    expect(timing()).toEqual([{ at: 0, env: [[0.0001, 0], [0.05, 0.008], [0.0001, 0.07]], hzAt: [], start: 0, stop: 0.08 }])
+    // The CW turn chirp: 10 ms attack, gone by 120 ms, stopped at 130 ms; the glide reaches its top at 120 ms.
+    play(() => alerts.turnEarcon())
+    expect(timing()).toEqual([{ at: 0, env: [[0.0001, 0], [0.08, 0.01], [0.0001, 0.12]], hzAt: [0, 0.12], start: 0, stop: 0.13 }])
   })
 
   it('a settings file from before the sound settings changes none of it', () => {

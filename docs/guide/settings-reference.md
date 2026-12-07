@@ -2027,8 +2027,8 @@ switch: the alerts under Alerts above, and the TX / RX earcon, the decode tick, 
 sound and the log prompt sound under Appearance ▸ Accessibility & eyes-free. Nothing here
 changes until you change it.
 
-- **Volume** — 0% to 200%, for every alert sound and cue Nexus plays, the band-opening,
-  space-weather, DXpedition and satellite sounds included. 100%, the default, is the level
+- **Volume** — 0% to 200%, for every alert sound and cue Nexus plays, the band-edge tones and
+  the band-opening, space-weather, DXpedition and satellite sounds included. 100%, the default, is the level
   they always had; 0% silences them all. JS8's sounds have their own settings and do not
   follow it.
 - **My call: beep**, **New DXCC and grid alerts: beep**, **CQ calls: beep** and **New POTA

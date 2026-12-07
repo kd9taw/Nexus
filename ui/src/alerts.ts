@@ -236,6 +236,15 @@ export function losEarcon(): void {
   window.setTimeout(() => beep(523), 240)
 }
 
+/** The band-edge tones (Settings `bandEdgeTones`; `useBandEdgeTones` decides when): a rising
+ * "ding" back IN the operator's TX privileges, a falling "dong" past an edge. Here with the other
+ * beeps so the volume reaches them too (#637); they have no tone menu, and play as they always did. */
+export function bandEdgeTone(inBand: boolean): void {
+  const [first, second, gapMs, end1, end2] = inBand ? [660, 988, 110, 0.13, 0.18] : [440, 294, 140, 0.15, 0.28]
+  note('standard', 0.16, 0.012, end1, end1, first)
+  window.setTimeout(() => note('standard', 0.16, 0.012, end2, end2, second), gapMs)
+}
+
 /** What the operator is currently doing in the FT8/FT4 sequencer — lets the
  * alerts stay quiet while they're already engaged (the chatty-popup fix). */
 export interface QsoContext {
