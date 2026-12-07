@@ -1,7 +1,11 @@
 # Settings reference
 
 Settings is organized into eighteen tabs. Only the active tab renders, so typing in
-one field doesn't lag the whole panel. **Save** at the bottom applies your
+one field doesn't lag the whole panel. The tabs are listed down the left side in
+four groups: **Station**, **Modes**, **Logging** and **Nexus**. Beside them is
+a list of the open tab's sections; click a name there to go to it. Each section
+is a card, and a long section holds named cards of its own. **Save** at the
+bottom right applies your
 changes; most take effect live (a few say "takes effect on restart", and a few
 apply the instant you touch them — those say so too).
 
@@ -22,11 +26,12 @@ The tabs, in the order they appear:
 The panel header carries the **build stamp** (confirm a fresh install actually
 took), a **Check for updates** button and a **Licenses** button (the license
 texts of the packages built into the interface and of the Rust crates the app
-is built from), all at the right-hand end of the same row as the search box.
+is built from), all at the right-hand end of the same row as the search box (**Find a
+setting…**, Ctrl+K).
 
-![The Settings header: a Find a setting box, and under it the ten tab names in a row with Station first and Radio selected.](../img/manual/settings-tabs.webp)
+![The left side of Settings on the Station tab: the tab list in its four groups, the tab's section list, and the first Operator & Radio card.](../img/manual/settings-tabs.webp)
 
-*The ten tabs and the setting search, in Nexus 1.10.3.*
+*The tabs down the side, the open tab's sections beside them, and the first card, in Nexus 1.26.0-beta.7. The search box and the build stamp are in the row above, out of this picture.*
 
 ---
 
@@ -92,14 +97,26 @@ Your operator identity, license privileges, and default frequency.
   Covers distances, temperature and wind speed across the whole app. Automatic
   follows your operating system's region, and a change applies everywhere the
   moment you make it. (It used to sit under Digital ▸ Station Housekeeping.)
+- **My station profiles** — named setups of your station: home, a portable kit,
+  a club call. **Add a profile…** opens one with a Name, Callsign, Grid, POTA
+  park, Power (W), Rig, Antenna, Antenna type and TQSL Station Location. Pick a
+  profile from the top bar; starting a POTA activation of a profile's park picks
+  it by itself, and Stop goes back. New contacts carry the profile's details
+  where they are blank, and contacts already in your log never change. A
+  profile's callsign is your own call or a portable form of it (/P): another
+  licensee's call, such as a club call, does not transmit while a licence class
+  is set, because Nexus does not guess its privileges. **Antenna type** (Not
+  set, Dipole or inverted V, Vertical or ground plane, Yagi or other beam, Loop,
+  End-fed wire, Magnetic loop, Other) is optional and is used only for the
+  station details sent to the [Open Spotting Network](#open-spotting-network)
+  while you take part; it is not logged. Profiles are saved as you save each
+  one, not with **Save**.
 - **Band & Frequency** — "Pick a band-plan channel, or type a dial frequency in
   MHz."
 
-![Three Station fields side by side: Operator at the key, empty with the placeholder "leave blank if that is you"; State, reading IL; and License Class, set to "Open — no transmit limits".](../img/manual/settings-operator-at-key.webp)
+![The first Operator & Radio card: Callsign, Grid, Operator name and Operator at the key.](../img/manual/settings-operator-at-key.webp)
 
-*The right-hand half of Operator & Radio in Nexus 1.10.3 — callsign, grid and
-operator name sit to the left of these. The values shown are one station's, not
-recommendations.*
+*The identity fields in Nexus 1.26.0-beta.7. Operator at the key is empty, which is single-op; State, License Class and the rest are on the cards beside this one.*
 
 ---
 
@@ -302,7 +319,9 @@ rotator, and sound-card routing.
 
 ### Setup health
 
-A strip above the roster answering "is the station actually working?" — three
+A block answering "is the station actually working?", in a column of its own at
+the right of the tab on a large window and at the top of the tab on a smaller
+one — three
 live indicators, so setup stops running on faith:
 
 - **Rig** — responding / not answering / untested (a live **Test CAT** result
@@ -312,12 +331,11 @@ live indicators, so setup stops running on faith:
 
 **Prove TX** keys a ~2-second tune carrier to verify the CAT → PTT → RF path. It
 asks for confirmation first, every time, and reminds you to have an antenna or
-dummy load connected. The button sits at the right-hand end of the strip.
+dummy load connected. The button sits under the three indicators.
 
-![The Setup health strip: three chips reading "Rig responding", "RX audio 44 dB" and "TX off", with a "Re-run setup wizard…" link under them.](../img/manual/settings-setup-health.webp)
+![Setup health: Rig responding, RX audio, TX off and a Prove TX button, with Re-run setup wizard… and the RX level meter under them.](../img/manual/settings-setup-health.webp)
 
-*Setup health on a working station in Nexus 1.10.3. Prove TX is at the far right
-of the same strip, off-frame here.*
+*Setup health in Nexus 1.26.0-beta.7, captured with no audio arriving (RX audio 0 dB). On a large window it stands in a column of its own at the right of the Radio tab.*
 
 ### Radios
 
@@ -343,11 +361,9 @@ Run more than one rig. Always shown — with one radio it is just a card and an
 - **+ Add radio** — the discovery affordance. "Run two rigs at once — e.g. an HF
   radio plus a VHF/UHF radio on a different antenna?"
 
-![Three radio cards stacked. The first, named Yeasu, is outlined and badged ACTIVE, its meta line reading Yaesu FTDX10, CAT COM3, audio Line 3, CAT helper port 4532, with band chips 160m through 6m lit. The second, 9700, has Edit, Make active and Remove buttons and lights 2m and 70cm. The third, 991a, lights 6m and 2m. An "+ Add radio" button sits below.](../img/manual/settings-radios.webp)
+![Two radio cards: HF, outlined and marked ACTIVE, and VHF/UHF with Edit, Make active, Disable and Remove buttons, each with its band chips.](../img/manual/settings-radios.webp)
 
-*A three-radio roster in Nexus 1.10.3. The outlined card is the **active** radio;
-the per-radio settings further down the tab edit whichever card you last pressed
-**Edit** on, which need not be the same one.*
+*The first two radios of a three-radio station in Nexus 1.26.0-beta.7. The outlined card is the **active** radio; the per-radio settings on the tab edit whichever card you last pressed **Edit** on, which need not be the same one.*
 
 With two or more radios, three more controls appear:
 
@@ -402,11 +418,9 @@ walk you off.
 The top bar's **Peg** switch turns the whole thing off: while it is on, band
 changes never move the active radio.
 
-![Four routing rules stacked and numbered. 1: Weak-signal digital to 9700 with 2m and 70cm lit. 2: Satellite to 9700, same bands. 3: FM & APRS to 991a, same bands. 4: Any mode to Yeasu with 160m through 6m lit. Each rule has up, down and remove buttons.](../img/manual/settings-radio-routing.webp)
+![The routing rules: an explanation, a line in words for each radio, then rule 1, Weak-signal digital to VHF/UHF, and rule 2, Satellite to VHF/UHF, each with 2m and 70cm lit.](../img/manual/settings-radio-routing.webp)
 
-*One station's routing table in Nexus 1.10.3 — an example, not a recommendation.
-The **Everything else** selector and the **Where would this go?** button sit to
-the right of these rules and below them.*
+*The first two of four routing rules in Nexus 1.26.0-beta.7 — an example, not a recommendation. The lines above the rules say in words what each radio is used for.*
 
 **A worked example.** Take the roster above — an FTDX10 covering 160–6 m and
 active, an IC-9700 covering 2 m and 70 cm, an FT-991A covering 6 m and 2 m — with
@@ -457,10 +471,9 @@ Advanced, **Sharing port**, **Serial handshake** and **Keying line at startup**.
 Changing one while you edit another radio changes it for the radio you are
 operating too.
 
-![The left half of the Rig & CAT row: PTT Method set to CAT (via rigctld), an unticked "Interface keys RTS on the CAT port" box, a Zero-config setup group with a "Detect my radio" button, and Rig Model with a search box above a dropdown reading Yaesu FTDX10.](../img/manual/settings-rig-cat.webp)
+![The top of Rig & CAT: PTT Method set to CAT (via rigctld), Interface keys RTS on the CAT port, Detect my radio, and Rig Model reading Yaesu FTDX10.](../img/manual/settings-rig-cat.webp)
 
-*The first four Rig & CAT controls in Nexus 1.10.3. Connection, Serial Port and
-Baud continue across to the right.*
+*The first four Rig & CAT controls in Nexus 1.26.0-beta.7. Connection, Serial Port and Baud come after them.*
 
 - **PTT Method** — "How transmit is keyed": CAT (via rigctld), Serial RTS, Serial
   DTR, or VOX (no keying). PTT and CAT are independent axes — VOX PTT with full
@@ -536,6 +549,10 @@ Baud continue across to the right.*
   *Enhanced*.
 - **Baud** (Serial only) — "match your rig's CAT setting (most modern rigs:
   38,400 or 115,200). Native Icom CI-V scope needs 115,200 here *and* on the rig."
+- **Rated power (W)** — what this radio puts out at full drive. It sets the top
+  of the transmit power meter's scale, so a QRP set reads across the whole bar
+  instead of sitting on the first mark. It is the radio's rating, not your power
+  limit.
 - **Split operation** — None / Rig / Fake It. "Keeps your transmitted audio
   between 1500–2000 Hz by shifting the TX dial in 500 Hz steps, so audio
   harmonics fall outside the transmit filter — cleaner signal. Rig = uses VFO B
@@ -571,6 +588,12 @@ Baud continue across to the right.*
   port, plain SSB takes audio from the mic and the radio transmits **no RF at
   all**. Only correct when your transmit audio goes in the microphone path (some
   RIGblaster models). Per radio. True FSK RTTY is unaffected.
+- **CI-V address** — appears for an Icom model on a Serial or Network
+  connection. Only fill it in if you changed the CI-V Address in the radio's
+  menu (SET ▸ Connectors ▸ CI-V ▸ CI-V Address): type the same address, in hex as
+  the radio shows it, such as 94 or 0x94. It takes one or two hex digits from 01
+  to DF. Blank is the model's default, which is right for almost every radio.
+  Native CI-V and Hamlib both use it. Save to apply.
 - **Native Icom CI-V (early access)** — appears on a serial IC-7300/7610/9700/
   705/905. Nexus drives CI-V directly instead of launching rigctld, unlocking the
   rig's real spectrum scope ("CI-V RF") and instant dial tracking. Needs 115200
@@ -597,6 +620,11 @@ Baud continue across to the right.*
   the TX watchdog among them. **Not yet checked on a real Flex**: try them into
   a dummy load first. Save to apply; Nexus reconnects to the radio. It changes
   only at the shack, never through the Remote stream.
+- **Spots on the radio's panadapter (Beta)** — with the Flex native client:
+  marks the stations you still need on the radio's own panadapter (SmartSDR,
+  Maestro), at most 100. Clicking one there does nothing: it never tunes and
+  never transmits. The switch's own hint says it is not yet checked on a real
+  Flex. Off by default.
 - **CI-V bus diagnostic log** — appears once native CI-V is on. Records every
   byte to and from the radio to a file in your Downloads, for hardware-only
   issues like the IC-9700 PTT flicker. Turn on, reproduce, turn off, send the
@@ -632,11 +660,9 @@ With two or more radios, a banner names which radio these devices belong to:
 'Edit' on another radio (in Radios above) to set its audio. The live RX audio +
 waterfall follow whichever radio is active."*
 
-![The Audio group: Input Device (RX) set to Line (3- USB AUDIO CODEC) with a Refresh button, Output Device (TX) set to Speakers, a live input spectrum showing a moving noise floor, and TX Power, RX Level and RX Gain sliders below.](../img/manual/settings-audio.webp)
+![The Audio card: Input Device (RX), Output Device (TX), the live input spectrum, the Drive slider, the TX meters and RX Gain.](../img/manual/settings-audio.webp)
 
-*Audio for one radio in Nexus 1.10.3. Device names are whatever your computer
-calls its sound cards; the RX Level meter reading 40 dB is one station's, not a
-target to copy.*
+*Audio for one radio in Nexus 1.26.0-beta.7. Device names are whatever your computer calls its sound cards. The spectrum is flat because this capture had no audio.*
 
 - **Input Device (RX)** — "Sound card carrying receive audio." **Refresh**
   re-scans.
@@ -672,9 +698,9 @@ This plays the audio your radio is RECEIVING out of a device on this computer �
 or speakers — so you can hear the band, or check levels and RFI, without listening on the
 rig itself.
 
-![The Receive audio on this computer group: an unticked "Play receive audio here" box, a Headphones or speakers dropdown set to System default, and a Listening level slider at 50%.](../img/manual/settings-receive-audio.webp)
+![Receive audio on this computer: an unticked Play receive audio here box, Headphones or speakers set to System default, and Listening level at 50%.](../img/manual/settings-receive-audio.webp)
 
-*Receive audio in Nexus 1.10.3, off by default.*
+*Receive audio in Nexus 1.26.0-beta.7, off by default.*
 
 **It is not a transmit monitor.** In amateur usage "monitor" usually means hearing your own
 transmitted audio, which is what MONI on the radio does. This never plays your voice back;
@@ -721,11 +747,9 @@ frequency, with the dial, the passband and spots drawn on it as usual.
 The rotator itself, and its pointing manners. The manners apply to satellite
 auto-track.
 
-![The Rotator group: Rotator model set to "Dummy (testing — no hardware)", an External rotctld (advanced) box, Park position 0/0 and Ready position 0/0, with an unticked Allow flip box below.](../img/manual/settings-rotator.webp)
+![The top of the Rotator card: Rotator model set to None, External rotctld (advanced), Park position and Ready position.](../img/manual/settings-rotator.webp)
 
-*The first four Rotator controls in Nexus 1.10.3, on a station with no rotator
-hardware attached. After a pass, Tolerance and Calibration trim continue to the
-right.*
+*The first four Rotator controls in Nexus 1.26.0-beta.7, with no rotator set. After a pass, Tolerance, Calibration trim and Allow flip come after them.*
 
 - **Rotator model** — pick yours and "Nexus runs the control daemon (rotctld)
   for you, the same way it does CAT." Then use the Rotor pane in
@@ -814,12 +838,6 @@ behave:
 | Band | steps **one band at a time**; the protocol has no "set band" | names the band (`^BN`), clamped to the published ladder |
 | Temperature units | shown as a bare number — the protocol does not say whether the amplifier is reporting °C or °F, and it reports whatever its own display is set to | labelled, because Elecraft documents it as Celsius |
 
-⚠️ **The line at the top of this settings block in 1.10.3 is out of date.** It
-reads "Nexus never commands the amplifier: it only reads it", which was true
-before the cockpit strip shipped and is contradicted by the **Follow the
-radio's band** switch directly beneath it. Read it as "nothing on this page
-commands the amplifier except Follow the radio's band".
-
 - **Amplifier** — the family: SPE Expert 1.3K-FA / 1.5K-FA / 2K-FA, or Elecraft
   KPA500 / KPA1500. None is the default and the state of most stations; with None
   picked nothing is opened, nothing is polled and no amplifier surface appears
@@ -859,12 +877,9 @@ commands the amplifier except Follow the radio's band".
 Per radio, like the rotator: an SO2R station with an amplifier on each radio
 configures each one on its own radio, and the pane follows the radio you are on.
 
-![The Amplifier group: a note reading "Read-only status from a linear on its own serial port — power out, SWR, temperature and any alarm. Nexus never commands the amplifier; it only reads it", an Amplifier dropdown set to SPE Expert 1.3K-FA / 1.5K-FA / 2K-FA, an Amplifier port reading com7, and an unticked "Follow the radio's band" box.](../img/manual/settings-amplifier.webp)
+![The Amplifier card: Amplifier set to None, and the Amplifier TX delay slider at 0 ms.](../img/manual/settings-amplifier.webp)
 
-*The Amplifier group in Nexus 1.10.3.* ⚠️ *The grey note at the top of that group
-is out of date in this build: as its own **Follow the radio's band** control says
-two columns to the right, Nexus does send band steps and a standby/operate
-toggle. Read the section above, not the note.*
+*The Amplifier card in Nexus 1.26.0-beta.7, with no amplifier chosen.*
 
 > ⚠️ **The SPE side is confirmed on hardware; the Elecraft side is not.** An
 > EXPERT 1.5K-FA was linked on 2026-08-29 — it identifies itself as `15K`, and its
@@ -882,10 +897,9 @@ toggle. Read the section above, not the note.*
 What the rig is allowed to do, and who else may drive it. These used to sit at
 the bottom of Rig & CAT.
 
-![The Transmit limits & sharing group: Band-edge tones switched on, three empty Max power by mode boxes for Phone, CW and Digital, and a "Share this radio with other programs" switch turned off.](../img/manual/settings-transmit-limits.webp)
+![The top of Transmit limits & sharing: Band-edge tones on, three empty Max power by mode boxes, Stop transmitting when SWR is high off, and Tune timeout 12.](../img/manual/settings-transmit-limits.webp)
 
-*Transmit limits in Nexus 1.10.3, at their defaults — the power boxes blank means
-full power on every mode.*
+*Transmit limits in Nexus 1.26.0-beta.7, at their defaults — the power boxes blank means full power on every mode. The sharing controls are further down the same card.*
 
 - **Band-edge tones** — "A short audio cue when the dial crosses your license
   privileges — a rising 'ding' back in band, a falling 'dong' past an edge."
@@ -1006,11 +1020,9 @@ Corrects both legs of a pass — the downlink you listen on and the uplink you
 transmit on. Nexus tunes only while auto-track is following a pass and you have
 picked a transponder in the Satellites section.
 
-![The Satellite Doppler group: a ticked Doppler correction box, VFO mapping set to "Main = downlink, Sub = uplink (IC-9700 full duplex)", Minimum shift 20 Hz and Update interval 1000 ms.](../img/manual/settings-satellite-doppler.webp)
+![Satellite Doppler: Doppler correction ticked, VFO mapping reading Not set — downlink only, Minimum shift 20 Hz, Update interval 1000 ms and Pass alert sounds ticked.](../img/manual/settings-satellite-doppler.webp)
 
-*Satellite Doppler in Nexus 1.10.3, set up for a full-duplex IC-9700. Pass alert
-sounds sit to the right, off-frame. The VFO mapping has to match your own wiring
-— copying this one is how you transmit on your own downlink.*
+*Satellite Doppler in Nexus 1.26.0-beta.7, before a VFO mapping is chosen. The mapping has to match your own wiring — a wrong one transmits on your own downlink.*
 
 - **Doppler correction** — on by default. "Retunes the radio through a pass so
   you stay on the station you are working." Clearing it stops both legs.
@@ -1044,10 +1056,9 @@ SatNOGS.
 The status line always shows the bird count, the band coverage, the fetch date
 and the source. A failed refresh adds a plain-language "Last refresh" line.
 
-![The Orbital elements group: Update now and Import from file buttons beside a status line reading "372 birds · 1 past 14 d · 39 sit out past 30 d · fetched 2026-09-07 · mirror".](../img/manual/settings-orbital-elements.webp)
+![Orbital elements: Update now and Import from file buttons beside a status line giving the number of birds, how many are ageing, the fetch date and the source.](../img/manual/settings-orbital-elements.webp)
 
-*Orbital elements in Nexus 1.10.3. The status line is the thing to read — it says
-how fresh the elements actually are.*
+*Orbital elements in Nexus 1.26.0-beta.7; the figures are an example. The status line is the thing to read — it says how fresh the elements actually are.*
 
 ---
 
@@ -1078,10 +1089,9 @@ signal lives here, not with the radio.
 
 Mic gain and voice-keyer message recording are in the Phone cockpit, not here.
 
-![The Phone (SSB / FM) group: Phone mode set to "SSB (USB/LSB by band)", and under a Microphone heading, Voice mic (recording) set to a named USB microphone.](../img/manual/settings-phone.webp)
+![Phone settings: a Mode card with Phone mode set to SSB (USB/LSB by band), and a Microphone card with Voice mic (recording) set to Same as audio input (default).](../img/manual/settings-phone.webp)
 
-*Phone settings in Nexus 1.10.3. On SSB the repeater shift and CTCSS controls are
-hidden — they appear when Phone mode is set to FM.*
+*Phone settings in Nexus 1.26.0-beta.7. On SSB the repeater shift and CTCSS controls are hidden — they appear when Phone mode is set to FM.*
 
 ---
 
@@ -1103,6 +1113,11 @@ with the radio.
   — a workaround; set drive so ALC reads zero.
 - **Sidetone pitch (Hz)** — 300–1200 Hz. Sets the soundcard keyer tone and the CW
   scope zero-beat marker.
+- **Answer at the station's speed** — CW speed match, off by default. A message
+  answering a station is sent at the speed the decoder measured for that
+  station, held between **Speed match: slowest (WPM)** and **Speed match:
+  fastest (WPM)** below it. A CQ, and everything after the answer, goes at your
+  own speed. The contest strip has the same switch.
 - **Reverse CW (CW-R)** (not shown for the Soundcard keyer) — off by default, and
   while it is off Nexus asks for plain CW on every band, so your radio stays in
   whichever CW its own menu defines. Turn it on and Nexus commands the rig's
@@ -1140,11 +1155,9 @@ with the radio.
   call, F6 his call, F7 ask repeat, F8 query), so the Guided copilot's next-step
   highlight still rolls F1→F2→F3→F4 through customized text.
 
-![The CW group: Keyer backend set to "WinKeyer — K1EL hardware keyer", Sidetone pitch 600 Hz, WinKeyer port on a named COM port, a CW ID after 73 switch turned off, and a CW cockpit F-keys profile picker reading Default with New, Rename, Delete and Customize buttons.](../img/manual/settings-cw.webp)
+![The CW tab: the Keyer card with Keyer backend, Sidetone pitch, the speed-match controls, Reverse CW and CW ID after 73, and the Macros (F-key profiles) card.](../img/manual/settings-cw.webp)
 
-*The CW tab in Nexus 1.10.3, on a station running a hardware WinKeyer. Which
-ports and which backend are yours to pick — the four backends are described
-above.*
+*The CW tab in Nexus 1.26.0-beta.7, on the CAT keyer. Which backend and which ports are yours to pick — the four backends are described above.*
 
 ---
 
@@ -1175,12 +1188,9 @@ on-air signal or the decode frame lives here, not with the radio.
   at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind
   to a loop.
 
-![The FT8 and FT4 settings' left-hand columns, four groups stacked: Transmit & sequencing with a TX watchdog of 6 minutes and Disable TX after sending 73 on; Auto-CQ & caller selection with Wait before calling CQ again set to 180 and an empty Blocked callsigns box; Logging behavior with Auto-log QSOs on and Prompt before logging off; and Decoder with Decode depth on Deep and the passband reading F low 200, F high 2900.](../img/manual/settings-digital.webp)
+![The Transmit & Sequencing card: Transmit period on Tx 1st, Tx Watchdog 6 minutes, Disable TX after sending 73 on, Double-click arms TX on, and an empty Tune power box.](../img/manual/settings-digital.webp)
 
-*Four of the FT8 and FT4 section's five groups in Nexus 1.10.3. Each group continues to
-the right — Tune power finishes the first row, Best caller the second. The Tune
-timeout beside Tune power in this picture is now on the Radio tab. Every value
-shown is one station's.*
+*Transmit & Sequencing, the first of the FT8 and FT4 section's five cards, in Nexus 1.26.0-beta.7 at its defaults.*
 
 **Auto-CQ & Caller Selection**
 
@@ -1300,15 +1310,13 @@ All Decoder settings drive the *native* decoder. On a WSJT-X UDP source
 Units used to be the last field in this row; it is now on the Station tab under
 [Operator & Radio](#operator--radio).
 
-![The Station housekeeping row: Journey — track a weekly streak off, Beacon — announce presence (CQ) off, IR-HARQ — combine retransmissions on, and Clock check (NTP) on.](../img/manual/settings-station-housekeeping.webp)
+![Station Housekeeping: Journey off, Beacon off, IR-HARQ on and Clock check (NTP) on.](../img/manual/settings-station-housekeeping.webp)
 
-*Station housekeeping in Nexus 1.10.3, left half.*
+*The top of Station Housekeeping in Nexus 1.26.0-beta.7.*
 
-![Two fields: Station power (W) reading 1000, and Units set to "Automatic (from your system)".](../img/manual/settings-station-power-units.webp)
+![The foot of Station Housekeeping: an empty Station power (W) box, and the switch that logs it when an amplifier Nexus cannot read is inline, off.](../img/manual/settings-station-power-units.webp)
 
-*The same row's right half in Nexus 1.10.3, before Units moved to the Station
-tab. 1000 W is one station's figure, recorded so the Journey miles-per-watt
-maths is right — not a setting that changes the rig.*
+*The rest of the same card in Nexus 1.26.0-beta.7. Station power is recorded so the Journey miles-per-watt maths is right — it is not a setting that changes the rig. Units, which used to be here, is on the Station tab.*
 
 ### Quick-reply macros
 
@@ -1324,9 +1332,9 @@ The dial frequency used when a band/mode is selected. These are **overrides** of
 the stock WSJT-X working-frequency table — "leave the list empty to use stock
 everywhere. An override replaces the stock row for its band + mode."
 
-![The last rows of the read-only WSJT-X frequency table — 23cm FT8 1296.174000 down to 2m FT4 144.170000 — above a "Your overrides" heading reading "None — the stock table is in effect", with Add override and a greyed Reset to standard button.](../img/manual/settings-working-frequencies.webp)
+![The foot of Working Frequencies: the last rows of the read-only table, then Your overrides reading None — the stock table is in effect, with Add override and a greyed Reset to standard.](../img/manual/settings-working-frequencies.webp)
 
-*Working Frequencies in Nexus 1.10.3 with no overrides set, which is how it ships.*
+*Working Frequencies in Nexus 1.26.0-beta.7 with no overrides set, which is how it ships.*
 
 - **Standard table (read-only)** — the stock WSJT-X dial frequencies. A row with
   an active override shows your value, highlighted.
@@ -1399,10 +1407,9 @@ Beacons transmit your callsign, grid and power, so Call CQ and S&P are inactive
 on these tiers. Transmit still has to be armed as usual: **the schedule never
 keys a radio whose transmit you have not enabled.**
 
-![The Beacons — WSPR & FST4W group: Transmit % 0, Transmit power (dBm) 0, FST4W round robin slot 0 and Round robin slots 0.](../img/manual/settings-beacons.webp)
+![Beacons — WSPR & FST4W: Transmit % 0, Transmit power (dBm) 0, FST4W Round Robin slot 0 and Round Robin slots 0.](../img/manual/settings-beacons.webp)
 
-*Beacons in Nexus 1.10.3, at their defaults — Transmit % 0 is listen-only, and
-Transmit power 0 keeps the beacon silent until you enter your real power.*
+*Beacons in Nexus 1.26.0-beta.7, at their defaults — Transmit % 0 is listen-only, and Transmit power 0 keeps the beacon silent until you enter your real power.*
 
 #### FST4 (QSO) / FST4W (beacon)
 
@@ -1429,9 +1436,9 @@ that text is stale — both report `tx: true`.)
 Q65 transmits and receives, and **both stations must match**: a correspondent on
 a different period or submode will not decode you.
 
-![The Q65 — EME / VHF+ scatter group: T/R period set to "60 s — EME (most common)" and Submode (tone spacing) set to "A — narrowest, most sensitive".](../img/manual/settings-q65.webp)
+![Q65 — EME / VHF+ scatter: T/R period set to 60 s — EME (most common) and Submode set to A — narrowest, most sensitive.](../img/manual/settings-q65.webp)
 
-*Q65 in Nexus 1.10.3. Both boxes have to match the station you are working.*
+*Q65 in Nexus 1.26.0-beta.7. Both boxes have to match the station you are working.*
 
 ---
 
@@ -1517,10 +1524,9 @@ different cycle.
   repeats until you stop it, which is what the Stop button and the TX switch are
   for.
 
-![The RTTY group: "Start receiving when RTTY opens" switched on, Keying backend set to "AFSK — soundcard tones through the rig in LSB (default)", Baud rate "45.45 — the HF standard" and Shift "170 — the HF standard".](../img/manual/settings-rtty.webp)
+![The first column of the RTTY section: Start receiving when RTTY opens on, Macro keys set to 8 keys, the new-line switch on, and the Keying card on the AFSK backend with LSB.](../img/manual/settings-rtty.webp)
 
-*RTTY in Nexus 1.10.3, on the AFSK default. Baud and shift drive both the
-transmitter and the decoder, so they have to match the station you are copying.*
+*RTTY in Nexus 1.26.0-beta.7, on the AFSK default. The Signal card (baud, shift, tones) and the Auto call card stand beside this column; baud and shift drive both the transmitter and the decoder, so they have to match the station you are copying.*
 
 ### PSK
 
@@ -1561,10 +1567,9 @@ JTTY's F Tol is set on the JTTY screen and kept between sessions, as WSJT-X keep
 Its Rx frequency goes back to 1500 Hz each time JTTY is opened from another mode, as
 in WSJT-X.
 
-![The PSK group with a single control: "Start receiving when PSK opens", switched on.](../img/manual/settings-psk.webp)
+![The PSK section: Start receiving when PSK opens on, Macro keys set to 8 keys, and the JTTY card with Start receiving when JTTY opens on.](../img/manual/settings-psk.webp)
 
-*The whole of the PSK tab in Nexus 1.10.3 — one receive control. Transmitting is
-done from the PSK cockpit, not from here.*
+*PSK and JTTY in Nexus 1.26.0-beta.7. Transmitting is done from the PSK screen, not from here.*
 
 ---
 
@@ -1820,11 +1825,9 @@ picture, including the callsign ID after it.
 
 ### SSTV
 
-![The SSTV group: "Start receiving when SSTV opens" on, ISS SSTV auto-arm off, Transmit mode set to "Automatic — Scottie 1 on HF, PD-120 on 2 m (ARISS)", and an empty Transmit power percentage box.](../img/manual/settings-sstv.webp)
+![SSTV: a Receiving card with three switches, and a Transmitting card with Transmit mode on Automatic, an empty RF power box and Send my callsign after each picture off.](../img/manual/settings-sstv.webp)
 
-*SSTV in Nexus 1.10.3. A blank transmit power means Nexus leaves your power alone
-— an SSTV over is up to 290 seconds of continuous key-down, so most operators run
-it well below their SSB drive.*
+*SSTV in Nexus 1.26.0-beta.7. A blank RF power means Nexus leaves your power alone — an SSTV over is up to 290 seconds of continuous key-down, so most operators run it well below their SSB drive.*
 
 **Receiving**
 
@@ -1833,6 +1836,12 @@ it well below their SSB drive.*
   arming anything. Turn it off to arm by hand (the Arm button in the SSTV header)
   — worth doing if you keep SSTV open as a monitor on a shared rig. Stopping the
   receiver yourself is already remembered for the rest of the session.
+- **Tune to the band's SSTV frequency when SSTV opens** — off by default. On,
+  opening the SSTV screen tunes the radio to the SSTV calling frequency of the
+  band you are on, or to 14.230 on 20m from an HF band that has none. The dial
+  stays where it is when it is already on an SSTV frequency, while you transmit,
+  and on a VHF or UHF band that has none. Off, the screen leaves the dial alone,
+  and the band picker in its header tunes to any SSTV frequency.
 - **ISS SSTV auto-arm** — off by default. Tunes 145.800 FM and arms the decoder
   when the ISS is overhead while the SSTV or Satellites screen is open, and
   restores your dial at LOS. On any other screen it only tells you the ISS is up,
@@ -1850,6 +1859,11 @@ it well below their SSB drive.*
   image is sent at. Leave it blank and Nexus never touches your power. SSTV is up
   to 290 seconds of continuous key-down at full duty, so most operators run it
   well below their SSB power. Your Phone power cap still applies on top of this.
+- **Send my callsign after each picture** — off by default. Adds the FSK
+  callsign burst that other SSTV software reads and shows under the received
+  picture, the same one Nexus shows you under a picture you receive. It adds
+  about 1.2 seconds of key-down to every transmission (the hint's figure, for a
+  six-character callsign).
 
 Your callsign is burned into the top-left of every picture you transmit and there
 is no switch for it: an SSTV over is one long carrier of picture-only audio, so
@@ -1871,10 +1885,9 @@ APRS over the air through your radio, and the APRS-IS internet feed.
 These are the RF side, and none of them needs the internet feed below — most
 stations run APRS on the radio alone.
 
-![The APRS Over the air group: Channel (RF) set to "144.390 · N. America", Beacon symbol Car, Beacon comment reading "Nexus APRS", and Digipeater path "WIDE1-1, WIDE2-1".](../img/manual/settings-aprs-rf.webp)
+![APRS Over the air: Channel (RF) on Automatic — 144.390 from your grid, Beacon symbol Car, Beacon comment Nexus APRS and Digipeater path WIDE1-1, WIDE2-1.](../img/manual/settings-aprs-rf.webp)
 
-*The RF side of APRS in Nexus 1.10.3. Beacon SSID continues to the right. The
-channel is regional — Automatic picks it from your grid.*
+*The RF side of APRS in Nexus 1.26.0-beta.7. Beacon SSID comes after these. The channel is regional — Automatic picks it from your grid.*
 
 - **Channel (RF)** — the 2 m FM channel APRS runs on, which is regional.
   **Automatic** follows your grid square, so moving to another region lands you
@@ -1900,12 +1913,9 @@ channel is regional — Automatic picks it from your grid.*
 
 **APRS-IS (internet feed)**
 
-![The APRS-IS group: the APRS-IS feed switched on, Server rotate.aprs2.net, Port 14580, Radius 150 km, Messages off, Keep stations for 60 minutes, and Receive-only iGate on.](../img/manual/settings-aprs-internet.webp)
+![APRS-IS (internet feed): the APRS-IS feed switch off, Server rotate.aprs2.net, Port 14580 and Radius 150 km.](../img/manual/settings-aprs-internet.webp)
 
-*The internet feed in Nexus 1.10.3. Watched calls, Weather stations and
-Objects & items continue to the right. This side uses no radio and never
-transmits — the iGate below it is the one control that puts RF you heard onto
-the internet.*
+*The internet feed in Nexus 1.26.0-beta.7, switched off. Watched calls, Weather stations, Objects & items, Messages and the iGate come after these. This side uses no radio and never transmits — the iGate is the one control that puts RF you heard onto the internet.*
 
 - **APRS-IS feed** — "Plot stations the internet reports alongside the ones your
   own antenna hears — each one tagged so you can always tell which is which. Runs
@@ -1953,10 +1963,9 @@ rather than waiting for the spot board to refresh. A loud tone plays whether or
 not Nexus is the window you are looking at, and a banner offers one-click Work.
 Each station alerts once per band and mode.
 
-![The Pounce — new-one alert group: a paragraph of explanation above an "Alert me for" dropdown set to "New DXCC entity only".](../img/manual/settings-pounce.webp)
+![Pounce — new-one alert: a paragraph of explanation above Alert me for, set to Off (default).](../img/manual/settings-pounce.webp)
 
-*Pounce in Nexus 1.10.3. How rare "rare" should be depends on your own totals —
-start narrow.*
+*Pounce in Nexus 1.26.0-beta.7. How rare "rare" should be depends on your own totals — start narrow.*
 
 - **Alert me for** — Off (default) / New DXCC entity only / New entity or CQ zone
   / New entity, zone, or US state.
@@ -1968,11 +1977,11 @@ a new one is genuinely an event.
 
 ### Alerts
 
-![The Alerts row: My call on, Confirmation opportunities on, CQ calls off, and New DXCC set to All bands, above a Watch list with a Call / prefix picker, an entry box and an Add button.](../img/manual/settings-alerts.webp)
+![The top of Alerts: Pop-up notifications on, Keep pop-ups up for at least, Pop-up corner, My call on and Confirmation opportunities on.](../img/manual/settings-alerts.webp)
 
-*Alerts in Nexus 1.10.3. New grid and Rare grid continue to the right.*
+*The first Alerts controls in Nexus 1.26.0-beta.7. The need chips, CQ calls, the DXCC and grid alerts, the continents and the watch list come after them.*
 
-- **Pop-up notifications** — the messages in the bottom-right corner, on unless you turn them
+- **Pop-up notifications** — the messages in the corner of the window, on unless you turn them
   off. Off, the confirmations (Logged QSO, Saved, a QSY) and the alerts (a new DXCC, a station
   calling you, a band opening, space weather, a DXpedition you chase coming on) stop popping up.
   Their sounds are unchanged. Errors, notices about transmitting, the radio or the log, and any
@@ -1981,8 +1990,14 @@ a new one is genuinely an event.
   60 seconds. Most pop-ups go after 4 seconds and errors after 12. The choice only makes a pop-up
   stay longer, so pick a longer time if you look away and miss them. A pop-up that stays until
   you close it still does.
+- **Pop-up corner** — Bottom right (where they have always been), Bottom left,
+  Top right or Top left. The pop-ups keep clear of the transmit controls, and
+  use the room higher up when the bottom has none.
 - **My call** — "Beep + flash when someone directs a call at you."
 - **CQ calls** — "Alert on any decoded CQ. Off by default — CQs are constant."
+- **New POTA activation** — off by default. Beeps and shows a pop-up naming the
+  park when a park is freshly spotted on the air (the map's Parks on the air
+  layer). The pop-up follows **Pop-up notifications**.
 - **Show WPX prefix needs** — adds a WPX chip to a Needed-board station that would be a new
   CQ WPX prefix on that band and mode (CW, phone or digital). Off by default: almost every
   station is a new prefix, so with it on most rows carry the chip. A chip only: no sound, no
@@ -2014,6 +2029,12 @@ switch says, and picking one changes only that one. Set **New grid** to VHF+ and
 an HF FT8 roster stops showing GRID chips and the Needed boards stop listing HF
 grids. The board's own **New grid** chip filters within that; it never brings
 HF grids back.
+- **Alert only about these continents** — leave every box clear to be alerted
+  about the whole world, which is the default. Tick one or more and the new-one,
+  new-grid and CQ alerts are kept to those continents. **Add a country** adds
+  single countries on top, so you can follow all of Europe plus Japan; the names
+  are the DXCC list's own, so Germany appears as Fed. Rep. of Germany. Someone
+  calling you, and anything on your watch list, always alerts wherever they are.
 - **Watch list** — the calls you want flagged wherever they turn up. Each entry can
   carry a note of your own, such as why it is there and when it can come off
   (`Samoa DXp 9/27-10/3`): type it when you add the entry, or later in the field
@@ -2184,11 +2205,9 @@ A status grid of every connector, and a **Test** button on QRZ Logbook that
 round-trips the API without logging anything. Below it, a session **Connection
 log**: "every save, sync, push, and failure lands here."
 
-![The Connections grid: nine connector rows, each with a coloured dot and a state — LoTW "stored — not verified yet", QRZ Logbook and ClubLog and World Radio League "working" with an upload date, the rest "no credential" or "lookup only". Below it a Connection log of timestamped lines.](../img/manual/settings-connections.webp)
+![Connections: ten services, each with a dot, the account in use and a state, above the Connection log.](../img/manual/settings-connections.webp)
 
-*Connector health in Nexus 1.10.3. The dots are one station's; read the shape,
-not the values — amber against LoTW here means a stored credential nothing has
-been pushed through yet, which is not a fault.*
+*Connector health in Nexus 1.26.0-beta.7, with made-up states: read the shape, not the values. Green is a service that answered; grey is one with no credential, or with its upload switched off. At this window size the column cuts the state words short.*
 
 The dot reports the **last time Nexus actually talked to the service**, not
 whether a password is on file. That distinction is the point: a revoked ClubLog
@@ -2216,10 +2235,9 @@ carry no upload history at all.
 
 **Local APIs & Loggers**
 
-![The Local APIs & loggers row: WSJT-X UDP API on with UDP address 127.0.0.1:2237, and Ham Radio Deluxe logging off with HRD UDP address 127.0.0.1:2333.](../img/manual/settings-local-apis.webp)
+![The top of Local APIs & Loggers: WSJT-X UDP API off with UDP Address 127.0.0.1:2237, Accept requests from other computers off, and Ham Radio Deluxe logging off with HRD UDP Address 127.0.0.1:2333.](../img/manual/settings-local-apis.webp)
 
-*The loopback feeds in Nexus 1.10.3, at their defaults. Companion UDP address and
-the decode-log switches continue to the right.*
+*The loopback feeds in Nexus 1.26.0-beta.7, at their defaults. Companion UDP address, the decode log, the diagnostic logs and the WAV switches come after them.*
 
 - **WSJT-X UDP API** + **UDP Address** — "for JTAlert / GridTracker / loggers"
   (default `127.0.0.1:2237`).
@@ -2251,11 +2269,9 @@ the decode-log switches continue to the right.*
 
 **Spot Sources**
 
-![The Spot sources group: PSK Reporter on, DX Cluster / RBN spots on, and a Phone/SSB cluster nodes list holding three nodes, each with a remove button, above an "Add a known node…" picker and a "+ Custom" button.](../img/manual/settings-spot-sources.webp)
+![Spot Sources: PSK Reporter on, DX Cluster / RBN spots on, Phone/SSB cluster nodes on Pick working nodes automatically (recommended), and an empty Cluster login SSID.](../img/manual/settings-spot-sources.webp)
 
-*Spot sources in Nexus 1.10.3, before cluster nodes were chosen automatically. On
-your own list, which nodes you list is a matter of coverage, not correctness —
-Nexus connects to all of them and merges what they report.*
+*Spot sources in Nexus 1.26.0-beta.7, with the cluster nodes picked automatically. On **Use my list**, which nodes you list is a matter of coverage, not correctness.*
 
 - **PSK Reporter** — "upload spots to the global map." While a contest whose rules
   allow spotting only over amateur RF is running (Winter Field Day 2027), no reports
@@ -2317,9 +2333,9 @@ Nexus connects to all of them and merges what they report.*
 Pushes each logged QSO into DXKeeper over its TCP Network Service. Enable it in
 DXKeeper under *Configuration ▸ Defaults ▸ Network Service* first.
 
-![The DXKeeper group: an empty DXKeeper host box showing the placeholder "127.0.0.1 (empty = off)", DXLab base port 52000, and "Let DXKeeper do the uploads" switched off.](../img/manual/settings-dxkeeper.webp)
+![DXKeeper (DXLab Suite): an empty DXKeeper host box showing empty = off, DXLab Base Port 52000, and Let DXKeeper do the uploads off.](../img/manual/settings-dxkeeper.webp)
 
-*DXKeeper in Nexus 1.10.3, disabled — a blank host is off.*
+*DXKeeper in Nexus 1.26.0-beta.7, disabled — a blank host is off.*
 
 - **DXKeeper host** — "Usually 127.0.0.1 — same PC. Leave blank to disable."
 - **DXLab Base Port** — the *Base Port* from DXKeeper's Network Service panel
@@ -2354,10 +2370,9 @@ state or province; the grid). A QSO party, Sweepstakes or CQ WW CW/SSB contact
 reaches N3FJP without its exchange: N3FJP does not publish which boxes those
 programs use. Run N3FJP on the master computer and point Nexus at its IP and port.
 
-![The N3FJP group: an empty N3FJP host box showing the placeholder "192.168.1.10 (empty = off)", N3FJP port 1100, "Use ENTER for Field Day scoring" on, and "Report my band to N3FJP" off.](../img/manual/settings-n3fjp.webp)
+![N3FJP Integration: an empty N3FJP host box showing empty = off, N3FJP port 1100, Use ENTER for contest scoring on, and Report my band to N3FJP off.](../img/manual/settings-n3fjp.webp)
 
-*N3FJP in Nexus 1.10.3, disabled — a blank host is off. Forward every QSO and the
-Test N3FJP button continue to the right.*
+*N3FJP in Nexus 1.26.0-beta.7, disabled — a blank host is off. Forward every QSO and Connection test come after these.*
 
 - **N3FJP host** — IP or hostname of the master log computer. Blank = off.
 - **N3FJP port** — N3FJP's API TCP port (default 1100).
@@ -2442,10 +2457,9 @@ whether or not something is stored. **Set** saves one, **Forget** removes it.
   accept eQSL) — a separate tier."
 - **Auto-upload QSOs to eQSL** — upload each logged QSO as you log it.
 
-![The LoTW group — username, an empty password box, a Download confirmations button and a Station Location reading KD9TAW — above the eQSL group with empty username, QTH nickname and password boxes.](../img/manual/settings-confirmations-lotw.webp)
+![The top of the LoTW card: LoTW username, LoTW password with Set and Forget, two greyed download buttons under LoTW confirmations, and LoTW Station Location.](../img/manual/settings-confirmations-lotw.webp)
 
-*LoTW and eQSL in Nexus 1.10.3. The empty eQSL boxes are what an unconfigured
-service looks like.*
+*The top of the LoTW card in Nexus 1.26.0-beta.7, with nothing filled in. eQSL has a card of its own under it.*
 
 **QRZ**
 
@@ -2475,11 +2489,9 @@ service looks like.*
   ClubLog auto-revokes published keys)."
 - **Auto-upload QSOs to ClubLog** — push each logged QSO in real time.
 
-![Three groups stacked: QRZ with a username, empty password and Logbook API key boxes and Auto-upload switched on; HamQTH with empty username and password; and ClubLog with an email, a callsign, an empty app-password and an empty application API key.](../img/manual/settings-confirmations-qrz.webp)
+![The QRZ card: QRZ Logbook API key with Set and Forget, Auto-upload QSOs to QRZ off, Pull confirmations automatically off, and a Sync from QRZ now button.](../img/manual/settings-confirmations-qrz.webp)
 
-*QRZ, HamQTH and ClubLog in Nexus 1.10.3. QRZ takes two separate credentials —
-the login that powers callbook lookups, and a Logbook API key that only uploads.
-The login and HamQTH have since moved to [Logbook ▸ Callbook lookups](#callbook-lookups).*
+*The QRZ card in Nexus 1.26.0-beta.7. This key uploads and syncs your QRZ logbook. The QRZ login that powers callbook lookups, and HamQTH, are under [Logbook ▸ Callbook lookups](#callbook-lookups).*
 
 **HRDLog**
 
@@ -2538,10 +2550,9 @@ it. What Nexus does next depends on what WRL said:
 Contacts waiting to go out survive with the switch off, up to the most recent
 256, so turning auto-upload on later still sends this session's recent work.
 
-![The World Radio League group: an API key box showing the placeholder "wrl_live_…" with Set and Forget buttons, an "Auto-upload each QSO" switch turned on, and an "Already have a log?" heading above an "Export ADIF for WRL" button.](../img/manual/settings-confirmations-wrl.webp)
+![The World Radio League card: an API key box showing wrl_live_… with Set and Forget, Auto-upload each QSO off, and an Export ADIF for WRL button under Already have a log?](../img/manual/settings-confirmations-wrl.webp)
 
-*The World Radio League connector in Nexus 1.10.3. The key box shows its
-placeholder — a stored key is never displayed back.*
+*The World Radio League card in Nexus 1.26.0-beta.7. The key box shows its placeholder — a stored key is never displayed back.*
 
 **RepeaterBook**
 
@@ -2572,10 +2583,9 @@ HTTP.
 - **Auto-forward QSOs** — push every logged QSO to the instance above as it's
   logged.
 
-![The RepeaterBook group with an empty API token box, above the Cloudlog / Wavelog group: a Base URL showing the placeholder https://log.example.com, Station profile id 1, and an empty API key.](../img/manual/settings-confirmations-cloudlog.webp)
+![The RepeaterBook card with an empty API token box, above the Cloudlog / Wavelog card: Base URL, Station profile id with Find my station locations, API key and Auto-forward QSOs off.](../img/manual/settings-confirmations-cloudlog.webp)
 
-*RepeaterBook and Cloudlog / Wavelog in Nexus 1.10.3, both unconfigured. A blank
-Cloudlog base URL is off.*
+*RepeaterBook and Cloudlog / Wavelog in Nexus 1.26.0-beta.7, both unconfigured. A blank Cloudlog base URL is off.*
 
 ---
 
@@ -2760,11 +2770,9 @@ What your Cabrillo log declares about the entry, and the switch that keeps the
   operators), the Contest screen names each one before you export, with a button to
   this section. Nothing is ever filled in for you.
 
-![The Contest Category group: Unassisted entry switched off, an ASSISTED badge on a line reading that the AI CW decoder, DX cluster / RBN and PSK Reporter needs are supplying callsign identification since 23:18Z, and below it an Assistance record of eight timestamped rows.](../img/manual/settings-contest-category.webp)
+![Unassisted entry, switched off, and under it an ASSISTED badge naming the sources that are supplying callsigns.](../img/manual/settings-contest-category.webp)
 
-*The Unassisted switch and its record in Nexus 1.10.3, when they were a group of
-their own called Contest Category. The badge states what you are entitled to
-claim right now; the record underneath is the evidence, kept across restarts.*
+*The Unassisted entry switch in Nexus 1.26.0-beta.7, inside Your entry. The badge states what you are entitled to claim right now.*
 
 ### Super Check Partial and call history
 
@@ -2900,9 +2908,9 @@ narrow.
 Nothing here is a second copy: change one of them anywhere and it changes
 everywhere.
 
-![The Who's who at this event group: Callsign on the air reading KD9TAW, Position name reading "Comms Trailer", and an empty Operator at the key box showing the placeholder "blank = the callsign above".](../img/manual/settings-whos-who.webp)
+![Who's who at this event: Callsign on the air reading KD9TAW, an empty Position name, and Operator at the key showing blank = the callsign above.](../img/manual/settings-whos-who.webp)
 
-*Who's who in Nexus 1.10.3 — three fields answering three different questions.*
+*Who's who in Nexus 1.26.0-beta.7 — three fields answering three different questions.*
 
 ### Field Day Club Sync
 
@@ -2946,10 +2954,9 @@ computer in, on Private and Public networks, and they stay until you press
 **Remove Nexus's firewall rules**. Turn hosting and the scoreboard off when you
 are not at a club site.
 
-![The Field Day Club Sync group: "Host a club event" switched off, Event name reading "N9WH Field Day 2026", Host port 42073, an empty "Join event at" box showing a host:port placeholder, a "Find club events" button, and Spectator scoreboard switched off.](../img/manual/settings-field-day-club-sync.webp)
+![Field Day Club Sync: Host a club event off, an empty Event name, Host port 42073, an empty Join event at box, a Find club events button and Spectator scoreboard off.](../img/manual/settings-field-day-club-sync.webp)
 
-*Field Day Club Sync in Nexus 1.10.3, with hosting off. One position at the site
-turns Host on; every other position joins it.*
+*Field Day Club Sync in Nexus 1.26.0-beta.7, with hosting off. One position at the site turns Host on; every other position joins it.*
 
 Full walkthrough: [Contesting & POTA/SOTA](contesting-pota.md).
 
@@ -2988,6 +2995,10 @@ UI-only preferences (applied live, not via Save) and the section toggles.
 - **Language** — the language Nexus writes in. Frequencies, signal reports,
   callsigns, grid squares, and band and mode names are never translated or
   reformatted: a dial reads the same in every language.
+- **Date format** — Automatic, ISO (YYYY-MM-DD), DD-MM-YYYY or MM-DD-YYYY. How
+  dates read everywhere in the app: the log, lists, status lines. Automatic
+  keeps every screen as it is. It is display only: your log, ADIF files and
+  exports keep their own format.
 - **UI scale** — **Auto (fit)** scales the whole interface to the window so
   nothing is cut off, with **Max scale** cap chips so auto never overshoots on a
   big monitor. A cap this window can't reach is disabled and its tooltip says
@@ -3010,13 +3021,17 @@ UI-only preferences (applied live, not via Save) and the section toggles.
 - **Local time beside UTC** — Off or On. On adds a second clock to the top bar
   showing this computer's local time, next to the UTC clock. It is remembered per
   computer. Logs, spots and FT slots always use UTC.
+- **TX meters** — Bars or Needle. How the TX meters show power, ALC and SWR, on
+  every screen that has them. Needle draws an analog meter with a peak mark that
+  holds the highest reading for a second; between overs it shows the last over's
+  peak.
 - **Pane sizes** — **Reset pane sizes** restores the default pane widths. Pane
   layout itself is set in the cockpits: drag the dividers between panes to resize
   (double-click a divider to reset), and use the ⊞ menu to show or hide panes.
 
-![The Workspace row: Language set to English, Theme with Dark selected of Light and Dark, UI scale on Auto (fit) with max-scale chips from 100% to 175% and 125% lit, and Density set to Comfortable.](../img/manual/settings-workspace.webp)
+![The top of Workspace: Layout on Full, Look on Shack, Language English and Date format Automatic.](../img/manual/settings-workspace.webp)
 
-*Workspace in Nexus 1.10.3. Reset pane sizes sits to the right of Density.*
+*The first Workspace controls in Nexus 1.26.0-beta.7. UI scale, Text size, Scale digits size, Density, Local time beside UTC, TX meters and Pane sizes come after them.*
 
 ### Theme
 
@@ -3169,9 +3184,9 @@ answers GET and HEAD only. The page also loads no script, font or image from the
 internet, so it renders fully on a shack network with no route out — which is
 where a wall display usually lives.
 
-![The Conditions on a TV settings block: a "Serve Conditions on this network" switch turned on, with the hints "Serves the full Conditions view — the map with every layer, the panes, live openings — read-only, to any browser on your network: a shack TV, a tablet, a phone. Nothing can be changed from it." and "While this is on, anyone on your network can see your callsign, grid square and the propagation picture — including the callsigns of stations heard and spotted. Your log, your needs board and the frequency you are on are never sent."](../img/manual/settings-connect-tv.webp)
+![Conditions on a TV: the Serve Conditions on this network switch, off, above its two notes.](../img/manual/settings-connect-tv.webp)
 
-*Conditions on a TV in Settings ▸ Appearance, Nexus 1.10.3, switched on.*
+*Conditions on a TV in Settings ▸ Appearance, Nexus 1.26.0-beta.7, switched off.*
 
 ⚠️ **This puts your station on every network this computer is on, so read what
 it exposes.** The page
@@ -3219,17 +3234,13 @@ Speech and sound cues for operating by ear. The keyboard and screen-reader label
 throughout Nexus are **always on** — these settings only control what comes out
 of the speakers.
 
-![The Accessibility & eyes-free group: "Announce decodes (screen reader)" set to Needed, with TX / RX earcon and Decode-batch tick both switched off.](../img/manual/settings-accessibility.webp)
+![Accessibility & eyes-free, under the Conditions on a TV card: Announce decodes (screen reader) set to Needed, and TX / RX earcon, Decode-batch tick, CW turn sound and Log prompt sound all off.](../img/manual/settings-accessibility.webp)
 
-*Accessibility in Nexus 1.10.3. A screenshot cannot show what these do — each cue
-is described below.*
+*Accessibility in Nexus 1.26.0-beta.7. A screenshot cannot show what these do — each cue is described below.*
 
-![The Settings tab strip with the CW tab outlined by the keyboard focus ring while the Station tab stays selected.](../img/manual/settings-keyboard-focus.webp)
+![The Settings tab list with the keyboard focus ring round the CW tab, and the CW tab's first card beside it.](../img/manual/settings-keyboard-focus.webp)
 
-*Keyboard focus in Nexus 1.10.3. Tab and Shift-Tab move the ring, and the outlined tab is where
-the keyboard is — separate from the coloured one, which is still the tab being shown. Every
-interactive control in Nexus carries the same ring. The speech and earcon settings above cannot
-be photographed, and were not exercised for this capture.*
+*Keyboard focus in Nexus 1.26.0-beta.7. Tab reaches the tab list and the arrow keys move along it, opening each tab as the ring lands on it. Every interactive control in Nexus carries the same ring. The speech and earcon settings above cannot be photographed, and were not exercised for this capture.*
 
 - **Announce decodes (screen reader)** — Off / Needed only (calling you / new /
   watched) / All (adds a per-cycle CQ summary). Silent without a reader running.
@@ -3261,12 +3272,9 @@ data folder and Backup & reset were under Config, which merged into this one.
 
 Turn sections on and off, and pick a goal profile.
 
-![The Features group: six profile chips — Just getting started, DX chasing & awards, Contesting, POTA / SOTA, 6m / VHF & openings, Everything (expert) — with a seventh, Custom, selected. Below, a "Core — always on" row listing Operate, Logbook, Settings and Now bar with no switches, and an Operate row with CW, Phone, RTTY and PSK each switched on.](../img/manual/settings-features.webp)
+![Features: the Profile chips with Custom selected, above the Core — always on card listing Operate, Logbook, Settings, Now Bar, Conditions and Needed.](../img/manual/settings-features.webp)
 
-*Features in Nexus 1.10.3. **Custom** is what the chip row shows once you have
-changed any individual switch — it is not a seventh profile you pick, it is the
-panel saying you are no longer on one. The core row has no switches because those
-sections cannot be turned off.*
+*Features in Nexus 1.26.0-beta.7. **Custom** is what the chip row shows once you have changed any individual switch — it is not a seventh profile you pick, it is the panel saying you are no longer on one. The core card has no switches because those sections cannot be turned off.*
 
 - **Profile** — a goal (getting started, DX/awards, contesting, POTA/SOTA,
   6m/VHF, or **Everything (expert)**, which turns the whole console on) sets
@@ -3446,9 +3454,9 @@ folder** first.
 
 ### Backup & reset
 
-![The Backup & reset group: an explanation, "Back up" and "Restore…" links, a note that the file holds no passwords or API keys, and a red "Reset all settings…" link under a Start over heading.](../img/manual/settings-backup-reset.webp)
+![Backup & reset: Back up, Save as… and Restore… links under Back up your setup, and a red Reset all settings… link under Start over.](../img/manual/settings-backup-reset.webp)
 
-*Backup & reset in Nexus 1.10.3.*
+*Backup & reset in Nexus 1.26.0-beta.7.*
 
 - **Back up** — writes your radios, operating preferences, memory channels,
   watchlist and chase sets to a single `.json`. For a new computer, or before a
