@@ -2763,6 +2763,35 @@ pub(crate) mod tests {
         assert!(o.score_request(1081).is_some());
     }
 
+    /// A station whose decode is recent now but too old by the 20 s mark cannot wait for the
+    /// mark, and must not go now either: never two requests inside 20 s.
+    #[test]
+    fn an_early_request_whose_decode_ages_out_before_the_mark_never_goes_inside_the_gap() {
+        // The last request, at 1000, was on FT4, so it did not name DL1AAA on FT8.
+        let set_up = |decoded_at: u64| {
+            let mut o = osn(true, true);
+            o.configure(Context {
+                mode: "FT4".into(),
+                ..ctx(true, true)
+            });
+            o.on_decoded(1000, "CQ K1ABC FN42", -10, "20m", "FT4");
+            o.on_decoded(decoded_at, "CQ DL1AAA JO62", -7, "20m", "FT8");
+            o.score_request(1000).unwrap();
+            o.score_done(1000, ok(REPLY));
+            select(&mut o, "DL1AAA");
+            o
+        };
+        // Decoded at 715: 295 s old at 1010, 305 s old at the 1020 mark.
+        let mut o = set_up(715);
+        for now in 1010..1060 {
+            assert_eq!(o.score_request(now), None, "{now}");
+        }
+        // CONTROL: decoded at 725, still recent at the mark, it waits and goes then.
+        let mut o = set_up(725);
+        assert_eq!(o.score_request(1010), None);
+        assert!(names(&mut o, 1020, "DL1AAA"));
+    }
+
     /// A call that changes or ends before the 20 s mark: the waiting request is for the station
     /// selected then, or none; never for one no longer selected.
     #[test]
