@@ -1157,7 +1157,7 @@ pub(crate) mod tests {
         let json = serde_json::to_value(&s).unwrap();
         assert_eq!(
             json["osn"],
-            serde_json::json!({"takePart": false, "showScores": false})
+            serde_json::json!({"takePart": false, "showScores": false, "consented": false})
         );
     }
 
@@ -1196,6 +1196,7 @@ pub(crate) mod tests {
         s.osn = crate::settings::OsnSettings {
             take_part: true,
             show_scores: true,
+            consented: true,
         };
         f(&mut s);
         s.osn_switches(contest_session)
@@ -1236,6 +1237,12 @@ pub(crate) mod tests {
         assert_eq!(effective(|s| s.mycall = "NOCALL".into(), false), off);
         assert_eq!(effective(|s| s.mygrid = "EN5".into(), false), off);
         assert_eq!(effective(|s| s.mygrid = "5N52".into(), false), off);
+        // Both on in the file, but never turned on from a screen that shows what is sent.
+        assert_eq!(
+            effective(|s| s.osn.consented = false, false),
+            off,
+            "no consent"
+        );
         assert_eq!(
             effective(|s| s.osn.show_scores = false, false),
             Switches {

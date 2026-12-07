@@ -1725,6 +1725,24 @@ button.nb-chip:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* What taking part sends (shell/OsnStep.tsx OsnConsentPoints), on the welcome's step and in Settings ▸
+   Open Spotting Network: a heading and seven plain points, always open, the whole width of its section. */
+.osn-consent {
+  grid-column: 1 / -1;
+  margin-top: var(--space-2);
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+.osn-consent p.osn-consent-h {
+  margin: 0;
+}
+.osn-consent ul {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.2em;
+}
+.osn-consent li + li {
+  margin-top: var(--space-1);
+}
 /* Settings ▸ Open Spotting Network: the outbox, the file as it is, in a box of its own that scrolls. */
 .osn-details > summary {
   cursor: pointer;

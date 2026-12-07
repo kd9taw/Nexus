@@ -37,8 +37,8 @@ export interface WelcomeHere {
   osn?: {
     /** Both settings on: called only for a Continue with the box ticked. */
     onJoin: () => void
-    /** Something of the first run is on screen (the setup wizard, its guide or walk-through): the
-     *  step waits for it to close. */
+    /** Something of the first run is on screen (the setup wizard, its guide or walk-through), or
+     *  Settings is open (Finish may open it): the step waits for it to close. */
     held: boolean
   }
 }

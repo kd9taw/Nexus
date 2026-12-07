@@ -713,6 +713,89 @@ mod tests {
         assert!(!d.join(tempo_app::osn_outbox::FILE_NAME).exists());
     }
 
+    /// ⛔ NOTHING LEAVES BEFORE A CONSENT SCREEN WAS ANSWERED. A station whose file has both switches
+    /// on (an import, a profile, a file written by hand) but that never turned the network on from a
+    /// screen that shows what is sent makes no score request and posts no station description, from
+    /// the engine's own context to the wire; with both switches off it makes none either. CONTROL:
+    /// the same station, consent given, is asked about and described.
+    #[test]
+    fn no_request_leaves_before_the_consent_screen_or_with_both_off_and_an_earlier_yes_counts() {
+        let settings = |take_part: bool, show_scores: bool, consented: bool| {
+            let mut s = tempo_app::settings::Settings {
+                mycall: "Q0TEST".into(),
+                mygrid: "EN52".into(),
+                band: "20m".into(),
+                station_power_w: Some(100.0),
+                ..Default::default()
+            };
+            s.osn = tempo_app::settings::OsnSettings {
+                take_part,
+                show_scores,
+                consented,
+            };
+            s
+        };
+        let requests = |s: tempo_app::settings::Settings| {
+            let eng = Engine::with_settings(s);
+            let (url, seen) = server(vec![(200, SCORES), (204, "")]);
+            let osn = Mutex::new(Osn::new("9.9.9"));
+            lock(&osn).configure(context(&eng));
+            lock(&osn).on_decoded(1000, "CQ K1ABC FN42", -10, "20m", "FT8");
+            score_pass(&osn, &Http::new(), &url, || 1000);
+            station_pass(&osn, &Http::new(), &url, || 1000);
+            let lines: Vec<String> = seen
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|r| r.line.clone())
+                .collect();
+            lines
+        };
+        assert_eq!(
+            requests(settings(true, true, false)),
+            Vec::<String>::new(),
+            "no consent"
+        );
+        assert_eq!(
+            requests(settings(false, false, true)),
+            Vec::<String>::new(),
+            "both off"
+        );
+        assert_eq!(
+            requests(settings(true, true, true)),
+            ["POST /v0/score HTTP/1.1", "POST /v0/station HTTP/1.1"],
+            "CONTROL: consent given"
+        );
+        // An earlier yes counts (an operator ruling): a settings file from before the consent
+        // screen, its switches on, loads consented and keeps sending with no new step; the same
+        // file with both off loads with nothing to send.
+        let dir =
+            std::env::temp_dir().join(format!("tempo_osn_earlier_yes_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let from_before = |on: bool| {
+            let mut v = serde_json::to_value(settings(on, on, false)).unwrap();
+            assert!(v["osn"]
+                .as_object_mut()
+                .unwrap()
+                .remove("consented")
+                .is_some());
+            std::fs::write(&path, v.to_string()).unwrap();
+            tempo_app::settings::Settings::load(&path)
+        };
+        assert_eq!(
+            requests(from_before(true)),
+            ["POST /v0/score HTTP/1.1", "POST /v0/station HTTP/1.1"],
+            "a station whose switches were on before this version"
+        );
+        assert_eq!(
+            requests(from_before(false)),
+            Vec::<String>::new(),
+            "the same file with both off"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The Settings section's preview is the body the worker posts, byte for byte: both are built
     /// from the same Settings by the same function, and the stand-in sees exactly that.
     #[test]

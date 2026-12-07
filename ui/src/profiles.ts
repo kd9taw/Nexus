@@ -104,6 +104,13 @@ const NEVER_IMPORT: readonly string[] = [
   'dxkeeperUploads',
   'n3fjpUpload',
   'n1mmUpload',
+  // The OPEN SPOTTING NETWORK, the whole table, consent included (the same family: profiles never
+  // touch what is sent off this station). Nothing is sent until the operator turns it on from the
+  // first-run step or Settings, whatever a saved profile says. Left importable, a profile saved
+  // before the consent screen (switches on, no `consented`) left both switches showing on with
+  // nothing sent and no screen to answer; one saved with sending on turned it back on without
+  // either screen.
+  'osn',
   // DXKeeper's push has no switch of its own: an empty host is off, so its host is its on/off and
   // stays too. A profile saved before DXKeeper was set up blanked it and the push stopped with no
   // error; one saved with it set started the push again after the operator had cleared it. The

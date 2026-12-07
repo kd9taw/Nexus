@@ -1456,6 +1456,54 @@ fn a_save_from_afar_keeps_the_shacks_amp_tx_delay() {
     );
 }
 
+/// ⛔ THE OPEN SPOTTING NETWORK IS SET AT THE SHACK ONLY. Taking part is the operator's consent to
+/// what the shack sends, given at the shack: a save from a computer driving the station keeps both
+/// switches as the shack has them, whichever way it asks, each alone and both, and the read from
+/// afar says they are set at the station. CONTROL: the shack's own form takes them, and the rest of
+/// a save from afar is taken.
+#[test]
+fn a_save_from_afar_keeps_the_shacks_osn_switches() {
+    use tempo_app::settings::OsnSettings;
+    let afar = Afar {
+        stand_down: 3,
+        starts_voided: 0,
+    };
+    let all = [(false, false), (true, false), (false, true), (true, true)];
+    for (shack_take, shack_show) in all {
+        let shack = tempo_app::settings::Settings {
+            osn: OsnSettings {
+                take_part: shack_take,
+                show_scores: shack_show,
+                consented: shack_take,
+            },
+            ..Default::default()
+        };
+        for (take_part, show_scores) in all {
+            let asked = OsnSettings {
+                take_part,
+                show_scores,
+                consented: !shack_take,
+            };
+            let mut save = shack.clone();
+            save.osn = asked;
+            save.cw_wpm = 31;
+            keep_the_shacks_settings(&shack, &mut save, Some(&afar));
+            assert_eq!(save.osn, shack.osn, "from afar, asked {asked:?}");
+            assert_eq!(save.cw_wpm, 31, "CONTROL: the rest of the save");
+            let mut save = shack.clone();
+            save.osn = asked;
+            keep_the_shacks_settings(&shack, &mut save, None);
+            assert_eq!(save.osn, asked, "CONTROL: the shack's own form");
+        }
+    }
+    let flagged =
+        station_only_settings(Some(&afar), &tempo_app::settings::Settings::default()).unwrap();
+    assert!(
+        flagged.contains(&"osn"),
+        "the switches are not shown as set at the station"
+    );
+}
+
 /// ⛔ THE SHACK COMPUTER'S MICROPHONE IS SET AT THE SHACK ONLY. A save from a computer driving the
 /// station (the whole save, and one radio's edit) cannot turn on Phone's PTT sending the shack's
 /// microphone, pick which, or raise its gain: those are the radio's transmit audio, and the
@@ -4528,11 +4576,17 @@ fn what_a_save_from_afar_keeps_of(
                     .chain(others)
                     .collect()
             }
-            // A map of names gains one; a list, or a table of fixed fields, goes untried.
+            // A map of names gains one; a table of fixed fields has each switch it holds turned
+            // over alone; a list, or a table with no switch, goes untried.
             Value::Object(o) => {
                 let mut more = o.clone();
                 more.insert("probe".into(), json!("probe"));
-                vec![Value::Object(more)]
+                let flipped = o.iter().filter_map(|(field, v)| {
+                    let mut one = o.clone();
+                    one.insert(field.clone(), json!(!v.as_bool()?));
+                    Some(Value::Object(one))
+                });
+                [Value::Object(more)].into_iter().chain(flipped).collect()
             }
             Value::Array(_) => Vec::new(),
         };

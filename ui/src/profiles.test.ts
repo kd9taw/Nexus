@@ -257,6 +257,32 @@ describe('mergeProfile — the logbook upload switches never import', () => {
   })
 })
 
+// The Open Spotting Network is the same family: what is sent off this station, and whether the
+// operator agreed to it, is not part of a station. Left importable, a profile saved before the
+// consent screen (switches on, no `consented`) left both switches showing on with nothing sent and
+// no screen to answer; one saved with sending on turned it back on without either screen.
+describe('mergeProfile — the Open Spotting Network settings never import', () => {
+  const states = [
+    { takePart: true, showScores: true, consented: true },
+    { takePart: true, showScores: true, consented: false },
+    { takePart: true, showScores: true },
+    { takePart: false, showScores: false, consented: false },
+    { takePart: false, showScores: true, consented: true },
+  ]
+
+  it('leaves the station’s osn table as it was, whatever a profile says', () => {
+    for (const now of states) {
+      for (const saved of states) {
+        const current = { mycall: 'KD9TAW', osn: now, band: '20m' } as unknown as Settings
+        const profile = { osn: saved, band: '40m' } as unknown as Settings
+        const merged = mergeProfile(current, profile) as unknown as Record<string, unknown>
+        expect(merged.osn, JSON.stringify({ now, saved })).toEqual(now)
+        expect(merged.band).toBe('40m') // control: the profile's real settings still apply
+      }
+    }
+  })
+})
+
 // The pushes to the other logging programs on your network are the same family, and the
 // operator's ruling leaves them alone too. A profile saved before HRD Logbook forwarding was set
 // up stopped it with no error; one saved with it on restarted it beside a JTAlert relay into HRD,

@@ -5802,6 +5802,8 @@ export function SettingsPanel({
             <legend>{t('osn.settings.legend')}</legend>
             <OsnSettingsSection
               onOpenStation={() => setTab('station')}
+              locked={locked('osn')}
+              setAtStation={setAtStation('osn')}
               value={form.osn}
               onChange={(osn) => {
                 markDirty()

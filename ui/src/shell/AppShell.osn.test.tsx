@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// THE OPEN SPOTTING NETWORK STEP (shell/osnRule.ts, shell/OsnStep.tsx): one box, ticked as it opens,
-// covering both settings. Nothing is turned on until the operator continues past it with the box
-// ticked; unticked, or closed any other way, nothing is. It is the welcome's first page for an
+// THE OPEN SPOTTING NETWORK STEP (shell/osnRule.ts, shell/OsnStep.tsx): one box, UNTICKED as it opens
+// (opt-in, an operator ruling), covering both settings. Nothing is turned on until the operator ticks
+// the box and continues; left unticked, or closed any other way, nothing is. It is the welcome's first page for an
 // operator updating from 1.25, a dialog of its own for one who already closed the welcome in a 1.26
 // beta (without the rest of the welcome again), and the same dialog for a new install once its first
 // run is done. It never opens over a contest or a transmission, and never without a callsign and a
@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { EN } from '../i18n'
 import { OSN_JOIN, markOsnSeen, osnIdentified, readOsnSeen, shouldOfferOsnStep } from './osnRule'
-import { OSN_LEARN_MORE_URL } from './OsnStep'
+import { OSN_YOUR_DATA_URL } from './OsnStep'
 
 interface Chrome {
   mode: string
@@ -100,7 +100,7 @@ describe('the rule (osnRule.ts)', () => {
   })
 
   it('turns BOTH settings on with a yes, and the mark is its own', () => {
-    expect(OSN_JOIN).toEqual({ osn: { takePart: true, showScores: true } })
+    expect(OSN_JOIN).toEqual({ osn: { takePart: true, showScores: true, consented: true } })
     expect(readOsnSeen()).toBe(false)
     markOsnSeen()
     expect(readOsnSeen()).toBe(true)
@@ -109,14 +109,17 @@ describe('the rule (osnRule.ts)', () => {
 })
 
 describe('inside the welcome, for an operator updating from 1.25', () => {
-  it('is the first page, ticked, and nothing is turned on until Continue; then the rest of the welcome follows', () => {
+  it('is the first page, unticked, and nothing is turned on until the box is ticked and Continue pressed; then the rest of the welcome follows', () => {
     upgrader()
     render(shell())
     expect(welcome()).not.toBeNull()
-    expect(box().checked).toBe(true)
+    expect(box().checked).toBe(false)
     expect(join).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: EN['frame.welcome.start'] })).toBeNull()
     expect(readOsnSeen()).toBe(false)
+    fireEvent.click(box())
+    expect(box().checked).toBe(true)
+    expect(join).not.toHaveBeenCalled()
     press(EN['osn.step.continue'])
     expect(join).toHaveBeenCalledTimes(1)
     expect(readOsnSeen()).toBe(true)
@@ -127,10 +130,9 @@ describe('inside the welcome, for an operator updating from 1.25', () => {
     expect(join).toHaveBeenCalledTimes(1)
   })
 
-  it('unticked, Continue turns nothing on and is answered', () => {
+  it('left untouched, Continue turns nothing on and is answered', () => {
     upgrader()
     render(shell())
-    fireEvent.click(box())
     expect(box().checked).toBe(false)
     press(EN['osn.step.continue'])
     expect(join).not.toHaveBeenCalled()
@@ -167,13 +169,14 @@ describe('inside the welcome, for an operator updating from 1.25', () => {
 })
 
 describe('on its own, for an install that already closed the welcome in a 1.26 beta', () => {
-  it('opens once by itself without the rest of the welcome, and Continue with the box ticked is the yes', () => {
+  it('opens once by itself without the rest of the welcome, unticked, and Continue with the box ticked is the yes', () => {
     betaUser()
     render(shell())
     expect(alone()).not.toBeNull()
     expect(welcome()).toBeNull()
     expect(screen.queryByRole('button', { name: EN['frame.welcome.start'] })).toBeNull()
-    expect(box().checked).toBe(true)
+    expect(box().checked).toBe(false)
+    fireEvent.click(box())
     expect(join).not.toHaveBeenCalled()
     press(EN['osn.step.continue'])
     expect(join).toHaveBeenCalledTimes(1)
@@ -184,10 +187,9 @@ describe('on its own, for an install that already closed the welcome in a 1.26 b
     expect(welcome()).toBeNull()
   })
 
-  it('unticked or closed, both stay off, and it does not come back', () => {
+  it('left unticked or closed, both stay off, and it does not come back', () => {
     betaUser()
     render(shell())
-    fireEvent.click(box())
     press(EN['osn.step.continue'])
     expect(join).not.toHaveBeenCalled()
     relaunch()
@@ -281,6 +283,16 @@ describe('never over operating, never on another computer', () => {
   })
 })
 
+describe('an earlier yes counts (operator ruling): the step is not asked again', () => {
+  it('of a station that answered it before this version, its switches on from then', () => {
+    betaUser()
+    localStorage.setItem(OSN, '1')
+    render(shell())
+    expect(alone()).toBeNull()
+    expect(join).not.toHaveBeenCalled()
+  })
+})
+
 describe('from Help', () => {
   it('leads with the step while it is unanswered, and not once it is', async () => {
     betaUser()
@@ -292,40 +304,63 @@ describe('from Help', () => {
   })
 })
 
-describe('the page: short, the value first, and a way to read more', () => {
-  const learnMore = () => screen.getByRole('link', { name: EN['osn.step.learnMore'] }) as HTMLAnchorElement
+describe('the page: the value first, then what taking part sends, then the box', () => {
+  const yourData = () => screen.getByRole('link', { name: 'openspotting.org/your-data' }) as HTMLAnchorElement
+  const POINTS = [
+    EN['osn.consent.records'],
+    EN['osn.consent.published'],
+    EN['osn.consent.scores'],
+    EN['osn.consent.address'],
+    EN['osn.consent.notSent'],
+    EN['osn.consent.stop.step'],
+    EN['osn.consent.full'] + ' openspotting.org/your-data',
+    EN['osn.consent.removal'],
+  ]
 
-  it('says what it is, what it gives, what it sends, then the box, the way out, and the link, in that order', () => {
+  it('says what it is, what it gives, the seven points of what it sends, then the box, in that order', () => {
     upgrader()
     render(shell())
     const page = (welcome() as HTMLElement).querySelector('.shell-osn') as HTMLElement
-    const words = [EN['osn.step.what'], EN['osn.step.scores'], EN['osn.step.sent'], EN['osn.step.join'], EN['osn.step.change'], EN['osn.step.learnMore']]
+    const words = [EN['osn.step.what'], EN['osn.step.scores'], EN['osn.consent.heading'], ...POINTS, EN['osn.step.join']]
     const text = page.textContent ?? ''
     const at = words.map((w) => text.indexOf(w))
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
-    // The long account stays in Settings: nothing more than these six lines and the heading.
     expect(text).toBe(EN['osn.step.title'] + words.join(''))
+    expect([...page.querySelectorAll('.osn-consent li')].map((li) => li.textContent)).toEqual(POINTS)
   })
 
-  it('on its own, the dialog says what it is, and the page carries the same link', () => {
+  it('names the internet address and the way to have records removed, the network\'s own words', () => {
+    expect(EN['osn.consent.address']).toMatch(/internet address/)
+    expect(EN['osn.consent.removal']).toMatch(/hello@openspotting\.org/)
+  })
+
+  it('says, in the words the network asked for, that each test of the score publishes the calls without the callsign', () => {
+    expect(EN['osn.consent.published']).toBe(
+      'After each test of the score, the calls it was tested on are published without your callsign: a number in its place, the hour, band and mode, the score, the signal report, whether a contact was made, and the callsign of the station you called.',
+    )
+  })
+
+  it('on its own, the dialog says what it is, and the page carries the same points', () => {
     betaUser()
     render(shell())
     expect(screen.getByText(EN['osn.step.what'])).toBeTruthy()
-    expect(learnMore().getAttribute('href')).toBe(OSN_LEARN_MORE_URL)
+    expect(screen.getByText(EN['osn.consent.address'])).toBeTruthy()
+    expect(yourData().getAttribute('href')).toBe(OSN_YOUR_DATA_URL)
   })
 
-  it('links to the network\'s own page in a browser, and following it answers nothing', () => {
+  it('links only to the network\'s account of your data, in a browser, and following it answers nothing', () => {
     upgrader()
     render(shell())
-    const a = learnMore()
-    expect(OSN_LEARN_MORE_URL).toBe('https://openspotting.org')
+    const a = yourData()
+    expect(OSN_YOUR_DATA_URL).toBe('https://openspotting.org/your-data')
+    expect([...(welcome() as HTMLElement).querySelectorAll('.shell-osn a')].map((x) => x.getAttribute('href'))).toEqual([OSN_YOUR_DATA_URL])
     // `_blank` is what routes it to the system browser in the app (externalLinks.ts) and to a new tab
     // on the Remote page.
-    expect([a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel')]).toEqual([OSN_LEARN_MORE_URL, '_blank', 'noreferrer'])
+    expect([a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel')]).toEqual([OSN_YOUR_DATA_URL, '_blank', 'noreferrer'])
     fireEvent.click(a)
     expect(welcome()).not.toBeNull()
-    expect(box().checked).toBe(true)
+    expect(box().checked).toBe(false)
     expect(join).not.toHaveBeenCalled()
     expect(readOsnSeen()).toBe(false)
   })

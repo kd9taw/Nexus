@@ -24847,13 +24847,19 @@ fn settings_bundle(
 /// settings file does. A restore runs none of `Settings::load`'s migrations, and the field's
 /// default would otherwise switch a restored list of the operator's own to automatic. A backup
 /// from before JS8 heartbeat networking chooses it as an upgraded file does too, or a restored
-/// heartbeat user would lose the HB button. The exact licence class is read back as the settings
-/// file reads it (`Settings::take_exact_license_class`).
+/// heartbeat user would lose the HB button. A backup from before the Open Spotting Network consent
+/// screen counts an earlier yes as an upgraded file does (an operator ruling: an earlier yes counts,
+/// in a backup as in a settings file). The exact licence class is read back as the settings file
+/// reads it (`Settings::take_exact_license_class`).
 fn settings_from_bundle(
     settings_json: serde_json::Value,
 ) -> Result<tempo_app::settings::Settings, String> {
     let predates_node_choice = settings_json.get("clusterNodesAuto").is_none();
     let predates_hb_networking = settings_json.get("js8HbNetworking").is_none();
+    let predates_osn_consent = settings_json
+        .get("osn")
+        .and_then(|o| o.get("consented"))
+        .is_none();
     let mut settings: tempo_app::settings::Settings = serde_json::from_value(settings_json)
         .map_err(|e| format!("The settings in that backup could not be read: {e}"))?;
     settings.take_exact_license_class();
@@ -24862,6 +24868,9 @@ fn settings_from_bundle(
     }
     if predates_hb_networking {
         settings.choose_js8_hb_networking_for_old_settings();
+    }
+    if predates_osn_consent {
+        settings.count_an_earlier_osn_yes();
     }
     // A marker this backup does not carry reads as false, so the move is made here as it would be
     // for an upgraded file, note included; otherwise the live marker would keep its "heuristic".
@@ -72795,6 +72804,58 @@ mod tests {
                 "HB ACK {hb_ack}, interval {interval}, saved {saved:?}: restored, and loaded"
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An earlier Open Spotting Network yes inside a restored backup counts, as it does in a settings
+    /// file (an operator ruling): a backup from before the consent screen (no `osn.consented` key)
+    /// with a switch on restores consented and sends; one with both switches off sends nothing; and
+    /// a backup that carries the key keeps it, so an explicit false is never overruled. A restore
+    /// runs none of `Settings::load`'s migrations, so this is the restore's own call to the same rule.
+    #[test]
+    fn a_restored_backup_from_before_the_osn_consent_screen_counts_an_earlier_yes() {
+        let dir = std::env::temp_dir().join(format!("nexus-osn-restore-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        let on = tempo_app::osn::Switches {
+            take_part: true,
+            show_scores: true,
+        };
+        let off = tempo_app::osn::Switches::default();
+        let both = |switch: bool, saved: Option<bool>| {
+            let mut s = tempo_app::settings::Settings {
+                mycall: "Q0TEST".into(),
+                mygrid: "EN52".into(),
+                ..Default::default()
+            };
+            s.osn.take_part = switch;
+            s.osn.show_scores = switch;
+            let mut v = serde_json::to_value(&s).unwrap();
+            let osn = v["osn"].as_object_mut().unwrap();
+            match saved {
+                Some(c) => {
+                    osn.insert("consented".into(), c.into());
+                }
+                None => assert!(osn.remove("consented").is_some()),
+            }
+            std::fs::write(&file, serde_json::to_string(&v).unwrap()).unwrap();
+            (
+                super::settings_from_bundle(v).unwrap().osn_switches(false),
+                tempo_app::settings::Settings::load(&file).osn_switches(false),
+            )
+        };
+        assert_eq!(
+            both(true, None),
+            (on, on),
+            "an old backup with its switches on"
+        );
+        assert_eq!(both(false, None), (off, off), "an old backup with both off");
+        assert_eq!(
+            both(true, Some(false)),
+            (off, off),
+            "an explicit no is never overruled"
+        );
+        assert_eq!(both(true, Some(true)), (on, on), "CONTROL: an explicit yes");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -63,6 +63,7 @@
   "freedvLogPort",
   "logIntakeLan",
   "logIntakePeer",
+  "osn",
   "clublogApiKey",
   "cloudlogKey"
 ]

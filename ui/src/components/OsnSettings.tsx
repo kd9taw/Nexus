@@ -11,16 +11,22 @@
 //     result read back from the station.
 //   · THE COUNT is a plain running total of the records the server has accepted: there is no limit.
 //   · THE CREDIT LINE IS THE REPLY'S OWN TEXT, never a copy in the code.
-import { useCallback, useEffect, useState } from 'react'
+//   · WHAT IS SENT IS ON SCREEN ABOVE THE SWITCHES, always open (`OsnConsentPoints`, the seven points the
+//     network's guide requires), and turning either switch on records that it was seen (`consented`):
+//     until a screen like this one was answered, the station sends nothing whatever the switches say.
+//   · SET AT THE STATION ONLY: from a computer driving the station both switches are read-only and say
+//     so. Taking part is consent given at the shack, and a save from afar keeps the shack's switches.
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { deleteOsnUnsent, getOsnScores, getOsnStationPreview, getOsnView } from '../api'
 import { documentLang, getLocale, t } from '../i18n'
 import { utcClock, zonePair } from '../features/zoneTime'
+import { OsnConsentPoints } from '../shell/OsnStep'
 import type { OsnSettings as OsnSwitches, OsnView } from '../types'
 
 /** How often the open section reads the status line and the outbox again. */
 export const OSN_VIEW_POLL_MS = 5000
 
-const OFF: OsnSwitches = { takePart: false, showScores: false }
+const OFF: OsnSwitches = { takePart: false, showScores: false, consented: false }
 
 /** The station's status line with the time it names in both clocks, as the rest of Nexus gives a
  *  time: "Last sent 14:02 UTC · 08:02 local". The line is the station's words; only its time changes. */
@@ -36,9 +42,13 @@ interface Props {
   onChange: (next: OsnSwitches) => void
   /** Settings ▸ Station, where the station details come from. */
   onOpenStation?: () => void
+  /** From a computer driving the station: both switches are set at the station only (taking part is
+   *  consent given at the shack), so each shows read-only, and `setAtStation` says so. */
+  locked?: boolean
+  setAtStation?: ReactNode
 }
 
-export function OsnSettingsSection({ value, onChange, onOpenStation }: Props) {
+export function OsnSettingsSection({ value, onChange, onOpenStation, locked = false, setAtStation }: Props) {
   const osn = value ?? OFF
   const [view, setView] = useState<OsnView | null>(null)
   const [credit, setCredit] = useState('')
@@ -68,21 +78,26 @@ export function OsnSettingsSection({ value, onChange, onOpenStation }: Props) {
       <label className="settings-toggle">
         <span className="settings-label">{label}</span>
         <button
+          disabled={locked}
+          data-setting="osn"
           type="button"
           role="switch"
           aria-checked={osn[key]}
           className={`toggle${osn[key] ? ' on' : ''}`}
-          onClick={() => onChange({ ...osn, [key]: !osn[key] })}
+          // Turned on here, with what is sent on screen above it: the operator has seen it (consented).
+          onClick={() => onChange(osn[key] ? { ...osn, [key]: false } : { ...osn, [key]: true, consented: true })}
         >
           <span className="toggle-knob" />
         </button>
       </label>
       <span className="settings-hint">{hint}</span>
+      {setAtStation}
     </div>
   )
   return (
     <div className="settings-grid osn-settings">
       <p className="settings-hint">{t('osn.intro')}</p>
+      <OsnConsentPoints on="settings" />
       {toggle('takePart', t('osn.settings.takePart.label'), t('osn.settings.takePart.short'))}
       {toggle('showScores', t('osn.settings.showScores.label'), t('osn.settings.showScores.short'))}
       {/* Everything each switch sends and the server keeps, in full: one click away, so the section

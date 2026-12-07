@@ -51,11 +51,43 @@ describe('Settings ▸ Open Spotting Network', () => {
     const show = sw(EN['osn.settings.showScores.label'])
     expect([take.getAttribute('aria-checked'), show.getAttribute('aria-checked')]).toEqual(['false', 'false'])
     fireEvent.click(take)
-    expect(onChange).toHaveBeenLastCalledWith({ takePart: true, showScores: false })
+    expect(onChange).toHaveBeenLastCalledWith({ takePart: true, showScores: false, consented: true })
     cleanup()
     const again = await mount({ takePart: true, showScores: false })
     fireEvent.click(sw(EN['osn.settings.showScores.label']))
-    expect(again.onChange).toHaveBeenLastCalledWith({ takePart: true, showScores: true })
+    expect(again.onChange).toHaveBeenLastCalledWith({ takePart: true, showScores: true, consented: true })
+  })
+
+  it('shows the seven points of what is sent above the switches, never folded, and turning one on records that', async () => {
+    const { container, onChange } = await mount({ takePart: false, showScores: false })
+    const block = container.querySelector('.osn-consent') as HTMLElement
+    expect(block, 'the points are drawn').not.toBeNull()
+    expect(block.closest('details'), 'never folded away').toBeNull()
+    const points = [...block.querySelectorAll('li')].map((li) => li.textContent)
+    expect(points).toEqual([
+      EN['osn.consent.records'],
+      EN['osn.consent.published'],
+      EN['osn.consent.scores'],
+      EN['osn.consent.address'],
+      EN['osn.consent.notSent'],
+      EN['osn.consent.stop.settings'],
+      EN['osn.consent.full'] + ' openspotting.org/your-data',
+      EN['osn.consent.removal'],
+    ])
+    expect(EN['osn.consent.address']).toMatch(/internet address/)
+    expect(EN['osn.consent.removal']).toMatch(/hello@openspotting\.org/)
+    const link = block.querySelector('a') as HTMLAnchorElement
+    expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['https://openspotting.org/your-data', '_blank'])
+    // Above the switches: what is sent is read before a switch is reached.
+    const take = sw(EN['osn.settings.takePart.label'])
+    expect(block.compareDocumentPosition(take) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Turning a switch on here is the answer; turning it off takes nothing back.
+    fireEvent.click(sw(EN['osn.settings.showScores.label']))
+    expect(onChange).toHaveBeenLastCalledWith({ takePart: false, showScores: true, consented: true })
+    cleanup()
+    const on = await mount({ takePart: true, showScores: true, consented: true })
+    fireEvent.click(sw(EN['osn.settings.takePart.label']))
+    expect(on.onChange).toHaveBeenLastCalledWith({ takePart: false, showScores: true, consented: true })
   })
 
   it('says the status line in both clocks, how many records are sent, and the reply’s credit line', async () => {

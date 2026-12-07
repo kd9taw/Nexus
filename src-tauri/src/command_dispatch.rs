@@ -563,8 +563,8 @@ pub(crate) fn keep_the_shacks_secret_settings(
 /// settings and guards ([`keep_the_shacks_transmit_settings`]), the addresses the shack sends a
 /// stored key or password to ([`keep_the_shacks_credential_addresses`]) and the stored keys
 /// themselves ([`keep_the_shacks_secret_settings`]), and the contact port
-/// ([`keep_the_shacks_contact_port`]). From the shack's own screen (`None`) the save is taken as it
-/// came.
+/// ([`keep_the_shacks_contact_port`]), and the Open Spotting Network's two switches
+/// ([`keep_the_shacks_osn`]). From the shack's own screen (`None`) the save is taken as it came.
 pub(crate) fn keep_the_shacks_settings(
     shack: &tempo_app::settings::Settings,
     save: &mut tempo_app::settings::Settings,
@@ -575,6 +575,22 @@ pub(crate) fn keep_the_shacks_settings(
     keep_the_shacks_secret_settings(shack, save, afar);
     keep_the_shacks_profile_call(shack, save, afar);
     keep_the_shacks_contact_port(shack, save, afar);
+    keep_the_shacks_osn(shack, save, afar);
+}
+
+/// ⛔ What a settings save from afar may not change of the Open Spotting Network: both its switches,
+/// "Take part" and "Show scores", put back as the shack has them. Taking part is the operator's
+/// consent to what the shack sends, and it is given at the shack only: a computer driving the
+/// station can neither turn it on nor change it. From the shack's own screen (`None`) the save is
+/// taken as it came.
+pub(crate) fn keep_the_shacks_osn(
+    shack: &tempo_app::settings::Settings,
+    save: &mut tempo_app::settings::Settings,
+    afar: Option<&Afar>,
+) {
+    if afar.is_some() {
+        save.osn = shack.osn;
+    }
 }
 
 /// ⛔ What a settings save from afar may not change of the contact port (`tempo_app::log_intake`):
@@ -619,9 +635,10 @@ pub(crate) const PROFILE_CALL_SETTING: &str = "mycall";
 /// by its name on the wire, the stored keys ([`SECRET_SETTINGS`]) aside: the transmit settings and
 /// guards, the TCI server's, the TQSL path and JS8's sound files and output
 /// ([`keep_the_shacks_transmit_settings`]), then the addresses the shack sends a stored key or
-/// password to ([`keep_the_shacks_credential_addresses`]). A test changes each setting alone in a save from
-/// afar and holds this list to exactly the ones that come back.
-pub(crate) const STATION_ONLY_SETTINGS: [&str; 64] = [
+/// password to ([`keep_the_shacks_credential_addresses`]), the contact port and the Open Spotting
+/// Network's switches. A test changes each setting alone in a save from afar and holds this list to
+/// exactly the ones that come back.
+pub(crate) const STATION_ONLY_SETTINGS: [&str; 65] = [
     "js8AprsRelay",
     "beaconTxPercent",
     "cqPauseSecs",
@@ -687,6 +704,8 @@ pub(crate) const STATION_ONLY_SETTINGS: [&str; 64] = [
     "freedvLogPort",
     "logIntakeLan",
     "logIntakePeer",
+    // The Open Spotting Network's switches, both under one name ([`keep_the_shacks_osn`]).
+    "osn",
 ];
 
 /// The name a settings read from afar carries, beside the settings, of every setting the save

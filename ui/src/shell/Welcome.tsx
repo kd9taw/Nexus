@@ -16,8 +16,9 @@
 //     Every button either closes it, opens another screen, or answers a line of block 2 — save one:
 //     the Open Spotting Network step's Continue (OsnStep.tsx, osnRule.ts), which answers that step.
 //   · THE OPEN SPOTTING NETWORK STEP, where it is due, is a page of its own BEFORE the rest (`osn:
-//     'first'`), or the whole of the dialog (`osn: 'only'`). Its box is ticked as it opens; its
-//     Continue tells AppShell the answer, and only a Continue with the box ticked is a yes. Closed on
+//     'first'`), or the whole of the dialog (`osn: 'only'`). Its box is UNTICKED as it opens (taking
+//     part is opt-in, an operator ruling of 2026-12-06); its Continue tells AppShell the answer, and
+//     only a Continue with the box ticked is a yes. Closed on
 //     that page any other way, the answer is no. The rest of the welcome follows its Continue.
 //   · THE KEYBOARD STARTS ON START OPERATING: Enter pressed without reading closes it and undoes nothing.
 //   · IT COVERS WHAT IS UNDER IT, Stop TX included: nothing is drawn through the dialog. Esc or Start
@@ -96,12 +97,12 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
   // The step's page and its box, both back to the start each time the dialog opens.
   const [wasOpen, setWasOpen] = useState(open)
   const [pastOsn, setPastOsn] = useState(false)
-  const [join, setJoin] = useState(true)
+  const [join, setJoin] = useState(false)
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open) {
       setPastOsn(false)
-      setJoin(true)
+      setJoin(false)
     }
   }
   const osnPage = osn != null && !pastOsn
