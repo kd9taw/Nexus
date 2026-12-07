@@ -1858,6 +1858,9 @@ export const DE: PartialCatalog = {
   // The Flex client's Beta setting for CW, Tune and the ATU: MACHINE TRANSLATION, for a native speaker to check.
   "settings.rigControl.flexUnbenched.label": "Nexus CW, Tune und ATU über den nativen Flex-Client senden lassen (noch nicht am Gerät getestet)",
   "settings.rigControl.flexUnbenched.hint": "<b>Noch an keinem echten Flex geprüft:</b> CW, Tune und den ATU zuerst an einer Dummy-Load ausprobieren. Standardmäßig aus. Zum Übernehmen speichern; Nexus verbindet sich dabei neu mit dem Gerät.",
+  // The radio's spots switch under the Flex native client: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.rigControl.flexSpots.label": "Spots im Panorama des Geräts (Beta)",
+  "settings.rigControl.flexSpots.hint": "Die Stationen, die noch fehlen, im Panorama des Geräts markieren (SmartSDR, Maestro), höchstens 100. Ein Klick darauf bewirkt nichts: Es wird weder abgestimmt noch gesendet. <b>Noch an keinem echten Flex geprüft.</b> Standardmäßig aus.",
   "settings.rigControl.flexClient.hint": "Nexus verbindet sich selbst mit dem Gerät, unter der <b>Flex-IP</b>, als einer seiner SmartSDR-Clients, und führt CAT und PTT über einen eigenen Slice. Beta und <b>an Hardware nicht verifiziert</b>: Senden zuerst an einer Dummy-Load ausprobieren. Kann Nexus keine Verbindung herstellen, greift es auf SmartSDR CAT zurück. Zum Übernehmen speichern.",
   "settings.rigControl.flexNeedsNetwork": "Benötigt Verbindung: Netzwerk.",
   "settings.rigControl.flexClientNotHere": "Der native Flex-Client läuft nicht mit OmniRig oder TCI.",

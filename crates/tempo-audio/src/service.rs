@@ -12773,6 +12773,15 @@ impl RadioLoop {
                     .filter(|_| !self.handoff_deferred && !self.switch_unhanded),
                 engine,
             );
+            // The same spots on a Flex radio's own panadapter, through Nexus's Flex client
+            // (`crate::flex::spots`), on the same terms. Spots only: a click there tunes nothing.
+            crate::flex::spots::tick(
+                self.rigctld_proc
+                    .as_ref()
+                    .and_then(CatDaemon::flex)
+                    .filter(|_| !self.handoff_deferred && !self.switch_unhanded),
+                engine,
+            );
             // FORK-LOCAL: the FT-710's own spectrum over its internal FT4222 bridge. No-op on every
             // other radio, and on this one too until the operator opts in. Not on a switch the
             // handoff has not seen (W0): `rig` is the radio being left, and the span and scope-mode

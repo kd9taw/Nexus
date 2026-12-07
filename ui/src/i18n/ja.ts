@@ -5746,6 +5746,9 @@ export const JA: PartialCatalog = {
   // The Flex client's Beta setting for CW, Tune and the ATU: MACHINE TRANSLATION, for a native speaker to check.
   "settings.rigControl.flexUnbenched.label": "NexusにFlexネイティブクライアント経由でCW・Tune・ATUを送らせる（実機ベンチ未検証）",
   "settings.rigControl.flexUnbenched.hint": "<b>実機のFlexではまだ確認されていません：</b>CW・Tune・ATUはまずダミーロードで試してください。既定ではオフです。保存で適用され、Nexusは無線機に再接続します。",
+  // The radio's spots switch under the Flex native client: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.rigControl.flexSpots.label": "無線機のパンアダプターにスポット（ベータ）",
+  "settings.rigControl.flexSpots.hint": "まだ必要な局を無線機自体のパンアダプター（SmartSDR、Maestro）に表示します（最大100）。そこでクリックしても何も起きません。同調も送信もしません。<b>実機のFlexではまだ確認されていません。</b>既定ではオフです。",
   "settings.rigControl.flexClient.hint": "Nexusは<b>FlexのIP</b>で無線機に直接接続し、SmartSDRクライアントの一つとして自身のスライスでCATとPTTを扱います。ベータ版で<b>実機では未検証</b>です。送信はまずダミーロードで試してください。Nexusが接続できない場合はSmartSDR CATに戻ります。保存で適用されます。",
   "settings.rigControl.flexNeedsNetwork": "接続を「ネットワーク」にする必要があります。",
   "settings.rigControl.flexClientNotHere": "Flexネイティブクライアントは OmniRig や TCI では動作しません。",

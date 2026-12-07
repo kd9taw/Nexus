@@ -75425,6 +75425,7 @@ mod tests {
             tci_audio: None,
             tci_pan: None,
             tci_spots: None,
+            flex_spots: None,
         };
 
         let mut e = Engine::new("KD9TAW", "EN52", 0);

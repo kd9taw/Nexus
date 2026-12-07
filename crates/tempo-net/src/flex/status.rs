@@ -2,7 +2,7 @@
 //!
 //! [`decode`] routes a [`Status`] by its object (`radio`, `slice <n>`, `display pan <id>`,
 //! `display waterfall <id>`, `transmit`, `interlock`, `atu`, `meter`, `profile <type>`,
-//! `client <handle>`, `stream <id>`) and returns a [`Decoded`]. Each delta field is `Some` only
+//! `client <handle>`, `stream <id>`, `spot <index>`) and returns a [`Decoded`]. Each delta field is `Some` only
 //! when the line reported that key with a well-formed value ([`super::kv`]); the model
 //! (`super::model`) applies exactly those fields and keeps the rest. A decoder has no write path
 //! of any kind: its output is data, so no status line can make Nexus send a command.
@@ -418,6 +418,25 @@ delta! {
     }
 }
 
+delta! {
+    /// A spot on the radio's panadapters (`spot <index>`, with `sub spot all`), any program's.
+    /// Nexus's own decoder: `TCPIP-spot` documents the commands, not the status, so the keys are
+    /// those of `spot add` and the shapes (`spot <index> <key=value …>`, `spot <index> removed`,
+    /// `spot <index> triggered pan=<id>`) are the ones AetherSDR's spot status decoder reads
+    /// (`src/core/backends/flex/FlexStatusDecoders.cpp` at commit
+    /// `f862b5730a70eb7f0d0becc8532cd46402d4b11b`; no code taken from it).
+    pub struct SpotDelta {
+        /// `rx_freq`, MHz.
+        rx_freq_mhz: f64,
+        /// `callsign`, verbatim (a space arrives as byte `0x7f`).
+        callsign: String,
+        /// `source`: the program that put it up, in its own words.
+        source: String,
+        /// `trigger_action`: `Tune` or `None`, as the radio reports it.
+        trigger_action: String,
+    }
+}
+
 /// One meter's definition (`meter <id>.<key>=<value>#…`). Fields the line did not report, or
 /// reported malformed, are `None`.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -498,6 +517,13 @@ pub enum Decoded {
         delta: StreamDelta,
         removed: bool,
     },
+    /// `spot <index> …`, or `spot <index> removed`. A click on a spot (`spot <index> triggered`)
+    /// is [`Decoded::Other`]: it changes nothing about the spot.
+    Spot {
+        index: u32,
+        delta: SpotDelta,
+        removed: bool,
+    },
     /// An object this client does not track (`interlock band`, `radio oscillator`, `gps`,
     /// `amplifier`, `tnf`, …), or a line whose object id did not parse.
     Other,
@@ -576,7 +602,25 @@ pub fn decode(status: &Status) -> Decoded {
             },
             None => Decoded::Other,
         },
+        ["spot", index] | ["spot", index, "removed"] => match parse_dec_u32(index) {
+            Some(index) => Decoded::Spot {
+                index,
+                delta: decode_spot(kvs),
+                removed: trailing_removed,
+            },
+            None => Decoded::Other,
+        },
         _ => Decoded::Other,
+    }
+}
+
+/// `spot <index>` key/values.
+pub fn decode_spot(kvs: &Kvs) -> SpotDelta {
+    SpotDelta {
+        rx_freq_mhz: kv::real(kvs, "rx_freq"),
+        callsign: kv::text(kvs, "callsign"),
+        source: kv::text(kvs, "source"),
+        trigger_action: kv::text(kvs, "trigger_action"),
     }
 }
 
@@ -1019,6 +1063,40 @@ mod tests {
 
     fn kvs(text: &str) -> Kvs {
         Kvs::parse(text)
+    }
+
+    /// A spot's status: any program's spot, its removal, and a click on it, which is no change.
+    #[test]
+    fn spot_status_lines() {
+        let d = decode(&status(
+            "S0|spot 42 rx_freq=14.025000 callsign=W1AW source=DXCluster trigger_action=Tune",
+        ));
+        let Decoded::Spot {
+            index,
+            delta,
+            removed,
+        } = d
+        else {
+            panic!("{d:?}");
+        };
+        assert_eq!((index, removed), (42, false));
+        assert_eq!(delta.rx_freq_mhz, Some(14.025));
+        assert_eq!(delta.callsign.as_deref(), Some("W1AW"));
+        assert_eq!(delta.source.as_deref(), Some("DXCluster"));
+        assert_eq!(delta.trigger_action.as_deref(), Some("Tune"));
+        assert!(matches!(
+            decode(&status("S0|spot 42 removed")),
+            Decoded::Spot {
+                index: 42,
+                removed: true,
+                ..
+            }
+        ));
+        assert_eq!(
+            decode(&status("S0|spot 42 triggered pan=0x40000000")),
+            Decoded::Other
+        );
+        assert_eq!(decode(&status("S0|spot x callsign=W1AW")), Decoded::Other);
     }
 
     #[test]

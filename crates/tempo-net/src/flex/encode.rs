@@ -55,7 +55,11 @@
 //! the `0`/`1` flags the slice and transmit decoders read back. So are the DAX commands
 //! (`TCPIP-stream`, `TCPIP-slice`, `TCPIP-transmit`): a slice's DAX channel, the DAX receive and
 //! transmit streams, and the transmitter's DAX source. And the CW keyer's speed (`TCPIP-cw`, `cw
-//! wpm`), which the transmit decoder reads back as `speed`.
+//! wpm`), which the transmit decoder reads back as `speed`. And the panadapter spots (`TCPIP-spot`,
+//! SmartSDR v2.3 and later): `spot add` and `spot remove <index>`, a spot always with a lifetime,
+//! so the radio drops it by itself if Nexus never comes back to, and always with
+//! `trigger_action=None`, so a click on it in SmartSDR or on a Maestro tunes nothing (the default,
+//! `Tune`, would move a slice).
 
 use std::fmt;
 
@@ -76,6 +80,8 @@ pub enum Topic {
     Client,
     Radio,
     Xvtr,
+    /// Every program's spots on the panadapters (`TCPIP-spot`).
+    Spot,
 }
 
 impl Topic {
@@ -91,6 +97,7 @@ impl Topic {
             Topic::Client => "client",
             Topic::Radio => "radio",
             Topic::Xvtr => "xvtr",
+            Topic::Spot => "spot",
         }
     }
 }
@@ -189,6 +196,85 @@ impl SliceFunction {
         }
     }
 }
+
+/// A spot's callsign (`spot add callsign=`): 1 to [`SPOT_CALL_MAX`] uppercase letters, digits and
+/// `/`, so nothing in it can be a second field or a second command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpotCall(String);
+
+/// The longest callsign a spot carries.
+pub const SPOT_CALL_MAX: usize = 20;
+
+impl SpotCall {
+    pub fn new(text: &str) -> Option<SpotCall> {
+        let ok = !text.is_empty()
+            && text.len() <= SPOT_CALL_MAX
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'/');
+        ok.then(|| SpotCall(text.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A spot's comment (`spot add comment=`), shown when the operator hovers on the spot: printable
+/// ASCII without `|`, `=` or `"`, at most [`SPOT_TEXT_MAX`] characters, spaces collapsed and
+/// trimmed. Whatever else is given is dropped, never sent. Spaces go on the wire as byte `0x7f`,
+/// as `TCPIP-spot` asks for every field.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SpotText(String);
+
+/// The longest comment a spot carries.
+pub const SPOT_TEXT_MAX: usize = 64;
+
+impl SpotText {
+    pub fn new(text: &str) -> SpotText {
+        let kept: String = text
+            .chars()
+            .map(|c| if c.is_whitespace() { ' ' } else { c })
+            .filter(|c| matches!(c, ' '..='~') && !matches!(c, '|' | '=' | '"'))
+            .collect();
+        let collapsed = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+        SpotText(
+            collapsed
+                .chars()
+                .take(SPOT_TEXT_MAX)
+                .collect::<String>()
+                .trim_end()
+                .to_string(),
+        )
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// One spot for the radio's panadapter (`spot add`, `TCPIP-spot`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spot {
+    /// Where the station is, in Hz: `rx_freq`, sent in MHz.
+    pub freq_hz: f64,
+    pub callsign: SpotCall,
+    /// Its mode as the spot labels it.
+    pub mode: Option<Mode>,
+    /// The colour of its text, ARGB (`0xAARRGGBB`), sent as `#AARRGGBB`.
+    pub argb: u32,
+    /// Left out when empty.
+    pub comment: SpotText,
+    /// How long the radio keeps it before it removes it by itself, 1 to [`SPOT_LIFETIME_MAX`]
+    /// seconds. Never 0, which the radio takes as "keep it for ever".
+    pub lifetime_seconds: u32,
+}
+
+/// The `source=` of every spot Nexus puts up: how its status names a spot as Nexus's.
+pub const SPOT_SOURCE: &str = "Nexus";
+
+/// The longest lifetime a spot is given, in seconds: a day.
+pub const SPOT_LIFETIME_MAX: u32 = 86_400;
 
 /// Text for the radio's CW keyer. Whitespace runs collapse to one space (a macro's line breaks
 /// key as a word gap); printable ASCII only, and no `"` or `|`, which would break the quoting or
@@ -347,6 +433,15 @@ pub enum Command {
     CwSpeed {
         wpm: u32,
     },
+    // ── Panadapter spots ──
+    /// `spot add rx_freq=<MHz> callsign=<call> [mode=<mode>] color=#AARRGGBB source=Nexus
+    /// lifetime_seconds=<s> [comment=<text>] trigger_action=None`. The radio answers with the
+    /// spot's index. Keys nothing and tunes nothing: the trigger action is always `None`.
+    SpotAdd(Spot),
+    /// `spot remove <index>`.
+    SpotRemove {
+        index: u32,
+    },
 }
 
 /// A command that can key the transmitter. Rendered only through [`render_start`].
@@ -487,6 +582,8 @@ pub enum EncodeError {
     Channel(u8),
     /// A CW speed outside the keyer's 5–100 WPM.
     Speed(u32),
+    /// A spot lifetime of 0 (for ever) or over [`SPOT_LIFETIME_MAX`].
+    Lifetime(u32),
 }
 
 impl fmt::Display for EncodeError {
@@ -560,7 +657,9 @@ impl Command {
             | Command::StreamCreateDaxRx { .. }
             | Command::AtuBypass
             | Command::TransmitRfPower { .. }
-            | Command::CwSpeed { .. } => None,
+            | Command::CwSpeed { .. }
+            | Command::SpotAdd(_)
+            | Command::SpotRemove { .. } => None,
         }
     }
 }
@@ -697,6 +796,32 @@ pub fn render(command: &Command) -> Result<Rendered, EncodeError> {
             }
             format!("cw wpm {wpm}")
         }
+        Command::SpotAdd(spot) => {
+            if !(1..=SPOT_LIFETIME_MAX).contains(&spot.lifetime_seconds) {
+                return Err(EncodeError::Lifetime(spot.lifetime_seconds));
+            }
+            let mut text = format!(
+                "spot add rx_freq={} callsign={}",
+                mhz(spot.freq_hz)?,
+                spot.callsign.as_str()
+            );
+            if let Some(mode) = &spot.mode {
+                text.push_str(&format!(" mode={}", mode.as_str()));
+            }
+            text.push_str(&format!(
+                " color=#{:08X} source={SPOT_SOURCE} lifetime_seconds={}",
+                spot.argb, spot.lifetime_seconds
+            ));
+            if !spot.comment.as_str().is_empty() {
+                text.push_str(&format!(
+                    " comment={}",
+                    spot.comment.as_str().replace(' ', "\u{7f}")
+                ));
+            }
+            text.push_str(" trigger_action=None");
+            text
+        }
+        Command::SpotRemove { index } => format!("spot remove {index}"),
     };
     Ok(Rendered::ordinary(text, command.target()))
 }
@@ -791,6 +916,7 @@ pub(super) mod tests {
             Command::Subscribe(Topic::Client),
             Command::Subscribe(Topic::Radio),
             Command::Subscribe(Topic::Xvtr),
+            Command::Subscribe(Topic::Spot),
             Command::Info,
             Command::Version,
             Command::SliceList,
@@ -877,6 +1003,8 @@ pub(super) mod tests {
             Command::AtuBypass,
             Command::TransmitRfPower { level: 40 },
             Command::CwSpeed { wpm: 28 },
+            Command::SpotAdd(spot()),
+            Command::SpotRemove { index: 37 },
         ];
         for c in &all {
             // Exhaustiveness: adding a variant breaks this match until the list covers it.
@@ -916,7 +1044,9 @@ pub(super) mod tests {
                 | Command::StreamRemove { .. }
                 | Command::AtuBypass
                 | Command::TransmitRfPower { .. }
-                | Command::CwSpeed { .. } => {}
+                | Command::CwSpeed { .. }
+                | Command::SpotAdd(_)
+                | Command::SpotRemove { .. } => {}
             }
         }
         all
@@ -973,6 +1103,7 @@ pub(super) mod tests {
             "client set enforce_network_mtu=1 network_mtu=1450"
         );
         assert_eq!(text(Command::Subscribe(Topic::Tx)), "sub tx all");
+        assert_eq!(text(Command::Subscribe(Topic::Spot)), "sub spot all");
         assert_eq!(
             text(Command::SliceTune {
                 slice: 0,
@@ -1283,5 +1414,89 @@ pub(super) mod tests {
             let r = render(&c).unwrap();
             assert!(!r.text().contains(" tx="), "{c:?}");
         }
+    }
+
+    /// A spot as the panadapter feed makes one.
+    pub(in crate::flex) fn spot() -> Spot {
+        Spot {
+            freq_hz: 14_025_000.0,
+            callsign: SpotCall::new("K1ABC").unwrap(),
+            mode: Mode::new("CW"),
+            argb: 0xFFF2_3EC0,
+            comment: SpotText::new("New one / POTA"),
+            lifetime_seconds: 900,
+        }
+    }
+
+    /// FlexRadio's `TCPIP-spot`: `spot add rx_freq=<MHz> callsign=<call> [mode=] [color=#AARRGGBB]
+    /// [source=] [lifetime_seconds=] [comment=] [trigger_action=Tune|None]`, spaces in a field as
+    /// `0x7f`; `spot remove <index>`.
+    #[test]
+    fn the_wire_text_of_the_spot_commands() {
+        let text = |c: Command| render(&c).unwrap().text().to_string();
+        assert_eq!(
+            text(Command::SpotAdd(spot())),
+            "spot add rx_freq=14.025000 callsign=K1ABC mode=CW color=#FFF23EC0 source=Nexus \
+             lifetime_seconds=900 comment=New\u{7f}one\u{7f}/\u{7f}POTA trigger_action=None"
+        );
+        let bare = Spot {
+            freq_hz: 7_074_000.0,
+            callsign: SpotCall::new("VP8/G3ABC").unwrap(),
+            mode: None,
+            argb: 0xFF9C_A3AF,
+            comment: SpotText::new("   "),
+            lifetime_seconds: 1,
+        };
+        assert_eq!(
+            text(Command::SpotAdd(bare)),
+            "spot add rx_freq=7.074000 callsign=VP8/G3ABC color=#FF9CA3AF source=Nexus \
+             lifetime_seconds=1 trigger_action=None"
+        );
+        assert_eq!(text(Command::SpotRemove { index: 37 }), "spot remove 37");
+        assert_eq!(Command::SpotAdd(spot()).target(), None);
+        assert_eq!(Command::SpotRemove { index: 0 }.target(), None);
+    }
+
+    /// Nothing from a spot can become a field or a command of its own, its lifetime is never "for
+    /// ever", and no spot is one a click would tune to.
+    #[test]
+    fn a_spot_carries_only_safe_values() {
+        assert_eq!(SpotCall::new("k1abc"), None);
+        assert_eq!(SpotCall::new("K1ABC X"), None);
+        assert_eq!(SpotCall::new("K1ABC|xmit"), None);
+        assert_eq!(SpotCall::new("K1=1"), None);
+        assert_eq!(SpotCall::new(""), None);
+        assert_eq!(SpotCall::new(&"K".repeat(SPOT_CALL_MAX + 1)), None);
+        assert_eq!(
+            SpotText::new(" New\tone|x=1 \"quoted\"\nxmit 1 café ").as_str(),
+            "New onex1 quoted xmit 1 caf"
+        );
+        assert_eq!(
+            SpotText::new(&"a".repeat(200)).as_str().len(),
+            SPOT_TEXT_MAX
+        );
+        for lifetime_seconds in [0, SPOT_LIFETIME_MAX + 1] {
+            assert_eq!(
+                render(&Command::SpotAdd(Spot {
+                    lifetime_seconds,
+                    ..spot()
+                })),
+                Err(EncodeError::Lifetime(lifetime_seconds))
+            );
+        }
+        assert!(render(&Command::SpotAdd(Spot {
+            freq_hz: 0.0,
+            ..spot()
+        }))
+        .is_err());
+        let hostile = Spot {
+            comment: SpotText::new("a b\r\nxmit 1|tx=1"),
+            ..spot()
+        };
+        let r = render(&Command::SpotAdd(hostile)).unwrap();
+        assert_eq!(r.text().matches(' ').count(), 9, "{:?}", r.text());
+        assert!(!r.text().contains(['\n', '\r', '|', '\0']));
+        assert!(r.text().ends_with(" trigger_action=None"));
+        assert!(!r.text().contains("trigger_action=Tune"));
     }
 }

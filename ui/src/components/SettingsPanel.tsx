@@ -1135,6 +1135,7 @@ export function radioPatch(s: Partial<RadioProfilePatch>): RadioProfilePatch {
     tciAudio: s.tciAudio ?? true,
     tciPan: s.tciPan ?? false,
     tciSpots: s.tciSpots ?? false,
+    flexSpots: s.flexSpots ?? false,
   }
 }
 
@@ -7967,6 +7968,34 @@ export function SettingsPanel({
                     )}
                     <span className="settings-hint">
                       <T k="settings.rigControl.flexUnbenched.hint" tags={{ b: <strong /> }} />
+                    </span>
+                  </label>
+                )}
+
+              {/* Nexus's spots on the radio's own panadapter, per radio and off by default: the TCI
+                  radio's spots switch, for a Flex through Nexus's own client, so it shows where the
+                  switch above does. Every spot goes up with the radio's trigger action off: a click
+                  on one in SmartSDR or on a Maestro tunes nothing. */}
+              {[2036, 23005].includes(form.rigModel) &&
+                form.flexNativeCat &&
+                (form.flexRadioIp ?? '').trim() !== '' && (
+                  <label className="settings-field">
+                    <span className="settings-label">{t('settings.rigControl.flexSpots.label')}</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      disabled={flexClientNotHere && !form.flexSpots}
+                      aria-checked={form.flexSpots ?? false}
+                      className={`toggle${form.flexSpots ? ' on' : ''}`}
+                      onClick={() => updateBool('flexSpots', !form.flexSpots)}
+                    >
+                      <span className="toggle-knob" />
+                    </button>
+                    {flexClientNotHere && (
+                      <span className="settings-hint">{t('settings.rigControl.flexClientNotHere')}</span>
+                    )}
+                    <span className="settings-hint">
+                      <T k="settings.rigControl.flexSpots.hint" tags={{ b: <strong /> }} />
                     </span>
                   </label>
                 )}

@@ -9230,6 +9230,9 @@ export const ZH_HANT: PartialCatalog = {
   "settings.rigControl.flexClientNotHere": "Flex 原生使用者端不在 OmniRig 或 TCI 下執行。",
   "settings.rigControl.flexUnbenched.label": "允許 Nexus 透過 Flex 原生使用者端傳送 CW、Tune（調諧發射）和使用天調（尚未實測）",
   "settings.rigControl.flexUnbenched.hint": "<b>尚未在真實 Flex 上驗證：</b>請先接假負載試 CW、Tune（調諧發射）和天調。預設關閉。儲存後生效；Nexus 會重連電台。",
+  // The radio's spots switch under the Flex native client: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.rigControl.flexSpots.label": "電台全景上的報點（Beta）",
+  "settings.rigControl.flexSpots.hint": "在電台本身的全景（SmartSDR、Maestro）上標出你仍需要的電台，最多 100 個。在那裡點選不會有任何作用：從不調諧，也從不發射。<b>尚未在真實 Flex 上驗證。</b>預設關閉。",
   "settings.rigControl.civLog.label": "CI-V 匯流排診斷日誌",
   "settings.rigControl.civLog.failed": "無法切換 CI-V 診斷日誌",
   "settings.rigControl.civLog.recording": "<b>正在錄製</b>到 <code>{{path}}</code> — 你去別的介面時它仍在執行，所以現在請到 FT8 或話音操作台復現問題（Tune 或發射）。完成後回來關掉它，然後把該檔案發來。它會精確記錄故障期間匯流排上的內容。",

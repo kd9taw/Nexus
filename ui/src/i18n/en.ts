@@ -9152,6 +9152,11 @@ export const EN = {
     'Let Nexus send CW, Tune and ATU through the native Flex client (not yet bench-tested)',
   'settings.rigControl.flexUnbenched.hint':
     '<b>Not yet checked on a real Flex:</b> try CW, Tune and the ATU into a dummy load first. Off by default. Save to apply; Nexus reconnects to the radio.',
+  // The radio's spots switch, under the Flex native client: Nexus's needed spots on the radio's
+  // own panadapter, every one with the radio's trigger action off.
+  'settings.rigControl.flexSpots.label': "Spots on the radio's panadapter (Beta)",
+  'settings.rigControl.flexSpots.hint':
+    "Mark the stations you still need on the radio's own panadapter (SmartSDR, Maestro), at most 100. Clicking one there does nothing: it never tunes and never transmits. <b>Not yet checked on a real Flex.</b> Off by default.",
   // ⚠️ `{{path}}` is a file path the backend chose. Markers are parsed BEFORE values are
   // substituted, so a path that happens to contain `<b>` is text, never markup.
   'settings.rigControl.civLog.label': 'CI-V bus diagnostic log',

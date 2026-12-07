@@ -8944,6 +8944,9 @@ export const FR: PartialCatalog = {
   // The Flex client's Beta setting for CW, Tune and the ATU: MACHINE TRANSLATION, for a native speaker to check.
   "settings.rigControl.flexUnbenched.label": "Laisser Nexus envoyer le CW, Tune et l'ATU via le client Flex natif (pas encore testé au banc)",
   "settings.rigControl.flexUnbenched.hint": "<b>Pas encore vérifié sur un vrai Flex :</b> essayez d'abord le CW, Tune et l'ATU sur une charge fictive. Désactivé par défaut. Enregistrez pour appliquer ; Nexus se reconnecte à la radio.",
+  // The radio's spots switch under the Flex native client: MACHINE TRANSLATION, for a native speaker to check.
+  "settings.rigControl.flexSpots.label": "Spots sur le panoramique de la radio (bêta)",
+  "settings.rigControl.flexSpots.hint": "Marque sur le panoramique de la radio (SmartSDR, Maestro) les stations qu'il vous manque encore, 100 au plus. Un clic sur l'une d'elles ne fait rien : il n'accorde ni n'émet jamais. <b>Pas encore vérifié sur un vrai Flex.</b> Désactivé par défaut.",
   "settings.rigControl.flexIp.hint": "L'IP LAN de votre FlexRadio (API SmartSDR, port 4992) — active le panadapter RF natif. C'est l'adresse de la <em>radio</em>, pas le port SmartSDR-CAT ci-dessus.",
   "settings.rigControl.scopeRate.label": "Flux du scope de la radio",
   "settings.rigControl.scopeRate.value": "{{rate}} balayages par seconde · {{dropped}} non dessinés · SPEED du scope {{speed}} sur la radio",

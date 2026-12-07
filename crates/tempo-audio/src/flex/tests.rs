@@ -2193,6 +2193,76 @@ fn a_session_that_stops_answering_mid_over_is_the_alarm_the_radio_loop_reads() {
     );
 }
 
+/// ⭐ Teardown order with Nexus's spots up: the unkey FIRST, then ours off the panadapter (by the
+/// index the radio reports as Nexus's), then the slice and panadapter it made.
+#[test]
+fn dropping_the_daemon_unkeys_then_takes_its_spots_down_then_removes_its_slices() {
+    use tempo_app::engine::tci_spots::{PanadapterSpot, PanadapterSpots};
+    let add = "spot add rx_freq=14.025000 callsign=K1ABC mode=CW color=#FFF23EC0 source=Nexus \
+               lifetime_seconds=900 comment=New\u{7f}one trigger_action=None";
+    let mut session = with(
+        SimSession::v4_gui_client(),
+        vec![
+            rule("sub spot all", "0", &[]),
+            rule("spot remove 1", "0", &["S0|spot 1 removed"]),
+        ],
+    );
+    session.rules.push((
+        Pattern::Exact(add.to_string()),
+        vec![Rule {
+            code: "0".into(),
+            message: "1".into(),
+            items: vec![Item::Send(
+                "S0|spot 1 rx_freq=14.025000 callsign=K1ABC source=Nexus trigger_action=None"
+                    .into(),
+            )],
+        }],
+    ));
+    let sim = simulator(session, vec![]);
+    let d = daemon(&sim);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let offer = Some(PanadapterSpots {
+        generation: 1,
+        spots: vec![PanadapterSpot {
+            call: "K1ABC".into(),
+            hz: 14_025_000,
+            mode: "CW".into(),
+            argb: 0xFFF2_3EC0,
+            text: "New one".into(),
+            heard_unix: now,
+        }]
+        .into(),
+    });
+    let until = Instant::now() + WAIT;
+    while !d.session().read(|s| s.model.spots.contains_key(&1)) {
+        assert!(
+            Instant::now() < until,
+            "the spot never went up: {:?}",
+            wire(&sim)
+        );
+        d.offer_spots(offer.clone());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut c = Client::connect(&d);
+    wait_session(&d, "the readback idle", |s| s.transmit_ready);
+    d.offer_spots(offer);
+    assert_eq!(c.ask("T 1", 1), "RPRT 0\n");
+    let keyed_at = wire(&sim).len();
+    drop(d);
+    let after = wire(&sim)[keyed_at..].to_vec();
+    let at = |text: &str| {
+        after
+            .iter()
+            .position(|c| c == text)
+            .unwrap_or_else(|| panic!("no {text:?} in {after:?}"))
+    };
+    assert!(at("xmit 0") < at("spot remove 1"), "{after:?}");
+    assert!(at("spot remove 1") < at("slice remove 0"), "{after:?}");
+}
+
 /// ⭐ Teardown unkeys FIRST, then removes the slice and panadapter it made (the waterfall too),
 /// then closes.
 #[test]

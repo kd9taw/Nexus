@@ -61,6 +61,13 @@
 //! stop of the over (the release, Stop TX, TX Off, the watchdog, a handoff, a lost session) ends the
 //! hold with it, and the mic comes back as after a message.
 //!
+//! ## Spots on the radio's panadapter (opt-in per radio: `flex_spots`)
+//! The Needed board's stations go on the radio's own panadapter as spots ([`spots`]), the TCI
+//! client's list on the same terms, each with the radio's trigger action off, so a click on one
+//! there tunes nothing. Only `sub spot all`, `spot add` and `spot remove`, and only ever a spot
+//! the radio reports as Nexus's is removed; teardown takes ours down after the stops and before
+//! the slices go.
+//!
 //! ## Not yet
 //! No panadapter stream from this session (the older native pan still opens its own), no
 //! persisted client id (every connect registers as a new GUI client), and no tune carrier, ATU or
@@ -104,6 +111,7 @@
 pub mod audio;
 pub mod routing;
 pub mod shim;
+pub mod spots;
 #[cfg(test)]
 mod tests;
 
@@ -366,6 +374,8 @@ pub struct FlexDaemon {
     asked_tx_stream: Mutex<Option<Instant>>,
     /// The last routing refusal logged, so one refusal is logged once.
     routing_refusal: Mutex<Option<String>>,
+    /// Nexus's spots on the radio's panadapter ([`spots`]).
+    spots: Arc<spots::Shared>,
 }
 
 impl FlexDaemon {
@@ -505,6 +515,7 @@ impl FlexDaemon {
             memory_key,
             asked_tx_stream: Mutex::new(None),
             routing_refusal: Mutex::new(None),
+            spots: Arc::default(),
         })
     }
 
@@ -1067,6 +1078,8 @@ impl Drop for FlexDaemon {
         // on the air.
         if let Some(conn) = &self.conn {
             let _ = conn.end_ours();
+            // Then ours off the panadapter, each by its index, while the session is still up.
+            self.spots.close(conn);
             self.restore_routing(conn);
             remove_ours(conn);
         }

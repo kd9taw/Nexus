@@ -6111,6 +6111,9 @@ export interface Settings {
   tciAudio?: boolean
   tciPan?: boolean
   tciSpots?: boolean
+  /** Nexus's spots on a Flex radio's own panadapter, through Nexus's Flex client (off by default;
+   *  a click there tunes nothing). Per radio. */
+  flexSpots?: boolean
   /** Let a broker client (WSJT-X/N1MM) key PTT when Nexus is idle. OFF by
    * default — Nexus owns TX unless the operator opts in. */
   catBrokerPtt?: boolean
@@ -7020,6 +7023,9 @@ export interface RadioProfile {
   tciAudio?: boolean
   tciPan?: boolean
   tciSpots?: boolean
+  /** Nexus's spots on a Flex radio's own panadapter, through Nexus's Flex client (off by default;
+   *  a click there tunes nothing). Per radio. */
+  flexSpots?: boolean
 }
 
 /** A compact per-radio summary for the multi-radio switcher (dual-radio). One per configured
