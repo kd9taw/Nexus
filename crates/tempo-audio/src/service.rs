@@ -297,6 +297,15 @@ fn native_civ_addr(t: &Transport) -> Option<u8> {
     native_civ_model(t).map(|m| t.civ_addr.unwrap_or_else(|| m.default_civ_addr()))
 }
 
+/// Does this link read the speech compressor's level as Icom's `14 0E` byte over 255
+/// ([`crate::civ::commands::comp_level_from_read`])? Every radio of Hamlib's Icom backend
+/// ([`crate::rigmodels::hamlib_icom_backend`]), through Hamlib or Nexus's own Icom link, which
+/// read the same byte the same way. Not over TCI or OmniRig, which answer from their own program,
+/// not that byte.
+fn comp_level_in_civ_steps(t: &Transport) -> bool {
+    crate::rigmodels::hamlib_icom_backend(t.rig_model) && !t.is_tci() && !t.is_omnirig()
+}
+
 /// The CI-V address to hand rigctld (`-c`) for this transport: the operator's (#528) on a model of
 /// Hamlib's Icom backend, else `None`, which leaves Hamlib on the model's own address as every
 /// release has. Gated on the backend because `civaddr` is the Icom backend's parameter; the
@@ -13812,6 +13821,7 @@ impl RadioLoop {
                         {
                             let ok = match rig.read_level("COMP") {
                                 Ok(frac) => {
+                                    // #633: already the step on an Icom (`Rig::level_as_read`).
                                     let mut eng = engine_lock(engine);
                                     eng.observe_rig_comp_level(frac);
                                     true
@@ -22058,6 +22068,11 @@ fn emit_rx_decodes(
         eng.settings().mygrid.as_str(),
     );
     let period_start = eng.last_decode_period_start_unix();
+    // A spot's time is the period's start, as the UDP Decode's is ([`udp_decode_time_ms`]):
+    // WSJT-X 3.0.2 reads both from the decode line's own `hhmmss` (`pskPost`,
+    // widgets/mainwindow.cpp:7568-7580, and `postDecode`). The moment of posting put a decode
+    // seconds into its period, or into the next one.
+    let heard_secs = period_start.map_or(now_secs, |s| s as u32);
     // ON-AIR text only — never the hound-rewritten internal form.
     for d in eng.wire_decodes() {
         // The same line heard again in the next period is audio decoded twice, never the air:
@@ -22096,7 +22111,9 @@ fn emit_rx_decodes(
         // A JS8 line is not FT8 grammar (`CALL: …`, frames of a longer message): its spots come
         // from the engine, which reads JS8's messages as JS8Call does (`take_js8_psk_spots`).
         if sinks.psk.is_some() && eng.tier() != Tier::Js8 {
-            queue_spot(psk_spots, psk_cache, d, tier, cur_dial, now_secs, me);
+            queue_spot(
+                psk_spots, psk_cache, d, tier, cur_dial, heard_secs, now_secs, me,
+            );
         }
     }
 }
@@ -22161,7 +22178,7 @@ fn build_spot(
     d: &tempo_core::modes::Decode,
     mode: &str,
     cur_dial: u64,
-    now_secs: u32,
+    time_secs: u32,
     me: (&str, &str),
 ) -> Option<Spot> {
     if d.nap != 0 && d.qual < 0.17 {
@@ -22211,22 +22228,25 @@ fn build_spot(
         snr: d.snr,
         mode: mode.to_string(),
         grid,
-        time_secs: now_secs,
+        time_secs,
     })
 }
 
-/// Queue decode `d`'s spot ([`build_spot`]) unless WSJT-X's cache would drop it: a call spotted
-/// in the last five minutes below 49 MHz ([`SpotCache::admit`]).
+/// Queue decode `d`'s spot ([`build_spot`]), stamped `heard_secs` (the start of its period),
+/// unless WSJT-X's cache would drop it: a call spotted in the last five minutes below 49 MHz
+/// ([`SpotCache::admit`]), judged at `now_secs`, the wall clock, as WSJT-X's `time(NULL)` is.
+#[allow(clippy::too_many_arguments)]
 fn queue_spot(
     spots: &mut Vec<Spot>,
     cache: &mut SpotCache,
     d: &tempo_core::modes::Decode,
     mode: &str,
     cur_dial: u64,
+    heard_secs: u32,
     now_secs: u32,
     me: (&str, &str),
 ) {
-    if let Some(spot) = build_spot(d, mode, cur_dial, now_secs, me) {
+    if let Some(spot) = build_spot(d, mode, cur_dial, heard_secs, me) {
         if cache.admit(&spot.call, spot.freq_hz, u64::from(now_secs)) {
             spots.push(spot);
         }
@@ -24550,6 +24570,9 @@ fn probe_cat(rig: &mut Rig, t: &Transport) -> CatProbe {
     rig.set_never_send(t.hamlib_never_send());
     // …and which Hamlib model it drives, for the width a Remote mode write carries.
     rig.set_hamlib_model(t.rig_model);
+    // …and whether it reads the compressor's level in Icom's steps, for every COMP read it makes
+    // (#633): the heavy poll's, the Remote level's and the radio handoff's alike.
+    rig.set_comp_level_in_civ_steps(comp_level_in_civ_steps(t));
     match rig.read_freq() {
         Ok(hz) => CatProbe {
             ok: Some(true),
@@ -24710,6 +24733,7 @@ mod tests {
     mod bound_monitor;
     mod civ_coverage;
     mod clock_repair_tests;
+    mod comp_level;
     mod contest_logged;
     mod contest_reply;
     mod contest_status;
@@ -29581,6 +29605,7 @@ mod tests {
                 d,
                 mode,
                 *dial,
+                *t,
                 *t,
                 ("KD9TAW", "EN52"),
             );

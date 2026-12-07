@@ -1039,6 +1039,13 @@ impl CivBackend {
             Some(sub),
         )?;
         let raw = commands::parse_dsp_level_raw(&f, sub)?;
+        // The compressor's level is read back as a STEP, by the byte (#633;
+        // `commands::comp_level_from_read`), and two places cannot carry the byte: 0.09 is
+        // bytes 22 to 24, across the edge of steps 0 and 1. So it goes out to six places, as
+        // Hamlib's `%f` hands it over; the other levels keep their two.
+        if sub == commands::LVL_COMP {
+            return Some(format!("{:.6}", f64::from(raw) / 255.0));
+        }
         Some(format!("{:.2}", f64::from(raw) / 255.0))
     }
     /// Set a `14 <sub>` DSP level from a 0..1 fraction string, on `who` ([`Self::ack_on`]).
@@ -8330,5 +8337,27 @@ mod tests {
             roundtrip(&mut c, &mut rd, "l RFPOWER_METER_WATTS\n"),
             "RPRT -11\n"
         );
+    }
+
+    /// #633: the compressor level this link serves reads as the same step as Hamlib's Icom
+    /// backend reads it, for every byte the radio can answer. Hamlib hands the byte over 255 to
+    /// six places (`%f`); a reading rounded coarser than the byte puts the bytes at a step's
+    /// edge on the neighbouring step.
+    #[test]
+    fn every_compressor_byte_reads_as_the_step_hamlib_reads_it_as() {
+        let (_e, b, regs) = backend_on(0x94, None);
+        let step = |reading: &str| commands::comp_level_from_read(reading.parse::<f32>().unwrap());
+        for byte in 0..=255u16 {
+            regs.lock().unwrap().levels.insert(commands::LVL_COMP, byte);
+            let served = b.level("COMP").expect("a COMP reading");
+            let hamlib = format!("{:.6}", f32::from(byte) / 255.0);
+            let own = f32::from((byte * 11 / 256).min(10)) / 10.0;
+            assert_eq!(step(&hamlib), own, "byte {byte} through Hamlib ({hamlib})");
+            assert_eq!(
+                step(&served),
+                own,
+                "byte {byte} through this link ({served})"
+            );
+        }
     }
 }

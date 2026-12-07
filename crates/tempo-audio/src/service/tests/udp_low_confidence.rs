@@ -118,6 +118,7 @@ fn a_question_mark_decode_is_never_uploaded_to_psk_reporter() {
         "FT8",
         14_074_000,
         1_700_000_000,
+        1_700_000_000,
         ("K2DEF", "FN31"),
     );
     assert!(spots.is_empty(), "no PSK Reporter spot: {spots:?}");
@@ -132,6 +133,7 @@ fn a_question_mark_decode_is_never_uploaded_to_psk_reporter() {
         &e.wire_decodes()[0],
         "FT8",
         14_074_000,
+        1_700_000_000,
         1_700_000_000,
         ("K2DEF", "FN31"),
     );
