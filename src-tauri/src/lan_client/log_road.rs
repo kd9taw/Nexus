@@ -37,6 +37,9 @@ const DROP_AFTER: Duration = Duration::from_secs(45);
 /// The most whole messages that may wait either way: the lane's sends wait while the station is
 /// behind, and the station's wait (unread) while the lane is.
 const WAITING: usize = 64;
+/// How long a pump whose write the station did not take still reads what the station said before
+/// it went ([`last_word`]).
+const LAST_WORD: Duration = Duration::from_secs(1);
 
 /// A look by name on this computer's networks (`tempo_stream::lan::dnssd::find`, or a test's own).
 pub(crate) type Find = Arc<
@@ -164,7 +167,7 @@ impl tempo_app::sharelog::client::Road for LogRoad {
             }
             Err(std::io::ErrorKind::NotConnected)
         });
-        let (mut socket, at) = opened.map_err(std::io::Error::from)?;
+        let (socket, at) = opened.map_err(std::io::Error::from)?;
         // Welcomed somewhere other than the address tried first: that one goes first from now on.
         if road::order(&self.station, last).first() != Some(&at) {
             if let Ok(mut last) = self.last.lock() {
@@ -173,78 +176,169 @@ impl tempo_app::sharelog::client::Road for LogRoad {
             (self.worked)(at);
         }
         let (to_lane, from_station) = std::sync::mpsc::sync_channel::<Vec<u8>>(WAITING);
-        let (to_station, mut from_lane) = tokio::sync::mpsc::channel::<Vec<u8>>(WAITING);
-        self.runtime.spawn(async move {
-            let mut joiner = Joiner::default();
-            let mut heard = Instant::now();
-            let mut ticker = tokio::time::interval(PING);
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                tokio::select! {
-                    incoming = socket.next() => {
-                        let Some(Ok(message)) = incoming else { break };
-                        heard = Instant::now();
-                        match message {
-                            Message::Binary(piece) => match joiner.take(&piece) {
-                                Ok(Some(whole)) => {
-                                    // The lane takes Home's feed at the pace its disk writes it:
-                                    // while it is behind, the socket is not read, and TCP slows
-                                    // the station to match. A lane gone ends the connection.
-                                    let lane = to_lane.clone();
-                                    let taken = tokio::task::spawn_blocking(move || lane.send(whole))
-                                        .await;
-                                    if !matches!(taken, Ok(Ok(()))) {
-                                        break;
-                                    }
-                                }
-                                Ok(None) => {}
-                                Err(_) => break,
-                            },
-                            Message::Ping(_) | Message::Pong(_) => {}
-                            // The station's refusal of the connection itself, by name: handed to
-                            // the lane as its own, so it waits as after any refusal and the screen
-                            // says why. Then, or on a close, the end.
-                            Message::Text(text) => {
-                                if let Some(refusal) = lane_refusal(&text) {
-                                    let lane = to_lane.clone();
-                                    let _ = tokio::task::spawn_blocking(move || lane.send(refusal))
-                                        .await;
-                                }
-                                break;
-                            }
-                            _ => break,
-                        }
-                    }
-                    outgoing = from_lane.recv() => {
-                        let Some(message) = outgoing else { break };
-                        let sent = tokio::time::timeout(DROP_AFTER, async {
-                            for piece in pieces(&message) {
-                                socket.send(Message::Binary(piece.into())).await?;
-                            }
-                            Ok::<(), tokio_tungstenite::tungstenite::Error>(())
-                        })
-                        .await;
-                        if !matches!(sent, Ok(Ok(()))) {
-                            break;
-                        }
-                    }
-                    _ = ticker.tick() => {
-                        let pinged = tokio::time::timeout(
-                            DROP_AFTER,
-                            socket.send(Message::Ping(Vec::new().into())),
-                        )
-                        .await;
-                        if heard.elapsed() >= DROP_AFTER || !matches!(pinged, Ok(Ok(()))) {
-                            break;
-                        }
-                    }
-                }
-            }
-            let _ = tokio::time::timeout(Duration::from_secs(1), socket.close(None)).await;
-        });
+        let (to_station, from_lane) = tokio::sync::mpsc::channel::<Vec<u8>>(WAITING);
+        self.runtime.spawn(pump(socket, to_lane, from_lane));
         Ok(Box::new(Pumped {
             from_station,
             to_station,
         }))
+    }
+}
+
+/// The connection's pump, until it ends: the station's messages to the lane, the lane's to the
+/// station, and the pings.
+async fn pump<S>(
+    mut socket: tokio_tungstenite::WebSocketStream<S>,
+    to_lane: std::sync::mpsc::SyncSender<Vec<u8>>,
+    mut from_lane: tokio::sync::mpsc::Receiver<Vec<u8>>,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let mut joiner = Joiner::default();
+    let mut heard = Instant::now();
+    let mut ticker = tokio::time::interval(PING);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            incoming = socket.next() => {
+                let Some(Ok(message)) = incoming else { break };
+                heard = Instant::now();
+                match message {
+                    Message::Binary(piece) => match joiner.take(&piece) {
+                        Ok(Some(whole)) => {
+                            // The lane takes Home's feed at the pace its disk writes it:
+                            // while it is behind, the socket is not read, and TCP slows
+                            // the station to match. A lane gone ends the connection.
+                            let lane = to_lane.clone();
+                            let taken = tokio::task::spawn_blocking(move || lane.send(whole))
+                                .await;
+                            if !matches!(taken, Ok(Ok(()))) {
+                                break;
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(_) => break,
+                    },
+                    Message::Ping(_) | Message::Pong(_) => {}
+                    // The station's refusal of the connection itself, by name: handed to
+                    // the lane as its own, so it waits as after any refusal and the screen
+                    // says why. Then, or on a close, the end.
+                    Message::Text(text) => {
+                        hand_refusal(&text, &to_lane).await;
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+            outgoing = from_lane.recv() => {
+                let Some(message) = outgoing else { break };
+                let sent = tokio::time::timeout(DROP_AFTER, async {
+                    for piece in pieces(&message) {
+                        socket.send(Message::Binary(piece.into())).await?;
+                    }
+                    Ok::<(), tokio_tungstenite::tungstenite::Error>(())
+                })
+                .await;
+                if !matches!(sent, Ok(Ok(()))) {
+                    last_word(&mut socket, &to_lane).await;
+                    break;
+                }
+            }
+            _ = ticker.tick() => {
+                let pinged = tokio::time::timeout(
+                    DROP_AFTER,
+                    socket.send(Message::Ping(Vec::new().into())),
+                )
+                .await;
+                if !matches!(pinged, Ok(Ok(()))) {
+                    last_word(&mut socket, &to_lane).await;
+                    break;
+                }
+                if heard.elapsed() >= DROP_AFTER {
+                    break;
+                }
+            }
+        }
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(1), socket.close(None)).await;
+}
+
+/// The station's refusal in `text`, if it is one of the lane's, handed to the lane.
+async fn hand_refusal(text: &str, to_lane: &std::sync::mpsc::SyncSender<Vec<u8>>) {
+    if let Some(refusal) = lane_refusal(text) {
+        let lane = to_lane.clone();
+        let _ = tokio::task::spawn_blocking(move || lane.send(refusal)).await;
+    }
+}
+
+/// A write the station did not take: what it said before it went is still read, for up to
+/// [`LAST_WORD`], and a refusal there is handed to the lane. A station that refuses the log open
+/// says why, closes and is gone, and the pump picks among ready arms at random, so the first ping
+/// or the lane's open can meet the closed connection while the refusal sits unread before it;
+/// ending there would show the lane a bare close where the station gave its reason.
+async fn last_word<S>(
+    socket: &mut tokio_tungstenite::WebSocketStream<S>,
+    to_lane: &std::sync::mpsc::SyncSender<Vec<u8>>,
+) where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let _ = tokio::time::timeout(LAST_WORD, async {
+        while let Some(Ok(message)) = socket.next().await {
+            match message {
+                Message::Ping(_) | Message::Pong(_) => {}
+                Message::Text(text) => return hand_refusal(&text, to_lane).await,
+                _ => return,
+            }
+        }
+    })
+    .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ★ A REFUSAL ALREADY SENT REACHES THE LANE, whatever the pump writes first. The station says
+    /// "notLogging", closes and is gone before the pump starts, with something this computer wrote
+    /// still unread there, so its end is a reset (as when the first ping or the lane's open crosses
+    /// the refusal on the wire); the lane's open is waiting to go and the first ping is due.
+    /// Whichever the pump picks first, the lane hears the refusal, never a bare end. The pump's pick
+    /// among ready arms is random, so the race is run many times over.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refusal_sent_before_the_pumps_first_write_reaches_the_lane() {
+        for round in 0..40 {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let at = listener.local_addr().unwrap();
+            let (crossed, crossing) = tokio::sync::oneshot::channel::<()>();
+            let station = tokio::spawn(async move {
+                let (tcp, _) = listener.accept().await.unwrap();
+                let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+                crossing.await.unwrap();
+                let refused = json!({"type":"refused","reason":"notLogging"}).to_string();
+                ws.send(Message::Text(refused.into())).await.unwrap();
+                let _ = ws.close(None).await;
+            });
+            let tcp = tokio::net::TcpStream::connect(at).await.unwrap();
+            let (mut socket, _) = tokio_tungstenite::client_async(format!("ws://{at}/"), tcp)
+                .await
+                .unwrap();
+            // A ping the station never reads: crossing its refusal on the wire.
+            socket.send(Message::Ping(Vec::new().into())).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            crossed.send(()).unwrap();
+            station.await.unwrap();
+            // The refusal, the close and the reset are here, unread, before the pump runs.
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let (to_lane, from_station) = std::sync::mpsc::sync_channel::<Vec<u8>>(WAITING);
+            let (to_station, from_lane) = tokio::sync::mpsc::channel::<Vec<u8>>(WAITING);
+            to_station.send(b"the lane's open".to_vec()).await.unwrap();
+            pump(socket, to_lane, from_lane).await;
+            let heard = from_station.recv_timeout(Duration::from_secs(5));
+            assert_eq!(
+                heard.ok(),
+                lane_refusal(r#"{"type":"refused","reason":"notLogging"}"#),
+                "round {round}: the lane heard a bare end, not the refusal"
+            );
+        }
     }
 }

@@ -1251,7 +1251,88 @@ async fn the_hello_must_match_and_names_the_side_to_update() {
             next(&mut socket).await["closed"].is_string(),
             "{versions:?}: left open"
         );
+        drop(socket);
         task.await.unwrap();
+    }
+    let (_task, socket) = dial(&s, &s.computer.key, PEER, stop).await;
+    assert_eq!(
+        hello(&mut socket.unwrap(), VERSIONS).await["type"],
+        "welcome"
+    );
+}
+
+/// ★ A computer told why it is refused (here, its versions) reads the refusal, the close and then
+/// the end of the stream, in that order and never a reset, though it wrote behind its first
+/// message, at once or a moment later, as the log road does (its lane's open, its first ping): the
+/// station reads what came behind and throws it away before it closes. Dropped with that unread,
+/// or answering it after the drop, the connection ended in a reset, and Windows drops a refusal
+/// that a reset overtakes, so the computer heard a bare close where the station had said why.
+/// CONTROL: the station lets go once the computer closes, and a told computer is still not
+/// counted against its address.
+#[tokio::test]
+async fn a_told_computer_reads_its_refusal_and_then_an_orderly_close() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let s = shack(home());
+    let (_stop, stop) = watch::channel(false);
+    let (p, st, o) = VERSIONS;
+    for after in [Duration::ZERO, Duration::from_millis(20)] {
+        for n in 0..3 {
+            let (task, socket) = dial(&s, &s.computer.key, PEER, stop.clone()).await;
+            let mut socket = socket.unwrap();
+            send(
+                &mut socket,
+                json!({"type":"hello","protocol":p + 1,"stream":st,"operation":o}),
+            )
+            .await;
+            tokio::time::sleep(after).await;
+            send(&mut socket, json!({"type":"behind"})).await;
+            assert_eq!(
+                next(&mut socket).await,
+                json!({"type":"refused","reason":"updateStation"}),
+                "written {after:?} after, try {n}"
+            );
+            assert!(
+                next(&mut socket).await["closed"].is_string(),
+                "written {after:?} after, try {n}: left open"
+            );
+            // What the computer writes once refused is read and thrown away, never answered with a
+            // reset: Linux shows that reset only to the write after the one it answers.
+            let mut tls = socket.into_inner();
+            for write in 0..2 {
+                let wrote = async {
+                    tls.write_all(b"behind").await?;
+                    tls.flush().await
+                }
+                .await;
+                assert!(
+                    wrote.is_ok(),
+                    "written {after:?} after, try {n}: write {write} after the close: {wrote:?}"
+                );
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            // Read under TLS to the end of the stream: an orderly end, never a reset.
+            let (mut raw, _) = tls.into_inner();
+            let mut read = [0; 512];
+            let ended = tokio::time::timeout(Duration::from_millis(500), async {
+                loop {
+                    match raw.read(&mut read).await {
+                        Ok(0) => return Ok(()),
+                        Ok(_) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+            })
+            .await;
+            assert!(
+                matches!(ended, Ok(Ok(()))),
+                "written {after:?} after, try {n}: the stream ended {ended:?}"
+            );
+            drop(raw);
+            tokio::time::timeout(Duration::from_secs(2), task)
+                .await
+                .expect("held past the computer's own close")
+                .unwrap();
+        }
     }
     let (_task, socket) = dial(&s, &s.computer.key, PEER, stop).await;
     assert_eq!(
