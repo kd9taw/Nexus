@@ -608,7 +608,7 @@ pub struct Osn {
     /// The tracker, only while taking part, made for one callsign and locator.
     outcomes: Option<(Outcomes, (String, String))>,
     /// When each station was last decoded, by call as decoded, band and mode, and that decode's
-    /// dB until the radio's band or mode changes ([`Osn::configure`]).
+    /// dB, for [`RECENT_S`] seconds ([`Osn::tick`]).
     heard: HashMap<(String, String, &'static str), (u64, Option<i32>)>,
     /// Scores held, by base call and band.
     held: HashMap<(String, String), Held>,
@@ -702,17 +702,13 @@ impl Osn {
     /// Take in what the engine says now. A tracker exists only while taking part, and a new one is
     /// made when the callsign or locator changes (open attempts are lost, which is right). With
     /// both switches off everything held is forgotten, so turning the feature off leaves nothing.
-    /// A change of band or mode drops every decode's dB: none is ever sent across one.
+    /// A change of band or mode drops no decode's dB: each is held under its own band and mode, and
+    /// a request names only the stations decoded on its own ([`Osn::targets`]).
     ///
     /// A new station selected for calling starts a call to it: if that station is owed an early
     /// score request ([`Osn::may_ask_early`]), the next [`Osn::score_request`] makes it, before the
     /// call's first over. This only reads the selection; nothing about transmitting changes.
     pub fn configure(&mut self, mut ctx: Context) {
-        if ctx.band != self.ctx.band || ctx.mode != self.ctx.mode {
-            for (_, snr) in self.heard.values_mut() {
-                *snr = None;
-            }
-        }
         // A score is for the mode it was asked in (the network's decision 122): FT8 and FT4 decode far
         // weaker signals than CW or phone, so none is held, or shown, once the mode leaves them.
         if reported_mode(&ctx.mode).is_none() {
@@ -3053,47 +3049,63 @@ pub(crate) mod tests {
         );
     }
 
-    /// A band change drops every dB held: back on the first band, a station decoded there before
-    /// the change is asked about as a bare callsign until it is decoded again.
+    /// A decode's dB is held under its own band and mode, so a change of band or mode drops none:
+    /// back on the first band and mode within 300 s, the station goes with its dB, as the network
+    /// asks for every station decoded in those five minutes.
     #[test]
-    fn no_db_after_a_band_change() {
+    fn the_db_survives_a_band_or_mode_change_and_back() {
+        for away in [
+            Context {
+                band: Some("40m".into()),
+                ..ctx(false, true)
+            },
+            Context {
+                mode: "FT4".into(),
+                ..ctx(false, true)
+            },
+            Context {
+                mode: "CW".into(),
+                ..ctx(false, true)
+            },
+        ] {
+            let mut o = osn(false, true);
+            heard_at(&mut o, 1000, "K1ABC", -12);
+            o.configure(away.clone());
+            o.configure(ctx(false, true));
+            assert_eq!(
+                body(&mut o, 1010)["targets"],
+                serde_json::json!([{"call": "K1ABC", "snr": -12}]),
+                "{away:?}"
+            );
+        }
+    }
+
+    /// A request names only stations decoded on its own band and mode: a 40 m request never carries
+    /// a station heard on 20 m, nor an FT4 one a station heard in FT8.
+    #[test]
+    fn a_request_never_carries_a_station_heard_on_another_band_or_mode() {
         let mut o = osn(false, true);
         heard_at(&mut o, 1000, "K1ABC", -12);
         o.configure(Context {
             band: Some("40m".into()),
             ..ctx(false, true)
         });
-        o.configure(ctx(false, true));
-        assert_eq!(body(&mut o, 1010)["targets"], serde_json::json!(["K1ABC"]));
-        // CONTROL: decoded again after the change, it carries the new decode's dB.
-        let mut o = osn(false, true);
-        heard_at(&mut o, 1000, "K1ABC", -12);
-        o.configure(ctx(false, true)); // the same band and mode: nothing dropped
+        o.on_decoded(1005, "CQ JA1XYZ PM95", -3, "40m", "FT8");
         assert_eq!(
             body(&mut o, 1010)["targets"],
-            serde_json::json!([{"call": "K1ABC", "snr": -12}])
+            serde_json::json!([{"call": "JA1XYZ", "snr": -3}])
         );
-    }
-
-    #[test]
-    fn no_db_after_a_mode_change() {
         let mut o = osn(false, true);
         heard_at(&mut o, 1000, "K1ABC", -12);
         o.configure(Context {
             mode: "FT4".into(),
             ..ctx(false, true)
         });
-        o.configure(ctx(false, true));
-        assert_eq!(body(&mut o, 1010)["targets"], serde_json::json!(["K1ABC"]));
-        // A mode Nexus does not report in between drops it too.
-        let mut o = osn(false, true);
-        heard_at(&mut o, 1000, "K1ABC", -12);
-        o.configure(Context {
-            mode: "CW".into(),
-            ..ctx(false, true)
-        });
-        o.configure(ctx(false, true));
-        assert_eq!(body(&mut o, 1010)["targets"], serde_json::json!(["K1ABC"]));
+        o.on_decoded(1005, "CQ JA1XYZ PM95", -3, "20m", "FT4");
+        assert_eq!(
+            body(&mut o, 1010)["targets"],
+            serde_json::json!([{"call": "JA1XYZ", "snr": -3}])
+        );
     }
 
     /// A decode at most 300 s old gives its dB; one 301 s old gives nothing at all: the station,
