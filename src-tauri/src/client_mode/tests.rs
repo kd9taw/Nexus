@@ -265,6 +265,7 @@ fn expected(cmd: &str, args: &Value) -> Way {
             "stop_voice_recording" => Way::Local(Local::RecordStop),
             "cancel_voice_recording" => Way::Local(Local::RecordCancel),
             "play_js8_sound" => Way::Local(Local::Js8Tone),
+            "ui_sounds_refused" => Way::Local(Local::UiSounds),
             _ => Way::Here,
         },
         Class::StopsTx => Way::Shack { stop: true },
@@ -585,6 +586,12 @@ fn the_screens_polls_are_answered_here_from_the_feeds() {
     assert_eq!(
         ask(&s.main, "radio_launch_info", json!({})),
         Ok(json!({ "showPicker": false, "radios": [] }))
+    );
+    // Nor the window's output check: this computer has no TX sound card of the station's, so its
+    // beeps may play (and hold themselves while the station is on the air).
+    assert_eq!(
+        ask(&s.main, "ui_sounds_refused", json!({})),
+        Ok(Value::Null)
     );
     assert!(
         shack.sent().is_empty(),

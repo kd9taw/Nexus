@@ -3824,7 +3824,7 @@ export const ZH: PartialCatalog = {
   "settings.accessibility.announce.all": "全部（添加每周期 CQ 摘要）",
   "settings.accessibility.announce.hint": "屏幕阅读器在解码到达时所说的内容。没有运行阅读器时静音。“仅需求”对应你的提醒；“全部”在每个周期添加语音批次摘要。",
   "settings.accessibility.txRxEarcon.label": "TX / RX 提示音",
-  "settings.accessibility.txRxEarcon.hint": "按键时上升音，松键时下降音 — 凭耳朵知晓你的 TX 状态。",
+  "settings.accessibility.txRxEarcon.hint": "松键时播放下降音：凭耳朵知道一次发射已结束。发射期间 Nexus 不播放任何声音，以免声音被发射出去。",
   "settings.accessibility.decodeTick.label": "解码批次滴答声",
   "settings.accessibility.decodeTick.hint": "每个周期有新信号解码时的轻柔滴答 — 频段的节奏，无需目视。",
   "settings.accessibility.cwTurnSound.label": "CW 轮次音",

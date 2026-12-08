@@ -29,8 +29,12 @@ interface Voice {
   /** The audio times the oscillator was started and stopped at. */
   start: number
   stop: number
+  /** Stopped at once, before its end (a stop with no time). */
+  cut?: boolean
 }
 let voices: Voice[] = []
+/** The oscillators handed out, in order, as the code under test holds them. */
+let madeOsc: object[] = []
 let soundStart = 0
 
 class FakeAudioContext {
@@ -51,7 +55,7 @@ class FakeAudioContext {
       setValueAtTime: point,
       exponentialRampToValueAtTime: point,
     }
-    return {
+    const osc = {
       set type(w: string) {
         v.wave = w
       },
@@ -60,10 +64,13 @@ class FakeAudioContext {
       start(t: number) {
         v.start = t
       },
-      stop(t: number) {
-        v.stop = t
+      stop(t?: number) {
+        if (t === undefined) v.cut = true
+        else v.stop = t
       },
     }
+    madeOsc.push(osc)
+    return osc
   }
   createGain() {
     // The gain belongs to the oscillator made just before it, as every sound builds them.
@@ -111,6 +118,7 @@ afterEach(() => {
 /** Play one sound to its end and say what it asked of the audio context. */
 function play(fn: () => void) {
   voices = []
+  madeOsc = []
   soundStart = Date.now()
   fn()
   vi.runAllTimers()
@@ -278,5 +286,90 @@ describe('a tone is chosen per sound', () => {
   it('volume and tone multiply', () => {
     set({ soundVolumePct: 50, soundTones: { cq: 'buzzer' } })
     expect(play(() => alerts.showNeededAlert(needed('cq')))).toEqual([{ wave: 'square', hz: [620], peak: 0.036 }])
+  })
+})
+
+/** The hold this build has; absent on the starting code. */
+const hold = alerts as unknown as {
+  setSoundsOnAir?: (keyed: boolean) => void
+  setSoundsOutputRefused?: (why: string | null) => void
+}
+const onAir = (keyed: boolean) => hold.setSoundsOnAir!(keyed)
+const refused = (why: string | null) => hold.setSoundsOutputRefused!(why)
+
+describe('no beep plays while anything is keyed', () => {
+  afterEach(() => {
+    hold.setSoundsOnAir?.(false)
+    hold.setSoundsOutputRefused?.(null)
+  })
+
+  it('every sound is silent on the air, and the pop-up still shows', () => {
+    onAir(true)
+    expect(play(() => alerts.beep(990))).toEqual([])
+    expect(play(() => alerts.doubleBeep(990))).toEqual([])
+    expect(play(tick)).toEqual([])
+    expect(play(() => alerts.turnEarcon())).toEqual([])
+    expect(play(() => alerts.logPromptEarcon())).toEqual([])
+    expect(play(() => alerts.aosEarcon())).toEqual([])
+    expect(play(() => alerts.bandEdgeTone(false))).toEqual([])
+    expect(play(() => alerts.showNeededAlert(needed('myCall')))).toEqual([])
+    expect(play(() => alerts.showFreshParks(['US-0001']))).toEqual([])
+    expect(toasts).toHaveBeenCalledTimes(2)
+    // CONTROL: unkeyed, the same sounds are heard.
+    onAir(false)
+    expect(play(() => alerts.beep(990))).toEqual([sine(0.18, 990)])
+    expect(play(() => alerts.bandEdgeTone(false))).toHaveLength(2)
+  })
+
+  it('the key-down earcon is never heard; the unkey earcon is, once unkeyed', () => {
+    onAir(true)
+    expect(play(() => alerts.txEarcon(true))).toEqual([])
+    onAir(false)
+    expect(play(() => alerts.txEarcon(false))).toEqual([sine(0.18, 880), sine(0.18, 560)])
+  })
+
+  it('a sound under way when the radio keys is cut, and its later notes are not played', () => {
+    voices = []
+    madeOsc = []
+    alerts.doubleBeep(990) // the first note sounds now, the second 130 ms later
+    expect(voices).toHaveLength(1)
+    onAir(true)
+    expect(voices[0].cut, 'the note sounding at key-down is stopped at once').toBe(true)
+    vi.runAllTimers()
+    expect(voices, 'the second note never starts').toHaveLength(1)
+  })
+
+  it('a note that ended on its own is not touched again at key-down', () => {
+    voices = []
+    madeOsc = []
+    alerts.beep(990)
+    const made = voices[0]
+    // The real context fires `ended` when the note stops; the fake does it by hand.
+    ;(madeOsc[0] as { onended?: () => void }).onended?.()
+    onAir(true)
+    expect(made.cut).toBeUndefined()
+  })
+})
+
+describe('no beep plays when this window\'s output may be a TX audio device', () => {
+  afterEach(() => hold.setSoundsOutputRefused?.(null))
+
+  for (const why of ['txDevice', 'txDefault', 'txUnsure', 'unknown']) {
+    it(`${why}: silent, and heard again once the output is cleared`, () => {
+      refused(why)
+      expect(play(() => alerts.beep(990))).toEqual([])
+      expect(play(() => alerts.bandEdgeTone(true))).toEqual([])
+      expect(play(() => alerts.txEarcon(false))).toEqual([])
+      refused(null)
+      expect(play(() => alerts.beep(990))).toEqual([sine(0.18, 990)])
+    })
+  }
+
+  it('a sound under way when the output turns out to be a TX device is cut', () => {
+    voices = []
+    madeOsc = []
+    alerts.beep(990)
+    refused('txDevice')
+    expect(voices[0].cut).toBe(true)
   })
 })

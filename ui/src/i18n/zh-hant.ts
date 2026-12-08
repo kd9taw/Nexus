@@ -3826,7 +3826,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.accessibility.announce.all": "全部（新增每週期 CQ 摘要）",
   "settings.accessibility.announce.hint": "螢幕閱讀器在解碼到達時所說的內容。沒有執行閱讀器時靜音。「僅需求」對應你的提醒；「全部」在每個週期新增語音批次摘要。",
   "settings.accessibility.txRxEarcon.label": "TX / RX 提示音",
-  "settings.accessibility.txRxEarcon.hint": "按鍵時上升音，松鍵時下降音 — 憑耳朵知曉你的 TX 狀態。",
+  "settings.accessibility.txRxEarcon.hint": "鬆鍵時播放下降音：憑耳朵知道一次發射已結束。發射期間 Nexus 不播放任何聲音，以免聲音被發射出去。",
   "settings.accessibility.decodeTick.label": "解碼批次滴答聲",
   "settings.accessibility.decodeTick.hint": "每個週期有新訊號解碼時的輕柔滴答 — 頻段的節奏，無需目視。",
   "settings.accessibility.cwTurnSound.label": "CW 輪次音",

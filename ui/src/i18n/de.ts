@@ -1548,7 +1548,7 @@ export const DE: PartialCatalog = {
   "settings.accessibility.announce.all": "Alle (mit CQ-Zusammenfassung je Zyklus)",
   "settings.accessibility.announce.hint": "Was ein Screenreader vorliest, wenn Dekodierungen eintreffen. Ohne laufenden Screenreader still. „Nur Bedarf“ folgt Ihren Alarmen; „Alle“ ergänzt je Zyklus eine gesprochene Zusammenfassung.",
   "settings.accessibility.txRxEarcon.label": "TX-/RX-Signalton",
-  "settings.accessibility.txRxEarcon.hint": "Ein steigender Ton beim Tasten, ein fallender beim Loslassen — der TX-Zustand nach Gehör.",
+  "settings.accessibility.txRxEarcon.hint": "Ein fallender Ton beim Loslassen: Sie hören, dass ein Durchgang zu Ende ist. Während Sie senden, spielt Nexus keinen Ton, damit keiner über die Luft geht.",
   "settings.accessibility.decodeTick.label": "Tick je Dekodierdurchgang",
   "settings.accessibility.decodeTick.hint": "Ein leiser Tick in jedem Zyklus, in dem neue Signale dekodiert werden — der Rhythmus des Bandes, ohne hinzusehen.",
   "settings.accessibility.cwTurnSound.label": "CW-Ton bei Ihrem Durchgang",

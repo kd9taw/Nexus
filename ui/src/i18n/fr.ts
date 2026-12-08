@@ -7350,7 +7350,7 @@ export const FR: PartialCatalog = {
   "settings.accessibility.decodeTick.label": "Tic de lot de décodages",
   "settings.accessibility.legend": "Accessibilité et usage sans écran",
   "settings.accessibility.note": "Voix et repères sonores pour trafiquer à l'oreille (utilisateurs de lecteur d'écran, ou quiconque veut un retour audible). Les libellés clavier et lecteur d'écran de Nexus sont toujours actifs — ces réglages ne pilotent que ce qui sort des haut-parleurs.",
-  "settings.accessibility.txRxEarcon.hint": "Un ton montant au passage en émission, descendant au retour en réception — votre état TX à l'oreille.",
+  "settings.accessibility.txRxEarcon.hint": "Un ton descendant au retour en réception : vous entendez qu'une émission est terminée. Nexus ne joue aucun son pendant que vous émettez, pour qu'aucun ne parte à l'antenne.",
   "settings.accessibility.txRxEarcon.label": "Signal sonore TX / RX",
   "settings.alerts.cq.hint": "Alerte sur chaque CQ décodé. Désactivé par défaut — les CQ sont incessants.",
   "settings.alerts.cq.label": "Appels CQ",

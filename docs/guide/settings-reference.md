@@ -3261,8 +3261,8 @@ of the speakers.
 
 - **Announce decodes (screen reader)** — Off / Needed only (calling you / new /
   watched) / All (adds a per-cycle CQ summary). Silent without a reader running.
-- **TX / RX earcon** — "A rising tone when you key up, falling when you unkey —
-  know your TX state by ear."
+- **TX / RX earcon** — "A falling tone when you unkey: know by ear that an over has
+  ended. Nexus plays no sound while you transmit, so none can go out on the air."
 - **Decode-batch tick** — "A soft tick each cycle new signals are decoded — the
   band's rhythm, eyes-free."
 - **CW turn sound** — "A short rising chirp when the CW turn cue says it is your

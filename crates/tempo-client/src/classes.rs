@@ -687,6 +687,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("test_cat",                       RunsAtShack, "Tests the shack's rig connection."),
     ("test_radio_cat",                 RunsAtShack, "Reads the shack's monitor connection to a radio not in use; sends the radio nothing, switches nothing."),
     ("tune_channel",                   RunsAtShack, "Tunes the shack's rig; keys nothing."),
+    ("ui_sounds_refused",              RunsHere,    "Whether this computer's default output, where the window's beeps play, may be a TX audio device."),
     ("ui_state_load",                  RunsAtShack, "Operator data kept at the shack."),
     ("ui_state_save",                  RunsAtShack, "Operator data kept at the shack."),
     ("undo_history_run",               RefusedHere, "Undoes a whole run of changes to the shack's logbook: an import's undo deletes as much of it as a purge."),
