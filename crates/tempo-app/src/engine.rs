@@ -13062,6 +13062,16 @@ impl Engine {
         self.split_tx_mhz
     }
 
+    /// Is a split standing with the radio receiving on VFO A, as the operator set it up: a split
+    /// TX dial asked for, the operator's own A/B selection on A, and no reversed split
+    /// ([`Self::split_tx_on_vfo_a_hz`]). The radio loop reads VFO A by name then on a link whose
+    /// plain dial read answers the TX VFO in split (SmartSDR CAT, #608). The selection is the
+    /// commanded one, never the reading: a radio that reports B because its split selected B must
+    /// not turn that read off.
+    pub fn split_receives_on_vfo_a(&self) -> bool {
+        self.split_tx_mhz.is_some() && self.split_tx_on_vfo_a_hz.is_none() && !self.active_vfo_b
+    }
+
     /// Queue a voice-memory playback (`\send_voice_mem ch`, the FT-991A DVS ask). Whether it was
     /// accepted, which the CAT broker answers the client with: refused while a clock repair holds
     /// transmit ([`Self::hold_tx_for_clock_repair`]), because the playback keys the rig.
