@@ -61,7 +61,7 @@ import { esmLitKeys, useEsmHost, type EsmMessage, type EsmSetting } from '../fea
 import { VOICE_SLOT_ROLES, esmRoles, esmVoiceSlots } from '../features/esmRoles'
 import { esmInertText } from '../features/esmWords'
 import { useEscStop } from '../useEscStop'
-import { LiveLevelMeter, useSmeterDb } from './LiveMeters'
+import { LiveLevelMeter } from './LiveMeters'
 import { formatDialMhz } from './FrequencyReadout'
 // ⊘ — the shared unavailable mark. Its own module so `CockpitHeader` can print the same
 // one without an import cycle through this file; see the note there.
@@ -781,10 +781,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // A call picked in the FreeDV pane, for the log strip — the Needed board's hand-off shape, held
   // here because it never leaves this cockpit.
   const [freedvWork, setFreedvWork] = useState<{ call: string; ts: number } | null>(null)
-  // Live S-meter (shared 100 ms poll, lock-free backend) — used to arrive via the 300 ms
-  // snapshot on top of the backend's own sampling, which read as a laggy needle. smeterDb-only
-  // subscription: the cockpit re-renders when the S-meter changes, never on RX-level churn.
-  const smeterDb = useSmeterDb(active)
+  // The live S-meter (shared 100 ms poll, lock-free backend) is read by the scope itself (`liveSmeter`): held
+  // here, every reading drew this whole screen again to change one strip of the scope's (#611).
   const [power, setPower] = useState(100) // % — only pushed to the rig once touched
   // Mirror the RIG's real level (CAT read-back / last commanded) so the slider
   // never lies at a guessed 100% — but never fight an in-flight drag.
@@ -3830,7 +3828,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             active={active}
             transmitting={snap.radio.transmitting}
             theme={theme}
-            smeterDb={smeterDb}
+            liveSmeter
             viewLoHz={yaesuRf ? -1e9 : nativeRf ? rfSpan.lo : 0}
             viewHiHz={yaesuRf ? 1e9 : nativeRf ? rfSpan.hi : phoneAudioWidth}
             carrierCentered={!nativeRf}

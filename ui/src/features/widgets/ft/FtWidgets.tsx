@@ -17,8 +17,10 @@
 //   · A SELECT GOES TO THE BUS. A roster or Stations row's single click selects the station on the
 //     widgets' selection bus (the card and the stats follow it), never App's active peer; a decode's
 //     single click fills the dock's DX call, as WSJT-X does, through the frame.
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { t } from '../../../i18n'
+import { useLocale } from '../../../i18n/useLocale'
+import { quietlyEqual } from '../../../keepAliveProps'
 import { engagedInQso } from '../../../alerts'
 import { lookupCall } from '../../../callsign'
 import { notifyErase } from '../../../api'
@@ -43,7 +45,7 @@ import { RfScopePane } from '../../../components/RfScopePane'
 import { useFtDecodes, useFtLog, useFtNeeds, useFtQso, useFtRadio, useFtRoster, useFtWaterfall, type FtLogFeed } from '../../selfFed/ft'
 import { selectStation, useWidgetSelection } from '../selectionBus'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
-import { useFtFrame } from './ftFrame'
+import { useFtFrame, type FtFrameActions } from './ftFrame'
 import { useFrameInfo } from '../../boards/BoardFrame'
 import { toolHomes } from './toolHomes'
 import { DecodeTools } from './RadioLine'
@@ -159,8 +161,25 @@ export function RxFrequencyWidget({ settings }: CockpitWidgetProps) {
   )
 }
 
+// THE STATION LISTS ARE DRAWN FROM THEIR STORES, NOT BY THEIR HOST (#611). The board under them renders on every
+// snapshot poll, equal or not, and each of these lists draws a row per station heard: a hundred and more on a busy band,
+// so on a wide board they crowded out the waterfall. They read everything they show from the stores (the roster and
+// the needs slices, the selection bus, the frame, the locale), so a host's render that hands them the same placement
+// is skipped (keepAliveProps `quietlyEqual`), and a slice that changed in value still draws them. The decode windows
+// are not memoised: a new decode list is what they ingest, every poll (OperateDecodes), and their rows are already memoised.
+// Sitting out the cockpit's renders, a list must not hold a handler of the cockpit's from an older one: the frame's
+// handlers already reach the cockpit's latest (ftFrame), and the pane's ✕ asks for the cockpit's close when pressed
+// (`closeWhenPressed`), so it reads the board, the lock and the layout as they are then.
+
+/** A pane's ✕ (the frame's `paneClose`), resolved when it is pressed rather than when the pane was last drawn. */
+function closeWhenPressed(frame: FtFrameActions, widget: string): { onRemove?: () => void; hideNote?: string } | undefined {
+  const drawn = frame.paneClose?.(widget)
+  return drawn?.onRemove ? { ...drawn, onRemove: () => frame.paneClose?.(widget)?.onRemove?.() } : drawn
+}
+
 /** The Call Roster: every station heard, one row each, with what it would earn. */
-export function CallRosterWidget(_: CockpitWidgetProps) {
+export const CallRosterWidget = memo(function CallRosterWidget(_: CockpitWidgetProps) {
+  useLocale()
   const r = useFtRoster()
   const needs = useFtNeeds()
   const frame = useFtFrame()
@@ -169,7 +188,7 @@ export function CallRosterWidget(_: CockpitWidgetProps) {
   if (!r || !needs) return null
   return (
     <OperateRoster
-      {...frame.paneClose?.('callRoster')}
+      {...closeWhenPressed(frame, 'callRoster')}
       paneTitle={t('operate.panel.callRoster')}
       stations={r.stations}
       myGrid={r.myGrid}
@@ -192,14 +211,16 @@ export function CallRosterWidget(_: CockpitWidgetProps) {
       onSort={setSort}
     />
   )
-}
+}, quietlyEqual)
 
 const NO_UNREAD: Record<string, number> = {}
 const NO_CONVERSATIONS: never[] = []
 const nothing = () => {}
 
-/** Stations: the compact heard list (Classic's rail). Tempo's conversations are not FT's and are not fed. */
-export function StationsWidget(_: CockpitWidgetProps) {
+/** Stations: the compact heard list (Classic's rail). Tempo's conversations are not FT's and are not fed. Memoised as
+ *  the Call Roster is (above). */
+export const StationsWidget = memo(function StationsWidget(_: CockpitWidgetProps) {
+  useLocale()
   const r = useFtRoster()
   const needs = useFtNeeds()
   const frame = useFtFrame()
@@ -209,7 +230,7 @@ export function StationsWidget(_: CockpitWidgetProps) {
   if (!r || !needs) return null
   return (
     <StationList
-      {...frame.paneClose?.('stations')}
+      {...closeWhenPressed(frame, 'stations')}
       paneTitle={t('operate.panel.stations')}
       stations={r.stations}
       myGrid={r.myGrid}
@@ -237,7 +258,7 @@ export function StationsWidget(_: CockpitWidgetProps) {
       onQuery={setQuery}
     />
   )
-}
+}, quietlyEqual)
 
 /** The station the card and the stats are about: on a Phone or CW board the call in the frame's log form (#598);
  *  else the one selected on the bus, else the one worked. */

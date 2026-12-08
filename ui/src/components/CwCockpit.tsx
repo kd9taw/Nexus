@@ -11,7 +11,6 @@ import { useEscStop } from '../useEscStop'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AppSnapshot, CwTurn, FieldDayStatus, NeedTag, Settings, SpotRow } from '../types'
 import { PhoneScope } from './PhoneScope'
-import { useSmeterDb } from './LiveMeters'
 import { TxMeters, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from './TxMeters'
 import { useCompactChrome } from '../features/compactChrome'
 import { HeaderOverflow } from './HeaderOverflow'
@@ -650,10 +649,8 @@ export function CwCockpit({
   // On Auto, the Console only where the window is tall enough for it (radioBoards `effectiveArrangement`).
   const arrangement = effectiveArrangement(pickedArrangement, useEffectiveHeightAtLeast(CONSOLE_MIN_HEIGHT_PX))
   const readouts = useRadioReadouts('cw')
-  // Live S-meter (shared 100 ms poll, lock-free backend) — used to arrive via the 300 ms
-  // snapshot on top of the backend's own sampling, which read as a laggy needle. smeterDb-only
-  // subscription: the cockpit re-renders when the S-meter changes, never on RX-level churn.
-  const smeterDb = useSmeterDb(active)
+  // The live S-meter (shared 100 ms poll, lock-free backend) is read by each scope itself (`liveSmeter`): held
+  // here, every reading drew this whole screen again to change one strip of the scope's (#611).
   const catOk = snap.radio.catOk === true
   // Wheel-to-tune over the CW scope, sharing the tuning strip's step selector.
   // Tuning step, persisted per cockpit ('nexus.cw.tuneStep'): the cockpit unmounts on every
@@ -3067,7 +3064,7 @@ export function CwCockpit({
                   active={active}
                   transmitting={snap.radio.transmitting}
                   theme={theme}
-                  smeterDb={smeterDb}
+                  liveSmeter
                   viewLoHz={yaesuRf ? -1e9 : rfSpan.lo}
                   viewHiHz={yaesuRf ? 1e9 : rfSpan.hi}
                   sideband={scopeMode}
@@ -3142,7 +3139,7 @@ export function CwCockpit({
           active={active}
           transmitting={snap.radio.transmitting}
           theme={theme}
-          smeterDb={smeterDb}
+          liveSmeter
           toolbarStart={scopeToolbar}
           viewLoHz={yaesuRf ? -1e9 : nativeRf ? rfSpan.lo : cwView.loHz}
           viewHiHz={yaesuRf ? 1e9 : nativeRf ? rfSpan.hi : cwView.hiHz}
