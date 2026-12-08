@@ -925,7 +925,7 @@
           "content": 62.5,
           "unalloc": 8.6,
           "top": 84,
-          "bottom": 74,
+          "bottom": 96,
           "strips": {
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 84,
@@ -939,7 +939,7 @@
           "content": 74.7,
           "unalloc": 4.7,
           "top": 84,
-          "bottom": 54,
+          "bottom": 96,
           "strips": {
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 84,
@@ -9616,6 +9616,22 @@
       "from": 56,
       "to": 82,
       "reason": "CW's head at 1920×1080 now fits the window (17.2em at lg, not Phone's 19.2em): before, the frame stood 26 px taller than the window and scrolled, and the parked dock covered the Copilot's foot, which this measure counted as content 26 px lower. With the Copilot whole above the dock the chrome below the content is 82 px, as it is at every larger size; the dock and the strips are unchanged."
+    },
+    {
+      "screen": "phone",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 74,
+      "to": 96,
+      "reason": "Not chrome added below the content. The earlier floor read the unclipped foot of a pane that ran under the TX dock: Phone's head was taller than its canvas allowed, so the frame scrolled (22 px) and the bottom row's box reached past the dock's top (694 px against 678 px). With the head's fill fitted to Phone's canvas the bottom row ends above the dock and the measure reads the dock and its margins, 96 px, the floor Phone already has at every larger screen. The dock, the TX strip, PTT and Stop TX keep their sizes."
+    },
+    {
+      "screen": "phone",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 54,
+      "to": 96,
+      "reason": "Not chrome added below the content. The earlier floor read the unclipped foot of a pane that ran under the TX dock: Phone's head was taller than its canvas allowed, so the frame scrolled (42 px) and the bottom row's box reached past the dock's top (1026 px against 990 px). With the head's fill fitted to Phone's canvas the bottom row ends above the dock and the measure reads the dock and its margins, 96 px, the floor Phone already has at every larger screen. The dock, the TX strip, PTT and Stop TX keep their sizes."
     }
   ]
 }
