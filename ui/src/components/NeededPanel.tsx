@@ -1033,8 +1033,9 @@ export function NeededPanel({
                     </button>
                   )}
                   {/* Last in the cell, after the ↗, so a long call clips the chip, never the button. Scores
-                      are for FT8 and FT4 calls: a digital need only, on its own band. */}
-                  {a.mode === 'Digital' && <OsnScoreChip p={scoreFor(osn, a.call, a.band)} />}
+                      are for FT8 and FT4 calls: a digital need only, on its own band, in the mode it
+                      was heard in (a need naming no exact mode, or RTTY, PSK or JS8, has none). */}
+                  {a.mode === 'Digital' && <OsnScoreChip p={scoreFor(osn, a.call, a.band, a.exactMode)} />}
                 </span>
                 {/* Entity, then its beam heading — the order every other logger uses.
                     Two spans, not one string: the name has to keep ellipsising in a

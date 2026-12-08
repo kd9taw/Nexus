@@ -15,6 +15,11 @@
 //!   DNS lookup, at start-up or ever. Both are paused while any contest runs, assisted or
 //!   unassisted, Field Day included, and off until Nexus has a valid callsign and a locator of
 //!   four characters or more ([`crate::settings::Settings::osn_switches`]).
+//! - **Nothing is sent under a callsign the network does not take** ([`is_amateur_call`], its
+//!   decision 121: some part between slashes shaped as an amateur callsign can be): no score
+//!   request, no record, no station details, no retry, and the status line says why once
+//!   ([`Osn::stopped_for`]). A reply refusing the callsign ([`refuses_own_call`]) stops everything
+//!   the same way until the callsign changes, rather than backing off and asking again forever.
 //! - **Only the four-character locator leaves the machine** ([`my_identity`]), whatever finer
 //!   one the operator has set; no identifier beyond the callsign is ever sent.
 //! - **One request a minute, backing off on failure**: 1, 2, 4, 8, then 10 minutes, back to one
@@ -36,8 +41,9 @@
 //! - **`keep` follows taking part**, for as long as the operator takes part. There is no cap on
 //!   records or on `keep` (the owner's ruling): the count of every record the server accepted is
 //!   kept for display only ([`crate::osn_outbox::Outbox::counted_sent`]) and never stops anything.
-//! - **Scores are held by base callsign and band for the reply's `ttl`** (at most [`MAX_TTL_S`]),
-//!   then forgotten, and only for the stations the request asked about. A score
+//! - **Scores are held by base callsign, band and mode for the reply's `ttl`** (at most [`MAX_TTL_S`]),
+//!   then forgotten (at once when the mode leaves FT8 and FT4), and only for the stations the
+//!   request asked about. A score
 //!   the server says not to show is held, so a record can carry it, and never reaches the display
 //!   layer ([`Osn::shown_scores`]); a station with no score and one whose score is hidden look the
 //!   same there.
@@ -373,6 +379,60 @@ fn antenna_note(text: &str) -> String {
     note.trim_end().to_string()
 }
 
+/// Whether `call`, the operator's own callsign as Nexus sends it, has the shape the network takes
+/// for one (its decision 121, mirrored from its intake check): 3 to 11 of `A-Z`, `0-9` and `/`, with
+/// a letter and a digit, and some part between slashes shaped as an amateur callsign can be (ITU
+/// Radio Regulations, Article 19): it ends in a letter, does not start with two digits, has a digit
+/// second, third or fourth, and has no run of six digits. The other parts are not judged, so
+/// portable forms pass. It reads the string only and proves nothing about a licence.
+pub fn is_amateur_call(call: &str) -> bool {
+    let b = call.as_bytes();
+    (3..=11).contains(&b.len())
+        && b.iter()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'/')
+        && b.iter().any(u8::is_ascii_uppercase)
+        && b.iter().any(u8::is_ascii_digit)
+        && call.split('/').any(amateur_shaped)
+}
+
+/// One part of [`is_amateur_call`]: the server's `AMATEUR` expression, spelled out.
+fn amateur_shaped(part: &str) -> bool {
+    let b = part.as_bytes();
+    b.len() >= 3
+        && b.iter()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        && !(b[0].is_ascii_digit() && b[1].is_ascii_digit())
+        && (1..=3).any(|i| b.get(i).is_some_and(u8::is_ascii_digit))
+        && b[b.len() - 1].is_ascii_uppercase()
+        && !b.windows(6).any(|w| w.iter().all(u8::is_ascii_digit))
+}
+
+/// Whether a reply from the network refuses the operator's own callsign: a `why` naming the
+/// `call` field, for the request (a 400) or for a record of a batch (`refused`).
+pub fn refuses_own_call(body: &str) -> bool {
+    !call_refusals(body).is_empty()
+}
+
+/// Each refusal in a reply that names the `call` field ([`refuses_own_call`]), as the index `i` of
+/// the batch's record it refuses, or `None` when it is placed on no record (the request as a
+/// whole, or a `refused` entry with no readable `i`). Empty when the reply refuses no callsign,
+/// or cannot be read.
+pub fn call_refusals(body: &str) -> Vec<Option<u64>> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
+    let names_call =
+        |x: &serde_json::Value| x["why"].as_str().is_some_and(|w| w.starts_with("call:"));
+    let whole = names_call(&v).then_some(None);
+    let records = v["refused"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|x| names_call(x))
+        .map(|x| x["i"].as_u64());
+    whole.into_iter().chain(records).collect()
+}
+
 /// The trial's two switches as they EFFECTIVELY are: the operator's, with every forced-off case
 /// folded in ([`crate::settings::Settings::osn_switches`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -516,6 +576,8 @@ pub struct ShownScore {
     /// The station's base callsign.
     pub call: String,
     pub band: String,
+    /// The mode it was asked in (`FT8`, `FT4`): it stands only beside a row of that band and mode.
+    pub mode: String,
     pub p: f32,
     /// When it is forgotten, in seconds since 1970: the reply's `ttl` from when it arrived. A
     /// display holding it must drop it then, whether or not it has asked again.
@@ -552,16 +614,19 @@ enum Link {
     Unreachable,
     /// The server answered, but not with a yes.
     Refused(u16),
+    /// Nothing is sent: the network does not take the operator's callsign.
+    NotAmateur,
 }
 
 /// A score request, as a call record is checked against it: when it was made, its band and mode,
-/// and the base calls it named.
+/// and the base calls it named; and the operator's callsign it was made under.
 #[derive(Debug, Clone, PartialEq)]
 struct Asked {
     at: u64,
     band: String,
     mode: &'static str,
     calls: Vec<String>,
+    call: String,
 }
 
 /// Everything the client holds. Behind [`OsnShared`].
@@ -571,10 +636,10 @@ pub struct Osn {
     /// The tracker, only while taking part, made for one callsign and locator.
     outcomes: Option<(Outcomes, (String, String))>,
     /// When each station was last decoded, by call as decoded, band and mode, and that decode's
-    /// dB until the radio's band or mode changes ([`Osn::configure`]).
+    /// dB, for [`RECENT_S`] seconds ([`Osn::tick`]).
     heard: HashMap<(String, String, &'static str), (u64, Option<i32>)>,
-    /// Scores held, by base call and band.
-    held: HashMap<(String, String), Held>,
+    /// Scores held, by base call, band and mode: a score is for the band and mode it was asked in.
+    held: HashMap<(String, String, &'static str), Held>,
     attribution: String,
     /// Each successful score request, oldest first: when it was made (the public guide counts a
     /// reply from then, not from when it arrived), its band and mode, and the stations it named.
@@ -582,6 +647,8 @@ pub struct Osn {
     backoff: Backoff,
     next_score_at: u64,
     /// The score request in flight: only the base calls it asked about are taken from its reply.
+    /// It also carries the operator's callsign it was made under: a refusal is of that one
+    /// ([`Osn::own_call_refused`]).
     score_in_flight: Option<Asked>,
     /// When the last score request was made, its band and mode, and the base calls it named.
     last_asked: Option<(u64, String, &'static str, Vec<String>)>,
@@ -604,6 +671,11 @@ pub struct Osn {
     /// runs on another thread, and its reply must still set a 429's hold.
     station_in_flight: Option<String>,
     next_station_at: u64,
+    /// The callsign the server refused as not an amateur callsign: nothing is sent under it again
+    /// until it changes. Forgotten when Nexus restarts, so one request is made then.
+    refused_call: Option<String>,
+    /// The callsign nothing is sent under now, because the network does not take it.
+    stopped_for: Option<String>,
     link: Link,
     logged_link: Link,
     line: String,
@@ -638,6 +710,8 @@ impl Osn {
             station_failed: None,
             station_in_flight: None,
             next_station_at: 0,
+            refused_call: None,
+            stopped_for: None,
             link: Link::Idle,
             logged_link: Link::Idle,
             line: String::new(),
@@ -658,19 +732,33 @@ impl Osn {
     /// Take in what the engine says now. A tracker exists only while taking part, and a new one is
     /// made when the callsign or locator changes (open attempts are lost, which is right). With
     /// both switches off everything held is forgotten, so turning the feature off leaves nothing.
-    /// A change of band or mode drops every decode's dB: none is ever sent across one.
+    /// A change of band or mode drops no decode's dB: each is held under its own band and mode, and
+    /// a request names only the stations decoded on its own ([`Osn::targets`]).
     ///
     /// A new station selected for calling starts a call to it: if that station is owed an early
     /// score request ([`Osn::may_ask_early`]), the next [`Osn::score_request`] makes it, before the
     /// call's first over. This only reads the selection; nothing about transmitting changes.
     pub fn configure(&mut self, mut ctx: Context) {
-        if ctx.band != self.ctx.band || ctx.mode != self.ctx.mode {
-            for (_, snr) in self.heard.values_mut() {
-                *snr = None;
-            }
+        // A score is for the mode it was asked in (the network's decision 122): FT8 and FT4 decode far
+        // weaker signals than CW or phone, so none is held, or shown, once the mode leaves them.
+        if reported_mode(&ctx.mode).is_none() {
+            self.held.clear();
         }
         let me = my_identity(&ctx.call, &ctx.grid);
         if me.is_none() {
+            ctx.switches = Switches::default();
+        }
+        // The network takes only an amateur callsign (its decision 121). Under one it would refuse,
+        // or has refused, nothing at all is sent, with no retry, and the status line says why.
+        let stopped_for = me
+            .as_ref()
+            .map(|(call, _)| call)
+            .filter(|call| {
+                ctx.switches.any()
+                    && (!is_amateur_call(call) || self.refused_call.as_ref() == Some(*call))
+            })
+            .cloned();
+        if stopped_for.is_some() {
             ctx.switches = Switches::default();
         }
         match (&me, ctx.switches.take_part) {
@@ -702,6 +790,13 @@ impl Osn {
             self.next_station_at = 0;
             self.set_link(Link::Idle, String::new());
         }
+        if let Some(call) = &stopped_for {
+            self.set_link(
+                Link::NotAmateur,
+                format!("Nothing is sent: the Open Spotting Network takes only an amateur callsign, and does not take {call}"),
+            );
+        }
+        self.stopped_for = stopped_for;
         let selected = selected_call(&ctx);
         if ctx.switches.any() && selected.is_some() && selected != selected_call(&self.ctx) {
             self.early = selected.map(|c| base_call(&c));
@@ -724,7 +819,7 @@ impl Osn {
         let held = &self.held;
         if let Some((outcomes, _)) = self.outcomes.as_mut() {
             outcomes.on_keyed(t, text, band, mode, |base| {
-                held_score(held, base, band, t, show_scores)
+                held_score(held, base, band, mode, t, show_scores)
             });
         }
     }
@@ -774,20 +869,21 @@ impl Osn {
         let held = &self.held;
         if let Some((outcomes, _)) = self.outcomes.as_mut() {
             outcomes.on_band_click(t, call, band, mode, surface, rule, |base| {
-                held_score(held, base, band, t, show_scores)
+                held_score(held, base, band, mode, t, show_scores)
             });
         }
     }
 
     // ---- scores ----
 
-    /// The score held for `call` on `band` at `now`, as a record carries it: `shown` only when the
-    /// server said to show it and "Show scores" is on.
-    pub fn held_score(&self, call: &str, band: &str, now: u64) -> Option<Score> {
+    /// The score held for `call` on `band` in `mode` at `now`, as a record carries it: `shown` only
+    /// when the server said to show it and "Show scores" is on.
+    pub fn held_score(&self, call: &str, band: &str, mode: &str, now: u64) -> Option<Score> {
         held_score(
             &self.held,
             &base_call(call),
             band,
+            mode,
             now,
             self.ctx.switches.show_scores,
         )
@@ -803,14 +899,15 @@ impl Osn {
             .held
             .iter()
             .filter(|(_, h)| h.show && now < h.until)
-            .map(|((call, band), h)| ShownScore {
+            .map(|((call, band, mode), h)| ShownScore {
                 call: call.clone(),
                 band: band.clone(),
+                mode: mode.to_string(),
                 p: h.p,
                 until: h.until,
             })
             .collect();
-        out.sort_by(|a, b| (&a.call, &a.band).cmp(&(&b.call, &b.band)));
+        out.sort_by(|a, b| (&a.call, &a.band, &a.mode).cmp(&(&b.call, &b.band, &b.mode)));
         out
     }
 
@@ -886,6 +983,7 @@ impl Osn {
             band,
             mode,
             calls: asked,
+            call,
         });
         // Provisional, so nothing asks again while this one is out; the reply resets it.
         self.next_score_at = now + self.backoff.delay();
@@ -978,12 +1076,17 @@ impl Osn {
         };
         let wait = match (parsed, result) {
             (Some(reply), _) => {
-                self.apply(now, &made.band, &made.calls, reply);
+                self.apply(now, &made.band, made.mode, &made.calls, reply);
                 self.backoff.ok();
                 self.replies.push_back(made);
                 self.set_link(Link::Ok, format!("Scores received {}", hhmm(now)));
                 self.line_at = Some(now);
                 self.backoff.delay()
+            }
+            // Refused for the callsign: asking again would only be refused again.
+            (None, Ok(r)) if r.status == 400 && refuses_own_call(&r.body) => {
+                self.own_call_refused(&made.call);
+                return;
             }
             (None, result) => {
                 self.backoff.failed();
@@ -1019,10 +1122,17 @@ impl Osn {
     /// Takes a reply's scores for the stations in `asked` (base calls); an entry for any other
     /// station is not the answer to this request and is ignored. Held for the reply's `ttl`, at
     /// most [`MAX_TTL_S`].
-    fn apply(&mut self, now: u64, band: &str, asked: &[String], reply: ScoreReply) {
+    fn apply(
+        &mut self,
+        now: u64,
+        band: &str,
+        mode: &'static str,
+        asked: &[String],
+        reply: ScoreReply,
+    ) {
         let until = now.saturating_add(reply.ttl.min(MAX_TTL_S));
         for entry in reply.scores {
-            let key = (base_call(&entry.call), band.to_string());
+            let key = (base_call(&entry.call), band.to_string(), mode);
             if !asked.contains(&key.0) {
                 continue;
             }
@@ -1209,6 +1319,14 @@ impl Osn {
         }
         match result {
             Ok(r) if (200..300).contains(&r.status) => self.station_sent = Some(body),
+            // The details name the callsign they were posted under.
+            Ok(r) if r.status == 400 && refuses_own_call(&r.body) => {
+                let call = serde_json::from_str::<serde_json::Value>(&body)
+                    .ok()
+                    .and_then(|v| v["call"].as_str().map(str::to_string))
+                    .unwrap_or_default();
+                self.own_call_refused(&call);
+            }
             Ok(r) if matches!(r.status, 400 | 413 | 422) => {
                 self.station_failed = Some(body);
                 self.set_link(
@@ -1230,6 +1348,17 @@ impl Osn {
     }
 
     // ---- what the operator is told ----
+
+    /// The operator's callsign as the records written now carry it, if Nexus has one to send.
+    pub fn own_call(&self) -> Option<String> {
+        my_identity(&self.ctx.call, &self.ctx.grid).map(|(call, _)| call)
+    }
+
+    /// The operator's callsign while nothing is sent because the network does not take it
+    /// ([`is_amateur_call`], or a refusal by the server): the status line says so.
+    pub fn stopped_for(&self) -> Option<&str> {
+        self.stopped_for.as_deref()
+    }
 
     /// What happened last, in plain words, for the Settings section. Empty while nothing has.
     pub fn status_line(&self) -> &str {
@@ -1256,7 +1385,31 @@ impl Osn {
                 "the Open Spotting Network server cannot be reached; backing off".to_string()
             }
             Link::Refused(status) => format!("the Open Spotting Network server answered {status}"),
+            Link::NotAmateur => {
+                "the Open Spotting Network takes only an amateur callsign; nothing is sent"
+                    .to_string()
+            }
         })
+    }
+
+    /// The server refused `call`, the operator's callsign a request was made under
+    /// ([`refuses_own_call`]): if it is still the one in use, nothing more is sent under it, and
+    /// nothing is retried, until the callsign changes ([`Osn::configure`]). A refusal of a callsign
+    /// changed since its request was made says nothing about the one in use now, and changes
+    /// nothing.
+    pub fn own_call_refused(&mut self, call: &str) {
+        // Already stopped for it: nothing changes. (The context held now has its switches folded
+        // off, so configuring from it again would wipe the status line until the next pass.)
+        if self.stopped_for.is_some() {
+            return;
+        }
+        if let Some((call, _)) =
+            my_identity(&self.ctx.call, &self.ctx.grid).filter(|(me, _)| me.as_str() == call)
+        {
+            self.refused_call = Some(call);
+            let ctx = self.ctx.clone();
+            self.configure(ctx);
+        }
     }
 
     fn set_link(&mut self, link: Link, line: String) {
@@ -1267,13 +1420,14 @@ impl Osn {
 }
 
 fn held_score(
-    held: &HashMap<(String, String), Held>,
+    held: &HashMap<(String, String, &'static str), Held>,
     base: &str,
     band: &str,
+    mode: &str,
     now: u64,
     show_scores: bool,
 ) -> Option<Score> {
-    held.get(&(base.to_string(), band.to_string()))
+    held.get(&(base.to_string(), band.to_string(), reported_mode(mode)?))
         .filter(|h| now < h.until)
         .map(|h| Score {
             p: h.p,
@@ -1770,32 +1924,33 @@ pub(crate) mod tests {
             [ShownScore {
                 call: "K1ABC".into(),
                 band: "20m".into(),
+                mode: "FT8".into(),
                 p: 0.62,
                 until: 1120
             }],
             "JA1XYZ's score is hidden and DL1AAA has none: neither is there"
         );
         assert_eq!(
-            o.held_score("K1ABC/P", "20m", 1000),
+            o.held_score("K1ABC/P", "20m", "FT8", 1000),
             Some(Score {
                 p: 0.62,
                 shown: true
             })
         );
         assert_eq!(
-            o.held_score("K1ABC", "40m", 1000),
+            o.held_score("K1ABC", "40m", "FT8", 1000),
             None,
             "not on another band"
         );
         assert_eq!(
-            o.held_score("JA1XYZ", "20m", 1000),
+            o.held_score("JA1XYZ", "20m", "FT8", 1000),
             Some(Score {
                 p: 0.3,
                 shown: false
             }),
             "a hidden score is held, for the record"
         );
-        assert_eq!(o.held_score("DL1AAA", "20m", 1000), None);
+        assert_eq!(o.held_score("DL1AAA", "20m", "FT8", 1000), None);
         assert_eq!(
             o.attribution(),
             "Data from PSK Reporter by Philip Gladstone."
@@ -1805,12 +1960,93 @@ pub(crate) mod tests {
         assert!(o.shown_scores(1000).is_empty());
         assert_eq!(o.attribution(), "");
         assert_eq!(
-            o.held_score("K1ABC", "20m", 1000),
+            o.held_score("K1ABC", "20m", "FT8", 1000),
             Some(Score {
                 p: 0.62,
                 shown: false
             })
         );
+    }
+
+    /// A score is for the mode it was asked in (the network's decision 122): FT8 and FT4 decode far
+    /// weaker signals than CW or phone, so once the mode leaves them nothing held is shown.
+    #[test]
+    fn held_scores_are_forgotten_when_the_mode_leaves_ft8_and_ft4() {
+        for mode in ["CW", "SSB", "RTTY"] {
+            let mut o = osn(true, true);
+            hear(&mut o, 1000, &["K1ABC"]);
+            o.score_request(1000).unwrap();
+            o.score_done(1000, ok(REPLY));
+            assert_eq!(o.shown_scores(1000).len(), 1, "CONTROL: held in FT8");
+            o.configure(Context {
+                mode: mode.into(),
+                ..ctx(true, true)
+            });
+            assert!(o.shown_scores(1001).is_empty(), "{mode}");
+            assert_eq!(o.held_score("K1ABC", "20m", "FT8", 1001), None, "{mode}");
+            o.configure(ctx(true, true));
+            assert!(
+                o.shown_scores(1002).is_empty(),
+                "{mode}: not back on returning to FT8"
+            );
+        }
+    }
+
+    /// A score is for the band AND mode it was asked in: an FT8 score is never carried by an FT4
+    /// call, and the display layer is told which mode each shown score is for.
+    #[test]
+    fn a_score_is_held_for_the_mode_it_was_asked_in() {
+        let call_in = |o: &mut Osn, mode: &str| -> Option<serde_json::Value> {
+            o.on_keyed(1010, "K1ABC W9XYZ EN52", "20m", mode);
+            o.on_keyed(1040, "K1ABC W9XYZ R-12", "20m", mode);
+            o.on_logged(1070, "K1ABC", "20m", mode);
+            let lines = o.tick(1100);
+            lines.first().map(|l| serde_json::from_str(l).unwrap())
+        };
+        let scored = || {
+            let mut o = osn(true, true);
+            hear(&mut o, 1000, &["K1ABC"]);
+            o.score_request(1000).unwrap();
+            o.score_done(1000, ok(REPLY));
+            o
+        };
+        let mut o = scored();
+        o.configure(Context {
+            mode: "FT4".into(),
+            ..ctx(true, true)
+        });
+        // An FT8 request backs no FT4 call, so the FT4 call makes no record at all, and no
+        // record can carry the FT8 score.
+        assert_eq!(
+            call_in(&mut o, "FT4"),
+            None,
+            "an FT8 score is not an FT4 call's"
+        );
+        // CONTROL: the same call in FT8 carries it.
+        let mut o = scored();
+        let r = call_in(&mut o, "FT8").expect("an FT8 call after an FT8 request is kept");
+        assert_eq!(
+            (&r["p"], &r["shown"]),
+            (&serde_json::json!(0.62), &serde_json::json!(true))
+        );
+        let shown = serde_json::to_value(o.shown_scores(1100)).unwrap();
+        assert_eq!(shown[0]["mode"], "FT8", "the display is told the mode");
+    }
+
+    /// The station a slashed callsign names is the network's own base (`osn-outcome` 0.2.1): the
+    /// longest part shaped as an amateur callsign, the later on a tie, so a prefix never wins.
+    #[test]
+    fn the_base_callsign_is_the_networks_own() {
+        for (call, base) in [
+            ("VE3/K1A", "K1A"),
+            ("VK9X/W1AW", "W1AW"),
+            ("KH6/K4X", "K4X"),
+            ("K1A/QRPP", "K1A"),
+            ("K1ABC/P", "K1ABC"),
+            ("DL/G4ABC/P", "G4ABC"),
+        ] {
+            assert_eq!(base_call(call), base, "{call}");
+        }
     }
 
     #[test]
@@ -1821,7 +2057,7 @@ pub(crate) mod tests {
         o.score_done(1000, ok(REPLY));
         assert_eq!(o.shown_scores(1119).len(), 1);
         assert!(o.shown_scores(1120).is_empty(), "ttl 120 s from the reply");
-        assert_eq!(o.held_score("K1ABC", "20m", 1120), None);
+        assert_eq!(o.held_score("K1ABC", "20m", "FT8", 1120), None);
         o.tick(1120);
         assert!(o.held.is_empty(), "and forgotten");
     }
@@ -2582,7 +2818,10 @@ pub(crate) mod tests {
         hear(&mut o, 1000, &["K1ABC", "JA1XYZ"]);
         o.score_request(1000).unwrap();
         o.score_done(1000, ok(REPLY));
-        assert!(o.held_score("JA1XYZ", "20m", 1000).is_some(), "asked: held");
+        assert!(
+            o.held_score("JA1XYZ", "20m", "FT8", 1000).is_some(),
+            "asked: held"
+        );
         // Now only K1ABC/P is asked about; the reply also names two stations nobody asked about,
         // one with a score and one with none.
         o.heard.clear();
@@ -2607,9 +2846,9 @@ pub(crate) mod tests {
             [("K1ABC", 0.7)],
             "the asked station by its base call; the unasked one is not taken"
         );
-        assert_eq!(o.held_score("Z9ZZZ", "20m", 1100), None);
+        assert_eq!(o.held_score("Z9ZZZ", "20m", "FT8", 1100), None);
         assert_eq!(
-            o.held_score("JA1XYZ", "20m", 1100),
+            o.held_score("JA1XYZ", "20m", "FT8", 1100),
             Some(Score {
                 p: 0.3,
                 shown: false
@@ -3076,47 +3315,63 @@ pub(crate) mod tests {
         );
     }
 
-    /// A band change drops every dB held: back on the first band, a station decoded there before
-    /// the change is asked about as a bare callsign until it is decoded again.
+    /// A decode's dB is held under its own band and mode, so a change of band or mode drops none:
+    /// back on the first band and mode within 300 s, the station goes with its dB, as the network
+    /// asks for every station decoded in those five minutes.
     #[test]
-    fn no_db_after_a_band_change() {
+    fn the_db_survives_a_band_or_mode_change_and_back() {
+        for away in [
+            Context {
+                band: Some("40m".into()),
+                ..ctx(false, true)
+            },
+            Context {
+                mode: "FT4".into(),
+                ..ctx(false, true)
+            },
+            Context {
+                mode: "CW".into(),
+                ..ctx(false, true)
+            },
+        ] {
+            let mut o = osn(false, true);
+            heard_at(&mut o, 1000, "K1ABC", -12);
+            o.configure(away.clone());
+            o.configure(ctx(false, true));
+            assert_eq!(
+                body(&mut o, 1010)["targets"],
+                serde_json::json!([{"call": "K1ABC", "snr": -12}]),
+                "{away:?}"
+            );
+        }
+    }
+
+    /// A request names only stations decoded on its own band and mode: a 40 m request never carries
+    /// a station heard on 20 m, nor an FT4 one a station heard in FT8.
+    #[test]
+    fn a_request_never_carries_a_station_heard_on_another_band_or_mode() {
         let mut o = osn(false, true);
         heard_at(&mut o, 1000, "K1ABC", -12);
         o.configure(Context {
             band: Some("40m".into()),
             ..ctx(false, true)
         });
-        o.configure(ctx(false, true));
-        assert_eq!(body(&mut o, 1010)["targets"], serde_json::json!(["K1ABC"]));
-        // CONTROL: decoded again after the change, it carries the new decode's dB.
-        let mut o = osn(false, true);
-        heard_at(&mut o, 1000, "K1ABC", -12);
-        o.configure(ctx(false, true)); // the same band and mode: nothing dropped
+        o.on_decoded(1005, "CQ JA1XYZ PM95", -3, "40m", "FT8");
         assert_eq!(
             body(&mut o, 1010)["targets"],
-            serde_json::json!([{"call": "K1ABC", "snr": -12}])
+            serde_json::json!([{"call": "JA1XYZ", "snr": -3}])
         );
-    }
-
-    #[test]
-    fn no_db_after_a_mode_change() {
         let mut o = osn(false, true);
         heard_at(&mut o, 1000, "K1ABC", -12);
         o.configure(Context {
             mode: "FT4".into(),
             ..ctx(false, true)
         });
-        o.configure(ctx(false, true));
-        assert_eq!(body(&mut o, 1010)["targets"], serde_json::json!(["K1ABC"]));
-        // A mode Nexus does not report in between drops it too.
-        let mut o = osn(false, true);
-        heard_at(&mut o, 1000, "K1ABC", -12);
-        o.configure(Context {
-            mode: "CW".into(),
-            ..ctx(false, true)
-        });
-        o.configure(ctx(false, true));
-        assert_eq!(body(&mut o, 1010)["targets"], serde_json::json!(["K1ABC"]));
+        o.on_decoded(1005, "CQ JA1XYZ PM95", -3, "20m", "FT4");
+        assert_eq!(
+            body(&mut o, 1010)["targets"],
+            serde_json::json!([{"call": "JA1XYZ", "snr": -3}])
+        );
     }
 
     /// A decode at most 300 s old gives its dB; one 301 s old gives nothing at all: the station,
@@ -3605,6 +3860,271 @@ pub(crate) mod tests {
             });
             assert_eq!(o.station_request(2799), None, "{off:?}");
             assert!(o.station_request(2800).is_some(), "{off:?}");
+        }
+    }
+
+    // ---- the operator's own callsign (the network's decision 121) ----
+
+    /// The server's refusal of an operator's callsign, as it words it.
+    const NOT_AMATEUR: &str =
+        r#"{"why":"call: must be an amateur callsign in capitals, at most 11 characters"}"#;
+
+    /// The network's own vectors (its intake and own-call tests): refused, then taken.
+    #[test]
+    fn the_operators_callsign_must_be_shaped_as_an_amateur_callsign() {
+        for call in [
+            "14QQ999",     // digits, letters, digits: an 11-metre group's number
+            "Q999999QQ",   // a letter, six digits, two letters: a listener's number
+            "K1ABC1",      // ends in a digit
+            "11ABC",       // starts with two digits
+            "KABC1D",      // no digit second, third or fourth
+            "K1A123456B",  // a run of six digits
+            "K1",          // too short
+            "VE3/14QQ999", // a bad callsign behind a good prefix
+            "k1abc",       // lower case
+            "W9XYZ1",
+        ] {
+            assert!(!is_amateur_call(call), "{call} is refused");
+        }
+        for call in [
+            "Q0TEST",
+            "Q0TEST/P",
+            "VE3/Q0TEST",
+            "Q0TEST/MM",
+            "Q0TEST/QRP",
+            "PJ4/K1ABC",
+            "K1ABC/3",
+            "K4X",
+            "YW18FIFA",
+            "I20000X",
+            "KD9TAW",
+            "4X1AB",
+            "3DA0AB",
+            "VE3/K1A",
+            "KH6/K4X",
+            "K1A/QRPP",
+            "VK9X/W1AW",
+        ] {
+            assert!(is_amateur_call(call), "{call} is taken");
+        }
+    }
+
+    fn calling_as(call: &str, take_part: bool, show_scores: bool) -> Context {
+        Context {
+            call: call.into(),
+            ..ctx(take_part, show_scores)
+        }
+    }
+
+    const STOPPED: &str = "Nothing is sent: the Open Spotting Network takes only an amateur callsign, and does not take W9XYZ1";
+
+    #[test]
+    fn a_callsign_not_shaped_as_an_amateur_callsign_sends_nothing_and_says_why_once() {
+        let mut o = Osn::new("1.2.3");
+        o.configure(calling_as("W9XYZ1", true, true));
+        hear(&mut o, 1000, &["K1ABC"]);
+        let m = Mutex::new(o);
+        let mock = Mock::answering(vec![ok(REPLY)]);
+        for now in [1000, 2000, 100_000] {
+            score_pass(&m, &mock, "http://mock", || now);
+        }
+        assert!(mock.asked.borrow().is_empty(), "no score request");
+        let mut o = m.into_inner().unwrap();
+        o.on_keyed(1000, "K1ABC W9XYZ1 EN52", "20m", "FT8");
+        o.on_keyed(1030, "K1ABC W9XYZ1 R-12", "20m", "FT8");
+        o.on_logged(1060, "K1ABC", "20m", "FT8");
+        assert!(o.tick(2000).is_empty(), "no record");
+        assert!(!o.begin_upload(2000), "no upload");
+        o.ctx.station = yagi();
+        assert_eq!(o.station_request(2000), None, "no station details");
+        assert_eq!(o.status_line(), STOPPED);
+        assert_eq!(o.stopped_for(), Some("W9XYZ1"));
+        assert!(o.take_log_line().is_some());
+        o.configure(calling_as("W9XYZ1", true, true));
+        assert_eq!(o.take_log_line(), None, "said once, not once a pass");
+        assert_eq!(o.status_line(), STOPPED);
+        // With both switches off there is nothing to explain.
+        o.configure(calling_as("W9XYZ1", false, false));
+        assert_eq!((o.status_line(), o.stopped_for()), ("", None));
+        // CONTROL: an amateur callsign asks.
+        o.configure(calling_as("W9XYZ", true, true));
+        hear(&mut o, 3000, &["K1ABC"]);
+        assert!(o.score_request(3000).is_some());
+        assert_eq!(o.stopped_for(), None);
+    }
+
+    #[test]
+    fn a_score_refusal_naming_the_callsign_stops_sending_until_the_callsign_changes() {
+        let mut o = Osn::new("1.2.3");
+        o.configure(calling_as("VE3/K1A", true, true));
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: NOT_AMATEUR.into(),
+                ..Default::default()
+            }),
+        );
+        assert!(o.take_log_line().is_some());
+        for now in [1120, 2000, 100_000] {
+            o.configure(calling_as("VE3/K1A", true, true));
+            hear(&mut o, now, &["K1ABC"]);
+            assert_eq!(o.score_request(now), None, "never again at {now}");
+            assert!(!o.begin_upload(now));
+        }
+        assert_eq!(o.take_log_line(), None, "said once");
+        assert_eq!(
+            o.status_line(),
+            "Nothing is sent: the Open Spotting Network takes only an amateur callsign, and does not take VE3/K1A"
+        );
+        assert_eq!(o.stopped_for(), Some("VE3/K1A"));
+        // A new callsign asks again.
+        o.configure(calling_as("K1A", true, true));
+        hear(&mut o, 100_010, &["K1ABC"]);
+        assert!(o.score_request(100_010).is_some());
+        // CONTROL: a 400 naming another field backs off and asks again, as before.
+        let mut o = osn(true, true);
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: r#"{"why":"targets: must be callsigns"}"#.into(),
+                ..Default::default()
+            }),
+        );
+        hear(&mut o, 1120, &["K1ABC"]);
+        assert!(o.score_request(1120).is_some());
+    }
+
+    #[test]
+    fn a_second_refusal_while_stopped_keeps_the_status_line() {
+        let mut o = Osn::new("1.2.3");
+        o.configure(calling_as("VE3/K1A", true, true));
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: NOT_AMATEUR.into(),
+                ..Default::default()
+            }),
+        );
+        let line = o.status_line().to_string();
+        assert!(line.starts_with("Nothing is sent"), "{line}");
+        assert!(o.take_log_line().is_some());
+        // A reply still in flight (an upload, the station details) refuses it again.
+        o.own_call_refused("VE3/K1A");
+        assert_eq!(o.status_line(), line);
+        assert_eq!(o.stopped_for(), Some("VE3/K1A"));
+        assert_eq!(o.take_log_line(), None, "said once");
+    }
+
+    /// A refusal is of the callsign its request was made under: the operator corrected it while
+    /// the request was out, so the corrected one was never refused and goes on sending.
+    #[test]
+    fn a_score_refusal_for_the_call_changed_mid_request_does_not_stop_the_new_one() {
+        let mut o = Osn::new("1.2.3");
+        o.configure(calling_as("VE3/K1A", true, true));
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        // The operator corrects the callsign while the request is in flight.
+        o.configure(calling_as("K1A", true, true));
+        o.score_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: NOT_AMATEUR.into(),
+                ..Default::default()
+            }),
+        );
+        assert_eq!(o.stopped_for(), None, "K1A was never refused");
+    }
+
+    #[test]
+    fn a_station_refusal_for_the_call_changed_mid_request_does_not_stop_the_new_one() {
+        let mut o = Osn::new("1.2.3");
+        o.configure(Context {
+            station: yagi(),
+            ..calling_as("VE3/K1A", true, false)
+        });
+        o.station_request(1000).unwrap();
+        o.configure(Context {
+            station: yagi(),
+            ..calling_as("K1A", true, false)
+        });
+        o.station_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: NOT_AMATEUR.into(),
+                ..Default::default()
+            }),
+        );
+        assert_eq!(o.stopped_for(), None, "K1A was never refused");
+    }
+
+    /// The reverse: changed and changed back before the reply, the callsign in use is the one
+    /// refused, so sending stops.
+    #[test]
+    fn a_refusal_for_the_call_in_use_again_still_stops() {
+        let mut o = Osn::new("1.2.3");
+        o.configure(calling_as("VE3/K1A", true, true));
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.configure(calling_as("K1A", true, true));
+        o.configure(calling_as("ve3/k1a ", true, true));
+        o.score_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: NOT_AMATEUR.into(),
+                ..Default::default()
+            }),
+        );
+        assert_eq!(o.stopped_for(), Some("VE3/K1A"));
+    }
+
+    #[test]
+    fn a_station_refusal_naming_the_callsign_stops_sending() {
+        let mut o = describing(yagi());
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.station_request(1000).unwrap();
+        o.station_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: NOT_AMATEUR.into(),
+                ..Default::default()
+            }),
+        );
+        o.configure(Context {
+            station: yagi(),
+            ..ctx(true, false)
+        });
+        hear(&mut o, 2000, &["K1ABC"]);
+        assert_eq!(o.score_request(2000), None);
+        assert_eq!(o.stopped_for(), Some("W9XYZ"));
+    }
+
+    #[test]
+    fn a_reply_names_the_callsign_only_by_its_call_field() {
+        assert!(refuses_own_call(NOT_AMATEUR));
+        assert!(refuses_own_call(
+            r#"{"accepted":1,"refused":[{"i":1,"why":"call: must be an amateur callsign in capitals, at most 11 characters"}]}"#
+        ));
+        for other in [
+            r#"{"why":"targets: must be callsigns"}"#,
+            r#"{"accepted":1,"refused":[{"i":1,"why":"dx: must be a callsign"}]}"#,
+            r#"{"accepted":1,"refused":[{"i":1,"why":"limit: 200 an hour"}]}"#,
+            "not json",
+            "",
+        ] {
+            assert!(!refuses_own_call(other), "{other}");
         }
     }
 }

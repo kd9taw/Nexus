@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
 // SETTINGS ▸ APP ▸ OPEN SPOTTING NETWORK (components/OsnSettings.tsx): two switches, each on its
-// own; the outbox is the file, byte for byte, as the station reads it (src-tauri osn.rs tests that the
+// own; the outbox is the file, byte for byte, as the station reads it, but for a score the operator
+// was not shown, drawn as ••• (src-tauri osn.rs tests that the
 // station's read IS the file); "Delete unsent records" removes it; the status line (in both clocks), the count and
 // the credit line come from the station.
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -38,11 +39,46 @@ async function mount(value: OsnSettings | undefined = undefined, onChange = vi.f
 const sw = (name: string) => screen.getByRole('switch', { name })
 
 describe('Settings ▸ Open Spotting Network', () => {
+  it('says, in the operator\'s language, why nothing is sent under a callsign the network does not take', async () => {
+    const before = view
+    view = { ...view, status: 'Nothing is sent: the station\'s own words', stoppedFor: 'W9XYZ1' }
+    try {
+      const { container } = await mount({ takePart: true, showScores: true, consented: true })
+      expect(container.querySelector('.osn-status')?.textContent).toBe(
+        'Nothing is sent: the Open Spotting Network takes only an amateur radio callsign, and it does not take W9XYZ1. Sending starts again once you change your callsign in Settings ▸ Station.',
+      )
+    } finally {
+      view = before
+    }
+  })
+
   it('shows the outbox exactly as the file is', async () => {
     const { container } = await mount()
     const box = container.querySelector('pre.osn-outbox') as HTMLElement
     expect(box.textContent).toBe(FILE)
     expect(box.innerHTML).not.toMatch(/<(?!\/?pre)/) // text only, no markup inside
+  })
+
+  it('hides on screen a score the operator was not shown, and only that, with a note saying why', async () => {
+    const before = view
+    const hidden =
+      '{"kind":"call","v":1,"call":"W9XYZ","t":1000,"dx":"K1ABC","snr":-12,"p":0.62,"shown":false,"ok":true}'
+    const shown =
+      '{"kind":"call","v":1,"call":"W9XYZ","t":1010,"dx":"JA1XYZ","snr":-3,"p":0.41,"shown":true,"ok":true}'
+    const none = '{"kind":"qsy","v":1,"call":"W9XYZ","t":1020,"dx":"VK2ABC","p":null,"shown":null}'
+    const bad = '{"p":0.9,"shown":false'
+    view = { ...view, outbox: [hidden, shown, none, bad].join('\n') + '\n' }
+    try {
+      const { container } = await mount()
+      const box = container.querySelector('pre.osn-outbox') as HTMLElement
+      expect(box.textContent).toBe(
+        [hidden.replace('"p":0.62', '"p":•••'), shown, none, bad].join('\n') + '\n',
+      )
+      expect(box.textContent).not.toContain('0.62')
+      expect(screen.getByText(EN['osn.settings.outbox.masked'])).toBeTruthy()
+    } finally {
+      view = before
+    }
   })
 
   it('the two switches are separate, both off when absent, and each changes only itself', async () => {
@@ -67,6 +103,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     expect(points).toEqual([
       EN['osn.consent.records'],
       EN['osn.consent.published'],
+      EN['osn.consent.linkable'],
       EN['osn.consent.scores'],
       EN['osn.consent.address'],
       EN['osn.consent.notSent'],
