@@ -236,6 +236,7 @@ import {
 } from '../api'
 import { forgetLegacyMoreColumns } from '../features/logColumns'
 import { AssistanceNote } from './AssistanceNote'
+import { SoundsOffNote } from './SoundsOffNote'
 import { SharedLogSettings } from './SharedLogSettings'
 import { clearCallHistory, getCallHistoryStatus, getScpStatus, importCallHistory, scpEnsure } from '../api'
 import type { CallHistoryStatus, ScpStatus } from '../types'
@@ -13039,6 +13040,7 @@ export function SettingsPanel({
           <fieldset className="settings-section" id="settings-alert-sounds" {...fold('alert-sounds')}>
             <legend>{t('settings.sounds.legend')}</legend>
             <p className="settings-note">{t('settings.sounds.note')}</p>
+            <SoundsOffNote />
             <div className="settings-grid">
               <label className="settings-field">
                 <span className="settings-label">

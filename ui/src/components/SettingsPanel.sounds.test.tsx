@@ -9,10 +9,11 @@
 // trip, because a control the panel shows but never writes looks like one that works until the
 // next launch.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
+import { setSoundsOutputRefused } from '../alerts'
 
 const api = vi.hoisted(() => {
   const spies: Record<string, ReturnType<typeof vi.fn>> = {}
@@ -237,5 +238,53 @@ describe('the Alert sounds section in Settings (#637)', () => {
     expect(tone('My call').value, 'a tone this build does not know shows as Standard').toBe('standard')
     fireEvent.change(tone('CW turn sound'), { target: { value: 'bright' } })
     expect((await save()).soundTones).toEqual({ cq: 'low', myCall: 'kazoo', doorbell: 'high', cwTurn: 'bright' })
+  })
+})
+
+// #637: the output hold (alerts.ts `setSoundsOutputRefused`) silences every beep while this
+// computer's default output is, or may be, a TX audio device, and before the station first answers.
+// Without a word here the volume and tone menus would seem to do nothing, so the section says why
+// and how to get them back, and says nothing while the sounds are allowed.
+describe('the Alert sounds section says when the sounds are off for the radio\'s sake (#637)', () => {
+  const offNote = (section: HTMLElement) => section.querySelector('[data-sounds-off]')
+  afterEach(() => setSoundsOutputRefused(null))
+
+  it('says nothing while the sounds are allowed', async () => {
+    setSoundsOutputRefused(null)
+    const section = await openSounds()
+    expect(offNote(section)).toBeNull()
+  })
+
+  it('says the output is the radio\'s transmit audio, and how to get them back', async () => {
+    setSoundsOutputRefused('txDevice')
+    const section = await openSounds()
+    const note = offNote(section)
+    expect(note?.textContent).toMatch(/Alert sounds are off: this computer’s sound output is your radio’s transmit audio/)
+    expect(note?.textContent).toMatch(/default output/)
+  })
+
+  it('names the TX audio setting when the radio transmits from the system default', async () => {
+    setSoundsOutputRefused('txDefault')
+    const section = await openSounds()
+    expect(offNote(section)?.textContent).toMatch(/Settings ▸ Radio ▸ Audio ▸ Output Device \(TX\)/)
+  })
+
+  it('says the output may be the radio\'s when Nexus cannot tell, and before the first answer', async () => {
+    for (const why of ['txUnsure', 'unknown']) {
+      setSoundsOutputRefused(why)
+      const section = await openSounds()
+      expect(offNote(section)?.textContent, why).toMatch(/cannot tell this computer’s sound output apart from your radio’s transmit audio/)
+      cleanup()
+    }
+  })
+
+  it('follows the station\'s answer while the section is open', async () => {
+    setSoundsOutputRefused('unknown')
+    const section = await openSounds()
+    expect(offNote(section)).not.toBeNull()
+    act(() => setSoundsOutputRefused(null))
+    expect(offNote(section), 'the note stayed after the sounds were allowed').toBeNull()
+    act(() => setSoundsOutputRefused('txDevice'))
+    expect(offNote(section)).not.toBeNull()
   })
 })

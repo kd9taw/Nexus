@@ -200,6 +200,8 @@ const MIGRATED = [
   // volume rather than on one shipped sentence.
   'components/GettingStartedGuide.tsx',
   'components/AssistanceNote.tsx',
+  // #637: the line in Settings ▸ Alert sounds saying why the sounds are off.
+  'components/SoundsOffNote.tsx',
   'components/UpdateBanner.tsx',
   'features/updateCheck.ts',
   'components/ErrorBoundary.tsx',
