@@ -2033,6 +2033,42 @@ pub(crate) mod tests {
         assert_eq!(shown[0]["mode"], "FT8", "the display is told the mode");
     }
 
+    /// An FT8 score still held for a station never attaches to that station's FT4 call, even
+    /// when an FT4 request of its own backs the call: the hold is looked up by mode, not by
+    /// station and band alone.
+    #[test]
+    fn an_ft8_score_never_rides_an_ft4_call_its_own_request_backs() {
+        let mut o = osn(true, true);
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(1000, ok(REPLY));
+        o.configure(Context {
+            mode: "FT4".into(),
+            ..ctx(true, true)
+        });
+        o.on_decoded(1065, "CQ K1ABC FN42", -10, "20m", "FT4");
+        let v = body(&mut o, 1070);
+        assert!(v["targets"].to_string().contains("K1ABC"), "{v}");
+        o.score_done(
+            1070,
+            ok(&REPLY.replace(r#"{"call":"K1ABC","p":0.62,"show":true},"#, "")),
+        );
+        o.on_keyed(1080, "K1ABC W9XYZ EN52", "20m", "FT4");
+        o.on_keyed(1110, "K1ABC W9XYZ R-12", "20m", "FT4");
+        o.on_logged(1140, "K1ABC", "20m", "FT4");
+        let lines = o.tick(1170);
+        let r: serde_json::Value = serde_json::from_str(lines.first().expect("kept")).unwrap();
+        assert_eq!(
+            (&r["mode"], &r["p"], &r["shown"]),
+            (
+                &serde_json::json!("FT4"),
+                &serde_json::Value::Null,
+                &serde_json::Value::Null
+            ),
+            "an FT8 score is not an FT4 call's"
+        );
+    }
+
     /// The station a slashed callsign names is the network's own base (`osn-outcome` 0.2.1): the
     /// longest part shaped as an amateur callsign, the later on a tie, so a prefix never wins.
     #[test]
