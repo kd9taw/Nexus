@@ -259,7 +259,8 @@ for (const s of SIZES) for (const scale of SCALES) {
 }
 
 // THE SCORE CHIPS (components/OsnScoreChip.tsx): an Open Spotting Network score beside every call, published into
-// the app's own store as the station's answer would be. At the laptop's 175 % and at 1920×1080: every row still one
+// the app's own store as the station's answer would be: on 20 m in FT8, the band and mode this roster shows (a
+// score stands only beside a row of its own band AND mode, and one with no mode is never kept). At the laptop's 175 % and at 1920×1080: every row still one
 // row tall, each chip drawn inside its row and its call's cell, the credit line under the grid, and a real
 // double-click ON a chip works that row's station, once (a chip is information only and takes no press). THE
 // CONTROL: the same double-click with the chip planted to swallow its clicks must work nothing.
@@ -268,7 +269,7 @@ async function chipRun(s, scale, swallow) {
   try {
     const before = await p.evaluate(`(() => { const r = ${ROSTER}; return r ? [...r.querySelectorAll('.or-row[role=row]')].filter((x) => x.querySelector('.or-call')).map((x) => { const e = x.querySelector('.or-call').getBoundingClientRect(), l = x.querySelector('.qrz-link')?.getBoundingClientRect()
       return { h: Math.round(x.getBoundingClientRect().height), link: !!l && l.width > 0 && l.left >= e.left - 0.5 && l.right <= e.right + 0.5 } }) : null })()`)
-    await p.evaluate(`import('/src/features/osnScores.ts').then((m) => { m.publishOsnScores({ scores: ${JSON.stringify(CALLS.map((call, i) => ({ call, band: '20m', p: (i + 1) / 20, leftS: 600 })))}, attribution: 'Data from PSK Reporter by Philip Gladstone.' }); return 1 })`)
+    await p.evaluate(`import('/src/features/osnScores.ts').then((m) => { m.publishOsnScores({ scores: ${JSON.stringify(CALLS.map((call, i) => ({ call, band: '20m', mode: 'FT8', p: (i + 1) / 20, leftS: 600 })))}, attribution: 'Data from PSK Reporter by Philip Gladstone.' }); return 1 })`)
     await frames(p)
     if (swallow) await p.evaluate(`(() => { for (const c of document.querySelectorAll('.osn-chip')) for (const t of ['mousedown', 'click', 'dblclick']) c.addEventListener(t, (e) => e.stopPropagation()); return 1 })()`)
     const m = await p.evaluate(`(() => { const r = ${ROSTER}; if (!r) return null
