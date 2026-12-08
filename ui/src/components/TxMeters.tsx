@@ -5,7 +5,7 @@
 //
 // These are READOUTS, not transmit controls: nothing here keys, gates or stops anything.
 import { useRef, useState } from 'react'
-import type { ComponentProps, KeyboardEvent, MutableRefObject, PointerEvent, Ref } from 'react'
+import type { ComponentProps, KeyboardEvent, PointerEvent, Ref } from 'react'
 import { Maximize2 } from 'lucide-react'
 import type { RadioStatus } from '../types'
 import { isOnAir } from '../types'
@@ -165,104 +165,66 @@ export interface TxMeterControls {
  *  while receiving, so it is shown whenever a reading exists and takes no part in the ⊘ logic. */
 type TempRow = { key: 'rigTemp' | 'ampTemp'; label: string; title: string; frac: number; value: string }
 
-/** A TxMeters panel's memory across overs, as refs (never state: retention must never itself cause a
- *  render). See `TxMeters`' comments at each use. */
+/** What a TxMeters panel remembers across overs. Plain fields, written while rendering and never
+ *  state: retention must never itself cause a render. See `TxMeters`' comments at each use. */
 export interface TxMeterMemory {
-  lastRows: MutableRefObject<MeterRow[]>
-  seen: MutableRefObject<Set<MeterKey>>
-  everRead: MutableRefObject<boolean>
-  overJudged: MutableRefObject<boolean>
-  keyedOnce: MutableRefObject<boolean>
+  /** The last poll that read a meter on the air: the readings held between overs. */
+  held: RadioStatus | null
+  /** The meters the radio has reported. */
+  seen: Set<MeterKey>
+  everRead: boolean
+  overJudged: boolean
+  keyedOnce: boolean
 }
 
-/** A fresh memory, for a panel of its own or for two panels to share (TxMetersCell). */
+const freshMemory = (): TxMeterMemory => ({ held: null, seen: new Set(), everRead: false, overJudged: false, keyedOnce: false })
+
+/** Learn one poll. Learning the same poll twice changes nothing (StrictMode renders twice). */
+function learn(m: TxMeterMemory, radio: RadioStatus): void {
+  const onAir = isOnAir(radio)
+  const read: [MeterKey, number | null | undefined][] = [
+    ['swr', radio.txSwr],
+    ['alc', radio.txAlc],
+    ['po', radio.txPoW],
+    ['comp', radio.txCompDb],
+  ]
+  if (onAir && read.some(([, v]) => v != null)) {
+    m.held = radio
+    m.everRead = true
+    for (const [k, v] of read) if (v != null) m.seen.add(k)
+  }
+  if (onAir) m.keyedOnce = true
+  else if (m.everRead) m.overJudged = true
+}
+
+// THE WINDOW'S MEMORY, FED BY APP ON EVERY POLL (#611). A panel inside a hidden keep-alive cockpit sits
+// out the polls where only the TX meters moved (keepAliveProps LIVE_FIELDS), so a memory learnt from
+// the polls a panel RENDERS would hold a random subset of an over: after a Phone over, FT opened to PO
+// and ALC marked "not reported" and a held reading from the wrong poll. App learns every poll here
+// instead, during its render and before any panel draws (`feedTxMeters`), and every panel of the
+// window reads it, so a panel shown later shows the over as it was. Where nothing feeds it (a pop-out
+// window, the hosted page, a probe or a test that renders a panel alone), each panel learns its own
+// polls, as before.
+let windowMemory: TxMeterMemory | null = null
+
+/** App, during its render, with the snapshot's radio: every poll, whatever is on screen. */
+export function feedTxMeters(radio: RadioStatus): void {
+  windowMemory ??= freshMemory()
+  learn(windowMemory, radio)
+}
+;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(() => {
+  windowMemory = null
+})
+
+/** The memory a panel reads: the window's where App feeds one, else a fresh one of its own, for a
+ *  panel alone or for two panels to share (TxMetersCell). */
 export function useTxMeterMemory(): TxMeterMemory {
-  const lastRows = useRef<MeterRow[]>([])
-  const seen = useRef(new Set<MeterKey>())
-  const everRead = useRef(false)
-  const overJudged = useRef(false)
-  const keyedOnce = useRef(false)
-  return { lastRows, seen, everRead, overJudged, keyedOnce }
+  const own = useRef<TxMeterMemory | null>(null)
+  own.current ??= freshMemory()
+  return windowMemory ?? own.current
 }
 
-export function TxMeters({
-  radio,
-  pinned = false,
-  inline: inlineProp = false,
-  strip = false,
-  pane = false,
-  digital = false,
-  controls,
-  memory,
-}: {
-  radio: RadioStatus
-  pinned?: boolean
-  /** A digital cockpit's meters (FT, Tempo, SSTV): bars and numbers only, whatever Settings ▸ TX meters says and in the
-   *  large pane too. No analog face in a digital cockpit (analogFaces.ts), with no exception: a stored Needle is the
-   *  Phone and CW look, and reads as Bars here. */
-  digital?: boolean
-  /** What this panel remembers across overs (the held last readings, which meters the rig has
-   *  reported, whether it has keyed), shared with another panel of the same radio: Operate's cell and
-   *  its larger dialog pass one (`useTxMeterMemory`), so a dialog opened between overs holds the
-   *  readings the cell holds. Absent, the panel keeps its own. */
-  memory?: TxMeterMemory
-  /** The COMP row's controls; see [`TxMeterControls`]. */
-  controls?: TxMeterControls
-  /** Inline telemetry-cell variant (the Operate strip): pinned semantics — always
-   *  rendered, live while keyed, dimmed last readings between overs — inside a
-   *  FIXED-WIDTH cell, so the TX cycle causes zero geometry change at zero
-   *  vertical cost (the 722ef273 anti-bounce ruling without the dead row). */
-  inline?: boolean
-  /** The TX strip's cell (Phone and CW, the compact dock): the inline variant's semantics, laid
-   *  out in at most two rows that grow sideways, so the strip is never taller than its buttons. */
-  strip?: boolean
-  /** The large TX meters pane (`TxMetersPane`): PO, ALC and SWR alone, as large needle faces, whichever way
-   *  Settings draws the strip's meters. No COMP and no temperatures: those stay with the strip's. */
-  pane?: boolean
-}) {
-  const inline = inlineProp || strip
-  // Retain the last live readings so the pinned strip has something to show between overs.
-  // A plain ref (not state): the poll re-renders us anyway, and retention must never
-  // itself cause a render. Unconditional hook — declared before any early return.
-  const own = useTxMeterMemory()
-  const { lastRows, seen, everRead, overJudged, keyedOnce } = memory ?? own
-  // ⭐ WHICH METERS THIS RIG ACTUALLY HAS, and whether we are yet in a position to say.
-  //
-  // These fields are populated ONLY while transmitting, so a blank row means two different
-  // things at two different times: before the first over nothing is known about any meter,
-  // and after one, a meter that stayed silent through it is one the radio does not report.
-  // Telling those apart is the whole reason the row can carry a ⊘ at all — a mark hung on
-  // the first case would be writing a radio off for never having been asked.
-  // (`seen`, `everRead`, in `useTxMeterMemory`.)
-  // The verdict is due only once an over that read something has ENDED. The keyed poll reads
-  // one meter per 150 ms, so 150 ms into the first over ALC/Po/COMP are meters not yet asked,
-  // not meters the rig lacks, and a ⊘ hung on them then would flash and go as they arrive
-  // (`overJudged`). Has the rig keyed since this panel mounted (`keyedOnce`)? The Operate cell gives
-  // every meter its slot from that moment on (below).
-  const units = useUnits()
-  // #343: Settings ▸ Workspace ▸ TX meters. Needle draws PO, ALC and SWR as needles (TxNeedles) in
-  // place of their bars; COMP and the temperatures stay bars. Bars is the default.
-  const style = useTxMeterStyle()
-  const needle = !digital && style === 'needle'
-  // #476: the operator's own high-SWR cutoff, when they have one switched on (swrCutoff.ts).
-  const swrCutoff = useSwrCutoff()
-  // The radio's ALC zone as it came with the last ALC reading. The engine sends the zone with each
-  // ALC reading and clears both on unkey, and an over's first polls read other meters before ALC,
-  // so the live value says "default scale" between overs and for the start of each over. The bars
-  // never see that (their held rows were zoned while live); the needle face, which draws the zone
-  // as arcs at every moment, keeps it here. ⚠️ It belongs in `useTxMeterMemory` beside the rest
-  // (with TxNeedles' held peaks), so the larger dialog sharing the cell's memory has it too; that
-  // move is a follow-up of its own. Until then the dialog draws the default arcs until it reads ALC.
-  const alcZone = useRef(1)
-  if (radio.txAlc != null) alcZone.current = radio.txAlcZone ?? 1
-  // The processor level while a drag is in flight: the marker follows the pointer at once.
-  const [dragPct, setDragPct] = useState<number | null>(null)
-  // The level last set here, held on the marker until the radio's reported level moves. Mid-over
-  // the radio is not read back (that happens between overs), so without this the marker would
-  // snap back to the level from before the over while the radio already has the new one.
-  const [held, setHeld] = useState<{ pct: number; base: number | null } | null>(null)
-  if (held && held.base !== (radio.compLevel ?? null)) setHeld(null)
-
+function meterRows(radio: RadioStatus, swrCutoff: number | null): MeterRow[] {
   const rows: MeterRow[] = []
   {
     // ⚠️ IS THIS NUMBER ON A SCALE NEXUS CAN STAND BEHIND? The engine takes that question
@@ -327,6 +289,88 @@ export function TxMeters({
     title: t('meters.tx.comp.title'),
     bar: radio.txCompDb == null ? null : compBar(radio.txCompDb),
   })
+  return rows
+}
+
+export function TxMeters({
+  radio,
+  pinned = false,
+  inline: inlineProp = false,
+  strip = false,
+  pane = false,
+  digital = false,
+  controls,
+  memory,
+}: {
+  radio: RadioStatus
+  pinned?: boolean
+  /** A digital cockpit's meters (FT, Tempo, SSTV): bars and numbers only, whatever Settings ▸ TX meters says and in the
+   *  large pane too. No analog face in a digital cockpit (analogFaces.ts), with no exception: a stored Needle is the
+   *  Phone and CW look, and reads as Bars here. */
+  digital?: boolean
+  /** What this panel remembers across overs (the held last readings, which meters the rig has
+   *  reported, whether it has keyed), shared with another panel of the same radio: Operate's cell and
+   *  its larger dialog pass one (`useTxMeterMemory`), so a dialog opened between overs holds the
+   *  readings the cell holds. Absent, the panel keeps its own. */
+  memory?: TxMeterMemory
+  /** The COMP row's controls; see [`TxMeterControls`]. */
+  controls?: TxMeterControls
+  /** Inline telemetry-cell variant (the Operate strip): pinned semantics — always
+   *  rendered, live while keyed, dimmed last readings between overs — inside a
+   *  FIXED-WIDTH cell, so the TX cycle causes zero geometry change at zero
+   *  vertical cost (the 722ef273 anti-bounce ruling without the dead row). */
+  inline?: boolean
+  /** The TX strip's cell (Phone and CW, the compact dock): the inline variant's semantics, laid
+   *  out in at most two rows that grow sideways, so the strip is never taller than its buttons. */
+  strip?: boolean
+  /** The large TX meters pane (`TxMetersPane`): PO, ALC and SWR alone, as large needle faces, whichever way
+   *  Settings draws the strip's meters. No COMP and no temperatures: those stay with the strip's. */
+  pane?: boolean
+}) {
+  const inline = inlineProp || strip
+  // Retain the last live readings so the pinned strip has something to show between overs.
+  // A plain ref (not state): the poll re-renders us anyway, and retention must never
+  // itself cause a render. Unconditional hook — declared before any early return.
+  const own = useTxMeterMemory()
+  const m = memory ?? own
+  // ⭐ WHICH METERS THIS RIG ACTUALLY HAS, and whether we are yet in a position to say.
+  //
+  // These fields are populated ONLY while transmitting, so a blank row means two different
+  // things at two different times: before the first over nothing is known about any meter,
+  // and after one, a meter that stayed silent through it is one the radio does not report.
+  // Telling those apart is the whole reason the row can carry a ⊘ at all — a mark hung on
+  // the first case would be writing a radio off for never having been asked.
+  // (`seen`, `everRead`, in `useTxMeterMemory`.)
+  // The verdict is due only once an over that read something has ENDED. The keyed poll reads
+  // one meter per 150 ms, so 150 ms into the first over ALC/Po/COMP are meters not yet asked,
+  // not meters the rig lacks, and a ⊘ hung on them then would flash and go as they arrive
+  // (`overJudged`). Has the rig keyed since this window opened (`keyedOnce`; a panel alone: since it mounted)? The Operate cell gives
+  // every meter its slot from that moment on (below).
+  const units = useUnits()
+  // #343: Settings ▸ Workspace ▸ TX meters. Needle draws PO, ALC and SWR as needles (TxNeedles) in
+  // place of their bars; COMP and the temperatures stay bars. Bars is the default.
+  const style = useTxMeterStyle()
+  const needle = !digital && style === 'needle'
+  // #476: the operator's own high-SWR cutoff, when they have one switched on (swrCutoff.ts).
+  const swrCutoff = useSwrCutoff()
+  // The radio's ALC zone as it came with the last ALC reading. The engine sends the zone with each
+  // ALC reading and clears both on unkey, and an over's first polls read other meters before ALC,
+  // so the live value says "default scale" between overs and for the start of each over. The bars
+  // never see that (their held rows were zoned while live); the needle face, which draws the zone
+  // as arcs at every moment, keeps it here. ⚠️ It belongs in `useTxMeterMemory` beside the rest
+  // (with TxNeedles' held peaks), so the larger dialog sharing the cell's memory has it too; that
+  // move is a follow-up of its own. Until then the dialog draws the default arcs until it reads ALC.
+  const alcZone = useRef(1)
+  if (radio.txAlc != null) alcZone.current = radio.txAlcZone ?? 1
+  // The processor level while a drag is in flight: the marker follows the pointer at once.
+  const [dragPct, setDragPct] = useState<number | null>(null)
+  // The level last set here, held on the marker until the radio's reported level moves. Mid-over
+  // the radio is not read back (that happens between overs), so without this the marker would
+  // snap back to the level from before the over while the radio already has the new one.
+  const [held, setHeld] = useState<{ pct: number; base: number | null } | null>(null)
+  if (held && held.base !== (radio.compLevel ?? null)) setHeld(null)
+
+  const rows = meterRows(radio, swrCutoff)
 
   // ON AIR via the ARBITER, not the FT slot flag (#57): `transmitting` is written only by
   // the slot/beacon path, so a voice or CW over — the overs Phone/CW actually key — never
@@ -336,13 +380,9 @@ export function TxMeters({
   const onAir = isOnAir(radio)
   const reading = rows.some((r) => r.bar != null)
   const live = onAir && reading
-  if (live) {
-    lastRows.current = rows
-    everRead.current = true
-    for (const r of rows) if (r.bar != null) seen.current.add(r.key)
-  }
-  if (onAir) keyedOnce.current = true
-  else if (everRead.current) overJudged.current = true
+  // The window's memory has learnt this poll already (App feeds it first); a panel's own learns it here.
+  if (m !== windowMemory) learn(m, radio)
+  const { seen, everRead, overJudged, keyedOnce } = m
 
   // ⭐ FINALS TEMPERATURE (operator request; #247). The radio's own reading, °C on the wire, shown
   // in the operator's units. The amplifier's beside it, reusing the reading its own pane shows.
@@ -514,7 +554,7 @@ export function TxMeters({
   const compact = inline || !live
   // `cockpit-txstrip-meters-grid`: the TX strip's grid, whose column cap is cockpit-panes.css's (structure).
   const variant = `${compact ? ' pinned' : ''}${inline ? ' inline' : ''}${strip ? ' strip cockpit-txstrip-meters-grid' : ''}`
-  const shown = live || lastRows.current.length === 0 ? rows : lastRows.current
+  const shown = live || m.held == null ? rows : meterRows(m.held, swrCutoff)
 
   // ⛔ THE FOUR-ROWS-ALWAYS CONTRACT IS THE DOCK'S, AND IT DOES NOT REACH THIS CELL.
   //
@@ -548,12 +588,12 @@ export function TxMeters({
         live={live}
         swrVerified={radio.swrScaleVerified === true}
         alcZoneTop={alcZone.current}
-        unreported={overJudged.current ? NEEDLE_KEYS.filter((k) => !seen.current.has(k)) : []}
+        unreported={overJudged ? NEEDLE_KEYS.filter((k) => !seen.has(k)) : []}
         large={{ ratedWatts: radio.ratedWatts ?? 100 }}
       />
     )
   }
-  if (inline && !strip && !keyedOnce.current) {
+  if (inline && !strip && !keyedOnce) {
     return (
       <div className={`ph-txmeters${variant} idle`} role="group" aria-label={t('meters.tx.aria')}>
         <span className="ph-txmeters-hint">{t('meters.tx.idle', { when: TX_METERS_WHEN })}</span>
@@ -573,7 +613,7 @@ export function TxMeters({
           live={live}
           swrVerified={radio.swrScaleVerified === true}
           alcZoneTop={alcZone.current}
-          unreported={overJudged.current ? NEEDLE_KEYS.filter((k) => !seen.current.has(k)) : []}
+          unreported={overJudged ? NEEDLE_KEYS.filter((k) => !seen.has(k)) : []}
         />
       )}
       {/* With needles, Operate's fixed-width cell has room for the three faces only, so its COMP slot
@@ -581,7 +621,7 @@ export function TxMeters({
       {shown.filter((r) => !needle || (!isNeedle(r.key) && !(r.key === 'comp' && inline && !strip))).map((r) => {
         const slider = r.key === 'comp' && levelPct != null
         const hasCtl = r.key === 'comp' && (slider || procOn != null || bwSteps.length > 1)
-        const unreported = overJudged.current && !seen.current.has(r.key)
+        const unreported = overJudged && !seen.has(r.key)
         // ⊘ IN PLACE OF THE BAR. A meter the radio does not report has an empty track and a dash, and
         // beside them the note was wider than Operate's half of its fixed cell, which clipped it. A row
         // with no controls says it with the note alone; one with them keeps its track, the slider.
@@ -645,7 +685,7 @@ export function TxMeters({
           dashes read as four missing features. It goes once a reading has arrived, because
           from then on each row answers for itself. The Operate cell shows it alone (above),
           never beside its slots: a line that came and went would move the cell. */}
-      {pin && !inline && !everRead.current && (
+      {pin && !inline && !everRead && (
         <span className="ph-txmeters-hint">{t('meters.tx.idle', { when: TX_METERS_WHEN })}</span>
       )}
     </div>
@@ -752,8 +792,8 @@ export const TX_METERS_PANE_WEIGHT = { operate: 0.63, phone: 0.71, cw: 0.75, sst
 
 /** THE LARGE TX METERS PANE: the fill pane an operator can make as big as the grid lets a pane be, ticked in ⊞
  *  Panels or opened from the strip's meters. A READOUT through and through: its body holds no control, so
- *  its ✕ and its place in the vocabulary reach nothing that keys or stops (THE STOP LINE). It keeps its
- *  own memory across overs, and until its first over it says nothing it does not know. */
+ *  its ✕ and its place in the vocabulary reach nothing that keys or stops (THE STOP LINE). It remembers
+ *  across overs (`useTxMeterMemory`), and until the first over it says nothing it does not know. */
 export function TxMetersPane({
   radio,
   paneRef,

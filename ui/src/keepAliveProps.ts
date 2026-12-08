@@ -21,14 +21,26 @@
 // (fresh-but-equal objects and elements included) apart from the per-poll meter fields in
 // `LIVE_FIELDS`. Nothing under the seven hosts reads those but the FT cockpit's slot-countdown
 // anchor, which only draws on screen and re-anchors when the cockpit is shown (the `active` flip
-// renders it). Functions compare by identity, never by value: a skipped render keeps the
+// renders it), and the TX meters, which only draw, and draw the latest readings when the cockpit is
+// shown. Keying and unkeying still render a hidden cockpit: `transmitting` is not a meter field. Functions compare by identity, never by value: a skipped render keeps the
 // cockpit's handlers, so a handler it holds must be the one App would pass now.
 
 import { isValidElement } from 'react'
 
 /** Snapshot fields that change on EVERY poll while the audio engine runs (the audio loop writes
- *  them each pass), whether or not anything else did. A hidden cockpit ignores them; see above. */
-export const LIVE_FIELDS: ReadonlySet<string> = new Set(['nextSlotMs', 'rxLevel', 'smeterDb', 'clockAgeSecs'])
+ *  them each pass), whether or not anything else did, and the radio's transmit meters, which do the
+ *  same on every poll of an over (#611: a hidden FT cockpit re-rendered and re-measured its QSO strip
+ *  on each one while Phone transmitted). A hidden cockpit ignores them; see above. */
+export const LIVE_FIELDS: ReadonlySet<string> = new Set([
+  'nextSlotMs',
+  'rxLevel',
+  'smeterDb',
+  'clockAgeSecs',
+  'txPoW',
+  'txSwr',
+  'txAlc',
+  'txCompDb',
+])
 
 /** How deep the hidden-cockpit compare looks; past it, a value that is not the same object counts
  *  as CHANGED (a render, never a skip). The deepest snapshot part a cockpit is handed is under its
