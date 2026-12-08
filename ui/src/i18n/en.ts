@@ -2001,7 +2001,10 @@ export const EN = {
   'logbook.filters.sent': "Sent",
   'logbook.filters.notSent': "Not sent",
   'logbook.sort.shiftHint': "Shift-click to add this column as the next sort key",
-  'logbook.filter.needsConfirmation.label': 'needs confirmation',
+  'logbook.filter.unconfirmedOnly.label': 'Unconfirmed only',
+  'logbook.filter.unconfirmedOnly.left': '{{call}} is confirmed, so it left the unconfirmed list',
+  'logbook.filter.unconfirmedOnly.showAll': 'Show all',
+  'logbook.filter.unconfirmedOnly.hidden': '{{call}} is hidden by the search or Filters',
   'logbook.filter.needsConfirmation.title':
     "Show only contacts without an award-eligible (LoTW/paper) confirmation. Rows you've already sent a QSL request for stay here — a request is not a confirmation.",
   'logbook.column.call': 'Call',

@@ -17,7 +17,7 @@ sections of Log are [Awards](awards-journey.md) and [Stats](stats.md)).
 
 From top to bottom:
 
-- **The toolbar.** At the left, the **search** box, the **needs confirmation** chip,
+- **The toolbar.** At the left, the **search** box, the **Unconfirmed only** chip,
   **Filters** and **Columns**. At the right, four groups, **Import**, **Export**, **Sync**
   and **Tools**, with two buttons that stay out on their own: **Upload to LoTW** and
   **Log QSO**.
@@ -72,9 +72,11 @@ the last, and Delete asks whether to delete the contact. To pick several, Ctrl-c
 or press Space on the row the keyboard is on; Esc clears the pick. The picked rows are what
 **Export selected** writes.
 
-**Search** matches the call, grid, band, mode and date. The **needs confirmation** chip beside
+**Search** matches the call, grid, band, mode and date. The **Unconfirmed only** chip beside
 it shows only the contacts without an award-eligible (LoTW or paper card) confirmation — a QSL
-you have *requested* but not received still counts as unconfirmed and stays in that list.
+you have *requested* but not received still counts as unconfirmed and stays in that list. A contact you confirm while the chip is on (a paper card marked received, from its QSL menu, the edit form or the
+contact card) leaves the list, and a note says so, with **Show all** to turn the chip off and take you to the contact in the
+whole log.
 
 ### The QSL column
 
@@ -382,7 +384,7 @@ When you send a card or request, record it on the contact: open its **⋯** menu
 and choose how it went — **Bureau**, **Direct** or **Electronic**. The contact's **P** turns
 bright, and the QSL column's tooltip says "QSL sent" with the date and the way. Marking a
 request sent does **not**
-confirm the contact — it stays in the "needs confirmation" list until the reply
+confirm the contact — it stays in the **Unconfirmed only** list until the reply
 comes back. Once a contact is marked sent, the same menu offers **QSL NOT sent** to take the
 mark back.
 
@@ -419,7 +421,7 @@ straight away. The contact becomes award-confirmed, so its entity counts as conf
 DXCC, its zone for WAZ, and, for a contact with a station in the United States, Alaska or
 Hawaii, **its state counts as confirmed for Worked All States**. WAS takes the state from the
 contact's **State**, so check that box is filled in: a contact with no state can confirm
-none. The contact also leaves the **needs confirmation** list.
+none. The contact also leaves the **Unconfirmed only** list.
 
 The card is dated with today's UTC date (ADIF QSLRDATE), unless the contact already carries a
 card date, for example from an imported log, which is kept; the **Card received** column
@@ -460,7 +462,7 @@ upload sent, waiting on the partner, a date mismatch — with one-click fixes wh
 they exist. Reconciliation tolerates ±1 day of midnight skew and matches by
 mode-class, so an FT4-vs-FT8 labelling difference doesn't orphan a confirmation.
 
-In the Logbook itself, the **needs confirmation** chip lists the contacts still waiting, and
+In the Logbook itself, the **Unconfirmed only** chip lists the contacts still waiting, and
 **Filters ▸ Award need** narrows them to the ones whose confirmation would add credit to an
 award.
 
