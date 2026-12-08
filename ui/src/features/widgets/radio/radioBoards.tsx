@@ -208,12 +208,20 @@ const STRIP_HEAD_FILL: Board['headFill'] = { md: 12, lg: 18.5, xl: 30, xxl: 30, 
  *  the frame scrolls for the rest. */
 const CONSOLE_HEAD_FILL: Board['headFill'] = { md: 8, lg: 19.2, xl: 30, xxl: 30, xxxl: 30 }
 const FILLS: Record<RadioArrangement, Board['headFill']> = { auto: RADIO_HEAD_FILL, console: CONSOLE_HEAD_FILL, strip: STRIP_HEAD_FILL }
+/** Phone's, where its canvas's floor (the Contact, Spots and Recent contacts row) is taller than CW's: what the frame
+ *  has left over it at 1920×1080 (auto and the Console, lg) and at 1366×768 (the Strip, md). At the shared heights the
+ *  frame scrolled by 42 px and 22 px and the parked dock covered the foot of that row. */
+const PHONE_FILLS: Record<RadioArrangement, Board['headFill']> = {
+  auto: { ...RADIO_HEAD_FILL, lg: 16.2 },
+  console: { ...CONSOLE_HEAD_FILL, lg: 16.2 },
+  strip: { ...STRIP_HEAD_FILL, md: 10.4 },
+}
 /** …and CW's once a radio scope is seen: its scope is two pictures (the radio's sweep over the audio), so its row is
  *  taller, as the cockpit's scope strip is (40 % against 25 %). At exactly 1366×768 and 1920×1080 the frame then
  *  scrolls by the difference, the strip and the dock parked. */
 const RADIO_HEAD_FILL_RIG_SCOPE: Board['headFill'] = { md: 14, lg: 22, xl: 30, xxl: 30, xxxl: 30 }
 
-export const PHONE_BOARD: Board = { v: 1, id: 'factory:phone', name: '', frame: 'phone', head: PHONE_HEADS.auto, headFill: RADIO_HEAD_FILL, layouts: PHONE_CANVASES.auto }
+export const PHONE_BOARD: Board = { v: 1, id: 'factory:phone', name: '', frame: 'phone', head: PHONE_HEADS.auto, headFill: PHONE_FILLS.auto, layouts: PHONE_CANVASES.auto }
 export const CW_BOARD: Board = { v: 1, id: 'factory:cw', name: '', frame: 'cw', head: CW_HEADS.auto, headFill: CW_HEAD_FILL, layouts: CW_CANVASES.auto }
 /** CW's board with a radio scope's head height: the same board in every other respect. */
 export const CW_BOARD_RIG_SCOPE: Board = { ...CW_BOARD, headFill: RADIO_HEAD_FILL_RIG_SCOPE }
@@ -273,7 +281,7 @@ export const PHONE_SIMPLE_BOARD: Board = {
 export function radioBoardArranged(base: Board, arrangement: RadioArrangement): Board {
   if (arrangement === 'auto') return base
   // A head height the base carries on purpose (CW's with a radio scope) is kept; the stock one is the arrangement's.
-  const headFill = base.headFill === RADIO_HEAD_FILL || base.headFill === CW_HEAD_FILL ? FILLS[arrangement] : base.headFill
+  const headFill = base.headFill === RADIO_HEAD_FILL || base.headFill === CW_HEAD_FILL ? FILLS[arrangement] : base.headFill === PHONE_FILLS.auto ? PHONE_FILLS[arrangement] : base.headFill
   const cw = base.frame === 'cw'
   return { ...base, head: (cw ? CW_HEADS : PHONE_HEADS)[arrangement], headFill, layouts: (cw ? CW_CANVASES : PHONE_CANVASES)[arrangement] }
 }
