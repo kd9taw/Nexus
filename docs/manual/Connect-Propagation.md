@@ -250,7 +250,9 @@ Four feeds are merged into a single spot window before the advisor and opening d
 
 On VHF bands (6 m / 4 m / 2 m), only cluster spots from skimmers within 250 km of your QTH are admitted. A Florida RBN skimmer hearing a 6 m Es opening does not light up the band ladder for a Wisconsin operator.
 
-A near-region MQTT feed (10 m / 6 m / 4 m / 2 m per-band global streams, 60 000-spot ring buffer) is also enabled by default (`opening_regional: true`). It keeps only spots within 800 km of your QTH and enriches the opening detector without polluting your own-call signal path.
+A near-region MQTT feed (40 m to 12 m, 10 m, 6 m, 4 m and 2 m, 60 000-spot ring buffer) is also enabled by default (`opening_regional: true`). It subscribes only to the grid squares within 800 km of your QTH, never a band's worldwide stream, so PSK Reporter sends it only the spots it keeps, and it enriches the opening detector without polluting your own-call signal path. Both PSK Reporter connections wait a few seconds after a drop, then longer each time up to two minutes, at a random point in each wait.
+
+The boxes built from PSK Reporter's reports, and Settings ▸ Licenses, carry the feed's credit line: "Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE."
 
 ---
 

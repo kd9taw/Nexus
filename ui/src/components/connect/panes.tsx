@@ -153,6 +153,10 @@ export interface PaneDef {
    *  beside it because an operator trusts the two differently. Left out where a box mixes both or
    *  already names its engine. */
   basis?: 'measured' | 'modelled'
+  /** The source a box's panel is built from and must credit under it (PaneFrame `PaneBody`):
+   *  PSK Reporter's live feed is free on condition of one visible line naming it. Set on every box
+   *  that shows its reports; a box with nothing to show (its one line alone) shows none. */
+  credit?: 'pskReporter'
 }
 
 // ---- Expert renders: verbatim ConnectView panel JSX, locals → c.* ----
@@ -500,6 +504,7 @@ export const PANES: PaneDef[] = [
   },
   {
     id: 'bandAdvisor',
+    credit: 'pskReporter',
     get title() {
       return t('connect.pane.bandAdvisor.title')
     },
@@ -522,6 +527,7 @@ export const PANES: PaneDef[] = [
     // With a snapshot it always draws: offline or stale data gives hollow neutral tiles, never green
     // (features/bandTiles). Before the first snapshot it returns null, and Basic says so.
     id: 'bandTiles',
+    credit: 'pskReporter',
     get title() {
       return t('connect.pane.bandTiles.title')
     },
@@ -562,6 +568,7 @@ export const PANES: PaneDef[] = [
   },
   {
     id: 'openings',
+    credit: 'pskReporter',
     get title() {
       return t('connect.pane.openings.title')
     },
@@ -621,6 +628,7 @@ export const PANES: PaneDef[] = [
   },
   {
     id: 'getout',
+    credit: 'pskReporter',
     get title() {
       return t('connect.pane.getout.title')
     },
@@ -722,6 +730,7 @@ export const PANES: PaneDef[] = [
   },
   {
     id: 'esNowcast',
+    credit: 'pskReporter',
     get title() {
       return t('connect.pane.esNowcast.title')
     },
@@ -1072,6 +1081,7 @@ export const PANES: PaneDef[] = [
     // that receiver is (HeardNearPane; the list is the station's, on the snapshot). A call selects that
     // station; nothing on it tunes or works one. No live snapshot, no grid or no feed: its one line.
     id: 'heardNear',
+    credit: 'pskReporter',
     get title() {
       return t('connect.pane.heardNear.title')
     },
