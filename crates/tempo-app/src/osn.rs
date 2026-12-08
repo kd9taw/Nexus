@@ -1280,6 +1280,11 @@ impl Osn {
 
     // ---- what the operator is told ----
 
+    /// The operator's callsign as the records written now carry it, if Nexus has one to send.
+    pub fn own_call(&self) -> Option<String> {
+        my_identity(&self.ctx.call, &self.ctx.grid).map(|(call, _)| call)
+    }
+
     /// The operator's callsign while nothing is sent because the network does not take it
     /// ([`is_amateur_call`], or a refusal by the server): the status line says so.
     pub fn stopped_for(&self) -> Option<&str> {
@@ -1321,6 +1326,11 @@ impl Osn {
     /// The server refused the operator's callsign ([`refuses_own_call`]): nothing more is sent
     /// under it, and nothing is retried, until the callsign changes ([`Osn::configure`]).
     pub fn own_call_refused(&mut self) {
+        // Already stopped for it: nothing changes. (The context held now has its switches folded
+        // off, so configuring from it again would wipe the status line until the next pass.)
+        if self.stopped_for.is_some() {
+            return;
+        }
         if let Some((call, _)) = my_identity(&self.ctx.call, &self.ctx.grid) {
             self.refused_call = Some(call);
             let ctx = self.ctx.clone();
@@ -3700,6 +3710,30 @@ pub(crate) mod tests {
         );
         hear(&mut o, 1120, &["K1ABC"]);
         assert!(o.score_request(1120).is_some());
+    }
+
+    #[test]
+    fn a_second_refusal_while_stopped_keeps_the_status_line() {
+        let mut o = Osn::new("1.2.3");
+        o.configure(calling_as("VE3/K1A", true, true));
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.score_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: NOT_AMATEUR.into(),
+                ..Default::default()
+            }),
+        );
+        let line = o.status_line().to_string();
+        assert!(line.starts_with("Nothing is sent"), "{line}");
+        assert!(o.take_log_line().is_some());
+        // A reply still in flight (an upload, the station details) refuses it again.
+        o.own_call_refused();
+        assert_eq!(o.status_line(), line);
+        assert_eq!(o.stopped_for(), Some("VE3/K1A"));
+        assert_eq!(o.take_log_line(), None, "said once");
     }
 
     #[test]

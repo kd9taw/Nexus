@@ -285,12 +285,12 @@ pub fn upload_pass(
         return;
     }
     let mut sent = Sent::Nothing;
-    let mut call_refused = false;
+    let mut refusal = None;
     let pruned = outbox.prune(now());
     let batch = outbox.batch();
     if pruned.is_ok() && !batch.is_empty() {
         let result = poster.post_json(&format!("{server}/v0/outcome"), &body(&batch));
-        call_refused = result.as_ref().is_ok_and(|r| refuses_own_call(&r.body));
+        refusal = result.as_ref().ok().map(|r| r.body.clone());
         sent = match outbox.finish(&batch, result) {
             Ok(sent) => sent,
             Err(e) => {
@@ -302,9 +302,40 @@ pub fn upload_pass(
     let mut o = lock(osn);
     o.upload_done(now(), &sent);
     // Refused for the operator's callsign: the next batch would be too, so nothing more goes.
-    if call_refused {
+    let me = o.own_call().unwrap_or_default();
+    if refusal.is_some_and(|body| refuses_call(&body, &batch, &me)) {
         o.own_call_refused();
     }
+}
+
+/// Whether `body`, the reply to `batch`, refuses a record under the callsign `me` for its `call`
+/// field ([`refuses_own_call`]). A refused record kept from under an earlier callsign says nothing
+/// about this one: it is dropped with the batch, and sending goes on. A refusal not placed on a
+/// record of the batch (the request as a whole, an `i` outside it, a record whose `call` cannot
+/// be read) counts as one of `me`, so a doubt stops sending rather than sends.
+fn refuses_call(body: &str, batch: &[String], me: &str) -> bool {
+    if !refuses_own_call(body) {
+        return false;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
+        return true;
+    };
+    let names_call =
+        |x: &serde_json::Value| x["why"].as_str().is_some_and(|w| w.starts_with("call:"));
+    names_call(&v)
+        || v["refused"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|x| names_call(x))
+            .any(|x| {
+                let call = x["i"]
+                    .as_u64()
+                    .and_then(|i| batch.get(i as usize))
+                    .and_then(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                    .and_then(|r| r["call"].as_str().map(|c| c.trim().to_ascii_uppercase()));
+                call.is_none_or(|c| c == me)
+            })
 }
 
 #[cfg(test)]
@@ -552,6 +583,43 @@ mod tests {
         lock(&m).configure(ctx(true, false));
         upload_pass(&m, &o, &mock, "http://mock", || 2000);
         assert_eq!(mock.asked.borrow().len(), 1, "CONTROL");
+    }
+
+    #[test]
+    fn an_old_records_refusal_does_not_stop_a_valid_callsign() {
+        let o = Outbox::new(&dir("rv-old-call"));
+        // Operating as W9XYZ (valid); a record still waits from when the call was W9XYZ1.
+        let m = Mutex::new(osn(true, false));
+        o.append(&[line(1000, "K1ABC").replace(r#""call":"W9XYZ""#, r#""call":"W9XYZ1""#)])
+            .unwrap();
+        let mock = Mock::answering(vec![
+            ok(
+                r#"{"accepted":0,"refused":[{"i":0,"why":"call: must be an amateur callsign in capitals, at most 11 characters"}]}"#,
+            ),
+            ok(r#"{"accepted":1,"refused":[]}"#),
+        ]);
+        upload_pass(&m, &o, &mock, "http://mock", || 2000);
+        assert_eq!(lock(&m).stopped_for(), None, "W9XYZ was never refused");
+        o.append(&[line(2100, "JA1XYZ")]).unwrap();
+        upload_pass(&m, &o, &mock, "http://mock", || 100_000);
+        assert_eq!(mock.asked.borrow().len(), 2, "W9XYZ's own record goes");
+    }
+
+    #[test]
+    fn a_refusal_of_the_current_callsign_among_old_ones_still_stops() {
+        let o = Outbox::new(&dir("cur-call"));
+        let m = Mutex::new(osn(true, false));
+        o.append(&[
+            line(1000, "K1ABC").replace(r#""call":"W9XYZ""#, r#""call":"W9XYZ1""#),
+            line(1001, "K1ABC"),
+        ])
+        .unwrap();
+        let mock = Mock::answering(vec![ok(
+            r#"{"accepted":1,"refused":[{"i":1,"why":"call: must be an amateur callsign in capitals, at most 11 characters"}]}"#,
+        )]);
+        upload_pass(&m, &o, &mock, "http://mock", || 2000);
+        assert_eq!(lock(&m).stopped_for(), Some("W9XYZ"));
+        assert_eq!(o.contents(), "", "both settled");
     }
 
     /// The network refuses records whose operator's callsign is not shaped as an amateur
