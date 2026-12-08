@@ -522,7 +522,7 @@ pub fn read_limits(addr: &str) -> std::io::Result<Option<Limits>> {
     }
 }
 
-/// How long Nexus remembers that the rotctld at an address did not declare what its rotator
+/// How long Nexus remembers that the rotctld at an address has never declared what its rotator
 /// accepts ([`declared_limits`]) before it asks again.
 ///
 /// ⭐ **A server that never answers `\dump_state` used to cost a timeout on EVERY poll** (#639: a
@@ -531,50 +531,67 @@ pub fn read_limits(addr: &str) -> std::io::Result<Option<Limits>> {
 /// read deadline on a question that was never going to be answered, half of all reads reached the
 /// diagnostic log as misses, and a move sent while the unanswered question held the server's one
 /// connection was hung up on. Hamlib's own rotctld answers from memory, without the serial line,
-/// so a definite answer is never remembered: it is asked as it always was, and a model changed in
-/// Settings is seen on the next poll. Only a server that declared nothing, or did not answer, is
-/// left alone this long — a Hamlib rotctld caught busy once is asked again within the window, and
-/// [`forget_controller`] (a new rotctld on the address) forgets at once.
+/// so a declaration is never taken as the answer to come: it is asked on every poll as it always
+/// was, and a model changed in Settings is seen on the next poll. A rotctld that HAS declared and
+/// is then caught busy (another program's command on a slow controller) is answered with what it
+/// declared last, and asked again on the next poll; the timeout is not remembered. Only a server
+/// that declared nothing, or has never answered, is left alone this long, and
+/// [`forget_controller`] (a new rotctld on the address) forgets all of it at once.
 const UNDECLARED_FOR: Duration = Duration::from_secs(300);
 
-/// Per rotctld address: when [`read_limits`] last came back without a declaration, and how —
-/// `None` for a server that declared nothing (`Ok(None)`), the error for one that did not answer.
-type Undeclared = HashMap<String, (Instant, Option<(std::io::ErrorKind, String)>)>;
-static UNDECLARED: Mutex<Option<Undeclared>> = Mutex::new(None);
+/// What [`declared_limits`] knows of the rotctld at one address.
+#[derive(Clone)]
+enum Asked {
+    /// The last thing it declared, kept until [`forget_controller`] so that a busy moment is
+    /// answered with it rather than with a guess.
+    Declared(Limits),
+    /// When it declared nothing (`None`), or did not answer (the error) without ever having
+    /// declared, so it is not asked again for [`UNDECLARED_FOR`].
+    Undeclared(Instant, Option<(std::io::ErrorKind, String)>),
+}
+static ASKED: Mutex<Option<HashMap<String, Asked>>> = Mutex::new(None);
 
-/// [`read_limits`], except that a rotctld which declared nothing or did not answer is not asked
-/// again for [`UNDECLARED_FOR`]: the remembered outcome is returned at once, in the same shape.
-/// What the Rotor pane's poll ([`latest_limits`]), a manual move ([`point_keeping`]) and the Moon
-/// follow ([`effective_limits`]) ask.
+/// [`read_limits`], with what the rotctld at `addr` said before. A server that declared nothing,
+/// or has never answered, is not asked again for [`UNDECLARED_FOR`]: the remembered outcome is
+/// returned at once, in the same shape. A server that declared and then does not answer (a busy
+/// Hamlib rotctld) is answered with its last declaration, never with a timeout, so nothing is
+/// assumed about it ([`with_reported_elevation`]). What the Rotor pane's poll ([`latest_limits`]),
+/// a manual move ([`point_keeping`]) and the Moon follow ([`effective_limits`]) ask.
 pub fn declared_limits(addr: &str) -> std::io::Result<Option<Limits>> {
-    let remembered = UNDECLARED.lock().ok().and_then(|m| {
-        m.as_ref()?
-            .get(addr)
-            .filter(|(at, _)| at.elapsed() < UNDECLARED_FOR)
-            .map(|(_, why)| why.clone())
-    });
-    if let Some(why) = remembered {
-        return match why {
-            None => Ok(None),
-            Some((kind, text)) => Err(std::io::Error::new(kind, text)),
-        };
+    let known = ASKED
+        .lock()
+        .ok()
+        .and_then(|m| m.as_ref()?.get(addr).cloned());
+    if let Some(Asked::Undeclared(at, why)) = &known {
+        if at.elapsed() < UNDECLARED_FOR {
+            return match why.clone() {
+                None => Ok(None),
+                Some((kind, text)) => Err(std::io::Error::new(kind, text)),
+            };
+        }
     }
     let result = read_limits(addr);
-    let why = match &result {
-        Ok(None) => Some(None),
-        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Some(Some((e.kind(), e.to_string()))),
-        _ => None,
+    let remember = match (&result, known) {
+        (Ok(Some(l)), _) => Asked::Declared(*l),
+        (Ok(None), _) => Asked::Undeclared(Instant::now(), None),
+        (Err(e), Some(Asked::Declared(l))) if e.kind() == std::io::ErrorKind::TimedOut => {
+            return Ok(Some(l));
+        }
+        (Err(e), _) if e.kind() == std::io::ErrorKind::TimedOut => {
+            Asked::Undeclared(Instant::now(), Some((e.kind(), e.to_string())))
+        }
+        (Err(_), _) => return result,
     };
-    if let (Some(why), Ok(mut map)) = (why, UNDECLARED.lock()) {
+    if let Ok(mut map) = ASKED.lock() {
         map.get_or_insert_with(HashMap::new)
-            .insert(addr.to_string(), (Instant::now(), why));
+            .insert(addr.to_string(), remember);
     }
     result
 }
 
 /// Forget what [`declared_limits`] remembers of the rotctld at `addr`.
 fn forget_undeclared(addr: &str) {
-    if let Ok(mut map) = UNDECLARED.lock() {
+    if let Ok(mut map) = ASKED.lock() {
         if let Some(m) = map.as_mut() {
             m.remove(addr);
         }
@@ -615,9 +632,10 @@ fn assumed_azel(el_reported: f64) -> Limits {
 /// is guessed.
 ///
 /// ⚠️ **Hamlib's rotctld answers `p` with two lines for an azimuth-only rotator too** (elevation
-/// 0). That is harmless here because Hamlib also answers `\dump_state`, so this only decides for
-/// it when a busy rotctld left the question unanswered — and then the elevation it keeps is the
-/// 0 it reports, the line it always got.
+/// 0). That is harmless here because Hamlib also answers `\dump_state`, and [`declared_limits`]
+/// answers a busy moment with what it declared before, so this decides for it only when rotctld
+/// is caught busy before it has ever declared — and then the elevation it keeps is the 0 it
+/// reports, the line it always got.
 pub fn with_reported_elevation(
     declared: std::io::Result<Option<Limits>>,
     el: Option<f64>,
@@ -1452,5 +1470,70 @@ mod tests {
         forget_controller(&addr);
         assert_eq!(declared_limits(&addr).expect("declared nothing"), None);
         assert_eq!(lines(&rx), ["\\dump_state"], "asked again");
+    }
+
+    /// A Hamlib rotctld that declares `state`, then is caught busy (`\dump_state` unanswered),
+    /// then declares again; `p` reports `position`, and a move is answered `RPRT 0`.
+    fn declares_then_busy(state: &'static str, position: &'static str) -> impl Fn(&str) -> String {
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        move |cmd| match cmd {
+            "\\dump_state" => {
+                match asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                    1 => "",
+                    _ => state,
+                }
+            }
+            .to_string(),
+            "p" => position.to_string(),
+            _ => "RPRT 0\n".to_string(),
+        }
+    }
+
+    #[test]
+    fn a_busy_rotctld_that_declared_keeps_what_it_declared() {
+        // A G-5500 on its GS-232B declares 0–180°, then another program's command keeps rotctld
+        // busy past the deadline once. The range stays the declared 0–180°, never the 0–90°
+        // assumed for a server that never declares, and the timeout is not remembered: the next
+        // poll asks again.
+        let (addr, rx) = script(
+            3,
+            declares_then_busy(GS232B_STATE, "123.000000\n45.000000\n"),
+        );
+        let g5500 = parse_limits(GS232B_STATE);
+        assert_eq!(declared_limits(&addr).expect("declared"), g5500);
+        let busy = declared_limits(&addr).expect("what it declared before");
+        assert_eq!(busy, g5500);
+        assert_eq!(
+            with_reported_elevation(Ok(busy), Some(45.0))
+                .unwrap()
+                .and_then(|l| l.elevation()),
+            Some((0.0, 180.0))
+        );
+        assert_eq!(declared_limits(&addr).expect("declared again"), g5500);
+        assert_eq!(lines(&rx), ["\\dump_state"; 3], "asked on every poll");
+    }
+
+    #[test]
+    fn a_busy_azimuth_only_rotctld_that_declared_gets_no_elevation() {
+        // Hamlib's `p` reports elevation 0 for an azimuth-only rotator too. Caught busy after it
+        // declared, it is still azimuth-only: no elevation range, and a move is the azimuth line
+        // it always got, without a position read first.
+        let (addr, rx) = script(
+            4,
+            declares_then_busy(ROTOR_EZ_STATE, "200.000000\n0.000000\n"),
+        );
+        let rotor_ez = parse_limits(ROTOR_EZ_STATE);
+        assert_eq!(declared_limits(&addr).expect("declared"), rotor_ez);
+        point_keeping(&addr, Some(200.0), None).expect("RPRT 0");
+        assert_eq!(
+            lines(&rx),
+            ["\\dump_state", "\\dump_state", point_line(200.0).trim_end()]
+        );
+        assert_eq!(
+            with_reported_elevation(declared_limits(&addr), Some(0.0))
+                .unwrap()
+                .and_then(|l| l.elevation()),
+            None
+        );
     }
 }

@@ -28078,8 +28078,26 @@ mod rotctld_supervisor_tests {
         let wire = serde_json::to_value(&rt21).expect("json");
         assert_eq!(wire.get("elRange"), Some(&serde_json::Value::Null));
         // A busy rotctld leaves `\dump_state` unanswered, and the position still comes back.
-        // When it reports no elevation, the range is ABSENT from the wire, never null, so the
-        // pane keeps the elevation it knew.
+        // The range is the one it declared before, never the 0–90° assumed for a server that has
+        // never declared (#639).
+        static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let addr = stand_in(|cmd| match cmd {
+            "\\dump_state" if ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 => {
+                GS232B_STATE
+            }
+            "\\dump_state" => "",
+            _ => "123.000000\n45.000000\n",
+        });
+        let g5500 = RotatorStateDto {
+            az_deg: Some(123.0),
+            reading: "position",
+            el_deg: Some(45.0),
+            el_range: Some(Some([0.0, 180.0])),
+        };
+        assert_eq!(rotator_state(&addr), g5500, "declared");
+        assert_eq!(rotator_state(&addr), g5500, "busy");
+        // One that has reported no position and never declared: the range is ABSENT from the
+        // wire, never null, so the pane keeps the elevation it knew.
         let addr = stand_in(|cmd| match cmd {
             "\\dump_state" => "",
             _ => "RPRT -11\n",
