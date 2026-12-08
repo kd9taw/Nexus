@@ -168,8 +168,26 @@ export function setSoundsOnAir(keyed: boolean): void {
  * station gave (`txDevice`, `txDefault`, `txUnsure`, `noDevice`…, or `unknown` with no answer), or
  * `null` once it is cleared. */
 export function setSoundsOutputRefused(why: string | null): void {
+  const changed = why !== soundsOutputRefused
   soundsOutputRefused = why
   if (why !== null) cutSounding()
+  if (changed) for (const fn of outputRefusalListeners) fn()
+}
+
+const outputRefusalListeners = new Set<() => void>()
+
+/** The output hold's reason now (`setSoundsOutputRefused`), `null` while the sounds are allowed:
+ * Settings ▸ Alert sounds says why they are off. */
+export function soundsOutputRefusal(): string | null {
+  return soundsOutputRefused
+}
+
+/** Be told when the output hold's reason changes; returns the unsubscribe. */
+export function subscribeSoundsOutputRefusal(fn: () => void): () => void {
+  outputRefusalListeners.add(fn)
+  return () => {
+    outputRefusalListeners.delete(fn)
+  }
 }
 
 const toneFor = (id: SoundId): SoundTone => sounds.tones[id] ?? 'standard'

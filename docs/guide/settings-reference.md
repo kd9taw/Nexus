@@ -2027,6 +2027,14 @@ switch: the alerts under Alerts above, and the TX / RX earcon, the decode tick, 
 sound and the log prompt sound under Appearance ▸ Accessibility & eyes-free. Nothing here
 changes until you change it.
 
+While this computer's default sound output is, or may be, a device a radio transmits from,
+every alert sound and cue stays silent so that no beep goes out on the air, and a line at the
+top of the section says so and how to hear them again: make a different sound card the
+computer's default output, or, when a TX audio device is set to the system default, pick the
+radio's own sound card in Radio ▸ Audio ▸ **Output Device (TX)**. On Linux the sound server's
+default output cannot be told apart from the radio's sound card, so with a TX audio device set
+the sounds stay off and the line says why. The line is not there while the sounds can play.
+
 - **Volume** — 0% to 200%, for every alert sound and cue Nexus plays, the band-edge tones and
   the band-opening, space-weather, DXpedition and satellite sounds included. 100%, the default, is the level
   they always had; 0% silences them all. JS8's sounds have their own settings and do not
