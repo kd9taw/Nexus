@@ -7485,7 +7485,7 @@ export const JA: PartialCatalog = {
   "settings.accessibility.announce.all": "すべて（サイクルごとのCQ要約を追加）",
   "settings.accessibility.announce.hint": "デコード到着時にスクリーンリーダーが読み上げる内容です。リーダーが動作していなければ無音です。「必要なもののみ」はアラートと連動し、「すべて」はサイクルごとの一括要約を追加します。",
   "settings.accessibility.txRxEarcon.label": "TX / RX通知音",
-  "settings.accessibility.txRxEarcon.hint": "送信開始で上がる音、終了で下がる音 — TXの状態を耳で把握できます。",
+  "settings.accessibility.txRxEarcon.hint": "送信終了で下がる音が鳴り、送信が終わったことを耳で把握できます。送信中は Nexus は音を鳴らさないので、音が電波に乗ることはありません。",
   "settings.accessibility.decodeTick.label": "デコードティック音",
   "settings.accessibility.decodeTick.hint": "新しい信号がデコードされたサイクルごとに小さなティック音を鳴らします — バンドのリズムを、目を使わずに感じられます。",
   "settings.accessibility.cwTurnSound.label": "CWの番の通知音",

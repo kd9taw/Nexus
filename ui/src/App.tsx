@@ -3512,7 +3512,8 @@ function App() {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {
       announce(txNow ? t('shell.tx.announce.on') : t('shell.tx.announce.off'), { assertive: true })
-      if (settings?.soundTxState) txEarcon(txNow)
+      // Only the unkey half: at key-down the radio is on the air, where no beep plays (alerts.ts).
+      if (settings?.soundTxState && !txNow) txEarcon(false)
     }
     prevTxRef.current = txNow
   }, [snap, txNow, settings?.soundTxState])

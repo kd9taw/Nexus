@@ -14,6 +14,8 @@ import { POLL_STUCK_MS } from './singleFlight'
 let pending: { cmd: string; resolve: (v: unknown) => void }[] = []
 const bridge = vi.fn((cmd: string) => new Promise((resolve) => pending.push({ cmd, resolve })))
 const snapshotCalls = () => bridge.mock.calls.filter(([cmd]) => cmd === 'get_snapshot').length
+/** The snapshot calls still out, in order (the window's output check rides the same bridge). */
+const snapshots = () => pending.filter((p) => p.cmd === 'get_snapshot')
 /** Let settled promises run their callbacks without moving the clock. */
 const flush = () => vi.advanceTimersByTimeAsync(0)
 
@@ -41,7 +43,7 @@ describe('the snapshot poll waits for its last answer (#335)', () => {
     const got = vi.fn()
     const stop = subscribeSnapshot(got)
     await vi.advanceTimersByTimeAsync(3000)
-    pending[0].resolve({ n: 1 })
+    snapshots()[0].resolve({ n: 1 })
     await flush()
     expect(got).toHaveBeenCalledWith({ n: 1 })
     await vi.advanceTimersByTimeAsync(300)
@@ -72,11 +74,11 @@ describe('the snapshot poll waits for its last answer (#335)', () => {
     expect(snapshotCalls(), 'the poll never resumed').toBe(2)
     expect(warn).toHaveBeenCalledTimes(1)
 
-    pending[1].resolve({ n: 2 })
+    snapshots()[1].resolve({ n: 2 })
     await flush()
     expect(got).toHaveBeenLastCalledWith({ n: 2 })
     // The given-up call finally answers: older than what is on screen, so it is dropped.
-    pending[0].resolve({ n: 1 })
+    snapshots()[0].resolve({ n: 1 })
     await flush()
     expect(got).not.toHaveBeenCalledWith({ n: 1 })
     stop()
@@ -87,7 +89,7 @@ describe('the snapshot poll waits for its last answer (#335)', () => {
     const stop = subscribeSnapshot(got)
     await vi.advanceTimersByTimeAsync(300)
     stop()
-    pending[0].resolve({ n: 1 })
+    snapshots()[0].resolve({ n: 1 })
     await vi.advanceTimersByTimeAsync(3000)
     expect(got).not.toHaveBeenCalled()
     expect(snapshotCalls()).toBe(1)

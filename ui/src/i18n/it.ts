@@ -3852,7 +3852,7 @@ export const IT: PartialCatalog = {
   "settings.accessibility.announce.all": "Tutte (aggiunge un riepilogo CQ per ciclo)",
   "settings.accessibility.announce.hint": "Cosa pronuncia uno screen reader quando arrivano le decodifiche. Silenzioso se nessuno screen reader è attivo. «Solo mancanti» rispecchia i tuoi avvisi; «Tutte» aggiunge un riepilogo parlato a ogni ciclo.",
   "settings.accessibility.txRxEarcon.label": "Segnale sonoro TX / RX",
-  "settings.accessibility.txRxEarcon.hint": "Un tono ascendente quando vai in trasmissione, discendente quando torni in ricezione: conosci lo stato TX a orecchio.",
+  "settings.accessibility.txRxEarcon.hint": "Un tono discendente quando torni in ricezione: senti che una trasmissione è finita. Mentre trasmetti Nexus non riproduce alcun suono, così nessuno va in onda.",
   "settings.accessibility.decodeTick.label": "Tic del gruppo di decodifiche",
   "settings.accessibility.decodeTick.hint": "Un leggero tic a ogni ciclo in cui vengono decodificati nuovi segnali: il ritmo della banda, senza guardare.",
   "settings.accessibility.cwTurnSound.label": "Suono del turno CW",

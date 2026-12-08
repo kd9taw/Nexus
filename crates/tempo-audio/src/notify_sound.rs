@@ -685,6 +685,35 @@ pub fn refuse_tx(
     }
 }
 
+/// THE GUARD for the system default output itself, named `default_output` (`None` when the host
+/// cannot name one): whether a sound that plays there, without choosing a device, might play into
+/// one of `tx_devices`. The window's own beeps are such sounds (a WebAudio context plays on the
+/// default output), so they are held while this refuses ([`refuse_default_output`]). A default
+/// nobody can name is refused as [`PlayRefusal::NoDevice`]: it cannot be shown to differ from a TX
+/// device.
+#[cfg(any(feature = "device", test))]
+fn default_output_verdict(
+    default_output: Option<&str>,
+    tx_devices: &[String],
+    naming: Naming,
+    cards: &dyn CardLookup,
+) -> Result<(), PlayRefusal> {
+    let Some(default_output) = default_output.map(str::trim).filter(|d| !d.is_empty()) else {
+        return Err(PlayRefusal::NoDevice);
+    };
+    match verdict_with(
+        default_output,
+        "",
+        tx_devices,
+        Some(default_output),
+        naming,
+        cards,
+    ) {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
+}
+
 /// THE GUARD, for two INPUTS: whether capturing `mic` may capture the same input as `input`, by
 /// the same naming rules a sound is refused by (the computer microphone, `tempo_app::engine::pc_mic`,
 /// asks this of every receive input, so a microphone that is the band never goes on the air).
@@ -819,11 +848,14 @@ fn begin_play() -> Option<PlayTurn> {
 }
 
 #[cfg(feature = "device")]
-pub use device_play::play;
+pub use device_play::{play, refuse_default_output};
 
 #[cfg(feature = "device")]
 mod device_play {
-    use super::{begin_play, clip_for_output, guarded_tx_devices, refuse_tx, PlayRefusal};
+    use super::{
+        begin_play, clip_for_output, default_output_verdict, guarded_tx_devices, refuse_tx,
+        PlayRefusal, SystemCards, HOST_NAMING,
+    };
     use crate::device::{cpal_device_name, dispatch_format, resolve_configured, AUDIO_HOST_LOCK};
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use cpal::SampleFormat;
@@ -874,6 +906,24 @@ mod device_play {
             .map_err(|e| PlayRefusal::Failed(e.to_string()))?;
         rx.recv()
             .unwrap_or_else(|_| Err(PlayRefusal::Failed("the sound thread ended".into())))
+    }
+
+    /// Whether a sound on this computer's system default output, as it is now, might play into
+    /// one of `tx_devices` or a TX output the radio holds open: JS8's sounds' guard, for the
+    /// window's own beeps, which play there ([`default_output_verdict`]). Opens nothing.
+    pub fn refuse_default_output(tx_devices: &[String]) -> Result<(), PlayRefusal> {
+        let default_output = {
+            let _host_guard = AUDIO_HOST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            cpal::default_host()
+                .default_output_device()
+                .and_then(|d| cpal_device_name(&d))
+        };
+        default_output_verdict(
+            default_output.as_deref(),
+            &guarded_tx_devices(tx_devices),
+            HOST_NAMING,
+            &SystemCards,
+        )
     }
 
     /// Tear the sound's stream down under [`AUDIO_HOST_LOCK`], as every other cpal teardown in
@@ -984,6 +1034,49 @@ mod tests {
             Some(why) => Err(why),
             None => Ok(()),
         }
+    }
+
+    /// ⛔ The window's beeps play on the system default output, so that output is held to the same
+    /// guard: refused when it is a TX device (by name, twins included), when a TX device is "the
+    /// system default", when it cannot be told apart from one (Linux's sound server), and when the
+    /// host cannot name it. CONTROL: a default that is another device, or no TX device at all, plays.
+    #[test]
+    fn the_default_output_is_refused_as_a_sound_on_it_would_be() {
+        let ep = |d: Option<&str>, tx: &[&str]| {
+            default_output_verdict(d, &s(tx), Naming::Endpoint, &no_cards)
+        };
+        let codec = Some("Speakers (USB Audio CODEC)");
+        assert_eq!(
+            ep(codec, &["Speakers (USB Audio CODEC)"]),
+            Err(PlayRefusal::TxDevice)
+        );
+        assert_eq!(
+            ep(codec, &["Speakers (2- USB Audio CODEC)"]),
+            Err(PlayRefusal::TxDevice),
+            "the same codec by another Windows number"
+        );
+        assert_eq!(ep(codec, &[""]), Err(PlayRefusal::TxDefault));
+        assert_eq!(
+            ep(None, &["Line Out (Realtek)"]),
+            Err(PlayRefusal::NoDevice)
+        );
+        assert_eq!(ep(Some("  "), &[]), Err(PlayRefusal::NoDevice));
+        assert_eq!(
+            default_output_verdict(
+                Some("default"),
+                &s(&["plughw:CARD=CODEC,DEV=0"]),
+                Naming::Alsa,
+                &no_cards
+            ),
+            Err(PlayRefusal::TxUnsure),
+            "Linux: the sound server's default may be the codec"
+        );
+        // Controls.
+        assert_eq!(
+            ep(codec, &["Line Out (Realtek High Definition Audio)"]),
+            Ok(())
+        );
+        assert_eq!(ep(codec, &[]), Ok(()), "no TX audio device configured");
     }
 
     /// Windows / macOS naming: whether a sound on `device` is refused.

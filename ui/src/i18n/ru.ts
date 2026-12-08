@@ -4018,7 +4018,7 @@ export const RU: PartialCatalog = {
   "settings.accessibility.announce.all": "Все (плюс сводка CQ за каждый цикл)",
   "settings.accessibility.announce.hint": "Что экранный диктор произносит при поступлении декодов. Без диктора ничего не звучит. «Только нужные» повторяет ваши оповещения; «Все» добавляет голосовую сводку каждого цикла.",
   "settings.accessibility.txRxEarcon.label": "Звуковой сигнал TX / RX",
-  "settings.accessibility.txRxEarcon.hint": "Повышающийся тон при нажатии ключа, понижающийся при отпускании — определяйте свое TX состояние на слух.",
+  "settings.accessibility.txRxEarcon.hint": "Понижающийся тон при отпускании ключа: на слух понятно, что передача закончилась. Во время передачи Nexus не воспроизводит звуков, чтобы ни один не ушёл в эфир.",
   "settings.accessibility.decodeTick.label": "Щелчок пакета декодов",
   "settings.accessibility.decodeTick.hint": "Тихий щелчок в каждом цикле, когда декодированы новые сигналы, — ритм диапазона без взгляда на экран.",
   "settings.accessibility.cwTurnSound.label": "Звук очереди CW",

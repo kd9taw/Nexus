@@ -130,6 +130,48 @@ export function setAlertSounds(
   }
 }
 
+/** ⛔ NO BEEP ON THE AIR. Every sound here plays on this computer's default output (a WebAudio
+ * context's `destination`; nothing here picks a device). If that output is the radio's sound card,
+ * a beep goes out over the air while the radio is keyed, and can key it on VOX while it is not. So
+ * two holds, each fed where the window learns the station (`subscribeSnapshot` in api.ts):
+ * - on the air (`setSoundsOnAir`): `isOnAir`, the ON AIR sign's own answer, which covers every way
+ *   the transmitter is keyed. Nothing starts while it holds, and a note sounding at key-down is cut.
+ *   So the TX earcon's key-down half is never heard; its unkey half plays once the radio is back
+ *   on receive.
+ * - the output (`setSoundsOutputRefused`): the station's check of this computer's default output
+ *   against every TX audio device, JS8's sounds' own guard (`ui_sounds_refused`). A reason holds
+ *   every sound until it clears; `unknown` is a check not answered yet or not made, and holds too.
+ * Neither changes anything about transmitting: they only keep sounds out of it. */
+let soundsOnAir = false
+let soundsOutputRefused: string | null = null
+/** The notes sounding now, to cut when a hold comes on. */
+const sounding = new Set<OscillatorNode>()
+
+function cutSounding(): void {
+  for (const osc of sounding) {
+    try {
+      osc.stop()
+    } catch {
+      /* already stopped */
+    }
+  }
+  sounding.clear()
+}
+
+/** Hold every sound while the transmitter is on the air (`isOnAir`). */
+export function setSoundsOnAir(keyed: boolean): void {
+  soundsOnAir = keyed
+  if (keyed) cutSounding()
+}
+
+/** Hold every sound while this computer's default output may be a TX audio device: the reason the
+ * station gave (`txDevice`, `txDefault`, `txUnsure`, `noDevice`…, or `unknown` with no answer), or
+ * `null` once it is cleared. */
+export function setSoundsOutputRefused(why: string | null): void {
+  soundsOutputRefused = why
+  if (why !== null) cutSounding()
+}
+
 const toneFor = (id: SoundId): SoundTone => sounds.tones[id] ?? 'standard'
 
 /**
@@ -137,9 +179,10 @@ const toneFor = (id: SoundId): SoundTone => sounds.tones[id] ?? 'standard'
  * standard tone, reached `attack` seconds in and gone by `end`; `toHz` makes it a glide. The
  * volume and the tone's own level scale the gain, the tone sets the waveform and moves the pitch.
  * At no volume nothing is played: an exponential ramp cannot reach zero, and there is nothing to
- * hear.
+ * hear. Nor while a hold is on (`setSoundsOnAir`, `setSoundsOutputRefused`).
  */
 function note(tone: SoundTone, peak: number, attack: number, end: number, stop: number, hz: number, toHz?: number): void {
+  if (soundsOnAir || soundsOutputRefused !== null) return
   const voice = TONES[tone]
   const level = peak * sounds.volume * voice.level
   if (!(level > 0.0001)) return
@@ -162,6 +205,8 @@ function note(tone: SoundTone, peak: number, attack: number, end: number, stop: 
   gain.connect(ctx.destination)
   osc.start(now)
   osc.stop(now + stop)
+  sounding.add(osc)
+  osc.onended = () => sounding.delete(osc)
 }
 
 /** Short beep. Frequencies differ by alert kind so they're distinguishable. The sounds of other
@@ -189,8 +234,9 @@ function tickBeep(): void {
   note(toneFor('decodeTick'), 0.05, 0.008, 0.07, 0.08, 340)
 }
 
-/** TX key/unkey earcon (Settings `soundTxState`, off by default): a rising
- * two-tone on key-down, a falling one on unkey — the eyes-free TX pill. */
+/** TX key/unkey earcon (Settings `soundTxState`, off by default): a falling two-tone on unkey,
+ * the eyes-free TX pill. The rising key-down half is never heard: at key-down the radio is on the
+ * air and every sound is held (`setSoundsOnAir`), so App plays only the unkey half. */
 export function txEarcon(on: boolean): void {
   const tone = toneFor('txState')
   if (on) {
