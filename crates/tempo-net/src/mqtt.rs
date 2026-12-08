@@ -1,8 +1,8 @@
 //! Minimal MQTT 3.1.1 QoS-0 subscriber — a pure packet codec + a thin TCP
 //! transport, no external crates. Built for the PSK Reporter MQTT firehose
 //! (`mqtt.pskreporter.info`), but protocol-generic. The encoders + [`Decoder`]
-//! framing + [`run_session`] driver are unit-tested over in-memory streams; only
-//! [`subscribe`] (the socket connect + reconnect) is live-only.
+//! framing + [`run_session`] driver are unit-tested over in-memory streams, and the
+//! reconnect pacing over a fake clock; only [`subscribe`]'s socket connect is live-only.
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -216,9 +216,9 @@ fn run_session<R: Read, W: Write>(
 }
 
 /// Connect to an MQTT broker `addr` ("host:port"), subscribe to `topics`, and
-/// call `on_publish(topic, payload)` for each message, reconnecting with capped
-/// exponential backoff until `stop`. The thin live-socket wrapper around
-/// [`run_session`] (which holds the tested logic).
+/// call `on_publish(topic, payload)` for each message, reconnecting with a jittered,
+/// capped back-off ([`Backoff`]) until `stop`. The thin live-socket wrapper around
+/// [`run_session`] and [`reconnect_loop`] (which hold the tested logic).
 pub fn subscribe(
     addr: &str,
     client_id: &str,
@@ -227,13 +227,14 @@ pub fn subscribe(
     stop: &AtomicBool,
     connected: &AtomicBool,
 ) {
-    const BASE: Duration = Duration::from_secs(2);
-    const MAX: Duration = Duration::from_secs(60);
     const KEEPALIVE: Duration = Duration::from_secs(60);
-    let mut backoff = BASE;
-    while !stop.load(Ordering::Relaxed) {
-        let started = Instant::now();
-        if let Some(stream) = connect(addr) {
+    reconnect_loop(
+        stop,
+        || {
+            let Some(stream) = connect(addr) else {
+                return Duration::ZERO;
+            };
+            let up = Instant::now();
             if let Ok(reader) = stream.try_clone() {
                 let _ = run_session(
                     reader,
@@ -248,20 +249,86 @@ pub fn subscribe(
                 // Session over (broker drop / error / stop) — no longer connected.
                 connected.store(false, Ordering::Relaxed);
             }
-        }
-        backoff = if started.elapsed() > Duration::from_secs(10) {
-            BASE
-        } else {
-            (backoff * 2).min(MAX)
-        };
-        let steps = (backoff.as_millis() / 100).max(1);
-        for _ in 0..steps {
-            if stop.load(Ordering::Relaxed) {
-                return;
+            up.elapsed()
+        },
+        |wait| {
+            let steps = (wait.as_millis() / 100).max(1);
+            for _ in 0..steps {
+                if stop.load(Ordering::Relaxed) {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(100));
             }
-            std::thread::sleep(Duration::from_millis(100));
+            true
+        },
+        uniform,
+    );
+}
+
+/// Reconnect pacing, to the PSK Reporter feed's terms: "wait a few seconds before retrying, and
+/// wait longer each time, up to a couple of minutes". The window opens at 5 s and doubles to a
+/// 120 s cap; each wait is drawn across the whole window (full jitter, never under 2 s), so every
+/// install that lost the broker in one outage does not knock on it again in the same second. The
+/// back-off starts over only after a session held for a minute: a broker that accepts and drops
+/// within seconds keeps the long waits.
+#[derive(Debug, Clone)]
+struct Backoff {
+    ceiling: Duration,
+}
+
+impl Backoff {
+    const FLOOR: Duration = Duration::from_secs(2);
+    const FIRST: Duration = Duration::from_secs(5);
+    const CAP: Duration = Duration::from_secs(120);
+    const STABLE: Duration = Duration::from_secs(60);
+
+    fn new() -> Self {
+        Self {
+            ceiling: Self::FIRST,
         }
     }
+
+    /// The wait before the next attempt. `up_for` is how long the session that just ended
+    /// stayed connected (zero when the connect itself failed); `u` is a uniform sample in [0, 1).
+    fn next(&mut self, up_for: Duration, u: f64) -> Duration {
+        if up_for >= Self::STABLE {
+            self.ceiling = Self::FIRST;
+        }
+        let wait = Self::FLOOR + (self.ceiling - Self::FLOOR).mul_f64(u.clamp(0.0, 1.0));
+        self.ceiling = (self.ceiling * 2).min(Self::CAP);
+        wait
+    }
+}
+
+/// The reconnect loop apart from the socket and the clock, so a test drives it with a fake
+/// clock. `session` runs one connection and returns how long it stayed connected; `sleep` waits
+/// and returns false when `stop` was raised meanwhile; `uniform` draws the jitter.
+fn reconnect_loop(
+    stop: &AtomicBool,
+    mut session: impl FnMut() -> Duration,
+    mut sleep: impl FnMut(Duration) -> bool,
+    mut uniform: impl FnMut() -> f64,
+) {
+    let mut backoff = Backoff::new();
+    while !stop.load(Ordering::Relaxed) {
+        let up_for = session();
+        if !sleep(backoff.next(up_for, uniform())) {
+            return;
+        }
+    }
+}
+
+/// A uniform sample in [0, 1) from the standard library alone: `RandomState` is seeded per
+/// process, so two installs that lost the broker at the same instant draw different waits.
+fn uniform() -> f64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    (h.finish() >> 11) as f64 / (1u64 << 53) as f64
 }
 
 fn connect(addr: &str) -> Option<TcpStream> {
@@ -432,5 +499,111 @@ mod tests {
             !connected.load(Ordering::Relaxed),
             "a refused CONNACK must NOT read as connected"
         );
+    }
+
+    /// A fake clock: the loop's waits are recorded and summed, never slept.
+    fn drive(sessions: &[Duration], u: f64) -> Vec<Duration> {
+        let stop = AtomicBool::new(false);
+        let mut left: VecDeque<Duration> = sessions.iter().copied().collect();
+        let mut waits = Vec::new();
+        reconnect_loop(
+            &stop,
+            || {
+                let up = left.pop_front().unwrap_or_default();
+                if left.is_empty() {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                up
+            },
+            |w| {
+                waits.push(w);
+                true
+            },
+            || u,
+        );
+        waits
+    }
+
+    /// The feed's terms: wait a few seconds before retrying, and longer each time, up to a couple
+    /// of minutes. Never under two seconds, never over 120 s, and the window grows to 120 s.
+    #[test]
+    fn reconnect_waits_grow_to_two_minutes_and_never_past() {
+        let fails = [Duration::ZERO; 12];
+        let top = drive(&fails, 0.999_999);
+        assert!(
+            top[0] >= Duration::from_secs(2) && top[0] <= Duration::from_secs(5),
+            "first {:?}",
+            top[0]
+        );
+        assert!(top.windows(2).all(|w| w[1] >= w[0]), "grows: {top:?}");
+        assert!(
+            top.iter().all(|w| *w <= Duration::from_secs(120)),
+            "capped: {top:?}"
+        );
+        assert!(
+            *top.last().unwrap() >= Duration::from_secs(119),
+            "reaches the cap: {top:?}"
+        );
+        let bottom = drive(&fails, 0.0);
+        assert!(
+            bottom.iter().all(|w| *w >= Duration::from_secs(2)),
+            "floor: {bottom:?}"
+        );
+    }
+
+    /// Full jitter: many installs that lose the broker together must not come back together. At
+    /// the cap the wait spreads across the whole window, not one fixed figure.
+    #[test]
+    fn reconnect_waits_spread_across_the_window() {
+        let fails = [Duration::ZERO; 12];
+        let low = *drive(&fails, 0.0).last().unwrap();
+        let mid = *drive(&fails, 0.5).last().unwrap();
+        let high = *drive(&fails, 0.999_999).last().unwrap();
+        assert_eq!(low, Duration::from_secs(2), "{low:?}");
+        assert!(
+            mid > Duration::from_secs(55) && mid < Duration::from_secs(65),
+            "{mid:?}"
+        );
+        assert!(high > Duration::from_secs(119), "{high:?}");
+    }
+
+    /// The back-off starts over only after a session held for a minute: a broker that accepts and
+    /// drops within seconds keeps the long waits.
+    #[test]
+    fn reconnect_back_off_resets_only_after_a_minute_up() {
+        let mut s = vec![Duration::ZERO; 8];
+        s.push(Duration::from_secs(30)); // up 30 s, then dropped: still backing off
+        s.push(Duration::from_secs(60)); // up a full minute: a fresh start
+        let w = drive(&s, 0.999_999);
+        assert!(
+            w[8] >= Duration::from_secs(119),
+            "30 s up keeps the back-off: {w:?}"
+        );
+        assert!(w[9] <= Duration::from_secs(5), "60 s up starts over: {w:?}");
+    }
+
+    /// The loop ends as soon as a wait reports `stop`, without another attempt.
+    #[test]
+    fn reconnect_loop_stops_during_a_wait() {
+        let stop = AtomicBool::new(false);
+        let mut attempts = 0;
+        reconnect_loop(
+            &stop,
+            || {
+                attempts += 1;
+                Duration::ZERO
+            },
+            |_| false,
+            || 0.5,
+        );
+        assert_eq!(attempts, 1);
+    }
+
+    #[test]
+    fn uniform_stays_in_range() {
+        for _ in 0..1000 {
+            let u = uniform();
+            assert!((0.0..1.0).contains(&u), "{u}");
+        }
     }
 }

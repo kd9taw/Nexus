@@ -83,8 +83,8 @@ impl LiveSpots {
     }
 }
 
-/// Buffer cap for the near-region opening firehose (Phase 2) — larger than the
-/// own-call default since a `{band}/#` stream during an opening is much wider.
+/// Buffer cap for the near-region opening feed (Phase 2) — larger than the
+/// own-call default since the region's reports during an opening are much wider.
 /// Backstop only; `LiveSpots::trim_older_than` is the primary (time-based) evictor.
 pub const REGION_SPOT_CAP: usize = 60_000;
 
@@ -99,34 +99,21 @@ pub fn mqtt_topics(mycall: &str) -> Vec<String> {
     ]
 }
 
-/// MQTT topic filters for the near-region opening bands (Phase 2): the per-band
-/// global stream `pskr/filter/v2/{band}/#` (band fixed, everything after it
-/// wildcarded). The caller narrows to "near me" client-side (grid distance) and
-/// drops own-call spots. VHF + 10 m only here (the Es/opening bands, whose
-/// global streams are self-throttling); the HF F2 census is the GRID-TARGETED
-/// [`hf_region_topics`] instead — its volume bound is server-side.
-pub fn region_topics() -> Vec<String> {
-    ["10m", "6m", "4m", "2m"]
-        .iter()
-        .map(|b| format!("pskr/filter/v2/{b}/#"))
-        .collect()
-}
+/// The bands the near-region feed covers: the HF F2 bands of the "openings around you"
+/// census and the Es/opening bands. 30 m is skipped (thin FT8 traffic, little census value).
+const REGION_BANDS: [&str; 9] = ["40m", "20m", "17m", "15m", "12m", "10m", "6m", "4m", "2m"];
 
-/// The HF F2 bands the near-region census covers (the "openings around you"
-/// expansion). 30m is skipped (thin FT8 traffic, little census value).
-const HF_REGION_BANDS: [&str; 5] = ["40m", "20m", "17m", "15m", "12m"];
-
-/// GRID-TARGETED topic filters for the HF near-region census. Unlike the VHF
-/// bands (global per-band streams, self-throttling), HF F2 volume is huge — so
-/// the volume bound is SERVER-SIDE: the topic scheme carries the 4-char grids
-/// as segments (`pskr/filter/v2/{band}/{mode}/{tx}/{rx}/{txgrid}/{rxgrid}/…`),
-/// letting us subscribe only the grid4 cells within `radius_km` of the
-/// operator, on the sender AND receiver side. The broker then delivers only
-/// in-region reports instead of the global firehose (also what PSK Reporter's
-/// own guidance asks for: the most specific filter possible). The client-side
-/// distance gate stays as defense-in-depth. Empty when the grid is unset —
-/// no region, no census, honestly nothing.
-pub fn hf_region_topics(mygrid: &str, radius_km: f64) -> Vec<String> {
+/// GRID-TARGETED topic filters for the near-region feed (Phase 2), on every band it covers.
+/// The topic scheme carries the 4-character grids as segments
+/// (`pskr/filter/v2/{band}/{mode}/{tx}/{rx}/{txgrid}/{rxgrid}/…`), so we subscribe only the
+/// grid4 cells within `radius_km` of the operator, on the sender AND the receiver side, and the
+/// broker delivers only in-region reports. No band is ever taken whole: the feed's terms name
+/// thousands of copies each subscribing to whole bands as what has taken the service down, and a
+/// band's worldwide stream is not self-limiting either (10 m near solar maximum carries a large
+/// share of every report). The set a cell is in is exactly the set [`near_region`] keeps, so the
+/// opening detector, HEARD NEAR YOU, the path grader and the grid census lose nothing.
+/// Empty when the grid is unset — no region, no census, honestly nothing.
+pub fn region_topics(mygrid: &str, radius_km: f64) -> Vec<String> {
     let Some(me) = crate::geo::maidenhead_to_latlon(mygrid.trim()) else {
         return Vec::new();
     };
@@ -145,8 +132,8 @@ pub fn hf_region_topics(mygrid: &str, radius_km: f64) -> Vec<String> {
             }
         }
     }
-    let mut out = Vec::with_capacity(cells.len() * HF_REGION_BANDS.len() * 2);
-    for band in HF_REGION_BANDS {
+    let mut out = Vec::with_capacity(cells.len() * REGION_BANDS.len() * 2);
+    for band in REGION_BANDS {
         for g in &cells {
             // Sender in the region ("someone near me is being heard on 20m")…
             out.push(format!("pskr/filter/v2/{band}/+/+/+/{g}/#"));
@@ -155,6 +142,16 @@ pub fn hf_region_topics(mygrid: &str, radius_km: f64) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether a near-region report is kept: at least one end's grid within `radius_km` of the
+/// operator's grid, failing CLOSED (no grid, no keep). The one gate every consumer of the
+/// region feed reads through, and the set [`region_topics`] asks the broker for.
+pub fn near_region(mygrid: &str, spot: &PathSpot, radius_km: f64) -> bool {
+    [spot.tx_grid.as_deref(), spot.rx_grid.as_deref()]
+        .into_iter()
+        .flatten()
+        .any(|g| crate::geo::grid_distance_km(mygrid, g).is_some_and(|d| d <= radius_km))
 }
 
 fn non_empty(s: &str) -> Option<String> {
@@ -247,40 +244,124 @@ mod tests {
         assert_eq!(t[1], "pskr/filter/v2/+/+/+/KD9TAW/#"); // who I hear (receiver slot)
     }
 
-    #[test]
-    fn hf_region_topics_are_grid_targeted_and_bounded() {
-        // EN52 (southern Wisconsin), 800 km: a bounded set of grid4 cells ×
-        // 5 bands × 2 sides — NEVER a global per-band HF stream.
-        let t = hf_region_topics("EN52", 800.0);
-        assert!(!t.is_empty());
-        assert!(
-            t.len() <= 5 * 2 * 220,
-            "cell fan-out stays bounded: {}",
-            t.len()
-        );
-        // The operator's own cell is covered on both sides.
-        assert!(t.contains(&"pskr/filter/v2/20m/+/+/+/EN52/#".to_string()));
-        assert!(t.contains(&"pskr/filter/v2/20m/+/+/+/+/EN52/#".to_string()));
-        // No global HF streams and no VHF (that's region_topics' job).
-        assert!(!t.iter().any(|s| s == "pskr/filter/v2/20m/#"));
-        assert!(!t.iter().any(|s| s.contains("/6m/") || s.contains("/2m/")));
-        // A cell an ocean away is not subscribed.
-        assert!(!t.iter().any(|s| s.contains("JO62")));
-        // Invalid grid → no region → no topics (honest empty).
-        assert!(hf_region_topics("not a grid", 800.0).is_empty());
+    /// An MQTT topic filter applied as the broker applies it: `+` is one level, `#` the rest.
+    fn filter_matches(filter: &str, topic: &str) -> bool {
+        let mut t = topic.split('/');
+        for f in filter.split('/') {
+            if f == "#" {
+                return true;
+            }
+            match t.next() {
+                Some(seg) if f == "+" || f == seg => {}
+                _ => return false,
+            }
+        }
+        t.next().is_none()
     }
 
     #[test]
-    fn region_topics_are_per_band_streams() {
-        let t = region_topics();
-        assert!(t.contains(&"pskr/filter/v2/6m/#".to_string()));
-        assert!(t
-            .iter()
-            .all(|s| s.starts_with("pskr/filter/v2/") && s.ends_with("/#")));
+    fn the_filter_matcher_is_the_brokers() {
+        let topic = "pskr/filter/v2/6m/FT8/K1ABC/JA1XYZ/EN52/PM95/291/339";
+        assert!(filter_matches("pskr/filter/v2/6m/#", topic));
+        assert!(filter_matches("pskr/filter/v2/6m/+/+/+/EN52/#", topic));
+        assert!(filter_matches("pskr/filter/v2/6m/+/+/+/+/PM95/#", topic));
+        assert!(!filter_matches("pskr/filter/v2/6m/+/+/+/+/EN52/#", topic));
+        assert!(!filter_matches("pskr/filter/v2/2m/#", topic));
+    }
+
+    const REGION_KM: f64 = 800.0;
+    const REGION_BANDS_ALL: [&str; 9] =
+        ["40m", "20m", "17m", "15m", "12m", "10m", "6m", "4m", "2m"];
+
+    /// Every grid4 cell, as the topic carries it.
+    fn all_cells() -> Vec<String> {
+        let mut out = Vec::new();
+        for f1 in b'A'..=b'R' {
+            for f2 in b'A'..=b'R' {
+                for d1 in b'0'..=b'9' {
+                    for d2 in b'0'..=b'9' {
+                        out.push(String::from_utf8(vec![f1, f2, d1, d2]).unwrap());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The feed's terms: thousands of copies each taking a whole band is what has taken the
+    /// service down. Every filter the region feed asks for names a grid cell near the operator;
+    /// none is a band's worldwide stream, the opening bands included.
+    #[test]
+    fn the_region_feed_takes_no_band_whole() {
+        for grid in ["EN52", "JO62", "EM12", "PM95"] {
+            let t = region_topics(grid, REGION_KM);
+            assert!(!t.is_empty());
+            for f in &t {
+                let p: Vec<&str> = f.split('/').collect();
+                let named = |i: usize| p.get(i).is_some_and(|s| !matches!(*s, "+" | "#"));
+                assert!(named(7) || named(8), "{f} names no grid cell");
+            }
+            for band in REGION_BANDS_ALL {
+                assert!(t.contains(&format!("pskr/filter/v2/{band}/+/+/+/{grid}/#")));
+                assert!(t.contains(&format!("pskr/filter/v2/{band}/+/+/+/+/{grid}/#")));
+            }
+            assert!(!t.iter().any(|f| f.contains("/30m/")), "30 m stays out");
+        }
+        // No grid, no region, no filters.
+        assert!(region_topics("not a grid", REGION_KM).is_empty());
+    }
+
+    /// No feature loss: the opening detector, HEARD NEAR YOU, the path grader and the grid census
+    /// read only reports the near gate keeps. On every band the feed covers, and every grid cell
+    /// out to 1,500 km as the sender or the receiver, the broker delivers a report exactly when
+    /// the gate keeps it: nothing they read is lost, and nothing is fetched only to be dropped.
+    #[test]
+    fn the_region_feed_delivers_exactly_what_the_near_gate_keeps() {
+        let me = "EN52";
+        let here = crate::geo::maidenhead_to_latlon(me).unwrap();
+        let topics = region_topics(me, REGION_KM);
+        let far = "PM95";
+        let (mut kept, mut dropped) = (0, 0);
+        for cell in all_cells() {
+            let c = crate::geo::maidenhead_to_latlon(&cell).unwrap();
+            if crate::geo::haversine_km(here, c) > 1_500.0 {
+                continue;
+            }
+            for band in REGION_BANDS_ALL {
+                let by_band: Vec<&String> = topics
+                    .iter()
+                    .filter(|f| f.starts_with(&format!("pskr/filter/v2/{band}/")))
+                    .collect();
+                for (tx, rx) in [(cell.as_str(), far), (far, cell.as_str())] {
+                    let topic = format!("pskr/filter/v2/{band}/FT8/K1ABC/JA1XYZ/{tx}/{rx}/291/339");
+                    let spot = parse_mqtt_report(&topic, 0).unwrap();
+                    let keep = near_region(me, &spot, REGION_KM);
+                    let delivered = by_band.iter().any(|f| filter_matches(f, &topic));
+                    assert_eq!(
+                        delivered, keep,
+                        "{topic}: delivered {delivered}, kept {keep}"
+                    );
+                    if keep {
+                        kept += 1
+                    } else {
+                        dropped += 1
+                    }
+                }
+            }
+        }
+        // Positive controls: the sweep reached both sides of the gate.
         assert!(
-            !t.iter().any(|s| s.contains("20m")),
-            "HF stays own-call-only"
+            kept > 1_000 && dropped > 1_000,
+            "kept {kept}, dropped {dropped}"
         );
+    }
+
+    /// The figures in the change's notes: filters per install, before and after.
+    #[test]
+    fn region_filter_counts_per_install() {
+        for grid in ["EN52", "JO62", "EM12", "PM95"] {
+            println!("{grid}: {} filters", region_topics(grid, REGION_KM).len());
+        }
     }
 
     #[test]
