@@ -34,6 +34,11 @@ const snapshot = {
     rxLevel: 0.2,
     smeterDb: -100,
     clockAgeSecs: 4,
+    // The transmit meters always ride the snapshot, null between readings (as the backend serializes them).
+    txPoW: null,
+    txSwr: null,
+    txAlc: null,
+    txCompDb: null,
   },
   aiCw: { enabled: false, status: '', text: '' },
   link: { tier: 'FT8', periodSecs: 15, snrDb: 0, dtSec: 0, freqHz: 1500, rv: 0, state: 'idle', quality: 1 },
@@ -131,7 +136,22 @@ function stub(name: string) {
     return <div data-stub={name} />
   }
 }
-vi.mock('./components/OperateCockpit', async (o) => ({ ...(await o<object>()), OperateCockpit: stub('operate') }))
+// FT's stub also draws the real TX meter cell, as the FT strip does, so what a hidden FT screen's meters
+// remember of an over is App's real path, not a stub's.
+function withMeters(name: string) {
+  const count = stub(name)
+  return (p: Props) => (
+    <>
+      {count(p)}
+      {p.snap ? (
+        <div data-meters={name}>
+          <TxMetersCell radio={(p.snap as AppSnapshot).radio} />
+        </div>
+      ) : null}
+    </>
+  )
+}
+vi.mock('./components/OperateCockpit', async (o) => ({ ...(await o<object>()), OperateCockpit: withMeters('operate') }))
 vi.mock('./components/RttyCockpit', async (o) => ({ ...(await o<object>()), RttyCockpit: stub('rtty') }))
 vi.mock('./components/PskCockpit', async (o) => ({ ...(await o<object>()), PskCockpit: stub('psk') }))
 vi.mock('./components/JttyCockpit', async (o) => ({ ...(await o<object>()), JttyCockpit: stub('jtty') }))
@@ -143,6 +163,7 @@ vi.mock('./components/CwCockpit', async (o) => ({ ...(await o<object>()), CwCock
 vi.mock('./components/PhoneCockpit', async (o) => ({ ...(await o<object>()), PhoneCockpit: stub('phone') }))
 
 import App from './App'
+import { TxMetersCell } from './components/TxMeters'
 
 vi.setConfig({ testTimeout: 20_000 })
 
@@ -296,6 +317,39 @@ describe('a snapshot poll renders only what it changed', () => {
     await send(poll())
     for (const c of COCKPITS) expect(renders[c], c).toBe(1)
     expect(snapOf('operate').radio.transmitting).toBe(false)
+  })
+
+  it('a hidden FT screen keeps what a Phone over showed its TX meters: no false ⊘, and the held reading', async () => {
+    await mount('phone')
+    const over = (edit: (r: AppSnapshot['radio']) => void) =>
+      poll((s) => {
+        s.radio.txBusyReason = 'voice'
+        edit(s.radio)
+      })
+    // The keying poll reads SWR alone (the radio is read one meter per poll) …
+    await send(over((r) => (r.txSwr = 1.2)))
+    // … then power and ALC, poll after poll, with nothing else moving: hidden screens sit these out.
+    for (let i = 0; i < 5; i++)
+      await send(
+        over((r) => {
+          r.txSwr = 1.2
+          r.txPoW = 50 + i
+          r.txAlc = 0.2 + i * 0.05
+        }),
+      )
+    // Unkeyed: the readings clear.
+    await send(poll())
+    await go('FT')
+    await waitFor(() => expect(last.operate.active).toBe(true))
+    const cell = document.querySelector('[data-meters="operate"]')!
+    const row = (label: string) =>
+      [...cell.querySelectorAll('.ph-txmeter')].find((e) => e.querySelector('.ph-txmeter-label')?.textContent === label)!
+    // The radio reported PO and ALC during the over: neither is marked "not reported". COMP never read.
+    const unreported = [...cell.querySelectorAll('.ph-unavail')].map((n) => n.closest('.ph-txmeter')?.querySelector('.ph-txmeter-label')?.textContent)
+    expect(unreported).toEqual(['COMP'])
+    // The held readings are the over's last.
+    expect(row('PO').querySelector('.ph-txmeter-value')?.textContent).toBe('54 W')
+    expect(row('ALC').querySelector('.ph-txmeter-value')?.textContent).not.toBe('—')
   })
 
   it('on another screen every cockpit is hidden, and each follows its own data', async () => {

@@ -126,6 +126,7 @@ import { stageFeedBoards } from './features/selfFed/feeds'
 import { stageAppWidgetData } from './features/widgets/appLent'
 import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
+import { feedTxMeters } from './components/TxMeters'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markWelcomeSeen } from './shell/welcomeRule'
@@ -3771,6 +3772,9 @@ function App() {
   // filter, the band plan) and the Spots section's band map reads (the band, the dial, the privileges), from the
   // snapshot's radio as the cockpits read it.
   stageRadio(snap.radio)
+  // The TX meters' memory across overs learns EVERY poll here, so a hidden cockpit's meters, which sit
+  // out the polls where only the readings moved, still know the whole over when shown (TxMeters).
+  feedTxMeters(snap.radio)
   // THE FT FAMILY, SELF-FED (features/selfFed/ft): what FT's panes read, for the board widgets that draw
   // them. The FT cockpit still reads its props; nothing reads these yet.
   stageFtSlices(ftSlicesFrom(snap, tier, { needByCall, needAlertsByCall, needScopes }, { markerWidthHz: ftMarkerWidthHz, theme }, settings?.fdActive ?? false, { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 }))
