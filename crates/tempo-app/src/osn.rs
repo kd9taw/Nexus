@@ -1952,6 +1952,22 @@ pub(crate) mod tests {
         assert_eq!(shown[0]["mode"], "FT8", "the display is told the mode");
     }
 
+    /// The station a slashed callsign names is the network's own base (`osn-outcome` 0.2.1): the
+    /// longest part shaped as an amateur callsign, the later on a tie, so a prefix never wins.
+    #[test]
+    fn the_base_callsign_is_the_networks_own() {
+        for (call, base) in [
+            ("VE3/K1A", "K1A"),
+            ("VK9X/W1AW", "W1AW"),
+            ("KH6/K4X", "K4X"),
+            ("K1A/QRPP", "K1A"),
+            ("K1ABC/P", "K1ABC"),
+            ("DL/G4ABC/P", "G4ABC"),
+        ] {
+            assert_eq!(base_call(call), base, "{call}");
+        }
+    }
+
     #[test]
     fn scores_expire_at_their_ttl() {
         let mut o = osn(false, true);

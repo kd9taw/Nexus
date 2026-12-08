@@ -34,11 +34,22 @@ const listeners = new Set<() => void>()
 let poll: ReturnType<typeof setInterval> | null = null
 let expiry: ReturnType<typeof setTimeout> | null = null
 
-/** The station's base callsign, as the Open Spotting Network's shared rules make it (`base_call`):
- *  the longest of the parts between `/`, in capitals, without the `<>` of a hashed call. */
+/** Shaped as an amateur callsign can be, as the shared rules judge a part: capitals and digits,
+ *  ends in a letter, does not start with two digits, has a digit second, third or fourth, and has
+ *  no run of six digits. */
+const amateurShaped = (p: string) =>
+  /^[A-Z0-9]+$/.test(p) && /[A-Z]$/.test(p) && !/^\d\d/.test(p) && /^.{1,3}\d/.test(p) && !/\d{6}/.test(p)
+
+/** The station's base callsign, as the Open Spotting Network's shared rules make it (`base_call`),
+ *  in capitals, without the `<>` of a hashed call: of the parts between `/`, the longest shaped as
+ *  an amateur callsign, the later on a tie (a prefix goes before the callsign, so VE3/K1A is K1A);
+ *  with no such part, the longest, the first on a tie. */
 export function osnBaseCall(call: string): string {
   const parts = call.trim().replace(/^[<>]+|[<>]+$/g, '').toUpperCase().split('/')
-  let best = ''
+  let best: string | null = null
+  for (const p of parts) if (amateurShaped(p) && (best === null || p.length >= best.length)) best = p
+  if (best !== null) return best
+  best = ''
   for (const p of parts) if (p.length > best.length) best = p
   return best
 }

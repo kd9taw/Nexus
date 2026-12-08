@@ -85,6 +85,11 @@ describe('the rules (features/osnScores.ts)', () => {
     expect(osnBaseCall('K1ABC/P')).toBe('K1ABC')
     expect(osnBaseCall('<pj4/k1abc>')).toBe('K1ABC')
     expect(osnBaseCall('VP2E/W1XYZ')).toBe('W1XYZ')
+    // The network's base (osn-outcome 0.2.1): the longest part shaped as an amateur callsign, the
+    // later on a tie, so the chip finds the score the station holds under that base.
+    expect(osnBaseCall('VE3/K1A')).toBe('K1A')
+    expect(osnBaseCall('VK9X/W1AW')).toBe('W1AW')
+    expect(osnBaseCall('K1A/QRPP')).toBe('K1A')
     publishOsnScores({ scores: [K1ABC], attribution: CREDIT })
     const read = (b: OsnBook) => [
       scoreFor(b, 'k1abc/p', '20M', 'ft8'),
