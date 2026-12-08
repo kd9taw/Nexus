@@ -407,15 +407,27 @@ fn amateur_shaped(part: &str) -> bool {
 /// Whether a reply from the network refuses the operator's own callsign: a `why` naming the
 /// `call` field, for the request (a 400) or for a record of a batch (`refused`).
 pub fn refuses_own_call(body: &str) -> bool {
+    !call_refusals(body).is_empty()
+}
+
+/// Each refusal in a reply that names the `call` field ([`refuses_own_call`]), as the index `i` of
+/// the batch's record it refuses, or `None` when it is placed on no record (the request as a
+/// whole, or a `refused` entry with no readable `i`). Empty when the reply refuses no callsign,
+/// or cannot be read.
+pub fn call_refusals(body: &str) -> Vec<Option<u64>> {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
-        return false;
+        return Vec::new();
     };
     let names_call =
         |x: &serde_json::Value| x["why"].as_str().is_some_and(|w| w.starts_with("call:"));
-    names_call(&v)
-        || v["refused"]
-            .as_array()
-            .is_some_and(|a| a.iter().any(names_call))
+    let whole = names_call(&v).then_some(None);
+    let records = v["refused"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|x| names_call(x))
+        .map(|x| x["i"].as_u64());
+    whole.into_iter().chain(records).collect()
 }
 
 /// The trial's two switches as they EFFECTIVELY are: the operator's, with every forced-off case
@@ -621,8 +633,9 @@ pub struct Osn {
     backoff: Backoff,
     next_score_at: u64,
     /// When the score request in flight was made, its band, and the base calls it asked about:
-    /// only those are taken from its reply.
-    score_in_flight: Option<(u64, String, &'static str, Vec<String>)>,
+    /// only those are taken from its reply. Last, the operator's callsign it was made under: a
+    /// refusal is of that one ([`Osn::own_call_refused`]).
+    score_in_flight: Option<(u64, String, &'static str, Vec<String>, String)>,
     /// When the last score request was made, its band and mode, and the base calls it named.
     last_asked: Option<(u64, String, &'static str, Vec<String>)>,
     /// The station (base call) just selected for calling, owed an early score request.
@@ -933,7 +946,7 @@ impl Osn {
             self.asked_early.insert(early);
         }
         self.last_asked = Some((now, band.clone(), mode, asked.clone()));
-        self.score_in_flight = Some((now, band, mode, asked));
+        self.score_in_flight = Some((now, band, mode, asked, call));
         // Provisional, so nothing asks again while this one is out; the reply resets it.
         self.next_score_at = now + self.backoff.delay();
         Some(ScoreRequest { body })
@@ -1010,7 +1023,7 @@ impl Osn {
     /// after the feature was switched off is dropped unread, except that a 429 still holds score
     /// requests until its `Retry-After` has passed.
     pub fn score_done(&mut self, now: u64, result: Result<Reply, String>) {
-        let Some((made, band, mode, asked)) = self.score_in_flight.take() else {
+        let Some((made, band, mode, asked, call)) = self.score_in_flight.take() else {
             return;
         };
         self.score_held_until = self
@@ -1034,7 +1047,7 @@ impl Osn {
             }
             // Refused for the callsign: asking again would only be refused again.
             (None, Ok(r)) if r.status == 400 && refuses_own_call(&r.body) => {
-                self.own_call_refused();
+                self.own_call_refused(&call);
                 return;
             }
             (None, result) => {
@@ -1257,7 +1270,14 @@ impl Osn {
         }
         match result {
             Ok(r) if (200..300).contains(&r.status) => self.station_sent = Some(body),
-            Ok(r) if r.status == 400 && refuses_own_call(&r.body) => self.own_call_refused(),
+            // The details name the callsign they were posted under.
+            Ok(r) if r.status == 400 && refuses_own_call(&r.body) => {
+                let call = serde_json::from_str::<serde_json::Value>(&body)
+                    .ok()
+                    .and_then(|v| v["call"].as_str().map(str::to_string))
+                    .unwrap_or_default();
+                self.own_call_refused(&call);
+            }
             Ok(r) if matches!(r.status, 400 | 413 | 422) => {
                 self.station_failed = Some(body);
                 self.set_link(
@@ -1323,15 +1343,20 @@ impl Osn {
         })
     }
 
-    /// The server refused the operator's callsign ([`refuses_own_call`]): nothing more is sent
-    /// under it, and nothing is retried, until the callsign changes ([`Osn::configure`]).
-    pub fn own_call_refused(&mut self) {
+    /// The server refused `call`, the operator's callsign a request was made under
+    /// ([`refuses_own_call`]): if it is still the one in use, nothing more is sent under it, and
+    /// nothing is retried, until the callsign changes ([`Osn::configure`]). A refusal of a callsign
+    /// changed since its request was made says nothing about the one in use now, and changes
+    /// nothing.
+    pub fn own_call_refused(&mut self, call: &str) {
         // Already stopped for it: nothing changes. (The context held now has its switches folded
         // off, so configuring from it again would wipe the status line until the next pass.)
         if self.stopped_for.is_some() {
             return;
         }
-        if let Some((call, _)) = my_identity(&self.ctx.call, &self.ctx.grid) {
+        if let Some((call, _)) =
+            my_identity(&self.ctx.call, &self.ctx.grid).filter(|(me, _)| me.as_str() == call)
+        {
             self.refused_call = Some(call);
             let ctx = self.ctx.clone();
             self.configure(ctx);
@@ -3730,10 +3755,75 @@ pub(crate) mod tests {
         assert!(line.starts_with("Nothing is sent"), "{line}");
         assert!(o.take_log_line().is_some());
         // A reply still in flight (an upload, the station details) refuses it again.
-        o.own_call_refused();
+        o.own_call_refused("VE3/K1A");
         assert_eq!(o.status_line(), line);
         assert_eq!(o.stopped_for(), Some("VE3/K1A"));
         assert_eq!(o.take_log_line(), None, "said once");
+    }
+
+    /// A refusal is of the callsign its request was made under: the operator corrected it while
+    /// the request was out, so the corrected one was never refused and goes on sending.
+    #[test]
+    fn a_score_refusal_for_the_call_changed_mid_request_does_not_stop_the_new_one() {
+        let mut o = Osn::new("1.2.3");
+        o.configure(calling_as("VE3/K1A", true, true));
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        // The operator corrects the callsign while the request is in flight.
+        o.configure(calling_as("K1A", true, true));
+        o.score_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: NOT_AMATEUR.into(),
+                ..Default::default()
+            }),
+        );
+        assert_eq!(o.stopped_for(), None, "K1A was never refused");
+    }
+
+    #[test]
+    fn a_station_refusal_for_the_call_changed_mid_request_does_not_stop_the_new_one() {
+        let mut o = Osn::new("1.2.3");
+        o.configure(Context {
+            station: yagi(),
+            ..calling_as("VE3/K1A", true, false)
+        });
+        o.station_request(1000).unwrap();
+        o.configure(Context {
+            station: yagi(),
+            ..calling_as("K1A", true, false)
+        });
+        o.station_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: NOT_AMATEUR.into(),
+                ..Default::default()
+            }),
+        );
+        assert_eq!(o.stopped_for(), None, "K1A was never refused");
+    }
+
+    /// The reverse: changed and changed back before the reply, the callsign in use is the one
+    /// refused, so sending stops.
+    #[test]
+    fn a_refusal_for_the_call_in_use_again_still_stops() {
+        let mut o = Osn::new("1.2.3");
+        o.configure(calling_as("VE3/K1A", true, true));
+        hear(&mut o, 1000, &["K1ABC"]);
+        o.score_request(1000).unwrap();
+        o.configure(calling_as("K1A", true, true));
+        o.configure(calling_as("ve3/k1a ", true, true));
+        o.score_done(
+            1000,
+            Ok(Reply {
+                status: 400,
+                body: NOT_AMATEUR.into(),
+                ..Default::default()
+            }),
+        );
+        assert_eq!(o.stopped_for(), Some("VE3/K1A"));
     }
 
     #[test]

@@ -9,7 +9,9 @@
 //!
 //! - At most [`MAX_LINES`] lines: a new record that would exceed it drops the oldest.
 //! - Before each upload, lines whose `t` is more than [`MAX_AGE_S`] old are dropped (the server
-//!   refuses anything older than seven days), and so is a line that is not JSON ([`Outbox::prune`]).
+//!   refuses anything older than seven days), and so is a line that is not JSON, and a record
+//!   whose `call` the network does not take ([`is_amateur_call`]): nothing is ever sent under such
+//!   a callsign ([`Outbox::prune`]).
 //! - Uploads send the oldest [`BATCH`] lines, no more often than every five minutes, only while
 //!   taking part and only when there is something to send ([`upload_pass`]).
 //! - What a reply means is the table in [`Outbox::finish`]. A batch is removed only if the file
@@ -29,7 +31,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::osn::{lock, refuses_own_call, Osn, Poster, Reply, Sent};
+use crate::osn::{call_refusals, is_amateur_call, lock, Osn, Poster, Reply, Sent};
 
 /// The outbox, in the data folder.
 pub const FILE_NAME: &str = "osn-outbox.jsonl";
@@ -104,6 +106,10 @@ impl Outbox {
     /// JSON at all (only a damaged file holds one). The server judges each record of a batch on
     /// its own and names one it refuses in a 200 reply, but a line that is not JSON makes the
     /// whole body unreadable, and its 400 would cost every good record posted with it.
+    ///
+    /// Also drops a record whose `call` fails [`is_amateur_call`] (kept from before the rule, or
+    /// from under a callsign since corrected): nothing is sent under such a callsign, so it is
+    /// settled here, unsent and uncounted. A record with no `call` to read is left to the server.
     pub fn prune(&self, now: u64) -> io::Result<()> {
         let _held = self.hold();
         let text = self.contents();
@@ -112,6 +118,7 @@ impl Outbox {
                 v["t"]
                     .as_u64()
                     .is_none_or(|t| t.saturating_add(MAX_AGE_S) >= now)
+                    && v["call"].as_str().is_none_or(is_amateur_call)
             })
         };
         let kept: Vec<&str> = text.lines().filter(keep).collect();
@@ -304,38 +311,23 @@ pub fn upload_pass(
     // Refused for the operator's callsign: the next batch would be too, so nothing more goes.
     let me = o.own_call().unwrap_or_default();
     if refusal.is_some_and(|body| refuses_call(&body, &batch, &me)) {
-        o.own_call_refused();
+        o.own_call_refused(&me);
     }
 }
 
 /// Whether `body`, the reply to `batch`, refuses a record under the callsign `me` for its `call`
-/// field ([`refuses_own_call`]). A refused record kept from under an earlier callsign says nothing
+/// field ([`call_refusals`]). A refused record kept from under an earlier callsign says nothing
 /// about this one: it is dropped with the batch, and sending goes on. A refusal not placed on a
 /// record of the batch (the request as a whole, an `i` outside it, a record whose `call` cannot
 /// be read) counts as one of `me`, so a doubt stops sending rather than sends.
 fn refuses_call(body: &str, batch: &[String], me: &str) -> bool {
-    if !refuses_own_call(body) {
-        return false;
-    }
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
-        return true;
-    };
-    let names_call =
-        |x: &serde_json::Value| x["why"].as_str().is_some_and(|w| w.starts_with("call:"));
-    names_call(&v)
-        || v["refused"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|x| names_call(x))
-            .any(|x| {
-                let call = x["i"]
-                    .as_u64()
-                    .and_then(|i| batch.get(i as usize))
-                    .and_then(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-                    .and_then(|r| r["call"].as_str().map(|c| c.trim().to_ascii_uppercase()));
-                call.is_none_or(|c| c == me)
-            })
+    call_refusals(body).into_iter().any(|i| {
+        let call = i
+            .and_then(|i| batch.get(i as usize))
+            .and_then(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .and_then(|r| r["call"].as_str().map(|c| c.trim().to_ascii_uppercase()));
+        call.is_none_or(|c| c == me)
+    })
 }
 
 #[cfg(test)]
@@ -588,9 +580,10 @@ mod tests {
     #[test]
     fn an_old_records_refusal_does_not_stop_a_valid_callsign() {
         let o = Outbox::new(&dir("rv-old-call"));
-        // Operating as W9XYZ (valid); a record still waits from when the call was W9XYZ1.
+        // Operating as W9XYZ; a record still waits from when the call was VE3/W9XYZ (shaped as an
+        // amateur callsign, so posted, but refused by a server judging the longest part only).
         let m = Mutex::new(osn(true, false));
-        o.append(&[line(1000, "K1ABC").replace(r#""call":"W9XYZ""#, r#""call":"W9XYZ1""#)])
+        o.append(&[line(1000, "K1ABC").replace(r#""call":"W9XYZ""#, r#""call":"VE3/W9XYZ""#)])
             .unwrap();
         let mock = Mock::answering(vec![
             ok(
@@ -605,12 +598,35 @@ mod tests {
         assert_eq!(mock.asked.borrow().len(), 2, "W9XYZ's own record goes");
     }
 
+    /// Under a callsign that fails the network's rule nothing is sent, records included: one kept
+    /// from under such a callsign (written before the rule, then the callsign corrected) is
+    /// settled here, never posted and not counted, and the valid callsign's own record goes.
+    #[test]
+    fn a_record_under_a_callsign_the_network_does_not_take_is_never_posted() {
+        let o = Outbox::new(&dir("not-amateur"));
+        let m = Mutex::new(osn(true, false));
+        o.append(&[
+            line(1000, "K1ABC").replace(r#""call":"W9XYZ""#, r#""call":"W9XYZ1""#),
+            line(1001, "JA1XYZ"),
+        ])
+        .unwrap();
+        let mock = Mock::answering(vec![ok(r#"{"accepted":1,"refused":[]}"#)]);
+        upload_pass(&m, &o, &mock, "http://mock", || 2000);
+        let asked = mock.asked.borrow();
+        assert_eq!(asked.len(), 1, "W9XYZ's own record goes");
+        assert!(!asked[0].1.contains("W9XYZ1"), "never posted");
+        assert!(asked[0].1.contains("JA1XYZ"));
+        assert_eq!(o.contents(), "", "and nothing is left to send");
+        assert_eq!(o.counted_sent(), 1, "only the record the server took");
+        assert_eq!(lock(&m).stopped_for(), None);
+    }
+
     #[test]
     fn a_refusal_of_the_current_callsign_among_old_ones_still_stops() {
         let o = Outbox::new(&dir("cur-call"));
         let m = Mutex::new(osn(true, false));
         o.append(&[
-            line(1000, "K1ABC").replace(r#""call":"W9XYZ""#, r#""call":"W9XYZ1""#),
+            line(1000, "K1ABC").replace(r#""call":"W9XYZ""#, r#""call":"VE3/W9XYZ""#),
             line(1001, "K1ABC"),
         ])
         .unwrap();
