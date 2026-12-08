@@ -40,7 +40,7 @@
 //! - **`keep` follows taking part**, for as long as the operator takes part. There is no cap on
 //!   records or on `keep` (the owner's ruling): the count of every record the server accepted is
 //!   kept for display only ([`crate::osn_outbox::Outbox::counted_sent`]) and never stops anything.
-//! - **Scores are held by base callsign and band for the reply's `ttl`** (at most [`MAX_TTL_S`]),
+//! - **Scores are held by base callsign, band and mode for the reply's `ttl`** (at most [`MAX_TTL_S`]),
 //!   then forgotten (at once when the mode leaves FT8 and FT4), and only for the stations the
 //!   request asked about. A score
 //!   the server says not to show is held, so a record can carry it, and never reaches the display
@@ -561,6 +561,8 @@ pub struct ShownScore {
     /// The station's base callsign.
     pub call: String,
     pub band: String,
+    /// The mode it was asked in (`FT8`, `FT4`): it stands only beside a row of that band and mode.
+    pub mode: String,
     pub p: f32,
     /// When it is forgotten, in seconds since 1970: the reply's `ttl` from when it arrived. A
     /// display holding it must drop it then, whether or not it has asked again.
@@ -610,8 +612,8 @@ pub struct Osn {
     /// When each station was last decoded, by call as decoded, band and mode, and that decode's
     /// dB, for [`RECENT_S`] seconds ([`Osn::tick`]).
     heard: HashMap<(String, String, &'static str), (u64, Option<i32>)>,
-    /// Scores held, by base call and band.
-    held: HashMap<(String, String), Held>,
+    /// Scores held, by base call, band and mode: a score is for the band and mode it was asked in.
+    held: HashMap<(String, String, &'static str), Held>,
     attribution: String,
     /// When each successful score request was made, oldest first: the public guide counts a
     /// reply from then, not from when it arrived.
@@ -620,7 +622,7 @@ pub struct Osn {
     next_score_at: u64,
     /// When the score request in flight was made, its band, and the base calls it asked about:
     /// only those are taken from its reply.
-    score_in_flight: Option<(u64, String, Vec<String>)>,
+    score_in_flight: Option<(u64, String, &'static str, Vec<String>)>,
     /// When the last score request was made, its band and mode, and the base calls it named.
     last_asked: Option<(u64, String, &'static str, Vec<String>)>,
     /// The station (base call) just selected for calling, owed an early score request.
@@ -790,7 +792,7 @@ impl Osn {
         let held = &self.held;
         if let Some((outcomes, _)) = self.outcomes.as_mut() {
             outcomes.on_keyed(t, text, band, mode, |base| {
-                held_score(held, base, band, t, show_scores)
+                held_score(held, base, band, mode, t, show_scores)
             });
         }
     }
@@ -840,20 +842,21 @@ impl Osn {
         let held = &self.held;
         if let Some((outcomes, _)) = self.outcomes.as_mut() {
             outcomes.on_band_click(t, call, band, mode, surface, rule, |base| {
-                held_score(held, base, band, t, show_scores)
+                held_score(held, base, band, mode, t, show_scores)
             });
         }
     }
 
     // ---- scores ----
 
-    /// The score held for `call` on `band` at `now`, as a record carries it: `shown` only when the
-    /// server said to show it and "Show scores" is on.
-    pub fn held_score(&self, call: &str, band: &str, now: u64) -> Option<Score> {
+    /// The score held for `call` on `band` in `mode` at `now`, as a record carries it: `shown` only
+    /// when the server said to show it and "Show scores" is on.
+    pub fn held_score(&self, call: &str, band: &str, mode: &str, now: u64) -> Option<Score> {
         held_score(
             &self.held,
             &base_call(call),
             band,
+            mode,
             now,
             self.ctx.switches.show_scores,
         )
@@ -869,14 +872,15 @@ impl Osn {
             .held
             .iter()
             .filter(|(_, h)| h.show && now < h.until)
-            .map(|((call, band), h)| ShownScore {
+            .map(|((call, band, mode), h)| ShownScore {
                 call: call.clone(),
                 band: band.clone(),
+                mode: mode.to_string(),
                 p: h.p,
                 until: h.until,
             })
             .collect();
-        out.sort_by(|a, b| (&a.call, &a.band).cmp(&(&b.call, &b.band)));
+        out.sort_by(|a, b| (&a.call, &a.band, &a.mode).cmp(&(&b.call, &b.band, &b.mode)));
         out
     }
 
@@ -929,7 +933,7 @@ impl Osn {
             self.asked_early.insert(early);
         }
         self.last_asked = Some((now, band.clone(), mode, asked.clone()));
-        self.score_in_flight = Some((now, band, asked));
+        self.score_in_flight = Some((now, band, mode, asked));
         // Provisional, so nothing asks again while this one is out; the reply resets it.
         self.next_score_at = now + self.backoff.delay();
         Some(ScoreRequest { body })
@@ -1006,7 +1010,7 @@ impl Osn {
     /// after the feature was switched off is dropped unread, except that a 429 still holds score
     /// requests until its `Retry-After` has passed.
     pub fn score_done(&mut self, now: u64, result: Result<Reply, String>) {
-        let Some((made, band, asked)) = self.score_in_flight.take() else {
+        let Some((made, band, mode, asked)) = self.score_in_flight.take() else {
             return;
         };
         self.score_held_until = self
@@ -1021,7 +1025,7 @@ impl Osn {
         };
         let wait = match (parsed, result) {
             (Some(reply), _) => {
-                self.apply(now, &band, &asked, reply);
+                self.apply(now, &band, mode, &asked, reply);
                 self.backoff.ok();
                 self.replies.push_back(made);
                 self.set_link(Link::Ok, format!("Scores received {}", hhmm(now)));
@@ -1067,10 +1071,17 @@ impl Osn {
     /// Takes a reply's scores for the stations in `asked` (base calls); an entry for any other
     /// station is not the answer to this request and is ignored. Held for the reply's `ttl`, at
     /// most [`MAX_TTL_S`].
-    fn apply(&mut self, now: u64, band: &str, asked: &[String], reply: ScoreReply) {
+    fn apply(
+        &mut self,
+        now: u64,
+        band: &str,
+        mode: &'static str,
+        asked: &[String],
+        reply: ScoreReply,
+    ) {
         let until = now.saturating_add(reply.ttl.min(MAX_TTL_S));
         for entry in reply.scores {
-            let key = (base_call(&entry.call), band.to_string());
+            let key = (base_call(&entry.call), band.to_string(), mode);
             if !asked.contains(&key.0) {
                 continue;
             }
@@ -1325,13 +1336,14 @@ impl Osn {
 }
 
 fn held_score(
-    held: &HashMap<(String, String), Held>,
+    held: &HashMap<(String, String, &'static str), Held>,
     base: &str,
     band: &str,
+    mode: &str,
     now: u64,
     show_scores: bool,
 ) -> Option<Score> {
-    held.get(&(base.to_string(), band.to_string()))
+    held.get(&(base.to_string(), band.to_string(), reported_mode(mode)?))
         .filter(|h| now < h.until)
         .map(|h| Score {
             p: h.p,
@@ -1828,32 +1840,33 @@ pub(crate) mod tests {
             [ShownScore {
                 call: "K1ABC".into(),
                 band: "20m".into(),
+                mode: "FT8".into(),
                 p: 0.62,
                 until: 1120
             }],
             "JA1XYZ's score is hidden and DL1AAA has none: neither is there"
         );
         assert_eq!(
-            o.held_score("K1ABC/P", "20m", 1000),
+            o.held_score("K1ABC/P", "20m", "FT8", 1000),
             Some(Score {
                 p: 0.62,
                 shown: true
             })
         );
         assert_eq!(
-            o.held_score("K1ABC", "40m", 1000),
+            o.held_score("K1ABC", "40m", "FT8", 1000),
             None,
             "not on another band"
         );
         assert_eq!(
-            o.held_score("JA1XYZ", "20m", 1000),
+            o.held_score("JA1XYZ", "20m", "FT8", 1000),
             Some(Score {
                 p: 0.3,
                 shown: false
             }),
             "a hidden score is held, for the record"
         );
-        assert_eq!(o.held_score("DL1AAA", "20m", 1000), None);
+        assert_eq!(o.held_score("DL1AAA", "20m", "FT8", 1000), None);
         assert_eq!(
             o.attribution(),
             "Data from PSK Reporter by Philip Gladstone."
@@ -1863,7 +1876,7 @@ pub(crate) mod tests {
         assert!(o.shown_scores(1000).is_empty());
         assert_eq!(o.attribution(), "");
         assert_eq!(
-            o.held_score("K1ABC", "20m", 1000),
+            o.held_score("K1ABC", "20m", "FT8", 1000),
             Some(Score {
                 p: 0.62,
                 shown: false
@@ -1886,13 +1899,57 @@ pub(crate) mod tests {
                 ..ctx(true, true)
             });
             assert!(o.shown_scores(1001).is_empty(), "{mode}");
-            assert_eq!(o.held_score("K1ABC", "20m", 1001), None, "{mode}");
+            assert_eq!(o.held_score("K1ABC", "20m", "FT8", 1001), None, "{mode}");
             o.configure(ctx(true, true));
             assert!(
                 o.shown_scores(1002).is_empty(),
                 "{mode}: not back on returning to FT8"
             );
         }
+    }
+
+    /// A score is for the band AND mode it was asked in: an FT8 score is never carried by an FT4
+    /// call, and the display layer is told which mode each shown score is for.
+    #[test]
+    fn a_score_is_held_for_the_mode_it_was_asked_in() {
+        let call_in = |o: &mut Osn, mode: &str| -> serde_json::Value {
+            o.on_keyed(1010, "K1ABC W9XYZ EN52", "20m", mode);
+            o.on_keyed(1040, "K1ABC W9XYZ R-12", "20m", mode);
+            o.on_logged(1070, "K1ABC", "20m", mode);
+            let lines = o.tick(1100);
+            serde_json::from_str(&lines[0]).unwrap()
+        };
+        let scored = || {
+            let mut o = osn(true, true);
+            hear(&mut o, 1000, &["K1ABC"]);
+            o.score_request(1000).unwrap();
+            o.score_done(1000, ok(REPLY));
+            o
+        };
+        let mut o = scored();
+        o.configure(Context {
+            mode: "FT4".into(),
+            ..ctx(true, true)
+        });
+        let r = call_in(&mut o, "FT4");
+        assert_eq!(
+            (&r["mode"], &r["p"], &r["shown"]),
+            (
+                &serde_json::json!("FT4"),
+                &serde_json::Value::Null,
+                &serde_json::Value::Null
+            ),
+            "an FT8 score is not an FT4 call's"
+        );
+        // CONTROL: the same call in FT8 carries it.
+        let mut o = scored();
+        let r = call_in(&mut o, "FT8");
+        assert_eq!(
+            (&r["p"], &r["shown"]),
+            (&serde_json::json!(0.62), &serde_json::json!(true))
+        );
+        let shown = serde_json::to_value(o.shown_scores(1100)).unwrap();
+        assert_eq!(shown[0]["mode"], "FT8", "the display is told the mode");
     }
 
     #[test]
@@ -1903,7 +1960,7 @@ pub(crate) mod tests {
         o.score_done(1000, ok(REPLY));
         assert_eq!(o.shown_scores(1119).len(), 1);
         assert!(o.shown_scores(1120).is_empty(), "ttl 120 s from the reply");
-        assert_eq!(o.held_score("K1ABC", "20m", 1120), None);
+        assert_eq!(o.held_score("K1ABC", "20m", "FT8", 1120), None);
         o.tick(1120);
         assert!(o.held.is_empty(), "and forgotten");
     }
@@ -2662,7 +2719,10 @@ pub(crate) mod tests {
         hear(&mut o, 1000, &["K1ABC", "JA1XYZ"]);
         o.score_request(1000).unwrap();
         o.score_done(1000, ok(REPLY));
-        assert!(o.held_score("JA1XYZ", "20m", 1000).is_some(), "asked: held");
+        assert!(
+            o.held_score("JA1XYZ", "20m", "FT8", 1000).is_some(),
+            "asked: held"
+        );
         // Now only K1ABC/P is asked about; the reply also names two stations nobody asked about,
         // one with a score and one with none.
         o.heard.clear();
@@ -2687,9 +2747,9 @@ pub(crate) mod tests {
             [("K1ABC", 0.7)],
             "the asked station by its base call; the unasked one is not taken"
         );
-        assert_eq!(o.held_score("Z9ZZZ", "20m", 1100), None);
+        assert_eq!(o.held_score("Z9ZZZ", "20m", "FT8", 1100), None);
         assert_eq!(
-            o.held_score("JA1XYZ", "20m", 1100),
+            o.held_score("JA1XYZ", "20m", "FT8", 1100),
             Some(Score {
                 p: 0.3,
                 shown: false

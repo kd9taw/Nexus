@@ -62,11 +62,16 @@ fn text<'a>(e: &'a Value, key: &str) -> &'a str {
         .unwrap_or_else(|| panic!("{key} must be text in {e}"))
 }
 
-/// The case's score at this event, held for `station` on `band` as a score reply leaves it.
-fn hold(o: &mut Osn, e: &Value, t: u64, station: &str, band: &str) {
+/// The case's score at this event, held for `station` on `band` in `mode` as a score reply
+/// leaves it.
+fn hold(o: &mut Osn, e: &Value, t: u64, station: &str, band: &str, mode: &str) {
     if let Some(s) = e.get("score") {
         o.held.insert(
-            (base_call(station), band.to_string()),
+            (
+                base_call(station),
+                band.to_string(),
+                reported_mode(mode).expect("a case's mode is FT8 or FT4"),
+            ),
             Held {
                 p: s["p"].as_f64().expect("score.p") as f32,
                 show: s["shown"].as_bool().expect("score.shown"),
@@ -103,7 +108,7 @@ fn play(case: &Value) -> Result<(), String> {
             "cq" => o.on_keyed(t, &format!("CQ {my} {my_grid}"), band, mode),
             "tx" => {
                 let to = text(e, "to");
-                hold(&mut o, e, t, to, band);
+                hold(&mut o, e, t, to, band, mode);
                 o.on_keyed(t, &format!("{to} {my} -10"), band, mode);
             }
             "decode" => {
@@ -123,7 +128,7 @@ fn play(case: &Value) -> Result<(), String> {
             "logged" => o.on_logged(t, text(e, "call"), band, mode),
             "bandClick" => {
                 let call = text(e, "call");
-                hold(&mut o, e, t, call, band);
+                hold(&mut o, e, t, call, band, mode);
                 o.on_band_click(t, call, band, mode, text(e, "surface"), text(e, "rule"));
             }
             "scoreReply" => {

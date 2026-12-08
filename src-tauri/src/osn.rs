@@ -246,6 +246,8 @@ pub struct OsnChip {
     /// The station's base callsign.
     pub call: String,
     pub band: String,
+    /// The mode the score was asked in: a chip stands only beside a row of this band and mode.
+    pub mode: String,
     pub p: f32,
     pub left_s: u64,
 }
@@ -286,6 +288,7 @@ fn scores_at(osn: &Mutex<Osn>, now: u64) -> OsnScores {
                 left_s: s.until.saturating_sub(now),
                 call: s.call,
                 band: s.band,
+                mode: s.mode,
                 p: s.p,
             })
             .collect(),
@@ -722,6 +725,7 @@ mod tests {
             [OsnChip {
                 call: "K1ABC".into(),
                 band: "20m".into(),
+                mode: "FT8".into(),
                 p: 0.62,
                 left_s: 90
             }]
@@ -730,14 +734,16 @@ mod tests {
         // The wire form the UI reads.
         assert_eq!(
             serde_json::to_value(&read).unwrap(),
-            serde_json::json!({"scores":[{"call":"K1ABC","band":"20m","p":0.62f32,"leftS":90}],"attribution":"Data from PSK Reporter"})
+            serde_json::json!({"scores":[{"call":"K1ABC","band":"20m","mode":"FT8","p":0.62f32,"leftS":90}],"attribution":"Data from PSK Reporter"})
         );
         assert!(scores_at(&osn, 1120).scores.is_empty(), "gone at its ttl");
         // CONTROL: the same reply with "Show scores" off reaches no screen at all.
         let off = client(true, false);
         scored(&off, MIXED, 1000);
         assert_eq!(
-            lock(&off).held_score("K1ABC", "20m", 1000).map(|s| s.shown),
+            lock(&off)
+                .held_score("K1ABC", "20m", "FT8", 1000)
+                .map(|s| s.shown),
             Some(false),
             "held for the record"
         );

@@ -6853,11 +6853,13 @@ export interface OsnSettings {
   consented?: boolean
 }
 
-/** One score the operator may see (`osn_scores`): the station's base callsign, the band, the score
- *  from 0 to 1, and how many seconds from this answer it is good for. */
+/** One score the operator may see (`osn_scores`): the station's base callsign, the band and mode it was
+ *  asked in, the score from 0 to 1, and how many seconds from this answer it is good for. */
 export interface OsnChip {
   call: string
   band: string
+  /** 'FT8' or 'FT4': the score stands only beside a row of this band AND mode. */
+  mode: string
   p: number
   leftS: number
 }

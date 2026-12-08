@@ -1178,8 +1178,8 @@ export function OperateDecodes({
                 menuOpen={menu?.id === d.id}
                 cqDxHome={menu?.id === d.id ? cqDxMenu : undefined}
                 signalOrder={signalOrder}
-                // A late period's row is scored on the band it was heard on, never the new one.
-                osnScore={scoreFor(osn, d.from, d.heard?.band ?? band)}
+                // A late period's row is scored on the band and mode it was heard on, never the new ones.
+                osnScore={scoreFor(osn, d.from, d.heard?.band ?? band, d.heard?.tier ?? d.tier)}
               />
             </Fragment>
           )

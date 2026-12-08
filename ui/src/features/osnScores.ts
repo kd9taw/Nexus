@@ -9,8 +9,9 @@
 //     never reaches this window, so nothing here or in a chip can tell the two apart.
 //   · A STALE NUMBER IS NEVER SHOWN. Each score comes with the seconds it is good for; it is dropped
 //     at that moment by a timer of its own, whether or not the next answer has come.
-//   · BAND-MATCHED ONLY. A score is for a call to that station, now, on that band: `scoreFor` finds
-//     it by the station's base callsign AND the band, so a 20 m score never stands beside a 40 m row.
+//   · BAND- AND MODE-MATCHED ONLY. A score is for a call to that station, now, on that band in that
+//     mode: `scoreFor` finds it by the station's base callsign, the band AND the mode, so a 20 m score
+//     never stands beside a 40 m row, nor an FT8 score beside an FT4 row (or a row of any other mode).
 //   · INFORMATION ONLY. Nothing here sorts, filters, alerts or selects: it answers a number or null.
 //   · NOTHING IS ASKED OUTSIDE THE DESKTOP APP, and a failed read keeps quiet: the chips simply go.
 import { useSyncExternalStore } from 'react'
@@ -21,7 +22,7 @@ import type { OsnScores } from '../types'
 export const OSN_POLL_MS = 5000
 
 export interface OsnBook {
-  /** By `key(base call, band)`: the score and when it goes, in this window's clock (ms). */
+  /** By `key(base call, band, mode)`: the score and when it goes, in this window's clock (ms). */
   scores: ReadonlyMap<string, { p: number; until: number }>
   /** The credit line of the reply the scores came in. */
   attribution: string
@@ -42,7 +43,8 @@ export function osnBaseCall(call: string): string {
   return best
 }
 
-const key = (call: string, band: string) => `${osnBaseCall(call)}|${band.trim().toLowerCase()}`
+const key = (call: string, band: string, mode: string) =>
+  `${osnBaseCall(call)}|${band.trim().toLowerCase()}|${mode.trim().toUpperCase()}`
 
 function emit(next: OsnBook) {
   book = next
@@ -70,7 +72,8 @@ export function publishOsnScores(read: OsnScores | null, now = Date.now()): void
   const scores = new Map<string, { p: number; until: number }>()
   for (const s of read?.scores ?? []) {
     if (!(s.leftS > 0) || !Number.isFinite(s.p)) continue
-    scores.set(key(s.call, s.band), { p: s.p, until: now + s.leftS * 1000 })
+    if (typeof s.mode !== 'string') continue
+    scores.set(key(s.call, s.band, s.mode), { p: s.p, until: now + s.leftS * 1000 })
   }
   const attribution = scores.size || read?.attribution ? (read?.attribution ?? '') : ''
   // The same numbers as before: only their times move, so no pane re-renders for a repeat answer.
@@ -119,10 +122,16 @@ export function useOsnScores(): OsnBook {
   return useSyncExternalStore(subscribe, () => book, () => EMPTY)
 }
 
-/** The score shown for `call` on `band`, from 0 to 1, or null: no score and a hidden one alike. */
-export function scoreFor(b: OsnBook, call: string | null | undefined, band: string | null | undefined): number | null {
-  if (!call || !band) return null
-  return b.scores.get(key(call, band))?.p ?? null
+/** The score shown for `call` on `band` in `mode`, from 0 to 1, or null: no score and a hidden one
+ *  alike. A row whose mode is not known has none. */
+export function scoreFor(
+  b: OsnBook,
+  call: string | null | undefined,
+  band: string | null | undefined,
+  mode: string | null | undefined,
+): number | null {
+  if (!call || !band || !mode) return null
+  return b.scores.get(key(call, band, mode))?.p ?? null
 }
 
 /** The credit line to show beside chips: only while there is a score to show. */
