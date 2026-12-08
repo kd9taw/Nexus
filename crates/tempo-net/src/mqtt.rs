@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 pub enum Packet {
     /// CONNACK return code (0 = accepted).
     ConnAck(u8),
-    SubAck,
+    /// SUBACK: one return code per filter of the SUBSCRIBE, in order (0x00–0x02 = granted at
+    /// that QoS, 0x80 = refused).
+    SubAck(Vec<u8>),
     /// A QoS-0 application message: topic + raw payload bytes.
     Publish {
         topic: String,
@@ -76,6 +78,9 @@ pub fn encode_connect(client_id: &str, keepalive_secs: u16) -> Vec<u8> {
     pkt
 }
 
+/// The SUBACK return code for a filter the broker refused.
+pub const SUBACK_REFUSED: u8 = 0x80;
+
 /// SUBSCRIBE to one or more topic filters at QoS 0.
 pub fn encode_subscribe(packet_id: u16, topics: &[&str]) -> Vec<u8> {
     let mut vh = Vec::new();
@@ -123,7 +128,7 @@ impl Decoder {
         self.buf.drain(..total);
         Some(match ptype {
             2 => Packet::ConnAck(*body.get(1).unwrap_or(&0xff)), // [ack flags, return code]
-            9 => Packet::SubAck,
+            9 => Packet::SubAck(body.get(2..).unwrap_or(&[]).to_vec()), // [packet id, codes…]
             3 => {
                 let qos = (header >> 1) & 0x03;
                 if body.len() < 2 {
@@ -146,8 +151,9 @@ impl Decoder {
 }
 
 /// Drive an MQTT subscriber session over a connected duplex: CONNECT → on CONNACK
-/// SUBSCRIBE → deliver each PUBLISH to `on_publish`, with keepalive PINGREQs.
-/// Generic over Read/Write so it's unit-testable without a socket.
+/// SUBSCRIBE → deliver each PUBLISH to `on_publish`, with keepalive PINGREQs. The SUBACK goes
+/// to `on_suback` as (filters refused, filters asked): a refused filter is otherwise silent, and
+/// reads exactly like a quiet band. Generic over Read/Write so it's unit-testable without a socket.
 #[allow(clippy::too_many_arguments)]
 fn run_session<R: Read, W: Write>(
     mut reader: R,
@@ -155,6 +161,7 @@ fn run_session<R: Read, W: Write>(
     client_id: &str,
     topics: &[&str],
     on_publish: &mut dyn FnMut(&str, &[u8]),
+    on_suback: &mut dyn FnMut(usize, usize),
     stop: &AtomicBool,
     keepalive: Duration,
     connected: &AtomicBool,
@@ -209,6 +216,10 @@ fn run_session<R: Read, W: Write>(
                     }
                 }
                 Packet::Publish { topic, payload } => on_publish(&topic, &payload),
+                Packet::SubAck(codes) => on_suback(
+                    codes.iter().filter(|&&c| c == SUBACK_REFUSED).count(),
+                    topics.len(),
+                ),
                 _ => {}
             }
         }
@@ -216,7 +227,8 @@ fn run_session<R: Read, W: Write>(
 }
 
 /// Connect to an MQTT broker `addr` ("host:port"), subscribe to `topics`, and
-/// call `on_publish(topic, payload)` for each message, reconnecting with a jittered,
+/// call `on_publish(topic, payload)` for each message and `on_suback(refused, asked)` for each
+/// session's SUBACK, reconnecting with a jittered,
 /// capped back-off ([`Backoff`]) until `stop`. The thin live-socket wrapper around
 /// [`run_session`] and [`reconnect_loop`] (which hold the tested logic).
 pub fn subscribe(
@@ -224,6 +236,7 @@ pub fn subscribe(
     client_id: &str,
     topics: &[&str],
     mut on_publish: impl FnMut(&str, &[u8]),
+    mut on_suback: impl FnMut(usize, usize),
     stop: &AtomicBool,
     connected: &AtomicBool,
 ) {
@@ -242,6 +255,7 @@ pub fn subscribe(
                     client_id,
                     topics,
                     &mut on_publish,
+                    &mut on_suback,
                     stop,
                     KEEPALIVE,
                     connected,
@@ -458,6 +472,7 @@ mod tests {
             "nexus",
             &["pskr/filter/v2/#"],
             &mut |topic, _payload| topics_seen.push(topic.to_string()),
+            &mut |_, _| {},
             &stop,
             Duration::from_secs(60),
             &connected,
@@ -476,6 +491,36 @@ mod tests {
         assert!(topics_seen[0].starts_with("pskr/filter/v2/"));
     }
 
+    /// The broker's SUBACK reaches the caller as (refused, asked), so a refused filter can be
+    /// told apart from a quiet one.
+    #[test]
+    fn run_session_reports_refused_filters_from_the_suback() {
+        let reader = ScriptReader {
+            chunks: vec![
+                vec![0x20, 0x02, 0x00, 0x00],                   // CONNACK accepted
+                vec![0x90, 0x05, 0x00, 0x01, 0x00, 0x80, 0x00], // SUBACK id 1: ok, refused, ok
+            ]
+            .into(),
+        };
+        let mut writer: Vec<u8> = Vec::new();
+        let stop = AtomicBool::new(false);
+        let connected = AtomicBool::new(false);
+        let mut acks: Vec<(usize, usize)> = Vec::new();
+        run_session(
+            reader,
+            &mut writer,
+            "nexus",
+            &["a/#", "b/#", "c/#"],
+            &mut |_, _| {},
+            &mut |refused, asked| acks.push((refused, asked)),
+            &stop,
+            Duration::from_secs(60),
+            &connected,
+        )
+        .unwrap();
+        assert_eq!(acks, vec![(1, 3)]);
+    }
+
     #[test]
     fn run_session_errors_on_refused_connack() {
         let reader = ScriptReader {
@@ -489,6 +534,7 @@ mod tests {
             &mut writer,
             "nexus",
             &["x"],
+            &mut |_, _| {},
             &mut |_, _| {},
             &stop,
             Duration::from_secs(60),

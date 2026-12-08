@@ -2119,6 +2119,21 @@ fn pskr_feed_client_id(feed: &str, call: &str) -> String {
     pskr_client_id(feed, call, bound_radio_id())
 }
 
+/// Logs, once per feed per process, that the broker refused some of its filters: a refused filter
+/// delivers nothing and otherwise looks exactly like a quiet band. Once, because every reconnect
+/// brings a new SUBACK and the answer will not have changed.
+fn pskr_log_refused(feed: &str, refused: usize, asked: usize, logged: &mut bool) {
+    if refused == 0 || *logged {
+        return;
+    }
+    *logged = true;
+    conn_log(
+        "PSKR MQTT",
+        "warn",
+        format!("the broker refused {refused} of the {asked} {feed} feed subscriptions"),
+    );
+}
+
 /// Spawn the PSK Reporter MQTT firehose thread once per process (the [`PSKR_STARTED`]
 /// latch makes repeat calls a no-op). No-op unless `mycall` is a [`is_real_call`].
 /// Parsed live `PathSpot`s flow into `live_paths`, which `get_propagation` merges
@@ -2141,11 +2156,17 @@ fn start_pskr_feed(live_paths: &SharedLivePaths, mycall: &str, health: &SharedHe
     std::thread::spawn(move || {
         let topics = propagation::pskr_mqtt_topics(&call);
         let topic_refs: Vec<&str> = topics.iter().map(|s| s.as_str()).collect();
+        // A station that hears itself matches both filters, and the broker sends it twice.
+        let mut seen = propagation::PskrSeenReports::new();
+        let mut refusal_logged = false;
         tempo_net::mqtt::subscribe(
             PSKR_MQTT_ADDR,
             &pskr_feed_client_id("", &call),
             &topic_refs,
             |topic, payload| {
+                if !seen.first_sighting(payload, now_unix()) {
+                    return;
+                }
                 if let Some(spot) = propagation::parse_pskr_mqtt_payload(topic, payload, now_unix())
                 {
                     hp.pskr_last_event
@@ -2161,6 +2182,7 @@ fn start_pskr_feed(live_paths: &SharedLivePaths, mycall: &str, health: &SharedHe
                     }
                 }
             },
+            |refused, asked| pskr_log_refused("own-call", refused, asked, &mut refusal_logged),
             &PSKR_STOP,
             &hp_conn.pskr_connected,
         );
@@ -2462,6 +2484,29 @@ mod bound_radio_wiring_tests {
             "run builds the radio config through radio_config_for"
         );
     }
+
+    /// Overlapping filters deliver one report more than once; each feed drops the repeat by its
+    /// `sq` before the report reaches the grid census or the buffer, so neither counts it twice.
+    #[test]
+    fn the_feeds_drop_a_repeated_report_before_counting_it() {
+        fn body_of<'a>(src: &'a str, sig: &str) -> &'a str {
+            let rest = &src[src.find(&format!("\n{sig}")).expect(sig) + 1..];
+            &rest[..rest.find("\n}\n").expect("the end of the function")]
+        }
+        let src = include_str!("lib.rs");
+        for feed in ["fn start_pskr_feed(", "fn start_pskr_region_feed("] {
+            let body = body_of(src, feed);
+            let at = |needle: &str| {
+                body.find(needle)
+                    .unwrap_or_else(|| panic!("{feed}: {needle}"))
+            };
+            let guard = at("if !seen.first_sighting(payload, ");
+            assert!(
+                guard < at("census().write()") && guard < at("b.push(spot)"),
+                "{feed} drops a repeat before the census and the buffer"
+            );
+        }
+    }
 }
 
 /// Spawn the near-region opening MQTT thread once per process (Phase 2). No-op
@@ -2490,12 +2535,19 @@ fn start_pskr_region_feed(region_paths: &SharedRegionPaths, mycall: &str, mygrid
         let base_w = propagation::OpeningConfig::default().base_w;
         // No Now-Bar pill for the region feed — session state isn't surfaced.
         let connected = std::sync::atomic::AtomicBool::new(false);
+        // Each nearby cell is asked for on the sender side and the receiver side, so a report
+        // with both ends near the operator matches two filters and arrives twice.
+        let mut seen = propagation::PskrSeenReports::new();
+        let mut refusal_logged = false;
         tempo_net::mqtt::subscribe(
             PSKR_MQTT_ADDR,
             &pskr_feed_client_id("rgn-", &call),
             &topic_refs,
             |topic, payload| {
                 let now = now_unix();
+                if !seen.first_sighting(payload, now) {
+                    return;
+                }
                 let Some(spot) = propagation::parse_pskr_mqtt_payload(topic, payload, now) else {
                     return;
                 };
@@ -2518,6 +2570,7 @@ fn start_pskr_region_feed(region_paths: &SharedRegionPaths, mycall: &str, mygrid
                     b.trim_older_than(now - (base_w + 600));
                 }
             },
+            |refused, asked| pskr_log_refused("region", refused, asked, &mut refusal_logged),
             &PSKR_STOP,
             &connected,
         );

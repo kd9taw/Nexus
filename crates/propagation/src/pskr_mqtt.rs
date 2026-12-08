@@ -154,6 +154,75 @@ pub fn near_region(mygrid: &str, spot: &PathSpot, radius_km: f64) -> bool {
         .any(|g| crate::geo::grid_distance_km(mygrid, g).is_some_and(|d| d <= radius_km))
 }
 
+/// The reports a feed has already taken, by the payload's `sq`, so a report the broker delivers
+/// twice counts once. Two filters of one subscription can both match a report — the region feed
+/// asks for each nearby cell on the sender side AND the receiver side, so a report with both ends
+/// near the operator matches two, and the own-call feed's two filters both match a station that
+/// hears itself — and the broker then sends it once per matching filter. The feed's own page says
+/// so, and says to remove the repeats with `sq` ("unique to each spot"). Every consumer counts
+/// raw reports (the opening detector's rates, the grid census, HEARD NEAR YOU), so a repeat would
+/// read as twice the activity.
+///
+/// Bounded twice. The copies of one report go out back to back in one dispatch, so a repeat
+/// arrives within moments of the first copy; [`Self::WINDOW_SECS`] (60 s) is ample margin for a
+/// slow read and still forgets everything once a minute. [`Self::CAP`] (20,000) is a memory
+/// backstop only: it holds 60 s of more than 300 reports a second, well past what the region's
+/// cells carry in an opening, at about 32 bytes a remembered report (well under 1 MB).
+/// A payload without an `sq` cannot be matched and is always taken: dropping it would lose a
+/// report to save a duplicate.
+#[derive(Debug, Default)]
+pub struct SeenReports {
+    order: VecDeque<(i64, u64)>,
+    seen: std::collections::HashSet<u64>,
+}
+
+impl SeenReports {
+    pub const WINDOW_SECS: i64 = 60;
+    pub const CAP: usize = 20_000;
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether this payload is a report not taken before (and remember it). `now` in Unix secs.
+    pub fn first_sighting(&mut self, payload: &[u8], now: i64) -> bool {
+        let Some(sq) = serde_json::from_slice::<serde_json::Value>(payload)
+            .ok()
+            .and_then(|v| v.get("sq").and_then(serde_json::Value::as_u64))
+        else {
+            return true;
+        };
+        // Forget what is past the window first, so an old sq is a new report again.
+        while let Some(&(t, old)) = self.order.front() {
+            if t >= now - Self::WINDOW_SECS {
+                break;
+            }
+            self.order.pop_front();
+            self.seen.remove(&old);
+        }
+        if self.seen.contains(&sq) {
+            return false;
+        }
+        if self.order.len() >= Self::CAP {
+            if let Some((_, old)) = self.order.pop_front() {
+                self.seen.remove(&old);
+            }
+        }
+        self.order.push_back((now, sq));
+        self.seen.insert(sq);
+        true
+    }
+
+    /// How many reports are remembered.
+    pub fn len(&self) -> usize {
+        self.seen.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.seen.is_empty()
+    }
+}
+
 fn non_empty(s: &str) -> Option<String> {
     let s = s.trim();
     if s.is_empty() {
@@ -466,5 +535,62 @@ mod tests {
         assert!(s.tx_grid.is_none());
         assert!(s.rx_grid.is_none());
         assert_eq!(s.band, Band::B40);
+    }
+
+    fn report(sq: u64) -> Vec<u8> {
+        format!(r#"{{"sq":{sq},"f":14074123,"md":"FT8","rp":-12,"t":1700000000}}"#).into_bytes()
+    }
+
+    /// The same report delivered twice (two overlapping filters) is taken once; distinct
+    /// reports are each taken.
+    #[test]
+    fn a_report_delivered_twice_counts_once() {
+        let mut seen = SeenReports::new();
+        assert!(seen.first_sighting(&report(42), 1000), "first copy taken");
+        assert!(
+            !seen.first_sighting(&report(42), 1000),
+            "second copy dropped"
+        );
+        assert!(
+            seen.first_sighting(&report(43), 1000),
+            "a different sq is taken"
+        );
+        assert!(
+            !seen.first_sighting(&report(43), 1001),
+            "and its repeat dropped"
+        );
+    }
+
+    /// A payload with no `sq` cannot be matched, so it is never dropped.
+    #[test]
+    fn a_report_without_sq_is_always_taken() {
+        let mut seen = SeenReports::new();
+        assert!(seen.first_sighting(br#"{"rp":-12}"#, 1000));
+        assert!(seen.first_sighting(br#"{"rp":-12}"#, 1000));
+        assert!(seen.first_sighting(b"not json", 1000));
+        assert!(seen.first_sighting(b"not json", 1000));
+    }
+
+    /// Bounded in time and in count: an sq older than the window is forgotten, and the set
+    /// never holds more than the cap.
+    #[test]
+    fn the_seen_set_is_bounded() {
+        let mut seen = SeenReports::new();
+        assert!(seen.first_sighting(&report(7), 1000));
+        assert!(!seen.first_sighting(&report(7), 1000 + SeenReports::WINDOW_SECS - 1));
+        assert!(
+            seen.first_sighting(&report(7), 1000 + SeenReports::WINDOW_SECS + 1),
+            "forgotten after the window"
+        );
+        let mut seen = SeenReports::new();
+        for sq in 0..(SeenReports::CAP as u64 + 10) {
+            assert!(seen.first_sighting(&report(sq), 2000));
+        }
+        assert_eq!(seen.len(), SeenReports::CAP);
+        assert!(
+            seen.first_sighting(&report(0), 2000),
+            "the oldest went first"
+        );
+        assert!(!seen.first_sighting(&report(SeenReports::CAP as u64 + 9), 2000));
     }
 }

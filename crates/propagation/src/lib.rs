@@ -157,7 +157,8 @@ pub use province::province_for_call;
 pub use pskr_mqtt::{
     mqtt_topics as pskr_mqtt_topics, near_region as pskr_near_region,
     parse_mqtt_report as parse_pskr_mqtt, parse_mqtt_report_payload as parse_pskr_mqtt_payload,
-    region_topics as pskr_region_topics, LiveSpots, REGION_SPOT_CAP,
+    region_topics as pskr_region_topics, LiveSpots, SeenReports as PskrSeenReports,
+    REGION_SPOT_CAP,
 };
 pub use route::{
     compare_routes, compare_routes_at, Route, RouteCall, RouteConfidence, RouteReason, RouteVerdict,
