@@ -3369,9 +3369,13 @@ body.resizing-row {
   font-size: 0.82rem;
   font-family: ui-monospace, monospace;
 }
-.conn-ev { display: flex; gap: var(--space-2); padding: 1px 0; }
+/* A line WRAPS where the time and a long service name ("QRZ callbook (name/QTH)") leave its message no room: the message
+   goes to a line of its own, whole, instead of running past the list's edge and scrolling it sideways ("Loo"). A token
+   wider than the whole list (an address in an error) breaks rather than overflowing. Same move as .conn-status-row. */
+.conn-ev { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); padding: 1px 0; }
 .conn-ev-time { color: var(--text-faint); flex: none; }
 .conn-ev-name { color: var(--text-dim); min-width: 9ch; flex: none; }
+.conn-ev-msg { overflow-wrap: anywhere; }
 .conn-ev.ok .conn-ev-msg { color: var(--state-good); }
 .conn-ev.error .conn-ev-msg { color: var(--alert-critical, var(--raw-e5484d)); }
 .conn-ev.warn .conn-ev-msg { color: var(--state-warn); }
