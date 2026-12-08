@@ -1989,7 +1989,7 @@ export const IT: PartialCatalog = {
   "logbook.count.stale": "Non aggiornato: conteggiato prima dell'ultima modifica al log.",
   "logbook.rows.loading": "Caricamento…",
   "logbook.keys.move": "↑ e ↓ spostano tra i collegamenti, PgUp e PgDn di una pagina alla volta, Home e Fine al primo e all'ultimo.",
-  "logbook.keys.edit": "Invio modifica il collegamento.",
+  "logbook.keys.edit": "Invio apre il collegamento nella scheda.",
   "logbook.keys.delete": "Canc chiede se eliminare il collegamento.",
   "logbook.keys.close": "Esc chiude il modulo di modifica o la domanda.",
   "logbook.row.park.worked": "{{program}} {{ref}} (collegato)",

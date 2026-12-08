@@ -3800,7 +3800,7 @@ export const ES: PartialCatalog = {
   "logbook.rows.loading": "Cargando…",
   // C17D keyboard grid: MACHINE TRANSLATIONS, for a native speaker to check.
   "logbook.keys.move": "↑ y ↓ pasan de un contacto a otro, PgUp y PgDn avanzan de página en página, Home y End van al primero y al último.",
-  "logbook.keys.edit": "Enter edita el contacto.",
+  "logbook.keys.edit": "Enter abre el contacto en la tarjeta.",
   "logbook.keys.delete": "Delete pregunta si borrar el contacto.",
   "logbook.keys.close": "Esc cierra el formulario de edición o la pregunta.",
   "logbook.export.rangeInvalid": "Pon el rango en fechas UTC ({{date}}), o deja los campos vacíos para todo el log.",

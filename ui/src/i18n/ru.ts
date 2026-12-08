@@ -2135,7 +2135,7 @@ export const RU: PartialCatalog = {
   "logbook.count.stale": "Устарело: подсчитано до последнего изменения журнала.",
   "logbook.rows.loading": "Загрузка…",
   "logbook.keys.move": "↑ и ↓ — переход между связями, PgUp и PgDn — по странице, Home и End — к первой и последней.",
-  "logbook.keys.edit": "Enter — редактирование связи.",
+  "logbook.keys.edit": "Enter — открыть связь в карточке.",
   "logbook.keys.delete": "Delete — запрос на удаление связи.",
   "logbook.keys.close": "Esc закрывает форму редактирования или вопрос.",
   "logbook.row.park.worked": "{{program}} {{ref}} (сработан)",

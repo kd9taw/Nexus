@@ -1131,6 +1131,22 @@ mod tests {
     }
 
     #[test]
+    fn a_voice_spot_never_carries_a_submode() {
+        // The Phone cockpit's Spots pane keeps a row by `submode ?? mode` against the class
+        // 'Phone', so a voice spot must reach it with no submode: a human node's "SSB" is
+        // free text and untrusted, and no skimmer decodes a voice, so even a line flagged as
+        // skimmer wire that leads with SSB, USB, LSB, AM or FM names no mode.
+        let human = parse_dx_spot("DX de W1AW: 14205.0 EA8DX SSB 59 tnx 1234Z").unwrap();
+        assert_eq!(human.skimmer_mode(), None, "a human node's SSB spot");
+        for voice in ["SSB", "USB", "LSB", "AM", "FM"] {
+            let mut s =
+                parse_dx_spot(&format!("DX de W3LPL-#: 14205.0 EA8DX {voice} 59 1234Z")).unwrap();
+            s.rbn = true;
+            assert_eq!(s.skimmer_mode(), None, "{voice} is not a skimmer mode");
+        }
+    }
+
+    #[test]
     fn rejects_non_spot_lines() {
         assert!(parse_dx_spot("Welcome to the DX cluster, W9XYZ").is_none());
         assert!(parse_dx_spot("WWV de W0MU <14>:   SFI=120, A=8, K=2").is_none());

@@ -3294,10 +3294,13 @@ body.resizing-row {
   gap: var(--space-1);
   margin-bottom: 10px;
 }
+/* A row WRAPS where it has no room for all of it on one line (the status column from lg is about 290 px): the state
+   word and what follows go to a line of their own, whole, instead of running past the column's edge ("workin"). */
 .conn-status-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 2px 10px;
   font-size: 0.86rem;
 }
 .conn-dot {
@@ -3315,6 +3318,7 @@ body.resizing-row {
 .conn-dot.warn { background: var(--state-ok); }
 .conn-name { font-weight: 700; min-width: 11ch; }
 .conn-id { color: var(--text-dim); min-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+.conn-state { flex: none; }
 .conn-state.on { color: var(--state-good); }
 .conn-state.off { color: var(--text-faint); }
 .conn-state.bad { color: var(--state-weak); }

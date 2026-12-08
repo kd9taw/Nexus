@@ -1965,7 +1965,7 @@ export const ZH_HANT: PartialCatalog = {
   "logbook.count.stale": "已過期：統計於日誌最近一次變更之前。",
   "logbook.rows.loading": "載入中……",
   "logbook.keys.move": "↑ 和 ↓ 在通聯間移動，PgUp 和 PgDn 每次翻一頁，Home 和 End 跳到首條和末條。",
-  "logbook.keys.edit": "按 Enter 編輯該通聯。",
+  "logbook.keys.edit": "按 Enter 在卡片上開啟該聯絡。",
   "logbook.keys.delete": "按 Delete 會詢問是否刪除該通聯。",
   "logbook.keys.close": "按 Esc 關閉編輯表單或詢問框。",
   "logbook.row.park.worked": "{{program}} {{ref}}（已通聯）",
