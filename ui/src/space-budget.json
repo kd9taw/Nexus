@@ -1041,10 +1041,10 @@
           "tailPx": 16
         },
         "1920×1080": {
-          "content": 73.4,
-          "unalloc": 7.5,
+          "content": 73,
+          "unalloc": 7.8,
           "top": 84,
-          "bottom": 56,
+          "bottom": 82,
           "strips": {
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 70,
@@ -9592,6 +9592,30 @@
       "from": 2.2,
       "to": 4.7,
       "reason": "FT's one-line callsign card over the Call Roster holds its place with nobody picked (34 px at this size), so a row's first click no longer moves the roster under the pointer; the operator accepted the change on 2026-11-29. With nobody picked the line is empty and counts as unallocated."
+    },
+    {
+      "screen": "cw",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 73.4,
+      "to": 73,
+      "reason": "CW's head at 1920×1080 now fits the window (17.2em at lg, not Phone's 19.2em): before, the frame stood 26 px taller than the window and scrolled, and the parked dock covered the Copilot's foot, which this measure counted as content 26 px lower. With the Copilot whole above the dock the chrome below the content is 82 px, as it is at every larger size; the dock and the strips are unchanged."
+    },
+    {
+      "screen": "cw",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 7.5,
+      "to": 7.8,
+      "reason": "CW's head at 1920×1080 now fits the window (17.2em at lg, not Phone's 19.2em): before, the frame stood 26 px taller than the window and scrolled, and the parked dock covered the Copilot's foot, which this measure counted as content 26 px lower. With the Copilot whole above the dock the chrome below the content is 82 px, as it is at every larger size; the dock and the strips are unchanged."
+    },
+    {
+      "screen": "cw",
+      "size": "1920×1080",
+      "field": "bottom",
+      "from": 56,
+      "to": 82,
+      "reason": "CW's head at 1920×1080 now fits the window (17.2em at lg, not Phone's 19.2em): before, the frame stood 26 px taller than the window and scrolled, and the parked dock covered the Copilot's foot, which this measure counted as content 26 px lower. With the Copilot whole above the dock the chrome below the content is 82 px, as it is at every larger size; the dock and the strips are unchanged."
     }
   ]
 }
