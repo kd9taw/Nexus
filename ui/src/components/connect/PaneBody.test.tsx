@@ -32,6 +32,7 @@ vi.mock('../../api', async (importOriginal) => {
 })
 
 import { PaneAnswer, PaneBody } from './PaneFrame'
+import { t } from '../../i18n'
 import { paneById } from './panes'
 import { SHARED_PANES } from '../../features/sharedPanes'
 import type { PaneContext } from './paneContext'
@@ -99,9 +100,11 @@ describe('PaneBody — the body of every shared box', () => {
         expect(body, `"${e.id}" returned no panel, so its body is its one line`).toBe(await drawn(<p className="pane-basic">{def.basic(c)}</p>))
       } else {
         // Its panel exactly as the box draws it, under its answer where it has one (PaneBody.answer.test.tsx
-        // holds what an answer is), and nothing else.
+        // holds what an answer is), then its source's credit line where it has one (PaneBody.credit.test.tsx),
+        // and nothing else.
         const answer = await drawn(<PaneAnswer pane={e.pane} ctx={c} />)
-        expect(body, `"${e.id}" is drawn as its box draws it, and nothing else`).toBe(answer + (await drawn(panel)))
+        const credit = def.credit ? await drawn(<p className="pane-credit">{t('credit.pskReporter')}</p>) : ''
+        expect(body, `"${e.id}" is drawn as its box draws it, and nothing else`).toBe(answer + (await drawn(panel)) + credit)
       }
     }
     // Both halves were read: some boxes fell back (the boards among them, with nothing lent) and some did not.

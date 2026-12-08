@@ -580,6 +580,13 @@
   color: var(--text-dim);
 }
 
+/* A data source's credit line under a box's panel (PaneBody): small and quiet, never hidden. */
+.pane-credit {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-dim);
+}
+
 .conditions-boardbar {
   position: relative;
   display: flex;

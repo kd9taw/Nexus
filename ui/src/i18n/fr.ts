@@ -11698,6 +11698,7 @@ export const FR: PartialCatalog = {
   "connect.heardNear.byMore": "par {{rx}}, {{dist}} + {{more}} autres",
   "connect.heardNear.age": "{{mins}} min",
   "connect.heardNear.note": "Mesuré : chaque station est dans le récepteur d’un skimmer ou d’un moniteur à moins de {{hf}} de votre locator ({{vhf}} sur 6 m et au-dessus). Vos propres décodages ne sont pas listés.",
+  "credit.pskReporter": "Données de PSK Reporter, par Philip Gladstone. Spots en direct de mqtt.pskreporter.info, par Tom Fanning M0LTE.",
   // Can I hear them: the activator's place against the band's first-hop ring (modelled)
   "ota.badge.reach": "À PORTÉE",
   "ota.badge.reach.title": "Modélisé : cet activateur se trouve là où tombe votre premier bond sur cette bande en ce moment.",

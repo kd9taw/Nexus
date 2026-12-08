@@ -17128,6 +17128,9 @@ export const EN = {
   'connect.heardNear.byMore': 'by {{rx}}, {{dist}} + {{more}} more',
   'connect.heardNear.age': '{{mins}} min',
   'connect.heardNear.note': 'Measured: each station is in the receiver of a skimmer or monitor within {{hf}} of your grid ({{vhf}} on 6 m and up). Your own decodes are not listed.',
+  // The credit line PSK Reporter's live feed asks for, under every box built from its reports and in
+  // Settings ▸ Licenses. PSK Reporter, mqtt.pskreporter.info and the two names are names: never translated.
+  'credit.pskReporter': 'Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE.',
   'map.muf.qth.head': 'MUF (3000 km) · at your QTH',
   'map.muf.qth.value': '{{mhz}} MHz',
   'map.muf.qth.edge': '{{band}} is the highest band open · {{open}} open',

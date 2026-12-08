@@ -957,8 +957,8 @@ static PSKR_REGION_STARTED: std::sync::atomic::AtomicBool =
 /// genuinely touching my region". The old 2000 km ("one full Es hop") admitted
 /// far↔far paths a continent away that polluted the operator-anchored opening
 /// detector + advisor with activity the operator could NOT hear (the phantom-6m
-/// complaint). The per-band global stream is gated client-side (the broker can't
-/// filter by region).
+/// complaint). The broker delivers only reports with an end in a grid4 cell within
+/// this radius (`pskr_region_topics`); the same gate runs client-side as well.
 const REGION_RADIUS_KM: f64 = 800.0;
 
 /// HEARD NEAR YOU (`propagation::heardnear`): how far from the operator a receiver may be
@@ -2119,6 +2119,21 @@ fn pskr_feed_client_id(feed: &str, call: &str) -> String {
     pskr_client_id(feed, call, bound_radio_id())
 }
 
+/// Logs, once per feed per process, that the broker refused some of its filters: a refused filter
+/// delivers nothing and otherwise looks exactly like a quiet band. Once, because every reconnect
+/// brings a new SUBACK and the answer will not have changed.
+fn pskr_log_refused(feed: &str, refused: usize, asked: usize, logged: &mut bool) {
+    if refused == 0 || *logged {
+        return;
+    }
+    *logged = true;
+    conn_log(
+        "PSKR MQTT",
+        "warn",
+        format!("the broker refused {refused} of the {asked} {feed} feed subscriptions"),
+    );
+}
+
 /// Spawn the PSK Reporter MQTT firehose thread once per process (the [`PSKR_STARTED`]
 /// latch makes repeat calls a no-op). No-op unless `mycall` is a [`is_real_call`].
 /// Parsed live `PathSpot`s flow into `live_paths`, which `get_propagation` merges
@@ -2141,11 +2156,17 @@ fn start_pskr_feed(live_paths: &SharedLivePaths, mycall: &str, health: &SharedHe
     std::thread::spawn(move || {
         let topics = propagation::pskr_mqtt_topics(&call);
         let topic_refs: Vec<&str> = topics.iter().map(|s| s.as_str()).collect();
+        // A station that hears itself matches both filters, and the broker sends it twice.
+        let mut seen = propagation::PskrSeenReports::new();
+        let mut refusal_logged = false;
         tempo_net::mqtt::subscribe(
             PSKR_MQTT_ADDR,
             &pskr_feed_client_id("", &call),
             &topic_refs,
             |topic, payload| {
+                if !seen.first_sighting(payload, now_unix()) {
+                    return;
+                }
                 if let Some(spot) = propagation::parse_pskr_mqtt_payload(topic, payload, now_unix())
                 {
                     hp.pskr_last_event
@@ -2161,6 +2182,7 @@ fn start_pskr_feed(live_paths: &SharedLivePaths, mycall: &str, health: &SharedHe
                     }
                 }
             },
+            |refused, asked| pskr_log_refused("own-call", refused, asked, &mut refusal_logged),
             &PSKR_STOP,
             &hp_conn.pskr_connected,
         );
@@ -2462,12 +2484,35 @@ mod bound_radio_wiring_tests {
             "run builds the radio config through radio_config_for"
         );
     }
+
+    /// Overlapping filters deliver one report more than once; each feed drops the repeat by its
+    /// `sq` before the report reaches the grid census or the buffer, so neither counts it twice.
+    #[test]
+    fn the_feeds_drop_a_repeated_report_before_counting_it() {
+        fn body_of<'a>(src: &'a str, sig: &str) -> &'a str {
+            let rest = &src[src.find(&format!("\n{sig}")).expect(sig) + 1..];
+            &rest[..rest.find("\n}\n").expect("the end of the function")]
+        }
+        let src = include_str!("lib.rs");
+        for feed in ["fn start_pskr_feed(", "fn start_pskr_region_feed("] {
+            let body = body_of(src, feed);
+            let at = |needle: &str| {
+                body.find(needle)
+                    .unwrap_or_else(|| panic!("{feed}: {needle}"))
+            };
+            let guard = at("if !seen.first_sighting(payload, ");
+            assert!(
+                guard < at("census().write()") && guard < at("b.push(spot)"),
+                "{feed} drops a repeat before the census and the buffer"
+            );
+        }
+    }
 }
 
 /// Spawn the near-region opening MQTT thread once per process (Phase 2). No-op
 /// unless `mycall` is real, `mygrid` resolves (nothing can be "near" otherwise),
-/// and the operator hasn't opted out. Subscribes to the per-band VHF/10 m global
-/// streams, then keeps only spots that are (a) NOT the operator's own paths (those
+/// and the operator hasn't opted out. Subscribes to the grid4 cells within
+/// `REGION_RADIUS_KM` on every region band, then keeps only spots that are (a) NOT the operator's own paths (those
 /// live in `live_paths`) and (b) within `REGION_RADIUS_KM` of the operator — so the
 /// opening detector can flag "a band is open around you" while the buffers stay
 /// disjoint and field-rig-bounded. Time-evicts on push so a wide opening can't
@@ -2483,21 +2528,26 @@ fn start_pskr_region_feed(region_paths: &SharedRegionPaths, mycall: &str, mygrid
     let call = mycall.trim().to_string();
     let grid = mygrid.trim().to_string();
     std::thread::spawn(move || {
-        // VHF/10m: global per-band streams (self-throttling). HF F2: the
-        // grid-targeted census — server-side filtered to the operator's region
-        // so the broker never sends the global 20m firehose.
-        let mut topics = propagation::pskr_region_topics();
-        topics.extend(propagation::hf_region_topics(&grid, REGION_RADIUS_KM));
+        // Grid-targeted on every band: the broker sends only reports with an end in
+        // a grid4 cell within the radius, never a whole band's worldwide stream.
+        let topics = propagation::pskr_region_topics(&grid, REGION_RADIUS_KM);
         let topic_refs: Vec<&str> = topics.iter().map(|s| s.as_str()).collect();
         let base_w = propagation::OpeningConfig::default().base_w;
         // No Now-Bar pill for the region feed — session state isn't surfaced.
         let connected = std::sync::atomic::AtomicBool::new(false);
+        // Each nearby cell is asked for on the sender side and the receiver side, so a report
+        // with both ends near the operator matches two filters and arrives twice.
+        let mut seen = propagation::PskrSeenReports::new();
+        let mut refusal_logged = false;
         tempo_net::mqtt::subscribe(
             PSKR_MQTT_ADDR,
             &pskr_feed_client_id("rgn-", &call),
             &topic_refs,
             |topic, payload| {
                 let now = now_unix();
+                if !seen.first_sighting(payload, now) {
+                    return;
+                }
                 let Some(spot) = propagation::parse_pskr_mqtt_payload(topic, payload, now) else {
                     return;
                 };
@@ -2507,14 +2557,7 @@ fn start_pskr_region_feed(region_paths: &SharedRegionPaths, mycall: &str, mygrid
                     return;
                 }
                 // Near-region gate, failing CLOSED: at least one end within radius.
-                let near = [spot.tx_grid.as_deref(), spot.rx_grid.as_deref()]
-                    .into_iter()
-                    .flatten()
-                    .any(|g| {
-                        propagation::geo::grid_distance_km(&grid, g)
-                            .is_some_and(|d| d <= REGION_RADIUS_KM)
-                    });
-                if !near {
+                if !propagation::pskr_near_region(&grid, &spot, REGION_RADIUS_KM) {
                     return;
                 }
                 if let Some(g) = spot.tx_grid.as_deref() {
@@ -2527,6 +2570,7 @@ fn start_pskr_region_feed(region_paths: &SharedRegionPaths, mycall: &str, mygrid
                     b.trim_older_than(now - (base_w + 600));
                 }
             },
+            |refused, asked| pskr_log_refused("region", refused, asked, &mut refusal_logged),
             &PSKR_STOP,
             &connected,
         );
@@ -39100,7 +39144,7 @@ fn read_need_alerts(
     // CW / Phone (all bands) AND digital on HF come from the DX-cluster + RBN spot
     // firehose, which carries an EXACT frequency (→ click-to-work can QSY to the spot).
     // For a digital HF need the near-region PSKR census now also covers 40/20/17/15/12m
-    // (hf_region_topics), so the cluster path here is partly redundant with it — but the
+    // (pskr_region_topics), so the cluster path here is partly redundant with it — but the
     // cluster still adds the EXACT freq (PSKR is band-level) and every human-node CW/Phone
     // spot. Digital is admitted on HF ONLY here; VHF digital stays out (VHF locality is gated
     // above and Es/MS digital adds noise). The frontend's mode gating still hides CW/Phone

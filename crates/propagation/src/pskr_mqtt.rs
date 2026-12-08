@@ -83,8 +83,8 @@ impl LiveSpots {
     }
 }
 
-/// Buffer cap for the near-region opening firehose (Phase 2) — larger than the
-/// own-call default since a `{band}/#` stream during an opening is much wider.
+/// Buffer cap for the near-region opening feed (Phase 2) — larger than the
+/// own-call default since the region's reports during an opening are much wider.
 /// Backstop only; `LiveSpots::trim_older_than` is the primary (time-based) evictor.
 pub const REGION_SPOT_CAP: usize = 60_000;
 
@@ -99,34 +99,21 @@ pub fn mqtt_topics(mycall: &str) -> Vec<String> {
     ]
 }
 
-/// MQTT topic filters for the near-region opening bands (Phase 2): the per-band
-/// global stream `pskr/filter/v2/{band}/#` (band fixed, everything after it
-/// wildcarded). The caller narrows to "near me" client-side (grid distance) and
-/// drops own-call spots. VHF + 10 m only here (the Es/opening bands, whose
-/// global streams are self-throttling); the HF F2 census is the GRID-TARGETED
-/// [`hf_region_topics`] instead — its volume bound is server-side.
-pub fn region_topics() -> Vec<String> {
-    ["10m", "6m", "4m", "2m"]
-        .iter()
-        .map(|b| format!("pskr/filter/v2/{b}/#"))
-        .collect()
-}
+/// The bands the near-region feed covers: the HF F2 bands of the "openings around you"
+/// census and the Es/opening bands. 30 m is skipped (thin FT8 traffic, little census value).
+const REGION_BANDS: [&str; 9] = ["40m", "20m", "17m", "15m", "12m", "10m", "6m", "4m", "2m"];
 
-/// The HF F2 bands the near-region census covers (the "openings around you"
-/// expansion). 30m is skipped (thin FT8 traffic, little census value).
-const HF_REGION_BANDS: [&str; 5] = ["40m", "20m", "17m", "15m", "12m"];
-
-/// GRID-TARGETED topic filters for the HF near-region census. Unlike the VHF
-/// bands (global per-band streams, self-throttling), HF F2 volume is huge — so
-/// the volume bound is SERVER-SIDE: the topic scheme carries the 4-char grids
-/// as segments (`pskr/filter/v2/{band}/{mode}/{tx}/{rx}/{txgrid}/{rxgrid}/…`),
-/// letting us subscribe only the grid4 cells within `radius_km` of the
-/// operator, on the sender AND receiver side. The broker then delivers only
-/// in-region reports instead of the global firehose (also what PSK Reporter's
-/// own guidance asks for: the most specific filter possible). The client-side
-/// distance gate stays as defense-in-depth. Empty when the grid is unset —
-/// no region, no census, honestly nothing.
-pub fn hf_region_topics(mygrid: &str, radius_km: f64) -> Vec<String> {
+/// GRID-TARGETED topic filters for the near-region feed (Phase 2), on every band it covers.
+/// The topic scheme carries the 4-character grids as segments
+/// (`pskr/filter/v2/{band}/{mode}/{tx}/{rx}/{txgrid}/{rxgrid}/…`), so we subscribe only the
+/// grid4 cells within `radius_km` of the operator, on the sender AND the receiver side, and the
+/// broker delivers only in-region reports. No band is ever taken whole: the feed's terms name
+/// thousands of copies each subscribing to whole bands as what has taken the service down, and a
+/// band's worldwide stream is not self-limiting either (10 m near solar maximum carries a large
+/// share of every report). The set a cell is in is exactly the set [`near_region`] keeps, so the
+/// opening detector, HEARD NEAR YOU, the path grader and the grid census lose nothing.
+/// Empty when the grid is unset — no region, no census, honestly nothing.
+pub fn region_topics(mygrid: &str, radius_km: f64) -> Vec<String> {
     let Some(me) = crate::geo::maidenhead_to_latlon(mygrid.trim()) else {
         return Vec::new();
     };
@@ -145,8 +132,8 @@ pub fn hf_region_topics(mygrid: &str, radius_km: f64) -> Vec<String> {
             }
         }
     }
-    let mut out = Vec::with_capacity(cells.len() * HF_REGION_BANDS.len() * 2);
-    for band in HF_REGION_BANDS {
+    let mut out = Vec::with_capacity(cells.len() * REGION_BANDS.len() * 2);
+    for band in REGION_BANDS {
         for g in &cells {
             // Sender in the region ("someone near me is being heard on 20m")…
             out.push(format!("pskr/filter/v2/{band}/+/+/+/{g}/#"));
@@ -155,6 +142,85 @@ pub fn hf_region_topics(mygrid: &str, radius_km: f64) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether a near-region report is kept: at least one end's grid within `radius_km` of the
+/// operator's grid, failing CLOSED (no grid, no keep). The one gate every consumer of the
+/// region feed reads through, and the set [`region_topics`] asks the broker for.
+pub fn near_region(mygrid: &str, spot: &PathSpot, radius_km: f64) -> bool {
+    [spot.tx_grid.as_deref(), spot.rx_grid.as_deref()]
+        .into_iter()
+        .flatten()
+        .any(|g| crate::geo::grid_distance_km(mygrid, g).is_some_and(|d| d <= radius_km))
+}
+
+/// The reports a feed has already taken, by the payload's `sq`, so a report the broker delivers
+/// twice counts once. Two filters of one subscription can both match a report — the region feed
+/// asks for each nearby cell on the sender side AND the receiver side, so a report with both ends
+/// near the operator matches two, and the own-call feed's two filters both match a station that
+/// hears itself — and the broker then sends it once per matching filter. The feed's own page says
+/// so, and says to remove the repeats with `sq` ("unique to each spot"). Every consumer counts
+/// raw reports (the opening detector's rates, the grid census, HEARD NEAR YOU), so a repeat would
+/// read as twice the activity.
+///
+/// Bounded twice. The copies of one report go out back to back in one dispatch, so a repeat
+/// arrives within moments of the first copy; [`Self::WINDOW_SECS`] (60 s) is ample margin for a
+/// slow read and still forgets everything once a minute. [`Self::CAP`] (20,000) is a memory
+/// backstop only: it holds 60 s of more than 300 reports a second, well past what the region's
+/// cells carry in an opening, at about 32 bytes a remembered report (well under 1 MB).
+/// A payload without an `sq` cannot be matched and is always taken: dropping it would lose a
+/// report to save a duplicate.
+#[derive(Debug, Default)]
+pub struct SeenReports {
+    order: VecDeque<(i64, u64)>,
+    seen: std::collections::HashSet<u64>,
+}
+
+impl SeenReports {
+    pub const WINDOW_SECS: i64 = 60;
+    pub const CAP: usize = 20_000;
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether this payload is a report not taken before (and remember it). `now` in Unix secs.
+    pub fn first_sighting(&mut self, payload: &[u8], now: i64) -> bool {
+        let Some(sq) = serde_json::from_slice::<serde_json::Value>(payload)
+            .ok()
+            .and_then(|v| v.get("sq").and_then(serde_json::Value::as_u64))
+        else {
+            return true;
+        };
+        // Forget what is past the window first, so an old sq is a new report again.
+        while let Some(&(t, old)) = self.order.front() {
+            if t >= now - Self::WINDOW_SECS {
+                break;
+            }
+            self.order.pop_front();
+            self.seen.remove(&old);
+        }
+        if self.seen.contains(&sq) {
+            return false;
+        }
+        if self.order.len() >= Self::CAP {
+            if let Some((_, old)) = self.order.pop_front() {
+                self.seen.remove(&old);
+            }
+        }
+        self.order.push_back((now, sq));
+        self.seen.insert(sq);
+        true
+    }
+
+    /// How many reports are remembered.
+    pub fn len(&self) -> usize {
+        self.seen.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.seen.is_empty()
+    }
 }
 
 fn non_empty(s: &str) -> Option<String> {
@@ -247,40 +313,124 @@ mod tests {
         assert_eq!(t[1], "pskr/filter/v2/+/+/+/KD9TAW/#"); // who I hear (receiver slot)
     }
 
-    #[test]
-    fn hf_region_topics_are_grid_targeted_and_bounded() {
-        // EN52 (southern Wisconsin), 800 km: a bounded set of grid4 cells ×
-        // 5 bands × 2 sides — NEVER a global per-band HF stream.
-        let t = hf_region_topics("EN52", 800.0);
-        assert!(!t.is_empty());
-        assert!(
-            t.len() <= 5 * 2 * 220,
-            "cell fan-out stays bounded: {}",
-            t.len()
-        );
-        // The operator's own cell is covered on both sides.
-        assert!(t.contains(&"pskr/filter/v2/20m/+/+/+/EN52/#".to_string()));
-        assert!(t.contains(&"pskr/filter/v2/20m/+/+/+/+/EN52/#".to_string()));
-        // No global HF streams and no VHF (that's region_topics' job).
-        assert!(!t.iter().any(|s| s == "pskr/filter/v2/20m/#"));
-        assert!(!t.iter().any(|s| s.contains("/6m/") || s.contains("/2m/")));
-        // A cell an ocean away is not subscribed.
-        assert!(!t.iter().any(|s| s.contains("JO62")));
-        // Invalid grid → no region → no topics (honest empty).
-        assert!(hf_region_topics("not a grid", 800.0).is_empty());
+    /// An MQTT topic filter applied as the broker applies it: `+` is one level, `#` the rest.
+    fn filter_matches(filter: &str, topic: &str) -> bool {
+        let mut t = topic.split('/');
+        for f in filter.split('/') {
+            if f == "#" {
+                return true;
+            }
+            match t.next() {
+                Some(seg) if f == "+" || f == seg => {}
+                _ => return false,
+            }
+        }
+        t.next().is_none()
     }
 
     #[test]
-    fn region_topics_are_per_band_streams() {
-        let t = region_topics();
-        assert!(t.contains(&"pskr/filter/v2/6m/#".to_string()));
-        assert!(t
-            .iter()
-            .all(|s| s.starts_with("pskr/filter/v2/") && s.ends_with("/#")));
+    fn the_filter_matcher_is_the_brokers() {
+        let topic = "pskr/filter/v2/6m/FT8/K1ABC/JA1XYZ/EN52/PM95/291/339";
+        assert!(filter_matches("pskr/filter/v2/6m/#", topic));
+        assert!(filter_matches("pskr/filter/v2/6m/+/+/+/EN52/#", topic));
+        assert!(filter_matches("pskr/filter/v2/6m/+/+/+/+/PM95/#", topic));
+        assert!(!filter_matches("pskr/filter/v2/6m/+/+/+/+/EN52/#", topic));
+        assert!(!filter_matches("pskr/filter/v2/2m/#", topic));
+    }
+
+    const REGION_KM: f64 = 800.0;
+    const REGION_BANDS_ALL: [&str; 9] =
+        ["40m", "20m", "17m", "15m", "12m", "10m", "6m", "4m", "2m"];
+
+    /// Every grid4 cell, as the topic carries it.
+    fn all_cells() -> Vec<String> {
+        let mut out = Vec::new();
+        for f1 in b'A'..=b'R' {
+            for f2 in b'A'..=b'R' {
+                for d1 in b'0'..=b'9' {
+                    for d2 in b'0'..=b'9' {
+                        out.push(String::from_utf8(vec![f1, f2, d1, d2]).unwrap());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The feed's terms: thousands of copies each taking a whole band is what has taken the
+    /// service down. Every filter the region feed asks for names a grid cell near the operator;
+    /// none is a band's worldwide stream, the opening bands included.
+    #[test]
+    fn the_region_feed_takes_no_band_whole() {
+        for grid in ["EN52", "JO62", "EM12", "PM95"] {
+            let t = region_topics(grid, REGION_KM);
+            assert!(!t.is_empty());
+            for f in &t {
+                let p: Vec<&str> = f.split('/').collect();
+                let named = |i: usize| p.get(i).is_some_and(|s| !matches!(*s, "+" | "#"));
+                assert!(named(7) || named(8), "{f} names no grid cell");
+            }
+            for band in REGION_BANDS_ALL {
+                assert!(t.contains(&format!("pskr/filter/v2/{band}/+/+/+/{grid}/#")));
+                assert!(t.contains(&format!("pskr/filter/v2/{band}/+/+/+/+/{grid}/#")));
+            }
+            assert!(!t.iter().any(|f| f.contains("/30m/")), "30 m stays out");
+        }
+        // No grid, no region, no filters.
+        assert!(region_topics("not a grid", REGION_KM).is_empty());
+    }
+
+    /// No feature loss: the opening detector, HEARD NEAR YOU, the path grader and the grid census
+    /// read only reports the near gate keeps. On every band the feed covers, and every grid cell
+    /// out to 1,500 km as the sender or the receiver, the broker delivers a report exactly when
+    /// the gate keeps it: nothing they read is lost, and nothing is fetched only to be dropped.
+    #[test]
+    fn the_region_feed_delivers_exactly_what_the_near_gate_keeps() {
+        let me = "EN52";
+        let here = crate::geo::maidenhead_to_latlon(me).unwrap();
+        let topics = region_topics(me, REGION_KM);
+        let far = "PM95";
+        let (mut kept, mut dropped) = (0, 0);
+        for cell in all_cells() {
+            let c = crate::geo::maidenhead_to_latlon(&cell).unwrap();
+            if crate::geo::haversine_km(here, c) > 1_500.0 {
+                continue;
+            }
+            for band in REGION_BANDS_ALL {
+                let by_band: Vec<&String> = topics
+                    .iter()
+                    .filter(|f| f.starts_with(&format!("pskr/filter/v2/{band}/")))
+                    .collect();
+                for (tx, rx) in [(cell.as_str(), far), (far, cell.as_str())] {
+                    let topic = format!("pskr/filter/v2/{band}/FT8/K1ABC/JA1XYZ/{tx}/{rx}/291/339");
+                    let spot = parse_mqtt_report(&topic, 0).unwrap();
+                    let keep = near_region(me, &spot, REGION_KM);
+                    let delivered = by_band.iter().any(|f| filter_matches(f, &topic));
+                    assert_eq!(
+                        delivered, keep,
+                        "{topic}: delivered {delivered}, kept {keep}"
+                    );
+                    if keep {
+                        kept += 1
+                    } else {
+                        dropped += 1
+                    }
+                }
+            }
+        }
+        // Positive controls: the sweep reached both sides of the gate.
         assert!(
-            !t.iter().any(|s| s.contains("20m")),
-            "HF stays own-call-only"
+            kept > 1_000 && dropped > 1_000,
+            "kept {kept}, dropped {dropped}"
         );
+    }
+
+    /// The figures in the change's notes: filters per install, before and after.
+    #[test]
+    fn region_filter_counts_per_install() {
+        for grid in ["EN52", "JO62", "EM12", "PM95"] {
+            println!("{grid}: {} filters", region_topics(grid, REGION_KM).len());
+        }
     }
 
     #[test]
@@ -385,5 +535,62 @@ mod tests {
         assert!(s.tx_grid.is_none());
         assert!(s.rx_grid.is_none());
         assert_eq!(s.band, Band::B40);
+    }
+
+    fn report(sq: u64) -> Vec<u8> {
+        format!(r#"{{"sq":{sq},"f":14074123,"md":"FT8","rp":-12,"t":1700000000}}"#).into_bytes()
+    }
+
+    /// The same report delivered twice (two overlapping filters) is taken once; distinct
+    /// reports are each taken.
+    #[test]
+    fn a_report_delivered_twice_counts_once() {
+        let mut seen = SeenReports::new();
+        assert!(seen.first_sighting(&report(42), 1000), "first copy taken");
+        assert!(
+            !seen.first_sighting(&report(42), 1000),
+            "second copy dropped"
+        );
+        assert!(
+            seen.first_sighting(&report(43), 1000),
+            "a different sq is taken"
+        );
+        assert!(
+            !seen.first_sighting(&report(43), 1001),
+            "and its repeat dropped"
+        );
+    }
+
+    /// A payload with no `sq` cannot be matched, so it is never dropped.
+    #[test]
+    fn a_report_without_sq_is_always_taken() {
+        let mut seen = SeenReports::new();
+        assert!(seen.first_sighting(br#"{"rp":-12}"#, 1000));
+        assert!(seen.first_sighting(br#"{"rp":-12}"#, 1000));
+        assert!(seen.first_sighting(b"not json", 1000));
+        assert!(seen.first_sighting(b"not json", 1000));
+    }
+
+    /// Bounded in time and in count: an sq older than the window is forgotten, and the set
+    /// never holds more than the cap.
+    #[test]
+    fn the_seen_set_is_bounded() {
+        let mut seen = SeenReports::new();
+        assert!(seen.first_sighting(&report(7), 1000));
+        assert!(!seen.first_sighting(&report(7), 1000 + SeenReports::WINDOW_SECS - 1));
+        assert!(
+            seen.first_sighting(&report(7), 1000 + SeenReports::WINDOW_SECS + 1),
+            "forgotten after the window"
+        );
+        let mut seen = SeenReports::new();
+        for sq in 0..(SeenReports::CAP as u64 + 10) {
+            assert!(seen.first_sighting(&report(sq), 2000));
+        }
+        assert_eq!(seen.len(), SeenReports::CAP);
+        assert!(
+            seen.first_sighting(&report(0), 2000),
+            "the oldest went first"
+        );
+        assert!(!seen.first_sighting(&report(SeenReports::CAP as u64 + 9), 2000));
     }
 }
