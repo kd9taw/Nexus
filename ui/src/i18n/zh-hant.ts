@@ -11449,6 +11449,7 @@ export const ZH_HANT: PartialCatalog = {
   "osn.settings.sentCount": "已傳送紀錄：{{sent}} 筆",
   "osn.settings.outbox.label": "等待傳送",
   "osn.settings.outbox.hint": "將要傳送的檔案，原樣顯示。",
+  "osn.settings.outbox.masked": "未向您顯示的評分在此以 ••• 隱藏；檔案仍原樣傳送。",
   "osn.settings.outbox.empty": "沒有等待傳送的紀錄。",
   "osn.settings.delete": "刪除未傳送的紀錄",
   "osn.settings.delete.failed": "無法刪除未傳送的紀錄。",

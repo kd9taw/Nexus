@@ -11493,6 +11493,7 @@ export const ES: PartialCatalog = {
   "osn.settings.sentCount": "Registros enviados: {{sent}}",
   "osn.settings.outbox.label": "Pendiente de envío",
   "osn.settings.outbox.hint": "El archivo que se enviará, exactamente como está.",
+  "osn.settings.outbox.masked": "Una puntuación que no se le mostró aparece aquí oculta como •••; el archivo la envía sin cambios.",
   "osn.settings.outbox.empty": "No hay registros pendientes de envío.",
   "osn.settings.delete": "Borrar registros no enviados",
   "osn.settings.delete.failed": "No se pudieron borrar los registros no enviados.",

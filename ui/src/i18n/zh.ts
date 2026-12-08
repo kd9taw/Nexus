@@ -11447,6 +11447,7 @@ export const ZH: PartialCatalog = {
   "osn.settings.sentCount": "已发送记录：{{sent}} 条",
   "osn.settings.outbox.label": "等待发送",
   "osn.settings.outbox.hint": "将要发送的文件，原样显示。",
+  "osn.settings.outbox.masked": "未向您显示的评分在此以 ••• 隐藏；文件仍原样发送。",
   "osn.settings.outbox.empty": "没有等待发送的记录。",
   "osn.settings.delete": "删除未发送的记录",
   "osn.settings.delete.failed": "无法删除未发送的记录。",

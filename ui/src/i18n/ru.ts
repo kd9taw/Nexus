@@ -11456,6 +11456,7 @@ export const RU: PartialCatalog = {
   "osn.settings.sentCount": "Отправлено записей: {{sent}}",
   "osn.settings.outbox.label": "Ждёт отправки",
   "osn.settings.outbox.hint": "Файл, который будет отправлен, в точности как есть.",
+  "osn.settings.outbox.masked": "Оценка, которую вам не показывали, скрыта здесь как •••; файл отправляет её без изменений.",
   "osn.settings.outbox.empty": "Записей, ожидающих отправки, нет.",
   "osn.settings.delete": "Удалить неотправленные записи",
   "osn.settings.delete.failed": "Не удалось удалить неотправленные записи.",

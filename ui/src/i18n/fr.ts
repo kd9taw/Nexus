@@ -11493,6 +11493,7 @@ export const FR: PartialCatalog = {
   "osn.settings.sentCount": "Enregistrements envoyés : {{sent}}",
   "osn.settings.outbox.label": "En attente d’envoi",
   "osn.settings.outbox.hint": "Le fichier qui sera envoyé, tel quel.",
+  "osn.settings.outbox.masked": "Un score qui ne vous a pas été montré est masqué ici par ••• ; le fichier l’envoie tel quel.",
   "osn.settings.outbox.empty": "Aucun enregistrement en attente d’envoi.",
   "osn.settings.delete": "Supprimer les enregistrements non envoyés",
   "osn.settings.delete.failed": "Les enregistrements non envoyés n’ont pas pu être supprimés.",

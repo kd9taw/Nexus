@@ -11483,6 +11483,7 @@ export const DE: PartialCatalog = {
   "osn.settings.sentCount": "Gesendete Datensätze: {{sent}}",
   "osn.settings.outbox.label": "Wartet auf den Versand",
   "osn.settings.outbox.hint": "Die Datei, die gesendet wird, genau so, wie sie ist.",
+  "osn.settings.outbox.masked": "Eine Bewertung, die Ihnen nicht angezeigt wurde, ist hier als ••• verborgen; die Datei sendet sie unverändert.",
   "osn.settings.outbox.empty": "Keine Datensätze warten auf den Versand.",
   "osn.settings.delete": "Ungesendete Datensätze löschen",
   "osn.settings.delete.failed": "Die ungesendeten Datensätze konnten nicht gelöscht werden.",

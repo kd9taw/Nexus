@@ -5,8 +5,11 @@
 //   · THE TWO SWITCHES ARE SEPARATE and each says in a line what it does; everything each one sends
 //     and the server keeps is the disclosure under them, in full. They are form fields like every other
 //     setting here: nothing changes until Save.
-//   · THE OUTBOX SHOWN IS THE FILE THAT IS POSTED, byte for byte: the station reads the file and this
-//     draws its text untouched, in a box of its own that scrolls.
+//   · THE OUTBOX SHOWN IS THE FILE THAT IS POSTED, byte for byte, but for one thing: a record whose
+//     score the operator was not shown (`"shown":false`) has its `p` drawn as ••• here, with a note
+//     saying so, so the screen never reveals a score that was hidden (the network's answer to the
+//     question). The file, and so what is posted, is untouched; a line that is not a record is drawn
+//     as it is. The station reads the file and this draws that text in a box of its own that scrolls.
 //   · "Delete unsent records" removes that file at once (it sends nothing), and the box shows the
 //     result read back from the station.
 //   · THE COUNT is a plain running total of the records the server has accepted: there is no limit.
@@ -22,6 +25,25 @@ import { documentLang, getLocale, t } from '../i18n'
 import { utcClock, zonePair } from '../features/zoneTime'
 import { OsnConsentPoints } from '../shell/OsnStep'
 import type { OsnSettings as OsnSwitches, OsnView } from '../types'
+
+/** The outbox as drawn: each record whose `shown` is false with its `p` as •••, every other line as
+ *  it is. Only the screen changes; the file is posted untouched. */
+function maskHidden(file: string): string {
+  return file
+    .split('\n')
+    .map((line) => {
+      let r: unknown
+      try {
+        r = JSON.parse(line)
+      } catch {
+        return line
+      }
+      const rec = r as { p?: unknown; shown?: unknown } | null
+      if (!rec || typeof rec !== 'object' || rec.shown !== false || typeof rec.p !== 'number') return line
+      return line.replace(/(?<=[{,])"p":\s*-?[0-9.eE+-]+/, '"p":•••')
+    })
+    .join('\n')
+}
 
 /** How often the open section reads the status line and the outbox again. */
 export const OSN_VIEW_POLL_MS = 5000
@@ -94,6 +116,7 @@ export function OsnSettingsSection({ value, onChange, onOpenStation, locked = fa
       {setAtStation}
     </div>
   )
+  const outbox = view ? maskHidden(view.outbox) : null
   return (
     <div className="settings-grid osn-settings">
       <p className="settings-hint">{t('osn.intro')}</p>
@@ -128,9 +151,12 @@ export function OsnSettingsSection({ value, onChange, onOpenStation, locked = fa
           {t('osn.settings.outbox.label')}
         </span>
         <span className="settings-hint">{t('osn.settings.outbox.hint')}</span>
-        {view && view.outbox !== '' ? (
+        {outbox !== null && outbox !== view?.outbox && (
+          <span className="settings-hint osn-outbox-masked">{t('osn.settings.outbox.masked')}</span>
+        )}
+        {view && outbox ? (
           <pre className="osn-outbox" aria-labelledby="osn-outbox-label" tabIndex={0}>
-            {view.outbox}
+            {outbox}
           </pre>
         ) : (
           <span className="settings-hint osn-outbox-empty">{t('osn.settings.outbox.empty')}</span>

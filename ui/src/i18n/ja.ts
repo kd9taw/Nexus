@@ -11476,6 +11476,7 @@ export const JA: PartialCatalog = {
   "osn.settings.sentCount": "送信済みの記録：{{sent}} 件",
   "osn.settings.outbox.label": "送信待ち",
   "osn.settings.outbox.hint": "送信されるファイルそのままです。",
+  "osn.settings.outbox.masked": "表示されなかったスコアはここでは ••• と隠しています。ファイルはそのまま送信します。",
   "osn.settings.outbox.empty": "送信待ちの記録はありません。",
   "osn.settings.delete": "未送信の記録を削除",
   "osn.settings.delete.failed": "未送信の記録を削除できませんでした。",

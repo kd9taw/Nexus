@@ -11382,6 +11382,7 @@ export const IT: PartialCatalog = {
   "osn.settings.sentCount": "Record inviati: {{sent}}",
   "osn.settings.outbox.label": "In attesa di invio",
   "osn.settings.outbox.hint": "Il file che verrà inviato, esattamente com’è.",
+  "osn.settings.outbox.masked": "Un punteggio che non ti è stato mostrato è nascosto qui come •••; il file lo invia invariato.",
   "osn.settings.outbox.empty": "Nessun record in attesa di invio.",
   "osn.settings.delete": "Elimina i record non inviati",
   "osn.settings.delete.failed": "Non è stato possibile eliminare i record non inviati.",

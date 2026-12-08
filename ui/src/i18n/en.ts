@@ -17179,6 +17179,7 @@ export const EN = {
   'osn.settings.sentCount': 'Records sent: {{sent}}',
   'osn.settings.outbox.label': 'Waiting to be sent',
   'osn.settings.outbox.hint': 'The file that will be sent, exactly as it is.',
+  'osn.settings.outbox.masked': 'A score you were not shown is hidden here as •••; the file sends it unchanged.',
   'osn.settings.outbox.empty': 'No records are waiting to be sent.',
   'osn.settings.delete': 'Delete unsent records',
   'osn.settings.delete.failed': 'The unsent records could not be deleted.',
