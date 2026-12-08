@@ -5177,6 +5177,20 @@ export const EN = {
   'settings.pounce.threshold.atnoZoneOrState': 'New entity, zone, US state, or IOTA group',
 
   'settings.alerts.legend': 'Alerts',
+  // ── Settings ▸ Spots & Alerts ▸ Alert sounds (#637) ──────────────────────────────────────
+  // {{sound}} is the sound's own label from Alerts or Accessibility, already translated.
+  'settings.sounds.legend': 'Alert sounds',
+  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. Whether an alert or a cue is on at all is set under Alerts above and under Appearance, Accessibility & eyes-free.',
+  'settings.sounds.volume.label': 'Volume',
+  'settings.sounds.volume.aria': 'Alert sound volume',
+  'settings.sounds.volume.hint': 'How loud every alert sound and cue plays. 100% is the level they always had; 0% silences them all.',
+  'settings.sounds.beep.label': '{{sound}}: beep',
+  'settings.sounds.tone.label': '{{sound}}: tone',
+  'settings.sounds.tone.standard': 'Standard',
+  'settings.sounds.tone.low': 'Lower',
+  'settings.sounds.tone.high': 'Higher',
+  'settings.sounds.tone.bright': 'Bright',
+  'settings.sounds.tone.buzzer': 'Buzzer',
   'settings.alerts.popups.label': 'Pop-up notifications',
   'settings.alerts.popups.hint':
     'The messages in the corner of the window (Pop-up corner, below, picks which). Turned off, confirmations such as Logged QSO and alerts such as a new DXCC, a station calling you, a band opening or space weather stop popping up. Sounds are not affected. Errors, notices about transmitting, the radio or the log, and any message with a button, such as Stop alarm, still pop up.',

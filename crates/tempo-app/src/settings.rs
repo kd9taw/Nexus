@@ -4028,6 +4028,32 @@ pub struct Settings {
     /// default, like every earcon, and off for a settings file from before it.
     #[serde(default)]
     pub sound_log_prompt: bool,
+    /// How loud the UI plays its alert sounds and cues, in percent of the level they always had
+    /// (#637). 100 by default and for a settings file from before the field; the UI holds it to
+    /// 0–200, and 0 silences them all. The engine never reads it; it is stored here so the choice
+    /// follows the station.
+    #[serde(default = "default_sound_volume_pct")]
+    pub sound_volume_pct: u32,
+    /// The tone chosen for each alert sound and cue (#637): the sound's name to one of the UI's
+    /// built-in tones (`SOUND_IDS` and `SOUND_TONES`, ui/src/alerts.ts). Empty by default: every
+    /// sound in the tone it always had. Kept as plain strings, so a tone or a sound this build
+    /// does not know loads and saves untouched and plays as the standard tone.
+    #[serde(default)]
+    pub sound_tones: std::collections::BTreeMap<String, String>,
+    /// Whether someone calling you beeps as well as popping up (#637). On by default and for a
+    /// file from before the field, as it always was; the alert itself is `alert_my_call`, decided
+    /// at the station, and this only silences its sound in the UI.
+    #[serde(default = "default_true")]
+    pub alert_my_call_sound: bool,
+    /// The same for a new DXCC or a rare grid (`alert_new`).
+    #[serde(default = "default_true")]
+    pub alert_new_sound: bool,
+    /// The same for a CQ call (`alert_cq`).
+    #[serde(default = "default_true")]
+    pub alert_cq_sound: bool,
+    /// The same for a park newly on the air (`pota_new_activation_alert`).
+    #[serde(default = "default_true")]
+    pub pota_new_activation_sound: bool,
     /// How the UI DISPLAYS a calendar date: "auto" (empty reads the same — every screen as it
     /// always showed it), "iso" (YYYY-MM-DD), "dmy" (DD-MM-YYYY) or "mdy" (MM-DD-YYYY). Display
     /// only: the log, ADIF, Cabrillo and file names keep their own formats whatever is chosen.
@@ -4969,6 +4995,11 @@ fn default_alert_grid_bands() -> String {
 
 fn default_wheel_tune_sensitivity() -> f32 {
     1.0
+}
+
+/// The alert sounds' volume as it ships: 100 %, the level they always had.
+fn default_sound_volume_pct() -> u32 {
+    100
 }
 
 fn default_announce_verbosity() -> String {
@@ -7990,6 +8021,12 @@ impl Default for Settings {
             sound_decode_tick: false,
             sound_cw_turn: false,
             sound_log_prompt: false,
+            sound_volume_pct: default_sound_volume_pct(),
+            sound_tones: std::collections::BTreeMap::new(),
+            alert_my_call_sound: true,
+            alert_new_sound: true,
+            alert_cq_sound: true,
+            pota_new_activation_sound: true,
             date_format: String::new(),
             scale_digits_pct: SCALE_DIGITS_PCT_DEFAULT,
             hidden_bands: Vec::new(),
@@ -15051,6 +15088,107 @@ mod tests {
         };
         let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
         assert!(back.sound_log_prompt, "on survives a save and a load");
+    }
+
+    /// #637's sound settings — they ship as the sounds always were (full volume, no tone chosen,
+    /// every beep on), on the exact wire keys the UI writes; an upgrader's file loads the same
+    /// through the real load path; a choice of each survives a save and a load, a tone this build
+    /// does not know included; and the TS mirror is read out of `types.ts` itself.
+    #[test]
+    fn the_sound_settings_ship_as_the_sounds_were_on_their_wire_keys_and_round_trip() {
+        let s = Settings::default();
+        assert_eq!(s.sound_volume_pct, 100, "ships at the level it always had");
+        assert!(s.sound_tones.is_empty(), "no tone chosen");
+        assert!(
+            s.alert_my_call_sound
+                && s.alert_new_sound
+                && s.alert_cq_sound
+                && s.pota_new_activation_sound,
+            "every beep ships on"
+        );
+        let json = serde_json::to_string(&s).unwrap();
+        for wire in [
+            "\"soundVolumePct\":100",
+            "\"soundTones\":{}",
+            "\"alertMyCallSound\":true",
+            "\"alertNewSound\":true",
+            "\"alertCqSound\":true",
+            "\"potaNewActivationSound\":true",
+        ] {
+            assert!(json.contains(wire), "missing {wire} in {json}");
+        }
+
+        let dir = scratch_dir("sound-settings");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        std::fs::write(&path, r#"{"mycall":"W9XYZ","alertMyCall":false}"#).unwrap();
+        let old = Settings::load(&path);
+        assert_eq!(old.sound_volume_pct, 100, "an old file changed the volume");
+        assert!(old.sound_tones.is_empty(), "an old file chose a tone");
+        assert!(
+            old.alert_my_call_sound
+                && old.alert_new_sound
+                && old.alert_cq_sound
+                && old.pota_new_activation_sound,
+            "an old file silenced a beep"
+        );
+        assert!(
+            !old.alert_my_call,
+            "the existing key still loads as written"
+        );
+
+        let mut chosen = Settings::default();
+        chosen.sound_volume_pct = 40;
+        chosen.sound_tones.insert("myCall".into(), "high".into());
+        chosen.sound_tones.insert("cq".into(), "kazoo".into());
+        chosen.alert_my_call_sound = false;
+        chosen.alert_new_sound = false;
+        chosen.alert_cq_sound = false;
+        chosen.pota_new_activation_sound = false;
+        chosen.save(&path).unwrap();
+        let back = Settings::load(&path);
+        assert_eq!(back.sound_volume_pct, 40, "the volume did not survive");
+        assert_eq!(
+            back.sound_tones, chosen.sound_tones,
+            "the tones did not survive"
+        );
+        assert!(
+            !back.alert_my_call_sound
+                && !back.alert_new_sound
+                && !back.alert_cq_sound
+                && !back.pota_new_activation_sound,
+            "a beep switched off did not survive"
+        );
+        assert!(
+            back.alert_my_call && back.alert_new,
+            "the alerts themselves are untouched"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let ts = include_str!("../../../ui/src/types.ts");
+        let head = "export interface Settings {";
+        let start = ts.find(head).expect("the UI declares Settings") + head.len();
+        let body = &ts[start..];
+        let body = &body[..body.find("\n}").expect("the interface is closed")];
+        let declares = |key: &str| {
+            body.lines().any(|l| {
+                let l = l.trim_start();
+                l.starts_with(&format!("{key}:")) || l.starts_with(&format!("{key}?:"))
+            })
+        };
+        for key in [
+            "soundVolumePct",
+            "soundTones",
+            "alertMyCallSound",
+            "alertNewSound",
+            "alertCqSound",
+            "potaNewActivationSound",
+        ] {
+            assert!(declares(key), "ui/src/types.ts Settings is missing `{key}`");
+        }
+        // CONTROL: the scan finds only what is declared.
+        assert!(!declares("soundVolume") && !declares("alertNewSounds"));
     }
 
     /// The date format ships Automatic (empty), on the wire key the UI writes (`dateFormat`), a

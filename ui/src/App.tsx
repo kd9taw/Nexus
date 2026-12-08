@@ -75,7 +75,7 @@ import { setDateFormatMirror, useDateFormat } from './features/dateFormat'
 import { setScaleDigitsMirror } from './features/scaleDigits'
 import { setHiddenBandsMirror, setRigBand } from './features/myBands'
 import { setSwrCutoffMirror } from './swrCutoff'
-import { doubleBeep, processDecodes, txEarcon, type NeededAlert } from './alerts'
+import { doubleBeep, processDecodes, setAlertSounds, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
 import { openingToastSpec } from './openingAlert'
 import { announce } from './announce'
@@ -1626,6 +1626,11 @@ function App() {
   useEffect(() => {
     setPopupMinSeconds(settings?.popupMinSecs ?? 0)
   }, [settings?.popupMinSecs])
+  // #637: the alert sounds follow their settings: the volume, each sound's tone, and whether the
+  // four alerts beep with their pop-up. Absent, each is as the sounds always were.
+  useEffect(() => {
+    setAlertSounds(settings)
+  }, [settings])
   // #445: and which corner they stand in. Absent, or a corner this build does not know, is bottom right.
   useEffect(() => {
     setPopupCorner(settings?.popupCorner)

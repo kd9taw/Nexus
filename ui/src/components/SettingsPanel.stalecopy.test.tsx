@@ -355,6 +355,7 @@ describe('an edit made in any section of Settings is saved', () => {
     },
     { section: 'pounce', ...field('pounceThreshold', 'off', 'atno', 'atnoOrZone'), edit: setIn('pounce', 'combobox', /^Alert me for/, 'atnoOrZone') },
     { section: 'alerts', ...field('alertMyCall', true, true, false), edit: clickIn('alerts', 'switch', /^My call/) },
+    { section: 'alert-sounds', ...field('alertCqSound', true, true, false), edit: clickIn('alert-sounds', 'switch', /^CQ calls/) },
     { section: 'accessibility', ...field('announceVerbosity', 'needed', 'off', 'all'), edit: setIn('accessibility', 'combobox', /^Announce decodes/, 'all') },
     { section: 'logbook-history', ...field('historySnapshotDays', 90, 30, 45), edit: setIn('logbook-history', 'spinbutton', /^Keep deleted contacts/, '45') },
     { section: 'callbook', ...field('callbookCacheDays', 30, 60, 14), edit: setIn('callbook', 'spinbutton', /^Keep answers for/, '14') },

@@ -2039,6 +2039,26 @@ HF grids back.
   on its row, which saves when you leave it. A note changes nothing about what
   alerts.
 
+### Alert sounds
+
+How the alert sounds and the cues play. Whether a sound is on at all stays with its own
+switch: the alerts under Alerts above, and the TX / RX earcon, the decode tick, the CW turn
+sound and the log prompt sound under Appearance ▸ Accessibility & eyes-free. Nothing here
+changes until you change it.
+
+- **Volume** — 0% to 200%, for every alert sound and cue Nexus plays, the band-edge tones and
+  the band-opening, space-weather, DXpedition and satellite sounds included. 100%, the default, is the level
+  they always had; 0% silences them all. JS8's sounds have their own settings and do not
+  follow it.
+- **My call: beep**, **New DXCC and grid alerts: beep**, **CQ calls: beep** and **New POTA
+  activation: beep** — on by default. Off, that alert still pops up and no longer beeps. To
+  stop the pop-up as well, turn the alert itself off under Alerts. A watch-list hit always
+  beeps.
+- **Tone**, one menu per sound — **Standard** (the default, the sound as it always was),
+  **Lower**, **Higher**, **Bright** or **Buzzer**. A tone changes a sound's pitch or its
+  character and keeps its pattern (one note or two, rising or falling), so the sounds stay
+  tellable apart. A watch-list hit shares the tone of New DXCC and grid alerts.
+
 ---
 
 ## Logbook

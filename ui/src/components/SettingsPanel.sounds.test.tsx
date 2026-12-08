@@ -1,0 +1,241 @@
+// @vitest-environment jsdom
+//
+// #637: THE ALERT SOUNDS SECTION IN SETTINGS. One place for how the alert sounds and the cues play:
+// Spots & Alerts ▸ Alert sounds holds the volume of them all, a beep switch for each of the four alerts
+// (so the pop-up can stay while the beep goes) and a tone per sound. What they do to the sounds is
+// alerts.sounds.test.ts; this file pins the operator's half. The fixture is the shipped
+// `defaultSettings.json`, which carries none of the six keys, as every existing install's file
+// does, and from it the section must show the sounds as they always were. Then the save round
+// trip, because a control the panel shows but never writes looks like one that works until the
+// next launch.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { SettingsPanel } from './SettingsPanel'
+import type { FeaturesApi } from '../useFeatures'
+import defaultSettings from './__fixtures__/defaultSettings.json'
+
+const api = vi.hoisted(() => {
+  const spies: Record<string, ReturnType<typeof vi.fn>> = {}
+  const get = (name: string) => {
+    if (!spies[name]) spies[name] = vi.fn(() => Promise.resolve(null))
+    return spies[name]
+  }
+  return { spies, get }
+})
+
+vi.mock('../api', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  const mod: Record<string, unknown> = {}
+  for (const name of Object.keys(actual)) {
+    mod[name] = typeof actual[name] === 'function' ? api.get(name) : actual[name]
+  }
+  return mod
+})
+vi.mock('../toast', () => ({
+  pushToast: vi.fn(),
+  withErrorToast: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+}))
+
+const radio = {
+  id: 0,
+  name: 'Radio 1',
+  enabled: true,
+  serialPort: 'COM3',
+  baud: 38400,
+  rigModel: 3081,
+  rigModelName: 'Icom IC-9700',
+  rigConn: 'serial',
+  rigAddr: '',
+  rigctldPort: 4532,
+  rotctldPort: 4533,
+  icomNativeCat: true,
+  audioIn: 'in-0',
+  audioOut: 'out-0',
+  txLevel: 0.25,
+  rxGain: 1,
+  pttMethod: 'cat',
+  rotatorModel: 0,
+  rotatorPort: '',
+  rotatorBaud: 9600,
+  rotatorHost: '',
+  nativeScope: 'auto',
+  bands: [],
+}
+
+/** ⚠️ Deliberately the shipped fixture, which carries none of the sound settings: the settings
+ *  file of every install that predates them. `stored` is what a later file adds. */
+let stored: Record<string, unknown> = {}
+function settingsDoc() {
+  return {
+    ...defaultSettings,
+    ...stored,
+    ...radio,
+    mycall: 'KD9TAW',
+    mygrid: 'EN52',
+    activeRadio: 0,
+    radios: [radio],
+  } as never
+}
+
+const features: FeaturesApi = {
+  enabled: () => true,
+  setEnabled: vi.fn(),
+  all: () => [],
+  profile: 'full',
+  setProfile: vi.fn(),
+} as unknown as FeaturesApi
+
+function renderPanel() {
+  return render(
+    <SettingsPanel
+      activeRadioId={0}
+      radio={undefined}
+      scale={1 as never}
+      scaleMode={'auto' as never}
+      scaleCap={1 as never}
+      onScaleModeChange={() => {}}
+      onScaleCapChange={() => {}}
+      density={'comfortable' as never}
+      onDensityChange={() => {}}
+      onResetLayout={() => {}}
+      features={features}
+    />,
+  )
+}
+
+beforeEach(() => {
+  for (const spy of Object.values(api.spies)) {
+    spy.mockClear()
+    spy.mockImplementation(() => Promise.resolve(null))
+  }
+  api.get('getSettings').mockImplementation(() => Promise.resolve(settingsDoc()))
+  api.get('getRigModels').mockImplementation(() => Promise.resolve([]))
+  api.get('getAllRigModels').mockImplementation(() => Promise.resolve([]))
+  api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
+  api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
+  api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
+  api.get('appVersion').mockImplementation(() => Promise.resolve('1.0.1'))
+  api.get('getDxccEntityNames').mockImplementation(() =>
+    Promise.resolve(['France', 'Fed. Rep. of Germany', 'Japan', 'United States']),
+  )
+})
+afterEach(cleanup)
+
+
+async function openSounds() {
+  renderPanel()
+  fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+  const legend = (await screen.findAllByText('Alert sounds')).find((el) => el.tagName === 'LEGEND')!
+  return legend.closest('fieldset') as HTMLFieldSetElement
+}
+
+const volume = () => screen.getByRole('slider', { name: 'Alert sound volume' }) as HTMLInputElement
+const beep = (sound: string) =>
+  screen.getByText(`${sound}: beep`).closest('label')?.querySelector('button[role="switch"]') as HTMLButtonElement
+const tone = (sound: string) => screen.getByRole('combobox', { name: `${sound}: tone` }) as HTMLSelectElement
+
+const ALERTS = ['My call', 'New DXCC and grid alerts', 'CQ calls', 'New POTA activation']
+const CUES = ['TX / RX earcon', 'Decode-batch tick', 'CW turn sound', 'Log prompt sound']
+
+function clickSave() {
+  const save = screen
+    .getAllByRole('button', { name: 'Save' })
+    .find((b) => (b as HTMLButtonElement).type === 'submit')!
+  fireEvent.click(save)
+}
+const lastSaved = () => {
+  const calls = api.get('setSettings').mock.calls
+  return calls[calls.length - 1][0] as Record<string, unknown>
+}
+async function save() {
+  const before = api.get('setSettings').mock.calls.length
+  clickSave()
+  await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBeGreaterThan(before))
+  return lastSaved()
+}
+
+beforeEach(() => {
+  stored = {}
+})
+
+describe('the Alert sounds section in Settings (#637)', () => {
+  it('is its own section of Spots & Alerts and holds every sound control', async () => {
+    const section = await openSounds()
+    expect(section.id).toBe('settings-alert-sounds')
+    expect(section.contains(volume())).toBe(true)
+    for (const sound of ALERTS) expect(section.contains(beep(sound)), sound).toBe(true)
+    for (const sound of [...CUES, ...ALERTS]) expect(section.contains(tone(sound)), sound).toBe(true)
+  })
+
+  it('shows the sounds as they always were from a settings file that has never heard of them', async () => {
+    await openSounds()
+    expect(volume().value, 'an old settings file changed the volume').toBe('100')
+    for (const sound of ALERTS) expect(beep(sound).getAttribute('aria-checked'), sound).toBe('true')
+    for (const sound of [...CUES, ...ALERTS]) {
+      expect(tone(sound).value, sound).toBe('standard')
+      expect(Array.from(tone(sound).options, (o) => o.value)).toEqual(['standard', 'low', 'high', 'bright', 'buzzer'])
+    }
+  })
+
+  it('saved untouched, writes nothing that changes a sound', async () => {
+    await openSounds()
+    // Any edit makes the form saveable; the volume put back is the sounds as they were.
+    fireEvent.change(volume(), { target: { value: '60' } })
+    fireEvent.change(volume(), { target: { value: '100' } })
+    const doc = await save()
+    expect(doc.soundVolumePct).toBe(100)
+    expect(doc.soundTones ?? {}).toEqual({})
+    for (const key of ['alertMyCallSound', 'alertNewSound', 'alertCqSound', 'potaNewActivationSound'])
+      expect(doc[key], key).not.toBe(false)
+  })
+
+  it('writes the volume', async () => {
+    await openSounds()
+    fireEvent.change(volume(), { target: { value: '40' } })
+    expect(screen.getByText('40%')).toBeTruthy()
+    expect((await save()).soundVolumePct, '40% never reached the saved document').toBe(40)
+  })
+
+  it('writes each beep switch to its own key, off and back on, and leaves the alert on', async () => {
+    await openSounds()
+    const keys = ['alertMyCallSound', 'alertNewSound', 'alertCqSound', 'potaNewActivationSound']
+    for (const [i, sound] of ALERTS.entries()) {
+      fireEvent.click(beep(sound))
+      expect(beep(sound).getAttribute('aria-checked'), sound).toBe('false')
+      const doc = await save()
+      expect(doc[keys[i]], `${sound}: off never reached the saved document`).toBe(false)
+      for (const other of keys.filter((k) => k !== keys[i])) expect(doc[other], `${sound} wrote ${other}`).not.toBe(false)
+      expect(doc.alertMyCall, 'the beep switch turned the alert itself off').toBe(defaultSettings.alertMyCall)
+      expect(doc.alertNew).toBe(defaultSettings.alertNew)
+      fireEvent.click(beep(sound))
+      expect((await save())[keys[i]], `${sound}: on again`).toBe(true)
+    }
+  })
+
+  it('writes a chosen tone under its sound, and no entry when put back to Standard', async () => {
+    await openSounds()
+    fireEvent.change(tone('My call'), { target: { value: 'high' } })
+    fireEvent.change(tone('Log prompt sound'), { target: { value: 'buzzer' } })
+    expect((await save()).soundTones).toEqual({ myCall: 'high', logPrompt: 'buzzer' })
+    fireEvent.change(tone('My call'), { target: { value: 'standard' } })
+    expect((await save()).soundTones).toEqual({ logPrompt: 'buzzer' })
+  })
+
+  it('shows what a settings file stores, and keeps an entry it does not know', async () => {
+    stored = {
+      soundVolumePct: 150,
+      alertCqSound: false,
+      soundTones: { cq: 'low', myCall: 'kazoo', doorbell: 'high' },
+    }
+    await openSounds()
+    expect(volume().value).toBe('150')
+    expect(beep('CQ calls').getAttribute('aria-checked')).toBe('false')
+    expect(beep('My call').getAttribute('aria-checked')).toBe('true')
+    expect(tone('CQ calls').value).toBe('low')
+    expect(tone('My call').value, 'a tone this build does not know shows as Standard').toBe('standard')
+    fireEvent.change(tone('CW turn sound'), { target: { value: 'bright' } })
+    expect((await save()).soundTones).toEqual({ cq: 'low', myCall: 'kazoo', doorbell: 'high', cwTurn: 'bright' })
+  })
+})

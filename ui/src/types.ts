@@ -6606,6 +6606,21 @@ export interface Settings {
   /** A short falling two-tone when the log prompt comes up, or Auto-log writes a contact with no
    *  prompt to show it (`useLogPromptSound`). Off by default. */
   soundLogPrompt?: boolean
+  /** #637: how loud the alert sounds and cues play, in percent of the level they always had
+   *  (0–200). Absent (an old station) is 100; see `setAlertSounds` in alerts.ts. */
+  soundVolumePct?: number
+  /** #637: the tone chosen per sound, keyed by `SOUND_IDS` with a value from `SOUND_TONES`
+   *  (alerts.ts). A sound not in it, or a tone this build does not know, plays the standard tone. */
+  soundTones?: Record<string, string>
+  /** #637: whether someone calling you beeps as well as popping up. Absent is on, as it always
+   *  was; the alert itself is `alertMyCall`. */
+  alertMyCallSound?: boolean
+  /** #637: the same for a new DXCC or a rare grid (`alertNew`). */
+  alertNewSound?: boolean
+  /** #637: the same for a CQ call (`alertCq`). */
+  alertCqSound?: boolean
+  /** #637: the same for a new park on the air (`potaNewActivationAlert`). */
+  potaNewActivationSound?: boolean
   /** How a calendar date is DISPLAYED (`features/dateFormat.ts`): '' or 'auto' = every screen as
    *  it always showed it, 'iso' = YYYY-MM-DD, 'dmy' = DD-MM-YYYY, 'mdy' = MM-DD-YYYY. Display
    *  only; the log, ADIF and file names keep their own formats. */
