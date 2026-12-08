@@ -1310,6 +1310,7 @@ export const JA: PartialCatalog = {
   "logbook.filter.unconfirmedOnly.label": "未コンファームのみ",
   "logbook.filter.unconfirmedOnly.left": "{{call}} はコンファーム済みになったため、未コンファームの一覧から外れました",
   "logbook.filter.unconfirmedOnly.showAll": "すべて表示",
+  "logbook.filter.unconfirmedOnly.hidden": "{{call}} は検索またはフィルターで非表示になっています",
   "logbook.filter.needsConfirmation.title": "アワードに有効なコンファーム（LoTW／紙カード）のない交信のみ表示します。QSLリクエストを送った行もここに残ります — リクエストはコンファームではありません。",
   "logbook.filters.title": "ログを項目で絞り込みます：コールサイン、バンド、モード、日付、場所、QSL状態、アワード未確認。設定した項目すべてに一致するものを表示します。",
   "logbook.filters.label": "フィルター",

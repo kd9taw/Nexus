@@ -2003,6 +2003,7 @@ export const RU: PartialCatalog = {
   "logbook.filter.unconfirmedOnly.label": "Только неподтверждённые",
   "logbook.filter.unconfirmedOnly.left": "{{call}} подтверждён, поэтому он ушёл из списка неподтверждённых",
   "logbook.filter.unconfirmedOnly.showAll": "Показать все",
+  "logbook.filter.unconfirmedOnly.hidden": "{{call}} скрыт поиском или фильтрами",
   "logbook.filter.needsConfirmation.title": "Показывать только связи без подтверждения, засчитываемого на дипломы (LoTW/бумажная QSL). Строки, по которым вы уже отправили запрос QSL, остаются здесь — запрос ещё не подтверждение.",
   "logbook.column.call": "Позывной",
   "logbook.column.country": "Страна",

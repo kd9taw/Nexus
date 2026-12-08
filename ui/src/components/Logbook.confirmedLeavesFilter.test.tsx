@@ -215,3 +215,51 @@ describe('a contact confirmed while the unconfirmed-only list is on says it left
     expect(toasts().map((x) => x.message)).not.toContain(leftSaid('K99ABC'))
   })
 })
+
+describe('Show all lands on the contact, or says why it cannot (#623)', () => {
+  it('FIX: a Show all the chip overtook before the contact was found does not move the keyboard later', async () => {
+    // The place of the contact in the whole log is held back, and the chip is turned on again before
+    // it comes: Show all is withdrawn. A later chip-off by hand must not jump to that old contact.
+    const answer = vi.mocked(api.askLog).getMockImplementation()!
+    let release = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    vi.mocked(api.askLog).mockImplementation(async (q: LogQuestion) => {
+      if (q.kind === 'locate') await held
+      return answer(q)
+    })
+    try {
+      await openUnconfirmed()
+      await chooseRowAction('K99ABC', 'QSL', t('logbook.row.qslRcvd.card'))
+      await waitFor(() => expect(toasts().map((x) => x.message)).toContain(leftSaid('K99ABC')))
+      const said = toasts().find((x) => x.message === leftSaid('K99ABC'))!
+      act(() => said.opts!.action!())
+      await waitFor(() => expect(chip().getAttribute('aria-pressed')).toBe('false'))
+      fireEvent.click(chip())
+      await waitFor(() => expect(callAt(0)).toBe('K98ABC'))
+      release()
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      const asked = vi.mocked(api.askLog).mock.calls.length
+      fireEvent.click(chip())
+      await waitFor(() => expect(callAt(0)).toBe('K299ABC'))
+      await new Promise((r) => setTimeout(r, 300))
+      const located = vi.mocked(api.askLog).mock.calls.slice(asked).filter(([q]) => q.kind === 'locate')
+      expect(located, 'no contact is looked for after the chip-off by hand').toHaveLength(0)
+      expect(document.activeElement).not.toBe(drawn(WHOLE_LOG_INDEX))
+    } finally {
+      vi.mocked(api.askLog).mockImplementation(answer)
+    }
+  })
+
+  it('FIX: Show all on a contact the search also hides says so', async () => {
+    await openUnconfirmed()
+    await chooseRowAction('K99ABC', 'QSL', t('logbook.row.qslRcvd.card'))
+    await waitFor(() => expect(toasts().map((x) => x.message)).toContain(leftSaid('K99ABC')))
+    const said = toasts().find((x) => x.message === leftSaid('K99ABC'))!
+    // The operator searches for something else before pressing Show all.
+    fireEvent.change(screen.getByPlaceholderText(t('logbook.search.placeholder')), { target: { value: 'K2' } })
+    await waitFor(() => expect(callAt(0)).toBe('K29ABC'))
+    act(() => said.opts!.action!())
+    await waitFor(() => expect(chip().getAttribute('aria-pressed')).toBe('false'))
+    await waitFor(() => expect(toasts().map((x) => x.message)).toContain(t('logbook.filter.unconfirmedOnly.hidden', { call: 'K99ABC' })))
+  })
+})

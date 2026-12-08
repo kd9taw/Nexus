@@ -1797,18 +1797,27 @@ export function Logbook({
       actionLabel: t('logbook.filter.unconfirmedOnly.showAll'),
       action: () => {
         setNeedsConfirmOnly(false)
-        setReveal(id)
+        setReveal({ id, call })
       },
     })
     return true
   }
-  const [reveal, setReveal] = useState<string | null>(null)
-  const revealAt = useLogAnswer(reveal !== null && !needsConfirmOnly ? { kind: 'locate', query, id: reveal } : null, logTick)
-  // Once the whole log is the list drawn, and the place was asked of the order it shows.
+  const [reveal, setReveal] = useState<{ id: string; call: string } | null>(null)
+  const revealAt = useLogAnswer(reveal !== null && !needsConfirmOnly ? { kind: 'locate', query, id: reveal.id } : null, logTick)
+  // Once the whole log is the list drawn, and the place was asked of the order it shows. The chip
+  // turned on again first withdraws the Show all, so a later chip-off by hand moves nothing. A contact
+  // the search or Filters also hide (an award-need filter hides a confirmed one) cannot be landed
+  // on: say so, rather than land nowhere without a word.
   useEffect(() => {
-    if (reveal === null || needsConfirmOnly || drawnList !== queryKey || !revealAt || revealAt.orderRev !== showingRev) return
+    if (reveal === null) return
+    if (needsConfirmOnly) {
+      setReveal(null)
+      return
+    }
+    if (drawnList !== queryKey || !revealAt || revealAt.orderRev !== showingRev) return
     setReveal(null)
     if (revealAt.index !== null) moveFocus(revealAt.index)
+    else pushToast(t('logbook.filter.unconfirmedOnly.hidden', { call: reveal.call }), 'info', 8000)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- moveFocus is a fresh closure each render
   }, [reveal, needsConfirmOnly, drawnList, queryKey, revealAt, showingRev])
   const gridStep = (key: string, index: number): number | null => {

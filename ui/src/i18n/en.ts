@@ -2004,6 +2004,7 @@ export const EN = {
   'logbook.filter.unconfirmedOnly.label': 'Unconfirmed only',
   'logbook.filter.unconfirmedOnly.left': '{{call}} is confirmed, so it left the unconfirmed list',
   'logbook.filter.unconfirmedOnly.showAll': 'Show all',
+  'logbook.filter.unconfirmedOnly.hidden': '{{call}} is hidden by the search or Filters',
   'logbook.filter.needsConfirmation.title':
     "Show only contacts without an award-eligible (LoTW/paper) confirmation. Rows you've already sent a QSL request for stay here — a request is not a confirmation.",
   'logbook.column.call': 'Call',

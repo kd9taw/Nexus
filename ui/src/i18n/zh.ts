@@ -1886,6 +1886,7 @@ export const ZH: PartialCatalog = {
   "logbook.filter.unconfirmedOnly.label": "仅未确认",
   "logbook.filter.unconfirmedOnly.left": "{{call}} 已确认，因此已移出未确认列表",
   "logbook.filter.unconfirmedOnly.showAll": "显示全部",
+  "logbook.filter.unconfirmedOnly.hidden": "{{call}} 被搜索或筛选条件隐藏",
   "logbook.filter.needsConfirmation.title": "仅显示尚未获得可计入奖项的（LoTW/纸质）确认的通联。你已发出 QSL 请求的行仍会显示在这里 —— 请求并不等于确认。",
   "logbook.column.call": "呼号",
   "logbook.column.country": "国家/地区",

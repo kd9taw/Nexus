@@ -3876,6 +3876,7 @@ export const ES: PartialCatalog = {
   "logbook.filter.unconfirmedOnly.label": "Solo sin confirmar",
   "logbook.filter.unconfirmedOnly.left": "{{call}} está confirmado, así que salió de la lista de sin confirmar",
   "logbook.filter.unconfirmedOnly.showAll": "Mostrar todos",
+  "logbook.filter.unconfirmedOnly.hidden": "{{call}} está oculto por la búsqueda o los filtros",
   "logbook.filter.needsConfirmation.title": "Muestra solo los contactos sin una confirmación válida para diplomas (LoTW/tarjeta). Las filas para las que ya pediste QSL siguen aquí — pedirla no es confirmarla.",
   "logbook.filters.title": "Filtra el log por campos: indicativo, banda, modo, fechas, lugar, estado QSL, necesidad de diploma. Cada campo que pongas debe coincidir.",
   "logbook.filters.label": "Filtros",

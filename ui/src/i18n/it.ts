@@ -1906,6 +1906,7 @@ export const IT: PartialCatalog = {
   "logbook.filter.unconfirmedOnly.label": "Solo non confermati",
   "logbook.filter.unconfirmedOnly.left": "{{call}} è confermato, quindi è uscito dall'elenco dei non confermati",
   "logbook.filter.unconfirmedOnly.showAll": "Mostra tutti",
+  "logbook.filter.unconfirmedOnly.hidden": "{{call}} è nascosto dalla ricerca o dai filtri",
   "logbook.filter.needsConfirmation.title": "Mostra solo i collegamenti senza una conferma valida per i diplomi (LoTW/cartacea). Le righe per cui hai già inviato una richiesta QSL restano qui: una richiesta non è una conferma.",
   "logbook.column.call": "Nominativo",
   "logbook.column.country": "Paese",

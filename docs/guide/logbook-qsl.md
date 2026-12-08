@@ -41,10 +41,13 @@ Each row is one QSO. The columns you'll use most:
   A contact's card shows, for a contact eQSL confirmed, whether eQSL marks the
   card Authenticity Guaranteed and the message its sender wrote to you.
 
-**Search** matches callsigns *and grids*. The **"needs confirmation"** chip
+**Search** matches callsigns *and grids*. The **Unconfirmed only** chip
 beside the search box filters to contacts without an award-eligible (LoTW/paper)
 confirmation — a QSL you've *requested* but not received still counts as
-unconfirmed and stays in that list.
+unconfirmed and stays in that list. A contact you confirm while the chip is on
+(a paper card marked received, from its QSL menu, the edit form or the contact
+card) leaves the list, and a note says so, with **Show all** to turn the chip off
+and take you to the contact in the whole log.
 
 **Columns**, beside it, chooses what the table shows. Tick a column to add it:
 your own grid and rig, the name, QTH, state, power and operator, and what the
@@ -224,7 +227,7 @@ API one at a time.
 When you send a card or request, record it on the contact with **Mark QSL sent**,
 choosing the method — **bureau**, **direct**, or **electronic**. The row then
 shows a quiet "QSL sent … via …" note. Marking a request sent does **not**
-confirm the contact — it stays in the "needs confirmation" list until the reply
+confirm the contact — it stays in the **Unconfirmed only** list until the reply
 comes back.
 
 Earlier versions of Nexus copied the sender's own "QSL sent, electronic" mark
