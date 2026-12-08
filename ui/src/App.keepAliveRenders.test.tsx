@@ -160,10 +160,24 @@ vi.mock('./components/AprsCockpit', async (o) => ({ ...(await o<object>()), Aprs
 vi.mock('./components/Js8Cockpit', async (o) => ({ ...(await o<object>()), Js8Cockpit: stub('js8') }))
 // CW and Phone are not kept alive; stubbed so the ENTER SENDS MESSAGE switch each is lent can be read.
 vi.mock('./components/CwCockpit', async (o) => ({ ...(await o<object>()), CwCockpit: stub('cw') }))
-vi.mock('./components/PhoneCockpit', async (o) => ({ ...(await o<object>()), PhoneCockpit: stub('phone') }))
+// Phone's stub also runs the real Tune note watcher (#441), as Phone does, with what App hands Phone.
+function phoneWithTuneNote() {
+  const count = stub('phone')
+  return (p: Props) => {
+    const note = useTuneNote(!!p.yaesuTuneNote, (p.snap as AppSnapshot).radio)
+    return (
+      <>
+        {count(p)}
+        <div data-tune-note={note ?? 'none'} />
+      </>
+    )
+  }
+}
+vi.mock('./components/PhoneCockpit', async (o) => ({ ...(await o<object>()), PhoneCockpit: phoneWithTuneNote() }))
 
 import App from './App'
 import { TxMetersCell } from './components/TxMeters'
+import { NO_POWER_MS, resetTuneNote, useTuneNote } from './features/yaesuTuneNote'
 
 vi.setConfig({ testTimeout: 20_000 })
 
@@ -199,6 +213,7 @@ afterEach(() => {
   cleanup()
   deliver = null
   latest = poll()
+  resetTuneNote()
 })
 
 /** Mount App on `view`, wait for settings and the first snapshot to reach every cockpit, settle. */
@@ -350,6 +365,64 @@ describe('a snapshot poll renders only what it changed', () => {
     // The held readings are the over's last.
     expect(row('PO').querySelector('.ph-txmeter-value')?.textContent).toBe('54 W')
     expect(row('ALC').querySelector('.ph-txmeter-value')?.textContent).not.toBe('—')
+  })
+
+  // #441's Tune note learns from every poll of a Tune (yaesuTuneNote `useTuneNote`), and so does Phone's
+  // "last over N W". Neither may sit out a poll where only the TX meters moved, and neither does: Phone is
+  // not one of the kept-alive cockpits, so it is not mounted at all while another screen shows (a Tune keyed
+  // there is not watched, which is the note's own rule: a Tune in Phone), and on screen it renders every poll.
+  describe('the Tune note on a USB-audio Yaesu (#441)', () => {
+    const yaesu = async () => {
+      const { getSettings } = await import('./api')
+      vi.mocked(getSettings).mockImplementation(
+        async () => ({ ...structuredClone(defaults), rigModel: 1035, rigConn: 'serial' }) as unknown as Settings,
+      )
+    }
+    afterEach(async () => {
+      const { getSettings } = await import('./api')
+      vi.mocked(getSettings).mockImplementation(async () => structuredClone(defaults) as unknown as Settings)
+    })
+    const tune = (poW: number | null) =>
+      poll((s) => {
+        s.radio.tuning = true
+        s.radio.txBusyReason = 'tune'
+        s.radio.txPoW = poW
+      })
+    /** Keyed for longer than the note's window, the radio reading `poW` on every poll after the keying one. */
+    const tuneFor = async (keyingPoW: number, poW: number) => {
+      await send(tune(keyingPoW))
+      const until = Date.now() + NO_POWER_MS + 600
+      while (Date.now() < until) {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 150))
+        })
+        await send(tune(poW))
+      }
+      await send(poll())
+    }
+    const note = () => document.querySelector('[data-tune-note]')?.getAttribute('data-tune-note')
+
+    it('on Phone, a Tune that reads no power brings the note (the watcher sees App\'s polls)', async () => {
+      await yaesu()
+      await mount('phone')
+      await waitFor(() => expect(last.phone.yaesuTuneNote).toBe(true))
+      await tuneFor(1, 1)
+      expect(note()).toBe('line')
+    })
+
+    it('a full-power Tune keyed on FT leaves no note in Phone: Phone is not mounted there', async () => {
+      await yaesu()
+      delete last.phone
+      renders.phone = 0
+      await mount('operate')
+      expect(document.querySelector('[data-stub="phone"]')).toBeNull()
+      // The keying poll reads the carrier building (under the note's 2 W), then full power.
+      await tuneFor(1, 50)
+      expect(renders.phone).toBe(0)
+      await go('Phone')
+      await waitFor(() => expect(last.phone?.yaesuTuneNote).toBe(true))
+      expect(note()).toBe('none')
+    })
   })
 
   it('on another screen every cockpit is hidden, and each follows its own data', async () => {
