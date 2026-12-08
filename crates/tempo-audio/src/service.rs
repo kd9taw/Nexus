@@ -37470,6 +37470,19 @@ mod tests {
         )
     }
 
+    /// The first `F` (set dial) strictly after the first `M` and before the first `T 1`: the
+    /// dial re-sent in the convention of the mode just written, which must land before the key.
+    fn dial_between_mode_and_key(log: &Arc<Mutex<Vec<String>>>) -> Option<String> {
+        let wire = log.lock().unwrap().clone();
+        let (Some(m), Some(key)) = mode_and_key_positions(log) else {
+            return None;
+        };
+        wire.get(m + 1..key)?
+            .iter()
+            .find(|l| l.starts_with("F "))
+            .cloned()
+    }
+
     /// #632, the keying half (operator ruling 2026-12-07: "knob moves send nothing; a Nexus key
     /// always sets the mode"). Phone on 40 m in LSB, the band changed AT THE RADIO onto the 60 m
     /// channel 5.3305 MHz, where phone is USB only. The knob move itself writes nothing, so the
@@ -37530,6 +37543,12 @@ mod tests {
             log.lock().unwrap()
         );
         assert!(m < key, "…before the key: {:?}", log.lock().unwrap());
+        assert_eq!(
+            dial_between_mode_and_key(&log).as_deref(),
+            Some("F 5330500"),
+            "…then the dial again in USB, still before the key: {:?}",
+            log.lock().unwrap()
+        );
         engine.lock().unwrap().set_ptt(false);
         run_loop_secs(&engine, &mut state, &mut rig, 26, 2);
 
@@ -37616,6 +37635,11 @@ mod tests {
             log.lock().unwrap()
         );
         assert!(m < key, "…before the key: {:?}", log.lock().unwrap());
+        assert!(
+            dial_between_mode_and_key(&log).is_some_and(|l| l.starts_with("F 101")),
+            "…then the 30 m dial again in DATA-U, still before the key: {:?}",
+            log.lock().unwrap()
+        );
     }
 
     /// #632, the keying half on the digital screens: their mode does not follow the band, so a
@@ -37701,6 +37725,12 @@ mod tests {
         assert!(
             m < key,
             "the owed mode goes before the key: {:?}",
+            log.lock().unwrap()
+        );
+        assert_eq!(
+            dial_between_mode_and_key(&log).as_deref(),
+            Some("F 14074000"),
+            "…then the dial again in that mode, still before the key: {:?}",
             log.lock().unwrap()
         );
     }
