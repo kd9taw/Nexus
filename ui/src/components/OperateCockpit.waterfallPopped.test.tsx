@@ -6,6 +6,9 @@
 //   · POPPED, THE HEAD CLOSES UP: the waterfall leaves the head as an unticked one does (features/widgets/ft/ftBoards
 //     `ftHeadWithout`), on a factory board and on a board of the operator's own, and a re-dock chip stands in the
 //     shell's row. Re-docked (the chip, or the pop-out window closed), the head has it back.
+//   · WHEREVER IT STANDS: closed and ticked back on in ⊞ Panels, it comes back in the canvas (the board of the
+//     operator's own puts a re-added panel there); popped from there, the board is drawn exactly as its untick would
+//     leave it, and re-docked it is back in its place.
 //   · NEVER WHILE TRANSMIT IS ARMED: with TX On, or on the air, the head stays as it is (the re-dock bar stands in the
 //     waterfall's cell, as before) until transmit is off; a re-dock then waits the same way.
 //   · NOTHING SAVED CHANGES: the board library and the window's panel record are written by none of it.
@@ -159,6 +162,20 @@ function Ft({ snap }: { snap: AppSnapshot }) {
 }
 
 const head = () => [...document.querySelectorAll<HTMLElement>('main.board-frame .board-head .board-widget')].map((w) => w.dataset.widget)
+const canvas = () => [...document.querySelectorAll<HTMLElement>('main.board-frame .board-canvas .board-widget')].map((w) => w.dataset.widget)
+/** The waterfall's tick in ⊞ Panels (the menu opened where it is not open already). */
+const tickWaterfall = async () => {
+  if (!screen.queryByRole('checkbox', { name: 'Waterfall' })) fireEvent.click(screen.getByRole('button', { name: /^⊞ panels/i }))
+  await act(async () => void fireEvent.click(screen.getByRole('checkbox', { name: 'Waterfall' })))
+}
+/** The canvas as drawn: its columns, then each cell's place and the widgets in it. */
+const cells = () => [
+  document.querySelector<HTMLElement>('main.board-frame .board-canvas')?.getAttribute('style'),
+  ...[...document.querySelectorAll<HTMLElement>('main.board-frame .board-canvas .board-cell')].map((c) => [
+    c.getAttribute('style'),
+    [...c.querySelectorAll<HTMLElement>('.board-widget')].map((w) => w.dataset.widget).join('+'),
+  ]),
+]
 const redockBar = () => document.querySelector('main.board-frame .wf-redock')
 const chip = () => screen.queryByRole('button', { name: t('operate.waterfall.redock.short') })
 const stops = () => screen.queryAllByRole('button', { name: /^stop tx$/i }).length
@@ -217,6 +234,55 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
     await act(async () => void fireEvent.click(chip()!))
     expect(head()).toEqual(['radioLine', 'waterfall'])
     expect(library(), 'the own board was written').toBe(lib0)
+  })
+
+  // The operator's path: the waterfall closed, then ticked back on in ⊞ Panels. On the board that first tick made, it
+  // is put back in the canvas (a cell of its own beside the decode windows), not in the head; popped out from there it
+  // must give its room back all the same, and nothing about the head is involved.
+  it('re-added in ⊞ Panels it stands in the canvas; popped from there its cell closes and the neighbours take the room; TX On holds it; re-docked it is back', async () => {
+    const r = render(<Ft snap={snapOf()} />)
+    await act(async () => {})
+    await tickWaterfall()
+    expect(head(), 'unticked: off the head').toEqual(['radioLine'])
+    const unticked = cells()
+    await tickWaterfall()
+    expect(head(), 're-added: not in the head').toEqual(['radioLine'])
+    expect(canvas(), 're-added: in the canvas').toContain('waterfall')
+    const added = cells()
+    const lib0 = library()
+    await popOut()
+    expect(canvas(), 'popped: the waterfall still holds its canvas cell').not.toContain('waterfall')
+    expect(redockBar(), 'popped: the re-dock card stands in the canvas').toBeNull()
+    expect(cells(), 'popped: the canvas is not drawn as the board without the waterfall').toEqual(unticked)
+    expect(chip()).not.toBeNull()
+    expect(stops()).toBe(1)
+    // TX On: a re-dock waits as the head's does; TX Off: the cell comes back exactly where it stood.
+    r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+    await act(async () => {})
+    await windowClosed()
+    expect(canvas(), 're-docked TX On: the canvas changed').not.toContain('waterfall')
+    r.rerender(<Ft snap={snapOf()} />)
+    await act(async () => {})
+    expect(cells(), 'transmit off: the waterfall is not back where it stood').toEqual(added)
+    expect(library(), 'the own board was written').toBe(lib0)
+  })
+
+  it('re-added in the canvas and popped with TX On, nothing moves until transmit is off', async () => {
+    const r = render(<Ft snap={snapOf()} />)
+    await act(async () => {})
+    await tickWaterfall()
+    const unticked = cells()
+    await tickWaterfall()
+    const added = cells()
+    r.rerender(<Ft snap={snapOf({ txEnabled: true })} />)
+    await act(async () => {})
+    await popOut()
+    expect(cells(), 'TX On: the canvas changed').toEqual(added)
+    expect(redockBar(), 'TX On: the re-dock card holds the cell').not.toBeNull()
+    expect(stops()).toBe(1)
+    r.rerender(<Ft snap={snapOf()} />)
+    await act(async () => {})
+    expect(cells(), 'transmit off: the cell closes').toEqual(unticked)
   })
 
   for (const [what, armed] of [
