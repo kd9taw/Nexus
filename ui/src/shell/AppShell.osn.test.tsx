@@ -54,9 +54,10 @@ const WELCOME = 'nexus.shell.welcomeSeen'
 const OSN = 'nexus.shell.osnSeen'
 
 const join = vi.fn()
+const quiet = vi.fn()
 let held = false
 const shell = () => (
-  <AppShell tx={{} as never} welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held } }}>
+  <AppShell tx={{} as never} onLaunchQuiet={quiet} welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held } }}>
     <div />
   </AppShell>
 )
@@ -83,6 +84,7 @@ beforeEach(() => {
   remote = false
   held = false
   join.mockClear()
+  quiet.mockClear()
 })
 afterEach(cleanup)
 
@@ -247,6 +249,43 @@ describe('on its own, for an install that already closed the welcome in a 1.26 b
     localStorage.setItem(WELCOME, '1')
     render(shell())
     expect(alone()).toBeNull()
+  })
+})
+
+describe('the launch is quiet only once no welcome or step is up, or still to come (App holds its pop-up lines till then)', () => {
+  const last = () => quiet.mock.calls[quiet.mock.calls.length - 1]?.[0]
+  it('the step on its own: not quiet while it is still to come or open, quiet once it is answered', () => {
+    betaUser()
+    render(shell())
+    expect(alone()).not.toBeNull()
+    expect(quiet).not.toHaveBeenCalledWith(true)
+    press(EN['osn.step.continue'])
+    expect(alone()).toBeNull()
+    expect(last()).toBe(true)
+  })
+
+  it('the welcome: not quiet until it closes', () => {
+    upgrader()
+    render(shell())
+    press(EN['osn.step.continue'])
+    expect(quiet).not.toHaveBeenCalledWith(true)
+    press(EN['frame.welcome.start'])
+    expect(last()).toBe(true)
+  })
+
+  it('nothing due: quiet once the welcome is decided', () => {
+    betaUser()
+    markOsnSeen()
+    render(shell())
+    expect(last()).toBe(true)
+  })
+
+  it('a step put off by a running contest: quiet at once, the step waits for the next launch', () => {
+    betaUser()
+    chrome = { ...QUIET, mode: 'fieldDay' }
+    render(shell())
+    expect(alone()).toBeNull()
+    expect(last()).toBe(true)
   })
 })
 
