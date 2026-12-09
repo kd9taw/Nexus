@@ -1014,21 +1014,23 @@
   margin-top: var(--space-3);
   font-size: var(--fs-body);
 }
-/* The Open Spotting Network step (OsnStep.tsx): plain paragraphs, and its one box near the top, drawn as
-   large as the words beside it so unticking it is as easy as the Continue in the foot. */
+/* The Open Spotting Network step (OsnStep.tsx): plain paragraphs, and its one box in the foot beside
+   Continue (in view at every scroll position), drawn as large as the words beside it so ticking or
+   unticking it is as easy as the Continue. */
 .shell-osn p {
   margin: var(--space-2) 0 0;
   font-size: var(--fs-body);
   color: var(--text);
 }
-/* The box and its words, as wide as they are and no wider. */
+/* The box and its words, as wide as they are and no wider, at the foot row's start; Continue keeps the
+   row's end. Long words wrap inside the box rather than push Continue out. */
 .shell-osn-join {
   display: flex;
-  width: fit-content;
-  max-width: 70%;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-3);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);

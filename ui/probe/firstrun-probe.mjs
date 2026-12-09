@@ -218,8 +218,8 @@ const OSN_STEP = (control) => `(async () => { ${HELPERS}
   if (!step) return null
   if (${control}) plant([...step.querySelectorAll('p')].pop())
   const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-  const box = step.querySelector('.shell-osn-join input')
-  const label = step.querySelector('.shell-osn-join')
+  const box = d.querySelector('.shell-osn-join input')
+  const label = d.querySelector('.shell-osn-join')
   const go = d.querySelector('.shell-welcome-foot .wizard-go')
   const more = step.querySelector('.osn-consent a')
   const onScreen = (el) => {
@@ -230,8 +230,17 @@ const OSN_STEP = (control) => `(async () => { ${HELPERS}
   }
   const focus = document.activeElement === box
   const max = d.scrollHeight - d.clientHeight
+  // Continue AND the box on screen at the top, the middle and the end of the scroll: the box is never
+  // below the fold while Continue is in view. The box WHOLE: its top, middle and bottom each its own, so a
+  // box half under the foot is not on screen.
+  const whole = (el) => {
+    const q = el.getBoundingClientRect()
+    if (!onScreen(el)) return false
+    return [q.top + 2, q.bottom - 2].every((y) => { const t = document.elementFromPoint(q.left + q.width / 2, y); return t != null && (t === el || el.contains(t)) })
+  }
   const footAt = []
-  for (const f of [0, 0.5, 1]) { d.scrollTop = Math.round(f * max); await frame(); footAt.push(go ? onScreen(go) : false) }
+  const boxAt = []
+  for (const f of [0, 0.5, 1]) { d.scrollTop = Math.round(f * max); await frame(); footAt.push(go ? onScreen(go) : false); boxAt.push(label ? whole(label) : false) }
   d.scrollTop = 0; await frame()
   const r = d.getBoundingClientRect()
   return {
@@ -245,6 +254,7 @@ const OSN_STEP = (control) => `(async () => { ${HELPERS}
     ticked: box?.checked ?? null,
     go: go?.textContent.trim() ?? null,
     footAt,
+    boxAt,
     holes: /\{\{|\}\}/.test(d.textContent),
     presses: [[label?.textContent.trim(), reach(box), Math.round(label?.getBoundingClientRect().height ?? 0)], [go?.textContent.trim(), reach(go), Math.round(go?.getBoundingClientRect().height ?? 0)], [more?.textContent.trim(), reach(more), Math.round(more?.getBoundingClientRect().height ?? 0), 'inline']],
     dialog: Math.max(wider(d) ?? 0, ...[...d.querySelectorAll('*:not(.sr-only)')].map((e) => (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible' ? e.scrollWidth - e.clientWidth : 0))),
@@ -347,6 +357,7 @@ function osnFaults(m, { alone }) {
   if (m.ticked !== false) f.push('the step\'s box is not unticked as it opens')
   if (m.holes) f.push('a sentence of the step has an unfilled {{word}}')
   m.footAt.forEach((on, i) => { if (!on) f.push(`the step\'s Continue is not on screen at the ${['top', 'middle', 'end'][i]} of the scroll`) })
+  m.boxAt.forEach((on, i) => { if (!on) f.push(`the step\'s box is not on screen at the ${['top', 'middle', 'end'][i]} of the scroll`) })
   for (const [name, on, h, inline] of m.presses) {
     if (!on) f.push(`"${name}" cannot be reached`)
     if (h < 24 && inline !== 'inline') f.push(`"${name}" is ${h} px tall`)

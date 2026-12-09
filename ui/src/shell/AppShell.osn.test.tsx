@@ -149,6 +149,15 @@ describe('inside the welcome, for an operator updating from 1.25', () => {
     expect(readOsnSeen()).toBe(true)
   })
 
+  it('its box stands in the foot beside Continue, so it is in view wherever the page is scrolled', () => {
+    upgrader()
+    render(shell())
+    const row = box().closest('.shell-welcome-foot-row') as HTMLElement
+    expect(row, 'the box is not in the foot').toBeTruthy()
+    expect(within(row).getByRole('button', { name: EN['osn.step.continue'] })).toBeTruthy()
+    expect((within(row).getByRole('checkbox', { name: EN['osn.step.join'] }) as HTMLInputElement).checked).toBe(false)
+  })
+
   it('the keyboard starts on the box, so Enter pressed without reading turns nothing on', () => {
     upgrader()
     render(shell())
@@ -185,6 +194,14 @@ describe('on its own, for an install that already closed the welcome in a 1.26 b
     relaunch()
     expect(alone()).toBeNull()
     expect(welcome()).toBeNull()
+  })
+
+  it('its box stands in the foot beside Continue here too', () => {
+    betaUser()
+    render(shell())
+    const row = box().closest('.shell-welcome-foot-row') as HTMLElement
+    expect(row, 'the box is not in the foot').toBeTruthy()
+    expect(within(row).getByRole('button', { name: EN['osn.step.continue'] })).toBeTruthy()
   })
 
   it('left unticked or closed, both stay off, and it does not come back', () => {
@@ -322,13 +339,17 @@ describe('the page: the value first, then what taking part sends, then the box',
     upgrader()
     render(shell())
     const page = (welcome() as HTMLElement).querySelector('.shell-osn') as HTMLElement
-    const words = [EN['osn.step.what'], EN['osn.step.scores'], EN['osn.consent.heading'], ...POINTS, EN['osn.step.join']]
+    const words = [EN['osn.step.what'], EN['osn.step.scores'], EN['osn.consent.heading'], ...POINTS]
     const text = page.textContent ?? ''
     const at = words.map((w) => text.indexOf(w))
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
     expect(text).toBe(EN['osn.step.title'] + words.join(''))
     expect([...page.querySelectorAll('.osn-consent li')].map((li) => li.textContent)).toEqual(POINTS)
+    // The box comes after the page (in the foot, beside Continue), with its own words.
+    const label = box().closest('label') as HTMLElement
+    expect(label.textContent).toBe(EN['osn.step.join'])
+    expect(page.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('names the internet address and the way to have records removed, the network\'s own words', () => {

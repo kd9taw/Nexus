@@ -30,7 +30,7 @@ import { useFocusReturn } from '../focusReturn'
 import { t } from '../i18n'
 import type { View } from '../features/registry'
 import { MOVED_GROUPS, MOVED_ROWS, groupOfScreen, groupsInOrder } from './whatMovedRows'
-import { OsnStepPage } from './OsnStep'
+import { OsnJoinBox, OsnStepPage } from './OsnStep'
 
 /** One thing that changed on this computer: its lines, and the buttons that answer it. */
 export interface WelcomeChange {
@@ -143,11 +143,11 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
       {osnPage ? (
         <>
           <div className="shell-welcome-body" ref={body}>
-            <OsnStepPage join={join} onJoin={setJoin} titled={osn !== 'only'} />
+            <OsnStepPage titled={osn !== 'only'} />
           </div>
           <div className="shell-welcome-foot">
             <div className="shell-welcome-foot-row">
-              <span className="shell-welcome-links" />
+              <OsnJoinBox join={join} onJoin={setJoin} />
               <button type="button" className="wizard-go" onClick={continueOsn}>
                 {t('osn.step.continue')}
               </button>
