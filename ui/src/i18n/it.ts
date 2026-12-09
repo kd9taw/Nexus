@@ -3152,6 +3152,7 @@ export const IT: PartialCatalog = {
   "scope.paused.badge": "⏸ in pausa · rotellina per tornare indietro",
   "rfScope.title": "Scope RF",
   "scope.rf.none": "Nessun dato dello scope dalla radio",
+  "scope.rf.offAtRadio": "Lo scope della radio è spento: accendilo sulla radio",
   "scope.view.aria": "Cosa mostra lo scope",
   "scope.view.rf.label": "RF",
   "scope.view.rf.title": "Lo scope della radio: la banda attorno alla tua frequenza di dial. Una volta scelta, se il suo scope smette di arrivare, questa vista mostra «Nessun dato dello scope dalla radio» invece di passare all’audio",

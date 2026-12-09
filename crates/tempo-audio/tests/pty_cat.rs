@@ -190,6 +190,7 @@ impl FakeIcom {
                                 d.extend_from_slice(&bcd5(DIAL_HZ));
                                 frame(0x25, &d)
                             }
+                            (0x27, [0x10]) => frame(0x27, &[0x10, 0x01]), // scope is ON
                             (0x27, [0x10..=0x12, ..]) => frame(0xFB, &[]),
                             _ => frame(0xFA, &[]),
                         };

@@ -97,10 +97,16 @@ pub struct ScopeSweep {
     pub hi_hz: f64,
 }
 
-/// The CI-V frames that enable/disable the scope waveform stream to the controller:
-/// `27 10` turns the scope itself on (harmless if already on), `27 11` switches the
-/// waveform-data output to the CI-V port. Sent on every enable transition — both are
-/// idempotent on the radio.
+/// The CI-V frames that enable/disable the scope waveform stream to the controller: `27 11`
+/// switches the waveform-data output to the CI-V port, nothing else.
+///
+/// ⛔ NEVER `27 10` (the scope ITSELF, on or off), in either direction (#644). The scope is a
+/// screen on the radio's front panel, and the operator picks it there. The enable used to send
+/// `27 10 01` ahead of the output, on every enable — and the enable comes after every over (the
+/// stream pauses while keyed) and every time the RF scope pane comes back — so an IC-7300 put
+/// its scope screen back over whatever the operator had chosen after every transmission. The
+/// engine READS `27 10` instead ([`scope_status_read`]) and, told the scope is off, sends this
+/// nothing at all.
 ///
 /// Per the official IC-9700 CI-V reference (A7508-3EX-1): `27 10`/`27 11` take a bare
 /// on/off byte on every model (no Main/Sub prefix); on dual-receiver rigs (IC-9700,
@@ -114,17 +120,24 @@ pub struct ScopeSweep {
 pub fn scope_stream_frames(radio: u8, on: bool) -> Vec<Frame> {
     let b = u8::from(on);
     if on {
-        let mut frames = Vec::with_capacity(3);
+        let mut frames = Vec::with_capacity(2);
         if scope_is_dual(radio) {
             frames.push(Frame::command(radio, 0x27, &[0x12, 0x00])); // target = Main scope
         }
-        frames.push(Frame::command(radio, 0x27, &[0x10, 0x01]));
         frames.push(Frame::command(radio, 0x27, &[0x11, b]));
         frames
     } else {
-        // Leave the scope display itself as the operator had it; just stop the stream.
         vec![Frame::command(radio, 0x27, &[0x11, b])]
     }
+}
+
+/// The read of the radio's scope ON/OFF status, `27 10` with no data. The radio answers
+/// `27 10 <status>`, `00` = OFF and `01` = ON, a bare byte with no Main/Sub selector (IC-7300
+/// Full Manual §19, command 27; the IC-9700 CI-V guide's `27 10` likewise takes a bare on/off
+/// byte). Hamlib reads it the same way: `icom_get_func` for `RIG_FUNC_SCOPE` sends `27 10` and
+/// takes the status from the third byte of a three-byte reply.
+pub fn scope_status_read(radio: u8) -> Frame {
+    Frame::command(radio, 0x27, &[0x10])
 }
 
 /// True for dual-receiver Icoms (two scopes: Main + Sub) — IC-7610 (0x98), IC-9700 (0xA2) and
@@ -666,11 +679,12 @@ mod tests {
 
     #[test]
     fn enable_disable_frames() {
-        // Single-receiver rig (IC-7300, 0x94): no 27 12 — it doesn't have that command.
+        // Single-receiver rig (IC-7300, 0x94): no 27 12 — it doesn't have that command. And no
+        // 27 10: the scope screen is the operator's (#644).
         let on = scope_stream_frames(0x94, true);
-        assert_eq!(on.len(), 2);
-        assert_eq!(on[0].data, vec![0x10, 0x01]); // scope on
-        assert_eq!(on[1].data, vec![0x11, 0x01]); // waveform output on
+        assert_eq!(on.len(), 1);
+        assert_eq!(on[0].data, vec![0x11, 0x01]); // waveform output on
+        assert_eq!(scope_status_read(0x94).data, vec![0x10]); // the status READ, no data
         let off = scope_stream_frames(0x94, false);
         assert_eq!(off.len(), 1);
         assert_eq!(off[0].data, vec![0x11, 0x00]); // stream off, display untouched
@@ -682,10 +696,9 @@ mod tests {
         // so the enable pins Main — the assembler renders Main and drops Sub sweeps.
         for addr in [0xA2u8, 0x98] {
             let on = scope_stream_frames(addr, true);
-            assert_eq!(on.len(), 3, "addr {addr:#04x}");
+            assert_eq!(on.len(), 2, "addr {addr:#04x}");
             assert_eq!(on[0].data, vec![0x12, 0x00]); // target = Main scope
-            assert_eq!(on[1].data, vec![0x10, 0x01]);
-            assert_eq!(on[2].data, vec![0x11, 0x01]);
+            assert_eq!(on[1].data, vec![0x11, 0x01]);
             // Disable is unchanged — one frame, display untouched.
             assert_eq!(scope_stream_frames(addr, false).len(), 1);
         }
@@ -884,11 +897,11 @@ mod tests {
     #[test]
     fn the_7760_pins_its_main_scope_and_the_7300mk2_has_one() {
         let on = scope_stream_frames(0xB2, true);
-        assert_eq!(on.len(), 3);
+        assert_eq!(on.len(), 2);
         assert_eq!(on[0].data, vec![0x12, 0x00]);
         assert!(scope_is_dual(0xB2));
         let mk2 = scope_stream_frames(0xB6, true);
-        assert_eq!(mk2.len(), 2);
+        assert_eq!(mk2.len(), 1);
         assert!(!scope_is_dual(0xB6));
     }
 }

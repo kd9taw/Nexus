@@ -7301,6 +7301,7 @@ export const ES: PartialCatalog = {
   "scope.paused.badge": "⏸ en pausa · rueda para rebobinar",
   "rfScope.title": "Scope RF",
   "scope.rf.none": "Sin datos de scope del equipo",
+  "scope.rf.offAtRadio": "El scope del equipo está apagado: enciéndalo en el equipo",
   "scope.view.aria": "Lo que muestra el scope",
   "scope.view.rf.label": "RF",
   "scope.view.rf.title": "El scope de la propia radio: la banda alrededor de tu frecuencia. Una vez elegida, si su scope deja de llegar, esta vista muestra «Sin datos de scope del equipo» en lugar de pasar al audio",
