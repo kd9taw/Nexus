@@ -31,9 +31,10 @@
 //      nine languages at the floor, and over Simple): inside the window, one dialog, the keyboard on its box,
 //      the box UNTICKED as it opens (opt-in) and reachable with its words at least 24 px tall, its link to
 //      the network's account of your data reachable (a link inside a sentence, so no height floor),
-//      Continue on screen at the top, the middle and the end of the scroll, nothing sideways. Ticked, its
-//      Continue saves both settings on with the consent (and nothing is saved before it); then the welcome
-//      goes on as it was. Its control: an
+//      Continue AND the whole box (it stands in the foot beside Continue) on screen at the top, the middle
+//      and the end of the scroll, nothing sideways. Ticked, its Continue saves both settings on with the
+//      consent (and nothing is saved before it); then the welcome goes on as it was, OPENED AT ITS TOP
+//      though the step was read to its end (the dialog is one scroller for both pages). Its control: an
 //      unbreakable line planted in its last paragraph must be seen.
 //   (No check here holds anything about Stop TX under these dialogs: a dialog covers what is under it, Stop TX
 //      included, and nothing is drawn through it — the operator's ruling.)
@@ -185,6 +186,8 @@ const WELCOME = (control) => `(async () => { ${HELPERS}
     return t != null && (t === el || el.contains(t))
   }
   const focus = document.activeElement === go
+  // Where it opened: at its top, whatever the page before it (the step) was scrolled to.
+  const top = Math.round(d.scrollTop)
   const max = d.scrollHeight - d.clientHeight
   // The foot stays: Start operating on screen at the top, the middle and the end of the scroll.
   const footAt = []
@@ -196,6 +199,7 @@ const WELCOME = (control) => `(async () => { ${HELPERS}
     box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
     dialogs: document.querySelectorAll('.ui-dialog').length,
     focus,
+    top,
     start: go?.textContent.trim() ?? null,
     scrolls: max > 1,
     footAt,
@@ -263,6 +267,8 @@ const OSN_STEP = (control) => `(async () => { ${HELPERS}
 })()`
 // Its box, ticked as the operator ticks it (it opens unticked).
 const OSN_TICK = `(() => { const b = document.querySelector('.ui-dialog.shell-welcome .shell-osn-join input'); if (!b) return false; if (!b.checked) b.click(); return b.checked })()`
+// The step read to its end, as an operator reading it scrolls (its Continue comes after).
+const OSN_READ = `(() => { const d = document.querySelector('.ui-dialog.shell-welcome'); if (!d?.querySelector('.shell-osn')) return null; d.scrollTop = d.scrollHeight; return Math.round(d.scrollTop) })()`
 // Its Continue, as the operator presses it (the box left as it is).
 const OSN_CONTINUE = `(() => { const d = document.querySelector('.ui-dialog.shell-welcome'); if (!d?.querySelector('.shell-osn')) return false; d.querySelector('.shell-welcome-foot .wizard-go').click(); return true })()`
 
@@ -335,6 +341,7 @@ function welcomeFaults(m, { changed = true } = {}) {
   if (!m.inside) f.push(`the welcome is not inside the window (${m.box})`)
   if (m.dialogs !== 1) f.push(`${m.dialogs} dialogs open, not the welcome alone`)
   if (!m.focus) f.push('the keyboard is not on Start operating')
+  if (m.top > 0) f.push(`the welcome opened ${m.top} px down its scroll, not at its top`)
   if (changed && m.changed.length !== 1) f.push(`the UI scale lines read ${JSON.stringify(m.changed)}`)
   if (m.groups.length !== WELCOME_GROUPS) f.push(`${m.groups.length} groups, not ${WELCOME_GROUPS}`)
   if (m.rows < 20) f.push(`${m.rows} rows in the table`)
@@ -571,12 +578,15 @@ async function localeRun(size, locale, { simple = false, hash = '#operate', cont
     await sleep(800)
     // The step leads the welcome here (never answered): measured, then past it, as the operator goes.
     const osn = await evaluate(OSN_STEP(false))
+    let read = null
     if (osn) {
+      read = await evaluate(OSN_READ)
+      await sleep(200)
       await evaluate(OSN_CONTINUE)
       await sleep(400)
     }
     const welcome = await evaluate(WELCOME(control))
-    return welcome ? { ...welcome, osn } : { error: 'the welcome screen never opened' }
+    return welcome ? { ...welcome, osn, read } : { error: 'the welcome screen never opened' }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }

@@ -24,7 +24,7 @@
 //   · IT COVERS WHAT IS UNDER IT, Stop TX included: nothing is drawn through the dialog. Esc or Start
 //     operating closes it, and Stop TX is there again.
 //   · ONE SCROLLER, the dialog's own; the foot stays in view at its end.
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Dialog } from '../components/ui/Dialog'
 import { useFocusReturn } from '../focusReturn'
 import { t } from '../i18n'
@@ -93,7 +93,16 @@ function useFootHeight(): (body: HTMLDivElement | null) => void {
 }
 
 export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme, onChooseLayout, onOpenGuide, onOpenWalk, onOpenReport, osn = null, onOsnAnswer }: Props) {
-  const body = useFootHeight()
+  const footHeight = useFootHeight()
+  // The dialog's box, its one scroller.
+  const scroller = useRef<HTMLElement | null>(null)
+  const body = useCallback(
+    (el: HTMLDivElement | null) => {
+      scroller.current = el?.closest<HTMLElement>('.ui-dialog') ?? null
+      footHeight(el)
+    },
+    [footHeight],
+  )
   // The step's page and its box, both back to the start each time the dialog opens.
   const [wasOpen, setWasOpen] = useState(open)
   const [pastOsn, setPastOsn] = useState(false)
@@ -106,6 +115,11 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
     }
   }
   const osnPage = osn != null && !pastOsn
+  // Past the step, the rest of the welcome opens at its top: the box is one scroller for both pages and
+  // would otherwise keep the place the step was read to. Before paint, so the operator never sees it.
+  useLayoutEffect(() => {
+    if (pastOsn && scroller.current) scroller.current.scrollTop = 0
+  }, [pastOsn])
   // THE KEYBOARD STARTS ON START OPERATING, and the screen opens at its top: the focus scrolls nothing
   // (the button is in the foot, which is in view at every scroll position). Taken as the button is
   // drawn, which is before the dialog looks for its first control; the callback never changes, so it
