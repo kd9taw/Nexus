@@ -160,6 +160,21 @@ describe('inside the welcome, for an operator updating from 1.25', () => {
     expect(join).not.toHaveBeenCalled()
   })
 
+  it('a ticked box is not a yes: Escape still turns nothing on, and the rest of the welcome follows', () => {
+    // Only the box AND Continue join. Escape is "no" whatever the box says, so an operator who
+    // ticked, thought again and pressed Escape has sent nothing.
+    upgrader()
+    render(shell())
+    fireEvent.click(box())
+    expect(box().checked).toBe(true)
+    fireEvent.keyDown(welcome() as HTMLElement, { key: 'Escape' })
+    expect(join).not.toHaveBeenCalled()
+    expect(readOsnSeen()).toBe(true)
+    expect(screen.getByRole('heading', { name: EN['frame.welcome.moved.title'] })).toBeTruthy()
+    press(EN['frame.welcome.start'])
+    expect(join).not.toHaveBeenCalled()
+  })
+
   it('its box stands in the foot beside Continue, so it is in view wherever the page is scrolled', () => {
     upgrader()
     render(shell())
@@ -205,6 +220,19 @@ describe('on its own, for an install that already closed the welcome in a 1.26 b
     relaunch()
     expect(alone()).toBeNull()
     expect(welcome()).toBeNull()
+  })
+
+  it('a ticked box is not a yes here either: Escape turns nothing on, and the step does not come back', () => {
+    betaUser()
+    render(shell())
+    fireEvent.click(box())
+    expect(box().checked).toBe(true)
+    fireEvent.keyDown(alone() as HTMLElement, { key: 'Escape' })
+    expect(join).not.toHaveBeenCalled()
+    expect(alone()).toBeNull()
+    relaunch()
+    expect(alone()).toBeNull()
+    expect(join).not.toHaveBeenCalled()
   })
 
   it('its box stands in the foot beside Continue here too', () => {
