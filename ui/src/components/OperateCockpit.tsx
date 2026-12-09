@@ -1820,19 +1820,28 @@ export function OperateCockpit({
     return !sameHead(factoryWithTick(id, tickOn), board)
   }
   // #604 — A POPPED-OUT WATERFALL GIVES ITS ROOM BACK (the operator's ruling: free the space, never while
-  // transmitting). Out in its own window, the waterfall leaves the head on screen as an unticked one does
-  // (`ftHeadWithout`), so the decode windows and the roster take its height, as 1.25.1's cockpit did; re-docked, it is
-  // back. It is the one change of the head's height outside edit mode on this screen, which that ruling allows for this
+  // transmitting). Out in its own window, the waterfall leaves the board on screen as an unticked one does, WHEREVER it
+  // stands: on a factory board it is in the head (`ftHeadWithout`); on a board of the operator's own it may be in the
+  // head or in the canvas (ticked back on in ⊞ Panels, `addWidget` puts it in the canvas), and it is drawn without it
+  // exactly as its untick would leave that board (`removeWidget`, never saved), so the decode windows and the roster
+  // take its room, as 1.25.1's cockpit did; re-docked, it is back where it stood. It is the one change of the head's height outside edit mode on this screen, which that ruling allows for this
   // case only (BoardCanvas's header names it), so it waits while transmit is armed (TX On, or anything on the air):
   // the head stays as it stands, the re-dock bar holding the waterfall's cell, until transmit is off, and Stop TX never
-  // moves under an over or between two. In edit mode the head is the board's as saved. Only what is drawn changes:
-  // the board, and what the head checks above compare, are the board's own, and nothing is written.
+  // moves under an over or between two. In edit mode the head is the board's as saved (once transmit is off: entered
+  // while it is armed, the hold above wins, and edits wait for TX Off anyway). Only what is drawn changes: the board,
+  // and what the head checks above compare, are the board's own, and nothing is written. So while the board drawn is
+  // not the board saved its canvas takes no live drag (`drawnNotSaved`): an edge dragged there would size panels
+  // against a board the operator cannot see.
   const boardEditing = useBoardEdit('ft') != null
   const headClosedNow = wfState === 'popped' && !boardEditing
   const headClosedDrawn = useRef(headClosedNow)
   if (!isOnAir(snap.radio) && !snap.radio.txEnabled) headClosedDrawn.current = headClosedNow
   const headClosed = headClosedDrawn.current
-  const drawnBoard = useMemo(() => (headClosed ? ftHeadWithout(board, 'waterfall') : board), [board, headClosed])
+  const drawnBoard = useMemo(() => {
+    if (!headClosed) return board
+    const unticked = ownBoard ? removeWidget(board, 'waterfall', boardEditContext('ft')) : null
+    return unticked?.ok ? unticked.board : ftHeadWithout(board, 'waterfall')
+  }, [board, headClosed, ownBoard])
 
   // THE QSO STRIP, one element for both of the screen's forms: the same props, the same handlers. What differs
   // is the host's: where Log QSO is drawn (the strip in the cockpit, the dock in the frame), the meters cell,
@@ -1940,6 +1949,7 @@ export function OperateCockpit({
         <BoardFrame
           frame="ft"
           board={drawnBoard}
+          drawnNotSaved={drawnBoard !== board}
           factory={ownBoard == null}
           catalog={WIDGET_CATALOG}
           highlight={classicHighlight ? 'classic' : undefined}
