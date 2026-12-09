@@ -542,6 +542,21 @@ to point, the distance, how many stations take part and how long ago it opened. 
 The Openings box is on the **Propagation** board, and a tab away on **DX chase**, **Contest**,
 **Band watch** and **6m/VHF**.
 
+Your own contacts are not all it reads. With **Near-region opening watch** on in
+[Settings ▸ Services](settings-reference.md#services) (it starts on), Nexus also takes PSK
+Reporter's reports with a station within 800 km (497 mi) of your grid on 40 m, 20 m, 17 m, 15 m,
+12 m, 10 m, 6 m, 4 m and 2 m, so a band can read open around you before you have worked anyone.
+The band advice and **Heard near you** read the same reports. Nexus asks PSK Reporter only for
+the grid squares near you, never a band's whole worldwide stream, so it is sent only the reports
+it uses. When the connection to PSK Reporter drops, Nexus waits a few seconds before trying
+again, and longer each time up to two minutes, at a random point in each wait, so that every copy
+of Nexus does not come back in the same second.
+
+The boxes built from PSK Reporter's reports (Band Advisor, Bands for you, Openings, Getting Out,
+Sporadic-E and Heard near you) carry the credit line the feed asks for under the box, and so
+does the list that Settings' **Licenses** button opens: "Data from PSK Reporter by Philip Gladstone. Live spots from
+mqtt.pskreporter.info by Tom Fanning M0LTE."
+
 ### Chase what's workable now
 
 The **Chase** and **Chase Feed** panes fuse the [Needed board](needed-dx.md) with
