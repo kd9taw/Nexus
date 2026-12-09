@@ -1,6 +1,8 @@
 //! Repeater configuration inside the caller's original CAT permission.
 //! rigctld r/o/c report shift, offset Hz and tone tenths of Hz respectively.
 //! https://hamlib.sourceforge.net/snapshots/man1/rigctld.1.html
+//! An FTX-1 on 2 m or 70 cm is the exception (#642): the bundled Hamlib gets `O`/`o` wrong in
+//! its offset menus, so its offset is written and read in that menu directly, as the desktop does.
 use super::*;
 
 /// Native repeater choices at the existing formatter's wire precision.
@@ -46,10 +48,34 @@ impl RepeaterConfig {
 }
 
 impl Rig {
+    /// The FTX-1 offset menu for `dial_hz` when this rig is an FTX-1 on 2 m or 70 cm (#642).
+    fn remote_ftx1_offset_menu(&self, dial_hz: u64) -> Option<&'static str> {
+        (self.hamlib_model == crate::rigmodels::FTX1)
+            .then(|| super::super::ftx1_rptr_offset_menu(dial_hz))
+            .flatten()
+    }
+
+    /// The line that writes `offset_hz` on this rig at `dial_hz`, and the offset the read-back
+    /// must then show: `O <hz>` and the offset itself, or on an FTX-1 on 2 m / 70 cm the desktop's
+    /// own menu write and the 50 kHz step it holds. An offset that menu cannot hold is refused.
+    fn remote_offset_write(&self, dial_hz: u64, offset_hz: i64) -> Result<(String, i64), Reason> {
+        if self.remote_ftx1_offset_menu(dial_hz).is_none() {
+            return Ok((super::super::rptr_offset_line(offset_hz), offset_hz));
+        }
+        let raw = super::super::ftx1_rptr_offset_menu_write(dial_hz, offset_hz)
+            .flatten()
+            .ok_or(Reason::InvalidAction)?;
+        let held =
+            super::super::ftx1_rptr_offset_menu_hz(&raw, dial_hz).ok_or(Reason::InvalidAction)?;
+        Ok((format!("W {raw} 0\n"), held))
+    }
+
     pub(super) fn remote_read_repeater(
         &mut self,
+        dial_hz: u64,
         permission: &WritePermission,
     ) -> Result<RepeaterConfig, Reason> {
+        let menu = self.remote_ftx1_offset_menu(dial_hz);
         let mut query = |line: &str| {
             permission.check(Instant::now())?;
             let reply = self.command(line).map_err(|_| Reason::ReadingUnavailable)?;
@@ -70,11 +96,17 @@ impl Rig {
             Some("None") => "simplex",
             _ => return Err(Reason::ReadingUnavailable),
         };
-        let offset_hz = query("o\n")?
-            .lines()
-            .find_map(|s| s.trim().parse::<i64>().ok())
-            .filter(|v| *v >= 0)
-            .ok_or(Reason::ReadingUnavailable)?;
+        let offset_hz = match menu {
+            Some(item) => super::super::ftx1_rptr_offset_menu_hz(
+                query(&format!("w {item};\n"))?.trim(),
+                dial_hz,
+            ),
+            None => query("o\n")?
+                .lines()
+                .find_map(|s| s.trim().parse::<i64>().ok()),
+        }
+        .filter(|v| *v >= 0)
+        .ok_or(Reason::ReadingUnavailable)?;
         let tone_tenths = query("c\n")?
             .lines()
             .find_map(|s| s.trim().parse::<u32>().ok())
@@ -111,10 +143,13 @@ impl Rig {
                 return Err(Reason::ContextChanged);
             }
             self.remote_require_idle(permission)?;
-            let before = self.remote_read_repeater(permission)?;
+            let dial_hz = expected_position.dial_hz();
+            // Refused before any write: an offset this radio cannot hold is not half-configured.
+            let (offset_line, offset_hz) = self.remote_offset_write(dial_hz, target.offset_hz)?;
+            let before = self.remote_read_repeater(dial_hz, permission)?;
             let expected = RepeaterConfig {
                 offset_hz: if target.offset_hz > 0 {
-                    target.offset_hz
+                    offset_hz
                 } else {
                     before.offset_hz
                 },
@@ -126,8 +161,8 @@ impl Rig {
                     super::super::rptr_shift_line(target.shift),
                 ),
                 (
-                    target.offset_hz > 0 && before.offset_hz != target.offset_hz,
-                    super::super::rptr_offset_line(target.offset_hz),
+                    target.offset_hz > 0 && before.offset_hz != offset_hz,
+                    offset_line,
                 ),
                 (
                     before.tone_tenths != target.tone_tenths,
@@ -145,13 +180,20 @@ impl Rig {
                 let reply = self
                     .command_permitted(&line, None, Some(permission))
                     .map_err(|_| Reason::HardwareUnconfirmed)?;
-                if !super::super::reply_ok(&reply) {
+                // A raw menu write is answered by a bare terminator; the read-back below is what
+                // confirms the radio took it.
+                let taken = if line.starts_with("W ") {
+                    super::super::raw_set_taken(&reply)
+                } else {
+                    super::super::reply_ok(&reply)
+                };
+                if !taken {
                     return Err(Reason::HardwareUnconfirmed);
                 }
             }
             let sampled_at = Instant::now();
             let actual = self
-                .remote_read_repeater(permission)
+                .remote_read_repeater(dial_hz, permission)
                 .map_err(|_| Reason::HardwareUnconfirmed)?;
             if actual != expected {
                 return Err(Reason::HardwareUnconfirmed);
