@@ -5185,9 +5185,13 @@ export const EN = {
   'settings.sounds.legend': 'Alert sounds',
   'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. Whether an alert or a cue is on at all is set under Alerts above and under Appearance, Accessibility & eyes-free.',
   // The line the section shows while every sound is held for the output (alerts.ts setSoundsOutputRefused).
+  // On Linux `linux` stands for every TX reason (no other output brings the sounds back there);
+  // `unknown` is no answer yet and names no platform.
   'settings.sounds.off.txDevice': 'Alert sounds are off: this computer’s sound output is your radio’s transmit audio, so a beep would go out on the air. To hear them, make a different sound card this computer’s default output.',
-  'settings.sounds.off.txDefault': 'Alert sounds are off: a TX audio device (the station’s, or a radio profile’s that has none) is set to the system default output, so a beep would go out on the air. To hear them, pick the radio’s own sound card in Settings ▸ Radio ▸ Audio ▸ Output Device (TX), and keep a different one as this computer’s default output.',
-  'settings.sounds.off.txUnsure': 'Alert sounds are off: Nexus cannot tell this computer’s sound output apart from your radio’s transmit audio, so a beep might go out on the air. On Linux this is so whenever a TX audio device is set, because the sound server’s default output may be the radio’s sound card.',
+  'settings.sounds.off.txDefault': 'Alert sounds are off: a radio’s TX audio is set to the system default output, so a beep would go out on the air. Every radio counts, one you are not using included. To hear them, pick each such radio’s own sound card: in Settings ▸ Radio ▸ Audio ▸ Output Device (TX) for the radio in use, and with Edit in Settings ▸ Radio ▸ Radios for another; and keep a different one as this computer’s default output.',
+  'settings.sounds.off.txUnsure': 'Alert sounds are off: Nexus cannot tell this computer’s sound output apart from a radio’s transmit audio, so a beep might go out on the air.',
+  'settings.sounds.off.linux': 'Alert sounds are off: on Linux Nexus cannot tell the sound server’s default output apart from a radio’s sound card, so a beep might go out on the air, and choosing a different output does not change that. They stay off while any radio, one you are not using included, sends its transmit audio through this computer’s sound cards or has an Output Device (TX) set (Settings ▸ Radio ▸ Audio, and Settings ▸ Radio ▸ Radios for each other radio).',
+  'settings.sounds.off.unknown': 'Alert sounds are off until Nexus has checked that this computer’s sound output is not a radio’s transmit audio, so that no beep goes out on the air.',
   'settings.sounds.volume.label': 'Volume',
   'settings.sounds.volume.aria': 'Alert sound volume',
   'settings.sounds.volume.hint': 'How loud every alert sound and cue plays. 100% is the level they always had; 0% silences them all.',

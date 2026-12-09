@@ -2049,10 +2049,14 @@ changes until you change it.
 While this computer's default sound output is, or may be, a device a radio transmits from,
 every alert sound and cue stays silent so that no beep goes out on the air, and a line at the
 top of the section says so and how to hear them again: make a different sound card the
-computer's default output, or, when a TX audio device is set to the system default, pick the
-radio's own sound card in Radio ▸ Audio ▸ **Output Device (TX)**. On Linux the sound server's
-default output cannot be told apart from the radio's sound card, so with a TX audio device set
-the sounds stay off and the line says why. The line is not there while the sounds can play.
+computer's default output, or, when a radio's TX audio is set to the system default, pick that
+radio's own sound card as its **Output Device (TX)**, in Radio ▸ Audio for the radio in use and
+with **Edit** in Radio ▸ Radios for another. Every radio counts, one you are not using included.
+On Linux the sound server's default output cannot be told apart from a radio's sound card, so
+the sounds stay off while any radio sends its transmit audio through the computer's sound cards
+or has an Output Device (TX) set, whatever output is chosen, and the line says so. Until Nexus
+has first checked the output the line says only that the sounds are off until it has. The line
+is not there while the sounds can play.
 
 - **Volume** — 0% to 200%, for every alert sound and cue Nexus plays, the band-edge tones and
   the band-opening, space-weather, DXpedition and satellite sounds included. 100%, the default, is the level
