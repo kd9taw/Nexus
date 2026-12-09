@@ -258,20 +258,44 @@ pub(crate) const FTX1_RPTR_OFFSET_BROKEN_HAMLIB: &str = "4.7.1";
 /// `EX010318` (144-148 MHz) or `EX010319` (420-470 MHz), four digits of 50 kHz steps, 0-2000,
 /// the nearest step to the offset asked for (the band edges, digit count, range and rounding of
 /// Hamlib's fixed driver). `None` on every other band, where `O` is right; `Some(None)` for an
-/// offset past the menu's 100 MHz, which is not written.
+/// offset past the menu's 100 MHz, which is not written. The desktop's push and Remote's write
+/// both send this, and Remote confirms it with [`ftx1_rptr_offset_menu_hz`].
 pub(crate) fn ftx1_rptr_offset_menu_write(dial_hz: u64, offset_hz: i64) -> Option<Option<String>> {
-    const STEP_HZ: i64 = 50_000;
-    let item = match dial_hz {
-        144_000_000..=148_000_000 => "EX010318",
-        420_000_000..=470_000_000 => "EX010319",
-        _ => return None,
-    };
-    let steps = (offset_hz + STEP_HZ / 2) / STEP_HZ;
+    let item = ftx1_rptr_offset_menu(dial_hz)?;
+    let steps = offset_hz.saturating_add(FTX1_RPTR_OFFSET_STEP_HZ / 2) / FTX1_RPTR_OFFSET_STEP_HZ;
     Some(
         (0..=2000)
             .contains(&steps)
             .then(|| format!("{item}{steps:04};")),
     )
+}
+
+/// One step of the FTX-1's 2 m and 70 cm repeater offset menus (#642).
+const FTX1_RPTR_OFFSET_STEP_HZ: i64 = 50_000;
+
+/// The FTX-1 repeater offset menu for a dial on 2 m (`EX010318`) or 70 cm (`EX010319`), at
+/// Hamlib's band edges; `None` on every other band.
+pub(crate) fn ftx1_rptr_offset_menu(dial_hz: u64) -> Option<&'static str> {
+    match dial_hz {
+        144_000_000..=148_000_000 => Some("EX010318"),
+        420_000_000..=470_000_000 => Some("EX010319"),
+        _ => None,
+    }
+}
+
+/// The offset in Hz an FTX-1 offset menu line carries (`EX0103180012;` → 600 000) for the menu
+/// of the band `dial_hz` is on: the radio's answer to a menu read, or the write
+/// [`ftx1_rptr_offset_menu_write`] made, whose value the read-back must then show. `None` for
+/// another menu's line, a band with no such menu, or anything that is not four digits.
+pub(crate) fn ftx1_rptr_offset_menu_hz(line: &str, dial_hz: u64) -> Option<i64> {
+    let digits = line
+        .trim_matches(|c: char| c == '\0' || c.is_whitespace())
+        .strip_prefix(ftx1_rptr_offset_menu(dial_hz)?)?
+        .strip_suffix(';')?;
+    if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(digits.parse::<i64>().ok()? * FTX1_RPTR_OFFSET_STEP_HZ)
 }
 /// rigctld `C` — CTCSS (PL) tone. Hamlib wants TENTHS of Hz (100.0 Hz → 1000); 0 = off.
 pub fn ctcss_line(tone_hz: f32) -> String {
@@ -454,6 +478,12 @@ pub fn parse_smeter_db(reply: &str) -> Option<i32> {
         // Real STRENGTH spans ~S0 (-54 dB) to S9+60; allow margin for noise-floor reads,
         // reject only clearly-garbage magnitudes (e.g. an error sentinel that parsed).
         .filter(|db| (-80..=100).contains(db))
+}
+
+/// Whether rigctld took a raw `W <cmd> 0` write: it answers one bare terminator, never `RPRT 0`,
+/// and only a refusal carries a code. Not whether the radio honoured it.
+pub(crate) fn raw_set_taken(reply: &str) -> bool {
+    !reply.trim_start().starts_with("RPRT -")
 }
 
 /// True if a rigctld reply indicates success (`RPRT 0`).
@@ -2940,7 +2970,7 @@ impl Rig {
             false,
             ordered,
         )
-        .is_ok_and(|reply| !reply.trim_start().starts_with("RPRT -"))
+        .is_ok_and(|reply| raw_set_taken(&reply))
     }
 
     pub fn send_raw(&mut self, raw: &str) -> Option<String> {
