@@ -460,6 +460,9 @@ function App() {
   // THE WELCOME SCREEN AT THIS LAUNCH (shell/Welcome.tsx), as AppShell says it: whether it opened by
   // itself. The one-time prompts it folds in wait for that word, and are its lines where it opened.
   const [welcomeAt, setWelcomeAt] = useState<WelcomeAtLaunch>('deciding')
+  // No welcome or Open Spotting Network step up, or still to come, at this launch (AppShell): the Simple
+  // offer's pop-up line waits for it.
+  const [launchQuiet, setLaunchQuiet] = useState(false)
   // Dark is the default now where Nexus used to follow the computer; the welcome says so once, where no
   // theme was ever chosen (read at launch, before any pick).
   const [darkDefaultIsNew] = useState(darkDefaultIsNewHere)
@@ -3508,7 +3511,7 @@ function App() {
   }, [stationAnswered, contestRunningNow, fieldDayEventNow, fdActive, activationNow, satTrackOn])
   // An install from before there were layouts is told once, on a small screen, that Simple exists (useLayoutOffer).
   // At the launch where the welcome screen opens it is a line of the welcome, not a pop-up line.
-  const simpleTold = useLayoutOffer({ ready: settings != null && !showWizard, firstRun: wizardAsks && settings?.setupWizardSeen === false, onAir: txNow, onPick: pickLayout, welcome: welcomeAt })
+  const simpleTold = useLayoutOffer({ ready: settings != null && !showWizard, firstRun: wizardAsks && settings?.setupWizardSeen === false, onAir: txNow, onPick: pickLayout, welcome: welcomeAt, covered: !launchQuiet })
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {
@@ -4663,6 +4666,7 @@ function App() {
       stage={stageBoard}
       onWelcomeDecided={(opened) => setWelcomeAt(opened ? 'open' : 'none')}
       onWelcomeClose={(how) => setWelcomeAt(how)}
+      onLaunchQuiet={setLaunchQuiet}
       scaleResetPending={zoomReset.pending}
       welcome={{
         changes: welcomeChanges({

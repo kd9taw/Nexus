@@ -1,6 +1,7 @@
 // THE OPEN SPOTTING NETWORK STEP'S PAGE — what the network is, what it gives the operator, what taking
 // part sends, and the one box that says yes or no to both settings (osnRule.ts has the rule; Welcome.tsx
-// draws it in its dialog).
+// draws the page in its dialog's body and the box in its foot, beside Continue, so the box is in view
+// wherever the page is scrolled).
 //
 // ⛔ WHAT TAKING PART SENDS IS SHOWN BEFORE ANYTHING IS SENT: the seven points the network's guide for
 // every program requires (`OsnConsentPoints`, drawn here and in Settings ▸ App ▸ Open Spotting Network,
@@ -51,14 +52,25 @@ export function OsnConsentPoints({ on }: { on: 'step' | 'settings' }) {
   )
 }
 
-interface Props {
-  join: boolean
-  onJoin: (join: boolean) => void
-  /** Draw the page's own heading: inside the welcome, where the dialog's title is the welcome's. */
-  titled: boolean
+/** The page: what it is, what it gives, what taking part sends. */
+export function OsnStepPage({ titled }: { /** Draw the page's own heading: inside the welcome, where the dialog's title is the welcome's. */ titled: boolean }) {
+  return (
+    <section aria-labelledby={titled ? 'shell-osn-title' : undefined} className="shell-osn">
+      {titled && (
+        <h3 className="shell-welcome-h" id="shell-osn-title">
+          {t('osn.step.title')}
+        </h3>
+      )}
+      {/* On its own, the dialog's description says this. */}
+      {titled && <p>{t('osn.step.what')}</p>}
+      <p>{t('osn.step.scores')}</p>
+      <OsnConsentPoints on="step" />
+    </section>
+  )
 }
 
-export function OsnStepPage({ join, onJoin, titled }: Props) {
+/** The step's one box, with its words: drawn in the dialog's foot, beside Continue. */
+export function OsnJoinBox({ join, onJoin }: { join: boolean; onJoin: (join: boolean) => void }) {
   // The keyboard starts on the box, not on Continue: Enter pressed without reading turns nothing on.
   // Taken as the box is drawn, and again after the tasks already queued and a frame: a dialog that
   // closed just before this one opened (the first run's walk-through) hands the keyboard back to where
@@ -80,20 +92,9 @@ export function OsnStepPage({ join, onJoin, titled }: Props) {
     }
   }, [])
   return (
-    <section aria-labelledby={titled ? 'shell-osn-title' : undefined} className="shell-osn">
-      {titled && (
-        <h3 className="shell-welcome-h" id="shell-osn-title">
-          {t('osn.step.title')}
-        </h3>
-      )}
-      {/* On its own, the dialog's description says this. */}
-      {titled && <p>{t('osn.step.what')}</p>}
-      <p>{t('osn.step.scores')}</p>
-      <OsnConsentPoints on="step" />
-      <label className="shell-osn-join">
-        <input ref={first} type="checkbox" checked={join} onChange={(e) => onJoin(e.target.checked)} />
-        <strong>{t('osn.step.join')}</strong>
-      </label>
-    </section>
+    <label className="shell-osn-join">
+      <input ref={first} type="checkbox" checked={join} onChange={(e) => onJoin(e.target.checked)} />
+      <strong>{t('osn.step.join')}</strong>
+    </label>
   )
 }

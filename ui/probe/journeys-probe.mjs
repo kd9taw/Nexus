@@ -148,7 +148,7 @@ const RESULT = `(() => { ${HELPERS}
 const OSN = `(() => { ${HELPERS}
   const d = [...document.querySelectorAll('.ui-dialog')].find((x) => x.querySelector('.shell-osn'))
   if (!d || d.style.pointerEvents !== 'auto') return null
-  return { inside: inside(d), ticked: d.querySelector('.shell-osn input[type=checkbox]')?.checked ?? null, sideways: sideways(d) }
+  return { inside: inside(d), ticked: d.querySelector('.shell-osn-join input[type=checkbox]')?.checked ?? null, sideways: sideways(d) }
 })()`
 
 const SETTINGS = `(() => { ${HELPERS}
