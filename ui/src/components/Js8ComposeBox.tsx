@@ -255,6 +255,8 @@ export function Js8ComposeBox({ value, onChange, onEnter, toCall, pills: pillsOn
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return
             e.preventDefault()
+            // A held Enter's auto-repeat is not another press (#645).
+            if (e.repeat) return
             onEnter()
           }}
           onScroll={follow}

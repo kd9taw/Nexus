@@ -568,6 +568,17 @@ export function Js8Cockpit({
       idleMinutes: 0,
       selected: cq ? null : js8MacroSelected(toCall, js8?.stations ?? [], js8?.activity ?? []),
     })
+  // One press queues one message (#645). Each sender below awaits the engine before the box empties
+  // or the queue state comes back, and the engine queues what it is given (a deliberate repeat is
+  // legitimate), so a second press inside that round trip — a double click, Enter then Send — would
+  // queue a second copy. A sender's key is held from its press until the engine answers either way;
+  // a press while it is held does nothing. Only senders take a latch: no stop control does.
+  const inFlight = useRef(new Set<string>())
+  const sendOnce = <T,>(key: string, run: () => Promise<T>): Promise<T> | null => {
+    if (inFlight.current.has(key)) return null
+    inFlight.current.add(key)
+    return run().finally(() => inFlight.current.delete(key))
+  }
   /** Send the box: `box` its text and `cmd` its command (the one-click buttons hand over the box
    *  they have just put their words in, before React has rendered it). */
   const sendBox = (box: string, cmd: number | null) => {
@@ -587,7 +598,7 @@ export function Js8Cockpit({
     if (cmd === null && !body) return
     if (refuseIfUnready()) return
     const call = cmd !== null ? () => js8SendCommand(to, cmd, body) : () => js8Send(to || null, body)
-    void withErrorToast(call, t('js8.toast.send.failed')).then((s) => {
+    void sendOnce('box', () => withErrorToast(call, t('js8.toast.send.failed')))?.then((s) => {
       if (s) {
         setJs8(s)
         setText('')
@@ -635,7 +646,7 @@ export function Js8Cockpit({
     setToCall('')
     setCmdId(null)
     const line = cqLine()
-    void withErrorToast(() => js8CallCq(), t('js8.toast.cq.failed')).then((s) => {
+    void sendOnce('cq', () => withErrorToast(() => js8CallCq(), t('js8.toast.cq.failed')))?.then((s) => {
       if (s) {
         setJs8(s)
         setPrevious({ to: '', cmdId: null, text: line })
@@ -656,7 +667,7 @@ export function Js8Cockpit({
   // "Send heartbeat now" (JS8Call's HB menu): one heartbeat in the next period, the repeat as it is.
   const sendHbNow = () => {
     if (refuseIfUnready()) return
-    void withErrorToast(() => js8HeartbeatNow(), t('js8.toast.hb.failed')).then((s) => {
+    void sendOnce('hb', () => withErrorToast(() => js8HeartbeatNow(), t('js8.toast.hb.failed')))?.then((s) => {
       if (s) setJs8(s)
     })
   }
@@ -684,7 +695,7 @@ export function Js8Cockpit({
       return
     }
     if (refuseIfUnready()) return
-    void withErrorToast(() => js8SendCommand(call, cmd, ''), t('js8.toast.command.failed')).then((s) => {
+    void sendOnce('ask', () => withErrorToast(() => js8SendCommand(call, cmd, ''), t('js8.toast.command.failed')))?.then((s) => {
       if (s) {
         setJs8(s)
         setPrevious({ to: call, cmdId: cmd, text: '' })
@@ -702,7 +713,7 @@ export function Js8Cockpit({
       return
     }
     if (refuseIfUnready()) return
-    void withErrorToast(() => js8SendCommand(call, JS8_GRID.id, grid), t('js8.toast.command.failed')).then((s) => {
+    void sendOnce('grid', () => withErrorToast(() => js8SendCommand(call, JS8_GRID.id, grid), t('js8.toast.command.failed')))?.then((s) => {
       if (s) {
         setJs8(s)
         setPrevious({ to: call, cmdId: JS8_GRID.id, text: grid })
