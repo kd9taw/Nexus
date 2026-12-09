@@ -48,6 +48,7 @@ import { OPERATE_PANELS, WATERFALL_DETACHED_KEY, type OperatePanelId, type Panel
 import { __resetBoardHostForTests, boardLibraryState } from '../features/widgets/boardHost'
 import { loadBoardPlaces } from '../features/boards/boardStore'
 import { __resetDurableForTest } from '../features/durableStore'
+import { selectStation } from '../features/widgets/selectionBus'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -65,6 +66,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  selectStation(null)
+  document.documentElement.removeAttribute('data-viewport')
   resetWidgetStores(null)
   vi.clearAllMocks()
 })
@@ -265,6 +268,31 @@ describe('#604 — a popped-out waterfall frees the head on the FT board', () =>
     await act(async () => {})
     expect(cells(), 'transmit off: the waterfall is not back where it stood').toEqual(added)
     expect(library(), 'the own board was written').toBe(lib0)
+  })
+
+  // The canvas of a board of the operator's own takes a panel's move and its edges' drags outside edit mode, and they
+  // write the SAVED board. Popped, the canvas drawn is not the saved one (the waterfall's cell is gone and its
+  // neighbours stand in its room), so an edge dragged there would size panels against a board the operator cannot
+  // see: the seams are inert until the waterfall is back, and a drag can never reach the saved board.
+  it('re-added in the canvas and popped, the canvas takes no live drag; re-docked it does again', async () => {
+    // A width class on the page (jsdom publishes none), so the canvas's live drags have an address.
+    document.documentElement.setAttribute('data-viewport', 'lg')
+    render(<Ft snap={snapOf()} />)
+    await act(async () => {})
+    await tickWaterfall()
+    await tickWaterfall()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    // A station picked, so the callsign card has something to show and does not close up (a closed-up cell takes no
+    // live drag of its own accord, which would hide what this asks).
+    await act(async () => selectStation('K1ABC'))
+    const live = () => document.querySelector('main.board-frame .board-canvas')?.hasAttribute('data-board-live')
+    expect(live(), 'docked: the own board’s canvas takes live drags (the control)').toBe(true)
+    await popOut()
+    expect(canvas()).not.toContain('waterfall')
+    expect(live(), 'popped: the canvas drawn without the waterfall still offers live drags').toBe(false)
+    await act(async () => void fireEvent.click(chip()!))
+    expect(canvas()).toContain('waterfall')
+    expect(live(), 're-docked: live drags are back').toBe(true)
   })
 
   it('re-added in the canvas and popped with TX On, nothing moves until transmit is off', async () => {

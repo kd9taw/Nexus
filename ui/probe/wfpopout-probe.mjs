@@ -19,6 +19,11 @@
 //       no waterfall, no re-dock card, no empty block in the canvas); the shell's re-dock chip: exactly A again;
 //   (c) on the same board, TX On, then its ⧉: nothing moves (every cell's box and Stop TX's top as A, the re-dock card
 //       in the waterfall's cell); then TX Off and nothing else: within two seconds the board is U.
+//   (d) NO HIDDEN WRITE (FHD Roster, the board of (b), a station picked so the callsign card is drawn): popped with TX
+//       Off, the canvas offers no live drag (no `data-board-live`, no handle on Band Activity), and a real drag down
+//       from Band Activity's top edge leaves the SAVED board byte-identical through the re-dock. The board drawn then is
+//       not the board saved, so a seam there would size the waterfall's hidden cell (a drag that moved nothing on screen
+//       came back as a bigger waterfall on re-dock). Its control: the same drag on the docked board DOES write.
 // THE CONTROL, run every time: U compared with A (the board with the waterfall in it) must be caught as different,
 // and A with one cell blanked (visibility: hidden, its box kept, nothing drawn there) must be caught as an empty block.
 //
@@ -173,6 +178,64 @@ for (const size of [UHD, FHD]) for (const layout of ['roster', 'classic']) {
     else console.log(`  CONTROL: a blanked canvas cell is caught (${s.holes.length} empty points)`)
   }
   await p.close()
+}
+// (d) NO HIDDEN WRITE: a seam dragged on the popped board never reaches the saved board.
+{
+  const tag = `${FHD.name} roster`
+  const LIB = `localStorage.getItem('nexus.boards.library')`
+  const LIVE = `(() => { ${FRAME} return { live: !!C?.hasAttribute('data-board-live'), handles: [...document.querySelectorAll('.board-edit-handle')].filter(vis).length } })()`
+  /** Band Activity's top edge: its live handle where one is drawn, else the panel's own top edge. */
+  const TOP = `(() => { ${FRAME} const h = [...document.querySelectorAll('.board-edit-handle[data-handle-of="bandActivity"][data-handle="top"]')].find(vis); const w = [...(C?.querySelectorAll('.board-widget[data-widget="bandActivity"]') ?? [])].find(vis); const r = (h ?? w)?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: h ? r.top + r.height / 2 : r.top + 2, handle: !!h } : null })()`
+  const hoverBand = async (p) => {
+    const at = await p.evaluate(`(() => { ${FRAME} const w = [...(C?.querySelectorAll('.board-widget[data-widget="bandActivity"]') ?? [])].find(vis); const r = w?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + 12 } : null })()`)
+    if (at) await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y, button: 'none' })
+    await sleep(600)
+  }
+  const dragDown = async (p) => {
+    await hoverBand(p)
+    const at = await p.evaluate(TOP)
+    if (!at) return null
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y, button: 'none' })
+    await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+    for (let k = 1; k <= 10; k++) {
+      await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y + k * 20, button: 'left' })
+      await sleep(60)
+    }
+    await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y + 200, button: 'left', clickCount: 1 })
+    await sleep(1200)
+    return at
+  }
+  const p = await open(FHD, 'roster')
+  if (!p) red(`${tag}: FT never drew (hidden write)`)
+  else {
+    await p.evaluate(`import('/src/features/widgets/selectionBus.ts').then((m) => (m.selectStation('K1ABC'), 1))`)
+    await sleep(800)
+    await tickWaterfall(p)
+    await tickWaterfall(p)
+    const A = await p.evaluate(STATE)
+    if (!A.canvas.some((c) => c.w.includes('waterfall') && c.w.includes('bandActivity'))) red(`${tag}, hidden write: the re-added waterfall does not share Band Activity's cell (${show(A)})`)
+    await click(p, POPOUT)
+    const lib0 = await p.evaluate(LIB)
+    await hoverBand(p)
+    const L = await p.evaluate(LIVE)
+    if (L.live || L.handles) red(`${tag}, popped: the canvas drawn without the waterfall offers live drags (data-board-live ${L.live}, ${L.handles} handles)`)
+    const at = await dragDown(p)
+    if (!at) red(`${tag}, popped: no Band Activity to drag`)
+    const lib1 = await p.evaluate(LIB)
+    await click(p, CHIP)
+    await sleep(800)
+    const lib2 = await p.evaluate(LIB)
+    const R = await p.evaluate(STATE)
+    if (lib1 !== lib0 || lib2 !== lib0) red(`${tag}, popped: a drag on a board the operator could not see wrote the saved board (on the ${at?.handle ? 'live handle' : 'panel edge'})`)
+    if (!same(R, A)) red(`${tag}, re-docked after the drag: the waterfall is not back as it stood\n       re-docked ${show(R)}\n       before    ${show(A)}`)
+    console.log(`  ${tag}, popped: live ${L.live}, ${L.handles} handles; saved board after a drag + re-dock ${lib2 === lib0 ? 'byte-identical' : 'CHANGED'}`)
+    // THE CONTROL: docked, the same drag on the live handle writes the saved board, so the check above could fail.
+    const c = await dragDown(p)
+    const lib3 = await p.evaluate(LIB)
+    if (!c?.handle || lib3 === lib2) red(`CONTROL ${tag}: the drag on the docked board's live handle wrote nothing (handle ${!!c?.handle}), so the hidden-write check cannot fail`)
+    else console.log(`  CONTROL: the same drag on the docked board writes the saved board`)
+    await p.close()
+  }
 }
 await app.stop()
 if (!drew) red('no screen drew')
