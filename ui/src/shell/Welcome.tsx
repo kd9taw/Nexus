@@ -17,9 +17,12 @@
 //     the Open Spotting Network step's Continue (OsnStep.tsx, osnRule.ts), which answers that step.
 //   · THE OPEN SPOTTING NETWORK STEP, where it is due, is a page of its own BEFORE the rest (`osn:
 //     'first'`), or the whole of the dialog (`osn: 'only'`). Its box is UNTICKED as it opens (taking
-//     part is opt-in, an operator ruling of 2026-12-06); its Continue tells AppShell the answer, and
-//     only a Continue with the box ticked is a yes. Closed on
-//     that page any other way, the answer is no. The rest of the welcome follows its Continue.
+//     part is opt-in, an operator ruling of 2026-12-06), and it stands in the foot beside Continue, so it
+//     is in view wherever the page is scrolled; its Continue tells AppShell the answer, and only a
+//     Continue with the box ticked is a yes. Left on that page any other way (Escape), the answer is no.
+//     Either way the rest of the welcome follows, at its top: Escape answers the step, not the
+//     welcome, so an upgrader still sees where things went. On its own the step is the whole dialog,
+//     and Escape closes it.
 //   · THE KEYBOARD STARTS ON START OPERATING: Enter pressed without reading closes it and undoes nothing.
 //   · IT COVERS WHAT IS UNDER IT, Stop TX included: nothing is drawn through the dialog. Esc or Start
 //     operating closes it, and Stop TX is there again.
@@ -134,9 +137,10 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
   }
   const here = groupOfScreen(view)
   const intro = byItself ? `${t('frame.welcome.intro')} ${t('frame.welcome.txOff')}` : t('frame.welcome.intro')
-  /** The step's Continue: the answer, then the rest of the welcome, or the end where it is all there is. */
-  const continueOsn = () => {
-    onOsnAnswer?.(join)
+  /** The step answered (`join` only from its Continue): the rest of the welcome, or the end where the
+   *  step is all there is. */
+  const answerOsn = (yes: boolean) => {
+    onOsnAnswer?.(yes)
     if (osn === 'only') onClose()
     else setPastOsn(true)
   }
@@ -145,9 +149,10 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
       open={open}
       onOpenChange={(o) => {
         if (o) return
-        // Closed on the step's page by any way but its Continue: a no, never a yes.
-        if (osnPage) onOsnAnswer?.(false)
-        onClose()
+        // Left on the step's page by any way but its Continue (Escape): a no, never a yes, and it
+        // answers the step only; the rest of the welcome follows.
+        if (osnPage) answerOsn(false)
+        else onClose()
       }}
       title={osn === 'only' ? t('osn.step.title') : t('frame.welcome.title')}
       description={osn === 'only' ? t('osn.step.what') : intro}
@@ -162,7 +167,7 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
           <div className="shell-welcome-foot">
             <div className="shell-welcome-foot-row">
               <OsnJoinBox join={join} onJoin={setJoin} />
-              <button type="button" className="wizard-go" onClick={continueOsn}>
+              <button type="button" className="wizard-go" onClick={() => answerOsn(join)}>
                 {t('osn.step.continue')}
               </button>
             </div>

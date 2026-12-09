@@ -140,13 +140,22 @@ describe('inside the welcome, for an operator updating from 1.25', () => {
     expect(screen.getByRole('button', { name: EN['frame.welcome.start'] })).toBeTruthy()
   })
 
-  it('closed on its page by Escape, nothing is turned on', () => {
+  it('Escape on its page answers the step alone: nothing is turned on, and the rest of the welcome follows, unmarked', () => {
     upgrader()
     render(shell())
     fireEvent.keyDown(welcome() as HTMLElement, { key: 'Escape' })
-    expect(welcome()).toBeNull()
     expect(join).not.toHaveBeenCalled()
     expect(readOsnSeen()).toBe(true)
+    // The welcome is still there, past the step, and not marked seen: "Where things went" is read yet.
+    expect(welcome()).not.toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.getByRole('heading', { name: EN['frame.welcome.moved.title'] })).toBeTruthy()
+    expect(localStorage.getItem(WELCOME)).toBeNull()
+    // A second Escape closes the welcome, as it does anywhere else, and marks it.
+    fireEvent.keyDown(welcome() as HTMLElement, { key: 'Escape' })
+    expect(welcome()).toBeNull()
+    expect(localStorage.getItem(WELCOME)).toBe('1')
+    expect(join).not.toHaveBeenCalled()
   })
 
   it('its box stands in the foot beside Continue, so it is in view wherever the page is scrolled', () => {
