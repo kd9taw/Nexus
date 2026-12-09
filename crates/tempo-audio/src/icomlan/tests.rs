@@ -239,15 +239,21 @@ fn the_scope_streams_over_the_network_one_frame_a_sweep() {
     let b = bench(model);
     let daemon = start(&target(&b, model)).expect("connects");
     daemon.native().set_scope_enabled(true);
+    // The scope's status read, then the Main pin and the output. Never the scope itself (#644).
     let enable = [
+        vec![0xFE, 0xFE, addr, 0xE0, 0x27, 0x10, 0xFD],
         vec![0xFE, 0xFE, addr, 0xE0, 0x27, 0x12, 0x00, 0xFD],
-        vec![0xFE, 0xFE, addr, 0xE0, 0x27, 0x10, 0x01, 0xFD],
         vec![0xFE, 0xFE, addr, 0xE0, 0x27, 0x11, 0x01, 0xFD],
     ];
     assert!(until(Duration::from_secs(3), || {
         let sent = civ_frames(&b);
         enable.iter().all(|f| sent.contains(f))
     }));
+    let screen_on = vec![0xFE, 0xFE, addr, 0xE0, 0x27, 0x10, 0x01, 0xFD];
+    assert!(
+        !civ_frames(&b).contains(&screen_on),
+        "the scope screen was never switched"
+    );
     // One sweep as the radio sends it over the network: header and 689 points in one frame.
     let mut data = vec![0x00, 0x00, 0x01, 0x01, 0x00];
     data.extend_from_slice(&freq_to_bcd(14_100_000));

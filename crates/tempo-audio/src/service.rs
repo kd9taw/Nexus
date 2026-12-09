@@ -13041,6 +13041,13 @@ impl RadioLoop {
                     || (self.scope_yields_to_audio_waterfall() && !self.spectrum_feed.rf_wanted());
                 let streaming = link_carries_the_scope(&self.applied) && !keyed_now && !stand_down;
                 d.set_scope_enabled(streaming);
+                // #644: Nexus never switches the radio's scope screen on (it is the operator's
+                // pick at the radio), so when the radio says it is OFF the RF scope pane says to
+                // turn it on there. Only where the stream could run at all, and held through an
+                // over like the picture is.
+                self.spectrum_feed.set_radio_scope_off(
+                    link_carries_the_scope(&self.applied) && !stand_down && d.radio_scope_off(),
+                );
                 // Tell the broker we're on the air, so its disconnect fail-safe unkey stands down
                 // while WE'RE transmitting — a transient reconnect of Nexus's own Rig must never
                 // steal the over (the native-CI-V PTT flicker). Cleared the moment TX ends.
@@ -13193,10 +13200,13 @@ impl RadioLoop {
                         engine_lock(engine).set_scope_rate(None);
                     }
                 }
-            } else if std::mem::take(&mut self.scope_rate_shown) {
-                // No native CI-V radio any more: its measurement goes with it.
-                self.scope_meter.reset();
-                engine_lock(engine).set_scope_rate(None);
+            } else {
+                self.spectrum_feed.set_radio_scope_off(false);
+                if std::mem::take(&mut self.scope_rate_shown) {
+                    // No native CI-V radio any more: its measurement goes with it.
+                    self.scope_meter.reset();
+                    engine_lock(engine).set_scope_rate(None);
+                }
             }
             // The OmniRig shim's half of the same fail-safe publish. It has no scope stream to
             // gate, so this is the whole of its per-tick work: tell the broker whether Nexus is

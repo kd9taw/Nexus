@@ -10295,6 +10295,7 @@ export const JA: PartialCatalog = {
   "scope.paused.badge": "⏸ 一時停止・ホイールで巻き戻し",
   "rfScope.title": "RFスコープ",
   "scope.rf.none": "無線機からのスコープデータがありません",
+  "scope.rf.offAtRadio": "無線機のスコープがオフです。無線機側でオンにしてください",
   "scope.view.aria": "スコープの表示内容",
   "scope.view.rf.label": "RF",
   "scope.view.rf.title": "無線機自身のスコープ：ダイヤル周波数の周りのバンド。選択した後は、スコープが届かなくなると、オーディオに切り替えず「無線機からのスコープデータがありません」と表示します",

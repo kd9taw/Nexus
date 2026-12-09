@@ -10476,6 +10476,7 @@ export const DE: PartialCatalog = {
   "scope.paused.badge": "⏸ angehalten · Rad zum Zurückspulen",
   "rfScope.title": "HF-Scope",
   "scope.rf.none": "Keine Scope-Daten vom Funkgerät",
+  "scope.rf.offAtRadio": "Das Scope des Funkgeräts ist aus: am Funkgerät einschalten",
   "scope.view.aria": "Was der Scope zeigt",
   "scope.view.rf.label": "HF",
   "scope.view.rf.title": "Der Scope des Funkgeräts selbst: das Band um Ihre Frequenz. Einmal gewählt: Kommt sein Scope nicht mehr an, zeigt diese Ansicht „Keine Scope-Daten vom Funkgerät“, statt zum Audio zu wechseln",

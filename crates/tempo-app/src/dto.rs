@@ -2704,6 +2704,12 @@ pub struct SpectrumFrame {
     /// is not one receiver's RF span — the audio FFT — or nothing says which it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slice: Option<u8>,
+    /// Set on the RF scope pane's EMPTY frame only: no panadapter streams because the radio said
+    /// its own scope is switched OFF at the radio (an Icom's `27 10`). Nexus never switches the
+    /// operator's scope screen (#644), so the pane says to turn it on at the radio. Absent (false)
+    /// on every other frame.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub radio_scope_off: bool,
     /// The values, 0..1, at the producer's own resolution: the row, unchanged.
     pub bins: Vec<f32>,
 }
@@ -6895,6 +6901,7 @@ mod spectrum_frame_dto_tests {
             hi_hz: 145_025_000.0,
             scale: SpectrumScale::Relative,
             slice: Some(0),
+            radio_scope_off: false,
             bins: vec![0.0, 0.5, 1.0],
         };
         assert_eq!(
@@ -6909,6 +6916,7 @@ mod spectrum_frame_dto_tests {
             hi_hz: 4000.0,
             scale: SpectrumScale::AUDIO,
             slice: None,
+            radio_scope_off: false,
             bins: vec![0.25],
         };
         let json = serde_json::to_string(&audio).unwrap();
