@@ -439,7 +439,7 @@ pub fn hamlib_agc_from_wire(model: u32, wire: u8) -> Option<u8> {
 }
 
 /// `RIG_MODEL_FTX1`, `RIG_MAKE_MODEL(RIG_YAESU, 51)` in `include/hamlib/riglist.h`.
-const FTX1: u32 = 1051;
+pub(crate) const FTX1: u32 = 1051;
 
 /// Does Hamlib WRITE this radio's power to answer a READ of it (`get_level RFPOWER`)? (#381)
 ///
