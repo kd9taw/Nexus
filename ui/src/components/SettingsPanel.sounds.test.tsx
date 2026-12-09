@@ -32,6 +32,14 @@ vi.mock('../api', async (importOriginal) => {
   }
   return mod
 })
+// The off note's Linux line (below) follows the platform; every other test runs off Linux.
+const host = vi.hoisted(() => ({ linux: false }))
+vi.mock('../platform', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  get IS_LINUX() {
+    return host.linux
+  },
+}))
 vi.mock('../toast', () => ({
   pushToast: vi.fn(),
   withErrorToast: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -247,7 +255,10 @@ describe('the Alert sounds section in Settings (#637)', () => {
 // and how to get them back, and says nothing while the sounds are allowed.
 describe('the Alert sounds section says when the sounds are off for the radio\'s sake (#637)', () => {
   const offNote = (section: HTMLElement) => section.querySelector('[data-sounds-off]')
-  afterEach(() => setSoundsOutputRefused(null))
+  afterEach(() => {
+    setSoundsOutputRefused(null)
+    host.linux = false
+  })
 
   it('says nothing while the sounds are allowed', async () => {
     setSoundsOutputRefused(null)
@@ -269,13 +280,63 @@ describe('the Alert sounds section says when the sounds are off for the radio\'s
     expect(offNote(section)?.textContent).toMatch(/Settings ▸ Radio ▸ Audio ▸ Output Device \(TX\)/)
   })
 
-  it('says the output may be the radio\'s when Nexus cannot tell, and before the first answer', async () => {
-    for (const why of ['txUnsure', 'unknown']) {
-      setSoundsOutputRefused(why)
+  it('says the output may be the radio\'s when Nexus cannot tell', async () => {
+    setSoundsOutputRefused('txUnsure')
+    const section = await openSounds()
+    expect(offNote(section)?.textContent).toMatch(/cannot tell this computer’s sound output apart from a radio’s transmit audio/)
+  })
+
+  // Every radio's TX audio device counts, one not in use included (tempo_audio's
+  // tx_audio_devices lists them all), and Radio ▸ Audio edits only the radio in use: the line
+  // names where another radio's is set, or following it can leave the sounds off.
+  it('says another radio\'s TX audio counts too, and where it is set', async () => {
+    setSoundsOutputRefused('txDefault')
+    const section = await openSounds()
+    const text = offNote(section)?.textContent ?? ''
+    expect(text).toMatch(/one you are not using/)
+    expect(text).toMatch(/Settings ▸ Radio ▸ Radios/)
+  })
+
+  // Before the first answer the platform's own reason is not known yet: the line must say
+  // nothing about any one platform, on any of them.
+  it('says nothing platform-specific before the first answer, on any platform', async () => {
+    for (const linux of [false, true]) {
+      host.linux = linux
+      setSoundsOutputRefused('unknown')
       const section = await openSounds()
-      expect(offNote(section)?.textContent, why).toMatch(/cannot tell this computer’s sound output apart from your radio’s transmit audio/)
+      const text = offNote(section)?.textContent ?? ''
+      expect(text, `linux=${linux}`).toMatch(/Alert sounds are off until Nexus has checked/)
+      expect(text, `linux=${linux}`).not.toMatch(/Linux|sound server/)
       cleanup()
     }
+  })
+
+  // On Linux the window's default output is the sound server's `default`, which no TX audio
+  // device can be proven different from (tempo_audio notify_sound: Server against a card is
+  // unsure, against the server the same), so EVERY reason there ends the same way: choosing
+  // another default output, or naming the radio's card instead of "System default", leaves the
+  // sounds off. The line says what does bring them back, never a fix that does not work there.
+  it('on Linux, says what brings them back there instead of a fix that does not work', async () => {
+    host.linux = true
+    for (const why of ['txDevice', 'txDefault', 'txUnsure']) {
+      setSoundsOutputRefused(why)
+      const section = await openSounds()
+      const text = offNote(section)?.textContent ?? ''
+      expect(text, why).toMatch(/on Linux/)
+      expect(text, why).toMatch(/choosing a different output does not change that/)
+      expect(text, why).toMatch(/sends its transmit audio through this computer’s sound cards or has an Output Device \(TX\) set/)
+      expect(text, why).not.toMatch(/To hear them, (make a different sound card|pick the radio’s own sound card)/)
+      cleanup()
+    }
+  })
+
+  it('off Linux, keeps the way back that works there', async () => {
+    host.linux = false
+    setSoundsOutputRefused('txDevice')
+    const section = await openSounds()
+    const text = offNote(section)?.textContent ?? ''
+    expect(text).toMatch(/make a different sound card this computer’s default output/)
+    expect(text).not.toMatch(/Linux/)
   })
 
   it('follows the station\'s answer while the section is open', async () => {
