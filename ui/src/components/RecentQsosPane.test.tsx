@@ -6,7 +6,8 @@
 // the log nothing.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { RECENT_QSOS, RecentQsos } from './RecentQsosPane'
+import { RECENT_QSOS, RecentQsos, RecentQsosFrame } from './RecentQsosPane'
+import { RADIO_WIDGETS } from '../features/widgets/radio/radioWidgetEntries'
 import { t } from '../i18n'
 import { createAskingLogSource } from '../features/askingLogSource'
 import { answerFrom, type AnswerTo, type LogQuestion } from '../features/logAnswers'
@@ -81,4 +82,19 @@ it('a cockpit behind another view asks the log nothing', async () => {
   await new Promise((r) => setTimeout(r, 20))
   expect(asked).toEqual([])
   expect(calls()).toEqual([])
+})
+
+it("in a Phone or CW board it is the feed its catalogue entry says, so a squeezed box scrolls its lines instead of spilling", () => {
+  // The catalogue gives the board's Recent contacts a fill role over a floor: a stack may squeeze its box to that floor
+  // (VFO B over it at 1366×768 leaves 84 px for five lines). A content-height frame cannot shrink and ran out of the
+  // box; a feed fills the box and scrolls in its body.
+  expect(RADIO_WIDGETS.find((e) => e.id === 'lastContacts')?.role).toBe('fill')
+  render(<RecentQsosFrame close={{}} stretch />)
+  const frame = document.querySelector<HTMLElement>('[data-pane="recent"]')!
+  expect(frame.getAttribute('data-fit'), 'a content-height frame in a board').toBe('fill')
+  expect(frame.style.flex, 'it cannot shrink to its box').toContain('1 1 0')
+  cleanup()
+  // Everywhere else (under a log form, at the foot of FT's rail) it is still its content height.
+  render(<RecentQsosFrame close={{}} />)
+  expect(document.querySelector('[data-pane="recent"]')!.getAttribute('data-fit')).toBe('content')
 })
