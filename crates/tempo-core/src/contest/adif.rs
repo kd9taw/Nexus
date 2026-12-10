@@ -135,6 +135,33 @@ const ADIF_STATES: [(&str, &[&str]); 4] = [
     ),
 ];
 
+/// ⭐ **The station's own `MY_STATE`, from Settings ▸ Station ▸ State as typed** — upper-cased,
+/// or `None` for no `MY_STATE` at all. `entity` is the country file's name for the station
+/// call's DXCC entity, `None` where it cannot be placed.
+///
+/// The box is free text, and in the United States and Canada an award checker reads `MY_STATE`
+/// as a state or province code: a station that typed `OKL` sent `OKL` to every service, and the
+/// stations it worked could not claim Oklahoma. So for a station of the United States, Alaska or
+/// Hawaii only one of those three entities' codes is taken (a W call may live in Alaska), for a
+/// Canadian one only a province code, and anything else there writes nothing rather than a
+/// wrong one. Anywhere else (or unplaced) the subdivision goes on as typed, as it always has.
+pub fn own_state(entity: Option<&str>, typed: &str) -> Option<String> {
+    let up = typed.trim().to_ascii_uppercase();
+    if up.is_empty() {
+        return None;
+    }
+    let family: &[&str] = match entity {
+        Some("United States" | "Alaska" | "Hawaii") => &["United States", "Alaska", "Hawaii"],
+        Some("Canada") => &["Canada"],
+        _ => return Some(up),
+    };
+    ADIF_STATES
+        .iter()
+        .filter(|(entity, _)| family.contains(entity))
+        .any(|(_, codes)| codes.contains(&up.as_str()))
+        .then_some(up)
+}
+
 /// The contest spellings of a Canadian call area that ADIF spells differently. CQ WW RTTY's
 /// QTH list (IV.C.3) splits Newfoundland into NF (VO1) and LB (VO2) and writes NWT and PEI;
 /// ADIF has one province, NL, and NT and PE.

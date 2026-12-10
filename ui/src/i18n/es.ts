@@ -9270,7 +9270,7 @@ export const ES: PartialCatalog = {
   "settings.station.licenseClass.technician": "Technician (EE. UU.)",
   "settings.station.opName.hint": "Lo usan la macro CW {NAME} y el log.",
   "settings.station.opName.label": "Nombre del operador",
-  "settings.station.opState.hint": "Tu estado o provincia (EE. UU.), para los contactos de cada día — la macro CW {MYSTATE}, el QTH que envía un ragchew en RTTY y tu estado en cada contacto que anotas (no en una activación de parque o cumbre, que anota el del parque). Un concurso usa su propia casilla, Concursos ▸ Datos de tu estación ▸ Estado o provincia, así que una participación portátil o móvil puede ser distinta de esta.",
+  "settings.station.opState.hint": "Tu estado o provincia (EE. UU.), para los contactos de cada día — la macro CW {MYSTATE}, el QTH que envía un ragchew en RTTY y tu estado en cada contacto que anotas (no en una activación de parque o cumbre, que anota el del parque). Un concurso usa su propia casilla, Concursos ▸ Datos de tu estación ▸ Estado o provincia, así que una participación portátil o móvil puede ser distinta de esta. En EE. UU. y Canadá escribe el código de dos letras (OK, ON): solo un código va en tus contactos, para que las estaciones que trabajas puedan contarlo para un diploma.",
   "settings.station.opState.label": "Estado",
   "settings.tabs.appearance": "Apariencia",
   "settings.tabs.app": "App",
