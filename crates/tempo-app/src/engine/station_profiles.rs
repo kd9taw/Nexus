@@ -389,7 +389,10 @@ impl Engine {
         };
         if made_there {
             let place = [
-                ("MY_CNTY", profile.my_cnty()),
+                (
+                    "MY_CNTY",
+                    profile.my_cnty(self.station_entity_now(rec).as_deref()),
+                ),
                 ("MY_CQ_ZONE", profile.cq_zone.map(|z| z.to_string())),
                 ("MY_ITU_ZONE", profile.itu_zone.map(|z| z.to_string())),
                 (

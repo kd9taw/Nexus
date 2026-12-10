@@ -170,18 +170,23 @@ impl StationProfile {
     }
 
     /// `MY_CNTY` as written: the county as typed when it carries its state ("WI,Dane"), else the
-    /// state and the county; nothing without a county.
-    pub fn my_cnty(&self) -> Option<String> {
+    /// state and the county; nothing without a county. `entity` is the country file's name for
+    /// the station call's DXCC entity, as [`tempo_core::contest::adif::own_state`] takes it.
+    ///
+    /// The state in front is the one `MY_STATE` carries, never the box as typed: ADIF writes a US
+    /// county as `state,county`, so where the state is no state code of the station's country
+    /// (`OKL` in the United States) no `MY_CNTY` is written at all, rather than `OKL,Tulsa` or a
+    /// bare `Tulsa`. Anywhere else the subdivision goes in front as typed, as before.
+    pub fn my_cnty(&self, entity: Option<&str>) -> Option<String> {
         let county = self.county.trim();
         if county.is_empty() {
             return None;
         }
-        let state = self.state.trim();
-        Some(if county.contains(',') || state.is_empty() {
-            county.to_string()
-        } else {
-            format!("{state},{county}")
-        })
+        if county.contains(',') || self.state.trim().is_empty() {
+            return Some(county.to_string());
+        }
+        let state = tempo_core::contest::adif::own_state(entity, &self.state)?;
+        Some(format!("{state},{county}"))
     }
 }
 
@@ -590,10 +595,10 @@ mod tests {
     fn the_county_carries_its_state() {
         let mut p = portable();
         p.county = "Dane".into();
-        assert_eq!(p.my_cnty().as_deref(), Some("WI,Dane"));
+        assert_eq!(p.my_cnty(None).as_deref(), Some("WI,Dane"));
         p.county = "IL,Cook".into();
-        assert_eq!(p.my_cnty().as_deref(), Some("IL,Cook"));
+        assert_eq!(p.my_cnty(None).as_deref(), Some("IL,Cook"));
         p.county.clear();
-        assert_eq!(p.my_cnty(), None);
+        assert_eq!(p.my_cnty(None), None);
     }
 }
