@@ -177,6 +177,36 @@ const ACTIVATION = { program: 'POTA', reference: 'US-1234', qsoCount: 27, parks:
 /** That activation's contacts, newest first: the fixture stations on three bands, two of them from parks of their own. */
 const ACTIVATION_LOG = Array.from({ length: 27 }, (_, i) => ({ id: 2000 - i, whenUnix: CLOCK_UNIX - 140 - i * 190, call: FIXTURE_CALLS[i % FIXTURE_CALLS.length][0],
   band: i < 12 ? '20m' : i < 24 ? '40m' : '30m', mode: i < 12 ? 'SSB' : i < 24 ? 'FT8' : 'CW', ota: i === 2 || i === 9 ? { theirProgram: 'POTA', theirRef: 'US-4567' } : null }))
+/** Satellites: four birds the station chases and their passes over its grid for the next two days. The orbits are
+ *  made up (no elements were propagated): each pass is a rise, a peak and a set a real pass could have. `shiftMin`
+ *  moves every pass in time: at -19 the first one is ten minutes old, the pass a tracking picture is taken in. */
+function satFixture(shiftMin = 0) {
+  const BIRDS = { 'JAS-2 (FO-29)': [24278, 'linear', 1100], 'SO-50': [27607, 'fm', 640], 'ISS (ZARYA)': [25544, 'fm', 420], 'RS-44 & BREEZE-KM R/B': [44909, 'linear', 1350] }
+  const pass = (name, inMin, durMin, maxElDeg, aosAzDeg, losAzDeg, earn = null) => ({ name, norad: BIRDS[name][0], aosUnix: CLOCK_UNIX + (inMin + shiftMin) * 60, losUnix: CLOCK_UNIX + (inMin + shiftMin + durMin) * 60,
+    maxElDeg, aosAzDeg, losAzDeg, status: 'alive', earn })
+  const earn = (newGrids, newEntities, gridSample) => ({ newGrids, gridSample, newEntities, entitySample: newEntities ? ['Canada'] : [], score: newGrids + 50 * newEntities })
+  const passes = [
+    pass('JAS-2 (FO-29)', 9, 15, 57, 10, 210, earn(2, 0, ['DN70', 'DM68'])), pass('SO-50', 46, 10, 31, 170, 5, earn(1, 0, ['EM09'])), pass('ISS (ZARYA)', 88, 11, 54, 225, 50, earn(3, 1, ['DN80', 'EN01', 'DO21'])),
+    pass('RS-44 & BREEZE-KM R/B', 126, 22, 44, 200, 350, earn(4, 1, ['CN87', 'DN06', 'DO33', 'EN12'])), pass('JAS-2 (FO-29)', 114, 14, 12, 40, 280), pass('SO-50', 147, 11, 62, 190, 20, earn(2, 0, ['EL29', 'EM50'])),
+    pass('ISS (ZARYA)', 185, 10, 17, 290, 130), pass('JAS-2 (FO-29)', 468, 17, 71, 150, 340, earn(3, 0, ['DM42', 'DM33', 'CM97'])), pass('RS-44 & BREEZE-KM R/B', 512, 18, 24, 95, 5),
+    pass('SO-50', 640, 9, 22, 330, 110), pass('ISS (ZARYA)', 742, 11, 38, 310, 120, earn(1, 0, ['EN34'])), pass('JAS-2 (FO-29)', 801, 19, 48, 20, 230, earn(2, 0, ['DN70', 'DM68'])),
+  ].sort((a, b) => a.aosUnix - b.aosUnix)
+  const birds = Object.entries(BIRDS).map(([name, [norad, cls, altKm]], i) => { const at = near(8 - i * 7, -22 + i * 15)
+    return { name, norad, ...at, altKm, footprintKm: Math.round(3.57 * Math.sqrt(altKm) * 38), track: Array.from({ length: 36 }, (_, k) => [CLOCK_UNIX - 300 + k * 60, +(at.lat + (k - 5) * 2.6).toFixed(3), +(at.lon + (k - 5) * 1.7).toFixed(3)]),
+      status: 'alive', amateur: true, classes: [cls] } })
+  const view = { usableCount: birds.length, agingCount: 0, heldBackCount: 0, tleFetchedAt: CLOCK_UNIX - 20000, tleSource: 'mirror', tleAgeDays: 0.3, birds, passes, excluded: [] }
+  const tx = (description, mode, down, up, over = {}) => ({ description, alive: true, mode, uplinkLowHz: up?.[0] ?? null, downlinkLowHz: down[0], invert: false, uplinkHighHz: up?.[1] ?? null, downlinkHighHz: down[1] ?? null,
+    uplinkMode: up ? mode : null, downlinkMode: mode, kind: up ? 'transponder' : 'beacon', ...over })
+  const transmitters = { 'JAS-2 (FO-29)': [tx('Mode U CW Beacon', 'CW', [435795000]), tx('Mode V/U Linear Transponder', 'LSB', [435800000, 435900000], [145900000, 146000000], { invert: true, uplinkMode: 'LSB', downlinkMode: 'USB' }),
+      tx('Mode U Digitalker', 'FM', [435910000])],
+    'SO-50': [tx('Mode V/U FM Voice Repeater', 'FM', [436795000], [145850000, null])] }
+  // The first bird's pass across the sky: up in the north, round by the west, down in the south-west.
+  const first = passes[0], n = 24
+  const passTrack = Array.from({ length: n + 1 }, (_, k) => { const f = k / n, az = (370 - 160 * f) % 360; return [Math.round(first.aosUnix + f * (first.losUnix - first.aosUnix)), +az.toFixed(1), +(first.maxElDeg * Math.sin(Math.PI * f)).toFixed(1)] })
+  return { view, passes, transmitters, first, passTrack }
+}
+/** The birds the station chases (its starred ones), the first of them the bird the pictures open. */
+const SAT_CHASED = ['JAS-2 (FO-29)', 'SO-50', 'ISS (ZARYA)', 'RS-44 & BREEZE-KM R/B']
 /** Memories: one net with a schedule and a reminder, and a repeater, in two groups. */
 const MEMORIES = { version: 2, groups: [{ id: 'nets', name: 'HF Traffic & Ragchew Nets', order: 0 }, { id: 'local', name: 'VHF/UHF Calling & Simplex', order: 1 }],
   memories: [
@@ -265,6 +295,20 @@ export async function getNeedAlerts(): Promise<any> { return MS('needed') ? ${JS
 // Where each needed entity is, so the board and the alert can give a beam heading from the station's grid.
 export async function getDxccEntityLocations(): Promise<any> { return MS('needed') ? [['South Georgia Island', -54.4, -36.6], ['Auckland & Campbell Is', -50.7, 166.1], ['Austral Islands', -23.4, -149.5],
   ['Canada', 56.1, -106.3], ['United States', 39.8, -98.6]] : [] }
+const SAT: any = MS('sattrack') ? ${JSON.stringify(satFixture(-19))} : ${JSON.stringify(satFixture())}
+export async function getSatellites(): Promise<any> { return MS('sats') ? SAT.view : ${JSON.stringify(null)} ?? { birds: [], passes: [], excluded: [] } }
+export async function getSatPassNeeds(names: string[]): Promise<any> { return MS('sats') ? SAT.passes.filter((q: any) => (names ?? []).includes(q.name)) : [] }
+export async function getSatDetail(name: string): Promise<any> { const pass = SAT.passes.find((q: any) => q.name === name) ?? null
+  return { name, norad: pass?.norad ?? null, status: 'alive', transmitters: SAT.transmitters[name] ?? [], dataFetchedAt: ${CLOCK_UNIX - 86400}, transmittersCovered: true, elementAgeDays: 0.3, pass,
+    passTrack: name === SAT.first.name ? SAT.passTrack : [], passRates: [] } }
+// A pass being worked: the first bird's linear transponder held, both legs Doppler-corrected, the bird past its peak.
+const SAT_TRACK = { name: SAT.first.name, state: 'tracking', mode: 'doppler-only', dopplerDownlink: true, dopplerUplink: true, uplinkOffer: 'none', uplinkOfferMap: null, uplinkRadio: 'Radio 1', uplinkRadioId: 1,
+  azDeg: null, elDeg: null, aosAzDeg: SAT.first.aosAzDeg, maxElDeg: SAT.first.maxElDeg, satAzDeg: 263, satElDeg: 49, rangeKm: 1480, rangeRateKmS: 4.75, altKm: 1100, downlinkHz: 435856500, uplinkHz: 145942400,
+  downlinkShiftHz: -6900, uplinkShiftHz: 2300, transponder: 'Mode V/U Linear Transponder', transponderIndex: 1, inverting: true, offsetHz: 6500, halfWidthHz: 50000, elementAgeDays: 0.3,
+  elementEpochUnix: ${CLOCK_UNIX - 26000}, aosUnix: SAT.first.aosUnix, losUnix: SAT.first.losUnix }
+export async function getSatTrackStatus(): Promise<any> { return MS('sattrack') ? SAT_TRACK : null }
+export async function getSatTransponder(): Promise<any> { return MS('sattrack') ? { name: SAT.first.name, index: 1, description: 'Mode V/U Linear Transponder', binding: { radioId: 1, radioName: 'Radio 1', band: '70cm', fm: false } } : null }
+if (MS('sattrack')) Object.assign(snapshot.radio, { dialMhz: 435.8565, band: '70cm', sideband: 'USB', rigMode: 'USB' })
 export async function getOtaSpots(program: string): Promise<any> { return MS('pota') && program === 'POTA' ? ${JSON.stringify(potaFixture())} : [] }
 export async function getActivation(): Promise<any> { return MS('activating') ? ${JSON.stringify(ACTIVATION)} : { program: null, reference: null, qsoCount: 0 } }
 export async function askLog(q: any): Promise<any> { if (MS('activating') && q?.kind === 'page' && q.query?.filter?.myRef) return { rows: ${JSON.stringify(ACTIVATION_LOG)}, total: 27 }
@@ -491,6 +535,49 @@ const PAGES = {
       // The dock from its first macro to the Esc Stop key (the log line stands to the right of it).
       const dock = await span(p, '.cockpit-txdock'), keep = await span(p, '.cockpit-txdock-keep')
       await crop(p, 'psk-tx-dock', dock && keep && { x: dock.x, y: dock.y, width: keep.x + keep.width - dock.x + 8, height: dock.height })
+      await p.close()
+    },
+  },
+  satellites: {
+    about: 'Satellites with four birds chased: the schedule, an alarm armed, a bird\'s pass, and its transponders',
+    files: ['satellites-schedule', 'satellites-pass-alarm', 'satellites-pass-column', 'satellite-transponders'],
+    async run({ open, crop }) {
+      const p = await open('sats', { 'manual-shots.station': '1', 'manual-shots.sats': '1', 'nexus.sats.chasing': JSON.stringify(SAT_CHASED), 'nexus.sats.alarms': JSON.stringify({ [SAT_CHASED[0]]: { leadMin: 15 } }) })
+      await drawn(p); await sleep(7000)
+      await click(p, SAT_CHASED[0], '.sat-pick'); await sleep(4000)
+      // The planning column from its head to the schedule's last row.
+      await crop(p, 'satellites-schedule', await p.evaluate(`(() => { const l = [...document.querySelectorAll('.sats-lead')].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0); const rows = [...document.querySelectorAll('.sats-sched-scroll tr')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0)
+        return l && rows.length ? { x: l.left, y: l.top, width: l.width, height: rows.at(-1).bottom - l.top + 10 } : null })()`))
+      // The pass box: the bird's line, the sky dome and the globe, the timeline, and what the pass could earn.
+      await crop(p, 'satellites-pass-column', await p.evaluate(`(() => { const b = [...document.querySelectorAll('.sats-pass-box')].find((e) => e.getBoundingClientRect().width > 0); if (!b) return null
+        const r = b.getBoundingClientRect(); const low = Math.max(...[...b.parentElement.querySelectorAll('*')].filter((e) => e.children.length === 0 && e.textContent.trim()).map((e) => e.getBoundingClientRect()).filter((q) => q.width > 0 && q.top < r.bottom + 60).map((q) => q.bottom))
+        return { x: r.left - 8, y: r.top - 6, width: r.width + 16, height: low - r.top + 16 } })()`))
+      // The transponder chooser (the second cell of the radio box).
+      await crop(p, 'satellite-transponders', pad(await p.evaluate(`(() => { const c = [...document.querySelectorAll('.sats-radio-cell')].filter((e) => e.getBoundingClientRect().width > 0).at(-1); if (!c) return null; const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height } })()`), 8))
+      // The schedule's right-hand columns (the table scrolls sideways in its column): the head and the first two passes.
+      await crop(p, 'satellites-pass-alarm', await p.evaluate(`(() => { const s = [...document.querySelectorAll('.sats-sched-scroll')].find((e) => e.getBoundingClientRect().width > 0); if (!s) return null; s.scrollLeft = s.scrollWidth
+        const rows = [...s.querySelectorAll('tr')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0); const el = [...s.querySelectorAll('th')].find((e) => /Max/.test(e.textContent))?.getBoundingClientRect(); const box = s.getBoundingClientRect()
+        return rows.length > 2 && el ? { x: el.left - 4, y: rows[0].top - 2, width: box.right - el.left + 4, height: rows[2].bottom - rows[0].top + 6 } : null })()`))
+      await p.close()
+    },
+  },
+  'satellites-pass': {
+    about: 'Satellites while a pass is worked on a linear transponder: the Frequencies and Transponder box, the Radio and Dial lines, and the log strip',
+    files: ['satellites-doppler-passband', 'satellites-radio-pin', 'satellites-lock-on', 'satellites-log-qso'],
+    async run({ open, crop }) {
+      const p = await open('sats', { 'manual-shots.station': '1', 'manual-shots.sats': '1', 'manual-shots.sattrack': '1', 'nexus.sats.chasing': JSON.stringify(SAT_CHASED) })
+      await drawn(p); await sleep(7000)
+      await click(p, SAT_CHASED[0], '.sat-pick'); await sleep(4000)
+      await crop(p, 'satellites-doppler-passband', pad(await span(p, '.sats-radio'), 10))
+      // One line of the readiness rail: the box's width, the height of the control that line carries.
+      const line = (label) => p.evaluate(`(() => { const bar = [...document.querySelectorAll('.sats-armbar')].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0)
+        const b = [...document.querySelectorAll('.sats-armbar button')].find((e) => e.getBoundingClientRect().width > 0 && e.textContent.trim().endsWith(${JSON.stringify(label)}))?.getBoundingClientRect()
+        return bar && b ? { x: bar.left - 4, y: b.top - 2, width: bar.width + 8, height: b.height + 4 } : null })()`)
+      await crop(p, 'satellites-radio-pin', await line('pin this radio'))
+      await crop(p, 'satellites-lock-on', await line('Lock on'))
+      // The log strip's panel, with the line under its Log button: the dial it names is the downlink the pass holds.
+      await crop(p, 'satellites-log-qso', await p.evaluate(`(() => { let e = [...document.querySelectorAll('.sats-log')].find((x) => x.getBoundingClientRect().width > 0); if (!e) return null; while (e.parentElement && !e.classList.contains('panel')) e = e.parentElement
+        const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height } })()`))
       await p.close()
     },
   },

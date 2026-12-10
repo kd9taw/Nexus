@@ -12,9 +12,10 @@ sections, switch it back on in
 your grid set in [Settings ▸ Station](settings-reference.md#station) to compute
 passes.
 
-![The pass column for FO-29: a sky dome with the pass arc drawn from AOS 10° N to LOS 210° SW, a 60° elevation ring marked, beside a ground-track globe with the bird labelled JAS-2 (FO-29) and the operator's position marked to its east. Under them a rise/set line, then the pass timeline reading AOS 20:32, TCA 20:42 max 57°, LOS 20:51 with "next pass in 57 min", and the needed badges for the pass.](../img/manual/satellites-pass-column.webp)
+![The pass box for FO-29: the bird's line reading JAS-2 (FO-29), NORAD 24278, ALIVE, then a sky dome with the pass arc drawn from AOS 10° N to LOS 210° SW and a 60° elevation ring, beside a ground-track globe with the bird labelled. Under them a rise/set line, then the pass timeline reading AOS 14:09 UTC, TCA 14:16 UTC max 57°, LOS 14:24 UTC with "next pass in 9 min", and a GRID ×2 badge naming DN70 and DM68.](../img/manual/satellites-pass-column.webp)
 
-*The pass column in Nexus 1.10.3 — FO-29 open, nothing armed yet.*
+*The pass box in Nexus 1.26.1 — FO-29 open, nothing armed yet. Fixture passes: nothing here was
+computed from current orbital elements.*
 
 ## The tour
 
@@ -26,29 +27,34 @@ visible at once. At 1024×768, the smallest window Nexus supports, the last inch
 of the log strip sits just under the fold; see
 [what fits at which window size](#what-fits-at-which-window-size) below.
 
-![The planning column: NEXT lists GREENCUBE (IO-117) and QUAKESAT, BEST 24 H lists AAUSAT 3 and OSCAR 7 (AO-7), each with a "Work this pass" button. Below, the 48-hour favorites schedule — a starred row per pass with the bird, its transmitter type, AOS local time and countdown, maximum elevation, duration, the sky path, needed badges and an alarm bell.](../img/manual/satellites-schedule.webp)
+![The planning column: NEXT lists JAS-2 (FO-29) and SO-50, BEST 24 H lists the same two birds' best passes, each row with the bird's class (Linear SSB/CW, FM voice) and a "Work this pass" button. Below, two tabs, Schedule — favorites, next 48 h and Sked with a station, an "Other birds overhead" chip, and the schedule: a starred row per pass with the bird, its class, AOS in UTC and local time with a countdown, maximum elevation, duration and sky path; the Status column is cut off at the right edge.](../img/manual/satellites-schedule.webp)
 
-*The Next / Best-24 h passes and the 48-hour favorites schedule, in Nexus 1.10.3.*
+*The Next / Best-24 h passes and the 48-hour favorites schedule, in Nexus 1.26.1. The table is
+wider than its column at this window size, so it scrolls sideways: the Needed badges, the alarm
+bell and each row's **Work** button are to the right, shown in [Set a pass alarm](#set-a-pass-alarm).*
 
-Across the top, the **arm bar** says what is armed and what it is driving — the
-bird, which rig is bound, the readiness gates (pass, rotor, transponder, Doppler,
-elements), the ■ that stops the track and the ✕ that closes the bird.
+At the top of the pass box, the **arm bar** says what is armed and what it is
+driving — the bird, which rig is bound, the readiness gates (pass, rotor,
+transponder, Doppler, elements), the ■ that stops the track and the ✕ that closes
+the bird. While a track runs, the head of the planning column names it too, with
+its own ■ stop.
 
 **On the left, the planning column.** *Next* and *Best 24 h* lead with the two
 soonest workable passes and the two best ones, each with a ▶ Work this pass. Under
 them the **48 h schedule** for your ★ birds scrolls inside its own box — the rest
 of the page does not move when you scroll it — with the "other birds overhead"
-disclosure pinned above it so it never scrolls away. At the bottom sit the
-**frequencies** (the live Doppler-corrected dial and where you are inside the
-passband) and the **transponder chooser**. Those two stay put: picking a
-transponder is the most consequential thing you do here, so it is never behind a
-scroll.
+disclosure pinned above it so it never scrolls away.
 
-**On the right, the pass column.** The **sky dome** draws the pass in az/el with
-the AOS and LOS bearings on their marks, and the **ground-track globe** sits
-beside it showing where the bird is over the earth and whose grids its footprint
-crosses. Under them the pass timeline, then the **log strip**, then your Birds
-catalog — which is the one thing deliberately below the fold.
+**In the middle, the pass column** (this is the layout on a full-size window, as
+in the pictures here). The **sky dome** draws the pass in az/el with the AOS and
+LOS bearings on their marks, and the **ground-track globe** sits beside it
+showing where the bird is over the earth and whose grids its footprint crosses.
+Under them the pass timeline. Below the pass box sit the **frequencies** (the
+live Doppler-corrected dial and where you are inside the passband) and the
+**transponder chooser**. Those two stay put: picking a transponder is the most
+consequential thing you do here, so it is never behind a scroll.
+
+**On the right** stand the rotator, the **log strip** and your Birds catalog.
 
 ### What fits at which window size
 
@@ -105,17 +111,17 @@ Arm an alarm on a pass and Nexus reminds you before AOS so you don't miss it.
 [DXpedition wake-me alarm](dxpeditions.md#set-a-wake-me-alarm) — the same alarm
 machinery.)
 
-![Two rows of the favourites schedule, the first with an alarm armed and a fifteen-minute lead selector.](../img/manual/satellites-pass-alarm.webp)
+![The right-hand columns of the favorites schedule for two passes: maximum elevation, duration, path, an ALIVE status, the needed badge, the alarm bell and a Work button. The first row's bell is lit with a −15m lead selector beside it; the second row's is dim.](../img/manual/satellites-pass-alarm.webp)
 
-*An armed pass alarm in Nexus 1.10.3. The ⏰ column is per bird: the FO-29 row is armed with a
-**−15m** lead, the SO-50 row under it is not. The clock beside it is the pass's own AOS.
-Fixture passes — nothing here was computed from current orbital elements.*
+*An armed pass alarm in Nexus 1.26.1, with the schedule scrolled to its right-hand columns. The
+⏰ column is per bird: the FO-29 row is armed with a **−15m** lead, the SO-50 row under it is
+not. Fixture passes — nothing here was computed from current orbital elements.*
 
 ### Tune around the passband — and get back on the bird
 
-![The Transponder chooser for FO-29: "None — leave the dial to me" selected, then Mode U CW Beacon (down 435.795), Mode V/U Linear Transponder badged INVERTING (down 435.800–435.900, up 145.900–146.000, LSB) and Mode U Digitalker (down 435.910). A credit line reads "frequencies & status: SatNOGS DB (CC-BY-SA 4.0)".](../img/manual/satellite-transponders.webp)
+![The Transponder chooser for FO-29: "None — leave the dial to me" selected, then Mode U CW Beacon (down 435.795 CW), Mode V/U Linear Transponder badged INVERTING (down 435.800–435.900 USB, up 145.900–146.000 LSB) and Mode U Digitalker (down 435.910 FM). A credit line reads "frequencies & status: SatNOGS DB (CC-BY-SA 4.0)".](../img/manual/satellite-transponders.webp)
 
-*The transponder chooser for FO-29 in Nexus 1.10.3, with nothing picked yet.
+*The transponder chooser for FO-29 in Nexus 1.26.1, with nothing picked yet.
 Picking a row is what hands the dial to the pass.*
 
 Working a linear bird means chasing a station across the transponder, so turn
@@ -131,9 +137,9 @@ Doppler leaves the HF rig alone for the whole pass and works it on the radio tha
 covers the bird. A radio whose coverage Nexus has not read yet is treated as able
 to receive the bird.
 
-![The Frequencies pane during a pass: Doppler-corrected downlink and uplink, and a passband bar with the two legs marked.](../img/manual/satellites-doppler-passband.webp)
+![The Frequencies and Transponder box during a pass. Frequencies: a Doppler block naming Mode V/U Linear Transponder, INVERTING, with downlink 435.85650 MHz −6.90 kHz and uplink 145.94240 MHz +2.30 kHz, and a Passband block reading "inverting — tune up, transmit down" over two bars on a ±50 kHz scale with the downlink and uplink markers. Transponder: the chooser with the linear transponder picked, and two notes under it.](../img/manual/satellites-doppler-passband.webp)
 
-*The passband readout in Nexus 1.10.3 on a **simulated** FO-29 pass. **DOPPLER** prints each
+*The passband readout in Nexus 1.26.1 on a **simulated** FO-29 pass. **DOPPLER** prints each
 leg's corrected dial and its shift. **PASSBAND** draws where you are sitting inside the
 transponder — downlink marker above, uplink below, on a ±50 kHz scale from the passband centre
 — and says in words which way an inverting transponder moves. The transponder chooser beside it
@@ -155,9 +161,9 @@ state it is absent in is the one where it would have to guess: with no
 transponder picked there is nothing to put you back onto, and choosing one for
 you would be choosing your uplink.
 
-![The Dial line under the bird's name, offering a Lock on button to put the radio back on the transponder.](../img/manual/satellites-lock-on.webp)
+![The Dial line of the readiness rail: "moved off the transponder? put the radio back on the bird", a Lock on button, and the ✕ that closes the bird at the right edge.](../img/manual/satellites-lock-on.webp)
 
-*The **Dial** line in Nexus 1.10.3 — the way back onto the bird, and the whole of it. Simulated
+*The **Dial** line in Nexus 1.26.1 — the way back onto the bird, and the whole of it. Simulated
 pass.*
 
 ### Log the contact without leaving the pass
@@ -168,14 +174,13 @@ the same recall card and the same prior-contact history. It is there whether or
 not a pass is armed, and it stays there after the bird sets, so you can catch up
 on a contact once your hands are free.
 
-![The pass log strip: call, reports, grid, name, QTH, state, country, comment and notes, above a line saying the contact is not tagged as a satellite QSO.](../img/manual/satellites-log-qso.webp)
+![The Log this QSO strip: Call with Lookup and Card, Sent and Rcvd reports, Grid, Name, Clear, QTH, State, Country, Comment and Notes, a "Log a contact from another radio" disclosure, the line "Logs to the shared logbook as SSB · 70cm · 435.856 MHz", the Log button, and a note under the panel that is cut short at this width.](../img/manual/satellites-log-qso.webp)
 
-*The log strip in Nexus 1.10.3 during a simulated FO-29 pass. It takes the ordinary QSO fields
-and logs at the dial named under it (`SSB · 70cm · 435.856 MHz`). Read the line beneath the
-**Log** button, because it is the answer to the question this section raises: the contact is
-**not** tagged as a satellite QSO — Nexus does not write the ADIF `PROP_MODE`. That is the
-app's own statement, printed on the screen; no ADIF was exported and inspected for this
-capture.*
+*The log strip in Nexus 1.26.1 during a simulated FO-29 pass. It takes the ordinary QSO fields
+and logs at the dial named above the **Log** button (`SSB · 70cm · 435.856 MHz`). The note under
+the panel is cut short at this width; in full it says when Nexus tags the contact as a satellite
+QSO, which the rest of this section covers. No ADIF
+was exported and inspected for this capture.*
 
 **Nothing you do in the section can take a half-typed contact away from you.**
 Closing the bird with ✕ or Escape, clicking a different bird, arming a pass, AOS
@@ -375,12 +380,11 @@ meanwhile. It is the same switch as the 🔒 beside the radio selector in the to
 bar, put where you are working the pass. Pinning does not re-tune anything — it
 decides where the *next* pick lands.
 
-![The Radio line of the readiness rail naming the rig, band and mode, with a pin-this-radio button.](../img/manual/satellites-radio-pin.webp)
+![The Radio line of the readiness rail: Radio 1 · 70cm · SSB, then a pin this radio button with an open padlock.](../img/manual/satellites-radio-pin.webp)
 
-*The readiness rail's **RADIO** line in Nexus 1.10.3 on a two-radio station: the rig the pick
-routed to, the band and mode class it routed on, both legs' dials, then **🔓 pin this radio**,
-which reads **🔒** once set. Staged configuration — neither radio exists, and nothing was
-tuned.*
+*The readiness rail's **RADIO** line in Nexus 1.26.1: the rig the pick routed to, the band and
+mode class it routed on, then **🔓 pin this radio**, which reads **🔒** once set. Staged
+configuration — the radio does not exist, and nothing was tuned.*
 
 ### Auto-track with a rotator
 
