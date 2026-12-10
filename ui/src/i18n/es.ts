@@ -1308,7 +1308,7 @@ export const ES: PartialCatalog = {
   "awards.push.qrz.ok": "✓ {{call}} enviado a tu logbook de QRZ.",
   "awards.push.qrz.rejected": "✗ QRZ rechazó {{call}}: {{reason}}",
   "awards.satVucc.note.achieved": "VUCC por satélite ✓ · {{worked}} locators trabajados · Sat DXCC {{satDxcc}} confirmadas",
-  "awards.satVucc.note.tagging": "Los contactos de pasada se marcan solos al anotarlos en la bajada del satélite (salvo la ISS — no hay designador LoTW del que deducirlo)",
+  "awards.satVucc.note.tagging": "Los contactos de pasada se marcan solos al anotarlos en la bajada del satélite (la ISS como ARISS, su nombre en LoTW)",
   "awards.satVucc.note.toGo": "faltan {{remaining}} por confirmar · {{worked}} locators trabajados · Sat DXCC {{satDxcc}} confirmadas",
   "awards.subtitle": "DXCC · calculado desde tu log",
   "awards.tab.journey": "Journey",

@@ -3927,7 +3927,7 @@ export const ZH: PartialCatalog = {
   "awards.ffma.note.toGo": "还需 {{remaining}} 个方格 · 6 米波段已联络 {{worked}} 个 · 仅限美国本土 48 州，仅 6 米波段",
   "awards.satVucc.note.achieved": "卫星 VUCC ✓ · {{worked}} 个网格已联络 · 卫星 DXCC {{satDxcc}} 已确认",
   "awards.satVucc.note.toGo": "还需确认 {{remaining}} 个 · {{worked}} 个网格已联络 · 卫星 DXCC {{satDxcc}} 已确认",
-  "awards.satVucc.note.tagging": "在卫星下行链路上记录时，过境联络会自动添加标记（ISS 除外 — 无 LoTW 标识符可供推导）",
+  "awards.satVucc.note.tagging": "在卫星下行链路上记录时，过境联络会自动添加标记（ISS 记为 ARISS，即其在 LoTW 中的名称）",
   "awards.iota.note.achieved": "IOTA ✓（LoTW 或卡片）· {{cards}} 张为卡片确认 — IOTA 认可 LoTW 和卡片，不认可 eQSL",
   "awards.iota.note.worked": "{{worked}} 个已联络 · {{cards}} 张为卡片确认 — IOTA 认可 LoTW 和卡片，不认可 eQSL",
   "awards.bands.head": "按波段统计的 DXCC",
