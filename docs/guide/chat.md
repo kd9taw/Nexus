@@ -95,7 +95,7 @@ bubble's state. Keep overs short — this is a mode where a sentence is a transm
 
 ![A Tempo thread with K1ABC: two inbound bubbles carrying SNR, audio frequency and dT, and two outbound bubbles each ending in a double tick.](../img/manual/tempo-delivered.webp)
 
-*A finished exchange in Nexus 1.26.0-beta.7, with made-up calls. The double tick on an outbound bubble is
+*A finished exchange in Nexus 1.26.1, with made-up calls. The double tick on an outbound bubble is
 **Delivered**: an acknowledgement carrying that message's own id came back. It is
 not inferred from the reply that followed.*
 
