@@ -743,7 +743,7 @@ export const JA: PartialCatalog = {
   "settings.station.fdOperator.placeholder": "自分が運用するなら空欄のまま",
   "settings.station.fdOperator.hint": "マルチオペ運用専用です。局のコールと異なるオペレーターが運用しているとき、そのコールサインを入力します。記録する全交信に付記され（ADIF OPERATOR）、共同アクティベーションのログをオペレーター別に分けられます。POTAもフィールドデーも、各オペレーターが自分のログを提出する方式です。空欄はシングルオペ扱いで、局のコールサインがオペレーターとして記録されます。交代したら変更してください。",
   "settings.station.opState.label": "州",
-  "settings.station.opState.hint": "自局の州（米国の州／プロビンス）です。普段の交信用で、CWの{MYSTATE}マクロ、RTTY のラグチューで送る QTH、そして記録する各交信の自局の州に使用します（公園・山頂のアクティベーションでは公園の州を記録します）。コンテストでは専用の欄（コンテスト ▸ 自局のデータ ▸ 州・プロビンス）を使うので、移動運用やモービルではこちらと違っていて構いません。",
+  "settings.station.opState.hint": "自局の州（米国の州／プロビンス）です。普段の交信用で、CWの{MYSTATE}マクロ、RTTY のラグチューで送る QTH、そして記録する各交信の自局の州に使用します（公園・山頂のアクティベーションでは公園の州を記録します）。コンテストでは専用の欄（コンテスト ▸ 自局のデータ ▸ 州・プロビンス）を使うので、移動運用やモービルではこちらと違っていて構いません。米国とカナダでは2文字のコード（OK、ON）を入力してください。交信記録にはコードだけが入るので、相手局がアワードに数えられます。",
   "settings.station.licenseClass.label": "免許クラス",
   "settings.station.licenseClass.technician": "Technician（米国）",
   "settings.station.licenseClass.general": "General（米国）",

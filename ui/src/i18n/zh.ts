@@ -37,7 +37,7 @@ export const ZH: PartialCatalog = {
   "settings.station.fdOperator.placeholder": "若为你本人请留空",
   "settings.station.fdOperator.hint": "仅用于多人操作：当实际操作员并非本台呼号时，填写其呼号。每次通联都会写入（ADIF OPERATOR 字段），以便将一次共享通联按操作员拆分——POTA 与 Field Day 都要求每位操作员各自提交。留空表示单人操作：以本台呼号作为操作员。换人操作时请修改此处。",
   "settings.station.opState.label": "省/州",
-  "settings.station.opState.hint": "你的美国州或省，用于日常通联——CW {MYSTATE} 宏、RTTY 闲聊发送的 QTH，以及你每次通联记录的州/省（公园或山峰激活记录的是公园的，而非此项）。比赛使用单独的输入框（Contesting ▸ 你的电台数据 ▸ 省/州），因此便携或移动台可与此处不同。",
+  "settings.station.opState.hint": "你的美国州或省，用于日常通联——CW {MYSTATE} 宏、RTTY 闲聊发送的 QTH，以及你每次通联记录的州/省（公园或山峰激活记录的是公园的，而非此项）。比赛使用单独的输入框（Contesting ▸ 你的电台数据 ▸ 省/州），因此便携或移动台可与此处不同。在美国和加拿大请输入两个字母的代码（OK、ON）：通联记录只写入代码，对方电台才能将其计入奖状。",
   "settings.station.licenseClass.label": "执照等级",
   "settings.station.licenseClass.novice": "新手级（美国，祖父条款保留）",
   "settings.station.licenseClass.technician": "技术员级（美国）",
