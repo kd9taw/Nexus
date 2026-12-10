@@ -47,18 +47,23 @@ export const RECENT_QSOS = 5
 const QUESTION = { kind: 'page', query: DEFAULT_LOG_QUERY, offset: 0, limit: RECENT_QSOS } as const
 
 /** The pane as every cockpit draws it under its `recent` id, inside the log pane under the form, or at the
- *  foot of FT's side rail (WHERE IT STANDS, above): a content-height frame, its ✕ the cockpit's own ⊞ tick. */
+ *  foot of FT's side rail (WHERE IT STANDS, above): a content-height frame, its ✕ the cockpit's own ⊞ tick.
+ *  In Phone's and CW's boards (`stretch`) it is a feed instead, the role their catalogue gives it
+ *  (`lastContacts`, fill over a 6em floor): it fills its widget frame and, where a stack squeezes that box
+ *  under its five lines, scrolls them in its body. A content-height frame there refused to shrink and ran
+ *  past the foot of its own box, under the cap and over whatever stood below it. */
 export function RecentQsosFrame({
   close,
   stretch,
   ...pane
 }: RecentQsosProps & {
   close: { onRemove?: () => void; hideNote?: string }
-  /** The last pane of a board column: it takes the column's spare height, so no blank stands under it. */
+  /** Drawn in a Phone or CW board's widget frame: it takes the box's height, the column's spare included, so no
+   *  blank stands under it, and it never runs out of the box. */
   stretch?: boolean
 }) {
   return (
-    <CockpitPaneFrame title={t('recentQsos.pane.title')} paneId="recent" fit="content" stretch={stretch} {...close}>
+    <CockpitPaneFrame title={t('recentQsos.pane.title')} paneId="recent" fit={stretch ? undefined : 'content'} {...close}>
       <RecentQsos {...pane} />
     </CockpitPaneFrame>
   )
