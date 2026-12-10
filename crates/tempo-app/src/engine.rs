@@ -171,6 +171,9 @@ mod log_intake;
 #[cfg(test)]
 mod lotw_location_tests;
 mod mode_entry;
+/// Your state on a contact (ADIF `MY_STATE`): a US or Canadian one only as a state code.
+#[cfg(test)]
+mod my_state_tests;
 /// A program outside Nexus judged across the whole audio passband it could send.
 #[cfg(test)]
 mod outside_key_passband_tests;
@@ -20282,12 +20285,27 @@ impl Engine {
         // — marked as Nexus's own and kept out of LoTW for the grid's reason above. Never on a
         // park or summit contact: that one was made away from home, and its `MY_STATE` is the
         // park's or nothing (the funnel's activation fill). A record carrying its own keeps it.
+        // In the US and Canada only a state or province code (#651, [`Self::my_state_now`]).
         if rec.ota.my_ref.is_none() {
-            let st = self.settings.op_state.trim().to_ascii_uppercase();
-            if !st.is_empty() && tempo_core::logbook::fill_extra(rec, "MY_STATE", st) {
-                tempo_core::logbook::mark_self_filled(rec, "MY_STATE");
+            if let Some(st) = self.my_state_now(rec) {
+                if tempo_core::logbook::fill_extra(rec, "MY_STATE", st) {
+                    tempo_core::logbook::mark_self_filled(rec, "MY_STATE");
+                }
             }
         }
+    }
+
+    /// The `MY_STATE` Settings ▸ Station ▸ State gives `rec`, by the country of the call it was
+    /// made under ([`tempo_core::contest::adif::own_state`]): a US or Canadian station's only as a
+    /// state or province code, anyone else's as typed. The CW `{MYSTATE}` macro keys what was typed
+    /// and does not read this.
+    pub(super) fn my_state_now(&self, rec: &QsoRecord) -> Option<String> {
+        let call = rec
+            .station_callsign
+            .as_deref()
+            .unwrap_or(&self.settings.mycall);
+        let entity = self.station.dxcc_resolve.as_ref().and_then(|r| r(call));
+        tempo_core::contest::adif::own_state(entity.as_deref(), &self.settings.op_state)
     }
 
     /// `from_hold`: the contact was kept by the confirm-before-log hold, which stamped its

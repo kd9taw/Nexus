@@ -39,7 +39,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.station.fdOperator.placeholder": "若為你本人請留空",
   "settings.station.fdOperator.hint": "僅用於多人操作：當實際操作員並非本台呼號時，填寫其呼號。每次通聯都會寫入（ADIF OPERATOR 欄位），以便將一次共享通聯按操作員拆分——POTA 與 Field Day 都要求每位操作員各自提交。留空表示單人操作：以本台呼號作為操作員。換人操作時請修改此處。",
   "settings.station.opState.label": "省/州",
-  "settings.station.opState.hint": "你的美國州或省，用於日常通聯——CW {MYSTATE} 宏、RTTY 閒聊傳送的 QTH，以及你每次通聯記錄的州/省（公園或山峰啟用記錄的是公園的，而非此項）。比賽使用單獨的輸入框（Contesting ▸ 你的電台資料 ▸ 省/州），因此便攜或移動台可與此處不同。",
+  "settings.station.opState.hint": "你的美國州或省，用於日常通聯——CW {MYSTATE} 宏、RTTY 閒聊傳送的 QTH，以及你每次通聯記錄的州/省（公園或山峰啟用記錄的是公園的，而非此項）。比賽使用單獨的輸入框（Contesting ▸ 你的電台資料 ▸ 省/州），因此便攜或移動台可與此處不同。在美國和加拿大請輸入兩個字母的代碼（OK、ON）：通聯記錄只寫入代碼，對方電台才能將其計入獎狀。",
   "settings.station.licenseClass.label": "執照等級",
   "settings.station.licenseClass.novice": "新手級（美國，祖父條款保留）",
   "settings.station.licenseClass.technician": "技術員級（美國）",

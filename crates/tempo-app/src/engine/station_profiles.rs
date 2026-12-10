@@ -373,9 +373,10 @@ impl Engine {
                     mark_self_filled(rec, "MY_GRIDSQUARE");
                 }
             }
-            let st = self.settings.op_state.trim().to_ascii_uppercase();
-            if !st.is_empty() && fill_extra(rec, "MY_STATE", st) {
-                mark_self_filled(rec, "MY_STATE");
+            if let Some(st) = self.my_state_now(rec) {
+                if fill_extra(rec, "MY_STATE", st) {
+                    mark_self_filled(rec, "MY_STATE");
+                }
             }
         }
         // WHERE THE PROFILE IS: only on a contact made there. A profile that names a park
