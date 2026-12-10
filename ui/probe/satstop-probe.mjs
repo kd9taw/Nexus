@@ -269,6 +269,10 @@ try {
                 // (`pointer-events: none` on <body>, the menu's own layer left live, as a modal Radix menu does it):
                 // the same click must stop nothing, or this check cannot fail.
                 if (lockControl === null && size.name === FLOOR.name && loc === 'en') {
+                  // The click above stopped the track, and the ■ stop is drawn again only when the next one starts:
+                  // under load that takes longer than the menu takes to open, and a menu opened first finds no stop
+                  // to click, so the control never runs. Wait for the stop, as every other row here does.
+                  if (!(await stopBack())) { failed++; lines.push(`RED  ${size.name} ${loc}  the ■ stop is not on screen before the modal-lock control on the ${name} menu`); return }
                   await open()
                   await sleep(500)
                   if (await dialogUp('menu') && !(await stopCovered())) {

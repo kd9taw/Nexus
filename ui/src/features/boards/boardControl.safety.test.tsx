@@ -96,7 +96,8 @@ describe('every swap and every edge of every panel, to both limits: the strip an
         // No panel of the board stands inside the strip or the dock, and neither holds a handle or a ghost.
         expect(main.querySelector('.cockpit-txstrip .board-widget, .cockpit-txdock .board-widget, .cockpit-txstrip [class*="board-edit"], .cockpit-txdock [class*="board-edit"]'), `edit ${n}`).toBeNull()
       }
-    })
+      // Dozens of full rerenders: about 2 s alone, past vitest's 5 s default on a loaded CI runner.
+    }, 15_000)
   }
 })
 
