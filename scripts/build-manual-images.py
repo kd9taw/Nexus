@@ -70,6 +70,7 @@ NAMES = {
     "needed": "needed",
     "potasota": "pota-sota",
     "tempo": "tempo",
+    "tempodelivered": "tempo-delivered",
     # Settings tabs. Captures are named for the tab alone ("radio.png"), so both the
     # bare and the qualified form map to the same published image.
     "radio": "settings-radio",

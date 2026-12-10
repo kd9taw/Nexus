@@ -200,6 +200,19 @@ const SSTV_ART = `(kind, call, w = 320, h = 256) => {
     x.fillStyle = '#000'; x.fillRect(w * 0.02, y, tw + f * 0.6, f * 1.4); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(call, w * 0.02 + f * 0.3, y + f * 0.7) }
   return c.toDataURL('image/png')
 }`
+/** A Tempo thread with a fixture station: two messages in, each with its SNR, audio frequency and dT, and two replies
+ *  out, both acknowledged (the double tick). */
+const THREAD_PEER = 'K1ABC'
+function threadFixture() {
+  const msg = (outbound, text, slot, over = {}) => ({ from: outbound ? STATION.call : THREAD_PEER, to: outbound ? THREAD_PEER : STATION.call, text, slot,
+    directedToMe: !outbound, outbound, snr: null, freqHz: outbound ? 1500 : 1520, dtSec: null, tier: 'TempoFast', ...over })
+  return [{ peer: THREAD_PEER, messages: [
+    msg(false, 'GM, copying you fine on 40 m', 1, { snr: -11, dtSec: 0.2 }),
+    msg(true, 'GM, solid here too. Antenna is a dipole at 10 m', 2, { delivered: true, attempts: 1 }),
+    msg(false, 'Same here. Going to try 20 m after lunch - 73', 3, { snr: -9, dtSec: 0.1 }),
+    msg(true, 'Sounds good, see you there. 73', 4, { delivered: true, attempts: 1 }),
+  ] }]
+}
 /** Radio and timing fields a live station has, so nothing reads NaN. */
 const RADIO_EXTRA = { nextSlotMs: 9000, timeSyncOk: true, clockOffsetMs: 0, rxLevel: 0.35, tuning: false, txWatchdog: false, decodeDepth: 3, qsoRecording: false, txEven: false, txCycleAuto: true, holdTxFreq: false, rigMode: 'USB', rigConfirmed: true, dtSec: 0.1 }
 /** The stub's answers: a period of decodes every 15 s (four in all), a waterfall with the fixture stations' tones, a
@@ -245,6 +258,7 @@ export async function getSstvState(): Promise<any> {
   const health = { ...SSTV_HEALTH, lastAudioUnix: Math.floor(Date.now() / 1000) }
   return { ...sstv, armed: true, health, gallery: ${JSON.stringify(SSTV_GALLERY.map((g, i) => ({ path: `sstv-${i}.png`, mode: g.mode, finishedUtc: `2026-11-28T${g.at}:00Z`, freqMhz: 14.23, lines: 256, fskId: g.fskId })).reverse())} }
 }
+if (MS('thread')) { snapshot.conversations = ${JSON.stringify(threadFixture())}; snapshot.activePeer = ${JSON.stringify(THREAD_PEER)} }
 `
 }
 
@@ -449,6 +463,19 @@ const PAGES = {
         return renderShareCard({ call: ${JSON.stringify(STATION.call)}, headline: t('journey.level', { level: 17 }), sub: t('journey.share.sub', { qsos: (1412).toLocaleString('en-US'), xp: (24180).toLocaleString('en-US') }),
           footer: t('journey.share.footer') }).toDataURL('image/png') })()`)
       await shot(p, 'journey-share-card', Buffer.from(png.split(',')[1], 'base64'))
+      await p.close()
+    },
+  },
+  'tempo-thread': {
+    about: 'Tempo: a thread with a station, both replies acknowledged',
+    files: ['tempo-delivered'],
+    async run({ open, crop }) {
+      const p = await open('chat', { 'manual-shots.station': '1', 'manual-shots.thread': '1' })
+      await drawn(p); await sleep(6000)
+      // The thread's header down to its last bubble.
+      await crop(p, 'tempo-delivered', await p.evaluate(`(() => { const c = document.querySelector('.conversation.panel'), h = c?.querySelector('.conv-header')
+        const last = [...(c?.querySelectorAll('.bubble') ?? [])].at(-1); if (!h || !last) return null
+        const a = c.getBoundingClientRect(), t = h.getBoundingClientRect().top; return { x: a.left, y: t, width: a.width, height: last.getBoundingClientRect().bottom - t + 12 } })()`))
       await p.close()
     },
   },
