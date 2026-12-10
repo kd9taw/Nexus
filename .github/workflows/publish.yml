@@ -60,6 +60,11 @@
 # The manual dispatch below stays: it is the recovery path when a release was published by
 # hand, or when the hand-off itself failed. See docs/publish-secrets.md.
 #
+# A STABLE RELEASE STOPS HERE ONCE, ON PURPOSE (2026-12-09). The automatic run goes red in
+# `resolve` until the installers as published have been scanned and the repository variable
+# NEXUS_PUBLISHED_SCAN_TAG names the tag; then a manual dispatch publishes. See THE
+# PUBLISHED-INSTALLER SCAN in the resolve job. A beta is not held.
+#
 # WRANGLER: `--branch=main` is load-bearing. Without it wrangler deploys a PREVIEW
 # build, prints "Deployment complete", and exits 0 while the live site never moves. That
 # is why the last step polls the real cache-busted URL and fails if it does not answer
@@ -278,6 +283,49 @@ jobs:
           # annotated tag through to its commit, which is the object CI runs against.
           sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
           bash scripts/require-green-ci --repo "$GITHUB_REPOSITORY" --ref "$TAG" --sha "$sha"
+
+      # ── THE PUBLISHED-INSTALLER SCAN ─────────────────────────────────────────────────
+      # The release's security review ends with a re-scan of the installers AS PUBLISHED
+      # (downloaded back from the GitHub Release and compared with the benched build), and it
+      # has to happen before SourceForge carries them and before version.json offers them to
+      # every operator's update check. release.yml dispatches this workflow the moment the
+      # release exists, so without this step the feeds moved before anyone could look.
+      #
+      # The record is a repository variable holding the EXACT tag that was scanned, the same
+      # ref-valued shape as NEXUS_ALLOW_UNVERIFIED_CI: a value left over from the last release
+      # can never clear this one, and an unset variable refuses. It fails closed by
+      # construction, which a reviewer-gated environment would not: GitHub creates an
+      # environment it has never seen with no protection rules, so a missing setting there
+      # would wave the publish through silently. Stable only — the beta leg moves no feed an
+      # installed app reads.
+      #
+      # Once the scan is clean:  gh variable set NEXUS_PUBLISHED_SCAN_TAG --body <tag>
+      # then dispatch afresh:    gh workflow run publish.yml -f tag=<tag>
+      - name: Stable only — the published installers must have been scanned
+        if: steps.rel.outputs.proceed == 'true' && steps.rel.outputs.channel == 'stable'
+        env:
+          TAG: ${{ steps.rel.outputs.tag }}
+          SCANNED: ${{ vars.NEXUS_PUBLISHED_SCAN_TAG }}
+        run: |
+          set -euo pipefail
+          if [ "${SCANNED:-}" != "$TAG" ]; then
+            {
+              echo "### $TAG is held — the published installers have not been scanned yet"
+              echo
+              echo "Nothing was published downstream: SourceForge and the site's \`version.json\`"
+              echo "are unchanged. The GitHub Release itself is unaffected."
+              echo
+              echo "Scan the installers as published (\`gh release download $TAG\`), then:"
+              echo '```'
+              echo "gh variable set NEXUS_PUBLISHED_SCAN_TAG --repo $GITHUB_REPOSITORY --body $TAG"
+              echo "gh workflow run publish.yml --repo $GITHUB_REPOSITORY -f tag=$TAG"
+              echo '```'
+              echo "(The scan record currently names: \`${SCANNED:-nothing}\`.)"
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::error::$TAG held: NEXUS_PUBLISHED_SCAN_TAG is '${SCANNED:-unset}', not $TAG"
+            exit 1
+          fi
+          echo "the published installers of $TAG were scanned; publishing downstream"
 
   # ---------------------------------------------------------------------------------------
   # Publish — one job on purpose. The ~460 MB of release assets are downloaded once and used
