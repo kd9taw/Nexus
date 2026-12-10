@@ -67,7 +67,11 @@ My bands.
 
 **Mode.** **AUTO**, **USB**, **LSB**, **FM** and **AM**. On AUTO the sideband follows the
 band, LSB below 10 MHz (except 60 m, which is USB) and USB above, and the button shows what it settled on
-(`AUTO·USB`). The other four force that mode until you change bands. If the rig's own mode
+(`AUTO·USB`), so when you change band in Nexus the rig lands on the right sideband for the
+band. The other four force that mode until you change bands. When you change band on the
+radio itself (its knob, a band key, a memory), Nexus sends no mode: the radio stays in
+whatever mode it is in there, C4FM or a band-stack recall included, until you key. The next
+transmission Nexus makes first sets the mode it needs for that over. If the rig's own mode
 disagrees with what Nexus asked for, a **rig:** note appears naming what the radio is
 actually on; logging and TX follow the commanded mode until you match it up. On 60 m a US
 licence class may talk only upper sideband, so LSB, AM and FM are greyed out there, and

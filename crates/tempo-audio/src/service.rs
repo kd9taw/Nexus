@@ -6135,6 +6135,18 @@ struct RadioLoop {
     /// construction until the final flip lands, which makes every call a no-op — the
     /// latch machinery ships inert first, per the plan.
     rig_asserted: bool,
+    /// `last_mode` was taken from a move made AT THE RADIO, not written by Nexus
+    /// ([`Self::observe_dial_moved_at_the_radio`]), so it is only what Nexus expects, not what the
+    /// radio is known to be in. While `true`, [`Self::ensure_commanded`] writes the mode before the
+    /// next key exactly as it does after a launch: a knob move sends nothing while receiving, but
+    /// every transmission Nexus starts first sets the mode that over needs (the 60 m USB-only
+    /// rule and the soundcard CW keyer's DATA submode included). Cleared by any mode Nexus writes.
+    mode_adopted_unwritten: bool,
+    /// A mode owed from the knob (`mode_adopted_unwritten`) that the radio refused at a key:
+    /// handed to the retune ladder (`last_mode` cleared), but only on a tick where nothing of
+    /// Nexus's is keyed, by the DATA judgement's gate ([`Self::apply_owed_knob_mode`]). Handing it
+    /// over at the key made the ladder spend its whole budget, and give up, inside the over.
+    knob_mode_refused: Option<String>,
     /// This tick's effective dial/mode policy (stashed where step derives them, read by
     /// `ensure_commanded` at the key sites, which sit in narrower scopes).
     cur_dial: u64,
@@ -6920,6 +6932,8 @@ impl RadioLoop {
             boundary_keyed: None,
             js8_lead: js8_lead::Js8Lead::default(),
             rig_asserted: false, // read-only launch: nothing asserted until a real command
+            mode_adopted_unwritten: false,
+            knob_mode_refused: None,
             cur_dial: 0,
             cur_md: String::new(),
             cur_section_cw: false,
@@ -7142,6 +7156,34 @@ impl RadioLoop {
         }
         if eng.split_knob_pending() {
             self.last_ptt_poll = 0.0;
+        }
+    }
+
+    /// A dial reading the loop has adopted as a move made AT THE RADIO (its knob, a band key, a
+    /// memory recall): hand it to [`Engine::observe_rig_freq`], and when that changes the mode
+    /// Nexus would set (a new band's sideband, a Phone FM or AM pick a band change drops, an FM
+    /// channel or APRS left behind), take the new mode as already in place instead of sending it.
+    ///
+    /// The steady retune sends the mode whenever it differs from `last_mode`, so a band change at
+    /// the radio used to write the new band's mode the next tick, with nobody in Nexus asking for
+    /// it (#632: Phone on 40 m, LSB, the band changed to 70 cm at an FTX-1 and C4FM picked there,
+    /// and Nexus sent USB). Like a mode picked on the radio's front panel
+    /// (`a_front_panel_mode_change_is_never_reconciled_away`), the hand on the radio stands. A
+    /// band change Nexus makes, and any mode the operator asks Nexus for, still set the mode as
+    /// before, because they move `md` without coming through here.
+    ///
+    /// Only when nothing was owed already (`md` before the read equals `last_mode`): a mode still
+    /// waiting to go (just asked for, retrying, after a radio switch's reset) keeps going. Nothing
+    /// is credited to `rig_asserted`, because nothing was written, and the adopted mode is marked
+    /// unwritten (`mode_adopted_unwritten`): the next key Nexus makes writes it first
+    /// ([`Self::ensure_commanded`]), so a mode taken from the knob is never trusted for TX.
+    fn observe_dial_moved_at_the_radio(&mut self, eng: &mut Engine, hz: u64) {
+        let md_before = eng.rig_mode_effective();
+        eng.observe_rig_freq(hz);
+        let md_after = eng.rig_mode_effective();
+        if !md_before.trim().is_empty() && md_before == self.last_mode && md_after != md_before {
+            self.last_mode = md_after;
+            self.mode_adopted_unwritten = true;
         }
     }
 
@@ -9326,6 +9368,24 @@ impl RadioLoop {
         !crate::slot::wsjtx_may_key_at(into, period) && period - into > DATA_WRITE_GUARD_MS
     }
 
+    /// Hand a knob-owed mode the radio refused at a key (`knob_mode_refused`) to the retune ladder,
+    /// under the same gate as the DATA judgement ([`Self::data_write_may_go`]): never while anything
+    /// of Nexus's is keyed, and with TX armed only late in a slot. The ladder's tries, give-up note
+    /// and fallback then happen while receiving, as after a launch whose first write failed. Only
+    /// if the mode is still the owed one: a mode written since, or a new move at the radio, stands.
+    /// Until then each key still tries the mode once before it keys (`ensure_commanded`).
+    fn apply_owed_knob_mode(&mut self, engine: &Mutex<Engine>, rig: &Rig, now: f64) {
+        if self.knob_mode_refused.is_none() || !self.data_write_may_go(engine, rig, now) {
+            return;
+        }
+        if let Some(md) = self.knob_mode_refused.take() {
+            if self.mode_adopted_unwritten && self.last_mode == md {
+                self.last_mode.clear();
+                self.mode_adopted_unwritten = false;
+            }
+        }
+    }
+
     /// A new connection: nothing it showed about the DATA word carries over.
     fn forget_data_judgement(&mut self) {
         self.data_watch = None;
@@ -9365,13 +9425,18 @@ impl RadioLoop {
     /// mode NOW, immediately before the key. On mode success, credit last_mode and
     /// latch; on failure leave the latch open and last_mode untouched so the
     /// steady-state retune ladder retries with its full give-up/fallback machinery.
+    /// A mode owed from the knob (`mode_adopted_unwritten`) is written before the key the same
+    /// way, with the dial forced after it; if the radio refuses it, it stays owed and is handed to
+    /// the ladder only at the first unkeyed moment (`knob_mode_refused`), never inside the over.
     /// Failing OPEN (keying anyway) is the status quo — today's open-time commands are
     /// also `let _ =` best-effort.
     ///
     /// See [`Self::may_key`] for the sibling rule that stops the KEY itself in the same
     /// windows — a refusal to command is worthless if the key goes out anyway.
     fn ensure_commanded(&mut self, rig: &mut Rig) {
-        if self.rig_asserted {
+        // A mode adopted from a move made at the radio was never written: assert it before this
+        // key as after a launch (`mode_adopted_unwritten`).
+        if self.rig_asserted && !self.mode_adopted_unwritten {
             return;
         }
         // NEVER command during a deferred dual-radio switch: `rig` is still the OLD
@@ -9387,13 +9452,25 @@ impl RadioLoop {
         // dial written in the outgoing mode's convention is reinterpreted when the mode lands, so
         // the inverted order here put the radio on the wrong frequency in the instant before it
         // transmitted. Same root cause as the two retune paths — see the long note there.
-        let mode_changed = !md.trim().is_empty() && md != self.last_mode;
+        // An adopted mode counts as a change: the radio may still be in the mode it was in before
+        // the knob moved, so the dial goes again in the convention of the mode written now.
+        let mode_changed =
+            !md.trim().is_empty() && (md != self.last_mode || self.mode_adopted_unwritten);
         if !md.trim().is_empty() {
             let width = hamlib_mode_width(&md, self.applied.rig_model, passband_for(&md));
             match rig.set_mode(&md, width) {
                 Ok(()) => {
                     self.last_mode = md;
                     self.rig_asserted = true;
+                    self.mode_adopted_unwritten = false;
+                }
+                // A refused mode owed from the knob goes to the ladder, as after a launch, but not
+                // from here: clearing `last_mode` now would start the ladder inside the over this
+                // key begins, where the radio refuses every try and the budget runs out. It is
+                // handed over at the first unkeyed moment (`apply_owed_knob_mode`); until then it
+                // stays owed, so a later key tries it once more first.
+                Err(_) if self.mode_adopted_unwritten => {
+                    self.knob_mode_refused = Some(md);
                 }
                 Err(_) => { /* ladder retries; latch stays open */ }
             }
@@ -11804,6 +11881,7 @@ impl RadioLoop {
             // The DATA-word judgement's held re-set and verdict, only outside the key guard (D2).
             if can_retune && !link_down {
                 self.apply_owed_data_judgement(engine, rig, now);
+                self.apply_owed_knob_mode(engine, rig, now);
             }
             // Falling edge of Test CAT's port hold → rebuild the CAT channel we dropped,
             // through the rig_differs branch below (same teardown-then-reopen path).
@@ -13327,6 +13405,7 @@ impl RadioLoop {
                             Ok(()) => {
                                 self.last_mode = md.clone();
                                 self.rig_asserted = true; // a real assert — credit the latch
+                                self.mode_adopted_unwritten = false;
                                 retuned = true;
                                 // No width read-back: a DATA mode asks for none (#82/#349, match
                                 // WSJT-X — see `passband_for`), so the radio's filter is its own.
@@ -13409,6 +13488,7 @@ impl RadioLoop {
                             Ok(()) => {
                                 self.last_mode = md.clone();
                                 self.rig_asserted = true; // a real assert — credit the latch
+                                self.mode_adopted_unwritten = false;
                                 self.mode_fail_count = 0;
                                 self.mode_giveup = None; // a success clears any prior give-up
                                 self.mode_saw_reject = false;
@@ -13874,7 +13954,7 @@ impl RadioLoop {
                             if let (true, Some(tx_on_a)) = (adopt, after_select) {
                                 eng.observe_rig_freq_after_vfo_select(hz, tx_on_a);
                             } else if adopt {
-                                eng.observe_rig_freq(hz);
+                                self.observe_dial_moved_at_the_radio(&mut eng, hz);
                                 self.split_tx_held(&eng, dial_before);
                             }
                         }
@@ -15176,7 +15256,7 @@ impl RadioLoop {
                         if let (true, Some(tx_on_a)) = (adopt, after_select) {
                             eng.observe_rig_freq_after_vfo_select(hz, tx_on_a);
                         } else if adopt {
-                            eng.observe_rig_freq(hz);
+                            self.observe_dial_moved_at_the_radio(&mut eng, hz);
                             self.split_tx_held(&eng, dial_before);
                         }
                     }
@@ -21393,7 +21473,15 @@ impl RadioLoop {
         // on EVERY boundary including pure-RX monitoring, and an unarmed boundary must stay
         // read-only — asserting only when armed keeps "command on key-up" true while never
         // commanding a rig the operator is merely listening to.
-        if eng.tx_enabled() {
+        // A mode taken from a move made at the radio (`mode_adopted_unwritten`) is owed to the
+        // next over, not to every armed boundary: those run on every screen, Phone and CW
+        // receiving included, and writing it there would be the knob move sending a mode after
+        // all. Here it is written only on this station's own TX period on the FT screens; every
+        // other over writes it at its own key.
+        let owed_only_from_the_knob = self.rig_asserted && self.mode_adopted_unwritten;
+        let may_key_an_ft_over =
+            self.cur_section_digital && slot.is_multiple_of(2) == eng.tx_even();
+        if eng.tx_enabled() && (!owed_only_from_the_knob || may_key_an_ft_over) {
             self.ensure_commanded(rig);
         }
         // A slot over must not key on a rig the loop doesn't own ([`Self::may_key`]) — during
@@ -37441,6 +37529,690 @@ mod tests {
         );
     }
 
+    /// The radio loop of a scene whose rig is `mock_rigctld_switchable`: run it once per second
+    /// for `secs` seconds from `from_s`, long enough for the dial read-back (and the mode read
+    /// every few heavy polls) to have seen whatever the radio did.
+    fn run_loop_secs(
+        engine: &Arc<Mutex<Engine>>,
+        state: &mut RadioLoop,
+        rig: &mut Rig,
+        from_s: u32,
+        secs: u32,
+    ) {
+        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let mut backend = MockBackend::new();
+        let mut station = StationSinks::new();
+        for i in from_s..from_s + secs {
+            state
+                .step(
+                    engine,
+                    &mut backend,
+                    rig,
+                    &sinks,
+                    i as f64 * 1_000.0,
+                    &mut ra,
+                    &mut rr,
+                    &mut station,
+                )
+                .unwrap();
+        }
+    }
+
+    /// The mode word of every `M` (set mode) command on the wire, in order.
+    fn mode_words_sent(log: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter_map(|l| l.strip_prefix("M "))
+            .map(|rest| rest.split_whitespace().next().unwrap_or("").to_string())
+            .collect()
+    }
+
+    /// #632 (FTX-1 in C4FM on 70 cm): "the radio just jumped to USB." Nexus was on the Phone
+    /// screen on 40 m, where it had set LSB; the operator changed band AT THE RADIO to 438.500
+    /// and picked C4FM there. The read-back moved Nexus's band to 70 cm, Phone's policy for
+    /// 70 cm is USB, and the loop sent `M USB` because it differed from the LSB it had last
+    /// set: a mode write that no Nexus control asked for, which took the radio out of C4FM.
+    ///
+    /// A band change made at the radio is the operator's hand on the radio, like a mode picked
+    /// on its front panel (`a_front_panel_mode_change_is_never_reconciled_away`): Nexus takes
+    /// the new band's mode as its own expectation and writes nothing.
+    #[test]
+    fn a_band_change_made_at_the_radio_sends_no_mode() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", true);
+            e.set_frequency(7.200, "40m", "LSB");
+        }
+        let (addr, log, dial) = mock_rigctld_switchable(7_200_000);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        assert_eq!(
+            mode_words_sent(&log),
+            ["LSB"],
+            "scene guard: Nexus set LSB on 40 m"
+        );
+        log.lock().unwrap().clear();
+
+        // The knob (or band key, or memory) at the radio. Nothing in Nexus asked for this.
+        dial.store(438_500_000, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 40);
+
+        assert_eq!(
+            engine.lock().unwrap().snapshot().radio.band,
+            "70cm",
+            "scene guard: Nexus followed the radio to 70 cm"
+        );
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "a band change made at the radio sends no mode: sent {:?}",
+            mode_words_sent(&log)
+        );
+        assert_eq!(
+            state.last_mode, "USB",
+            "Nexus's expectation is the new band's mode, so nothing is owed"
+        );
+    }
+
+    /// The other half of #632's fix: a band change Nexus itself makes (a band button, a spot, a
+    /// QSY) still sets the new band's mode, and so does any mode the operator asks for after a
+    /// band change made at the radio.
+    #[test]
+    fn a_band_change_from_nexus_still_sets_the_mode_after_one_at_the_radio() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", true);
+            e.set_frequency(14.250, "20m", "USB");
+        }
+        let (addr, log, dial) = mock_rigctld_switchable(14_250_000);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        log.lock().unwrap().clear();
+
+        // At the radio: 20 m → 40 m. No write.
+        dial.store(7_200_000, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 20);
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "a band change at the radio writes no mode: {:?}",
+            mode_words_sent(&log)
+        );
+
+        // From Nexus: back to 20 m. The mode goes with it, as it always has.
+        dial.store(14_250_000, std::sync::atomic::Ordering::SeqCst);
+        engine.lock().unwrap().set_frequency(14.250, "20m", "USB");
+        run_loop_secs(&engine, &mut state, &mut rig, 25, 5);
+        assert_eq!(
+            mode_words_sent(&log),
+            ["USB"],
+            "a band change Nexus makes sets the mode"
+        );
+        log.lock().unwrap().clear();
+
+        // At the radio again (20 m → 40 m), then a mode the operator picks in Nexus.
+        dial.store(7_200_000, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 30, 20);
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "{:?}",
+            mode_words_sent(&log)
+        );
+        engine.lock().unwrap().set_operating_mode("cw", false);
+        run_loop_secs(&engine, &mut state, &mut rig, 50, 5);
+        assert_eq!(
+            mode_words_sent(&log),
+            ["CW"],
+            "a mode the operator asks for after a band change at the radio is still sent"
+        );
+    }
+
+    /// #632 for the digital screens: their mode does not depend on the band (the DATA submode
+    /// on the channel's side), so a band change made at the radio sent no mode before the fix
+    /// and sends none after it.
+    #[test]
+    fn a_band_change_made_at_the_radio_sends_no_mode_in_digital() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("digital", true);
+            e.set_frequency(7.074, "40m", "USB");
+        }
+        let (addr, log, dial) = mock_rigctld_switchable(7_074_000);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        let set = mode_words_sent(&log);
+        assert!(
+            !set.is_empty() && set.iter().all(|m| m == "PKTUSB"),
+            "scene guard: Nexus set DATA-U on 40 m: {set:?}"
+        );
+        log.lock().unwrap().clear();
+        dial.store(14_074_000, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 40);
+        assert_eq!(engine.lock().unwrap().snapshot().radio.band, "20m");
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "{:?}",
+            mode_words_sent(&log)
+        );
+    }
+
+    /// Where the first `M` (set mode) and the first `T 1` (key) sit on the wire, if at all.
+    fn mode_and_key_positions(log: &Arc<Mutex<Vec<String>>>) -> (Option<usize>, Option<usize>) {
+        let wire = log.lock().unwrap().clone();
+        (
+            wire.iter().position(|l| l.starts_with("M ")),
+            wire.iter().position(|l| l == "T 1"),
+        )
+    }
+
+    /// The first `F` (set dial) strictly after the first `M` and before the first `T 1`: the
+    /// dial re-sent in the convention of the mode just written, which must land before the key.
+    fn dial_between_mode_and_key(log: &Arc<Mutex<Vec<String>>>) -> Option<String> {
+        let wire = log.lock().unwrap().clone();
+        let (Some(m), Some(key)) = mode_and_key_positions(log) else {
+            return None;
+        };
+        wire.get(m + 1..key)?
+            .iter()
+            .find(|l| l.starts_with("F "))
+            .cloned()
+    }
+
+    /// #632, the keying half (operator ruling 2026-12-07: "knob moves send nothing; a Nexus key
+    /// always sets the mode"). Phone on 40 m in LSB, the band changed AT THE RADIO onto the 60 m
+    /// channel 5.3305 MHz, where phone is USB only. The knob move itself writes nothing, so the
+    /// radio may still be in LSB; Nexus's PTT must therefore write `M USB` before `T 1`, or the
+    /// over goes out in LSB on a USB-only channel while every licence gate reads USB.
+    #[test]
+    fn a_ptt_after_a_band_change_at_the_radio_sets_the_mode_first_on_60m() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", true);
+            e.set_frequency(7.200, "40m", "LSB");
+            // Armed from the start, as an operator on the mic is: arming is itself a mode
+            // assert (`immediate_retune`), so arming just before the press would hide the bug.
+            e.set_tx_enabled(true);
+        }
+        let (addr, log, dial) = mock_rigctld_switchable(7_200_000);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        assert_eq!(mode_words_sent(&log), ["LSB"], "scene guard: LSB on 40 m");
+        log.lock().unwrap().clear();
+
+        dial.store(5_330_500, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 20);
+        assert_eq!(
+            engine.lock().unwrap().snapshot().radio.band,
+            "60m",
+            "scene guard: Nexus followed the radio to 60 m"
+        );
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "receiving, the knob move writes no mode: {:?}",
+            mode_words_sent(&log)
+        );
+
+        {
+            let mut e = engine.lock().unwrap();
+            assert!(
+                e.tx_enabled(),
+                "scene guard: still armed after the knob move"
+            );
+            e.set_ptt(true);
+            assert!(e.manual_ptt(), "scene guard: the operator holds the PTT");
+        }
+        run_loop_secs(&engine, &mut state, &mut rig, 25, 1);
+        let (m, key) = mode_and_key_positions(&log);
+        assert!(
+            key.is_some(),
+            "POSITIVE CONTROL: the PTT keyed: {:?}",
+            log.lock().unwrap()
+        );
+        assert_eq!(
+            mode_words_sent(&log).first().map(String::as_str),
+            Some("USB"),
+            "the PTT writes USB for 60 m: {:?}",
+            log.lock().unwrap()
+        );
+        assert!(m < key, "…before the key: {:?}", log.lock().unwrap());
+        assert_eq!(
+            dial_between_mode_and_key(&log).as_deref(),
+            Some("F 5330500"),
+            "…then the dial again in USB, still before the key: {:?}",
+            log.lock().unwrap()
+        );
+        engine.lock().unwrap().set_ptt(false);
+        run_loop_secs(&engine, &mut state, &mut rig, 26, 2);
+
+        // Written once: the next press trusts it, as after any mode Nexus wrote.
+        log.lock().unwrap().clear();
+        engine.lock().unwrap().set_ptt(true);
+        run_loop_secs(&engine, &mut state, &mut rig, 28, 1);
+        assert!(
+            mode_and_key_positions(&log).1.is_some(),
+            "POSITIVE CONTROL: the second press keyed"
+        );
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "the mode is written once, not on every press: {:?}",
+            mode_words_sent(&log)
+        );
+        engine.lock().unwrap().set_ptt(false);
+        run_loop_secs(&engine, &mut state, &mut rig, 29, 2);
+    }
+
+    /// #632: a mode owed from the knob that the radio REFUSES is retried and given up on by the
+    /// same ladder as any other mode write (`mode_giveup`), not re-sent before every key. 40 m
+    /// LSB → 60 m at the radio, and this radio will not take USB: the first PTT tries `M USB`
+    /// before the key, as the ruling asks; once the ladder has given USB up, a later PTT sends
+    /// neither `M` nor a forced `F` before it keys (the forced dial would stomp a hand-tune).
+    #[test]
+    fn a_refused_knob_owed_mode_is_given_up_not_resent_before_every_key() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", true);
+            e.set_frequency(7.200, "40m", "LSB");
+            e.set_tx_enabled(true);
+        }
+        let (addr, log, dial) = mock_rigctld_switchable_refusing(7_200_000, Some("M USB "));
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        assert_eq!(mode_words_sent(&log), ["LSB"], "scene guard: LSB on 40 m");
+        dial.store(5_330_500, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 20);
+        assert_eq!(engine.lock().unwrap().snapshot().radio.band, "60m");
+        log.lock().unwrap().clear();
+
+        engine.lock().unwrap().set_ptt(true);
+        run_loop_secs(&engine, &mut state, &mut rig, 25, 1);
+        let (m, key) = mode_and_key_positions(&log);
+        assert!(
+            key.is_some() && m < key,
+            "POSITIVE CONTROL: the first PTT tried USB before the key: {:?}",
+            log.lock().unwrap()
+        );
+        engine.lock().unwrap().set_ptt(false);
+        // Long enough for the ladder's whole budget of tries.
+        run_loop_secs(&engine, &mut state, &mut rig, 26, MODE_SET_MAX_TRIES + 10);
+        assert_eq!(
+            state.mode_giveup.as_deref(),
+            Some("USB"),
+            "the refused owed mode is given up by the ladder"
+        );
+
+        log.lock().unwrap().clear();
+        engine.lock().unwrap().set_ptt(true);
+        run_loop_secs(
+            &engine,
+            &mut state,
+            &mut rig,
+            26 + MODE_SET_MAX_TRIES + 10,
+            1,
+        );
+        let wire = log.lock().unwrap().clone();
+        let key = wire.iter().position(|l| l == "T 1");
+        assert!(
+            key.is_some(),
+            "POSITIVE CONTROL: the later PTT keyed: {wire:?}"
+        );
+        assert!(
+            !wire[..key.unwrap()]
+                .iter()
+                .any(|l| l.starts_with("M ") || l.starts_with("F ")),
+            "a given-up mode is not re-sent, nor the dial forced, before the key: {wire:?}"
+        );
+        engine.lock().unwrap().set_ptt(false);
+    }
+
+    /// #632: a knob-owed mode the radio refuses at the key is NOT retried inside the over. Rigs
+    /// refuse mode changes while transmitting, so a ladder started at the key spent its whole
+    /// budget in the first PTT, gave the mode up, and every later key went out with no mode write.
+    /// This radio refuses one `M USB` before the key (a radio still settling) and every `M` while
+    /// keyed. 40 m LSB → 60 m at the radio; a 3 s PTT at the loop's real 20 ms pace must carry no
+    /// `M` between `T 1` and `T 0`, nothing is given up, and the next PTT keys in USB.
+    #[test]
+    fn a_knob_owed_mode_refused_at_the_key_is_not_retried_inside_the_over() {
+        use std::io::{BufRead, BufReader, Write};
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", true);
+            e.set_frequency(7.200, "40m", "LSB");
+            e.set_tx_enabled(true);
+        }
+        // A rigctld stub that keeps the radio's mode, refuses `M` while keyed and the first `M USB`
+        // while not, and logs `keyed in <mode>` at every `T 1`.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let log = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log2 = Arc::clone(&log);
+        let dial = Arc::new(std::sync::atomic::AtomicU64::new(7_200_000));
+        let dial2 = Arc::clone(&dial);
+        std::thread::spawn(move || {
+            let (mut keyed, mut mode, mut usb_refused) = (false, String::from("LSB"), false);
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut reader = BufReader::new(match stream.try_clone() {
+                    Ok(r) => r,
+                    Err(_) => continue,
+                });
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {}
+                    }
+                    let l = line.trim().to_string();
+                    log2.lock().unwrap().push(l.clone());
+                    let mut reply = String::from("RPRT 0\n");
+                    if l == "f" {
+                        reply = format!("{}\n", dial2.load(std::sync::atomic::Ordering::SeqCst));
+                    } else if l == "T 1" {
+                        keyed = true;
+                        log2.lock().unwrap().push(format!("keyed in {mode}"));
+                    } else if l == "T 0" {
+                        keyed = false;
+                    } else if let Some(m) = l.strip_prefix("M ") {
+                        let word = m.split_whitespace().next().unwrap_or("").to_string();
+                        if keyed || (word == "USB" && !usb_refused) {
+                            usb_refused |= !keyed && word == "USB";
+                            reply = String::from("RPRT -1\n");
+                        } else {
+                            mode = word;
+                        }
+                    }
+                    if stream.write_all(reply.as_bytes()).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        assert_eq!(mode_words_sent(&log), ["LSB"], "scene guard: LSB on 40 m");
+        dial.store(5_330_500, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 20);
+        assert_eq!(engine.lock().unwrap().snapshot().radio.band, "60m");
+        log.lock().unwrap().clear();
+
+        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let mut backend = MockBackend::new();
+        let mut station = StationSinks::new();
+        let mut t = 25_000.0;
+        let mut ticks = |n: u32, t: &mut f64, state: &mut RadioLoop, rig: &mut Rig| {
+            for _ in 0..n {
+                state
+                    .step(
+                        &engine,
+                        &mut backend,
+                        rig,
+                        &sinks,
+                        *t,
+                        &mut ra,
+                        &mut rr,
+                        &mut station,
+                    )
+                    .unwrap();
+                *t += 20.0;
+            }
+        };
+        engine.lock().unwrap().set_ptt(true);
+        ticks(150, &mut t, &mut state, &mut rig);
+        engine.lock().unwrap().set_ptt(false);
+        ticks(100, &mut t, &mut state, &mut rig);
+        let wire = log.lock().unwrap().clone();
+        let key = wire.iter().position(|l| l == "T 1");
+        let unkey = wire.iter().position(|l| l == "T 0");
+        assert!(
+            key.is_some() && unkey.is_some(),
+            "POSITIVE CONTROL: the first PTT keyed and unkeyed: {wire:?}"
+        );
+        let (key, unkey) = (key.unwrap(), unkey.unwrap());
+        assert!(
+            wire[..key].iter().any(|l| l.starts_with("M USB")),
+            "POSITIVE CONTROL: the first PTT tried USB before the key: {wire:?}"
+        );
+        let during: Vec<_> = wire[key..unkey]
+            .iter()
+            .filter(|l| l.starts_with("M "))
+            .collect();
+        assert!(
+            during.is_empty(),
+            "no mode write inside the over ({} sent)",
+            during.len()
+        );
+        assert_eq!(state.mode_giveup, None, "nothing given up inside the over");
+
+        log.lock().unwrap().clear();
+        engine.lock().unwrap().set_ptt(true);
+        ticks(5, &mut t, &mut state, &mut rig);
+        engine.lock().unwrap().set_ptt(false);
+        ticks(5, &mut t, &mut state, &mut rig);
+        let wire = log.lock().unwrap().clone();
+        assert!(
+            wire.iter().any(|l| l == "keyed in USB"),
+            "the next PTT on 60 m keys in USB: {wire:?}"
+        );
+    }
+
+    /// #632, the keying half for the soundcard CW keyer, whose audio reaches the modulator only in
+    /// the DATA submode on the band's side. 40 m (`PKTLSB`) → 30 m at the radio: receiving, no
+    /// mode is written; the next CW over writes `PKTUSB` before it keys.
+    #[test]
+    fn a_soundcard_cw_over_after_a_band_change_at_the_radio_sets_the_data_mode_first() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            let mut s = e.settings().clone();
+            s.cw_keyer = tempo_app::settings::CwKeyerBackend::Soundcard;
+            e.apply_settings(s);
+            e.set_operating_mode("cw", true);
+            e.set_frequency(7.030, "40m", "USB");
+        }
+        let (addr, log, dial) = mock_rigctld_switchable(7_030_000);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        assert_eq!(
+            mode_words_sent(&log),
+            ["PKTLSB"],
+            "scene guard: DATA-L on 40 m"
+        );
+        log.lock().unwrap().clear();
+
+        dial.store(10_120_000, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 20);
+        assert_eq!(engine.lock().unwrap().snapshot().radio.band, "30m");
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "receiving, the knob move writes no mode: {:?}",
+            mode_words_sent(&log)
+        );
+
+        engine.lock().unwrap().send_cw("TEST");
+        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let mut backend = MockBackend::new();
+        let mut station = StationSinks::new();
+        for i in 1..=8 {
+            state
+                .step(
+                    &engine,
+                    &mut backend,
+                    &mut rig,
+                    &sinks,
+                    25_000.0 + i as f64 * 500.0,
+                    &mut ra,
+                    &mut rr,
+                    &mut station,
+                )
+                .unwrap();
+        }
+        let (m, key) = mode_and_key_positions(&log);
+        assert!(
+            key.is_some(),
+            "POSITIVE CONTROL: the over keyed: {:?}",
+            log.lock().unwrap()
+        );
+        assert_eq!(
+            mode_words_sent(&log).first().map(String::as_str),
+            Some("PKTUSB"),
+            "the over writes DATA-U for 30 m: {:?}",
+            log.lock().unwrap()
+        );
+        assert!(m < key, "…before the key: {:?}", log.lock().unwrap());
+        assert_eq!(
+            dial_between_mode_and_key(&log).as_deref(),
+            Some("F 10120000"),
+            "…then the 30 m dial again in DATA-U, still before the key: {:?}",
+            log.lock().unwrap()
+        );
+    }
+
+    /// #632, the keying half on the digital screens: their mode does not follow the band, so a
+    /// band change at the radio adopts nothing and the slot over keys exactly as it did before
+    /// the knob rule (the mode Nexus set stands; nothing new is written at the key).
+    #[test]
+    fn an_ft_over_after_a_band_change_at_the_radio_keys_as_before() {
+        let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("digital", true);
+            e.set_frequency(7.074, "40m", "USB");
+        }
+        let (addr, log, dial) = mock_rigctld_switchable(7_074_000);
+        let mut rig = Rig::rigctld(&addr);
+        let mut state = loop_state_for(&engine);
+        run_loop_secs(&engine, &mut state, &mut rig, 0, 5);
+        let set = mode_words_sent(&log);
+        assert!(
+            !set.is_empty() && set.iter().all(|m| m == "PKTUSB"),
+            "scene guard: DATA-U on 40 m: {set:?}"
+        );
+        dial.store(14_074_000, std::sync::atomic::Ordering::SeqCst);
+        run_loop_secs(&engine, &mut state, &mut rig, 5, 20);
+        assert_eq!(engine.lock().unwrap().snapshot().radio.band, "20m");
+        log.lock().unwrap().clear();
+
+        let mut backend = MockBackend::new();
+        let action = {
+            let mut eng = engine.lock().unwrap();
+            eng.set_tx_enabled(true);
+            let slot = if eng.tx_even() { 30 } else { 31 };
+            state.key_boundary_tx(
+                &mut eng,
+                &mut rig,
+                &mut backend,
+                30_000.0,
+                slot,
+                false,
+                None,
+                Some(vec![vec![0.1f32; 4096]]),
+            )
+        };
+        assert!(action.tx_this_slot, "POSITIVE CONTROL: the over keyed");
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "nothing was adopted, so nothing new is written for the over: {:?}",
+            log.lock().unwrap()
+        );
+
+        // Were a mode ever owed from the knob on these screens, the other station's boundary
+        // (armed, but not this station's period) writes nothing: it waits for an over of ours.
+        state.mode_adopted_unwritten = true;
+        state.tx_until_ms = None;
+        let _ = rig.ptt(false);
+        log.lock().unwrap().clear();
+        let action = {
+            let mut eng = engine.lock().unwrap();
+            let slot = if eng.tx_even() { 31 } else { 32 };
+            state.key_boundary_tx(
+                &mut eng,
+                &mut rig,
+                &mut backend,
+                45_000.0,
+                slot,
+                false,
+                None,
+                // Nothing built: only an over of ours is ever built ahead of its boundary.
+                None,
+            )
+        };
+        assert!(
+            !action.tx_this_slot,
+            "scene guard: this boundary is not ours, nothing keys: {:?}",
+            log.lock().unwrap()
+        );
+        assert!(
+            mode_words_sent(&log).is_empty(),
+            "an armed boundary in the other station's period writes no owed mode: {:?}",
+            log.lock().unwrap()
+        );
+        assert!(
+            state.mode_adopted_unwritten,
+            "…and the mode is still owed to the next over of ours"
+        );
+
+        // …and the boundary of an over of ours writes it before the key.
+        state.tx_until_ms = None;
+        let _ = rig.ptt(false);
+        log.lock().unwrap().clear();
+        let action = {
+            let mut eng = engine.lock().unwrap();
+            let slot = if eng.tx_even() { 32 } else { 33 };
+            state.key_boundary_tx(
+                &mut eng,
+                &mut rig,
+                &mut backend,
+                60_000.0,
+                slot,
+                false,
+                None,
+                Some(vec![vec![0.1f32; 4096]]),
+            )
+        };
+        assert!(
+            action.tx_this_slot,
+            "POSITIVE CONTROL: the second over keyed"
+        );
+        let (m, key) = mode_and_key_positions(&log);
+        assert_eq!(
+            mode_words_sent(&log).first().map(String::as_str),
+            Some("PKTUSB"),
+            "{:?}",
+            log.lock().unwrap()
+        );
+        assert!(
+            m < key,
+            "the owed mode goes before the key: {:?}",
+            log.lock().unwrap()
+        );
+        assert_eq!(
+            dial_between_mode_and_key(&log).as_deref(),
+            Some("F 14074000"),
+            "…then the dial again in that mode, still before the key: {:?}",
+            log.lock().unwrap()
+        );
+    }
+
     /// ⭐ THE MECHANISM THAT ACTUALLY PUTS A YAESU IN **DATA-U WHILE THE OPERATOR IS CHASING
     /// CW** — the one the 2026-09 FT-710 report matches word for word, found by ruling the
     /// dedupe out (see `an_explicit_work_a_spot_mode_command_survives_a_stale_mode_belief`).
@@ -43924,6 +44696,19 @@ mod tests {
         Arc<Mutex<Vec<String>>>,
         Arc<std::sync::atomic::AtomicU64>,
     ) {
+        mock_rigctld_switchable_refusing(dial_hz, None)
+    }
+
+    /// [`mock_rigctld_switchable`] that answers `RPRT -1` (the radio refusing it) to every line
+    /// starting with `refuse`, e.g. `Some("M USB ")` for a radio that will not take USB.
+    fn mock_rigctld_switchable_refusing(
+        dial_hz: u64,
+        refuse: Option<&'static str>,
+    ) -> (
+        String,
+        Arc<Mutex<Vec<String>>>,
+        Arc<std::sync::atomic::AtomicU64>,
+    ) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
@@ -43948,7 +44733,13 @@ mod tests {
                     let l = line.trim().to_string();
                     log2.lock().unwrap().push(l.clone());
                     let f = format!("{}\n", dial2.load(std::sync::atomic::Ordering::SeqCst));
-                    let reply = if l == "f" { f.as_str() } else { "RPRT 0\n" };
+                    let reply = if l == "f" {
+                        f.as_str()
+                    } else if refuse.is_some_and(|r| l.starts_with(r)) {
+                        "RPRT -1\n"
+                    } else {
+                        "RPRT 0\n"
+                    };
                     if stream.write_all(reply.as_bytes()).is_err() {
                         break;
                     }
