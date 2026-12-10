@@ -5,8 +5,7 @@ your rig's receive audio, plots what it hears, and lets you send a position
 beacon or a short message when you choose to. It is receive-first by design —
 opening the screen only ever starts a decoder, never a transmitter — and it is
 deliberately not a tracker: there is no periodic beaconing, no GPS input, and no
-digipeating. The header says the scope in one line: *"AFSK-1200 packet — decode
-positions/messages, send a beacon."*
+digipeating.
 
 APRS ships enabled — the wizard turns everything on; there is no goal or mode
 picker to miss it in. If you have trimmed sections, switch APRS back on in
@@ -16,15 +15,12 @@ picker to miss it in. If you have trimmed sections, switch APRS back on in
 
 ## The tour
 
-The screen is a header strip over two columns: a **rail** on the left carrying
-the controls and the lists, and the **map** taking everything else. Below 768
-effective px — a small window, or a large UI zoom — they stack with the map on
-top, since the map is the thing worth seeing on a small screen. Either way the
-rail scrolls inside itself rather than forcing the section wide or tall.
+The screen is a board, top to bottom: the **radio line**, the **transmit strip**
+(**TX On / TX Off**, **Tune**, **ATU**, **Stop TX**), four panes — **Station card**,
+**Messages**, **Stations** and the **Map** — and a dock at the bottom holding the
+**Message** and **Position beacon** lines.
 
-**The header.** Left to right: the station count, a `N pkts` count beside it
-whenever the packet log's count differs from the station count, then the
-controls.
+**The radio line.** Left to right:
 
 - **Frequency** — the seven regional APRS channels, all 2 m FM, all AFSK-1200,
   which is what this decoder handles: 144.390 N. America, 144.800 Europe /
@@ -43,11 +39,9 @@ controls.
   provably cannot receive that frequency — *"This radio doesn't cover 144.390
   MHz — RF APRS needs a VHF radio."* A button whose only possible outcome is a
   refused CAT command is worse than no button.
-- **The dial readout** — frequency, band and mode straight from CAT. This view
-  hides the top bar's readout, so this is the one that speaks.
-- **TX On / TX Off** is APRS's own transmit-enable latch, present for the same
-  reason: the top bar's is hidden here. *"Transmit is OFF — enable it before a
-  beacon or message can send."*
+- **The dial readout** — frequency, band and mode straight from CAT.
+- **TX On / TX Off**, in the transmit strip under the radio line, is the
+  transmit-enable latch: switch it on before a beacon or message can send.
 - **Monitor** arms and stops the decoder, and it has three faces, because
   "decoding" and "may transmit an ack by itself" are different things:
   **Monitor** (off), **● Monitoring (auto)** — armed by opening the view, and
@@ -203,13 +197,13 @@ digipeat either: nothing it hears is ever repeated back onto the channel.
 
 ### Get on the channel and confirm you are hearing it
 
-![The APRS header strip with a 2 m radio in the route, the decoder running and twenty-one frames decoded.](../img/manual/aprs-rf-ready.webp)
+![The APRS radio line with a 2 m radio on 144.390 in FM, the decoder running and twenty-one packets decoded.](../img/manual/aprs-rf-ready.webp)
 
-*The same strip as the capture further down, with the RF side alive, in Nexus 1.10.3. Left to
-right: the channel picker on 144.390, **Re-tune**, CAT's own dial readout `144.390 MHz · 2m ·
-FM`, the **TX Off** arm latch, **● Monitoring (auto)**, the decode chip reading **21 decoded**,
-the radio the tap is following, and **Internet off** — so nothing on this strip came from the
-internet feed. The counts are a documentation fixture, not packets pulled off the air.*
+*The radio line with the RF side alive, in Nexus 1.26. Left to right: the channel picker on
+144.390, **Re-tune**, the screen's name, CAT's own dial readout `144.390 MHz · 2m · FM`,
+**● Monitoring (auto)**, the decode chip reading **21 decoded**, **on VHF radio** — the radio
+the tap is following — and, at the far end, **Internet off**, so nothing on this line came from
+the internet feed. The counts are a documentation fixture, not packets pulled off the air.*
 
 1. Open APRS. The decoder arms itself, receive-only, and the rig hands off to
    your 2 m radio on the selected channel in FM simplex.
@@ -233,13 +227,12 @@ whether the RF side is alive.
 
 ### Read a station
 
-![An APRS map hover readout under the cursor. It reads: KC0SDA · Car · reported by APRS-IS 37s ago · via W0MXW-3,KB9SCT-10,KC8RFE-3,WIDE2,QAR,W9CQO-1 · 58 kn @ 0° — then the station's comment, whose first few characters arrived as garbage before it settles into "re on the mooove".](../img/manual/aprs-map-hover.webp)
+![The map's hover line for a car that the internet feed reported: its call, what it is, how it reached you, its path, its speed and its comment.](../img/manual/aprs-map-hover.webp)
 
-*The map hover in Nexus 1.10.3. The third field is the source, and it is the whole point:
-`reported by APRS-IS` means the internet feed carried this station, not your receiver. The
-same field reads `heard on RF`, or `heard on RF + APRS-IS`, when your own antenna is in it.
-The tail is the station's own comment text, garbled characters and all — Nexus prints what
-arrived.*
+*The map hover in Nexus 1.26, on a made-up station. The third field is the source, and it is the
+whole point: `reported by APRS-IS` means the internet feed carried this station, not your
+receiver. The same field reads `heard on RF`, or `heard on RF + APRS-IS`, when your own antenna
+is in it. The tail is the station's own comment text, printed as it arrived.*
 
 1. Hover a symbol for the one-line version: call, what the symbol is, how it reached you and
    how long ago, its path, its motion, and its comment.
@@ -275,12 +268,13 @@ arrived.*
 
 #### A full map is not a working radio
 
-![The APRS section with the internet feed running. The header reads 2000 stations, 300 pkts, channel 144.390 · N. America, a dial readout of 7.070 MHz · 40m · USB, TX On, ● Monitoring (auto), the decode chip "No 2 m radio", and two internet chips reading Internet 280657 and Internet 2000. Below it the beacon and message forms, then the station table: every row's Via column reads "net". The map beside it is covered in station symbols, all drawn with dashed rings.](../img/manual/aprs-internet-feed.webp)
+![APRS with the internet feed on and an HF radio: the decode chip reads No 2 m radio, every row of the Stations pane reads net, and the map is covered in dashed-ring symbols.](../img/manual/aprs-internet-feed.webp)
 
-*APRS in Nexus 1.10.3 with the internet feed on and **no VHF radio in the station**. Two
-thousand stations are plotted and 280,657 packets have come in over the internet, and none of
-it is evidence about this station's antenna. The decode chip says so in three words —
-**No 2 m radio** — and every row in the table says `net`.*
+*APRS in Nexus 1.26 with the internet feed on and **no VHF radio in the station** (made-up
+stations). The radio line reads `7.070 MHz · 40m · USB`; **Internet 4812** is the packets the
+feed has delivered and **Internet 40** the stations it has plotted. None of it is evidence about
+this station's antenna. The decode chip says so in three words — **No 2 m radio** — and every
+row in the table says `net`.*
 
 This is the picture the section is designed to keep you from misreading. **Nothing the internet feed shows you says anything about your RF path.**
 Read the two chains separately:
@@ -367,7 +361,7 @@ message was sent and nothing was received off the air.*
 
 ![The internet panel open under the Internet chip, its first line reporting the iGate's contributed and held-back counts.](../img/manual/aprs-igate-status.webp)
 
-*The internet panel in Nexus 1.10.3 with the receive-only iGate on — click the **Internet N**
+*The internet panel as Nexus 1.10.3 drew it, with the receive-only iGate on — click the **Internet N**
 chip to open it. The first line is the whole score: connected and verified, packets received,
 then **iGate on: 37 contributed, 12 held back (last: third-party traffic — loop guard)**. Those
 are Nexus's own counters of what it sent upstream. **No APRS-IS server confirmed receipt of anything**,
@@ -441,7 +435,7 @@ and nothing was uploaded to make this picture — the figures are a fixture.*
   the packet log behind the message list keeps the most recent 300 packets.
 - **The decoder listens to the active radio only.** It follows whichever rig the
   band activation resolved to. When more than one of your radios covers the band,
-  the header names the one it is on, because that silence is otherwise
+  the radio line names the one it is on, because that silence is otherwise
   indistinguishable from a dead band.
 - **There is no ⊞ Panels menu.** Nothing on this screen is hideable and there is
   no pane layout to save or reset.

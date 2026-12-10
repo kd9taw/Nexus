@@ -113,6 +113,22 @@ function aprsFixture() {
   ]
   return { stations, heard }
 }
+/** APRS with the internet feed on and nothing heard on RF: forty stations an APRS-IS server reported, scattered round
+ *  the station. One of them is a car on the move, for the map's hover line. */
+function aprsNetFixture() {
+  const base = aprsFixture()
+  const calls = ['K0XYZ', 'W0ABC', 'N0ABC', 'N0XYZ', 'KD0ABC', 'KD0XYZ', 'KE0ABC', 'KE0XYZ', 'AA0ABC', 'AB0XYZ']
+  const codes = ['>', '-', '_', '#', '[', 'k', '-', '>', '_', 'u']
+  const net = Array.from({ length: 40 }, (_, i) => {
+    const a = i * 2.399963, r = 0.18 + 1.25 * Math.sqrt((i + 1) / 40), ago = 6 + ((i * 37) % 280)
+    return { ...base.stations[4], call: `${calls[i % 10]}-${1 + ((i * 7 + Math.floor(i / 10)) % 15)}`, ...near(r * Math.cos(a), r * 1.3 * Math.sin(a)), symbolCode: codes[(i * 3) % 10], path: ['WIDE2-1', 'qAR', 'W0ABC-10'],
+      lastInetUnix: CLOCK_UNIX - ago, lastHeardUnix: CLOCK_UNIX - ago, packets: 1 + (i % 6) }
+  })
+  net[0] = { ...net[0], call: 'K0XYZ-9', symbolCode: '>', speedKnots: 58, courseDeg: 0, text: 'On the move', path: ['W0ABC-3', 'WIDE2', 'qAR', 'N0XYZ-1'], lastInetUnix: CLOCK_UNIX - 37, lastHeardUnix: CLOCK_UNIX - 37 }
+  return { stations: net, heard: [] }
+}
+/** What the APRS-IS session reports: connected and verified. */
+const APRS_IS = { enabled: true, connected: true, verified: true, packets: 4812, lastPacketUnix: CLOCK_UNIX - 6, uplinkEnabled: false, uploaded: 0, gateRejected: 0, lastReject: null }
 /** The Contest screen at Field Day, this laptop a position in a club event hosted elsewhere. */
 function fieldDayFixture() {
   const log = [['K1ABC', '2A', 'CT', '20m', 'CW'], ['W5XYZ', '3A', 'STX', '40m', 'CW'], ['VE3ABC', '1D', 'ONE', '20m', 'CW'], ['N7XYZ', '5A', 'AZ', '40m', 'CW']]
@@ -162,6 +178,28 @@ function neededFixture() {
 }
 /** The alert a needed station raises the moment its spot lands: the board's first row. */
 const POUNCE = { v: 1, id: 1, kind: 'pounce', atMs: CLOCK_START, alert: { call: 'VP8XYZ', band: '20m', mode: 'Digital', freqMhz: 14.074, tags: ['NewEntity'], entity: 'South Georgia Island', atUnix: CLOCK_UNIX } }
+/** Spots: twenty-four reports from the last few minutes. Four were heard on another continent only and two are of
+ *  stations worked today, so the two filters that start on hold six back and the header reads 18 of 24. */
+function spotsFixture() {
+  const rows = [
+    ['K1ABC', 'United States', 'CT', '40m', 7.031, 'CW', 'CW', 'W0XYZ-#', 'CW 21 dB 18 WPM CQ'], ['EA4XYZ', 'Spain', null, '17m', 18.1, 'Digital', 'FT8', 'K0ABC-#', 'FT8 -14 dB CQ'],
+    ['W7XYZ', 'United States', 'WA', '30m', 10.123, 'CW', 'CW', 'W0XYZ-#', 'CW 15 dB 22 WPM CQ'], ['N5XYZ', 'United States', 'TX', '20m', 14.074, 'Digital', 'FT8', 'K0ABC-#', 'FT8 -3 dB CQ'],
+    ['DL1ABC', 'Fed. Rep. of Germany', null, '20m', 14.025, 'CW', 'CW', 'W0XYZ-#', 'CW 9 dB 26 WPM CQ'], ['VE3ABC', 'Canada', null, '40m', 7.074, 'Digital', 'FT8', 'K0ABC-#', 'FT8 -9 dB CQ'],
+    ['JA1XYZ', 'Japan', null, '15m', 21.074, 'Digital', 'FT8', 'JA1ABC-#', 'FT8 -18 dB CQ', { spotterLocal: false, spotterConts: ['AS'], spotterEntities: ['Japan'] }],
+    ['K4XYZ', 'United States', 'VA', '20m', 14.285, 'Phone', null, 'W0XYZ', 'POTA US-1234 5x7 into CO'], ['G0ABC', 'England', null, '20m', 14.08, 'Digital', 'FT4', 'K0ABC-#', 'FT4 -11 dB CQ'],
+    ['PY2ABC', 'Brazil', null, '10m', 28.074, 'Digital', 'FT8', 'K0ABC-#', 'FT8 -16 dB CQ'], ['W5XYZ', 'United States', 'TX', '40m', 7.185, 'Phone', null, 'K0ABC', 'calling CQ, good signal'],
+    ['F4XYZ', 'France', null, '30m', 10.136, 'Digital', 'FT8', 'DL1XYZ-#', 'FT8 -20 dB CQ', { spotterLocal: false, spotterConts: ['EU'], spotterEntities: ['Fed. Rep. of Germany'] }],
+    ['I2ABC', 'Italy', null, '20m', 14.0835, 'Digital', 'RTTY', 'W0XYZ-#', 'RTTY 12 dB 45 BPS CQ'], ['K9XYZ', 'United States', 'IL', '80m', 3.573, 'Digital', 'FT8', 'K0ABC-#', 'FT8 5 dB CQ', { workedAgoSecs: 5400, workedTodayUtc: true }],
+    ['ZL2ABC', 'New Zealand', null, '20m', 14.018, 'CW', 'CW', 'ZL1ABC-#', 'CW 7 dB 24 WPM CQ', { spotterLocal: false, spotterConts: ['OC'], spotterEntities: ['New Zealand'] }],
+    ['VE7XYZ', 'Canada', null, '17m', 18.085, 'CW', 'CW', 'W0XYZ-#', 'CW 18 dB 20 WPM CQ'], ['K2XYZ', 'United States', 'NY', '15m', 21.03, 'CW', 'CW', 'K0ABC-#', 'CW 11 dB 28 WPM TEST'],
+    ['N7XYZ', 'United States', 'AZ', '10m', 28.45, 'Phone', null, 'W0XYZ', 'loud in Colorado'], ['G4XYZ', 'England', null, '40m', 7.012, 'CW', 'CW', 'G0XYZ-#', 'CW 6 dB 23 WPM CQ', { spotterLocal: false, spotterConts: ['EU'], spotterEntities: ['England'] }],
+    ['W1XYZ', 'United States', 'MA', '20m', 14.074, 'Digital', 'FT8', 'K0ABC-#', 'FT8 -7 dB CQ', { workedAgoSecs: 1900, workedTodayUtc: true }],
+    ['KH6ABC', 'Hawaii', null, '15m', 21.285, 'Phone', null, 'W0XYZ', 'CQ DX'], ['XE1ABC', 'Mexico', null, '20m', 14.0805, 'Digital', 'FT4', 'K0ABC-#', 'FT4 -5 dB CQ'],
+    ['W8XYZ', 'United States', 'OH', '30m', 10.1085, 'CW', 'CW', 'W0XYZ-#', 'CW 24 dB 19 WPM CQ'], ['K6ABC', 'United States', 'CA', '17m', 18.14, 'Phone', null, 'K0ABC', 'SOTA activator, summit to summit'],
+  ]
+  return rows.map(([call, entity, state, band, freqMhz, mode, submode, spotter, comment, over = {}], i) => ({ call, entity, zone: 0, state, grid: null, band, freqMhz, mode, submode, spotter, corroborators: [],
+    ageSecs: 4 + i * 23, comment, licensed: true, spotterLocal: true, spotterConts: ['NA'], spotterEntities: ['United States'], workedAgoSecs: null, workedTodayUtc: false, ...over }))
+}
 /** POTA activators on the air: made-up parks round the station, placeholder callsigns. */
 function potaFixture() {
   const spot = (activator, reference, name, freqKhz, mode, at, over = {}) => ({ program: 'POTA', reference, name, activator, freqKhz, mode, spotter: 'K0ABC', comment: null, grid: STATION.grid, ...at, ...over })
@@ -285,9 +323,22 @@ export async function getSpectrumRow(): Promise<any> {
 }
 export async function getSettings(): Promise<any> { return localStorage.getItem('manual-shots.fresh') === '1' ? { ...settingsFixture, setupWizardSeen: false }
   : MS('station') ? { ...settingsFixture, mycall: ${JSON.stringify(STATION.call)}, mygrid: ${JSON.stringify(STATION.grid)}, fdActive: MS('fd'), fdOperator: ${JSON.stringify(STATION.call)},
-    ...(MS('fd') || MS('fdset') ? ${JSON.stringify(FD_ENTRY)} : {}) } : settingsFixture }
-export async function getAprsStations(): Promise<any> { return { ttlMin: 60, fadeAfterMin: 20, stations: ${JSON.stringify(aprs.stations)} } }
-export async function getAprsHeard(): Promise<any> { return ${JSON.stringify(aprs.heard)} }
+    ...(MS('fd') || MS('fdset') ? ${JSON.stringify(FD_ENTRY)} : {}),
+    ...(MS('aprsis') ? { aprsIsEnabled: true, aprsIsRadiusKm: 150, aprsIsWatchCalls: ['K0ABC-9', 'VE7XYZ-9'] } : {}) } : settingsFixture }
+// APRS: the fixture net as it stands (four on RF, one from the internet); with 'aprsrf' a 2 m radio on the channel in
+// FM, decoding, and nothing from the internet; with 'aprshf' an HF radio that cannot reach the channel; with 'aprsis' the
+// internet feed on and its forty stations alone.
+const APRS_NET: any = MS('aprsis') ? ${JSON.stringify(aprsNetFixture())}
+  : MS('aprsrf') ? { stations: ${JSON.stringify(aprs.stations.slice(0, 4))}, heard: ${JSON.stringify(aprs.heard.slice(0, 3))} } : ${JSON.stringify(aprs)}
+export async function getAprsStations(): Promise<any> { return { ttlMin: 60, fadeAfterMin: 20, stations: APRS_NET.stations } }
+export async function getAprsHeard(): Promise<any> { return APRS_NET.heard }
+if (MS('aprsrf')) Object.assign(snapshot.radio, { dialMhz: 144.39, band: '2m', sideband: 'FM', rigMode: 'FM', operatingMode: 'FM', rxRangesMhz: [[0.03, 470]] })
+if (MS('aprshf')) Object.assign(snapshot.radio, { dialMhz: 7.07, band: '40m', sideband: 'USB', rigMode: 'USB', rxRangesMhz: [[0.03, 54]] })
+export async function getAprsHealth(): Promise<any> { const now = Math.floor(Date.now() / 1000)
+  return { arm: 'auto', audioPeak: 0.2, lastAudioUnix: now, drains: 400, framesSeen: 21, framesDecoded: MS('aprshf') ? 0 : 21, lastDecodeUnix: now - 55, lastFrameSeenUnix: now - 55,
+    framePeak: 0.2, maxFramePeak: 0.25, frameClippedSamples: 0, radioName: 'VHF radio', bandRadioCount: MS('aprsrf') ? 2 : 1 } }
+export async function getAprsIsStatus(): Promise<any> { return MS('aprsis') ? ${JSON.stringify(APRS_IS)}
+  : { enabled: false, connected: false, verified: false, packets: 0, lastPacketUnix: null, uplinkEnabled: false, uploaded: 0, gateRejected: 0, lastReject: null } }
 if (MS('activating')) snapshot.activation = ${JSON.stringify(ACTIVATION)}
 if (MS('fd')) snapshot.fieldDay = MS('fdsolo') ? ${JSON.stringify(fieldDaySoloFixture())} : ${JSON.stringify(fieldDayFixture())}
 export async function fdClubLogNewest(): Promise<any> { return MS('fd') ? ${JSON.stringify(clubLogFixture())} : null }
@@ -309,6 +360,7 @@ const SAT_TRACK = { name: SAT.first.name, state: 'tracking', mode: 'doppler-only
 export async function getSatTrackStatus(): Promise<any> { return MS('sattrack') ? SAT_TRACK : null }
 export async function getSatTransponder(): Promise<any> { return MS('sattrack') ? { name: SAT.first.name, index: 1, description: 'Mode V/U Linear Transponder', binding: { radioId: 1, radioName: 'Radio 1', band: '70cm', fm: false } } : null }
 if (MS('sattrack')) Object.assign(snapshot.radio, { dialMhz: 435.8565, band: '70cm', sideband: 'USB', rigMode: 'USB' })
+export async function getAllSpots(): Promise<any> { return MS('spots') ? ${JSON.stringify(spotsFixture())} : [] }
 export async function getOtaSpots(program: string): Promise<any> { return MS('pota') && program === 'POTA' ? ${JSON.stringify(potaFixture())} : [] }
 export async function getActivation(): Promise<any> { return MS('activating') ? ${JSON.stringify(ACTIVATION)} : { program: null, reference: null, qsoCount: 0 } }
 export async function askLog(q: any): Promise<any> { if (MS('activating') && q?.kind === 'page' && q.query?.filter?.myRef) return { rows: ${JSON.stringify(ACTIVATION_LOG)}, total: 27 }
@@ -467,6 +519,39 @@ const PAGES = {
       // The beacon line's fields, from its title to the path picker (Send beacon stands at the line's far right end).
       await crop(p, 'aprs-beacon-form', await p.evaluate(`(() => { const l = document.querySelector('.aprs-dock-beacon'); const f = l?.querySelector('.aprs-dock-fields'); if (!f) return null
         const a = l.getBoundingClientRect(), b = f.getBoundingClientRect(); return { x: a.left, y: a.top - 4, width: b.right - a.left + 10, height: a.height + 8 } })()`))
+      await p.close()
+    },
+  },
+  'aprs-radio': {
+    about: 'APRS with a 2 m radio on the channel: the radio line with the decoder counting',
+    files: ['aprs-rf-ready'],
+    async run({ open, crop }) {
+      const line = (p) => span(p, '.aprs-line-channel', '.aprs-line-tools')
+      const p = await open('aprs', { 'manual-shots.station': '1', 'manual-shots.aprsrf': '1' })
+      await drawn(p); await sleep(8000)
+      await crop(p, 'aprs-rf-ready', pad(await line(p), 8))
+      await p.close()
+    },
+  },
+  'aprs-internet': {
+    about: 'APRS with the internet feed on and no 2 m radio in the station: the screen, and the map\'s hover line on a station the feed reported',
+    files: ['aprs-internet-feed', 'aprs-map-hover'],
+    async run({ open, crop }) {
+      const p = await open('aprs', { 'manual-shots.station': '1', 'manual-shots.aprshf': '1', 'manual-shots.aprsis': '1' })
+      await drawn(p); await sleep(8000)
+      await clickAt(p, '.aprs-map .ml-collapse'); await sleep(1500) // the Layers list folded, so the map shows whole
+      // The screen under the shell's two rows: the radio line down to the panes' last row.
+      const top = await span(p, '.aprs-line-channel', '.aprs-line-tools'), dock = await boxOf(p, '.aprs-dock-beacon')
+      await crop(p, 'aprs-internet-feed', top && { x: 0, y: top.y - 10, width: SIZE.w, height: (dock ? dock.y - 44 : SIZE.h) - (top.y - 10) })
+      // The pointer walked over the map until the hover line names the car.
+      const map = await boxOf(p, '.aprs-map')
+      let found = false
+      for (let y = map.y + 60; y < map.y + map.height - 20 && !found; y += 10) for (let x = map.x + 20; x < map.x + map.width - 20 && !found; x += 10) {
+        await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' })
+        found = await p.evaluate(`(document.querySelector('.map-hover')?.textContent ?? '').includes('K0XYZ-9')`)
+      }
+      await sleep(600)
+      await crop(p, 'aprs-map-hover', found ? pad(await span(p, '.map-hover'), 10) : null)
       await p.close()
     },
   },
@@ -650,6 +735,18 @@ const PAGES = {
           return { x: r.left, y: r.top, width: r.width, height: Math.max(...leaves.map((q) => q.bottom)) - r.top + 12 } })()`))
         await p.close()
       }
+    },
+  },
+  spots: {
+    about: 'Spots as it opens on a busy band: the header, the filter row with its two starting filters counting what they hold back, and the first rows',
+    files: ['spots-filters'],
+    async run({ open, crop }) {
+      const p = await open('spots', { 'manual-shots.station': '1', 'manual-shots.spots': '1' })
+      await drawn(p); await sleep(6000)
+      // The panel from its header down its first six rows.
+      await crop(p, 'spots-filters', await p.evaluate(`(() => { const s = document.querySelector('.spots-panel'); const rows = [...(s?.querySelectorAll('.np-row') ?? [])].filter((e) => e.getBoundingClientRect().width > 0); if (rows.length < 7) return null
+        const a = s.getBoundingClientRect(), b = rows[6].getBoundingClientRect(); return { x: a.left, y: a.top, width: a.width, height: b.bottom - a.top + 4 } })()`))
+      await p.close()
     },
   },
   program: {
