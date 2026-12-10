@@ -260,10 +260,8 @@ known fact rather than deriving one. A bird whose name LoTW does not list is sti
 logged untagged — a `SAT_NAME` LoTW does not recognise gets the whole record
 rejected at signing.
 
-The note under the log strip says the same. (In 1.10.3 and earlier it said Nexus
-did not write these fields yet; that changed on 2026-08-10, and hand-adding the
-pair to a record that already carries it is not needed.) The Awards screen's
-**Sat VUCC** card notes the tagging too:
+The note under the log strip says the same, and the Awards screen's **Sat VUCC**
+card notes the tagging too:
 
 ![The Sat VUCC award card: 0 of 100, with the notes "100 more to confirm · 1 grids worked · Sat DXCC 0 confirmed" and "Pass contacts are tagged automatically when logged on the bird's downlink (ISS excepted — no LoTW designator to derive)".](../img/manual/awards-sat-vucc.webp)
 
@@ -280,7 +278,7 @@ tier's own mode, `FT4` on an FT4 pass, never `SSB` — and Field Day below.
 **Your satellite grids land where they belong.** A tagged pass contact counts
 toward the **Satellite VUCC** totals on the Awards screen and the satellite
 needs board — and never toward the terrestrial per-band grids ARRL excludes
-bird QSOs from. An untagged contact (an ISS QSO, or an import without the
+bird QSOs from. An untagged contact (a bird LoTW does not list, or an import without the
 fields) still lands in the terrestrial tracker for its band; hand-add both
 fields to move it.
 
