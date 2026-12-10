@@ -33,7 +33,7 @@ continent, so that comes from the zone.
 - **QSOs** — records in the logbook, full stop. Log the same station twice and
   it counts twice.
 - **unique calls** — distinct callsigns, case-folded and trimmed. Suffixes are
-  not stripped, so `W1AW` and `W1AW/4` are two.
+  not stripped, so `K1ABC` and `K1ABC/4` are two.
 - **DXCC entities** — distinct entities, each contact counted under the one the
   [Awards](awards-journey.md) count it toward: the DXCC number its record
   carries (LoTW's first), else cty.dat's reading of the callsign, with a WAE

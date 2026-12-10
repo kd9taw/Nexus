@@ -63,8 +63,8 @@ each row has a **⋯** of its own (a right-click on the row opens it too).
   decode filter is on), **Jump to … speed**, **Remove activity**.
 - **Stations** — JS8Call's call list: `@ALLCALL` and your groups on top, then everyone heard,
   sorted by callsign (or any of JS8Call's orders from **⋯ ▸ Sort by**), a station with a
-  message for you first. A station is kept as it was heard, as in JS8Call: W1AW and W1AW/P are
-  two rows, each with its own report, and a message from W1AW/P comes from W1AW/P in the Inbox.
+  message for you first. A station is kept as it was heard, as in JS8Call: W7XYZ and W7XYZ/P are
+  two rows, each with its own report, and a message from W7XYZ/P comes from W7XYZ/P in the Inbox.
   One mark per station: **✕** blocked, **⚑** a message for you, **★**
   hearing you (it sent something to your call), **☎** called CQ in the last five minutes,
   **⚟** heard only through a relay. Columns as JS8Call's: callsign, age, SNR, offset, worked
@@ -165,7 +165,7 @@ The compose box works as JS8Call 3.0's does. Its switches and texts are in
 [Settings ▸ JS8](settings-reference.md#js8), under **Composing**.
 
 - **Pills.** As you type, the parts of a message JS8Call recognises are drawn as coloured
-  pills: who it goes to (a call, a relay route such as `W1AW>K1ABC`, or a `@GROUP`), who it is
+  pills: who it goes to (a call, a relay route such as `W7XYZ>K1ABC`, or a `@GROUP`), who it is
   from, and the command (`SNR?`, `MSG`, `QUERY CALL K1ABC?` and the rest). Point at a pill to
   read what it does. A command typed with no address goes to the call in the **To** box, and
   the pill says so.
@@ -173,11 +173,11 @@ The compose box works as JS8Call 3.0's does. Its switches and texts are in
   Right-click it for up to five words that take less airtime, cheapest first, and pick one to
   put it in place.
 - **One-click messages.** **REPLY** puts the call in the **To** box and your reply message
-  (`HW CPY?` unless you change it) in the compose box, `W1AW HW CPY?`. **SNR** puts in that call
-  and the report you hear from it, `W1AW SNR -07`, once it has been heard. **INFO** and
+  (`HW CPY?` unless you change it) in the compose box, `W7XYZ HW CPY?`. **SNR** puts in that call
+  and the report you hear from it, `W7XYZ SNR -07`, once it has been heard. **INFO** and
   **STATUS** put in yours, for the **To** box call or for everyone. Each goes in where the cursor
   is, and then the whole box is sent, with anything you had typed, as JS8Call's buttons send it:
-  with "GM" typed, **REPLY** sends `W1AW GM W1AW HW CPY?`, as JS8Call does. **CQ** sends your CQ
+  with "GM" typed, **REPLY** sends `W7XYZ GM W7XYZ HW CPY?`, as JS8Call does. **CQ** sends your CQ
   message (`CQ CQ CQ` and your square unless you change it), and clears the **To** box as JS8Call
   does.
 - **Saved messages.** The **Saved** menu lists the messages you keep (`TNX 73 GL` to start
