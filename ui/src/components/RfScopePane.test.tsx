@@ -23,14 +23,15 @@ const SWEEP = Array.from({ length: 475 }, (_, i) => (i === 200 ? 0.9 : 0.1))
 
 /** The scripted source: `rf` false answers the empty frame (no panadapter); true sweeps once every
  *  `sweepEvery` polls. */
-const src = { rf: false, sweepEvery: 3, polls: 0, asked: [] as number[], scopeAsked: 0 }
+const src = { rf: false, sweepEvery: 3, polls: 0, asked: [] as number[], scopeAsked: 0, radioScopeOff: false }
 
 vi.mock('../api', () => ({
   getRfFrame: (lastSeq: number) => {
     src.polls++
     src.asked.push(lastSeq)
     if (!src.rf) {
-      return Promise.resolve({ seq: 0, tMs: Date.now(), source: '', loHz: 0, hiHz: 0, scale: { kind: 'relative' }, bins: [] })
+      const off = src.radioScopeOff ? { radioScopeOff: true } : {}
+      return Promise.resolve({ seq: 0, tMs: Date.now(), source: '', loHz: 0, hiHz: 0, scale: { kind: 'relative' }, ...off, bins: [] })
     }
     const published = Math.floor((src.polls - 1) / src.sweepEvery) + 1
     if (published <= lastSeq) return Promise.resolve(null)
@@ -55,7 +56,7 @@ vi.mock('../api', () => ({
 let rows: number[]
 
 beforeEach(() => {
-  Object.assign(src, { rf: false, sweepEvery: 3, polls: 0, asked: [], scopeAsked: 0 })
+  Object.assign(src, { rf: false, sweepEvery: 3, polls: 0, asked: [], scopeAsked: 0, radioScopeOff: false })
   rows = []
   localStorage.clear()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] })
@@ -122,6 +123,18 @@ describe('the RF scope pane draws the radio’s panadapter and nothing else', ()
     await run(600)
     expect(screen.getByRole('status').textContent).toBe('No scope data from the radio')
     expect(rows, 'an empty frame reached the history').toEqual([])
+  })
+
+  // #644: Nexus no longer switches an Icom's scope on behind the operator, so when the radio says its
+  // scope is off the pane says where the cure is — and goes back to the plain chip when it is not.
+  it('when the radio says its own scope is off, it says to turn it on at the radio', async () => {
+    src.radioScopeOff = true
+    render(pane())
+    await run(600)
+    expect(screen.getByRole('status').textContent).toBe("The radio's scope is off: turn it on at the radio")
+    src.radioScopeOff = false
+    await run(300)
+    expect(screen.getByRole('status').textContent).toBe('No scope data from the radio')
   })
 
   it('a sweep lands: the chip goes and the sweep is drawn, each one asked for past the last', async () => {

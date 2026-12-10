@@ -16128,9 +16128,11 @@ export const EN = {
     'Scope: ← and → tune, with Shift in bigger steps; Enter tunes onto the signal in the passband; [ and ] narrow and widen the filter; ↑ and ↓ scroll back while paused',
   'scope.paused.badge': '⏸ paused · wheel to rewind',
   // The RF scope pane (components/RfScopePane): its title in all five digital cockpits and ⊞ menus, and
-  // the chip it shows while the radio sends it no panadapter.
+  // the chip it shows while the radio sends it no panadapter (offAtRadio: the radio said its own scope is
+  // switched off, and Nexus never switches it on, #644).
   'rfScope.title': 'RF scope',
   'scope.rf.none': 'No scope data from the radio',
+  'scope.rf.offAtRadio': "The radio's scope is off: turn it on at the radio",
   // The CW and Phone scope head's view chip (components/ScopeViewChips): the radio's own scope, the
   // sound-card audio, or (CW) both stacked. And the hint shown while the radio's scope sweeps slowly.
   'scope.view.aria': 'What the scope shows',

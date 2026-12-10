@@ -3128,6 +3128,7 @@ export const ZH: PartialCatalog = {
   "scope.paused.badge": "⏸ 已暂停 · 滚轮回退",
   "rfScope.title": "RF 频谱",
   "scope.rf.none": "电台无频谱数据",
+  "scope.rf.offAtRadio": "电台频谱已关闭：请在电台上打开",
   "scope.view.aria": "频谱显示内容",
   "scope.view.rf.label": "RF",
   "scope.view.rf.title": "电台自己的频谱：你所调频率周围的波段。选定后，电台频谱不再送达时，此视图显示“电台无频谱数据”，而不会切换到音频",

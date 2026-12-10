@@ -441,6 +441,7 @@ impl FeedRows {
             hi_hz: row.hi_hz,
             scale,
             slice,
+            radio_scope_off: false,
             bins: row.row,
         }
     }
@@ -719,6 +720,10 @@ pub struct SpectrumFeed {
     /// upstream would otherwise keep the 2 s staleness fuse in [`Self::row`] permanently
     /// disarmed, and a frozen display that still looks live is the worst of both failures.
     tx_hold: Arc<std::sync::atomic::AtomicBool>,
+    /// The radio said its own scope is switched OFF at the radio, where Nexus wants its stream
+    /// (#644): carried on the RF scope pane's empty frame ([`Self::rf_frame_after`]) so the pane
+    /// can say to turn it on there. The radio loop writes it every tick.
+    radio_scope_off: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl SpectrumFeed {
@@ -774,6 +779,13 @@ impl SpectrumFeed {
         if let Ok(mut g) = self.rows.lock() {
             g.tx_hold_since = keyed.then(Instant::now);
         }
+    }
+
+    /// The radio's own scope is (or is no longer) switched off at the radio — the radio loop,
+    /// every tick. See [`Self::rf_frame_after`].
+    pub fn set_radio_scope_off(&self, off: bool) {
+        self.radio_scope_off
+            .store(off, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Is the hold that started at `since` still young enough to keep the last real picture
@@ -1128,6 +1140,7 @@ impl SpectrumFeed {
                 // The fallback is the audio FFT of the last decoded buffer, on the same axis.
                 scale: SpectrumScale::AUDIO,
                 slice: None,
+                radio_scope_off: false,
                 bins: row.row,
             });
         };
@@ -1252,6 +1265,8 @@ impl SpectrumFeed {
     /// - nothing fresh: an EMPTY frame (no bins, no source), so the pane says the radio's scope is
     ///   not there instead of holding a picture that is no longer the band. Never the audio FFT:
     ///   an audio row in this pane would be a second copy of the waterfall beside it.
+    ///   It carries `radio_scope_off` when the radio said its scope is switched off at the radio
+    ///   ([`Self::set_radio_scope_off`]), so the pane can say where the cure is.
     ///
     /// Held through a transmission like the audio slot: the radio stops sweeping while keyed (the
     /// CI-V stream is paused for every keyed state), and under a young transmit hold the last
@@ -1280,6 +1295,9 @@ impl SpectrumFeed {
             hi_hz: 0.0,
             scale: SpectrumScale::Relative,
             slice: None,
+            radio_scope_off: self
+                .radio_scope_off
+                .load(std::sync::atomic::Ordering::Relaxed),
             bins: Vec::new(),
         })
     }
@@ -73620,6 +73638,32 @@ mod tests {
             ("audio", 0.0, 4000.0),
             "the FT waterfall's read is the passband with the sweep sitting right there"
         );
+    }
+
+    /// #644: THE EMPTY FRAME SAYS WHEN THE RADIO'S OWN SCOPE IS OFF. Nexus no longer switches an
+    /// Icom's scope on, so while the radio says it is off the pane's empty frame carries the flag
+    /// and the pane says to turn it on at the radio. A real sweep never carries it, and on the wire
+    /// it is absent unless set.
+    #[test]
+    fn the_rf_panes_empty_frame_says_the_radios_scope_is_off() {
+        let feed = SpectrumFeed::default();
+        assert!(!feed.rf_frame_after(0).expect("empty").radio_scope_off);
+        feed.set_radio_scope_off(true);
+        let none = feed.rf_frame_after(0).expect("empty");
+        assert!(none.bins.is_empty() && none.radio_scope_off);
+        assert!(serde_json::to_string(&none)
+            .unwrap()
+            .contains(r#""radioScopeOff":true"#));
+        civ_sweep(&feed, 0.5);
+        let rf = feed.rf_frame_after(0).expect("the sweep");
+        assert!(!rf.radio_scope_off, "a sweep is not the note");
+        feed.set_radio_scope_off(false);
+        feed.clear_rf();
+        let none = feed.rf_frame_after(0).expect("empty");
+        assert!(!none.radio_scope_off, "the note clears");
+        assert!(!serde_json::to_string(&none)
+            .unwrap()
+            .contains("radioScopeOff"));
     }
 
     /// The pane polls every 50 ms and a CI-V scope sweeps a few times a second: each sweep is

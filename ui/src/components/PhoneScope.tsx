@@ -409,6 +409,8 @@ export function PhoneScope({
   const sDb = liveSmeter ? liveSmeterDb : smeterDb
   // The RF pane starts out saying the radio's scope is not there yet: it is only once a sweep lands.
   const [scopeAvailable, setScopeAvailable] = useState(feed !== 'rf')
+  /** The RF pane's empty frame said the radio's own scope is switched off at the radio (#644). */
+  const [radioScopeOff, setRadioScopeOff] = useState(false)
   const rfOnly = feed === 'rf'
   const audioOnly = feed === 'audio'
   // Master palette shared with the FT8 waterfall + all scopes ('auto' = theme-driven, and Amber
@@ -1514,6 +1516,8 @@ export function PhoneScope({
         // back.
         if (!wire.bins || wire.bins.length === 0) {
           setScopeAvailable(false)
+          // #644: say WHERE the cure is when the radio's own scope is switched off at the radio.
+          if (rfOnly) setRadioScopeOff(wire.radioScopeOff === true)
           return
         }
         setScopeAvailable(true)
@@ -2361,7 +2365,11 @@ export function PhoneScope({
         />
         {!scopeAvailable && (
           <div className="ph-scope-paused" role="status">
-            {rfOnly ? t('scope.rf.none') : t('remote.scopeUnavailable')}
+            {rfOnly
+              ? radioScopeOff
+                ? t('scope.rf.offAtRadio')
+                : t('scope.rf.none')
+              : t('remote.scopeUnavailable')}
           </div>
         )}
         {paused && <div className="ph-scope-paused">{t('scope.paused.badge')}</div>}

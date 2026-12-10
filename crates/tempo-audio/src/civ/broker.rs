@@ -2718,6 +2718,11 @@ impl CivDaemon {
         self.engine.set_scope_enabled(on);
     }
 
+    /// The radio said its scope is switched off at the radio: see `CivEngine::radio_scope_off`.
+    pub fn radio_scope_off(&self) -> bool {
+        self.engine.radio_scope_off()
+    }
+
     /// Tell the broker whether Nexus itself is transmitting, so the disconnect fail-safe unkey
     /// stands down while we're on the air (a reconnect of Nexus's own Rig must not drop the over).
     /// The service loop calls this each tick with its keyed state.

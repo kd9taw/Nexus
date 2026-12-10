@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use super::commands::IcomModel;
 use super::frame::{Frame, FrameSplitter};
-use super::scope::{scope_stream_frames, ScopeAssembler, ScopeSweep};
+use super::scope::{scope_status_read, scope_stream_frames, ScopeAssembler, ScopeSweep};
 use super::state::CivState;
 
 /// The byte transport the engine drives: a real serial port in production (both
@@ -86,6 +86,12 @@ impl ScopeQueue {
 /// radio is polled several times a second, so a live one is never this quiet. The engine uses
 /// the larger of this and three request deadlines, so a slow transport is not mistaken for it.
 const RADIO_GONE_AFTER: Duration = Duration::from_secs(1);
+
+/// How long after the radio said its scope is OFF the engine asks again (`27 10`), while the
+/// stream is wanted. The operator turns the scope on at the radio, not in Nexus (#644), so this is
+/// how the stream follows them: within a few seconds, one short read each time, and never while
+/// keyed (a keyed state does not want the stream).
+const SCOPE_RECHECK: Duration = Duration::from_secs(3);
 
 /// What reply resolves a request.
 #[derive(Debug, Clone, Copy)]
@@ -184,6 +190,7 @@ pub struct CivEngine {
     handle: CivHandle,
     scope_row: Arc<Mutex<ScopeQueue>>,
     scope_enabled: Arc<AtomicBool>,
+    radio_scope_off: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     alive: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -225,12 +232,14 @@ impl CivEngine {
         let state = Arc::new(Mutex::new(CivState::default()));
         let scope_row = Arc::new(Mutex::new(ScopeQueue::default()));
         let scope_enabled = Arc::new(AtomicBool::new(false));
+        let radio_scope_off = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
         let alive = Arc::new(AtomicBool::new(true));
         let thread = {
             let state = state.clone();
             let scope_row = scope_row.clone();
             let scope_enabled = scope_enabled.clone();
+            let radio_scope_off = radio_scope_off.clone();
             let stop = stop.clone();
             let alive = alive.clone();
             std::thread::Builder::new()
@@ -246,6 +255,7 @@ impl CivEngine {
                         state,
                         scope_row,
                         scope_enabled,
+                        radio_scope_off,
                         stop,
                         alive,
                     )
@@ -261,6 +271,7 @@ impl CivEngine {
             },
             scope_row,
             scope_enabled,
+            radio_scope_off,
             stop,
             alive,
             thread: Some(thread),
@@ -294,9 +305,17 @@ impl CivEngine {
     }
 
     /// Enable/disable the radio's scope waveform stream. The engine sends the CI-V
-    /// enable/disable commands on the transition (idempotent per state).
+    /// enable/disable commands on the transition (idempotent per state): the waveform output
+    /// only, and the enable only once the radio has said its scope is on (`scope_stream_frames`).
     pub fn set_scope_enabled(&self, on: bool) {
         self.scope_enabled.store(on, Ordering::Relaxed);
+    }
+
+    /// True while the radio's last answer said its scope is switched OFF at the radio (`27 10`
+    /// read `00`), so the stream Nexus wants cannot come: the operator turns it on at the radio.
+    /// False before any answer, and after one that said ON or could not be read.
+    pub fn radio_scope_off(&self) -> bool {
+        self.radio_scope_off.load(Ordering::Relaxed)
     }
 
     /// False once the engine thread has exited (I/O error — port unplugged/denied).
@@ -413,6 +432,11 @@ fn resolves(expect: Expect, f: &Frame) -> Option<Result<Frame, CivError>> {
     }
 }
 
+/// A PTT write, key or unkey (`1C 00 <00|01>`): what a scope read must never delay.
+fn is_ptt_write(f: &Frame) -> bool {
+    f.cmd == 0x1C && f.data.len() == 2 && f.data[0] == 0x00
+}
+
 #[allow(clippy::too_many_arguments)] // one private loop, one call site
 fn engine_loop(
     mut io: Box<dyn CivIo>,
@@ -424,6 +448,7 @@ fn engine_loop(
     state: Arc<Mutex<CivState>>,
     scope_row: Arc<Mutex<ScopeQueue>>,
     scope_enabled: Arc<AtomicBool>,
+    radio_scope_off: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     alive: Arc<AtomicBool>,
 ) {
@@ -439,6 +464,22 @@ fn engine_loop(
     // would resolve a later caller's command on the half-duplex bus.
     let mut internal: std::collections::VecDeque<CivRequest> = std::collections::VecDeque::new();
     let mut scope_sent: Option<bool> = None; // last commanded waveform-output state
+                                             // ⭐ #644: THE STREAM COMES ON ONLY AFTER THE RADIO SAYS ITS SCOPE IS ON. Each enable first
+                                             // reads `27 10` (the scope screen, which is the operator's) and turns the output on only when
+                                             // it is ON; told OFF, it sends nothing and asks again after `SCOPE_RECHECK`. A refused read
+                                             // (`FA`, a radio that cannot say) or an unanswered one still turns the output on, as before,
+                                             // without the screen: the output alone never changes what the radio shows.
+    let (scope_read_tx, scope_read_rx) = mpsc::sync_channel(1);
+    let scope_read = scope_status_read(radio_addr);
+    let mut scope_reading = false; // a `27 10` read is queued or on the bus
+    let mut scope_read_at = Instant::now(); // the earliest the next read may go
+                                            // ⛔ PTT NEVER WAITS ON A SCOPE READ. FT slot timing is a WSJT-X parity contract, and the
+                                            // read is the engine's own housekeeping, queued ahead of callers: a key arriving while it was
+                                            // queued or on the bus used to wait a round trip for it, or a whole deadline from a radio that
+                                            // never answered. So while a read is in the way, callers' requests are taken off the channel
+                                            // early, into here, in order; when one is a PTT write the read is given up and the PTT goes
+                                            // next. Every other request keeps its place behind the read, as before.
+    let mut early: std::collections::VecDeque<CivRequest> = std::collections::VecDeque::new();
 
     // ⭐ A RADIO SWITCHED OFF AND ON AGAIN FORGETS ITS WAVEFORM OUTPUT, and when the port stays
     // open through it (the USB bridge stays enumerated) this engine never restarts, so the scope
@@ -459,27 +500,92 @@ fn engine_loop(
         }
         // Keep the radio's waveform-output state in sync with the wanted flag.
         let want_scope = scope_enabled.load(Ordering::Relaxed);
-        if scope_sent != Some(want_scope) {
-            // On a shared bus the OFF is never sent ([`CivEngine::start_on_bus`]).
-            if want_scope || !shared {
-                for f in scope_stream_frames(radio_addr, want_scope) {
+        if !want_scope {
+            if scope_sent != Some(false) {
+                // On a shared bus the OFF is never sent ([`CivEngine::start_on_bus`]).
+                if !shared {
+                    for f in scope_stream_frames(radio_addr, false) {
+                        internal.push_back(CivRequest {
+                            frame: f,
+                            expect: Expect::Ack,
+                            reply_to: None,
+                        });
+                    }
+                }
+                scope_sent = Some(false);
+            }
+        } else if scope_sent != Some(true) && !scope_reading && Instant::now() >= scope_read_at {
+            internal.push_back(CivRequest {
+                frame: scope_status_read(radio_addr),
+                expect: Expect::Reply {
+                    cmd: 0x27,
+                    sub: Some(0x10),
+                },
+                reply_to: Some(scope_read_tx.clone()),
+            });
+            scope_reading = true;
+        }
+        if let Ok(answer) = scope_read_rx.try_recv() {
+            scope_reading = false;
+            let off = matches!(&answer, Ok(f) if f.data.get(1) == Some(&0x00));
+            radio_scope_off.store(off, Ordering::Relaxed);
+            if off {
+                scope_read_at = Instant::now() + SCOPE_RECHECK;
+            } else if scope_enabled.load(Ordering::Relaxed) {
+                // Still wanted (an over may have started while the read was out).
+                for f in scope_stream_frames(radio_addr, true) {
                     internal.push_back(CivRequest {
                         frame: f,
                         expect: Expect::Ack,
                         reply_to: None,
                     });
                 }
+                scope_sent = Some(true);
             }
-            scope_sent = Some(want_scope);
+        }
+        // A PTT write waiting gives up a scope read in its way (`early`, above).
+        if scope_reading {
+            while let Ok(req) = rx.try_recv() {
+                early.push_back(req);
+            }
+            if early.iter().any(|r| is_ptt_write(&r.frame)) {
+                let on_the_bus = pending
+                    .as_ref()
+                    .is_some_and(|(r, ..)| r.frame == scope_read);
+                if on_the_bus {
+                    // Its answer may still come; remembered so that a late `FA` from it can never
+                    // be taken for the PTT's own answer ([`Unanswered`]). A late `27 10` reply
+                    // answers nothing else: only this read expects it.
+                    let (req, ..) = pending.take().unwrap();
+                    if unanswered.len() >= UNANSWERED_MAX {
+                        unanswered.pop_front();
+                    }
+                    unanswered.push_back(Unanswered {
+                        frame: req.frame,
+                        expect: req.expect,
+                        until: Instant::now() + gone_after,
+                    });
+                }
+                internal.retain(|r| r.frame != scope_read);
+                scope_reading = false;
+                // Asked again only once the over is well under way, when a keyed state no
+                // longer wants the stream: never in the moments around a key.
+                scope_read_at = Instant::now() + SCOPE_RECHECK;
+                super::diag::note("CivEngine: a PTT write came, the scope read is given up");
+            }
         }
         // Start the next queued request when idle (housekeeping first, then callers).
         if pending.is_none() {
-            let next = internal.pop_front().map(Ok).unwrap_or_else(|| {
-                rx.try_recv().map_err(|e| match e {
-                    mpsc::TryRecvError::Empty => false,
-                    mpsc::TryRecvError::Disconnected => true,
-                })
-            });
+            let next = internal
+                .pop_front()
+                .or_else(|| early.pop_front())
+                .map(Ok)
+                .unwrap_or_else(|| {
+                    rx.try_recv().map_err(|e| match e {
+                        mpsc::TryRecvError::Empty => false,
+                        mpsc::TryRecvError::Disconnected => true,
+                    })
+                });
             match next {
                 Ok(req) => {
                     // A transient write stall (USB hiccup) fails THIS REQUEST, never the
@@ -527,9 +633,12 @@ fn engine_loop(
         for f in frames {
             if f.from == radio_addr {
                 last_heard = Instant::now();
-                if std::mem::take(&mut radio_gone) && scope_sent == Some(true) {
-                    super::diag::note("CivEngine: the radio is back, re-enabling its scope");
-                    scope_sent = None;
+                if std::mem::take(&mut radio_gone) {
+                    if scope_sent == Some(true) {
+                        super::diag::note("CivEngine: the radio is back, re-enabling its scope");
+                        scope_sent = None;
+                    }
+                    scope_read_at = Instant::now(); // a scope found off is asked about at once
                 }
             }
             // Scope WAVEFORM frames go to the assembler, never to request matching.
@@ -619,7 +728,7 @@ fn engine_loop(
     // awaited. Everything else queued is answered `Gone` unwritten, as before, so nothing on the
     // way out can key the radio or wait on it.
     let mut key_up = stopped.then(|| super::commands::set_ptt(radio_addr, false));
-    while let Ok(req) = rx.try_recv() {
+    while let Some(req) = early.pop_front().or_else(|| rx.try_recv().ok()) {
         if key_up.as_ref() == Some(&req.frame) {
             key_up = None;
             super::diag::note("CivEngine stopped, key-up still queued: sending it on the way out");
@@ -703,6 +812,15 @@ pub(crate) mod tests_support {
         /// Scope SWEEP SPEED (`27 1A`): `00` FAST, `01` MID, `02` SLOW (IC-9700 CI-V Reference
         /// Guide A7508-3EX-2, printed p. 25). Answered to a read; Nexus never writes it.
         pub scope_speed: u8,
+        /// The SCOPE itself, on or off at the radio (`27 10`, `00` OFF / `01` ON): the screen
+        /// the operator picked. Answered to a read as `27 10 <00|01>` and set by a write, so a
+        /// test can tell whether Nexus switched the operator's scope on behind their back.
+        pub scope_on: bool,
+        /// Fault injection — the next N scope status READS (`27 10`) are answered NG (`FA`): a
+        /// radio that cannot say.
+        pub nak_scope_reads: u32,
+        /// Fault injection — the next N scope status READS (`27 10`) get no answer at all.
+        pub drop_scope_reads: u32,
         /// ATTENUATOR (`0x11`) — THE RAW WIRE BYTE, not a decoded dB, deliberately. The
         /// real register is BCD decibels, so a fixture that decoded on the way in would
         /// accept a raw-hex encoder and hand a test back the number it asked for: 12 dB
@@ -1345,6 +1463,23 @@ pub(crate) mod tests_support {
                     _ => Some((0xFA, Vec::new())),
                 }
             }
+            // The scope ON/OFF status (`27 10`): a bare `00`/`01`, no Main/Sub selector. A read is
+            // `27 10` and is answered `27 10 <status>`; a write is `27 10 <status>`.
+            (0x27, Some(0x10)) => match data.get(1) {
+                Some(&v) => {
+                    r.scope_on = v == 0x01;
+                    None
+                }
+                None if r.nak_scope_reads > 0 => {
+                    r.nak_scope_reads -= 1;
+                    Some((0xFA, Vec::new()))
+                }
+                None if r.drop_scope_reads > 0 => {
+                    r.drop_scope_reads -= 1;
+                    Some((SILENT, Vec::new()))
+                }
+                None => Some((0x27, vec![0x10, u8::from(r.scope_on)])),
+            },
             (0x27, _) => None, // scope enable/disable
             // Voice TX memory (`28 00`, `00` = stop): acked. Whether a real rig acks
             // a stop with nothing playing is a bench question; tests assert the frame.
@@ -1456,6 +1591,9 @@ pub(crate) mod tests_support {
                         drop_satmode_reads: 0,
                         scope_fixed: false,
                         scope_speed: 0x01, // MID
+                        scope_on: true,
+                        nak_scope_reads: 0,
+                        drop_scope_reads: 0,
                         att_raw: 0,
                         funcs: std::collections::BTreeMap::new(),
                         levels: std::collections::BTreeMap::new(),
@@ -2495,11 +2633,10 @@ mod tests {
         assert_eq!(answers, vec![Err(CivError::Gone)]);
     }
 
-    /// The scope-stream frames an IC-9700 (`A2`) is sent, byte for byte: Main pin, scope on,
-    /// waveform output on.
-    const SCOPE_ON_9700: [[u8; 8]; 3] = [
+    /// The scope-stream frames an IC-9700 (`A2`) is sent, byte for byte, once it has said its
+    /// scope is on: Main pin, waveform output on. Never the scope itself (`27 10 01`, #644).
+    const SCOPE_ON_9700: [[u8; 8]; 2] = [
         [0xFE, 0xFE, 0xA2, 0xE0, 0x27, 0x12, 0x00, 0xFD],
-        [0xFE, 0xFE, 0xA2, 0xE0, 0x27, 0x10, 0x01, 0xFD],
         [0xFE, 0xFE, 0xA2, 0xE0, 0x27, 0x11, 0x01, 0xFD],
     ];
 
@@ -2532,10 +2669,298 @@ mod tests {
     /// Waits up to 2 s for the scope-enable to have gone out `n` times.
     fn wait_enables(regs: &Arc<Mutex<tests_support::Regs>>, n: usize) -> usize {
         let until = Instant::now() + Duration::from_secs(2);
-        while sent(regs, &SCOPE_ON_9700[2]) < n && Instant::now() < until {
+        while sent(regs, &SCOPE_ON_9700[1]) < n && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(10));
         }
-        sent(regs, &SCOPE_ON_9700[2])
+        sent(regs, &SCOPE_ON_9700[1])
+    }
+
+    /// `27 10 01`: switch the radio's scope SCREEN on. Nexus must never send it (#644).
+    const SCREEN_ON_9700: [u8; 8] = [0xFE, 0xFE, 0xA2, 0xE0, 0x27, 0x10, 0x01, 0xFD];
+    /// `27 11 00`: waveform output off — the stream's pause.
+    const OUTPUT_OFF_9700: [u8; 8] = [0xFE, 0xFE, 0xA2, 0xE0, 0x27, 0x11, 0x00, 0xFD];
+
+    /// ⭐ #644: AN OVER PAUSES THE STREAM AND NOTHING ELSE. Every keyed state takes the stream
+    /// off (the IC-9700 PTT chatter) and the end of the over brings it back, and that used to
+    /// re-send `27 10 01` — scope ON — each time, which on an IC-7300 put the scope screen back
+    /// over whatever screen the operator had picked at the radio, after every over. The pause and
+    /// the resume toggle the waveform OUTPUT only (`27 11`); the screen is never switched.
+    #[test]
+    fn an_over_pauses_and_resumes_the_output_only_never_the_screen() {
+        let (radio, _push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        let eng = CivEngine::start(Box::new(radio), 0xA2, Some(IcomModel::Ic9700));
+        let h = eng.handle();
+        poll_dial_for(&h, Duration::from_millis(200));
+        eng.set_scope_enabled(true);
+        poll_dial_for(&h, Duration::from_millis(300));
+        assert_eq!(wait_enables(&regs, 1), 1, "the stream came on");
+        // Keyed: the stream pauses.
+        eng.set_scope_enabled(false);
+        poll_dial_for(&h, Duration::from_millis(300));
+        assert_eq!(
+            sent(&regs, &OUTPUT_OFF_9700),
+            2,
+            "at start, and for the over"
+        );
+        // Unkeyed: it resumes.
+        eng.set_scope_enabled(true);
+        poll_dial_for(&h, Duration::from_millis(300));
+        assert_eq!(
+            wait_enables(&regs, 2),
+            2,
+            "the output came back on after the over"
+        );
+        assert_eq!(
+            sent(&regs, &SCREEN_ON_9700),
+            0,
+            "the screen was never switched"
+        );
+        assert!(regs.lock().unwrap().scope_on);
+    }
+
+    /// ⭐ #644: A SCOPE THE OPERATOR SWITCHED OFF AT THE RADIO STAYS OFF. Nexus asks (`27 10`)
+    /// and, told OFF, sends nothing: no scope ON, and no waveform output either, which would
+    /// stream nothing anyway. Asked again a few seconds later, so when the operator turns the
+    /// scope on at the radio the stream starts by itself — still without `27 10 01`.
+    #[test]
+    fn a_scope_switched_off_at_the_radio_is_never_switched_on() {
+        let (radio, _push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        regs.lock().unwrap().scope_on = false;
+        let eng = CivEngine::start(Box::new(radio), 0xA2, Some(IcomModel::Ic9700));
+        let h = eng.handle();
+        eng.set_scope_enabled(true);
+        poll_dial_for(&h, Duration::from_millis(800));
+        assert_eq!(sent(&regs, &SCREEN_ON_9700), 0, "no scope ON");
+        assert_eq!(sent(&regs, &SCOPE_ON_9700[1]), 0, "no waveform output");
+        assert!(
+            !regs.lock().unwrap().scope_on,
+            "the operator's screen stands"
+        );
+        assert!(
+            eng.radio_scope_off(),
+            "the note's flag: the scope is off at the radio"
+        );
+
+        // The operator turns the scope on at the radio: the stream follows by itself.
+        regs.lock().unwrap().scope_on = true;
+        poll_dial_for(&h, SCOPE_RECHECK + Duration::from_millis(500));
+        assert_eq!(wait_enables(&regs, 1), 1, "the stream started");
+        assert_eq!(sent(&regs, &SCREEN_ON_9700), 0, "still no scope ON");
+        assert!(!eng.radio_scope_off(), "the note clears");
+    }
+
+    /// `27 10`: READ the scope's status — the only `27 10` frame Nexus sends (#644).
+    const SCOPE_READ_9700: [u8; 7] = [0xFE, 0xFE, 0xA2, 0xE0, 0x27, 0x10, 0xFD];
+    /// `1C 00 01`: PTT on.
+    const KEY_9700: [u8; 8] = [0xFE, 0xFE, 0xA2, 0xE0, 0x1C, 0x00, 0x01, 0xFD];
+
+    /// Waits up to 2 s for `frame` to have gone out on the wire.
+    fn wait_sent(regs: &Arc<Mutex<tests_support::Regs>>, frame: &[u8]) {
+        let until = Instant::now() + Duration::from_secs(2);
+        while sent(regs, frame) == 0 {
+            assert!(Instant::now() < until, "{frame:02X?} never went out");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Where `frame` first went out on the wire, if it did.
+    fn first_at(regs: &Arc<Mutex<tests_support::Regs>>, frame: &[u8]) -> Option<usize> {
+        regs.lock()
+            .unwrap()
+            .wire
+            .iter()
+            .position(|w| w.as_slice() == frame)
+    }
+
+    /// ⛔ #644: A KEY NEVER WAITS ON A SCOPE READ THAT IS ON THE BUS. FT slot timing is a WSJT-X
+    /// parity contract and the `27 10` read is Nexus's own housekeeping, so a key that arrives
+    /// while one is out goes on the wire at once: the read is given up, not waited for. Here the
+    /// radio never answers the read and the engine's deadline is ten seconds, so a key that
+    /// waited for it would take ten seconds.
+    #[test]
+    fn a_key_never_waits_on_a_scope_read_on_the_bus() {
+        let (radio, _push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        {
+            let mut r = regs.lock().unwrap();
+            r.drop_scope_reads = 1;
+            r.ack_ptt = true;
+        }
+        let eng = CivEngine::start_with_deadline(
+            Box::new(radio),
+            0xA2,
+            Some(IcomModel::Ic9700),
+            Duration::from_secs(10),
+        );
+        eng.set_scope_enabled(true);
+        wait_sent(&regs, &SCOPE_READ_9700);
+        let t = Instant::now();
+        let r = eng.handle().transact(set_ptt(0xA2, true), Expect::Ack);
+        let took = t.elapsed();
+        assert!(r.is_ok(), "the key was answered: {r:?}");
+        assert!(
+            took < Duration::from_secs(5),
+            "the key waited {took:?} on the scope read"
+        );
+        let read = first_at(&regs, &SCOPE_READ_9700).unwrap();
+        assert_eq!(
+            first_at(&regs, &KEY_9700),
+            Some(read + 1),
+            "the key went out right after the read"
+        );
+    }
+
+    /// ⛔ #644: THE GIVEN-UP READ'S OWN REFUSAL IS NEVER THE KEY'S ANSWER. The radio answers in
+    /// order, so an `FA` for the read lands while the key waits; taken as the key's, a key the
+    /// radio accepted would read as refused. The key's own `FB` answers it.
+    #[test]
+    fn a_given_up_scope_reads_refusal_never_answers_the_key() {
+        let (radio, push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        {
+            let mut r = regs.lock().unwrap();
+            r.drop_scope_reads = 1;
+            r.drop_ptt_writes = 1; // the answers come below, in the radio's order
+        }
+        let eng = CivEngine::start_with_deadline(
+            Box::new(radio),
+            0xA2,
+            Some(IcomModel::Ic9700),
+            Duration::from_secs(10),
+        );
+        eng.set_scope_enabled(true);
+        wait_sent(&regs, &SCOPE_READ_9700);
+        let key = {
+            let h = eng.handle();
+            std::thread::spawn(move || h.transact(set_ptt(0xA2, true), Expect::Ack))
+        };
+        wait_sent(&regs, &KEY_9700);
+        push.lock().unwrap().extend([
+            0xFE, 0xFE, 0xE0, 0xA2, 0xFA, 0xFD, // the read's refusal
+            0xFE, 0xFE, 0xE0, 0xA2, 0xFB, 0xFD, // the key's ack
+        ]);
+        assert!(key.join().unwrap().is_ok(), "the key was accepted");
+    }
+
+    /// ⛔ #644: A KEY NEVER WAITS BEHIND A SCOPE READ STILL QUEUED. The engine's own requests
+    /// go ahead of callers', so a read queued while the bus was busy used to go out first and the
+    /// key after its round trip. A key waiting with it goes first, and the read is dropped.
+    #[test]
+    fn a_key_never_waits_behind_a_queued_scope_read() {
+        let (radio, _push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        {
+            let mut r = regs.lock().unwrap();
+            r.drop_scope_reads = 1;
+            r.ack_ptt = true;
+            r.off = true; // the bus is busy: the dial read below waits out its deadline
+        }
+        let eng = CivEngine::start_with_deadline(
+            Box::new(radio),
+            0xA2,
+            Some(IcomModel::Ic9700),
+            Duration::from_secs(1),
+        );
+        let h = eng.handle();
+        let dial = {
+            let h = h.clone();
+            std::thread::spawn(move || {
+                let _ = h.transact(
+                    read_freq(0xA2),
+                    Expect::Reply {
+                        cmd: 0x03,
+                        sub: None,
+                    },
+                );
+            })
+        };
+        wait_sent(&regs, &read_freq(0xA2).to_bytes());
+        eng.set_scope_enabled(true); // the read is queued behind the dial read
+        std::thread::sleep(Duration::from_millis(50));
+        let key = {
+            let h = h.clone();
+            std::thread::spawn(move || h.transact(set_ptt(0xA2, true), Expect::Ack))
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        regs.lock().unwrap().off = false;
+        dial.join().unwrap();
+        assert!(key.join().unwrap().is_ok(), "the key was answered");
+        let keyed = first_at(&regs, &KEY_9700).expect("the key went out");
+        assert!(
+            first_at(&regs, &SCOPE_READ_9700).is_none_or(|read| read > keyed),
+            "no scope read went out ahead of the key"
+        );
+    }
+
+    /// #644: A RADIO THAT REFUSES THE READ (`FA`) STILL STREAMS. It cannot say whether its scope
+    /// is on, so the output goes on as it always did — and the scope itself is never switched.
+    #[test]
+    fn a_refused_scope_read_still_turns_the_output_on() {
+        let (radio, _push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        regs.lock().unwrap().nak_scope_reads = 1;
+        let eng = CivEngine::start(Box::new(radio), 0xA2, Some(IcomModel::Ic9700));
+        eng.set_scope_enabled(true);
+        assert_eq!(wait_enables(&regs, 1), 1, "the output came on");
+        assert_eq!(sent(&regs, &SCOPE_READ_9700), 1, "asked once");
+        assert_eq!(
+            sent(&regs, &SCREEN_ON_9700),
+            0,
+            "the screen was never switched"
+        );
+        assert!(!eng.radio_scope_off(), "no note: the radio did not say off");
+    }
+
+    /// #644: A READ NOBODY ANSWERS STILL STREAMS, once its deadline passes, the same way.
+    #[test]
+    fn an_unanswered_scope_read_still_turns_the_output_on() {
+        let (radio, _push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        regs.lock().unwrap().drop_scope_reads = 1;
+        let eng = CivEngine::start(Box::new(radio), 0xA2, Some(IcomModel::Ic9700));
+        eng.set_scope_enabled(true);
+        assert_eq!(wait_enables(&regs, 1), 1, "the output came on");
+        assert_eq!(sent(&regs, &SCOPE_READ_9700), 1, "asked once");
+        assert_eq!(
+            sent(&regs, &SCREEN_ON_9700),
+            0,
+            "the screen was never switched"
+        );
+        assert!(!eng.radio_scope_off(), "no note: the radio did not say off");
+    }
+
+    /// #644: AN ANSWER THAT LANDS AFTER THE KEY TURNS NOTHING ON. The read went out unkeyed; by
+    /// the time the radio says ON, an over has begun and the stream is no longer wanted, so the
+    /// output stays off (the IC-9700's PTT-chatter pause) and only the pause goes out.
+    #[test]
+    fn a_scope_answer_after_keying_turns_nothing_on() {
+        let (radio, push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        regs.lock().unwrap().drop_scope_reads = 1;
+        let eng = CivEngine::start_with_deadline(
+            Box::new(radio),
+            0xA2,
+            Some(IcomModel::Ic9700),
+            Duration::from_secs(10),
+        );
+        eng.set_scope_enabled(true);
+        wait_sent(&regs, &SCOPE_READ_9700);
+        eng.set_scope_enabled(false); // keyed
+        std::thread::sleep(Duration::from_millis(50));
+        push.lock()
+            .unwrap()
+            .extend([0xFE, 0xFE, 0xE0, 0xA2, 0x27, 0x10, 0x01, 0xFD]); // the late "ON"
+        wait_sent(&regs, &OUTPUT_OFF_9700); // the pause, once the read is answered
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(sent(&regs, &SCOPE_ON_9700[1]), 0, "no output while keyed");
+        assert_eq!(sent(&regs, &SCOPE_ON_9700[0]), 0, "no Main pin either");
+        assert_eq!(
+            sent(&regs, &SCREEN_ON_9700),
+            0,
+            "the screen was never switched"
+        );
     }
 
     /// ⭐ ON A SHARED BUS THE SCOPE IS NEVER TURNED OFF. Another program on the same radio (wfview
@@ -2590,7 +3015,7 @@ mod tests {
         regs.lock().unwrap().off = true; // switched off, the port stays open
         poll_dial_for(&h, Duration::from_millis(1_500));
         assert_eq!(
-            sent(&regs, &SCOPE_ON_9700[2]),
+            sent(&regs, &SCOPE_ON_9700[1]),
             1,
             "nothing re-sent into the silence"
         );
@@ -2604,7 +3029,7 @@ mod tests {
         // And once only: a radio that stays on is not sent it again.
         poll_dial_for(&h, Duration::from_millis(600));
         assert_eq!(
-            sent(&regs, &SCOPE_ON_9700[2]),
+            sent(&regs, &SCOPE_ON_9700[1]),
             2,
             "no repeat while it stays on"
         );
@@ -2622,7 +3047,7 @@ mod tests {
         eng.set_scope_enabled(true);
         poll_dial_for(&h, Duration::from_millis(1_500));
         assert_eq!(
-            sent(&regs, &SCOPE_ON_9700[2]),
+            sent(&regs, &SCOPE_ON_9700[1]),
             1,
             "sent once into the silence"
         );
@@ -2658,7 +3083,7 @@ mod tests {
         regs.lock().unwrap().off = false;
         poll_dial_for(&h, Duration::from_millis(600));
         assert_eq!(
-            sent(&regs, &SCOPE_ON_9700[2]),
+            sent(&regs, &SCOPE_ON_9700[1]),
             1,
             "a lost reply is not a power cycle"
         );
@@ -2706,7 +3131,7 @@ mod tests {
             .extend([0xFE, 0xFE, 0xA2, 0xE0, 0x03, 0xFD]);
         poll_dial_for(&h, Duration::from_millis(500));
         assert_eq!(
-            sent(&regs, &SCOPE_ON_9700[2]),
+            sent(&regs, &SCOPE_ON_9700[1]),
             1,
             "another address is not the radio"
         );
@@ -2738,7 +3163,7 @@ mod tests {
         regs.lock().unwrap().off = false;
         poll_dial_for(&h, Duration::from_millis(600));
         assert_eq!(
-            sent(&regs, &SCOPE_ON_9700[2]),
+            sent(&regs, &SCOPE_ON_9700[1]),
             1,
             "a late lost reply is not a power cycle"
         );

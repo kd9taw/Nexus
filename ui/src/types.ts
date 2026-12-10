@@ -3277,6 +3277,9 @@ export interface SpectrumFrameWire {
   scale: SpectrumScale
   /** 0 = Main / slice A; absent = not one receiver's RF span. */
   slice?: number
+  /** The RF scope pane's empty frame only: the radio said its own scope is switched off at the
+   *  radio (#644: Nexus never switches it on). Absent otherwise. */
+  radioScopeOff?: boolean
   /** 0..1 at the producer's own resolution. */
   bins: number[]
 }
