@@ -25593,6 +25593,15 @@ button.cq-skiptx1.on {
   color: var(--text-faint);
   font-size: var(--fs-label);
 }
+/* A board's `.panel-header` title and its subtitle (POTA / SOTA, Repeaters, Roam, Settings) stand --space-3 apart, as
+   `.awards-head`'s gap sets them. `.panel-header` has no gap of its own: it leans on space-between, which leaves none
+   once a later item takes the free space with an auto margin. POTA / SOTA's pop-out and Settings' search do, and the
+   title ran into its subtitle ("POTA / SOTAHunt activators on the air now"). A margin on this one seam, not a gap on
+   the header, so the rest of each header's row (Settings' search, build and close) keeps its spacing. */
+.panel-header > h2 + .awards-sub,
+.panel-header > h2 + .settings-sub {
+  margin-left: var(--space-3);
+}
 .awards-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
