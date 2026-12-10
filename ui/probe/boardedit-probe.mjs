@@ -66,8 +66,9 @@
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the caps put in the flow of their widgets must move Stop TX (a);
 //   · a cap let out of its widget's box, over the window, must cover Stop TX (b);
-//   · the panes held at their content height must spill out of a squeezed box (s), on every row it runs on: where
-//     nothing is squeezed (a big window) the control holds every box to 24 px itself.
+//   · the spill check (s) on every row it runs on, two-sided: each box with room is held between its pane's floor and its
+//     content height; panes as shipped must not spill from that, panes held at their content height must. And VFO B must
+//     squeeze a panel itself on every window but the two big ones (3440×1440, 4K at 175 %), where nothing is squeezed.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -90,6 +91,8 @@ const FEATURES = JSON.stringify({ profile: 'custom', enabled: { rtty: true, psk:
 // its own (`--desktop boardedit4k`).
 const UHD_175 = screenAt(3840, 2160, 175)
 const SIZES = [FLOOR, FHD, UWQHD, BELOW_FLOOR, UHD_175]
+/** The windows where every box holds its content: VFO B squeezes nothing there, by design (the spill check (s)). */
+const SQUEEZE_FREE = [UWQHD, UHD_175]
 /** [name, the main window's route, the frame's id]. */
 const ALL_VIEWS = [['FT', 'operate', 'ft'], ['Tempo', 'chat', 'tempo'], ['Phone', 'phone', 'phone'], ['CW', 'cw', 'cw'], ['RTTY', 'rtty', 'rtty'], ['PSK', 'psk', 'psk'], ['JTTY', 'jtty', 'jtty'], ['SSTV', 'sstv', 'sstv'], ['JS8', 'js8', 'js8'], ['APRS', 'aprs', 'aprs']]
 /** BOARDEDIT_VIEWS=FT,CW and BOARDEDIT_SIZES=0,2 (indices into SIZES) narrow a run; the controls always run.
@@ -285,6 +288,14 @@ const HELPERS = (frame) => `(() => {
     // the box a cap, a handle and the cell's stack are measured on, over whatever stands below it.
     spills: () => [...fr().querySelectorAll('.board-head .board-widget, .board-canvas .board-widget')].filter((w) => !w.closest('[hidden]')).flatMap((w) => { const q = w.getBoundingClientRect(); if (!q.height) return []
       return [...w.children].filter((k) => !/^(absolute|fixed)$/.test(getComputedStyle(k).position)).map((k) => k.getBoundingClientRect()).filter((r) => r.height && (r.bottom > q.bottom + 0.5 || r.top < q.top - 0.5)).map((r) => w.dataset.item + ' ' + Math.round(r.height) + ' px in its ' + Math.round(q.height) + ' px box') }),
+    // How far each panel's in-flow content reaches below its own box's top, by panel with a pane: the spill control's measure of a
+    // pane's floor (its box held to nothing) and of its content height (the pane held there). plant(room) holds each
+    // named box to its height (the control's planted squeeze); plant() lets them go.
+    reach: () => Object.fromEntries([...fr().querySelectorAll('.board-head .board-widget, .board-canvas .board-widget')].filter((w) => !w.closest('[hidden]') && w.querySelector(':scope > .pane-frame')).map((w) => { const t = w.getBoundingClientRect().top
+      return [w.dataset.item, Math.max(0, ...[...w.children].filter((k) => !/^(absolute|fixed)$/.test(getComputedStyle(k).position)).map((k) => k.getBoundingClientRect().bottom - t))] })),
+    plant: (room = []) => { fr().querySelectorAll('[data-be-plant]').forEach((w) => { w.removeAttribute('data-be-plant'); w.style.removeProperty('--be-plant') })
+      for (const [k, h] of room) fr().querySelectorAll('.board-head .board-widget, .board-canvas .board-widget').forEach((w) => { if (w.dataset.item === k) { w.setAttribute('data-be-plant', ''); w.style.setProperty('--be-plant', h + 'px') } })
+      return room.length },
     // OUTSIDE EDIT MODE. What the board says of itself, and where a panel's own title bar can be pressed: a point of the
     // bar that is the bar's own on screen and no control of it, and the middle of another panel to carry it to.
     live: () => ({ canvas: fr().querySelector(':scope > .board-canvas')?.hasAttribute('data-board-live') === true, head: !!fr().querySelector(':scope > .board-head[data-board-live], :scope > .board-head[data-edit-tier]'), dragging: fr().hasAttribute('data-board-dragging'), caps: fr().querySelectorAll('.board-edit-cap').length }),
@@ -429,10 +440,12 @@ let liveRows = 0
 let liveDrops = 0
 let liveResizes = 0
 let holeRows = 0
-/** The spill check (s): rows it ran on, rows its control was caught on, and of those the rows VFO B itself squeezed. */
+/** The spill check (s): rows it ran on, rows its planted control held on both sides, rows VFO B itself squeezed a panel
+ *  on, and the rows where it squeezed nothing though the window is not one of SQUEEZE_FREE. */
 let spillRows = 0
 let spillCaught = 0
 let spillSqueezed = 0
+const spillNoSqueeze = []
 let carried = 0
 let parkedRows = 0
 let enterAsks = 0
@@ -675,24 +688,47 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
             // scrolling in its body, never spilling past the foot of the box (what a cap, a handle and the cell measure).
             const spilt = await p.evaluate('window.__be.spills()')
             if (spilt.length) red(`${at}: with VFO B back, a panel is drawn taller than its own box: ${spilt.join(', ')}`)
-            // ITS CONTROL, on every row the check runs on: every pane held at its content height must spill where the
-            // stack squeezes one. Where nothing is squeezed (a big window: every box already holds its content) that
-            // cannot spill, so the control plants the squeeze itself — every box held to 24 px — and the held panes must
-            // spill out of that. A row where neither spills has a check that cannot fail, and the run says so and is red.
+            // ITS CONTROL, two-sided, on every row the check runs on. A pane held at its content height (the regression:
+            // one that will not shrink) must spill where the stack squeezes it, and the check must tell that apart from a
+            // pane held as shipped, which shrinks into the same box. Where VFO B squeezes a panel the first side is read
+            // there. And on every row the squeeze is also planted ABOVE the floors: each box whose pane has room between its
+            // floor (the height it keeps, as shipped, in a box held to nothing) and its content height is held halfway
+            // between the two. As shipped, nothing may spill out of that (the check under a squeeze); with the panes held at
+            // their content height, every one of those boxes must spill (the control). Either side failing is red.
             const plant = (css) => p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'be-spill-ctl'; s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
             const unplant = () => p.evaluate(`(document.getElementById('be-spill-ctl')?.remove(), 1)`)
             const held = '.board-widget > .pane-frame { flex: 0 0 auto !important }'
+            const reach = () => p.evaluate('window.__be.reach()')
             spillRows++
             await plant(held)
             await sleep(150)
-            if ((await p.evaluate('window.__be.spills()')).length) { spillCaught++; spillSqueezed++ }
-            else {
-              await unplant()
-              await plant(held + ' .board-head .board-widget, .board-canvas .board-widget { min-height: 0 !important; max-height: 24px !important }')
-              await sleep(150)
-              if ((await p.evaluate('window.__be.spills()')).length) { spillCaught++; console.log(`${at}: note: nothing is squeezed here, so the spill control planted the squeeze (every box held to 24 px) and caught it`) }
-              else console.log(`${at}: CONTROL FAILED: panes held at their content height spilt neither where VFO B squeezes them nor out of boxes held to 24 px`)
-            }
+            const squeezed = (await p.evaluate('window.__be.spills()')).length > 0
+            const content = await reach()
+            if (squeezed) spillSqueezed++
+            else if (SQUEEZE_FREE.includes(size)) console.log(`${at}: note: VFO B squeezes nothing here (a big window: every box holds its content, by design), so the spill check is held by the planted squeeze alone`)
+            else { spillNoSqueeze.push(at); console.log(`${at}: CONTROL FAILED: with VFO B back, panes held at their content height spilt nowhere, on a window where VFO B must squeeze a panel`) }
+            await unplant()
+            await plant('.board-head .board-widget, .board-canvas .board-widget { min-height: 0 !important; max-height: 0 !important }')
+            await sleep(150)
+            const floor = await reach()
+            await unplant()
+            const room = Object.keys(content).filter((k) => k in floor && content[k] - floor[k] >= 16).map((k) => [k, Math.round((floor[k] + content[k]) / 2)])
+            await p.evaluate(`window.__be.plant(${JSON.stringify(room)})`)
+            const planted = '[data-be-plant] { min-height: 0 !important; max-height: var(--be-plant) !important }'
+            await plant(planted)
+            await sleep(150)
+            const shipped = await p.evaluate('window.__be.spills()')
+            await unplant()
+            await plant(planted + ' ' + held)
+            await sleep(150)
+            const heldOut = new Set((await p.evaluate('window.__be.spills()')).map((x) => x.split(' ')[0]))
+            await unplant()
+            await p.evaluate('window.__be.plant()')
+            const missed = room.filter(([k]) => !heldOut.has(k)).map(([k]) => k)
+            if (!room.length) console.log(`${at}: CONTROL FAILED: no pane has room between its floor and its content height, so no squeeze could be planted above the floors`)
+            else if (shipped.length) console.log(`${at}: CONTROL FAILED: the squeeze planted above the floors spilt panes held as shipped: ${shipped.join(', ')}`)
+            else if (missed.length) console.log(`${at}: CONTROL FAILED: panes held at their content height did not spill from the squeeze planted above their floors: ${missed.join(', ')}`)
+            else { spillCaught++; console.log(`${at}: spill control: ${room.length} boxes held between floor and content (${room.map(([k, h]) => `${k} ${h} px`).join(', ')}): as shipped none spilt, held at content height all ${room.length} did${squeezed ? '; VFO B squeezed a panel too' : ''}`) }
             await unplant()
             await sleep(150)
             if ((await p.evaluate(`window.__be.focusCap('vfoB')`)) === 'vfoB') {
@@ -1234,11 +1270,14 @@ console.log(`\n${rows} rows (${VIEWS.length} screens × ${RUN_SIZES.length} size
 if (never) { console.log(`boardedit: ${never} screens never drew`); process.exit(2) }
 if (gearRows < rows) console.log(`note: the ⚙ menu was opened on ${gearRows} of ${rows} rows`)
 if (rows > 0 && gearRows === 0) { reds.push('the case is vacuous: no ⚙ menu was opened on any screen'); console.log('RED ' + reds.at(-1)) }
-if (spillRows) console.log(`spill check (s): its control caught on ${spillCaught} of ${spillRows} rows (VFO B squeezed a panel on ${spillSqueezed}; the squeeze was planted on ${spillCaught - spillSqueezed})`)
-if (spillCaught < spillRows) console.log(`CONTROL FAILED: on ${spillRows - spillCaught} of ${spillRows} rows panes held at their content height spilt nowhere: the spill check cannot fail there`)
+if (spillRows) console.log(`spill check (s): its planted control held both ways on ${spillCaught} of ${spillRows} rows; VFO B squeezed a panel itself on ${spillSqueezed}`)
+if (spillCaught < spillRows) console.log(`CONTROL FAILED: on ${spillRows - spillCaught} of ${spillRows} rows the squeeze planted above the floors did not tell panes held as shipped from panes held at their content height: the spill check cannot fail there`)
+if (spillNoSqueeze.length) console.log(`CONTROL FAILED: VFO B squeezed no panel on ${spillNoSqueeze.join(', ')}, where it must`)
+const spillNever = VIEWS.some(([n]) => n === 'Phone' || n === 'CW') && spillRows === 0
+if (spillNever) console.log('CONTROL FAILED: the spill check (s) ran on no row: VFO B never came back on Phone or CW')
 if (!talkKeyControl) console.log('CONTROL FAILED: the talk-key comparison either counts a background read or misses a call the key made')
 if (moveControl !== true) console.log('CONTROL FAILED: caps in the flow of their widgets did not move Stop TX: the no-move check cannot fail')
 if (coverControl !== true) console.log('CONTROL FAILED: a cap let out over the window did not cover Stop TX: the topmost check cannot fail')
-if (reds.length || moveControl !== true || coverControl !== true || !talkKeyControl || spillCaught < spillRows) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
+if (reds.length || moveControl !== true || coverControl !== true || !talkKeyControl || spillCaught < spillRows || spillNoSqueeze.length || spillNever) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
 console.log('boardedit: PASS — entering and leaving edit mode moves no box of the strip, the dock or the row; Stop TX whole and topmost in edit mode, off the air and on it; every cap inside its widget; Done always reachable; Esc on a cap asks for what it asks for outside edit mode, and Phone’s talk key too; the palette inside the canvas, adding from it and closing it with Esc (which still halts); every divider dragged to both limits; a panel carried across the strip and the dock; no keyboard edit in the canvas moves the strip or the dock; nothing offered or applied on the air')
 process.exit(0)
