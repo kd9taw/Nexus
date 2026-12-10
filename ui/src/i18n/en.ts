@@ -3166,7 +3166,7 @@ export const EN = {
   'awards.satVucc.note.toGo':
     '{{remaining}} more to confirm · {{worked}} grids worked · Sat DXCC {{satDxcc}} confirmed',
   'awards.satVucc.note.tagging':
-    'Pass contacts are tagged automatically when logged on the bird’s downlink (ISS excepted — no LoTW designator to derive)',
+    'Pass contacts are tagged automatically when logged on the bird’s downlink (the ISS as ARISS, its name on LoTW)',
   'awards.iota.note.achieved':
     'IOTA ✓ (LoTW or card) · {{cards}} on cards — IOTA credits LoTW and cards, not eQSL',
   'awards.iota.note.worked':

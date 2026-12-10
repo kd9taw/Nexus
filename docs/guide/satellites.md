@@ -263,10 +263,9 @@ rejected at signing.
 The note under the log strip says the same, and the Awards screen's **Sat VUCC**
 card notes the tagging too:
 
-![The Sat VUCC award card: 0 of 100, with the notes "100 more to confirm · 1 grids worked · Sat DXCC 0 confirmed" and "Pass contacts are tagged automatically when logged on the bird's downlink (ISS excepted — no LoTW designator to derive)".](../img/manual/awards-sat-vucc.webp)
+![The Sat VUCC award card: 0 of 100, with the notes "100 more to confirm · 1 grids worked · Sat DXCC 0 confirmed" and "Pass contacts are tagged automatically when logged on the bird's downlink (the ISS as ARISS, its name on LoTW)".](../img/manual/awards-sat-vucc.webp)
 
-*The Sat VUCC card on the Awards screen in Nexus 1.26. Its "ISS excepted" clause is older than
-the `ARISS` tag described above: ISS contacts are tagged.*
+*The Sat VUCC card on the Awards screen in Nexus 1.26.*
 
 #### Where a pass contact ends up
 
