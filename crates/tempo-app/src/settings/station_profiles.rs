@@ -176,14 +176,24 @@ impl StationProfile {
     /// The state in front is the one `MY_STATE` carries, never the box as typed: ADIF writes a US
     /// county as `state,county`, so where the state is no state code of the station's country
     /// (`OKL` in the United States) no `MY_CNTY` is written at all, rather than `OKL,Tulsa` or a
-    /// bare `Tulsa`. Anywhere else the subdivision goes in front as typed, as before.
+    /// bare `Tulsa`. The same holds in the United States for a county typed with its state in
+    /// front (`ok,Tulsa` writes `OK,Tulsa`, `OKL,Tulsa` nothing) and for a county with no State
+    /// at all. Anywhere else the subdivision goes in front as typed, as before.
     pub fn my_cnty(&self, entity: Option<&str>) -> Option<String> {
         let county = self.county.trim();
         if county.is_empty() {
             return None;
         }
-        if county.contains(',') || self.state.trim().is_empty() {
-            return Some(county.to_string());
+        let us = matches!(entity, Some("United States" | "Alaska" | "Hawaii"));
+        if let Some((state, rest)) = county.split_once(',') {
+            if !us {
+                return Some(county.to_string());
+            }
+            let state = tempo_core::contest::adif::own_state(entity, state)?;
+            return Some(format!("{state},{}", rest.trim()));
+        }
+        if self.state.trim().is_empty() {
+            return (!us).then(|| county.to_string());
         }
         let state = tempo_core::contest::adif::own_state(entity, &self.state)?;
         Some(format!("{state},{county}"))
