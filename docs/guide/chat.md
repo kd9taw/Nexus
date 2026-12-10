@@ -21,17 +21,18 @@ the population is.
 
 ## The tour
 
-![The Tempo workspace. Down the left: a STATIONS column holding the starred "Band — calling CQ" feed, a RECENT CHATS list with three threads and an unread badge, and an ON THE BAND NOW section with All / Heard now / Beaconing / Needed chips and a "Call or PA*…" search box reading "No stations match." The middle is the conversation pane for A61FJ, empty, with a Heartbeat toggle in its header, four quick-reply chips — 73, QSL, Name?, QTH? — and the message composer at the bottom. Above both sits the TempoFast / TempoDeep tier switch, the dial at 7.0430 MHz, and Call CQ.](../img/manual/tempo-workspace.webp)
+![The Tempo screen. Across the top, the radio line: the band, the TempoFast / TempoDeep tier switch and the dial at 7.0430 MHz. Under it the waterfall, then the transmit strip: TX Off, Tune, ATU, Stop TX, Hold Tx, Call CQ, Resume, Heartbeat off and Roam, with the drive slider at the right. Below, three columns. Left, STATIONS: the starred "Band — calling CQ" feed, a RECENT CHATS list of three threads, one with an unread badge, and ON THE BAND NOW with All / Heard now / Beaconing / Needed chips, a "Call or PA*…" search box and five station cards, each with its entity, grid, distance, bearing, SNR and Work and QRZ buttons. Middle, the conversation with K1ABC: two inbound bubbles and two outbound ones ending in double ticks. Right, Band Activity, five decodes tagged TempoFast or TempoDeep, over the link's own readout. Along the bottom, four quick-reply keys and the message box with "0/9 overs" and Send.](../img/manual/tempo-workspace.webp)
 
-*The Tempo workspace in Nexus 1.10.3, on 40 m with nothing heard yet. The right-hand
-waterfall and Band Activity panes are cropped off — they are the shared digital ones, covered
-in [Operate](operate-digital.md).*
+*The Tempo screen in Nexus 1.26, on 40 m with made-up stations. The radio line, the waterfall,
+the transmit strip and Band Activity are the shared digital ones, covered in
+[Operate](operate-digital.md); the left column, the conversation and the message box are
+Tempo's own.*
 
 The left column, headed **Stations**, stacks three things, top to bottom.
 
 **★ Band — calling CQ** is the broadcast feed: everything heard that was not addressed to
-anybody in particular. That is where CQs land, and where your own CQ goes. The number on it is
-how many are in that feed.
+anybody in particular. That is where CQs land, and where your own CQ goes. A badge on it is
+how many messages in that feed you have not read.
 
 **Recent chats** keeps your threads, so a conversation stays reachable after its station has
 dropped off the live roster. A badge on a row is unread messages; the ✕ archives that thread.
@@ -45,13 +46,14 @@ this roster far longer than on the FT cockpit's, because a queued message needs 
 heard them recently. With nothing heard it says **No stations match**, which on a band with no
 other Tempo station is the normal reading.
 
-**The conversation pane** is the middle of the screen and behaves like any messenger: your
+**The conversation pane** is the middle column and behaves like any messenger: your
 messages on one side, theirs on the other, oldest at the top. Each of your bubbles carries its
 own delivery state, and this is the part worth learning, because on HF "sent" is not a simple
 idea.
 
-**What you see on the bubble is a mark, not a sentence.** The tier the message went out on
-(`TempoFast` or `TempoDeep`) is printed under the text, and the delivery state sits beside it
+**What you see on the bubble is a mark, not a sentence.** The audio frequency and the tier the
+message went out on (`TempoFast` or `TempoDeep`) are printed under the text, and the delivery
+state sits beside them
 as one of five glyphs. Hover the glyph — or read it with a screen reader — for the sentence:
 
 | Glyph | The sentence behind it | What it means |
@@ -65,8 +67,9 @@ as one of five glyphs. Hover the glyph — or read it with a screen reader — f
 A partly-received *incoming* message shows how much arrived as its own badge — "⚠ 3 of 5
 received" — rather than pretending it is whole or throwing it away.
 
-**The composer** is the box at the bottom. Type and press Enter. The quick-reply chips beside
-it are your own macros from Settings, so they say what you told them to say.
+**The composer** is the box along the bottom of the screen. Type and press Enter, or press
+**Send**. The quick-reply keys above it are your own macros from Settings, so they say what you
+told them to say.
 
 **The capacity meter** beside the composer is the thing that has no equivalent in a normal
 messenger, and it matters: it counts your text in **overs**, not characters. It reads
@@ -77,8 +80,9 @@ characters, because words wrap whole — a word never straddles two overs, so a 
 count would lie to you. On TempoFast an over is four seconds, so a five-over message is twenty
 seconds of transmission. Short sentences get through; paragraphs do not.
 
-**Call CQ** transmits the standard `CQ <YOURCALL> <YOURGRID>` on the band feed and arms
-transmit. **Heartbeat** is a presence beacon: leave it on and Nexus periodically says you are
+**Call CQ**, in the transmit strip under the waterfall, transmits the standard
+`CQ <YOURCALL> <YOURGRID>` on the band feed and arms transmit. **Heartbeat**, beside it (it
+reads **Heartbeat off** or **Heartbeat on**), is a presence beacon: leave it on and Nexus periodically says you are
 here, so other Tempo stations can hear you — which is what lets them deliver anything they have
 queued for you. Turn it off to sit silent.
 
@@ -112,9 +116,9 @@ This is why the roster keeps stations long after they have gone quiet, and why t
 matters: presence is what turns a queued message into a delivered one. Nothing is broadcast
 blindly into an empty band on your behalf.
 
-![Three outbound Tempo bubbles to VE3ABC, ending in a warning triangle, a retry mark reading 2, and an ellipsis.](../img/manual/tempo-queued.webp)
+![A Tempo thread with VE3ABC: three outbound bubbles, each with its audio frequency and tier, ending in a warning triangle, a retry mark reading 2, and an ellipsis.](../img/manual/tempo-queued.webp)
 
-*The three states an outbound message sits in, in Nexus 1.10.3. **⋯** has never
+*The three states an outbound message sits in, in Nexus 1.26, with made-up calls. **⋯** has never
 been on the air — VE3ABC has not been heard yet. **↻2** is on its second transmit
 cycle. **⚠** spent its whole cycle budget with nothing coming back; tap it to
 re-queue the same text.*
@@ -123,9 +127,9 @@ re-queue the same text.*
 
 Marginal paths are the normal case here, so failures are visible rather than silent.
 
-![One outbound Tempo bubble reading "hello", with "TempoFast ↻1" under it — the tier the message went out on and the retry mark showing attempt one.](../img/manual/tempo-delivery-tick.webp)
+![One outbound Tempo bubble reading "hello", with "1500 Hz · TempoFast ↻1" under it — the audio frequency, the tier the message went out on and the retry mark showing attempt one.](../img/manual/tempo-delivery-tick.webp)
 
-*An outbound bubble mid-send in Nexus 1.10.3: `↻1` is attempt one. The mark changes as the
+*An outbound bubble mid-send in Nexus 1.26: `↻1` is attempt one. The mark changes as the
 message progresses; hover it for the sentence.*
 
 A bubble carrying ⚠, whose hover reads "Sent 4× — no acknowledgement", is telling you the

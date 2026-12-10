@@ -26,11 +26,11 @@ mode-class) dupe checking, and a scoreboard.
 
 ### Set it up first
 
-![The Field Day Setup block in Settings: a Field Day mode switch turned off, then Event (ARRL Field Day selected, Winter Field Day beside it), an FD Class box, an ARRL Section box, and a Power multiplier row of ×5 QRP / battery, ×2 ≤100W (selected) and ×1 >100W. A "Check for rules updates" button sits under them beside "2026 rules · data 2026-08-29".](../img/manual/settings-field-day.webp)
+![The Field Day section of Settings: FD Class 4A, ARRL Section CO, and a Power multiplier row with ×2 ≤100W selected.](../img/manual/settings-field-day.webp)
 
-*Field Day Setup in Settings ▸ Contesting, Nexus 1.10.3, with Field Day mode
-off. The class, section and multiplier shown are one station's own entries —
-set yours from the rules for the event you are in.*
+*Field Day in Settings ▸ Contesting, Nexus 1.26.1, with ARRL Field Day picked.
+The class, section and multiplier shown are the example station's — set yours
+from the rules for the event you are in.*
 
 In [Settings ▸ Contesting ▸ Field Day](settings-reference.md#field-day), shown while one of
 the two Field Days is picked:
@@ -54,14 +54,15 @@ runs the FD exchange autonomously, and the [CW](cw.md) and [Phone](phone.md)
 cockpits' log strips become FD entries with class/section and **shared dupe checking**
 — one laptop covers the whole operation.
 
-![The Field Day header and score panel: class and section, QSO and section counts, the score arithmetic, and the sections board.](../img/manual/fieldday-scoreboard.webp)
+![The Contest screen at Field Day: the Field Day line with class 4A and section CO, the Scoreboard tab's counters and score line, and the sections board with nine sections ticked.](../img/manual/fieldday-scoreboard.webp)
 
-*A Field Day **test event** in Nexus 1.10.3 — a fixture, not a submitted entry. The banner
-names the event and the rules year it is scoring against; the counters and the arithmetic line
-show the whole sum (**QSO pts 903 × power ×2 = 1806 + bonuses 400 = 2206**), and the sections
-board marks what has been worked out of the 83 sections this 1.10.3 build carried (the board
-lists all 85 ARRL/RAC sections from 1.12.0 on). The per-contact exchange — class and section — is
-typed in the cockpit log strips and lists under this panel.*
+*A Field Day **test event** in Nexus 1.26.1 — a fixture, not a submitted entry. The top line
+carries your class and section, **Running / S&P**, the two **Work this contest** buttons and the
+exports. Under the **Scoreboard** tab the counters give contacts, sections, your rate and your
+on and off time, the line beside them shows the whole sum (**QSO pts 903 × power ×2 = 1806 +
+bonuses 400 = 2206**), and the sections board marks what has been worked out of the 85 ARRL/RAC
+sections. The per-contact exchange — class and section — is typed in the **Log a contact** line
+at the top of the screen or in a cockpit's log strip, and lists under **Last contacts**.*
 
 **The score at a glance**, in every contest. While a contest runs, the CW, Phone, RTTY and PSK
 cockpits show it in the title bar of their Log pane: `ILQP · 212 pts · 48 Q · 19 mults · 41/hr`, that
@@ -467,10 +468,11 @@ The voice keyer's slots follow the same layout: **F1** CQ · **F2** your exchang
 
 ### Run the whole club on Nexus (club sync)
 
-![The Field Day Club Sync settings block: a "Host a club event" switch turned off, an Event name box reading "N9WH Field Day 2026", a Host port box reading 42073, a "Join event at" box showing a host:port placeholder, and a "Find club events" button.](../img/manual/settings-club-sync.webp)
+![Field Day Club Sync in Settings: Host a club event switched off, Event name "W0XYZ Field Day", Host port 42073, an empty Join event at box and a Find club events button.](../img/manual/settings-club-sync.webp)
 
-*Field Day Club Sync in Settings ▸ Contesting, Nexus 1.10.3. Hosting is off
-here — nothing is listening on the network until you turn it on.*
+*The hosting and joining half of Field Day Club Sync in Settings ▸ Contesting,
+Nexus 1.26.1. Hosting is off here — nothing is listening on the network until
+you turn it on.*
 
 If every position runs Nexus, you don't need a third-party master log at all.
 One PC at the site turns on **Settings ▸ Contesting ▸ Field Day Club Sync ▸ Host a club event**;
@@ -738,14 +740,15 @@ pick a contest; it never runs ARRL Field Day in its place.
 The hunter is for **finding activators, not running activations**. It polls the
 official feeds (pota.app and SOTAwatch) every 60 s.
 
-![The POTA / SOTA hunter: an "I'm activating" row with a program selector and a reference box, a line reading "94,467 parks — searchable in the log" with Update, Import CSV and Import Hunted Parks buttons, then POTA / SOTA / Both toggles, BAND and MODE filter chips, a SORT selector set to "Workable now", and spot rows — callsign, park reference, a NEW PARK badge, the park's name, frequency, band and mode, each with a HUNT button.](../img/manual/pota-hunter.webp)
+![The POTA / SOTA hunter: the park list line with Update, Import CSV and Hunted ✓ (312), the POTA, SOTA, WWFF and All toggles with Only new, BAND and MODE chips, a SORT selector set to "Workable now", and four activators, each with its park, badges, frequency and a HUNT button.](../img/manual/pota-hunter.webp)
 
-*The POTA / SOTA hunter in Nexus 1.10.3, showing live activators.*
+*The POTA / SOTA hunter in Nexus 1.26.1. The activators, parks and counts are
+documentation fixtures.*
 
 ### The tour
 
-Live spots with program toggles (**POTA / SOTA / Both**), band and mode filter
-chips, park names, and two ranking badges:
+Live spots with program toggles (**POTA / SOTA / WWFF / All**, and **Only new**), band and
+mode filter chips, park names, and two ranking badges:
 
 - **NEW PARK** — the reference has never appeared in your log (computed from your
   own ADIF, not an external tracker),
@@ -754,13 +757,14 @@ chips, park names, and two ranking badges:
 
 ### Hunt an activator
 
-![The POTA/SOTA panel with an activation banner across the top and a list of activators, each with a Hunt button.](../img/manual/pota-activation.webp)
+![An activation running: a green box reading "Activating POTA US-1234", a "US-1234 27 of 10 · valid" chip, P2P 2, the grid, Spot me, Activation window and Stop; under it the Activation pane with the park's count, the rate, and the contacts newest first.](../img/manual/pota-activation.webp)
 
-*POTA / SOTA in Nexus 1.10.3 with an activation of my own running — the green banner counts the
-contacts that will be stamped with the park. Under it the hunter list: **NEW PARK** on
-references never logged, **BAND OPEN** where the band is two-way now, and **HUNT** on every
-row. The tags themselves land in the logbook's **PARK** column. Fixture spots and a fixture
-activation: nothing was hunted, logged or uploaded to POTA.*
+*An activation of my own running, in Nexus 1.26.1. The green box stands beside the hunter list
+and counts the contacts stamped with the park; the **Activation** pane under it lists them,
+with the other park on a park-to-park contact. While it runs, the hunter's rows gain a **P2P**
+badge beside **NEW PARK** (references never logged) and **BAND OPEN** (the band is two-way
+now), and **HUNT** stays on every row. The tags themselves land in the logbook's **PARK**
+column. A fixture activation: nothing was hunted, logged or uploaded to POTA.*
 
 1. Click **HUNT** on a spot. Nexus atomically registers the park as a pending
    hunt target, QSYs to the spot's frequency and mode, and opens the right

@@ -13,9 +13,9 @@ first-run wizard or skip it — the wizard turns everything on.
 or off any time. If Stats is off when you log your first QSO, Nexus offers it
 once as a nudge — it never switches itself on.
 
-![The Stats dashboard: a headline row reading 11373 QSOs, 7685 unique calls, 289 DXCC entities and 73% confirmed, above a row of bar cards — By band, By mode, By year, Top DXCC entities, Most-worked states (WAS), Activity by hour (UTC) with its "10,667 QSOs not shown" note, Confirmations, and By continent.](../img/manual/stats.webp)
+![The Statistics page: four headline figures, the Timeline chart, and ten cards — By band, By mode, By year, Top DXCC entities, Most-worked states, Activity by hour, Confirmations, By continent, By CQ zone and DX vs domestic.](../img/manual/stats.webp)
 
-*The Stats dashboard in Nexus 1.10.3, on a log of about 11,000 contacts.*
+*Statistics in Nexus 1.26, on a made-up log of 1,412 contacts.*
 
 ## The tour
 
@@ -48,7 +48,13 @@ continent, so that comes from the zone.
   counts LoTW and paper only, because those are what ARRL takes. Same
   denominator — your whole log — different numerator, so the Awards figure is
   always the lower of the two, and the gap is your eQSL and QRZ confirmations.
-  In the screenshot above it is 73% here against 52% there.
+  In the pictures in this manual it is 73% here against 52% there (the same made-up log).
+
+**The Timeline (UTC)** is the chart under the headline row: contacts per mode over the
+**Past day** (by hour), the **Past 30 days** (by day) or the **Past year** (by month),
+each window ending with the current UTC hour, day or month. Each mode is a line with its
+own colour, dash and marker, and its total for the window is beside its name under the
+chart. Point at the chart, or focus it and use the arrow keys, to read one point's counts.
 
 **How to read a bar.** In most cards the longest bar is the most-worked item in
 *that* card, not 100% of your log — the bars are a ranking. Two cards are
@@ -64,10 +70,10 @@ ordered by count, most-worked first, so By band reads as a ranking and not as
 a bandplan. By year is the UTC year, oldest first; a record with a timestamp
 outside the calendar's range is dropped instead of drawing a `NaN` bar.
 
-![The By band card: 20m 1323, 20M 962, 15m 944, 10m 919, 40m 794, 17m 680, 30m 666, 40M 641, 12m 614, 80m 526, 15M 462, 160M 446, 10M 442, 160m 404, 17M 260, 80M 256, 30M 252, 12M 221, 6M 219, 6m 188, 2m 115, 2M 20, 70cm 9, 60M 6, 60m 4 — every band split into a lowercase and an uppercase bar.](../img/manual/stats-by-band.webp)
+![The By band card, with 20m and 20M, and 40m and 40M, as separate bars.](../img/manual/stats-by-band.webp)
 
-*By band in Nexus 1.10.3. This log carries both cases for every band, so each
-band appears twice — 20m 1323 and 20M 962 are one band worked 2285 times.*
+*By band in Nexus 1.26. This made-up log carries both cases for two of its bands, so each
+of those appears twice — 20m 301 and 20M 197 are one band worked 498 times.*
 
 **Two cases means two bars, and it is worth knowing why.** The entity cards
 fold case (an imported `UNITED STATES` and a resolved `United States` are one
@@ -154,8 +160,9 @@ cards.
 5. Read the exclusion notes, because they are per card and they are not small:
    "*n* QSOs not shown — imported with a date but no time of day" under
    Activity by hour, and "*n* of *m* QSOs couldn't be placed by callsign" under
-   DX vs domestic. In the screenshot above the first of those is 10,667 of
-   11,373 contacts — the histogram is describing well under a tenth of the log.
+   DX vs domestic. In the picture at the top of this chapter the first of those
+   is 212 of 1,412 contacts; in a log built mostly from imports it can be nearly
+   all of them, and the histogram is then describing a small part of the log.
 6. Fix the underlying records in the Logbook — the numbers here follow, because
    there is nothing stored on this page to go stale.
 

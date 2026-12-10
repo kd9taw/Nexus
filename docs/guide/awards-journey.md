@@ -10,9 +10,9 @@ network.
 Awards is an opt-in section, nudged on after your first QSO. Turn it on any time
 in [Settings ▸ App ▸ Features](settings-reference.md#features).
 
-![The Official Awards tab: ten award cards in one row — DXCC 234/100, Honor Roll 234/340, Challenge 1119/1000, Confirmed 52%, 5-Band DXCC 87/100, WAZ 40/40, WAS 50/50, VUCC 101/100, Sat VUCC 0/100 and IOTA 40/100, with WAS and VUCC outlined as achieved. Under them a DXCC-by-band chart from 160 m to 2 m and a Grids-by-band (VUCC) chart, beside a "Confirm for a new one (50)" list where each entity is chipped with the bands it is waiting on.](../img/manual/awards-official.webp)
+![The Official Awards tab: ten award cards — DXCC 61/100, Honor Roll 61/340, Challenge 219/1000, Confirmed 52%, 5-Band DXCC 4/100, WAZ 19/40, WAS 41/50, VUCC 11/100 on 6 m, Sat VUCC 0/100 and IOTA 0/100, each with a progress bar and a line of what is left. Under them the DXCC by band chart from 160 m to 2 m, confirmed over worked, beside a "Confirm for a new one (26)" list where each entity carries a chip for every band it is waiting on.](../img/manual/awards-official.webp)
 
-*The Official Awards tab in Nexus 1.10.3. The figures are one station's log;
+*The Official Awards tab in Nexus 1.26, on a made-up log of 1,412 contacts;
 yours will read differently.*
 
 ## Awards — the official programs
@@ -163,8 +163,8 @@ difference. The
 explain per-QSO why a credit hasn't landed.
 
 That is why the **Confirmed** card here reads lower than the **confirmed**
-figure on [Stats](stats.md#the-tour) — 52% against 73% in the screenshot
-above. Neither is wrong. This card counts only LoTW and paper cards, because
+figure on [Stats](stats.md#the-tour) — 52% against 73% in the pictures
+in this manual. Neither is wrong. This card counts only LoTW and paper cards, because
 that is what ARRL takes; Stats counts every channel, eQSL and QRZ included,
 because it is describing your log rather than judging it.
 
@@ -175,9 +175,10 @@ between QSO 1 and QSO 100 — but it credits an imported logbook immediately, so
 veteran importing years of ADIF sees their history light up at once. It's
 **local-only**: no accounts, no network, no decaying daily streaks.
 
-![The top of the Journey tab: a Level 40 hero card with an XP bar and "11,373 QSOs logged", a "DX Marathon 2026" figure of 145 with entities and zones beside it and a personal best, then a row of Firsts cards — First Contact, First CW, First Phone, First Digital, First DX, First 1,000-Mile Contact, First 5,000-Mile Contact, First Grid Logged, First VHF (6 m+), First POTA Contact still unearned, and First Confirmation — each naming the callsign and place that earned it.](../img/manual/journey.webp)
+![The top of the Journey tab: a Level 17 hero card with an XP bar, "1,412 QSOs logged" and a Share button; under it five panes side by side — DX Marathon 2026 with a score of 92 from 64 entities and 28 zones and a personal best; Firsts, 10 of 11 earned, each naming the callsign, place or distance that earned it, with First POTA Contact still unearned; Collections, with Worked All States, Worked All Continents and CQ Zones boards; Feats, some earned and two locked until station power is set; and Personal bests.](../img/manual/journey.webp)
 
-*The Journey hero card, DX Marathon and Firsts row in Nexus 1.10.3.*
+*The Journey tab in Nexus 1.26: the hero card, then DX Marathon, Firsts, Collections,
+Feats and Personal bests. Made-up log.*
 
 What's on the board:
 
@@ -207,7 +208,7 @@ never a penalty for a break). Enable it under Journey in
 
 ![The Journey hero card: level badge, XP bar, QSO count and a weeks-on-the-air count, with a Share button at the right.](../img/manual/journey-streak.webp)
 
-*The Journey hero in Nexus 1.10.3 with the streak switched on. **31 weeks on the air** sits
+*The Journey hero in Nexus 1.26 with the streak switched on. **31 weeks on the air** sits
 beside the QSO count and nowhere else, and it counts weeks, never days — a quiet week ends
 nothing but the count. With the setting off the phrase is simply absent and nothing else on the
 card changes. Fixture log.*

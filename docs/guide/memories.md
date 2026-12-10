@@ -15,12 +15,13 @@ section never touches the rig — only an explicit **Tune** retunes.
 
 ## The tour
 
-![The Memories section in List view. The sidebar holds All memories with a count of 88, ★ Favorites 12, Nets 11, then five group rows — Well-Known HF Nets 3, VHF/UHF Calling & Simplex 9, Emergency & EmComm 12, HF Traffic & Ragchew Nets 10, Reference: Time, Beacons … 22 — and a New group… box. The main pane has a Search all… box and a List / Grid switch above an HF section headed "HF 65", whose rows each show a checkbox, a ★ toggle, the name, the frequency and mode, and group chips: FT8 40 m 7.0740 FT8, FT8 30 m 10.1360 FT8, Maritime Mobile Service Net 14.3000 USB with two group chips, and so on. Three rows are starred.](../img/manual/memories-list.webp)
+![The Memories section in List view: the sidebar with All memories, Favorites, Nets and four pack groups, the toolbar, and the first HF rows.](../img/manual/memories-list.webp)
 
-*The bank in List view in Nexus 1.10.3, 88 channels in it. The per-row controls — ▲ ▼ for
-hand-ordering, ✎, **Tune** and ✕ — and the toolbar's ＋ Save / ＋ New / Import / Export / Pop
-out / Packs buttons sit at the right-hand end of each row and of the toolbar, off the right of
-this crop.*
+*The bank in List view in Nexus 1.26, holding the 52 channels of four starter packs. The sidebar
+counts each view; the toolbar carries Search, **List / Grid**, **＋ Save**, **＋ New**, **Import
+CSV**, **Export CSV**, **Pop out** and **Packs**. Each row: a tick box, the ★ toggle, the name,
+the frequency and mode, its group chips, and at the right-hand end ▲ ▼ for hand-ordering,
+**Tune**, ✎ and ✕.*
 
 **What a memory holds.** The RX (repeater-output) frequency in MHz is the one
 required field; a mode string is the other thing a row cannot be without. On top
@@ -97,11 +98,11 @@ dialog closes on **Esc**, the ✕, or a click outside. The first-run wizard offe
 the same packs, pre-ticking calling frequencies and FT8/FT4, and only on a bank
 that is still empty.
 
-![The Starter packs dialog. Its opening line reads "One-click channel sets. Duplicates are skipped, so installing again is safe. Net schedules are UTC and approximate — enable a reminder per net." Below it, one card per pack with a name, a description, a channel count and region, and a button: VHF/UHF Calling & Simplex, 10 channels · North America, Update; HF FT8 & FT4, 20 channels · Worldwide, Install; Digital Watering Holes (JS8, PSK31, RTTY, SSTV, VarAC), 20 channels · Worldwide, Install; CW & QRP Watering Holes, 18 channels, Install; Emergency & EmComm, 12 channels, Update; HF Traffic & Ragchew Nets, 10 channels, Update; VHF+ Weak-Signal & Digital, 10 channels, Install; Amateur Satellites, Install.](../img/manual/memories-packs.webp)
+![The Starter packs dialog: one card per pack with its name, description, channel count and region, and an Install or Update button.](../img/manual/memories-packs.webp)
 
-*Starter packs in Nexus 1.10.3. The button is the tell: **Install** where the pack's group does
-not exist yet, **Update** where it does. Nothing here is a recommendation — install the ones
-that match how you operate.*
+*Starter packs in Nexus 1.26, after four were installed. The button is the tell: **Install**
+where the pack's group does not exist yet, **Update** where it does. The list scrolls on to more
+packs. Nothing here is a recommendation — install the ones that match how you operate.*
 
 **The MEM strip** is the same bank in the header of the Phone, CW and Operate
 cockpits — the ★ favorites only, in bank order. **MEM** labels it; **＋** saves
@@ -174,12 +175,14 @@ second, so repeated presses do not pile up blanks — but a row you typed into, 
 different dial, is a separate channel. And **delete has no confirmation and no undo**, on
 Discard as on the row ✕.
 
-![The Memories section in Grid view with the New memory panel docked along the bottom. The sidebar now reads All memories 89. The panel's header reads "NEW MEMORY   Enter saves · Esc closes — the channel is kept either way" and its fields are NAME "7.070 PSK31", KIND "Other", RX MHZ "7.07", MODE "PSK31", NOTES empty, a GROUPS row of five group chips, and a Done button.](../img/manual/memories-new.webp)
+![The Memories section in Grid view with the New memory panel docked along the bottom, its Name box holding 14.074 FT8.](../img/manual/memories-new.webp)
 
-*＋ New in Nexus 1.10.3, one press in. The bank read **88** before the press (the List-view
-picture at the top of this chapter) and reads **89** here, with nothing typed and nothing
-saved — the channel is already in the bank. The panel says so in its own header. **Discard**
-sits at the right-hand end of that header row, off this crop.*
+*＋ New in Nexus 1.26, one press in. The bank read **52** before the press (the List-view
+picture at the top of this chapter) and reads **53** here, with nothing typed and nothing
+saved — the channel is already in the bank. The panel says so in its own header: "Enter saves ·
+Esc closes — the channel is kept either way", with **Discard** at the right-hand end of that
+row. Its fields are Name, Kind, Opens on, RX MHz, Mode and Notes, then the group chips and
+**Done**.*
 
 1. **＋ New** adds a row seeded from the current dial and opens its editor. The
    new row matches the view you are in, so it is visible where you created it —

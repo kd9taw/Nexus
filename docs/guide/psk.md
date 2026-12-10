@@ -61,9 +61,9 @@ fading text is a real signal that the copy is getting hard. Its head carries:
   frequency. Use it when the AFC has pulled onto the wrong signal.
 - **Clear** — empties the transcript.
 
-![The Decoded Text pane head: RX with a dropdown arrow, an RX armed pill, a carrier pill reading −5 Hz, and Re-acquire, over the empty-state line "listening… click a PSK trace on the waterfall to net the decoder".](../img/manual/psk-decoder.webp)
+![The Decoded Text pane, armed: RX with a dropdown arrow, an RX armed pill, a carrier pill reading −5 Hz, Re-acquire and Clear, over two lines of a station calling CQ.](../img/manual/psk-decoder.webp)
 
-*The decoded-text pane, armed and waiting, in Nexus 1.10.3. The carrier pill is the AFC's
+*The Decoded Text pane with a station printing, in Nexus 1.26.1. The carrier pill is the AFC's
 offset from where you netted; **Re-acquire** rebuilds the demodulator from that frequency.*
 
 **The LOG pane** sits under the transcript — call, sent and received report, name, QTH,
@@ -74,16 +74,17 @@ running (`PSK31` or `QPSK31`), not folded together. During [Field Day](contestin
 the strip becomes the class/section entry and the contact routes to the event log, scored as
 Digital.
 
-**The TX dock**, pinned at the bottom: four macros (**CQ**, **Answer**, **Exchange**, **73**),
-a **{CALL}** field for the station you are working, the compose bar, the continuous-TX latch,
+**The TX dock**, pinned at the bottom: eight macro keys (**CQ**, **Answer**, **Exchange** and
+**73** on F1 to F4; F5 to F8 start empty) in an **Everyday** and a **Contest** set, a **{CALL}**
+field for the station you are working, the compose bar and **Send**, the continuous-TX latch,
 and **Esc / Stop**.
 
-![The PSK TX dock: a THEIR CALL… field, then F1 CQ, F2 Answer, F3 Exchange, F4 73, a TX button labelled Continuous and an Esc button labelled Stop; below them the compose bar reading "Type PSK31 to send… (Enter)", and under that the line "Keep the rig's ALC near zero — an overdriven PSK31 signal splatters (IMD). Lower TX audio until the ALC meter barely moves."](../img/manual/psk-tx-dock.webp)
+![The PSK dock: macro keys F1 CQ, F2 Answer, F3 Exchange, F4 73 and four empty keys F5 to F8, the Everyday and Contest set buttons and Reset set; under them a THEIR CALL… field, the compose bar reading "Type PSK31 to send… (Enter)", Send, a TX key labelled Continuous and an Esc key labelled Stop.](../img/manual/psk-tx-dock.webp)
 
-*The TX dock in Nexus 1.10.3. **Continuous** is the latch that holds the transmitter up so
-you can type into a live over; **Esc / Stop** cuts it. The drive reminder is printed under
-the compose bar because it is the one thing you cannot see going wrong on your own
-waterfall.*
+*The dock's transmit half in Nexus 1.26.1; the log line stands to its right. **Continuous** is
+the latch that holds the transmitter up so you can type into a live over; **Esc / Stop** cuts
+it. The drive reminder ("Keep the rig's ALC near zero…") is printed in the transmit strip above
+the panes, because it is the one thing you cannot see going wrong on your own waterfall.*
 
 ## Core workflows
 

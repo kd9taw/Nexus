@@ -207,13 +207,15 @@ of reach.
 
 ### Receive your first picture
 
-![The SSTV band picker open, grouped HF and VHF. HF: 160 m SSTV 1.8900 LSB; 80 m SSTV (US) 3.8450 LSB and (EU) 3.7300 LSB; 40 m SSTV (US) 7.1710 LSB and (EU) 7.1650 LSB; 20 m SSTV 14.2300 USB with alt 14.2330 and alt 2 14.2360; 17 m 18.1600, 15 m 21.3400, 12 m 24.9750 and 10 m 28.6800, all USB. VHF: 6 m SSTV 50.6800 USB, 2 m ISS downlink 145.8000 FM and 2 m SSTV calling 144.5000 FM.](../img/manual/sstv-band-picker.webp)
+![The SSTV channel list open, grouped HF, VHF and UHF, with 20 m · SSTV · 14.2300 · USB picked; each row gives the band, the channel, its dial frequency and mode, and at the right the band's condition, which reads No data on every row here.](../img/manual/sstv-band-picker.webp)
 
-*The band picker's built-in calling frequencies in Nexus 1.10.3 — the same table
-printed in the tour above. The list is filtered to the bands your license class
-can key phone on, so yours may be shorter.*
+*The channel list's built-in calling frequencies in Nexus 1.26.1 — the same table
+printed in the tour above. The word at the right of each row is the band's
+condition from the propagation data; this capture has none, so every row reads
+**No data**. The list is filtered to the bands your license class can key phone
+on, so yours may be shorter.*
 
-1. Open **SSTV**. The receiver starts; the header's Arm button reads **Armed**.
+1. Open **SSTV**. The receiver starts; the Arm button in the head of the SSTV Image pane reads **Armed**.
 2. Tune 14.230 USB — type it into the readout or take it from the band picker.
    Entering the section does not touch the rig, so you can also just spin the
    knob and watch the readout follow.
@@ -294,11 +296,13 @@ only during a sanctioned ARISS uplink event. Send anyway?"
    arms if you release the satellite while the ISS is still up.
 3. ARISS transmits PD-120, which decodes here like anything else.
 
-   ![The SSTV header on 145.8000 MHz with a "2 m · ISS downlink" channel pick, a 2m band chip, USB and FM chips with FM selected, the Slant trim, and an Armed button.](../img/manual/sstv-iss-preset.webp)
+   ![The SSTV radio line on the ISS downlink: the channel pick reading "2 m · ISS downli…", a 2m band chip, USB and FM buttons with FM lit, the SSTV badge and a 145.8000 MHz readout.](../img/manual/sstv-iss-preset.webp)
 
-   *The ISS downlink staged by hand in Nexus 1.10.3 — the channel pick sets the
-   dial and FM together, and nothing in this frame transmits. Sending here is
-   gated behind its own confirmation, quoted in the step above.*
+   *The ISS downlink staged by hand in Nexus 1.26.1 — the channel pick sets the
+   dial and FM together, and nothing in this frame transmits. The pick's name is
+   cut short at this width; **Slant** and **Armed** stand in the head of the SSTV
+   Image pane, under this line. Sending here is gated behind its own
+   confirmation, quoted in the step above.*
 4. At LOS it disarms and puts your dial back — but only if you are still parked
    on 145.800 FM, so a mid-pass QSY of your own is left alone. That automatic
    stop is not treated as your decision, so opening the section later still

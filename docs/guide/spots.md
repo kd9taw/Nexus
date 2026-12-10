@@ -69,11 +69,12 @@ frequency reads the way a band map does. Ties break by age in the sort's own
 direction — newest first ascending, oldest first once you reverse it. Spotter and
 Comment don't sort.
 
-**The filter drawer** opens from the Filter button and holds five controls plus Clear. Two of
+**The filter drawer** opens from the Filter button and holds seven controls plus Clear. Two of
 them work in opposite directions, which is the thing to learn:
 
 - **Band chips** — 160 m through 6 m always, plus any other band present in the
-  current spots or already selected. **Selected means *show only these*.** Nothing selected shows every band.
+  current spots or already selected, each with the number of rows a click on it would show.
+  **Selected means *show only these*.** Nothing selected shows every band.
 - **Mode chips** — the specific modes actually in the feed right now, plus any you have
   hidden, in operating order (CW, Phone, then the digital submodes). These work the other way
   round: everything is shown by default and clicking a chip *hides* that mode ("Hide FT4
@@ -81,6 +82,9 @@ them work in opposite directions, which is the thing to learn:
   turns up later, even after a restart, shows rather than arriving silently hidden.
 - **US state chips** — the states resolved for the spots in hand. **Selected means *show only these***,
   and a spot whose state didn't resolve drops out while any state chip is on.
+- **Spotted-from chips** — the continents, then the countries, of the stations that reported
+  the spots in hand. **Selected means *show only these***: a spot stays when anyone who
+  reported it is on a chosen continent or in a chosen country.
 - **My privileges** — "Show only spots you may transmit to under your license
   class ([Settings ▸ Station](settings-reference.md#station)). Open class sees
   everything either way." The flag is computed from the same tables as the
@@ -88,9 +92,13 @@ them work in opposite directions, which is the thing to learn:
 - **Heard on my continent** — **this one starts ON.** It keeps only the spots somebody on your
   continent actually heard. A station reported solely from another continent says nothing about
   a path from your station, which is the same test the Needed board applies. The chip carries
-  the count of what it is holding back — *Heard on my continent · 326 hidden* — so the answer to
+  the count of what it is holding back — *Heard on my continent · 4 hidden* — so the answer to
   "where are my spots" is on the chip. Turn it off for the worldwide cluster feed.
-- **Clear** wipes the chips, the privileges toggle and the continent filter. **It does not touch the search box**
+- **Hide worked** — **this one starts ON too.** It holds back stations you logged inside the
+  window chosen in the list beside it, on any band or mode: **Until 0000Z** (today's UTC day,
+  the default), 1 h, 4 h, 24 h or 7 days. A station the Needed board still wants on this band
+  and mode shows anyway. The chip carries its count as well — *Hide worked · 2*.
+- **Clear** wipes the chips, the privileges toggle, the continent filter and Hide worked. **It does not touch the search box**
   — that is the one thing Clear leaves alone.
 
 While any chip filter is set the drawer stays on screen — you can't end up
@@ -142,28 +150,29 @@ frequency and spotter.
 
 ### Cut the firehose down to what you can work
 
-![The Spots header and filter drawer. The header reads "SPOTS 1520 of 1846 · every spot on the air — single-click to work it". The drawer has three chip rows: bands 160m 80m 40m 30m 20m 17m 15m 12m 10m 6m 60m 2m 4m, none selected; modes CW, Phone, FT8, FT4, RTTY, Digital; and the US states AK through WY. At the end sit My privileges, a lit chip reading "Heard on my continent · 326 hidden", and Clear. Below, the table header AGE ▲ CALL ENTITY ST BAND FREQ MODE SPOTTER COMMENT over rows one second old: KD4MSR United States GA 40m 7.031 CW, N9PVW LA 17m 18.100 FT8, K8FN OH 30m 10.123 CW, PG7R Netherlands 80m 3.573 FT8.](../img/manual/spots-filters.webp)
+![The Spots header reading 18 of 24, the filter drawer under it, and the first six rows of the table.](../img/manual/spots-filters.webp)
 
-*Spots in Nexus 1.10.3 on a busy evening. Only one filter is on — the default one — and the
-header shows exactly what it costs: **1520 of 1846**, with the chip itself saying **326 hidden**.
-The bands and states are the operator's own; nothing here is a setting to copy.*
+*Spots in Nexus 1.26 with made-up stations. Nothing has been clicked: the two filters that start
+on are lit in the drawer's last row, each with its count — **Heard on my continent · 4 hidden**
+and **Hide worked · 2** — and the header reads **18 of 24**. The bands and states are this
+example's; nothing here is a setting to copy.*
 
 **Read the header before anything else.** The big number is what you are looking at; the "of
 *N*" beside it is what came in. They differ whenever something is narrowing the list, and the
-difference is the whole arithmetic: **1846 in the buffer − 326 held back by the continent filter = 1520 on screen.**
+difference is the whole arithmetic: **24 in the buffer − 4 held back by the continent filter − 2 worked today = 18 on screen.**
 No filter is silent.
 
 A worked pass, from that starting state:
 
 | Step | What you click | What happens to the count |
 |---|---|---|
-| **Start** | nothing | `1520 of 1846`. Filter reads **Filtered**, because "Heard on my continent" is on by default. |
-| **See everything** | the **Heard on my continent** chip, turning it off | The 326 come back. The header drops the "of *N*" — nothing is narrowing any more. |
+| **Start** | nothing | `18 of 24`. Filter reads **Filtered**, because "Heard on my continent" and "Hide worked" are on by default. |
+| **See everything** | the **Heard on my continent** chip, then **Hide worked**, turning each off | The 4 come back (`22 of 24`), then the 2. The header drops the "of *N*" — nothing is narrowing any more. |
 | **Include a band** | **20m** | Only 20 m rows remain. Add **40m** and you get 20 m *and* 40 m — band chips are a show-only-these set, so each one you add *widens* the result. |
 | **Exclude a mode** | **FT8** | FT8 rows go. Mode chips run the other way — everything shows until you click, and each click *narrows*. The hover says which way round you are: "Show FT8 spots" or "Hide FT8 spots". |
 | **Include a state** | **TX** | Only Texas rows survive — *and* every row whose state never resolved drops too, so this cuts harder than it looks. |
 | **Search** | type `cq` in the box | Terms AND together across call, entity, spotter, mode, band and frequency, on top of whatever the chips left. |
-| **Reset** | **Clear** | Every chip, **My privileges** and the continent filter go back to nothing selected. **The search box still says `cq`** — Clear does not touch it. Clear that with `Esc` or its own ✕. |
+| **Reset** | **Clear** | Every chip, **My privileges**, the continent filter and Hide worked go back to nothing selected. **The search box still says `cq`** — Clear does not touch it. Clear that with `Esc` or its own ✕. |
 
 The rule in one line: **band and state chips include, mode chips exclude, search is a separate narrowing on top, and Clear resets everything except the search.**
 
@@ -175,7 +184,7 @@ For the common job — trimming to what you can actually work:
 2. Select the band chips you have an antenna for.
 3. Hide the modes you don't operate — one click per mode chip.
 4. Leave **Heard on my continent** on unless you are deliberately looking at the worldwide
-   feed.
+   feed, and **Hide worked** on unless you want to see the stations already in today's log.
 
 What's left is a working list, and it stays that way while you move around the app.
 
@@ -215,9 +224,10 @@ arrive."
   to you.
 - **One spotter per row.** The other stations that reported the same DX are folded
   into the row behind the scenes and not displayed, and CQ zone isn't shown at all.
-- **One filter is on before you touch anything.** **Heard on my continent** starts on, so a
-  fresh board is already hiding spots nobody on your continent heard. It is not hidden from you
-  — the header count and the chip's own "*N* hidden" both say so — but it is the reason a
+- **Two filters are on before you touch anything.** **Heard on my continent** and **Hide worked**
+  start on, so a fresh board is already hiding spots nobody on your continent heard and stations
+  you logged today. They are not hidden from you — the header count and each chip's own count
+  say so — but they are the reason a
   count here can be smaller than a cluster window's.
 - **Only modes and bands are kept across a restart.** The other chips, the search and the
   sort are for this run of the app, and **Heard on my continent** and **Hide worked** are back on

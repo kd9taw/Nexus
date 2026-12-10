@@ -233,10 +233,12 @@ list is empty:
    take the whole filtered list at once — it confirms first past 50 and adds at
    most 200.
 
-   ![Fetched repeater results: a count line reading "18 of 28 shown · nearest first" with an "+ Add all shown" button, then rows of callsign, output frequency, offset, tone and distance with compass octant, each with a star, a Tune button and a + Add button.](../img/manual/program-repeaters.webp)
+   ![The Results card after a search: the filter bar reading 12 of 12 shown, the map with a labelled dot for each machine inside the 50 mi circle, and the list beside it.](../img/manual/program-repeaters.webp)
 
-   *Fetched results in Nexus 1.10.3 — 18 of 28 machines showing, after the 2 m
-   and 70 cm band chips and On-air only.*
+   *Fetched results in Nexus 1.26, with made-up machines — twelve found and twelve
+   showing, under the 2 m and 70 cm band chips, FM and On-air only. Each row gives the
+   callsign, output frequency, offset, tone, and distance with a compass direction, over
+   its **Tune**, **Save to Memories** and **Add to channel list** buttons.*
 
 5. Put the list in order with **▲ ▼**, rename anything you want to recognise on
    the radio's display, and drop the rest with **✕**.
@@ -249,9 +251,9 @@ the **preview** so you can plan around channels the radio already holds. It is
 not carried into either export: both the CHIRP CSV and the plain CSV number
 their rows from 1, every time, whatever the box says.
 
-![The channel list header: "Channel list 1", a Max name selector reading "7 — Baofeng", a Start at box holding 1, and below it one channel row numbered 1 with the name K9WNG, 440.5000, +5.0 and 88.5, and reorder and remove controls.](../img/manual/program-channel-list.webp)
+![The Channel list with one channel: Max name on 7 — Baofeng, Start at 1, and a row numbered 1 with its name box, frequency, offset, tone, and the reorder and remove buttons.](../img/manual/program-channel-list.webp)
 
-*One channel in the list, in Nexus 1.10.3. Set **Start at** to 21 and this row
+*One channel in the list, in Nexus 1.26. Set **Start at** to 21 and this row
 would read 21 on screen — and would still be written as channel 1 in the
 exported file.*
 

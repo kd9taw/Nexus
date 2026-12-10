@@ -8,13 +8,14 @@ that station is real for *you*, not for a superstation two time zones away.
 
 ## The tour
 
-![The Needed board. Its header reads "NEEDED NOW 326 · single-click a row to QSY the radio to that band and listen", with a Filter button and an azimuth box, and under it a green line reading "Phone source: ve7cc.net:23 +2 · live · 111 SSB spots → 37 needs". The table columns are NEED, CALL, ENTITY, BAND, FREQ, MODE, ZONE and WHY. The first row carries a magenta NEW ONE chip: YV0DX, Aves Island ~133°, 20m, FT8, zone 8, and a WHY of "New one — Aves Island / heard by N0TB (EN34, 392 km) + WB9FIU (EM79, 473 km) + K0EG (EM48, 476 km) +6 more · 8 min ago". Below it green GRID rows, several carrying a purple ULTRA badge, then green STATE rows on 60 m whose evidence reads "spotted by KM3T-5-# + WC2L-# + KM3T-3-# via cluster/RBN · 3 min ago". One row carries both a STATE and a GRID chip.](../img/manual/needed-board.webp)
+![The Needed board with six stations on it: need chips, call, entity with a beam heading, band, frequency, mode, zone, and a WHY column giving the reason and who heard each one.](../img/manual/needed-board.webp)
 
-*The Needed board in Nexus 1.10.3, 326 opportunities on the air. Read a row left to right: the
-**need chip** is what it is worth to your log, the **call** and **entity** are who and where,
-**band / freq / mode / zone** is where to point the radio, and **WHY** is the receipts — which
-receivers heard them, how far away those receivers are, and how long ago. The counts and calls
-are one evening's traffic, not a target.*
+*The Needed board in Nexus 1.26.1, six opportunities on the air. Read a row left to right: the
+**need chip** is what it is worth to your log, the **call** and **entity** are who and where
+(with the beam heading from your grid), **band / freq / mode / zone** is where to point the
+radio, and **WHY** is the receipts — which receivers heard them, how far away those receivers
+are, and how long ago. The header carries the count, a search box, **Filter**, **Pop out** and
+the **open at launch** tick. The rows are documentation fixtures, not a target.*
 
 Each row is one opportunity, ranked by value to your log:
 
@@ -127,9 +128,9 @@ You do not have to be looking at this board. When a needed station lands in the 
 firehose, a banner comes across the top of whatever section you are in, after an earcon has
 already played:
 
-![A magenta alert banner across the top of the window: a NEW ONE chip, then YV0DX, "Aves Island", a bearing of ~133°, "14.071 MHz · Digital · 20m", a "Work it" button and a ✕.](../img/manual/needed-new-one-alert.webp)
+![A magenta alert banner: a NEW ONE chip, then VP8XYZ, "South Georgia Island", a bearing of ~145°, "14.074 MHz · Digital · 20m", a Work it button and a ✕.](../img/manual/needed-new-one-alert.webp)
 
-*The alert in Nexus 1.10.3. Chip, call, entity, beam heading from your grid, and where to point
+*The alert in Nexus 1.26.1. Chip, call, entity, beam heading from your grid, and where to point
 the radio — then **Work it**, which QSYs and sets up the QSO. It fires the moment the spot
 lands rather than waiting for the board's own 30-second poll.*
 
@@ -172,24 +173,32 @@ That's the same atomic "work it" path as double-clicking a spot on the
 
 ### Filter the board
 
-![The Needed board header with the filter row open. The header reads "NEEDED NOW 327 · single-click a row to QSY the radio to that band and listen" beside a lit Filter button and an azimuth box, over the green line "Phone source: ve7cc.net:23 +2 · live · 111 SSB spots → 37 needs". Under it one row of chips: All, Watch list, ATNO, New band, New mode, New zone, New grid, New state, Needs confirm, DXped, POTA, SOTA, then a separator and the bands 160m 80m 40m 30m 20m 17m 15m 12m 10m 6m 60m 2m, then a separator and Digital, CW, Phone — the three mode chips outlined as shown, everything else unselected and All lit.](../img/manual/needed-filters.webp)
+![The Needed board header with the Filter button lit and three rows of chips under it: the need types with All lit, the Hide chips, the bands each with a count, Digital, CW and Phone, a VT state chip, My privileges and Heard on my continent.](../img/manual/needed-filters.webp)
 
-*The filter row in Nexus 1.10.3 with nothing narrowed — **All** lit and the board still at its
-full 327. The Filter button reads **Filtered** once any chip is set, so a short board always
+*The filter chips in Nexus 1.26.1 with nothing narrowed — **All** lit and the board still at its
+full six. The Filter button reads **Filtered** once any chip is set, so a short board always
 says what is shortening it.*
 
-Filters persist across restarts. **Filter** opens one row of chips in three groups:
+Filters persist across restarts. **Filter** opens the chips, in these groups:
 
 - **Need type** — All, Watch list, ATNO, New band, New mode, New zone, New grid, New state,
-  Needs confirm, then the programme chips DXped, POTA and SOTA. **Watch list** keeps exactly the
+  New IOTA, New park, Unconfirmed, then the programme chips DXped, POTA, SOTA and WWFF. **Watch list** keeps exactly the
   stations on your watch list ([Settings ▸ Spots & Alerts](settings-reference.md#spots--alerts))
   that are on the air, and follows an edit of the list straight away. **ATNO** and **New grid**
   filter within the bands chosen under [Settings ▸ Spots & Alerts ▸ Alerts](settings-reference.md#alerts)
   (New DXCC, New grid, Rare grid 💎): with New grid and Rare grid 💎 at VHF+, the defaults, no HF
   grid is listed however the chips are set. The alert switch beside those menus turns the sound and the pop-up
   on and off and changes nothing on the board.
-- **Band** — 160 m through 2 m, multi-select. Selected means *show only these*.
+- **Hide** — Hide POTA, Hide SOTA, Hide WWFF and Hide new parks. The chips before these only
+  add rows; a Hide chip takes every row with that tag off the board, whatever else it needs.
+- **Band** — 160 m through 2 m, multi-select, each with the number of rows on it now. Selected
+  means *show only these*.
 - **Mode class** — Digital, CW, Phone.
+- **State** — one chip for each US state present on the board (VT in the picture); click it
+  to show only that state's needs.
+- **My privileges** hides the needs you may not transmit to under your license class.
+  **Heard on my continent** is not a switch: it is there to say that the board only lists spots
+  heard on your continent, and its tooltip gives the rule.
 
 **Clear** wipes them all. Which chips are offered follows what your station can produce:
 CW and Phone rows appear **only when those operating modes are enabled**
