@@ -160,6 +160,23 @@ function neededFixture() {
       { park: { program: 'POTA', reference: 'US-1234' } }),
   ]
 }
+/** The alert a needed station raises the moment its spot lands: the board's first row. */
+const POUNCE = { v: 1, id: 1, kind: 'pounce', atMs: CLOCK_START, alert: { call: 'VP8XYZ', band: '20m', mode: 'Digital', freqMhz: 14.074, tags: ['NewEntity'], entity: 'South Georgia Island', atUnix: CLOCK_UNIX } }
+/** POTA activators on the air: made-up parks round the station, placeholder callsigns. */
+function potaFixture() {
+  const spot = (activator, reference, name, freqKhz, mode, at, over = {}) => ({ program: 'POTA', reference, name, activator, freqKhz, mode, spotter: 'K0ABC', comment: null, grid: STATION.grid, ...at, ...over })
+  return [
+    spot('W9XYZ/P', 'US-1234', 'Pine Hollow State Park', 14285, 'SSB', near(0.3, 0.2), { newPark: true, bandOpen: true }),
+    spot('K0ABC/P', 'US-4567', 'Granite Ridge State Forest', 7056, 'FT8', near(-0.4, 0.1), { bandOpen: true }),
+    spot('K1ABC/P', 'US-0821', 'Cottonwood Bend Wildlife Area', 10113, 'CW', near(0.1, -0.5), { newPark: true }),
+    spot('VE3ABC/P', 'CA-0123', 'Aspen Meadow Provincial Park', 18100, 'FT8', near(0.5, -0.3), { newPark: true }),
+  ]
+}
+/** An activation of the station's own, under way at the first of those parks. */
+const ACTIVATION = { program: 'POTA', reference: 'US-1234', qsoCount: 27, parks: [{ reference: 'US-1234', count: 27, p2p: 2 }], grid: STATION.grid, startedAt: CLOCK_UNIX - 5400 }
+/** That activation's contacts, newest first: the fixture stations on three bands, two of them from parks of their own. */
+const ACTIVATION_LOG = Array.from({ length: 27 }, (_, i) => ({ id: 2000 - i, whenUnix: CLOCK_UNIX - 140 - i * 190, call: FIXTURE_CALLS[i % FIXTURE_CALLS.length][0],
+  band: i < 12 ? '20m' : i < 24 ? '40m' : '30m', mode: i < 12 ? 'SSB' : i < 24 ? 'FT8' : 'CW', ota: i === 2 || i === 9 ? { theirProgram: 'POTA', theirRef: 'US-4567' } : null }))
 /** Memories: one net with a schedule and a reminder, and a repeater, in two groups. */
 const MEMORIES = { version: 2, groups: [{ id: 'nets', name: 'HF Traffic & Ragchew Nets', order: 0 }, { id: 'local', name: 'VHF/UHF Calling & Simplex', order: 1 }],
   memories: [
@@ -241,9 +258,19 @@ export async function getSettings(): Promise<any> { return localStorage.getItem(
     ...(MS('fd') || MS('fdset') ? ${JSON.stringify(FD_ENTRY)} : {}) } : settingsFixture }
 export async function getAprsStations(): Promise<any> { return { ttlMin: 60, fadeAfterMin: 20, stations: ${JSON.stringify(aprs.stations)} } }
 export async function getAprsHeard(): Promise<any> { return ${JSON.stringify(aprs.heard)} }
+if (MS('activating')) snapshot.activation = ${JSON.stringify(ACTIVATION)}
 if (MS('fd')) snapshot.fieldDay = MS('fdsolo') ? ${JSON.stringify(fieldDaySoloFixture())} : ${JSON.stringify(fieldDayFixture())}
 export async function fdClubLogNewest(): Promise<any> { return MS('fd') ? ${JSON.stringify(clubLogFixture())} : null }
 export async function getNeedAlerts(): Promise<any> { return MS('needed') ? ${JSON.stringify(neededFixture())} : [] }
+// Where each needed entity is, so the board and the alert can give a beam heading from the station's grid.
+export async function getDxccEntityLocations(): Promise<any> { return MS('needed') ? [['South Georgia Island', -54.4, -36.6], ['Auckland & Campbell Is', -50.7, 166.1], ['Austral Islands', -23.4, -149.5],
+  ['Canada', 56.1, -106.3], ['United States', 39.8, -98.6]] : [] }
+export async function getOtaSpots(program: string): Promise<any> { return MS('pota') && program === 'POTA' ? ${JSON.stringify(potaFixture())} : [] }
+export async function getActivation(): Promise<any> { return MS('activating') ? ${JSON.stringify(ACTIVATION)} : { program: null, reference: null, qsoCount: 0 } }
+export async function askLog(q: any): Promise<any> { if (MS('activating') && q?.kind === 'page' && q.query?.filter?.myRef) return { rows: ${JSON.stringify(ACTIVATION_LOG)}, total: 27 }
+  throw new Error('no log') }
+export async function parksCount(): Promise<any> { return MS('pota') ? 90000 : 0 }
+export async function huntedParksCount(): Promise<any> { return MS('pota') ? 312 : 0 }
 // RTTY and PSK with a station printing: a CQ in the transcript (the sequencer's Answer offers its call), the AFC
 // settled a few hertz off, and the tuning scope's crossed ellipses.
 const RTTY_TEXT = ${JSON.stringify(RTTY_TEXT)}
@@ -482,6 +509,49 @@ const PAGES = {
       await crop(p, 'needed-detached', await p.evaluate(`(() => { const rows = [...document.querySelectorAll('[role=row]')]; const last = rows.at(-1)?.getBoundingClientRect(); if (!last) return null
         return { x: 0, y: 0, width: innerWidth, height: last.bottom + 8 } })()`))
       await p.close()
+    },
+  },
+  'needed-board': {
+    about: 'the Needed board on the Hunt screen: its rows, its filter row open, and the alert a new one raises',
+    files: ['needed-board', 'needed-filters', 'needed-new-one-alert'],
+    async run({ open, crop }) {
+      // The alert arrives as the app's own event would, a few seconds after the screen is up.
+      const init = `;window.__TAURI__ = { event: { listen: async (name, cb) => { if (name === 'alert') setTimeout(() => cb({ payload: ${JSON.stringify(POUNCE)} }), 6000); return () => {} } } }`
+      const p = await open('needed', { 'manual-shots.station': '1', 'manual-shots.needed': '1' }, { init })
+      await drawn(p); await sleep(9000)
+      await crop(p, 'needed-new-one-alert', pad(await span(p, '.pounce-banner'), 4))
+      await click(p, '✕', '.pounce-close'); await sleep(800)
+      // The pane from its header to its last row, and where its table starts.
+      const board = () => p.evaluate(`(() => { const r = [...document.querySelectorAll('[role=row]')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0)
+        const h = [...document.querySelectorAll('h1,h2,h3,h4,span,div,strong')].find((e) => e.children.length === 0 && e.textContent.trim().toLowerCase() === 'needed now' && e.getBoundingClientRect().width > 0)?.getBoundingClientRect()
+        if (r.length < 2 || !h) return null; const y = h.top - 12; return { x: r[0].left - 2, y, width: r[0].width + 4, head: r[0].top - y, height: r.at(-1).bottom - y + 8 } })()`)
+      const b = await board()
+      await crop(p, 'needed-board', b && { x: b.x, y: b.y, width: b.width, height: b.height })
+      await click(p, 'Filter'); await sleep(1500)
+      const f = await board()
+      await crop(p, 'needed-filters', f && { x: f.x, y: f.y, width: f.width, height: f.head })
+      await p.close()
+    },
+  },
+  pota: {
+    about: 'POTA / SOTA: the hunter with activators on the air, and the same with an activation of the station\'s own running',
+    files: ['pota-hunter', 'pota-activation'],
+    async run({ open, crop }) {
+      for (const [file, extra] of [['pota-hunter', {}], ['pota-activation', { 'manual-shots.activating': '1' }]]) {
+        const p = await open('pota', { 'manual-shots.station': '1', 'manual-shots.pota': '1', ...extra })
+        await drawn(p); await sleep(7000)
+        // The hunter's pane down to its last line. With an activation: the column beside it, from the activation's own
+        // line down the Activation pane's first dozen contacts.
+        await crop(p, file, await p.evaluate(`(() => { const drawn = (e) => e.getBoundingClientRect().width > 0
+          if (${JSON.stringify(file)} === 'pota-activation') { const a = [...document.querySelectorAll('.act-pane')].find(drawn); let line = [...document.querySelectorAll('button, span, label, a')].find((e) => drawn(e) && e.children.length === 0 && e.textContent.trim() === 'Activation window')
+            if (!a || !line) return null; const c = a.getBoundingClientRect(); while (line.parentElement && line.getBoundingClientRect().width < c.width - 40) line = line.parentElement
+            const l = line.getBoundingClientRect(), x = Math.min(l.left, c.left) - 8; return { x, y: l.top - 8, width: Math.max(l.right, c.right) - x + 8, height: Math.min(c.bottom, l.top + 470) - l.top + 16 } }
+          let pane = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'HUNT' && drawn(b)); if (!pane) return null
+          while (pane.parentElement && pane.parentElement.getBoundingClientRect().width < 1100) pane = pane.parentElement
+          const r = pane.getBoundingClientRect(); const leaves = [...pane.querySelectorAll('*')].filter((e) => e.children.length === 0 && e.textContent.trim()).map((e) => e.getBoundingClientRect()).filter((q) => q.width > 0)
+          return { x: r.left, y: r.top, width: r.width, height: Math.max(...leaves.map((q) => q.bottom)) - r.top + 12 } })()`))
+        await p.close()
+      }
     },
   },
   program: {

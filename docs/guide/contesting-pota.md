@@ -740,14 +740,15 @@ pick a contest; it never runs ARRL Field Day in its place.
 The hunter is for **finding activators, not running activations**. It polls the
 official feeds (pota.app and SOTAwatch) every 60 s.
 
-![The POTA / SOTA hunter: an "I'm activating" row with a program selector and a reference box, a line reading "94,467 parks — searchable in the log" with Update, Import CSV and Import Hunted Parks buttons, then POTA / SOTA / Both toggles, BAND and MODE filter chips, a SORT selector set to "Workable now", and spot rows — callsign, park reference, a NEW PARK badge, the park's name, frequency, band and mode, each with a HUNT button.](../img/manual/pota-hunter.webp)
+![The POTA / SOTA hunter: the park list line with Update, Import CSV and Hunted ✓ (312), the POTA, SOTA, WWFF and All toggles with Only new, BAND and MODE chips, a SORT selector set to "Workable now", and four activators, each with its park, badges, frequency and a HUNT button.](../img/manual/pota-hunter.webp)
 
-*The POTA / SOTA hunter in Nexus 1.10.3, showing live activators.*
+*The POTA / SOTA hunter in Nexus 1.26.1. The activators, parks and counts are
+documentation fixtures.*
 
 ### The tour
 
-Live spots with program toggles (**POTA / SOTA / Both**), band and mode filter
-chips, park names, and two ranking badges:
+Live spots with program toggles (**POTA / SOTA / WWFF / All**, and **Only new**), band and
+mode filter chips, park names, and two ranking badges:
 
 - **NEW PARK** — the reference has never appeared in your log (computed from your
   own ADIF, not an external tracker),
@@ -756,13 +757,14 @@ chips, park names, and two ranking badges:
 
 ### Hunt an activator
 
-![The POTA/SOTA panel with an activation banner across the top and a list of activators, each with a Hunt button.](../img/manual/pota-activation.webp)
+![An activation running: a green box reading "Activating POTA US-1234", a "US-1234 27 of 10 · valid" chip, P2P 2, the grid, Spot me, Activation window and Stop; under it the Activation pane with the park's count, the rate, and the contacts newest first.](../img/manual/pota-activation.webp)
 
-*POTA / SOTA in Nexus 1.10.3 with an activation of my own running — the green banner counts the
-contacts that will be stamped with the park. Under it the hunter list: **NEW PARK** on
-references never logged, **BAND OPEN** where the band is two-way now, and **HUNT** on every
-row. The tags themselves land in the logbook's **PARK** column. Fixture spots and a fixture
-activation: nothing was hunted, logged or uploaded to POTA.*
+*An activation of my own running, in Nexus 1.26.1. The green box stands beside the hunter list
+and counts the contacts stamped with the park; the **Activation** pane under it lists them,
+with the other park on a park-to-park contact. While it runs, the hunter's rows gain a **P2P**
+badge beside **NEW PARK** (references never logged) and **BAND OPEN** (the band is two-way
+now), and **HUNT** stays on every row. The tags themselves land in the logbook's **PARK**
+column. A fixture activation: nothing was hunted, logged or uploaded to POTA.*
 
 1. Click **HUNT** on a spot. Nexus atomically registers the park as a pending
    hunt target, QSYs to the spot's frequency and mode, and opens the right
