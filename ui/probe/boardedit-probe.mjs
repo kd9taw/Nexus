@@ -37,7 +37,8 @@
 //       two cells overlap; and the drags did change the board (somewhere on every run);
 //   (s) THE GAP A REMOVED PANEL LEAVES IS CLOSED (#587), on Phone and CW: with VFO B taken off its board, added back
 //       and its edges dragged to both limits, no slot of the head or the canvas is left uncovered that was covered
-//       before, at any step;
+//       before, at any step; and with VFO B back (it lands in the canvas, over Recent contacts, which it squeezes
+//       toward its floor), every panel is drawn inside its own box: none runs past the foot of its widget frame;
 //   (r) OUTSIDE EDIT MODE, ON THE BOARD OF THE OPERATOR'S OWN THE EDITS ABOVE MADE: only the canvas says it takes
 //       gestures (the head does not); the panel under the pointer gets thin handles, all inside the canvas, none over
 //       the strip or the dock; a panel carried by its title bar across Stop TX and the dock draws nothing over them and
@@ -64,7 +65,8 @@
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the caps put in the flow of their widgets must move Stop TX (a);
-//   · a cap let out of its widget's box, over the window, must cover Stop TX (b).
+//   · a cap let out of its widget's box, over the window, must cover Stop TX (b);
+//   · the panes held at their content height must spill out of a squeezed box (s).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -277,6 +279,11 @@ const HELPERS = (frame) => `(() => {
       for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (!cells.some((c) => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h)) n++
       return n },
     has: (key) => [...fr().querySelectorAll('.board-widget')].some((w) => w.dataset.item === key),
+    // Every panel drawn taller than its own box: a widget frame's in-flow child (the pane) whose foot or top runs past
+    // the frame's, to 0.5 px. A pane that cannot shrink to the box its role gives it spills out of it, past the end of
+    // the box a cap, a handle and the cell's stack are measured on, over whatever stands below it.
+    spills: () => [...fr().querySelectorAll('.board-head .board-widget, .board-canvas .board-widget')].filter((w) => !w.closest('[hidden]')).flatMap((w) => { const q = w.getBoundingClientRect(); if (!q.height) return []
+      return [...w.children].filter((k) => !/^(absolute|fixed)$/.test(getComputedStyle(k).position)).map((k) => k.getBoundingClientRect()).filter((r) => r.height && (r.bottom > q.bottom + 0.5 || r.top < q.top - 0.5)).map((r) => w.dataset.item + ' ' + Math.round(r.height) + ' px in its ' + Math.round(q.height) + ' px box') }),
     // OUTSIDE EDIT MODE. What the board says of itself, and where a panel's own title bar can be pressed: a point of the
     // bar that is the bar's own on screen and no control of it, and the middle of another panel to carry it to.
     live: () => ({ canvas: fr().querySelector(':scope > .board-canvas')?.hasAttribute('data-board-live') === true, head: !!fr().querySelector(':scope > .board-head[data-board-live], :scope > .board-head[data-edit-tier]'), dragging: fr().hasAttribute('data-board-dragging'), caps: fr().querySelectorAll('.board-edit-cap').length }),
@@ -421,6 +428,8 @@ let liveRows = 0
 let liveDrops = 0
 let liveResizes = 0
 let holeRows = 0
+/** Whether the spill check's control was caught on some row (a pane held at its content height spilt). */
+let spillControl = false
 let carried = 0
 let parkedRows = 0
 let enterAsks = 0
@@ -659,6 +668,17 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
           if (!added || !(await p.evaluate(`window.__be.has('vfoB')`))) red(`${at}: VFO B was not put back on the board`)
           else {
             await step('VFO B added back')
+            // (s) The panel VFO B now stands over is squeezed toward its floor: it is drawn inside its own box, its rows
+            // scrolling in its body, never spilling past the foot of the box (what a cap, a handle and the cell measure).
+            const spilt = await p.evaluate('window.__be.spills()')
+            if (spilt.length) red(`${at}: with VFO B back, a panel is drawn taller than its own box: ${spilt.join(', ')}`)
+            // ITS CONTROL: every pane held at its content height must spill where the stack squeezes one.
+            await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'be-spill-ctl'; s.textContent = '.board-widget > .pane-frame { flex: 0 0 auto !important }'; document.head.appendChild(s); return 1 })()`)
+            await sleep(150)
+            if ((await p.evaluate('window.__be.spills()')).length) spillControl = true
+            else console.log(`${at}: note: no pane spilt with the panes held at their content height (nothing squeezed here)`)
+            await p.evaluate(`(document.getElementById('be-spill-ctl')?.remove(), 1)`)
+            await sleep(150)
             if ((await p.evaluate(`window.__be.focusCap('vfoB')`)) === 'vfoB') {
               await sleep(150)
               let widened = 0
@@ -1198,9 +1218,10 @@ console.log(`\n${rows} rows (${VIEWS.length} screens × ${RUN_SIZES.length} size
 if (never) { console.log(`boardedit: ${never} screens never drew`); process.exit(2) }
 if (gearRows < rows) console.log(`note: the ⚙ menu was opened on ${gearRows} of ${rows} rows`)
 if (rows > 0 && gearRows === 0) { reds.push('the case is vacuous: no ⚙ menu was opened on any screen'); console.log('RED ' + reds.at(-1)) }
+if (holeRows > 0 && !spillControl) console.log('CONTROL FAILED: panes held at their content height spilt nowhere: the spill check cannot fail')
 if (!talkKeyControl) console.log('CONTROL FAILED: the talk-key comparison either counts a background read or misses a call the key made')
 if (moveControl !== true) console.log('CONTROL FAILED: caps in the flow of their widgets did not move Stop TX: the no-move check cannot fail')
 if (coverControl !== true) console.log('CONTROL FAILED: a cap let out over the window did not cover Stop TX: the topmost check cannot fail')
-if (reds.length || moveControl !== true || coverControl !== true || !talkKeyControl) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
+if (reds.length || moveControl !== true || coverControl !== true || !talkKeyControl || (holeRows > 0 && !spillControl)) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
 console.log('boardedit: PASS — entering and leaving edit mode moves no box of the strip, the dock or the row; Stop TX whole and topmost in edit mode, off the air and on it; every cap inside its widget; Done always reachable; Esc on a cap asks for what it asks for outside edit mode, and Phone’s talk key too; the palette inside the canvas, adding from it and closing it with Esc (which still halts); every divider dragged to both limits; a panel carried across the strip and the dock; no keyboard edit in the canvas moves the strip or the dock; nothing offered or applied on the air')
 process.exit(0)

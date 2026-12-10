@@ -1027,10 +1027,10 @@
       "enforce": false,
       "floors": {
         "1366×768": {
-          "content": 60.4,
-          "unalloc": 12.8,
+          "content": 60.5,
+          "unalloc": 12.6,
           "top": 84,
-          "bottom": 23,
+          "bottom": 76,
           "strips": {
             ".cockpit-txstrip": 40,
             ".cockpit-txdock": 70,
@@ -9632,6 +9632,14 @@
       "from": 54,
       "to": 96,
       "reason": "Not chrome added below the content. The earlier floor read the unclipped foot of a pane that ran under the TX dock: Phone's head was taller than its canvas allowed, so the frame scrolled (42 px) and the bottom row's box reached past the dock's top (1026 px against 990 px). With the head's fill fitted to Phone's canvas the bottom row ends above the dock and the measure reads the dock and its margins, 96 px, the floor Phone already has at every larger screen. The dock, the TX strip, PTT and Stop TX keep their sizes."
+    },
+    {
+      "screen": "cw",
+      "size": "1366×768",
+      "field": "bottom",
+      "from": 23,
+      "to": 76,
+      "reason": "Not chrome added below the content. The earlier floor read the unclipped foot of CW's Recent contacts pane, which ran 53 px past the foot of its own box and under the TX dock (to 745 px against the dock's top at 692): the pane kept its content height in a box its board row made shorter. Now it keeps to its box and scrolls its lines inside it, so the measure reads the dock that was always there (76 px). The dock, the TX strip and Stop TX are unchanged."
     }
   ]
 }
