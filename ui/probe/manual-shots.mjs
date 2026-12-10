@@ -216,6 +216,85 @@ function repeaterFixture() {
     return { record, channel, sources: [{ source: 'hearham', sourceId: record.sourceId, channelId: channel.id, updated: record.updated }], disagreements: [], map: { ...at, callsign, outputMhz, city: '' } }
   }).sort((a, b) => a.record.distanceKm - b.record.distanceKm)
 }
+/** Statistics: a made-up log of 1,412 contacts over three years, every card's figures adding up to it. Two bands
+ *  are logged in both letter cases, as a log merged from two programs is (20m + 20M = 498), and the 212 contacts of
+ *  its first year were imported with a date and no time of day. */
+function statsFixture() {
+  const tally = (o) => Object.entries(o).map(([label, count]) => ({ label, count }))
+  const hours = [62, 70, 82, 88, 76, 54, 38, 28, 20, 14, 11, 13, 20, 32, 45, 53, 59, 65, 69, 64, 62, 57, 56]
+  const statistics = { total: 1412, uniqueCalls: 1187, confirmed: 1031, awardConfirmed: 734, dxccEntities: 87,
+    byBand: tally({ '20m': 301, '40m': 204, '20M': 197, '15m': 187, '40M': 127, '17m': 124, '10m': 96, '30m': 78, '80m': 52, '6m': 24, '12m': 14, '2m': 8 }),
+    byMode: tally({ FT8: 842, SSB: 263, CW: 171, FT4: 96, RTTY: 28, FM: 12 }), byYear: tally({ 2024: 212, 2025: 687, 2026: 513 }),
+    byState: tally({ CA: 61, TX: 58, FL: 47, OH: 39, NY: 36, PA: 33, IL: 31, WA: 28, AZ: 26, NC: 24, VA: 22, GA: 21 }),
+    topEntities: tally({ 'United States': 612, Canada: 104, Japan: 71, 'Fed. Rep. of Germany': 66, Italy: 58, Spain: 52, England: 47, Brazil: 41, France: 38, 'European Russia': 33, Poland: 29, Australia: 24 }),
+    hourUtc: [...hours, 1200 - hours.reduce((a, b) => a + b, 0)], hourUnknown: 212, qsl: { card: 14, lotw: 726, eqsl: 402 } }
+  const cont = (continent, entities, zones) => ({ continent, entities, qsos: Object.values(zones).reduce((a, b) => a + b, 0), zones })
+  const conts = [cont('NA', 14, { 1: 6, 2: 9, 3: 178, 4: 251, 5: 262, 7: 14, 8: 22 }), cont('SA', 9, { 9: 12, 11: 41, 13: 25 }), cont('EU', 38, { 14: 171, 15: 162, 16: 62, 20: 26 }),
+    cont('AS', 12, { 17: 8, 21: 14, 24: 11, 25: 71 }), cont('OC', 8, { 28: 6, 30: 24, 32: 11 }), cont('AF', 6, { 33: 12, 35: 5, 38: 9 })]
+  const geography = { total: 1412, resolved: 1412, dx: 800, domestic: 612, byContinent: conts.map(({ zones, ...c }) => c),
+    byZone: conts.flatMap((c) => Object.entries(c.zones).map(([zone, qsos]) => ({ zone: Number(zone), qsos }))).sort((a, b) => a.zone - b.zone) }
+  return { statistics, geography }
+}
+/** Awards: where the same made-up log of 1,412 contacts stands (734 confirmed by LoTW or a card: the 52 % beside
+ *  Statistics' 73 %). 87 entities worked and 61 confirmed, so 26 wait in "Confirm for a new one". */
+function awardsFixture() {
+  const bands = [['160m', 6, 2], ['80m', 19, 11], ['40m', 48, 33], ['30m', 31, 20], ['20m', 79, 57], ['17m', 44, 29], ['15m', 52, 36], ['12m', 9, 4], ['10m', 38, 24], ['6m', 5, 2], ['2m', 1, 1]]
+    .map(([band, worked, confirmed]) => ({ band, worked, confirmed }))
+  const wait = ['Alaska', 'Argentina', 'Austria', 'Belgium', 'Chile', 'Croatia', 'Cuba', 'Czech Republic', 'Denmark', 'Finland', 'Greece', 'Hungary', 'Iceland', 'Ireland', 'Israel', 'Mexico',
+    'Netherlands', 'Norway', 'Portugal', 'Scotland', 'Slovenia', 'South Africa', 'Sweden', 'Switzerland', 'Ukraine', 'Venezuela']
+  const hf = ['40m', '30m', '20m', '17m', '15m', '10m']
+  const needed = wait.map((entity, i) => ({ entity, bands: hf.filter((_, b) => (i * 5 + b * 3) % 7 < 2 + (i % 3)) })).map((n, i) => (n.bands.length ? n : { ...n, bands: [hf[i % 6]] }))
+  const grids = [['6m', 24, 11], ['2m', 7, 3]].map(([band, worked, confirmed]) => ({ band, worked, confirmed }))
+  return { qsos: 1412, confirmedQsos: 734, dxccWorked: 87, dxccConfirmed: 61, dxccWorkedTotal: 87, dxccConfirmedTotal: 61, dxccDisagreements: [], stateDisagreements: [], dxccCredited: 0, readyToSubmit: 61,
+    slotsWorked: 332, slotsConfirmed: 219, bands, modes: [['CW', 41, 27], ['Phone', 49, 30], ['Digital', 78, 55]].map(([mode, worked, confirmed]) => ({ mode, worked, confirmed })),
+    needed, slotNeeded: [], achievements: [], fiveBandWorked: 9, fiveBandConfirmed: 4, satDxccWorked: 0, satDxccConfirmed: 0, wazWorked: 24, wazConfirmed: 19,
+    honorRoll: { currentTotal: 340, confirmed: 61, threshold: 331, achieved: false, needed: 270, numberOne: false, numberOneNeeded: 279 },
+    was: { worked: 48, confirmed: 41, needed: ['AK', 'DE', 'HI', 'ME', 'MS', 'ND', 'RI', 'VT', 'WY'], fiveBandWorked: 11, fiveBandConfirmed: 5 },
+    vucc: { worked: 29, confirmed: 13, bands: grids, satWorked: 1, satConfirmed: 0, awards: grids.map((g) => ({ ...g, threshold: 100, achieved: false })) },
+    iota: { worked: 6, confirmed: 0, cardConfirmed: 0 }, bandTargets: [], bandNeeds: { dxcc: [], was: [], waz: [] } }
+}
+/** Journey for that log: level 17, this year's DX Marathon, and every First earned but the park (details name fixture
+ *  stations; a distance is the app's own km token). `weeks` switches the weekly streak on. */
+function journeyFixture(weeks = 0) {
+  const at = (daysAgo) => CLOCK_UNIX - daysAgo * 86400
+  const first = (id, title, meaning, heritage, detail, daysAgo) => ({ id, title, meaning, heritage, unlocked: daysAgo != null, whenUnix: daysAgo == null ? null : at(daysAgo), detail })
+  const firsts = [
+    first('first-qso', 'First Contact', 'Your very first logged QSO — the start of the whole journey.', 'Every operator remembers their first contact; this is yours.', '', 700),
+    first('first-cw', 'First CW', 'You made a contact in Morse code.', 'CW is the oldest mode and still the most efficient weak-signal voice of the hobby.', 'K1ABC · United States', 520),
+    first('first-phone', 'First Phone', 'You made your first voice (SSB/FM) contact.', 'Phone is the most direct way to meet another operator — just talk.', 'W7XYZ · United States', 690),
+    first('first-digital', 'First Digital', 'You made your first digital (FT8/FT4/…) contact.', "Digital modes decode signals you can't even hear — the modern weak-signal frontier.", 'N5XYZ · United States', 700),
+    first('first-dx', 'First DX', 'You worked your first foreign country — DXCC entity #1.', 'Working DX (distant/foreign stations) is the chase at the heart of the hobby.', 'Canada', 698),
+    first('first-1000mi', 'First 1,000-Mile Contact', 'Your signal reached more than 1,000 miles.', "A thousand miles on the air is a milestone many never realize they've crossed.", 'K1ABC · {km:2810}', 697),
+    first('first-5000mi', 'First 5,000-Mile Contact', 'You spanned more than 5,000 miles in a single contact.', 'Five thousand miles usually means a real intercontinental opening worked.', 'JA1XYZ · {km:9320}', 640),
+    first('first-grid', 'First Grid Logged', 'You logged a contact with a Maidenhead grid square.', 'Grid squares (the 1980s VHF locator system) power the map and VUCC.', 'EM12', 700),
+    first('first-vhf', 'First VHF (6 m+)', 'You made your first contact on 6 m or higher.', 'The VHF bands open in dramatic, fleeting ways — sporadic-E, tropo, aurora.', 'W0XYZ · United States', 410),
+    first('first-pota', 'First POTA Contact', 'You worked your first Parks On The Air activator.', 'POTA revitalized the hobby — operators activating parks for hunters to chase.', null, null),
+    first('first-confirmed', 'First Confirmation', 'A contact was confirmed (LoTW/QSL) — it now counts toward awards.', "Confirmation is the real payoff: a stranger reciprocated, and it's official.", 'VE3ABC · Canada', 688),
+  ]
+  const board = (id, title, meaning, keys, missing, unconfirmed) => { const cells = keys.map((k) => ({ key: String(k), label: String(k), worked: !missing.includes(k), confirmed: !missing.includes(k) && !unconfirmed.includes(k) }))
+    return { id, title, meaning, cells, worked: cells.filter((c) => c.worked).length, total: cells.length } }
+  const states = 'AK AL AR AZ CA CO CT DE FL GA HI IA ID IL IN KS KY LA MA MD ME MI MN MO MS MT NC ND NE NH NJ NM NV NY OH OK OR PA RI SC SD TN TX UT VA VT WA WI WV WY'.split(' ')
+  const zonesIn = [1, 2, 3, 4, 5, 7, 8, 9, 11, 13, 14, 15, 16, 17, 20, 21, 24, 25, 28, 30, 32, 33, 35, 38]
+  const collections = [
+    board('states', 'Worked All States', 'Fill in all 50 — the classic fill-the-map chase.', states, ['AK', 'HI'], ['DE', 'ME', 'MS', 'ND', 'RI', 'VT', 'WY']),
+    board('continents', 'Worked All Continents', "Six continents — the most reachable 'whole world' board.", ['AF', 'AS', 'EU', 'NA', 'OC', 'SA'], [], ['AF']),
+    board('zones', 'CQ Zones', 'All 40 CQ zones — a finite, satisfying global grid.', Array.from({ length: 40 }, (_, i) => i + 1), Array.from({ length: 40 }, (_, i) => i + 1).filter((z) => !zonesIn.includes(z)), [1, 17, 21, 35, 38]),
+  ]
+  const feat = (id, title, meaning, heritage, tier, current, target, unit, detail, gateHint = null) => ({ id, title, meaning, heritage, tier, unlocked: current >= target, current, target, unit, detail, gated: gateHint != null, gateHint })
+  const feats = [
+    feat('band-slam', 'Band Slam', 'Make a contact on every HF band, 160 m through 10 m.', 'Working all nine HF bands proves a flexible station and patient operating.', 'gold', 9, 9, 'bands', null),
+    feat('mode-slam', 'Mode Slam', 'Make a contact on CW, Phone and Digital.', 'Each mode is its own craft; working all three is a well-rounded operator.', 'silver', 3, 3, 'modes', null),
+    feat('grayline-dx', 'Gray-Line DX', 'Work DX along the sunrise/sunset terminator — the gray-line window.', 'For a few minutes at dawn/dusk the gray line gives a striking propagation boost.', 'gold', 1, 1, 'contacts', 'JA1XYZ'),
+    feat('miles-per-watt', '1000 Miles-per-Watt', 'Cover 1,000 miles for every watt — efficiency over brute power.', 'The QRP-ARCI 1000-MPW award rewards skill and conditions, not a big amplifier.', 'legendary', 0, 1000, 'mi/W', null, 'Set your station power in Settings to unlock miles-per-watt.'),
+    feat('qrp-dx', 'QRP DX', 'Work a DX entity running 5 watts or less.', 'QRP DX is a point of pride — crossing oceans on the power of a night-light.', 'gold', 0, 1, 'contacts', null, 'Set your station power in Settings to unlock QRP feats.'),
+    feat('es-season', 'Sporadic-E Summer', 'Work 6 m over {km:1000} during the summer sporadic-E season.', 'Each summer the E layer thickens into fleeting clouds that hurl 6 m far past the horizon.', 'silver', 1, 1, 'opening', 'W0XYZ'),
+    feat('top-band-winter', 'Top-Band Season', 'Work 160 m over {km:1500} during the winter top-band DX season.', 'On 160 m the long winter nights and quiet ionosphere open the hardest band on the dial.', 'gold', 0, 1, 'opening', null),
+  ]
+  return { level: 17, xp: 24180, xpIntoLevel: 1180, xpForLevel: 2400, totalQsos: 1412, nextMilestone: null, firsts, ladders: [], collections, feats,
+    bests: [{ id: 'longest', title: 'Longest distance', value: '10464 mi', detail: 'VK2XYZ · Australia', distanceKm: 16840 }, { id: 'best-snr', title: 'Strongest signal', value: '+24 dB', detail: 'K1ABC · United States', distanceKm: null },
+      { id: 'busiest-day', title: 'Most QSOs in a day', value: '87', detail: '2025-06-28', distanceKm: null }],
+    streak: { enabled: weeks > 0, weeks, activeThisWeek: weeks > 0 }, marathon: { year: 2026, entities: 64, zones: 28, score: 92, bestYear: 2025, bestScore: 118 } }
+}
 /** POTA activators on the air: made-up parks round the station, placeholder callsigns. */
 function potaFixture() {
   const spot = (activator, reference, name, freqKhz, mode, at, over = {}) => ({ program: 'POTA', reference, name, activator, freqKhz, mode, spotter: 'K0ABC', comment: null, grid: STATION.grid, ...at, ...over })
@@ -383,10 +462,35 @@ export async function radioprogFileNotice(): Promise<any> { return null }
 export async function radioprogSaveProject(): Promise<any> { return undefined }
 export async function repeaterSearch(): Promise<any> { return { lists: [{ source: 'hearham', fetchedUtc: ${CLOCK_UNIX - 3600}, stale: false }], coverageGap: null, missingStates: [], rsgbUnavailable: false, rsgbBeyond: [],
   rows: ${JSON.stringify(repeaterFixture())} } }
+// Awards and Journey on the made-up log ('awards'), the weekly streak switched on with 'streak'.
+// The Official Awards tab's other reads, each an empty answer of its own shape (the generated default crashes the tab).
+export async function getConfirmationDiagnostics(): Promise<any> { return { diagnoses: [], buckets: [], oneAway: [], waitingOnPartner: 0, pendingLag: 0 } }
+export async function getCustomAwards(): Promise<any> { return { awards: [], progress: [] } }
+export async function getDxccChart(): Promise<any> { return { bands: [], rows: [] } }
+export async function getWhatToQsl(): Promise<any> { return [] }
+export async function getPotaActivator(): Promise<any> { return { calls: [], parks: [] } }
+export async function getAwardStatus(award: string): Promise<any> { return { award, creditCode: '', worked: 0, confirmed: 0, submitted: 0, granted: 0, ready: [] } }
+export async function getAwards(): Promise<any> { return MS('awards') ? ${JSON.stringify(awardsFixture())} : { achievements: [] } }
+export async function getJourney(): Promise<any> { return MS('streak') ? ${JSON.stringify(journeyFixture(31))} : MS('awards') ? ${JSON.stringify(journeyFixture())}
+  : { level: 1, xp: 0, xpIntoLevel: 0, xpForLevel: 100, totalQsos: 0, nextMilestone: null, firsts: [], ladders: [], collections: [], feats: [], bests: [], streak: { enabled: false, weeks: 0, activeThisWeek: false } } }
 export async function getOtaSpots(program: string): Promise<any> { return MS('pota') && program === 'POTA' ? ${JSON.stringify(potaFixture())} : [] }
 export async function getActivation(): Promise<any> { return MS('activating') ? ${JSON.stringify(ACTIVATION)} : { program: null, reference: null, qsoCount: 0 } }
+const STATS: any = ${JSON.stringify(statsFixture())}
 export async function askLog(q: any): Promise<any> { if (MS('activating') && q?.kind === 'page' && q.query?.filter?.myRef) return { rows: ${JSON.stringify(ACTIVATION_LOG)}, total: 27 }
+  if (MS('stats') && q?.kind === 'statistics') return STATS.statistics
   throw new Error('no log') }
+export async function getLogStats(): Promise<any> { if (MS('stats')) return STATS.geography; throw new Error('no log') }
+// The timeline: buckets ending with the page's own hour, day or month, three modes with a made-up count in each.
+export async function getLogTimeline(range: string): Promise<any> {
+  const n = range === 'pastDay' ? 24 : range === 'past30Days' ? 30 : 12, now = new Date()
+  const edge = (i: number) => range === 'pastYear' ? Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (n - 1) + i, 1) / 1000
+    : (Math.floor(now.getTime() / 1000 / (range === 'pastDay' ? 3600 : 86400)) - (n - 1) + i) * (range === 'pastDay' ? 3600 : 86400)
+  let seed = 7 + n
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+  const line = (label: string, top: number) => ({ label, counts: Array.from({ length: n }, (_, i) => Math.round(top * (0.25 + 0.75 * rnd()) * (i % 7 > 4 ? 1.6 : 1))) })
+  const scale = range === 'pastDay' ? 1 : range === 'past30Days' ? 2 : 9
+  return { edges: Array.from({ length: n + 1 }, (_, i) => edge(i)), modes: [line('FT8', 5 * scale), line('SSB', 2 * scale), line('CW', 1.4 * scale)] }
+}
 export async function parksCount(): Promise<any> { return MS('pota') ? 90000 : 0 }
 export async function huntedParksCount(): Promise<any> { return MS('pota') ? 312 : 0 }
 // RTTY and PSK with a station printing: a CQ in the transcript (the sequencer's Answer offers its call), the AFC
@@ -574,6 +678,31 @@ const PAGES = {
       }
       await sleep(600)
       await crop(p, 'aprs-map-hover', found ? pad(await span(p, '.map-hover'), 10) : null)
+      await p.close()
+    },
+  },
+  awards: {
+    about: 'Awards on a made-up log: the Official Awards tab and its Sat VUCC card; the Journey tab\'s hero card, DX Marathon and Firsts, and the hero card with the weekly streak on',
+    files: ['journey', 'awards-official', 'awards-sat-vucc', 'journey-streak'],
+    async run({ open, crop }) {
+      const hero = (p) => p.evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((e) => e.textContent.includes('Share') && e.getBoundingClientRect().width > 0); let e = b
+        while (e && e.getBoundingClientRect().width < innerWidth * 0.9) e = e.parentElement; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height } })()`)
+      let p = await open('awards', { 'manual-shots.station': '1', 'manual-shots.awards': '1' })
+      await drawn(p); await sleep(5000)
+      // The hero card and the row of panes under it, down to the foot of Firsts.
+      const h = await hero(p), firsts = await p.evaluate(`(() => { const f = [...document.querySelectorAll('.pane-frame')].find((e) => e.getBoundingClientRect().width > 0 && e.querySelector('.pane-head')?.textContent.trim().toLowerCase().startsWith('firsts')); if (!f) return null
+        const r = f.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height } })()`)
+      await crop(p, 'journey', h && firsts && { x: h.x - 4, y: h.y - 4, width: h.width + 8, height: Math.min(firsts.y + firsts.height + 4, SIZE.h) - h.y + 4 })
+      await click(p, 'Official Awards'); await sleep(3000)
+      // From the award cards down to the foot of DXCC by band, the width of the tab.
+      await crop(p, 'awards-official', await p.evaluate(`(() => { const c = document.querySelector('.aw-card'), b = document.querySelector('.aw-bands')?.closest('.aw-panel'), n = document.querySelector('.aw-needed')?.closest('.aw-panel'); if (!c || !b || !n) return null
+        const a = c.getBoundingClientRect(), d = b.getBoundingClientRect(), e = n.getBoundingClientRect(); return { x: a.left - 16, y: a.top - 40, width: e.right - a.left + 32, height: d.bottom - a.top + 48 } })()`))
+      await crop(p, 'awards-sat-vucc', pad(await p.evaluate(`(() => { const c = [...document.querySelectorAll('.aw-card')].find((e) => e.querySelector('.aw-k')?.textContent.trim().toLowerCase() === 'sat vucc'); if (!c) return null
+        const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height } })()`), 8))
+      await p.close()
+      p = await open('awards', { 'manual-shots.station': '1', 'manual-shots.awards': '1', 'manual-shots.streak': '1' })
+      await drawn(p); await sleep(5000)
+      await crop(p, 'journey-streak', pad(await hero(p), 4))
       await p.close()
     },
   },
@@ -809,6 +938,17 @@ const PAGES = {
       await clickAt(p, '.rp-row .rp-add'); await sleep(1500)
       await crop(p, 'program-channel-list', await p.evaluate(`(() => { const b = document.querySelector('.rp-builder'); const r = [...(b?.querySelectorAll('.rp-chan-rows > *') ?? [])].at(-1); if (!r) return null
         const a = b.getBoundingClientRect(), c = r.getBoundingClientRect(); return { x: a.left, y: a.top, width: a.width, height: c.bottom - a.top + 10 } })()`))
+      await p.close()
+    },
+  },
+  stats: {
+    about: 'Statistics on a made-up log: the whole page, and the By band card',
+    files: ['stats', 'stats-by-band'],
+    async run({ open, crop }) {
+      const p = await open('stats', { 'manual-shots.station': '1', 'manual-shots.stats': '1' })
+      await drawn(p); await sleep(5000)
+      await crop(p, 'stats', await boxOf(p, '.stats-page'))
+      await crop(p, 'stats-by-band', pad(await paneTop(p, 'By band'), 4))
       await p.close()
     },
   },

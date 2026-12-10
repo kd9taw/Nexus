@@ -267,7 +267,7 @@ to a record that already carries it is not needed. Check the Awards screen's
 
 ![The Sat VUCC award card: 0 of 100, with the notes "100 more to confirm · 1 grids worked · Sat DXCC 0 confirmed" and "Pass contacts are tagged automatically when logged on the bird's downlink (ISS excepted — no LoTW designator to derive)".](../img/manual/awards-sat-vucc.webp)
 
-*The Sat VUCC card on the Awards screen in Nexus 1.10.3.*
+*The Sat VUCC card on the Awards screen in Nexus 1.26.*
 
 #### Where a pass contact ends up
 
