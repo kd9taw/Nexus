@@ -127,3 +127,50 @@ fn a_parks_profile_stamps_only_a_state_code_too() {
     assert_eq!(e.settings.op_state, "OKL", "premise: the profile is on");
     assert_eq!(my_state(&mut e, "W1AW"), None);
 }
+
+/// `MY_CNTY` from the active station profile's county, with the state it is placed in.
+fn my_cnty(call: &str, state: &str, county: &str) -> Option<String> {
+    let mut e = engine(call, "");
+    let profile = StationProfile {
+        name: "Portable".into(),
+        call: call.into(),
+        grid: "EM15".into(),
+        state: state.into(),
+        county: county.into(),
+        ..StationProfile::default()
+    };
+    let id = e.save_station_profile(profile).unwrap();
+    e.switch_station_profile(&id).unwrap();
+    let rec = e.qso_record("W1AW".into(), None, Some(-5));
+    e.log_qso(rec);
+    let log = e.stored_log();
+    let r = log.iter().find(|r| r.call == "W1AW").expect("logged");
+    extra_field(r, "MY_CNTY").map(str::to_string)
+}
+
+/// A US profile whose State says `OKL` writes no `MY_CNTY`: ADIF writes a US county as
+/// `state,county`, so a county with no valid state in front of it is not one an award checker
+/// can read either.
+#[test]
+fn a_us_profile_typing_okl_writes_no_okl_county() {
+    assert_eq!(my_cnty("K5ABC", "OKL", "Tulsa"), None);
+}
+
+/// A US profile typing the code in lower case writes the county behind the upper-cased code.
+#[test]
+fn a_us_profile_typing_ok_writes_ok_and_its_county() {
+    assert_eq!(my_cnty("K5ABC", "ok", "Tulsa").as_deref(), Some("OK,Tulsa"));
+}
+
+/// Anywhere else the county goes on behind the subdivision as typed, exactly as before.
+#[test]
+fn a_dx_profiles_county_is_written_as_before() {
+    assert_eq!(
+        my_cnty("DL1ABC", "by", "Oberbayern").as_deref(),
+        Some("BY,Oberbayern")
+    );
+    assert_eq!(
+        my_cnty("DL1ABC", "", "Oberbayern").as_deref(),
+        Some("Oberbayern")
+    );
+}
