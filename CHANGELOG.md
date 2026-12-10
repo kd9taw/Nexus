@@ -5,6 +5,11 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Recent contacts stays inside its own box on the Phone and CW screens.** Where its box was shorter than its five lines, the pane drew itself taller than its box anyway: on CW at 1366×768 its last lines ran under the transmit controls at the foot of the window, and on a Phone or CW board you had arranged (VFO B put back over it, say) they ran past its box, under the next panel and out of reach of its edit handles. Now it keeps to its box and scrolls its lines inside itself, so it stands whole above the transmit controls. On a 1366×768 screen VFO B and Recent contacts stacked together are still taller than the row, so that column scrolls, now by its own height only.
+
 ## [1.26.1] — 2026-12-09
 
 ### Added
