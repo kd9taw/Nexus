@@ -146,7 +146,7 @@ frequency-derived class. The row's tooltip offers "Work *CALL* …" only when th
 spot's band is one your band plan knows; on any other band it just names the spot,
 frequency and spotter.
 
-<!-- TODO: capture screenshot — the filter drawer open with "My privileges" active and two band chips selected, the header reading "Filtered", and a row hover showing the "Work W1AW — CW @ 14.025 MHz (spotted by K3LR)" tooltip -->
+<!-- TODO: capture screenshot — the filter drawer open with "My privileges" active and two band chips selected, the header reading "Filtered", and a row hover showing the "Work K1ABC — CW @ 14.025 MHz (spotted by W7XYZ)" tooltip -->
 
 ### Cut the firehose down to what you can work
 

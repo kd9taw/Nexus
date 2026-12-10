@@ -123,7 +123,7 @@ transmission never counts as hearing a station.
 In **ARRL Field Day**, `%E` is your class and section, and F2, F6 and F8 send them in JTTY's
 compact exchange form, as WSJT-X does in its Field Day mode. **Winter Field Day** allows JTTY
 for 2027. Its classes (H, I, O and M) do not fit that form, so type the exchange out
-(`W1AW 1O WI`): it goes as text, and a WSJT-X station reads it the same way. In any other
+(`K1ABC 1O WI`): it goes as text, and a WSJT-X station reads it the same way. In any other
 contest, `%E` is the serial number.
 
 ## Calls you can click
@@ -136,13 +136,13 @@ does not. So a call heard only once is plain text, and nothing looks it up.
 Clicking a confirmed call puts it in the log strip's call box, and the log strip looks it up
 in your callbook. The same rule keeps single decodes off PSK Reporter and off the
 [Needed](needed-dx.md) board: a JTTY station appears there, labelled JTTY, once it has been heard
-twice. A spot of a message that carries the sender's grid (`CQ W1AW FN31`)
+twice. A spot of a message that carries the sender's grid (`CQ K1ABC FN42`)
 includes the grid, as WSJT-X's does.
 
 ## Logging and LoTW
 
 When a message starting `TU` goes out (F6's `TU NOW`, or `TU` typed), WSJT-X opens its Log QSO
-window. Nexus asks instead, at the top of the log pane: "Log the contact with W1AW?", naming
+window. Nexus asks instead, at the top of the log pane: "Log the contact with K1ABC?", naming
 the station the TU thanked: the one your messages before it went to, even when they carried no
 call (F4's `%M` and F8's `%E` in search and pounce). F6 thanks one station while it calls the
 next, whose call is in the Call box by then, so the question names the station before it. A CQ
