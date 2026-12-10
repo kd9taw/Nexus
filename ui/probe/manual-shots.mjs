@@ -295,6 +295,61 @@ function journeyFixture(weeks = 0) {
       { id: 'busiest-day', title: 'Most QSOs in a day', value: '87', detail: '2025-06-28', distanceKm: null }],
     streak: { enabled: weeks > 0, weeks, activeThisWeek: weeks > 0 }, marathon: { year: 2026, entities: 64, zones: 28, score: 92, bestYear: 2025, bestScore: 118 } }
 }
+/** DXpeditions: five made-up operations on the air and six announced for the weeks ahead, each with a modelled
+ *  path from the station (a band's 24 hourly scores are one opening round its best hour). Placeholder callsigns. */
+function dxpedFixture() {
+  const day0 = Math.floor(CLOCK_UNIX / 86400) * 86400
+  const hourly = (peakUtc, top, width) => Array.from({ length: 24 }, (_, h) => { const d = Math.min(Math.abs(h - peakUtc), 24 - Math.abs(h - peakUtc)); return Math.max(0, +(top * (1 - (d / width) ** 2)).toFixed(2)) })
+  const grade = (v) => (v >= 0.75 ? 'Excellent' : v >= 0.55 ? 'Good' : v >= 0.35 ? 'Fair' : 'Marginal')
+  const z = (h) => String((h + 24) % 24).padStart(2, '0') + '00'
+  const look = (band, peakUtc, top, width = 4) => ({ band, workability: grade(top), score: top, window: z(peakUtc - 2) + '–' + z(peakUtc + 2) + 'Z', grayline: false, hourly: hourly(peakUtc, top, width), reliability: Math.round(top * 100), modeNow: [] })
+  const op = (call, entity, region, fromDay, toDay, bearingDeg, octant, distanceKm, need, modes, outlook, mostWantedRank = null) => ({ call, entity, region, startUnix: day0 + fromDay * 86400, endUnix: day0 + toDay * 86400,
+    bands: outlook.map((o) => o.band), modes, octant, bearingDeg, distanceKm, outlook, best: outlook[0].band + ' ' + outlook[0].workability, website: 'https://example.com/' + call.toLowerCase(), need, newModes: [], mostWantedRank })
+  const onAir = [
+    op('VP8XYZ', 'South Georgia Island', 'SA', -4, 9, 146, 'SE', 12480, 'Atno', ['CW', 'SSB', 'FT8'], [look('20m', 15, 0.82), look('17m', 16, 0.61), look('30m', 23, 0.44)], 14),
+    op('FO5XYZ', 'Austral Islands', 'OC', -2, 12, 238, 'SW', 7890, 'NewBand', ['CW', 'FT8'], [look('40m', 6, 0.66), look('20m', 2, 0.58)]),
+    op('ZD7ABC', 'St. Helena', 'AF', -9, 3, 98, 'E', 11240, 'Confirm', ['SSB', 'FT8'], [look('15m', 17, 0.57), look('17m', 18, 0.49)]),
+    op('T32XYZ', 'East Kiribati', 'OC', -1, 6, 256, 'W', 8410, 'Atno', ['CW', 'SSB', 'FT8', 'RTTY'], [look('30m', 9, 0.47), look('40m', 10, 0.41)], 52),
+    op('5W0ABC', 'Samoa', 'OC', -6, 1, 247, 'SW', 9060, 'Satisfied', ['FT8'], [look('20m', 4, 0.38)]),
+  ]
+  const upcoming = [
+    op('3Y0XYZ', 'Bouvet Island', 'AF', 3, 24, 132, 'SE', 14950, 'Atno', ['CW', 'SSB', 'FT8'], [look('20m', 18, 0.52), look('30m', 22, 0.4)], 2),
+    op('KH8XYZ', 'American Samoa', 'OC', 5, 14, 248, 'SW', 9150, 'NewBand', ['CW', 'FT8'], [look('20m', 4, 0.6), look('15m', 1, 0.45)]),
+    op('S79ABC', 'Seychelles', 'AF', 8, 20, 48, 'NE', 16020, 'Atno', ['SSB', 'FT8'], [look('17m', 15, 0.42)], 71),
+    op('JD1XYZ', 'Ogasawara', 'AS', 12, 19, 311, 'NW', 9480, 'NewMode', ['CW'], [look('20m', 23, 0.55), look('40m', 11, 0.5)]),
+    op('VK9XYZ', 'Lord Howe Island', 'OC', 17, 30, 253, 'W', 12690, 'Atno', ['CW', 'SSB', 'FT8'], [look('20m', 5, 0.48)], 38),
+    op('H40ABC', 'Temotu Province', 'OC', 26, 40, 262, 'W', 11020, 'Atno', ['FT8', 'RTTY'], [look('30m', 10, 0.44)], 44),
+  ]
+  // Open at the page's own hour (14:00 UTC) on its best band: a Work row. The rest wait for their windows.
+  const card = (o, status, liveConfirmed, howToCall, ft8Mode, priority) => ({ call: o.call, entity: o.entity, need: o.need, band: o.outlook[0].band, bearingDeg: o.bearingDeg, octant: o.octant, distanceKm: o.distanceKm, status,
+    likelihood: o.outlook[0].workability, likelihoodScore: o.outlook[0].score, liveConfirmed, howToCall, ft8Mode, windowHint: o.outlook[0].window, priority, modes: o.modes })
+  const workableNow = [card(onAir[0], 'WorkNow', true, 'SuperFox — call below 1000 Hz and wait', 'SuperFox', 100), card(onAir[2], 'OpeningPredicted', false, 'Standard FT8 — call at your offset', null, 40),
+    card(onAir[1], 'NotOpen', false, 'Standard FT8 — call at your offset', null, 60), card(onAir[3], 'NotOpen', false, 'Fox/Hound — call above 1000 Hz', 'FoxHound', 80)]
+  const windows = [...onAir, ...upcoming].map((o, i) => ({ call: o.call, engine: 'p533', best: o.best, outlook: o.outlook,
+    days: Array.from({ length: 7 }, (_, d) => ({ dayUnix: day0 + d * 86400, best: o.best, score: +Math.max(0.1, o.outlook[0].score - 0.06 * ((d * 3 + i) % 4)).toFixed(2) })), startUnix: o.startUnix, endUnix: o.endUnix }))
+  // The rest of the snapshot is a quiet sun and nothing else, enough for the top bar's chips.
+  const spaceWx = { sfi: 148, kp: 2, aIndex: 6, xrayClass: 'B4.2', flare: false, fetched: true, sfiAt: CLOCK_UNIX - 3600, kpAt: CLOCK_UNIX - 120, xrayAt: CLOCK_UNIX - 60, aDay: CLOCK_UNIX - 86400 }
+  return { snap: { advisory: { bands: [] }, openings: [], dxpeditions: { workableNow, active: onAir.map((o) => o.call), upcoming, onAir }, spaceWx, source: 'live', asOf: CLOCK_UNIX - 120 }, windows }
+}
+/** Tempo on 40 m: five made-up stations heard in the Tempo tiers, their decodes, and three threads. `thread` picks
+ *  what the open one holds: a finished exchange, the three waiting states of an outbound message, or one mid-send. */
+function tempoFixture(base) {
+  const heard = [['K1ABC', 'FN42', 'United States', -11, 'TempoFast', 1520], ['VE3ABC', 'FN03', 'Canada', -17, 'TempoDeep', 980], ['W7XYZ', 'CN87', 'United States', -6, 'TempoFast', 1810],
+    ['N5XYZ', 'EM12', 'United States', -14, 'TempoFast', 2240], ['G0ABC', 'IO91', 'England', -21, 'TempoDeep', 640]]
+  const stations = heard.map(([call, grid, country, snr, tier, freqHz], i) => ({ call, grid, snr, lastHeardSlot: base + 3 - (i % 3), heardCount: 3 + i, presence: i === 4 ? 'idle' : 'active', worked: i === 0, workedBand: i === 0, country, tier, lotwUser: i % 2 === 0, freqHz }))
+  const says = ['GM, copying you fine on 40 m', 'CQ VE3ABC FN03', 'CQ W7XYZ CN87', 'W7XYZ N5XYZ EM12', 'CQ G0ABC IO91']
+  const decodes = heard.map(([call, grid, country, snr, tier, freqHz], i) => ({ from: call, call, snr, dtSec: (i - 2) / 10, dt: (i - 2) / 10, freqHz, message: says[i], isCq: says[i].startsWith('CQ'), directedToMe: i === 0, worked: i === 0, workedBand: i === 0,
+    country, newDxcc: false, newGrid: i === 3, grid: says[i].startsWith('CQ') ? grid : null, lotwUser: i % 2 === 0, tier, g: 0, rv: 0, id: 't' + i }))
+  const inb = (from, text, snr, freqHz, dtSec, tier, ago) => ({ from, to: STATION.call, text, slot: base - ago, directedToMe: true, outbound: false, snr, freqHz, dtSec, tier })
+  const out = (to, text, tier, ago, state = {}) => ({ from: STATION.call, to, text, slot: base - ago, directedToMe: false, outbound: true, snr: null, freqHz: 1500, dtSec: null, tier, ...state })
+  const done = [inb('K1ABC', 'GM, copying you fine on 40 m', -11, 1520, 0.2, 'TempoFast', 9), out('K1ABC', 'GM, solid here too. Antenna is a dipole at 10 m', 'TempoFast', 7, { delivered: true, attempts: 1 }),
+    inb('K1ABC', 'Same here. Going to try 20 m after lunch - 73', -9, 1520, 0.1, 'TempoFast', 5), out('K1ABC', 'Sounds good, see you there. 73', 'TempoFast', 3, { delivered: true, attempts: 1 })]
+  const waiting = [out('VE3ABC', 'are you on for the 40 m sked at 0200z?', 'TempoDeep', 12, { noAck: true, attempts: 4 }), out('VE3ABC', 'bringing the portable vertical this time', 'TempoDeep', 4, { attempts: 2 }),
+    out('VE3ABC', 'and a spare battery', 'TempoDeep', 1, { stored: true })]
+  const thread = (which) => which === 'waiting' ? [{ peer: 'VE3ABC', messages: waiting }] : which === 'sending' ? [{ peer: 'W7XYZ', messages: [out('W7XYZ', 'hello', 'TempoFast', 1, { attempts: 1 })] }]
+    : [{ peer: 'K1ABC', messages: done }, { peer: 'VE3ABC', messages: [inb('VE3ABC', 'sked at 0200z still on?', -17, 980, -0.1, 'TempoDeep', 30)] }, { peer: 'W7XYZ', messages: [out('W7XYZ', 'hello', 'TempoFast', 40, { delivered: true, attempts: 1 })] }]
+  return { stations, decodes, done: thread('done'), waiting: thread('waiting'), sending: thread('sending') }
+}
 /** POTA activators on the air: made-up parks round the station, placeholder callsigns. */
 function potaFixture() {
   const spot = (activator, reference, name, freqKhz, mode, at, over = {}) => ({ program: 'POTA', reference, name, activator, freqKhz, mode, spotter: 'K0ABC', comment: null, grid: STATION.grid, ...at, ...over })
@@ -404,7 +459,7 @@ snapshot.mycall = ${JSON.stringify(STATION.call)}; snapshot.mygrid = ${JSON.stri
 if (localStorage.getItem('manual-shots.qso') === '1') { snapshot.qso = { state: 'AwaitRr73', dxcall: 'K1ABC', dxgrid: 'FN42', rxReport: -7, running: true, cqRunning: false, txNow: 'K1ABC ${STATION.call} R-07', txCount: 1 }; snapshot.radio.txEnabled = true }
 const ALL_DECODES: any[] = ${JSON.stringify(decodes)}; const T0 = Date.now(); let shownG = -1
 snapshot.stations = ${JSON.stringify(stations)}
-export async function getSnapshot(): Promise<any> { const g = Math.floor((Date.now() - T0) / 15000); if (g !== shownG) { shownG = g; snapshot.recentDecodes = ALL_DECODES.filter((d) => d.g <= g) } return { ...snapshot } }
+export async function getSnapshot(): Promise<any> { const g = Math.floor((Date.now() - T0) / 15000); if (g !== shownG) { shownG = g; snapshot.recentDecodes = MS('tempo') ? TEMPO.decodes : ALL_DECODES.filter((d) => d.g <= g) } return { ...snapshot } }
 export async function getSpectrumRow(): Promise<any> {
   const row = Array.from({ length: 512 }, () => 0.22 + 0.06 * Math.random())
   const t = Math.floor(Date.now() / 160)
@@ -473,6 +528,15 @@ export async function getAwardStatus(award: string): Promise<any> { return { awa
 export async function getAwards(): Promise<any> { return MS('awards') ? ${JSON.stringify(awardsFixture())} : { achievements: [] } }
 export async function getJourney(): Promise<any> { return MS('streak') ? ${JSON.stringify(journeyFixture(31))} : MS('awards') ? ${JSON.stringify(journeyFixture())}
   : { level: 1, xp: 0, xpIntoLevel: 0, xpForLevel: 100, totalQsos: 0, nextMilestone: null, firsts: [], ladders: [], collections: [], feats: [], bests: [], streak: { enabled: false, weeks: 0, activeThisWeek: false } } }
+// DXpeditions: the propagation snapshot carries only the expedition board, and the path sweep its windows.
+const DXPED: any = ${JSON.stringify(dxpedFixture())}
+export async function getPropagation(): Promise<any> { return MS('dxped') ? DXPED.snap : null }
+export async function getDxpedWindows(): Promise<any> { return MS('dxped') ? DXPED.windows : [] }
+// Tempo: 40 m in a Tempo tier, its own stations and decodes, and the thread the page asks for already open.
+const TEMPO: any = ${JSON.stringify(tempoFixture(base))}
+if (MS('tempo')) { Object.assign(snapshot.radio, { dialMhz: 7.043, band: '40m' }); Object.assign(snapshot.link, { tier: 'TempoFast', snrDb: -11, freqHz: 1520 }); snapshot.stations = TEMPO.stations
+  snapshot.conversations = MS('tempo-waiting') ? TEMPO.waiting : MS('tempo-sending') ? TEMPO.sending : TEMPO.done; snapshot.activePeer = snapshot.conversations[0].peer }
+export async function selectPeer(peer: string | null): Promise<any> { snapshot.activePeer = peer; return { ...snapshot } }
 export async function getOtaSpots(program: string): Promise<any> { return MS('pota') && program === 'POTA' ? ${JSON.stringify(potaFixture())} : [] }
 export async function getActivation(): Promise<any> { return MS('activating') ? ${JSON.stringify(ACTIVATION)} : { program: null, reference: null, qsoCount: 0 } }
 const STATS: any = ${JSON.stringify(statsFixture())}
@@ -703,6 +767,56 @@ const PAGES = {
       p = await open('awards', { 'manual-shots.station': '1', 'manual-shots.awards': '1', 'manual-shots.streak': '1' })
       await drawn(p); await sleep(5000)
       await crop(p, 'journey-streak', pad(await hero(p), 4))
+      await p.close()
+    },
+  },
+  dxped: {
+    about: 'DXpeditions on made-up operations: the hero line and On the air now, the Coming up time line, and the detail panel with the chase and the wake-me alarm armed',
+    files: ['dxpeditions-work-now', 'dxpeditions-calendar', 'dxpeditions-alarm'],
+    async run({ open, crop }) {
+      const p = await open('dxped', { 'manual-shots.station': '1', 'manual-shots.dxped': '1' })
+      await drawn(p); await sleep(5000)
+      const sec = (sel) => p.evaluate(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.getBoundingClientRect().width > 0); if (!e) return null
+        const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height } })()`)
+      // The hero line and the On the air now pane under it (the pane's own width).
+      const onAir = await sec('.dxped-onair'), hero = await p.evaluate(`(() => { const e = [...document.querySelectorAll('.section-bar')].find((x) => x.getBoundingClientRect().width > 0 && x.textContent.includes('on the air now')); return e ? e.getBoundingClientRect().top : null })()`)
+      await crop(p, 'dxpeditions-work-now', onAir && hero != null && { x: onAir.x - 4, y: hero - 4, width: onAir.width + 8, height: onAir.y + onAir.height - hero + 8 })
+      // Coming up, from its head to a little under its last bar.
+      const coming = await sec('.dxped-coming'), last = (await sec('.dxped-coming .dxt-rows'))
+      await crop(p, 'dxpeditions-calendar', coming && last && { x: coming.x - 4, y: coming.y - 4, width: coming.width + 8, height: last.y + last.height - coming.y + 16 })
+      // The detail panel of an operation whose window is hours off, with the star and the alarm on and the lead set to 30 minutes.
+      await click(p, 'T32XYZ'); await sleep(600)
+      await click(p, '☆ Chase'); await click(p, '⏰ Wake me before the window'); await sleep(500)
+      await p.evaluate(`(() => { const s = [...document.querySelectorAll('select.cal-lead')].find((e) => e.getBoundingClientRect().width > 0); if (!s) return
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, '30'); s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+      await sleep(800)
+      const detail = await sec('.dxped-detail'), foot = await p.evaluate(`(() => { const d = [...document.querySelectorAll('.dxped-detail')].find((x) => x.getBoundingClientRect().width > 0)
+        return d ? Math.max(...[...d.querySelectorAll('button, select')].map((b) => b.getBoundingClientRect().bottom)) : null })()`)
+      await crop(p, 'dxpeditions-alarm', detail && foot && { x: detail.x - 4, y: detail.y - 4, width: detail.width + 8, height: foot - detail.y + 20 })
+      await p.close()
+    },
+  },
+  tempo: {
+    about: 'Tempo on made-up stations: the workspace with a finished thread open, the three waiting states of an outbound message, and one bubble mid-send',
+    files: ['tempo-workspace', 'tempo-queued', 'tempo-delivery-tick'],
+    async run({ open, crop }) {
+      const box = (p, sel, last) => p.evaluate(`(() => { const es = [...document.querySelectorAll(${JSON.stringify(sel)})].filter((x) => x.getBoundingClientRect().width > 0), e = es[${last ? 'es.length - 1' : '0'}]; if (!e) return null
+        const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height } })()`)
+      let p = await open('chat', { 'manual-shots.station': '1', 'manual-shots.tempo': '1' })
+      await drawn(p); await sleep(5000)
+      // The whole screen under the shell's two rows.
+      const head = await box(p, '.board-head')
+      await crop(p, 'tempo-workspace', head && { x: 0, y: head.y - 6, width: SIZE.w, height: SIZE.h - head.y + 6 })
+      await p.close()
+      p = await open('chat', { 'manual-shots.station': '1', 'manual-shots.tempo': '1', 'manual-shots.tempo-waiting': '1' })
+      await drawn(p); await sleep(4000)
+      // The thread from its header to its last bubble.
+      const top = await box(p, '.conversation'), last = await box(p, '.conversation .bubble-row', true)
+      await crop(p, 'tempo-queued', top && last && { x: top.x - 4, y: top.y - 4, width: top.width + 8, height: last.y + last.height - top.y + 20 })
+      await p.close()
+      p = await open('chat', { 'manual-shots.station': '1', 'manual-shots.tempo': '1', 'manual-shots.tempo-sending': '1' })
+      await drawn(p); await sleep(4000)
+      await crop(p, 'tempo-delivery-tick', pad(await box(p, '.conversation .bubble'), 14))
       await p.close()
     },
   },
