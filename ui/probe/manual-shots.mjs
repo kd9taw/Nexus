@@ -285,9 +285,13 @@ export async function getRttyScope(): Promise<any> {
 }
 const PSK_TEXT = ${JSON.stringify(PSK_TEXT)}
 export async function getPskState(): Promise<any> { return MS('psk') ? { ...psk, text: PSK_TEXT, charConf: Array.from(PSK_TEXT, () => 100), afcHz: -5, signal: true } : psk }
-// Parked on the 20 m SSTV calling channel, where every gallery card was received.
+// Parked on the 20 m SSTV calling channel, where every gallery card was received; or on the ISS downlink, in FM.
 if (MS('sstv')) snapshot.radio.dialMhz = 14.23
-export async function getLicensedBandPlan(mode: string): Promise<any> { return MS('sstv') && mode === 'sstv' ? ${JSON.stringify(SSTV_PLAN)} : [] }
+if (MS('iss')) Object.assign(snapshot.radio, { dialMhz: 145.8, band: '2m', sideband: 'FM', rigMode: 'FM', operatingMode: 'FM' })
+// The setup wizard's health strip: a station that works (TX switched on), and one with nothing connected.
+if (MS('health-ok')) Object.assign(snapshot.radio, { catOk: true, rxLevel: 0.004, txEnabled: true })
+if (MS('health-bad')) Object.assign(snapshot.radio, { catOk: false, catDetail: 'no reply from the radio', rxLevel: 0, audioError: 'no input device', txEnabled: false })
+export async function getLicensedBandPlan(mode: string): Promise<any> { return (MS('sstv') || MS('iss')) && mode === 'sstv' ? ${JSON.stringify(SSTV_PLAN)} : [] }
 const SSTV_HEALTH = { armed: true, audioPeak: 0.3, drains: 400, visSeen: 4, lastVisUnix: ${CLOCK_UNIX - 160}, unknownVis: 0, lastUnknownVisCode: null,
   lastUnknownVisUnix: null, images: 4, lastImageUnix: ${CLOCK_UNIX - 71}, transmitting: false }
 export async function getSstvState(): Promise<any> {
@@ -307,6 +311,13 @@ const ELEMENTS = 'button, [role=button], [role=tab], [role=menuitem], a, label, 
 async function click(p, text, sel = ELEMENTS) {
   const at = await p.evaluate(`(() => { const want = ${JSON.stringify(text)}; const els = [...document.querySelectorAll(${JSON.stringify(sel)})].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 })
     const e = els.find((x) => x.textContent.trim() === want || x.getAttribute('aria-label') === want) ?? els.find((x) => x.textContent.trim().startsWith(want)); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
+  if (!at) return false
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 })
+  return true
+}
+/** A real mouse click at the centre of the first drawn element matching `sel`. */
+async function clickAt(p, sel) {
+  const at = await p.evaluate(`(() => { const r = [...document.querySelectorAll(${JSON.stringify(sel)})].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0 && r.height > 0); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null })()`)
   if (!at) return false
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 })
   return true
@@ -595,6 +606,41 @@ const PAGES = {
       await p.close()
     },
   },
+  'sstv-radio-line': {
+    about: 'SSTV\'s radio line: the channel list open on the 20 m calling channel, and the line parked on the ISS downlink in FM',
+    files: ['sstv-band-picker', 'sstv-iss-preset'],
+    async run({ open, crop }) {
+      const line = (p) => span(p, '.rl-band', '.rl-dial')
+      let p = await open('sstv', { 'manual-shots.station': '1', 'manual-shots.sstv': '1' })
+      await drawn(p); await sleep(6000)
+      await clickAt(p, '.band-menu-trigger'); await sleep(1500)
+      // The list the channel pick opens.
+      await crop(p, 'sstv-band-picker', await p.evaluate(`(() => {
+        const m = [...document.querySelectorAll('div, ul')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.width < 600 && /160 m/.test(e.textContent) && /70 cm/.test(e.textContent) }).at(-1); if (!m) return null
+        const r = m.getBoundingClientRect(); return { x: r.left - 10, y: r.top - 12, width: r.width + 20, height: r.height + 22 } })()`))
+      await p.close()
+      p = await open('sstv', { 'manual-shots.station': '1', 'manual-shots.iss': '1' })
+      await drawn(p); await sleep(6000)
+      await crop(p, 'sstv-iss-preset', pad(await line(p), 8))
+      await p.close()
+    },
+  },
+  'wizard-health': {
+    about: 'the setup wizard\'s rig step: the Setup health strip on a working station, and with nothing connected',
+    files: ['wizard-setup-health-ok', 'wizard-setup-health-fail'],
+    async run({ open, crop }) {
+      for (const [file, flag] of [['wizard-setup-health-ok', 'health-ok'], ['wizard-setup-health-fail', 'health-bad']]) {
+        const p = await open('operate', { 'manual-shots.fresh': '1', ['manual-shots.' + flag]: '1' }, { fresh: true })
+        await drawn(p, 50); await sleep(5000)
+        await p.evaluate('globalThis.__DEFAULT_ARR = true; 1')
+        await click(p, 'Experienced'); await sleep(500)
+        for (let i = 0; i < 3; i++) { await click(p, 'Next'); await sleep(1500) }
+        await p.evaluate(`document.querySelector('.setup-health')?.scrollIntoView({ block: 'center' }); 1`); await sleep(1000)
+        await crop(p, file, pad(await span(p, '.setup-health'), 6))
+        await p.close()
+      }
+    },
+  },
   journey: {
     about: 'the Journey share card, drawn by the app\'s own renderer for the station',
     files: ['journey-share-card'],
@@ -647,7 +693,9 @@ try {
       await p.call('Page.addScriptToEvaluateOnNewDocument', { source: INIT + init })
       await p.call('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
       await p.call('Emulation.setLocaleOverride', { locale: 'en-US' })
-      if (fresh) await p.evaluate(`localStorage.clear(); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.locale', 'en'); localStorage.setItem('manual-shots.fresh', '1'); 1`)
+      // A new install keeps nothing but the look and this tool's own switches.
+      if (fresh) await p.evaluate(`localStorage.clear(); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.locale', 'en'); localStorage.setItem('manual-shots.fresh', '1')
+        ${Object.entries(storage).filter(([k]) => k.startsWith('manual-shots.')).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join('; ')}; 1`)
       await p.call('Page.reload', {})
       await sleep(500)
       return p

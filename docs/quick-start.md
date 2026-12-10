@@ -138,13 +138,14 @@ usual causes.
 *Step 4 with no radio plugged in, in Nexus 1.26.0-beta.7. The Setup health strip stands under
 Test CAT, below this picture.*
 
-![The wizard's Setup health strip with all three lights green: Rig responding, RX audio 42 dB, TX on, and a Prove TX button.](img/manual/wizard-setup-health-ok.webp)
+![The wizard's Setup health strip on a working station: Rig responding and RX audio 42 dB with green lights, TX on with a green ring, and a Prove TX button.](img/manual/wizard-setup-health-ok.webp)
 
-*A station that is actually working, in Nexus 1.10.3. The dB figure is this
-station's own; anything from about 15 to 70 decodes, and 0 means no audio is
+*A station that is actually working, in Nexus 1.26.1. **TX on** carries a ring
+rather than a filled light: transmit is switched on, and not yet proven until
+**Prove TX** has keyed. The dB figure is this station's own; anything from about 15 to 70 decodes, and 0 means no audio is
 arriving at all.*
 
-![The same strip with the first two lights red: Rig not answering, RX audio error, TX off.](img/manual/wizard-setup-health-fail.webp)
+![The same strip with the first two lights red and the third grey: Rig not answering, RX audio error, TX off.](img/manual/wizard-setup-health-fail.webp)
 
 *The same strip with nothing connected. **Rig not answering** is CAT — wrong
 port, wrong baud, or the cable; hover the light for the radio's own reply, then
