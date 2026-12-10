@@ -127,6 +127,10 @@ def main() -> int:
     for src in captures:
         key = slug(src.name)
         name = NAMES.get(key)
+        # A capture already named for the published image it replaces (what
+        # ui/probe/manual-shots.mjs writes) keeps its name; NAMES is for captures named by hand.
+        if not name and (args.out / f"{src.stem}.webp").exists():
+            name = src.stem
         if not name:
             unknown.append(f"{src.name}  (key '{key}')")
             continue

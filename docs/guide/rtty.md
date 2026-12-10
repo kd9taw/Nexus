@@ -264,11 +264,11 @@ sequencers can never key together.
    quiet frequency the pane then reads "listening…" — the squelch is holding the
    print closed until a real signal opens it.
 
-   ![The Decoded Text pane head, armed: RX with a dropdown arrow, an RX armed pill, an Auto button, an AFC pill reading −67 Hz, and Re-tune.](../img/manual/rtty-decoder-armed.webp)
+   ![The Decoded Text pane, armed: RX with a dropdown arrow, an RX armed pill, an AFC pill reading +4 Hz with a lock, Re-tune and Clear, over two lines of a station calling CQ.](../img/manual/rtty-decoder-armed.webp)
 
-   *The decoded-text pane head with the receiver running, in Nexus 1.10.3. The
-   AFC pill and **Re-tune** appear only while armed; **Auto** is the QSO
-   sequencer and is off here.*
+   *The Decoded Text pane with the receiver running and a station printing, in
+   Nexus 1.26.1. The AFC pill and **Re-tune** appear only while armed; the pill
+   here has settled 4 Hz high and locked.*
 3. Click the signal on the waterfall. The M and S cursors jump there and the
    demodulator re-acquires; the AFC walks onto the tone and freezes after eight
    consecutive clean frames, which on a diddle preamble is a handful of
@@ -318,12 +318,11 @@ cannot slide your tone in the middle of an over. Nexus also refuses any net whil
 RTTY is transmitting, so a click on the waterfall mid-over does not move your
 tone either; net between overs.
 
-![The tuning scope beside the decoded text, showing a crossed-ellipse "+" with ◀ M 2125 ▶ and the words "Signal 18 Hz low" under it.](../img/manual/rtty-tuning-scope.webp)
+![The tuning scope: a crossed-ellipse "+" in its square with S at the top and M at the right, and beside it ◀ M 2125 ▶ over the words "Signal 18 Hz low".](../img/manual/rtty-tuning-scope.webp)
 
-*The tuning scope in its earlier place in the Decoded Text pane, drawn from a
-test pattern rather than off the air, in a development build after Nexus 1.19.0.
-It now stands beside the waterfall, with ◀ ▶ and the words to the right of the
-square.*
+*The tuning scope in Nexus 1.26.1, drawn from a test pattern rather than off the
+air. It stands at the right end of the waterfall's strip, with ◀ ▶ and the words
+to the right of the square.*
 
 The scope is a ⊞ Panels entry, **Tuning**, shown by default; hide it there or
 with its own ✕, and the waterfall takes the full width. It shares the
@@ -377,7 +376,7 @@ extends.
 
 1. Turn on **Auto**. This builds the state machine and nothing else — no
    transmission happens on the toggle.
-2. To run: click **CQ · Auto call**. To pounce: when a `CQ … DE <CALL>` appears in
+2. To run: click **Run CQ**. To pounce: when a `CQ … DE <CALL>` appears in
    the transcript the **Answer** button lights up with that callsign; click it.
    Those two clicks are the only doors in, which is what keeps a contact
    operator-initiated (ARRL Field Day rule 6.4). Answer offers the newest CQ still
@@ -386,11 +385,12 @@ extends.
    explaining itself on hover: "No CQ heard yet — Answer lights up when the
    decoder surfaces one." Nexus only looks for CQs at all while Auto is on.
 
-   ![The RTTY auto-sequencer row with Auto on: a CQ · Auto call button and an Answer button carrying the callsign W1AW, above the ordinary macro row.](../img/manual/rtty-auto-sequencer.webp)
+   ![The sequencer's part of the RTTY transmit strip with Auto on: Auto on, Run CQ, an Answer button carrying a callsign, the state reading Idle, and Esc Abort.](../img/manual/rtty-auto-sequencer.webp)
 
-   *The sequencer's two doors in, in Nexus 1.10.3. **Answer** carries the newest
-   CQ still in the transcript and stays dead until there is one, so nothing here
-   starts a contact except a click.*
+   *The sequencer in the transmit strip, in Nexus 1.26.1: **Run CQ** and
+   **Answer** are its two doors in. **Answer** carries the newest CQ still in the
+   transcript (K1ABC here, shortened to fit the button) and stays dead until
+   there is one, so nothing here starts a contact except a click.*
 3. The row then shows the live state — Calling CQ, Answering, Exchange sent,
    Confirmed, Done — plus the station being worked and their exchange as you copy
    it. Callsigns are matched with one character of fuzz, forgiven only where the
@@ -410,7 +410,7 @@ cycles inside a QSO end it.
 
 | State | It advances when… | 30 s of silence does | Ends at |
 |---|---|---|---|
-| **Idle** | you click **CQ · Auto call** or **Answer** — nothing else | nothing; decoded text only accumulates | — |
+| **Idle** | you click **Run CQ** or **Answer** — nothing else | nothing; decoded text only accumulates | — |
 | **Calling CQ** | a station answers you → your exchange goes out | sends the CQ again, **indefinitely** | never on its own |
 | **Answering** (S&P) | the runner comes back to *you* with their exchange | calls them again while they have not come back to you, otherwise asks AGN; the third cycle aborts to **idle** | idle |
 | **Exchange sent** | running: their exchange arrives · S&P: their TU/QSL arrives → logged | asks AGN; the third cycle aborts — running falls back to **Calling CQ**, S&P to **idle** | Calling CQ, or idle |

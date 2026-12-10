@@ -115,12 +115,12 @@ function aprsFixture() {
 }
 /** The Contest screen at Field Day, this laptop a position in a club event hosted elsewhere. */
 function fieldDayFixture() {
-  const log = [['K1ABC', '2A', 'CT', '20m', 'CW'], ['W5XYZ', '3A', 'STX', '40m', 'CW'], ['VE3ABC', '1D', 'ON', '20m', 'CW'], ['N7XYZ', '5A', 'AZ', '40m', 'CW']]
+  const log = [['K1ABC', '2A', 'CT', '20m', 'CW'], ['W5XYZ', '3A', 'STX', '40m', 'CW'], ['VE3ABC', '1D', 'ONE', '20m', 'CW'], ['N7XYZ', '5A', 'AZ', '40m', 'CW']]
     .map(([call, cls, section, band, mode], i) => ({ call, class: cls, section, band, mode, submode: '', whenUnix: CLOCK_UNIX - 600 + i * 120 }))
   return {
-    running: true, state: 'Idle', dxcall: null, myClass: '4A', mySection: 'CO', qsoCount: log.length, sections: 4, workedSections: ['CT', 'STX', 'ON', 'AZ'],
+    running: true, state: 'Idle', dxcall: null, myClass: '4A', mySection: 'CO', qsoCount: log.length, sections: 4, workedSections: ['CT', 'STX', 'ONE', 'AZ'],
     points: 8, event: 'arrlfd', poweredPoints: 16, bonusPoints: 0, totalScore: 16, eventStartUnix: CLOCK_UNIX - 7200, eventEndUnix: CLOCK_UNIX + 90000,
-    rulesYear: 2026, rulesGenerated: '2026-05-01T00:00:00Z', assistanceOn: [], log,
+    rulesYear: 2026, rulesGenerated: '2026-05-01T00:00:00Z', assistanceOn: [], log, composing: [{ key: 'CLASS', raw: '4A' }, { key: 'SECTION', raw: 'CO' }], composingText: '4A CO',
     club: { syncState: 'synced', queued: 0, offlineSinceUnix: 0, hosting: false, event: 'arrlfd', hostCall: 'W0XYZ', score: 1806, qsos: 431, sections: 51,
       skewSecs: 0, dupes: [], board: [
         { posid: 'p1', posName: 'CW tent', band: '40m', mode: 'CW', operator: 'K0ABC', qsos: 148, rate: 41, lastSeenSecs: 4 },
@@ -130,9 +130,16 @@ function fieldDayFixture() {
       ] },
   }
 }
+/** The station's own Field Day entry in Settings: the event, its class and its section. */
+const FD_ENTRY = { fdEvent: 'arrlfd', fdClass: '4A', fdSection: 'CO', fdPowerMult: 2, fdEventName: 'W0XYZ Field Day' }
+/** The same Field Day worked alone (no club): a longer run, so the score line has every term. */
+function fieldDaySoloFixture() {
+  return { ...fieldDayFixture(), club: null, qsoCount: 431, sections: 9, workedSections: ['CT', 'STX', 'ONE', 'AZ', 'CO', 'IL', 'WI', 'MO', 'VA'],
+    points: 903, poweredPoints: 1806, bonusPoints: 400, totalScore: 2206 }
+}
 /** The club's newest merged contacts, newest first, each with the position that logged it. */
 function clubLogFixture() {
-  const rows = [['N7XYZ', '5A', 'AZ', '40m', 'CW', 'p1', 'CW tent'], ['K2XYZ', '3A', 'NNY', '20m', 'PH', 'p2', 'Phone tent'], ['VE3ABC', '1D', 'ON', '20m', 'DIG', 'p3', 'Digital tent'],
+  const rows = [['N7XYZ', '5A', 'AZ', '40m', 'CW', 'p1', 'CW tent'], ['K2XYZ', '3A', 'NNY', '20m', 'PH', 'p2', 'Phone tent'], ['VE3ABC', '1D', 'ONE', '20m', 'DIG', 'p3', 'Digital tent'],
     ['W5XYZ', '3A', 'STX', '40m', 'CW', 'p1', 'CW tent'], ['K1ABC', '2A', 'CT', '15m', 'PH', 'p4', 'GOTA']]
     .map(([call, cls, section, band, mode, posid, posName], i) => ({ call, class: cls, section, band, mode, submode: '', whenUnix: CLOCK_UNIX - 30 - i * 70, posid, seq: 400 - i, posName }))
   return { total: 431, rows }
@@ -200,6 +207,9 @@ const SSTV_ART = `(kind, call, w = 320, h = 256) => {
     x.fillStyle = '#000'; x.fillRect(w * 0.02, y, tw + f * 0.6, f * 1.4); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(call, w * 0.02 + f * 0.3, y + f * 0.7) }
   return c.toDataURL('image/png')
 }`
+/** What the RTTY and PSK decoders have printed: one station calling CQ, placeholder callsigns. */
+const RTTY_TEXT = 'CQ CQ CQ DE K1ABC K1ABC K1ABC K\nCQ CQ CQ DE K1ABC K1ABC K1ABC K\n'
+const PSK_TEXT = 'CQ CQ CQ de K1ABC K1ABC K1ABC\nCQ CQ CQ de K1ABC K1ABC K1ABC pse k\n'
 /** Radio and timing fields a live station has, so nothing reads NaN. */
 const RADIO_EXTRA = { nextSlotMs: 9000, timeSyncOk: true, clockOffsetMs: 0, rxLevel: 0.35, tuning: false, txWatchdog: false, decodeDepth: 3, qsoRecording: false, txEven: false, txCycleAuto: true, holdTxFreq: false, rigMode: 'USB', rigConfirmed: true, dtSec: 0.1 }
 /** The stub's answers: a period of decodes every 15 s (four in all), a waterfall with the fixture stations' tones, a
@@ -227,12 +237,27 @@ export async function getSpectrumRow(): Promise<any> {
   return { row, loHz: 0, hiHz: 4000, source: 'audio' }
 }
 export async function getSettings(): Promise<any> { return localStorage.getItem('manual-shots.fresh') === '1' ? { ...settingsFixture, setupWizardSeen: false }
-  : MS('station') ? { ...settingsFixture, mycall: ${JSON.stringify(STATION.call)}, mygrid: ${JSON.stringify(STATION.grid)}, fdActive: MS('fd'), fdOperator: ${JSON.stringify(STATION.call)} } : settingsFixture }
+  : MS('station') ? { ...settingsFixture, mycall: ${JSON.stringify(STATION.call)}, mygrid: ${JSON.stringify(STATION.grid)}, fdActive: MS('fd'), fdOperator: ${JSON.stringify(STATION.call)},
+    ...(MS('fd') || MS('fdset') ? ${JSON.stringify(FD_ENTRY)} : {}) } : settingsFixture }
 export async function getAprsStations(): Promise<any> { return { ttlMin: 60, fadeAfterMin: 20, stations: ${JSON.stringify(aprs.stations)} } }
 export async function getAprsHeard(): Promise<any> { return ${JSON.stringify(aprs.heard)} }
-if (MS('fd')) snapshot.fieldDay = ${JSON.stringify(fieldDayFixture())}
+if (MS('fd')) snapshot.fieldDay = MS('fdsolo') ? ${JSON.stringify(fieldDaySoloFixture())} : ${JSON.stringify(fieldDayFixture())}
 export async function fdClubLogNewest(): Promise<any> { return MS('fd') ? ${JSON.stringify(clubLogFixture())} : null }
 export async function getNeedAlerts(): Promise<any> { return MS('needed') ? ${JSON.stringify(neededFixture())} : [] }
+// RTTY and PSK with a station printing: a CQ in the transcript (the sequencer's Answer offers its call), the AFC
+// settled a few hertz off, and the tuning scope's crossed ellipses.
+const RTTY_TEXT = ${JSON.stringify(RTTY_TEXT)}
+export async function getRttyState(): Promise<any> { return MS('rtty') ? { ...rtty, text: RTTY_TEXT, charConf: Array.from(RTTY_TEXT, () => 100), afcHz: 4, afcLocked: true, auto: true, heardCq: 'K1ABC' } : rtty }
+let scopeSeq = 0
+export async function getRttyScope(): Promise<any> {
+  if (!MS('rtty')) return { live: false, seq: 0, peak: 0, xy: [], offsetHz: null }
+  const xy: number[] = []
+  for (let i = 0; i < 96; i++) { const a = (i / 96) * 2 * Math.PI, mark = i % 2 === 0
+    const x = mark ? 127 * Math.cos(a) : 14 * Math.cos(a), y = mark ? 12 * Math.sin(a) : 120 * Math.sin(a); xy.push(Math.round(x), Math.round(y)) }
+  return { live: true, seq: ++scopeSeq, peak: 0.4, xy, offsetHz: -18 }
+}
+const PSK_TEXT = ${JSON.stringify(PSK_TEXT)}
+export async function getPskState(): Promise<any> { return MS('psk') ? { ...psk, text: PSK_TEXT, charConf: Array.from(PSK_TEXT, () => 100), afcHz: -5, signal: true } : psk }
 // Parked on the 20 m SSTV calling channel, where every gallery card was received.
 if (MS('sstv')) snapshot.radio.dialMhz = 14.23
 export async function getLicensedBandPlan(mode: string): Promise<any> { return MS('sstv') && mode === 'sstv' ? ${JSON.stringify(SSTV_PLAN)} : [] }
@@ -270,6 +295,12 @@ const boxOf = (p, sel) => p.evaluate(`(() => { const e = document.querySelector(
 /** The smallest ancestor of the element whose own text starts with `text` that is at least minW x minH. */
 const paneOf = (p, text, minW, minH) => p.evaluate(`(() => { const want = ${JSON.stringify(text)}.toLowerCase(); let e = [...document.querySelectorAll('h1,h2,h3,h4,span,div,button,strong')].find((x) => x.children.length < 3 && x.textContent.trim().toLowerCase().startsWith(want) && x.getBoundingClientRect().width > 0); while (e) { const r = e.getBoundingClientRect(); if (r.width >= ${minW} && r.height >= ${minH}) return { x: r.left, y: r.top, width: r.width, height: r.height }; e = e.parentElement } return null })()`)
 const pad = (r, n = 6) => r && { x: Math.max(0, r.x - n), y: Math.max(0, r.y - n), width: Math.min(SIZE.w - Math.max(0, r.x - n), r.width + 2 * n), height: Math.min(SIZE.h - Math.max(0, r.y - n), r.height + 2 * n) }
+/** The pane whose title is `title`, from its top edge down `height` px (or the whole pane). */
+const paneTop = (p, title, height) => p.evaluate(`(() => { const f = [...document.querySelectorAll('.pane-frame')].find((e) => e.getBoundingClientRect().width > 0 && e.querySelector('.pane-title')?.textContent.trim().toLowerCase() === ${JSON.stringify(title.toLowerCase())}); if (!f) return null
+  const r = f.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: Math.min(r.height, ${height ?? 9999}) } })()`)
+/** The box round the first drawn element matching each of `sels` (a kept-alive screen's hidden twin has no box). */
+const span = (p, ...sels) => p.evaluate(`(() => { const rs = ${JSON.stringify(sels)}.map((s) => [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect()).find((r) => r.width > 0)); if (rs.some((r) => !r)) return null
+  const x = Math.min(...rs.map((r) => r.left)), y = Math.min(...rs.map((r) => r.top)); return { x, y, width: Math.max(...rs.map((r) => r.right)) - x, height: Math.max(...rs.map((r) => r.bottom)) - y } })()`)
 const dialogText = (p) => p.evaluate(`document.querySelector('.ui-dialog')?.innerText ?? ''`)
 
 // ── the pages: each opens its own window(s) and writes its crops through `crop` ──
@@ -370,6 +401,61 @@ const PAGES = {
       await p.close()
     },
   },
+  'contest-score': {
+    about: 'the Contest screen at Field Day, worked alone: the header, the score line and the sections board',
+    files: ['fieldday-scoreboard'],
+    async run({ open, crop }) {
+      const p = await open('fieldDay', { 'manual-shots.station': '1', 'manual-shots.fd': '1', 'manual-shots.fdsolo': '1' })
+      await drawn(p); await sleep(6000)
+      await click(p, 'Got it'); await sleep(800)
+      // From the Field Day line (class, section, Running / S&P) to the foot of the sections board.
+      await crop(p, 'fieldday-scoreboard', await p.evaluate(`(() => { const b = [...document.querySelectorAll('[aria-label]')].find((e) => e.getAttribute('aria-label') === 'Worked sections board'); const h = document.querySelector('.fd-role-toggle'); if (!b || !h) return null
+        b.scrollIntoView({ block: 'end' }); const a = h.getBoundingClientRect(), r = b.getBoundingClientRect(); return { x: r.left - 8, y: a.top - 12, width: r.width + 16, height: r.bottom - a.top + 20 } })()`))
+      await p.close()
+    },
+  },
+  'settings-contesting': {
+    about: 'Settings, the Contesting tab: Field Day\'s own fields, and Field Day Club Sync down to Find club events',
+    files: ['settings-field-day', 'settings-club-sync'],
+    async run({ open, crop }) {
+      const p = await open('settings', { 'manual-shots.station': '1', 'manual-shots.fdset': '1' })
+      await drawn(p); await sleep(3000)
+      await click(p, 'Contesting', '.settings-tabs [role=tab]'); await sleep(2500)
+      const section = async (id) => { await p.evaluate(`document.querySelector('#${id}')?.scrollIntoView({ block: 'center' }); 1`); await sleep(1200); return boxOf(p, '#' + id) }
+      await crop(p, 'settings-field-day', pad(await section('settings-field-day')))
+      // The club section's hosting and joining half; the spectator scoreboard under it has a picture of its own.
+      const club = await section('settings-field-day-club')
+      const find = await p.evaluate(`(() => { const b = [...document.querySelectorAll('#settings-field-day-club button')].find((e) => e.textContent.trim() === 'Find club events')?.getBoundingClientRect(); return b ? b.bottom : null })()`)
+      await crop(p, 'settings-club-sync', club && find && { x: club.x - 6, y: club.y - 6, width: club.width + 12, height: find - club.y + 9 })
+      await p.close()
+    },
+  },
+  rtty: {
+    about: 'RTTY with a station printing and Auto on: the Decoded Text pane head, the tuning scope, and the sequencer in the transmit strip',
+    files: ['rtty-decoder-armed', 'rtty-tuning-scope', 'rtty-auto-sequencer'],
+    async run({ open, crop }) {
+      const p = await open('rtty', { 'manual-shots.station': '1', 'manual-shots.rtty': '1' })
+      await drawn(p); await sleep(7000)
+      await crop(p, 'rtty-decoder-armed', await paneTop(p, 'Decoded Text', 108))
+      await crop(p, 'rtty-tuning-scope', pad(await span(p, '.rtty-tuning-cell'), 4))
+      // Auto, Run CQ and Answer, the state beside them, and the sequencer's Esc Abort.
+      await crop(p, 'rtty-auto-sequencer', pad(await span(p, '.rtty-seq-arm', '.rtty-auto-stop'), 8))
+      await p.close()
+    },
+  },
+  psk: {
+    about: 'PSK with a station printing: the Decoded Text pane head, and the dock\'s macros and compose line',
+    files: ['psk-decoder', 'psk-tx-dock'],
+    async run({ open, crop }) {
+      const p = await open('psk', { 'manual-shots.station': '1', 'manual-shots.psk': '1' })
+      await drawn(p); await sleep(7000)
+      await crop(p, 'psk-decoder', await paneTop(p, 'Decoded Text', 112))
+      // The dock from its first macro to the Esc Stop key (the log line stands to the right of it).
+      const dock = await span(p, '.cockpit-txdock'), keep = await span(p, '.cockpit-txdock-keep')
+      await crop(p, 'psk-tx-dock', dock && keep && { x: dock.x, y: dock.y, width: keep.x + keep.width - dock.x + 8, height: dock.height })
+      await p.close()
+    },
+  },
   memories: {
     about: 'Memories: a net open in the editor',
     files: ['memories-net-editor'],
@@ -456,7 +542,7 @@ const PAGES = {
 
 const { values: args } = parseArgs({ options: { list: { type: 'boolean' }, page: { type: 'string' }, out: { type: 'string' } } })
 if (args.list) {
-  for (const [name, page] of Object.entries(PAGES)) console.log(`${name.padEnd(12)} ${page.about}\n${' '.repeat(13)}${page.files.map((f) => f + '.png').join(' ')}`)
+  for (const [name, page] of Object.entries(PAGES)) console.log(`${name.padEnd(19)} ${page.about}\n${' '.repeat(20)}${page.files.map((f) => f + '.png').join(' ')}`)
   process.exit(0)
 }
 const chosen = args.page ? args.page.split(',').map((s) => s.trim()) : Object.keys(PAGES)
