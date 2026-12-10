@@ -149,7 +149,7 @@ values: no elements were propagated and no radio was tuned.*
 Tune *outside* the passband and that stops — you've left the transponder as far
 as Nexus can tell, which is the right call, because the alternative is dragging
 somebody's uplink to a passband edge because they QSY'd to 20 m. **Lock on**,
-on the **Dial** line under the bird's name, puts you back: it re-runs the
+on the **Dial** line in the arm bar at the top of the pass box, puts you back: it re-runs the
 transponder pick you already made, so the radio, the band and the mode all come
 with it, and you land in the middle of the passband again.
 
@@ -168,17 +168,19 @@ pass.*
 
 ### Log the contact without leaving the pass
 
-The log strip sits in the pass column under the sky dome and the pass timeline —
-the same log strip the Phone and CW cockpits use, with the same callbook lookup,
+Where the log strip sits depends on the window: on a laptop-wide window it is in
+the pass column under the pass box; from about 1800 px wide it stands in the
+right-hand column with the rotator and the Birds catalog; on a narrow window it
+is a box of its own under the schedule. It is the same log strip the Phone and CW cockpits use, with the same callbook lookup,
 the same recall card and the same prior-contact history. It is there whether or
 not a pass is armed, and it stays there after the bird sets, so you can catch up
 on a contact once your hands are free.
 
-![The Log this QSO strip: Call with Lookup and Card, Sent and Rcvd reports, Grid, Name, Clear, QTH, State, Country, Comment and Notes, a "Log a contact from another radio" disclosure, the line "Logs to the shared logbook as SSB · 70cm · 435.856 MHz", the Log button, and a note under the panel that is cut short at this width.](../img/manual/satellites-log-qso.webp)
+![The Log this QSO strip: Call with Lookup and Card, Sent and Rcvd reports, Grid, Name, Clear, QTH, State, Country, Comment and Notes, a "Log a contact from another radio" disclosure, the line "Logs to the shared logbook as SSB · 70cm · 435.856 MHz", the Log button, and a one-line note under the panel.](../img/manual/satellites-log-qso.webp)
 
 *The log strip in Nexus 1.26.1 during a simulated FO-29 pass. It takes the ordinary QSO fields
 and logs at the dial named above the **Log** button (`SSB · 70cm · 435.856 MHz`). The note under
-the panel is cut short at this width; in full it says when Nexus tags the contact as a satellite
+the panel is one line by design, at every window size; hover it for the full text, which says when Nexus tags the contact as a satellite
 QSO, which the rest of this section covers. No ADIF
 was exported and inspected for this capture.*
 
@@ -258,16 +260,15 @@ known fact rather than deriving one. A bird whose name LoTW does not list is sti
 logged untagged — a `SAT_NAME` LoTW does not recognise gets the whole record
 rejected at signing.
 
-⚠️ **The note printed under the log strip in 1.10.3 is out of date.** It still
-reads "Nexus does not write the ADIF PROP_MODE and SAT_NAME fields yet" and
-tells you to add both by hand. That was true before 2026-08-10 and is not true
-now — the stamp above is what the app actually does, and hand-adding the pair
-to a record that already carries it is not needed. Check the Awards screen's
-**Sat VUCC** card, which carries the current wording:
+The note under the log strip says the same. (In 1.10.3 and earlier it said Nexus
+did not write these fields yet; that changed on 2026-08-10, and hand-adding the
+pair to a record that already carries it is not needed.) The Awards screen's
+**Sat VUCC** card notes the tagging too:
 
 ![The Sat VUCC award card: 0 of 100, with the notes "100 more to confirm · 1 grids worked · Sat DXCC 0 confirmed" and "Pass contacts are tagged automatically when logged on the bird's downlink (ISS excepted — no LoTW designator to derive)".](../img/manual/awards-sat-vucc.webp)
 
-*The Sat VUCC card on the Awards screen in Nexus 1.26.*
+*The Sat VUCC card on the Awards screen in Nexus 1.26. Its "ISS excepted" clause is older than
+the `ARISS` tag described above: ISS contacts are tagged.*
 
 #### Where a pass contact ends up
 
