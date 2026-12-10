@@ -66,7 +66,8 @@
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the caps put in the flow of their widgets must move Stop TX (a);
 //   · a cap let out of its widget's box, over the window, must cover Stop TX (b);
-//   · the panes held at their content height must spill out of a squeezed box (s).
+//   · the panes held at their content height must spill out of a squeezed box (s), on every row it runs on: where
+//     nothing is squeezed (a big window) the control holds every box to 24 px itself.
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -428,8 +429,10 @@ let liveRows = 0
 let liveDrops = 0
 let liveResizes = 0
 let holeRows = 0
-/** Whether the spill check's control was caught on some row (a pane held at its content height spilt). */
-let spillControl = false
+/** The spill check (s): rows it ran on, rows its control was caught on, and of those the rows VFO B itself squeezed. */
+let spillRows = 0
+let spillCaught = 0
+let spillSqueezed = 0
 let carried = 0
 let parkedRows = 0
 let enterAsks = 0
@@ -672,12 +675,25 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
             // scrolling in its body, never spilling past the foot of the box (what a cap, a handle and the cell measure).
             const spilt = await p.evaluate('window.__be.spills()')
             if (spilt.length) red(`${at}: with VFO B back, a panel is drawn taller than its own box: ${spilt.join(', ')}`)
-            // ITS CONTROL: every pane held at its content height must spill where the stack squeezes one.
-            await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'be-spill-ctl'; s.textContent = '.board-widget > .pane-frame { flex: 0 0 auto !important }'; document.head.appendChild(s); return 1 })()`)
+            // ITS CONTROL, on every row the check runs on: every pane held at its content height must spill where the
+            // stack squeezes one. Where nothing is squeezed (a big window: every box already holds its content) that
+            // cannot spill, so the control plants the squeeze itself — every box held to 24 px — and the held panes must
+            // spill out of that. A row where neither spills has a check that cannot fail, and the run says so and is red.
+            const plant = (css) => p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'be-spill-ctl'; s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+            const unplant = () => p.evaluate(`(document.getElementById('be-spill-ctl')?.remove(), 1)`)
+            const held = '.board-widget > .pane-frame { flex: 0 0 auto !important }'
+            spillRows++
+            await plant(held)
             await sleep(150)
-            if ((await p.evaluate('window.__be.spills()')).length) spillControl = true
-            else console.log(`${at}: note: no pane spilt with the panes held at their content height (nothing squeezed here)`)
-            await p.evaluate(`(document.getElementById('be-spill-ctl')?.remove(), 1)`)
+            if ((await p.evaluate('window.__be.spills()')).length) { spillCaught++; spillSqueezed++ }
+            else {
+              await unplant()
+              await plant(held + ' .board-head .board-widget, .board-canvas .board-widget { min-height: 0 !important; max-height: 24px !important }')
+              await sleep(150)
+              if ((await p.evaluate('window.__be.spills()')).length) { spillCaught++; console.log(`${at}: note: nothing is squeezed here, so the spill control planted the squeeze (every box held to 24 px) and caught it`) }
+              else console.log(`${at}: CONTROL FAILED: panes held at their content height spilt neither where VFO B squeezes them nor out of boxes held to 24 px`)
+            }
+            await unplant()
             await sleep(150)
             if ((await p.evaluate(`window.__be.focusCap('vfoB')`)) === 'vfoB') {
               await sleep(150)
@@ -1218,10 +1234,11 @@ console.log(`\n${rows} rows (${VIEWS.length} screens × ${RUN_SIZES.length} size
 if (never) { console.log(`boardedit: ${never} screens never drew`); process.exit(2) }
 if (gearRows < rows) console.log(`note: the ⚙ menu was opened on ${gearRows} of ${rows} rows`)
 if (rows > 0 && gearRows === 0) { reds.push('the case is vacuous: no ⚙ menu was opened on any screen'); console.log('RED ' + reds.at(-1)) }
-if (holeRows > 0 && !spillControl) console.log('CONTROL FAILED: panes held at their content height spilt nowhere: the spill check cannot fail')
+if (spillRows) console.log(`spill check (s): its control caught on ${spillCaught} of ${spillRows} rows (VFO B squeezed a panel on ${spillSqueezed}; the squeeze was planted on ${spillCaught - spillSqueezed})`)
+if (spillCaught < spillRows) console.log(`CONTROL FAILED: on ${spillRows - spillCaught} of ${spillRows} rows panes held at their content height spilt nowhere: the spill check cannot fail there`)
 if (!talkKeyControl) console.log('CONTROL FAILED: the talk-key comparison either counts a background read or misses a call the key made')
 if (moveControl !== true) console.log('CONTROL FAILED: caps in the flow of their widgets did not move Stop TX: the no-move check cannot fail')
 if (coverControl !== true) console.log('CONTROL FAILED: a cap let out over the window did not cover Stop TX: the topmost check cannot fail')
-if (reds.length || moveControl !== true || coverControl !== true || !talkKeyControl || (holeRows > 0 && !spillControl)) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
+if (reds.length || moveControl !== true || coverControl !== true || !talkKeyControl || spillCaught < spillRows) { console.log(`boardedit: RED — ${reds.length} reds`); process.exit(1) }
 console.log('boardedit: PASS — entering and leaving edit mode moves no box of the strip, the dock or the row; Stop TX whole and topmost in edit mode, off the air and on it; every cap inside its widget; Done always reachable; Esc on a cap asks for what it asks for outside edit mode, and Phone’s talk key too; the palette inside the canvas, adding from it and closing it with Esc (which still halts); every divider dragged to both limits; a panel carried across the strip and the dock; no keyboard edit in the canvas moves the strip or the dock; nothing offered or applied on the air')
 process.exit(0)
