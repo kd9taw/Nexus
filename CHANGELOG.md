@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Your state goes on your contacts only as a state or province code.** Settings ▸ Station ▸ State is a free-text box, and what was typed there went into every contact you logged, so a station that typed "OKL" sent "OKL" to QRZ and every other log, and the stations it worked could not count Oklahoma for Worked All States. In the US and Canada a contact now carries your state only when the box holds a two-letter state or province code (typed "ok" logs "OK"); anything else there logs no state rather than a wrong one, and the hint under the box says so. Anywhere else your region goes on as typed, as before. The CW {MYSTATE} macro still sends what you typed. Contacts already logged are not changed. (#651)
+- **Your county goes on your contacts only behind a state code.** A station profile's county is logged with its state in front ("OK,Tulsa"), and that state was taken from the State box as typed, so a profile with "OKL" logged "OKL,Tulsa". In the US and Canada the county now takes the same two-letter code your state does (typed "ok" logs "OK,Tulsa"), and with a State that is no such code the contact carries no county rather than a wrong one. Anywhere else the county is logged as before. (#651)
 
 ## [1.26.1] — 2026-12-09
 

@@ -20282,12 +20282,18 @@ impl Engine {
     /// state or province code, anyone else's as typed. The CW `{MYSTATE}` macro keys what was typed
     /// and does not read this.
     pub(super) fn my_state_now(&self, rec: &QsoRecord) -> Option<String> {
+        let entity = self.station_entity_now(rec);
+        tempo_core::contest::adif::own_state(entity.as_deref(), &self.settings.op_state)
+    }
+
+    /// The country file's name for the DXCC entity of the call `rec` was made under (its
+    /// `STATION_CALLSIGN`, else the station's call); `None` where it cannot be placed.
+    pub(super) fn station_entity_now(&self, rec: &QsoRecord) -> Option<String> {
         let call = rec
             .station_callsign
             .as_deref()
             .unwrap_or(&self.settings.mycall);
-        let entity = self.station.dxcc_resolve.as_ref().and_then(|r| r(call));
-        tempo_core::contest::adif::own_state(entity.as_deref(), &self.settings.op_state)
+        self.station.dxcc_resolve.as_ref().and_then(|r| r(call))
     }
 
     /// `from_hold`: the contact was kept by the confirm-before-log hold, which stamped its
