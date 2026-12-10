@@ -100,7 +100,7 @@ reachable by clicking, which is why PSK operators park on a watering hole and st
 
 ![The PSK Decoded Text pane holding a two-way QSO in plain text, its head showing RX armed, a green carrier pill reading −4 Hz, Re-acquire and Clear. Part of one line prints faint.](../img/manual/psk-decode-netted.webp)
 
-*Netted and printing, in Nexus 1.26.0-beta.7, with made-up calls. The dot on the carrier pill is the quality
+*Netted and printing, in Nexus 1.26.1, with made-up calls. The dot on the carrier pill is the quality
 squelch — lit means the demodulator has a signal right now — and the number
 beside it is how far the AFC has walked from where you clicked.*
 
@@ -150,9 +150,9 @@ hard per-over ceiling bounds it no matter how long you keep typing.
 **Esc stops it, from anywhere in this cockpit**, as does **Esc / Stop** in the dock and
 **Stop TX** in the header.
 
-![The PSK compose line holding a half-finished sentence to W1AW, with Send, the TX button reading On air in red, and Esc Stop beside it.](../img/manual/psk-continuous-typing.webp)
+![The PSK compose line holding a half-finished sentence to K1ABC, with Send, the TX button reading On air in red, and Esc Stop beside it.](../img/manual/psk-continuous-typing.webp)
 
-*Continuous running in Nexus 1.26.0-beta.7, with made-up calls. Every keystroke goes out as you make it, so
+*Continuous running in Nexus 1.26.1, with made-up calls. Every keystroke goes out as you make it, so
 the field is append-only — backspace, paste and a drop are all refused, because
 there is nothing to un-send.*
 
