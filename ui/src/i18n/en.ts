@@ -1208,7 +1208,7 @@ export const EN = {
   // verbatim, never translated.
   'crash.title': '{{label}} hit an error',
   'crash.hint':
-    'The rest of Nexus is still running — the radio was not touched. Pick another section from the rail, or copy the details below into a bug report.',
+    'The rest of Nexus is still running — the radio was not touched. Pick another section at the top of the main window, or copy the details below into a bug report.',
   'crash.reload': 'Reload window',
   'crash.panelWindow': 'The {{panel}} window',
   'externalLink.failed': 'Could not open the link: {{detail}}',
@@ -2001,7 +2001,10 @@ export const EN = {
   'logbook.filters.sent': "Sent",
   'logbook.filters.notSent': "Not sent",
   'logbook.sort.shiftHint': "Shift-click to add this column as the next sort key",
-  'logbook.filter.needsConfirmation.label': 'needs confirmation',
+  'logbook.filter.unconfirmedOnly.label': 'Unconfirmed only',
+  'logbook.filter.unconfirmedOnly.left': '{{call}} is confirmed, so it left the unconfirmed list',
+  'logbook.filter.unconfirmedOnly.showAll': 'Show all',
+  'logbook.filter.unconfirmedOnly.hidden': '{{call}} is hidden by the search or Filters',
   'logbook.filter.needsConfirmation.title':
     "Show only contacts without an award-eligible (LoTW/paper) confirmation. Rows you've already sent a QSL request for stay here — a request is not a confirmation.",
   'logbook.column.call': 'Call',
@@ -2178,7 +2181,7 @@ export const EN = {
   // The keyboard grid's keys (v2 §6), read to a screen reader as the grid's description: four
   // WHOLE sentences, never one glued. Key names are tokens, as `memories.add.hint` has them.
   'logbook.keys.move': '↑ and ↓ move between contacts, PgUp and PgDn a page at a time, Home and End to the first and the last.',
-  'logbook.keys.edit': 'Enter edits the contact.',
+  'logbook.keys.edit': 'Enter opens the contact card.',
   'logbook.keys.delete': 'Delete asks whether to delete the contact.',
   'logbook.keys.close': 'Esc closes the edit form or the question.',
 
@@ -3976,6 +3979,9 @@ export const EN = {
   'map.full.enter.title': 'Fill the window with the map — hide the panels',
   'map.full.exit.label': 'Exit full screen',
   'map.full.exit.title': 'Bring the panels back (Esc)',
+  'map.full.screen.enter.title': 'Fill the screen with the map',
+  'map.full.screen.exit.title': 'Leave full screen (Esc)',
+  'map.full.screen.failed': 'Could not take the map window to full screen',
 
   // `SP` / `LP` are the ham abbreviations for the two great-circle paths and stay in the
   // component as named constants, exactly as the Q-codes on the logbook row do.
@@ -5174,6 +5180,28 @@ export const EN = {
   'settings.pounce.threshold.atnoZoneOrState': 'New entity, zone, US state, or IOTA group',
 
   'settings.alerts.legend': 'Alerts',
+  // ── Settings ▸ Spots & Alerts ▸ Alert sounds (#637) ──────────────────────────────────────
+  // {{sound}} is the sound's own label from Alerts or Accessibility, already translated.
+  'settings.sounds.legend': 'Alert sounds',
+  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. Whether an alert or a cue is on at all is set under Alerts above and under Appearance, Accessibility & eyes-free.',
+  // The line the section shows while every sound is held for the output (alerts.ts setSoundsOutputRefused).
+  // On Linux `linux` stands for every TX reason (no other output brings the sounds back there);
+  // `unknown` is no answer yet and names no platform.
+  'settings.sounds.off.txDevice': 'Alert sounds are off: this computer’s sound output is your radio’s transmit audio, so a beep would go out on the air. To hear them, make a different sound card this computer’s default output.',
+  'settings.sounds.off.txDefault': 'Alert sounds are off: a radio’s TX audio is set to the system default output, so a beep would go out on the air. Every radio counts, one you are not using included. To hear them, pick each such radio’s own sound card: in Settings ▸ Radio ▸ Audio ▸ Output Device (TX) for the radio in use, and with Edit in Settings ▸ Radio ▸ Radios for another; and keep a different one as this computer’s default output.',
+  'settings.sounds.off.txUnsure': 'Alert sounds are off: Nexus cannot tell this computer’s sound output apart from a radio’s transmit audio, so a beep might go out on the air.',
+  'settings.sounds.off.linux': 'Alert sounds are off: on Linux Nexus cannot tell the sound server’s default output apart from a radio’s sound card, so a beep might go out on the air, and choosing a different output does not change that. They stay off while any radio, one you are not using included, sends its transmit audio through this computer’s sound cards or has an Output Device (TX) set (Settings ▸ Radio ▸ Audio, and Settings ▸ Radio ▸ Radios for each other radio).',
+  'settings.sounds.off.unknown': 'Alert sounds are off until Nexus has checked that this computer’s sound output is not a radio’s transmit audio, so that no beep goes out on the air.',
+  'settings.sounds.volume.label': 'Volume',
+  'settings.sounds.volume.aria': 'Alert sound volume',
+  'settings.sounds.volume.hint': 'How loud every alert sound and cue plays. 100% is the level they always had; 0% silences them all.',
+  'settings.sounds.beep.label': '{{sound}}: beep',
+  'settings.sounds.tone.label': '{{sound}}: tone',
+  'settings.sounds.tone.standard': 'Standard',
+  'settings.sounds.tone.low': 'Lower',
+  'settings.sounds.tone.high': 'Higher',
+  'settings.sounds.tone.bright': 'Bright',
+  'settings.sounds.tone.buzzer': 'Buzzer',
   'settings.alerts.popups.label': 'Pop-up notifications',
   'settings.alerts.popups.hint':
     'The messages in the corner of the window (Pop-up corner, below, picks which). Turned off, confirmations such as Logged QSO and alerts such as a new DXCC, a station calling you, a band opening or space weather stop popping up. Sounds are not affected. Errors, notices about transmitting, the radio or the log, and any message with a button, such as Stop alarm, still pop up.',
@@ -9583,7 +9611,7 @@ export const EN = {
   'firstContact.step.cq': 'A line with CQ is a station calling anyone. A higher dB number is a stronger signal.',
   'firstContact.step.answer': 'Double-click that line to answer it. That turns TX on: Nexus starts calling the station right away, or on the next period, and sends each message of the contact for you.',
   'firstContact.step.answer.manual': 'Double-click that line to answer it. TX stays off, because {{setting}} is off in Settings: press {{txOff}} to turn TX on, then Nexus calls the station and sends each message of the contact for you.',
-  'firstContact.step.tx': 'TX starts off each time Nexus opens ({{txOff}}). {{stop}} ends a transmission at once; {{txOn}} turns TX off once the current period ends.',
+  'firstContact.step.tx': 'TX starts off each time Nexus opens: its button reads {{txOff}}. Press it to turn TX on, and it reads {{txOn}}; press it again and TX goes off once the current period ends. {{stop}} ends a transmission at once.',
   'firstContact.close': 'Got it',
   'settings.station.experience.label': 'Your experience',
   'settings.stationProfiles.title': 'My station profiles',
@@ -11849,7 +11877,7 @@ export const EN = {
     'What a screen reader speaks as decodes arrive. Silent without a reader running. "Needed" mirrors your alerts; "All" adds a spoken batch summary each cycle.',
   'settings.accessibility.txRxEarcon.label': 'TX / RX earcon',
   'settings.accessibility.txRxEarcon.hint':
-    'A rising tone when you key up, falling when you unkey — know your TX state by ear.',
+    'A falling tone when you unkey: know by ear that an over has ended. Nexus plays no sound while you transmit, so none can go out on the air.',
   'settings.accessibility.decodeTick.label': 'Decode-batch tick',
   'settings.accessibility.decodeTick.hint':
     "A soft tick each cycle new signals are decoded — the band's rhythm, eyes-free.",
@@ -17104,6 +17132,9 @@ export const EN = {
   'connect.heardNear.byMore': 'by {{rx}}, {{dist}} + {{more}} more',
   'connect.heardNear.age': '{{mins}} min',
   'connect.heardNear.note': 'Measured: each station is in the receiver of a skimmer or monitor within {{hf}} of your grid ({{vhf}} on 6 m and up). Your own decodes are not listed.',
+  // The credit line PSK Reporter's live feed asks for, under every box built from its reports and in
+  // Settings ▸ Licenses. PSK Reporter, mqtt.pskreporter.info and the two names are names: never translated.
+  'credit.pskReporter': 'Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE.',
   'map.muf.qth.head': 'MUF (3000 km) · at your QTH',
   'map.muf.qth.value': '{{mhz}} MHz',
   'map.muf.qth.edge': '{{band}} is the highest band open · {{open}} open',
@@ -17125,7 +17156,7 @@ export const EN = {
   'frame.moved.sats.to': 'Its own area in the top bar, after Hunt, once you have starred a satellite. Until then it stays under Hunt.',
   'frame.welcome.menu': 'Welcome',
   'frame.welcome.title': 'Welcome to the new Nexus',
-  'frame.welcome.intro': 'Everything 1.25 did is still here. Some of it moved. Nothing on this screen keys your radio.',
+  'frame.welcome.intro': 'Everything Nexus did before is still here. Some of it moved. Nothing on this screen keys your radio.',
   'frame.welcome.txOff': 'Transmit is off, as at every start.',
   'frame.welcome.changed.title': 'Changed on this computer',
   'frame.welcome.changed.dark': 'Nexus now opens in {{dark}} unless you chose a theme.',
@@ -17153,8 +17184,9 @@ export const EN = {
   // and in Settings ▸ App ▸ Open Spotting Network). The network's guide requires every one of these points.
   'osn.consent.heading': 'What taking part sends',
   'osn.consent.records': 'Each time you call a station at least twice, Nexus sends one record of how the call ended. It carries your callsign and says when you called, on which band and mode, from which four-character locator, which station, how strongly your radio heard it, how many times you transmitted, and whether it ended in a contact. While records are sent, Nexus also sends your station power and antenna as your Station settings describe them.',
-  'osn.consent.published': 'After each test of the score, the calls it was tested on are published without your callsign: a number in its place, the hour, band and mode, the score, the signal report, whether a contact was made, and the callsign of the station you called.',
-  'osn.consent.scores': 'About once a minute Nexus also sends your callsign, four-character locator, band and mode, and the callsigns your radio is decoding and how strongly each is heard, to ask for scores. The server keeps them with its copy of each reply for eight days.',
+  'osn.consent.published': 'After each test of the score, every call made between the start of the tested version and the test is published without your callsign: a number in its place (the same for all your calls in that test), the hour, band and mode, the score, the signal report, whether a contact was made, and the callsign of the station you called. Published calls cannot be taken back.',
+  'osn.consent.linkable': 'Someone who compares these calls with public reception reports, or the station you called, may be able to tell which number is you, and so see all your calls in that test. This is more likely while few operators take part.',
+  'osn.consent.scores': 'About once a minute Nexus also sends your callsign, four-character locator, band and mode, and the callsigns your radio is decoding and how strongly each is heard, to ask for scores. The server keeps them with its copy of each reply for eight days; after that, only the part for a station you called, for as long as that call’s record.',
   'osn.consent.address': 'The server sees your internet address, as any server does.',
   'osn.consent.notSent': 'Not sent: audio or your logbook. Nothing is sent during a contest.',
   'osn.consent.stop.step': 'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ App ▸ Open Spotting Network.',
@@ -17174,9 +17206,11 @@ export const EN = {
   'osn.settings.limit': 'Records are sent at most every five minutes. Nothing is asked or sent while a contest is running, or until Nexus has your callsign and a locator of at least four characters.',
   'osn.settings.status.label': 'Last activity',
   'osn.settings.status.none': 'Nothing asked or sent yet.',
+  'osn.settings.status.notAmateur': 'Nothing is sent: the Open Spotting Network takes only an amateur radio callsign, and it does not take {{call}}. Sending starts again once you change your callsign in Settings ▸ Station.',
   'osn.settings.sentCount': 'Records sent: {{sent}}',
   'osn.settings.outbox.label': 'Waiting to be sent',
   'osn.settings.outbox.hint': 'The file that will be sent, exactly as it is.',
+  'osn.settings.outbox.masked': 'A score you were not shown is hidden here as •••; the file sends it unchanged.',
   'osn.settings.outbox.empty': 'No records are waiting to be sent.',
   'osn.settings.delete': 'Delete unsent records',
   'osn.settings.delete.failed': 'The unsent records could not be deleted.',

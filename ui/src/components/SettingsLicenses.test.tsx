@@ -125,6 +125,20 @@ describe('the dialog', () => {
     expect(fetchSpy).toHaveBeenCalledWith('rust/THIRD-PARTY.txt')
   })
 
+  // PSK Reporter's live feed is free on condition of a visible credit; this dialog is the app's
+  // credits page, so the line stands at its top, read or not, whether the texts load or not.
+  it('credits the PSK Reporter feed at the top, whether the texts load or not', async () => {
+    const CREDIT = 'Data from PSK Reporter by Philip Gladstone. Live spots from mqtt.pskreporter.info by Tom Fanning M0LTE.'
+    fetchSpy.mockImplementation(async () => answer('<!doctype html><title>Nexus</title>', 'text/html'))
+    render(<SettingsLicenses />)
+    fireEvent.click(theButton()!)
+    const dialog = await screen.findByRole('dialog', { name: EN['settings.licenses.title'] })
+    const credit = [...dialog.querySelectorAll('p')].find((p) => p.textContent === CREDIT)
+    expect(credit, 'the credit line').toBeTruthy()
+    await waitFor(() => expect(dialog.textContent).toContain(EN['settings.licenses.unavailable']))
+    expect(dialog.textContent).toContain(CREDIT)
+  })
+
   it('says the build has no texts when the answer is a page, not the file', async () => {
     fetchSpy.mockImplementation(async () => answer('<!doctype html><title>Nexus</title>', 'text/html'))
     render(<SettingsLicenses />)

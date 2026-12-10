@@ -164,7 +164,7 @@ export const phone: Case<(typeof PHONE_PANEL_IDS)[number]> = {
     // render and this regex cannot match is a hole the sweep reports as a missing control.
     // Four states since #81: the two live ones, the licence lock, and TX-switched-off
     // (PhoneCockpit.txoff.test.tsx owns what each one SAYS; this only has to find it).
-    ['PTT', /push to talk|on air — release to stop|tx locked|tx off — click to enable/i],
+    ['PTT', /push to talk|on air — release to stop|on air — press again to stop|tx locked|tx off — click to enable/i],
     ['Stop TX', /^stop tx$/i],
     ['Tune', /^tune$|^tuning…$/i],
   ],

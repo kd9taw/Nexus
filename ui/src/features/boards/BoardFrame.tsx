@@ -91,6 +91,10 @@ export type BoardFrameProps =
        *  opening beside the frame only narrows it: nothing re-arranges, the head keeps its height and Stop TX its
        *  place. A real window resize still switches. Absent (FT): each is its own width's, as the header says. */
       windowTier?: boolean
+      /** THE BOARD DRAWN IS NOT THE BOARD SAVED (FT's popped-out waterfall, #604: drawn as its untick would leave the
+       *  board): the canvas takes no live gesture, as while a cell is closed up (BoardCanvas's header), because an
+       *  edge dragged there would size panels against a board the operator cannot see and write it to the saved one. */
+      drawnNotSaved?: boolean
     })
   | (CanvasProps & {
       frame: 'free'
@@ -99,6 +103,7 @@ export type BoardFrameProps =
       headDivider?: never
       onHeadFill?: never
       windowTier?: never
+      drawnNotSaved?: never
       /** Drawn inside another landmark (the side stage beside a cockpit): a plain box, since the page's
        *  `<main>` is the screen's. */
       nested?: boolean
@@ -192,7 +197,7 @@ export function BoardFrame(props: BoardFrameProps) {
     return { tier, width: win.width, widgets: new Set(ids), fold, settings: board.settings }
   }, [board, tier, win.width, fold])
   const region = { frame: props.frame, board: props.board, factory: props.factory, catalog: props.catalog, renderWidget: props.renderWidget, tabLabel: props.tabLabel, windowTier: props.windowTier === true }
-  const canvas = <BoardCanvas {...region} onTier={props.onCanvasTier} edit={edit} live={live} place={place} />
+  const canvas = <BoardCanvas {...region} onTier={props.onCanvasTier} edit={edit} live={props.drawnNotSaved ? null : live} place={place} />
   if (props.frame === 'free') {
     const attrs = { className: 'board-frame', 'data-frame': spec.id, 'data-frame-kind': spec.kind, 'data-frame-tier': tier ?? undefined, 'data-highlight': props.highlight, 'data-board-editing': edit ? '' : undefined }
     const body = <FrameCtx.Provider value={info}>{canvas}</FrameCtx.Provider>

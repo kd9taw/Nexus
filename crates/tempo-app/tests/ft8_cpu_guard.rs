@@ -47,6 +47,8 @@ fn an_on_time_pass_changes_nothing() {
 #[test]
 fn late_passes_step_down_one_preset_at_a_time_to_easy_and_stop_there() {
     let mut e = station(JtdxPreset::Ludicrous);
+    // The first pass after a start is not counted when late (#583): an on-time one uses it up.
+    full_pass(&mut e, 0, ON_TIME);
 
     full_pass(&mut e, 1, LATE);
     assert_eq!(e.jtdx_preset_running(), JtdxPreset::Keen);
@@ -89,6 +91,7 @@ fn late_passes_step_down_one_preset_at_a_time_to_easy_and_stop_there() {
 #[test]
 fn custom_steps_down_to_easy_for_the_session() {
     let mut e = station(JtdxPreset::Custom);
+    full_pass(&mut e, 0, ON_TIME);
     full_pass(&mut e, 1, LATE);
     assert_eq!(e.jtdx_preset_running(), JtdxPreset::Easy);
     for slot in 2..242 {
@@ -104,6 +107,7 @@ fn custom_steps_down_to_easy_for_the_session() {
 #[test]
 fn a_late_result_of_a_preset_no_longer_running_steps_nothing() {
     let mut e = station(JtdxPreset::Ludicrous);
+    full_pass(&mut e, 0, ON_TIME);
     // Two passes in flight on Ludicrous; the first steps down, the second (also Ludicrous's)
     // must not take it down a second step.
     let frame = vec![0.0f32; e.active_capture_samples()];
@@ -118,6 +122,7 @@ fn a_late_result_of_a_preset_no_longer_running_steps_nothing() {
 #[test]
 fn choosing_a_preset_in_settings_starts_over() {
     let mut e = station(JtdxPreset::Ludicrous);
+    full_pass(&mut e, 0, ON_TIME);
     full_pass(&mut e, 1, LATE);
     assert_eq!(e.jtdx_preset_running(), JtdxPreset::Keen);
     let mut st = e.settings().clone();
@@ -142,4 +147,44 @@ fn the_standard_decoder_has_no_guard() {
     e.apply_settings(st);
     full_pass(&mut e, 1, LATE);
     assert!(e.snapshot().ft8_step_down.is_none());
+}
+
+/// Custom's guard gives the first counted pass after a start, a band or mode change or a preset
+/// picked again the same grace as the controller (#583): late, it is not counted; the late pass
+/// after it steps down for the session as before.
+#[test]
+fn custom_does_not_count_a_late_first_pass() {
+    let mut e = station(JtdxPreset::Custom);
+    full_pass(&mut e, 1, LATE);
+    assert_eq!(e.jtdx_preset_running(), JtdxPreset::Custom, "after a start");
+    assert!(e.snapshot().ft8_step_down.is_none());
+    full_pass(&mut e, 2, LATE);
+    assert_eq!(e.jtdx_preset_running(), JtdxPreset::Easy);
+
+    for change in 0..3 {
+        let mut e = station(JtdxPreset::Custom);
+        full_pass(&mut e, 1, ON_TIME);
+        match change {
+            0 => e.set_frequency(7.074, "40m", "USB"),
+            1 => {
+                e.set_tier(Tier::Ft4);
+                e.set_tier(Tier::Ft8);
+            }
+            _ => {
+                for preset in [JtdxPreset::Keen, JtdxPreset::Custom] {
+                    let mut st = e.settings().clone();
+                    st.jtdx_preset = preset;
+                    e.apply_settings(st);
+                }
+            }
+        }
+        full_pass(&mut e, 2, LATE);
+        assert_eq!(
+            e.jtdx_preset_running(),
+            JtdxPreset::Custom,
+            "change {change}"
+        );
+        full_pass(&mut e, 3, LATE);
+        assert_eq!(e.jtdx_preset_running(), JtdxPreset::Easy, "change {change}");
+    }
 }

@@ -136,6 +136,13 @@ fn the_standard_decoder_is_measured_on_one_thread_with_no_preset_and_no_budget()
 fn slow_passes_read_as_running_late_and_the_guard_is_unchanged() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut e = station(Tier::Ft8, DecoderStyle::Jtdx, JtdxPreset::Ludicrous);
+    // The first pass after a start, on time: a late one would not be counted (#583).
+    run(
+        &mut e,
+        0,
+        DecodePass::Boundary,
+        Some(Duration::from_millis(1_000)),
+    );
     run(
         &mut e,
         1,
@@ -162,7 +169,7 @@ fn slow_passes_read_as_running_late_and_the_guard_is_unchanged() {
     let r = e.snapshot().decode_load.expect("shown");
     assert_eq!(r.preset, Some(JtdxPreset::Keen));
     assert!(r.stepped_down);
-    assert_eq!(r.median_ms, 3_000, "upper median of two");
+    assert_eq!(r.median_ms, 1_200, "the median of 1,000, 3,000 and 1,200");
 }
 
 #[test]

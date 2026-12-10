@@ -22,6 +22,7 @@
 // their Work and HUNT are the boards' own (the window lends its wiring through the context).
 import type { ReactNode } from 'react'
 import { t } from '../../i18n'
+import { useWatchMatch, watchColorStyle } from '../../watchlist'
 import { T } from '../../i18n/T'
 import { type PaneId, PANE_IDS } from '../../features/connectConfig'
 import type { PaneContext } from './paneContext'
@@ -153,6 +154,10 @@ export interface PaneDef {
    *  beside it because an operator trusts the two differently. Left out where a box mixes both or
    *  already names its engine. */
   basis?: 'measured' | 'modelled'
+  /** The source a box's panel is built from and must credit under it (PaneFrame `PaneBody`):
+   *  PSK Reporter's live feed is free on condition of one visible line naming it. Set on every box
+   *  that shows its reports; a box with nothing to show (its one line alone) shows none. */
+  credit?: 'pskReporter'
 }
 
 // ---- Expert renders: verbatim ConnectView panel JSX, locals → c.* ----
@@ -182,6 +187,22 @@ function ModeNowChips({ b }: { b: BandOutlook }) {
   )
 }
 
+/** The selected call's need chip; a watched station's wears its watch entry's colour, as the Needed
+ *  board's does (#634). A component of its own because it asks the watch list (a hook), and
+ *  `renderSelection` is a plain render function. */
+function SelectionNeedChip({ c, call }: { c: PaneContext; call: string }) {
+  const watchOf = useWatchMatch()
+  const tag = c.needByCall.get(call.toUpperCase())
+  const chip = tag ? NEED_CHIP[tag] : null
+  if (!chip) return null
+  const style = tag === 'Wanted' ? watchColorStyle(watchOf({ call, entity: selectionEntity(c), grid: c.selStation?.grid })?.color) : undefined
+  return (
+    <span className={`need-chip need-${chip.cls}`} style={style}>
+      {chip.label}
+    </span>
+  )
+}
+
 function renderSelection(c: PaneContext): ReactNode {
   const call = c.selectedCall
   if (!call) return null
@@ -189,11 +210,7 @@ function renderSelection(c: PaneContext): ReactNode {
     <section className="connect-sel panel">
       <div className="cs-head">
         <b className="cs-call">{call}</b>
-        {(() => {
-          const tag = c.needByCall.get(call.toUpperCase())
-          const chip = tag ? NEED_CHIP[tag] : null
-          return chip ? <span className={`need-chip need-${chip.cls}`}>{chip.label}</span> : null
-        })()}
+        <SelectionNeedChip c={c} call={call} />
         <button
           type="button"
           className="cs-close"
@@ -500,6 +517,7 @@ export const PANES: PaneDef[] = [
   },
   {
     id: 'bandAdvisor',
+    credit: 'pskReporter',
     get title() {
       return t('connect.pane.bandAdvisor.title')
     },
@@ -522,6 +540,7 @@ export const PANES: PaneDef[] = [
     // With a snapshot it always draws: offline or stale data gives hollow neutral tiles, never green
     // (features/bandTiles). Before the first snapshot it returns null, and Basic says so.
     id: 'bandTiles',
+    credit: 'pskReporter',
     get title() {
       return t('connect.pane.bandTiles.title')
     },
@@ -562,6 +581,7 @@ export const PANES: PaneDef[] = [
   },
   {
     id: 'openings',
+    credit: 'pskReporter',
     get title() {
       return t('connect.pane.openings.title')
     },
@@ -621,6 +641,7 @@ export const PANES: PaneDef[] = [
   },
   {
     id: 'getout',
+    credit: 'pskReporter',
     get title() {
       return t('connect.pane.getout.title')
     },
@@ -722,6 +743,7 @@ export const PANES: PaneDef[] = [
   },
   {
     id: 'esNowcast',
+    credit: 'pskReporter',
     get title() {
       return t('connect.pane.esNowcast.title')
     },
@@ -1072,6 +1094,7 @@ export const PANES: PaneDef[] = [
     // that receiver is (HeardNearPane; the list is the station's, on the snapshot). A call selects that
     // station; nothing on it tunes or works one. No live snapshot, no grid or no feed: its one line.
     id: 'heardNear',
+    credit: 'pskReporter',
     get title() {
       return t('connect.pane.heardNear.title')
     },

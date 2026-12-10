@@ -440,6 +440,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   setVoiceLabel: 'outward',
   setWatchList: 'outward',
   setWindowBehind: 'outward',
+  setWindowFullscreen: 'outward', // the calling window only: the map pop-out to full screen and back
   setWindowOnTop: 'outward',
   setWinlinkPassword: 'outward', // stores the Winlink password in the keychain
   setWrlKey: 'outward',

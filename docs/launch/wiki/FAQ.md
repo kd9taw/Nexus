@@ -36,8 +36,8 @@ the air; the published threshold figures are still bench numbers. The longer sto
 roughly 6 dB of raw single-shot sensitivity against FT8 (about 2.5 dB against FT4)
 for a nearly 4× faster cycle plus an IR-HARQ path that lets weak retransmissions
 combine instead of being wasted. FT8's ~−21 dB threshold is the most sensitive here;
-TempoFast's ~−15 dB sits about where FT4 does. Those numbers are **bench figures
-only.** If you want maximum reach in
+TempoFast's ~−15 dB sits about where FT4 does. Those numbers are **bench figures only.**
+If you want maximum reach in
 one shot, use FT8; if you want a conversation, use TempoFast. When the path is fading, use
 [TempoDeep](https://github.com/kd9taw/Nexus/blob/main/docs/protocols/tempodeep.md).
 
@@ -68,6 +68,45 @@ issue tracker at <https://github.com/kd9taw/Nexus/issues/new/choose>.
 One thing worth checking before you try: read the clock in the top bar at **both**
 ends. A few tenths of a second of UTC error is invisible on FT8 and is fatal to
 Tempo.
+
+### Is TempoFast legal to transmit?
+
+TempoFast and TempoDeep are digital data emissions and fall under Part 97 rules for data. Nexus
+ships **proposed, editable** default calling frequencies chosen to fall inside US General-class
+data privileges and clear of established watering holes (FT8/FT4/JS8/WSPR, CW calling, FM
+calling, APRS, satellite). **You are responsible for operating within your own license privileges and local or national band plan.**
+US Technician licensees: only the 10 m and 6 m
+Nexus channels are within your HF/VHF data privileges. Region 1 and Region 3 operators must check
+against their national plan.
+
+The Coordinated QSY (Roam) feature — if enabled — is plain-text, in-the-clear announced frequency
+coordination, not encryption or secret hopping. See the [frequency plan](https://github.com/kd9taw/Nexus/blob/main/docs/FREQUENCIES.md).
+
+### Is the Fox (DXpedition) role available?
+
+**Not yet.** Only Hound mode is implemented — you can work a running Fox, and the Hound spread
+salts your initial TX offset by a session hash so two hounds are unlikely to collide on the same
+audio frequency. Fox multi-payload frames (`K1ABC RR73; W9XYZ <FOX> -08`) are split at ingest and
+the sequencer closes cleanly. Running as the Fox is not shipped.
+
+SuperFox mode is **permanently removed**: the QPC table file carries a license that bars use
+outside WSJT-X. A settings file with `superhound` saved from an older build loads as plain Hound.
+
+### What about contests?
+
+Contest mode runs ARRL Field Day and Winter Field Day with a dupe-checked all-mode log, the
+event's scoring, its bonus checklist, N3FJP and N1MM+ interop, and Cabrillo and ADIF export. The
+same mode runs every other contest on the picker in
+[Settings ▸ Contesting ▸ Contest](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#contest), each with its own exchange,
+dupe rules, scoring and Cabrillo file. Fully unattended operation is intentionally not
+implemented. See [Contesting & POTA/SOTA](https://github.com/kd9taw/Nexus/blob/main/docs/guide/contesting-pota.md).
+
+### Can Nexus decode CW (receive Morse)?
+
+Yes — a live single-signal decoder follows the station at your marker pitch and shows the decoded
+text and its speed (it is not a full-band skimmer). Transmit goes through one of the keyer
+back-ends described in the [CW chapter](https://github.com/kd9taw/Nexus/blob/main/docs/guide/cw.md). Paddle/iambic input through the app is not
+supported — connect paddles to the rig or the WinKeyer directly.
 
 ---
 
@@ -130,8 +169,8 @@ status:
   working under Remote Desktop where the DAX sound devices are invisible. It is
   **opt-in, off by default, and not yet confirmed on hardware here**; turn it back off
   if decodes stop.
-- **Xiegu:** supported via Hamlib CAT (e.g. the G90), but **not yet verified on
-  hardware** in Nexus. If you run one, a field report is welcome.
+- **Xiegu:** supported via Hamlib CAT (e.g. the G90), but **not yet verified on hardware**
+  in Nexus. If you run one, a field report is welcome.
 
 ### Why is the download about 210 MB?
 
@@ -147,6 +186,56 @@ like — code-signing certificates are a paid, identity-verified process, and 1.
 change that. To install safely,
 **verify the SHA-256 hash** of the download against the value published on the release
 page before running it. Click "More info → Run anyway" once the hash matches.
+
+### I am a non-US operator. Does the license lockout block me?
+
+The default license class is **Open** (no lockout), so Nexus does not restrict transmit on a fresh
+install. The lockout enforces US FCC Part 97 Region 2 sub-band rules only (Technician / General /
+Amateur Extra segments and the grandfathered Novice and Advanced ones, including the 2026 60 m
+subband; transmitter power limits are not checked). Non-US operators should leave the class set to
+Open. No other national band plans are modelled.
+
+### How does "Detect my radio" work?
+
+Click **Detect** in [Settings ▸ Radio ▸ Rig & CAT](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#rig--cat). Nexus reads
+USB descriptors: if the bridge-chip vendor ID matches Silicon Labs CP210x, FTDI, WCH CH340, or
+Prolific PL2303, it gives an OS-aware driver hint. If the USB product string matches a known
+model name (e.g. `IC-7300`), it fills in the Hamlib model. It also tries to pair the audio codec
+by matching USB product strings, falling back to any device whose name contains `USB Audio` or
+`USB Codec`. On a generic cable (e.g. a CH340 cable reporting only "USB Serial") you get the
+serial port and audio suggestion but must pick the rig model yourself.
+
+### Can I share the radio with WSJT-X while running Nexus?
+
+Yes — turn on **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**.
+Nexus then listens on a configurable port (default 4532) as a rigctld-compatible TCP
+server. WSJT-X or any Hamlib NET rigctl client points at `localhost:4532`, and Nexus passes
+frequency, mode and PTT through to the rig. It is off by default; turning it on while another
+program already holds the same port conflicts, so start Nexus first or change one of the ports.
+
+Nexus can also ride an upstream WSJT-X or JTDX decode stream over UDP port 2237 in companion
+mode — see [interop](https://github.com/kd9taw/Nexus/blob/main/docs/interop.md).
+
+### Will JTAlert and GridTracker still work?
+
+Yes, once you turn on **WSJT-X UDP API** in Settings ▸ Services ▸ Integrations & Feeds — it is
+**off by default**. Its address already defaults to `127.0.0.1:2237`, WSJT-X's own, so nothing
+else needs setting. Nexus then sends the standard WSJT-X UDP datagrams (Decode, Status,
+QsoLogged, LoggedADIF, Heartbeat) and accepts HaltTx, Clear, Replay, Location,
+HighlightCallsign, FreeText and Reply. During Field Day the Status message sets
+`special_op = 3`, so JTAlert and GridTracker switch to their Field Day behaviour.
+
+### Can I keep my existing logger (N1MM+, HRD, Log4OM)?
+
+Yes, two ways:
+
+- **UDP QsoLogged datagrams** go to `127.0.0.1:2237` just as WSJT-X sends them; N1MM+, HRD and
+  Log4OM can receive these and log the contact on their side.
+- **Sharing the radio** (above) lets those programs read and set the rig through Nexus.
+
+For Field Day, Nexus also pushes each contact to N3FJP over TCP and broadcasts N1MM+
+contactinfo datagrams. See [interop](https://github.com/kd9taw/Nexus/blob/main/docs/interop.md) and
+[Contesting & POTA/SOTA](https://github.com/kd9taw/Nexus/blob/main/docs/guide/contesting-pota.md).
 
 ---
 
@@ -168,8 +257,8 @@ Network below if you take part.
 
 The [Open Spotting Network](https://openspotting.org) is an open amateur
 radio research and data project. It studies propagation, spotting activity and
-the chance that a call to a station ends in a contact. Nexus can take part, and **taking part is
-on by default from the welcome screen**: Nexus shows one box, "Take part in the Open Spotting
+the chance that a call to a station ends in a contact. Nexus can take part, and **taking part is on by default from the welcome screen**:
+Nexus shows one box, "Take part in the Open Spotting
 Network", ticked, and both of its settings go on only if you continue with it ticked. Untick it to
 say no. Nothing is turned on before you continue, and an install that never shows that screen
 (a settings reset, the Remote page) stays out.
@@ -188,8 +277,8 @@ each score it sends you. What the network keeps, and how to have your records re
 [openspotting.org/your-data](https://openspotting.org/your-data); questions go to
 hello@openspotting.org.
 
-To turn it off, or to see exactly what is waiting to be sent and delete it, open **Settings ▸
-App ▸ Open Spotting Network**: "Share how my calls end" and "Show scores" are separate
+To turn it off, or to see exactly what is waiting to be sent and delete it, open **Settings ▸ App ▸ Open Spotting Network**:
+"Share how my calls end" and "Show scores" are separate
 switches there. See the [settings reference](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#open-spotting-network).
 
 ### Is Nexus really free? What's the license?
@@ -204,8 +293,8 @@ you already run.
 ### Where is the source code, and can I contribute?
 
 The repository is <https://github.com/kd9taw/Nexus>. Contributions are welcome —
-issues, field reports, and pull requests all help. The most valuable ones are **on-air
-decode reports** for TempoFast and TempoDeep (see "How do I help close that gap?" above)
+issues, field reports, and pull requests all help. The most valuable ones are **on-air decode reports**
+for TempoFast and TempoDeep (see "How do I help close that gap?" above)
 and **rig confirmations** for radios beyond the ones the author has bench-verified. Bugs,
 propagation-model feedback, and interop reports against your particular logger or cluster
 are all useful.
@@ -233,6 +322,41 @@ running CQ, and tells you which. Every update is signed and verified before it i
 and an altered installer is refused. Windows, macOS and the Linux AppImage update in
 place; the `.deb` packages, both Raspberry Pi ones included, are managed by your package
 system and notify you instead.
+
+### Why does eQSL not count toward DXCC here?
+
+ARRL's DXCC rules accept only LoTW, paper QSL, and approved bureau cards for award credit; eQSL
+is not an accepted confirmation source for DXCC or any other ARRL award. Nexus keeps the two
+apart: an eQSL confirmation marks the contact confirmed (you did make it) but does not count it
+toward DXCC, WAS, Honor Roll or Challenge, so eQSL-confirmed contacts never inflate your DXCC
+count.
+
+CQ's awards are different. CQ accepts eQSLs from Authenticity Guaranteed (AG) members for WAZ and
+WPX, and Nexus counts AG eQSLs toward WAZ, as CQ does.
+
+### Where is my log file?
+
+In Nexus's data folder: the logbook is a database, `log.sqlite3`, and beside it `log.adi`, a
+plain ADIF 3.1.8 copy of every contact kept up to date a moment after each change. `log.adi` is
+the file to back up, and any logger can read it. The folder for each platform, and the backups
+Nexus takes by itself, are listed in [Install](Install#where-your-data-lives).
+
+### Do the upload connectors (LoTW, QRZ, ClubLog, eQSL) run automatically?
+
+Only if you turn them on. Upload on log for QRZ Logbook, ClubLog and eQSL is **off by default**
+(Settings ▸ Services ▸ Connections). LoTW upload is manual by default and goes through your
+installed TQSL, which Nexus does not bundle. An opt-in **Upload to LoTW automatically** switch
+(Settings ▸ Services ▸ Confirmations ▸ LoTW) runs the same batch on a timer every few hours; it
+needs a Station Location, it is refused while "Sign from ADIF location" is on, and one refused
+batch stops it until you fix the cause.
+
+**ClubLog also needs a developer API key.** Official installer builds bundle one, so you only
+need your ClubLog email and Application Password. If you build from source (the key is never in
+the public repository), pushes fail with an error that says how to get a free key and where to
+add it.
+
+Confirmation downloads (LoTW, eQSL InBox) are started by hand. The QRZ delta sync (**Pull confirmations automatically**)
+is the other timer, opt-in and off by default.
 
 ---
 

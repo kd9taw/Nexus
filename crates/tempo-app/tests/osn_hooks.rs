@@ -50,13 +50,15 @@ fn client(call: &str, grid: &str, take_part: bool, selected: &str) -> OsnShared 
 }
 
 /// A score reply arriving at `t`, as the server gives one while the score is still being learned
-/// (no score for anyone). A call record is kept only with a reply in the three minutes before it.
-/// A request names only stations decoded on its band and mode, so a third station's CQ, decoded
-/// 100 s before, gives it one to ask about before the contact's own decodes (and is too old to be
-/// asked about by the time [`asked`] looks for the contact's).
-fn reply_at(osn: &OsnShared, t: u64) {
+/// (no score for anyone). A call record is kept only with a reply in the three minutes before it,
+/// to a request on its band and mode that named the station called. A request names only stations
+/// decoded on its band and mode, so `called` (the station this side will call) and a third
+/// station, each heard calling CQ 100 s before, give it those to ask about before the contact's
+/// own decodes (both too old to be asked about by the time [`asked`] looks for the contact's).
+fn reply_at(osn: &OsnShared, t: u64, called: &str) {
     let mut o = tempo_app::osn::lock(osn);
     o.on_decoded(t - 100, "CQ G4AAA IO91", -10, "20m", "FT8");
+    o.on_decoded(t - 100, &format!("CQ {called} FN42"), -10, "20m", "FT8");
     assert!(o.score_request(t).is_some(), "premise: a request is due");
     o.score_done(
         t,
@@ -142,8 +144,8 @@ fn contact(take_part: bool) -> (OsnShared, OsnShared, u64) {
     runner.set_osn(r_osn.clone());
     caller.set_osn(c_osn.clone());
     if take_part {
-        reply_at(&r_osn, from * FT8_S - 5);
-        reply_at(&c_osn, from * FT8_S - 5);
+        reply_at(&r_osn, from * FT8_S - 5, "K2DEF");
+        reply_at(&c_osn, from * FT8_S - 5, "W9XYZ");
     }
     runner.set_mode("qso-run").unwrap();
     caller.call_station("W9XYZ");

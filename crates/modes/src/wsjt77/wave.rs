@@ -7,6 +7,11 @@
 //! ramps, which it vectorises through glibc's vector maths library: a few units in the last place
 //! over the first and last ramp of samples, nowhere else.
 //!
+//! FT2's waveform is FT4's routine at FT2's symbol length: the vendored `gen_ft2wave.f90` is
+//! `gen_ft4wave.f90` renamed, with its pulse table sized for 288 samples a symbol in place of 576,
+//! and the FT2 entry point hands it a buffer of exactly the 105 symbols. So [`ft2_wave`] is the same
+//! translation with those two numbers, and nothing of its own.
+//!
 //! ORIGIN AND LICENCE. Translated into Rust by KD9TAW, 2026-10-14, from `lib/ft8/gen_ft8wave.f90`,
 //! `lib/ft4/gen_ft4wave.f90` and `lib/ft2/gfsk_pulse.f90` of WSJT-X, © Joe Taylor (K1JT) and the
 //! WSJT Development Group, GNU General Public License, version 3 (the copies vendored at
@@ -104,20 +109,32 @@ pub fn ft8_wave(itone: &[i32], fsample: f32, f0: f32) -> Vec<f32> {
 /// FT4's samples a symbol (at any `fsample`, as `ft4_gen_wave` takes it).
 pub(crate) const FT4_NSPS: usize = 576;
 
+/// FT2's samples a symbol (`ft2_params.f90`'s `NSPS`, which `ft2_gen_wave` passes).
+pub(crate) const FT2_NSPS: usize = 288;
+
 /// `ft4_gen_wave`: the full FT4 frame for `itone` (`72576` samples, the shaped signal from the
 /// first, silence after it; 576 samples a symbol), Gaussian BT = 1.0.
 pub fn ft4_wave(itone: &[i32], fsample: f32, f0: f32) -> Vec<f32> {
-    const NSPS: usize = FT4_NSPS;
-    const NMAX: usize = 21 * 3456;
+    gfsk4_wave(itone, FT4_NSPS, 21 * 3456, fsample, f0)
+}
+
+/// `ft2_gen_wave`: the FT2 frame for `itone` (`(nsym + 2) * 288` samples, 30240 for FT2's 103
+/// tones, a ramp symbol at each end and no silence after; 288 samples a symbol), Gaussian BT = 1.0.
+pub fn ft2_wave(itone: &[i32], fsample: f32, f0: f32) -> Vec<f32> {
+    gfsk4_wave(itone, FT2_NSPS, (itone.len() + 2) * FT2_NSPS, fsample, f0)
+}
+
+/// `gen_ft4wave` / `gen_ft2wave` at `nsps` samples a symbol, into a buffer of `nmax` samples.
+fn gfsk4_wave(itone: &[i32], nsps: usize, nmax: usize, fsample: f32, f0: f32) -> Vec<f32> {
     let nsym = itone.len();
-    let pulse = pulse(1.0, NSPS);
+    let pulse = pulse(1.0, nsps);
     let dt = 1.0 / fsample;
-    let dphi_peak = TAU * 1.0 / NSPS as f32;
-    let nz = (nsym + 2) * NSPS;
+    let dphi_peak = TAU * 1.0 / nsps as f32;
+    let nz = (nsym + 2) * nsps;
     let mut dphi = vec![0f32; nz];
     for (j, &tone) in itone.iter().enumerate() {
-        let ib = j * NSPS;
-        for (d, &p) in dphi[ib..ib + 3 * NSPS].iter_mut().zip(&pulse) {
+        let ib = j * nsps;
+        for (d, &p) in dphi[ib..ib + 3 * nsps].iter_mut().zip(&pulse) {
             *d += dphi_peak * p * tone as f32;
         }
     }
@@ -125,18 +142,18 @@ pub fn ft4_wave(itone: &[i32], fsample: f32, f0: f32) -> Vec<f32> {
     for d in &mut dphi {
         *d += shift;
     }
-    let mut wave = vec![0f32; NMAX];
+    let mut wave = vec![0f32; nmax];
     let mut phi = 0f32;
     for (s, &d) in wave.iter_mut().zip(&dphi) {
         *s = phi.sin();
         phi = (phi + d) % TAU;
     }
-    for (i, s) in wave[..NSPS.min(nz)].iter_mut().enumerate() {
-        *s = *s * ramp(i, NSPS, true) / 2.0;
+    for (i, s) in wave[..nsps.min(nz)].iter_mut().enumerate() {
+        *s = *s * ramp(i, nsps, true) / 2.0;
     }
-    let k1 = (nsym + 1) * NSPS;
-    for (i, s) in wave.iter_mut().skip(k1).take(NSPS).enumerate() {
-        *s = *s * ramp(i, NSPS, false) / 2.0;
+    let k1 = (nsym + 1) * nsps;
+    for (i, s) in wave.iter_mut().skip(k1).take(nsps).enumerate() {
+        *s = *s * ramp(i, nsps, false) / 2.0;
     }
     wave
 }

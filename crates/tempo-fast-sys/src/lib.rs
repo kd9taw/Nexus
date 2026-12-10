@@ -77,9 +77,11 @@ pub enum DeferredEncoder {
     Ft8,
     /// `ft4_encode`.
     Ft4,
+    /// `ft2_encode_msg`.
+    Ft2,
 }
 
-/// Messages sent with the lock-free FT8/FT4 encoder whose vendored encode is still owed.
+/// Messages sent with the lock-free FT8/FT4/FT2 encoder whose vendored encode is still owed.
 ///
 /// Encoding is not only tones: `pack77` stores every call it packs in the callsign tables the
 /// decoder reads to print a hashed `<call>`, and `unpack77` keeps its recent-call list and hash
@@ -92,8 +94,8 @@ pub enum DeferredEncoder {
 /// write was late, and the transmitter never waits for a decode to get it made.
 static DEFERRED_ENCODES: Mutex<Vec<(DeferredEncoder, Vec<u8>)>> = Mutex::new(Vec::new());
 
-/// Owe the vendored encoder `msg` (the bytes `ft8_encode` / `ft4_encode` would have been passed),
-/// for the tables it writes. Never waits: the modem is tried, not waited for.
+/// Owe the vendored encoder `msg` (the bytes `ft8_encode` / `ft4_encode` / `ft2_encode_msg` would
+/// have been passed), for the tables it writes. Never waits: the modem is tried, not waited for.
 pub fn defer_encode(encoder: DeferredEncoder, msg: &[u8]) {
     DEFERRED_ENCODES
         .lock()
@@ -105,17 +107,21 @@ pub fn defer_encode(encoder: DeferredEncoder, msg: &[u8]) {
 /// Run every owed vendored encode, in the order the messages were sent. Caller holds
 /// [`MODEM_LOCK`].
 fn settle_deferred_encodes() {
+    const _: () = assert!(FT2_NN <= FT4_NN && FT8_NN <= FT4_NN);
     let owed = std::mem::take(&mut *DEFERRED_ENCODES.lock().unwrap_or_else(|e| e.into_inner()));
     for (encoder, msg) in owed {
         let mut itone = [0 as c_int; FT4_NN];
         let mut nsym: c_int = 0;
         let (ptr, len) = (msg.as_ptr() as *const c_char, msg.len() as c_int);
         // SAFETY: the caller holds MODEM_LOCK; `msg` outlives the call and `itone` holds the 103
-        // tones FT4 writes (FT8 writes 79).
+        // tones FT4 and FT2 write (FT8 writes 79).
         unsafe {
             match encoder {
                 DeferredEncoder::Ft8 => ft8_encode(ptr, len, itone.as_mut_ptr(), &mut nsym),
                 DeferredEncoder::Ft4 => ft4_encode(ptr, len, itone.as_mut_ptr(), &mut nsym),
+                DeferredEncoder::Ft2 => {
+                    ft2_encode_msg(ptr, len, itone.as_mut_ptr());
+                }
             }
         }
     }

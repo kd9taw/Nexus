@@ -131,8 +131,8 @@ within the hour and set a 5-minute lead.
   cockpit, as it does everywhere else. Nothing on this screen keys a transmitter.
 - **Nothing here retunes on its own.** Opening the section, an alarm firing, a chase alert — none
   of them move the radio. Only **▶ Work** does.
-- **The counts are as fresh as the badge says.** **LIVE** means the feeds answered; **CACHED
-  *n*m** means you are reading a fetch that old; **NO LIVE DATA** means the board is showing
+- **The counts are as fresh as the badge says.** **LIVE** means the feeds answered; **CACHED *n*m**
+  means you are reading a fetch that old; **NO LIVE DATA** means the board is showing
   nothing current at all. Read the badge before you trust a "on the air now".
 - **A SuperFox operation cannot be worked here.** Nexus has no SuperFox decoder in this
   version, so those transmissions never reach the decode list and Hound mode cannot help. The

@@ -297,7 +297,7 @@ export function PaneAnswer({ pane, ctx }: { pane: PaneId; ctx: PaneContext }) {
  *  the panel has nothing to show (`expert` returns null → `basic`, said once). The ONE renderer of a
  *  box's body, wherever the box stands — this frame on Conditions, in the dashboard window and in the
  *  rail, and any area that shows an entry of the shared list (features/sharedPanes) — so no surface
- *  can draw a box differently. `instance` is the box's place (a slot, or a cockpit's box), which a pane
+ *  can draw a box differently, nor leave out the credit line a box's source asks for (`def.credit`). `instance` is the box's place (a slot, or a cockpit's box), which a pane
  *  keeping a choice per box keys it by. */
 export function PaneBody({ pane, ctx, instance }: { pane: PaneId; ctx: PaneContext; instance?: string }) {
   const def = paneById(pane)
@@ -308,6 +308,7 @@ export function PaneBody({ pane, ctx, instance }: { pane: PaneId; ctx: PaneConte
     <>
       <PaneAnswer pane={pane} ctx={ctx} />
       {panel}
+      {def.credit === 'pskReporter' && <p className="pane-credit">{t('credit.pskReporter')}</p>}
     </>
   )
 }

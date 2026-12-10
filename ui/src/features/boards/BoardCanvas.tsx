@@ -64,7 +64,8 @@
 //     transmitting"): while FT's waterfall is out in its own window the board is DRAWN without it in the head, so the
 //     head closes up to what is left and the canvas takes the room, and re-docked it is drawn back. The owner of the
 //     screen decides it (components/OperateCockpit), never this canvas, and holds the head as it stands while transmit
-//     is armed, so the strip moves only with transmit off. Nothing is written: the board keeps its waterfall.
+//     is armed, so the strip moves only with transmit off. Nothing is written: the board keeps its waterfall. While it
+//     is drawn so, the canvas takes no live gesture (BoardFrame `drawnNotSaved`), for the reason a closed-up one takes none.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
 import { t } from '../../i18n'
 import { CockpitPaneFrame, paneRoleStyle } from '../../components/panes/CockpitPaneFrame'

@@ -17,20 +17,23 @@
 //     the Open Spotting Network step's Continue (OsnStep.tsx, osnRule.ts), which answers that step.
 //   · THE OPEN SPOTTING NETWORK STEP, where it is due, is a page of its own BEFORE the rest (`osn:
 //     'first'`), or the whole of the dialog (`osn: 'only'`). Its box is UNTICKED as it opens (taking
-//     part is opt-in, an operator ruling of 2026-12-06); its Continue tells AppShell the answer, and
-//     only a Continue with the box ticked is a yes. Closed on
-//     that page any other way, the answer is no. The rest of the welcome follows its Continue.
+//     part is opt-in, an operator ruling of 2026-12-06), and it stands in the foot beside Continue, so it
+//     is in view wherever the page is scrolled; its Continue tells AppShell the answer, and only a
+//     Continue with the box ticked is a yes. Left on that page any other way (Escape), the answer is no.
+//     Either way the rest of the welcome follows, at its top: Escape answers the step, not the
+//     welcome, so an upgrader still sees where things went. On its own the step is the whole dialog,
+//     and Escape closes it.
 //   · THE KEYBOARD STARTS ON START OPERATING: Enter pressed without reading closes it and undoes nothing.
 //   · IT COVERS WHAT IS UNDER IT, Stop TX included: nothing is drawn through the dialog. Esc or Start
 //     operating closes it, and Stop TX is there again.
 //   · ONE SCROLLER, the dialog's own; the foot stays in view at its end.
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Dialog } from '../components/ui/Dialog'
 import { useFocusReturn } from '../focusReturn'
 import { t } from '../i18n'
 import type { View } from '../features/registry'
 import { MOVED_GROUPS, MOVED_ROWS, groupOfScreen, groupsInOrder } from './whatMovedRows'
-import { OsnStepPage } from './OsnStep'
+import { OsnJoinBox, OsnStepPage } from './OsnStep'
 
 /** One thing that changed on this computer: its lines, and the buttons that answer it. */
 export interface WelcomeChange {
@@ -93,7 +96,16 @@ function useFootHeight(): (body: HTMLDivElement | null) => void {
 }
 
 export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme, onChooseLayout, onOpenGuide, onOpenWalk, onOpenReport, osn = null, onOsnAnswer }: Props) {
-  const body = useFootHeight()
+  const footHeight = useFootHeight()
+  // The dialog's box, its one scroller.
+  const scroller = useRef<HTMLElement | null>(null)
+  const body = useCallback(
+    (el: HTMLDivElement | null) => {
+      scroller.current = el?.closest<HTMLElement>('.ui-dialog') ?? null
+      footHeight(el)
+    },
+    [footHeight],
+  )
   // The step's page and its box, both back to the start each time the dialog opens.
   const [wasOpen, setWasOpen] = useState(open)
   const [pastOsn, setPastOsn] = useState(false)
@@ -106,6 +118,11 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
     }
   }
   const osnPage = osn != null && !pastOsn
+  // Past the step, the rest of the welcome opens at its top: the box is one scroller for both pages and
+  // would otherwise keep the place the step was read to. Before paint, so the operator never sees it.
+  useLayoutEffect(() => {
+    if (pastOsn && scroller.current) scroller.current.scrollTop = 0
+  }, [pastOsn])
   // THE KEYBOARD STARTS ON START OPERATING, and the screen opens at its top: the focus scrolls nothing
   // (the button is in the foot, which is in view at every scroll position). Taken as the button is
   // drawn, which is before the dialog looks for its first control; the callback never changes, so it
@@ -120,9 +137,10 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
   }
   const here = groupOfScreen(view)
   const intro = byItself ? `${t('frame.welcome.intro')} ${t('frame.welcome.txOff')}` : t('frame.welcome.intro')
-  /** The step's Continue: the answer, then the rest of the welcome, or the end where it is all there is. */
-  const continueOsn = () => {
-    onOsnAnswer?.(join)
+  /** The step answered (`join` only from its Continue): the rest of the welcome, or the end where the
+   *  step is all there is. */
+  const answerOsn = (yes: boolean) => {
+    onOsnAnswer?.(yes)
     if (osn === 'only') onClose()
     else setPastOsn(true)
   }
@@ -131,9 +149,10 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
       open={open}
       onOpenChange={(o) => {
         if (o) return
-        // Closed on the step's page by any way but its Continue: a no, never a yes.
-        if (osnPage) onOsnAnswer?.(false)
-        onClose()
+        // Left on the step's page by any way but its Continue (Escape): a no, never a yes, and it
+        // answers the step only; the rest of the welcome follows.
+        if (osnPage) answerOsn(false)
+        else onClose()
       }}
       title={osn === 'only' ? t('osn.step.title') : t('frame.welcome.title')}
       description={osn === 'only' ? t('osn.step.what') : intro}
@@ -143,12 +162,12 @@ export function Welcome({ open, byItself, view, changes, onClose, onChooseTheme,
       {osnPage ? (
         <>
           <div className="shell-welcome-body" ref={body}>
-            <OsnStepPage join={join} onJoin={setJoin} titled={osn !== 'only'} />
+            <OsnStepPage titled={osn !== 'only'} />
           </div>
           <div className="shell-welcome-foot">
             <div className="shell-welcome-foot-row">
-              <span className="shell-welcome-links" />
-              <button type="button" className="wizard-go" onClick={continueOsn}>
+              <OsnJoinBox join={join} onJoin={setJoin} />
+              <button type="button" className="wizard-go" onClick={() => answerOsn(join)}>
                 {t('osn.step.continue')}
               </button>
             </div>

@@ -498,6 +498,11 @@ pub(crate) enum Local {
     RecordCancel,
     /// A JS8 sound: its built-in tone, in this computer's headset. Never a file.
     Js8Tone,
+    /// Whether the window's beeps may play on this computer's default output: they may. This
+    /// computer has no sound card the station transmits from (its microphone goes to the shack over
+    /// the link), and while the station is on the air the window holds its beeps itself, so none
+    /// reaches a microphone open for an over.
+    UiSounds,
 }
 
 /// The way for `cmd` invoked with `args`. `command_dispatch::route` first, deny by default: a
@@ -522,6 +527,8 @@ pub(crate) fn way(cmd: &str, args: &Value) -> Way {
             // The app's own handler plays the station's sound files on an Engine's settings; here
             // a JS8 sound is its built-in tone, in this computer's headset.
             "play_js8_sound" => Way::Local(Local::Js8Tone),
+            // The app's own handler checks the station's TX devices on an Engine's settings.
+            "ui_sounds_refused" => Way::Local(Local::UiSounds),
             _ => Way::Here,
         },
         Route::Shack => {
@@ -1572,7 +1579,7 @@ impl Client {
                 Ok(self.fed("snapshot/1").unwrap_or_else(|_| json!({})))
             }
             Local::RadioLaunchInfo => Ok(json!({ "showPicker": false, "radios": [] })),
-            Local::BeforeInstall | Local::Restart => Ok(Value::Null),
+            Local::BeforeInstall | Local::Restart | Local::UiSounds => Ok(Value::Null),
             Local::RecordStart => {
                 let mic = self
                     .mic

@@ -18,7 +18,7 @@ miss it in. No goal profile enables it, though, so if you pick one in
 [Settings ▸ App ▸ Features](settings-reference.md#features), switch RTTY
 back on there — or take **Everything (expert)**, which includes it.
 
-![The RTTY cockpit filling an ultrawide window, so the waterfall runs far wider and shallower than in the other captures in this manual, and the Decoded Text pane below it is correspondingly tall. The header carries the RTTY 45.45 · 170 Hz badge, an AFSK pill, 7.0800 MHz on the 40 m channel, and ⊞ Panels, TX On, Stop TX and CAT on the right; the waterfall below shows band noise across the whole passband, with the green M and orange S cursors standing at the 2125 / 2295 Hz tone pair and no signal between them. The decoder is not armed — the pane head offers only RX, Arm RX, Auto and Clear, with no AFC pill and no Re-tune, above the empty-state line "Arm RX to decode RTTY from the receive audio" — while the macro row and compose bar stay pinned at the bottom, Esc / Stop greyed out.](../img/manual/rtty-cockpit.webp)
+![The RTTY screen in a 1920 × 1080 window on 40 m. The radio line carries the RTTY 45.45 · 170 Hz badge, an AFSK pill and 7.0800 MHz; the waterfall below shows the green M and orange S cursors at the 2125 / 2295 Hz tone pair with no signal between them, beside the tuning scope. Under the transmit strip the Decoded Text pane is not armed: its head offers RX, Arm RX and Clear above the line "Arm RX to decode RTTY from the receive audio". Callsign card, Spots and Needed stand to its right, and the macro row, the compose line and the log line are at the foot.](../img/manual/rtty-cockpit.webp)
 
 ## The tour
 
@@ -55,8 +55,8 @@ FT surfaces use, so a signal drifting across the passband moves smoothly instead
 of in steps. Two named cursors replace the usual RX/TX markers — a green **M** at
 the mark tone and an orange **S** at the space tone, drawn from exactly the tone
 pair the demodulator built its filters from, so what you see and what you decode
-can never disagree. The hint above the canvas reads **click nets the decoder and
-your transmit tones**: any click moves the decode centre, and the AFSK tones you
+can never disagree. The hint above the canvas reads **click nets the decoder and your transmit tones**:
+any click moves the decode centre, and the AFSK tones you
 transmit, to that audio frequency (clamped 300–3700 Hz) and drops the demodulator
 for a clean re-acquire. While you transmit the click does nothing and the hint
 reads **tuning held while transmitting**. Palette, view span, the G/Z
@@ -94,8 +94,8 @@ head carries, in order:
 - **Clear** wipes the transcript and re-pins it to the bottom, so an emptied pane
   follows new copy even if you had scrolled up.
 
-**Double-click a callsign** in the transcript and it lands in the dock's **Their
-call…** field and in the log strip's callsign at once. A compound call such as
+**Double-click a callsign** in the transcript and it lands in the dock's **Their call…**
+field and in the log strip's callsign at once. A compound call such as
 `VE3/K1ABC` comes across whole, and a call garbled by a lost figures shift (`W1AW` printed as
 `WQAW`) is filled as printed, for you to correct. Double-clicking anything that is
 not a call — `599`, `5NN`, `CQ`, `TEST`, `TU`, `73`, a grid square — does nothing.
@@ -281,9 +281,9 @@ sequencers can never key together.
 5. If the AFC locked onto the wrong signal, press **Re-tune** to drop and rebuild
    the demodulator rather than fighting it with the VFO.
 
-![The RTTY Decoded Text pane holding a full 599 exchange, its head showing RX armed, Auto, an AFC pill reading −12 Hz with a padlock, Re-tune and Clear. Part of one line prints faint.](../img/manual/rtty-copy.webp)
+![The RTTY Decoded Text pane holding a full 599 exchange, its head showing RX armed, an AFC pill reading −12 Hz with a padlock, Re-tune and Clear. Part of one line prints faint.](../img/manual/rtty-copy.webp)
 
-*Copy running in Nexus 1.10.3. The padlock means the AFC has frozen on the
+*Copy running in Nexus 1.26.0-beta.7, with made-up calls. The padlock means the AFC has frozen on the
 signal. The faint run is the decoder's own per-character confidence — those are
 the characters to ask **AGN** about rather than the ones to write in the log.*
 
@@ -472,8 +472,8 @@ has no sideband choice: the rig's own RTTY mode sets the sense.
 
 Click an RTTY row on the [Needed board](needed-dx.md) and Nexus QSYs to the
 spot's exact frequency and opens this cockpit. Unlike CW and Phone it does not
-pre-fill a callsign — double-click it in the transcript, or type it into **Their
-call…**. If the RTTY section is switched off, the click still QSYs the rig to the
+pre-fill a callsign — double-click it in the transcript, or type it into **Their call…**.
+If the RTTY section is switched off, the click still QSYs the rig to the
 spot so you can work it from wherever you are.
 
 ## Honest limits

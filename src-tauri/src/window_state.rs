@@ -757,7 +757,8 @@ pub(crate) fn capture_panel(window: &tauri::WebviewWindow, open: Option<bool>) {
         return;
     };
     // Everything asked of the window first, before the file's lock (see the module header).
-    let cur = live_geometry(window);
+    let fullscreen = window.is_fullscreen().unwrap_or(false);
+    let cur = normal_box(live_geometry(window), fullscreen);
     let minimized = window.is_minimized().unwrap_or(false);
     let screens = screens(window.app_handle());
     let _ = with_store(&screens, |file| {
@@ -768,6 +769,13 @@ pub(crate) fn capture_panel(window: &tauri::WebviewWindow, open: Option<bool>) {
             file.set_flags(&screens, &name, now_secs(), |p| p.open = open);
         }
     });
+}
+
+/// The box to record for a pop-out: none while it is full screen, whose box is the monitor's and
+/// not one the operator sized. The record then keeps the last normal box, so a pop-out closed in
+/// full screen reopens at that size (the map pop-out, #638); its flags are still written.
+fn normal_box(live: Option<WindowGeometry>, fullscreen: bool) -> Option<WindowGeometry> {
+    live.filter(|_| !fullscreen)
 }
 
 /// Arm the save-on-close on a pop-out, on the window itself — [`install`]'s shape. A close with
@@ -1079,6 +1087,25 @@ pub fn set_window_on_top(window: tauri::WebviewWindow, on: bool) -> Result<Windo
     })
 }
 
+/// The one window that may take itself to the system's full screen: the map pop-out the FT8/FT4
+/// header's Map button opens (`openPanelWindow('operatemap')`, #638). Every other window frames
+/// more than the map, and the main window must never leave its place for a map button.
+fn may_go_full_screen(label: &str) -> bool {
+    label == "panel-operatemap"
+}
+
+/// Take the calling window to the system's full screen, or bring it back: the map pop-out's
+/// Full screen button. No label is taken, so a page can only ever change its own window, and any
+/// window but the map pop-out is refused. Tauri's own `set_fullscreen` is granted to no window:
+/// it takes a label, so the page holding it could name any window.
+#[tauri::command]
+pub fn set_window_fullscreen(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
+    if !may_go_full_screen(window.label()) {
+        return Err("only the map window can go full screen".to_string());
+    }
+    window.set_fullscreen(on).map_err(|e| e.to_string())
+}
+
 /// Bring the calling window to the front and give it the keyboard: un-minimised, shown and focused.
 /// The main window asks this for itself when a contest window sends the operator to a cockpit in it
 /// ("Work this contest in CW"): the screen they asked for is then the one in front of them, not one
@@ -1351,9 +1378,66 @@ mod tests {
             "window_state::forget_board_windows,",
             "window_state::windows_to_reopen,",
             "window_state::windows_moved_to_this_screen,",
+            "window_state::set_window_fullscreen,",
         ] {
             assert!(list.lines().any(|l| l.trim() == cmd), "{cmd} is registered");
         }
+    }
+
+    /// The map pop-out's Full screen (#638) takes the CALLING window to the system's full screen,
+    /// and only when that window is the map pop-out: the command takes no label, so no page can
+    /// name another window, and every other window that asks is refused. CONTROL: the map pop-out
+    /// itself is allowed, so the refusals are answers and not a check that refuses everything.
+    #[test]
+    fn only_the_map_pop_out_may_take_itself_full_screen() {
+        assert!(may_go_full_screen("panel-operatemap"));
+        for label in [
+            "main",
+            "panel-connect",
+            "panel-operate",
+            "panel-operatemap-r2",
+            "panel-operatemap-w1",
+            crate::remote_window::LAN_LABEL,
+            "",
+        ] {
+            assert!(!may_go_full_screen(label), "{label} may go full screen");
+        }
+    }
+
+    /// A pop-out closed (or swept at quit) while it is full screen keeps its last NORMAL box: the
+    /// full-screen box is the monitor, and recording it would reopen the window monitor-sized and
+    /// not full screen. The flags (open, behind, pinned) are still written. The pure half is
+    /// checked here; that `capture_panel` asks the live window is source-read, because no test
+    /// here can make a real window full screen.
+    #[test]
+    fn a_full_screen_pop_out_keeps_its_normal_box() {
+        let monitor = WindowGeometry {
+            w: 1920.0,
+            h: 1080.0,
+            x: 0.0,
+            y: 0.0,
+            maximized: false,
+        };
+        assert_eq!(
+            normal_box(Some(monitor), true),
+            None,
+            "the monitor box is never recorded"
+        );
+        assert_eq!(
+            normal_box(Some(monitor), false),
+            Some(monitor),
+            "CONTROL: a normal window's box is"
+        );
+        let src = include_str!("window_state.rs");
+        let start = src
+            .find("\npub(crate) fn capture_panel(")
+            .expect("capture_panel");
+        let body = &src[start..start + src[start..].find("\n}\n").expect("its end")];
+        assert!(
+            body.contains("let fullscreen = window.is_fullscreen().unwrap_or(false);")
+                && body.contains("normal_box(live_geometry(window), fullscreen)"),
+            "capture_panel records only a normal box"
+        );
     }
 
     /// Beside `settings.json`, so per profile, under the window's own name, and never for a

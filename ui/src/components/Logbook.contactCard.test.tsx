@@ -364,6 +364,26 @@ describe('the recent contacts with the call', () => {
     expect(listed(card).some((r) => r.includes('K1XYZ'))).toBe(false)
   })
 
+  it('its QSL letters are the Logbook column\'s: P is a paper card, in the column\'s order', async () => {
+    // Every service confirmed it: the column's letters for the confirmations, L Q E P (Club Log
+    // confirms nothing back, so its C is never a confirmation).
+    engine.log = [OTHER, DL, { ...earlier(0), qslRcvd: { card: true, lotw: true, eqsl: true, qrz: true } }, earlier(1)]
+    await mounted()
+    const card = await openCard()
+    await waitFor(() => expect(listed(card)).toHaveLength(3))
+    const rows = [...card.querySelectorAll<HTMLElement>('.contact-card-recent tbody tr')]
+    expect(rows[1].lastElementChild?.textContent).toBe('LQEP')
+  })
+
+  it('a paper card alone reads P, never C (C is Club Log in the Logbook)', async () => {
+    engine.log = [OTHER, DL, { ...earlier(0), qslRcvd: { card: true, lotw: false, eqsl: false, qrz: false } }]
+    await mounted()
+    const card = await openCard()
+    await waitFor(() => expect(listed(card)).toHaveLength(2))
+    const rows = [...card.querySelectorAll<HTMLElement>('.contact-card-recent tbody tr')]
+    expect(rows[1].lastElementChild?.textContent).toBe('P')
+  })
+
   it('clicking one opens that contact on the card', async () => {
     await mounted()
     const card = await openCard()

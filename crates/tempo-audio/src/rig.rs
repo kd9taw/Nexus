@@ -2783,15 +2783,7 @@ impl Rig {
             None => self.command("f\n")?,
         };
         let hz = reply.lines().find_map(hz_in_line).filter(|hz| *hz > 0);
-        // A dial somewhere else than where the split writes were confirmed (the operator's knob, a
-        // band change at the radio): what VFO B holds is no longer known.
-        if hz.is_none_or(|hz| {
-            self.split_confirmed
-                .as_ref()
-                .is_some_and(|c| c.rx_dial != hz)
-        }) {
-            self.split_confirmed = None;
-        }
+        self.note_dial_read(hz);
         hz.ok_or_else(|| match rprt_code(&reply) {
             Some(code) if rprt_is_link_fault(code) => std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
@@ -2802,6 +2794,19 @@ impl Rig {
                      baud rate, and that CAT/CI-V is enabled on the rig"
             )),
         })
+    }
+
+    /// What a dial read (`hz`, `None` for none) says about the split writes confirmed earlier: a
+    /// dial somewhere else than where they were confirmed (the operator's knob, a band change at
+    /// the radio) means what VFO B holds is no longer known.
+    pub(crate) fn note_dial_read(&mut self, hz: Option<u64>) {
+        if hz.is_none_or(|hz| {
+            self.split_confirmed
+                .as_ref()
+                .is_some_and(|c| c.rx_dial != hz)
+        }) {
+            self.split_confirmed = None;
+        }
     }
 
     /// Read the rig's current mode (e.g. "USB"/"CW"). `None` if not a CAT rig or the
@@ -2897,8 +2902,8 @@ impl Rig {
     pub fn send_raw_within(&mut self, raw: &str, deadline_ms: Option<u64>) -> Option<String> {
         self.control.as_ref()?;
         // ⚠️ A raw READ keeps a split off the radio confirmed: the TX ALC poll (`RM4;`), the
-        // scope's span (`SS05;`, `SS06;`), the temperature, filter, mode and EX menu reads and the
-        // `ID;` probe are every caller, all reads. Forgetting it here sent split off again after
+        // scope's span (`SS05;`, `SS06;`), the temperature, filter, mode and EX menu reads, the
+        // `ID;` probe and SmartSDR CAT's VFO A read in split (`FA;`) are every caller, all reads. Forgetting it here sent split off again after
         // every over. A raw write goes through `raw_set`, which forgets it.
         let line = format!("w {raw}\n");
         let reply = match deadline_ms {

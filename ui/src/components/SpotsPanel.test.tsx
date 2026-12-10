@@ -80,8 +80,11 @@ describe('SpotsPanel submode + state filters', () => {
   // test's chip selection leaks into the next.
   beforeEach(() => sessionStorage.clear())
   afterEach(cleanup)
-  const openFilters = () =>
-    fireEvent.click(screen.getByTitle('Filter spots by band, mode, state, or privileges'))
+  // Opens the bar if it is closed: the default filters already open it, and a press would close it (#628).
+  const openFilters = () => {
+    const toggle = screen.getByTitle('Filter spots by band, mode, state, or privileges')
+    if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle)
+  }
 
   it('hides a specific mode (FT4) when its chip is toggled off (flat show/hide filter)', () => {
     render(

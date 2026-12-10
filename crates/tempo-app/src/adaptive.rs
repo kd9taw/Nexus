@@ -89,13 +89,20 @@
 //! **Hysteresis.** Down in one pass, up in four (eight into Ludicrous). A rung left within 8 passes
 //! of entering it is held for 20 passes, then 40, 80, capped at 160 (Ludicrous starts at 40).
 //! Steps up need the first 45 %, steps down the last 25 %: a rung that held cannot be entered and
-//! left at once. FT4's ladder has the same holds.
+//! left at once. FT4's ladder has the same holds. The rung a session started on holds nothing
+//! when it is left, neither the 8-pass hold nor Ludicrous's 40; a rung climbed back to holds as
+//! above. That is about the holds only: a stuttering pass still closes Ludicrous for 80 passes
+//! (the screen, 2. above), so leaving Ludicrous after a stutter closes it even when the session
+//! started on it.
 //!
 //! **Failing safe.** Three passes in a row past the deadline above Easy, or a broken invariant
 //! (no threads, more than one on Light), falls back to Easy on one thread and holds there 40
-//! passes. A ceiling lowered under the threads in use is not a fault: they are clamped to it. On
-//! a box that always stutters, nothing is reported once nothing is left to change, and the
-//! learned reserve stops at one core under the count.
+//! passes. The first pass after a start or a band, mode or radio change is not counted when it
+//! is past the deadline (a cold decoder, or a capture the change cut in two), so the three are
+//! counted from the pass after it; on time, it is counted as any other. A ceiling lowered under
+//! the threads in use is not a fault: they are clamped to it. On a box that always stutters,
+//! nothing is reported once nothing is left to change, and the learned reserve stops at one core
+//! under the count.
 //!
 //! # Not yet (later steps)
 //!
@@ -539,6 +546,13 @@ pub struct AdaptiveState {
     flattened: bool,
     /// Thrift: the threads before it, to restore if the next pass is Tight.
     thrift_from: Option<u32>,
+    /// The next counted pass is the first since a start or a band, mode or radio change: past the
+    /// deadline, it is not counted (#583). That pass is often slow for reasons that pass with it:
+    /// the decoder's threads and plans made for the first time, or the capture the change cut in
+    /// two, with the retune in it.
+    grace: bool,
+    /// The rung is still the one the session started on: leaving it holds nothing (#583).
+    on_start_rung: bool,
     pub changes: VecDeque<Change>,
 }
 
@@ -578,6 +592,8 @@ impl Default for AdaptiveState {
             last_add: None,
             flattened: false,
             thrift_from: None,
+            grace: false,
+            on_start_rung: false,
             changes,
         }
     }
@@ -596,6 +612,8 @@ impl AdaptiveState {
         let mut st = Self {
             rung,
             threads,
+            grace: true,
+            on_start_rung: true,
             ..Self::default()
         };
         st.changes.clear();
@@ -609,8 +627,9 @@ impl AdaptiveState {
     }
 
     /// A band, mode or radio change: the machine did not change, so the rung stays; the holds and
-    /// the pass counts start over.
+    /// the pass counts start over, and the first pass after it has the grace a start has.
     pub fn context_changed(&mut self) {
+        self.grace = true;
         self.recent.clear();
         self.holds = [Hold::default(); 5];
         self.thrift_from = None;
@@ -644,16 +663,19 @@ impl AdaptiveState {
     }
 
     /// Leave the current rung for `to`; a rung left within 8 passes of entering it is held, with
-    /// backoff.
+    /// backoff. The rung the session started on is not: it was chosen, not climbed to, so leaving
+    /// it says nothing about a bounce, and coming back to it takes the ordinary run of on-time
+    /// passes (#583).
     fn step_down_to(&mut self, to: Rung) {
         let from = self.rung;
-        if to < from && self.pass.saturating_sub(self.entered_at) <= 8 {
+        let held = to < from && !self.on_start_rung;
+        if held && self.pass.saturating_sub(self.entered_at) <= 8 {
             let h = &mut self.holds[from.idx()];
             let first = if from == Rung::Ludicrous { 40 } else { 20 };
             let len = (first << h.backoff.min(3)).min(160);
             h.until = self.pass + len;
             h.backoff = h.backoff.saturating_add(1);
-        } else if to < from && from == Rung::Ludicrous {
+        } else if held && from == Rung::Ludicrous {
             // Ludicrous is sticky both ways: any forced exit holds it at least 40 passes.
             let h = &mut self.holds[from.idx()];
             h.until = h.until.max(self.pass + 40);
@@ -669,6 +691,7 @@ impl AdaptiveState {
                 self.light_visit_best = None;
             }
             self.rung = to;
+            self.on_start_rung = false;
             self.entered_at = self.pass;
             self.last_add = None;
             self.flattened = false;
@@ -766,7 +789,6 @@ pub fn step(state: &mut AdaptiveState, obs: &Observation, limits: &Limits) -> Op
     if obs.deferred {
         return None; // the key waited on it: not counted either way
     }
-    state.pass += 1;
     let budget = if obs.budget_ms.is_finite() && obs.budget_ms > 0.0 {
         obs.budget_ms
     } else {
@@ -783,6 +805,13 @@ pub fn step(state: &mut AdaptiveState, obs: &Observation, limits: &Limits) -> Op
     } else {
         zone(fraction)
     };
+    // The first pass since a start or a change, past the deadline: not counted, as a deferred
+    // pass is not. Its grace is used up either way; the next late pass counts as always, and the
+    // fail-safe's three in a row are counted from there.
+    if std::mem::take(&mut state.grace) && z == Zone::CutShort {
+        return None;
+    }
+    state.pass += 1;
     let b = budgets(limits.cores, limits.cores_free, state.learned_reserve);
     let tail_short = obs
         .free_tail_min

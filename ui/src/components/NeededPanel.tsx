@@ -452,7 +452,8 @@ export function NeededPanel({
   // The head's search: for the session only, as on the Spots board — through a view switch, gone at
   // the next launch, never in the saved record. A pane keeps its own (`<key>.<filterKey>`).
   const [query, setQuery] = useSessionState('nexus.needed.query', '', pane?.filterKey)
-  const [filtersOpen, setFiltersOpen] = useState(false)
+  // The filter bar: null until the operator presses Filter, then whatever they chose (#628); see `barOpen`.
+  const [filtersOpen, setFiltersOpen] = useState<boolean | null>(null)
   // Persisted launch behavior for the detached window (read by App's auto-pop).
   const [autopop, setAutopop] = useState<boolean>(() => {
     try {
@@ -475,7 +476,7 @@ export function NeededPanel({
         value === 'all'
           ? { ...prev, needTypes: [] }
           : prev.needTypes.includes(value)
-            ? { ...prev, needTypes: prev.needTypes.filter((t) => t !== value) }
+            ? { ...prev, needTypes: prev.needTypes.filter((n) => n !== value) }
             : {
                 ...prev,
                 needTypes: [...prev.needTypes, value],
@@ -495,7 +496,7 @@ export function NeededPanel({
             ...prev,
             hiddenTypes: HIDEABLE_NEED_TYPES.filter((h) => h === value || prev.hiddenTypes.includes(h)),
             // ...and a type hidden is no longer picked.
-            needTypes: prev.needTypes.filter((t) => t !== value),
+            needTypes: prev.needTypes.filter((n) => n !== value),
           }
       saveFilters(filterKey, next)
       return next
@@ -559,6 +560,10 @@ export function NeededPanel({
     MODE_CLASSES.some((c) => !filters.modes[c]) ||
     filters.licensedOnly ||
     filters.states.length > 0
+  // The view opens the bar for an active filter until Filter is pressed; from then on the button alone opens
+  // and closes it. It used to stay open while any filter was on, so the button could not close it (#628).
+  // A pane opens it on the funnel only (NeededPane).
+  const barOpen = filtersOpen ?? (!pane && hasActiveFilters)
 
   // How many alerts each band holds for the band chips (BandFilterChips): one list in band order,
   // low to high (#506), 160 m to 6 m and 2 m always there. FACETED: every filter but the band one, so a
@@ -667,10 +672,10 @@ export function NeededPanel({
         {/* Filter toggle button */}
         <button
           type="button"
-          className={`np-filter-toggle${filtersOpen || hasActiveFilters ? ' active' : ''}`}
-          onClick={() => setFiltersOpen((v) => !v)}
+          className={`np-filter-toggle${barOpen || hasActiveFilters ? ' active' : ''}`}
+          onClick={() => setFiltersOpen(!barOpen)}
           title={t('needed.filter.toggle.title')}
-          aria-expanded={filtersOpen}
+          aria-expanded={barOpen}
         >
           {/* funnel icon as inline SVG */}
           <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -773,9 +778,8 @@ export function NeededPanel({
           </div>
         ))}
 
-      {/* Filter bar — visible when toggled open or when any filter is active (as a pane, on
-          the funnel only: see NeededPane) */}
-      {(filtersOpen || (!pane && hasActiveFilters)) && (
+      {/* Filter bar — see `barOpen` */}
+      {barOpen && (
         <div className="np-filters" role="group" aria-label={t('needed.filters.aria')}>
           {/* Need type chips */}
           <div className="np-filter-group">
@@ -1029,8 +1033,9 @@ export function NeededPanel({
                     </button>
                   )}
                   {/* Last in the cell, after the ↗, so a long call clips the chip, never the button. Scores
-                      are for FT8 and FT4 calls: a digital need only, on its own band. */}
-                  {a.mode === 'Digital' && <OsnScoreChip p={scoreFor(osn, a.call, a.band)} />}
+                      are for FT8 and FT4 calls: a digital need only, on its own band, in the mode it
+                      was heard in (a need naming no exact mode, or RTTY, PSK or JS8, has none). */}
+                  {a.mode === 'Digital' && <OsnScoreChip p={scoreFor(osn, a.call, a.band, a.exactMode)} />}
                 </span>
                 {/* Entity, then its beam heading — the order every other logger uses.
                     Two spans, not one string: the name has to keep ellipsising in a

@@ -1098,6 +1098,52 @@ pub(crate) fn raw_mode_query(model: u32) -> Option<&'static str> {
     .then_some("MD0;")
 }
 
+/// The raw CAT read of VFO A's frequency, sent through rigctld's `w` in place of the dial read
+/// (`f`) while a split is held with the radio receiving on VFO A. `None` = read the dial with `f`,
+/// as every other radio always has.
+///
+/// ⭐ A FLEX SMARTSDR CAT QUIRK (#608, FLEX-6400 on Hamlib model 2036). Hamlib's `f` there is
+/// `kenwood_get_freq` on the current VFO, which it picks from the VFO byte of the `IF` reply
+/// (4.7.1 `rigs/kenwood/kenwood.c`). Once split is on (`S 1` is `FR0;FT1;`, and SmartSDR makes a
+/// split slice for VFO B), that read was seen answering the TX slice's frequency with the radio
+/// not keyed. Read as the dial, the PTT reads around it made it a knob turned onto the TX
+/// frequency: VFO A moved there and split went off. `FA;` names VFO A, which on SmartSDR CAT is
+/// the slice the CAT port is set to, the receive slice, so the receive dial reads as itself.
+/// Inferred from the report and Hamlib's source, not from a CAT trace of the radio: NEEDS-BENCH.
+///
+/// Only behind Hamlib (the caller checks): Nexus's own Flex client serves the receive slice's
+/// frequency for `f` in split already, and is never sent a raw read.
+#[cfg_attr(not(feature = "device"), allow(dead_code))] // caller lives in service.rs (device)
+pub(crate) fn raw_split_rx_dial_query(model: u32) -> Option<&'static str> {
+    // `RIG_MODEL_F6K`, "FlexRadio FLEX-6xxx / 8xxx (SmartSDR CAT)".
+    (model == 2036).then_some("FA;")
+}
+
+/// Does an app retune that ends a split send the split off BEFORE the dial on this model? Every
+/// other radio takes the dial first and the split off after it, in the same radio-loop pass.
+///
+/// ⭐ THE WRITE HALF OF THE SMARTSDR CAT QUIRK ABOVE (#608). Hamlib's `F` there is
+/// `kenwood_set_freq`, which picks its VFO exactly as `kenwood_get_freq` does (4.7.1
+/// `rigs/kenwood/kenwood.c`): in split, the TX slice. A retune's dial written with split still
+/// on moved the TX slice and left the receive slice where it was. With the split off first, `F`
+/// lands on the receive slice. Inferred from Hamlib's source, as the read is: NEEDS-BENCH.
+#[cfg_attr(not(feature = "device"), allow(dead_code))] // caller lives in service.rs (device)
+pub(crate) fn split_off_before_dial(model: u32) -> bool {
+    // `RIG_MODEL_F6K`, "FlexRadio FLEX-6xxx / 8xxx (SmartSDR CAT)".
+    model == 2036
+}
+
+/// VFO A's frequency (Hz) from the reply to [`raw_split_rx_dial_query`] (`FA00014025000;`), or
+/// `None` for anything else: a refusal, an empty reply, or a frequency of zero.
+#[cfg_attr(not(feature = "device"), allow(dead_code))] // caller lives in service.rs (device)
+pub(crate) fn vfo_a_hz_from_fa(reply: &str) -> Option<u64> {
+    let digits = reply.trim().strip_prefix("FA")?.strip_suffix(';')?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok().filter(|hz| *hz > 0)
+}
+
 /// The raw CAT strings that stop this radio's CW keyer-memory playback, sent through rigctld's
 /// `w` after `\stop_morse` when Stop TX cuts a CW message. Empty for every other model.
 ///
@@ -1420,6 +1466,31 @@ mod tests {
     #[test]
     fn the_ft710_is_flagged_because_its_manual_has_no_trigger_hamlib_sends_it() {
         assert!(cat_cw_unproven_rig_models().contains(&1049));
+    }
+
+    /// VFO A is read by name in split on SmartSDR CAT only (#608), and only its own answer is a
+    /// frequency.
+    #[test]
+    fn only_smartsdr_cat_reads_vfo_a_raw_in_split_and_only_an_fa_answer_is_a_dial() {
+        assert_eq!(raw_split_rx_dial_query(2036), Some("FA;"));
+        assert!(split_off_before_dial(2036));
+        for other in [0, 2, 2014, 23005, 1035, 3073] {
+            assert_eq!(raw_split_rx_dial_query(other), None, "model {other}");
+            assert!(!split_off_before_dial(other), "model {other}");
+        }
+        assert_eq!(vfo_a_hz_from_fa("FA00018150000;"), Some(18_150_000));
+        assert_eq!(vfo_a_hz_from_fa(" FA00014074000; "), Some(14_074_000));
+        for junk in [
+            "",
+            "?;",
+            "RPRT -1",
+            "FB00018155000;",
+            "FA;",
+            "FA00000000000;",
+            "FA0001815x000;",
+        ] {
+            assert_eq!(vfo_a_hz_from_fa(junk), None, "{junk:?}");
+        }
     }
 
     /// The CAT port names the slice Nexus operates (audit #1014/#1026).

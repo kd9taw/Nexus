@@ -21,6 +21,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, cleanup, act, fireEvent, screen } from '@testing-library/react'
 import { MapView } from './MapView'
+import { setWindowFullscreen } from '../api'
+import { t } from '../i18n'
 
 // THE BUDGET (2026-10-09). The slowest case here, "hides the Layers panel, and the SAME button brings it…", takes
 // 0.37 s and 0.92 s on one core (two runs); a loaded full suite on this box has run cases up to 20 times slower than
@@ -35,6 +37,7 @@ vi.mock('../api', () => ({
   getLogStats: vi.fn(async () => null),
   getOtaMapSpots: vi.fn(async () => []),
   getPotaActivator: vi.fn(async () => ({ calls: [], parks: [] })),
+  setWindowFullscreen: vi.fn(async () => {}),
 }))
 
 // jsdom has no ResizeObserver; a no-op keeps `size` at {0,0}, which makes the heavy canvas
@@ -198,5 +201,59 @@ describe('full screen is remembered per surface, and never inherited', () => {
     window.history.replaceState({}, '', '/?panel=operatemap')
     const { container } = await mount()
     expect(container.querySelector('.map-view')?.className).toContain('map-full')
+  })
+})
+
+// THE MAP POP-OUT TAKES ITS WHOLE WINDOW TO FULL SCREEN (#638). Inside a frame (Connect, the
+// main window) full screen is the in-window mode above: the frame goes, the window stays. The
+// dedicated map pop-out has no frame to clear, so there the same button would only have hidden
+// the Layers panel; its host passes `fullScreenWindow` and the button takes the pop-out's own
+// window to the system's full screen, and the same button or Escape brings it back.
+describe('the map pop-out takes its own window to full screen', () => {
+  const setWin = vi.mocked(setWindowFullscreen)
+  beforeEach(() => {
+    localStorage.clear()
+    setWin.mockClear()
+  })
+  afterEach(() => cleanup())
+
+  it('the button takes the window full screen, and the same button and Escape bring it back', async () => {
+    const { container } = await mount({ fullScreenWindow: true })
+    setWin.mockClear() // the mount's own report of the restored (off) state
+    const btn = fullBtn()
+    expect(btn.getAttribute('title')).toBe(t('map.full.screen.enter.title'))
+    fireEvent.click(btn)
+    expect(setWin).toHaveBeenLastCalledWith(true)
+    expect(container.querySelector('.map-view')?.className).toContain('map-full')
+    expect(fullBtn().getAttribute('title')).toBe(t('map.full.screen.exit.title'))
+
+    fireEvent.click(fullBtn())
+    expect(setWin).toHaveBeenLastCalledWith(false)
+
+    fireEvent.click(fullBtn())
+    expect(setWin).toHaveBeenLastCalledWith(true)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(setWin).toHaveBeenLastCalledWith(false)
+    expect(container.querySelector('.map-view')?.className).not.toContain('map-full')
+  })
+
+  it('a pop-out closed in full screen reopens at its normal size, out of full screen', async () => {
+    // The window's own place is what reopens (its last NORMAL box, kept by the shell while it
+    // was full screen), so the flag must start off too: a pop-out never opens monitor-sized.
+    localStorage.setItem(`${FULL_KEY}.operatemap`, '1')
+    window.history.replaceState({}, '', '/?panel=operatemap')
+    const { container } = await mount({ fullScreenWindow: true })
+    expect(container.querySelector('.map-view')?.className).not.toContain('map-full')
+    expect(setWin).not.toHaveBeenCalledWith(true)
+    expect(fullBtn().getAttribute('title')).toBe(t('map.full.screen.enter.title'))
+  })
+
+  it('CONTROL — without it (Connect, the main window) full screen never touches the window', async () => {
+    await mount()
+    fireEvent.click(fullBtn())
+    expect(fullBtn().getAttribute('title')).toBe(t('map.full.exit.title'))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(fullBtn().getAttribute('title')).toBe(t('map.full.enter.title'))
+    expect(setWin).not.toHaveBeenCalled()
   })
 })

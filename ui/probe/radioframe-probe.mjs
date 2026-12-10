@@ -104,6 +104,11 @@
 //       meters cell and the faces keep one width; and at the floor screen every one of the caption's over words in the
 //       nine catalogues, drawn at its own width, fits the caption's floor.
 //
+//   (n) PHONE FITS ITS WINDOW AT THE FLOOR SCREEN AND AT FULL HD (the scroll part, unscaled, as opened): the frame does
+//       not scroll, and every pane of the canvas is whole above the dock, the topmost thing just over its foot. The
+//       head's fill row was what the frame had left over CW's canvas, not Phone's: the frame scrolled 42 px at
+//       1920×1080 and 22 px at 1366×768, and the parked dock covered the foot of Contact, Spots and Recent contacts.
+//
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so:
 //   · the dock made a column of its parts' own heights, the keyer under the PTT row, must make a fold move PTT (c);
 //   · the window's width class taken a step down (what the frame's own width did before) must move Stop TX (e);
@@ -133,6 +138,8 @@
 //     (m); and at 1600×900 the TX-state caption at its words' own widths must move the meters cell through an over (m);
 //   · Phone at 514×342 with the frame's re-centre after a head control's focus switched off must leave head controls
 //     under the strip (l); and at 400×457 with that and the frame's foot padding not counting the strip, too (l).
+//   · Phone at Full HD with its head's fill row at the shared 19.2em again must scroll the frame and put the dock over
+//     the foot of the bottom row (n).
 //
 // exit: 0 every check held · 1 a red, or a control that could not fail · 2 a screen never drew
 import { createServer } from 'vite'
@@ -433,6 +440,22 @@ const UNTICK = (label) => `(async () => {
   btn.blur()
   return was
 })()`
+/** Check (n): the Phone frame's scroll range, and the canvas's panes not whole above the dock (their foot past the
+ *  dock's top or the window's, or something else the topmost thing 2 px over it). */
+const PHONE_FIT = `(() => {
+  const fr = document.querySelector('main.board-frame[data-frame="phone"]')
+  const dock = fr.querySelector(':scope > .cockpit-txdock').getBoundingClientRect()
+  const panes = [...fr.querySelectorAll('.board-canvas [data-pane]')].filter((e) => e.getBoundingClientRect().height > 0 && !e.parentElement.closest('[data-pane]'))
+  const cut = []
+  for (const e of panes) {
+    const r = e.getBoundingClientRect()
+    const t = document.elementFromPoint(r.left + r.width / 2, r.bottom - 2)
+    if (r.bottom > dock.top + 0.5 || r.bottom > innerHeight + 0.5 || !t || !e.contains(t)) cut.push(e.dataset.pane + ' foot ' + Math.round(r.bottom) + ' dock ' + Math.round(dock.top))
+  }
+  return { range: fr.scrollHeight - fr.clientHeight, panes: panes.length, cut }
+})()`
+let fitRead = 0
+let fitControl = false
 let airControl = false
 let meterControl = false
 /** Press the global bar's Dashboard button. */
@@ -449,13 +472,30 @@ try {
         await p.close()
         continue
       }
+      // (n) as opened, before the checks below scroll, Tab and fold it.
+      let fitLine = ''
+      if (route === 'phone' && entry[1] === '100' && (entry[0] === FLOOR || entry[0] === FHD)) {
+        const f = await p.evaluate(PHONE_FIT)
+        fitRead++
+        if (f.range > 0) reds.push(`${at}: (n) the frame scrolls ${f.range} px`)
+        if (f.panes === 0) reds.push(`${at}: (n) no pane in the canvas to read`)
+        if (f.cut.length) reds.push(`${at}: (n) not whole above the dock: ${f.cut.join(' · ')}`)
+        fitLine = `; as opened: scroll ${f.range} px, ${f.panes} canvas panes, ${f.cut.length} cut`
+        if (entry[0] === FHD && !fitControl) {
+          const c = await openPage(route, keySel, entry, 'main.board-frame[data-frame="phone"] .board-head { --board-head-fill: 19.2em !important }')
+          const g = c.ok ? await c.evaluate(PHONE_FIT) : null
+          await c.close()
+          fitControl = !!g && g.range > 0 && g.cut.length > 0
+          console.log(`radioframe: CONTROL — Phone at ${FHD.name} with its head's fill row at the shared 19.2em: ${fitControl ? `caught (scrolls ${g.range} px, ${g.cut.length} cut)` : 'NOT caught'}`)
+        }
+      }
       const s = await scrollChecks(p, at, keyName)
       reds.push(...s.reds)
       const hidden = await tabWalk(p)
       if (hidden.length) reds.push(`${at}: Tab leaves the focus under a parked surface on ${hidden.length}: ${hidden.join(' · ')}`)
       let foldLine = ''
       if (route === 'phone') foldLine = await foldCheck(p, at)
-      console.log(`radioframe: ${at}: scrolls ${s.range} px, ${s.controls} strip and dock controls${foldLine}`)
+      console.log(`radioframe: ${at}: scrolls ${s.range} px, ${s.controls} strip and dock controls${foldLine}${fitLine}`)
       await p.close()
     }
   }
@@ -1508,6 +1548,9 @@ if (!reachControl) console.log('radioframe: CONTROL NOT CAUGHT: a planted fault 
 if (!stageControl) console.log('radioframe: CONTROL NOT CAUGHT: the width class a step down moved nothing, so check (e) cannot fail')
 if (!airControl) console.log('radioframe: CONTROL NOT CAUGHT: the on-air refusal taken away, the Band Activity tick moved nothing, so check (l) cannot fail')
 if (!meterControl) console.log('radioframe: CONTROL NOT CAUGHT: the faces a fixed window-sized track, or the cell an equal share, was found fine, so check (m) cannot fail')
-const exit = !drew ? 2 : reds.length > 0 || !foldControl || !reachControl || !stageControl || !airControl || !meterControl ? 1 : 0
+// Check (n) runs where the scroll part opens Phone at the floor screen and Full HD; elsewhere it has nothing to hold.
+const fitRuns = fitRead > 0
+if (fitRuns && !fitControl) console.log("radioframe: CONTROL NOT CAUGHT: Phone's head at the shared 19.2em at Full HD was found to fit, so check (n) cannot fail")
+const exit = !drew ? 2 : reds.length > 0 || !foldControl || !reachControl || !stageControl || !airControl || !meterControl || (fitRuns && !fitControl) ? 1 : 0
 console.log(`radioframe: ${exit === 0 ? "PASS" : "FAIL"}${PART ? ` (part ${PART})` : ""} (${VIEWS.length} screens × ${SIZES.length} windows, ${reds.length} red)`)
 process.exit(exit)

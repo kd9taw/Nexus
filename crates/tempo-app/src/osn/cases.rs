@@ -11,12 +11,16 @@
 //! (`Osn::on_keyed`), `cq` a CQ over, `decode` a decode from the station (addressed to the
 //! operator or a CQ), `signOff` a decoded RR73 addressed to the operator (in Nexus that is a
 //! decode too), `logged` a log entry, `bandClick` a band change from a list, and `scoreReply` a
-//! successful score reply through `Osn::score_request` and `Osn::score_done`. A case's score at a
+//! successful score reply through `Osn::score_request` and `Osn::score_done`: one request for each
+//! band and mode the case transmits on, naming every station it transmits to there, since Nexus
+//! keeps a call record only with a request on its band and mode that named the station (the
+//! guide's pairing rule; a case's `scoreReply` names neither). A case's score at a
 //! transmission or click is the score Nexus holds for that station then; it is put in the held
 //! scores as a reply would leave it. The case's `app` is replaced with Nexus's own.
 
 use super::*;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// The pinned commit of `osn-outcome`, read from `tempo-app`'s `Cargo.toml`.
@@ -62,11 +66,16 @@ fn text<'a>(e: &'a Value, key: &str) -> &'a str {
         .unwrap_or_else(|| panic!("{key} must be text in {e}"))
 }
 
-/// The case's score at this event, held for `station` on `band` as a score reply leaves it.
-fn hold(o: &mut Osn, e: &Value, t: u64, station: &str, band: &str) {
+/// The case's score at this event, held for `station` on `band` in `mode` as a score reply
+/// leaves it.
+fn hold(o: &mut Osn, e: &Value, t: u64, station: &str, band: &str, mode: &str) {
     if let Some(s) = e.get("score") {
         o.held.insert(
-            (base_call(station), band.to_string()),
+            (
+                base_call(station),
+                band.to_string(),
+                reported_mode(mode).expect("a case's mode is FT8 or FT4"),
+            ),
             Held {
                 p: s["p"].as_f64().expect("score.p") as f32,
                 show: s["shown"].as_bool().expect("score.shown"),
@@ -95,6 +104,21 @@ fn play(case: &Value) -> Result<(), String> {
     o.configure(ctx.clone());
     let (my_call, my_grid) = my_identity(&ctx.call, &ctx.grid).ok_or("not an identity")?;
     let my = base_call(&my_call);
+    // The stations the case transmits to, by band and mode: what its score replies name.
+    let mut calls_on: BTreeMap<(String, &'static str), Vec<String>> = BTreeMap::new();
+    for e in case["events"].as_array().expect("events") {
+        if text(e, "event") == "tx" {
+            let band = e["band"].as_str().unwrap_or("20m").to_string();
+            let mode = reported_mode(e["mode"].as_str().unwrap_or("FT8")).expect("FT8 or FT4");
+            calls_on
+                .entry((band, mode))
+                .or_default()
+                .push(text(e, "to").to_string());
+        }
+    }
+    if calls_on.is_empty() {
+        calls_on.insert(("20m".into(), "FT8"), Vec::new());
+    }
     for e in case["events"].as_array().expect("events") {
         let t = e["t"].as_u64().expect("t");
         let band = e["band"].as_str().unwrap_or("20m");
@@ -103,7 +127,7 @@ fn play(case: &Value) -> Result<(), String> {
             "cq" => o.on_keyed(t, &format!("CQ {my} {my_grid}"), band, mode),
             "tx" => {
                 let to = text(e, "to");
-                hold(&mut o, e, t, to, band);
+                hold(&mut o, e, t, to, band, mode);
                 o.on_keyed(t, &format!("{to} {my} -10"), band, mode);
             }
             "decode" => {
@@ -123,26 +147,46 @@ fn play(case: &Value) -> Result<(), String> {
             "logged" => o.on_logged(t, text(e, "call"), band, mode),
             "bandClick" => {
                 let call = text(e, "call");
-                hold(&mut o, e, t, call, band);
+                hold(&mut o, e, t, call, band, mode);
                 o.on_band_click(t, call, band, mode, text(e, "surface"), text(e, "rule"));
             }
             "scoreReply" => {
-                // A station decoded here a moment ago, so a request has something to ask about.
-                let asked = ("Q9ZZ".to_string(), "20m".to_string(), "FT8");
-                o.heard.insert(asked.clone(), (t, None));
-                o.score_request(t)
-                    .ok_or(format!("no score request due at {t}"))?;
-                o.score_done(
-                    t,
-                    Ok(Reply {
-                        status: 200,
-                        body:
-                            r#"{"v":1,"asOf":1,"ttl":120,"me":null,"scores":[],"attribution":""}"#
+                for ((band, mode), calls) in &calls_on {
+                    // Each station decoded here a moment ago, so the request names it; Q9ZZ too, so
+                    // there is something to ask about. Put back as it was after.
+                    let mut asked: Vec<String> = calls.clone();
+                    asked.push("Q9ZZ".into());
+                    let keys: Vec<_> = asked
+                        .iter()
+                        .map(|c| (c.clone(), band.clone(), *mode))
+                        .collect();
+                    let before: Vec<_> = keys.iter().map(|k| o.heard.get(k).copied()).collect();
+                    for k in &keys {
+                        o.heard.insert(k.clone(), (t, None));
+                    }
+                    o.ctx.band = Some(band.clone());
+                    o.ctx.mode = mode.to_string();
+                    o.next_score_at = 0;
+                    o.score_request(t)
+                        .ok_or(format!("no score request due at {t} on {band} {mode}"))?;
+                    o.score_done(
+                        t,
+                        Ok(Reply {
+                            status: 200,
+                            body: r#"{"v":1,"asOf":1,"ttl":120,"me":null,"scores":[],"attribution":""}"#
                                 .into(),
-                        ..Default::default()
-                    }),
-                );
-                o.heard.remove(&asked);
+                            ..Default::default()
+                        }),
+                    );
+                    for (k, was) in keys.into_iter().zip(before) {
+                        match was {
+                            Some(v) => o.heard.insert(k, v),
+                            None => o.heard.remove(&k),
+                        };
+                    }
+                }
+                o.ctx.band = ctx.band.clone();
+                o.ctx.mode = ctx.mode.clone();
             }
             "tick" => {
                 let got: Vec<Value> = o

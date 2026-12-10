@@ -221,10 +221,13 @@ const HELPERS = (frame) => `(() => {
     // centre of the second.
     dragPair: () => { const caps = [...fr().querySelectorAll('.board-canvas .board-edit-cap')].filter((c) => !c.closest('[hidden]') && c.getBoundingClientRect().height > 40 && c.getBoundingClientRect().width > 120); if (caps.length < 2) return null
       // Both points must be the panel's own on screen (not under a parked strip or dock): the handle of the first, a
-      // point of the second's middle band.
+      // point of the second's middle band. That band is the middle of what can be SEEN of the panel, well clear of the
+      // canvas's own edge (as livePair's): the canvas clips a panel taller than its room, and a point a fraction of a
+      // pixel inside the clip is the panel's for the hit test here and off the canvas for the carry's next move.
       const on = (cap, x, y) => { const t = document.elementFromPoint(x, y); return !!t && cap.contains(t) && x > 0 && y > 0 && x < innerWidth && y < innerHeight }
       const handle = (cap) => { const t = cap.querySelector('.board-edit-tag').getBoundingClientRect(); const pt = [t.left + 40, t.top + t.height / 2]; return on(cap, pt[0], pt[1]) ? pt : null }
-      const middle = (cap) => { const q = cap.getBoundingClientRect(); for (const f of [0.5, 0.42, 0.58, 0.35, 0.65]) { const pt = [q.left + q.width / 2, q.top + q.height * f]; if (on(cap, pt[0], pt[1])) return pt } return null }
+      const middle = (cap) => { const q = cap.getBoundingClientRect(), c = cap.closest('.board-canvas').getBoundingClientRect(); const top = Math.max(q.top, c.top + 20), bottom = Math.min(q.bottom, c.bottom - 20, innerHeight - 4); if (bottom - top < 12) return null
+        for (const f of [0.5, 0.42, 0.58, 0.35, 0.65]) { const pt = [q.left + q.width / 2, top + (bottom - top) * f]; if (on(cap, pt[0], pt[1])) return pt } return null }
       for (const a of caps) { const from = handle(a); if (!from) continue
         for (const b of [...caps].reverse()) { if (b === a) continue; const to = middle(b); if (to) return { from, to, a: a.dataset.editItem, b: b.dataset.editItem } } }
       return null },

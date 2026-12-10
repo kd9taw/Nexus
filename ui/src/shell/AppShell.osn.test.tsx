@@ -54,9 +54,10 @@ const WELCOME = 'nexus.shell.welcomeSeen'
 const OSN = 'nexus.shell.osnSeen'
 
 const join = vi.fn()
+const quiet = vi.fn()
 let held = false
 const shell = () => (
-  <AppShell tx={{} as never} welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held } }}>
+  <AppShell tx={{} as never} onLaunchQuiet={quiet} welcome={{ changes: [], onChooseTheme: () => {}, onChooseLayout: () => {}, osn: { onJoin: join, held } }}>
     <div />
   </AppShell>
 )
@@ -83,6 +84,7 @@ beforeEach(() => {
   remote = false
   held = false
   join.mockClear()
+  quiet.mockClear()
 })
 afterEach(cleanup)
 
@@ -140,13 +142,46 @@ describe('inside the welcome, for an operator updating from 1.25', () => {
     expect(screen.getByRole('button', { name: EN['frame.welcome.start'] })).toBeTruthy()
   })
 
-  it('closed on its page by Escape, nothing is turned on', () => {
+  it('Escape on its page answers the step alone: nothing is turned on, and the rest of the welcome follows, unmarked', () => {
     upgrader()
     render(shell())
     fireEvent.keyDown(welcome() as HTMLElement, { key: 'Escape' })
-    expect(welcome()).toBeNull()
     expect(join).not.toHaveBeenCalled()
     expect(readOsnSeen()).toBe(true)
+    // The welcome is still there, past the step, and not marked seen: "Where things went" is read yet.
+    expect(welcome()).not.toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.getByRole('heading', { name: EN['frame.welcome.moved.title'] })).toBeTruthy()
+    expect(localStorage.getItem(WELCOME)).toBeNull()
+    // A second Escape closes the welcome, as it does anywhere else, and marks it.
+    fireEvent.keyDown(welcome() as HTMLElement, { key: 'Escape' })
+    expect(welcome()).toBeNull()
+    expect(localStorage.getItem(WELCOME)).toBe('1')
+    expect(join).not.toHaveBeenCalled()
+  })
+
+  it('a ticked box is not a yes: Escape still turns nothing on, and the rest of the welcome follows', () => {
+    // Only the box AND Continue join. Escape is "no" whatever the box says, so an operator who
+    // ticked, thought again and pressed Escape has sent nothing.
+    upgrader()
+    render(shell())
+    fireEvent.click(box())
+    expect(box().checked).toBe(true)
+    fireEvent.keyDown(welcome() as HTMLElement, { key: 'Escape' })
+    expect(join).not.toHaveBeenCalled()
+    expect(readOsnSeen()).toBe(true)
+    expect(screen.getByRole('heading', { name: EN['frame.welcome.moved.title'] })).toBeTruthy()
+    press(EN['frame.welcome.start'])
+    expect(join).not.toHaveBeenCalled()
+  })
+
+  it('its box stands in the foot beside Continue, so it is in view wherever the page is scrolled', () => {
+    upgrader()
+    render(shell())
+    const row = box().closest('.shell-welcome-foot-row') as HTMLElement
+    expect(row, 'the box is not in the foot').toBeTruthy()
+    expect(within(row).getByRole('button', { name: EN['osn.step.continue'] })).toBeTruthy()
+    expect((within(row).getByRole('checkbox', { name: EN['osn.step.join'] }) as HTMLInputElement).checked).toBe(false)
   })
 
   it('the keyboard starts on the box, so Enter pressed without reading turns nothing on', () => {
@@ -187,6 +222,27 @@ describe('on its own, for an install that already closed the welcome in a 1.26 b
     expect(welcome()).toBeNull()
   })
 
+  it('a ticked box is not a yes here either: Escape turns nothing on, and the step does not come back', () => {
+    betaUser()
+    render(shell())
+    fireEvent.click(box())
+    expect(box().checked).toBe(true)
+    fireEvent.keyDown(alone() as HTMLElement, { key: 'Escape' })
+    expect(join).not.toHaveBeenCalled()
+    expect(alone()).toBeNull()
+    relaunch()
+    expect(alone()).toBeNull()
+    expect(join).not.toHaveBeenCalled()
+  })
+
+  it('its box stands in the foot beside Continue here too', () => {
+    betaUser()
+    render(shell())
+    const row = box().closest('.shell-welcome-foot-row') as HTMLElement
+    expect(row, 'the box is not in the foot').toBeTruthy()
+    expect(within(row).getByRole('button', { name: EN['osn.step.continue'] })).toBeTruthy()
+  })
+
   it('left unticked or closed, both stay off, and it does not come back', () => {
     betaUser()
     render(shell())
@@ -221,6 +277,43 @@ describe('on its own, for an install that already closed the welcome in a 1.26 b
     localStorage.setItem(WELCOME, '1')
     render(shell())
     expect(alone()).toBeNull()
+  })
+})
+
+describe('the launch is quiet only once no welcome or step is up, or still to come (App holds its pop-up lines till then)', () => {
+  const last = () => quiet.mock.calls[quiet.mock.calls.length - 1]?.[0]
+  it('the step on its own: not quiet while it is still to come or open, quiet once it is answered', () => {
+    betaUser()
+    render(shell())
+    expect(alone()).not.toBeNull()
+    expect(quiet).not.toHaveBeenCalledWith(true)
+    press(EN['osn.step.continue'])
+    expect(alone()).toBeNull()
+    expect(last()).toBe(true)
+  })
+
+  it('the welcome: not quiet until it closes', () => {
+    upgrader()
+    render(shell())
+    press(EN['osn.step.continue'])
+    expect(quiet).not.toHaveBeenCalledWith(true)
+    press(EN['frame.welcome.start'])
+    expect(last()).toBe(true)
+  })
+
+  it('nothing due: quiet once the welcome is decided', () => {
+    betaUser()
+    markOsnSeen()
+    render(shell())
+    expect(last()).toBe(true)
+  })
+
+  it('a step put off by a running contest: quiet at once, the step waits for the next launch', () => {
+    betaUser()
+    chrome = { ...QUIET, mode: 'fieldDay' }
+    render(shell())
+    expect(alone()).toBeNull()
+    expect(last()).toBe(true)
   })
 })
 
@@ -309,6 +402,7 @@ describe('the page: the value first, then what taking part sends, then the box',
   const POINTS = [
     EN['osn.consent.records'],
     EN['osn.consent.published'],
+    EN['osn.consent.linkable'],
     EN['osn.consent.scores'],
     EN['osn.consent.address'],
     EN['osn.consent.notSent'],
@@ -317,17 +411,21 @@ describe('the page: the value first, then what taking part sends, then the box',
     EN['osn.consent.removal'],
   ]
 
-  it('says what it is, what it gives, the seven points of what it sends, then the box, in that order', () => {
+  it('says what it is, what it gives, the eight points of what it sends, then the box, in that order', () => {
     upgrader()
     render(shell())
     const page = (welcome() as HTMLElement).querySelector('.shell-osn') as HTMLElement
-    const words = [EN['osn.step.what'], EN['osn.step.scores'], EN['osn.consent.heading'], ...POINTS, EN['osn.step.join']]
+    const words = [EN['osn.step.what'], EN['osn.step.scores'], EN['osn.consent.heading'], ...POINTS]
     const text = page.textContent ?? ''
     const at = words.map((w) => text.indexOf(w))
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
     expect(text).toBe(EN['osn.step.title'] + words.join(''))
     expect([...page.querySelectorAll('.osn-consent li')].map((li) => li.textContent)).toEqual(POINTS)
+    // The box comes after the page (in the foot, beside Continue), with its own words.
+    const label = box().closest('label') as HTMLElement
+    expect(label.textContent).toBe(EN['osn.step.join'])
+    expect(page.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('names the internet address and the way to have records removed, the network\'s own words', () => {
@@ -337,7 +435,20 @@ describe('the page: the value first, then what taking part sends, then the box',
 
   it('says, in the words the network asked for, that each test of the score publishes the calls without the callsign', () => {
     expect(EN['osn.consent.published']).toBe(
-      'After each test of the score, the calls it was tested on are published without your callsign: a number in its place, the hour, band and mode, the score, the signal report, whether a contact was made, and the callsign of the station you called.',
+      'After each test of the score, every call made between the start of the tested version and the test is published without your callsign: a number in its place (the same for all your calls in that test), the hour, band and mode, the score, the signal report, whether a contact was made, and the callsign of the station you called. Published calls cannot be taken back.',
+    )
+  })
+
+  it('says, right after it, that the number may be traced back to the operator', () => {
+    expect(EN['osn.consent.linkable']).toBe(
+      'Someone who compares these calls with public reception reports, or the station you called, may be able to tell which number is you, and so see all your calls in that test. This is more likely while few operators take part.',
+    )
+    expect(POINTS.indexOf(EN['osn.consent.linkable'])).toBe(POINTS.indexOf(EN['osn.consent.published']) + 1)
+  })
+
+  it('says how long the server keeps the score requests, and what it keeps after that', () => {
+    expect(EN['osn.consent.scores']).toMatch(
+      /The server keeps them with its copy of each reply for eight days; after that, only the part for a station you called, for as long as that call’s record\.$/,
     )
   })
 

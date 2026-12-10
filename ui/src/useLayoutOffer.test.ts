@@ -78,6 +78,15 @@ describe('the offer', () => {
     expect(shown()).toHaveLength(1)
   })
 
+  it('not under a launch dialog (the Open Spotting Network step on its own): it waits for it to close, and is recorded only once shown', () => {
+    const { rerender, onPick } = offer({ welcome: 'none', covered: true })
+    expect(shown()).toHaveLength(0)
+    expect(localStorage.getItem(LAYOUT_OFFERED_KEY), 'recorded as made while it was never seen').toBeNull()
+    rerender({ ready: true, firstRun: false, onAir: false, onPick, welcome: 'none', covered: false })
+    expect(shown()).toHaveLength(1)
+    expect(localStorage.getItem(LAYOUT_OFFERED_KEY)).toBe('1')
+  })
+
   it('not before the app is up, and not under the setup wizard', () => {
     const { rerender, onPick } = offer({ ready: false })
     expect(shown()).toHaveLength(0)

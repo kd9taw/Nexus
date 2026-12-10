@@ -70,7 +70,7 @@
   min-width: 10rem;
   min-height: var(--touch);
 }
-/* The chips beside the search box (needs confirmation, Filters, a set filter, Columns) stand as
+/* The chips beside the search box (Unconfirmed only, Filters, a set filter, Columns) stand as
    tall as the buttons across the bar. Scoped to the toolbar's own line: the filter panel's chips
    keep their size. */
 .logbook .log-searchbar > .log-filter-chip {

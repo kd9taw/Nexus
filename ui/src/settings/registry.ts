@@ -564,6 +564,15 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       // …and the county chip, by the award's name and the county hunter's.
       'county', 'counties', 'usa-ca'],
   },
+  {
+    // How the alert sounds and the cues play (#637): one volume, a beep switch per alert, a tone
+    // per sound. Whether a sound is on stays with its own switch, in Alerts and in Accessibility.
+    id: 'alert-sounds',
+    label: 'Alert sounds',
+    tab: 'spots',
+    keywords: ['volume', 'loud', 'louder', 'quiet', 'quieter', 'mute', 'silent', 'tone', 'pitch',
+      'beep', 'buzzer', 'earcon', 'tick', 'chirp', 'change sound'],
+  },
 
   // ---- Logbook -----------------------------------------------------------------
   // The logbook's own settings (operator, 2026-10-25). The callbook lookups, worked-before and the

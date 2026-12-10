@@ -17,7 +17,7 @@ need a human.
 
 | Page | Generated from |
 |---|---|
-| `FAQ.md` | `docs/faq.md` |
+| `FAQ.md` | `docs/guide/faq.md` |
 | `Install.md` | `docs/install.md` |
 | `Quick-Start.md` | `docs/quick-start.md` |
 

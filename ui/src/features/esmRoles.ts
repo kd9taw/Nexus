@@ -6,7 +6,7 @@
 // ⚠️ THE CW LAYOUT BELOW IS SIGNED (operator, 2026-10-09), AND IT IS ON THE AIR. Its texts go
 // out on the CW F-keys of every contest and Field Day that uses the built-in sets (`CW_CONTEST_SETS`
 // in `CwCockpit.tsx` is these three), and they went on the air WITH Enter Sends Message, never
-// before it. `docs/manual/CW.md` publishes all three, and `docs-match-code.test.ts` holds the
+// before it. `docs/guide/cw.md` publishes all three, and `docs-match-code.test.ts` holds the
 // manual to them.
 //
 // Every character of a macro text goes on the air and is invariant: never translated.

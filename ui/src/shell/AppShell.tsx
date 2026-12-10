@@ -15,7 +15,7 @@
 //   · App is never rendered in a concurrent lane from here (no transition, deferred value, Suspense
 //     or lazy): the self-fed slices are correct only while App's renders always commit.
 //   · The transmit handlers pass through as props (`tx`), untouched.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { isOnAir } from '../types'
 import { useShellChrome } from '../features/selfFed/shell'
 import { drivesAnotherStation } from '../features/durableStore'
@@ -68,9 +68,13 @@ interface Props {
   scaleResetPending?: boolean | null
   /** The welcome's blocks that are App's: the changes on this computer and the ways on. */
   welcome?: WelcomeHere
+  /** The launch is quiet: the welcome is decided, neither it nor the Open Spotting Network step is up,
+   *  and the step is not still to come at this launch. Told each time it changes (false at first).
+   *  App holds its pop-up lines until then, so none is raised under one of these dialogs. */
+  onLaunchQuiet?: (quiet: boolean) => void
 }
 
-export function AppShell({ tx, top, notices, dashRail = false, children, stage, overlays, onWelcomeDecided, onWelcomeClose, scaleResetPending = false, welcome }: Props) {
+export function AppShell({ tx, top, notices, dashRail = false, children, stage, overlays, onWelcomeDecided, onWelcomeClose, scaleResetPending = false, welcome, onLaunchQuiet }: Props) {
   const c = useShellChrome()
   // THE WELCOME SCREEN (welcomeRule.ts): by itself once, at launch, for an operator who used Nexus
   // before this layout; never over a running contest or a transmission (it waits for the next launch).
@@ -85,7 +89,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // dialog opens, so an answer given on it cannot change the page under the operator.
   const [osnSeen, setOsnSeen] = useState(readOsnSeen)
   const [osnPage, setOsnPage] = useState<'first' | 'only' | null>(null)
-  const osnTried = useRef(false)
+  const [osnTried, setOsnTried] = useState(false)
   // Only on an install whose setup is done (the wizard's mark, read now: it is written when a new
   // install's wizard closes, at this very launch), so an install still being set up is never asked.
   const osnDue = welcome?.osn != null && !osnSeen && readWelcomeState().usedBefore && osnIdentified(c?.mycall, c?.mygrid)
@@ -102,7 +106,7 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
     const open = !drives && shouldOfferWelcome({ ...state, resetPending: scaleResetPending === true, contestRunning, onAir })
     if (open) {
       setOsnPage(osnDue ? 'first' : null)
-      if (osnDue) osnTried.current = true
+      if (osnDue) setOsnTried(true)
       setShown('auto')
     }
     onWelcomeDecided?.(open)
@@ -125,12 +129,20 @@ export function AppShell({ tx, top, notices, dashRail = false, children, stage, 
   // is the gap between two overs of a contact.
   const osnHeld = welcome?.osn?.held === true
   useEffect(() => {
-    if (!asked || shown != null || osnTried.current || osnHeld || !osnDue || drivesAnotherStation()) return
-    osnTried.current = true
+    if (!asked || shown != null || osnTried || osnHeld || !osnDue || drivesAnotherStation()) return
+    setOsnTried(true)
     if (!shouldOfferOsnStep({ seen: false, identified: true, contestRunning, onAir, held: false })) return
     setOsnPage('only')
     setShown('osn')
-  }, [asked, shown, osnDue, contestRunning, onAir, osnHeld])
+  }, [asked, shown, osnTried, osnDue, contestRunning, onAir, osnHeld])
+  // QUIET once the welcome is decided and nothing of it is up or still to come: the step, while it is
+  // due and not yet tried at this launch (held by the first run or Settings, it is still to come).
+  const launchQuiet = asked && shown == null && !(osnDue && !osnTried && !drivesAnotherStation())
+  useEffect(() => {
+    onLaunchQuiet?.(launchQuiet)
+    // Told when it changes; the callback is App's setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launchQuiet])
   const answerOsn = (join: boolean) => {
     markOsnSeen()
     setOsnSeen(true)

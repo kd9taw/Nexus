@@ -9,56 +9,174 @@ survives restarts.
 
 ## The tour
 
-![The logbook table: a search box reading "Search call / grid / band / mode / date…" beside a "needs confirmation" chip, then columns CALL, COUNTRY, BAND, FREQ, MODE, SENT, RCVD, TIME (UTC), PARK, QSL and NOTES. Eleven FT8 contacts are listed, several carrying a yellow eQSL mark in the QSL column and the rest an em dash.](../img/manual/logbook.webp)
+Open it with **Log** in the top bar, then **Logbook** in the row under it (the other two
+sections of Log are [Awards](awards-journey.md) and [Stats](stats.md)).
 
-*The logbook table in Nexus 1.10.3, sorted newest first.*
+![The Logbook: its toolbar, the summary line with the QSL key, the table of contacts and the contact card.](../img/manual/logbook.webp)
+*The Logbook in Nexus 1.26.0-beta.7 (Dark theme), newest contact first, with one contact selected. From the top: the toolbar, the summary line with the QSL key, and the table; the contact card is at the right. The callsigns are made up, and this computer's graphics cannot draw the globe, so the table starts at the top.*
 
-Above the table, a 3-D globe puts a dot on every grid square in the log;
-**Settings ▸ Appearance ▸ Map & globe ▸ Logbook globe** turns it off. On a
-computer whose graphics have no WebGL2, the band says so instead of drawing the
-globe, and if the globe stops working the band says that. Either way the table,
-its search, editing and import work as always.
+From top to bottom:
 
-Each row is one QSO. The columns you'll use most:
+- **The toolbar.** At the left, the **search** box, the **Unconfirmed only** chip,
+  **Filters** and **Columns**. At the right, four groups, **Import**, **Export**, **Sync**
+  and **Tools**, with two buttons that stay out on their own: **Upload to LoTW** and
+  **Log QSO**.
+- **The summary line.** How many contacts the log holds, how many the list is showing when a
+  search or filter narrows it, how many wait to go to LoTW, how many you have picked, and the
+  **QSL key**.
+- **The globe.** Above the table, a 3-D globe puts a dot on every grid square in the log. Drag
+  the divider under it to change its height, and
+  **Settings ▸ Appearance ▸ Map & globe ▸ Logbook globe** turns it off. A computer without a
+  real graphics processor never shows it; one whose graphics have no WebGL2 gets a line
+  saying so in its place, and if the globe stops working the band says that. Either way the
+  table, its search, editing and import work as always.
+- **The table**, one contact to a row, with a line for each new UTC day.
+- **The contact card**, at the right of the table on a window wide enough for it.
 
-- **Call, band, mode, date/time, RST** — the contact itself.
-- **Entity / DXCC** — resolved from cty.dat, first-class in the table.
-- **QSL** — *which source* confirmed the contact. It shows one of four things:
-  - **L**, **C**, **E**, **Q** — LoTW, a paper card, eQSL, your QRZ logbook,
-    joined by `·` when more than one channel confirmed. Hover for the
-    eligibility tooltip. An eQSL that eQSL marks Authenticity Guaranteed reads
-    **AG** in place of E, and the tooltip says the day the card arrived.
-  - **✓** — award-confirmed, on an older record that predates the per-channel
-    split and so cannot say which channel.
-  - the word **eQSL** in yellow — confirmed, but not by LoTW or a card, on a
-    record that does not say which service confirmed it.
-  - **—** — not confirmed.
+### The four groups
 
-  **eQSL is clearly labelled non-award**: it counts as a confirmation but not
-  toward DXCC/WAS (ARRL doesn't accept it). Nor does a QRZ match. This matters
-  — see [Awards & Journey](awards-journey.md).
+A click on a group opens its buttons on a line under the toolbar; a second click closes it.
 
-  A contact's card shows, for a contact eQSL confirmed, whether eQSL marks the
-  card Authenticity Guaranteed and the message its sender wrote to you.
+![The right end of the Logbook's toolbar with the Export group open under it.](../img/manual/logbook-tray-export.webp)
+*The **Export** group, open, in Nexus 1.26.0-beta.7. The other three open the same way.*
 
-**Search** matches callsigns *and grids*. The **"needs confirmation"** chip
-beside the search box filters to contacts without an award-eligible (LoTW/paper)
-confirmation — a QSL you've *requested* but not received still counts as
-unconfirmed and stays in that list.
+| Group | What is in it |
+|---|---|
+| **Import** | **Import ADIF** (an ADIF, ADX or Cabrillo file; you see what the file holds before anything is written), **Sync confirmations** (a report you downloaded from the LoTW website) and **Import POTA** (a pota.app export; it adds park references to contacts you already have and never adds a contact) |
+| **Export** | The **from** and **to** dates, the **ADIF for** picker, **Export ADIF**, **Export selected** and **Export CSV**. When the log holds a park or summit activation, a picker for it and **Export activation**; when it holds contacts by more than one operator, **Export per operator** |
+| **Sync** | **Download confirmations** (LoTW and eQSL, whichever you have set up), **Fetch LoTW**, **Sync QRZ**, **Check confirmations** and **Mark on LoTW**. Two more appear only when there is something for them: **Check eQSL sent marks** and **Fix satellite uploads** |
+| **Tools** | **Check park states**, **Cards to send**, **Recently deleted**, **Clean up**, **Update from callbook** and **Purge log** |
 
-**Columns**, beside it, chooses what the table shows. Tick a column to add it:
-your own grid and rig, the name, QTH, state, power and operator, and what the
-log stores about the station you worked — their grid, IOTA, county, CQ and ITU
-zones, continent and distance, the dates a card was sent and a QSL received,
-each service's upload state, and a contest contact's exchange. Untick one to
-hide it. Drag the right edge of a column's header to change its width (or press
-Alt+← / Alt+→ on the header); double-click the edge to put it back. Drag a
-column's header left or right to move the column (or press Alt+Shift+← /
-Alt+Shift+→ on the header); a click on a header still sorts by it. The table
-uses the whole width of the window; one with more columns than fit scrolls
-sideways inside the table, its header with it. Nexus keeps the choice, the order
-included, in your settings, and **Reset to the default columns** in the same
-menu, or Settings ▸ Logbook ▸ Logbook display, puts the default table back.
+Every exported file is saved in your Downloads folder.
+
+### The table
+
+Each row is one QSO. A click on a header sorts by that column, and a second click turns the
+order round; Shift-click a header to add it as the next sort key. **Date (UTC)** and
+**Time (UTC)** are two columns that sort on the same moment.
+
+- **Call, band, frequency, mode, date, time, reports** — the contact itself.
+- **Country** — the DXCC entity, from the contact's own DXCC number where it has one, else
+  from its callsign. Click it to [set it by hand](#set-a-contacts-country-by-hand).
+- **Park** — the park, summit or WWFF reference worked, or your own activation's.
+- **QSL** — five letters, one for each service; see [The QSL column](#the-qsl-column) below.
+- **Notes** — the contact's comment, which is shared on the QSL, and your private note.
+- **✎** edits the contact and **⋯** opens its menu: everything else you can do with one
+  contact is one deliberate choice there.
+
+A click on a row selects it and shows it in the contact card. Double-click it, or press
+Enter on it, to open its full card. A click on the callsign itself opens that station's
+station card, with what your log and your callbook know about the call. From the keyboard,
+↑ and ↓ move between contacts, PgUp and PgDn move a page, Home and End go to the first and
+the last, and Delete asks whether to delete the contact. To pick several, Ctrl-click a row (⌘-click on a Mac), Shift-click to pick a run,
+or press Space on the row the keyboard is on; Esc clears the pick. The picked rows are what
+**Export selected** writes.
+
+**Search** matches the call, grid, band, mode and date. The **Unconfirmed only** chip beside
+it shows only the contacts without an award-eligible (LoTW or paper card) confirmation — a QSL
+you have *requested* but not received still counts as unconfirmed and stays in that list. A contact you confirm while the chip is on (a paper card marked received, from its QSL menu, the edit form or the
+contact card) leaves the list, and a note says so, with **Show all** to turn the chip off and take you to the contact in the
+whole log.
+
+### The QSL column
+
+![The QSL key above the table, the QSL column of the first rows, and the contact card of the selected one.](../img/manual/logbook-qsl-column.webp)
+*The QSL key and the column it explains, in Nexus 1.26.0-beta.7. The selected contact's card, at the right, says the same five things in words.*
+
+Every contact shows the same five letters in the same order, so the column reads down the page
+as a grid:
+
+| Letter | Service |
+|---|---|
+| **L** | LoTW |
+| **Q** | QRZ Logbook |
+| **E** | eQSL |
+| **C** | Club Log |
+| **P** | Paper QSL card |
+
+The colour of a letter is its state, and the **QSL key** at the right of the summary line
+names each one:
+
+- **Confirmed** (green) — that service confirmed the contact, or for **P**, you marked the
+  card received.
+- **Uploaded** (bright) — sent and accepted, not confirmed yet. For **P** it means you marked
+  a card or request sent.
+- **Sent, no answer yet** (dim) — sent, and the service has not answered; for **P**, a card
+  waiting in **Cards to send**.
+- **Refused** (amber) — the service refused it.
+- **Not uploaded** (faint) — nothing sent and nothing received.
+- **Corrected, not sent yet** (dim, as Sent, no answer yet) — only on **L**: a satellite contact that
+  **Fix satellite uploads** corrected and that has not gone to LoTW again yet. It is owed, not
+  refused, and the next upload to LoTW sends it. The QSL key does not list this state.
+
+Rest the pointer on the letters and the tooltip says the state of each in words, with what each
+confirmation is worth, the day an eQSL card arrived, and how and when you sent a paper card.
+An eQSL that eQSL marks Authenticity Guaranteed carries a small **AG** on its **E**. An older
+record that says only "award-confirmed", with no word on which service, shows a green **✓**
+after the letters.
+
+**Only L and P earn ARRL award credit.** A LoTW confirmation and a paper card are
+award-eligible; an eQSL and a QRZ match are confirmations, but ARRL does not accept them for
+DXCC or WAS. This matters — see [Awards & Journey](awards-journey.md). Club Log confirms
+nothing back to your log, so its **C** only ever shows the upload.
+
+### The contact card
+
+![The contact card beside the table, showing one contact and its confirmations and uploads.](../img/manual/logbook-dock.webp)
+*The short contact card beside the table, on a 1920-pixel-wide window, in Nexus 1.26.0-beta.7.*
+
+On a wide window, one click on a contact fills the right side of the Logbook with it. On the
+widest windows that is its full card; on a narrower one it is the short card above, with
+**Open card** for the rest; on a window too narrow for either, double-click the row and the
+full card opens over the table.
+
+![The full contact card, with every field of the contact in boxes.](../img/manual/logbook-contact-card.webp)
+*The top of the full card in Nexus 1.26.0-beta.7. Every box can be corrected; **Save** writes the change.*
+
+The full card holds every field of the contact to correct: call, date and the time on and off
+in UTC, band, frequency, mode, reports, power, name, QTH, grid, state, the park, summit and
+WWFF references (theirs and yours), IOTA, your grid and rig, **QSL sent** and
+**Card received**, the comment and your notes. Under each time box a line reads the same
+moment on this computer's clock ("= 14:27 local"), naming the day when it is not the UTC day.
+**More fields** lists every other ADIF field the contact carries, to correct, remove or add
+one. Below that are the award status, the path the contact took, your other recent contacts
+with the call, and the contact's history: every change made to it, each with its Undo.
+**Lookup** asks your callbook about the call, and **QRZ ↗** opens its QRZ page in your
+browser. For a contact eQSL confirmed, the card says whether eQSL marks it Authenticity
+Guaranteed and shows the message its sender wrote to you.
+
+### Filters
+
+![The Filters panel, open under the toolbar.](../img/manual/logbook-filters.webp)
+*The **Filters** panel in Nexus 1.26.0-beta.7.*
+
+**Filters** narrows the list by field: call (a prefix such as `K1`, or a pattern with `*`
+and `?` such as `*/P`), band, mode, a range of dates, DXCC entity, continent, CQ and ITU zone, their grid,
+state, county, IOTA, a park, summit or WWFF reference (theirs or yours), contest, the path a
+contact took, and a word in the comment, name or QTH. Each service has its own picker —
+**Confirmed**, **Sent** or **Not sent** for LoTW, eQSL, Paper QSL and QRZ; **Sent** or
+**Not sent** for Club Log. **Award need** shows the contacts whose band slot is worked but not
+yet confirmed for DXCC, WAS, WAZ, VUCC or FFMA: confirming one of those adds credit. Every
+field you set must match. Each filter in use shows as a chip beside the search box with an ×
+to remove it, the button counts them (**Filters (2)**), and a set you use often can be given a
+name and saved.
+
+### Columns
+
+**Columns** chooses what the table shows, in six groups: Contact, Location, QSL, Uploads,
+Contest and My station. Tick a column to add it: the end time, name, satellite and
+propagation; QTH, state, their grid, IOTA, county, CQ and ITU zones, continent, distance, the
+park's name and the path; the dates a card was sent and received and LoTW and eQSL confirmed;
+each service's upload state; a contest contact's exchange; and your own grid, rig, power and
+operator. Untick one to hide it. Drag the right edge of a column's header to change its width
+(or press Alt+← / Alt+→ on the header); double-click the edge to put it back. Drag a column's
+header left or right to move the column (or press Alt+Shift+← / Alt+Shift+→ on the header); a
+click on a header still sorts by it. A header too wide for its column breaks onto a second
+line. The table uses the whole width of the window; one with more columns than fit scrolls
+sideways inside the table, its header with it. Nexus keeps the choice, the order included, in
+your settings, and **Reset to the default columns** in the same menu, or
+Settings ▸ Logbook ▸ Logbook display, puts the default table back. Dates are shown the way
+**Settings ▸ Appearance ▸ Workspace ▸ Date format** says.
 
 **What each contact records.** Besides the call, band, mode and reports, a contact you log
 carries:
@@ -111,23 +229,23 @@ A field the contact already carries (from WSJT-X, an import or what you typed) i
 contact whose start is more than 3 hours before you log it gets no operator, rig, power, grid
 or state from your current settings, since they may not be what you used then.
 
-<!-- TODO: capture screenshot — the QSL column tooltip explaining L / C / E / Q eligibility -->
-
 ## Core workflows
 
 ### Add or edit a QSO by hand
 
-Press **Log QSO** for the manual entry form. It seeds the draft from **what you
-were actually running**: log a contact from the [Phone cockpit](phone.md) and the
-draft says SSB, from [CW](cw.md) it says CW — no more accidental "FT8" voice
-contacts. Edit any field inline; the store round-trips to ADIF, so an export
-re-imports without loss.
+Press **Log QSO** for the manual entry form; the button reads **Close** while the form is
+open. It seeds the draft from **what you were actually running**: log a contact from the
+[Phone cockpit](phone.md) and the draft says SSB, from [CW](cw.md) it says CW — no more
+accidental "FT8" voice contacts. **QRZ**, beside the call, looks the station up and fills in
+its name and grid. **Log** saves the contact. To change a contact you already have, press its
+**✎**: the same form opens on it, with **Save** in place of Log.
 
-**Export ▸ ADIF for** picks the file **Export ADIF** and **Export selected** write. **Nexus (full
-backup)**, the default, keeps every field, Nexus's own `APP_` fields included, so it loads back in
-with nothing lost. **Another logging program** writes standard ADIF fields only, for a logger that
-warns about fields it does not know; it keeps your private notes but leaves out the upload status,
-and loaded back into Nexus it adds no duplicates.
+![The manual entry form, open under the toolbar.](../img/manual/logbook-entry-form.webp)
+*The manual entry form in Nexus 1.26.0-beta.7. The band, frequency and mode are the radio's; every other box is empty.*
+
+The date and time boxes take UTC, and a blank time stamps the contact now. Once a time is
+typed, a line under the box reads the same moment on this computer's clock. **End (UTC)** is
+when the contact ended (ADIF TIME_OFF).
 
 The form also takes **My grid** and **Rig**, your side of the contact (ADIF
 MY_GRIDSQUARE and MY_RIG). Left blank, Rig fills itself from the active radio and
@@ -135,41 +253,68 @@ My grid from [Settings ▸ Station](settings-reference.md#operator--radio), as o
 below). A contact whose time is more than 3 hours ago gets neither, so enter them
 for contacts made on another radio or away from home. When you edit an existing contact, the form adds **QSL sent** (not sent,
 bureau, direct or electronic) and **Card received**, the same marks as the row's
-QSL menu. LoTW and eQSL confirmations still come only from those services.
+QSL menu, and lists what else the contact carries under **Also on this contact**. LoTW and
+eQSL confirmations still come only from those services. Editing keeps a contact's
+confirmations and upload state unless you change its callsign: a corrected call goes out
+again to every service, and the confirmations matched on the old call are dropped.
 
-![The manual QSO form, empty: CALL with a QRZ button beside it, then GRID, BAND, FREQ (MHz), MODE, RST SENT, RST RCVD, DATE + TIME (UTC), STATE and TX POWER (W) across the top row; PARK (WORKED), PARK (MINE), NAME, QTH and COMMENT on the second; a NOTES box below them and a Log button at the bottom right.](../img/manual/logbook-entry-form.webp)
+When the open form stands taller than the pane holding it, as it can at a large UI scale,
+the pane scrolls and the **Log** button that commits the contact is one drag away. It is a
+scrollbar rather than more room: nothing moves at any window size where the form already
+fits.
 
-*The manual entry form in Nexus 1.10.3. Every box here is showing its
-placeholder — nothing has been typed yet.*
+### Export the log
 
-When the open form stands taller than the pane holding it — 1024×768 at a large
-UI zoom is where you meet this — the pane scrolls and the **Log** button that
-commits the contact is one drag away. It is a scrollbar rather than more room:
-nothing moves at any window size where the form already fits.
+Open **Export**. **Export ADIF** writes the whole log, or, with a date in **from** or **to**,
+only the contacts in that range of UTC dates. **Export selected** writes the rows you picked,
+and **Export CSV** writes a spreadsheet. Each file goes to your Downloads folder.
+
+**ADIF for** picks the file **Export ADIF** and **Export selected** write. **Nexus (full backup)**,
+the default, keeps every field, Nexus's own `APP_` fields included, so it loads back
+in with nothing lost. **Another logging program** writes standard ADIF fields only, for a logger that
+warns about fields it does not know; it keeps your private notes but leaves out the upload status,
+and loaded back into Nexus it adds no duplicates.
+
+### Import a log
+
+Open **Import** and press **Import ADIF**. It takes an ADIF file, an ADX file (ADIF in XML)
+or a Cabrillo contest log, and shows what the file holds before anything is written: how many
+records, their range of dates, how many are new and how many are already in your log, and any
+problems it found. **Import** adds the new contacts and brings the confirmations and award
+credits the file carries onto the ones you already hold; **Import new only** leaves the
+contacts already in your log exactly as they are. Afterwards a report accounts for every
+field of the file, and the notice offers **Undo**.
 
 ### Upload to LoTW
 
-![Two upload notices, one above the other: a green success and an orange rejection naming the Station Location.](../img/manual/logbook-lotw-upload-results.webp)
-
-*The two answers to **Upload to LoTW**, in Nexus 1.10.3 — **from two separate runs**, stacked
-here so you can tell them apart. Above, the batch was signed and sent and now waits on the
-other operators. Below, TQSL refused it, and the notice names the thing to go and fix rather
-than saying "failed". Both replies are mocked for this capture: nothing was signed and nothing
+![Two notices: one saying a batch was signed and uploaded, one saying LoTW rejected the certificate or Station Location.](../img/manual/logbook-lotw-upload-results.webp)
+*The two answers to **Upload to LoTW** — **from two separate runs**, shown together here so
+you can tell them apart. Above, the batch was signed and sent and now waits on the other
+operators. Below, LoTW refused it, and the notice names the thing to go and fix rather than
+saying "failed". Both replies are mocked for this capture: nothing was signed and nothing
 reached LoTW.*
 
 1. Set your **LoTW Station Location** (and optionally the TQSL path) in
-   [Settings ▸ Services](settings-reference.md#confirmations).
+   [Settings ▸ Services ▸ Confirmations](settings-reference.md#confirmations).
    Nexus signs through *your installed TQSL* against that named Station Location
    — no certificate or password is stored by Nexus.
-2. Click **Upload to LoTW** in the logbook. The button shows the count of
-   un-uploaded QSOs; it signs and uploads the unsent batch. If you would rather
+2. Click **Upload to LoTW** in the Logbook's toolbar. The button shows the count of
+   un-uploaded QSOs, and the summary line says it in words ("1 to upload to LoTW"); it signs
+   and uploads the unsent batch. If you would rather
    not remember, turn on **Upload to LoTW automatically** in the same Settings
    group and Nexus runs that batch every few hours. It stops and waits for you if
    a batch is ever refused, and it is unavailable while *Sign from ADIF location*
    is on — that mode signs everything from wherever you are now, so it needs you
    to pick the moment.
-3. Pull confirmations back with **Download confirmations** (Settings ▸ Services ▸ LoTW). That button only goes one way, *down*; the upload is step 2
-   above. The first pull covers your whole history; later ones are incremental.
+
+   To send one contact, open its **⋯** menu and choose **Upload to LoTW**: it signs that one
+   contact with TQSL the same way. If you uploaded a log to LoTW with another program before
+   you imported it, **Sync ▸ Mark on LoTW** marks the waiting contacts as already there, so the
+   count stops offering to send them again; it sends nothing.
+3. Pull confirmations back with **Sync ▸ Download confirmations**, which asks LoTW and eQSL,
+   whichever you have set up; **Fetch LoTW** beside it asks LoTW alone. (The same download is
+   in Settings ▸ Services ▸ Confirmations ▸ LoTW.) These only go one way, *down*; the upload is
+   step 2 above. The first pull covers your whole history; later ones are incremental.
    Pulling also
    marks which of *your* uploads LoTW holds on file, so a pending contact reads
    "waiting on the other op," not "never uploaded."
@@ -179,59 +324,110 @@ reached LoTW.*
    since you last synced.
 
    You can also feed Nexus a report you downloaded from the LoTW website by hand —
-   either **Sync confirmations** (which only ever updates contacts you already
-   have) or **Import ADIF** works. Import adds any contacts the file has that you
-   lack *and* applies the confirmations and award credits to the ones you already
-   hold; its toast reports the two separately, so "0 imported, 24,163 existing QSOs
-   updated" is the normal and correct result for a confirmation download.
+   either **Import ▸ Sync confirmations** or **Import ▸ Import ADIF** works. Neither adds a
+   contact from a LoTW report: each confirmation lands on LoTW for the contact it matches, and
+   the import window says how many match no contact in your log.
 
-### Push a single QSO to QRZ / ClubLog / HRDLog / WRL
+**Check confirmations**, in **Sync**, is for a log that earlier versions of Nexus may have
+confused: they could put one contact's confirmation, or its mark that LoTW holds the upload,
+on another contact with the same station, band and mode on the same UTC day. It downloads
+your whole history once from LoTW, eQSL and QRZ, each one you have set up, and lists every
+contact holding a mark that the service's own records give to another contact or to none,
+for you to tick and take off. Nothing changes until you press the button, nothing is
+uploaded, and no paper card is touched.
+
+### Send one contact to a service again
 
 Auto-upload (configured per service in
-[Settings ▸ Services](settings-reference.md#confirmations)) pushes
+[Settings ▸ Services ▸ Confirmations](settings-reference.md#confirmations)) pushes
 each QSO as you log it. When one fails — a service was down, a key was
-wrong — the logbook gives you a **per-row re-push** for **QRZ**, **ClubLog**,
-**HRDLog.net**, and **World Radio League** so you can retry that one contact
-after fixing the cause. A "duplicate" result is the benign "already there"
-answer, not an error.
+wrong — the contact's **⋯** menu sends that one contact again after you have fixed the cause.
+A "duplicate" result is the benign "already there" answer, not an error.
 
-The buttons live at the right-hand end of the row and appear on hover, so an
-untouched table shows none of them. Left to right they are **📢** (spot this
-station), **QRZ** (push to QRZ), **QRZ✎** (correct a contact QRZ already holds),
-**CL**, **HL**, **WRL**, **LoTW** (sign this one contact with TQSL and upload it,
-the way Upload to LoTW does), a **QSL▸** menu, **✎** to edit and **✕** to delete.
-They all stay on one line and stay clickable at every window size — that column
-is floored to the width the whole run needs.
+![A contact's ⋯ menu, open beside its row.](../img/manual/logbook-row-menu.webp)
+*A contact's **⋯** menu in Nexus 1.26.0-beta.7. The second line under an upload entry says where the contact stands with that service.*
+
+From the top:
+
+- **Best times** opens the best-times card for the call, and **Update from callbook** fills
+  this contact's empty fields (name, QTH, grid and so on) from your callbook. Fields it
+  already holds are never changed, and Undo takes it back.
+- **Spot to the DX cluster** opens the spot form with the call and frequency filled in.
+- **Upload to QRZ Logbook**, **Upload to Club Log**, **Upload to HRDLog**,
+  **Upload to World Radio League** and **Upload to LoTW** send the contact to that service.
+  Under the QRZ, Club Log and LoTW entries a second line says where the contact stands there:
+  not uploaded, sent with no answer yet, uploaded, or refused, with the date.
+  **Correct on QRZ Logbook** overwrites the copy QRZ already holds, one contact at a time, and
+  shows you what will change first.
+- **QSL** opens the paper-card marks (the next two sections).
+- **Satellite**, shown when Nexus has LoTW's list of satellite names, tags the contact with
+  a satellite or clears the tag.
+- **Delete** asks first. A deleted contact can be put back from **Tools ▸ Recently deleted**.
 
 ### World Radio League
 
-![The World Radio League block in Settings: an API KEY box showing the placeholder wrl_live_… with Set and Forget buttons, an AUTO-UPLOAD EACH QSO switch turned on, and an "Already have a log?" panel with an Export ADIF for WRL button.](../img/manual/settings-wrl.webp)
-
-*World Radio League in Settings ▸ Services, Nexus 1.10.3. The key
-box here is empty and showing its placeholder.*
-
-Paste your WRL API key in Settings ▸ Services and it is verified
+Paste your WRL API key in
+[Settings ▸ Services ▸ Confirmations](settings-reference.md#confirmations) ▸ World Radio League
+and it is verified
 against your WRL account the moment you save it — your destination logbook is
 found automatically. From then on every contact flows to WRL as you log it (the
-auto-push switch is beside the key), and each logbook row carries a WRL button
-for anything logged earlier. Bringing an existing log across? **Export for WRL**
+auto-push switch is beside the key), and each contact's **⋯** menu carries
+**Upload to World Radio League** for anything logged earlier. Bringing an existing log across?
+**Export ADIF for WRL**, in the same block of Settings,
 writes an ADIF shaped for WRL's own bulk importer — the right road for thousands
 of historical contacts, which would otherwise trickle through a rate-limited
 API one at a time.
 
 ### Mark a QSL sent
 
-When you send a card or request, record it on the contact with **Mark QSL sent**,
-choosing the method — **bureau**, **direct**, or **electronic**. The row then
-shows a quiet "QSL sent … via …" note. Marking a request sent does **not**
-confirm the contact — it stays in the "needs confirmation" list until the reply
-comes back.
+When you send a card or request, record it on the contact: open its **⋯** menu, then **QSL**,
+and choose how it went — **Bureau**, **Direct** or **Electronic**. The contact's **P** turns
+bright, and the QSL column's tooltip says "QSL sent" with the date and the way. Marking a
+request sent does **not**
+confirm the contact — it stays in the **Unconfirmed only** list until the reply
+comes back. Once a contact is marked sent, the same menu offers **QSL NOT sent** to take the
+mark back.
+
+**Queue a paper card**, in the same menu, puts the contact on a list of cards still to
+write (ADIF QSL_SENT=Q) without marking it sent. **Tools ▸ Cards to send** lists the queued
+contacts to tick and prints their address labels; Nexus then asks whether the labels printed,
+and marks the cards sent only when you say they did.
 
 Earlier versions of Nexus copied the sender's own "QSL sent, electronic" mark
 from each eQSL card onto your contact. While any contact still holds such a
-mark, the Logbook shows **Check eQSL sent marks** with how many. Untick any you
+mark, **Sync** shows **Check eQSL sent marks** with how many. Untick any you
 set yourself in another program, press **Clear**, and the notice afterwards
 offers **Undo**. A mark you set in Nexus carries a date and is never listed.
+
+### Mark a paper QSL card received
+
+Nothing on the internet can tell Nexus that a card arrived in your mailbox, so you say so:
+
+1. Find the contact in the Logbook.
+2. Open its **⋯** menu, at the right-hand end of the row.
+3. Open **QSL**.
+4. Choose **Card received**.
+
+A notice confirms it ("QSL card recorded for EA4XYZ") and the contact's **P** turns green.
+
+![A contact's ⋯ menu with QSL open, and Card received highlighted.](../img/manual/logbook-qsl-menu.webp)
+*Row **⋯** ▸ **QSL** ▸ **Card received**, in Nexus 1.26.0-beta.7.*
+
+![The same row afterwards: the P among its QSL letters is green.](../img/manual/logbook-card-received.webp)
+*Afterwards, in Nexus 1.26.0-beta.7: the contact's **P** is green, and its card says "Paper card received (award-eligible)".*
+
+**A card you mark received counts toward your awards exactly as a LoTW confirmation does**,
+straight away. The contact becomes award-confirmed, so its entity counts as confirmed for
+DXCC, its zone for WAZ, and, for a contact with a station in the United States, Alaska or
+Hawaii, **its state counts as confirmed for Worked All States**. WAS takes the state from the
+contact's **State**, so check that box is filled in: a contact with no state can confirm
+none. The contact also leaves the **Unconfirmed only** list.
+
+The card is dated with today's UTC date (ADIF QSLRDATE), unless the contact already carries a
+card date, for example from an imported log, which is kept; the **Card received** column
+shows it. If you ticked the wrong contact, the same menu now offers **Card NOT received**,
+which takes the mark and its date off again. The **Card received** box in the edit form and
+on the contact card is the same mark.
 
 ### Set a contact's country by hand
 
@@ -260,25 +456,40 @@ station; a Remote browser shows the country but cannot change it.
 
 ### Understand why a contact isn't confirmed
 
-A per-QSO **diagnostics** view explains why award credit hasn't landed yet — no
+**Log ▸ Awards** carries a panel headed **Confirmations — why isn't this credited?**. It
+explains, contact by contact, why award credit hasn't landed yet — no
 upload sent, waiting on the partner, a date mismatch — with one-click fixes where
 they exist. Reconciliation tolerates ±1 day of midnight skew and matches by
 mode-class, so an FT4-vs-FT8 labelling difference doesn't orphan a confirmation.
 
-![The Confirmations panel listing four unconfirmed contacts, each with a reason code and a plain-language explanation.](../img/manual/logbook-confirmations.webp)
+In the Logbook itself, the **Unconfirmed only** chip lists the contacts still waiting, and
+**Filters ▸ Award need** narrows them to the ones whose confirmation would add credit to an
+award.
 
-*The confirmation diagnostics in Nexus 1.10.3, on a fixture log. Each row names its reason in
-code and in words — a rejected certificate, a partner who has not uploaded yet, a contact never
-sent, a state that disagrees — and a row with a fix carries it on the right (**Fix STATE**),
-with the batch actions above it. The two closing lines separate what is stuck from what is
-merely young.*
+### Tidy the log
+
+**Tools** holds what changes many contacts at once. None of it uploads or sends a contact
+anywhere.
+
+- **Clean up** opens five tools: **Duplicates**, **Bulk edit**, **Check**, **Blank grids**
+  and **Update from callbook**. Each change is one entry in the history, undone whole by its
+  Undo, and no tool changes the worked call. **Update from callbook** is also a button of
+  its own in the group.
+- **Check park states** lists the park and summit contacts whose state is not their park's,
+  and corrects the ones you tick.
+- **Recently deleted** lists the contacts you deleted. **Restore** puts one back exactly as
+  it was, upload marks included, so nothing is sent again. How long they are kept is
+  **Keep deleted contacts for (days)** in
+  [Settings ▸ Logbook ▸ Deleted contacts](settings-reference.md#deleted-contacts).
+- **Purge log** deletes every contact in the local logbook. It asks you to type a word
+  first, and the notice afterwards offers **Undo**.
 
 ## How uploads flow
 
 Uploads happen in the **backend log funnel**: when a QSO is logged, the
 configured connectors push it. You don't push from the logbook UI for the
-auto-upload path — the per-row buttons are for *recovery* when an automatic push
-failed. Credentials live only in the **OS keychain**; the Connections panel reads
+auto-upload path — the entries in a contact's **⋯** menu are for *recovery* when an automatic
+push failed. Credentials live only in the **OS keychain**; the Connections panel reads
 back presence, never the secret itself.
 
 ### Which service does what, and which way
@@ -290,28 +501,28 @@ of them earn ARRL award credit.
 
 | Service | Direction | What it needs | What starts it | Award-grade? |
 |---|---|---|---|---|
-| **LoTW** | out | your installed **TQSL** and a Station Location name (Nexus stores no certificate and no signing password) | **Upload to LoTW (N)** in the logbook, or the every-few-hours batch if you turn it on | **yes** |
-| **LoTW** | in | your LoTW *website* login and password | **Download confirmations** in Settings, or an ADIF report you downloaded yourself | **yes** |
+| **LoTW** | out | your installed **TQSL** and a Station Location name (Nexus stores no certificate and no signing password) | **Upload to LoTW (N)** in the Logbook, **⋯ ▸ Upload to LoTW** for one contact, or the every-few-hours batch if you turn it on | **yes** |
+| **LoTW** | in | your LoTW *website* login and password | **Sync ▸ Download confirmations** or **Fetch LoTW** in the Logbook, the same download in Settings, or an ADIF report you downloaded yourself | **yes** |
 | **eQSL** | out | eQSL username + password (and the QTH Nickname if your account has several) | logging a contact, with auto-upload on | no |
-| **eQSL** | in | the same | **Sync** in Settings — it pulls your InBox | no |
+| **eQSL** | in | the same | **Sync ▸ Download confirmations** in the Logbook, or **Sync eQSL now** in Settings — it pulls your InBox | no |
 | **QRZ lookup** | in | a QRZ.com account username + password | typing a call in a log strip or pressing **QRZ** in the entry form | n/a — it fills name/QTH/grid, it is not a confirmation |
-| **QRZ Logbook** | out | a QRZ **Logbook API key** — a *different* credential from the lookup password | logging a contact, with auto-upload on; or the per-row ↥ button | no |
-| **QRZ Logbook** | in | the same API key | the hourly pull, if you turn it on | no — a QRZ match sets *confirmed*, never *award-confirmed* |
+| **QRZ Logbook** | out | a QRZ **Logbook API key** — a *different* credential from the lookup password | logging a contact, with auto-upload on; or **⋯ ▸ Upload to QRZ Logbook** | no |
+| **QRZ Logbook** | in | the same API key | **Sync ▸ Sync QRZ** in the Logbook, or the hourly pull, if you turn it on | no — a QRZ match sets *confirmed*, never *award-confirmed* |
 | **HamQTH** | in | a HamQTH username + password | the same lookup, when QRZ is not configured or has no match | n/a — the free fallback for grid and state |
-| **ClubLog** | out | account email, an **Application Password** (not your main one), the logbook callsign, and an API key | logging a contact, with auto-upload on; or the per-row **CL** button | no |
-| **HRDLog.net** | out | your station callsign and the account **upload code** | logging a contact, with auto-upload on; or the per-row **HL** button | no |
-| **World Radio League** | out | a WRL API key — saving it *is* the opt-in | logging a contact; or the per-row **WRL** button. **Export ADIF for WRL** for a historical log | no |
+| **ClubLog** | out | account email, an **Application Password** (not your main one), the logbook callsign, and an API key | logging a contact, with auto-upload on; or **⋯ ▸ Upload to Club Log** | no |
+| **HRDLog.net** | out | your station callsign and the account **upload code** | logging a contact, with auto-upload on; or **⋯ ▸ Upload to HRDLog** | no |
+| **World Radio League** | out | a WRL API key — saving it *is* the opt-in | logging a contact; or **⋯ ▸ Upload to World Radio League**. **Export ADIF for WRL** for a historical log | no |
 
-Two of those pairs are the ones that catch people out. **QRZ is two separate
-connectors** — the XML callbook lookup and the Logbook API — with two separate
-credentials, and configuring one does nothing for the other. And **LoTW's two
-directions are two different passwords**: TQSL holds your certificate for the
+Two of those pairs are the ones that catch people out. **QRZ is two separate connectors**
+— the XML callbook lookup and the Logbook API — with two separate
+credentials, and configuring one does nothing for the other. And **LoTW's two directions are two different passwords**:
+TQSL holds your certificate for the
 upload, while the download uses your ordinary LoTW website login.
 
 ### How to tell it worked
 
-Nothing here asks you to trust it. **Settings ▸ Services ▸
-Connections** carries one row per configured connector, and the dot is painted
+Nothing here asks you to trust it.
+[Settings ▸ Services ▸ Connections](settings-reference.md#connections) carries one row per configured connector, and the dot is painted
 from the **last round trip**, never from whether a credential exists — a
 revoked ClubLog app-password or a rotated QRZ key used to sit green forever
 because the secret had not stopped existing. The row says one of seven things:
@@ -336,24 +547,26 @@ times, so "my log is missing a QSO" has a place to start. The QRZ Logbook row
 also carries a **Test** button, which does a real round trip and reports what
 came back.
 
-Per contact, the QSL column tells you what came *back* (L / C / E / Q), and the
-per-row push buttons are the retry. A **duplicate** answer from any of these
+Per contact, the QSL column tells you what went out and what came *back* (L, Q, E, C and
+P), and the entries in the contact's **⋯** menu are the retry. A **duplicate** answer from any of these
 services is the benign "already there", not a failure.
 
 **When a push fails**, the fix is always the same shape: read the second line
 on the Connections row for the reason, fix the credential or wait out the
-outage, then press the per-row button on the contacts that missed. Turning
+outage, then use the **⋯** menu on the contacts that missed. Turning
 auto-upload off and on again does not resend anything.
 
 ## Honest limits
 
 - **eQSL and a QRZ-logbook match never count toward LoTW-grade awards** —
   they're a separate confirmation tier, enforced everywhere credit is computed.
-- **HRDLog.net and World Radio League are logging/awards sites, not ARRL
-  confirmation sources** — an upload there never earns DXCC/WAS credit.
-- **The per-row push buttons cover four services, not five.** QRZ (↥),
-  ClubLog (CL), HRDLog (HL) and WRL — there is no per-row LoTW or eQSL push,
-  because both of those go in batches rather than one contact at a time.
+- **HRDLog.net and World Radio League are logging/awards sites, not ARRL confirmation sources**
+  — an upload there never earns DXCC/WAS credit.
+- **A contact's ⋯ menu sends to five services, not six.** QRZ Logbook, Club Log, HRDLog,
+  World Radio League and LoTW — there is no entry for eQSL, which goes out as you log,
+  with auto-upload on.
+- **A paper card is your word.** Nexus cannot check a card you mark received; it counts
+  toward awards because you said it arrived.
 - **Only LoTW, eQSL, QRZ and ClubLog leave a per-QSO upload stamp.** HRDLog
   and WRL pushes are recorded in the connector log and on the Connections row,
   not on the contact, so "did this one reach WRL" is answered by the log
@@ -365,6 +578,7 @@ auto-upload off and on again does not resend anything.
 
 - [Awards & Journey](awards-journey.md)
 - [Stats](stats.md) — these same records counted by band, mode, year and entity
-- [Settings reference — Confirmations](settings-reference.md#confirmations)
+- [Coming from 1.25 — where things went](whats-moved.md)
+- [Settings reference — Logbook](settings-reference.md#logbook) and [Confirmations](settings-reference.md#confirmations)
 - [Operate — FT8/FT4 digital](operate-digital.md)
 - [Contesting & POTA/SOTA](contesting-pota.md)

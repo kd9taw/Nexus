@@ -34,6 +34,11 @@ const snapshot = {
     rxLevel: 0.2,
     smeterDb: -100,
     clockAgeSecs: 4,
+    // The transmit meters always ride the snapshot, null between readings (as the backend serializes them).
+    txPoW: null,
+    txSwr: null,
+    txAlc: null,
+    txCompDb: null,
   },
   aiCw: { enabled: false, status: '', text: '' },
   link: { tier: 'FT8', periodSecs: 15, snrDb: 0, dtSec: 0, freqHz: 1500, rv: 0, state: 'idle', quality: 1 },
@@ -131,7 +136,22 @@ function stub(name: string) {
     return <div data-stub={name} />
   }
 }
-vi.mock('./components/OperateCockpit', async (o) => ({ ...(await o<object>()), OperateCockpit: stub('operate') }))
+// FT's stub also draws the real TX meter cell, as the FT strip does, so what a hidden FT screen's meters
+// remember of an over is App's real path, not a stub's.
+function withMeters(name: string) {
+  const count = stub(name)
+  return (p: Props) => (
+    <>
+      {count(p)}
+      {p.snap ? (
+        <div data-meters={name}>
+          <TxMetersCell radio={(p.snap as AppSnapshot).radio} />
+        </div>
+      ) : null}
+    </>
+  )
+}
+vi.mock('./components/OperateCockpit', async (o) => ({ ...(await o<object>()), OperateCockpit: withMeters('operate') }))
 vi.mock('./components/RttyCockpit', async (o) => ({ ...(await o<object>()), RttyCockpit: stub('rtty') }))
 vi.mock('./components/PskCockpit', async (o) => ({ ...(await o<object>()), PskCockpit: stub('psk') }))
 vi.mock('./components/JttyCockpit', async (o) => ({ ...(await o<object>()), JttyCockpit: stub('jtty') }))
@@ -140,9 +160,24 @@ vi.mock('./components/AprsCockpit', async (o) => ({ ...(await o<object>()), Aprs
 vi.mock('./components/Js8Cockpit', async (o) => ({ ...(await o<object>()), Js8Cockpit: stub('js8') }))
 // CW and Phone are not kept alive; stubbed so the ENTER SENDS MESSAGE switch each is lent can be read.
 vi.mock('./components/CwCockpit', async (o) => ({ ...(await o<object>()), CwCockpit: stub('cw') }))
-vi.mock('./components/PhoneCockpit', async (o) => ({ ...(await o<object>()), PhoneCockpit: stub('phone') }))
+// Phone's stub also runs the real Tune note watcher (#441), as Phone does, with what App hands Phone.
+function phoneWithTuneNote() {
+  const count = stub('phone')
+  return (p: Props) => {
+    const note = useTuneNote(!!p.yaesuTuneNote, (p.snap as AppSnapshot).radio)
+    return (
+      <>
+        {count(p)}
+        <div data-tune-note={note ?? 'none'} />
+      </>
+    )
+  }
+}
+vi.mock('./components/PhoneCockpit', async (o) => ({ ...(await o<object>()), PhoneCockpit: phoneWithTuneNote() }))
 
 import App from './App'
+import { TxMetersCell } from './components/TxMeters'
+import { NO_POWER_MS, resetTuneNote, useTuneNote } from './features/yaesuTuneNote'
 
 vi.setConfig({ testTimeout: 20_000 })
 
@@ -178,6 +213,7 @@ afterEach(() => {
   cleanup()
   deliver = null
   latest = poll()
+  resetTuneNote()
 })
 
 /** Mount App on `view`, wait for settings and the first snapshot to reach every cockpit, settle. */
@@ -269,6 +305,124 @@ describe('a snapshot poll renders only what it changed', () => {
     await send(poll((s) => ((s.radio.dialMhz = 3.573), (s.mygrid = 'FN31'), (s.radio.nextSlotMs = 300))))
     for (const c of HIDDEN_FROM_OPERATE) expect(renders[c], c).toBe(1)
     expect(snapOf('js8').radio.nextSlotMs).toBe(300)
+  })
+
+  it('while transmitting on Phone, a poll where only the TX meters moved wakes no hidden cockpit; Phone gets each reading', async () => {
+    await mount('phone')
+    const tx = (poW: number, swr: number, alc: number, compDb: number) =>
+      poll((s) => {
+        s.radio.transmitting = true
+        s.radio.txPoW = poW
+        s.radio.txSwr = swr
+        s.radio.txAlc = alc
+        s.radio.txCompDb = compDb
+      })
+    // Keying is a real change: every hidden cockpit renders it, the first meter readings with it.
+    await send(tx(10, 1.1, 0.1, 2))
+    zero()
+    renders.phone = 0
+    // Then the radio's meter poll, every poll of the over: nothing else moves.
+    await send(tx(48, 1.3, 0.4, 6))
+    await send(tx(95, 1.5, 0.7, 9))
+    for (const c of COCKPITS) expect(renders[c], c).toBe(0)
+    // The screen on show renders every one, with the reading as polled.
+    expect(renders.phone).toBe(2)
+    expect(snapOf('phone').radio).toMatchObject({ txPoW: 95, txSwr: 1.5, txAlc: 0.7, txCompDb: 9 })
+    // Unkeying is a real change again: each hidden cockpit renders, and is handed the latest readings.
+    await send(poll())
+    for (const c of COCKPITS) expect(renders[c], c).toBe(1)
+    expect(snapOf('operate').radio.transmitting).toBe(false)
+  })
+
+  it('a hidden FT screen keeps what a Phone over showed its TX meters: no false ⊘, and the held reading', async () => {
+    await mount('phone')
+    const over = (edit: (r: AppSnapshot['radio']) => void) =>
+      poll((s) => {
+        s.radio.txBusyReason = 'voice'
+        edit(s.radio)
+      })
+    // The keying poll reads SWR alone (the radio is read one meter per poll) …
+    await send(over((r) => (r.txSwr = 1.2)))
+    // … then power and ALC, poll after poll, with nothing else moving: hidden screens sit these out.
+    for (let i = 0; i < 5; i++)
+      await send(
+        over((r) => {
+          r.txSwr = 1.2
+          r.txPoW = 50 + i
+          r.txAlc = 0.2 + i * 0.05
+        }),
+      )
+    // Unkeyed: the readings clear.
+    await send(poll())
+    await go('FT')
+    await waitFor(() => expect(last.operate.active).toBe(true))
+    const cell = document.querySelector('[data-meters="operate"]')!
+    const row = (label: string) =>
+      [...cell.querySelectorAll('.ph-txmeter')].find((e) => e.querySelector('.ph-txmeter-label')?.textContent === label)!
+    // The radio reported PO and ALC during the over: neither is marked "not reported". COMP never read.
+    const unreported = [...cell.querySelectorAll('.ph-unavail')].map((n) => n.closest('.ph-txmeter')?.querySelector('.ph-txmeter-label')?.textContent)
+    expect(unreported).toEqual(['COMP'])
+    // The held readings are the over's last.
+    expect(row('PO').querySelector('.ph-txmeter-value')?.textContent).toBe('54 W')
+    expect(row('ALC').querySelector('.ph-txmeter-value')?.textContent).not.toBe('—')
+  })
+
+  // #441's Tune note learns from every poll of a Tune (yaesuTuneNote `useTuneNote`), and so does Phone's
+  // "last over N W". Neither may sit out a poll where only the TX meters moved, and neither does: Phone is
+  // not one of the kept-alive cockpits, so it is not mounted at all while another screen shows (a Tune keyed
+  // there is not watched, which is the note's own rule: a Tune in Phone), and on screen it renders every poll.
+  describe('the Tune note on a USB-audio Yaesu (#441)', () => {
+    const yaesu = async () => {
+      const { getSettings } = await import('./api')
+      vi.mocked(getSettings).mockImplementation(
+        async () => ({ ...structuredClone(defaults), rigModel: 1035, rigConn: 'serial' }) as unknown as Settings,
+      )
+    }
+    afterEach(async () => {
+      const { getSettings } = await import('./api')
+      vi.mocked(getSettings).mockImplementation(async () => structuredClone(defaults) as unknown as Settings)
+    })
+    const tune = (poW: number | null) =>
+      poll((s) => {
+        s.radio.tuning = true
+        s.radio.txBusyReason = 'tune'
+        s.radio.txPoW = poW
+      })
+    /** Keyed for longer than the note's window, the radio reading `poW` on every poll after the keying one. */
+    const tuneFor = async (keyingPoW: number, poW: number) => {
+      await send(tune(keyingPoW))
+      const until = Date.now() + NO_POWER_MS + 600
+      while (Date.now() < until) {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 150))
+        })
+        await send(tune(poW))
+      }
+      await send(poll())
+    }
+    const note = () => document.querySelector('[data-tune-note]')?.getAttribute('data-tune-note')
+
+    it('on Phone, a Tune that reads no power brings the note (the watcher sees App\'s polls)', async () => {
+      await yaesu()
+      await mount('phone')
+      await waitFor(() => expect(last.phone.yaesuTuneNote).toBe(true))
+      await tuneFor(1, 1)
+      expect(note()).toBe('line')
+    })
+
+    it('a full-power Tune keyed on FT leaves no note in Phone: Phone is not mounted there', async () => {
+      await yaesu()
+      delete last.phone
+      renders.phone = 0
+      await mount('operate')
+      expect(document.querySelector('[data-stub="phone"]')).toBeNull()
+      // The keying poll reads the carrier building (under the note's 2 W), then full power.
+      await tuneFor(1, 50)
+      expect(renders.phone).toBe(0)
+      await go('Phone')
+      await waitFor(() => expect(last.phone?.yaesuTuneNote).toBe(true))
+      expect(note()).toBe('none')
+    })
   })
 
   it('on another screen every cockpit is hidden, and each follows its own data', async () => {

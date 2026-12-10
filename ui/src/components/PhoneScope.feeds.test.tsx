@@ -21,6 +21,8 @@ const src = {
   /** The radio powered down (#463): no RF row and no audio either, so every read comes back empty. */
   dead: false,
   calls: [] as string[],
+  /** The live CAT S-meter the meter bus answers (dB rel S9). */
+  smeterDb: null as number | null,
 }
 const rfFrame = () => ({
   seq: ++src.seq,
@@ -52,6 +54,7 @@ vi.mock('../api', () => ({
     src.calls.push('audio')
     return Promise.resolve(src.dead ? empty() : audioFrame())
   },
+  getMeters: () => Promise.resolve({ rxLevel: 0, smeterDb: src.smeterDb, cwToneHz: null }),
   getRfFrame: () => {
     src.calls.push('rf')
     return Promise.resolve(src.stalled ? empty() : rfFrame())
@@ -59,7 +62,7 @@ vi.mock('../api', () => ({
 }))
 
 beforeEach(() => {
-  Object.assign(src, { source: 'civ', seq: 0, stalled: false, dead: false, calls: [] })
+  Object.assign(src, { source: 'civ', seq: 0, stalled: false, dead: false, calls: [], smeterDb: null })
   localStorage.clear()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] })
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 16))
@@ -223,5 +226,34 @@ describe('a scope whose source went quiet clears, rather than freezing the last 
     await run(300)
     expect(picture().style.visibility).toBe('')
     expect(screen.queryByText('Scope data unavailable.')).toBeNull()
+  })
+})
+
+// #611: the Phone and CW cockpits no longer hold the live S-meter (a reading drew the whole screen again); the scope
+// reads it itself, and shows each new reading as it showed the one the cockpit handed it.
+describe('the live S-meter, read by the scope itself (liveSmeter)', () => {
+  it("shows each new reading in CW's strip", async () => {
+    src.source = 'audio'
+    src.smeterDb = 0
+    render(<PhoneScope feed="audio" cockpit="cw" transmitting={false} theme="dark" liveSmeter viewLoHz={200} viewHiHz={3000} />)
+    await run(300)
+    expect(screen.getByText('S9')).toBeTruthy()
+    src.smeterDb = -6
+    await run(300)
+    expect(screen.queryByText('S9')).toBeNull()
+    expect(screen.getByText('S8')).toBeTruthy()
+  })
+
+  it("carries each new reading in the strip's title where the strip hides it (Phone)", async () => {
+    src.source = 'audio'
+    src.smeterDb = 0
+    render(<PhoneScope feed="audio" cockpit="phone" hideSmeter transmitting={false} theme="dark" liveSmeter viewLoHz={0} viewHiHz={3000} />)
+    await run(300)
+    const strip = () => document.querySelector('.ph-scope-smeter')!.getAttribute('title') ?? ''
+    expect(strip()).toContain('S9')
+    src.smeterDb = -6
+    await run(300)
+    expect(strip()).toContain('S8')
+    expect(screen.queryByText('S8')).toBeNull()
   })
 })

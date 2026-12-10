@@ -8,8 +8,8 @@ worked it in 1998, and nothing carries an evidence line; you get the report as i
 arrived, a column to sort it by, and the same single-click work-it path the
 Needed board has.
 
-Spots is on by default: the first-run Goals step keeps it on under **DX
-chasing & awards**, **Contesting** and **Everything (expert)** and leaves it off
+Spots is on by default: the first-run Goals step keeps it on under **DX chasing & awards**,
+**Contesting** and **Everything (expert)** and leaves it off
 under the other three profiles, and
 [Settings ▸ App ▸ Features](settings-reference.md#features) turns it on
 or off any time. It describes itself there as "Every cluster/RBN spot on the air
@@ -79,8 +79,8 @@ them work in opposite directions, which is the thing to learn:
   round: everything is shown by default and clicking a chip *hides* that mode ("Hide FT4
   spots"). Nexus stores what you hid, not what you kept, so a mode that first
   turns up later, even after a restart, shows rather than arriving silently hidden.
-- **US state chips** — the states resolved for the spots in hand. **Selected means *show only
-  these***, and a spot whose state didn't resolve drops out while any state chip is on.
+- **US state chips** — the states resolved for the spots in hand. **Selected means *show only these***,
+  and a spot whose state didn't resolve drops out while any state chip is on.
 - **My privileges** — "Show only spots you may transmit to under your license
   class ([Settings ▸ Station](settings-reference.md#station)). Open class sees
   everything either way." The flag is computed from the same tables as the
@@ -90,8 +90,8 @@ them work in opposite directions, which is the thing to learn:
   a path from your station, which is the same test the Needed board applies. The chip carries
   the count of what it is holding back — *Heard on my continent · 326 hidden* — so the answer to
   "where are my spots" is on the chip. Turn it off for the worldwide cluster feed.
-- **Clear** wipes the chips, the privileges toggle and the continent filter. **It does not touch
-  the search box** — that is the one thing Clear leaves alone.
+- **Clear** wipes the chips, the privileges toggle and the continent filter. **It does not touch the search box**
+  — that is the one thing Clear leaves alone.
 
 While any chip filter is set the drawer stays on screen — you can't end up
 looking at a short list with no visible sign of what is shortening it, and the Filter button
@@ -145,13 +145,13 @@ frequency and spotter.
 ![The Spots header and filter drawer. The header reads "SPOTS 1520 of 1846 · every spot on the air — single-click to work it". The drawer has three chip rows: bands 160m 80m 40m 30m 20m 17m 15m 12m 10m 6m 60m 2m 4m, none selected; modes CW, Phone, FT8, FT4, RTTY, Digital; and the US states AK through WY. At the end sit My privileges, a lit chip reading "Heard on my continent · 326 hidden", and Clear. Below, the table header AGE ▲ CALL ENTITY ST BAND FREQ MODE SPOTTER COMMENT over rows one second old: KD4MSR United States GA 40m 7.031 CW, N9PVW LA 17m 18.100 FT8, K8FN OH 30m 10.123 CW, PG7R Netherlands 80m 3.573 FT8.](../img/manual/spots-filters.webp)
 
 *Spots in Nexus 1.10.3 on a busy evening. Only one filter is on — the default one — and the
-header shows exactly what it costs: **1520 of 1846**, with the chip itself saying **326
-hidden**. The bands and states are the operator's own; nothing here is a setting to copy.*
+header shows exactly what it costs: **1520 of 1846**, with the chip itself saying **326 hidden**.
+The bands and states are the operator's own; nothing here is a setting to copy.*
 
 **Read the header before anything else.** The big number is what you are looking at; the "of
 *N*" beside it is what came in. They differ whenever something is narrowing the list, and the
-difference is the whole arithmetic: **1846 in the buffer − 326 held back by the continent
-filter = 1520 on screen.** No filter is silent.
+difference is the whole arithmetic: **1846 in the buffer − 326 held back by the continent filter = 1520 on screen.**
+No filter is silent.
 
 A worked pass, from that starting state:
 
@@ -165,8 +165,7 @@ A worked pass, from that starting state:
 | **Search** | type `cq` in the box | Terms AND together across call, entity, spotter, mode, band and frequency, on top of whatever the chips left. |
 | **Reset** | **Clear** | Every chip, **My privileges** and the continent filter go back to nothing selected. **The search box still says `cq`** — Clear does not touch it. Clear that with `Esc` or its own ✕. |
 
-The rule in one line: **band and state chips include, mode chips exclude, search is a separate
-narrowing on top, and Clear resets everything except the search.**
+The rule in one line: **band and state chips include, mode chips exclude, search is a separate narrowing on top, and Clear resets everything except the search.**
 
 For the common job — trimming to what you can actually work:
 

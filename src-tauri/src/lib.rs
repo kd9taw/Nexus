@@ -957,8 +957,8 @@ static PSKR_REGION_STARTED: std::sync::atomic::AtomicBool =
 /// genuinely touching my region". The old 2000 km ("one full Es hop") admitted
 /// far↔far paths a continent away that polluted the operator-anchored opening
 /// detector + advisor with activity the operator could NOT hear (the phantom-6m
-/// complaint). The per-band global stream is gated client-side (the broker can't
-/// filter by region).
+/// complaint). The broker delivers only reports with an end in a grid4 cell within
+/// this radius (`pskr_region_topics`); the same gate runs client-side as well.
 const REGION_RADIUS_KM: f64 = 800.0;
 
 /// HEARD NEAR YOU (`propagation::heardnear`): how far from the operator a receiver may be
@@ -2119,6 +2119,21 @@ fn pskr_feed_client_id(feed: &str, call: &str) -> String {
     pskr_client_id(feed, call, bound_radio_id())
 }
 
+/// Logs, once per feed per process, that the broker refused some of its filters: a refused filter
+/// delivers nothing and otherwise looks exactly like a quiet band. Once, because every reconnect
+/// brings a new SUBACK and the answer will not have changed.
+fn pskr_log_refused(feed: &str, refused: usize, asked: usize, logged: &mut bool) {
+    if refused == 0 || *logged {
+        return;
+    }
+    *logged = true;
+    conn_log(
+        "PSKR MQTT",
+        "warn",
+        format!("the broker refused {refused} of the {asked} {feed} feed subscriptions"),
+    );
+}
+
 /// Spawn the PSK Reporter MQTT firehose thread once per process (the [`PSKR_STARTED`]
 /// latch makes repeat calls a no-op). No-op unless `mycall` is a [`is_real_call`].
 /// Parsed live `PathSpot`s flow into `live_paths`, which `get_propagation` merges
@@ -2141,11 +2156,17 @@ fn start_pskr_feed(live_paths: &SharedLivePaths, mycall: &str, health: &SharedHe
     std::thread::spawn(move || {
         let topics = propagation::pskr_mqtt_topics(&call);
         let topic_refs: Vec<&str> = topics.iter().map(|s| s.as_str()).collect();
+        // A station that hears itself matches both filters, and the broker sends it twice.
+        let mut seen = propagation::PskrSeenReports::new();
+        let mut refusal_logged = false;
         tempo_net::mqtt::subscribe(
             PSKR_MQTT_ADDR,
             &pskr_feed_client_id("", &call),
             &topic_refs,
             |topic, payload| {
+                if !seen.first_sighting(payload, now_unix()) {
+                    return;
+                }
                 if let Some(spot) = propagation::parse_pskr_mqtt_payload(topic, payload, now_unix())
                 {
                     hp.pskr_last_event
@@ -2161,6 +2182,7 @@ fn start_pskr_feed(live_paths: &SharedLivePaths, mycall: &str, health: &SharedHe
                     }
                 }
             },
+            |refused, asked| pskr_log_refused("own-call", refused, asked, &mut refusal_logged),
             &PSKR_STOP,
             &hp_conn.pskr_connected,
         );
@@ -2462,12 +2484,35 @@ mod bound_radio_wiring_tests {
             "run builds the radio config through radio_config_for"
         );
     }
+
+    /// Overlapping filters deliver one report more than once; each feed drops the repeat by its
+    /// `sq` before the report reaches the grid census or the buffer, so neither counts it twice.
+    #[test]
+    fn the_feeds_drop_a_repeated_report_before_counting_it() {
+        fn body_of<'a>(src: &'a str, sig: &str) -> &'a str {
+            let rest = &src[src.find(&format!("\n{sig}")).expect(sig) + 1..];
+            &rest[..rest.find("\n}\n").expect("the end of the function")]
+        }
+        let src = include_str!("lib.rs");
+        for feed in ["fn start_pskr_feed(", "fn start_pskr_region_feed("] {
+            let body = body_of(src, feed);
+            let at = |needle: &str| {
+                body.find(needle)
+                    .unwrap_or_else(|| panic!("{feed}: {needle}"))
+            };
+            let guard = at("if !seen.first_sighting(payload, ");
+            assert!(
+                guard < at("census().write()") && guard < at("b.push(spot)"),
+                "{feed} drops a repeat before the census and the buffer"
+            );
+        }
+    }
 }
 
 /// Spawn the near-region opening MQTT thread once per process (Phase 2). No-op
 /// unless `mycall` is real, `mygrid` resolves (nothing can be "near" otherwise),
-/// and the operator hasn't opted out. Subscribes to the per-band VHF/10 m global
-/// streams, then keeps only spots that are (a) NOT the operator's own paths (those
+/// and the operator hasn't opted out. Subscribes to the grid4 cells within
+/// `REGION_RADIUS_KM` on every region band, then keeps only spots that are (a) NOT the operator's own paths (those
 /// live in `live_paths`) and (b) within `REGION_RADIUS_KM` of the operator — so the
 /// opening detector can flag "a band is open around you" while the buffers stay
 /// disjoint and field-rig-bounded. Time-evicts on push so a wide opening can't
@@ -2483,21 +2528,26 @@ fn start_pskr_region_feed(region_paths: &SharedRegionPaths, mycall: &str, mygrid
     let call = mycall.trim().to_string();
     let grid = mygrid.trim().to_string();
     std::thread::spawn(move || {
-        // VHF/10m: global per-band streams (self-throttling). HF F2: the
-        // grid-targeted census — server-side filtered to the operator's region
-        // so the broker never sends the global 20m firehose.
-        let mut topics = propagation::pskr_region_topics();
-        topics.extend(propagation::hf_region_topics(&grid, REGION_RADIUS_KM));
+        // Grid-targeted on every band: the broker sends only reports with an end in
+        // a grid4 cell within the radius, never a whole band's worldwide stream.
+        let topics = propagation::pskr_region_topics(&grid, REGION_RADIUS_KM);
         let topic_refs: Vec<&str> = topics.iter().map(|s| s.as_str()).collect();
         let base_w = propagation::OpeningConfig::default().base_w;
         // No Now-Bar pill for the region feed — session state isn't surfaced.
         let connected = std::sync::atomic::AtomicBool::new(false);
+        // Each nearby cell is asked for on the sender side and the receiver side, so a report
+        // with both ends near the operator matches two filters and arrives twice.
+        let mut seen = propagation::PskrSeenReports::new();
+        let mut refusal_logged = false;
         tempo_net::mqtt::subscribe(
             PSKR_MQTT_ADDR,
             &pskr_feed_client_id("rgn-", &call),
             &topic_refs,
             |topic, payload| {
                 let now = now_unix();
+                if !seen.first_sighting(payload, now) {
+                    return;
+                }
                 let Some(spot) = propagation::parse_pskr_mqtt_payload(topic, payload, now) else {
                     return;
                 };
@@ -2507,14 +2557,7 @@ fn start_pskr_region_feed(region_paths: &SharedRegionPaths, mycall: &str, mygrid
                     return;
                 }
                 // Near-region gate, failing CLOSED: at least one end within radius.
-                let near = [spot.tx_grid.as_deref(), spot.rx_grid.as_deref()]
-                    .into_iter()
-                    .flatten()
-                    .any(|g| {
-                        propagation::geo::grid_distance_km(&grid, g)
-                            .is_some_and(|d| d <= REGION_RADIUS_KM)
-                    });
-                if !near {
+                if !propagation::pskr_near_region(&grid, &spot, REGION_RADIUS_KM) {
                     return;
                 }
                 if let Some(g) = spot.tx_grid.as_deref() {
@@ -2527,6 +2570,7 @@ fn start_pskr_region_feed(region_paths: &SharedRegionPaths, mycall: &str, mygrid
                     b.trim_older_than(now - (base_w + 600));
                 }
             },
+            |refused, asked| pskr_log_refused("region", refused, asked, &mut refusal_logged),
             &PSKR_STOP,
             &connected,
         );
@@ -19201,11 +19245,12 @@ async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto
             );
         };
         let probe = addr.clone();
-        let limits =
-            tauri::async_runtime::spawn_blocking(move || tempo_audio::rotator::read_limits(&probe))
-                .await
-                .map_err(|e| e.to_string())?
-                .map_err(|e| e.to_string())?;
+        let limits = tauri::async_runtime::spawn_blocking(move || {
+            tempo_audio::rotator::effective_limits(&probe)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
         let elevation = moon_drives_elevation(limits.as_ref());
         let (gen, initial) = arm_moon_track(&state, elevation);
         tauri::async_runtime::spawn_blocking(move || {
@@ -19233,7 +19278,8 @@ async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto
 /// Does the Moon follow drive the elevation? Exactly when the backend declares an elevation axis
 /// (`Limits::elevation`, from rotctld's own `\dump_state`): a G-5500 on its GS-232B does, Hamlib's
 /// "GS-232B azimuth" model (611, `rot_type=Az`, 0–0) does not, and a daemon that declares nothing
-/// is sent the azimuth-only line it always gets.
+/// is sent the azimuth-only line it always gets — unless its position read reports an elevation,
+/// which makes it an az/el rotator (`tempo_audio::rotator::effective_limits`, #639).
 fn moon_drives_elevation(limits: Option<&tempo_audio::rotator::Limits>) -> bool {
     limits
         .and_then(tempo_audio::rotator::Limits::elevation)
@@ -28008,7 +28054,7 @@ mod rotctld_supervisor_tests {
     const RT21_STATE: &str = "1\n405\nmin_az=0.000000\nmax_az=359.899994\nmin_el=0.000000\n\
                               max_el=90.000000\nsouth_zero=0\nrot_type=Other\ndone\n";
 
-    /// A rotctld stand-in on loopback answering up to two connections, one command each, with
+    /// A rotctld stand-in on loopback answering up to four connections, one command each, with
     /// `answer(command)`. An empty answer is silence, held past the client's deadline.
     fn stand_in(answer: fn(&str) -> &'static str) -> String {
         let l = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
@@ -28018,7 +28064,7 @@ mod rotctld_supervisor_tests {
             use std::io::{BufRead, Write};
             let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
             let mut held = Vec::new();
-            while held.len() < 2 && std::time::Instant::now() < until {
+            while held.len() < 4 && std::time::Instant::now() < until {
                 let Ok((mut sock, _)) = l.accept() else {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                     continue;
@@ -28027,7 +28073,11 @@ mod rotctld_supervisor_tests {
                 let mut line = String::new();
                 let _ =
                     std::io::BufReader::new(sock.try_clone().expect("clone")).read_line(&mut line);
-                let _ = sock.write_all(answer(line.trim_end()).as_bytes());
+                let reply = answer(line.trim_end());
+                if reply == "HANGUP" {
+                    continue; // closed without a word
+                }
+                let _ = sock.write_all(reply.as_bytes());
                 held.push(sock);
             }
             // Held well past the client's read deadline (3 s, `tempo_audio::rotator`), so a
@@ -28071,24 +28121,75 @@ mod rotctld_supervisor_tests {
         );
         let wire = serde_json::to_value(&rt21).expect("json");
         assert_eq!(wire.get("elRange"), Some(&serde_json::Value::Null));
-        // A busy rotctld leaves `\dump_state` unanswered: the position still comes back, and the
-        // range is ABSENT from the wire, never null, so the pane keeps the elevation it knew.
+        // A busy rotctld leaves `\dump_state` unanswered, and the position still comes back.
+        // The range is the one it declared before, never the 0–90° assumed for a server that has
+        // never declared (#639).
+        static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let addr = stand_in(|cmd| match cmd {
+            "\\dump_state" if ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 => {
+                GS232B_STATE
+            }
             "\\dump_state" => "",
             _ => "123.000000\n45.000000\n",
+        });
+        let g5500 = RotatorStateDto {
+            az_deg: Some(123.0),
+            reading: "position",
+            el_deg: Some(45.0),
+            el_range: Some(Some([0.0, 180.0])),
+        };
+        assert_eq!(rotator_state(&addr), g5500, "declared");
+        assert_eq!(rotator_state(&addr), g5500, "busy");
+        // One that has reported no position and never declared: the range is ABSENT from the
+        // wire, never null, so the pane keeps the elevation it knew.
+        let addr = stand_in(|cmd| match cmd {
+            "\\dump_state" => "",
+            _ => "RPRT -11\n",
         });
         let busy = rotator_state(&addr);
         assert_eq!(
             busy,
             RotatorStateDto {
-                az_deg: Some(123.0),
-                reading: "position",
-                el_deg: Some(45.0),
+                az_deg: None,
+                reading: "noPosition",
+                el_deg: None,
                 el_range: None,
             }
         );
         let wire = serde_json::to_value(&busy).expect("json");
         assert_eq!(wire.get("elRange"), None, "{wire}");
+    }
+
+    #[test]
+    fn a_rotctld_that_never_declares_shows_the_elevation_its_position_reports() {
+        // #639: an az/el controller behind a rotctld-compatible server that answers `p` with two
+        // lines and never answers `\dump_state`. The pane showed no elevation at all, and spent the
+        // whole read deadline on the question every 2 s.
+        let addr = stand_in(|cmd| match cmd {
+            "\\dump_state" => "",
+            _ => "56.288200\n25.259500\n",
+        });
+        let shown = RotatorStateDto {
+            az_deg: Some(56.2882),
+            reading: "position",
+            el_deg: Some(25.2595),
+            el_range: Some(Some([0.0, 90.0])),
+        };
+        assert_eq!(rotator_state(&addr), shown);
+        // The next poll is the position alone: the unanswered question is not asked again.
+        let started = std::time::Instant::now();
+        assert_eq!(rotator_state(&addr), shown);
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(1_000),
+            "{:?}",
+            started.elapsed()
+        );
+        // A server that answers the question by hanging up declares nothing: the same.
+        let addr = stand_in(|cmd| match cmd {
+            "\\dump_state" => "HANGUP",
+            _ => "56.288200\n25.259500\n",
+        });
+        assert_eq!(rotator_state(&addr), shown);
     }
 
     /// A GS-232B controller on the network, as a serial server or the controller's own network
@@ -29344,9 +29445,11 @@ mod point_at_call_tests {
         );
     }
 
-    /// A rotctld on loopback that answers `RPRT 0` to the two lines a point at a call sends and
+    /// A rotctld on loopback that answers `RPRT 0` to the three lines a point at a call sends and
     /// hands back each line it was sent. A `\dump_state` answered that way declares nothing, so
-    /// the point goes out as the plain `P <az> 0` line an azimuth move has always sent.
+    /// the position is asked (an elevation there would be kept, #639); a `p` answered that way
+    /// reports none, so the point goes out as the plain `P <az> 0` line an azimuth move has always
+    /// sent.
     #[cfg(feature = "radio")]
     fn rotctld() -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufRead, BufReader, Write};
@@ -29354,7 +29457,7 @@ mod point_at_call_tests {
         let addr = l.local_addr().expect("its address").to_string();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            for conn in l.incoming().take(2) {
+            for conn in l.incoming().take(3) {
                 let Ok(mut sock) = conn else { break };
                 let mut line = String::new();
                 let Ok(read) = sock.try_clone() else { break };
@@ -29521,13 +29624,13 @@ mod point_at_call_tests {
             shown.pointed.bearing
         );
         let lines: Vec<String> = sent.try_iter().collect();
-        assert_eq!(lines.len(), 2, "{lines:?}");
-        assert_eq!(lines[0], "\\dump_state");
-        let wire: f64 = lines[1]
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[..2], ["\\dump_state", "p"]);
+        let wire: f64 = lines[2]
             .strip_prefix("P ")
             .and_then(|l| l.strip_suffix(" 0"))
             .and_then(|az| az.parse().ok())
-            .unwrap_or_else(|| panic!("not an azimuth move: {:?}", lines[1]));
+            .unwrap_or_else(|| panic!("not an azimuth move: {:?}", lines[2]));
         assert!(
             (wire - shown.pointed.bearing).abs() <= 0.05,
             "the box showed {:.2}°, the mast was sent {wire}°",
@@ -29671,14 +29774,19 @@ fn rotator_state(addr: &str) -> RotatorStateDto {
             }
         }
     };
-    let el_range = tempo_audio::rotator::latest_limits(addr)
-        .ok()
-        .map(|declared| {
-            declared
-                .as_ref()
-                .and_then(tempo_audio::rotator::Limits::elevation)
-                .map(|(lo, hi)| [lo, hi])
-        });
+    // A rotctld that declares nothing, or never answers, is read by its position: an elevation
+    // in `p` shows the elevation, with an assumed range (`with_reported_elevation`, #639).
+    let el_range = tempo_audio::rotator::with_reported_elevation(
+        tempo_audio::rotator::latest_limits(addr),
+        el,
+    )
+    .ok()
+    .map(|declared| {
+        declared
+            .as_ref()
+            .and_then(tempo_audio::rotator::Limits::elevation)
+            .map(|(lo, hi)| [lo, hi])
+    });
     RotatorStateDto {
         az_deg,
         reading,
@@ -39036,7 +39144,7 @@ fn read_need_alerts(
     // CW / Phone (all bands) AND digital on HF come from the DX-cluster + RBN spot
     // firehose, which carries an EXACT frequency (→ click-to-work can QSY to the spot).
     // For a digital HF need the near-region PSKR census now also covers 40/20/17/15/12m
-    // (hf_region_topics), so the cluster path here is partly redundant with it — but the
+    // (pskr_region_topics), so the cluster path here is partly redundant with it — but the
     // cluster still adds the EXACT freq (PSKR is band-level) and every human-node CW/Phone
     // spot. Digital is admitted on HF ONLY here; VHF digital stays out (VHF locality is gated
     // above and Es/MS digital adds noise). The frontend's mode gating still hides CW/Phone
@@ -58899,6 +59007,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         window_state::set_window_behind,
         window_state::get_window_on_top,
         window_state::set_window_on_top,
+        window_state::set_window_fullscreen,
         window_state::focus_window,
         window_state::forget_board_windows,
         window_state::windows_to_reopen,
@@ -58918,6 +59027,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         street_map::street_map_install_file,
         js8_sounds::pick_js8_sound_file,
         js8_sounds::play_js8_sound,
+        js8_sounds::ui_sounds_refused,
         set_area,
         qso_resend,
         clear_dx_call,

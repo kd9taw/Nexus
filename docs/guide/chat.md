@@ -91,7 +91,7 @@ bubble's state. Keep overs short — this is a mode where a sentence is a transm
 
 ![A Tempo thread with W1AW: two inbound bubbles carrying SNR, audio frequency and dT, and two outbound bubbles each ending in a double tick.](../img/manual/tempo-delivered.webp)
 
-*A finished exchange in Nexus 1.10.3. The double tick on an outbound bubble is
+*A finished exchange in Nexus 1.26.0-beta.7, with made-up calls. The double tick on an outbound bubble is
 **Delivered**: an acknowledgement carrying that message's own id came back. It is
 not inferred from the reply that followed.*
 
@@ -104,8 +104,8 @@ between calls means they can find you even if they missed the CQ.
 ### Send to a station who is not there yet
 
 This is the feature that makes Tempo different from a chat window, and it is worth
-understanding before you need it. **A directed message queues until its recipient is actually
-heard, and then delivers.** The bubble sits at "Waiting to send — *call* not heard yet" for as
+understanding before you need it. **A directed message queues until its recipient is actually heard, and then delivers.**
+The bubble sits at "Waiting to send — *call* not heard yet" for as
 long as that takes — minutes, or until the band opens.
 
 This is why the roster keeps stations long after they have gone quiet, and why the heartbeat
@@ -138,6 +138,38 @@ retransmissions rather than starting over, so the third attempt at a marginal me
 working with everything the first two brought in as well. It is on by default and there is
 nothing to configure; you will see it as messages completing that felt like they should not
 have.
+
+### Move together (Coordinated QSY)
+
+**Roam** steps you and the station you are working to a new channel together, and keeps
+stepping on a schedule. It is off by default and works only in this conversational screen: the
+FT8/FT4 auto-sequencer and Field Day never see it.
+
+1. **Select your partner first.** Pick the station in the roster; turning Roam on takes the
+   selected station as your roaming partner and the channel you are on as **home**.
+2. **Open ⚙ Roam settings** (beside the Roam chip) and read the note at the top.
+3. **Turn it on** with the Roam chip or **Enable**; the channel and cadence settings below stay greyed out until you do. Of the two callsigns, the one that sorts
+   first (character by character, digits before letters) is the **initiator**: it announces
+   each move as a plain-text `QSY <channel>` message naming the slot to move on, and both
+   stations retune on that same period boundary. The other station **follows**. The status line shows the role, the channel
+   and the next move.
+4. **Pick a channel set** — at least two band-plan channels to rotate through.
+5. **Pick a hop cadence** — 3, 6, 10 or 20 overs between moves (6 by default; never every over,
+   so it reads as an ordinary QSY).
+6. **Override at any time** — **Move now** (initiator only), **Pause** to hold the current
+   channel, or **Stop → home** to stop hopping and go back to the home channel.
+
+If either station stops hearing the other for eight receive periods while away from home, it
+goes back to the home channel by itself, so a missed move ends in a re-rendezvous rather than
+two stations on different channels. Your partner needs Roam on as well: a station without it,
+or not running Nexus, sees the directive as an ordinary text message and stays put.
+
+**It is not privacy.** Amateur rules forbid messages encoded to obscure their meaning (in the
+US, FCC Part 97), require your callsign in the clear every 10 minutes, and allow frequency
+hopping only on 222 MHz and up. So every move is announced in the clear, the channel list and
+the schedule are public, and anyone with a wideband receiver can follow you. What Roam buys is
+a way to walk off interference together and to shake a casual listener parked on the old
+frequency. It is not legal advice: your own regulator's rules apply.
 
 ### Winter Field Day
 

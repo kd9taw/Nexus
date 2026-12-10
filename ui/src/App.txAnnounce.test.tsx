@@ -162,21 +162,23 @@ const KEYED: [string, Partial<RadioStatus>][] = [
 ]
 
 describe('the eyes-free TX state follows every over', () => {
-  it.each(KEYED)('%s is announced and heard at key-up and at unkey', async (_what, over) => {
+  // The key-up is spoken and plays no tone: no Nexus beep plays while the radio is on the air,
+  // where it could go out with the transmission (alerts.ts). The unkey tone plays once it is off.
+  it.each(KEYED)('%s is announced at key-up and at unkey, and heard at unkey only', async (_what, over) => {
     await openApp()
     await deliver(over)
-    await waitFor(() => expect(cues()).toEqual({ said: [ON()], tones: [true] }))
+    await waitFor(() => expect(cues()).toEqual({ said: [ON()], tones: [] }))
     await deliver({})
-    await waitFor(() => expect(cues()).toEqual({ said: [ON(), OFF()], tones: [true, false] }))
+    await waitFor(() => expect(cues()).toEqual({ said: [ON(), OFF()], tones: [false] }))
   })
 
   it('says nothing and plays nothing while transmit is only armed', async () => {
     await openApp()
     await deliver({ txEnabled: true })
-    // Control on the same mount: an FT key-up after it IS heard, so the silence above is the
+    // Control on the same mount: an FT key-up after it IS announced, so the silence above is the
     // arming state and not a subscription that never delivers.
     await deliver({ txEnabled: true, transmitting: true })
-    await waitFor(() => expect(cues()).toEqual({ said: [ON()], tones: [true] }))
+    await waitFor(() => expect(cues()).toEqual({ said: [ON()], tones: [] }))
   })
 
   it('announces a voice over with the earcon off, and plays no tone', async () => {

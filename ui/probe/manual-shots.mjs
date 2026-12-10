@@ -1,0 +1,544 @@
+// The user manual's screenshots: the real app in real Chrome (through realapp.mjs), captured the same way every time.
+// Not a probe: it judges nothing, it takes pictures. docs/manual-style-guide.md says what to crop to and how a capture
+// becomes a published image (scripts/build-manual-images.py).
+//
+//   node ui/probe/manual-shots.mjs --list                    the pages it can capture and the files each writes
+//   node ui/probe/manual-shots.mjs --page welcome,wizard     capture those pages (default: every page)
+//   node ui/probe/manual-shots.mjs --out <dir>               where the PNGs and manifest.json go
+//                                                            (default: <tmp>/nexus-manual-shots)
+//
+// Needs `npm ci` in ui/ and remote/ (Vite, and the Chrome runner in remote/test/browser-runtime.mjs).
+//
+// What is pinned, so two runs on two machines draw the same screen:
+//   size      a 1920x1080 CSS-px window at device pixel ratio 2 — the app's own UI scale resolves to 100 % there, and
+//             the run refuses to capture at any other scale;
+//   look      Dark theme, English, fresh storage (the app's defaults; realapp.mjs's openPage);
+//   clock     every page's clock starts at CLOCK_START in UTC and runs on from there (the top bar's clock, the FT
+//             periods), and Math.random is seeded, so the waterfall's noise is the same on every run;
+//   data      fixture answers only (FIXTURE_CALLS and the screens' fixtures below, placeholder callsigns; the operator is
+//             manual-station.mjs's, and every position on a picture sits round its grid; SSTV pictures are drawn, not received);
+//   network   none: Chrome resolves no host but 127.0.0.1 and blocks https/wss outright, and every page proves it by
+//             fetching a public address before it is captured and reading why Chrome refused: over https the block
+//             must be the reason (it acts before any lookup), and over plain http, which the block does not name, the
+//             failed name lookup must be. Either layer going missing changes its reason and fails the run.
+// What is not: animation phase inside the window (a waterfall line, a blinking cursor) is whatever frame the capture
+// lands on.
+//
+// Every page writes `<name>.png` crops; the run writes manifest.json with each crop's box (CSS px; the PNG is twice
+// that), the dialog text the wizard and welcome showed, and the pinned state as each page measured it. A crop whose
+// element is not on screen is MISSING, and any MISSING makes the run exit 1.
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import { STATION } from './manual-station.mjs'
+import { startApp, sleep, UI } from './realapp.mjs'
+
+const SIZE = { w: 1920, h: 1080, scale: 2, name: '1920x1080@2' }
+const CLOCK_START = Date.UTC(2026, 10, 28, 14, 0, 0) // 14:00:00 UTC, a period boundary
+const SEED = 20261128
+
+// ── the pinned clock and noise, installed in every document before any of its own scripts ──
+const INIT = `(() => {
+  const RealDate = Date, off = ${CLOCK_START} - RealDate.now()
+  function FixedDate(...a) {
+    if (!new.target) return new RealDate(RealDate.now() + off).toString()
+    return a.length ? new RealDate(...a) : new RealDate(RealDate.now() + off)
+  }
+  FixedDate.prototype = RealDate.prototype
+  FixedDate.now = () => RealDate.now() + off
+  FixedDate.UTC = RealDate.UTC
+  FixedDate.parse = RealDate.parse
+  globalThis.Date = FixedDate
+  let s = ${SEED} >>> 0
+  Math.random = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+})()`
+
+// ── fixture: FT decodes and stations, placeholder callsigns only ──
+const FIXTURE_CALLS = [
+  ['K1ABC', 'FN42', 'United States', -7], ['VE3ABC', 'FN03', 'Canada', -12], ['G0ABC', 'IO91', 'England', -15], ['DL1ABC', 'JO62', 'Fed. Rep. of Germany', -18],
+  ['EA4XYZ', 'IN80', 'Spain', -9], ['JA1XYZ', 'PM95', 'Japan', -21], ['PY2ABC', 'GG66', 'Brazil', -14], ['W7XYZ', 'CN87', 'United States', -3],
+  ['N5XYZ', 'EM12', 'United States', 2], ['F4XYZ', 'JN18', 'France', -16], ['I2ABC', 'JN45', 'Italy', -11], ['ZL2ABC', 'RE78', 'New Zealand', -22],
+]
+function ftFixture() {
+  const calls = FIXTURE_CALLS
+  const base = Math.floor(((CLOCK_START / 1000) % 86400) / 15) - 3
+  const decodes = []
+  const msgs = (c, g, i) => [`CQ ${c} ${g}`, `CQ DX ${c} ${g}`, `${calls[(i + 3) % calls.length][0]} ${c} ${g}`, `${calls[(i + 5) % calls.length][0]} ${c} -1${i % 10}`, `${calls[(i + 7) % calls.length][0]} ${c} RR73`, `CQ POTA ${c} ${g}`]
+  let n = 0
+  for (let period = 0; period < 4; period++) {
+    for (let i = 0; i < calls.length; i++) {
+      if ((i + period) % 3 === 2) continue
+      const [c, g, country, snr] = calls[i]
+      const m = msgs(c, g, i)[(i + period) % 6]
+      const isCq = m.startsWith('CQ')
+      decodes.push({ from: c, call: c, snr: snr - (period % 2), dtSec: ((i % 5) - 2) / 10, dt: ((i % 5) - 2) / 10, freqHz: 420 + i * 197, message: m, isCq, directedToMe: false,
+        worked: i % 4 === 1, workedBand: i % 8 === 1, country, newDxcc: i === 11, newGrid: i === 6 || i === 3, grid: isCq ? g : null, lotwUser: i % 2 === 0, tier: 'FT8',
+        g: period, rv: 0, id: String(++n) })
+    }
+  }
+  const stations = calls.map(([c, g, country, snr], i) => ({ call: c, grid: g, snr, lastHeardSlot: base + 3 - (i % 3), heardCount: 2 + (i % 4), presence: 'active', worked: i % 4 === 1, workedBand: i % 8 === 1,
+    country, tier: 'FT8', lotwUser: i % 2 === 0, freqHz: 420 + i * 197 }))
+  return { decodes, stations, base }
+}
+// ── fixture: the other screens' answers, placeholder callsigns only, every position round the station's own grid ──
+/** The centre of a four-character locator, in degrees. */
+function gridCentre(g) {
+  const u = g.toUpperCase()
+  return { lat: (u.charCodeAt(1) - 65) * 10 - 90 + Number(u[3]) + 0.5, lon: (u.charCodeAt(0) - 65) * 20 - 180 + Number(u[2]) * 2 + 1 }
+}
+const HOME = gridCentre(STATION.grid)
+const near = (dLat, dLon) => ({ lat: +(HOME.lat + dLat).toFixed(4), lon: +(HOME.lon + dLon).toFixed(4) })
+const CLOCK_UNIX = CLOCK_START / 1000
+/** APRS: a car, a digipeater, a weather station and a walker on RF round the station, one station heard over the
+ *  internet only, and a short message exchange (the packet log is oldest first; the screen lists it newest first). */
+function aprsFixture() {
+  const st = (call, at, code, over = {}) => ({ call, ...at, symbolTable: '/', symbolCode: code, kind: 'position', text: '', speedKnots: null, courseDeg: null,
+    path: ['WIDE1-1'], raw: '', lastHeardUnix: CLOCK_UNIX - 55, lastRfUnix: CLOCK_UNIX - 55, lastInetUnix: null, sourceKind: 'rf', packets: 4,
+    firstHeardUnix: CLOCK_UNIX - 1800, wx: null, ...over })
+  const stations = [
+    st('K0ABC-9', near(0.12, 0.05), '>', { speedKnots: 28, courseDeg: 40 }),
+    st('W0XYZ-1', near(0.21, -0.1), '#', { lastHeardUnix: CLOCK_UNIX - 70, lastRfUnix: CLOCK_UNIX - 70 }),
+    st('W0XYZ-13', near(-0.06, -0.22), '_', { lastHeardUnix: CLOCK_UNIX - 130, lastRfUnix: CLOCK_UNIX - 130 }),
+    st('K0ABC-7', near(-0.12, 0.14), '[', { kind: 'status', lastHeardUnix: CLOCK_UNIX - 300, lastRfUnix: CLOCK_UNIX - 300 }),
+    st('VE7XYZ-9', { lat: 49.2, lon: -123.1 }, '>', { sourceKind: 'inet', lastRfUnix: null, lastInetUnix: CLOCK_UNIX - 43, lastHeardUnix: CLOCK_UNIX - 43 }),
+  ]
+  const msg = (source, addressee, msgId, text, ago, sourceKind = 'rf') => ({ source, dest: 'APNEXU', path: ['WIDE1-1'], lat: null, lon: null, symbolTable: '/',
+    symbolCode: '>', kind: 'message', text, speedKnots: null, courseDeg: null, addressee, msgId, atUnix: CLOCK_UNIX - ago, sourceKind, raw: '' })
+  const heard = [
+    msg(STATION.call, 'K0ABC-9', '31', 'MEET AT THE PARK GATE 1500Z', 200),
+    msg('K0ABC-9', STATION.call, null, 'ack31', 190),
+    msg('K0ABC-9', STATION.call, '07', 'ROGER 1500Z SEE YOU THERE', 180),
+    msg('VE7XYZ-9', STATION.call, '12', 'HELLO FROM THE INTERNET SIDE', 70, 'inet'),
+  ]
+  return { stations, heard }
+}
+/** The Contest screen at Field Day, this laptop a position in a club event hosted elsewhere. */
+function fieldDayFixture() {
+  const log = [['K1ABC', '2A', 'CT', '20m', 'CW'], ['W5XYZ', '3A', 'STX', '40m', 'CW'], ['VE3ABC', '1D', 'ON', '20m', 'CW'], ['N7XYZ', '5A', 'AZ', '40m', 'CW']]
+    .map(([call, cls, section, band, mode], i) => ({ call, class: cls, section, band, mode, submode: '', whenUnix: CLOCK_UNIX - 600 + i * 120 }))
+  return {
+    running: true, state: 'Idle', dxcall: null, myClass: '4A', mySection: 'CO', qsoCount: log.length, sections: 4, workedSections: ['CT', 'STX', 'ON', 'AZ'],
+    points: 8, event: 'arrlfd', poweredPoints: 16, bonusPoints: 0, totalScore: 16, eventStartUnix: CLOCK_UNIX - 7200, eventEndUnix: CLOCK_UNIX + 90000,
+    rulesYear: 2026, rulesGenerated: '2026-05-01T00:00:00Z', assistanceOn: [], log,
+    club: { syncState: 'synced', queued: 0, offlineSinceUnix: 0, hosting: false, event: 'arrlfd', hostCall: 'W0XYZ', score: 1806, qsos: 431, sections: 51,
+      skewSecs: 0, dupes: [], board: [
+        { posid: 'p1', posName: 'CW tent', band: '40m', mode: 'CW', operator: 'K0ABC', qsos: 148, rate: 41, lastSeenSecs: 4 },
+        { posid: 'p2', posName: 'Phone tent', band: '20m', mode: 'PH', operator: 'W0XYZ', qsos: 121, rate: 28, lastSeenSecs: 6 },
+        { posid: 'p3', posName: 'Digital tent', band: '20m', mode: 'DIG', operator: STATION.call, qsos: 66, rate: 22, lastSeenSecs: 2 },
+        { posid: 'p4', posName: 'GOTA', band: '15m', mode: 'PH', operator: 'KD0XYZ', qsos: 96, rate: 12, lastSeenSecs: 48 },
+      ] },
+  }
+}
+/** The club's newest merged contacts, newest first, each with the position that logged it. */
+function clubLogFixture() {
+  const rows = [['N7XYZ', '5A', 'AZ', '40m', 'CW', 'p1', 'CW tent'], ['K2XYZ', '3A', 'NNY', '20m', 'PH', 'p2', 'Phone tent'], ['VE3ABC', '1D', 'ON', '20m', 'DIG', 'p3', 'Digital tent'],
+    ['W5XYZ', '3A', 'STX', '40m', 'CW', 'p1', 'CW tent'], ['K1ABC', '2A', 'CT', '15m', 'PH', 'p4', 'GOTA']]
+    .map(([call, cls, section, band, mode, posid, posName], i) => ({ call, class: cls, section, band, mode, submode: '', whenUnix: CLOCK_UNIX - 30 - i * 70, posid, seq: 400 - i, posName }))
+  return { total: 431, rows }
+}
+/** The Needed board: six stations heard now, each with the evidence that put it there (reporters round the station). */
+function neededFixture() {
+  const g = STATION.grid
+  const row = (call, entity, band, mode, freqMhz, zone, tags, headline, evidence, ago, over = {}) => ({ call, entity, band, zone, tags, priority: 100 - zone, headline,
+    mode, freqMhz, admittedAt: CLOCK_UNIX - ago, evidence, ...over })
+  return [
+    row('VP8XYZ', 'South Georgia Island', '20m', 'Digital', 14.074, 13, ['NewEntity', 'Dxped'], 'New one — South Georgia Island',
+      `heard by W0XYZ (${g}, {km:26.4}) + K0ABC (${g}, {km:41.2}) +4 more`, 240),
+    row('ZL9XYZ', 'Auckland & Campbell Is', '17m', 'CW', 18.071, 32, ['NewEntity'], 'New one — Auckland & Campbell Is', 'spotted by W0XYZ-# + K0ABC-# via cluster/RBN', 540),
+    row('FO5XYZ', 'Austral Islands', '40m', 'Digital', 7.056, 32, ['NewBand', 'Dxped'], 'New band-slot — Austral Islands', `heard by K0ABC (${g}, {km:41.2})`, 120),
+    row('K4XYZ', 'United States', '60m', 'Phone', 5.357, 5, ['NewState'], 'New state — Vermont', 'spotted by W0XYZ-# via cluster', 180, { state: 'VT', stateFrom: 'license' }),
+    row('VE7XYZ', 'Canada', '6m', 'Digital', 50.313, 3, ['NewGrid'], 'New grid — CN89', `heard by W0XYZ (${g}, {km:26.4})`, 10),
+    row('W9XYZ/P', 'United States', '20m', 'Phone', 14.285, 4, ['Pota', 'Confirm'], 'POTA US-1234 — needs confirmation', 'spotted by K0ABC-# via cluster', 20,
+      { park: { program: 'POTA', reference: 'US-1234' } }),
+  ]
+}
+/** Memories: one net with a schedule and a reminder, and a repeater, in two groups. */
+const MEMORIES = { version: 2, groups: [{ id: 'nets', name: 'HF Traffic & Ragchew Nets', order: 0 }, { id: 'local', name: 'VHF/UHF Calling & Simplex', order: 1 }],
+  memories: [
+    { id: 'm-net', name: 'Regional Traffic Net', kind: 'hfnet', rxMhz: 3.905, mode: 'LSB', groups: ['nets'], favorite: true, source: 'user',
+      notes: 'Documentation fixture — not a real net.', net: { days: [1, 2, 3, 4, 5], utcTime: '23:30', alertEnabled: true, alertLeadMin: 10 } },
+    { id: 'm-call', name: '2m calling', kind: 'simplex', rxMhz: 146.52, mode: 'FM', groups: ['local'], favorite: false, source: 'user' },
+  ] }
+/** The SSTV screen's channel list, read from the app's own plan (`sstv_band_plan` in tempo-app's bandplan.rs) so the
+ *  picture's band pill names the channel the app would: the stub's empty plan reads every dial as "(custom)". */
+async function sstvPlan() {
+  const src = await readFile(join(UI, '..', 'crates', 'tempo-app', 'src', 'bandplan.rs'), 'utf8')
+  const body = src.split('pub fn sstv_band_plan()')[1]?.split('\n}\n')[0] ?? ''
+  const rows = [...body.matchAll(/\bch\("([^"]*)", "([^"]*)", ([\d.]+), "([^"]*)", "([^"]*)", "([^"]*)"\)/g)]
+    .map(([, band, group, dial, mode, label, note]) => ({ band, group, dialMhz: Number(dial), mode, label, note, tx: true }))
+  if (!rows.some((r) => r.dialMhz === 14.23 && r.mode === 'USB')) throw new Error('manual-shots: no 14.230 USB row read from sstv_band_plan')
+  return rows
+}
+const SSTV_PLAN = await sstvPlan()
+/** The gallery's received pictures: what each one shows (drawn by `SSTV_ART` in the page) and how it arrived. */
+const SSTV_GALLERY = [
+  { art: 'scene', call: STATION.call, mode: 'PD-120', at: '14:09', fskId: null },
+  { art: 'scene-noisy', call: 'K1ABC', mode: 'Scottie 1', at: '14:27', fskId: null },
+  { art: 'scene', call: STATION.call, mode: 'Scottie 2', at: '14:41', fskId: null },
+  { art: 'bars', call: `${STATION.call}  ${STATION.grid}`, mode: 'Scottie 1', at: '14:52', fskId: STATION.call },
+]
+/** Made-up SSTV pictures, drawn on a canvas in the page: a landscape (sky, sun, two hills), the same torn by noise, and
+ *  colour bars over a grey ramp. A call plate at the bottom left, white on black, as a sender's ident would be. */
+const SSTV_ART = `(kind, call, w = 320, h = 256) => {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d')
+  if (kind === 'bars') {
+    const cols = ['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0']
+    cols.forEach((col, i) => { x.fillStyle = col; x.fillRect(Math.round(i * w / 7), 0, Math.ceil(w / 7), h * 0.72) })
+    const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, '#000'); g.addColorStop(1, '#fff'); x.fillStyle = g; x.fillRect(0, h * 0.72, w, h * 0.14)
+    x.fillStyle = '#111'; x.fillRect(0, h * 0.86, w, h * 0.14)
+    x.fillStyle = '#fff'; x.font = 'bold ' + Math.round(h * 0.07) + 'px monospace'; x.textBaseline = 'middle'; x.fillText(call, w * 0.03, h * 0.93)
+    return c.toDataURL('image/png')
+  }
+  const sky = x.createLinearGradient(0, 0, 0, h * 0.7); sky.addColorStop(0, '#1f3f8a'); sky.addColorStop(1, '#6f9fd0'); x.fillStyle = sky; x.fillRect(0, 0, w, h)
+  x.fillStyle = '#ffe08a'; x.beginPath(); x.arc(w * 0.8, h * 0.2, h * 0.09, 0, 7); x.fill()
+  x.fillStyle = '#35503f'; x.beginPath(); x.moveTo(0, h * 0.63); x.quadraticCurveTo(w * 0.5, h * 0.55, w, h * 0.66); x.lineTo(w, h); x.lineTo(0, h); x.fill()
+  x.fillStyle = '#22382c'; x.beginPath(); x.moveTo(0, h * 0.8); x.quadraticCurveTo(w * 0.4, h * 0.68, w, h * 0.84); x.lineTo(w, h); x.lineTo(0, h); x.fill()
+  if (kind === 'scene-noisy') { let s = 7; const r = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648
+    for (let i = 0; i < w * h / 9; i++) { x.fillStyle = 'rgba(255,255,255,' + (0.25 * r()).toFixed(2) + ')'; x.fillRect(r() * w, r() * h, 1.5, 1.5) } }
+  if (call) { const f = Math.round(h * 0.085); x.font = 'bold ' + f + 'px monospace'; const tw = x.measureText(call).width, y = h * 0.95 - f * 1.4
+    x.fillStyle = '#000'; x.fillRect(w * 0.02, y, tw + f * 0.6, f * 1.4); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(call, w * 0.02 + f * 0.3, y + f * 0.7) }
+  return c.toDataURL('image/png')
+}`
+/** Radio and timing fields a live station has, so nothing reads NaN. */
+const RADIO_EXTRA = { nextSlotMs: 9000, timeSyncOk: true, clockOffsetMs: 0, rxLevel: 0.35, tuning: false, txWatchdog: false, decodeDepth: 3, qsoRecording: false, txEven: false, txCycleAuto: true, holdTxFreq: false, rigMode: 'USB', rigConfirmed: true, dtSec: 0.1 }
+/** The stub's answers: a period of decodes every 15 s (four in all), a waterfall with the fixture stations' tones, a
+ *  contact in progress when `manual-shots.qso` is set, and a new install when `manual-shots.fresh` is. */
+function stub() {
+  const { decodes, stations, base } = ftFixture()
+  const aprs = aprsFixture()
+  return `
+const MS = (k: string) => localStorage.getItem('manual-shots.' + k) === '1'
+Object.assign(snapshot.radio, ${JSON.stringify(RADIO_EXTRA)}, { slot: ${base + 3} }); snapshot.mode = 'qso'
+snapshot.mycall = ${JSON.stringify(STATION.call)}; snapshot.mygrid = ${JSON.stringify(STATION.grid)}
+if (localStorage.getItem('manual-shots.qso') === '1') { snapshot.qso = { state: 'AwaitRr73', dxcall: 'K1ABC', dxgrid: 'FN42', rxReport: -7, running: true, cqRunning: false, txNow: 'K1ABC ${STATION.call} R-07', txCount: 1 }; snapshot.radio.txEnabled = true }
+const ALL_DECODES: any[] = ${JSON.stringify(decodes)}; const T0 = Date.now(); let shownG = -1
+snapshot.stations = ${JSON.stringify(stations)}
+export async function getSnapshot(): Promise<any> { const g = Math.floor((Date.now() - T0) / 15000); if (g !== shownG) { shownG = g; snapshot.recentDecodes = ALL_DECODES.filter((d) => d.g <= g) } return { ...snapshot } }
+export async function getSpectrumRow(): Promise<any> {
+  const row = Array.from({ length: 512 }, () => 0.22 + 0.06 * Math.random())
+  const t = Math.floor(Date.now() / 160)
+  for (const [k, f] of ${JSON.stringify(stations.map((s) => s.freqHz))}.entries()) {
+    if (Math.floor(Date.now() / 15000 + k) % 3 === 2) continue
+    const tone = (t * 7 + k * 13) % 8
+    const bin = Math.round(((f + tone * 6.25) / 4000) * 512)
+    row[bin] = 0.55 + 0.05 * (k % 5); row[bin + 1] = 0.4
+  }
+  return { row, loHz: 0, hiHz: 4000, source: 'audio' }
+}
+export async function getSettings(): Promise<any> { return localStorage.getItem('manual-shots.fresh') === '1' ? { ...settingsFixture, setupWizardSeen: false }
+  : MS('station') ? { ...settingsFixture, mycall: ${JSON.stringify(STATION.call)}, mygrid: ${JSON.stringify(STATION.grid)}, fdActive: MS('fd'), fdOperator: ${JSON.stringify(STATION.call)} } : settingsFixture }
+export async function getAprsStations(): Promise<any> { return { ttlMin: 60, fadeAfterMin: 20, stations: ${JSON.stringify(aprs.stations)} } }
+export async function getAprsHeard(): Promise<any> { return ${JSON.stringify(aprs.heard)} }
+if (MS('fd')) snapshot.fieldDay = ${JSON.stringify(fieldDayFixture())}
+export async function fdClubLogNewest(): Promise<any> { return MS('fd') ? ${JSON.stringify(clubLogFixture())} : null }
+export async function getNeedAlerts(): Promise<any> { return MS('needed') ? ${JSON.stringify(neededFixture())} : [] }
+// Parked on the 20 m SSTV calling channel, where every gallery card was received.
+if (MS('sstv')) snapshot.radio.dialMhz = 14.23
+export async function getLicensedBandPlan(mode: string): Promise<any> { return MS('sstv') && mode === 'sstv' ? ${JSON.stringify(SSTV_PLAN)} : [] }
+const SSTV_HEALTH = { armed: true, audioPeak: 0.3, drains: 400, visSeen: 4, lastVisUnix: ${CLOCK_UNIX - 160}, unknownVis: 0, lastUnknownVisCode: null,
+  lastUnknownVisUnix: null, images: 4, lastImageUnix: ${CLOCK_UNIX - 71}, transmitting: false }
+export async function getSstvState(): Promise<any> {
+  if (!MS('sstv')) return { ...sstv, ...(globalThis as any).__sstvOver }
+  // Audio stamped from the page's own clock on every read: a fixed stamp goes stale after 10 s and the screen then
+  // reports that no audio reaches the decoder.
+  const health = { ...SSTV_HEALTH, lastAudioUnix: Math.floor(Date.now() / 1000) }
+  return { ...sstv, armed: true, health, gallery: ${JSON.stringify(SSTV_GALLERY.map((g, i) => ({ path: `sstv-${i}.png`, mode: g.mode, finishedUtc: `2026-11-28T${g.at}:00Z`, freqMhz: 14.23, lines: 256, fskId: g.fskId })).reverse())} }
+}
+`
+}
+
+// ── page helpers ──
+const ELEMENTS = 'button, [role=button], [role=tab], [role=menuitem], a, label, summary'
+/** A real mouse click at the centre of the first visible control whose text (or aria-label) is `text`, else whose text
+ *  starts with it. */
+async function click(p, text, sel = ELEMENTS) {
+  const at = await p.evaluate(`(() => { const want = ${JSON.stringify(text)}; const els = [...document.querySelectorAll(${JSON.stringify(sel)})].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 })
+    const e = els.find((x) => x.textContent.trim() === want || x.getAttribute('aria-label') === want) ?? els.find((x) => x.textContent.trim().startsWith(want)); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
+  if (!at) return false
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 })
+  return true
+}
+const escape = async (p) => { for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(500) }
+/** Until the page has drawn more than `min` characters of text. */
+async function drawn(p, min = 200) {
+  for (let i = 0; i < 90; i++) { await sleep(1000); if ((await p.evaluate('document.body.innerText.length').catch(() => 0)) > min) return }
+  throw new Error('the page never drew')
+}
+/** The box of the first element matching `sel`. */
+const boxOf = (p, sel) => p.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height } })()`)
+/** The smallest ancestor of the element whose own text starts with `text` that is at least minW x minH. */
+const paneOf = (p, text, minW, minH) => p.evaluate(`(() => { const want = ${JSON.stringify(text)}.toLowerCase(); let e = [...document.querySelectorAll('h1,h2,h3,h4,span,div,button,strong')].find((x) => x.children.length < 3 && x.textContent.trim().toLowerCase().startsWith(want) && x.getBoundingClientRect().width > 0); while (e) { const r = e.getBoundingClientRect(); if (r.width >= ${minW} && r.height >= ${minH}) return { x: r.left, y: r.top, width: r.width, height: r.height }; e = e.parentElement } return null })()`)
+const pad = (r, n = 6) => r && { x: Math.max(0, r.x - n), y: Math.max(0, r.y - n), width: Math.min(SIZE.w - Math.max(0, r.x - n), r.width + 2 * n), height: Math.min(SIZE.h - Math.max(0, r.y - n), r.height + 2 * n) }
+const dialogText = (p) => p.evaluate(`document.querySelector('.ui-dialog')?.innerText ?? ''`)
+
+// ── the pages: each opens its own window(s) and writes its crops through `crop` ──
+const PAGES = {
+  operate: {
+    about: 'FT8/FT4 as it opens (Roster board), its parts, the Boards menu, and the Classic board',
+    files: ['operate-screen', 'shell-top-bar', 'operate-radio-line', 'operate-transmit-strip', 'operate-dock', 'operate-band-activity', 'operate-roster', 'operate-boards-menu', 'operate-classic'],
+    async run({ open, crop }) {
+      const p = await open('operate')
+      await drawn(p); await sleep(52000) // four periods of decodes
+      await crop(p, 'operate-screen', { x: 0, y: 0, width: SIZE.w, height: SIZE.h })
+      await crop(p, 'shell-top-bar', { x: 0, y: 0, width: SIZE.w, height: 80 })
+      const strip = await paneOf(p, 'Stop TX', 1700, 40)
+      const dock = await paneOf(p, 'Generate Std Msgs', 1700, 40)
+      await crop(p, 'operate-radio-line', strip && { x: 0, y: 80, width: SIZE.w, height: strip.y - 80 - 4 })
+      await crop(p, 'operate-transmit-strip', pad(strip))
+      await crop(p, 'operate-dock', pad(dock))
+      await crop(p, 'operate-band-activity', pad(await paneOf(p, 'Band Activity', 500, 300)))
+      await crop(p, 'operate-roster', pad(await paneOf(p, 'Call Roster', 500, 300)))
+      await click(p, 'Boards ▾'); await sleep(900)
+      const m = await boxOf(p, '.ui-menu')
+      await crop(p, 'operate-boards-menu', m && { x: m.x - 330, y: 40, width: Math.min(SIZE.w - (m.x - 330), m.width + 660), height: m.y + m.height - 40 + 10 })
+      await escape(p)
+      await click(p, 'Classic'); await sleep(2500)
+      const strip2 = await paneOf(p, 'Stop TX', 1700, 40), dock2 = await paneOf(p, 'Generate Std Msgs', 1700, 40)
+      await crop(p, 'operate-classic', strip2 && dock2 && { x: 0, y: strip2.y + strip2.height + 2, width: SIZE.w, height: dock2.y - (strip2.y + strip2.height) - 4 })
+      await p.close()
+    },
+  },
+  'operate-qso': {
+    about: 'FT8/FT4 with a contact in progress: the transmit strip and the dock',
+    files: ['operate-qso-sequence', 'operate-dock-qso'],
+    async run({ open, crop }) {
+      const p = await open('operate', { 'manual-shots.qso': '1' })
+      await drawn(p); await sleep(50000)
+      await crop(p, 'operate-qso-sequence', pad(await paneOf(p, 'Stop TX', 1700, 40)))
+      await crop(p, 'operate-dock-qso', pad(await paneOf(p, 'Generate Std Msgs', 1700, 40)))
+      await p.close()
+    },
+  },
+  welcome: {
+    about: 'the welcome an install that ran the earlier layout sees once',
+    files: ['shell-welcome'],
+    async run({ open, crop, note }) {
+      const p = await open('operate', { 'nexus.features.wizardSeen': '1' })
+      await drawn(p); await sleep(4000)
+      await click(p, 'Continue'); await sleep(1500)
+      await crop(p, 'shell-welcome', pad(await boxOf(p, '.ui-dialog'), 0))
+      note('welcomeText', await dialogText(p))
+      await p.close()
+    },
+  },
+  wizard: {
+    about: 'the setup wizard on a new install, one picture per step',
+    files: ['wizard-about-you', 'wizard-look', 'wizard-station', 'wizard-rig', 'wizard-log', 'wizard-layout', 'wizard-finish'],
+    async run({ open, crop, note }) {
+      // A new install: no storage at all but the theme, and settings that have never seen the wizard.
+      const p = await open('operate', { 'manual-shots.fresh': '1' }, { fresh: true })
+      await drawn(p, 50); await sleep(5000)
+      await p.evaluate('globalThis.__DEFAULT_ARR = true; 1')
+      const text = {}
+      for (const [i, name] of this.files.entries()) {
+        if (i === 0) { await click(p, 'Experienced'); await sleep(500) }
+        text[name] = await dialogText(p)
+        await crop(p, name, pad(await boxOf(p, '.ui-dialog'), 0))
+        if (i < this.files.length - 1 && !(await click(p, 'Next'))) break
+        await sleep(1500)
+      }
+      note('wizard', text)
+      await p.close()
+    },
+  },
+  aprs: {
+    about: 'APRS round the station: the message list and the position beacon',
+    files: ['aprs-messages', 'aprs-beacon-form'],
+    async run({ open, crop }) {
+      const p = await open('aprs', { 'manual-shots.station': '1' })
+      await drawn(p); await sleep(8000)
+      // The Messages pane down to its last message (the pane itself runs on to the dock).
+      await crop(p, 'aprs-messages', await p.evaluate(`(() => { const l = document.querySelector('.aprs-messages'); const f = l?.closest('.pane-frame'); if (!f) return null
+        const a = f.getBoundingClientRect(), b = l.getBoundingClientRect(); return { x: a.left, y: a.top, width: a.width, height: b.bottom - a.top + 10 } })()`))
+      // The beacon line's fields, from its title to the path picker (Send beacon stands at the line's far right end).
+      await crop(p, 'aprs-beacon-form', await p.evaluate(`(() => { const l = document.querySelector('.aprs-dock-beacon'); const f = l?.querySelector('.aprs-dock-fields'); if (!f) return null
+        const a = l.getBoundingClientRect(), b = f.getBoundingClientRect(); return { x: a.left, y: a.top - 4, width: b.right - a.left + 10, height: a.height + 8 } })()`))
+      await p.close()
+    },
+  },
+  contest: {
+    about: 'the Contest screen at Field Day, this laptop a position in a club event: the club board',
+    files: ['fieldday-club-board'],
+    async run({ open, crop }) {
+      const p = await open('fieldDay', { 'manual-shots.station': '1', 'manual-shots.fd': '1' })
+      await drawn(p); await sleep(6000)
+      // From the club line to the board's last position.
+      await crop(p, 'fieldday-club-board', await p.evaluate(`(() => { const c = document.querySelector('[aria-label="Club sync"]'); if (!c) return null
+        const log = [...c.querySelectorAll('*')].find((e) => e.children.length === 0 && e.textContent.trim() === 'Club log')?.getBoundingClientRect(); if (!log) return null
+        const a = c.getBoundingClientRect(); return { x: a.left, y: a.top, width: a.width, height: log.top - a.top - 2 } })()`))
+      await p.close()
+    },
+  },
+  memories: {
+    about: 'Memories: a net open in the editor',
+    files: ['memories-net-editor'],
+    async run({ open, crop }) {
+      const p = await open('memories', { 'manual-shots.station': '1', 'nexus.memory.bank.v2': JSON.stringify(MEMORIES) })
+      await drawn(p); await sleep(4000)
+      await click(p, '✎'); await sleep(1500)
+      // The net's row and its editor, down to Done.
+      await crop(p, 'memories-net-editor', await p.evaluate(`(() => { const e = document.querySelector('.mv-row-edit.active'); const d = document.querySelector('.mv-editor-done'); if (!e || !d) return null
+        let row = e; while (row.parentElement && row.getBoundingClientRect().width < innerWidth * 0.5) row = row.parentElement
+        const r = row.getBoundingClientRect(), b = d.getBoundingClientRect(); const x = r.left - 4
+        return { x, y: r.top - 6, width: r.right - x + 8, height: b.bottom - r.top + 16 } })()`))
+      await p.close()
+    },
+  },
+  needed: {
+    about: 'the Needed board in its own window, its filter row open',
+    files: ['needed-detached'],
+    async run({ open, crop, app }) {
+      const p = await open('needed', { 'manual-shots.station': '1', 'manual-shots.needed': '1' })
+      await p.call('Page.navigate', { url: app.origin + '/?panel=needed' })
+      await drawn(p, 100); await sleep(5000)
+      await click(p, 'Filter'); await sleep(1500)
+      await crop(p, 'needed-detached', await p.evaluate(`(() => { const rows = [...document.querySelectorAll('[role=row]')]; const last = rows.at(-1)?.getBoundingClientRect(); if (!last) return null
+        return { x: 0, y: 0, width: innerWidth, height: last.bottom + 8 } })()`))
+      await p.close()
+    },
+  },
+  program: {
+    about: 'Repeaters: the search card near the station, and the results bar',
+    files: ['program-search'],
+    async run({ open, crop }) {
+      const p = await open('program', { 'manual-shots.station': '1', 'nexus.program.recents.v1': JSON.stringify([{ kind: 'grid', label: STATION.grid, ...HOME }]) })
+      await drawn(p); await sleep(4000)
+      await crop(p, 'program-search', await p.evaluate(`(() => { const q = document.querySelector('.rp-query'); const h = document.querySelector('.rp-found > header') ?? document.querySelector('.rp-found'); if (!q || !h) return null
+        const a = q.getBoundingClientRect(), b = h.getBoundingClientRect(); return { x: a.left - 6, y: a.top - 6, width: a.width + 12, height: b.bottom - a.top + 12 } })()`))
+      await p.close()
+    },
+  },
+  sstv: {
+    about: 'SSTV: the screen with a gallery of made-up pictures, the gallery, and the Transmit pane with a picture loaded',
+    files: ['sstv', 'sstv-gallery', 'sstv-composer'],
+    async run({ open, crop, out }) {
+      // The pictures first, drawn in a page of the app's own origin; then handed to the screen as the files its gallery names.
+      const art = await open('operate', {})
+      const imgs = {}
+      for (const [i, g] of SSTV_GALLERY.entries()) imgs[`sstv-${i}.png`] = await art.evaluate(`(${SSTV_ART})(${JSON.stringify(g.art)}, ${JSON.stringify(g.call)})`)
+      const source = await art.evaluate(`(${SSTV_ART})('scene', '', 1024, 768)`)
+      await art.close()
+      const file = join(out, 'landscape.png')
+      await writeFile(file, Buffer.from(source.split(',')[1], 'base64'))
+      const init = `;window.__TAURI__ = { core: { convertFileSrc: (p) => (${JSON.stringify(imgs)})[p] ?? null } }`
+      const p = await open('sstv', { 'manual-shots.station': '1', 'manual-shots.sstv': '1' }, { init })
+      await drawn(p); await sleep(8000)
+      await crop(p, 'sstv', { x: 0, y: 0, width: SIZE.w, height: SIZE.h })
+      // The Gallery pane down to its last card.
+      await crop(p, 'sstv-gallery', await p.evaluate(`(() => { const f = [...document.querySelectorAll('.pane-frame')].find((e) => e.querySelector('.pane-title')?.textContent.trim() === 'Gallery'); if (!f) return null
+        const g = f.getBoundingClientRect(); const inside = [...f.querySelectorAll('.pane-body *')].filter((e) => /^(IMG|CANVAS)$/.test(e.tagName) || (e.children.length === 0 && e.textContent.trim()))
+          .map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0)
+        return { x: g.left, y: g.top, width: g.width, height: Math.max(...inside.map((r) => r.bottom)) - g.top + 12 } })()`))
+      // A picture into the Transmit pane through its own file input: the pane burns the station's call into it.
+      const { root } = await p.call('DOM.getDocument', { depth: -1 })
+      const { nodeId } = await p.call('DOM.querySelector', { nodeId: root.nodeId, selector: '.sstv-tx-file input[type=file]' })
+      await p.call('DOM.setFileInputFiles', { nodeId, files: [file] }); await sleep(3000)
+      await crop(p, 'sstv-composer', await p.evaluate(`(() => { const f = [...document.querySelectorAll('.pane-frame')].find((e) => e.querySelector('.pane-title')?.textContent.trim() === 'Transmit'); if (!f) return null
+        const r = f.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height } })()`))
+      await p.close()
+    },
+  },
+  journey: {
+    about: 'the Journey share card, drawn by the app\'s own renderer for the station',
+    files: ['journey-share-card'],
+    async run({ open, out, shot }) {
+      const p = await open('awards', { 'manual-shots.station': '1' })
+      await drawn(p); await sleep(2000)
+      const png = await p.evaluate(`(async () => { const { renderShareCard } = await import('/src/features/shareCard.ts'); const { t } = await import('/src/i18n/index.ts')
+        return renderShareCard({ call: ${JSON.stringify(STATION.call)}, headline: t('journey.level', { level: 17 }), sub: t('journey.share.sub', { qsos: (1412).toLocaleString('en-US'), xp: (24180).toLocaleString('en-US') }),
+          footer: t('journey.share.footer') }).toDataURL('image/png') })()`)
+      await shot(p, 'journey-share-card', Buffer.from(png.split(',')[1], 'base64'))
+      await p.close()
+    },
+  },
+}
+
+const { values: args } = parseArgs({ options: { list: { type: 'boolean' }, page: { type: 'string' }, out: { type: 'string' } } })
+if (args.list) {
+  for (const [name, page] of Object.entries(PAGES)) console.log(`${name.padEnd(12)} ${page.about}\n${' '.repeat(13)}${page.files.map((f) => f + '.png').join(' ')}`)
+  process.exit(0)
+}
+const chosen = args.page ? args.page.split(',').map((s) => s.trim()) : Object.keys(PAGES)
+for (const n of chosen) if (!PAGES[n]) { console.error(`manual-shots: no page "${n}" (--list names them)`); process.exit(2) }
+const OUT = resolve(args.out ?? join(tmpdir(), 'nexus-manual-shots'))
+await mkdir(OUT, { recursive: true })
+
+const manifest = { size: SIZE, clockStart: new Date(CLOCK_START).toISOString(), seed: SEED, pages: {} }
+const missing = []
+// No host but this machine's, and no TLS or secure socket at all.
+const app = await startApp('manualshots', { stub: stub(), switches: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] })
+// Why Chrome refused each request, by request: the page itself only ever sees "Failed to fetch".
+const NET_CHECK = ['https://example.com/', 'http://example.com/']
+const sent = new Map(), refused = new Map()
+// A request keeps the address it was sent to: Chrome may upgrade plain http to https and redirect it under the same id.
+app.browser.on('Network.requestWillBeSent', (q, sid) => { if (!sent.has(q.requestId) && NET_CHECK.includes(q.request.url)) sent.set(q.requestId, { url: q.request.url, sid }) })
+app.browser.on('Network.loadingFailed', (q) => refused.set(q.requestId, q.blockedReason ? 'blocked' : q.errorText))
+/** Each check address's refusal reason on this page, or REACHED. */
+const reasons = (p) => Object.fromEntries(NET_CHECK.map((u) => {
+  const ids = [...sent].filter(([, v]) => v.sid === p.sessionId && v.url === u).map(([id]) => id)
+  return [u, ids.length ? ids.map((id) => refused.get(id) ?? 'REACHED').join(',') : 'not sent']
+}))
+try {
+  for (const name of chosen) {
+    const rec = manifest.pages[name] = { crops: {}, pinned: [] }
+    /** A window on `route` with the app's defaults plus `storage`, its clock and noise pinned before it loads. */
+    const open = async (route, storage = {}, { fresh = false, init = '' } = {}) => {
+      const p = await app.openPage(route, SIZE, storage)
+      await p.call('Network.enable', {})
+      await p.call('Network.setBlockedURLs', { urls: ['https://*', 'wss://*'] })
+      await p.call('Page.enable', {}) // without it the script below is accepted and never runs (measured)
+      await p.call('Page.addScriptToEvaluateOnNewDocument', { source: INIT + init })
+      await p.call('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
+      await p.call('Emulation.setLocaleOverride', { locale: 'en-US' })
+      if (fresh) await p.evaluate(`localStorage.clear(); localStorage.setItem('tempo-theme', 'dark'); localStorage.setItem('nexus.locale', 'en'); localStorage.setItem('manual-shots.fresh', '1'); 1`)
+      await p.call('Page.reload', {})
+      await sleep(500)
+      return p
+    }
+    /** What the page actually ran with, checked: a capture at another scale, size or clock is refused. */
+    const pinned = async (p) => {
+      const m = await p.evaluate(`(async () => ({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio, theme: document.documentElement.getAttribute('data-theme'),
+        zoom: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim(), lang: document.documentElement.lang, now: new Date().toISOString(),
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        network: (await Promise.all(${JSON.stringify(NET_CHECK)}.map((u) => fetch(u, { mode: 'no-cors', cache: 'no-store' }).then(() => 'REACHED ' + u, () => '')))).filter(Boolean).join(' ') || 'none',
+        offOrigin: performance.getEntriesByType('resource').map((e) => e.name).filter((u) => !u.startsWith(location.origin) && !u.startsWith('data:') && !u.startsWith('blob:')) }))()`)
+      await sleep(300)
+      m.refused = reasons(p)
+      rec.pinned.push(m)
+      const bad = []
+      if (m.w !== SIZE.w || m.h !== SIZE.h || m.dpr !== SIZE.scale) bad.push(`window ${m.w}x${m.h}@${m.dpr}`)
+      if (m.theme !== 'dark') bad.push(`theme ${m.theme}`)
+      if (m.zoom !== '1') bad.push(`UI scale ${m.zoom}`)
+      if (m.tz !== 'UTC' || Math.abs(Date.parse(m.now) - CLOCK_START) > 15 * 60_000) bad.push(`clock ${m.now} ${m.tz}`)
+      if (m.network !== 'none' || m.offOrigin.length) bad.push(`network: ${m.network} ${m.offOrigin.join(' ')}`)
+      if (m.refused[NET_CHECK[0]] !== 'blocked') bad.push(`https not stopped by the block: ${m.refused[NET_CHECK[0]]}`)
+      if (m.refused[NET_CHECK[1]] !== 'net::ERR_NAME_NOT_RESOLVED') bad.push(`http not stopped by the resolver: ${m.refused[NET_CHECK[1]]}`)
+      if (bad.length) throw new Error(`manual-shots: ${name} did not run pinned: ${bad.join('; ')}`)
+    }
+    const checked = new WeakSet()
+    const crop = async (p, file, r) => {
+      if (!checked.has(p)) { await pinned(p); checked.add(p) }
+      if (!r || r.width < 4 || r.height < 4) { console.log('MISSING', file, r); missing.push(file); return }
+      const { data } = await p.call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, clip: { ...r, scale: 1 } })
+      await writeFile(join(OUT, file + '.png'), Buffer.from(data, 'base64'))
+      rec.crops[file] = r
+      console.log('shot', join(OUT, file + '.png'))
+    }
+    const note = (k, v) => { rec[k] = v }
+    /** A picture the page drew itself (not a crop of the screen), checked as a crop is. */
+    const shot = async (p, file, bytes) => {
+      if (!checked.has(p)) { await pinned(p); checked.add(p) }
+      await writeFile(join(OUT, file + '.png'), bytes)
+      rec.crops[file] = 'drawn'
+      console.log('shot', join(OUT, file + '.png'))
+    }
+    console.log(`── ${name}: ${PAGES[name].about}`)
+    await PAGES[name].run({ open, crop, note, app, out: OUT, shot })
+  }
+} finally {
+  await app.stop()
+  await writeFile(join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 1) + '\n')
+}
+console.log(`manual-shots: ${Object.values(manifest.pages).reduce((n, r) => n + Object.keys(r.crops).length, 0)} pictures in ${OUT}` + (missing.length ? `; MISSING ${missing.join(', ')}` : ''))
+process.exit(missing.length ? 1 : 0)

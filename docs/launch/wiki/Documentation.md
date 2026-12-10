@@ -95,7 +95,7 @@ level on real paths is the open gate.
 - [Interop & companion setup](https://github.com/kd9taw/Nexus/blob/main/docs/interop.md)
   — the WSJT-X UDP protocol, GridTracker / JTAlert / loggers, the CAT broker, and
   cluster / RBN feeds.
-- [Troubleshooting](https://github.com/kd9taw/Nexus/blob/main/docs/troubleshooting.md)
+- [Troubleshooting](https://github.com/kd9taw/Nexus/blob/main/docs/guide/troubleshooting.md)
   — CAT connect failures, driver installs, port conflicts, and audio device
   selection.
 

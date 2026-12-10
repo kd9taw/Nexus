@@ -103,6 +103,7 @@ import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { useScaleDigitsFactor } from '../features/scaleDigits'
 import { t } from '../i18n'
 import { WheelRange } from './WheelRange'
+import { useSmeterDb } from './LiveMeters'
 
 /** The scope's own vocabulary: the unit on the Δ readout, the two native-panadapter feed
  *  names (a product and a protocol), and the plate drawn beside the carrier line. Tokens,
@@ -212,6 +213,11 @@ interface Props {
   /** CAT S-meter reading (dB relative to S9). When present, drives a calibrated
    * S-unit meter; `null`/absent = the rig doesn't report STRENGTH → meter shows "—". */
   smeterDb?: number | null
+  /** Read the live CAT S-meter here (LiveMeters `useSmeterDb`) in place of `smeterDb`: a new reading then
+   *  draws this scope again and nothing around it. The Phone and CW cockpits pass it; held in a cockpit, every
+   *  reading (about three a second on a real radio) drew the whole screen again, Levels and the needle with
+   *  it, to change this strip alone, which on a wide window crowded out the scope's own picture (#611). */
+  liveSmeter?: boolean
   /** Rig sideband/mode ("USB"/"LSB"/"FM"/"CW-L"…). Only matters for a native RF
    * panadapter row, where it sets which way the audio view window maps onto RF
    * (USB-side up from the dial, LSB-side down; FM/AM centered). See scopeView. */
@@ -369,6 +375,7 @@ export function PhoneScope({
   carrierCentered = false,
   markerHz = null,
   smeterDb = null,
+  liveSmeter = false,
   sideband = 'USB',
   dialHz = null,
   onFeed,
@@ -398,6 +405,8 @@ export function PhoneScope({
 }: Props) {
   // The licence-class spans for the band edges: the gate's own table, for the live section.
   const privSpans = usePrivilegeSpans(privilegeMode, active)
+  const liveSmeterDb = useSmeterDb(active && liveSmeter)
+  const sDb = liveSmeter ? liveSmeterDb : smeterDb
   // The RF pane starts out saying the radio's scope is not there yet: it is only once a sweep lands.
   const [scopeAvailable, setScopeAvailable] = useState(feed !== 'rf')
   const rfOnly = feed === 'rf'
@@ -2092,7 +2101,7 @@ export function PhoneScope({
 
   // Real CAT S-meter (dB rel S9). Absent when the rig doesn't report STRENGTH, or during
   // TX (STRENGTH is RX-only) → the meter reads "—" rather than faking a level.
-  const sm = smeterDb != null && !transmitting ? sMeterDisplay(smeterDb) : null
+  const sm = sDb != null && !transmitting ? sMeterDisplay(sDb) : null
   const smColor =
     sm == null
       ? undefined
@@ -2217,7 +2226,7 @@ export function PhoneScope({
       className="ph-scope-smeter"
       title={
         sm
-          ? t('scope.smeter.title', { reading: sm.label, db: smeterDb ?? 0 })
+          ? t('scope.smeter.title', { reading: sm.label, db: sDb ?? 0 })
           : transmitting
             ? t('scope.smeter.title.tx')
             : t('scope.smeter.title.none')

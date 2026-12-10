@@ -261,7 +261,7 @@ describe('R1: a press through the stream arms the browser microphone, never the 
 const ON_AIR = 'ON AIR — release to stop'
 const ARMED = 'Armed — talk to transmit'
 // The stop-line sweep's own matcher for this button (stop-line.test.tsx, Phone's PTT).
-const SWEEP = /push to talk|on air — release to stop|tx locked|tx off — click to enable/i
+const SWEEP = /push to talk|on air — release to stop|on air — press again to stop|tx locked|tx off — click to enable/i
 const phone = (radio: Record<string, unknown> = {}) =>
   <PhoneCockpit snap={makeSnap(radio)} theme="dark" onWorkSpot={() => {}} spots={[]} />
 

@@ -123,6 +123,15 @@ import {
 import { pushToast, withErrorToast } from '../toast'
 import { popupCornerOf } from '../features/popupCorner'
 import {
+  SOUND_IDS,
+  SOUND_TONES,
+  SOUND_VOLUME_MAX_PCT,
+  soundToneOf,
+  soundVolumePctOf,
+  type SoundId,
+  type SoundTone,
+} from '../alerts'
+import {
   TCI_DEFAULT_HOST,
   TCI_DEFAULT_PORT,
   TCI_DIALECTS,
@@ -227,6 +236,7 @@ import {
 } from '../api'
 import { forgetLegacyMoreColumns } from '../features/logColumns'
 import { AssistanceNote } from './AssistanceNote'
+import { SoundsOffNote } from './SoundsOffNote'
 import { SharedLogSettings } from './SharedLogSettings'
 import { clearCallHistory, getCallHistoryStatus, getScpStatus, importCallHistory, scpEnsure } from '../api'
 import type { CallHistoryStatus, ScpStatus } from '../types'
@@ -514,6 +524,50 @@ const FEATURE_CATEGORY_ORDER: FeatureCategory[] = [
 ]
 
 type FieldKey = keyof Settings
+
+// #637, Spots & Alerts ▸ Alert sounds. Each sound is named by the label of its own on/off switch,
+// in Alerts or in Accessibility, so the two places use one word for one sound.
+function soundName(sound: SoundId): string {
+  switch (sound) {
+    case 'txState':
+      return t('settings.accessibility.txRxEarcon.label')
+    case 'decodeTick':
+      return t('settings.accessibility.decodeTick.label')
+    case 'cwTurn':
+      return t('settings.accessibility.cwTurnSound.label')
+    case 'logPrompt':
+      return t('settings.accessibility.logPromptSound.label')
+    case 'myCall':
+      return t('settings.alerts.myCall.label')
+    case 'newOne':
+      return t('settings.alerts.newAlerts.label')
+    case 'cq':
+      return t('settings.alerts.cq.label')
+    case 'pota':
+      return t('settings.alerts.potaNewActivation.label')
+  }
+}
+function toneName(tone: SoundTone): string {
+  switch (tone) {
+    case 'standard':
+      return t('settings.sounds.tone.standard')
+    case 'low':
+      return t('settings.sounds.tone.low')
+    case 'high':
+      return t('settings.sounds.tone.high')
+    case 'bright':
+      return t('settings.sounds.tone.bright')
+    case 'buzzer':
+      return t('settings.sounds.tone.buzzer')
+  }
+}
+// The four alerts whose beep has a switch of its own, apart from the alert's.
+const SOUND_BEEP_SWITCHES = [
+  { key: 'alertMyCallSound', sound: 'myCall' },
+  { key: 'alertNewSound', sound: 'newOne' },
+  { key: 'alertCqSound', sound: 'cq' },
+  { key: 'potaNewActivationSound', sound: 'pota' },
+] as const
 
 // Flat ARRL/RAC section list + validity set for the Field Day section picker
 // (spec §6). Derived once from the grouped universe; the datalist shows every
@@ -2520,6 +2574,19 @@ export function SettingsPanel({
   const updateBool = (key: FieldKey, value: boolean) => {
     markDirty()
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev))
+  }
+
+  // #637: one sound's tone. The standard tone is the absence of an entry, so the stored map holds
+  // only what the operator chose; an entry this build does not know (a later build's sound) is kept.
+  const updateSoundTone = (sound: SoundId, tone: SoundTone) => {
+    markDirty()
+    setForm((prev) => {
+      if (!prev) return prev
+      const soundTones = { ...(prev.soundTones ?? {}) }
+      if (tone === 'standard') delete soundTones[sound]
+      else soundTones[sound] = tone
+      return { ...prev, soundTones }
+    })
   }
 
   // Declare or end an unassisted entry: at once, by its own command rather than Save, with the form
@@ -12963,6 +13030,79 @@ export function SettingsPanel({
             <div className="settings-watchlist-block">
               <span className="settings-label">{t('settings.alerts.watchlist.label')}</span>
               <WatchlistPanel />
+            </div>
+          </fieldset>
+
+          {/* #637: how the alert sounds and the cues play, in one place: the volume of them all,
+              whether each alert beeps with its pop-up, and a tone per sound. Whether a sound is on
+              at all stays with its own switch, in Alerts above and in Accessibility. Every control
+              reads a settings file without its key as the sounds always were (`setAlertSounds`). */}
+          <fieldset className="settings-section" id="settings-alert-sounds" {...fold('alert-sounds')}>
+            <legend>{t('settings.sounds.legend')}</legend>
+            <p className="settings-note">{t('settings.sounds.note')}</p>
+            <SoundsOffNote />
+            <div className="settings-grid">
+              <label className="settings-field">
+                <span className="settings-label">
+                  {t('settings.sounds.volume.label')}{' '}
+                  <span className="settings-value">{soundVolumePctOf(form.soundVolumePct)}%</span>
+                </span>
+                <input
+                  className="settings-slider"
+                  type="range"
+                  min="0"
+                  max={String(SOUND_VOLUME_MAX_PCT)}
+                  step="5"
+                  value={String(soundVolumePctOf(form.soundVolumePct))}
+                  onChange={(e) => updateNum('soundVolumePct', Number(e.target.value))}
+                  aria-label={t('settings.sounds.volume.aria')}
+                />
+                <span className="settings-hint">{t('settings.sounds.volume.hint')}</span>
+              </label>
+
+              {SOUND_BEEP_SWITCHES.map(({ key, sound }) => (
+                <div className="settings-field" key={key}>
+                  <label className="settings-toggle">
+                    <span className="settings-label">
+                      {t('settings.sounds.beep.label', { sound: soundName(sound) })}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={form[key] !== false}
+                      className={`toggle${form[key] !== false ? ' on' : ''}`}
+                      onClick={() => updateBool(key, form[key] === false)}
+                    >
+                      <span className="toggle-knob" />
+                    </button>
+                  </label>
+                </div>
+              ))}
+
+              {/* The <option> VALUES are the persisted tones; only the labels are prose. Standard
+                  is stored as no entry, so a file that never chose a tone stays as it was. */}
+              {SOUND_IDS.map((sound) => {
+                const label = t('settings.sounds.tone.label', { sound: soundName(sound) })
+                return (
+                  <div className="settings-field" key={sound}>
+                    <label className="settings-inline-label">
+                      <span className="settings-label">{label}</span>
+                      <select
+                        className="settings-input"
+                        value={soundToneOf(form.soundTones?.[sound])}
+                        aria-label={label}
+                        onChange={(e) => updateSoundTone(sound, soundToneOf(e.target.value))}
+                      >
+                        {SOUND_TONES.map((tone) => (
+                          <option key={tone} value={tone}>
+                            {toneName(tone)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                )
+              })}
             </div>
           </fieldset>
           </>

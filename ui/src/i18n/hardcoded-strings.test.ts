@@ -200,6 +200,8 @@ const MIGRATED = [
   // volume rather than on one shipped sentence.
   'components/GettingStartedGuide.tsx',
   'components/AssistanceNote.tsx',
+  // #637: the line in Settings ▸ Alert sounds saying why the sounds are off.
+  'components/SoundsOffNote.tsx',
   'components/UpdateBanner.tsx',
   'features/updateCheck.ts',
   'components/ErrorBoundary.tsx',
@@ -793,7 +795,7 @@ const MIGRATED = [
   // ANOTHER TEST PARSES OUT OF THE SOURCE moves its guard with it: `docs-match-code.test.ts`
   // reads DEFAULT_MACROS out of this file (and the contest and Field Day sets out of
   // features/esmRoles.ts) and compares the captions with
-  // the tables docs/manual/CW.md publishes, so the captions that are WORDS now carry a
+  // the tables docs/guide/cw.md publishes, so the captions that are WORDS now carry a
   // `labelKey` and that guard resolves it through this catalog — asserting exactly what it
   // asserted before (proved by drifting one entry and watching both doc rows go red). And a
   // MEASUREMENT PLATE beside a translated one is computed, not written in the catalog: the
@@ -1103,10 +1105,12 @@ const MIGRATED = [
  * for it — and Phone is the densest transmit surface in the tree, so what stayed written is
  * worth naming exactly:
  *
- *   · Phone — THE PTT ROW, whole. The button's four labels ARE the accessible name
- *     `stop-line.test.tsx` matches (/push to talk|on air — release to stop|tx locked|tx off —
- *     click to enable/i); a fifth, "Armed — talk to transmit", shows while a streamed press waits
- *     for the voice, under the name "ON AIR — release to stop". Its three-armed tooltip is that control's description, naming
+ *   · Phone — THE PTT ROW, whole. Five of the button's labels ARE the accessible name
+ *     `stop-line.test.tsx` matches (/push to talk|on air — release to stop|on air — press again to stop|tx locked|tx off —
+ *     click to enable/i); a sixth, "Armed — talk to transmit", shows while a streamed press waits
+ *     for the voice, under the keyed name ("press again to stop" with Lock on); a seventh, "Over ended" ("release PTT",
+ *     or "press PTT to unkey" with Lock on), shows after the station ended a driven press until PTT clears it, and no sweep
+ *     matches it, as nothing is on the air then. Its three-armed tooltip is that control's description, naming
  *     which switch is down and the mic the operator talks on. The LOCK toggle beside it stays
  *     with them because it decides whether the window's Space keyup is a PTT release at all —
  *     the census's fourth holder — and the Field Day exchange chip stays because it shares the

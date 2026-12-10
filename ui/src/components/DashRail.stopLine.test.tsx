@@ -56,7 +56,7 @@ const TX_LATCH: [string, RegExp] = ['TX-enable latch', /^tx on$|^tx off$/i]
 /** Each operating cockpit's stop-line list — stop-line.test.tsx's, and Operate's from its own sweep. */
 const CASES: Record<DashRailSection, Array<[string, RegExp]>> = {
   operate: [['Stop TX', /stop tx/i], ['Tune', /^tune$/i]],
-  phone: [['PTT', /push to talk|on air — release to stop|tx locked|tx off — click to enable/i], STOP_TX, TUNE],
+  phone: [['PTT', /push to talk|on air — release to stop|on air — press again to stop|tx locked|tx off — click to enable/i], STOP_TX, TUNE],
   cw: [STOP_TX, TUNE],
   rtty: [STOP_TX, ['Stop (RTTY abort)', /^esc\s*stop$/i], TUNE, TX_LATCH],
   psk: [STOP_TX, ['Stop (PSK abort)', /^esc\s*stop$/i], TUNE, TX_LATCH],

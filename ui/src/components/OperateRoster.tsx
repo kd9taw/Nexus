@@ -781,8 +781,8 @@ export function OperateRoster({
                     <CallRowMenu call={s.call} band={band} country={s.country} onClose={closeMenu} />
                   )}
                   {/* Last in the cell, after the ↗: a long call clips the chip, never the link. The band
-                      this roster shows, and no chip where it is not told one. */}
-                  <OsnScoreChip p={scoreFor(osn, s.call, band)} />
+                      and mode this roster shows, and no chip where it is not told them. */}
+                  <OsnScoreChip p={scoreFor(osn, s.call, band, feedMode)} />
                 </span>
                 {/* Who they are working right now — a station mid-exchange will not answer a
                     call, and "CQ" (addressing nobody) is the row to double-click. */}

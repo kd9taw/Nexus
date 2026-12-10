@@ -283,18 +283,56 @@ fn play_on(
     form_tx: Option<Vec<String>>,
     clip: SoundClip,
 ) -> Result<(), SoundRefusal> {
-    use tempo_audio::notify_sound::{play, PlayRefusal};
+    use tempo_audio::notify_sound::play;
     let (device, tx_devices) = sound_route(settings, form_device, form_tx);
-    play(&device, tx_devices, clip.rate, clip.samples).map_err(|e| match e {
+    play(&device, tx_devices, clip.rate, clip.samples).map_err(|e| refusal_of(e, "a JS8 sound"))
+}
+
+/// A refusal of `tempo_audio::notify_sound` in the window's words; a failure is logged, as `what`.
+#[cfg(feature = "radio")]
+fn refusal_of(e: tempo_audio::notify_sound::PlayRefusal, what: &str) -> SoundRefusal {
+    use tempo_audio::notify_sound::PlayRefusal;
+    match e {
         PlayRefusal::TxDevice => SoundRefusal::TxDevice,
         PlayRefusal::TxDefault => SoundRefusal::TxDefault,
         PlayRefusal::TxUnsure => SoundRefusal::TxUnsure,
         PlayRefusal::NoDevice => SoundRefusal::NoDevice,
         PlayRefusal::Failed(why) => {
-            eprintln!("nexus: a JS8 sound did not play: {why}");
+            eprintln!("nexus: {what} did not play: {why}");
             SoundRefusal::Failed
         }
-    })
+    }
+}
+
+/// Whether the window's own beeps may play now: `None`, or why not. They are WebAudio sounds
+/// (`ui/src/alerts.ts`), which play on this computer's system default output, so that output is
+/// held to the JS8 sounds' guard: against every TX audio device as the settings are now, and the TX
+/// output the radio holds open (`tempo_audio::notify_sound::refuse_default_output`). The window asks
+/// every few seconds and plays no beep while this gives a reason. Opens nothing, writes nothing.
+#[tauri::command]
+pub async fn ui_sounds_refused(
+    state: State<'_, SharedEngine>,
+) -> Result<Option<SoundRefusal>, SoundRefusal> {
+    let settings = crate::with_engine(&state, |eng| eng.settings().clone())
+        .await
+        .map_err(|_| SoundRefusal::Failed)?;
+    tauri::async_runtime::spawn_blocking(move || default_output_refusal(&settings))
+        .await
+        .map_err(|_| SoundRefusal::Failed)
+}
+
+#[cfg(feature = "radio")]
+fn default_output_refusal(settings: &Settings) -> Option<SoundRefusal> {
+    let tx_devices = tempo_audio::notify_sound::tx_audio_devices(settings);
+    tempo_audio::notify_sound::refuse_default_output(&tx_devices)
+        .err()
+        .map(|e| refusal_of(e, "the output check for the window's beeps"))
+}
+
+/// A build without the radio has no TX audio device to keep the beeps from.
+#[cfg(not(feature = "radio"))]
+fn default_output_refusal(_settings: &Settings) -> Option<SoundRefusal> {
+    None
 }
 
 /// A build without the radio has no sound devices.
@@ -581,17 +619,18 @@ mod tests {
         );
     }
 
-    /// Both commands are registered, once each, and the old byte-handing command is gone: a
-    /// command missing from the handler list fails in the window as "command not found".
+    /// Every sound command is registered, once each, and the old byte-handing command is gone: a
+    /// command missing from the handler list fails in the window as "command not found" (and the
+    /// window's beeps would hold for good, an unanswered output check holding them).
     #[test]
-    fn both_sound_commands_are_registered() {
+    fn every_sound_command_is_registered() {
         let src = include_str!("lib.rs");
         let handlers = src
             .split_once("tauri::generate_handler![")
             .and_then(|(_, rest)| rest.split_once("])"))
             .map(|(list, _)| list)
             .expect("lib.rs has a generate_handler! list");
-        for command in ["pick_js8_sound_file", "play_js8_sound"] {
+        for command in ["pick_js8_sound_file", "play_js8_sound", "ui_sounds_refused"] {
             let named = format!("js8_sounds::{command},");
             assert_eq!(handlers.matches(&named).count(), 1, "{named}");
         }

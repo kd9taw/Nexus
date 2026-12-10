@@ -135,7 +135,7 @@ solves the classic conflict: Nexus owns the rig, and other apps talk to the radi
   (`f`/`F`), mode (`m`/`M`), PTT (`t`/`T`), VFO (`v`/`V`), split (`s`), plus
   `\dump_state`, `\chk_vfo`, and `\get_powerstat`.
 - **FreeDV** shares the radio this way too, and hands its logged contacts back to Nexus on
-  `127.0.0.1:2239`: see the [FreeDV guide](manual/FreeDV.md).
+  `127.0.0.1:2239`: see the [FreeDV guide](guide/freedv.md).
 
 > **Port note.** Nexus talks to the radio through its own internal `rigctld` on
 > `rigctld_port`, default 4534, so it never collides with the broker on 4532. If you
@@ -271,6 +271,6 @@ immediately, and exports drop straight into any other ADIF-aware tool.
 ---
 
 **See also:** the [protocol overview](protocols/index.md) for FT8/FT4/TempoFast/TempoDeep, and the
-[FAQ](faq.md) for privacy, source access, and platform questions.
+[FAQ](guide/faq.md) for privacy, source access, and platform questions.
 
 *License: GPL-3.0 · Repository: <https://sourceforge.net/projects/nexus-ham-radio>*

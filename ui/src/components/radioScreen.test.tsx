@@ -80,7 +80,7 @@ describe('the frame’s parts, in the order the frames table fixes', () => {
 
 describe('every transmit control stands in the strip or the dock, never in a board region or a widget', () => {
   const phoneControls: Array<[string, () => Element[], 'strip' | 'dock']> = [
-    ['PTT', () => screen.queryAllByRole('button', { name: /push to talk|on air — release to stop|tx locked|tx off — click to enable/i }), 'dock'],
+    ['PTT', () => screen.queryAllByRole('button', { name: /push to talk|on air — release to stop|on air — press again to stop|tx locked|tx off — click to enable/i }), 'dock'],
     ['Lock', () => [...document.querySelectorAll('.ph-lock')], 'dock'],
     ['Stop TX', () => screen.queryAllByRole('button', { name: /^stop tx$/i }), 'strip'],
     ['Tune', () => screen.queryAllByRole('button', { name: /^tune$/i }), 'strip'],

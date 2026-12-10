@@ -75,7 +75,7 @@ import { setDateFormatMirror, useDateFormat } from './features/dateFormat'
 import { setScaleDigitsMirror } from './features/scaleDigits'
 import { setHiddenBandsMirror, setRigBand } from './features/myBands'
 import { setSwrCutoffMirror } from './swrCutoff'
-import { doubleBeep, processDecodes, txEarcon, type NeededAlert } from './alerts'
+import { doubleBeep, processDecodes, setAlertSounds, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
 import { openingToastSpec } from './openingAlert'
 import { announce } from './announce'
@@ -126,6 +126,7 @@ import { stageFeedBoards } from './features/selfFed/feeds'
 import { stageAppWidgetData } from './features/widgets/appLent'
 import { ftSlicesFrom, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
+import { feedTxMeters } from './components/TxMeters'
 import { usePaneWidths } from './usePaneWidths'
 import { AppShell } from './shell/AppShell'
 import { markWelcomeSeen } from './shell/welcomeRule'
@@ -382,10 +383,10 @@ const OPERATE_TIERS: Tier[] = [
   'WSPR',
 ]
 
-/** The screens whose Esc App binds to the top bar's halt while one is on show (see the listener in
- *  App). The other operating screens bind their own Esc; stop-control-wiring.test.tsx presses Esc
- *  on every section in the registry and holds each to what it sends. Connect is here because it draws
- *  no top bar, so no Stop TX of its own (the operator's 2026-10-01 ruling). */
+/** The screens whose Esc App binds to its halt (handleHaltTx → halt_tx) while one is on show (see the
+ *  listener in App). The other operating screens bind their own Esc; stop-control-wiring.test.tsx presses
+ *  Esc on every section in the registry and holds each to what it sends. Connect is here because it
+ *  draws no Stop TX of its own (the operator's 2026-10-01 ruling). */
 const ESC_HALT_VIEWS: ReadonlySet<View> = new Set<View>(['chat', 'phone', 'jtty', 'sstv', 'aprs', 'sats', 'connect'])
 /** The screen of each section the station reports (`radio.operatingMode`), for a computer driving
  *  it to follow. 'keyboard' is PSK's screen, the section's own landing; 'jtty' is the Keyboard
@@ -459,6 +460,9 @@ function App() {
   // THE WELCOME SCREEN AT THIS LAUNCH (shell/Welcome.tsx), as AppShell says it: whether it opened by
   // itself. The one-time prompts it folds in wait for that word, and are its lines where it opened.
   const [welcomeAt, setWelcomeAt] = useState<WelcomeAtLaunch>('deciding')
+  // No welcome or Open Spotting Network step up, or still to come, at this launch (AppShell): the Simple
+  // offer's pop-up line waits for it.
+  const [launchQuiet, setLaunchQuiet] = useState(false)
   // Dark is the default now where Nexus used to follow the computer; the welcome says so once, where no
   // theme was ever chosen (read at launch, before any pick).
   const [darkDefaultIsNew] = useState(darkDefaultIsNewHere)
@@ -1626,6 +1630,11 @@ function App() {
   useEffect(() => {
     setPopupMinSeconds(settings?.popupMinSecs ?? 0)
   }, [settings?.popupMinSecs])
+  // #637: the alert sounds follow their settings: the volume, each sound's tone, and whether the
+  // four alerts beep with their pop-up. Absent, each is as the sounds always were.
+  useEffect(() => {
+    setAlertSounds(settings)
+  }, [settings])
   // #445: and which corner they stand in. Absent, or a corner this build does not know, is bottom right.
   useEffect(() => {
     setPopupCorner(settings?.popupCorner)
@@ -3502,12 +3511,13 @@ function App() {
   }, [stationAnswered, contestRunningNow, fieldDayEventNow, fdActive, activationNow, satTrackOn])
   // An install from before there were layouts is told once, on a small screen, that Simple exists (useLayoutOffer).
   // At the launch where the welcome screen opens it is a line of the welcome, not a pop-up line.
-  const simpleTold = useLayoutOffer({ ready: settings != null && !showWizard, firstRun: wizardAsks && settings?.setupWizardSeen === false, onAir: txNow, onPick: pickLayout, welcome: welcomeAt })
+  const simpleTold = useLayoutOffer({ ready: settings != null && !showWizard, firstRun: wizardAsks && settings?.setupWizardSeen === false, onAir: txNow, onPick: pickLayout, welcome: welcomeAt, covered: !launchQuiet })
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {
       announce(txNow ? t('shell.tx.announce.on') : t('shell.tx.announce.off'), { assertive: true })
-      if (settings?.soundTxState) txEarcon(txNow)
+      // Only the unkey half: at key-down the radio is on the air, where no beep plays (alerts.ts).
+      if (settings?.soundTxState && !txNow) txEarcon(false)
     }
     prevTxRef.current = txNow
   }, [snap, txNow, settings?.soundTxState])
@@ -3515,9 +3525,9 @@ function App() {
   // ESC STOPS TRANSMIT ON TEMPO, PHONE, SSTV, APRS AND SATELLITES (2026-10-01). FT, CW, RTTY,
   // PSK and JS8 each bind their own Esc while shown, to the function their Stop TX calls. These five
   // bound none: Esc did nothing on Tempo, SSTV and APRS, stopped only the voice keyer on Phone, and
-  // Satellites had no stop at all. On all five the stop is halt_tx — Tempo's Stop TX is the top
-  // bar's, which is this handleHaltTx; Phone's and SSTV's TX-strip Stop TX call haltTx alone; APRS and
-  // Satellites draw no stop control (the top bar's is hidden there) — so App sends that halt while
+  // Satellites had no stop at all. On all five the stop is halt_tx — Tempo's and APRS's TX-strip Stop TX
+  // are this handleHaltTx; Phone's and SSTV's call haltTx alone; Satellites draws no stop control (the
+  // second row draws no transmit buttons there) — so App sends that halt while
   // one of them is on show, on the shared listener the cockpits' own Esc rides too (useEscStop:
   // capture phase, never preventDefault, stop authority only). So on the same press a menu or dialog
   // still closes, Satellites still closes the bird detail, and the voice keyer still stops itself.
@@ -3771,6 +3781,9 @@ function App() {
   // filter, the band plan) and the Spots section's band map reads (the band, the dial, the privileges), from the
   // snapshot's radio as the cockpits read it.
   stageRadio(snap.radio)
+  // The TX meters' memory across overs learns EVERY poll here, so a hidden cockpit's meters, which sit
+  // out the polls where only the readings moved, still know the whole over when shown (TxMeters).
+  feedTxMeters(snap.radio)
   // THE FT FAMILY, SELF-FED (features/selfFed/ft): what FT's panes read, for the board widgets that draw
   // them. The FT cockpit still reads its props; nothing reads these yet.
   stageFtSlices(ftSlicesFrom(snap, tier, { needByCall, needAlertsByCall, needScopes }, { markerWidthHz: ftMarkerWidthHz, theme }, settings?.fdActive ?? false, { bandPlan, companionAddr: settings?.companionAddr, wheelSensitivity: settings?.wheelTuneSensitivity ?? 1 }))
@@ -4653,6 +4666,7 @@ function App() {
       stage={stageBoard}
       onWelcomeDecided={(opened) => setWelcomeAt(opened ? 'open' : 'none')}
       onWelcomeClose={(how) => setWelcomeAt(how)}
+      onLaunchQuiet={setLaunchQuiet}
       scaleResetPending={zoomReset.pending}
       welcome={{
         changes: welcomeChanges({

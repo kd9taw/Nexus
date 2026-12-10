@@ -18,7 +18,7 @@ goal, so the five goal profiles in
 **Everything (expert)** keeps it on. If the rail has no SSTV button, switch it
 back on there.
 
-![The SSTV section armed and listening on 20 m: the header carries the SSTV badge, a 14.0740 MHz readout, the 20m (custom) band pick, the Slant trim, an Arm button reading Armed and a lit ▼ TX On latch. The waterfall still holds the space a picture will take — a busy band across 0–3 kHz — and the status line under it reads "Hearing audio, no SSTV header yet — a picture decodes automatically when one starts. Images on this band appear at 14.230 USB." Below, the Transmit pane's drop zone is empty and the Gallery pane runs nine received cards — Scottie 1, Scottie 2 and Robot 36, some clean MMSSTV art and some torn to noise, one carrying a decoded G8GRG callsign — over the pinned transmit bar with its Scottie 1 · ≈110s · 320×256 mode picker, Send and Stop.](../img/manual/sstv.webp)
+![The SSTV screen armed on 20 m: the radio line carries the band pick on the 20 m SSTV calling channel (it reads “20 m · SSTV · 14…”, cut short at this width), the 20m band chip, the SSTV badge and a 14.2300 MHz readout; the waterfall runs across 0–3 kHz under its Turbo, Std, gain and zoom controls; the transmit strip holds TX Off, Tune, ATU, Stop TX and the RF power slider. Below, the SSTV Image pane has the Slant trim, an Armed button, the Start in mode picker and a status line saying four images decoded since arming, the last one 80 s ago, and listening for the next header, over a hint that between pictures this radio goes back to plain USB, with a Hold the data mode link; beside it the Gallery runs four made-up pictures — three landscapes, one of them speckled with noise, and a colour-bar card — and the Transmit pane's drop zone is empty, over the Mode picker (Scottie 1 · ≈111s · 320×256), Send and Stop.](../img/manual/sstv.webp)
 
 ## The tour
 
@@ -32,12 +32,12 @@ is remembered for the rest of the session, so re-entering the section will not
 restart it behind you; pressing **Arm** again clears that. The decoder is
 RX-only — arming can never key the rig.
 
-![The SSTV receive status line reading "4 images decoded since arming, last one 71 s ago", an empty Transmit drop zone below it, and a Gallery of four cards — PD-120, Scottie 1, Scottie 2 and Scottie 1 — each captioned with its mode, UTC time and dial.](../img/manual/sstv-gallery.webp)
+![The Gallery pane with Select all and Open folder, and four cards — PD-120, Scottie 1, Scottie 2 and Scottie 1 — each captioned with its mode, UTC time and dial; the last card also carries a decoded callsign, Q0ABC.](../img/manual/sstv-gallery.webp)
 
-*The receive half in Nexus 1.10.3, parked on the 20 m SSTV calling channel. The
-blue line on the last card is a decoded FSK callsign ID; the third card is torn
-because the decoder lost sync part-way down, which is what a marginal picture
-looks like. These are neutral test images, not off-air copy.*
+*The gallery in Nexus 1.26.0-beta.7, parked on the 20 m SSTV calling channel. The
+blue line on the last card is a decoded FSK callsign ID; the second card is speckled
+the way a marginal picture looks. These are made-up test images carrying the example
+call Q0ABC and a placeholder call, not off-air copy.*
 
 The section stays alive when you navigate away: the receiver keeps listening and
 pictures keep landing in the gallery while you are on the map or in the logbook.
@@ -123,8 +123,8 @@ above **Send** and **Stop**: a drop zone that takes a dragged file, a
 the picture already resized to the selected mode's exact pixels. The picture is
 on the left and its text rows, the ident line and any warning stand beside it;
 on a narrow window they go under the picture. On a short window the preview is
-drawn smaller, about a third of the window's height, so the gallery keeps room. **Drop a
-photo at any size** — a 4032×3024 phone picture is fine. Nexus reads the file's
+drawn smaller, about a third of the window's height, so the gallery keeps room. **Drop a photo at any size**
+— a 4032×3024 phone picture is fine. Nexus reads the file's
 rotation tag first (so a portrait phone photo is not sent sideways), crops it to
 the mode's shape from the middle, and scales it down in steps so fine detail
 softens rather than breaking up into speckle. **Drag the preview** to choose which
@@ -166,8 +166,8 @@ shape, keeping your framing.
 
 If a file cannot be sent the pane says so and keeps the picture you already had
 loaded. **iPhone HEIC photos are the common one**: Nexus has no HEVC decoder, so
-it names the format and your two fixes (Settings ▸ Camera ▸ Formats ▸ **Most
-Compatible**, or Settings ▸ Photos ▸ Transfer to Mac or PC ▸ **Automatic**). JPEG,
+it names the format and your two fixes (Settings ▸ Camera ▸ Formats ▸ **Most Compatible**,
+or Settings ▸ Photos ▸ Transfer to Mac or PC ▸ **Automatic**). JPEG,
 PNG, WebP, BMP and GIF all work; a GIF sends its first frame. A picture smaller
 than the mode is enlarged with a warning that stays on screen, not refused.
 
@@ -261,17 +261,17 @@ The status line is the diagnosis, in order of what to do about it:
    **My picture already shows my callsign**.
 5. Press **Send**. Nexus switches the app to Phone so the image rides the phone
    segment — without moving your dial — then hands the encoded transmission to
-   the gated transmit path. A refusal is a toast that names the reason: **no
-   callsign set**, TX off, outside your license privileges, the transmitter
+   the gated transmit path. A refusal is a toast that names the reason: **no callsign set**,
+   TX off, outside your license privileges, the transmitter
    already busy with the voice keyer or mic PTT, or a mode whose key-down would
    out-run your Tx Watchdog.
 6. Watch the progress bar count down. **Stop** aborts the image, drops the queued
    job and unkeys; so does turning the TX latch off.
 
-![The SSTV Transmit pane holding a picture with KD9TAW burned into its top-left corner, above Change image…, a Text row of CQ / 73 / Reply / + Text, the source file's name and resized dimensions, and a "My picture already shows my callsign" tick box.](../img/manual/sstv-composer.webp)
+![The SSTV Transmit pane holding a picture with Q0ABC burned into its top-left corner, above Change image…; beside it a Text row of CQ / 73 / Reply / + Text, the source file's name and resized dimensions, the line "Q0ABC burned in · top left", and a "My picture already shows my callsign" tick box.](../img/manual/sstv-composer.webp)
 
-*The composer in Nexus 1.10.3, stopped one click short of **Send**. The line
-under the buttons is the identification receipt — it names where the plate went
+*The composer in Nexus 1.26.0-beta.7, stopped one click short of **Send**, with the
+example call Q0ABC. The line under the file name is the identification receipt — it names where the plate went
 — and ticking the box below it skips the plate for this picture only.*
 
 On 145.800 or 437.550 MHz — the ISS downlinks — Send asks first: "Transmit
@@ -330,8 +330,8 @@ picture.
 
 ## Your callsign goes out in the picture
 
-Every picture you transmit carries your call, and **Send is refused if you have
-not set a callsign** in [Settings ▸ Station](settings-reference.md) — with no
+Every picture you transmit carries your call, and **Send is refused if you have not set a callsign**
+in [Settings ▸ Station](settings-reference.md) — with no
 callsign the station has no identity to put anywhere, and that refusal has no
 exception.
 
@@ -345,13 +345,13 @@ names the one in force:
 | **`<call>` — you've said it's already in the picture** | you tick **My picture already shows my callsign** under the preview | nothing is drawn; you have told Nexus the artwork carries the call |
 
 The tick is for a pre-made QSO card that already shows your call, where a plate
-would cover the artwork to repeat what it says. **It clears every time you load a
-new image**, on purpose: it is a statement about one picture, and Nexus cannot
+would cover the artwork to repeat what it says. **It clears every time you load a new image**,
+on purpose: it is a statement about one picture, and Nexus cannot
 read your artwork to check the next one. Delete the text that carried your call
 and the plate comes back on the same redraw.
 
-**This is how the station is identified, and before this build there was no
-identification at all.** An SSTV over is one continuous key-down of up to about
+**This is how the station is identified, and before this build there was no identification at all.**
+An SSTV over is one continuous key-down of up to about
 five minutes carrying nothing but picture: no callsign was drawn into the image, no
 CW ident was sent after it, and the FSK ID that some stations append is something
 Nexus *reads*, not something it has ever transmitted. §97.119(b)(4) allows the call
@@ -402,8 +402,8 @@ measured at all. Both of those paths hand the identification back to you:
   Robot 24 / 36 / 72, and PD-50 / 90 / 120 / 160 / 180 / 240 / 290, for both
   receive and transmit. A header in any other mode is counted, named by its VIS
   code on screen, and discarded.
-- **Only PD-120, PD-180 and Robot 36 are validated against real off-air
-  recordings** (ARISS captures). The Scottie and Martin families are validated by
+- **Only PD-120, PD-180 and Robot 36 are validated against real off-air recordings**
+  (ARISS captures). The Scottie and Martin families are validated by
   encoding and decoding synthetic images round-trip, because no reference
   recordings were available.
 - **The live picture is a preview, not the decode.** What you watch on screen is

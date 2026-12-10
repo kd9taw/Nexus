@@ -30,7 +30,7 @@ come here for the complete picture.
   runtime and **Hamlib** (`rigctld.exe` plus its DLLs), so CAT and rotor control work
   offline out of the box. There is no separate Hamlib, WebView2, or driver download for
   supported radios. (USB bridge-chip drivers are the one exception — see
-  [Troubleshooting → drivers](troubleshooting.md#driver-hint-usb-bridge-chip-detected-but-the-rig-wont-open).)
+  [Troubleshooting → drivers](guide/troubleshooting.md#driver-hint-usb-bridge-chip-detected-but-the-rig-wont-open).)
   The same is true on **Linux, the Pi and macOS** since 1.9.0: Hamlib rides inside
   the download, so there is nothing to apt-install or brew-install. If Nexus's own
   copy ever fails to start it falls back to a system Hamlib, and it searches the
@@ -62,6 +62,12 @@ The `.deb` names changed at 1.0.0. Before that the PC and Pi packages were told 
 only by `amd64` versus `arm64`, so picking the right one meant already knowing that
 `amd64` means "PC" here. They say `pc` and `pi` now, and the two Pi files name the Pi
 OS base they are built against — match yours (`cat /etc/os-release`).
+
+**Which `.deb` is yours:** run `dpkg --print-architecture`. `amd64` (any Intel/AMD PC,
+including one running Debian 13 "trixie") takes `_pc_amd64.deb`; `arm64` (a Raspberry Pi
+or other ARM board) takes the `_pi_arm64_` file for your base. The Pi files are for ARM
+only, even the one named trixie — on a PC, apt rejects them with every library "not
+installable".
 
 Get them from:
 
@@ -113,7 +119,7 @@ Click **More info**, then **Run anyway**.
 <!-- TODO: capture screenshot — Windows SmartScreen "Windows protected your PC" dialog with More info expanded, showing the Run anyway button -->
 
 If you would rather avoid the prompt entirely, you can
-[build from source](manual/Building-from-Source.md) instead.
+[build from source](../WINDOWS.md) instead.
 
 ### Where it installs
 
@@ -318,6 +324,6 @@ database lacks, never removing one — and then rewrites `log.adi` from the data
 ## See also
 
 - [Quick Start](quick-start.md) — install to first QSO in 15 minutes.
-- [Getting Started](manual/Getting-Started.md) — the longer setup walkthrough.
-- [Rig and Audio Setup](manual/Rig-and-Audio-Setup.md) — CAT, PTT, and audio in depth.
-- [Troubleshooting](troubleshooting.md) — when something doesn't work.
+- [User guide](guide/index.md) — every section of the app, a chapter each.
+- [Rig setup guides](rigs/index.md) — CAT, PTT, and audio in depth, per brand.
+- [Troubleshooting](guide/troubleshooting.md) — when something doesn't work.

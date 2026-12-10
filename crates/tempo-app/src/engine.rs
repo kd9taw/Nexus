@@ -4719,6 +4719,9 @@ pub struct Engine {
     /// for the screen; under Custom it also says which preset runs
     /// ([`Engine::jtdx_preset_running`]).
     ft8_step_down: Option<crate::dto::Ft8StepDown>,
+    /// The CPU guard's next pass under Custom is the first since a start, a band, mode or radio
+    /// change or a preset picked: late, it is not counted ([`Engine::ft8_cpu_guard`], #583).
+    ft8_guard_grace: bool,
     /// The controller under Easy, Keen or Ludicrous ([`Engine::adaptive_step`]); `None` until a
     /// pass of the chosen preset is folded, and again when the operator picks a preset.
     adaptive: Option<AdaptiveCtl>,
@@ -7368,7 +7371,7 @@ pub enum TxWaveform {
 
 impl TxWaveform {
     /// Synthesise the audio. **Takes the modem lock for the Fortran-backed variants;
-    /// call it with no other lock held.** JS8, FT8 and FT4 are pure Rust and take none. Returns
+    /// call it with no other lock held.** JS8, FT8, FT4 and FT2 are pure Rust and take none. Returns
     /// empty on any refusal, which every caller already treats as "do not key".
     pub fn build(&self) -> Vec<f32> {
         match self {
@@ -7407,7 +7410,7 @@ impl TxWaveform {
     }
 }
 
-/// An FT8/FT4 over's audio built ahead of its key, with what it was built from
+/// An FT8/FT4/FT2 over's audio built ahead of its key, with what it was built from
 /// ([`Engine::prebuilt_wave`]).
 struct PrebuiltOver {
     kind: modes::ModeKind,
@@ -8297,6 +8300,7 @@ impl Engine {
             route_target: None,
             auto_radio_switch: None,
             ft8_step_down: None,
+            ft8_guard_grace: true,
             adaptive: None,
             decode_load: crate::decode_load::LoadTracker::default(),
             dx_box: (String::new(), String::new()),
@@ -8889,6 +8893,7 @@ impl Engine {
         // the controller (`adaptive_step`).
         if s.jtdx_preset != self.settings.jtdx_preset {
             self.ft8_step_down = None;
+            self.ft8_guard_grace = true;
             self.adaptive = None;
         }
         // The station's call before the save ([`Self::note_call_saved`], at the end).
@@ -13055,6 +13060,16 @@ impl Engine {
     /// The desired split TX dial (MHz), `None` = simplex — the UI's SPLIT badge.
     pub fn split_tx_mhz(&self) -> Option<f64> {
         self.split_tx_mhz
+    }
+
+    /// Is a split standing with the radio receiving on VFO A, as the operator set it up: a split
+    /// TX dial asked for, the operator's own A/B selection on A, and no reversed split
+    /// ([`Self::split_tx_on_vfo_a_hz`]). The radio loop reads VFO A by name then on a link whose
+    /// plain dial read answers the TX VFO in split (SmartSDR CAT, #608). The selection is the
+    /// commanded one, never the reading: a radio that reports B because its split selected B must
+    /// not turn that read off.
+    pub fn split_receives_on_vfo_a(&self) -> bool {
+        self.split_tx_mhz.is_some() && self.split_tx_on_vfo_a_hz.is_none() && !self.active_vfo_b
     }
 
     /// Queue a voice-memory playback (`\send_voice_mem ch`, the FT-991A DVS ask). Whether it was
@@ -22569,6 +22584,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if let Some(a) = self.adaptive.as_mut() {
             a.state.context_changed();
         }
+        self.ft8_guard_grace = true;
         // The over owed to a partner the run has already left (#170, #153) is owed on THIS
         // band, in THIS mode. Slot indices from the old context are meaningless for its
         // deadline, and answering a station worked before the switch on the tier or band we
@@ -36188,12 +36204,12 @@ contact yourself."
         self.app.set_transmitting(on);
     }
 
-    /// The audio already built for `waveform`, when this station built exactly this FT8/FT4 over
+    /// The audio already built for `waveform`, when this station built exactly this FT8/FT4/FT2 over
     /// ahead of its key: the same mode, text and audio frequency, so what keys is always what the
     /// plan asked for. Used where the over would otherwise be built at its key, which waited for
     /// any decode then holding the modem, and the key with it; WSJT-X's decoder is another process
-    /// and never delays a key. (An FT8 or FT4 over is built without the modem now, so that build
-    /// no longer waits either: `modes::wsjt77`.)
+    /// and never delays a key. (An FT8, FT4 or FT2 over is built without the modem now, so that
+    /// build no longer waits either: `modes::wsjt77`.)
     pub fn prebuilt_wave(&self, waveform: &TxWaveform) -> Option<&[f32]> {
         let TxWaveform::Native { kind, text, f0 } = waveform else {
             return None;
@@ -36204,11 +36220,15 @@ contact yourself."
             .map(|p| p.wave.as_slice())
     }
 
-    /// Keep `wave`, built from `waveform`, for [`Self::prebuilt_wave`]. FT8 and FT4 only: the
+    /// Keep `wave`, built from `waveform`, for [`Self::prebuilt_wave`]. FT8, FT4 and FT2 only: the
     /// tiers whose early decode can still hold the modem when their slot keys.
     pub fn keep_prebuilt_wave(&mut self, waveform: &TxWaveform, wave: &[f32]) {
         if let TxWaveform::Native { kind, text, f0 } = waveform {
-            if matches!(kind, modes::ModeKind::Ft8 | modes::ModeKind::Ft4) && !wave.is_empty() {
+            if matches!(
+                kind,
+                modes::ModeKind::Ft8 | modes::ModeKind::Ft4 | modes::ModeKind::Ft2
+            ) && !wave.is_empty()
+            {
                 self.prebuilt_over = Some(PrebuiltOver {
                     kind: *kind,
                     text: text.clone(),
@@ -36219,7 +36239,7 @@ contact yourself."
         }
     }
 
-    /// The FT8/FT4 over this station would send in `slot` if it were planned now and nothing
+    /// The FT8/FT4/FT2 over this station would send in `slot` if it were planned now and nothing
     /// changed first, so the radio loop can build it before the early decode takes the modem. A
     /// guess, never a plan: it reads what [`Self::plan_tx`] would choose and changes nothing, and
     /// its audio goes out only to a plan that asks for exactly this over
@@ -36229,7 +36249,7 @@ contact yourself."
         if !self.slot_tx_armed()
             || self.tuning
             || slot % 2 != self.tx_parity
-            || !matches!(tier, Tier::Ft8 | Tier::Ft4)
+            || !matches!(tier, Tier::Ft8 | Tier::Ft4 | Tier::Ft2)
         {
             return None;
         }
@@ -36304,6 +36324,23 @@ contact yourself."
             || plan.slot != current_slot
             || plan.stamp != self.tx_gate_stamp()
         {
+            // One line in the diagnostic log: an over decided and then not keyed used to leave
+            // no trace, so "my over never went out" had nothing to answer it.
+            let why = if plan.slot != current_slot {
+                "its slot ended before it was ready"
+            } else if plan.tier != self.app.tier() {
+                "the mode changed"
+            } else {
+                "the transmit settings changed"
+            };
+            tempo_core::applog::warn(
+                "tx",
+                &format!(
+                    "{} over for slot {} not keyed: {why} (now slot {current_slot})",
+                    plan.tier.label(),
+                    plan.slot
+                ),
+            );
             self.uncount_over_refused_for_its_call(plan);
             self.app.set_transmitting(false);
             return Vec::new();
@@ -36709,6 +36746,7 @@ contact yourself."
             return;
         }
         let before = (ctl.state.rung, ctl.state.threads);
+        let counted_before = ctl.state.pass;
         let budget = JTDX_FULL_PASS_BUDGET;
         let obs = Observation {
             rung: Some(ran.rung),
@@ -36720,6 +36758,10 @@ contact yourself."
         };
         let reason = crate::adaptive::step(&mut ctl.state, &obs, &limits);
         let after = (ctl.state.rung, ctl.state.threads);
+        // The first pass after a start or a change, late, is not counted by the controller and is
+        // not told about either, on Easy as on the rungs above it (#583). A deferred pass is not
+        // counted either, but a late one on Easy is said as before.
+        let forgiven = !deferred && ctl.state.pass == counted_before;
         let ms = |d: std::time::Duration| d.as_millis().min(u128::from(u32::MAX)) as u32;
         if after != before {
             tempo_core::applog::info(
@@ -36738,7 +36780,7 @@ contact yourself."
         }
         let to = if after.0 < before.0 {
             Some(rung_preset(after.0))
-        } else if before.0 == Rung::Easy && took > budget {
+        } else if !forgiven && before.0 == Rung::Easy && took > budget {
             None
         } else {
             return;
@@ -36765,9 +36807,23 @@ contact yourself."
     /// the session or until the operator picks a preset, and says so (`ft8_step_down`). Easy is
     /// the floor: a late Easy pass is said once, and the decoder stays on Easy; it never switches
     /// to the standard decoder by itself. Only a pass of the preset now running counts, so two
-    /// late results in flight step down once.
-    fn ft8_cpu_guard(&mut self, took: std::time::Duration, ran: crate::settings::JtdxPreset) {
-        if took <= JTDX_FULL_PASS_BUDGET || ran != self.jtdx_preset_running() {
+    /// late results in flight step down once. The first such pass since a start, a band, mode or
+    /// radio change or a preset picked is not counted when late, as under the controller
+    /// ([`crate::adaptive`]); a pass the key waited behind does not use that grace up (#583).
+    fn ft8_cpu_guard(
+        &mut self,
+        took: std::time::Duration,
+        ran: crate::settings::JtdxPreset,
+        deferred: bool,
+    ) {
+        if ran != self.jtdx_preset_running() {
+            return;
+        }
+        let grace = self.ft8_guard_grace;
+        if !deferred {
+            self.ft8_guard_grace = false;
+        }
+        if took <= JTDX_FULL_PASS_BUDGET || grace {
             return;
         }
         let chosen = self.settings.jtdx_preset;
@@ -37087,7 +37143,7 @@ contact yourself."
             let deferred = result.measured.is_some_and(|m| m.spec.deferred);
             match ran.adaptive {
                 Some((chosen, plan)) => self.adaptive_step(took, chosen, plan, deferred),
-                None => self.ft8_cpu_guard(took, ran.preset),
+                None => self.ft8_cpu_guard(took, ran.preset, deferred),
             }
         }
         // The readout records every measured pass, a stale one too, for the same reason.
@@ -52420,6 +52476,34 @@ mod tests {
         let built = plan.waveform.build();
         assert_eq!(e.commit_tx(&plan, built.clone(), slot), vec![built.clone()]);
         assert_eq!(e.prebuilt_wave(&plan.waveform), Some(built.as_slice()));
+    }
+
+    /// FT2 builds its next over ahead of its key as FT8 and FT4 do: its early decode can hold the
+    /// modem at the boundary too, and the over keyed last is kept for the same over keyed again.
+    #[test]
+    fn an_ft2_over_is_built_ahead_and_kept_as_ft8_and_ft4_are() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.set_tier(Tier::Ft2);
+        e.set_tx_enabled(true);
+        e.broadcast("CQ K2DEF FN31");
+        let hint = e.next_over_hint(0).expect("the CQ about to go out");
+        assert!(
+            matches!(
+                &hint,
+                TxWaveform::Native {
+                    kind: modes::ModeKind::Ft2,
+                    ..
+                }
+            ),
+            "an FT2 over"
+        );
+        let wave = hint.build();
+        assert!(!wave.is_empty(), "premise: the CQ builds");
+        e.keep_prebuilt_wave(&hint, &wave);
+        let plan = e.plan_tx(0).expect("the CQ");
+        assert_eq!(e.prebuilt_wave(&plan.waveform), Some(wave.as_slice()));
+        assert_eq!(e.commit_tx(&plan, wave.clone(), 0), vec![wave.clone()]);
+        assert_eq!(e.prebuilt_wave(&plan.waveform), Some(wave.as_slice()));
     }
 
     /// The hint says nothing where no over of this station's would go out: another station's slot,

@@ -1084,10 +1084,14 @@ impl Awards {
         // Territory there; "WA" is Washington for WAS and Western Australia elsewhere. Without
         // the entity gate a VK contact would quietly advance a Canadian award.
         //
-        // Credit comes from the logged ADIF STATE, never from the callsign hint: a licensee who
-        // moved keeps the old numeral, so `province_for_call` labels a roster row but must not
-        // decide an award (see the note at the top of `province.rs`). The entity is the one the
-        // contact counts toward, like WAS's: the record's DXCC number where it carries one.
+        // Credit comes from the ADIF STATE, never from the callsign hint: a licensee who moved
+        // keeps the old numeral, so `province_for_call` labels a roster row but must not decide
+        // an award (see the note at the top of `province.rs`). The entity is the one the contact
+        // counts toward, like WAS's: the record's DXCC number where it carries one. `state` here
+        // is the one WAS counts ([`counted_state`]): LoTW's where the record keeps one, else the
+        // logged one. LoTW's is only ever a WAS code, and none of those is a province, so a
+        // Canadian contact is credited from its logged STATE; one that LoTW gave a US state
+        // (which would mean LoTW named Canada and a US state together) credits no province.
         let is_canada = counted.is_some_and(|c| c.name == "Canada");
         if is_canada {
             if let Some(code) = state.and_then(valid_province) {

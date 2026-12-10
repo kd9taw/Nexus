@@ -228,7 +228,7 @@ Nexus at it as **NET rigctl**, as described under
 - **Nothing answers.** Check that the program's CAT server is switched on
   (**TCP/IP CAT Server Running** in Thetis, **Enable** on the **TCP** row in
   piHPSDR) and that the port in Network Address is the one the program shows.
-  More in [Test CAT fails or times out](../troubleshooting.md#test-cat-fails-or-times-out).
+  More in [Test CAT fails or times out](../guide/troubleshooting.md#test-cat-fails-or-times-out).
 - **CAT works but nothing decodes.** Input Device (RX) is not the receive
   cable, or VAC 1 is not enabled in Thetis. Live input spectrum tells you
   which side to look at: flat means no audio is reaching Nexus. See also
@@ -270,4 +270,4 @@ Nexus at it as **NET rigctl**, as described under
 - [Rig Setup Guides](index.md): the connection types, and Test CAT.
 - [Settings reference ▸ Rig & CAT](../guide/settings-reference.md#rig--cat):
   every field in that section.
-- [Troubleshooting](../troubleshooting.md): CAT and audio problems on any rig.
+- [Troubleshooting](../guide/troubleshooting.md): CAT and audio problems on any rig.

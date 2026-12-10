@@ -395,7 +395,7 @@ cd ui && npm install && npm test        # UI suites (vitest)
 ```
 
 The modem is Fortran + C behind a Rust FFI, so the **GNU toolchain** is required. See
-**[Building from Source](docs/manual/Building-from-Source.md)**, [WINDOWS.md](WINDOWS.md), [LINUX.md](LINUX.md) and [MACOS.md](MACOS.md).
+**[WINDOWS.md](WINDOWS.md)**, [LINUX.md](LINUX.md) and [MACOS.md](MACOS.md).
 
 ## Documentation
 
@@ -403,9 +403,9 @@ The modem is Fortran + C behind a Rust FFI, so the **GNU toolchain** is required
   screenshots and all. Also published at
   **[hamradiotools.io/manual](https://hamradiotools.io/manual/)**, and built into the EPUB and PDF
 - **[Quick start](docs/quick-start.md)** · **[Install](docs/install.md)** ·
-  **[Troubleshooting](docs/troubleshooting.md)** · **[FAQ](docs/faq.md)**
-- **[Topic pages](docs/manual/)** — rig and audio setup, building from source, architecture, the
-  frequency plan, Field Day, integrations, the roadmap
+  **[Troubleshooting](docs/guide/troubleshooting.md)** · **[FAQ](docs/guide/faq.md)**
+- **[Interop](docs/interop.md)** — the WSJT-X UDP protocol, companion apps, the CAT broker,
+  loggers and cluster feeds · **[Rig setup guides](docs/rigs/index.md)** — CAT, PTT and audio per brand
 - **[Comprehensive overview](docs/OVERVIEW.md)** — every surface, in depth
 - **[Tempo protocol specification](docs/Tempo-Protocol.md)** — the native waveforms, for implementers
 - **[Frequency plan](docs/FREQUENCIES.md)** — where the TempoFast/TempoDeep tiers live on the bands

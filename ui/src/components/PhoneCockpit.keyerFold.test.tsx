@@ -160,7 +160,7 @@ describe('no id of the pane vocabulary can fold the keyer or take a transmit con
   it('every id hidden, one at a time and all at once: the keyer stays open with F1, a message keeps playing, and PTT, Stop TX and Tune stay as operable as before', async () => {
     const census = () =>
       ([
-        ['PTT', /push to talk|on air — release to stop|tx locked|tx off — click to enable/i],
+        ['PTT', /push to talk|on air — release to stop|on air — press again to stop|tx locked|tx off — click to enable/i],
         ['Stop TX', /^stop tx$/i],
         ['Tune', /^tune$|^tuning…$/i],
         ['F1', /^play f1/i],

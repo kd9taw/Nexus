@@ -1,8 +1,9 @@
 // ⚠️ THIS FILE IS ON THE **PARTIAL** LIST (i18n/hardcoded-strings.test.ts), and for one
 // reason only: THE PTT ROW, the pinned dock row this cockpit's stop line rests on, is still
-// written in English here — the button's four labels (which ARE the accessible name
-// components/stop-line.test.tsx matches; the fifth, "Armed — talk to transmit", shows while a
-// streamed press waits for the voice, named "ON AIR — release to stop"), its three-armed tooltip, the Lock toggle that
+// written in English here — the button's five labels (which ARE the accessible name
+// components/stop-line.test.tsx matches; the keyed one is "ON AIR — press again to stop" with Lock
+// on; "Armed — talk to transmit" shows while a streamed press waits for the voice, under the keyed
+// name), its three-armed tooltip, the Lock toggle that
 // decides whether the Space bar is a stop at all, and the Field Day exchange chip that
 // shares the row. It moves in the transmit-path batch, with the stop-line sweeps re-run.
 // Everything else is in the catalog under `phone.*` — the refusal TOASTS that row raises
@@ -61,7 +62,7 @@ import { esmLitKeys, useEsmHost, type EsmMessage, type EsmSetting } from '../fea
 import { VOICE_SLOT_ROLES, esmRoles, esmVoiceSlots } from '../features/esmRoles'
 import { esmInertText } from '../features/esmWords'
 import { useEscStop } from '../useEscStop'
-import { LiveLevelMeter, useSmeterDb } from './LiveMeters'
+import { LiveLevelMeter } from './LiveMeters'
 import { formatDialMhz } from './FrequencyReadout'
 // ⊘ — the shared unavailable mark. Its own module so `CockpitHeader` can print the same
 // one without an import cycle through this file; see the note there.
@@ -781,10 +782,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // A call picked in the FreeDV pane, for the log strip — the Needed board's hand-off shape, held
   // here because it never leaves this cockpit.
   const [freedvWork, setFreedvWork] = useState<{ call: string; ts: number } | null>(null)
-  // Live S-meter (shared 100 ms poll, lock-free backend) — used to arrive via the 300 ms
-  // snapshot on top of the backend's own sampling, which read as a laggy needle. smeterDb-only
-  // subscription: the cockpit re-renders when the S-meter changes, never on RX-level churn.
-  const smeterDb = useSmeterDb(active)
+  // The live S-meter (shared 100 ms poll, lock-free backend) is read by the scope itself (`liveSmeter`): held
+  // here, every reading drew this whole screen again to change one strip of the scope's (#611).
   const [power, setPower] = useState(100) // % — only pushed to the rig once touched
   // Mirror the RIG's real level (CAT read-back / last commanded) so the slider
   // never lies at a guessed 100% — but never fight an in-flight drag.
@@ -1592,6 +1591,11 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       stopHolding()
       void setPtt(false) // safety: never leave the rig keyed on unmount
       releaseMic()
+      // Lock changing lets go of the press too, so the button must say so. Left keyed, an untick
+      // read "release PTT" over a press nobody held, and the next press re-keyed the rig instead
+      // of starting a fresh one. Idle here; the next press is an ordinary press.
+      setKeyed(false)
+      setPressEnded(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lock])
@@ -3830,7 +3834,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             active={active}
             transmitting={snap.radio.transmitting}
             theme={theme}
-            smeterDb={smeterDb}
+            liveSmeter
             viewLoHz={yaesuRf ? -1e9 : nativeRf ? rfSpan.lo : 0}
             viewHiHz={yaesuRf ? 1e9 : nativeRf ? rfSpan.hi : phoneAudioWidth}
             carrierCentered={!nativeRf}
@@ -3867,6 +3871,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     />
   )
 
+  // HOW THIS OVER STOPS, said on the keyed button. With Lock on a release does nothing and a second press
+  // unkeys, so "release to stop" there named the one thing that does not stop it. Display only.
+  const onAirLabel = lock ? 'ON AIR — press again to stop' : 'ON AIR — release to stop'
+  // The same for an over the station ended: with Lock on a release does nothing, the next press unkeys.
+  const overEndedLabel = lock ? 'Over ended — press PTT to unkey' : 'Over ended — release PTT'
+
   // THE PTT ROW, one element for both forms: the dock's keep row, in the cockpit and in the frame.
   const pttRow = (
       <div className={`ph-ptt-row cockpit-txdock-keep${framed ? ' radio-dock-keys' : ''}`}>
@@ -3894,8 +3904,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             snap.radio.txAllowed && !snap.radio.txEnabled ? ' txoff' : ''
           }`}
           aria-pressed={lock ? keyed : undefined}
-          // Armed reads differently and is still named what the held button always was.
-          aria-label={pttArmed ? 'ON AIR — release to stop' : undefined}
+          // Armed reads differently and is still named what the keyed button always was.
+          aria-label={pttArmed ? onAirLabel : undefined}
           onPointerDown={onPttDown}
           onPointerUp={onPttUp}
           onPointerLeave={onPttUp}
@@ -3934,10 +3944,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               ? '■ TX OFF — CLICK TO ENABLE'
               : keyed
                 ? pressEnded
-                  ? 'Over ended — release PTT'
+                  ? overEndedLabel
                   : pttArmed
                     ? 'Armed — talk to transmit'
-                    : 'ON AIR — release to stop'
+                    : onAirLabel
                 : 'PUSH TO TALK'}
         </button>
         <label className="ph-lock" title="Hands-free: click PTT once to key, again to unkey">

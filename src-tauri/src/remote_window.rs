@@ -663,4 +663,44 @@ mod tests {
             }
         }
     }
+
+    /// No page may take ANY window to the system's full screen through Tauri's own window command:
+    /// it takes an optional label, so a page granted it could name the main window or any other.
+    /// The map pop-out's Full screen goes through `window_state::set_window_fullscreen` instead,
+    /// which acts on the calling window alone and refuses every window but the map pop-out. Asked
+    /// of the access list this build compiles in, the map pop-out's window included. CONTROL: the
+    /// read half of the same command family is granted (`core:default`), so the refusals below
+    /// are answers and not a question the access list cannot answer.
+    #[test]
+    fn no_window_may_call_tauris_own_set_fullscreen() {
+        let mut context = context();
+        let authority = context.runtime_authority_mut();
+        let own = tauri::ipc::Origin::Local;
+        assert!(
+            authority
+                .resolve_access(
+                    "plugin:window|is_fullscreen",
+                    "panel-operatemap",
+                    "panel-operatemap",
+                    &own
+                )
+                .is_some(),
+            "the read side must resolve, or this test asks nothing"
+        );
+        for label in [
+            "panel-operatemap",
+            "main",
+            "panel-connect",
+            "panel-operate",
+            "panel-operatemap-r2",
+            LAN_LABEL,
+        ] {
+            assert!(
+                authority
+                    .resolve_access("plugin:window|set_fullscreen", label, label, &own)
+                    .is_none(),
+                "{label} may take a window full screen through Tauri's own command"
+            );
+        }
+    }
 }

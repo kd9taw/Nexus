@@ -26,7 +26,7 @@
 // engine's gate is untouched and arming keys nothing by itself (`set_operating_mode` already
 // arms TX on entering Phone).
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, cleanup, fireEvent, act } from '@testing-library/react'
+import { render, cleanup, fireEvent, act, screen } from '@testing-library/react'
 import { PhoneCockpit } from './PhoneCockpit'
 import type { AppSnapshot } from '../types'
 
@@ -193,5 +193,37 @@ describe('the Phone PTT button tells the operator WHICH gate stopped him (#81)',
       (cleanup(), renderPhone({ txAllowed: false }).container && ptt().textContent),
     ]
     expect(new Set(labels).size, `two states share a label: ${JSON.stringify(labels)}`).toBe(3)
+  })
+})
+
+// THE KEYED LABEL SAYS HOW THIS PRESS STOPS. With Lock (hands-free) on, letting go of the button does
+// nothing and a second press unkeys, so "release to stop" over a Locked over told the operator to do
+// the one thing that does not stop it. Display only: what a press, a release, Space, Enter, Stop TX
+// and Esc do is unchanged, and the accessible name follows the text the sweeps match.
+describe('the keyed PTT button tells the truth about how to stop', () => {
+  const lockBox = () => document.querySelector('.ph-lock input') as HTMLInputElement
+
+  it('Lock on: keyed and released, it reads "press again to stop", by text and by name', async () => {
+    renderPhone()
+    fireEvent.click(lockBox())
+    await act(async () => {
+      fireEvent.pointerDown(ptt())
+    })
+    await act(async () => {
+      fireEvent.pointerUp(ptt())
+    })
+    expect(setPtt, 'Lock: the release must not unkey').toHaveBeenLastCalledWith(true)
+    expect(ptt().textContent).toBe('ON AIR — press again to stop')
+    expect(screen.getByRole('button', { name: 'ON AIR — press again to stop' })).toBe(ptt())
+    expect(ptt().textContent, 'Lock: "release to stop" is a release that stops nothing').not.toMatch(/release/i)
+  })
+
+  it('Lock off: held, it still reads "release to stop"', async () => {
+    renderPhone()
+    await act(async () => {
+      fireEvent.pointerDown(ptt())
+    })
+    expect(ptt().textContent).toBe('ON AIR — release to stop')
+    expect(screen.getByRole('button', { name: 'ON AIR — release to stop' })).toBe(ptt())
   })
 })

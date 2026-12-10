@@ -119,4 +119,4 @@ line directly, so you keep TX while you sort it out; the result message says so.
 
 ---
 
-*See also: [Rig Setup Guides](index.md) · [Troubleshooting](../troubleshooting.md)*
+*See also: [Rig Setup Guides](index.md) · [Troubleshooting](../guide/troubleshooting.md)*

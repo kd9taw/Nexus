@@ -6,6 +6,8 @@
 
 import type { RemoteStationAction, RemoteStationStatus } from './remote-native/types'
 import { pollSingleFlight } from './singleFlight'
+import { setSoundsOnAir, setSoundsOutputRefused } from './alerts'
+import { isOnAir } from './types'
 import { t } from './i18n'
 import { isStreamInput } from './remote-native/stream-input'
 import { clientWords } from './features/clientWords'
@@ -1645,6 +1647,13 @@ export async function discardPendingLog(expectedKey?: string | null): Promise<Ap
  *  where it is rather than focused. */
 export async function openPanelWindow(panel: string, opts?: { quiet?: boolean }): Promise<void> {
   await invoke('open_panel_window', opts?.quiet ? { panel, quiet: true } : { panel })
+}
+
+/** Take the CALLING window to the system's full screen, or bring it back. Our own command, with
+ *  no window to name, so it only ever acts on the window that asks; the shell refuses every
+ *  window but the map pop-out. */
+export async function setWindowFullscreen(on: boolean): Promise<void> {
+  await invoke('set_window_fullscreen', { on })
 }
 
 /** The pop-outs that were open when Nexus last quit, by panel name, for the start to open again
@@ -6210,16 +6219,50 @@ export function subscribeSnapshot(fn: (snap: AppSnapshot) => void): () => void {
   // the lock-free waterfall row. A tick now skips while the last snapshot is still out, so the
   // cadence changes only while the backend is stalled; the watchdog gives up a call that never
   // answers (see `pollSingleFlight`), and a late answer it gave up on is never delivered.
-  return pollSingleFlight(
+  //
+  // NO BEEP ON THE AIR (alerts.ts): each snapshot says whether the transmitter is on the air, and
+  // the window's beeps hold while it is, set before the screen sees the snapshot so a key-down cue
+  // is never played. Beside it, in the desktop shell, the station checks every few seconds whether
+  // this computer's default output, where the beeps play, may be a TX audio device.
+  const stopSnapshots = pollSingleFlight(
     'snapshot',
     300,
     (owns) =>
       invoke<AppSnapshot>('get_snapshot')
         .then((snap) => {
-          if (owns()) fn(snap)
+          if (!owns()) return
+          if (snap?.radio) setSoundsOnAir(isOnAir(snap.radio))
+          fn(snap)
         })
         .catch(() => {}),
     { leading: false },
+  )
+  const stopOutputCheck = watchSoundOutput()
+  return () => {
+    stopSnapshots()
+    stopOutputCheck()
+  }
+}
+
+/** How often the station is asked whether this computer's default output may be a TX device: it
+ * moves when a sound card is plugged in (Windows often makes a new USB codec the default). */
+const SOUND_OUTPUT_CHECK_MS = 5000
+
+/**
+ * Hold the window's beeps while this computer's default output may be a TX audio device: the
+ * station's answer (`ui_sounds_refused`, JS8's sounds' guard on the system default output) is a
+ * reason or `null`. Until it first answers, and whenever it cannot, the beeps hold (`unknown`).
+ * Only in the desktop shell: a browser plays on the computer at hand, which has no TX device of
+ * the station's.
+ */
+function watchSoundOutput(): () => void {
+  if (!isTauri()) return () => {}
+  setSoundsOutputRefused('unknown')
+  return pollSingleFlight('sound-output', SOUND_OUTPUT_CHECK_MS, (owns) =>
+    invoke<string | null>('ui_sounds_refused').then(
+      (why) => owns() && setSoundsOutputRefused(why ?? null),
+      () => owns() && setSoundsOutputRefused('unknown'),
+    ),
   )
 }
 

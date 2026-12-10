@@ -66,7 +66,8 @@ describe('the Needed board', () => {
     const { container } = render(
       <NeededPanel alerts={alerts} bandPlan={[]} selectedCall={null} onQsy={() => {}} onSelect={() => {}} onWork={() => {}} />,
     )
-    fireEvent.click(container.querySelector('.np-filter-toggle')!)
+    // The remembered mode filter already opens the bar (#628: a press would close it), so press only if it is closed.
+    if (!container.querySelector('.np-filters')) fireEvent.click(container.querySelector('.np-filter-toggle')!)
     const chip = (band: string) => container.querySelector<HTMLElement>(`.np-filter-bands [data-band="${band}"]`)!
     expect(chip('20m').dataset.count).toBe('1')
     expect(chip('40m').dataset.count).toBe('2')
