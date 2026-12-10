@@ -239,6 +239,64 @@ pub fn rptr_shift_line(shift: &str) -> String {
 pub fn rptr_offset_line(hz: i64) -> String {
     format!("O {hz}\n")
 }
+
+/// The bundled Hamlib release whose FTX-1 driver writes the 2 m and 70 cm repeater offset in the
+/// wrong unit (#642), which is the whole reason [`ftx1_rptr_offset_menu_write`] exists.
+///
+/// `ftx1_get_band_offset_token` (4.7.1 `rigs/yaesu/ftx1/ftx1_freq.c`) divides the `O` value by
+/// 10 000 on 144-148 MHz and by 100 000 on 420-470 MHz, and writes the quotient to EX010318 /
+/// EX010319, but the radio counts both menus in 50 kHz steps: 600 kHz reached the radio as
+/// 3.000 MHz and 5 MHz as 2.5 MHz. Hamlib fixed the unit and the rounding upstream after 4.7.2
+/// was cut; no release carries it yet. A test fails the moment either fetch script names another
+/// version: if that release carries the fix, delete the direct write and send `O` again; if not,
+/// move this constant.
+#[cfg_attr(not(test), allow(dead_code))] // read by the retirement test only, by design
+pub(crate) const FTX1_RPTR_OFFSET_BROKEN_HAMLIB: &str = "4.7.1";
+
+/// The FTX-1's own write of repeater offset `offset_hz` while its dial is on `dial_hz`, for the
+/// two bands where the bundled Hamlib gets the unit wrong ([`FTX1_RPTR_OFFSET_BROKEN_HAMLIB`]):
+/// `EX010318` (144-148 MHz) or `EX010319` (420-470 MHz), four digits of 50 kHz steps, 0-2000,
+/// the nearest step to the offset asked for (the band edges, digit count, range and rounding of
+/// Hamlib's fixed driver). `None` on every other band, where `O` is right; `Some(None)` for an
+/// offset past the menu's 100 MHz, which is not written. The desktop's push and Remote's write
+/// both send this, and Remote confirms it with [`ftx1_rptr_offset_menu_hz`].
+pub(crate) fn ftx1_rptr_offset_menu_write(dial_hz: u64, offset_hz: i64) -> Option<Option<String>> {
+    let item = ftx1_rptr_offset_menu(dial_hz)?;
+    let steps = offset_hz.saturating_add(FTX1_RPTR_OFFSET_STEP_HZ / 2) / FTX1_RPTR_OFFSET_STEP_HZ;
+    Some(
+        (0..=2000)
+            .contains(&steps)
+            .then(|| format!("{item}{steps:04};")),
+    )
+}
+
+/// One step of the FTX-1's 2 m and 70 cm repeater offset menus (#642).
+const FTX1_RPTR_OFFSET_STEP_HZ: i64 = 50_000;
+
+/// The FTX-1 repeater offset menu for a dial on 2 m (`EX010318`) or 70 cm (`EX010319`), at
+/// Hamlib's band edges; `None` on every other band.
+pub(crate) fn ftx1_rptr_offset_menu(dial_hz: u64) -> Option<&'static str> {
+    match dial_hz {
+        144_000_000..=148_000_000 => Some("EX010318"),
+        420_000_000..=470_000_000 => Some("EX010319"),
+        _ => None,
+    }
+}
+
+/// The offset in Hz an FTX-1 offset menu line carries (`EX0103180012;` → 600 000) for the menu
+/// of the band `dial_hz` is on: the radio's answer to a menu read, or the write
+/// [`ftx1_rptr_offset_menu_write`] made, whose value the read-back must then show. `None` for
+/// another menu's line, a band with no such menu, or anything that is not four digits.
+pub(crate) fn ftx1_rptr_offset_menu_hz(line: &str, dial_hz: u64) -> Option<i64> {
+    let digits = line
+        .trim_matches(|c: char| c == '\0' || c.is_whitespace())
+        .strip_prefix(ftx1_rptr_offset_menu(dial_hz)?)?
+        .strip_suffix(';')?;
+    if digits.len() != 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(digits.parse::<i64>().ok()? * FTX1_RPTR_OFFSET_STEP_HZ)
+}
 /// rigctld `C` — CTCSS (PL) tone. Hamlib wants TENTHS of Hz (100.0 Hz → 1000); 0 = off.
 pub fn ctcss_line(tone_hz: f32) -> String {
     format!("C {}\n", (tone_hz * 10.0).round().max(0.0) as u32)
@@ -420,6 +478,12 @@ pub fn parse_smeter_db(reply: &str) -> Option<i32> {
         // Real STRENGTH spans ~S0 (-54 dB) to S9+60; allow margin for noise-floor reads,
         // reject only clearly-garbage magnitudes (e.g. an error sentinel that parsed).
         .filter(|db| (-80..=100).contains(db))
+}
+
+/// Whether rigctld took a raw `W <cmd> 0` write: it answers one bare terminator, never `RPRT 0`,
+/// and only a refusal carries a code. Not whether the radio honoured it.
+pub(crate) fn raw_set_taken(reply: &str) -> bool {
+    !reply.trim_start().starts_with("RPRT -")
 }
 
 /// True if a rigctld reply indicates success (`RPRT 0`).
@@ -2598,9 +2662,26 @@ impl Rig {
         // Bound to locals FIRST so every one is sent: a `&&` chain would stop at the first
         // refusal and leave the tone unsaid on a rig that merely has no repeater shift.
         let shift_ok = self.cat(&rptr_shift_line(shift)).is_ok();
-        let offset_ok = offset_hz <= 0 || self.cat(&rptr_offset_line(offset_hz)).is_ok();
+        let offset_ok = offset_hz <= 0 || self.set_rptr_offset(offset_hz);
         let tone_ok = self.cat(&ctcss_line(tone_hz)).is_ok();
         shift_ok && offset_ok && tone_ok
+    }
+
+    /// The repeater offset magnitude, as `O <hz>`, except on an FTX-1 on 2 m or 70 cm, whose offset
+    /// menu is written directly because the bundled Hamlib writes it in the wrong unit (#642,
+    /// [`FTX1_RPTR_OFFSET_BROKEN_HAMLIB`]). Like Hamlib's own driver, the FTX-1 path reads the
+    /// dial first to know which band's menu to write; a dial it cannot read leaves the offset
+    /// unsaid (`false`) rather than sent in a unit meant for another band.
+    fn set_rptr_offset(&mut self, offset_hz: i64) -> bool {
+        if self.hamlib_model == crate::rigmodels::FTX1 {
+            let Ok(dial_hz) = self.read_freq() else {
+                return false;
+            };
+            if let Some(write) = ftx1_rptr_offset_menu_write(dial_hz, offset_hz) {
+                return write.is_some_and(|raw| self.send_raw_set(&raw));
+            }
+        }
+        self.cat(&rptr_offset_line(offset_hz)).is_ok()
     }
 
     /// Whether a CAT control channel is configured (so the freq/mode/CAT verbs are
@@ -2889,7 +2970,7 @@ impl Rig {
             false,
             ordered,
         )
-        .is_ok_and(|reply| !reply.trim_start().starts_with("RPRT -"))
+        .is_ok_and(|reply| raw_set_taken(&reply))
     }
 
     pub fn send_raw(&mut self, raw: &str) -> Option<String> {
@@ -3858,6 +3939,151 @@ mod tests {
             } else {
                 "RPRT 0\n".to_string()
             }
+        }
+    }
+
+    /// The repeater offset pushed to a rig on `dial_hz` through [`Rig::set_fm_repeater`]: whether it
+    /// reported the config applied, and every line rigctld was sent.
+    fn fm_push(model: u32, dial_hz: u64, offset_hz: i64) -> (bool, Vec<String>) {
+        let (addr, log) = mock_rigctld(ok_reply(dial_hz));
+        let mut rig = Rig::rigctld(&addr);
+        rig.set_hamlib_model(model);
+        let ok = rig.set_fm_repeater("minus", offset_hz, 0.0);
+        let lines = log.lock().unwrap().clone();
+        (ok, lines)
+    }
+
+    /// #642 — the FTX-1's 2 m and 70 cm offset menus count 50 kHz steps, and Hamlib 4.7.1's FTX-1
+    /// driver writes `O` into them in 10 kHz (2 m) and 100 kHz (70 cm) units: 600 kHz became
+    /// 3.000 MHz and 5 MHz became 2.5 MHz. On those two bands the FTX-1 gets the menu written
+    /// directly, in the radio's own unit, and `O` is never sent; shift and tone are untouched.
+    #[test]
+    fn the_ftx1_gets_its_2m_and_70cm_offset_in_its_own_50khz_menu_steps() {
+        for (dial, offset, menu) in [
+            (145_500_000, 600_000, "W EX0103180012; 0"), // 2 m, the usual split
+            (442_000_000, 5_000_000, "W EX0103190100; 0"), // 70 cm, the US split
+            (146_940_000, 1_000_000, "W EX0103180020; 0"), // 2 m odd split
+            (439_000_000, 1_600_000, "W EX0103190032; 0"), // 70 cm, 1.6 MHz
+            (430_200_000, 7_600_000, "W EX0103190152; 0"), // 70 cm, 7.6 MHz
+            (144_000_000, 600_000, "W EX0103180012; 0"), // band edges, as Hamlib draws them
+            (148_000_000, 600_000, "W EX0103180012; 0"),
+            (420_000_000, 5_000_000, "W EX0103190100; 0"),
+            (470_000_000, 5_000_000, "W EX0103190100; 0"),
+            // Off the 50 kHz grid: the nearest step, half a step rounding up.
+            (145_500_000, 610_000, "W EX0103180012; 0"),
+            (145_500_000, 625_000, "W EX0103180013; 0"),
+            (145_500_000, 1_000, "W EX0103180000; 0"),
+        ] {
+            let (ok, lines) = fm_push(1051, dial, offset);
+            assert!(ok, "{dial} Hz, {offset} Hz offset: reported applied");
+            assert_eq!(
+                lines,
+                ["R -", "f", menu, "C 0"],
+                "{dial} Hz, {offset} Hz offset: the FTX-1's own menu write and no `O`"
+            );
+        }
+    }
+
+    /// Everything outside the FTX-1's 2 m and 70 cm menus goes out exactly as before: `O <hz>`, the
+    /// Hamlib unit, never pre-multiplied. The FTX-1's 10 m and 6 m menus count kHz and Hamlib 4.7.1
+    /// writes those right; every other model is never read or written to on this path.
+    #[test]
+    fn every_other_rig_and_band_still_gets_o_in_hz() {
+        for (model, dial, offset, expect) in [
+            (
+                1051,
+                29_620_000,
+                100_000,
+                vec!["R -", "f", "O 100000", "C 0"],
+            ),
+            (
+                1051,
+                52_525_000,
+                500_000,
+                vec!["R -", "f", "O 500000", "C 0"],
+            ),
+            (
+                1051,
+                222_000_000,
+                1_600_000,
+                vec!["R -", "f", "O 1600000", "C 0"],
+            ),
+            (0, 145_500_000, 600_000, vec!["R -", "O 600000", "C 0"]),
+            (1035, 145_500_000, 600_000, vec!["R -", "O 600000", "C 0"]),
+            (
+                1035,
+                442_000_000,
+                5_000_000,
+                vec!["R -", "O 5000000", "C 0"],
+            ),
+            (
+                3073,
+                442_000_000,
+                5_000_000,
+                vec!["R -", "O 5000000", "C 0"],
+            ),
+        ] {
+            let (ok, lines) = fm_push(model, dial, offset);
+            assert!(ok, "model {model} on {dial} Hz: reported applied");
+            assert_eq!(lines, expect, "model {model} on {dial} Hz");
+        }
+        // No offset at all: nothing about it is sent, on the FTX-1 either.
+        assert_eq!(fm_push(1051, 145_500_000, 0).1, ["R -", "C 0"]);
+    }
+
+    /// An offset the menu cannot hold (past 2000 steps, 100 MHz) is not written and not reported
+    /// applied, as Hamlib's fixed driver refuses it, so the loop's retry ladder says so. A dial
+    /// the FTX-1 does not answer leaves the offset unsaid rather than sent in a unit for the wrong
+    /// band.
+    #[test]
+    fn an_ftx1_offset_the_menu_cannot_hold_or_place_is_not_written() {
+        let (ok, lines) = fm_push(1051, 442_000_000, 100_025_000);
+        assert!(!ok);
+        assert_eq!(lines, ["R -", "f", "C 0"]);
+        let (ok, lines) = fm_push(1051, 442_000_000, 100_000_000);
+        assert!(ok);
+        assert_eq!(lines, ["R -", "f", "W EX0103192000; 0", "C 0"]);
+
+        let (addr, log) = mock_rigctld(|line: &str| {
+            if line.starts_with('f') {
+                "RPRT -9\n".to_string()
+            } else {
+                "RPRT 0\n".to_string()
+            }
+        });
+        let mut rig = Rig::rigctld(&addr);
+        rig.set_hamlib_model(1051);
+        assert!(!rig.set_fm_repeater("minus", 600_000, 0.0));
+        assert_eq!(*log.lock().unwrap(), ["R -", "f", "C 0"]);
+    }
+
+    /// The FTX-1's direct offset write is tied to the Hamlib it works around: when either fetch
+    /// script names another release, this fails, so the write is retired or the constant moved on
+    /// purpose rather than left standing by default.
+    #[test]
+    fn the_ftx1_offset_write_is_revisited_when_the_bundled_hamlib_changes() {
+        for (script, text) in [
+            (
+                "scripts/fetch-hamlib.sh",
+                include_str!("../../../scripts/fetch-hamlib.sh"),
+            ),
+            (
+                "scripts/fetch-hamlib-unix.sh",
+                include_str!("../../../scripts/fetch-hamlib-unix.sh"),
+            ),
+        ] {
+            let ver = text
+                .lines()
+                .find_map(|l| l.strip_prefix("VER="))
+                .unwrap_or_else(|| panic!("{script} names no VER= line"));
+            assert_eq!(
+                ver.trim(),
+                FTX1_RPTR_OFFSET_BROKEN_HAMLIB,
+                "{script} now bundles Hamlib {ver}. If that release's FTX-1 driver writes the \
+                 2 m / 70 cm repeater offset in 50 kHz steps (ftx1_get_band_offset_token's \
+                 multiplier 50000, menu maximum 2000), delete ftx1_rptr_offset_menu_write and \
+                 send `O` again; if not, move FTX1_RPTR_OFFSET_BROKEN_HAMLIB to it"
+            );
         }
     }
 

@@ -98,7 +98,7 @@ impl Rig {
             self.remote_read_receiver_dsp(ReceiverDsp::Agc(speed), permission)?;
         }
         if repeater.is_some() {
-            self.remote_read_repeater(permission)?;
+            self.remote_read_repeater(retune.expected.dial_hz(), permission)?;
         }
         let target = retune.target.clone();
         let power_limit = retune.power_limit;
@@ -142,7 +142,7 @@ impl Rig {
             None
         };
         let actual_repeater = if let Some(expected) = expected_repeater {
-            let actual = self.remote_read_repeater(permission)?;
+            let actual = self.remote_read_repeater(target.dial_hz(), permission)?;
             if actual != expected {
                 return Err(Reason::HardwareUnconfirmed);
             }
