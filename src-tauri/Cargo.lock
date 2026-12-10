@@ -5506,7 +5506,7 @@ dependencies = [
 
 [[package]]
 name = "tempo"
-version = "1.26.2"
+version = "1.26.1"
 dependencies = [
  "futures-util",
  "gdk",
