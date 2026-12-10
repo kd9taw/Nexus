@@ -14,8 +14,13 @@
 //   5. A station picked in the list opens its card (in its own widget, in the window; or inside the map, below the
 //      toolbar, where the board holds no card widget), with Follow on screen,
 //      and Stop TX and the latch are still on screen with the card open.
+//   6. The internet chip opens its panel where it can be seen and used: the topmost thing at the panel's centre is
+//      the panel, and every control in it (the feed switch, Radius, Watched calls) is in the window and the topmost
+//      thing where it stands. The chip stands in the radio line, whose row clips what runs past it (radioLine.css), so
+//      a panel drawn inside the row was cut to the row and the map toolbar was what a click there reached.
 // THE CONTROL, run every time: a planted rule that stops the toolbar wrapping (one 3000 px row) at the floor
-// must make check 3 fail. If it passes, the check cannot fail and the probe says so instead of passing.
+// must make check 3 fail. If it passes, the check cannot fail and the probe says so instead of passing. In the same
+// run a planted rule that cuts the internet panel away (`clip-path`) must make check 6 fail.
 // AND THE BODY'S FLOOR (the app pinned at 150–175 % on screens where the header and the TX strip take most of the
 // shell): the body (the board frame's canvas), the map and the rail (the station list), is at least 10em tall (its own
 // em), and the map and the rail are both drawn. It was 0 px where the two took the whole shell, the beacon's fields clipped where the TX strip stands
@@ -39,6 +44,7 @@ const STUB_API = join(UI, 'probe', '__aprsmap-api.ts')
 const SIZES = SAFETY_CORE
 const FEATURES = JSON.stringify({ profile: 'custom', enabled: { aprs: true } })
 const PLANT = '.aprs-map-toolbar { flex-wrap: nowrap !important } .aprs-map-toolbar::after { content: ""; flex: 0 0 3000px }'
+const INET_PLANT = '.aprs-inet-panel { clip-path: inset(0 0 100% 0) !important }'
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const MEASURE = `(() => {
@@ -96,6 +102,27 @@ const MEASURE = `(() => {
       const inWin = c.top >= -0.5 && c.left >= -0.5 && c.right <= innerWidth + 0.5
       return { own: cardOwn, inMap: cardOwn ? inWin : inMap(card), belowBar: cardOwn || c.top >= b.bottom - 0.5, follow: follow ? reach(follow) : null }
     })() : null,
+  }
+})()`
+
+// Check 6: the internet panel, after its chip is clicked.
+const INET = `(() => {
+  const p = document.querySelector('.aprs-inet-panel')
+  if (!p) return null
+  const q = p.getBoundingClientRect()
+  const on = (el) => {
+    const r = el.getBoundingClientRect()
+    if (r.width <= 0 || r.height <= 0 || r.top < -0.5 || r.left < -0.5 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5) return false
+    const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return t != null && (t === el || el.contains(t))
+  }
+  const hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)
+  return {
+    box: [Math.round(q.left), Math.round(q.top), Math.round(q.width), Math.round(q.height)],
+    centre: hit != null && p.contains(hit),
+    hit: hit ? hit.tagName.toLowerCase() + (hit.className && typeof hit.className === 'string' ? '.' + hit.className.trim().split(/\\s+/).join('.') : '') : null,
+    off: [...p.querySelectorAll('input, [role="switch"]')].filter((c) => !on(c)).map((c) => c.closest('label')?.textContent.trim() || c.type),
+    controls: p.querySelectorAll('input, [role="switch"]').length,
   }
 })()`
 
@@ -173,13 +200,20 @@ async function measure(size, css = null) {
     // Pick the car in the station list: its card opens over the map.
     await evaluate(`(() => { const r = [...document.querySelectorAll('.aprs-table tbody tr')].find((x) => x.textContent.includes('KD9TAW-9')); r?.click(); return !!r })()`)
     const after = await settle()
-    return { before, after }
+    // Open the internet chip's panel.
+    await evaluate(`(() => { document.querySelector('button.aprs-inet')?.click(); return 1 })()`)
+    let inet = null
+    for (let i = 0; i < 20 && !inet; i++) {
+      await sleep(150)
+      inet = await evaluate(INET)
+    }
+    return { before, after, inet }
   } finally {
     await browser.call('Target.closeTarget', { targetId })
   }
 }
 
-function reds(tag, { before: m, after: a }) {
+function reds(tag, { before: m, after: a, inet: i }) {
   const out = []
   if (m.pageX > 0 || m.pageY > 0) out.push(`${tag}: the page scrolls (${m.pageX} sideways, ${m.pageY} down)`)
   if (m.shellX > 0) out.push(`${tag}: the APRS cockpit scrolls ${m.shellX} px sideways`)
@@ -196,6 +230,12 @@ function reds(tag, { before: m, after: a }) {
     if (a.card.follow !== true) out.push(`${tag}: the card's Follow is ${a.card.follow === null ? 'missing' : 'not on screen'}`)
   }
   for (const [label, ok] of a.stops) if (ok !== true) out.push(`${tag}: with the card open, ${label} is not on screen or covered`)
+  if (!i) out.push(`${tag}: clicking the internet chip opened no panel`)
+  else {
+    if (!i.centre) out.push(`${tag}: the internet panel at ${i.box.join(',')} is not what is drawn at its centre (${i.hit} is): it is cut away or covered`)
+    if (i.controls < 3) out.push(`${tag}: the internet panel has ${i.controls} controls, expected the feed switch, Radius and Watched calls`)
+    if (i.off.length) out.push(`${tag}: internet panel controls not on screen or covered: ${i.off.join(', ')}`)
+  }
   return out
 }
 
@@ -260,14 +300,18 @@ try {
       throw new Error('no APRS')
     }
     const m = r.before
-    console.log(`aprsmap-probe: ${tag.padEnd(18)} viewport ${m.vp}, map ${m.wrap.w}×${m.wrap.h}, ${m.tools} toolbar controls, canvas painted ${m.canvas.painted}, card ${r.after.card ? 'open' : 'none'}`)
+    console.log(`aprsmap-probe: ${tag.padEnd(18)} viewport ${m.vp}, map ${m.wrap.w}×${m.wrap.h}, ${m.tools} toolbar controls, canvas painted ${m.canvas.painted}, card ${r.after.card ? 'open' : 'none'}, internet panel ${r.inet ? r.inet.box.join(',') : 'none'}`)
     for (const x of reds(tag, r)) red(x)
   }
   // THE CONTROL.
-  const r = await measure(SIZES[0], PLANT)
-  const caught = r ? reds(`${SIZES[0].name} (planted)`, r).filter((x) => x.includes('toolbar controls outside')) : []
+  const r = await measure(SIZES[0], PLANT + ' ' + INET_PLANT)
+  const planted = r ? reds(`${SIZES[0].name} (planted)`, r) : []
+  const caught = planted.filter((x) => x.includes('toolbar controls outside'))
   if (caught.length === 0) red('CONTROL FAILED — a toolbar forced onto one 3000 px row passed check 3; the check cannot fail')
   else console.log(`aprsmap-probe: CONTROL — ${caught[0]} (caught)`)
+  const cut = planted.filter((x) => x.includes('internet panel at'))
+  if (cut.length === 0) red('CONTROL FAILED — an internet panel cut away by a planted clip-path passed check 6; the check cannot fail')
+  else console.log(`aprsmap-probe: CONTROL — ${cut[0]} (caught)`)
   for (const [size, scale] of BODY_SIZES) {
     const b = await measureBody(size, scale)
     const tag = `${size.name} at ${scale} %`
@@ -285,7 +329,7 @@ try {
   const bc = await measureBody(offMatrix(900, 600), '175', SQUEEZE + ' .board-frame[data-frame="aprs"] > .board-canvas { min-height: 0 !important }')
   if (!bc || bc.body >= bc.floor - 0.5) red(`CONTROL FAILED — with the body's floor taken away under the squeeze the body at 900×600 / 175 % is ${bc?.body}; the floor check cannot fail`)
   else console.log(`aprsmap-probe: CONTROL — the body's floor taken away under the squeeze at 900×600 / 175 %: ${bc.body} layout px (caught)`)
-  if (code === 0) console.log(`aprsmap-probe: PASS — the APRS map and its toolbar fit at ${SIZES.map((s) => s.name).join(', ')}, the map draws, the card opens (in its widget or inside the map), Stop TX and the TX latch stay on screen, the body keeps its 10em floor where the app is pinned large, and the controls were caught`)
+  if (code === 0) console.log(`aprsmap-probe: PASS — the APRS map and its toolbar fit at ${SIZES.map((s) => s.name).join(', ')}, the map draws, the card opens (in its widget or inside the map), the internet panel opens where it can be used, Stop TX and the TX latch stay on screen, the body keeps its 10em floor where the app is pinned large, and the controls were caught`)
   process.exitCode = process.exitCode || code
 } catch (e) {
   if (!process.exitCode) {
