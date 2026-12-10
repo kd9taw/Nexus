@@ -3,7 +3,9 @@
 // THE PROMISE (UI redesign spec, "Space budget"): the window goes to content. Per screen, the share of the window that
 // is content (inside a pane, a scope or a control block), at least 62 / 72 / 82 % in FT and the other digital cockpits,
 // 56 / 66 / 78 % in Phone and CW, 82 / 87 / 90 % elsewhere (1366×768 / 1920×1080 / 3440×1440 and 4K); at most 2 %
-// unallocated (in no box at all); every pane column ending in a pane that reaches its foot.
+// unallocated (in no box at all); every pane column ending in a pane that reaches its foot. And on every screen at every
+// size, a board header's title and subtitle (`.panel-header`: POTA / SOTA's, Repeaters', Settings') stand
+// apart: at least HEAD_GAP_PX between them where they share a line, so the two never read as one run-on line.
 //
 // HOW IT MEASURES. Every section of the real app (probe/realapp.mjs) at every screen of probe/sizes.mjs `SPEC`, at the
 // app's own fit. The window is cut into 8 px cells and each cell is CHROME (inside the global bar, its second row, a
@@ -48,7 +50,9 @@
 //   · a FORCED STRIP BREAK: FT's QSO strip wrapped onto a second line at 1920×1080, which must trip the strip-height
 //     check itself (check 3), not merely some check;
 //   · a CONTENT-HEIGHT PANE AT A COLUMN'S FOOT: CW's last pane in its column taken to its content height at 1920×1080,
-//     which must trip the column-tail check (check 4).
+//     which must trip the column-tail check (check 4);
+//   · A TITLE RUN INTO ITS SUBTITLE: POTA / SOTA's header with the room after its title taken away at 1920×1080,
+//     which must trip the head check (it also proves the header was found and measured at all).
 //
 // SPACE_VIEWS=operate,cw and SPACE_SIZES=1920×1080 narrow a local run (the controls run only when their view and size
 // are in it).
@@ -129,11 +133,17 @@ const measureOf = (kind) => `((cfg) => {
   // Each kind of chrome strip's height (every shown instance's, summed): a strip that breaks onto another line grows.
   const strips = {}
   for (const sel of cfg.chrome) { const h = [...document.querySelectorAll(sel)].filter(shown).reduce((a, el) => a + el.getBoundingClientRect().height, 0); if (h > 0) strips[sel] = Math.round(h) }
+  // A board header's title and subtitle: the room between the title's box and the subtitle's, where they share a line.
+  const heads = [...document.querySelectorAll('.panel-header > h2 + .awards-sub, .panel-header > h2 + .settings-sub')].filter(shown).map((sub) => {
+    const h = sub.previousElementSibling.getBoundingClientRect(), s = sub.getBoundingClientRect()
+    return { title: sub.previousElementSibling.textContent.trim().slice(0, 40), px: s.top < h.bottom && h.top < s.bottom ? Math.round(s.left - h.right) : null }
+  })
   return { vp: d.getAttribute('data-viewport'), unclassified, strips, content: pct(n[2]), chrome: pct(n[1]), unalloc: pct(n[0]),
-    top: Math.round(cTop), bottom: Math.round(vh - cBot), tails: tails.length, tailPx: tails.reduce((a, t) => a + t.px, 0), tailList: tails }
+    top: Math.round(cTop), bottom: Math.round(vh - cBot), tails: tails.length, tailPx: tails.reduce((a, t) => a + t.px, 0), tailList: tails, heads }
 })(${JSON.stringify({ ...CFG, kind })})`
 
 // The controls' plants, applied in the page.
+const HEAD_NO_GAP = `(() => { const s = document.createElement('style'); s.textContent = '.panel-header>h2+*{margin-left:0!important}'; document.head.appendChild(s); return 1 })()`
 const STRIP_BREAK = `(() => { const s = document.createElement('style'); s.textContent = '.cockpit-qso{flex-wrap:wrap!important}.cockpit-qso>*:first-child{flex-basis:100%!important}'; document.head.appendChild(s); return 1 })()`
 const FOOT_CONTENT = `(() => {
   const shown = (el) => el.getBoundingClientRect().height > 0
@@ -148,8 +158,10 @@ const FOOT_CONTENT = `(() => {
   return null
 })()`
 
+/** The least room between a board header's title and its subtitle, in px (styles.css sets --space-3). */
+const HEAD_GAP_PX = 4
 const budgetDoc = JSON.parse(await readFile(BUDGET_FILE, 'utf8'))
-const fmt = (m) => `content ${m.content} % · chrome ${m.chrome} % · unallocated ${m.unalloc} % · chrome above ${m.top} px, below ${m.bottom} px · tails ${m.tails} (${m.tailPx} px)`
+const fmt = (m) => `content ${m.content} % · chrome ${m.chrome} % · unallocated ${m.unalloc} % · chrome above ${m.top} px, below ${m.bottom} px · tails ${m.tails} (${m.tailPx} px)${m.heads?.length ? ` · title to subtitle ${m.heads.map((h) => h.px ?? 'not on one line').join(', ')} px` : ''}`
 
 /** Every size of one view on one page, smallest first: [size name, measure]. */
 async function measureView(app, view, kind, sizes, plant) {
@@ -179,6 +191,8 @@ function check(kind, sizeEntry, m, row, screen) {
     if (m.unalloc > budgetDoc.budget.unallocMax) out.push(['budget-unalloc', `unallocated ${m.unalloc} % > ${budgetDoc.budget.unallocMax} %`])
     if (m.tails > 0) out.push(['budget-tails', `${m.tails} column(s) end short of their foot: ${JSON.stringify(m.tailList)}`])
   }
+  // Not a floor: a title that runs into its subtitle reads as one run-on line at any size.
+  for (const h of m.heads) if (h.px !== null && h.px < HEAD_GAP_PX) out.push(['head', `the header "${h.title}" leaves ${h.px} px between its title and its subtitle (< ${HEAD_GAP_PX})`])
   if (!row) return [...out, ['floor', 'no floor recorded (run SPACE_RECORD=1 and review the diff)']]
   if (m.content < row.content - t) out.push(['content', `content ${m.content} % fell below its floor ${row.content} % (− ${t})`])
   if (m.unalloc > row.unalloc + t) out.push(['unalloc', `unallocated ${m.unalloc} % rose past its floor ${row.unalloc} % (+ ${t})`])
@@ -251,6 +265,7 @@ try {
     const controls = [
       ['a forced strip break in FT', 'operate', 'digital', STRIP_BREAK, 'strip'],
       ['a content-height pane at a column foot in CW', 'cw', 'voice', FOOT_CONTENT, 'tails'],
+      ['POTA / SOTA\'s header with no room after its title', 'pota', 'other', HEAD_NO_GAP, 'head'],
     ]
     for (const [what, view, kind, plant, id] of controls) {
       if (!want(view)) continue
@@ -260,7 +275,7 @@ try {
       console.log(`space-probe: CONTROL ${what} (${m?.planted ?? 'nothing planted'}): ${m && !m.wrongView ? fmt(m) : 'never drew'}${own.length ? ` — caught by the ${id} check: ${own.map(([, msg]) => msg).join('; ')}` : ''}${found.length > own.length ? ` (also: ${found.filter(([k]) => k !== id).map(([k]) => k).join(', ')})` : ''}`)
       if (!m || !m.planted || !own.length) { console.error(`space-probe: CONTROL FAILED — ${what} did not trip the ${id} check; that check cannot fail`); code = code || 1 }
     }
-    if (code === 0) console.log(`space-probe: PASS — ${VIEWS.length} screens at ${SIZES.length} sizes hold their floors (enforced at the budget: ${Object.entries(budgetDoc.screens).filter(([, s]) => s.enforce).map(([v]) => v).join(', ') || 'none yet'}); both controls caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
+    if (code === 0) console.log(`space-probe: PASS — ${VIEWS.length} screens at ${SIZES.length} sizes hold their floors (enforced at the budget: ${Object.entries(budgetDoc.screens).filter(([, s]) => s.enforce).map(([v]) => v).join(', ') || 'none yet'}); every control caught, in ${Math.round((Date.now() - t0) / 1000)} s`)
   }
   process.exitCode = code
 } finally {

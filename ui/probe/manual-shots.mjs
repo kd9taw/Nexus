@@ -442,9 +442,33 @@ const SSTV_ART = `(kind, call, w = 320, h = 256) => {
     x.fillStyle = '#000'; x.fillRect(w * 0.02, y, tw + f * 0.6, f * 1.4); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(call, w * 0.02 + f * 0.3, y + f * 0.7) }
   return c.toDataURL('image/png')
 }`
+/** A Tempo thread with a fixture station: two messages in, each with its SNR, audio frequency and dT, and two replies
+ *  out, both acknowledged (the double tick). */
+const THREAD_PEER = 'K1ABC'
+function threadFixture() {
+  const msg = (outbound, text, slot, over = {}) => ({ from: outbound ? STATION.call : THREAD_PEER, to: outbound ? THREAD_PEER : STATION.call, text, slot,
+    directedToMe: !outbound, outbound, snr: null, freqHz: outbound ? 1500 : 1520, dtSec: null, tier: 'TempoFast', ...over })
+  return [{ peer: THREAD_PEER, messages: [
+    msg(false, 'GM, copying you fine on 40 m', 1, { snr: -11, dtSec: 0.2 }),
+    msg(true, 'GM, solid here too. Antenna is a dipole at 10 m', 2, { delivered: true, attempts: 1 }),
+    msg(false, 'Same here. Going to try 20 m after lunch - 73', 3, { snr: -9, dtSec: 0.1 }),
+    msg(true, 'Sounds good, see you there. 73', 4, { delivered: true, attempts: 1 }),
+  ] }]
+}
 /** What the RTTY and PSK decoders have printed: one station calling CQ, placeholder callsigns. */
 const RTTY_TEXT = 'CQ CQ CQ DE K1ABC K1ABC K1ABC K\nCQ CQ CQ DE K1ABC K1ABC K1ABC K\n'
 const PSK_TEXT = 'CQ CQ CQ de K1ABC K1ABC K1ABC\nCQ CQ CQ de K1ABC K1ABC K1ABC pse k\n'
+/** A whole contact as each decoder prints it, a fixture station and the manual's own, with `faint` printed at low
+ *  confidence (the decoder's doubt renders faint). */
+const qsoText = (lines, faint) => { const text = lines.join('\n') + '\n', at = text.indexOf(faint)
+  return { text, conf: Array.from(text, (_, i) => (i >= at && i < at + faint.length ? 20 : 100)) } }
+const ME = STATION.call
+const PSK_QSO = qsoText([`CQ CQ de K1ABC K1ABC pse k`, `K1ABC de ${ME} ${ME} kn`,
+  `${ME} de K1ABC GM Alex, tnx for the call. UR 599 here in Salem. Name Pat. HOW copy? ${ME} de K1ABC kn`,
+  `K1ABC de ${ME} R R tnx Pat, solid copy here. Name Alex, QTH Denver. K1ABC de ${ME} kn`], 'Name Pat. HOW copy')
+const RTTY_QSO = qsoText([`CQ CQ CQ DE K1ABC K1ABC K1ABC K`, `K1ABC DE ${ME} ${ME} K`,
+  `${ME} DE K1ABC GA OM TNX FER CALL UR 599 599 NAME PAT PAT QTH SALEM MA HW? ${ME} DE K1ABC K`,
+  `K1ABC DE ${ME} R TNX PAT UR 599 599 NAME ALEX QTH DENVER CO 73 K1ABC DE ${ME} K`], 'NAME PAT PAT QTH')
 /** Radio and timing fields a live station has, so nothing reads NaN. */
 const RADIO_EXTRA = { nextSlotMs: 9000, timeSyncOk: true, clockOffsetMs: 0, rxLevel: 0.35, tuning: false, txWatchdog: false, decodeDepth: 3, qsoRecording: false, txEven: false, txCycleAuto: true, holdTxFreq: false, rigMode: 'USB', rigConfirmed: true, dtSec: 0.1 }
 /** The stub's answers: a period of decodes every 15 s (four in all), a waterfall with the fixture stations' tones, a
@@ -560,7 +584,9 @@ export async function huntedParksCount(): Promise<any> { return MS('pota') ? 312
 // RTTY and PSK with a station printing: a CQ in the transcript (the sequencer's Answer offers its call), the AFC
 // settled a few hertz off, and the tuning scope's crossed ellipses.
 const RTTY_TEXT = ${JSON.stringify(RTTY_TEXT)}
-export async function getRttyState(): Promise<any> { return MS('rtty') ? { ...rtty, text: RTTY_TEXT, charConf: Array.from(RTTY_TEXT, () => 100), afcHz: 4, afcLocked: true, auto: true, heardCq: 'K1ABC' } : rtty }
+const RTTY_QSO = ${JSON.stringify(RTTY_QSO)}
+export async function getRttyState(): Promise<any> { return MS('rtty-qso') ? { ...rtty, text: RTTY_QSO.text, charConf: RTTY_QSO.conf, afcHz: -12, afcLocked: true }
+  : MS('rtty') ? { ...rtty, text: RTTY_TEXT, charConf: Array.from(RTTY_TEXT, () => 100), afcHz: 4, afcLocked: true, auto: true, heardCq: 'K1ABC' } : rtty }
 let scopeSeq = 0
 export async function getRttyScope(): Promise<any> {
   if (!MS('rtty')) return { live: false, seq: 0, peak: 0, xy: [], offsetHz: null }
@@ -570,7 +596,10 @@ export async function getRttyScope(): Promise<any> {
   return { live: true, seq: ++scopeSeq, peak: 0.4, xy, offsetHz: -18 }
 }
 const PSK_TEXT = ${JSON.stringify(PSK_TEXT)}
-export async function getPskState(): Promise<any> { return MS('psk') ? { ...psk, text: PSK_TEXT, charConf: Array.from(PSK_TEXT, () => 100), afcHz: -5, signal: true } : psk }
+const PSK_QSO = ${JSON.stringify(PSK_QSO)}
+export async function getPskState(): Promise<any> { return MS('psk-qso') ? { ...psk, text: PSK_QSO.text, charConf: PSK_QSO.conf, afcHz: -4, signal: true } : MS('psk') ? { ...psk, text: PSK_TEXT, charConf: Array.from(PSK_TEXT, () => 100), afcHz: -5, signal: true, latched: MS('psk-latched') } : psk }
+// Continuous TX latched: each typed character is taken and the latch stays up.
+export async function pskType(): Promise<any> { return getPskState() }
 // Parked on the 20 m SSTV calling channel, where every gallery card was received; or on the ISS downlink, in FM.
 if (MS('sstv')) snapshot.radio.dialMhz = 14.23
 if (MS('iss')) Object.assign(snapshot.radio, { dialMhz: 145.8, band: '2m', sideband: 'FM', rigMode: 'FM', operatingMode: 'FM' })
@@ -587,6 +616,7 @@ export async function getSstvState(): Promise<any> {
   const health = { ...SSTV_HEALTH, lastAudioUnix: Math.floor(Date.now() / 1000) }
   return { ...sstv, armed: true, health, gallery: ${JSON.stringify(SSTV_GALLERY.map((g, i) => ({ path: `sstv-${i}.png`, mode: g.mode, finishedUtc: `2026-11-28T${g.at}:00Z`, freqMhz: 14.23, lines: 256, fskId: g.fskId })).reverse())} }
 }
+if (MS('thread')) { snapshot.conversations = ${JSON.stringify(threadFixture())}; snapshot.activePeer = ${JSON.stringify(THREAD_PEER)} }
 `
 }
 
@@ -888,6 +918,45 @@ const PAGES = {
       await p.close()
     },
   },
+  'rtty-qso': {
+    about: 'RTTY copying a whole contact with a station, part of one line printed at low confidence',
+    files: ['rtty-copy'],
+    async run({ open, crop }) {
+      const p = await open('rtty', { 'manual-shots.station': '1', 'manual-shots.rtty-qso': '1' })
+      await drawn(p); await sleep(5000)
+      await crop(p, 'rtty-copy', await paneTop(p, 'Decoded Text', 160))
+      await p.close()
+    },
+  },
+  'psk-qso': {
+    about: 'PSK netted on a station and copying a whole contact, part of one line printed at low confidence',
+    files: ['psk-decode-netted'],
+    async run({ open, crop }) {
+      const p = await open('psk', { 'manual-shots.station': '1', 'manual-shots.psk-qso': '1' })
+      await drawn(p); await sleep(5000)
+      await crop(p, 'psk-decode-netted', await paneTop(p, 'Decoded Text', 164))
+      await p.close()
+    },
+  },
+  'psk-latched': {
+    about: 'PSK with continuous TX on the air: the compose line part-way through a sentence to a station',
+    files: ['psk-continuous-typing'],
+    async run({ open, crop }) {
+      const p = await open('psk', { 'manual-shots.station': '1', 'manual-shots.psk': '1', 'manual-shots.psk-latched': '1' })
+      await drawn(p); await sleep(4000)
+      // Typed key by key: while latched the field takes only typed characters (each goes on the air as it is made).
+      await p.evaluate(`(() => { const e = [...document.querySelectorAll('.cw-send input.cw-type')].find((x) => x.getBoundingClientRect().width > 0); e?.focus(); return !!e })()`)
+      for (const ch of `K1ABC de ${STATION.call} tnx fer the call - rig here is 25 W to an EFHW at 9 m and the`) {
+        for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', type === 'keyDown' ? { type, key: ch, text: ch } : { type, key: ch })
+      }
+      await sleep(1000)
+      // The send row: their call, the compose line, Send, the TX latch reading On air, and Esc Stop.
+      // Two px above and below, so the macro keys over the row stay out of the picture.
+      const row = await span(p, '.cw-send input', '.psk-stop')
+      await crop(p, 'psk-continuous-typing', row && { x: row.x - 6, y: row.y - 2, width: row.width + 12, height: row.height + 4 })
+      await p.close()
+    },
+  },
   satellites: {
     about: 'Satellites with four birds chased: the schedule, an alarm armed, a bird\'s pass, and its transponders',
     files: ['satellites-schedule', 'satellites-pass-alarm', 'satellites-pass-column', 'satellite-transponders'],
@@ -1141,6 +1210,19 @@ const PAGES = {
         return renderShareCard({ call: ${JSON.stringify(STATION.call)}, headline: t('journey.level', { level: 17 }), sub: t('journey.share.sub', { qsos: (1412).toLocaleString('en-US'), xp: (24180).toLocaleString('en-US') }),
           footer: t('journey.share.footer') }).toDataURL('image/png') })()`)
       await shot(p, 'journey-share-card', Buffer.from(png.split(',')[1], 'base64'))
+      await p.close()
+    },
+  },
+  'tempo-thread': {
+    about: 'Tempo: a thread with a station, both replies acknowledged',
+    files: ['tempo-delivered'],
+    async run({ open, crop }) {
+      const p = await open('chat', { 'manual-shots.station': '1', 'manual-shots.thread': '1' })
+      await drawn(p); await sleep(6000)
+      // The thread's header down to its last bubble.
+      await crop(p, 'tempo-delivered', await p.evaluate(`(() => { const c = document.querySelector('.conversation.panel'), h = c?.querySelector('.conv-header')
+        const last = [...(c?.querySelectorAll('.bubble') ?? [])].at(-1); if (!h || !last) return null
+        const a = c.getBoundingClientRect(), t = h.getBoundingClientRect().top; return { x: a.left, y: t, width: a.width, height: last.getBoundingClientRect().bottom - t + 12 } })()`))
       await p.close()
     },
   },

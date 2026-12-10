@@ -283,7 +283,7 @@ sequencers can never key together.
 
 ![The RTTY Decoded Text pane holding a full 599 exchange, its head showing RX armed, an AFC pill reading −12 Hz with a padlock, Re-tune and Clear. Part of one line prints faint.](../img/manual/rtty-copy.webp)
 
-*Copy running in Nexus 1.26.0-beta.7, with made-up calls. The padlock means the AFC has frozen on the
+*Copy running in Nexus 1.26.1, with made-up calls. The padlock means the AFC has frozen on the
 signal. The faint run is the decoder's own per-character confidence — those are
 the characters to ask **AGN** about rather than the ones to write in the log.*
 
