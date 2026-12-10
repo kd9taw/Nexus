@@ -174,3 +174,32 @@ fn a_dx_profiles_county_is_written_as_before() {
         Some("Oberbayern")
     );
 }
+
+/// A US profile with no State writes no `MY_CNTY` rather than a bare county: ADIF writes a US
+/// county as `state,county`, and `Tulsa` alone names no county an award checker can place.
+#[test]
+fn a_us_profile_with_no_state_writes_no_bare_county() {
+    assert_eq!(my_cnty("K5ABC", "", "Tulsa"), None);
+}
+
+/// A US county typed with its state in front is kept when that is a state code, and written as
+/// nothing when it is not.
+#[test]
+fn a_us_county_typed_with_its_state_is_checked_like_the_state() {
+    assert_eq!(
+        my_cnty("K5ABC", "", "OK,Tulsa").as_deref(),
+        Some("OK,Tulsa")
+    );
+    assert_eq!(
+        my_cnty("K5ABC", "OK", "ok,Tulsa").as_deref(),
+        Some("OK,Tulsa")
+    );
+    assert_eq!(my_cnty("K5ABC", "", "OKL,Tulsa"), None);
+}
+
+/// Canada has no ADIF county list, so its county goes on as before.
+#[test]
+fn a_canadian_profiles_county_is_written_as_before() {
+    assert_eq!(my_cnty("VE3ABC", "", "York").as_deref(), Some("York"));
+    assert_eq!(my_cnty("VE3ABC", "on", "York").as_deref(), Some("ON,York"));
+}
