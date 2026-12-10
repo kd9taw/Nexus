@@ -200,6 +200,22 @@ function spotsFixture() {
   return rows.map(([call, entity, state, band, freqMhz, mode, submode, spotter, comment, over = {}], i) => ({ call, entity, zone: 0, state, grid: null, band, freqMhz, mode, submode, spotter, corroborators: [],
     ageSecs: 4 + i * 23, comment, licensed: true, spotterLocal: true, spotterConts: ['NA'], spotterEntities: ['United States'], workedAgoSecs: null, workedTodayUtc: false, ...over }))
 }
+/** Repeaters: twelve made-up machines round the station on 2 m and 70 cm, nearest first, as a search answers them. */
+function repeaterFixture() {
+  const rows = [['W0XYZ', 146.94, -0.6, 103.5, 0.05, 0.08], ['K0ABC', 449.45, -5, 100, -0.1, 0.12], ['N0XYZ', 145.145, -0.6, 107.2, 0.16, -0.1], ['KD0ABC', 447.575, -5, 88.5, -0.2, -0.16],
+    ['W0ABC', 147.225, 0.6, 123, 0.26, 0.2], ['K0XYZ', 448.975, -5, 0, 0.1, -0.42], ['WR0ABC', 146.67, -0.6, 100, -0.36, 0.3], ['N0ABC', 449.625, -5, 141.3, 0.45, 0.05],
+    ['KE0XYZ', 145.34, -0.6, 131.8, -0.3, -0.5], ['WB0XYZ', 447.15, -5, 107.2, 0.52, -0.3], ['KC0ABC', 147.36, 0.6, 0, -0.6, 0.2], ['W0XYZ', 449.3, -5, 103.5, 0.3, 0.72]]
+  const R = Math.PI / 180
+  return rows.map(([callsign, outputMhz, off, tone, dLat, dLon], i) => {
+    const at = near(dLat, dLon), x = dLon * 111.32 * Math.cos(HOME.lat * R), y = dLat * 110.57
+    const record = { source: 'hearham', sourceId: String(4100 + i), callsign, outputMhz, inputMhz: +(outputMhz + off).toFixed(4), ctcssEncHz: tone || null, ctcssDecHz: null, dcs: null, dcsDec: null, ...at,
+      city: '', county: '', state: 'CO', fm: true, dmr: false, dstar: false, fusion: false, operational: true, openUse: true, updated: '2026-11-01', links: [],
+      distanceKm: +Math.hypot(x, y).toFixed(1), bearingDeg: Math.round((Math.atan2(x, y) / R + 360) % 360) }
+    const channel = { id: `rp-${i}`, name: callsign, rxMhz: outputMhz, duplex: off > 0 ? 'plus' : 'minus', offsetMhz: Math.abs(off), toneMode: tone ? 'tone' : 'none', rtoneHz: tone || 88.5, ctoneHz: 88.5, dtcsCode: 23,
+      mode: 'fm', comment: '', source: { source: 'hearham', sourceId: record.sourceId, callsign } }
+    return { record, channel, sources: [{ source: 'hearham', sourceId: record.sourceId, channelId: channel.id, updated: record.updated }], disagreements: [], map: { ...at, callsign, outputMhz, city: '' } }
+  }).sort((a, b) => a.record.distanceKm - b.record.distanceKm)
+}
 /** POTA activators on the air: made-up parks round the station, placeholder callsigns. */
 function potaFixture() {
   const spot = (activator, reference, name, freqKhz, mode, at, over = {}) => ({ program: 'POTA', reference, name, activator, freqKhz, mode, spotter: 'K0ABC', comment: null, grid: STATION.grid, ...at, ...over })
@@ -361,6 +377,12 @@ export async function getSatTrackStatus(): Promise<any> { return MS('sattrack') 
 export async function getSatTransponder(): Promise<any> { return MS('sattrack') ? { name: SAT.first.name, index: 1, description: 'Mode V/U Linear Transponder', binding: { radioId: 1, radioName: 'Radio 1', band: '70cm', fm: false } } : null }
 if (MS('sattrack')) Object.assign(snapshot.radio, { dialMhz: 435.8565, band: '70cm', sideband: 'USB', rigMode: 'USB' })
 export async function getAllSpots(): Promise<any> { return MS('spots') ? ${JSON.stringify(spotsFixture())} : [] }
+// Repeaters: no saved channel lists and nothing wrong with their file; a search answers the fixture machines.
+export async function radioprogListProjects(): Promise<any> { return [] }
+export async function radioprogFileNotice(): Promise<any> { return null }
+export async function radioprogSaveProject(): Promise<any> { return undefined }
+export async function repeaterSearch(): Promise<any> { return { lists: [{ source: 'hearham', fetchedUtc: ${CLOCK_UNIX - 3600}, stale: false }], coverageGap: null, missingStates: [], rsgbUnavailable: false, rsgbBeyond: [],
+  rows: ${JSON.stringify(repeaterFixture())} } }
 export async function getOtaSpots(program: string): Promise<any> { return MS('pota') && program === 'POTA' ? ${JSON.stringify(potaFixture())} : [] }
 export async function getActivation(): Promise<any> { return MS('activating') ? ${JSON.stringify(ACTIVATION)} : { program: null, reference: null, qsoCount: 0 } }
 export async function askLog(q: any): Promise<any> { if (MS('activating') && q?.kind === 'page' && q.query?.filter?.myRef) return { rows: ${JSON.stringify(ACTIVATION_LOG)}, total: 27 }
@@ -681,6 +703,30 @@ const PAGES = {
       await p.close()
     },
   },
+  'memories-bank': {
+    about: 'Memories filled from four starter packs: the Starter packs dialog, the bank in List view, and ＋ New in Grid view',
+    files: ['memories-packs', 'memories-list', 'memories-new'],
+    async run({ open, crop }) {
+      const p = await open('memories', { 'manual-shots.station': '1' })
+      await drawn(p); await sleep(4000)
+      // The bank starts empty; four packs go in through the dialog's own buttons, so their groups and counts are the app's.
+      await click(p, 'Packs'); await sleep(1500)
+      for (const name of ['VHF/UHF Calling & Simplex', 'HF FT8 & FT4', 'Emergency & EmComm', 'HF Traffic & Ragchew Nets']) {
+        await p.evaluate(`[...document.querySelectorAll('.mv-pack')].find((e) => e.querySelector('.mv-pack-name')?.textContent.trim() === ${JSON.stringify(name)})?.querySelector('button')?.click(); 1`)
+        await sleep(600)
+      }
+      await sleep(7000) // the toasts gone
+      await crop(p, 'memories-packs', pad(await boxOf(p, '.mv-packs'), 0))
+      await escape(p)
+      const section = () => p.evaluate(`(() => { const r = document.querySelector('.memories-view').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height } })()`)
+      const s = await section()
+      await crop(p, 'memories-list', s && { ...s, height: Math.min(s.height, 600) })
+      await click(p, 'Grid'); await sleep(1000)
+      await click(p, '+ New') || await click(p, '＋ New'); await sleep(1500)
+      await crop(p, 'memories-new', await section())
+      await p.close()
+    },
+  },
   needed: {
     about: 'the Needed board in its own window, its filter row open',
     files: ['needed-detached'],
@@ -750,13 +796,19 @@ const PAGES = {
     },
   },
   program: {
-    about: 'Repeaters: the search card near the station, and the results bar',
-    files: ['program-search'],
+    about: 'Repeaters: the search card near the station and the results bar; then a search\'s results, and the channel list with one machine added',
+    files: ['program-search', 'program-repeaters', 'program-channel-list'],
     async run({ open, crop }) {
       const p = await open('program', { 'manual-shots.station': '1', 'nexus.program.recents.v1': JSON.stringify([{ kind: 'grid', label: STATION.grid, ...HOME }]) })
       await drawn(p); await sleep(4000)
       await crop(p, 'program-search', await p.evaluate(`(() => { const q = document.querySelector('.rp-query'); const h = document.querySelector('.rp-found > header') ?? document.querySelector('.rp-found'); if (!q || !h) return null
         const a = q.getBoundingClientRect(), b = h.getBoundingClientRect(); return { x: a.left - 6, y: a.top - 6, width: a.width + 12, height: b.bottom - a.top + 12 } })()`))
+      // A search: the results card with its map and list. Then the nearest machine added, and the channel list down to its row.
+      await clickAt(p, '.rp-fetch'); await sleep(3000)
+      await crop(p, 'program-repeaters', pad(await boxOf(p, '.rp-found'), 4))
+      await clickAt(p, '.rp-row .rp-add'); await sleep(1500)
+      await crop(p, 'program-channel-list', await p.evaluate(`(() => { const b = document.querySelector('.rp-builder'); const r = [...(b?.querySelectorAll('.rp-chan-rows > *') ?? [])].at(-1); if (!r) return null
+        const a = b.getBoundingClientRect(), c = r.getBoundingClientRect(); return { x: a.left, y: a.top, width: a.width, height: c.bottom - a.top + 10 } })()`))
       await p.close()
     },
   },
