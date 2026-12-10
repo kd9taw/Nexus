@@ -71,6 +71,8 @@ import { APRS_BOARD, APRS_BOARD_MAP_RIGHT, digitalBoardShown, digitalTabLabel, r
 import { DigitalStrip } from './DigitalStrip'
 import { DigitalBoardTools, DigitalLine, useDigitalBoardInUse } from './digitalScreen'
 import { AprsDock } from './AprsDock'
+import { Dialog } from './ui/Dialog'
+import { useFocusReturn } from '../focusReturn'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
 
 /** The mode's own name — four letters, the same in every language. */
@@ -777,7 +779,7 @@ export function AprsCockpit({
   const [nativeSettings, setSettingsState] = useState<Settings | null>(null)
   const [inetOpen, setInetOpen] = useState(false)
   const [savingInet, setSavingInet] = useState(false)
-  const inetPanelRef = useRef<HTMLDivElement | null>(null)
+  const returnInetFocus = useFocusReturn(inetOpen)
   const [nativeHealth, setHealth] = useState<AprsHealth | null>(null)
   const [nativeIsStatus, setIsStatus] = useState<AprsIsStatus | null>(null)
   // Show stations the internet reported. On by default when the feed is running (there is no
@@ -1020,28 +1022,6 @@ export function AprsCockpit({
       .catch((e) => setStatus(String(e)))
       .finally(() => setSavingInet(false))
   }
-
-  // Escape closes the internet panel and a click outside dismisses it — the app's dialog idiom.
-  useEffect(() => {
-    if (!inetOpen) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        setInetOpen(false)
-      }
-    }
-    const onDown = (e: MouseEvent) => {
-      if (!inetPanelRef.current?.contains(e.target as Node)) setInetOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    // Deferred a tick so the click that OPENED the panel does not immediately close it.
-    const id = window.setTimeout(() => document.addEventListener('mousedown', onDown), 0)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      document.removeEventListener('mousedown', onDown)
-      window.clearTimeout(id)
-    }
-  }, [inetOpen])
 
 
   // The selected station's record. One selection, three views of it: the list row, the map marker,
@@ -1412,89 +1392,94 @@ export function AprsCockpit({
             that advice have to be reachable from where the advice is given — one click, not a trip
             to Settings. Grouped in a panel rather than inline because this cockpit already carries
             a frequency picker, Re-tune, TX, Monitor, a decode chip and this one; three more inline
-            controls would be clutter. */}
-        <div className="aprs-inet-wrap" ref={inetPanelRef}>
-          <button
-            type="button"
-            className={`aprs-inet aprs-inet-${inetState}${inetOpen ? ' open' : ''}`}
-            aria-expanded={inetOpen}
-            aria-haspopup="dialog"
-            onClick={() => setInetOpen(!inetOpen)}
-            title={t('aprs.inet.chip.title', { detail: inetDetail })}
-          >
-            {inetLabel}
-          </button>
-          {inetOpen && (
-            <div
-              className="aprs-inet-panel"
-              role="dialog"
-              aria-label={t('aprs.inet.panel.aria')}
+            controls would be clutter. The panel is the app's dialog (ui/Dialog), portaled out of the
+            page: the chip stands in the radio line, whose row clips what runs past it, so a panel
+            drawn under the chip inside the row was cut away to nothing. Esc halts (useEscStop, on the
+            window, first) and closes it; a press outside closes it. */}
+        <button
+          type="button"
+          className={`aprs-inet aprs-inet-${inetState}${inetOpen ? ' open' : ''}`}
+          aria-expanded={inetOpen}
+          aria-haspopup="dialog"
+          onClick={() => setInetOpen(!inetOpen)}
+          title={t('aprs.inet.chip.title', { detail: inetDetail })}
+        >
+          {inetLabel}
+        </button>
+        <Dialog
+          open={inetOpen}
+          onOpenChange={setInetOpen}
+          title={t('aprs.inet.panel.aria')}
+          className="aprs-inet-panel"
+          onCloseAutoFocus={returnInetFocus}
+        >
+          <p className="aprs-inet-detail">{inetDetail}</p>
+
+          <label className="aprs-inet-row">
+            <span>{t('aprs.inet.enabled.label')}</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={!!settings?.aprsIsEnabled}
+              className={`toggle${settings?.aprsIsEnabled ? ' on' : ''}`}
+              disabled={!settings || savingInet}
+              onClick={() => writeSettings({ aprsIsEnabled: !settings?.aprsIsEnabled })}
             >
-              <p className="aprs-inet-detail">{inetDetail}</p>
+              <span className="toggle-knob" />
+            </button>
+          </label>
 
-              <label className="aprs-inet-row">
-                <span>{t('aprs.inet.enabled.label')}</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={!!settings?.aprsIsEnabled}
-                  className={`toggle${settings?.aprsIsEnabled ? ' on' : ''}`}
-                  disabled={!settings || savingInet}
-                  onClick={() => writeSettings({ aprsIsEnabled: !settings?.aprsIsEnabled })}
-                >
-                  <span className="toggle-knob" />
-                </button>
-              </label>
+          <label className="aprs-inet-row">
+            <span>{t('aprs.inet.radius.label')}</span>
+            <input
+              type="number"
+              min={0}
+              max={5000}
+              className="settings-input"
+              value={settings?.aprsIsRadiusKm ?? 150}
+              disabled={!settings || savingInet}
+              onChange={(e) => writeSettings({ aprsIsRadiusKm: Number(e.target.value) })}
+            />
+          </label>
 
-              <label className="aprs-inet-row">
-                <span>{t('aprs.inet.radius.label')}</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={5000}
-                  className="settings-input"
-                  value={settings?.aprsIsRadiusKm ?? 150}
-                  disabled={!settings || savingInet}
-                  onChange={(e) => writeSettings({ aprsIsRadiusKm: Number(e.target.value) })}
-                />
-              </label>
+          <label className="aprs-inet-row aprs-inet-row-wide">
+            <span>{t('aprs.inet.watch.label')}</span>
+            <input
+              type="text"
+              className="settings-input"
+              spellCheck={false}
+              defaultValue={(settings?.aprsIsWatchCalls ?? []).join(', ')}
+              disabled={!settings || savingInet}
+              // On blur, not per keystroke: each write reconnects the feed, so committing
+              // mid-callsign would drop the session on every character typed.
+              onBlur={(e) =>
+                writeSettings({
+                  aprsIsWatchCalls: e.target.value
+                    .split(',')
+                    .map((c) => c.trim().toUpperCase())
+                    .filter(Boolean),
+                })
+              }
+            />
+          </label>
 
-              <label className="aprs-inet-row aprs-inet-row-wide">
-                <span>{t('aprs.inet.watch.label')}</span>
-                <input
-                  type="text"
-                  className="settings-input"
-                  spellCheck={false}
-                  defaultValue={(settings?.aprsIsWatchCalls ?? []).join(', ')}
-                  disabled={!settings || savingInet}
-                  // On blur, not per keystroke: each write reconnects the feed, so committing
-                  // mid-callsign would drop the session on every character typed.
-                  onBlur={(e) =>
-                    writeSettings({
-                      aprsIsWatchCalls: e.target.value
-                        .split(',')
-                        .map((c) => c.trim().toUpperCase())
-                        .filter(Boolean),
-                    })
-                  }
-                />
-              </label>
-
-              <p className="aprs-inet-note">
-                {t('aprs.inet.note')}{' '}
-                {onOpenSettings && (
-                  <button
-                    type="button"
-                    className="settings-linkbtn"
-                    onClick={() => onOpenSettings('aprs')}
-                  >
-                    {t('aprs.inet.note.open')}
-                  </button>
-                )}
-              </p>
-            </div>
-          )}
-        </div>
+          <p className="aprs-inet-note">
+            {t('aprs.inet.note')}{' '}
+            {onOpenSettings && (
+              <button
+                type="button"
+                className="settings-linkbtn"
+                // Closed first: the dialog is portaled out of this screen, so it would stay over Settings.
+                onClick={() => {
+                  setInetOpen(false)
+                  onOpenSettings('aprs')
+                }}
+              >
+                {t('aprs.inet.note.open')}
+              </button>
+            )}
+          </p>
+        </Dialog>
     </>
   )
   const showInetEl = (
