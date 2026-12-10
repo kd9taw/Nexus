@@ -171,13 +171,15 @@ describe('what deliberately stays OUT of the cockpit', () => {
   })
 })
 
+// The panel is the app's dialog (ui/Dialog): Esc and a press outside are the dialog's own, so each is
+// pressed where a browser sends it — Esc at the focus inside the panel, the press as a pointerdown.
 describe('dismissal', () => {
   it('Escape closes the panel', async () => {
     await mount()
     openPanel()
     expect(screen.queryByRole('dialog')).toBeTruthy()
     await act(async () => {
-      fireEvent.keyDown(window, { key: 'Escape' })
+      fireEvent.keyDown(panel(), { key: 'Escape' })
     })
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -186,11 +188,11 @@ describe('dismissal', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     await mount()
     openPanel()
-    // The deferred listener means the click that opened it cannot immediately close it.
+    // The click that opened it does not close it.
     expect(screen.queryByRole('dialog')).toBeTruthy()
     await act(async () => {
       vi.advanceTimersByTime(1)
-      fireEvent.mouseDown(document.body)
+      fireEvent.pointerDown(document.body)
     })
     expect(screen.queryByRole('dialog')).toBeNull()
     vi.useRealTimers()
@@ -201,7 +203,8 @@ describe('dismissal', () => {
     const chip = screen.getByRole('button', { name: /internet/i })
     expect(chip.getAttribute('aria-expanded')).toBe('false')
     openPanel()
-    expect(screen.getByRole('button', { name: /internet/i }).getAttribute('aria-expanded')).toBe(
+    // The open dialog is modal, so the page behind it (the chip with it) is hidden from the tree meanwhile.
+    expect(screen.getByRole('button', { name: /internet/i, hidden: true }).getAttribute('aria-expanded')).toBe(
       'true',
     )
   })

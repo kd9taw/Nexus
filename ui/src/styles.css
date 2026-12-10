@@ -33170,10 +33170,6 @@ button.sat-chip:disabled {
 
 /* The chip is a button now — it opens the feed controls. Reset the button chrome so it still reads
    as a status chip rather than growing a border and a background. */
-.aprs-inet-wrap {
-  position: relative;
-  display: inline-flex;
-}
 button.aprs-inet {
   border: 1px solid transparent;
   background: none;
@@ -33188,19 +33184,14 @@ button.aprs-inet.open {
   border-color: var(--border);
   background: var(--bg-elev);
 }
-/* Anchored under the chip, NOT modal: this is a small cluster of controls, not a task that should
-   take the screen. Escape and click-outside dismiss it. */
-.aprs-inet-panel {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 40;
-  width: 17rem;
-  padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: var(--shadow);
+/* The app's dialog (ui/Dialog), portaled out of the radio line, whose row clips what runs past it: a panel drawn
+   under the chip inside the row was cut away. Escape and a press outside close it. The box is the dialog's own, at a
+   small width: the panel's own 17rem, zoomed as its rows are (the box is outside the app's zoom; its raw units are the
+   dialog's sanctioned exception). The rows stand in its zoom wrapper. */
+.ui-dialog.aprs-inet-panel {
+  width: min(calc(17rem * var(--ui-zoom, 1) + 2 * var(--space-5)), calc(100vw - 2 * var(--space-4)));
+}
+.aprs-inet-panel > div {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
