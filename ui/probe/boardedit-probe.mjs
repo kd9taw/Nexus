@@ -726,8 +726,10 @@ for (const [name, route, frame] of VIEWS) for (const size of RUN_SIZES) {
             await p.evaluate('window.__be.plant()')
             const missed = room.filter(([k]) => !heldOut.has(k)).map(([k]) => k)
             if (!room.length) console.log(`${at}: CONTROL FAILED: no pane has room between its floor and its content height, so no squeeze could be planted above the floors`)
-            else if (shipped.length) console.log(`${at}: CONTROL FAILED: the squeeze planted above the floors spilt panes held as shipped: ${shipped.join(', ')}`)
             else if (missed.length) console.log(`${at}: CONTROL FAILED: panes held at their content height did not spill from the squeeze planted above their floors: ${missed.join(', ')}`)
+            // The control held, so panes as shipped spilling from the same squeeze is the check catching the product: a
+            // pane that will not shrink into a box above its own floor.
+            else if (shipped.length) { spillCaught++; red(`${at}: panes as shipped spilt from a squeeze planted above their floors, where they must shrink into the box (a pane that will not shrink): ${shipped.join(', ')}`) }
             else { spillCaught++; console.log(`${at}: spill control: ${room.length} boxes held between floor and content (${room.map(([k, h]) => `${k} ${h} px`).join(', ')}): as shipped none spilt, held at content height all ${room.length} did${squeezed ? '; VFO B squeezed a panel too' : ''}`) }
             await unplant()
             await sleep(150)
