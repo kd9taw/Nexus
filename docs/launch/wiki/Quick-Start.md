@@ -130,8 +130,9 @@ usual causes.
 *Step 4 with no radio plugged in, in Nexus 1.26.0-beta.7. The Setup health strip stands under
 Test CAT, below this picture.*
 
-*A station that is actually working, in Nexus 1.10.3. The dB figure is this
-station's own; anything from about 15 to 70 decodes, and 0 means no audio is
+*A station that is actually working, in Nexus 1.26.1. **TX on** carries a ring
+rather than a filled light: transmit is switched on, and not yet proven until
+**Prove TX** has keyed. The dB figure is this station's own; anything from about 15 to 70 decodes, and 0 means no audio is
 arriving at all.*
 
 *The same strip with nothing connected. **Rig not answering** is CAT — wrong
