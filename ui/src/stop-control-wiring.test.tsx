@@ -128,7 +128,11 @@ function firedSince(mark: number): string[] {
   return bridgeCalls
     .slice(mark)
     .filter((c) => TX_VERBS.has(c.cmd))
-    .map((c) => (c.args && Object.keys(c.args).length > 0 ? `${c.cmd} ${JSON.stringify(c.args)}` : c.cmd))
+    .map(({ cmd, args = {} }) => {
+      // The PTT call's number (`api.setPtt`) says which call it was, not what it asked for.
+      const said = cmd === 'set_ptt' ? { ...args, page: undefined, nth: undefined } : args
+      return Object.keys(args).length > 0 ? `${cmd} ${JSON.stringify(said)}` : cmd
+    })
 }
 const mark = (): number => bridgeCalls.length
 
