@@ -1599,6 +1599,26 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       if (spaceHeld && keyedRef.current) key(false)
       spaceHeld = false
     }
+    // ⚠️ SO IS THE PAGE OPENING WHAT THE SYSTEM DRAWS: a dropdown's list, a right-click menu, a drag, a file
+    // dialog. It takes the keys with no blur, so a key-up inside it is never heard, and until it closes nothing
+    // here can tell whether Space is still down. So it ends the over as it opens, not as Space comes up.
+    const taken = (e: Event) => {
+      const at = e.target instanceof Element ? e.target : null
+      if (e instanceof KeyboardEvent) {
+        const opens = e.key === 'Enter' || e.key === 'F4' || (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp'))
+        if (!opens || !at?.matches('select')) return
+      } else if (e.type === 'mousedown') {
+        if ((e as MouseEvent).button !== 0 || !at?.closest('select:enabled')) return
+      } else if (e.type === 'click' && !at?.matches('input[type="file"]')) return
+      // A press over the Remote stream opens none of them in this window.
+      if (!spaceHeld || isStreamInput()) return
+      // Asked once every handler has had it: one that cancels it opened nothing, or a menu of Nexus's own.
+      setTimeout(() => {
+        if (!e.defaultPrevented) blurred()
+      })
+    }
+    const takes = ['mousedown', 'keydown', 'contextmenu', 'dragstart', 'click']
+    for (const type of takes) window.addEventListener(type, taken, true)
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
     window.addEventListener('blur', blurred)
@@ -1606,6 +1626,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', blurred)
+      for (const type of takes) window.removeEventListener(type, taken, true)
       stopHolding()
       void setPtt(false) // safety: never leave the rig keyed on unmount
       releaseMic()
