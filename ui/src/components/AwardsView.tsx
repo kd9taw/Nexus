@@ -1007,8 +1007,8 @@ export function AwardsView({
             tags these ITSELF: a contact logged on the held bird's downlink gets
             PROP_MODE=SAT + the LoTW designator stamped as a pair
             (Engine::log_qso), so this card moves on Nexus-logged pass QSOs, not
-            only imports. Residual: birds with no derivable designator (ISS)
-            stay untagged. */}
+            only imports. Residual: birds LoTW does not list stay
+            untagged. */}
         <div className={`aw-card${aw.vucc.satConfirmed >= VUCC_GRIDS ? ' aw-card-elite' : ''}`}>
           <span className="aw-k">
             <Satellite size={13} aria-hidden="true" /> {AWARD_NAMES.satVucc}

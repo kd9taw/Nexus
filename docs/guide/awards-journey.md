@@ -31,9 +31,10 @@ required to *see* where you stand:
   credits a bird QSO toward Satellite VUCC only, so the two cards never share
   a grid. Nexus tags pass contacts itself — log one while the transponder is
   held and your dial is in the bird's downlink and it gets `PROP_MODE=SAT`
-  plus the LoTW designator, which is what moves this card. The ISS is the one
-  exception ([Satellites](satellites.md) explains why), and an imported
-  contact moves it only if the file already carried both fields,
+  plus the LoTW designator, which is what moves this card, the ISS included (as
+  `ARISS`; see [Satellites](satellites.md)). A bird LoTW does not list is left
+  untagged, and an imported contact moves it only if the file already carried
+  both fields,
 - **FFMA** (the ARRL Fred Fish Memorial Award): the 488 grid squares of the 48
   contiguous states, confirmed on 6 m. The card counts them, and the chase lists
   name the squares still needed — worked but not confirmed first, then the ones
