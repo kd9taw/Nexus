@@ -34452,12 +34452,17 @@ fn set_cw_keyer(
 /// Play a voice-keyer message: read the slot's WAV and queue it for the radio loop to
 /// transmit (PTT + audio). Errors if the slot has no recording, or with the engine's reason
 /// when it refuses the send (TX off, outside the privileges), which the keyer's toast shows.
-/// `afar`: as [`set_tx_enabled`]'s, asked as the message is queued.
+/// `afar`: as [`set_tx_enabled`]'s, asked as the message is queued. `page` and `nth` number the
+/// page's transmit calls: a play made before a Stop, Stop TX or TX Off the engine has already heard
+/// is refused, `STOPPED_SINCE` (`Engine::stopped_since`). The recording is read before the lock is
+/// taken, so that Stop is often heard first.
 #[tauri::command(async)]
 fn play_voice_message(
     state: State<'_, SharedEngine>,
     slot: u8,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let file = {
         let eng = engine_lock(&state);
@@ -34478,22 +34483,36 @@ fn play_voice_message(
             .map_err(|e| format!("Could not read voice message: {e}"))?;
         let mut eng = engine_lock(&state);
         command_dispatch::still_bound(&eng, afar.as_ref())?;
+        if eng.stopped_since(page.as_deref(), nth, &VOICE_STOPS) {
+            return Err(command_dispatch::STOPPED_SINCE.to_string());
+        }
         eng.send_voice(samples)?;
         command_dispatch::started_from_afar(&mut eng, afar.as_ref());
         Ok(eng.snapshot())
     }
     #[cfg(not(feature = "radio"))]
     {
-        let _ = (file, afar);
+        let _ = (file, afar, page, nth);
         Err("Voice keyer needs the radio build".to_string())
     }
 }
 
-/// Stop voice playback in progress (Esc) — flush queued audio + unkey.
+/// What stops a voice message, and so wins over a play made before it: the keyer's Stop, Stop TX
+/// and TX Off.
+#[cfg(feature = "radio")]
+const VOICE_STOPS: [PageStop; 3] = [PageStop::Halt, PageStop::Voice, PageStop::TxOff];
+
+/// Stop voice playback in progress (Esc) — flush queued audio + unkey. `page` and `nth` as
+/// [`halt_tx`]'s.
 #[tauri::command(async)]
-fn stop_voice(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
+fn stop_voice(
+    state: State<'_, SharedEngine>,
+    page: Option<String>,
+    nth: Option<u64>,
+) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     eng.stop_voice();
+    eng.note_stop_from_page(PageStop::Voice, page, nth);
     Ok(eng.snapshot())
 }
 
@@ -70953,7 +70972,10 @@ mod tests {
         tauri::App<tauri::test::MockRuntime>,
         impl Fn(&str, serde_json::Value) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>>,
     ) {
-        use crate::{halt_tx, send_cw, send_cw_armed, set_ptt, set_tx_enabled, stop_cw};
+        use crate::{
+            halt_tx, play_voice_message, send_cw, send_cw_armed, set_ptt, set_tx_enabled, stop_cw,
+            stop_voice,
+        };
         let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN52", 0);
         e.set_license_class("extra");
         e.set_operating_mode(mode, false);
@@ -70963,11 +70985,13 @@ mod tests {
             .manage(engine.clone())
             .invoke_handler(tauri::generate_handler![
                 halt_tx,
+                play_voice_message,
                 send_cw,
                 send_cw_armed,
                 set_ptt,
                 set_tx_enabled,
-                stop_cw
+                stop_cw,
+                stop_voice
             ])
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .expect("a mock app");
@@ -70987,6 +71011,70 @@ mod tests {
             answered
         };
         (engine, app, send)
+    }
+
+    /// ⛔ A STOP WINS OVER THE VOICE MESSAGE PLAYED BEFORE IT, whichever of the two the engine
+    /// hears first: the keyer's ■ Stop, Stop TX and TX Off each. `play_voice_message` reads its
+    /// recording before it takes the engine's lock, so a Stop pressed after Play could be heard
+    /// first and the message then played whole. A play stopped that way says so. CONTROLS: the
+    /// play after each plays, and calls without numbers run as they always did.
+    #[test]
+    fn a_voice_message_the_engine_hears_after_its_stop_plays_nothing() {
+        use serde_json::json;
+        let (engine, _app, send) = a_station_on("phone", 14.250, "USB");
+        let dir = std::env::temp_dir().join(format!("nexus-voice-order-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("f1.wav");
+        let voice = crate::lan_client::audio_road::voice_message(&[0.1; 1_200]).unwrap();
+        std::fs::write(&wav, voice).unwrap();
+        {
+            let mut e = engine_lock(&engine);
+            let mut settings = e.settings().clone();
+            settings.voice_messages = vec![tempo_app::settings::VoiceMessage {
+                slot: 1,
+                label: "CQ".into(),
+                file: wav.display().to_string(),
+            }];
+            e.apply_settings(settings);
+        }
+        let ask = |cmd: &str, args: serde_json::Value| {
+            send(cmd, args)
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+        };
+        // Whether a message would play now. Takes what was queued.
+        let plays = || engine_lock(&engine).poll_voice().is_some();
+        let on = |nth: u64| json!({"enabled": true, "page": "a", "nth": nth});
+        let play = |nth: u64| json!({"slot": 1, "page": "a", "nth": nth});
+        let stopped = Err(crate::command_dispatch::STOPPED_SINCE.to_string());
+        assert!(ask("set_tx_enabled", on(1)).is_ok());
+        assert!(ask("play_voice_message", play(2)).is_ok());
+        assert!(plays(), "premise: a play plays");
+        for (stop, args) in [
+            ("stop_voice", json!({"page": "a", "nth": 5})),
+            ("halt_tx", json!({"page": "a", "nth": 9})),
+            (
+                "set_tx_enabled",
+                json!({"enabled": false, "page": "a", "nth": 13}),
+            ),
+        ] {
+            let nth = args["nth"].as_u64().unwrap();
+            assert!(ask("set_tx_enabled", on(nth - 2)).is_ok());
+            assert!(ask(stop, args).is_ok(), "{stop} is never refused");
+            assert!(ask("set_tx_enabled", on(nth + 1)).is_ok(), "TX on again");
+            assert_eq!(ask("play_voice_message", play(nth - 1)), stopped, "{stop}");
+            assert!(!plays(), "a play made before {stop} played after it");
+        }
+        assert!(ask("play_voice_message", play(15)).is_ok());
+        assert!(plays(), "CONTROL: the play after the stops plays");
+        // Without numbers, as before.
+        assert!(ask("stop_voice", json!({})).is_ok());
+        assert!(ask("play_voice_message", json!({"slot": 1})).is_ok());
+        assert!(
+            plays(),
+            "CONTROL: a play without numbers runs as it always did"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// ⛔ A STOP WINS OVER THE CW SEND BEFORE IT, whichever of the two the engine hears first:

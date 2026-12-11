@@ -570,13 +570,15 @@ pub(crate) fn way(cmd: &str, args: &Value) -> Way {
 
 /// The commands the page numbers for the engine of its own station (`Engine::set_ptt_from_page`,
 /// `Engine::stopped_since`).
-const NUMBERED: [&str; 6] = [
+const NUMBERED: [&str; 8] = [
     "halt_tx",
+    "play_voice_message",
     "send_cw",
     "send_cw_armed",
     "set_ptt",
     "set_tx_enabled",
     "stop_cw",
+    "stop_voice",
 ];
 
 /// `args` without the page's numbers, when `cmd` is one the page numbers. This road orders a start
