@@ -1433,13 +1433,21 @@ impl CivBackend {
             // SWR ratio, ALC 0..1, Po in watts, COMP in dB. Meaningful only while keyed.
             "SWR" => self.tx_meter(commands::METER_SWR, commands::swr_from_raw, 2),
             "ALC" => self.tx_meter(commands::METER_ALC, commands::alc_frac_from_raw, 3),
-            // Answer BOTH tokens with true watts: Hamlib's plain RFPOWER_METER is a normalized
-            // 0..1 fraction while _WATTS is watts, and Nexus polls _WATTS so the reading is watts
-            // on any rig. The native daemon has only the one calibrated Po meter, so it serves
-            // watts for either name (a Hamlib rig lacking _WATTS returns None → the row hides).
-            // The meter is a percentage of THIS radio's output on THIS band; with no figure for
-            // either, nothing is asked and nothing answered ([`commands::po_full_scale_watts`]).
-            "RFPOWER_METER" | "RFPOWER_METER_WATTS" => {
+            // Forward power, as Hamlib words its two levels: `RFPOWER_METER` is a share of full
+            // output (0..1), `_WATTS` is watts, and Nexus polls `_WATTS`. The meter is a
+            // percentage of THIS radio's output on THIS band; with no figure for either, the
+            // watts are not asked and not answered ([`commands::po_full_scale_watts`]).
+            // ⚠️ Never watts under the plain name: a client multiplies that one by the rated
+            // power, and 9.1 W read as 910 W (#646).
+            "RFPOWER_METER" => {
+                self.model?;
+                self.tx_meter(
+                    commands::METER_PO,
+                    |raw| commands::po_watts_from_raw(raw, 1.0),
+                    3,
+                )
+            }
+            "RFPOWER_METER_WATTS" => {
                 let full = commands::po_full_scale_watts(self.model?, self.po_tx_hz())?;
                 self.tx_meter(
                     commands::METER_PO,
@@ -2129,6 +2137,22 @@ impl RigBackend for CivBackend {
 
     fn level(&self, name: &str) -> Option<String> {
         self.level_on(ReceiverId::Main, name)
+    }
+
+    /// Forward power this radio has but could not give just now (a reply lost on the link, no
+    /// band to scale by during a satellite split) is the radio not answering (`RPRT -5`), never a
+    /// meter it lacks (`RPRT -11`): that answer moves the radio loop off the watts for the rest
+    /// of the link (#646). A radio this build cannot name has no scale, so there it IS lacking.
+    fn try_level(&self, name: &str) -> Option<Result<String, SetFault>> {
+        match self.level(name) {
+            Some(value) => Some(Ok(value)),
+            None if self.model.is_some()
+                && matches!(name, "RFPOWER_METER" | "RFPOWER_METER_WATTS") =>
+            {
+                Some(Err(SetFault::NoAnswer))
+            }
+            None => None,
+        }
     }
 
     fn set_level(&self, name: &str, value: &str) -> Option<bool> {
@@ -8340,8 +8364,42 @@ mod tests {
         assert_eq!(roundtrip(&mut c, &mut rd, "I 145965000\n"), "RPRT 0\n");
         assert_eq!(
             roundtrip(&mut c, &mut rd, "l RFPOWER_METER_WATTS\n"),
-            "RPRT -11\n"
+            "RPRT -5\n",
+            "not now, rather than no such meter: it answers again after the split"
         );
+    }
+
+    /// #646: what one missed Po reading used to cost. The daemon answered it `RPRT -11`, "no such
+    /// meter", so the radio loop went over to `RFPOWER_METER` as a share of the rated watts for
+    /// the rest of the link, and the daemon answered THAT in watts: 9.1 W read as 910 W. A miss is
+    /// the radio not answering, and `RFPOWER_METER` is a share, as it is in Hamlib.
+    #[test]
+    fn a_missed_po_reading_is_not_a_missing_meter_and_the_share_is_a_share() {
+        let (e, b, regs) = backend_on(0x94, Some(IcomModel::Ic7300));
+        assert!(b.set_freq(14_074_000));
+        assert_eq!(b.freq_hz(), 14_074_000);
+        regs.lock().unwrap().po_raw = 143;
+        assert_eq!(
+            b.try_level("RFPOWER_METER_WATTS"),
+            Some(Ok("50.0".to_string()))
+        );
+        assert_eq!(b.try_level("RFPOWER_METER"), Some(Ok("0.500".to_string())));
+        // A QRP radio's share is of its own full output too, not of 100 W.
+        let (_e2, qrp, qrp_regs) = backend_on(0xA4, Some(IcomModel::Ic705));
+        qrp_regs.lock().unwrap().po_raw = 143;
+        assert_eq!(qrp.level("RFPOWER_METER").as_deref(), Some("0.500"));
+
+        // The link goes quiet: neither name is "no such meter".
+        drop(e);
+        for name in ["RFPOWER_METER_WATTS", "RFPOWER_METER"] {
+            assert_eq!(b.try_level(name), Some(Err(SetFault::NoAnswer)), "{name}");
+        }
+        // A radio this build cannot name has no such meter, as before; nor is any other level's
+        // miss reworded.
+        let (_e3, unknown, _) = backend_on(0x94, None);
+        assert_eq!(unknown.try_level("RFPOWER_METER_WATTS"), None);
+        assert_eq!(unknown.try_level("RFPOWER_METER"), None);
+        assert_eq!(b.try_level("SWR"), None);
     }
 
     /// #633: the compressor level this link serves reads as the same step as Hamlib's Icom
