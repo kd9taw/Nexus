@@ -4057,11 +4057,11 @@ export async function setAgc(speed: 'auto' | 'fast' | 'mid' | 'slow' | 'off'): P
 // --- phone voice keyer ---
 /** Play the recorded WAV bound to a voice-keyer slot (PTT + audio via the radio loop). */
 export async function playVoiceMessage(slot: number): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('play_voice_message', { slot })
+  return invoke<AppSnapshot>('play_voice_message', { slot, ...numbered() })
 }
 /** Abort voice playback in progress (Esc). */
 export async function stopVoice(): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('stop_voice')
+  return invoke<AppSnapshot>('stop_voice', numbered())
 }
 /** Begin recording a voice message from the input device. */
 export async function startVoiceRecording(): Promise<AppSnapshot> {

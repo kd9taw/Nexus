@@ -58,3 +58,14 @@ it('numbers CW, its stops, Stop TX and TX On/Off in the same count as the PTT', 
     { on: true, page, nth: 6 },
   ])
 })
+
+it("numbers the voice keyer's Play and Stop in the same count", async () => {
+  const { api } = await load()
+  void api.playVoiceMessage(1)
+  await api.stopVoice()
+  const page = calls[0]!.page
+  expect(calls).toEqual([
+    { slot: 1, page, nth: 1 },
+    { page, nth: 2 },
+  ])
+})
