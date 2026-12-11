@@ -147,13 +147,19 @@ fn slow_passes_read_as_running_late_and_the_guard_is_unchanged() {
         &mut e,
         1,
         DecodePass::Boundary,
-        Some(Duration::from_millis(3_000)),
+        Some(Duration::from_millis(6_500)),
+    );
+    run(
+        &mut e,
+        1,
+        DecodePass::Boundary,
+        Some(Duration::from_millis(6_500)),
     );
     // The guard stepped down exactly as it does without the readout.
     assert_eq!(e.jtdx_preset_running(), JtdxPreset::Keen);
     let r = e.snapshot().decode_load.expect("shown");
     assert_eq!(r.headroom, Some(DecodeHeadroom::RunningLate));
-    assert_eq!((r.late_count, r.last_ms, r.median_ms), (1, 3_000, 3_000));
+    assert_eq!((r.late_count, r.last_ms, r.median_ms), (2, 6_500, 6_500));
     assert_eq!(
         r.preset,
         Some(JtdxPreset::Ludicrous),
@@ -169,7 +175,11 @@ fn slow_passes_read_as_running_late_and_the_guard_is_unchanged() {
     let r = e.snapshot().decode_load.expect("shown");
     assert_eq!(r.preset, Some(JtdxPreset::Keen));
     assert!(r.stepped_down);
-    assert_eq!(r.median_ms, 1_200, "the median of 1,000, 3,000 and 1,200");
+    assert_eq!(
+        (r.last_ms, r.median_ms),
+        (1_200, 6_500),
+        "the median of 1,000, 1,200 and two of 6,500"
+    );
 }
 
 #[test]

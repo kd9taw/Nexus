@@ -5486,8 +5486,9 @@ export interface JtdxKnobs {
   swl: boolean
 }
 
-/** The CPU guard stepped the JTDX-style decoder's preset down: a full pass took longer than a
- *  reply can wait. `to` is null when `from` was Easy, the floor. */
+/** The JTDX-style decoder's full pass took longer than `budgetMs`: the preset steps down to `to`, or
+ *  `to` is null and it stays on `from` (the pass was only late for a reply, or `from` was Easy, the
+ *  floor). */
 export interface Ft8StepDown {
   seq: number
   chosen: JtdxPreset

@@ -3,12 +3,15 @@
 //! no globals.
 //!
 //! **Wired so far** (the engine's `adaptive` field): only under the preset the operator chose,
-//! Easy, Keen or Ludicrous, as its ceiling ([`Limits::chosen_ceiling`]), in place of the CPU
-//! guard's step down for the rest of the session. It starts on that preset, takes the decoder
-//! down one preset for a pass past the budget, and back up once passes are on time again. Its
-//! only inputs there are each pass's time, rung and threads: the screen, the free cores, the
-//! window drag and the deferred-path rule are not wired, and Custom keeps the guard. The
-//! operator switch that lets it climb past the chosen preset, off by default, is a later step.
+//! Easy, Keen or Ludicrous, in place of the CPU guard's step down for the rest of the session;
+//! Custom keeps the guard. The passes run on [`KeptPreset`], not on the ladder below: the chosen
+//! preset is kept, and left only for passes that run far past a reply's moment (#583). The ladder
+//! decides one thing there: how deep a pass the key waits behind may run. It starts on the chosen
+//! preset as its ceiling ([`Limits::chosen_ceiling`]), comes down one preset for a pass past the
+//! budget, and goes back up once passes are on time again. Its only inputs are each pass's time
+//! and threads: the screen, the free cores, the window drag and [`plan`]'s own deferred-path rule
+//! are not wired. The operator switch that lets it climb past the chosen preset, off by default,
+//! is a later step.
 //!
 //! # What it decides
 //!
@@ -713,6 +716,128 @@ impl AdaptiveState {
 
     fn last(&self, n: usize) -> impl Iterator<Item = &Past> {
         self.recent.iter().rev().take(n)
+    }
+}
+
+/// How many of a preset's last passes are looked at, and how many of them late step it down.
+const KEPT_WINDOW: usize = 4;
+const KEPT_LATE: usize = 2;
+
+/// The passes on time after which the chosen preset is tried again: the first time, and at most.
+const KEPT_RETRY: u32 = 40;
+const KEPT_RETRY_MAX: u32 = 160;
+
+/// What a pass changed in a [`KeptPreset`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeptChange {
+    /// Down one preset: late passes, or a dropped period.
+    SteppedDown,
+    /// Back on the chosen preset.
+    TriedAgain,
+}
+
+/// The preset the operator chose (Easy, Keen or Ludicrous), kept (#583). It is left, one preset
+/// down at a time to Easy, only when 2 of the last 4 passes on the preset running were late, or
+/// when one ran so long that the next period was dropped. After 40 passes on time in a row the
+/// chosen preset itself runs again; each time it is left again within 40 passes of that, twice as
+/// many are asked for, up to 160. What is late is the caller's to say
+/// ([`crate::engine::JTDX_STEP_DOWN_LIMIT`]).
+///
+/// The first pass after a start or a band, mode or radio change is not counted when it is late.
+/// Such a change also starts the counts over, and keeps the preset running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptPreset {
+    chosen: Rung,
+    rung: Rung,
+    grace: bool,
+    /// Whether each of the last passes on this preset was late.
+    recent: VecDeque<bool>,
+    /// The passes on time in a row on a preset stepped down to.
+    on_time: u32,
+    retry_after: u32,
+    /// The passes since the chosen preset was tried again, until it has held.
+    since_retry: Option<u32>,
+}
+
+impl KeptPreset {
+    pub fn new(chosen: Rung) -> Self {
+        Self {
+            chosen,
+            rung: chosen,
+            grace: true,
+            recent: VecDeque::new(),
+            on_time: 0,
+            retry_after: KEPT_RETRY,
+            since_retry: None,
+        }
+    }
+
+    /// The preset the next pass runs.
+    pub fn rung(&self) -> Rung {
+        self.rung
+    }
+
+    /// Whether the next pass is the first since a start or a change.
+    pub fn first(&self) -> bool {
+        self.grace
+    }
+
+    /// A band, mode or radio change.
+    pub fn context_changed(&mut self) {
+        *self = Self {
+            rung: self.rung,
+            ..Self::new(self.chosen)
+        };
+    }
+
+    /// The threads a pass on the preset running may use.
+    pub fn threads(&self, limits: &Limits) -> u32 {
+        cap(self.rung, limits, &AdaptiveState::default())
+    }
+
+    /// Fold one pass of the preset running: whether it was `late`, and whether a period was
+    /// `dropped` behind it.
+    pub fn pass(&mut self, late: bool, dropped: bool, limits: &Limits) -> Option<KeptChange> {
+        let late = late || dropped;
+        if std::mem::take(&mut self.grace) && late {
+            return None;
+        }
+        if self.recent.len() == KEPT_WINDOW {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(late);
+        let lates = self.recent.iter().filter(|l| **l).count();
+        if dropped || lates >= KEPT_LATE {
+            // Easy is the floor: there is nothing under it on a chosen preset's ladder.
+            if let Some(to) = limits.down_from(self.rung) {
+                if self.rung == self.chosen && self.since_retry.take().is_some() {
+                    self.retry_after = (self.retry_after * 2).min(KEPT_RETRY_MAX);
+                }
+                self.enter(to);
+                return Some(KeptChange::SteppedDown);
+            }
+        }
+        if self.rung == self.chosen {
+            self.since_retry = self.since_retry.map(|n| n + 1);
+            if self.since_retry.is_some_and(|n| n >= KEPT_RETRY) {
+                self.since_retry = None;
+                self.retry_after = KEPT_RETRY;
+            }
+            return None;
+        }
+        self.on_time = if late { 0 } else { self.on_time + 1 };
+        if self.on_time >= self.retry_after {
+            self.enter(self.chosen);
+            self.since_retry = Some(0);
+            return Some(KeptChange::TriedAgain);
+        }
+        None
+    }
+
+    fn enter(&mut self, to: Rung) {
+        self.rung = to;
+        self.recent.clear();
+        self.on_time = 0;
     }
 }
 

@@ -1,5 +1,5 @@
 //! GitHub #583 through the product path (the Engine, as the radio loop drives it), not the
-//! controller alone: one late JTDX-style FT8 pass must not cost the chosen preset for the
+//! controller alone: late JTDX-style FT8 passes must not cost the chosen preset for the
 //! session, and Easy must not run on one thread. The slow pass is injected
 //! (`DecodeResult::with_jtdx_took`).
 use std::time::Duration;
@@ -42,15 +42,16 @@ fn full_pass(e: &mut Engine, slot: u64, took: Duration) -> u32 {
 }
 
 #[test]
-fn rv583_one_late_pass_then_an_hour_on_time_returns_to_the_chosen_preset() {
+fn rv583_late_passes_then_an_hour_on_time_returns_to_the_chosen_preset() {
     let mut e = station(JtdxPreset::Ludicrous);
-    // The first pass after a start is the grace (below); the late pass is the one after it.
-    full_pass(&mut e, 1, Duration::from_millis(400));
-    full_pass(&mut e, 2, Duration::from_millis(3_000));
+    // The first pass after a start is the grace (below); the late passes are the ones after it.
+    full_pass(&mut e, 1, ON_TIME);
+    full_pass(&mut e, 2, LATE);
+    full_pass(&mut e, 2, LATE);
     assert_eq!(
         e.jtdx_preset_running(),
         JtdxPreset::Keen,
-        "the late pass stepped"
+        "the late passes stepped"
     );
     for slot in 3..243 {
         full_pass(&mut e, slot, Duration::from_millis(400));
@@ -58,7 +59,7 @@ fn rv583_one_late_pass_then_an_hour_on_time_returns_to_the_chosen_preset() {
     assert_eq!(
         e.jtdx_preset_running(),
         JtdxPreset::Ludicrous,
-        "#583 item 1: one late pass still costs the session"
+        "#583 item 1: late passes still cost the session"
     );
 }
 
@@ -103,11 +104,12 @@ fn rv583_a_chosen_preset_keeps_its_threads_through_on_time_passes() {
     }
 }
 
-const LATE: Duration = Duration::from_millis(3_000);
+/// Two of these in four passes step the preset down.
+const LATE: Duration = Duration::from_millis(6_500);
 const ON_TIME: Duration = Duration::from_millis(400);
 
 /// The first counted pass after a start, a band or mode change or a preset picked again is late
-/// on a cold decoder and is not counted; the late pass after it steps down as before.
+/// on a cold decoder and is not counted; the two late passes after it step down as before.
 fn first_late_pass_is_forgiven(e: &mut Engine, slot: u64, chosen: JtdxPreset, then: JtdxPreset) {
     full_pass(e, slot, LATE);
     assert_eq!(
@@ -122,8 +124,14 @@ fn first_late_pass_is_forgiven(e: &mut Engine, slot: u64, chosen: JtdxPreset, th
     full_pass(e, slot + 1, LATE);
     assert_eq!(
         e.jtdx_preset_running(),
+        chosen,
+        "the first pass was counted"
+    );
+    full_pass(e, slot + 2, LATE);
+    assert_eq!(
+        e.jtdx_preset_running(),
         then,
-        "the next late pass steps down"
+        "the next two late passes step down"
     );
 }
 
@@ -158,6 +166,7 @@ fn rv583_a_late_first_pass_after_a_mode_change_keeps_the_preset() {
 fn rv583_a_late_first_pass_after_a_preset_is_picked_again_keeps_it() {
     let mut e = station(JtdxPreset::Ludicrous);
     full_pass(&mut e, 1, ON_TIME);
+    full_pass(&mut e, 2, LATE);
     full_pass(&mut e, 2, LATE);
     assert_eq!(e.jtdx_preset_running(), JtdxPreset::Keen);
     for preset in [JtdxPreset::Keen, JtdxPreset::Ludicrous] {

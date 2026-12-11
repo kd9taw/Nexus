@@ -5414,20 +5414,22 @@ pub struct AutoRadioSwitch {
     pub refused: bool,
 }
 
-/// The JTDX-style FT8 decoder's CPU guard stepped the preset down ([`AppSnapshot::ft8_step_down`]):
-/// a full pass took longer than a reply can wait, so the decoder runs one preset lower for the
-/// rest of the session (or until the operator picks a preset in Settings).
+/// What the JTDX-style FT8 decoder did about a full pass that took too long
+/// ([`AppSnapshot::ft8_step_down`]). Under Easy, Keen and Ludicrous one longer than a reply can
+/// wait is only said; passes far longer step the preset down one, until the chosen preset is tried
+/// again. Under Custom the CPU guard steps down for the rest of the session. A preset picked in
+/// Settings starts over.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ft8StepDown {
-    /// Bumped by each step, so the screen tells each one once.
+    /// Bumped by each one, so the screen tells it once.
     pub seq: u64,
     /// The preset chosen in Settings.
     pub chosen: crate::settings::JtdxPreset,
     /// The preset that ran the late pass.
     pub from: crate::settings::JtdxPreset,
-    /// The preset the decoder runs now; `None` when `from` was Easy, the floor, which it stays
-    /// on (the standard decoder is never chosen for the operator).
+    /// The preset the decoder runs now; `None` when it stays on `from`: a late pass that steps
+    /// nothing, as on Easy, the floor (the standard decoder is never chosen for the operator).
     pub to: Option<crate::settings::JtdxPreset>,
     /// How long the late pass took, and the most it may take, milliseconds.
     pub decode_ms: u32,
