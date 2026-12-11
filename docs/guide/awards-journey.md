@@ -33,8 +33,9 @@ required to *see* where you stand:
   held and your dial is in the bird's downlink and it gets `PROP_MODE=SAT`
   plus the LoTW designator, which is what moves this card, the ISS included (as
   `ARISS`; see [Satellites](satellites.md)). A bird LoTW does not list is left
-  untagged, and an imported contact moves it only if the file already carried
-  both fields,
+  untagged. A contact that comes in from an ADIF file counts here if the file
+  gives it `PROP_MODE=SAT` and a grid (the card does not need `SAT_NAME`, but
+  LoTW does); importing one your log already holds does not add the tag,
 - **FFMA** (the ARRL Fred Fish Memorial Award): the 488 grid squares of the 48
   contiguous states, confirmed on 6 m. The card counts them, and the chase lists
   name the squares still needed — worked but not confirmed first, then the ones

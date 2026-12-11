@@ -36385,8 +36385,9 @@ async fn purge_log(state: State<'_, SharedEngine>) -> Result<PurgeAnswer, String
 /// on the held bird's downlink passband, with a designator LoTW accepts, gets
 /// `PROP_MODE=SAT` + `SAT_NAME` stamped as a pair (see the stamp block in
 /// `log_qso` for the three guards). Records arriving tagged (imports, hand
-/// repairs) are carried verbatim as before. Residual: a bird with no derivable
-/// designator (ISS) stays untagged — a guessed SAT_NAME breaks TQSL signing.
+/// repairs) are carried verbatim as before. Residual: a bird LoTW does not list
+/// stays untagged — a guessed SAT_NAME breaks TQSL signing. The ISS is listed, as `ARISS`, and is
+/// tagged so.
 /// Pinned by `a_contact_logged_during_a_pass_earns_satellite_credit`,
 /// `a_two_metre_satellite_contact_is_credited_to_satellite_vucc` and
 /// `the_satellite_stamp_splits_the_grid_fold_on_the_downlink_passband`.
