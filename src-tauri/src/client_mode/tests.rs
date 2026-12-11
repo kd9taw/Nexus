@@ -459,6 +459,39 @@ fn a_command_refused_here_fails_closed_and_nothing_is_sent() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The page's numbers on its transmit calls order them at its own station's engine
+/// (`Engine::stopped_since`); this road and the shack order a start against a Stop their own ways,
+/// so a start and each Stop go on the link without them. CONTROL: what the call asked goes on.
+#[test]
+fn the_pages_numbers_never_go_on_the_link() {
+    let (shack, _end, _client, s, dir) = present_for(Duration::from_secs(30));
+    for (cmd, args) in [
+        ("send_cw", json!({"text": "CQ", "page": "a", "nth": 1})),
+        ("stop_cw", json!({"page": "a", "nth": 2})),
+        ("halt_tx", json!({"page": "a", "nth": 3})),
+        (
+            "set_tx_enabled",
+            json!({"enabled": false, "page": "a", "nth": 4}),
+        ),
+    ] {
+        assert!(ask(&s.main, cmd, args).is_ok(), "{cmd}");
+    }
+    let sent: Vec<(String, Value)> = lock(&shack.sent)
+        .iter()
+        .map(|(cmd, args, _)| (cmd.clone(), args.clone()))
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            ("send_cw".to_string(), json!({"text": "CQ"})),
+            ("stop_cw".to_string(), json!({})),
+            ("halt_tx".to_string(), json!({})),
+            ("set_tx_enabled".to_string(), json!({"enabled": false})),
+        ]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// ★ With no link to the station, a call says so at once, a Stop included: nothing waits for a
 /// link that may never come, and nothing runs here in its place.
 #[test]
