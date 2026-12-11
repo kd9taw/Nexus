@@ -43,6 +43,11 @@
 //      full at the floor, so the countdown may cost it the row's own folds (the gear into Help, then the board's
 //      segments into its menu), which are printed; where it costs none, the sections and every tool right of the
 //      countdown stand exactly where they stood, and the tools left of it keep their line and their widths.
+//   7. THE BARS HOLD STILL. Around the width where the second row takes its tightest level, the window made 1 px wider
+//      at a time, and at some of those widths another section opened and the first one back: once it has settled the
+//      row (and the global bar) never changes its fold level again. A button whose padding eases when a level
+//      changes it is measured half way, which changes the level, which changes the padding, with no end: the row
+//      flipped between one line and two several times a second, and Stop TX with it.
 //
 // THE CONTROLS, run every time; if one is not caught its check cannot fail, and the probe says so instead of passing:
 //   · the areas put in a box that scrolls sideways (promise 1 must name the hidden areas);
@@ -53,9 +58,10 @@
 //   · TX On/Off with no floor under its two words (promise 4 must see its edge move with the latch);
 //   · the timing's button made 30em wide on a full row (promise 5 must see Stop TX pushed off its line), and DT taken
 //     out of a wide row (promise 5 must name it missing);
-//   · FT's countdown made 30em wide at the floor (promise 6 must see something else move).
+//   · FT's countdown made 30em wide at the floor (promise 6 must see something else move);
+//   · the row's buttons easing every property they have (promise 7 must see the level flip).
 //
-// SHELL_ONLY=nav|languages|order|stop|timing|ftcount narrows a local run; SHELL_LOCALES=en,ru narrows the languages.
+// SHELL_ONLY=nav|languages|order|stop|timing|ftcount|still narrows a local run; SHELL_LOCALES=en,ru narrows the languages.
 //
 // exit: 0 every promise holds · 1 a red, or a control that could not fail · 2 a screen never drew
 import { BELOW_FLOOR, FHD, LAPTOP, MATRIX, SPEC, UW5K, UWQHD, offMatrix } from './sizes.mjs'
@@ -587,7 +593,80 @@ try {
     if (!moved.length) { console.error('shell-probe: CONTROL FAILED — a 30em countdown on FT\'s row read as moving nothing; promise 6 cannot fail'); code = code || 1 }
   }
 
-  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the twelve screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; FT's countdown is in its row and moves nothing but through the row's folds; the eight controls are caught`)
+  // ── 7. the bars hold still ─────────────────────────────────────────────────────────────────────────────────────
+  if (want('still')) {
+    const size = (w) => offMatrix(w, 800)
+    const LEVEL = `(() => { const r = document.querySelector('.shell-row'); return r?.querySelector('.op-controls') ? Number(r.dataset.fit) : null })()`
+    /** How many times the row's and the bar's level changed over 400 ms. */
+    const CHANGES = `new Promise((done) => {
+      const seen = { row: 0, bar: 0 }
+      const watch = (k, e) => { const o = new MutationObserver((m) => { seen[k] += m.length }); o.observe(e, { attributes: true, attributeFilter: ['data-fit'] }); return o }
+      const on = [watch('row', document.querySelector('.shell-row')), watch('bar', document.querySelector('.shell-bar'))]
+      setTimeout(() => { on.forEach((o) => o.disconnect()); done(seen) }, 400)
+    })`
+    /** The changes that do not stop: one late re-fit on a slow machine is over by the second reading. */
+    const endless = async (page) => {
+      await sleep(400)
+      const first = await page.evaluate(CHANGES)
+      if (!first.row && !first.bar) return null
+      await sleep(600)
+      const again = await page.evaluate(CHANGES)
+      return again.row || again.bar ? again : null
+    }
+    const section = (page, id) => page.evaluate(`document.querySelector('[data-section="${id}"]').click()`)
+    const ANIMATED = '.shell-row .theme-chip,.shell-row .tier-btn{transition-property:all!important}'
+    const CASES = [['ja', 'logbook', 'awards'], ['ru', 'needed', 'spots']]
+    for (const r of await pool(CASES.map(([loc, view, other]) => async () => {
+      const storage = { 'nexus.locale': loc, 'probe.radio': JSON.stringify({ clockRepairAvailable: true }), ...PIN }
+      // Where the tightest level begins, with nothing easing: the edge moves with the machine's fonts.
+      let lo = 1100, hi = 1700
+      const still = await app.openPage(view, size(lo), storage)
+      try {
+        if ((await app.settle(still, LEVEL)) == null) return { loc, view, drew: false }
+        await style(still, '*{transition:none!important}')
+        const tight = async (w) => { await still.resize(size(w)); return (await app.settle(still, LEVEL)) >= 3 }
+        if (!(await tight(lo)) || (await tight(hi))) return { loc, view, drew: true, edge: null }
+        while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (await tight(mid)) lo = mid; else hi = mid }
+      } finally {
+        await still.close()
+      }
+      const page = await app.openPage(view, size(lo - 60), storage)
+      try {
+        if ((await app.settle(page, LEVEL)) == null) return { loc, view, drew: false }
+        const loops = []
+        let checked = 0
+        for (let w = lo - 16; w <= lo + 2; w++) {
+          await page.resize(size(w))
+          let m = await endless(page)
+          checked++
+          if (m) loops.push(`${w} px (row ${m.row}, bar ${m.bar} in 0.4 s)`)
+          if (m || (lo - w) % 5) continue
+          await section(page, other)
+          await sleep(400)
+          await section(page, view)
+          m = await endless(page)
+          checked++
+          if (m) loops.push(`${w} px, back from ${other} (row ${m.row}, bar ${m.bar} in 0.4 s)`)
+        }
+        // CONTROL: the buttons easing every property, over the same widths until it is seen.
+        await style(page, ANIMATED)
+        let control = null
+        for (let w = lo - 16; w <= lo && !control; w += 2) { await page.resize(size(w)); control = await endless(page) }
+        return { loc, view, drew: true, edge: lo, loops, checked, control }
+      } finally {
+        await page.close()
+      }
+    }), 2)) {
+      const at = `${r.loc} ${r.view}, Repair clock offered`
+      if (!r.drew) { never(`${at}: never drew`); continue }
+      if (r.edge == null) { red(`${at}: from 1100 to 1700 px the row's tightest level has no edge, so the check is vacuous`); continue }
+      console.log(`shell-probe: STILL ${at}: the tightest level up to ${r.edge} px; ${r.checked} readings from ${r.edge - 16} to ${r.edge + 2} px, ${r.loops.length} never settled; CONTROL every property easing: ${r.control ? `row ${r.control.row} changes in 0.4 s` : 'still'}`)
+      if (r.loops.length) red(`${at}: the fold level never settles at ${r.loops.join('; ')}`)
+      if (!r.control) { console.error(`shell-probe: CONTROL FAILED — ${at}: with the buttons easing every property the level never flipped; promise 7 cannot fail`); code = code || 1 }
+    }
+  }
+
+  if (code === 0) console.log(`shell-probe: PASS${ONLY ? ` (${ONLY} only)` : ''} — navigation never scrolls at any matrix or spec screen; the bar and its row are one line at 1366 px in ${LOCALES.join(', ')}; a full bar gives way in its order; the second row's Stop TX is on screen, topmost and at the right end on the twelve screens without a cockpit; the slot timing is on those screens from md up and never moves their Stop TX; the Dashboard switch never leaves the bar; FT's countdown is in its row and moves nothing but through the row's folds; the bars' fold level settles and stays; the nine controls are caught`)
   else console.error(`shell-probe: ${reds} red`)
   await sleep(50)
   process.exitCode = code

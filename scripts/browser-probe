@@ -545,8 +545,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         drawn; the Dashboard switch never leaves the bar (its icon alone on a full
                         bar); FT's countdown is in its row, 15 px, at 1366×768 in all nine languages,
                         never wraps the row or moves the bar or FT's Stop TX, and costs only the
-                        row's own folds (printed); with eight planted controls that must be caught
-                        (ui/probe/shell-probe.mjs)
+                        row's own folds (printed); around the width where the row folds tightest, 1 px
+                        at a time, the bars' fold level settles and stays; with nine planted
+                        controls that must be caught (ui/probe/shell-probe.mjs)
   --desktop areamenu    the areas' quick lists in the real app: a real pointer resting on each area
                         opens its list at every matrix and spec screen (the Logbook and CW) and at
                         the representative and the narrowest windows (Contest, FT, SSTV, RTTY); the list
