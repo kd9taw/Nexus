@@ -69,3 +69,14 @@ it("numbers the voice keyer's Play and Stop in the same count", async () => {
     { page, nth: 2 },
   ])
 })
+
+it('numbers Tune on and off in the same count', async () => {
+  const { api } = await load()
+  void api.setTune(true)
+  await api.setTune(false)
+  const page = calls[0]!.page
+  expect(calls).toEqual([
+    { on: true, page, nth: 1 },
+    { on: false, page, nth: 2 },
+  ])
+})

@@ -32915,20 +32915,29 @@ mod tx_card_record_tests {
 /// Hold (`true`) or release (`false`) a steady tune carrier for ATU/amp tuning.
 /// While tuning, normal slot TX is suppressed and the radio loop plays a steady
 /// f0 sine. Returns the refreshed snapshot. `afar`: as [`set_tx_enabled`]'s, never asked of the
-/// off half.
+/// off half. `page` and `nth` number the page's transmit calls: a Tune made before a Tune off or
+/// Stop TX the engine has already heard keys nothing (`Engine::stopped_since`).
 #[tauri::command(async)]
 fn set_tune(
     state: State<'_, SharedEngine>,
     on: bool,
     afar: Option<command_dispatch::Afar>,
+    page: Option<String>,
+    nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
     if on {
         command_dispatch::still_bound(&eng, afar.as_ref())?;
+        if eng.stopped_since(page.as_deref(), nth, &[PageStop::Halt, PageStop::TuneOff]) {
+            tempo_core::applog::info("tx", "tune not keyed: stopped after it was pressed");
+            return Ok(eng.snapshot());
+        }
     }
     eng.set_tune(on);
     if on {
         command_dispatch::started_from_afar(&mut eng, afar.as_ref());
+    } else {
+        eng.note_stop_from_page(PageStop::TuneOff, page, nth);
     }
     Ok(eng.snapshot())
 }
@@ -70856,8 +70865,8 @@ mod tests {
         impl Fn(&str, serde_json::Value) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>>,
     ) {
         use crate::{
-            halt_tx, play_voice_message, send_cw, send_cw_armed, set_ptt, set_tx_enabled, stop_cw,
-            stop_voice,
+            halt_tx, play_voice_message, send_cw, send_cw_armed, set_ptt, set_tune, set_tx_enabled,
+            stop_cw, stop_voice,
         };
         let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN52", 0);
         e.set_license_class("extra");
@@ -70872,6 +70881,7 @@ mod tests {
                 send_cw,
                 send_cw_armed,
                 set_ptt,
+                set_tune,
                 set_tx_enabled,
                 stop_cw,
                 stop_voice
@@ -70894,6 +70904,46 @@ mod tests {
             answered
         };
         (engine, app, send)
+    }
+
+    /// ⛔ TUNE OFF AND STOP TX WIN OVER THE TUNE BEFORE THEM, whichever the engine hears first. A
+    /// Tune on heard after the Tune off (or Stop TX) pressed after it held the carrier up with the
+    /// button reading off, until the tune limit ended it. CONTROLS: the Tune after each keys, and
+    /// calls without numbers run as they always did.
+    #[test]
+    fn a_tune_the_engine_hears_after_its_stop_keys_nothing() {
+        use serde_json::json;
+        let (engine, _app, send) = a_station_on("phone", 14.250, "USB");
+        let ask = |cmd: &str, args: serde_json::Value| {
+            send(cmd, args)
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the handler answered")
+        };
+        let tuning = || engine_lock(&engine).tuning();
+        let tune = |on: bool, nth: u64| json!({"on": on, "page": "a", "nth": nth});
+        assert!(ask("set_tune", tune(true, 1)).is_ok());
+        assert!(tuning(), "premise: Tune keys");
+        for (stop, args) in [
+            ("set_tune", tune(false, 3)),
+            ("halt_tx", json!({"page": "a", "nth": 5})),
+        ] {
+            let nth = args["nth"].as_u64().unwrap();
+            assert!(ask(stop, args).is_ok(), "{stop} is never refused");
+            assert!(!tuning(), "premise: {stop} ends the carrier");
+            assert!(ask("set_tune", tune(true, nth - 1)).is_ok());
+            assert!(!tuning(), "a Tune made before {stop} keyed after it");
+        }
+        assert!(ask("set_tune", tune(true, 6)).is_ok());
+        assert!(tuning(), "CONTROL: the Tune after the stops keys");
+        assert!(ask("set_tune", tune(false, 7)).is_ok());
+        assert!(!tuning());
+        // Without numbers, as before.
+        assert!(ask("set_tune", json!({"on": false})).is_ok());
+        assert!(ask("set_tune", json!({"on": true})).is_ok());
+        assert!(
+            tuning(),
+            "CONTROL: a Tune without numbers runs as it always did"
+        );
     }
 
     /// ⛔ A STOP WINS OVER THE VOICE MESSAGE PLAYED BEFORE IT, whichever of the two the engine

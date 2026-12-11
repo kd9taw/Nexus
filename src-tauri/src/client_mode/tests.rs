@@ -472,6 +472,8 @@ fn the_pages_numbers_never_go_on_the_link() {
             json!({"slot": 1, "page": "a", "nth": 2}),
         ),
         ("stop_voice", json!({"page": "a", "nth": 3})),
+        ("set_tune", json!({"on": true, "page": "a", "nth": 7})),
+        ("set_tune", json!({"on": false, "page": "a", "nth": 8})),
         ("stop_cw", json!({"page": "a", "nth": 4})),
         ("halt_tx", json!({"page": "a", "nth": 5})),
         (
@@ -491,6 +493,8 @@ fn the_pages_numbers_never_go_on_the_link() {
             ("send_cw".to_string(), json!({"text": "CQ"})),
             ("play_voice_message".to_string(), json!({"slot": 1})),
             ("stop_voice".to_string(), json!({})),
+            ("set_tune".to_string(), json!({"on": true})),
+            ("set_tune".to_string(), json!({"on": false})),
             ("stop_cw".to_string(), json!({})),
             ("halt_tx".to_string(), json!({})),
             ("set_tx_enabled".to_string(), json!({"enabled": false})),
