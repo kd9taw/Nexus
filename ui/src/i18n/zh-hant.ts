@@ -11677,6 +11677,7 @@ export const ZH_HANT: PartialCatalog = {
   "connect.heardNear.age": "{{mins}} 分鐘",
   "connect.heardNear.note": "實測：每個電台都被您網格 {{hf}} 內（6 m 及以上為 {{vhf}}）的 skimmer 或監測站收到。您自己的解碼不在列表中。",
   "credit.pskReporter": "資料來自 Philip Gladstone 的 PSK Reporter。即時 spot 來自 Tom Fanning M0LTE 的 mqtt.pskreporter.info。",
+  "credit.twemoji": "國旗圖案：Twemoji，© Twitter 及 Twemoji 貢獻者，採用 CC BY 4.0 授權條款。",
   // Can I hear them: the activator's place against the band's first-hop ring (modelled)
   "ota.badge.reach": "可達",
   "ota.badge.reach.title": "模型：此啟動者正位於您在該波段第一跳的落點範圍內。",

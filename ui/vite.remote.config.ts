@@ -16,7 +16,9 @@ export default defineConfig({
       this.emitFile({ type: 'asset', fileName: 'remote-licenses.txt', source:
         'Nexus Remote source: https://github.com/kd9taw/Nexus\n\n' +
         files.map(file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')).join('\n\n') + '\n\n' +
-        readFileSync(new URL('./src/data/cqzones.LICENSE.txt', import.meta.url), 'utf8') + '\n\n' + bundledLicenses(modules) })
+        readFileSync(new URL('./src/data/cqzones.LICENSE.txt', import.meta.url), 'utf8') + '\n\n' +
+        'Country flags (flag-*.svg), from Twemoji, https://github.com/jdecked/twemoji\n' +
+        readFileSync(new URL('../licenses/ui/TWEMOJI-GRAPHICS-LICENSE.txt', import.meta.url), 'utf8') + '\n\n' + bundledLicenses(modules) })
     },
   }],
   // remote/public: the web app manifest and its icons, copied as they are, at the names the manifest gives them.

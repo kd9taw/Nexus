@@ -197,7 +197,7 @@ heads the first column only while your radio streams its own scope (CI-V or a Fl
 
 - **Contact** shows the station whose call is in the log line. Empty, it says "Type a call in the log line to see the station here."
 - **Spots** is the [Spots](spots.md) board as a panel. It opens on the voice spots on the band your radio is on and moves with the radio when you change band. Its Filter chips widen it to other modes and bands. A click on a row works the station exactly as it does on the Spots screen. **Spot me** posts one spot of your own call on this frequency, with the comment beside it.
-- **Recent contacts** lists what you have just logged.
+- **Recent contacts** lists what you have just logged, each call with its country's flag where there is room for one.
 
 **⊞ Panels** ticks the others in: **Needed** (the [Needed](needed-dx.md) board, opening on
 the phone needs), **Stats**, **FreeDV**, **TX Meters, large** and **Dashboard rail**.

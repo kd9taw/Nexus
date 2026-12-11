@@ -22,6 +22,7 @@
 // numbers it lists are data (cty.dat's and the ARRL's); every word around them is the catalog's.
 
 import * as RM from '@radix-ui/react-dropdown-menu'
+import { FlagLine } from './FlagMark'
 import { MenuContent, MenuRoot } from './ui/MenuParts'
 import { useRef, useState } from 'react'
 import { getDxccEntities } from '../api'
@@ -79,7 +80,7 @@ export function LogCountryPicker({ q, onPick }: Props) {
           title={[q.country, t('logbook.country.pick.title')].filter(Boolean).join('\n')}
           aria-label={t('logbook.country.pick.aria', { call: q.call, entity: shown })}
         >
-          {shown}
+          <FlagLine call={q.call} entity={q.entity} dxcc={q.dxcc}>{shown}</FlagLine>
         </button>
       </RM.Trigger>
       <RM.Portal>

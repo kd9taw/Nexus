@@ -31,6 +31,7 @@ import { useState } from 'react'
 import { Logbook } from '../components/Logbook'
 import { answerAs } from '../features/logAnswers.testkit'
 import type { LogQuestion } from '../features/logAnswers'
+import { ENTITY_FLAG, NO_FLAG } from '../features/entityFlag'
 import { LOG_COLUMNS, type LogColumnsSaved } from '../features/logColumns'
 import { fitScale } from '../useScale'
 import { useViewport } from '../useViewport'
@@ -94,12 +95,29 @@ const zoom = Number(params.get('zoom')) || fitScale(innerWidth, innerHeight) / 1
 document.documentElement.style.setProperty('--ui-zoom', String(zoom))
 
 const base = 1_790_000_000
+/** `?flags=1`: every entity there is, a row each in turn, the ones with no flag among them. `?control=greedyflag`
+ *  is the flag check's CONTROL: flags that take their room whether or not the line has it to spare; `leadingflag`
+ *  is the other, flags before their names, where one that does not fit still pushes the name right. */
+const ENTITIES = params.get('flags') ? [...Object.keys(ENTITY_FLAG), ...Object.keys(NO_FLAG)].sort() : null
+if (params.get('control') === 'greedyflag') {
+  const s = document.createElement('style')
+  s.textContent = '.flag-mark { flex: none !important; width: calc(1.25em + var(--space-2) + 1px); }'
+  document.head.appendChild(s)
+}
+if (params.get('control') === 'leadingflag') {
+  const s = document.createElement('style')
+  s.textContent = '.flag-line > .flag-mark { order: -1; margin-inline: 0 calc(-1 * var(--flag-gap)); }'
+  document.head.appendChild(s)
+}
 const LOG: LoggedQso[] = Array.from({ length: Number(params.get('n')) || 60 }, (_, n) => ({
   // Portable and prefixed calls among them, the widest a callsign column has to hold.
   id: `id-${n}`, call: ['', 'VP2V/W9XYZ', '', 'KH6/VE3ABC/M', 'DL/PA3ABC/P'][n % 5] || `K${n}ABC`, grid: 'EN52', band: n % 2 ? '40m' : '20m', freqMhz: n % 2 ? 7.074 : 14.074, mode: n % 3 ? 'FT8' : 'CW',
   rstSent: '-10', rstRcvd: '-12', name: 'Pat', qth: 'Springfield',
   comment: n % 3 ? null : 'Big signal on the long path, running 100 W into a dipole', notes: n % 5 ? null : 'Dipole at 10 m',
   country: n % 7 ? 'United States' : 'Democratic Republic of the Congo', whenUnix: base - n * 600, confirmed: n % 4 === 0, awardConfirmed: n % 4 === 0,
+  ...(ENTITIES && { entity: ENTITIES[n % ENTITIES.length], country: ENTITIES[n % ENTITIES.length],
+    // A logged number, so a portable call flies its entity's flag too.
+    dxcc: 1 }),
   qslRcvd: { card: false, lotw: n % 4 === 0, eqsl: false, qrz: false }, extra: [['CQZ', '4'], ['ITUZ', '8'], ['CONT', 'NA']],
 }))
 

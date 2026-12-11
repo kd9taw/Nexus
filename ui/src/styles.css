@@ -36535,6 +36535,54 @@ tr.sel .aprs-sym {
   font-weight: 600;
 }
 
+/* A CONTACT'S FLAG (components/FlagMark): it takes only the room its line has to spare, so it never
+   cuts a word, wraps one or makes a row taller. Its box has no width of its own and grows into the
+   line's free space; `::before` holds the box's one visible line, so a box too narrow for the whole
+   picture drops it to a second line, out of sight, and never shows part of a flag. The negative
+   margin gives back the line's gap, which the picture then carries. In a list it comes AFTER its words
+   (FlagLine): the part of the room it has and cannot use is then blank at the line's end, and the words
+   of every row start at one edge.
+   Twemoji draws a flag across the middle 26/36 of a square: `cover` crops the empty bands. */
+.flag-mark {
+  --flag-gap: var(--space-2);
+  flex: 1 1 0;
+  align-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: calc(1.25em + var(--flag-gap) + 1px);
+  height: 0.9em;
+  margin-left: calc(-1 * var(--flag-gap));
+  overflow: hidden;
+}
+.flag-mark::before {
+  content: '';
+  flex: none;
+  width: 0;
+  height: 100%;
+}
+.flag-mark > img {
+  flex: none;
+  width: 1.25em;
+  height: 0.9em;
+  margin-left: var(--flag-gap);
+  object-fit: cover;
+}
+.flag-line {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.flag-line-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flag-line > .flag-mark {
+  --flag-gap: var(--space-1);
+}
+
 /* THE ACTIVATION PANE (ActivationPane): the activation's head line, each park's count on the
    strip's hairline, the rate, and its contacts in plain rows. No size of its own: a box sizes it
    (the shared list's fill role), and the window scrolls it in its own pop-out. */

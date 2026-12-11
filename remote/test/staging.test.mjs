@@ -1063,7 +1063,8 @@ test('artifact verification rejects changed bytes, unlisted files, symlinks and 
 test('the hosted Nexus artifact carries its bundled dependency notices', async () => {
   const directory = join(scratch, 'remote/staging-artifact/assets')
   const notices = await readFile(join(directory, 'remote-licenses.txt'), 'utf8')
-  for (const name of ['react 18.3.1', '@radix-ui/react-dialog', 'three ', 'react-globe.gl', 'Copyright (c) 2024 HB9HIL']) {
+  for (const name of ['react 18.3.1', '@radix-ui/react-dialog', 'three ', 'react-globe.gl', 'Copyright (c) 2024 HB9HIL',
+    'Twemoji', 'Creative Commons Attribution 4.0 International Public License']) {
     assert.ok(notices.includes(name), `bundled notice must cover ${name}`)
   }
 })
