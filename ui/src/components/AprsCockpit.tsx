@@ -233,7 +233,8 @@ function burstLevelAdvice(health: AprsHealth): string {
 /** How far the dial may sit from the APRS channel before it counts as a different frequency.
  * 5 kHz — wider than any rounding or CAT read-back jitter, far narrower than a channel step. */
 const DIAL_TOLERANCE_MHZ = 0.005
-/** …and on the ISS's 70 cm channel, where a pass's Doppler alone moves the dial about 11 kHz. */
+/** …and on the ISS's 70 cm channel, where an operator following a pass's Doppler by hand is up to
+ * about 11 kHz off it. The engine's `aprs_on_channel` allows the same two. */
 const ISS_UHF_TOLERANCE_MHZ = 0.012
 
 /** The rig state the chip judges against. Only the facts that decide whether APRS can possibly
@@ -515,10 +516,13 @@ export function aprsDecodeStatus(
   // Coverage unknown (no CAT, not yet probed, unparseable caps) deliberately falls through — the
   // rest of the ladder still applies and nothing is claimed that we cannot back up.
   if (radio && wantDialMhz != null && radioCoversMhz(radio.rxRangesMhz, wantDialMhz) === false) {
+    const uhf = wantDialMhz === ISS_UHF
     return {
       state: 'norf',
-      label: t('aprs.health.norf.label'),
-      detail: t('aprs.health.norf.detail', { freq: wantDialMhz.toFixed(3) }),
+      label: uhf ? t('aprs.health.norf.label.uhf') : t('aprs.health.norf.label'),
+      detail: uhf
+        ? t('aprs.health.norf.detail.uhf', { freq: wantDialMhz.toFixed(3) })
+        : t('aprs.health.norf.detail', { freq: wantDialMhz.toFixed(3) }),
     }
   }
   if (!health || health.arm === 'off') {
@@ -646,7 +650,7 @@ export function aprsDecodeStatus(
 
 /** The ISS channel's Doppler correction in plain words: where the radio listens and sends while it
  *  steers, or why the radio stays on the channel. Empty when there is nothing to say (no state). */
-export function issDopplerLine(d: AprsIssDoppler | null | undefined, channelMhz: number = ISS): string {
+export function issDopplerLine(d: AprsIssDoppler | null | undefined): string {
   if (!d) return ''
   if (d.on && d.rxHz != null && d.txHz != null) {
     return t('aprs.iss.doppler.on', {
@@ -654,7 +658,7 @@ export function issDopplerLine(d: AprsIssDoppler | null | undefined, channelMhz:
       tx: (d.txHz / 1e6).toFixed(4),
     })
   }
-  const freq = channelMhz.toFixed(3)
+  const freq = ISS.toFixed(3)
   switch (d.whyOff) {
     case 'switchedOff':
       return t('aprs.iss.doppler.off.switchedOff', { freq })
@@ -721,7 +725,7 @@ export function AprsCockpit({
   /** Operator's grid — centers the map on the station. */
   myGrid?: string
   /** QSY to an APRS dial (MHz): FM simplex, auto-routing to the radio for that band. `onOpen`: the
-   * screen opened and the operator picked nothing, so a pass they armed keeps the dial. */
+   * screen opened and the operator picked nothing, so a satellite pass they hold keeps the dial. */
   onTune?: (dialMhz: number, onOpen?: boolean) => void
   /** Live rig readout (dial/band/mode + TX-enable) — the TopBar's is hidden on this view. */
   radio?: {
@@ -773,7 +777,7 @@ export function AprsCockpit({
   // on its first render with `active`, so a `freq` that starts at a number commands the rig to
   // THAT channel a tick before the operator's real one is known — and the latch then blocks the
   // correction. Null means "we do not know yet"; the effect waits.
-  const [pickedFreq, setFreq] = useState<number | null>(null)
+  const [freq, setFreq] = useState<number | null>(null)
   const [nativeHeard, setHeard] = useState<AprsHeard[]>([])
   // The STATION roster — what the list and map draw. The packet log above still feeds the packet
   // pane and the message list, which are about events rather than stations.
@@ -859,9 +863,6 @@ export function AprsCockpit({
   const health = nativeHealth
   const isStatus = nativeIsStatus
   const now = nativeNow
-  // The channel the screen is on: the pass's, while one armed on Satellites has the dial (opening
-  // this screen left it there), else the operator's.
-  const freq = health?.passMhz ?? pickedFreq
 
   // Can the radio reach the selected APRS channel? `null` = unknown, which must read as "yes,
   // try it" — the backend's refusal handling is the backstop for a radio whose caps we can't read.
@@ -870,7 +871,7 @@ export function AprsCockpit({
   // Default to the APRS radio on ENTERING the view: hand off to the 2 m-capable rig, land on the
   // selected APRS frequency in FM. This is the operator's "hitting APRS should default to the 9700"
   // — done once per entry (rising edge of `active`), never on every render, and never keys TX.
-  // It says it is an opening and not a pick: a satellite pass the operator armed keeps the dial.
+  // It says it is an opening and not a pick: a held satellite pass keeps the dial.
   //
   // ⚠️ GATED ON COVERAGE. On an HF-only radio this auto-tune was the whole bug: entering the view
   // commanded 144.390 at a radio that cannot go there, and the fallout (a refused command reported
@@ -884,12 +885,12 @@ export function AprsCockpit({
     // Not yet — the operator's channel is still being read. Latching here would tune the rig to
     // a guess and then refuse to correct it, which is the exact bug the persisted channel exists
     // to end.
-    if (pickedFreq == null) return
+    if (freq == null) return
     if (!autoTuned.current && onTune && canReachAprs) {
       autoTuned.current = true
-      onTune(pickedFreq, true)
+      onTune(freq, true)
     }
-  }, [active, onTune, pickedFreq, canReachAprs])
+  }, [active, onTune, freq, canReachAprs])
 
   // Arm the decoder on ENTERING the view, so APRS does not open on a dead screen the operator has
   // to notice and fix. Rising edge of `active`, not mount — the cockpit is kept alive across
@@ -1273,8 +1274,6 @@ export function AprsCockpit({
                 // register); only the RETUNE is gated on the radio being able to get there.
                 const f = Number(e.target.value)
                 setFreq(f)
-                // …at once: the pass's channel gives way to the pick before the next health poll.
-                setHealth((h) => (h?.passMhz != null ? { ...h, passMhz: null } : h))
                 if (radioCoversMhz(radio?.rxRangesMhz, f) !== false) tuneToAprs(f)
                 // …and PIN it, so the pick survives a restart instead of being re-derived. A
                 // no-op while `settings` is still loading — hence the tune above staying outside
@@ -1288,10 +1287,6 @@ export function AprsCockpit({
                   {f.toFixed(3)} · {isIssChannel(f) ? t('aprs.channel.iss') : region}
                 </option>
               ))}
-              {/* A pass on a packet bird that is no APRS channel of the list: shown, not blank. */}
-              {freq != null && !APRS_FREQS.some(([f]) => f === freq) && (
-                <option value={freq}>{freq.toFixed(3)}</option>
-              )}
             </select>
             {/* No "move the radio" control at a frequency the radio cannot reach — a button whose
                 only possible outcome is a refusal is worse than no button. The health chip beside
@@ -1307,7 +1302,7 @@ export function AprsCockpit({
                   ? t('aprs.retune.title.loading')
                   : canReachAprs
                     ? t('aprs.retune.title')
-                    : t('aprs.retune.title.noCoverage', { freq: freq.toFixed(3) })
+                    : freq === ISS_UHF ? t('aprs.retune.title.noCoverage.uhf', { freq: freq.toFixed(3) }) : t('aprs.retune.title.noCoverage', { freq: freq.toFixed(3) })
               }
             >
               {t('aprs.retune.label')}
@@ -1632,9 +1627,9 @@ export function AprsCockpit({
     <>
         {/* The ISS channel's Doppler correction: its switch (on by default) and what it is doing.
             The engine owns the behaviour; this only saves the switch and says the state. */}
-        {freq != null && isIssChannel(freq) && (
+        {freq === ISS && (
           <>
-            <label title={t('aprs.iss.doppler.title', { freq: freq.toFixed(3) })}>
+            <label title={t('aprs.iss.doppler.title', { freq: ISS.toFixed(3) })}>
               <input
                 type="checkbox"
                 checked={settings?.aprsIssDoppler ?? true}
@@ -1643,9 +1638,9 @@ export function AprsCockpit({
               />
               {t('aprs.iss.doppler.label')}
             </label>
-            {issDopplerLine(health?.issDoppler, freq) && (
+            {issDopplerLine(health?.issDoppler) && (
               <p className="aprs-beacon-note aprs-iss-doppler">
-                {issDopplerLine(health?.issDoppler, freq)}
+                {issDopplerLine(health?.issDoppler)}
               </p>
             )}
           </>

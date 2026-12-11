@@ -118,12 +118,13 @@ describe('a screen that cannot take the memory is not honoured', () => {
     ['operate', 146.52, 'FM', 'phone'],
     ['psk', 7.1, 'LSB', 'phone'],
     ['js8', 7.1, 'AM', 'phone'],
-    // APRS's tune is a 2 m FM verb, so anything else falls back.
+    // APRS's tune is a 2 m FM verb (and the ISS's 70 cm channel), so anything else falls back.
     ['aprs', 14.3, 'USB', 'phone'],
     ['aprs', 144.2, 'USB', 'phone'],
     ['aprs', 29.6, 'FM', 'phone'],
     ['aprs', 148.1, 'FM', 'phone'],
     ['aprs', 143.9, 'FM', 'phone'],
+    ['aprs', 437.8, 'FM', 'phone'],
   ] as Array<[MemoryScreen, number, string, string]>)('%s for %s %s plans as %s', (screen, rxMhz, mode, view) => {
     const m = mem({ rxMhz, mode, screen })
     expect(screenFits(m, screen)).toBe(false)
@@ -134,6 +135,10 @@ describe('a screen that cannot take the memory is not honoured', () => {
   it('the 2 m edges are APRS, and NFM is FM', () => {
     expect(screenFits(mem({ rxMhz: 144, mode: 'FM' }), 'aprs')).toBe(true)
     expect(screenFits(mem({ rxMhz: 148, mode: 'NFM' }), 'aprs')).toBe(true)
+  })
+
+  it('the ISS on 437.825 recalls on APRS, as on 145.825', () => {
+    for (const rxMhz of [145.825, 437.825]) expect(planRecall(mem({ rxMhz, mode: 'FM', screen: 'aprs' })).view).toBe('aprs')
   })
 
   it('a screen switched off falls back to where the memory would go without one', () => {

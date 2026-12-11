@@ -29,7 +29,8 @@ export const ARGENTINA = 144.93
 export const BRAZIL = 145.57
 /** The ISS's APRS digipeater, worldwide, heard only during a pass, on 2 m or on 70 cm: ARISS moves
  *  it between the two (70 cm on its status page of 2026-11-24). Never derived from a grid: only an
- *  operator's pick reaches it. Its path is ARISS, and the pass's Doppler shift is the engine's. */
+ *  operator's pick reaches it. Its path is ARISS. The engine corrects a pass's Doppler shift on
+ *  145.825 alone; on 437.825 it is the operator's to follow. */
 export const ISS = 145.825
 export const ISS_UHF = 437.825
 export const isIssChannel = (mhz: number | null): boolean => mhz === ISS || mhz === ISS_UHF

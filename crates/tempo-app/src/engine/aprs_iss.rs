@@ -1,7 +1,7 @@
-//! Doppler correction on the APRS cockpit's ISS channels (145.825 and 437.825 MHz).
+//! Doppler correction on the APRS cockpit's ISS channel (145.825 MHz).
 //!
 //! The ISS digipeater listens and transmits on one frequency, and a pass shifts it by up to
-//! about ±3.6 kHz each way on 2 m (±11 kHz on 70 cm): the station hears it HIGH while it approaches and must transmit LOW
+//! about ±3.6 kHz each way: the station hears it HIGH while it approaches and must transmit LOW
 //! so its packet lands on the ISS's receiver (the reverse once it recedes). A satellite pass held
 //! on one dial can only park on the published channel ([`tempo_core::doppler::tuning`]); an APRS
 //! over is short and keyed by the station itself, so here the dial does both legs in turn:
@@ -17,10 +17,9 @@
 //! - **Never against the operator.** A dial this module did not put there (the knob, another band)
 //!   ends the correction for that pick of the channel; the dial is never pulled back.
 //! - **Off** below the horizon, without current orbital elements, without a grid, without CAT, while
-//!   the Satellites tracker steers the radio for anything but this same channel (a pass held on
-//!   the channel can only park there, [`Engine::sat_doppler_legs`] hands it over), for a pass on a radio that rounds what it is sent,
+//!   the Satellites tracker steers the radio, for a pass on a radio that rounds what it is sent,
 //!   when the tracker has stopped answering, or when the operator turns it off: the radio goes back
-//!   to (or stays on) the channel and the cockpit says why.
+//!   to (or stays on) 145.825 and the cockpit says why.
 //!
 //! The geometry comes from the app's existing satellite tracker and element store (src-tauri's
 //! APRS ISS driver feeds [`Engine::aprs_iss_tick`] once a second); this module holds no orbit
@@ -28,16 +27,8 @@
 
 use super::*;
 
-/// The ISS APRS digipeater's 2 m channel, up and down.
+/// The ISS APRS digipeater's channel, up and down.
 pub const ISS_APRS_HZ: u64 = 145_825_000;
-/// Its 70 cm channel, up and down. ARISS moves the digipeater between the two.
-pub const ISS_APRS_UHF_HZ: u64 = 437_825_000;
-
-/// Is `hz` one of the ISS digipeater's channels?
-pub(super) fn is_iss_channel(hz: u64) -> bool {
-    hz == ISS_APRS_HZ || hz == ISS_APRS_UHF_HZ
-}
-
 /// A receive correction smaller than this is not worth a CAT write on an FM channel.
 pub const MIN_STEP_HZ: u64 = 500;
 /// At most one receive correction a second.
@@ -96,9 +87,8 @@ enum Over {
 /// The ISS channel's state in the engine.
 #[derive(Debug, Default)]
 pub struct AprsIss {
-    /// The ISS channel that is the APRS pick in force (meaningful only while `aprs_fm` holds),
-    /// `None` on any other channel.
-    channel_hz: Option<u64>,
+    /// The ISS channel is the APRS pick in force (meaningful only while `aprs_fm` holds).
+    selected: bool,
     /// The tracker's latest word, `None` until the first tick.
     sky: Option<IssSky>,
     /// When `sky` was last given (the real monotonic clock, as the frame deadlines are).
@@ -143,12 +133,11 @@ fn on_grid(hz: u64) -> u64 {
 }
 
 impl Engine {
-    /// APRS is on `channel_hz` (a tune to it, or a held pass on it): an ISS channel starts fresh;
-    /// any other channel ends the correction.
-    pub(super) fn aprs_iss_select(&mut self, channel_hz: u64) {
+    /// The APRS tune landed on `dial_hz`: the ISS channel starts fresh; any other channel ends it.
+    pub(super) fn aprs_iss_select(&mut self, dial_hz: u64) {
         self.aprs_iss = AprsIss {
-            channel_hz: Some(channel_hz).filter(|hz| is_iss_channel(*hz)),
-            own_hz: self.settings.dial_hz(),
+            selected: dial_hz == ISS_APRS_HZ,
+            own_hz: dial_hz,
             driver_stopped: self.aprs_iss.driver_stopped,
             ..AprsIss::default()
         };
@@ -157,21 +146,7 @@ impl Engine {
     /// The ISS channel is the APRS context in force. Any QSY or section change clears `aprs_fm`,
     /// and with it this.
     fn aprs_iss_live(&self) -> bool {
-        self.aprs_iss.channel_hz.is_some() && self.aprs_fm
-    }
-
-    /// The Satellites tracker's hold is on the very ISS channel APRS is on. The tracker has one
-    /// dial for both legs there and can only park it, so this module steers instead.
-    pub(super) fn aprs_iss_steers_the_pass(&self) -> bool {
-        self.aprs_iss_live()
-            && self.sat_tune.as_ref().is_some_and(|st| {
-                Some(st.transponder.downlink_centre_hz) == self.aprs_iss.channel_hz
-            })
-    }
-
-    /// A satellite pass owns the dial for something else: this module keeps its hands off.
-    fn aprs_iss_stands_aside(&self) -> bool {
-        self.sat_dial_owner.is_some() && !self.aprs_iss_steers_the_pass()
+        self.aprs_iss.selected && self.aprs_fm
     }
 
     /// Whether the driver should look up the ISS for this station: the channel is in force.
@@ -198,7 +173,7 @@ impl Engine {
         {
             return Some("stopped");
         }
-        if self.aprs_iss_stands_aside() {
+        if self.sat_dial_owner.is_some() {
             return Some("satTracker");
         }
         if self.cat_status.0 != Some(true) {
@@ -219,14 +194,13 @@ impl Engine {
 
     /// Both corrected legs on the write grid, while the correction is steering.
     fn aprs_iss_legs(&self) -> Option<(u64, u64)> {
-        let channel_hz = self.aprs_iss.channel_hz?;
         if !self.aprs_iss_live() || self.aprs_iss_why_off().is_some() {
             return None;
         }
         let Some(IssSky::Up { range_rate_km_s }) = self.aprs_iss.sky else {
             return None;
         };
-        let t = tempo_core::doppler::simplex_legs(channel_hz, range_rate_km_s);
+        let t = tempo_core::doppler::simplex_legs(ISS_APRS_HZ, range_rate_km_s);
         Some((on_grid(t.downlink_hz), on_grid(t.uplink_hz)))
     }
 
@@ -253,13 +227,12 @@ impl Engine {
         })
     }
 
-    /// Is the dial someone else's: off the one this module last put there, or off the
-    /// channel's band? The
+    /// Is the dial someone else's: off the one this module last put there, or off 2 m? The
     /// operator's knob (adopted by [`Self::observe_rig_freq`], which leaves the APRS context up)
     /// or anything else that tuned the radio.
     fn aprs_iss_dial_taken(&self) -> bool {
         self.settings.dial_hz().abs_diff(self.aprs_iss.own_hz) > OWN_DIAL_TOLERANCE_HZ
-            || !self.settings.band.eq_ignore_ascii_case(self.aprs_band)
+            || !self.settings.band.eq_ignore_ascii_case("2m")
     }
 
     /// End the correction for this pick of the channel, `why` for the cockpit. The dial stays
@@ -360,7 +333,7 @@ impl Engine {
         self.aprs_iss.read_back_hz = Some(hz);
         if hz == acked
             || !self.aprs_iss_live()
-            || self.aprs_iss_stands_aside()
+            || self.sat_dial_owner.is_some()
             || !self.aprs_iss.moved
             || acked != self.aprs_iss.own_hz
             || hz.abs_diff(acked) > ROUNDING_SPAN_HZ
@@ -374,7 +347,7 @@ impl Engine {
                  back {hz} Hz"
             ),
         );
-        if is_iss_channel(acked) {
+        if acked == ISS_APRS_HZ {
             // It does not hold the channel itself either: nothing left to steer back to.
             self.aprs_iss_end("radioRounds", APRS_ISS_RADIO_ROUNDS);
             return;
@@ -398,7 +371,7 @@ impl Engine {
 
     /// The driver thread stopped (it panicked): the correction is off for the rest of the run, and
     /// a frame waiting for the transmit frequency is dropped, never keyed later. A frame after
-    /// this goes out on the channel once the radio reads back there, as with the correction off.
+    /// this goes out on 145.825 once the radio reads back there, as with the correction off.
     pub fn aprs_iss_driver_stopped(&mut self) {
         self.aprs_iss.driver_stopped = true;
         if matches!(self.aprs_iss.over, Some(Over::Staged { .. })) {
@@ -420,7 +393,7 @@ impl Engine {
     /// ⛔ Never moves a dial someone else tuned: that ends the correction instead.
     pub fn aprs_iss_tick(&mut self, sky: IssSky, now: Instant, keyed: bool) -> bool {
         if !self.aprs_iss_live() {
-            if self.aprs_iss.channel_hz.is_some() {
+            if self.aprs_iss.selected {
                 self.aprs_iss = AprsIss {
                     driver_stopped: self.aprs_iss.driver_stopped,
                     ..AprsIss::default()
@@ -435,7 +408,7 @@ impl Engine {
             self.aprs_iss.rounds = false;
         }
         // The Satellites tracker's pass owns the dial: hands off entirely.
-        if self.aprs_iss_stands_aside() {
+        if self.sat_dial_owner.is_some() {
             return false;
         }
         if self.aprs_iss_dial_taken() {
@@ -472,17 +445,14 @@ impl Engine {
         if keyed {
             return false;
         }
-        let Some(channel_hz) = self.aprs_iss.channel_hz else {
-            return false;
-        };
-        let want = self.aprs_iss_legs().map_or(channel_hz, |l| l.0);
+        let want = self.aprs_iss_legs().map_or(ISS_APRS_HZ, |l| l.0);
         let have = self.settings.dial_hz();
         if want == have {
             return false;
         }
         // Back to the channel when the correction goes off, but never move a dial this module
         // did not move.
-        let going_home = want == channel_hz;
+        let going_home = want == ISS_APRS_HZ;
         if going_home && !self.aprs_iss.moved {
             return false;
         }
@@ -504,15 +474,12 @@ impl Engine {
     }
 
     /// May the frame at the head of the APRS queue key now? Always yes off the ISS channel. On it,
-    /// only once the dial is the transmit frequency (the correction's, or the channel while the
+    /// only once the dial is the transmit frequency (the correction's, or 145.825 while the
     /// correction is off) and, if this module has moved the dial, the radio's own read-back says
     /// it is there. Until then the dial is moved there and the frame waits, at most
     /// [`UPLINK_TAKE`]. A dial someone else tuned ends the correction and drops the frame.
     pub(super) fn aprs_iss_ready_to_key(&mut self) -> bool {
-        let Some(channel_hz) = self.aprs_iss.channel_hz else {
-            return true;
-        };
-        if !self.aprs_iss_live() || self.aprs_iss_stands_aside() {
+        if !self.aprs_iss_live() || self.sat_dial_owner.is_some() {
             return true;
         }
         if self.aprs_iss_dial_taken() {
@@ -522,7 +489,7 @@ impl Engine {
         if self.aprs_iss_drop_expired() {
             return false;
         }
-        let target = self.aprs_iss_legs().map_or(channel_hz, |l| l.1);
+        let target = self.aprs_iss_legs().map_or(ISS_APRS_HZ, |l| l.1);
         let dial = self.settings.dial_hz();
         let radio_there =
             self.aprs_iss.acked_hz == Some(target) && self.aprs_iss.read_back_hz == Some(target);
@@ -542,7 +509,7 @@ impl Engine {
 
     /// A frame of `samples` (12 kHz) was handed to the radio loop: hold the dial for the over.
     pub(super) fn aprs_iss_keying(&mut self, samples: usize) {
-        if !self.aprs_iss_live() || self.aprs_iss_stands_aside() {
+        if !self.aprs_iss_live() || self.sat_dial_owner.is_some() {
             return;
         }
         self.aprs_iss.over = Some(Over::OnAir {
@@ -1233,184 +1200,5 @@ mod tests {
         assert!(!e.aprs_iss_tick(APPROACHING, at(20_000), false));
         assert_eq!(e.settings().dial_hz(), 146_520_000);
         assert!(e.aprs_iss_doppler().is_none());
-    }
-
-    /// The ISS's 70 cm channel is a channel like the 2 m one: FM simplex on 70 cm, corrected by
-    /// the larger 70 cm shift each way, home to the channel below the horizon.
-    #[test]
-    fn the_uhf_channel_is_fm_simplex_and_corrected_on_70_cm() {
-        let mut e = on_the_iss();
-        e.settings.rptr_shift = "minus".into();
-        e.aprs_tune(437.825).unwrap();
-        assert_eq!(e.settings().band, "70cm");
-        assert_eq!(e.rig_mode_effective(), "FM");
-        assert_eq!(e.fm_repeater_config(), ("simplex".to_string(), 0, 0.0));
-        assert_eq!(
-            e.route_mode("70cm", 437.825),
-            crate::settings::RouteMode::Fm
-        );
-        radio_takes_the_dial(&mut e);
-        // 6 km/s at 437.825 MHz = 8.76 kHz.
-        assert!(e.aprs_iss_tick(APPROACHING, at(10_000), false));
-        let d = e.aprs_iss_doppler().unwrap();
-        assert!((437_833_600..=437_833_900).contains(&d.rx_hz.unwrap()));
-        assert!((437_816_100..=437_816_400).contains(&d.tx_hz.unwrap()));
-        assert_eq!(Some(e.settings().dial_hz()), d.rx_hz);
-        // A packet keys only once the radio reads back the transmit leg.
-        radio_takes_the_dial(&mut e);
-        beacon(&mut e);
-        assert!(e.poll_aprs_tx().is_none(), "keyed before the radio moved");
-        assert_eq!(Some(e.settings().dial_hz()), d.tx_hz);
-        radio_takes_the_dial(&mut e);
-        assert!(e.poll_aprs_tx().is_some());
-        // Back home once it sets.
-        let mut e = on_the_iss();
-        e.aprs_tune(437.825).unwrap();
-        e.aprs_iss_tick(APPROACHING, at(10_000), false);
-        e.aprs_iss_tick(IssSky::BelowHorizon, at(20_000), false);
-        assert_eq!(e.settings().dial_hz(), ISS_APRS_UHF_HZ);
-    }
-
-    /// APRS-FM holds on the band APRS was put on alone: a knob QSY off 70 cm leaves it behind.
-    #[test]
-    fn uhf_aprs_fm_does_not_follow_the_knob_off_70_cm() {
-        let mut e = on_the_iss();
-        e.aprs_tune(437.825).unwrap();
-        assert_eq!(e.rig_mode_effective(), "FM");
-        e.observe_rig_freq(144_200_000);
-        assert_ne!(e.rig_mode_effective(), "FM");
-    }
-
-    /// The gates at the key judge 70 cm as they judge 2 m: a Novice has no 70 cm, TX off refuses.
-    #[test]
-    fn the_uhf_channel_is_held_to_the_licence_and_the_tx_latch() {
-        let mut e = on_the_iss();
-        e.aprs_tune(437.825).unwrap();
-        assert!(e.tx_allowed(), "a Technician has 70 cm");
-        assert!(e.set_license_class("novice"));
-        assert!(!e.tx_allowed());
-        let refused = e.aprs_beacon(41.9, -87.6, '/', '>', "test", &[]);
-        assert!(refused.is_err(), "a Novice beaconed on 70 cm");
-        e.set_license_class("technician");
-        e.set_tx_enabled(false);
-        assert!(e.aprs_beacon(41.9, -87.6, '/', '>', "test", &[]).is_err());
-        assert!(!e.tx_enabled(), "nothing here arms TX");
-    }
-
-    /// A tune off 2 m and 70 cm is refused, and the radio is left where it was.
-    #[test]
-    fn aprs_tunes_only_2_m_and_70_cm() {
-        let mut e = on_the_iss();
-        for dial in [14.105, 222.5, 1290.0, 0.0, f64::NAN] {
-            assert!(e.aprs_tune(dial).is_err(), "{dial}");
-        }
-        assert_eq!(e.settings().dial_hz(), ISS_APRS_HZ);
-    }
-
-    /// The operator armed the ISS's packet channel on the Satellites screen, then opened APRS,
-    /// whose own channel is 144.390.
-    fn pass_then_aprs(up: u64, down: u64, class: tempo_core::doppler::DownlinkClass) -> Engine {
-        let mut e = Engine::new("W9XYZ", "EN61", 0);
-        e.set_license_class("technician");
-        e.set_operating_mode("phone", false);
-        e.set_frequency(146.52, "2m", "FM");
-        e.hold_sat_transponder((
-            "ISS|packet".into(),
-            0,
-            tempo_core::doppler::Transponder::channel(up, down),
-        ))
-        .unwrap();
-        e.sat_tune_nominal(class, 1_000_000);
-        e.cat_status.0 = Some(true);
-        assert_eq!(e.settings().dial_hz(), down, "precondition: the pick tuned");
-        e.aprs_open(144.39).unwrap();
-        e
-    }
-
-    /// The report: tracking armed on 437.825, APRS opened, and the radio went to 144.390.
-    #[test]
-    fn opening_aprs_keeps_the_frequency_of_an_armed_pass() {
-        let fm = tempo_core::doppler::DownlinkClass::Fm;
-        for hz in [ISS_APRS_UHF_HZ, ISS_APRS_HZ] {
-            let mut e = pass_then_aprs(hz, hz, fm);
-            assert_eq!(e.settings().dial_hz(), hz, "opening APRS moved the radio");
-            assert!(e.sat_dial_owner().is_some(), "the hold stays");
-            assert_eq!(e.aprs_pass_mhz(), Some(hz as f64 / 1e6));
-            assert_eq!(e.fm_repeater_config(), ("simplex".to_string(), 0, 0.0));
-            // The correction steers this pass, and the tracker's own tick leaves the dial to it.
-            radio_takes_the_dial(&mut e);
-            assert!(e.aprs_iss_tick(APPROACHING, at(10_000), false));
-            let dial = e.settings().dial_hz();
-            assert!(dial > hz, "listening high on approach: {dial}");
-            assert!(e.sat_doppler_tick(-6.0, 9_000_000, false).is_none());
-            assert_eq!(e.settings().dial_hz(), dial, "two writers on one dial");
-            assert_eq!(e.aprs_pass_mhz(), Some(hz as f64 / 1e6));
-            // Opening it again changes nothing.
-            e.aprs_open(144.39).unwrap();
-            assert_eq!(e.settings().dial_hz(), dial);
-            // The operator's own pick still tunes.
-            e.aprs_tune(144.39).unwrap();
-            assert_eq!(e.settings().dial_hz(), 144_390_000);
-            assert_eq!(e.aprs_pass_mhz(), None);
-        }
-    }
-
-    /// The ISS row may carry a downlink alone: the tracker would then follow it, a second writer on
-    /// the dial this correction sets. It leaves the dial alone while APRS is on it.
-    #[test]
-    fn the_tracker_never_writes_the_dial_aprs_is_correcting() {
-        let fm = tempo_core::doppler::DownlinkClass::Fm;
-        let mut e = pass_then_aprs(0, ISS_APRS_UHF_HZ, fm);
-        radio_takes_the_dial(&mut e);
-        assert!(e.aprs_iss_tick(APPROACHING, at(10_000), false));
-        let dial = e.settings().dial_hz();
-        assert!(e.sat_doppler_tick(-3.0, 9_000_000, false).is_none());
-        assert_eq!(e.settings().dial_hz(), dial);
-        // Control: off APRS, the tracker's own correction is live again.
-        e.aprs_fm = false;
-        assert!(e.sat_doppler_tick(-3.0, 9_100_000, false).is_some());
-    }
-
-    /// A bird that is no packet channel (SO-50) keeps its dial, its hold and its tone: APRS takes
-    /// nothing over.
-    #[test]
-    fn opening_aprs_leaves_any_other_held_bird_alone() {
-        let e = pass_then_aprs(
-            145_850_000,
-            436_795_000,
-            tempo_core::doppler::DownlinkClass::Fm,
-        );
-        assert_eq!(e.settings().dial_hz(), 436_795_000);
-        assert!(!e.aprs_fm);
-        assert_eq!(e.fm_repeater_config().2, 67.0);
-        assert_eq!(e.aprs_pass_mhz(), None);
-    }
-
-    /// With nothing armed, or once the operator tuned away from the pass, opening APRS tunes to
-    /// its channel, as it always has.
-    #[test]
-    fn opening_aprs_with_no_pass_on_the_dial_tunes_its_channel() {
-        let mut e = on_the_iss();
-        e.set_frequency(146.52, "2m", "FM");
-        e.aprs_open(144.39).unwrap();
-        assert_eq!(e.settings().dial_hz(), 144_390_000);
-        let fm = tempo_core::doppler::DownlinkClass::Fm;
-        let mut e = pass_then_aprs(ISS_APRS_UHF_HZ, ISS_APRS_UHF_HZ, fm);
-        e.set_frequency(146.52, "2m", "FM");
-        e.aprs_open(144.39).unwrap();
-        assert_eq!(e.settings().dial_hz(), 144_390_000);
-    }
-
-    /// A pass on anything but APRS's own channel still owns the dial: the correction stands aside.
-    #[test]
-    fn a_pass_on_another_channel_still_stops_the_correction() {
-        let mut e = on_the_iss();
-        e.set_sat_transponder(Some((
-            "SO-50|fm".into(),
-            0,
-            tempo_core::doppler::Transponder::channel(145_850_000, 436_795_000),
-        )));
-        assert!(!e.aprs_iss_tick(APPROACHING, at(10_000), false));
-        assert_eq!(e.aprs_iss_doppler().unwrap().why_off, Some("satTracker"));
     }
 }

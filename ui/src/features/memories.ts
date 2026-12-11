@@ -12,6 +12,7 @@
 // v1 → v2 migration is automatic and lossless on first load.
 
 import { useSyncExternalStore } from 'react'
+import { ISS_UHF } from '../aprsBeacon'
 import { bearingDeg, gridToLatLon, haversineKm } from '../grid'
 import type { View } from './registry'
 import { durableGet, durableSet } from './durableStore'
@@ -660,8 +661,8 @@ const DIGITAL_MODES = new Set(['FT8', 'FT4', 'DIG', 'DIGITAL', 'DATA', 'JS8', 'P
 const VOICE_MODES = new Set(['USB', 'LSB', 'SSB', 'FM', 'NFM', 'AM', 'WFM'])
 
 /** Can this memory be worked on `screen`? The mode can be edited after the save, and a screen that
- * no longer fits it must not win over it. APRS is 2 m FM because its tune is (`aprs_tune` names the
- * band and commands FM). */
+ * no longer fits it must not win over it. APRS is 2 m FM, and the ISS's 70 cm
+ * channel, because its tune is (`aprs_tune` names the band and commands FM). */
 export function screenFits(m: Pick<Memory, 'mode' | 'rxMhz'>, screen: MemoryScreen): boolean {
   const mode = m.mode.toUpperCase()
   switch (screen) {
@@ -671,7 +672,7 @@ export function screenFits(m: Pick<Memory, 'mode' | 'rxMhz'>, screen: MemoryScre
     case 'sstv':
       return mode !== 'CW' && !DIGITAL_MODES.has(mode)
     case 'aprs':
-      return (mode === 'FM' || mode === 'NFM') && m.rxMhz >= 144 && m.rxMhz <= 148
+      return (mode === 'FM' || mode === 'NFM') && ((m.rxMhz >= 144 && m.rxMhz <= 148) || m.rxMhz === ISS_UHF)
     default:
       return mode !== 'CW' && !VOICE_MODES.has(mode)
   }

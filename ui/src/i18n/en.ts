@@ -12520,13 +12520,15 @@ export const EN = {
     'APRS frequency by region — selecting one tunes the rig (2 m FM, AFSK-1200)',
   'aprs.channel.iss': 'ISS (space station)',
   'aprs.channel.title.iss': 'The ISS APRS digipeater (2 m FM, AFSK-1200), heard only while the station passes overhead. A pass shifts the frequency a few kHz (Doppler); while the ISS is overhead Nexus corrects it, unless you turn that off — selecting it tunes the rig',
-  'aprs.channel.title.issUhf': 'The ISS APRS digipeater (70 cm FM, AFSK-1200), heard only while the station passes overhead. A pass shifts the frequency by up to about 10 kHz (Doppler); while the ISS is overhead Nexus corrects it, unless you turn that off — selecting it tunes the rig',
+  'aprs.channel.title.issUhf': 'The ISS APRS digipeater on 70 cm (FM, AFSK-1200), heard only while the station passes overhead. A pass shifts the frequency by up to about 10 kHz (Doppler), and Nexus does not correct that on 70 cm: packets decode best near the middle of the pass — selecting it tunes the rig',
   'aprs.retune.label': 'Re-tune',
   'aprs.retune.title.loading': 'Reading your APRS channel…',
   'aprs.retune.title':
     'Re-tune the rig to the selected APRS frequency (FM simplex; switches to the radio for that band)',
   'aprs.retune.title.noCoverage':
     "This radio doesn't cover {{freq}} MHz — RF APRS needs a VHF radio.",
+  'aprs.retune.title.noCoverage.uhf':
+    "This radio doesn't cover {{freq}} MHz — the ISS's 70 cm channel needs a UHF radio.",
   'aprs.dial.title': "The rig's current dial / band / mode (this view hides the top bar's readout)",
   // The body's layout (layout L7): the divider between the station list column and the map, and
   // the switch that puts the map on the left.
@@ -12616,6 +12618,9 @@ export const EN = {
   'aprs.health.norf.label': 'No 2 m radio',
   'aprs.health.norf.detail':
     "This radio doesn't cover {{freq}} MHz, so it can't receive RF APRS. RF APRS needs a VHF radio. The internet feed works without one — turn it on to see APRS traffic reported by other stations.",
+  'aprs.health.norf.label.uhf': 'No 70 cm radio',
+  'aprs.health.norf.detail.uhf':
+    "This radio doesn't cover {{freq}} MHz, so it can't receive the ISS there. That needs a UHF radio. The internet feed works without one — turn it on to see APRS traffic reported by other stations.",
   'aprs.health.off.label': 'Monitor off',
   'aprs.health.off.detail':
     'The APRS decoder is not running. Arm Monitor to decode the RX audio.',

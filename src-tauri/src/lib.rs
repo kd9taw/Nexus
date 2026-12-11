@@ -30503,8 +30503,8 @@ fn aprs_send_message(
 /// Errors (leaving the radio untouched) when the radio provably cannot receive `dial_mhz` — an
 /// HF-only rig asked for the 2 m APRS channel. The message is operator-facing.
 ///
-/// `on_open`: the APRS screen opened, nobody picked the frequency. A satellite pass that has the
-/// dial then keeps it ([`Engine::aprs_open`]).
+/// `on_open`: the APRS screen opened, nobody picked the frequency. A held satellite pass then
+/// keeps the dial ([`Engine::aprs_open`]).
 #[tauri::command(async)]
 fn aprs_tune(
     state: State<'_, SharedEngine>,

@@ -9,7 +9,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react'
 import { AprsCockpit } from './AprsCockpit'
-import { getAprsHealth, getSettings, setSettings, type AprsHealth } from '../api'
+import { getSettings, setSettings } from '../api'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 
 vi.mock('./MapView', () => ({ MapView: () => <div data-testid="map" /> }))
@@ -68,11 +68,7 @@ async function mount(over: Record<string, unknown> = {}, myGrid = 'EM28') {
 const channelSelect = () =>
   screen.getByTitle(/APRS frequency by region/i) as HTMLSelectElement
 
-const healthy = vi.mocked(getAprsHealth).getMockImplementation()!
-beforeEach(() => {
-  vi.clearAllMocks()
-  vi.mocked(getAprsHealth).mockReset().mockImplementation(healthy)
-})
+beforeEach(() => vi.clearAllMocks())
 afterEach(cleanup)
 
 describe('the APRS channel on view entry', () => {
@@ -102,10 +98,7 @@ describe('the APRS channel on view entry', () => {
   })
 })
 
-describe('a satellite pass the operator armed', () => {
-  const onAPass = (passMhz: number) =>
-    vi.mocked(getAprsHealth).mockResolvedValue({ arm: 'auto', audioPeak: 0.3, drains: 1, framesDecoded: 0, framesSeen: 0, passMhz } as AprsHealth)
-
+describe('a satellite pass held on the Satellites screen', () => {
   it('opening the screen says it is an opening; a pick does not', async () => {
     const { tuned, opened } = await mount({ aprsChannelMhz: 144.39 })
     fireEvent.change(channelSelect(), { target: { value: '145.175' } })
@@ -114,27 +107,24 @@ describe('a satellite pass the operator armed', () => {
     expect(opened).toEqual([true, undefined])
   })
 
-  it('shows the channel the pass is on, offers ARISS and the Doppler switch, and no Tune-away', async () => {
-    onAPass(437.825)
-    vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, aprsChannelMhz: 144.39, aprsPath: ['WIDE1-1'] } as never)
-    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} radio={{ dialMhz: 437.8335, band: '70cm', sideband: 'FM', txEnabled: false }} />)
+  // The pass keeps the radio, on the ISS's channel or another bird's: the screen keeps its own
+  // channel and says the radio is off it.
+  it.each([[145.825, '2m'], [437.825, '70cm'], [436.795, '70cm']])('with the radio on %s the channel stays and the warning shows', async (dialMhz, band) => {
+    vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, aprsChannelMhz: 144.39 } as never)
+    const tuned: number[] = []
+    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={(f) => tuned.push(f)} radio={{ dialMhz, band, sideband: 'FM', txEnabled: false }} />)
     await settle()
-    const select = document.querySelector('select.aprs-freq') as HTMLSelectElement
-    expect(select.value).toBe('437.825')
-    expect(screen.getByRole('checkbox', { name: /correct the iss doppler shift/i })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /use ariss/i })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /^tune to/i })).toBeNull()
-    // The stored channel is not rewritten by any of it, and a pick takes over at once.
-    expect(vi.mocked(setSettings)).not.toHaveBeenCalled()
-    fireEvent.change(select, { target: { value: '144.8' } })
-    expect(select.value).toBe('144.8')
+    expect(channelSelect().value).toBe('144.39')
+    tuned.length = 0
+    fireEvent.click(screen.getAllByRole('button', { name: /^tune to 144\.390/i })[0])
+    expect(tuned).toEqual([144.39])
   })
 
-  it('a pass on a channel that is not in the list still shows its number', async () => {
-    onAPass(145.99)
-    await mount({ aprsChannelMhz: 144.39 })
-    expect(channelSelect().value).toBe('145.99')
-    expect(channelSelect().selectedOptions[0].textContent).toBe('145.990')
+  it('with the radio on the channel there is no warning', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, aprsChannelMhz: 437.825 } as never)
+    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} radio={{ dialMhz: 437.825, band: '70cm', sideband: 'FM', txEnabled: false }} />)
+    await settle()
+    expect(screen.queryByRole('button', { name: /^tune to/i })).toBeNull()
   })
 })
 
