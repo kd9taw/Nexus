@@ -1081,6 +1081,7 @@ impl AppState {
             rx_freq_clear_tick: 0,
             logged_tick: 0,
             auto_logged_tick: 0,
+            spotted_park_logged: None,
             band_change_tick: 0,
             hunt: None,
             activation: None,

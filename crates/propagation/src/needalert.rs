@@ -889,7 +889,7 @@ impl HuntedActivations {
 /// comment, the OTA feeds carry a STRUCTURED `mode` field, so `USB`/`LSB`/`FM`/`AM`/`DV`
 /// unambiguously mean voice here (whereas [`crate::model::classify_spot_mode`] must ignore
 /// them in prose). Empty/unknown ("Other") falls back to the band-plan segment.
-fn ota_mode_class(mode: &str, freq_mhz: f64, call: &str) -> ModeClass {
+pub fn ota_mode_class(mode: &str, freq_mhz: f64, call: &str) -> ModeClass {
     match mode.trim().to_ascii_uppercase().as_str() {
         "CW" => ModeClass::Cw,
         "SSB" | "USB" | "LSB" | "PHONE" | "PH" | "AM" | "FM" | "DV" => ModeClass::Phone,

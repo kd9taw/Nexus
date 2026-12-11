@@ -260,6 +260,8 @@ mod session_tests;
 mod skip_tx1_tests;
 pub mod slices;
 #[cfg(test)]
+mod spotted_park_tests;
+#[cfg(test)]
 mod stop_hold_tests;
 /// Decodes streamed from a running FT8/FT4 pass: each folds once, at once, and the screen keeps
 /// the pass.
@@ -347,6 +349,7 @@ pub fn place_state(place: &str) -> &str {
 }
 
 use self::remote_logging::{GridSource, HeldQso};
+use crate::station::SpottedPark;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -4121,6 +4124,10 @@ struct StalledQso {
     station_callsign: Option<String>,
 }
 
+/// How long after a contact last moved on a spot of its station is still the contact's, in seconds:
+/// the overs that close it and the fold that logs it, and no time to reach another park.
+const PARK_SPOT_GRACE_SECS: u64 = 120;
+
 /// Where and in what mode a finished contact was made, kept when a tier change comes before Log
 /// QSO with Auto-log and the popup both off ([`Engine::qso_made_on`]). It names its contact, by
 /// call and by the contact's identity (`Engine::qso_log_epoch`), so it can never stamp another.
@@ -4704,6 +4711,10 @@ pub struct Engine {
     pending_log_identity: std::sync::Arc<()>,
     pending_log_epoch: u64,
     qso_log_epoch: u64,
+    /// When the current contact last moved on, unix seconds: its start, then each step of its
+    /// sequence. Log QSO can be pressed long after, and its spotted park is the one of this
+    /// moment ([`Self::built_qso`]). Nothing else reads it.
+    qso_moved_unix: u64,
     /// Whether the active QSO has already been auto-logged (so it logs exactly
     /// once when the sequencer reaches `Done`). Reset when a new QSO starts.
     qso_logged: bool,
@@ -4947,6 +4958,9 @@ pub struct Engine {
     /// popup, leaves it alone. The UI plays the log prompt's sound on it (Settings
     /// `sound_log_prompt`), the popup appearing being the cue for a held one.
     auto_logged_tick: u32,
+    /// The last contact logged with a park its spot named, for the UI to say so
+    /// ([`crate::dto::AppSnapshot::spotted_park_logged`]).
+    spotted_park_logged: Option<crate::dto::SpottedParkLogged>,
     /// Bumped on every BAND change, by any route ([`Engine::on_band_change`]): the cockpits
     /// clear their call boxes on change (the FT DX call and grid, the JS8 To box, the JTTY Call
     /// box, the log strip's un-logged call). A move within one band never bumps it.
@@ -8380,6 +8394,7 @@ impl Engine {
             pending_log_identity: std::sync::Arc::new(()),
             pending_log_epoch: 0,
             qso_log_epoch: remote_logging::next_identity(),
+            qso_moved_unix: now_unix_secs(),
             qso_logged: false,
             station_profile_return_kept: None,
             qso_start_unix: None,
@@ -8445,6 +8460,7 @@ impl Engine {
             rx_freq_clear_tick: 0,
             logged_tick: 0,
             auto_logged_tick: 0,
+            spotted_park_logged: None,
             band_change_tick: 0,
             pending_udp_clear: None,
             pending_udp_qsos: std::collections::VecDeque::new(),
@@ -17124,7 +17140,7 @@ impl Engine {
                     self.unconfirmed_auto_logs.push(overflow.record.clone());
                 }
                 self.pending_logs_auto_logged = self.pending_logs_auto_logged.saturating_add(1);
-                self.log_held_qso(overflow.record, overflow.gridless);
+                self.log_held_qso(overflow.record, overflow.gridless, overflow.spotted_park);
             }
         }
         self.pending_logs.push_back(held);
@@ -19916,7 +19932,8 @@ impl Engine {
     /// is filled from the spots or the callbook ([`Self::fill_iota_at_log`]).
     pub fn log_qso(&mut self, mut rec: QsoRecord) {
         self.fill_iota_at_log(&mut rec);
-        let _ = self.log_qso_inner(rec, false, StateSource::Operator, Vec::new(), false, false);
+        let source = StateSource::Operator;
+        let _ = self.log_qso_inner(rec, false, source, Vec::new(), false, false, None);
     }
 
     /// Fill an empty IOTA field of a contact no form showed the operator first: what a fresh spot
@@ -19976,6 +19993,61 @@ impl Engine {
         }
     }
 
+    /// A contact the FT8/FT4 engine built ([`HeldQso::built`]), with the one park its station is
+    /// live-spotted at (operator decision, 2026-12-11). Asked as the contact is built, before any
+    /// confirm. A press of Log QSO can still build it long after the contact, when the activator
+    /// may have moved on, so a spot made [`PARK_SPOT_GRACE_SECS`] or more after the contact last
+    /// moved on names nothing. Logging only: the contact is already finished, and neither the
+    /// sequencer nor the transmitter reads this.
+    fn built_qso(&self, rec: QsoRecord, grid_source: GridSource) -> HeldQso {
+        HeldQso {
+            spotted_park: self.spotted_park(&rec),
+            ..HeldQso::built(rec, grid_source)
+        }
+    }
+
+    /// The one park or summit the hunter feed has `rec`'s station at
+    /// ([`StationCore::park_at_log`]), in the spelling the log holds it. Never with contest mode
+    /// on: a contest entry is scored on what was exchanged, and may have promised to use no spots.
+    fn spotted_park(&self, rec: &QsoRecord) -> Option<SpottedPark> {
+        if self.settings.fd_active {
+            return None;
+        }
+        let park = (self.station.park_at_log.as_ref()?)(crate::station::ContactForPark {
+            call: &rec.call,
+            band: &rec.band,
+            mode: &rec.mode,
+            ended_unix: rec
+                .time_off_unix
+                .unwrap_or(rec.when_unix)
+                .min(self.qso_moved_unix.saturating_add(PARK_SPOT_GRACE_SECS)),
+        })?;
+        let (program, reference) =
+            crate::station::hunted_reference(&park.program, &park.reference).ok()?;
+        Some(SpottedPark {
+            program: program.to_string(),
+            reference,
+            places: park.places,
+        })
+    }
+
+    /// The contact the confirm popup shows, as the snapshot carries it: the held record, with the
+    /// park its spot named in its park field, so the operator sees what will be logged and can
+    /// take it out ([`Self::confirm_pending_log_with_offer`]). Not while a hunt is pending for
+    /// that station: the hunt's park is the one that will be logged.
+    fn pending_log_shown(&self) -> Option<QsoRecord> {
+        let held = self.pending_logs.front()?;
+        let mut rec = held.record.clone();
+        let hunted = self
+            .hunt_target()
+            .is_some_and(|(_, _, call)| same_call(&call, &rec.call));
+        if let Some(park) = held.spotted_park.as_ref().filter(|_| !hunted) {
+            rec.ota.their_program = Some(park.program.clone());
+            rec.ota.their_ref = Some(park.reference.clone());
+        }
+        Some(rec)
+    }
+
     /// [`Self::log_qso`] for a contact the FT8/FT4 engine built ([`HeldQso::built`]), as it was
     /// built: one with no grid of its own takes a callbook's for the map only.
     ///
@@ -19992,13 +20064,14 @@ impl Engine {
             Vec::new(),
             held.stamped,
             held.gridless,
+            held.spotted_park,
         );
     }
 
     /// [`Self::log_qso`] for a contact the confirm-before-log hold kept: its park was decided when
     /// it was held ([`Self::stamp_hold`]), so the activation running at the confirm adds none.
-    /// `gridless` as [`HeldQso::gridless`].
-    fn log_held_qso(&mut self, rec: QsoRecord, gridless: bool) {
+    /// `gridless` as [`HeldQso::gridless`], `spotted_park` as [`HeldQso::spotted_park`].
+    fn log_held_qso(&mut self, rec: QsoRecord, gridless: bool, spotted_park: Option<SpottedPark>) {
         let _ = self.log_qso_inner(
             rec,
             false,
@@ -20006,6 +20079,7 @@ impl Engine {
             Vec::new(),
             true,
             gridless,
+            spotted_park,
         );
     }
 
@@ -20014,7 +20088,7 @@ impl Engine {
     /// (`park_places`, "US-ND"; resolved by the command layer outside the Engine lock). A park
     /// the record does not carry is ignored, and a hunted park brings its own places.
     pub fn log_form_qso(&mut self, rec: QsoRecord, source: StateSource, park_places: Vec<String>) {
-        let _ = self.log_qso_inner(rec, false, source, park_places, false, false);
+        let _ = self.log_qso_inner(rec, false, source, park_places, false, false, None);
     }
 
     /// Changes with native operating/profile changes, including value-identical
@@ -20203,7 +20277,8 @@ impl Engine {
     /// Remote's log form shows no IOTA reference, so one is filled here ([`Self::fill_iota_at_log`]).
     pub fn log_qso_for_sync(&mut self, mut rec: QsoRecord) -> LogWriteOutcome {
         self.fill_iota_at_log(&mut rec);
-        self.log_qso_inner(rec, true, StateSource::Operator, Vec::new(), false, false)
+        let source = StateSource::Operator;
+        self.log_qso_inner(rec, true, source, Vec::new(), false, false, None)
     }
 
     /// Tag `rec` with the live POTA/SOTA activation (your side) if one is running and the
@@ -20427,7 +20502,8 @@ impl Engine {
 
     /// `from_hold`: the contact was kept by the confirm-before-log hold, which stamped its
     /// activation then ([`Self::stamp_hold`]). `gridless`: an FT8/FT4 contact the station gave no
-    /// grid in ([`HeldQso::gridless`]).
+    /// grid in ([`HeldQso::gridless`]). `spotted_park`: [`HeldQso::spotted_park`].
+    #[allow(clippy::too_many_arguments)] // one funnel for every log path; each names what it knows
     pub(crate) fn log_qso_inner(
         &mut self,
         mut rec: QsoRecord,
@@ -20436,6 +20512,7 @@ impl Engine {
         park_places: Vec<String>,
         from_hold: bool,
         gridless: bool,
+        spotted_park: Option<SpottedPark>,
     ) -> LogWriteOutcome {
         // The contact in the log's one form before anything here reads it — the band in the
         // ADIF enumeration's lower case, a phone sideband as SSB's SUBMODE
@@ -20612,6 +20689,24 @@ impl Engine {
                 rec.ota.their_ref = Some(reference.clone());
                 park_places = places.clone();
                 self.station.pending_hunt = None;
+            }
+        }
+        // …and an FT contact with no hunt pending for its station, and no park of its own, takes
+        // the ONE park that station was live-spotted at when the contact was finished
+        // ([`Self::built_qso`]), with that park's places, exactly as a hunt would have. After the
+        // hunt, so the operator's own pick always wins. Only `their_*` is written: the
+        // operator's own activation (`my_*`) is never read or changed here.
+        if rec.ota.their_ref.is_none() {
+            if let Some(park) = spotted_park {
+                self.spotted_park_logged = Some(crate::dto::SpottedParkLogged {
+                    tick: self.logged_tick,
+                    call: rec.call.clone(),
+                    program: park.program.clone(),
+                    reference: park.reference.clone(),
+                });
+                rec.ota.their_program = Some(park.program);
+                rec.ota.their_ref = Some(park.reference);
+                park_places = park.places;
             }
         }
         // THE STATE, after the hunt, because a park places the contact. It is inferred, never
@@ -23000,7 +23095,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
         tempo_core::logbook::offer::take_island_pick(&mut held, island_pick);
         self.replace_pending_log(None); // pops it, promoting whatever was waiting
         self.persist_pending_qso(); // journals what is left — this one is in the log now
-        self.log_held_qso(held, was.gridless || dropped);
+
+        // The popup's park: what the spot named, unless the operator took it out there, or the
+        // call was corrected and the spot was another station's.
+        let spotted_park = was.spotted_park.filter(|_| {
+            rec.ota.their_ref.is_some()
+                && crate::station::same_station_place(&held.call, &was.record.call)
+        });
+        self.log_held_qso(held, was.gridless || dropped, spotted_park);
         true
     }
 
@@ -23234,7 +23336,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         let rec = self.qso_record(dxcall, dxgrid, rx_report);
         self.qso_logged = true;
         self.qso_start_unix = None;
-        let mut held = HeldQso::built(rec, grid_source);
+        let mut held = self.built_qso(rec, grid_source);
         held.confirm_only = !reported;
         Some(held)
     }
@@ -23261,10 +23363,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
         let grid_source = GridSource::of(st.dxgrid.as_deref());
         let confirm_only = st.confirm_only;
         let stamped = st.station.is_some();
+        let rec = self.set_aside_record(st);
         Some(HeldQso {
             confirm_only,
             stamped,
-            ..HeldQso::built(self.set_aside_record(st), grid_source)
+            ..self.built_qso(rec, grid_source)
         })
     }
 
@@ -24676,7 +24779,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             rec.band = band;
             (rec.freq_mhz, rec.freq_rx_mhz) = freqs;
         }
-        let mut held = HeldQso::built(rec, grid_source);
+        let mut held = self.built_qso(rec, grid_source);
         held.confirm_only = confirm_only;
         self.stamp_hold(&mut held.record);
         self.set_aside_qsos.push(held);
@@ -24707,9 +24810,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
             // silently — behind whatever it is already showing, never over it. The
             // hold carries where its grid came from: the popup can correct the call,
             // and a LOOKED-UP grid was keyed on the call that turned out to be wrong.
-            self.hold_pending_log(HeldQso::built(rec, grid_source));
+            self.hold_pending_log(self.built_qso(rec, grid_source));
         } else {
-            self.log_built_qso(HeldQso::built(rec, grid_source));
+            self.log_built_qso(self.built_qso(rec, grid_source));
             self.auto_logged_tick = self.auto_logged_tick.wrapping_add(1);
         }
     }
@@ -24732,7 +24835,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         self.hold_pending_log(HeldQso {
             confirm_only: true,
-            ..HeldQso::built(rec, grid_source)
+            ..self.built_qso(rec, grid_source)
         });
     }
 
@@ -35503,7 +35606,8 @@ contact yourself."
         s.cq_type = self.cq_dir.clone();
         s.contest_tx_now = self.contest_tx_now();
         s.freedv = self.freedv.is_shown().then(|| self.freedv.clone());
-        s.pending_log = self.pending_log().cloned().map(Into::into);
+        s.pending_log = self.pending_log_shown().map(Into::into);
+        s.spotted_park_logged = self.spotted_park_logged.clone();
         s.pending_qso_log_key = self.pending_qso_log_key();
         s.pending_logs_waiting = self.pending_logs_waiting() as u32;
         s.log_qso_waiting = self.set_aside_qsos.len() as u32;
@@ -38374,6 +38478,9 @@ contact yourself."
                 station.observe_dual_frames(dual_frames);
                 sequence_advanced = station.state != state_before;
                 self.ft_seq_moved = sequence_advanced || station.outgoing() != next_before;
+                if sequence_advanced {
+                    self.qso_moved_unix = now_unix_secs();
+                }
                 // Quiet-finish (hound) completion sends NOTHING after the Fox's
                 // RR73 — so the stock "disable TX after 73" one-shot in the TX
                 // path never fires. Arm it here instead: the service loop drops
@@ -39805,6 +39912,14 @@ contact yourself."
         name: impl Fn(&str, Option<u32>) -> Option<String> + Send + Sync + 'static,
     ) {
         self.station.set_iota_at_log(spots, known, name)
+    }
+
+    /// See [`StationCore::set_park_at_log`].
+    pub fn set_park_at_log(
+        &mut self,
+        park: impl Fn(crate::station::ContactForPark<'_>) -> Option<SpottedPark> + Send + Sync + 'static,
+    ) {
+        self.station.set_park_at_log(park)
     }
 
     /// See [`StationCore::set_path_grader`].

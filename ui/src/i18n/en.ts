@@ -3052,6 +3052,8 @@ export const EN = {
     other: '{{count}} contacts were logged without your confirmation — the queue was full. They are in your log and your connectors will upload them; the Connections log names them.',
   },
   'logPrompt.discard': 'Discard',
+  'logPrompt.park.aria': 'Park or summit for this contact',
+  'logPrompt.park.remove': 'Log without this park or summit',
   'logPrompt.widen.aria': 'Widen the log prompt',
   'logPrompt.widen.title': 'Drag to widen the log prompt',
   'logPrompt.log': 'Log QSO',
@@ -3620,7 +3622,7 @@ export const EN = {
     'New US state on this band (5BWAS) — a hint from the grid; confirm from the log',
   'need.badge.park.label': 'PARK',
   'need.badge.park.title':
-    'A park or summit you have not worked in the activation running right now — POTA credits a reference once per activator per UTC day, so the same park tomorrow counts again. Only a contact logged with the park clears it: if yours has none, add it in the Logbook (Park (worked)).',
+    'A park or summit you have not worked in the activation running right now — POTA credits a reference once per activator per UTC day, so the same park tomorrow counts again. Only a contact logged with the park clears it. Nexus adds it to an FT8 or FT4 contact when they are spotted at just one park; if yours has none, add it in the Logbook (Park (worked)).',
   'need.badge.dxped.label': 'DXPED',
   'need.badge.dxped.title': 'Active DXpedition — limited-time window',
   'need.badge.confirm.label': 'LoTW',
@@ -3665,7 +3667,7 @@ export const EN = {
   'need.chip.newPark.label': 'NEW PARK',
   'need.chip.newPark.short': 'PARK',
   'need.chip.newPark.title':
-    'A park or summit you have not worked in this activation. An activator comes back to the same reference again and again and each visit is a fresh contact, so this clears when you log them today and returns next time they are out. Only a contact logged with the park clears it: if yours has none, add it in the Logbook (Park (worked)).',
+    'A park or summit you have not worked in this activation. An activator comes back to the same reference again and again and each visit is a fresh contact, so this clears when you log them today and returns next time they are out. Only a contact logged with the park clears it. Nexus adds it to an FT8 or FT4 contact when they are spotted at just one park; if yours has none, add it in the Logbook (Park (worked)).',
   'need.chip.confirm.label': 'LoTW',
   'need.chip.confirm.short': 'LoTW',
   'need.chip.confirm.title':
@@ -15454,6 +15456,7 @@ export const EN = {
   // The station the Log button logged or held: with Auto-log and the popup off, the press can
   // log a contact set aside behind the station now shown.
   'shell.toast.loggedCall': 'Logged QSO with {{call}}',
+  'shell.toast.spottedPark': '{{call}} logged with {{park}}, from their spot. If that is wrong, change it in the Logbook.',
   // Log pressed on a contact whose offer for that station, band and mode already waits in the
   // log popup: nothing new was held.
   'shell.toast.logWaiting': '{{call}} is already waiting in the log popup',

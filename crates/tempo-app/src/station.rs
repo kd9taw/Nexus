@@ -2583,6 +2583,70 @@ pub(crate) struct IotaAtLog {
     pub(crate) name: Box<dyn Fn(&str, Option<u32>) -> Option<String> + Send + Sync>,
 }
 
+/// A programme and its reference as the log holds a hunted one: the programme's code and the
+/// reference in its one spelling, or why not. A reference is read by its OWN programme's rule, so
+/// a summit can never be filed as a park.
+pub(crate) fn hunted_reference(
+    program: &str,
+    reference: &str,
+) -> Result<(&'static str, String), String> {
+    if program.trim().eq_ignore_ascii_case("WWFF") {
+        let r = tempo_core::pota::normalize_wwff_ref(reference)
+            .ok_or_else(|| format!("invalid WWFF reference {reference:?}"))?;
+        return Ok(("WWFF", r));
+    }
+    let prog = tempo_core::pota::OtaProgram::from_code(program)
+        .ok_or_else(|| format!("unknown program {program:?} (POTA/SOTA/WWFF)"))?;
+    let r = tempo_core::pota::normalize_ref(prog, reference)
+        .ok_or_else(|| format!("invalid {} reference {reference:?}", prog.code()))?;
+    Ok((prog.code(), r))
+}
+
+/// Whether `a` and `b` are one station at one place, for the park a spot of one gives a contact with
+/// the other: the same base call, and every other part of the call the same but what any station
+/// signs where it is licensed (/P, /M, /QRP, a call-area digit). KH6/K1ABC, K1ABC/VE3 and K1ABC/MM
+/// are somewhere K1ABC is not.
+pub fn same_station_place(a: &str, b: &str) -> bool {
+    let elsewhere = |call: &str| -> Vec<String> {
+        let base = tempo_core::message::base_call(call);
+        tempo_core::message::unhash_call(call)
+            .trim()
+            .to_ascii_uppercase()
+            .split('/')
+            .filter(|part| *part != base && !matches!(*part, "P" | "M" | "QRP"))
+            .filter(|part| !(part.len() == 1 && part.as_bytes()[0].is_ascii_digit()))
+            .map(str::to_string)
+            .collect()
+    };
+    tempo_core::message::same_call(a, b) && elsewhere(a) == elsewhere(b)
+}
+
+/// The park or summit a finished FT contact takes from the station's live spot, when the log has
+/// no better answer: the same four facts a pending hunt carries ([`StationCore::pending_hunt`])
+/// less the time, which the spot was already judged by. Serialized only into the confirm popup's
+/// own journal.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SpottedPark {
+    /// "POTA", "SOTA" or "WWFF".
+    pub program: String,
+    pub reference: String,
+    /// Where it is ("US-ND"); see [`StationCore::pending_hunt`].
+    pub places: Vec<String>,
+}
+
+/// A finished contact, as the spots are asked about it ([`StationCore::park_at_log`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContactForPark<'a> {
+    pub call: &'a str,
+    pub band: &'a str,
+    pub mode: &'a str,
+    /// When the contact ended, unix seconds.
+    pub ended_unix: u64,
+}
+
+/// What names the one park a contact was made with ([`StationCore::park_at_log`]).
+pub(crate) type ParkAtLog = Box<dyn Fn(ContactForPark<'_>) -> Option<SpottedPark> + Send + Sync>;
+
 /// The operator's station: one log, one identity of record, one set of outbound
 /// connector queues — shared by every receive/transmit chain the app runs.
 pub struct StationCore {
@@ -2770,6 +2834,10 @@ pub struct StationCore {
     /// ([`tempo_core::logbook::offer::note_iota_in_comment`]). Injected by the command layer, which
     /// keeps the spots and the island list. `None` in headless tests (nothing is written).
     pub(crate) iota_at_log: Option<IotaAtLog>,
+    /// The one park or summit the hunter feed has a finished contact's station at, or `None`.
+    /// Injected by the command layer, which keeps the feed. It runs under the Engine lock, so it
+    /// only reads what is held in memory. `None` in headless tests (no park is ever added).
+    pub(crate) park_at_log: Option<ParkAtLog>,
     /// The log-time path grader, injected by the command layer (which holds the propagation
     /// model and the path card it last computed): for a contact being logged, its graded route
     /// ([`tempo_core::logbook::path_stamp`]). Same pattern as [`Self::set_state_resolver`], for
@@ -2995,6 +3063,7 @@ impl StationCore {
             country_dxcc: None,
             state_resolve: None,
             iota_at_log: None,
+            park_at_log: None,
             path_at_log: None,
             grid_rarity_resolve: None,
             lotw_resolve: None,
@@ -3977,6 +4046,14 @@ impl StationCore {
         });
     }
 
+    /// Inject what names the park of a finished contact from the spots ([`Self::park_at_log`]).
+    pub fn set_park_at_log(
+        &mut self,
+        park: impl Fn(ContactForPark<'_>) -> Option<SpottedPark> + Send + Sync + 'static,
+    ) {
+        self.park_at_log = Some(Box::new(park));
+    }
+
     /// Inject the log-time path grader ([`Self::path_at_log`]).
     pub fn set_path_grader(
         &mut self,
@@ -4086,17 +4163,7 @@ impl StationCore {
         reference: &str,
         places: Vec<String>,
     ) -> Result<(), String> {
-        let (code, normalized) = if program.trim().eq_ignore_ascii_case("WWFF") {
-            let r = tempo_core::pota::normalize_wwff_ref(reference)
-                .ok_or_else(|| format!("invalid WWFF reference {reference:?}"))?;
-            ("WWFF", r)
-        } else {
-            let prog = tempo_core::pota::OtaProgram::from_code(program)
-                .ok_or_else(|| format!("unknown program {program:?} (POTA/SOTA/WWFF)"))?;
-            let r = tempo_core::pota::normalize_ref(prog, reference)
-                .ok_or_else(|| format!("invalid {} reference {reference:?}", prog.code()))?;
-            (prog.code(), r)
-        };
+        let (code, normalized) = hunted_reference(program, reference)?;
         let c = call.trim().to_uppercase();
         if c.is_empty() {
             return Err("no activator callsign".into());
