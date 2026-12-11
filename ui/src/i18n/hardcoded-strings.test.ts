@@ -977,6 +977,7 @@ const MIGRATED = [
   // migrated from birth. Band names are invariant tokens.
   'components/BandHideMenu.tsx',
   'components/BandFilterChips.tsx',
+  'components/HiddenBandsNote.tsx',
   'components/SettingsMyBands.tsx',
   // Settings ▸ Digital ▸ JS8's colours and fonts (JS8Call's UI tab) — migrated from birth. The samples'
   // calls, offsets and reports are data.

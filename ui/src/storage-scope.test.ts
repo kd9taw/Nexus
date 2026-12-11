@@ -604,6 +604,10 @@ const SESSION_SCOPED = [
   // The Needed board's search box: the Spots board's, with the same session lifetime. A pane keeps
   // its own copy, `<key>.<filterKey>`.
   'nexus.needed.query',
+  // My bands: whether a board is showing the rows on hidden bands (its note's press). A pane keeps its own copy.
+  'nexus.needed.hiddenBandRows',
+  'nexus.ota.hiddenBandRows',
+  'nexus.spots.hiddenBandRows',
 ]
 
 describe('zero migration: the main window keeps the exact key strings already on disk', () => {

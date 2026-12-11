@@ -11655,8 +11655,14 @@ export const EN = {
   'myBands.menu.showAll': 'Show all bands',
   'myBands.menu.last': '{{band}} is the last band shown here, so it stays',
   'myBands.allHidden': 'All bands hidden',
+  // The note on the Needed, Spots and POTA/SOTA boards (components/HiddenBandsNote): the rows a hidden band keeps off
+  // the board. Short, since it shares a line; the two titles say what a press does, in each state.
+  'myBands.rows.note': '{{count}} on hidden bands',
+  'myBands.rows.show.title': 'Not shown: these are on bands hidden in Settings ▸ Station ▸ My bands. Click to show them here.',
+  'myBands.rows.hide.title': 'Shown for now: these are on bands hidden in Settings ▸ Station ▸ My bands. Click to hide them again.',
+  'myBands.rows.empty': 'Everything left is on bands you have hidden.',
   'settings.station.myBands.label': 'My bands',
-  'settings.station.myBands.hint': 'Untick a band you never use: it leaves the band buttons, menus and filters. Right-clicking a band hides it too. The radio’s band always shows.',
+  'settings.station.myBands.hint': 'Untick a band you never use: it leaves the band buttons, menus and filters, and its stations leave the Needed, Spots and POTA/SOTA boards (a note there counts them and shows them with a click). Right-clicking a band hides it too. The radio’s band always shows.',
   'settings.workspace.density.label': 'Density',
   'settings.workspace.density.aria': 'Information density',
   // `guided` is the roomy density (it had no Settings chip before Touch arrived); `standard`

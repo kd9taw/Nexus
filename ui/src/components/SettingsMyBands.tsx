@@ -1,5 +1,6 @@
 // MY BANDS (#588) — Settings ▸ Station: which bands this station uses. A band unticked here leaves
-// the band buttons, the band menus and the band filter rows (features/myBands.ts holds the rule);
+// the band buttons, the band menus and the band filter rows, and its stations the Needed, Spots and
+// POTA/SOTA boards (features/myBands.ts holds the rule);
 // every band is ticked as it ships. The same list is edited by "Hide this band" / "Show all bands"
 // on a right-click of any band button or chip, so this row reads the live list and SAVES ON CHANGE,
 // through the same writer, rather than waiting for the form's Save: two copies of one list would

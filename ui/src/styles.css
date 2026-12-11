@@ -24098,6 +24098,14 @@ button.cq-skiptx1.on {
   background: transparent;
   border-style: dashed;
 }
+/* The note of the rows a hidden band keeps off a board (components/HiddenBandsNote.tsx). It stands in heads that wrap
+   and in one that does not (.np-section), and in a box under 200 px wide: never wider than its line. */
+.hidden-bands-note {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* A band grid or chip row the station has hidden every band of (BandHideMenu `AllBandsHidden`): one
    line and its Show all bands button, wrapping like the chips it stands in for. */
 .band-all-hidden {

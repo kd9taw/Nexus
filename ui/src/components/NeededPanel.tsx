@@ -45,8 +45,9 @@ import {
 import { pointRotator, readRotator, openQrzPage } from '../api'
 import { stopSteeringTracker } from './rotorPointAt'
 import { t } from '../i18n'
-import { countByBand } from '../features/myBands'
+import { countByBand, hiddenBandRows, useMyBands } from '../features/myBands'
 import { BandFilterChips } from './BandFilterChips'
+import { HiddenBandsNote } from './HiddenBandsNote'
 import { T } from '../i18n/T'
 import { pushToast, withErrorToast } from '../toast'
 import { pollSingleFlight } from '../singleFlight'
@@ -452,6 +453,9 @@ export function NeededPanel({
   // The head's search: for the session only, as on the Spots board — through a view switch, gone at
   // the next launch, never in the saved record. A pane keeps its own (`<key>.<filterKey>`).
   const [query, setQuery] = useSessionState('nexus.needed.query', '', pane?.filterKey)
+  // My bands: a hidden band's rows leave the board (features/myBands `hiddenBandRows`) until its note is pressed.
+  const my = useMyBands()
+  const [showHiddenBands, setShowHiddenBands] = useSessionState('nexus.needed.hiddenBandRows', false, pane?.filterKey)
   // The filter bar: null until the operator presses Filter, then whatever they chose (#628); see `barOpen`.
   const [filtersOpen, setFiltersOpen] = useState<boolean | null>(null)
   // Persisted launch behavior for the detached window (read by App's auto-pop).
@@ -578,8 +582,8 @@ export function NeededPanel({
     [shownAlerts, filters, query],
   )
 
-  const rows = useMemo(() => {
-    const filtered = filterAlerts(shownAlerts, filters, query)
+  const { rows, onHidden } = useMemo(() => {
+    const { rows: filtered, onHidden } = hiddenBandRows(filterAlerts(shownAlerts, filters, query), (a) => a.band, filters.bands, my, showHiddenBands)
     const dir = sort.dir === 'asc' ? 1 : -1
     filtered.sort((a, b) => {
       let c = 0
@@ -613,8 +617,8 @@ export function NeededPanel({
       if (c === 0) c = b.priority - a.priority // tiebreak: hottest first
       return c * dir
     })
-    return filtered
-  }, [shownAlerts, sort, filters, query])
+    return { rows: filtered, onHidden }
+  }, [shownAlerts, sort, filters, query, my, showHiddenBands])
 
   // Keyboard: arrow through rows, Enter selects + works/QSYs (same as a click).
   const roving = useRovingList(rows.length, (i) => {
@@ -659,6 +663,7 @@ export function NeededPanel({
             {t('needed.countFiltered', { count: alerts.length })}
           </span>
         )}
+        <HiddenBandsNote count={onHidden} shown={showHiddenBands} onToggle={() => setShowHiddenBands((v) => !v)} chipClass="np-chip" />
         {/* Not in a pane: a few inches of height, and rows that say what a click does in their
             own tooltip. */}
         {!pane && <span className="np-hint">{t('needed.hint')}</span>}
@@ -914,7 +919,7 @@ export function NeededPanel({
         </div>
         {rows.length === 0 ? (
           <div className="np-empty">
-            {hasActiveFilters ? t('needed.empty.filtered') : t('needed.empty')}
+            {onHidden > 0 ? t('myBands.rows.empty') : hasActiveFilters ? t('needed.empty.filtered') : t('needed.empty')}
           </div>
         ) : (
           rows.map((a, i) => {

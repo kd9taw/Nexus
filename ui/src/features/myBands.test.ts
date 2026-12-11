@@ -29,6 +29,7 @@ import {
   bandShows,
   countByBand,
   getHiddenBands,
+  hiddenBandRows,
   hideBand,
   setHiddenBandsMirror,
   setRigBand,
@@ -168,5 +169,25 @@ describe('hiding and showing a band', () => {
     api.setSettings.mockRejectedValueOnce(new Error('disk full'))
     await expect(hideBand('12m', ALL)).rejects.toThrow('disk full')
     expect(getHiddenBands()).toEqual([])
+  })
+})
+
+describe('the rows of a hidden band', () => {
+  const rows = ['20m', '10m', '', '6m', '10m']
+  const split = (hidden: string[], rig = '', keep: string[] = [], shown = false) => hiddenBandRows(rows, (b) => b, keep, shows(hidden, rig), shown)
+
+  it('leave the list and are counted; an unknown band stays', () => {
+    expect(split(['10m'])).toEqual({ rows: ['20m', '', '6m'], onHidden: 2 })
+    expect(split([])).toEqual({ rows, onHidden: 0 })
+    expect(split([...ALL])).toEqual({ rows: [''], onHidden: 4 })
+  })
+
+  it('stay on the radio’s band and on a band the board keeps', () => {
+    expect(split(['10m', '6m'], '10m')).toEqual({ rows: ['20m', '10m', '', '10m'], onHidden: 1 })
+    expect(split(['10m', '6m'], '', ['6m'])).toEqual({ rows: ['20m', '', '6m'], onHidden: 2 })
+  })
+
+  it('shown again, they are all there and still counted', () => {
+    expect(split(['10m'], '', [], true)).toEqual({ rows, onHidden: 2 })
   })
 })

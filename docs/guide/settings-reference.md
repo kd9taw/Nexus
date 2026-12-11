@@ -83,7 +83,13 @@ Your operator identity, license privileges, and default frequency.
 - **My bands** — the bands this station uses, every one ticked to start. Untick a
   band you never use (no antenna for it, say) and it leaves the Phone and CW band
   buttons, the band menus, and the band filters on the POTA / SOTA, Spots and Needed
-  boards. The band the radio is on always shows, so you can never lose the band you
+  boards. The stations on it leave those three boards too, and nothing leaves
+  silently: the board says how many, for example **6 on hidden bands**. Click that to
+  show them on that board, and again to hide them; it lasts until you close Nexus. A
+  band you pick in a board's own band filter always shows its stations there, and so
+  does a station whose band is not known. It is only what those boards show: alerts,
+  the maps, the log and the spots sent to your radio's panadapter are as they were.
+  The band the radio is on always shows, so you can never lose the band you
   are standing on, and its chip here cannot be unticked while the radio is there.
   You can do the same from any band button or band chip: right-click it (press and
   hold on a touch screen, or press the Menu key or Shift+F10 on it) and choose
