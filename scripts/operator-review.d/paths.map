@@ -32,7 +32,39 @@ transmit | crates/tempo-core/src/tx.rs | the transmit-decision core: the TX-enab
 transmit | crates/tempo-core/src/timing.rs | slot and period timing. A decode that outlives its slot replaying a TX decision is the 2026-08-17 wrong-parity incident
 transmit | crates/tempo-app/src/engine.rs | the radio loop. Every automatic decision to transmit, every abort latch and the wall-clock TX watchdog pass through here
 transmit | crates/tempo-app/src/engine/remote_transmit.rs | transmit commanded from Nexus Remote — the same keying, over a link that can vanish mid-over
-transmit | crates/tempo-app/src/engine/remote_transmit/** | as above
+# What keys, or decides to, outside engine.rs — most of it split out of that file or added since.
+transmit | crates/tempo-core/src/qso.rs | the FT sequencer: which message goes next, and when a contact stops sending
+transmit | crates/tempo-core/src/beacon.rs | when WSPR and FST4W transmit, with no operator press per over
+transmit | crates/tempo-app/src/engine/ft_midover.rs | changes the message of an FT over already on the air
+transmit | crates/tempo-app/src/engine/ft_drive.rs | restores the TX drive per band and mode; mid-over it would change the level on the air
+transmit | crates/tempo-app/src/engine/jtty_tx.rs | JTTY's sends, their gate and their stop
+transmit | crates/tempo-app/src/engine/aprs_iss.rs | moves the dial for an APRS frame and back; one of its exits is Stop TX
+transmit | crates/tempo-app/src/engine/pc_mic.rs | the computer's microphone keying the radio under a held PTT
+transmit | crates/tempo-app/src/engine/remote_mic.rs | a Remote operator's microphone keying the radio, over a link that can vanish mid-over
+transmit | crates/tempo-app/src/engine/remote_stream.rs | a streamed session's transmit presence and held PTT
+transmit | crates/tempo-app/src/engine/parsec_presence.rs | which transmissions a lost remote session stops
+transmit | crates/tempo-app/src/engine/tci.rs | what another program may key through Nexus's TCI server, and every stop that ends it
+transmit | crates/tempo-app/src/engine/tci/** | as above, for a program's CW
+transmit | crates/tempo-app/src/engine/tci_connection.rs | what Nexus may transmit through an SDR program's TCI server
+transmit | crates/tempo-app/src/engine/tx_gate_table.rs | the pinned table of transmit-gate decisions; an edited row is a changed gate
+transmit | crates/tempo-app/src/keyboard.rs | RTTY's, PSK's and JTTY's shared transmit-safety machinery: the latch, the abort, the ceilings
+transmit | crates/tempo-app/src/mic.rs | the bounds on a microphone over
+transmit | crates/tempo-app/src/js8.rs | the only place a JS8 frame becomes a transmission
+transmit | crates/tempo-app/src/js8_send.rs | JS8's send mechanics
+transmit | crates/tempo-app/src/js8_lead.rs | how early a JS8 frame keys and how late it may start
+transmit | crates/js8/src/proto/station.rs | JS8's queue, auto-replies and heartbeats: what goes out with no press, and what Stop TX drops
+transmit | crates/tempo-audio/src/js8_slot.rs | keys a JS8 frame, and unkeys one that keyed too late
+transmit | crates/tempo-audio/src/runtime.rs | a slot loop that keys the rig
+transmit | crates/tempo-audio/src/backend.rs | the audio seam: play, flush and mid-over replace of TX audio
+transmit | crates/tempo-audio/src/device.rs | the sound card: the TX ring a stop has to flush
+transmit | crates/tempo-audio/src/tci/** | PTT and TX audio on a TCI radio
+transmit | crates/tempo-net/src/tci/** | the TCI sessions, ours and the server's: keying, the unkey, and what an unconfirmed unkey does
+transmit | crates/tempo-net/src/flex/** | the Flex session: `xmit`, and the proof the radio really unkeyed
+transmit | crates/tempo-net/src/server.rs | which messages from other programs may arm, choose or halt an over
+transmit | crates/tempo-net/src/wsjtx.rs | reads those messages, HaltTx among them
+transmit | src-tauri/src/tci_server.rs | the app's side of the TCI server: a program's key and its stop
+transmit | src-tauri/src/parsec_presence.rs | the watcher whose verdict stops a transmission
+transmit | src-tauri/src/quit.rs | closing Nexus: the radio is unkeyed before the window goes
 transmit | crates/tempo-audio/src/slot.rs | slot boundaries: which period an over belongs to, and whether it is still the current one
 transmit | crates/tempo-audio/src/service.rs | the audio service that actually renders and plays TX audio and drops PTT when it ends. A buffer that swallowed the tail of an over left a rig keyed for 90 s (WSPR, 1.x)
 transmit | crates/tempo-audio/src/service/** | as above
@@ -44,7 +76,7 @@ transmit | crates/tempo-audio/src/rtty_afsk.rs | AFSK RTTY generation; RTTY's co
 transmit | crates/tempo-audio/src/rtty_fsk.rs | true-FSK RTTY keying, driven over the control line
 transmit | crates/tempo-core/src/cw.rs | CW element timing and what actually goes out as a note
 transmit | ui/src/components/*Cockpit.tsx | the stop line: every cockpit must keep a control that stops a transmission OUTSIDE every removable pane (CLAUDE.md)
-transmit | ui/src/components/CockpitHeader.tsx | the shared header that renders Stop TX and Tune for every cockpit — the stop line runs through this one file
+transmit | ui/src/components/CockpitHeader.tsx | the header every cockpit stands under; Stop TX and Tune moved from it to CockpitTxStrip.tsx, which parks under it, so what the header does to its own box moves them
 transmit | ui/src/features/panelState.ts | pane vocabularies — giving a stop control an id is how it gets hidden
 # THE WHOLE REMOTE STATION SURFACE, added after the advisory run over the week of 2026-09-08
 # found the map silent on "Stop any transmission at the station from a controlling Remote
@@ -55,6 +87,10 @@ transmit | ui/src/features/panelState.ts | pane vocabularies — giving a stop c
 # that can vanish mid-over.
 transmit | src-tauri/src/remote_service/operations/** | what a Remote browser can make the station do, including start and stop a transmission
 transmit | src-tauri/src/remote_service/operations.rs | the operation dispatch and its admission checks
+transmit | src-tauri/src/remote_service/stream.rs | the streamed session at the station: its PTT, its microphone and its stop
+transmit | src-tauri/src/remote_service/lan/stop_road.rs | the stop from a computer on the same network
+transmit | src-tauri/src/remote_service/lan/commands.rs | that computer's commands, and the halt when its link drops
+transmit | src-tauri/src/remote_service/lan/audio_road.rs | that computer's audio, its microphone included
 transmit | crates/tempo-app/src/remote_control.rs | the station side of Remote control: who holds the lease, and what a lease lets them key
 transmit | crates/tempo-app/src/remote_control/** | as above
 transmit | ui/src/remote-web/RemoteApp.tsx | the Remote browser's own cockpit — the stop line applies to it too
@@ -64,13 +100,41 @@ transmit | ui/src/remote-web/RemoteApp.tsx | the Remote browser's own cockpit �
 # and every gap below is a file that renders a control which keys or stops a transmission
 # and simply is not NAMED `*Cockpit.tsx`. Same failure as the src-tauri gap recorded above:
 # the map was silent, confidently, about the surface that keys the operator's radio.
-transmit | ui/src/components/FtStopControl.tsx | THE Stop TX button itself (`onHaltTx`, "cuts even an over already in flight"). Rendered by CockpitHeader, OperateQsoStrip and LogConfirm — a change here breaks the stop line in three places at once
+transmit | ui/src/components/FtStopControl.tsx | THE Stop TX button itself (`onHaltTx`, "cuts even an over already in flight"). Rendered by OperateQsoStrip and LogConfirm — a change here breaks the stop line in both at once
 transmit | ui/src/components/SstvView.tsx | the SSTV cockpit: transmits a picture, owns `.sstv-tx-bar` Stop and the TX-enable latch that arms `sstv_abort`. CLAUDE.md lists SSTV in the stop line; the `*Cockpit.tsx` glob never matched it
 transmit | ui/src/components/VoiceKeyer.tsx | the voice keyer's ■ Stop (`stopVoice` → `Engine::stop_voice`, flushes the ring and unkeys). A recorded message keys the rig with no operator hand on the mic — the same hazard the `voice.rs` entry names, on the surface that starts it
 transmit | ui/src/components/OperateQsoStrip.tsx | Operate's TX strip: hosts FtStopControl and the TX-enable latch
 transmit | ui/src/components/LogConfirm.tsx | hosts FtStopControl so a transmission stays stoppable while a Remote log dialog is open — the dialog is exactly when a stop is hardest to reach
 transmit | ui/src/components/SetupHealth.tsx | Prove TX keys a ~2 s tune carrier straight from the health strip, outside any cockpit
-transmit | ui/src/components/TopBar.tsx | Stop TX, Tune and the TX-enable latch for every view that is not a cockpit
+# The top bar's transmit buttons, and where the shell put them. Every file here draws TX On/Off,
+# Tune, Stop TX and Hold Tx on the screens with no cockpit, or decides whether they are drawn.
+transmit | ui/src/shell/ShellBars.tsx | `TxCluster`: TX On/Off, Tune, Stop TX and Hold Tx on every screen with no cockpit (the old top bar's four)
+transmit | ui/src/shell/screenChrome.ts | `chromeFor`: the one table that says which screens draw that cluster. A wrong row takes the only stop off a screen
+transmit | ui/src/shell/areas.ts | an area with `noRow` has no second row, and the cluster goes with the row
+transmit | ui/src/shell/AppShell.tsx | draws the row and hands it the transmit handlers
+# The cockpits' stop line, in the files not NAMED `*Cockpit.tsx`.
+transmit | ui/src/components/CockpitTxStrip.tsx | TX On/Off, Tune, ATU and Stop TX for every cockpit but Operate, and the parking that keeps them on screen
+transmit | ui/src/components/DigitalStrip.tsx | the keyboard and image cockpits' strip round CockpitTxStrip: it passes the stop through
+transmit | ui/src/components/TempoFrame.tsx | Tempo's Stop TX, Tune and latch, and the CQ run that starts transmitting
+transmit | ui/src/components/TempoHeader.tsx | Tempo's transmit strip outside its board frame
+transmit | ui/src/components/KeyboardDock.tsx | the keyboard modes' dock: Send, the latch and Esc Stop stand in it
+transmit | ui/src/components/LogbookSaving.tsx | the quit's own stop (`haltTx`), on the screen while the log saves
+transmit | ui/src/components/stopControl.ts | the marker every stop control carries; what keeps off the stops finds them by it
+transmit | ui/src/features/txSurfaces.ts | the transmit surfaces pop-ups and cards must never cover
+transmit | ui/src/features/boards/useDockPark.ts | parks FT's Stop TX line above the dock; wrong, the dock covers Stop TX
+transmit | ui/src/useEscStop.ts | the one listener every screen's Esc stop rides
+# FT's keys. The FT message machine moved out of OperateCockpit.tsx, where the `*Cockpit.tsx` glob covered it.
+transmit | ui/src/components/useFtTxMachine.ts | the Tx1-Tx6 machine: which message goes next, and Call CQ
+transmit | ui/src/components/FtDock.tsx | FT's dock: the Tx1-Tx6 keys
+transmit | ui/src/components/TxPanel.tsx | the Tx1-Tx6 rows
+transmit | ui/src/txMessages.ts | the text of FT's six messages — what goes out
+transmit | ui/src/features/widgets/ft/ftFrame.tsx | the handler that works a station from a board widget: it enables TX and keys the period
+transmit | ui/src/features/widgets/ft/FtWidgets.tsx | the decode and roster widgets whose double-click does that
+# The streamed Remote page: its Stop TX, its held PTT, and the input that reaches the station's window.
+transmit | ui/src/remote-web/StreamView.tsx | the stream page's Stop TX, Esc stop and held PTT
+transmit | ui/src/remote-web/stream-link.ts | carries the stop and the PTT hold to the station
+transmit | ui/src/remote-web/operation-client.ts | the stop's second road, over the relay
+transmit | ui/src/remote-native/stream-input.ts | a streamed operator's presses and keys arriving in the station's window; a lost release is a held key
 # DELIBERATELY NOT LISTED, so the next reader does not re-derive it:
 #   RoamPanel.tsx — its `Stop → home` stops channel HOPPING, not a transmission; that file's
 #     own header says it is on no cockpit's stop-line census.
@@ -126,6 +190,7 @@ logbook | crates/tempo-core/src/fieldday.rs | Field Day exchange and section —
 logbook | crates/tempo-core/src/contest/** | contest exchanges and serial numbers; the exchange IS the contact
 logbook | crates/tempo-core/src/doppler.rs | satellite doppler — a satellite QSO has two frequencies and the log has to say which
 logbook | crates/tempo-app/src/settings/station_profiles.rs | decides what the station's own side of a contact says: MY_CNTY, and the state, grid and call the active profile puts on the log
+logbook | crates/tempo-app/src/engine/station_profiles.rs | `stamp_station_profile`: writes the active profile's own fields, MY_CNTY among them, on the log record
 logbook | crates/tempo-app/src/engine/remote_logging.rs | contacts logged from Nexus Remote, where the clock is the SERVER's, not the operator's
 logbook | ui/src/components/LogEntry.tsx | the entry strip — what the operator sees committed, and the last place a wrong field is visible
 logbook | ui/src/components/Logbook.tsx | the log view, including the corrections an operator makes after an upload
