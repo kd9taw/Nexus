@@ -8051,11 +8051,13 @@ mod tests {
         let want = [
             ("arrlfd", FieldDay),
             // Winter Field Day, Illinois and New York ban FT8 and FT4: nothing new. So does the
-            // ARRL RTTY Roundup, which takes RTTY alone (Special Rules 2.2).
+            // ARRL RTTY Roundup, which takes RTTY alone (Special Rules 2.2), and the ARRL 10-Meter
+            // Contest, which takes CW and phone alone.
             ("wfd", FieldDay),
             ("ilqp", FieldDay),
             ("nyqp", FieldDay),
             ("arrlrtty", FieldDay),
+            ("arrl10", FieldDay),
             ("arrlvhf_jan", NaVhf),
             ("arrlvhf_jun", NaVhf),
             ("arrlvhf_sep", NaVhf),
@@ -8123,7 +8125,7 @@ mod tests {
             .filter_map(|r| r["event"].as_str())
             .collect();
         events.push("");
-        assert_eq!(events.len(), 23);
+        assert_eq!(events.len(), 24);
         for event in events {
             let want = match event {
                 "" | "arrlfd" => (FtMessages::FieldDay, 3),
@@ -8308,10 +8310,10 @@ mod tests {
             .iter()
             .filter_map(|r| r["event"].as_str())
             .collect();
-        assert_eq!(events.len(), 22);
+        assert_eq!(events.len(), 23);
         for event in events {
             let rs = crate::fd_rules::ruleset_by_id(event, year).expect(event);
-            let bans = matches!(event, "wfd" | "ilqp" | "nyqp" | "arrlrtty");
+            let bans = matches!(event, "wfd" | "ilqp" | "nyqp" | "arrlrtty" | "arrl10");
             for mode in ["FT8", "FT4"] {
                 assert_eq!(
                     FtMessages::follows_contest(rs, mode),

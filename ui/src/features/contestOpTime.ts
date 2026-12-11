@@ -27,6 +27,9 @@ export const OFF_TIME_MIN_SEC = 30 * 60
  *   stations may operate up to 24 hours out of the 30-hour contest period. … each off time must be
  *   at least 30 minutes long until 24 hours have been completed." (1.2's "one or two breaks" is not
  *   counted here.)
+ * - ARRL 10-Meter Contest — 30 min. 10 Meter Rules v2.0 (2026), Special Rule 1.2: "Off times must be
+ *   at least 30 minutes long." (1.1: "All stations may operate up to 36 hours of the 48-hour contest
+ *   period.")
  * - WAE DX Contest CW, SSB and RTTY — 60 min. DARC's "Worked All Europe DX Contest - Rules 2025"
  *   (darc.de, read 2026-11-14), 4 Off Times: "Single Operator stations may only operate 36 out of the
  *   48-hour contest period. Off times must be a minimum of 60 minutes during which no QSO or QTC is
@@ -44,6 +47,7 @@ const OFF_TIME_RULES: Readonly<Record<string, number>> = {
   arrlss_cw: 30 * 60,
   arrlss_ssb: 30 * 60,
   arrlrtty: 30 * 60,
+  arrl10: 30 * 60,
   waedc_cw: 60 * 60,
   waedc_ssb: 60 * 60,
   waedc_rtty: 60 * 60,

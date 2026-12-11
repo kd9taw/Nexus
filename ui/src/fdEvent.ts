@@ -70,6 +70,9 @@ export const CONTESTS: { id: string; name: string; short: string; badge?: string
   // The ARRL RTTY Roundup, by the name on arrl.org/rtty-roundup. RTTY only: every other mode is
   // in the rules data's banned list, so a contact in one is logged and scores nothing.
   { id: 'arrlrtty', name: 'ARRL RTTY Roundup', short: 'RTTY Roundup', badge: 'RTTY RU', submit: 'https://contest-log-submission.arrl.org/' },
+  // The ARRL 10-Meter Contest, by the name on arrl.org/10-meter. CW and phone only: every digital
+  // mode is in the rules data's banned list, so a contact in one is logged and scores nothing.
+  { id: 'arrl10', name: 'ARRL 10-Meter Contest', short: 'ARRL 10 m', submit: 'https://contest-log-submission.arrl.org/' },
   // CQ WW and CQ WPX are likewise two contests each, on separate weekends with separate
   // Cabrillo tokens. The sponsors' own names, from cqww.com and cqwpx.com.
   // NB the RTTY runnings of both are a DIFFERENT sponsor's contests (CQ/RJ, with the RTTY
@@ -200,6 +203,7 @@ export const CLUB_SYNC_REFUSED: Record<string, ClubSyncRefusal> = {
   arrlss_cw: 'serial',
   arrlss_ssb: 'serial',
   arrlrtty: 'serial',
+  arrl10: 'serial',
   cqwpx_cw: 'serial',
   cqwpx_ssb: 'serial',
   waedc_cw: 'serial',

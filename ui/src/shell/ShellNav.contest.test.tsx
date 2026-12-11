@@ -124,6 +124,7 @@ describe('the mode badge', () => {
       arrlvhf_jun: 'JUN VHF',
       arrlvhf_sep: 'SEP VHF',
       arrlrtty: 'RTTY RU',
+      arrl10: 'ARRL 10 M',
       cqww_cw: 'CQ WW CW',
       cqww_ssb: 'CQ WW SSB',
       cqww_rtty: 'CQ WW RTTY',

@@ -4597,6 +4597,45 @@ mod tests {
         assert_ne!(short, domain.values.to_vec());
     }
 
+    /// ⭐ **The ARRL 10-Meter Contest's state, province and Mexican state list is the same list on
+    /// both sides of the IPC** — the RTTY Roundup guard above, for `ui/src/features/arrl10Qth.ts`.
+    #[test]
+    fn the_typescript_arrl10_qth_mirror_matches_the_seed_domain() {
+        let ts_src = include_str!("../../../ui/src/features/arrl10Qth.ts");
+        let ts: Vec<(&str, &str)> = ts_src
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.starts_with("//") && !l.starts_with('*') && !l.starts_with("/*"))
+            .filter_map(|l| Some((ts_str_field(l, "code")?, ts_str_field(l, "name")?)))
+            .collect();
+        assert!(
+            ts.len() > 50,
+            "parsed only {} rows out of arrl10Qth.ts — the parser is broken, not the mirror",
+            ts.len()
+        );
+        let rs = ruleset_by_id("arrl10", CURRENT_RULES_YEAR).expect("arrl10 is seeded");
+        let domain = rs
+            .domains
+            .iter()
+            .find(|d| d.id == "arrl10_qth")
+            .expect("the QTH domain is declared");
+        assert_eq!(
+            domain.values.len(),
+            97,
+            "50 states + DC + 14 Canadian provinces and territories (Labrador included) + 32 \
+             Mexican states"
+        );
+        assert_eq!(
+            ts,
+            domain.values.to_vec(),
+            "ui/src/features/arrl10Qth.ts drifted from the seed's arrl10_qth (code, name and order)"
+        );
+        // POSITIVE CONTROL: a mirror missing one code is not equal.
+        let mut short = ts.clone();
+        short.retain(|(c, _)| *c != "ZAC");
+        assert_ne!(short, domain.values.to_vec());
+    }
+
     /// ⭐ **Every contest the bundled rules table carries is on the picker's menu.**
     ///
     /// The picker (`CONTESTS` in ui/src/fdEvent.ts) is a hand-written list, because a ruleset
@@ -5139,6 +5178,7 @@ mod tests {
             "arrlvhf_sep",
             "arrlss_ssb",
             "arrlrtty",
+            "arrl10",
         ] {
             assert_eq!(
                 ids.iter().filter(|i| **i == id).count(),
@@ -5146,7 +5186,7 @@ mod tests {
                 "{id} in {ids:?}"
             );
         }
-        assert_eq!(ids.len(), 22, "{ids:?}");
+        assert_eq!(ids.len(), 23, "{ids:?}");
     }
 
     #[test]
@@ -5613,7 +5653,7 @@ mod tests {
         const CQ: &[&str] = &["ONE", "TWO", "UNLIMITED"];
         const VHF: &[&str] = &["ONE", "LIMITED", "UNLIMITED"];
         const NONE: &[&str] = &[];
-        let table: [Row; 22] = [
+        let table: [Row; 23] = [
             ("arrlfd", NONE, NONE, NONE, false),
             ("wfd", NONE, NONE, NONE, false),
             ("tnqp", NONE, NONE, &["ADDRESS"], false),
@@ -5668,6 +5708,10 @@ mod tests {
             ("waedc_cw", NONE, NONE, NONE, false),
             ("waedc_ssb", NONE, NONE, NONE, false),
             ("waedc_rtty", NONE, NONE, NONE, false),
+            // The 10-Meter Contest's one multi-operator class, Multioperator Single Transmitter
+            // (HCAT.3), no Cabrillo overlay (its Limited Antennas Overlay has no Cabrillo token),
+            // no address.
+            ("arrl10", &["ONE"], NONE, NONE, false),
         ];
         let shipped = build(parse_spec(SEED).expect("the seed parses"));
         assert_eq!(
@@ -5779,6 +5823,31 @@ mod tests {
                     assert_eq!(rs.cabrillo_headers, ["EMAIL", "NAME"]);
                     assert_eq!(rs.cabrillo_power_categories, ["HIGH", "LOW"]);
                     assert_eq!(rs.cabrillo_entry_headers, ["CLUB"]);
+                    continue;
+                }
+                // The ARRL 10-Meter Contest: no band is declared (one band), and no mode of its
+                // own: an entry is Mixed-Mode, CW-Only or Phone-Only (Special Rules 3.2), so the
+                // log's modes write CATEGORY-MODE. The RTTY Roundup's required lines otherwise.
+                "arrl10" => {
+                    let none: &[&str] = &[];
+                    let required: &[&str] = &[
+                        "CATEGORY-ASSISTED",
+                        "CATEGORY-MODE",
+                        "CATEGORY-POWER",
+                        "CATEGORY-TRANSMITTER",
+                        "OPERATORS",
+                    ];
+                    assert_eq!(got, (none, "", required), "arrl10");
+                    assert_eq!(
+                        rs.cabrillo_headers,
+                        [
+                            "CATEGORY-ASSISTED",
+                            "CATEGORY-MODE",
+                            "CATEGORY-POWER",
+                            "CLAIMED-SCORE"
+                        ]
+                    );
+                    assert_eq!(rs.cabrillo_entry_headers, ["CLUB", "OPERATORS"]);
                     continue;
                 }
                 // The Illinois QSO Party declares no category line, and requires the entrant's
@@ -7150,10 +7219,11 @@ mod tests {
         let b = build(parse_spec(&twice).expect("and parses again after a round trip"));
         assert_eq!(
             a.rulesets.len(),
-            22,
+            23,
             "two Field Day events + six QSO parties + both Sweepstakes weekends + \
              CQ WW's two and CQ WPX's two + ARRL VHF's three runnings + CQ WW RTTY + \
-             the ARRL RTTY Roundup + the WAE DX Contest's three runnings"
+             the ARRL RTTY Roundup + the WAE DX Contest's three runnings + the ARRL 10-Meter \
+             Contest"
         );
         assert_eq!(a.rulesets.len(), b.rulesets.len());
         for (x, y) in a.rulesets.iter().zip(b.rulesets) {

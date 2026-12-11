@@ -117,6 +117,8 @@ fn power_category_is_what_each_contests_log_declares() {
                 "nyqp" => format!("CATEGORY-POWER: {power}"),
                 // The ARRL RTTY Roundup's QRP, LP and HP sub-categories (HCAT.1.3, HCAT.2.4).
                 "arrlrtty" => format!("CATEGORY-POWER: {power}"),
+                // …and the 10-Meter Contest's (HCAT.1.3, HCAT.2.4).
+                "arrl10" => format!("CATEGORY-POWER: {power}"),
                 // The WAE DX Contest has LOW (up to 100 W) and HIGH only: a QRP entry is LOW.
                 "waedc_cw" | "waedc_ssb" | "waedc_rtty" if power == "QRP" => {
                     "CATEGORY-POWER: LOW".to_string()

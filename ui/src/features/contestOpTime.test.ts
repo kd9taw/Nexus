@@ -44,7 +44,7 @@ describe('offTimeRule — the contest’s own minimum break', () => {
     for (const e of ['cqww_cw', 'cqww_ssb', 'cqww_rtty', 'cqwpx_cw', 'cqwpx_ssb', 'waedc_cw', 'waedc_ssb', 'waedc_rtty']) {
       expect(offTimeRule(e), e).toEqual({ minOffSec: 3600, fromRules: true })
     }
-    for (const e of ['arrlss_cw', 'arrlss_ssb']) expect(offTimeRule(e), e).toEqual({ minOffSec: 1800, fromRules: true })
+    for (const e of ['arrlss_cw', 'arrlss_ssb', 'arrlrtty', 'arrl10']) expect(offTimeRule(e), e).toEqual({ minOffSec: 1800, fromRules: true })
     for (const e of ['ilqp', 'arrlfd', 'wfd', 'arrlvhf_jun', '', undefined]) {
       expect(offTimeRule(e), String(e)).toEqual({ minOffSec: OFF_TIME_MIN_SEC, fromRules: false })
     }

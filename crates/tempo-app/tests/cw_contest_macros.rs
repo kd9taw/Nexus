@@ -55,7 +55,7 @@ fn macro_text(set: &str, key: &str) -> String {
 
 /// (contest, what F2 keys to K9AAA, what F6 keys) for W9XYZ in Cook County, Illinois, CQ
 /// zone 4, at EN52, check 05, section IL, single operator at low power.
-const CASES: [(&str, &str, &str); 20] = [
+const CASES: [(&str, &str, &str); 21] = [
     ("ilqp", "K9AAA 5NN COOK", "TU 5NN COOK"),
     ("tnqp", "K9AAA 5NN IL", "TU 5NN IL"),
     ("ohqp", "K9AAA 5NN IL", "TU 5NN IL"),
@@ -75,6 +75,8 @@ const CASES: [(&str, &str, &str); 20] = [
     // The RTTY Roundup takes RTTY only, and a CW contact in it scores nothing; the CW cockpit's
     // keys still send what a W/VE station sends (Special Rules 4.2.1).
     ("arrlrtty", "K9AAA 5NN IL", "TU 5NN IL"),
+    // The 10-Meter Contest: a W/VE station's report and state (rules p.1, "VE6SH 599 CT").
+    ("arrl10", "K9AAA 5NN IL", "TU 5NN IL"),
     // The WAE DX Contest: a report and a serial, as CQ WPX; the SSB and RTTY runnings are keyed
     // the same from the CW cockpit.
     ("waedc_cw", "K9AAA 5NN 1", "TU 5NN 1"),
