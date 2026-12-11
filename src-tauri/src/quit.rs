@@ -325,6 +325,12 @@ static ANSWER: Mutex<Option<Sender<Choice>>> = Mutex::new(None);
 /// again behind the operator's back — and making the exit wait on them after "quit without".
 static SETTLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether a quit has begun holding the window up to save the logbook: the window is on its way
+/// out, and a second launch must not be told it is open (`one_copy`).
+pub(crate) fn a_quit_has_begun() -> bool {
+    STAGE.load(Ordering::SeqCst) != IDLE
+}
+
 /// Whether a held quit has settled the logbook (see [`SETTLED`]).
 pub(crate) fn the_quit_settled_the_logbook() -> bool {
     SETTLED.load(Ordering::SeqCst)
