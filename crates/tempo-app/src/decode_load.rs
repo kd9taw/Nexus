@@ -18,8 +18,8 @@
 //! # The budget
 //!
 //! The JTDX-style decoder's FT8 full pass has one: [`crate::engine::JTDX_FULL_PASS_BUDGET`], 2.1 s
-//! after the 14.40 s start, the CPU guard's own number (a reply keyed then still lands inside the
-//! ±2.5 s every FT8 decoder searches). "Headroom" grades the typical pass (the median of the last
+//! after the 14.40 s start, the moment past which a late reply's over starts losing its message and
+//! not its sync tones alone. "Headroom" grades the typical pass (the median of the last
 //! [`WINDOW`]) against it: up to 45 % of the budget is room to spare, up to 75 % comfortable, up
 //! to 100 % tight, past it running late. Nothing else has a budget yet, so its readout is the time
 //! alone: FT4 and FT2, whose numbers are for a later step to settle, and the standard FT8 decoder,
@@ -58,7 +58,7 @@ pub enum PassKind {
 pub struct PassSpec {
     pub kind: PassKind,
     pub tier: Tier,
-    /// The JTDX-style preset the pass ran (the guard's step-down applied), `None` for the standard
+    /// The JTDX-style preset the pass ran (a step down applied), `None` for the standard
     /// decoder.
     pub preset: Option<JtdxPreset>,
     /// The preset chosen in Settings when the job was built: differs from `preset` after a step

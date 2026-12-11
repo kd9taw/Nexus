@@ -1724,12 +1724,19 @@ type NextSource = Arc<Mutex<Option<Box<dyn SignalSource>>>>;
 /// native decode makes it before it reads the buffers. Process-wide, as the buffers are.
 static HARQ_RESET_OWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The longest the JTDX-style decoder's full pass may take before the CPU guard steps its preset
-/// down ([`Engine::jtdx_preset_running`]). The full pass starts at 14.40 s (50 half-symbols); 2.1 s
-/// later is 1.5 s into the next period, the latest a reply keyed then (or switched in mid-over)
-/// still lands within the ±2.5 s every FT8 decoder searches. WSJT-X's own multithreaded decoder,
-/// started at 14.11 s, is done in about a second on a desktop.
+/// How long the JTDX-style decoder's full pass may take and still be in time for a reply. The full
+/// pass starts at 14.40 s (50 half-symbols); 2.1 s later is 1.5 s into the next period. A late FT8
+/// over stays on the slot clock and skips what has gone by, so one keyed then, or switched in
+/// mid-over, has lost only sync tones: the first of its message starts 1.62 s in. Past it the
+/// pass is said to be late and, under Easy, Keen and Ludicrous, nothing else changes but the depth
+/// of a pass the key waits behind ([`Engine::adaptive_step`]); Custom's CPU guard steps down at it.
+/// WSJT-X's own multithreaded decoder, started at 14.11 s, is done in about a second on a desktop.
 pub const JTDX_FULL_PASS_BUDGET: std::time::Duration = std::time::Duration::from_millis(2_100);
+
+/// How long a full pass under Easy, Keen or Ludicrous may take before it counts toward stepping the
+/// preset down ([`crate::adaptive::KeptPreset`]): 5.4 s into the next period, 6.4 s before that
+/// period's early pass needs the decoder.
+pub const JTDX_STEP_DOWN_LIMIT: std::time::Duration = std::time::Duration::from_secs(6);
 
 /// What a JTDX-style FT8 full pass ran: the preset, for the CPU guard, and under Easy, Keen or
 /// Ludicrous the controller's plan for it with the preset chosen when it was planned
@@ -1753,11 +1760,14 @@ fn rung_preset(r: crate::adaptive::Rung) -> crate::settings::JtdxPreset {
 }
 
 /// The JTDX-style FT8 decoder's depth and threads under the operator's chosen preset
-/// ([`Engine::adaptive_step`]): the controller's state, for the preset it started from.
+/// ([`Engine::adaptive_step`]), for the preset it started from.
 #[derive(Debug, Clone)]
 struct AdaptiveCtl {
     chosen: crate::settings::JtdxPreset,
-    state: crate::adaptive::AdaptiveState,
+    /// The preset the passes run.
+    kept: crate::adaptive::KeptPreset,
+    /// The deepest a pass the key waits behind may run ([`Engine::key_wait_plan`]).
+    key_wait: crate::adaptive::AdaptiveState,
 }
 
 /// The same for the FT8 a7 table.
@@ -2648,6 +2658,8 @@ pub struct DecodeJob {
     jtdx: Option<modes::JtdxRequest>,
     /// What `jtdx` was resolved from, for the CPU guard or the controller.
     jtdx_preset: Option<JtdxRan>,
+    /// What `jtdx` runs instead when the key waits behind this pass ([`DecodeJob::deferred`]).
+    key_wait: Option<crate::adaptive::PassPlan>,
     /// This is a full pass whose cost is measured and shown ([`crate::decode_load`]), and what it
     /// runs; `None` for every other pass. Read by nothing that decides anything.
     measure: Option<crate::decode_load::PassSpec>,
@@ -2730,10 +2742,31 @@ impl DecodeJob {
 
     /// This full pass was dispatched at the period boundary, not at its own moment (the first
     /// period, or after a busy worker), so the TX decision waits behind it: the "deferred" path.
-    /// Marked for the diagnostic log (`path=deferred`); nothing decides anything from it yet.
+    /// Marked for the diagnostic log (`path=deferred`), and a JTDX-style FT8 or FT4 pass then runs
+    /// no deeper than a pass in time for a reply ([`Engine::key_wait_plan`]): the key waits for it.
     pub fn deferred(mut self) -> Self {
         if let Some(m) = self.measure.as_mut() {
             m.deferred = true;
+        }
+        let Some(plan) = self.key_wait else {
+            return self;
+        };
+        let preset = rung_preset(plan.rung);
+        let knobs = plan.rung.knobs(plan.threads);
+        if let Some(j) = self.jtdx.as_mut() {
+            j.knobs = knobs.into();
+        }
+        if let Some(ran) = self.jtdx_preset.as_mut() {
+            ran.preset = preset;
+            if let Some((_, ran)) = ran.adaptive.as_mut() {
+                *ran = plan;
+            }
+        }
+        if let Some(m) = self.measure.as_mut().filter(|m| m.preset.is_some()) {
+            m.preset = Some(preset);
+            if m.tier == Tier::Ft8 {
+                m.threads = modes::jtdx::threads_for(knobs.threads).max(1) as u32;
+            }
         }
         self
     }
@@ -3179,6 +3212,7 @@ fn run_decode_job_inner(job: DecodeJob, progress: &mut dyn DecodeProgress) -> De
         activity,
         jtdx,
         jtdx_preset,
+        key_wait: _,
         measure,
         frame_time_ms,
         harq_reset,
@@ -4746,6 +4780,9 @@ pub struct Engine {
     /// The controller under Easy, Keen or Ludicrous ([`Engine::adaptive_step`]); `None` until a
     /// pass of the chosen preset is folded, and again when the operator picks a preset.
     adaptive: Option<AdaptiveCtl>,
+    /// A period was dropped on FT8 and no JTDX-style full pass has landed since: the one that
+    /// lands next is the one it was dropped behind ([`Engine::adaptive_step`]).
+    ft8_period_dropped: bool,
     /// What the current FT tier's full passes cost this computer ([`crate::decode_load`]): measured
     /// and shown, never read by any decision.
     decode_load: crate::decode_load::LoadTracker,
@@ -8323,6 +8360,7 @@ impl Engine {
             ft8_step_down: None,
             ft8_guard_grace: true,
             adaptive: None,
+            ft8_period_dropped: false,
             decode_load: crate::decode_load::LoadTracker::default(),
             dx_box: (String::new(), String::new()),
             last_logged_call: String::new(),
@@ -22624,8 +22662,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // The decoder's controller keeps its depth (the computer did not change) and counts
         // afresh on the new band or mode.
         if let Some(a) = self.adaptive.as_mut() {
-            a.state.context_changed();
+            a.kept.context_changed();
+            a.key_wait.context_changed();
         }
+        self.ft8_period_dropped = false;
         self.ft8_guard_grace = true;
         // The over owed to a partner the run has already left (#170, #153) is owed on THIS
         // band, in THIS mode. Slot indices from the old context are meaningless for its
@@ -36681,8 +36721,8 @@ contact yourself."
     }
 
     /// The preset the JTDX-style decoder runs: the one chosen in Settings, or the one it was
-    /// stepped down to from it: by the controller under Easy, Keen or Ludicrous, until passes are
-    /// on time again ([`Self::adaptive_step`]); by the CPU guard under Custom, for the session.
+    /// stepped down to from it: by the controller under Easy, Keen or Ludicrous, until it tries the
+    /// chosen one again ([`Self::adaptive_step`]); by the CPU guard under Custom, for the session.
     /// Choosing a preset in Settings is a fresh start.
     pub fn jtdx_preset_running(&self) -> crate::settings::JtdxPreset {
         if let Some(plan) = self.adaptive_plan() {
@@ -36695,8 +36735,10 @@ contact yourself."
     }
 
     /// The radio loop dropped this period's decode: the worker was still busy at its boundary. For
-    /// the readout only ([`crate::decode_load`]); nothing decides anything from it.
+    /// the readout ([`crate::decode_load`]), and on FT8 for the pass it was dropped behind, when
+    /// that lands ([`Self::adaptive_step`]).
     pub fn note_dropped_decode(&mut self) {
+        self.ft8_period_dropped = self.app.tier() == Tier::Ft8;
         self.decode_load
             .note_dropped(self.app.tier(), std::time::Instant::now());
         crate::screen_probe::note_dropped();
@@ -36723,23 +36765,44 @@ contact yourself."
         })
     }
 
-    /// The depth and threads the next JTDX-style full pass runs on under Easy, Keen or Ludicrous:
-    /// the controller's settled ones, or the chosen preset's own before its first pass. Planned
-    /// with nothing known before the pass (no free cores, no window drag), and a pass the key
-    /// waits behind runs the same as any other.
+    /// The controller for the chosen preset: the one its passes are folded into, or a fresh one
+    /// before the first.
+    fn adaptive_ctl(&self, limits: &crate::adaptive::Limits) -> AdaptiveCtl {
+        match &self.adaptive {
+            Some(a) if a.chosen == self.settings.jtdx_preset => a.clone(),
+            _ => AdaptiveCtl {
+                chosen: self.settings.jtdx_preset,
+                kept: crate::adaptive::KeptPreset::new(limits.max_rung),
+                key_wait: crate::adaptive::AdaptiveState::starting_on(limits),
+            },
+        }
+    }
+
+    /// The preset and threads the next JTDX-style full pass runs on under Easy, Keen or Ludicrous,
+    /// unless the key waits behind it ([`Self::key_wait_plan`]).
     fn adaptive_plan(&self) -> Option<crate::adaptive::PassPlan> {
         let limits = self.adaptive_limits()?;
-        let pre = crate::adaptive::PrePass::default();
-        Some(match &self.adaptive {
-            Some(a) if a.chosen == self.settings.jtdx_preset => {
-                crate::adaptive::plan(&a.state, &limits, &pre)
-            }
-            _ => crate::adaptive::plan(
-                &crate::adaptive::AdaptiveState::starting_on(&limits),
-                &limits,
-                &pre,
-            ),
+        let kept = self.adaptive_ctl(&limits).kept;
+        Some(crate::adaptive::PassPlan {
+            rung: kept.rung(),
+            threads: kept.threads(&limits),
         })
+    }
+
+    /// What the next pass runs on if the key waits behind it: the same, or the lighter preset a
+    /// pass past [`JTDX_FULL_PASS_BUDGET`] takes the ladder down to, so that keeping the chosen
+    /// preset for longer passes never holds the key longer. Planned with nothing known before the
+    /// pass (no free cores, no window drag).
+    fn key_wait_plan(&self) -> Option<crate::adaptive::PassPlan> {
+        let limits = self.adaptive_limits()?;
+        let ctl = self.adaptive_ctl(&limits);
+        let pre = crate::adaptive::PrePass::default();
+        let plan = crate::adaptive::plan(&ctl.key_wait, &limits, &pre);
+        if plan.rung < ctl.kept.rung() {
+            Some(plan)
+        } else {
+            self.adaptive_plan()
+        }
     }
 
     /// The JTDX-style decoder's knobs for the next pass: the controller's rung on its threads
@@ -36753,14 +36816,14 @@ contact yourself."
     }
 
     /// The controller under the operator's chosen preset, in place of the CPU guard's step down
-    /// for the session (#583). Each JTDX-style FT8 full pass is folded in by its time against
-    /// [`JTDX_FULL_PASS_BUDGET`]: one past it steps the decoder down one preset (Easy is the
-    /// floor), and passes back on time step it up again, never past the chosen preset
-    /// ([`crate::adaptive`] has the rules). A step down is said as the guard says it
-    /// (`ft8_step_down`), a late pass on Easy once; every change is a line in the diagnostic log.
-    /// Only a pass of the depth now settled counts, so two late results in flight step down
-    /// once; a pass the key waited behind is not counted. Decode depth and threads only: nothing
-    /// here reaches TX.
+    /// for the session (#583). A JTDX-style FT8 full pass past [`JTDX_FULL_PASS_BUDGET`] is said
+    /// once on the preset that ran it and changes nothing; passes past [`JTDX_STEP_DOWN_LIMIT`],
+    /// or one that had a period dropped behind it, step the decoder down one preset (Easy is the
+    /// floor), and the chosen preset is tried again later ([`crate::adaptive::KeptPreset`] has the
+    /// rules). A step down is said as the guard says it (`ft8_step_down`); every change is a line
+    /// in the diagnostic log. Only a pass of the preset now running counts, so two late results
+    /// in flight step down once; a pass the key waited behind is not counted. Decode depth and
+    /// threads only: nothing here reaches TX.
     fn adaptive_step(
         &mut self,
         took: std::time::Duration,
@@ -36768,79 +36831,86 @@ contact yourself."
         ran: crate::adaptive::PassPlan,
         deferred: bool,
     ) {
-        use crate::adaptive::{AdaptiveState, Observation, Rung};
+        use crate::adaptive::Observation;
         let Some(limits) = self.adaptive_limits() else {
             return;
         };
         if chosen != self.settings.jtdx_preset {
             return;
         }
-        if !matches!(&self.adaptive, Some(a) if a.chosen == chosen) {
-            self.adaptive = Some(AdaptiveCtl {
-                chosen,
-                state: AdaptiveState::starting_on(&limits),
-            });
+        let dropped = std::mem::take(&mut self.ft8_period_dropped);
+        let mut ctl = self.adaptive_ctl(&limits);
+        let late = took > JTDX_STEP_DOWN_LIMIT;
+        let warn = took > JTDX_FULL_PASS_BUDGET;
+        // The depth of a pass the key waits behind: every pass at least as deep is counted as that
+        // depth's own, which took no longer.
+        if !deferred && ran.rung >= ctl.key_wait.rung {
+            let obs = Observation {
+                rung: Some(ctl.key_wait.rung),
+                threads: ctl.key_wait.threads,
+                took_ms: took.as_secs_f64() * 1_000.0,
+                budget_ms: JTDX_FULL_PASS_BUDGET.as_secs_f64() * 1_000.0,
+                ..Observation::default()
+            };
+            crate::adaptive::step(&mut ctl.key_wait, &obs, &limits);
         }
-        let Some(ctl) = self.adaptive.as_mut() else {
-            return;
-        };
-        if ran.rung != ctl.state.rung {
+        let before = ctl.kept.rung();
+        let mut change = None;
+        // The first pass after a start or a change, late, is not told about, on Easy as on the
+        // presets above it (#583). A deferred pass is not counted either, but a late one is said.
+        let forgiven = !deferred && ctl.kept.first();
+        if ran.rung == before && !deferred {
+            change = ctl.kept.pass(late, dropped && late, &limits);
+        }
+        let after = ctl.kept.rung();
+        let threads = ctl.kept.threads(&limits);
+        self.adaptive = Some(ctl);
+        if ran.rung != before {
             return;
         }
-        let before = (ctl.state.rung, ctl.state.threads);
-        let counted_before = ctl.state.pass;
-        let budget = JTDX_FULL_PASS_BUDGET;
-        let obs = Observation {
-            rung: Some(ran.rung),
-            threads: ran.threads,
-            took_ms: took.as_secs_f64() * 1_000.0,
-            budget_ms: budget.as_secs_f64() * 1_000.0,
-            deferred,
-            ..Observation::default()
-        };
-        let reason = crate::adaptive::step(&mut ctl.state, &obs, &limits);
-        let after = (ctl.state.rung, ctl.state.threads);
-        // The first pass after a start or a change, late, is not counted by the controller and is
-        // not told about either, on Easy as on the rungs above it (#583). A deferred pass is not
-        // counted either, but a late one on Easy is said as before.
-        let forgiven = !deferred && ctl.state.pass == counted_before;
         let ms = |d: std::time::Duration| d.as_millis().min(u128::from(u32::MAX)) as u32;
-        if after != before {
+        if let Some(change) = change {
             tempo_core::applog::info(
                 "decode",
                 &format!(
-                    "FT8 decoder: {:?} on {} threads -> {:?} on {} ({:?}), the last pass {} ms of {} ms",
-                    before.0,
-                    before.1,
-                    after.0,
-                    after.1,
-                    reason,
+                    "FT8 decoder: {:?} on {} threads -> {:?} on {} ({:?}), the last pass {} ms of {} ms{}",
+                    before,
+                    ran.threads,
+                    after,
+                    threads,
+                    change,
                     ms(took),
-                    ms(budget)
+                    ms(JTDX_STEP_DOWN_LIMIT),
+                    if dropped { ", a period dropped behind it" } else { "" }
                 ),
             );
         }
-        let to = if after.0 < before.0 {
-            Some(rung_preset(after.0))
-        } else if !forgiven && before.0 == Rung::Easy && took > budget {
+        let to = if after < before {
+            Some(rung_preset(after))
+        } else if !forgiven && warn {
             None
         } else {
             return;
         };
-        // A late pass on Easy, the floor, is said once until the decoder leaves Easy.
-        let floor_already_said = to.is_none()
-            && matches!(&self.ft8_step_down, Some(sd) if sd.chosen == chosen && sd.to.is_none());
-        if floor_already_said {
+        // A late pass that steps nothing is said once on the preset that ran it.
+        let already_said = to.is_none()
+            && matches!(&self.ft8_step_down,
+                Some(sd) if sd.chosen == chosen && sd.to.is_none() && sd.from == rung_preset(before));
+        if already_said {
             return;
         }
         let seq = self.ft8_step_down.as_ref().map_or(0, |sd| sd.seq) + 1;
         self.ft8_step_down = Some(crate::dto::Ft8StepDown {
             seq,
             chosen,
-            from: rung_preset(before.0),
+            from: rung_preset(before),
             to,
             decode_ms: ms(took),
-            budget_ms: ms(budget),
+            budget_ms: ms(if to.is_some() {
+                JTDX_STEP_DOWN_LIMIT
+            } else {
+                JTDX_FULL_PASS_BUDGET
+            }),
         });
     }
 
@@ -36972,6 +37042,7 @@ contact yourself."
                 activity: false,
                 jtdx: None,
                 jtdx_preset: None,
+                key_wait: None,
                 measure: None,
                 frame_time_ms: 0,
                 harq_reset: false,
@@ -37005,6 +37076,7 @@ contact yourself."
                 activity: false,
                 jtdx: None,
                 jtdx_preset: None,
+                key_wait: None,
                 measure: None,
                 frame_time_ms: 0,
                 harq_reset: false,
@@ -37027,6 +37099,7 @@ contact yourself."
         // nothing cross-frame-combines (each frame decoded RV0-only).
         let harq_reset = !self.settings.harq_enabled;
         let jtdx = self.jtdx_request();
+        let key_wait = jtdx.as_ref().and_then(|_| self.key_wait_plan());
         let measure = self.pass_spec(pass, jtdx.is_some());
         // Monotonic ms timestamp for cross-frame IR-HARQ keying (FT1); only
         // differences (≤ 30 s) and the low 32 bits matter, so a slot-derived
@@ -37147,6 +37220,7 @@ contact yourself."
                     .adaptive_plan()
                     .map(|plan| (self.settings.jtdx_preset, plan)),
             }),
+            key_wait,
             measure,
             frame_time_ms,
             harq_reset,
